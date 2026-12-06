@@ -132,8 +132,11 @@ pub fn stage2_reason(src: &str) -> Option<&'static str> {
         {
             generic = true;
         }
-        let word =
-            matches!(tok.text, "name" | "builder" | "language" | "file") && matches!(tok.kind, Kind::Ident | Kind::Kw);
+        if tok.kind == Kind::Punct && tok.text == "@" {
+            return Some("tag");
+        }
+        let word = matches!(tok.text, "name" | "builder" | "language" | "file" | "frame")
+            && matches!(tok.kind, Kind::Ident | Kind::Kw);
         if word
             && t.get(i + 1)
                 .is_none_or(|x| x.kind == Kind::Ident || x.kind == Kind::Eof)

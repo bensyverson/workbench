@@ -2,12 +2,13 @@ bench 1
 
 // The `lensbench` package of the stage 4 dogfood: a lens design. Its port surface is the gallery's
 // (examples/gallery/designed-camera/lensbench); its hooks are a stand-in thin-lens sum, not a tracer.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   mm      1-D, millimeters: `focal` and `sensor`
-//   ahead   1-D, millimeters in front of the first vertex along the axis: `focus`, and `focusAt.to`
-//   section 2-D, millimeters: the cross-section view (no port uses it)
+use "units" { mm }
+
+/// Millimeters ahead of the first vertex, along the lens axis; 0 is the first vertex, positive toward the subject.
+frame ahead: 1
+
+/// Millimeters across the cross-section view: x along the axis from the first vertex, y up from it.
+frame section: 2
 
 /// One surface of the lens: its radius and thickness in mm (0 radius is flat), and the glass's index.
 export record Surface {
@@ -19,14 +20,14 @@ export record Surface {
 /// The lens as a camera. Its fields are in the frames noted above: `focal` and `sensor` in mm,
 /// `focus` in mm ahead.
 export record Camera {
-  focal: f64,
+  focal: f64 @ mm,
   aperture: f64,
-  focus: f64,
-  sensor: f64,
+  focus: point1 @ ahead,
+  sensor: f64 @ mm,
 }
 
 /// A request to focus at a distance, in mm ahead of the first vertex.
-export record FocusAt { to: f64 }
+export record FocusAt { to: point1 @ ahead }
 
 export builder LensBench {
   sensor: Param<f64>,

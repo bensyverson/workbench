@@ -2,11 +2,9 @@ bench 1
 
 // The `site` package of the stage 4 dogfood: samples lying on a rectangle of ground, taken by probes.
 // Its port surface is the survey's (examples/survey/site); its hooks are a stand-in.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   m   2-D, meters on the ground: x east and y south of the north-west corner. A `Pos` on a port is a
-//       point in `m`; `reach` is a length in meters.
+
+/// Meters on the ground; x east and y south of the ground's north-west corner.
+frame m: 2
 
 /// A point on the ground, in meters (frame m).
 export record Pos {
@@ -69,9 +67,8 @@ pub language Site {
   }
 
   /// Each sample not yet taken that lies within reach of a probe is taken, once: one record for it, at most 4 a step.
-  /// `probe` is a port per declared name, and every probe must be wired ([port.each-required]). The
-  /// `??` is there because the checker reads `probe[<name>]` as an optional ([port.each-read] says a
-  /// plain `T`), and refuses the `[Probe: Pos?]` form's read (A016).
+  /// `probe` is a port per declared name, and every probe must be wired ([port.each-required]); reading
+  /// `probe[<name>]` never fails ([port.each-read]).
   fn step(st: inout State, p: Site, probe: [Probe: Pos], taken: inout [Taken max 4]) {
     var pushed = 0
     for i in 0 ..< st.samples.count {
@@ -81,7 +78,7 @@ pub language Site {
       }
       var near = false
       for name in p.probe {
-        let at = probe[name] ?? Pos(x: -1000, y: -1000)
+        let at = probe[name]
         if hypot(s.at.x - at.x, s.at.y - at.y) <= p.reach.value {
           near = true
         }

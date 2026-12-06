@@ -359,3 +359,133 @@ bad!(
     codes::PORT,
     derived_step!("st = st.with(gain: 1.0)")
 );
+
+// ---- [port.each] and following: a port per declared name (stage 4, WORKBENCH.md `[wb.each-in]`) ----
+
+/// A module whose `step` takes `$ports` after the state and the Program, and runs `$body`; the Program
+/// declares `Probe` names with `.probe(<n>)`.
+macro_rules! each {
+    ($ports:literal, $body:literal) => {
+        concat!(
+            "name Probe\nrecord Hit { at: int }\nunion Ev { a(x: int), b }\nrecord St { out total: f64 = 0.0, n: int }\n",
+            "pub builder B { probe: [new Probe] }\npub language B {\n",
+            "fn init(p: B) -> St { return St(n: 0) }\n",
+            "fn step(st: inout St, p: B, ",
+            $ports,
+            ") {\n",
+            $body,
+            "\n}\n}\n"
+        )
+    };
+}
+
+ok!(
+    port_each_ok,
+    "port.each",
+    each!(
+        "level: [Probe: f64], hint: [Probe: f64?]",
+        "for n in p.probe { st.total += level[n] + (hint[n] ?? 0.0) }"
+    )
+);
+bad!(
+    port_each_bad,
+    "port.each",
+    codes::PORT,
+    each!("level: [Probe: f64] = []", "st.n += 1"),
+    "no default"
+);
+
+ok!(
+    port_each_events_ok,
+    "port.each-events",
+    each!(
+        "hits: [Probe: [Hit max 4]], late: [Probe: [Hit last 1]], ev: [Probe: [Ev max 4]]",
+        "for n in p.probe { for h in hits[n] { st.n += h.at } }"
+    )
+);
+bad!(
+    port_each_events_bad,
+    "port.each-events",
+    codes::PORT,
+    each!("hits: [Probe: [Hit]]", "st.n += 1"),
+    "`max <n>` or `last <n>`"
+);
+bad!(
+    port_each_events_last_union_bad,
+    "port.each-events",
+    codes::PORT,
+    each!("ev: [Probe: [Ev last 2]]", "st.n += 1"),
+    "union list"
+);
+
+ok!(
+    port_each_kind_ok,
+    "port.each-kind",
+    each!("level: [Probe: f64]", "st.n += 1")
+);
+bad_data!(
+    port_each_kind_bad,
+    "port.each-kind",
+    codes::PORT,
+    "record Item { id: String }\nfile CAT: [Item] = \"c.json\"\nname Lang from CAT[].id\nrecord St { out total: f64 = 0.0, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B, level: [Lang: f64]) { st.n += 1 }\n}\n",
+    &[],
+    &[("c.json", "[{\"id\": \"en\"}, {\"id\": \"de\"}]")],
+    "the names are the Program's"
+);
+
+ok!(
+    port_each_read_ok,
+    "port.each-read",
+    each!(
+        "level: [Probe: f64], hint: [Probe: f64?]",
+        "for n in p.probe {\n let a: f64 = level[n]\n let b: f64? = hint[n]\n st.total += a + (b ?? 0.0) }"
+    )
+);
+bad!(
+    port_each_read_bad,
+    "port.each-read",
+    codes::MISMATCH,
+    each!(
+        "hint: [Probe: f64?]",
+        "for n in p.probe {\n let b: f64 = hint[n]\n st.total += b }"
+    ),
+    "f64?"
+);
+
+// [port.each-required]: that every input is wired is the composition's (S113); here an input per name
+// takes no default, so the fallback is `step`'s.
+ok!(
+    port_each_required_ok,
+    "port.each-required",
+    each!("level: [Probe: f64], hint: [Probe: f64?]", "st.n += 1")
+);
+bad!(
+    port_each_required_bad,
+    "port.each-required",
+    codes::PORT,
+    each!("level: [Probe: f64] = []", "st.n += 1"),
+    "fallback in `step`"
+);
+
+ok!(
+    port_each_family_ok,
+    "port.each-family",
+    each!(
+        "level: [Probe: f64], hits: [Probe: [Hit max 2]], gain: f64 = 1.0",
+        "st.n += 1"
+    )
+);
+bad!(
+    port_each_family_bad,
+    "port.each-family",
+    codes::PORT,
+    each!("sent: inout [Probe: [Hit max 2]]", "st.n += 1"),
+    "not in this stage"
+);
+bad!(
+    port_each_family_name_twice_bad,
+    "port.each-family",
+    codes::PORT,
+    each!("level: [Probe: f64], level: f64 = 1.0", "st.n += 1"),
+    "used twice"
+);

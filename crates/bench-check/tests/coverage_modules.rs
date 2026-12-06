@@ -9,6 +9,8 @@
 use std::collections::BTreeMap;
 
 const SPEC: &str = include_str!("../../../kit/bench/MODULES.md");
+/// The workbench file reference (stage 4): its `[wb.*]` rules are covered the same way, below.
+const WB_SPEC: &str = include_str!("../../../kit/bench/WORKBENCH.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("modules_numbers.rs", include_str!("modules_numbers.rs")),
     ("modules_parts.rs", include_str!("modules_parts.rs")),
@@ -25,6 +27,8 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("modules_check.rs", include_str!("modules_check.rs")),
     ("modules_time.rs", include_str!("modules_time.rs")),
     ("modules_ports.rs", include_str!("modules_ports.rs")),
+    ("modules_frames.rs", include_str!("modules_frames.rs")),
+    ("modules_workbench.rs", include_str!("modules_workbench.rs")),
     // Build time is bench-eval's: its `ok!` and `bad!` build and run a Program.
     (
         "bench-eval modules_build.rs",
@@ -38,6 +42,14 @@ const TEST_FILES: &[(&str, &str)] = &[
 ];
 
 const EXEMPT: &[(&str, &str)] = &[
+    (
+        "frame.ports",
+        "the composition: tags are compared on ports by wb-workbench (leaf 3UM9Wl); bench-check keeps each tag (`CheckedFile::tags`)",
+    ),
+    (
+        "frame.extent",
+        "stage 3's views: a frame's extent is read by stacks, `fit` and `stretch`",
+    ),
     (
         "mod.guarantee",
         "the promise the whole checker serves; the interpreter holds the run side",
@@ -71,29 +83,15 @@ const EXEMPT: &[(&str, &str)] = &[
 
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
-const PENDING: &[&str] = &[
-    // Stage 4 (kit/bench/WORKBENCH.md): the port per declared name and frames, specified in
-    // session 54; bench-check builds them in the leaf `handles`.
-    "port.each",
-    "port.each-events",
-    "port.each-kind",
-    "port.each-read",
-    "port.each-required",
-    "port.each-family",
-    "frame.decl",
-    "frame.unit",
-    "frame.nominal",
-    "frame.tag",
-    "frame.tag-where",
-    "frame.erased",
-    "frame.ports",
-    "frame.extent",
-    "decide.gpu",
-];
+const PENDING: &[&str] = &["decide.gpu"];
 
 fn rule_ids() -> Vec<String> {
+    rule_ids_of(SPEC)
+}
+
+fn rule_ids_of(spec: &str) -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();
-    let mut rest = SPEC;
+    let mut rest = spec;
     while let Some(i) = rest.find("**[") {
         rest = &rest[i + 3..];
         let Some(j) = rest.find("]**") else { break };
@@ -181,10 +179,11 @@ fn lists_and_tests_name_real_rules() {
         assert!(ids.contains(&p.to_string()), "pending id {p} is not in MODULES.md");
     }
     let (oks, bads) = tested();
+    let wb = rule_ids_of(WB_SPEC);
     for id in oks.keys().chain(bads.keys()) {
         assert!(
-            ids.contains(id),
-            "a test cites `{id}`, which is not a rule id in MODULES.md"
+            ids.contains(id) || wb.contains(id),
+            "a test cites `{id}`, which is not a rule id in MODULES.md or WORKBENCH.md"
         );
     }
     for p in PENDING {
@@ -198,4 +197,93 @@ fn lists_and_tests_name_real_rules() {
 #[test]
 fn the_spec_has_the_ids_this_test_expects() {
     assert!(rule_ids().len() >= 150, "{} ids", rule_ids().len());
+}
+
+/// WORKBENCH.md's rules that bench-check does not test, with who does. The composition (wires that fit,
+/// loops, edges that connect, the queue's size) is `wb-workbench`'s check, leaf `3UM9Wl`; the run's
+/// rules are wb-run's.
+const WB_EXEMPT: &[(&str, &str)] = &[
+    (
+        "wb.serves",
+        "which workbenches the rules serve: the dogfood legs and the review",
+    ),
+    ("wb.check", "the composition check itself: wb-workbench (leaf 3UM9Wl)"),
+    (
+        "wb.required-input",
+        "S113: an unwired input is the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.name-on-arrival",
+        "a record that arrives is checked at delivery: wb-run",
+    ),
+    (
+        "wb.wire-fit",
+        "S201 to S212: two ports fit exactly, the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.one-wire",
+        "S112: an input takes one wire, the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.self-loop",
+        "S114 and S115: loops need a delayed wire, the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.wire-options",
+        "S102 and S116: `overflow:` and queue sizes, the composition's (leaf 3UM9Wl)",
+    ),
+    ("wb.part-clock", "S128: a part's clock, the composition's (leaf 3UM9Wl)"),
+    (
+        "wb.instant-zero",
+        "the composed run's first instant: wb-run (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.order",
+        "wire order within an instant: the composed run (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.frames",
+        "conversion along the frames' path: the composition (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.untagged",
+        "S252: a tagged port into an untagged one, the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.frame-path",
+        "S251, S253 to S255: frame paths, the composition's (leaf 3UM9Wl)",
+    ),
+    (
+        "wb.page-text",
+        "S405: a part's cell needs its `text`, the composition's (leaf 3UM9Wl)",
+    ),
+    ("wb.log", "an unwired event input fed from a run's log: wb-run"),
+    ("wb.codes", "the codes table"),
+];
+
+#[test]
+fn every_workbench_rule_is_tested_or_exempt() {
+    let (oks, bads) = tested();
+    let missing: Vec<String> = rule_ids_of(WB_SPEC)
+        .into_iter()
+        .filter(|id| !WB_EXEMPT.iter().any(|(e, _)| e == id))
+        .filter(|id| !(oks.contains_key(id) && bads.contains_key(id)))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "WORKBENCH.md rules with no ok and bad test, and not exempt: {missing:?}"
+    );
+}
+
+#[test]
+fn workbench_exemptions_name_real_rules_and_none_is_tested_twice_over() {
+    let ids = rule_ids_of(WB_SPEC);
+    let (oks, bads) = tested();
+    for (e, _) in WB_EXEMPT {
+        assert!(ids.contains(&e.to_string()), "exempt id {e} is not in WORKBENCH.md");
+        assert!(
+            !(oks.contains_key(*e) && bads.contains_key(*e)),
+            "{e} is tested with ok and bad: remove it from WB_EXEMPT"
+        );
+    }
 }

@@ -2,11 +2,9 @@ bench 1
 
 // The `rover` package of the stage 4 dogfood: a rover driven over a field.
 // Its port surface is the survey's (examples/survey/rover); its hooks are a stand-in.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   d   2-D, meters on the rover's field: x east and y south of the field's north-west corner. The
-//       `at` output is a point in `d`; `speed` is meters a second.
+
+/// Meters on the rover's field; x east and y south of the field's north-west corner.
+frame d: 2
 
 /// A point on the field, in meters (frame d).
 export record Pos {

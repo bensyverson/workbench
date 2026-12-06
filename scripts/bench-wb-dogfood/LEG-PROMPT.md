@@ -24,9 +24,9 @@ names and scratch-<anything>.bench files. Don't change the files that were alrea
 
 How you work: write your file, then run
     /Users/ben/git/workbench/scripts/bench-wb-dogfood/check.sh /Users/ben/git/workbench/scripts/bench-wb-dogfood/legs/<leg>
-until it prints "all passed" and exits 0. Count every run. NOTE: the kit does not check a workbench file yet;
-check.sh checks only that your file parses and that your other files check, so a pass says almost nothing and
-your report is the data (rules.md says how). You may also run the checker yourself:
+until it prints "all passed" and exits 0. Count every run. NOTE: the kit checks your workbench file like any Bench file
+(names, types, ports, fields and frames), but not yet the composition of your wires and edges, so your
+report is still the data (rules.md says how). You may also run the checker yourself:
 /Users/ben/git/workbench/target/release/wb (`wb bench` lists its verbs; `check` and `build` each have
 `--help`); run it from inside your folder. Don't change the checker, the check script or the package files; if
 one seems wrong, say so in your report.

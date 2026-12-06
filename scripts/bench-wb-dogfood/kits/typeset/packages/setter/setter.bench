@@ -3,18 +3,19 @@ bench 1
 // The `setter` package of the stage 4 dogfood: sets a text in a font's widths and breaks it into lines
 // and pages. Its port surface is the gallery's (examples/gallery/grotesk-page/setter); its hooks are a
 // stand-in greedy line breaker.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   fu     1-D, font design units: thousandths of the type size. Every width and height in `Metrics`.
-//   desk   2-D, points on the proof sheet (no port uses it)
+
+/// Font design units, thousandths of the type size, along a baseline: a width or a height.
+frame fu: 1
+
+/// Points on the proof sheet: x right and y down from its top left corner.
+frame desk: 2
 
 /// The font's metrics table, in frame fu. The same shape as a typeface package sends.
 export record Metrics {
-  advance: [f64 max 95],
-  line: f64,
-  ascent: f64,
-  fallback: f64,
+  advance: [f64 @ fu max 95],
+  line: f64 @ fu,
+  ascent: f64 @ fu,
+  fallback: f64 @ fu,
   family: String,
 }
 

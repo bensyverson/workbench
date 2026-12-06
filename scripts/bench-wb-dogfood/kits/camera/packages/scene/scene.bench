@@ -2,13 +2,13 @@ bench 1
 
 // The `scene` package of the stage 4 dogfood: shapes in front of a camera, photographed through a lens.
 // Its port surface is the gallery's (examples/gallery/designed-camera/scene); its hooks are a stand-in.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   mm      1-D, millimeters: the `lens` input's `focal` and `sensor`
-//   depth   1-D, METERS in front of the camera along the lens axis: the `lens` input's `focus`, and
-//           `focusRequest.distance`
-//   map     2-D, meters, top view (no port uses it)
+use "units" { mm }
+
+/// Meters in front of the camera along the lens axis; 0 is the camera, positive toward the subject.
+frame depth: 1
+
+/// Meters on the floor seen from above: x right of the lens axis, y toward the subject, from the camera.
+frame map: 2
 
 /// One shape, in meters: x right of the lens axis, z the depth in front of the camera, y up.
 export record Shape {
@@ -20,17 +20,17 @@ export record Shape {
 
 /// The lens that looks at the scene: `focal` and `sensor` in mm, `focus` in meters (frame depth).
 export record Lens {
-  focal: f64,
+  focal: f64 @ mm,
   aperture: f64,
-  focus: f64,
-  sensor: f64,
+  focus: point1 @ depth,
+  sensor: f64 @ mm,
 }
 
 /// A tap on the picture, as a fraction of its width from the left (0 to 1).
 export record Tap { x: f64 }
 
 /// A person asked to focus at this distance, in meters (frame depth).
-export record FocusRequest { distance: f64 }
+export record FocusRequest { distance: point1 @ depth }
 
 export builder Scene {
   eye: f64 = 0.5,

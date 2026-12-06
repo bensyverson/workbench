@@ -19,6 +19,10 @@ macro_rules! ids {
             pub fn index(self) -> usize {
                 self.0 as usize
             }
+            /// The id at a position of the arena's vector, for a reader that walks every node.
+            pub fn from_index(i: usize) -> Self {
+                Self(i as u32)
+            }
         }
     )*};
 }
@@ -96,6 +100,17 @@ pub enum TypeKind {
         last: Option<ExprId>,
     },
     Set(TypeId),
+    /// `<T> @ <F>` or `<T> @ <F>/s`: a number type tagged with a frame (`[frame.tag]`); the checker
+    /// erases the tag inside module code (`[frame.erased]`) and keeps it for ports.
+    Tagged {
+        base: TypeId,
+        frame: String,
+        qualifier: Option<String>,
+        /// The span of the frame's name.
+        frame_span: Span,
+        /// `/s` after the frame: a rate per second.
+        per_second: bool,
+    },
     /// `a.b.c`, written after `out <port> =` in the state: a path through its record fields, whose type is
     /// the type it ends at (`[port.out-path]`).
     Path(Vec<String>),
@@ -601,6 +616,28 @@ pub enum Decl {
         head: Head,
         hooks: Vec<FnDecl>,
     },
+    /// `frame <F>: <dims>` or `frame <F>: unit [in <G>(scale: <n>)]` (`[frame.decl]`, `[frame.unit]`).
+    Frame {
+        head: Head,
+        kind: FrameDecl,
+    },
+}
+
+/// What follows `frame <F>:`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum FrameDecl {
+    /// `<dims>`: a space of that many axes (the checker holds it to 1, 2 or 3).
+    Space { dims: f64, dims_span: Span },
+    /// `unit`, with `in <G>(scale: <n>)` for a unit measured against another of its module.
+    Unit { of: Option<UnitOf> },
+}
+
+/// `in <G>(scale: <n>)`: one of this unit is `scale` of `<base>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnitOf {
+    pub base: String,
+    pub base_span: Span,
+    pub scale: ExprId,
 }
 
 /// What follows `name <Name>`.
@@ -641,7 +678,8 @@ impl Decl {
             | Decl::Name { head, .. }
             | Decl::Builder { head, .. }
             | Decl::File { head, .. }
-            | Decl::Language { head, .. } => head,
+            | Decl::Language { head, .. }
+            | Decl::Frame { head, .. } => head,
         }
     }
 }

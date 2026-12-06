@@ -50,6 +50,17 @@ impl Fmt<'_> {
                 format!("{q}{name}<{}>", parts.join(", "))
             }
             TypeKind::Set(t) => format!("Set<{}>", self.ty(*t)),
+            TypeKind::Tagged {
+                base,
+                frame,
+                qualifier,
+                per_second,
+                ..
+            } => {
+                let q = qualifier.as_ref().map_or(String::new(), |q| format!("{q}."));
+                let rate = if *per_second { "/s" } else { "" };
+                format!("{} @ {q}{frame}{rate}", self.ty(*base))
+            }
             TypeKind::Path(parts) => parts.join("."),
             TypeKind::Tuple(items) => {
                 let parts: Vec<String> = items.iter().map(|t| self.ty(*t)).collect();

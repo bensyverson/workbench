@@ -96,6 +96,7 @@ impl Dump<'_> {
                 vec![("name", s(name)), ("args", self.list(args, |d, x| d.ty(*x)))],
             ),
             TypeKind::Set(elem) => ("SetType", vec![("elem", self.ty(*elem))]),
+            TypeKind::Tagged { base, frame, .. } => ("TaggedType", vec![("base", self.ty(*base)), ("frame", s(frame))]),
             TypeKind::Path(parts) => (
                 "PathType",
                 vec![("path", Value::Array(parts.iter().map(|p| s(p)).collect()))],
@@ -452,6 +453,7 @@ impl Dump<'_> {
                 "BuilderDecl"
             }
             Decl::File { .. } => "FileDecl",
+            Decl::Frame { .. } => "FrameDecl",
             Decl::Language { .. } => "LanguageDecl",
             Decl::Alias { alias_of, .. } => {
                 props.push(("aliasOf", self.ty(*alias_of)));

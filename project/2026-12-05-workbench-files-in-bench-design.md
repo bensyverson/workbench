@@ -229,6 +229,16 @@ Top-level verbs, beside `wb bench …` (which stays for one file or one Program)
 > - **A part need not be placed in the page tree**; S405 is only a placed part with no `text`, or a cell placed twice.
 > - **In a handle path, the name after `<part>.in.<port>.` is the part's own declared name**, never a local or another part's `let`.
 
+> **Decided in the build (session 55, leaf `sm4O4Z`):** bench-check, bench-eval and wb-run's port reading build the handles. Where the build had to choose:
+>
+> - **`.rename` and `.set` are exported step functions of the built-in `workbench` package**, found with no `use`, over builder fields `renames` and `sets` (no tuple fields): `fn rename(w, from: Field, to: Field)` and `fn set<T>(w, at: Field<T>, value: T)`. `Field<T>` assigns to the erased `Field`; a `Value` takes any constant (a rule of the checker's `assignable`, no core function, so no backend changes). Passed over: tuple builder fields `[(Field, Value)]`, which cannot tie a value's type to its field's.
+> - **A handle is a tuple of strings at build time** (`(kind, part, port, name?, field?)`, bench-eval's README): no new `Val` variant, and the composition reads it from the built `Workbench`. Passed over: a typed record per handle (a new core record per kind).
+> - **A tag is kept beside its erased type** (`CheckedFile::tags`, keyed by the type's syntax node), so the type rules never see a frame (`[frame.erased]`) and the composition can read each port's tag.
+> - **The built-in packages are the kit's files** (`include_str!` of `kit/bench/packages/<name>/<name>.bench`); a host's package of that name with other text is A078, and the kit's own folder (identical text) is no finding.
+> - **A bare part, handle or slider picks its union's case by the one single-field case whose type takes it** (`Cell::part`, `Sink::port`, `Sink::real` and `Sink::count`), item by item inside a tuple; two cases that both take it would be left to the ordinary mismatch.
+> - **`<port>[<n>]` of a port per declared name never fails** (the `MapKnown` read of a `step` parameter keyed by a name kind the Program declares), which retires the `?? <fallback>` the survey's `site` fixture needed; the fixture changed with it.
+> - **Frames named by a part** are the frames its package declares and the frames its package's files import (a unit imported from `units`, or a frame of another package).
+
 ## 7. Order
 
 The JS path stays until the gallery's packages are Bench (the native design's section 6), so the Rust check is compared with kit/workbench on the same compositions by the composed record, not by a shadow run of one file in both languages: a JS workbench file and its Bench rewrite are two files. The designed camera and the survey cannot run whole in Bench until Lens Bench, the scene, the site, the rover and the tally are Bench packages (leaf `lens` and the gallery rewrite), so the build's tests use **fixture packages with those packages' port surfaces**: a lens part with the `camera` value output, a scene part with the `lens` value input and the `focusRequest` event output, and a site, rover and tally with the survey's wires. The real compositions replace the fixtures when their packages are ported.

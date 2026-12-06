@@ -142,6 +142,9 @@ impl<'a> Machine<'a> {
                 if let Some(Res::Make(m)) = info.map(|i| &i.res) {
                     return self.make(fr, m);
                 }
+                if matches!(info.map(|i| &i.res), Some(Res::Handle(_) | Res::HandleCase { .. })) {
+                    return self.eval_name(fr, id);
+                }
                 if let Some(r) = self.eval_name_res(fr, id) {
                     return r;
                 }
@@ -209,10 +212,55 @@ impl<'a> Machine<'a> {
             Some(Res::Const(d)) => Ok(self.const_value(*d)),
             Some(Res::Func(d)) => Ok(Val::Func(Rc::new(FuncVal::Fn(*d)))),
             Some(Res::CoreFn(d)) => Ok(Val::Func(Rc::new(FuncVal::Core(*d)))),
+            Some(Res::Handle(h)) => Ok(self.handle_value(h)),
+            Some(Res::HandleCase { case, union, inner }) => {
+                let v = self.eval_res(fr, id, inner)?;
+                Ok(Val::Case(Rc::new(Rec {
+                    decl: *union,
+                    index: *case,
+                    fields: vec![v],
+                })))
+            }
             _ => match self.eval_name_res(fr, id) {
                 Some(r) => r,
                 None => Err(self.internal(fr.fid, span)),
             },
+        }
+    }
+
+    /// A handle as a value (`[wb.handles]`): a tuple `(kind, part, port, name?, field?)`. `kind` is
+    /// `"part"`, `"in"`, `"out"`, `"frame"`, `"in.field"` or `"out.field"`; `part` is the name of the part's
+    /// `let`; `port` is the port's name, the union case's or the frame's (empty for a part); `name` is the
+    /// declared name of a port per declared name; `field` is a field handle's record field.
+    fn handle_value(&self, h: &bench_check::HandleInfo) -> Val {
+        use bench_check::HandleKind as K;
+        let word = match h.kind {
+            K::Part => "part",
+            K::In => "in",
+            K::Out => "out",
+            K::Frame => "frame",
+            K::Field { input: true } => "in.field",
+            K::Field { input: false } => "out.field",
+        };
+        let s = |t: &str| Val::Str(Rc::new(t.to_string()));
+        let opt = |t: &Option<String>| t.as_deref().map_or(Val::None, s);
+        Val::Tuple(Rc::new(vec![
+            s(word),
+            s(&self.decl(h.part).head().name),
+            s(&h.port),
+            opt(&h.name),
+            opt(&h.field),
+        ]))
+    }
+
+    /// The value an expression's resolution `res` gives (what a bare handle or slider written for a
+    /// union's case holds, `[wb.bare-handles]`).
+    fn eval_res(&mut self, fr: &mut Frame<'a>, id: ExprId, res: &Res) -> R {
+        match res {
+            Res::Handle(h) => Ok(self.handle_value(h)),
+            Res::Const(d) => Ok(self.const_value(*d)),
+            Res::Local(l) => Ok(fr.locals[l.0 as usize].clone()),
+            _ => Err(self.internal(fr.fid, fr.span(id))),
         }
     }
 

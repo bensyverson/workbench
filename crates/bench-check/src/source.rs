@@ -318,6 +318,9 @@ impl Loader<'_> {
             (key, path, text)
         } else {
             pkg = Some(u.path.clone());
+            if let Some(builtin) = crate::builtin::text(&u.path) {
+                return self.load_builtin(from, u, builtin);
+            }
             if let Some(paths) = self.provider.package_paths(&u.path) {
                 return self.load_manifest(from, u, &paths);
             }
@@ -382,6 +385,56 @@ impl Loader<'_> {
                 None
             }
         }
+    }
+
+    /// `use "workbench"` and `use "units"`: the kit's own text, before any package a host holds
+    /// (`[wb.kit-package]`). A host's package of that name with other text is refused.
+    fn load_builtin(&mut self, from: FileId, u: &Use, text: &str) -> Option<FileId> {
+        let key = format!("pkg:{}", u.path);
+        if let Some(&id) = self.keys.get(&key) {
+            return Some(id);
+        }
+        let held = self.provider.package(&u.path).or_else(|| {
+            let paths = self.provider.package_paths(&u.path)?;
+            self.provider.package_file(&u.path, paths.first()?)
+        });
+        // A folder the host holds under the kit's name that is itself wrong (a stale manifest hash) is
+        // reported as the host reports any package's findings.
+        // (Not "no such package": the kit's own is built in, so a folder need not exist.)
+        for n in self
+            .provider
+            .package_notes(&u.path)
+            .into_iter()
+            .filter(|n| n.code != codes::USE_UNRESOLVED)
+        {
+            self.diags.push(FileDiagnostic {
+                file: from,
+                diagnostic: wb_base::Diagnostic {
+                    code: n.code,
+                    severity: wb_base::Severity::Error,
+                    message: n.message,
+                    tip: n.tip,
+                    range: u.span,
+                    edits: Vec::new(),
+                    applicability: wb_base::Applicability::Safe,
+                },
+            });
+        }
+        if let Some(h) = held
+            && h.trim_end() != text.trim_end()
+        {
+            self.err(
+                from,
+                codes::BUILTIN_PACKAGE,
+                u.span,
+                format!(
+                    "`{}` is a package of the kit's, built in: a package of that name is refused.",
+                    u.path
+                ),
+                "Rename your package; the kit's `workbench` and `units` are found before any folder.",
+            );
+        }
+        Some(self.add(key, u.path.clone(), text, Some(u.path.clone())))
     }
 
     /// Loads every file a manifest package lists; the first stands for the package in `uses`.

@@ -4,6 +4,6 @@
   "description": "Samples lying on a rectangle of ground, taken by probes.",
   "modules": ["site.bench"],
   "files": {
-    "site.bench": "sha256-x3GzWfeG0Ppz+CwuK/oO4tK65mDmBT39vIR0lRV4I84="
+    "site.bench": "sha256-vqz1DSTY4h/M4jFK1cXScGMRaWS37FcgQdepeTDlEUI="
   }
 }

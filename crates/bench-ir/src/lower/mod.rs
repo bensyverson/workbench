@@ -421,6 +421,8 @@ impl<'a> Lowerer<'a> {
         Ok(match c.types.kind(t).clone() {
             TyKind::Error => return Err(bad("error")),
             TyKind::Never => return Err(bad("never")),
+            // A workbench handle is the checker's and the composition's, never run by a backend.
+            TyKind::Handle(_) => return Err(bad("handle")),
             // A name is its identifier's text at run time (`[name.text]`), in bench-eval too: a name
             // kind and a typed name lower to `string`, and a number range to its base type (the
             // range bounds what a builder, a param or a conversion accepts, not how a value is

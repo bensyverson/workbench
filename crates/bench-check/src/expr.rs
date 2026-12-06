@@ -532,6 +532,14 @@ impl Cx<'_> {
         let mut tys = Vec::new();
         for (i, it) in items.iter().enumerate() {
             let t = self.expr(*it, exps[i]);
+            // A bare part or handle in a place that takes one picks it (`[wb.bare-handles]`).
+            if let Some(x) = exps[i]
+                && !self.assignable(t, x)
+                && let Some(took) = self.coerce_handle(*it, t, x)
+            {
+                tys.push(if took { x } else { ERROR });
+                continue;
+            }
             // A component that fits a typed place keeps that place's type.
             let t = match exps[i] {
                 Some(x) if self.assignable(t, x) && self.sema.types.optional_inner(x).is_some() => x,

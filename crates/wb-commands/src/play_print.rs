@@ -23,6 +23,8 @@ pub(super) fn inputs_line(run: &Run) -> String {
             PortKind::EventIn { cases: Some(cases), .. } => events.extend(cases.iter().cloned()),
             PortKind::EventIn { .. } | PortKind::EventLast { .. } => events.push(p.name.clone()),
             PortKind::Value { .. } => values.push(p.name.clone()),
+            PortKind::EventEach { names, .. } => events.extend(names.iter().map(|n| format!("{}.{n}", p.name))),
+            PortKind::ValueEach { names, .. } => values.extend(names.iter().map(|n| format!("{}.{n}", p.name))),
             _ => {}
         }
     }

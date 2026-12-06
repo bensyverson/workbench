@@ -91,6 +91,38 @@ pub enum DeclInfo {
     Const {
         ty: TyId,
     },
+    /// A frame or a unit (`[frame.decl]`, `[frame.unit]`).
+    Frame(FrameInfo),
+}
+
+/// A `frame` declaration, read: a space of `dims` axes, or (`dims` `None`) a unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FrameInfo {
+    /// The axes of a space (1, 2 or 3); `None` for a unit, which has none of its own.
+    pub dims: Option<u8>,
+    /// `unit in <G>(scale: <n>)`: the unit it is measured in, and `<n>`.
+    pub base: Option<(DeclRef, f64)>,
+}
+
+/// What a tag makes of a number (`[frame.tag]`): converts by the scale's magnitude, by scale and
+/// offset, or by scale alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagKind {
+    Quantity,
+    /// `point1` to `point3`: the axes.
+    Point(u8),
+    /// `vec2` or `vec3`: the axes.
+    Vector(u8),
+}
+
+/// `<T> @ <F>` or `<T> @ <F>/s`, as the checker read it. The type itself is erased
+/// (`[frame.erased]`); a port reads the tag from `CheckedFile::tags`, keyed by the type's node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FrameTag {
+    pub kind: TagKind,
+    /// `/s`: a rate per second.
+    pub rate: bool,
+    pub frame: DeclRef,
 }
 
 /// How a builder field is called in a chain (`[builder.decl]`).
@@ -364,6 +396,47 @@ pub enum Res {
     /// `<Name>(<text>)` of a name kind: the name that text spells, or `none` (`[dataname.from-text]`);
     /// `ty` is `<Name>?`.
     NameFromText,
+    /// A handle: a part (`path` empty), `<part>.in.<port>`, `.out.<port>`, `.frame.<frame>` or a
+    /// port's field (`[wb.handles]`). `ty` is `Part`, `In`, `Out`, `Frame` or `Field<T>`.
+    Handle(Box<HandleInfo>),
+    /// The front of a handle path (`<part>.in`): no value of its own.
+    HandlePrefix,
+    /// A bare handle or slider written where a union takes it: the case that holds it
+    /// (`[wb.bare-handles]`). `ty` is the union; `inner` is what the expression itself resolved to.
+    HandleCase {
+        case: u32,
+        union: DeclRef,
+        inner: Box<Res>,
+    },
+}
+
+/// What a handle is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandleKind {
+    /// The part itself.
+    Part,
+    /// `<part>.in.<port>`, `.in.<case>` or `.in.<port>.<name>`.
+    In,
+    /// `<part>.out.<port>`.
+    Out,
+    /// `<part>.frame.<frame>`: `port` holds the frame's name.
+    Frame,
+    /// `<part>.in.<port>.<field>` (`input`) or `<part>.out.<port>.<field>`.
+    Field { input: bool },
+}
+
+/// A handle, resolved: the part (a top-level `let`), what it names in the part's language and, for a
+/// port per declared name, the declared name. `port` is the port's name, the union case's, or the
+/// frame's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HandleInfo {
+    pub part: DeclRef,
+    pub kind: HandleKind,
+    pub port: String,
+    /// The declared name of a port per declared name (`<part>.in.<port>.<name>`).
+    pub name: Option<String>,
+    /// The record field of a field handle.
+    pub field: Option<String>,
 }
 
 /// Where a builder step puts its item: see `Res::Step`.
@@ -446,9 +519,16 @@ pub struct CheckedFile {
     /// Expressions typed `T?` that are used as a `T`: a name, a field path or a map read the
     /// flow pass must prove narrowed at that point (`[absent.narrowing]`).
     pub narrow_uses: Vec<ExprId>,
+    /// Each tagged type written in the file (`<T> @ <F>`), by the type's syntax node: the tag its
+    /// erased type lost (`[frame.erased]`, `[frame.ports]`).
+    pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,
 }
 
 impl CheckedFile {
+    /// The tag of a tagged type's node, when the node is one.
+    pub fn tag(&self, t: bench_syntax::ast::TypeId) -> Option<FrameTag> {
+        self.tags.iter().find(|(n, _)| *n == t).map(|(_, g)| *g)
+    }
     pub fn expr(&self, id: ExprId) -> Option<&ExprInfo> {
         self.exprs.get(id.index()).and_then(|e| e.as_ref())
     }

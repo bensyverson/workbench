@@ -223,6 +223,19 @@ impl<'a> Run<'a> {
                 Ok((target, value)) if input.kind == InputKind::Event => {
                     self.queues[target].push_back((input.t, value));
                 }
+                Ok((target, value)) if matches!(self.cur.lang.ports[target].kind, PortKind::ValueEach { .. }) => {
+                    // One declared name's entry, merged into the port's map.
+                    if let bench_rt::Val::Tuple(pair) = &value
+                        && let [name, v] = pair.as_slice()
+                    {
+                        let mut map = match &self.values[target] {
+                            Some(bench_rt::Val::Map(m)) => m.clone(),
+                            _ => std::rc::Rc::new(wb_base::OrderedMap::new()),
+                        };
+                        std::rc::Rc::make_mut(&mut map).insert(bench_rt::Key(name.clone()), v.clone());
+                        self.values[target] = Some(bench_rt::Val::Map(map));
+                    }
+                }
                 Ok((target, value)) => self.values[target] = Some(value),
                 Err(e) => self.note(e.code, t, format!("an input is dropped: {}", e.message), None),
             },

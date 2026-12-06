@@ -3,20 +3,21 @@ bench 1
 // The `grotesk` package of the stage 4 dogfood: a typeface drawn from a few parameters. Its port surface
 // is the gallery's (examples/gallery/grotesk-page/grotesk); its hooks are a stand-in that widens each
 // character by a rule of thumb, not outlines.
-//
-// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
-// check yet", so the ports below are untagged):
-//   em     1-D, font design units: thousandths of the type size. Every width and height in `Metrics`.
-//   word   2-D, font units across the typed text (no port uses it)
+
+/// Font design units, thousandths of the type size, along a baseline: a width or a height.
+frame em: 1
+
+/// Font units across the typed text: x along the baseline, y up from it.
+frame word: 2
 
 /// The face's metrics table, in frame em: `advance[i]` is the width of the character with code 32 + i,
 /// tracking included; `fallback` is the width of any other character; `line` is baseline to baseline;
 /// `ascent` is the line's top to the baseline.
 export record Metrics {
-  advance: [f64 max 95],
-  line: f64,
-  ascent: f64,
-  fallback: f64,
+  advance: [f64 @ em max 95],
+  line: f64 @ em,
+  ascent: f64 @ em,
+  fallback: f64 @ em,
   family: String,
 }
 

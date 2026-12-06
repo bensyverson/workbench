@@ -4,6 +4,6 @@
   "description": "A rover driven over a field.",
   "modules": ["rover.bench"],
   "files": {
-    "rover.bench": "sha256-GKj+hDXtdVSv3BD4XnxzdMxeQ0800KpD6EWlgjWvSCs="
+    "rover.bench": "sha256-8nUcbZSFcrE14ecYFiCQ8sPAhHMcKjGaemR5sEWAl7k="
   }
 }

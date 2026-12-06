@@ -8,7 +8,7 @@ Bench is the kit's own small language for computation: values only, no reference
 
 [`WORKBENCH.md`](WORKBENCH.md) is the spec for workbench files (stage 4: parts and typed handles, wires as data, params, the clock and the instant at 0, frames and edges, the page tree before stage 3, and what each of kit/workbench's codes becomes). Its ids are `[wb.*]`, unique across all three files; the port per declared name and frames are MODULES.md's (`[port.each*]`, `[frame.*]`), pending in bench-check's coverage test until the stage 4 leaves build them.
 
-[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains, with stand-in handle types until bench-check makes the real ones) and `units` (common units against SI bases, held as data until frames parse). `wb bench check --deny-warnings kit/bench/packages/check.bench` checks both; after editing one, `wb package hash kit/bench/packages/<package>` refills its manifest.
+[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains; its handle types `Part`, `In`, `Out`, `Frame`, `Field<T>` and `Value` are the checker's own) and `units` (common units against SI bases, as `frame` declarations). Both are built into bench-check (`use "workbench"` and `use "units"` need no folder): these files are their text. `wb bench check --deny-warnings kit/bench/packages/check.bench` checks both; after editing one, `wb package hash kit/bench/packages/<package>` refills its manifest.
 
 | Crate | Does |
 |---|---|

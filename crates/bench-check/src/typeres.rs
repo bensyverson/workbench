@@ -63,6 +63,24 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             resolve_type(src, sema, file, tparams, *inner);
             ERROR
         }
+        TypeKind::Tagged {
+            base,
+            frame,
+            qualifier,
+            frame_span,
+            per_second,
+        } => crate::frames::resolve_tagged(
+            src,
+            sema,
+            file,
+            tparams,
+            t,
+            *base,
+            frame,
+            qualifier.as_deref(),
+            *frame_span,
+            *per_second,
+        ),
         TypeKind::Generic { name, qualifier, args } => {
             resolve_generic(src, sema, file, tparams, name, qualifier.as_deref(), args, span)
         }
@@ -351,17 +369,36 @@ fn resolve_named(
             );
             ERROR
         }
+        Lookup::None if handle_type(sema, name).is_some() => handle_type(sema, name).unwrap_or(ERROR),
         Lookup::None => {
             sema.err(
                 file,
                 codes::UNKNOWN_TYPE,
                 span,
                 format!("There is no type `{name}`."),
-                "Declare it with `record`, `enum`, `union` or `type`, or import it.",
+                if matches!(name, "point1" | "point2" | "point3") {
+                    "A point is written only with its frame: `point2 @ <F>` (`[frame.tag]`)."
+                } else {
+                    "Declare it with `record`, `enum`, `union` or `type`, or import it."
+                },
             );
             ERROR
         }
     }
+}
+
+/// The kit's handle types (`[wb.handles]`), written by name where no declaration of yours takes it.
+pub(crate) fn handle_type(sema: &mut Sema, name: &str) -> Option<TyId> {
+    let h = match name {
+        "Part" => Handle::Part,
+        "In" => Handle::In,
+        "Out" => Handle::Out,
+        "Frame" => Handle::Frame,
+        "Value" => Handle::Value,
+        "Field" => Handle::Field(None),
+        _ => return None,
+    };
+    Some(sema.types.intern(TyKind::Handle(h)))
 }
 
 /// The type a declaration names, when it is a type.
@@ -556,6 +593,23 @@ fn resolve_generic(
 ) -> TyId {
     if name == "Param" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
         return resolve_param_type(src, sema, file, tparams, args, span);
+    }
+    if name == "Field" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
+        let [x] = args else {
+            sema.err(
+                file,
+                codes::UNKNOWN_TYPE,
+                span,
+                "`Field<...>` takes one type.".to_string(),
+                "Write `Field<f64>`: the field's own type.",
+            );
+            return ERROR;
+        };
+        let t = resolve_type(src, sema, file, tparams, *x);
+        if t == ERROR {
+            return ERROR;
+        }
+        return sema.types.intern(TyKind::Handle(Handle::Field(Some(t))));
     }
     let Some(d) = typed_kind(src, file, name, qualifier) else {
         let plain = qualifier.is_none()

@@ -26,6 +26,18 @@ pub enum PortKind {
     /// `<port>: <T>` or `<port>: <T> = <default>` (`[port.value]`): read now. The default is
     /// evaluated at each step that has no value for the input, so it reads params live.
     Value { default: Option<ValueDefault> },
+    /// `<port>: [<Name>: <T>]` or `[<Name>: <T>?]` (`[port.each]`): one value input for each name
+    /// the Program declares, in declaration order. A log entry addresses one as `<port>.<name>`; with
+    /// `optional` an unwired name reads `none`, else every name needs a value (`[port.each-required]`).
+    ValueEach { names: Vec<String>, optional: bool },
+    /// `<port>: [<Name>: [<Rec> max <n>]]` or `last <n>` (`[port.each-events]`): one event input for
+    /// each declared name, each with its own limit (`last` keeps the latest `limit`, else `limit` is a
+    /// most per step); a record waits queued, paired with its name.
+    EventEach {
+        names: Vec<String>,
+        limit: usize,
+        last: bool,
+    },
     /// `t: Time` (`[port.time]`).
     Time,
     /// `rng: inout Rng` (`[port.rng]`).
@@ -91,7 +103,7 @@ pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<La
     let init = hook("init");
     let state_ty = init.as_ref().map(|h| h.sig.ret);
     let ports = match &step {
-        Some(h) => step_ports(ck, program, &info, h),
+        Some(h) => step_ports(ck, program, name, &info, h),
         None => Vec::new(),
     };
     let outputs = state_ty.map(|t| outputs_of(ck, t)).unwrap_or_default();
@@ -128,7 +140,33 @@ pub fn program_decl(ck: &Checked, name: &str) -> Option<DeclRef> {
     None
 }
 
-fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &HookInfo) -> Vec<Port> {
+/// The names of `kind` the Program `name` declares, in the order its builder value holds them
+/// (`[port.each-read]`: a loop over the port gives every declared name in declaration order).
+fn declared_names(ck: &Checked, program: &Program, name: &str, info: &LanguageInfo, kind: DeclRef) -> Vec<String> {
+    let (Some(Val::Record(r)), Some(sigs)) = (program.program_value(name), ck.builders.get(&info.root)) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (sig, field) in sigs.iter().zip(&r.fields) {
+        if sig.kind.map(|k| ck.types.kind(k)) != Some(&TyKind::NameKind(kind)) {
+            continue;
+        }
+        match field {
+            Val::List(xs) => out.extend(xs.iter().filter_map(|x| match x {
+                Val::Str(s) => Some(s.to_string()),
+                _ => None,
+            })),
+            Val::Map(m) => out.extend(m.keys().filter_map(|k| match &k.0 {
+                Val::Str(s) => Some(s.to_string()),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn step_ports(ck: &Checked, program: &mut Program, name: &str, info: &LanguageInfo, h: &HookInfo) -> Vec<Port> {
     let file = ck.file(info.decl.file);
     let ast = &file.parsed.ast;
     let Some(Decl::Language { hooks, .. }) = file.parsed.file.decls.get(info.decl.index as usize) else {
@@ -184,6 +222,45 @@ fn step_ports(ck: &Checked, program: &mut Program, info: &LanguageInfo, h: &Hook
                 }
             };
             (kind, *elem)
+        } else if let TyKind::Map(k, v) = ck.types.kind(ps.ty)
+            && let TyKind::NameKind(kd) = ck.types.kind(*k)
+            && !matches!(
+                ck.file(kd.file).parsed.file.decls.get(kd.index as usize),
+                Some(Decl::Name { kind: nk, .. }) if nk.from.is_some()
+            )
+        {
+            // `[port.each]`: one input for each name of the kind the Program declares.
+            let names = declared_names(ck, program, name, info, *kd);
+            let inner = ck.types.optional_inner(*v).unwrap_or(*v);
+            match (ck.types.kind(inner), &ast[p.param_type].kind) {
+                (TyKind::List { elem, .. }, TypeKind::Map { value, .. })
+                    if matches!(ck.types.kind(*elem), TyKind::Record(_) | TyKind::Union(_)) =>
+                {
+                    let (max, last) = match &ast[*value].kind {
+                        TypeKind::List { max, last, .. } => (*max, *last),
+                        _ => (None, None),
+                    };
+                    let bound = last
+                        .or(max)
+                        .and_then(|e| limit_of(ck, program, info.decl.file, e))
+                        .unwrap_or(0);
+                    (
+                        PortKind::EventEach {
+                            names,
+                            limit: bound,
+                            last: last.is_some(),
+                        },
+                        *elem,
+                    )
+                }
+                _ => (
+                    PortKind::ValueEach {
+                        names,
+                        optional: inner != *v,
+                    },
+                    inner,
+                ),
+            }
         } else {
             let default = ps.default.map(|expr| ValueDefault { decl: info.decl, expr });
             (PortKind::Value { default }, ps.ty)

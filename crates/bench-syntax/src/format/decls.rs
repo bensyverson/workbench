@@ -136,6 +136,15 @@ impl Fmt<'_> {
                     text("}"),
                 ])
             }
+            Decl::Frame { kind, .. } => match kind {
+                FrameDecl::Space { dims, .. } => text(format!("{public}frame {}: {}", head.name, dims)),
+                FrameDecl::Unit { of: None } => text(format!("{public}frame {}: unit", head.name)),
+                FrameDecl::Unit { of: Some(u) } => concat(vec![
+                    text(format!("{public}frame {}: unit in {}(scale: ", head.name, u.base)),
+                    self.expr(u.scale),
+                    text(")"),
+                ]),
+            },
             Decl::Alias { alias_of, .. } => text(format!("{public}type {} = {}", head.name, self.ty(*alias_of))),
             Decl::Const { decl_type, value, .. } => {
                 let mut s = format!("{public}let {}", head.name);

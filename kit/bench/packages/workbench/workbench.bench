@@ -1,9 +1,10 @@
 bench 1
 // The kit's `workbench` package: the builder a workbench file chains (kit/bench/WORKBENCH.md).
-// `use "workbench" { Workbench }` resolves to this package before any `packages/` folder.
+// `use "workbench" { Workbench }` is built in ([wb.kit-package]).
+// The handle types `Part`, `In`, `Out`, `Frame` and `Field<T>` are the kit's own, like `Site` and
+// `Param<T>`: opaque, made only by the checker from a Program value ([wb.handles]).
 // The composition check is the kit's own, in Rust (crates/wb-workbench), registered as this
 // language's `check` ([wb.check]); nothing here runs a part.
-use "handles.bench" { Part, In, Out, Frame, Field, Value }
 
 /// What an Event wire drops when its consumer cannot take every record in one step ([wb.wire-options]).
 export enum Overflow { keepLast, keepFirst }
@@ -33,6 +34,19 @@ export record Edge {
   offset: [f64 max 3] = [0.0],
 }
 
+/// One field of a wire's record renamed ([wb.rename]): a field of the producer's output and one of
+/// the consumer's input.
+export record Rename {
+  from: Field,
+  to: Field,
+}
+
+/// One field of a wire's record given a constant ([wb.set]).
+export record FieldSet {
+  at: Field,
+  value: Value,
+}
+
 /// What steps the composed run ([wb.clock]).
 export enum Pace { display, none }
 
@@ -55,11 +69,23 @@ export union Cell {
 export builder Workbench {
   part: [Part min 1],
   wire: [Wire],
-  rename: [(Field, Field)],
-  set: [(Field, Value)],
+  renames: [Rename],
+  sets: [FieldSet],
   edge: [Edge],
   clock: Pace = .display,
   show: Cell,
+}
+
+/// `.rename(<from field>, <to field>)` ([wb.rename]). The two fields' types are the wire's to
+/// compare ([wb.wire-fit]), so `Field` here is any field.
+export fn rename(w: Workbench, from: Field, to: Field) -> Workbench {
+  return w.with(renames: w.renames + [Rename(from: from, to: to)])
+}
+
+/// `.set(<to field>, <value>)` ([wb.set]): `<value>` is the field's own type, checked where it is
+/// written.
+export fn set<T>(w: Workbench, at: Field<T>, value: T) -> Workbench {
+  return w.with(sets: w.sets + [FieldSet(at: at, value: value)])
 }
 
 // The check hook is native: the kit adds it, and no package may ([wb.check]).

@@ -30,6 +30,42 @@ impl Parser<'_> {
             let (t, reached) = p.measure(|p| p.parse_type_atom());
             let mut t = t?;
             let mut height = reached;
+            if p.is_p("@") && !p.tok().nl {
+                // `<T> @ <F>` and `<T> @ <F>/s` (`[frame.tag]`).
+                p.next();
+                let f = p.expect_ident("a frame after `@`, as `f64 @ <F>`")?;
+                let (mut frame, frame_span) = (f.text.to_string(), Span::new(f.start, f.end));
+                let mut qualifier = None;
+                while p.is_p(".") && p.peek(1).kind == Kind::Ident {
+                    p.next();
+                    qualifier = Some(match qualifier {
+                        None => frame.clone(),
+                        Some(q) => format!("{q}.{frame}"),
+                    });
+                    frame = p.next().text.to_string();
+                }
+                let mut per_second = false;
+                if p.is_p("/") {
+                    p.next();
+                    let s = p.tok().clone();
+                    if s.kind != Kind::Ident || s.text != "s" {
+                        return p.unexpected("`s` after `/`: a rate is per second, `<T> @ <F>/s`", None);
+                    }
+                    p.next();
+                    per_second = true;
+                }
+                height = p.link(height, 0, start)?;
+                t = p.ty(
+                    start,
+                    TypeKind::Tagged {
+                        base: t,
+                        frame,
+                        qualifier,
+                        frame_span,
+                        per_second,
+                    },
+                );
+            }
             if p.is_kw("in") && !p.tok().nl && p.is_range_base(t) {
                 p.next();
                 let lo = p.parse_range_bound()?;

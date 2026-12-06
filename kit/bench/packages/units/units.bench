@@ -1,47 +1,53 @@
 bench 1
 // The kit's `units` package: common units, each defined against an SI base, so the edge between
 // two of them is derived and a workbench file writes no `.edge` for it (WORKBENCH.md, [wb.units]).
+// `use "units" { <unit> }` is built in (`[wb.kit-package]`); a package that imports a unit may not
+// declare a frame of the same name (`[frame.decl]`).
 //
-// HELD AS DATA until bench-check parses frames (MODULES.md, "Frames"). Each `export let <u>` below
-// becomes one declaration of the same name and numbers:
+// A unit has no origin, so it tags a quantity, a vector or a rate of any dims, never a point
+// (`[frame.tag]`). A value of 1 in a unit is `scale` of the unit it is measured in.
 //
-//   export frame <base>: unit                         // a `Base` case below
-//   export frame <u>: unit in <base>(scale: <n>)      // a value of 1 in <u> is <n> in <base>
-//
-// A unit has no origin, so it tags a quantity, a vector or a rate of any dims, never a point.
-// Nothing reads this table yet: it fixes the names and the numbers the frames will carry.
-
-/// The SI base a unit is measured against.
-export enum Base { m, s, kg, rad }
-
-/// One unit: a value of 1 in it is `scale` in its base.
-export record Unit { base: Base, scale: f64 }
-
 // The inch is exactly 0.0254 m; a CSS pixel is 1/96 in and a point 1/72 in (CSS Values 4). A
 // screen's own device pixels are a package's frame, not this unit.
-let INCH: f64 = 0.0254
 
-// Length.
-export let m: Unit = Unit(base: .m, scale: 1.0)
-export let km: Unit = Unit(base: .m, scale: 1000.0)
-export let cm: Unit = Unit(base: .m, scale: 0.01)
-export let mm: Unit = Unit(base: .m, scale: 0.001)
-export let um: Unit = Unit(base: .m, scale: 0.000001)
-export let inch: Unit = Unit(base: .m, scale: INCH)
-export let px: Unit = Unit(base: .m, scale: INCH / 96.0)
-export let pt: Unit = Unit(base: .m, scale: INCH / 72.0)
+// Length, against the meter.
+/// Meters, the SI base of length.
+export frame m: unit
+/// Kilometers.
+export frame km: unit in m(scale: 1000.0)
+/// Centimeters.
+export frame cm: unit in m(scale: 0.01)
+/// Millimeters.
+export frame mm: unit in m(scale: 0.001)
+/// Micrometers.
+export frame um: unit in m(scale: 0.000001)
+/// Inches, exactly 0.0254 m.
+export frame inch: unit in m(scale: 0.0254)
+/// CSS pixels, 1/96 of an inch.
+export frame px: unit in inch(scale: 0.010416666666666666)
+/// Points, 1/72 of an inch.
+export frame pt: unit in inch(scale: 0.013888888888888888)
 
-// Time.
-export let s: Unit = Unit(base: .s, scale: 1.0)
-export let ms: Unit = Unit(base: .s, scale: 0.001)
-export let us: Unit = Unit(base: .s, scale: 0.000001)
-export let minute: Unit = Unit(base: .s, scale: 60.0)
-export let hour: Unit = Unit(base: .s, scale: 3600.0)
+// Time, against the second.
+/// Seconds, the SI base of time.
+export frame s: unit
+/// Milliseconds.
+export frame ms: unit in s(scale: 0.001)
+/// Microseconds.
+export frame us: unit in s(scale: 0.000001)
+/// Minutes.
+export frame minute: unit in s(scale: 60.0)
+/// Hours.
+export frame hour: unit in s(scale: 3600.0)
 
-// Mass.
-export let kg: Unit = Unit(base: .kg, scale: 1.0)
-export let g: Unit = Unit(base: .kg, scale: 0.001)
+// Mass, against the kilogram.
+/// Kilograms, the SI base of mass.
+export frame kg: unit
+/// Grams.
+export frame g: unit in kg(scale: 0.001)
 
-// Angle.
-export let rad: Unit = Unit(base: .rad, scale: 1.0)
-export let deg: Unit = Unit(base: .rad, scale: pi / 180.0)
+// Angle, against the radian.
+/// Radians, the base of angle.
+export frame rad: unit
+/// Degrees, pi/180 of a radian.
+export frame deg: unit in rad(scale: 0.017453292519943295)

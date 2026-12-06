@@ -133,6 +133,14 @@ pub(crate) fn check_ports(
                 case_limits(src, sema, file, p, node, &item);
                 Port::EventIn
             }
+        } else if let TyKind::Map(k, v) = sema.types.kind(ps.ty).clone()
+            && matches!(sema.types.kind(k), TyKind::NameKind(_))
+        {
+            // `[port.each]`: a port per declared name.
+            match each_port(src, sema, file, p, node, k, v) {
+                Some(port) => port,
+                None => continue,
+            }
         } else {
             Port::Value
         };
@@ -235,6 +243,116 @@ pub(crate) fn check_ports(
         }
         seen.push(n);
     }
+}
+
+/// `<port>: [<Name>: <T>]`, `[<Name>: <T>?]` and `[<Name>: [<Rec> max <n>]]` (`[port.each]`,
+/// `[port.each-events]`): one input for each name of a kind the Program declares. `None` when the
+/// parameter is refused.
+fn each_port(src: &Sources, sema: &mut Sema, file: FileId, p: &Param, node: &Type, k: TyId, v: TyId) -> Option<Port> {
+    let bad = |sema: &mut Sema, span: Span, msg: String, tip: &str| sema.err(file, codes::PORT, span, msg, tip);
+    let TyKind::NameKind(kd) = sema.types.kind(k).clone() else {
+        return None;
+    };
+    // `[port.each-kind]`: a kind the Program declares, not one read from a data file.
+    if matches!(decl_of(src, kd), Decl::Name { kind, .. } if kind.from.is_some()) {
+        bad(
+            sema,
+            node.span,
+            format!(
+                "`{}` is a port per name of a kind read from a data file: the names are the Program's.",
+                p.name
+            ),
+            "Use a kind the Program declares, `name <Name>` and `[new <Name>]` (`[port.each-kind]`).",
+        );
+        return None;
+    }
+    if p.inout {
+        bad(
+            sema,
+            p.span,
+            format!(
+                "`{}` is `inout`: an output per declared name is not in this stage.",
+                p.name
+            ),
+            "Send records on one event output, or a value on one `out` field (`[port.each-family]`, `[later.list]`).",
+        );
+        return None;
+    }
+    if p.default.is_some() {
+        bad(
+            sema,
+            p.span,
+            format!("The input `{}` per declared name has no default.", p.name),
+            "Write `<Name>: <T>?` and the fallback in `step`, `<port>[<n>] ?? <fallback>` (`[port.each-required]`).",
+        );
+        return None;
+    }
+    let inner = sema.types.optional_inner(v).unwrap_or(v);
+    let item = match sema.types.kind(inner).clone() {
+        TyKind::List { elem, .. } if matches!(sema.types.kind(elem), TyKind::Record(_) | TyKind::Union(_)) => {
+            Some(sema.types.kind(elem).clone())
+        }
+        _ => None,
+    };
+    let Some(item) = item else {
+        if crate::typeres::holds_function(src, sema, v) {
+            bad(
+                sema,
+                p.span,
+                format!("The port `{}` holds a function: a port's type may not.", p.name),
+                "Pass an id or an enum, not a function.",
+            );
+            return None;
+        }
+        refuse_case_limits(sema, file, node, "a value input");
+        return Some(Port::Value);
+    };
+    // `[port.each-events]`: each name's events have their own `max`, or `last`.
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let TypeKind::Map { value, .. } = &node.kind else {
+        return None;
+    };
+    let value_node = &ast[*value];
+    let list_node = match &value_node.kind {
+        TypeKind::Optional(_) => {
+            bad(
+                sema,
+                value_node.span,
+                format!(
+                    "`{}`: an event input per name is never optional: it is empty when nothing was sent.",
+                    p.name
+                ),
+                "Write `[<Name>: [<Rec> max <n>]]`.",
+            );
+            return None;
+        }
+        _ => value_node,
+    };
+    let TypeKind::List { max, last, .. } = &list_node.kind else {
+        return None;
+    };
+    if max.is_some() == last.is_some() {
+        bad(
+            sema,
+            list_node.span,
+            format!(
+                "The event input `{}` takes `max <n>` or `last <n>`, one of them.",
+                p.name
+            ),
+            "Write `[<Name>: [<Rec> max <n>]]` (none lost) or `[<Name>: [<Rec> last <n>]]` (the latest).",
+        );
+        return None;
+    }
+    if last.is_some() && matches!(item, TyKind::Union(_)) {
+        bad(
+            sema,
+            list_node.span,
+            format!("`{}` is a union list: it keeps every event, `max <n>`.", p.name),
+            "A union port is written `[<Union> max <n>]`.",
+        );
+        return None;
+    }
+    Some(Port::EventIn)
 }
 
 /// A union port is one input per case, named by the case (`[port.union]`): the case names are

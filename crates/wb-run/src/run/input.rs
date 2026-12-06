@@ -11,7 +11,30 @@ use std::rc::Rc;
 use wb_base::Value;
 
 impl<'a> Run<'a> {
+    /// `<port>.<name>`: the port per declared name it addresses and the name.
+    fn each_address<'n>(&self, input: &'n Input, event: bool) -> Option<(usize, &'n str)> {
+        let (port, name) = input.name.split_once('.')?;
+        let i = self.cur.lang.ports.iter().position(|p| {
+            p.name == port
+                && match &p.kind {
+                    PortKind::EventEach { names, .. } => event && names.iter().any(|n| n == name),
+                    PortKind::ValueEach { names, .. } => !event && names.iter().any(|n| n == name),
+                    _ => false,
+                }
+        })?;
+        Some((i, name))
+    }
+
     pub(super) fn event_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
+        // A port per declared name: the record waits paired with its name.
+        if let Some((i, name)) = self.each_address(input, true) {
+            let v = self
+                .cur
+                .program
+                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
+                .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
+            return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
+        }
         let by_port = self.cur.lang.ports.iter().position(|p| p.name == input.name);
         let (i, j) = match by_port {
             Some(i)
@@ -56,6 +79,15 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn value_input(&self, input: &Input) -> Result<(usize, Val), RunError> {
+        // A port per declared name: the entry of one name, merged into the port's map where it is applied.
+        if let Some((i, name)) = self.each_address(input, false) {
+            let v = self
+                .cur
+                .program
+                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
+                .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
+            return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
+        }
         let i = self
             .cur
             .lang
@@ -109,8 +141,11 @@ impl<'a> Run<'a> {
                 .lang
                 .ports
                 .iter()
-                .filter(|p| matches!(p.kind, PortKind::Value { .. }))
-                .map(|p| p.name.clone())
+                .flat_map(|p| match &p.kind {
+                    PortKind::Value { .. } => vec![p.name.clone()],
+                    PortKind::ValueEach { names, .. } => names.iter().map(|n| format!("{}.{n}", p.name)).collect(),
+                    _ => Vec::new(),
+                })
                 .collect(),
             InputKind::Event => self
                 .cur
@@ -118,6 +153,7 @@ impl<'a> Run<'a> {
                 .ports
                 .iter()
                 .flat_map(|p| match &p.kind {
+                    PortKind::EventEach { names, .. } => names.iter().map(|n| format!("{}.{n}", p.name)).collect(),
                     PortKind::EventIn { cases: Some(cs), .. } => cs.clone(),
                     PortKind::EventIn { .. } | PortKind::EventLast { .. } => vec![p.name.clone()],
                     _ => Vec::new(),

@@ -130,6 +130,27 @@ pub enum TyKind {
         lo: u64,
         hi: u64,
     },
+    /// The kit's workbench handle types (`[wb.handles]`): opaque, made only by the checker from a
+    /// Program value, never constructed, compared or printed.
+    Handle(Handle),
+}
+
+/// Which handle a `TyKind::Handle` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Handle {
+    /// A Program value in a place that takes a part (`.part(<part>)`).
+    Part,
+    /// `<part>.in.<port>`: an input of a part.
+    In,
+    /// `<part>.out.<port>`: an output of a part.
+    Out,
+    /// `<part>.frame.<frame>`: a frame or unit of a part.
+    Frame,
+    /// A field of a port's record: `Field<T>` carries the field's type, `Field` alone any field.
+    Field(Option<TyId>),
+    /// A constant of any type, erased (what `.set` stores); made only by giving a value to a place
+    /// of this type.
+    Value,
 }
 
 pub const ERROR: TyId = TyId(0);
@@ -318,6 +339,7 @@ impl Types {
         match self.kind(t) {
             TyKind::Param(_) => which(t),
             TyKind::TypedName(_, x) => self.any_param(*x, which),
+            TyKind::Handle(Handle::Field(Some(x))) => self.any_param(*x, which),
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
             TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
@@ -438,6 +460,15 @@ impl Types {
                 self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())
             ),
             TyKind::Entry(_) => "T".into(),
+            TyKind::Handle(h) => match h {
+                Handle::Part => "Part".into(),
+                Handle::In => "In".into(),
+                Handle::Out => "Out".into(),
+                Handle::Frame => "Frame".into(),
+                Handle::Value => "Value".into(),
+                Handle::Field(None) => "Field".into(),
+                Handle::Field(Some(x)) => format!("Field<{}>", self.show(*x)),
+            },
             TyKind::Range { base, lo, hi } => {
                 let whole = self.is_int(*base);
                 let n = |bits: u64| {

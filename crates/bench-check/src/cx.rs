@@ -58,8 +58,12 @@ pub(crate) struct Cx<'a> {
     /// `let` of a builder that is no language's root (`[settle.name-where]`).
     pub names_refused: bool,
     /// Where `pub ` would make the outermost chain a Program: it is a top-level `let` of a
-    /// language's root builder without `pub`. Taken by the first refused name's fix-it.
+    /// language's root builder without `pub`, in a file that is no workbench file. Taken by the first
+    /// refused name's fix-it.
     pub names_need_pub: Option<usize>,
+    /// The chain being checked is the kit's `Workbench`: a handle may be read in its steps
+    /// (`[wb.handle-use]`).
+    pub in_wb_chain: bool,
     /// A call inside the Program's chain was refused before its arguments could declare names, so a name
     /// no one declared may be one of them: it is not reported (`finish_names`).
     pub names_poisoned: bool,
@@ -115,6 +119,7 @@ impl<'a> Cx<'a> {
             chain_depth: 0,
             names_refused: false,
             names_need_pub: None,
+            in_wb_chain: false,
             names_poisoned: false,
             declared: Vec::new(),
             union_names: Vec::new(),
@@ -283,6 +288,9 @@ impl<'a> Cx<'a> {
             return true;
         }
         match (ty.kind(from), ty.kind(to)) {
+            // A field handle of a known type is a field handle (`[wb.handles]`); a `Value` is any value.
+            (TyKind::Handle(Handle::Field(Some(_))), TyKind::Handle(Handle::Field(None))) => true,
+            (_, TyKind::Handle(Handle::Value)) => !matches!(ty.kind(from), TyKind::Unit),
             // A typed name is a name of its kind (`[typed.is-a-name]`); not the other way.
             (TyKind::TypedName(a, _), TyKind::NameKind(b)) => a == b,
             // A ranged place takes only its own range here; `coerce` checks what else fits it.
@@ -369,6 +377,9 @@ impl<'a> Cx<'a> {
     pub fn coerce(&mut self, e: ExprId, from: TyId, to: TyId) -> bool {
         if self.assignable(from, to) {
             return true;
+        }
+        if let Some(ok) = self.coerce_handle(e, from, to) {
+            return ok;
         }
         let place = self.sema.types.optional_inner(to).unwrap_or(to);
         if self.sema.types.range_of(place).is_some() && self.sema.types.optional_inner(from).is_none() {

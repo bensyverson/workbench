@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod advice;
+mod builtin;
 mod call;
 mod chain;
 pub mod checked;
@@ -14,6 +15,8 @@ mod expr;
 mod fix;
 mod flow;
 mod format;
+mod frames;
+mod handles;
 mod infer;
 mod member;
 mod modbuilder;
@@ -112,6 +115,8 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
             modports::check_case_limit_places(&src, &mut sema, f);
         }
     }
+    frames::check_tag_places(&src, &mut sema);
+    handles::check_every_part(&src, &mut sema);
     modcheck::check_build_only(&src, &mut sema);
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
@@ -186,6 +191,7 @@ fn assemble(
             patterns: t.patterns,
             stmts: t.stmts,
             narrow_uses: t.narrow_uses,
+            tags: t.tags,
         })
         .collect();
     Checked {

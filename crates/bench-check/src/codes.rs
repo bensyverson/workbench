@@ -78,6 +78,19 @@ pub const KIT_OPAQUE: &str = "A073";
 pub const PARTIAL_BUILDER: &str = "A074";
 pub const FILE_DATA: &str = "A075";
 pub const DATA_NAME: &str = "A076";
+pub const FRAME: &str = "A077";
+pub const BUILTIN_PACKAGE: &str = "A078";
+pub const WB_FILE: &str = "A079";
+/// A handle member the part lacks, or a handle of a Program that is no part (`[wb.handle-miss]`).
+pub const HANDLE_MISS: &str = "B003";
+/// A wrong type where a part goes (`[wb.part]`).
+pub const HANDLE_TYPE: &str = "B004";
+/// A Program `let` no workbench parts (`[wb.every-part]`).
+pub const PART_UNUSED: &str = "B020";
+/// A part that is a workbench (`[wb.part]`).
+pub const PART_IS_WORKBENCH: &str = "S102";
+/// A handle read as a value outside the workbench's steps (`[wb.handle-use]`).
+pub const HANDLE_USE: &str = "S301";
 
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
@@ -289,6 +302,35 @@ pub const CODES: &[Code] = &[
     error(
         DATA_NAME,
         "A string a `name ... from` path reaches that is no identifier, is a reserved word or appears twice",
+    ),
+    error(
+        FRAME,
+        "A frame, a unit or a tag that does not fit MODULES.md: a bad number of axes, a tag on the wrong type, a unit tagging a point, a tag where no port carries it, a frame named like an imported unit",
+    ),
+    error(
+        BUILTIN_PACKAGE,
+        "A package a host holds under the name of a built-in kit package (`workbench`, `units`) and with other text: the kit's own is used",
+    ),
+    error(
+        WB_FILE,
+        "A declaration a workbench file may not hold: `language`, `builder`, `name`, `frame`, `file` or `export`, since a workbench file is no package",
+    ),
+    error(
+        HANDLE_MISS,
+        "A part's `in`, `out` or `frame` handle names a port, case, declared name, field or frame the part lacks, with the nearest",
+    ),
+    error(
+        HANDLE_TYPE,
+        "A value that is no part where `.part(...)` takes one: a part is a top-level `let` of a Program",
+    ),
+    error(PART_UNUSED, "A Program `let` that no `.part(...)` of a workbench takes"),
+    error(
+        PART_IS_WORKBENCH,
+        "A workbench handed to `.part(...)`: a workbench is no part",
+    ),
+    error(
+        HANDLE_USE,
+        "A handle read where only the workbench's steps take one: a function, a `let`, a string",
     ),
     error(
         LANGUAGE,

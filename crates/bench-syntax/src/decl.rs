@@ -6,7 +6,7 @@ use crate::core::*;
 use crate::lexer::{Kind, Val};
 use wb_base::{Edit, Span};
 
-const MODULE_WORDS: [&str; 4] = ["name", "builder", "language", "file"];
+const MODULE_WORDS: [&str; 5] = ["name", "builder", "language", "file", "frame"];
 const DECL_STARTS: [&str; 9] = ["fn", "pub", "record", "enum", "union", "type", "let", "var", "use"];
 
 /// What a declaration has before its keyword; its name and span come once it is parsed.
@@ -232,6 +232,7 @@ impl Parser<'_> {
                 "name" => self.parse_name_decl(&prefix),
                 "builder" => self.parse_builder(&prefix),
                 "file" => self.parse_file_decl(&prefix),
+                "frame" => self.parse_frame_decl(&prefix),
                 _ => self.parse_language(&prefix),
             };
         }
@@ -390,6 +391,46 @@ impl Parser<'_> {
         Ok(Decl::Builder {
             head: prefix.head(self, name),
             fields,
+        })
+    }
+
+    /// `frame <F>: <dims>` or `frame <F>: unit [in <G>(scale: <n>)]` (`[frame.decl]`, `[frame.unit]`).
+    fn parse_frame_decl(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a frame name, as `frame World: 2`")?.text.to_string();
+        self.expect_p(":")?;
+        let t = self.tok().clone();
+        let kind = if t.kind == Kind::Int {
+            self.next();
+            let dims = if let Val::Num(n) = t.value { n } else { 0.0 };
+            FrameDecl::Space {
+                dims,
+                dims_span: Span::new(t.start, t.end),
+            }
+        } else if t.kind == Kind::Ident && t.text == "unit" {
+            self.next();
+            let mut of = None;
+            if self.is_kw("in") && !self.tok().nl {
+                self.next();
+                let b = self.expect_ident("the unit this one is measured in")?;
+                let (base, base_span) = (b.text.to_string(), Span::new(b.start, b.end));
+                self.expect_p("(")?;
+                let label = self.expect_ident("`scale:`")?;
+                if label.text != "scale" {
+                    return self.unexpected("`scale: <n>`", None);
+                }
+                self.expect_p(":")?;
+                let scale = self.parse_expr()?;
+                self.expect_p(")")?;
+                of = Some(UnitOf { base, base_span, scale });
+            }
+            FrameDecl::Unit { of }
+        } else {
+            return self.unexpected("the number of axes (1, 2 or 3) or `unit`, as `frame World: 2`", None);
+        };
+        Ok(Decl::Frame {
+            head: prefix.head(self, name),
+            kind,
         })
     }
 

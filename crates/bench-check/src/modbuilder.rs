@@ -25,6 +25,19 @@ pub(crate) fn resolve_builder(src: &Sources, sema: &mut Sema, d: DeclRef, fields
             );
             continue;
         }
+        if matches!(f.name.as_str(), "in" | "out" | "frame") {
+            sema.err(
+                file,
+                codes::BUILDER_STEP,
+                f.span,
+                format!(
+                    "A builder has no field called `{}`: a Program value's handles use it (`<part>.in`, `<part>.out`, `<part>.frame`).",
+                    f.name
+                ),
+                "Name the field for its step, such as `input`.",
+            );
+            continue;
+        }
         if f.name == "name" {
             sema.err(
                 file,

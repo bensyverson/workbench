@@ -61,7 +61,7 @@ impl Walker<'_> {
                     self.block(f.body);
                 }
             }
-            Decl::Enum { .. } | Decl::Alias { .. } | Decl::Name { .. } | Decl::File { .. } => {}
+            Decl::Enum { .. } | Decl::Alias { .. } | Decl::Name { .. } | Decl::File { .. } | Decl::Frame { .. } => {}
         }
     }
 

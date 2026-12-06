@@ -137,8 +137,22 @@ impl<'a> Cx<'a> {
     /// The function `name` whose first parameter takes the builder `ty` and that returns it
     /// (`[step.function]`, `[settle.new-params]`).
     fn step_function(&mut self, name: &str, ty: TyId) -> Option<DeclRef> {
-        let Lookup::One(d) = self.src.scopes[self.file.0 as usize].lookup(name) else {
-            return None;
+        // A function of the builder's own package that it exports is a step, found with no `use`
+        // (the kit's `Workbench` has `.rename` and `.set`).
+        let own_fn = match self.kind(ty).clone() {
+            TyKind::Record(b) => {
+                let scope = &self.src.scopes[b.file.0 as usize];
+                scope
+                    .own
+                    .get(name)
+                    .copied()
+                    .filter(|d| matches!(decl_of(self.src, *d), Decl::Fn(_)) && decl_of(self.src, *d).head().export)
+            }
+            _ => None,
+        };
+        let d = match self.src.scopes[self.file.0 as usize].lookup(name) {
+            Lookup::One(d) => d,
+            _ => own_fn?,
         };
         if !matches!(decl_of(self.src, d), Decl::Fn(_)) {
             return None;
@@ -181,10 +195,14 @@ impl<'a> Cx<'a> {
         let sigs = self.sema.builders.get(&chain.builder).cloned().unwrap_or_default();
         let ty = self.sema.types.intern(TyKind::Record(chain.builder));
         if self.chain_depth == 0 {
-            let pub_const = matches!(decl_of(self.src, self.decl), Decl::Const { head, .. } if head.public);
+            // A top-level `let` of a language's root builder is a Program once it is `pub`, and in a
+            // workbench file whether or not it is: `pub` marks the workbenches there (`[wb.part-let]`).
+            let program_let = matches!(decl_of(self.src, self.decl), Decl::Const { head, .. } if head.public)
+                || self.is_workbench_file(self.file);
             let root = self.is_root_builder(chain.builder);
-            self.names_refused = self.ctx != crate::cx::Ctx::Const || !pub_const || !root;
-            // A top-level `let` whose whole value is this chain is a Program once it is `pub`.
+            self.names_refused = self.ctx != crate::cx::Ctx::Const || !program_let || !root;
+            // Outside a workbench file a top-level `let` whose whole value is this chain is a Program
+            // once it is `pub`.
             self.names_need_pub = match decl_of(self.src, self.decl) {
                 Decl::Const { head, value, .. }
                     if self.ctx == crate::cx::Ctx::Const && !head.public && root && *value == outer =>
@@ -194,6 +212,8 @@ impl<'a> Cx<'a> {
                 _ => None,
             };
         }
+        let is_wb = self.is_workbench_builder(chain.builder);
+        let was_wb_chain = std::mem::replace(&mut self.in_wb_chain, is_wb);
         self.chain_depth += 1;
         if !chain.root_args.is_empty() {
             let span = self.span(chain.root);
@@ -282,6 +302,7 @@ impl<'a> Cx<'a> {
             }
         }
         self.chain_depth -= 1;
+        self.in_wb_chain = was_wb_chain;
         if self.chain_depth == 0 {
             self.finish_names();
         }
@@ -903,7 +924,7 @@ impl<'a> Cx<'a> {
         if self.names_refused {
             let message =
                 format!("`{n}` cannot be declared here: names are declared only in a Program, a top-level `pub let`.");
-            let tip = "A Program is a top-level `pub let` of a language's root builder (`[settle.program-def]`); a function, a `let` without `pub` or another builder's `let` declares no names.";
+            let tip = "A Program is a top-level `pub let` of a language's root builder (`[settle.program-def]`), or any top-level `let` of one in a workbench file (`[wb.part-let]`); a function, a `let` without `pub` or another builder's `let` declares no names.";
             // The first refused name carries the `pub` edit; the others would repeat it.
             match self.names_need_pub.take() {
                 Some(at) => self.err_edits(
@@ -1058,6 +1079,10 @@ impl<'a> Cx<'a> {
     fn finish_names(&mut self) {
         let used = std::mem::take(&mut self.used);
         let declared = std::mem::take(&mut self.declared);
+        if !self.names_refused {
+            let names: Vec<(TyId, String)> = declared.iter().map(|(k, m, _)| (*k, m.clone())).collect();
+            self.sema.program_names.insert(self.decl, names);
+        }
         let poisoned = std::mem::take(&mut self.names_poisoned);
         self.declared_ty.clear();
         self.name_types.clear();

@@ -40,6 +40,7 @@ pub(crate) struct FileSema {
     pub patterns: Vec<Option<PatInfo>>,
     pub stmts: Vec<Option<StmtInfo>>,
     pub narrow_uses: Vec<ExprId>,
+    pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,
 }
 
 pub(crate) struct Sema {
@@ -84,6 +85,11 @@ pub(crate) struct Sema {
     pub data_sources: OrderedMap<DeclRef, DeclRef>,
     /// The root builder of each package's `language` block.
     pub roots: Vec<DeclRef>,
+    /// The names each Program (a `let` of a language's root builder) declared, by kind, for a
+    /// handle path to read (`<part>.in.<port>.<name>`).
+    pub program_names: OrderedMap<DeclRef, Vec<(crate::ty::TyId, String)>>,
+    /// The part `let`s a `.part(...)` took, for B020.
+    pub parted: Vec<DeclRef>,
     /// Each `language` block and its hooks, for `Checked::languages`.
     pub languages: Vec<LanguageInfo>,
 }
@@ -101,6 +107,7 @@ impl Sema {
                 patterns: vec![None; f.parsed.ast.patterns.len()],
                 stmts: vec![None; f.parsed.ast.stmts.len()],
                 narrow_uses: Vec::new(),
+                tags: Vec::new(),
             })
             .collect();
         Sema {
@@ -127,6 +134,8 @@ impl Sema {
             program_lambda: false,
             reads_sites: Vec::new(),
             roots: Vec::new(),
+            program_names: OrderedMap::new(),
+            parted: Vec::new(),
         }
     }
 

@@ -175,6 +175,64 @@ impl<'a> Run<'a> {
                     Val::list(self.queues[i].drain(..ready - drop).map(|(_, v)| v).collect())
                 }
                 PortKind::EventOut { .. } => Val::list(Vec::new()),
+                PortKind::EventEach { names, limit, last } => {
+                    // Each declared name takes its own ready records, by its own limit.
+                    let mut m: wb_base::OrderedMap<bench_rt::Key, Val> = wb_base::OrderedMap::new();
+                    for n in names {
+                        let mut mine: Vec<Val> = Vec::new();
+                        let mut rest = std::collections::VecDeque::new();
+                        let is_mine = |v: &Val| matches!(v, Val::Tuple(p) if matches!(p.first(), Some(Val::Str(s)) if s.as_str() == n));
+                        for (s, v) in self.queues[i].drain(..) {
+                            if s <= t && is_mine(&v) && (*last || mine.len() < *limit) {
+                                if let Val::Tuple(p) = &v {
+                                    mine.push(p[1].clone());
+                                }
+                            } else {
+                                rest.push_back((s, v));
+                            }
+                        }
+                        self.queues[i] = rest;
+                        if *last && mine.len() > *limit {
+                            let drop = mine.len() - *limit;
+                            self.dropped[i] += drop as u64;
+                            mine.drain(..drop);
+                        }
+                        m.insert(bench_rt::Key(Val::Str(std::rc::Rc::new(n.clone()))), Val::list(mine));
+                    }
+                    Val::Map(std::rc::Rc::new(m))
+                }
+                PortKind::ValueEach { names, optional } => {
+                    let held = match &self.values[i] {
+                        Some(Val::Map(m)) => Some(m.clone()),
+                        _ => None,
+                    };
+                    let mut m: wb_base::OrderedMap<bench_rt::Key, Val> = wb_base::OrderedMap::new();
+                    for n in names {
+                        let key = bench_rt::Key(Val::Str(std::rc::Rc::new(n.clone())));
+                        match held.as_ref().and_then(|h| h.get(&key)) {
+                            Some(v) => {
+                                m.insert(key, v.clone());
+                            }
+                            None if *optional => {
+                                m.insert(key, Val::None);
+                            }
+                            None => {
+                                let e = RunError {
+                                    code: N023,
+                                    message: format!(
+                                        "the value input `{}.{n}` has no value at {}",
+                                        port.name,
+                                        t.text()
+                                    ),
+                                    t: Some(t),
+                                };
+                                self.stopped = Some(e.clone());
+                                return Err(e);
+                            }
+                        }
+                    }
+                    Val::Map(std::rc::Rc::new(m))
+                }
                 PortKind::Value { default } => match (self.values[i].clone(), default) {
                     (Some(v), _) => v,
                     // Evaluated now, so a default that reads a param reads it live (`[param.id]`).
@@ -255,7 +313,8 @@ impl<'a> Run<'a> {
         // that step is a millisecond later, so none waits for an input that may never come.
         let waiting = self.cur.lang.ports.iter().enumerate().any(|(i, p)| {
             // A `max 0` port takes nothing, so a later step would not help it.
-            matches!(p.kind, PortKind::EventIn { max, .. } if max > 0)
+            (matches!(p.kind, PortKind::EventIn { max, .. } if max > 0)
+                || matches!(p.kind, PortKind::EventEach { limit, last: false, .. } if limit > 0))
                 && self.queues[i].front().is_some_and(|(s, _)| *s <= t)
         });
         if self.cur.clock == Clock::Demand && waiting {

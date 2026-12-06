@@ -12,6 +12,51 @@ use crate::typeres::{resolve_alias, resolve_type};
 use bench_syntax::ast::*;
 use wb_base::OrderedMap;
 
+/// The type of the Program `<package>.<program>` names, when `value` is that and the package
+/// exports a `let` of a language's root builder.
+fn qualified_program(src: &Sources, sema: &mut Sema, file: FileId, value: ExprId) -> Option<TyId> {
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let ExprKind::Member {
+        object,
+        name,
+        optional: false,
+    } = &ast[value].kind
+    else {
+        return None;
+    };
+    let ExprKind::Ident(q) = &ast[*object].kind else {
+        return None;
+    };
+    let scope = &src.scopes[file.0 as usize];
+    if !matches!(scope.lookup(q), crate::scope::Lookup::None) {
+        return None;
+    }
+    let [f] = scope.qualifiers.get(q)?.as_slice() else {
+        return None;
+    };
+    let d = crate::scope::exported(&src.files, &src.scopes, file, *f, name)?;
+    if !matches!(decl_of(src, d), Decl::Const { .. }) {
+        return None;
+    }
+    resolve_decl(src, sema, d);
+    match sema.info(d) {
+        Some(DeclInfo::Const { ty }) if matches!(sema.types.kind(*ty), TyKind::Record(b) if sema.roots.contains(b) || is_root(src, *b)) => {
+            Some(*ty)
+        }
+        _ => None,
+    }
+}
+
+fn is_root(src: &Sources, b: DeclRef) -> bool {
+    src.files.iter().enumerate().any(|(i, f)| {
+        f.parsed
+            .file
+            .decls
+            .iter()
+            .any(|d| matches!(d, Decl::Language { head, .. } if src.scopes[i].own.get(&head.name).copied() == Some(b)))
+    })
+}
+
 pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
     if !matches!(sema.slot(d), Some(Slot::Pending)) {
         return;
@@ -90,6 +135,10 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                     }
                     // A chain that starts at a name no one defines is refused where it is checked.
                     None if unresolved_chain_root(src, sema, file, *value) => ERROR,
+                    // `let <part> = <package>.<program>`: the package's exported Program (`[wb.part-let]`).
+                    None if qualified_program(src, sema, file, *value).is_some() => {
+                        qualified_program(src, sema, file, *value).unwrap_or(ERROR)
+                    }
                     None => {
                         let message = format!("The constant `{}` needs a type.", head.name);
                         let tip = "A top-level constant writes its type, `let NAME: <T> = <value>` (`[lines.constants]`); only a local `let` takes its value's.";
@@ -126,6 +175,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             DeclInfo::Invalid
         }
         Decl::Language { .. } => DeclInfo::Invalid,
+        Decl::Frame { head, kind } => crate::frames::resolve_frame_decl(src, sema, d, head, kind),
     };
     sema.set_slot(d, Slot::Done(info));
 }
@@ -519,7 +569,7 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             crate::modbuilder::check_builder_names(src, sema, d, head);
         }
         Decl::Language { head, hooks } => crate::modlang::check_language(src, sema, d, head, hooks),
-        Decl::Name { .. } | Decl::File { .. } => {}
+        Decl::Name { .. } | Decl::File { .. } | Decl::Frame { .. } => {}
     }
 }
 

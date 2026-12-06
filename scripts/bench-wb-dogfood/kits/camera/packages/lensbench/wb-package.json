@@ -4,6 +4,6 @@
   "description": "A lens design: surfaces, a sensor and an f-number, published as a camera.",
   "modules": ["lensbench.bench"],
   "files": {
-    "lensbench.bench": "sha256-5fvzoh7MP8K5Z3wmwlYGUYN/7px2uq7mqL2j48lBjH4="
+    "lensbench.bench": "sha256-3mB8OfM/Op3kETdcdxwkLtjwApQdH/2QrPHZA6X+LXA="
   }
 }

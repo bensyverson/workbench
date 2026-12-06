@@ -1,0 +1,41 @@
+bench 1
+use "workbench" { Workbench }
+use "grotesk" { Face }
+use "setter" { Setter }
+
+// One type-size slider, read by both sheets (no wire needed, [wb.params]).
+let size = param(12.0, in: 6.0...36.0)
+
+let design = Face()
+  .width(param(1.0, in: 0.6...1.7))
+  .stem(param(84.0, in: 24.0...200.0))
+  .bearing(param(50.0, in: 10.0...160.0))
+  .tracking(param(0.0, in: -60.0...120.0))
+
+let narrow = Setter()
+  .measure(param(140.0, in: 80.0...420.0))
+  .height(param(320.0, in: 80.0...500.0))
+  .size(size)
+  .text("Sphinx of black quartz, judge my vow. The five boxing wizards jump quickly. Pack my box with five dozen liquor jugs.")
+
+let wide = Setter()
+  .measure(param(360.0, in: 80.0...420.0))
+  .height(param(320.0, in: 80.0...500.0))
+  .size(size)
+  .text("Sphinx of black quartz, judge my vow. The five boxing wizards jump quickly. Pack my box with five dozen liquor jugs.")
+
+pub let typeset = Workbench()
+  .part(design)
+  .part(narrow)
+  .part(wide)
+  // The face's metrics (frame em) reach both sheets (frame fu); the shapes match exactly.
+  .wire(from: design.out.metrics, to: narrow.in.metrics)
+  .wire(from: design.out.metrics, to: wide.in.metrics)
+  // One em is one fu: scale 1, no offset (1-D quantity), face em sits on each sheet's fu.
+  .edge(from: design.frame.em, to: narrow.frame.fu, scale: [1.0])
+  .edge(from: design.frame.em, to: wide.frame.fu, scale: [1.0])
+  .clock(.none)
+  .show(.column(items: [
+    (1, .controls),
+    (6, .row(items: [(1, narrow), (1, wide)])),
+  ]))

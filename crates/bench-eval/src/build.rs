@@ -69,7 +69,10 @@ pub(crate) fn find_programs(ck: &bench_check::Checked) -> Vec<(String, DeclRef)>
                 continue;
             };
             let is_root = matches!(ck.types.kind(*ty), TyKind::Record(b) if ck.languages.iter().any(|l| l.root == *b));
-            if head.public && is_root {
+            // In a workbench file every top-level `let` of a root builder is a Program, `pub` or not
+            // (`[wb.part-let]`).
+            let workbench_file = f.parsed.file.uses.iter().any(|u| !u.is_file && u.path == "workbench");
+            if (head.public || workbench_file) && is_root {
                 let d = DeclRef {
                     file: FileId(fi as u32),
                     index: di as u32,

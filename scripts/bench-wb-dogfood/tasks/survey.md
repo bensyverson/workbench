@@ -26,7 +26,7 @@ A rover is driven over a field. Wherever it stands, a probe of the site stands t
 
 ## The frames the numbers are in
 
-Frame tags do not parse yet, so the packages' ports are written without them. Their intended frames, which you reason from:
+The packages' ports are tagged with these frames. A package declares its frames (a package's own, or a unit it imports from the kit's `units`); you reach one through its part, `<part>.frame.<frame>`:
 
 | Package | Frame | What it is |
 |---|---|---|
@@ -50,4 +50,4 @@ A workbench file reaches a frame through its part. The rover's field and the gro
 
 `survey.bench`, a workbench named `survey`, and your report.
 
-**The kit does not check a workbench file yet.** `check.sh` tells you only whether your file parses and whether your other files check. Read `rules.md`: your report is the data.
+**The kit checks your workbench file like any Bench file**: `check.sh` runs the checker on it and fails on any finding, with its tip (a misspelled port, field or frame comes back with the nearest name). It does not judge the composition yet (whether two wires fit, a loop has a delay, an edge connects two frames, an overflow policy fits), so your report is still the data. Read `rules.md`.

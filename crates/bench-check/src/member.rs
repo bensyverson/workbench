@@ -111,6 +111,9 @@ impl Cx<'_> {
     }
 
     pub(crate) fn member(&mut self, e: ExprId, object: ExprId, name: &str, optional: bool, span: Span) -> Out {
+        if !optional && let Some(o) = self.handle_path(e) {
+            return o;
+        }
         match self.named(object) {
             Some(Named::Type(t)) => return self.type_member(t, name, span),
             Some(Named::Qualifier(f)) => return self.qualified_value(f, name, span),
@@ -520,7 +523,7 @@ impl Cx<'_> {
                         }
                         .shorten(self, span)
                     }
-                    None if self.plain_name_read(object) => Out {
+                    None if self.plain_name_read(object) || self.each_port_read(object) => Out {
                         ty: v,
                         res: Res::Index(IndexKind::MapKnown),
                         short,
