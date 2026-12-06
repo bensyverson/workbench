@@ -9,8 +9,9 @@ Times hot Bench code through the Rust core's two interpreters (bench-eval's tree
 | `fm` | [`fm.bench`](fm.bench) `voice`: one FM voice, 4 operators in a chain with feedback, a one-pole ADSR each, per sample | [`fm.js`](fm.js), the same arithmetic in the style of `examples/gallery/fm-synth/fm/synth.js` | one sample at 44.1 kHz |
 | `spot` | the optics port (`crates/bench-eval/tests/ports/optics.bench`) plus [`optics-driver.bench`](optics-driver.bench) `spotWork`: `aimedRay` over an n by n pupil grid, 3 wavelengths, one field at 0.15 rad | Lens Bench's own `trace.js` (`aimedRay`, `atPlane`) in the same loops | one aimed ray |
 | `raw` | `rawWork`: one `traceRay` per ray across the entrance | `trace.js`'s `traceRay` | one raw ray |
+| `peg` | the PEG port (`crates/bench-eval/tests/ports/peg.bench`) plus [`peg-driver.bench`](peg-driver.bench) `pegWork`: one `runParse` of the calculator grammar (`golden/ports-peg.json`) over a generated program of n statements (`let` and `fn` lines alternating, built by `time.mjs` and passed as an argument) | `examples/gallery/playground/langplay/peg-run.js`'s `runParse`, same grammar and text | one statement parsed |
 
-The lens is the `double-gauss@1000000` system from `crates/bench-eval/tests/golden/ports-optics.json`. Each row prints its results too, so a reader can see all engines did the same work.
+`peg` is the heap-heavy workload (maps, strings, recursive unions); its row prints the parse tree's node count and the parser's steps and memo hits, and `time.mjs` flags any engine whose result differs from JS's. Its compiled row prints `interpreted: <note>` while the program does not compile (it does not throw; only workloads marked `mayFallBack` do this). The lens is the `double-gauss@1000000` system from `crates/bench-eval/tests/golden/ports-optics.json`. Each row prints its results too, so a reader can see all engines did the same work.
 
 ## Run
 
@@ -19,7 +20,7 @@ cargo build --release -p wb-cli                       # target/release/wb, the n
 cargo build --release --target wasm32-unknown-unknown \
   --manifest-path scripts/interp-speed/wasm-runner/Cargo.toml \
   --target-dir target/interp-speed                    # the wasm rows (optional)
-node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw] [--wb <path>] [--wasm <path>]
+node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--wb <path>] [--wasm <path>]
 ```
 
 Flags: `--skip-interp` times only JS and the compiled rows (the interpreters take minutes on `spot`); `--strip` adds the compiled rows with checked arithmetic, the budget's charges, or both left out of the emitted code (`bench_wasm::Strip`, through the runner's `set_strip`; same process, same run). The `wasm compiled` row is `--engine wasm` in the runner; it fails the run if the program fell back to the IR interpreter (the runner's `note_ptr`/`note_len`).
@@ -35,6 +36,8 @@ RUSTFLAGS="-C link-arg=--export-table -C link-arg=--growable-table -C link-arg=-
   --target wasm32-unknown-unknown --manifest-path scripts/interp-speed/table-probe/Cargo.toml
 node scripts/interp-speed/table-probe/probe.mjs
 ```
+
+**A recorded run.** `node scripts/interp-speed/time.mjs --only peg --samples 5` at load averages 2.91 8.55 10.88 (`uptime`, 2026-12-06, 18 cores), release `wb` and runner built from the same tree. Per statement parsed (large 400, small 20): JS warm 11.2 us; tree 343 us (30.8x JS); ir 505 us (45.3x); wasm tree 469 us (42.1x); wasm ir 628 us (56.3x); wasm compiled `interpreted: ... not compiled: map` (the maps leaf is not landed). Every engine's result: 9801 nodes, 76988 steps, 2600 memo hits, equal to JS's. The JS row's spread was 28%: compare ratios only within a run.
 
 ## Traps
 

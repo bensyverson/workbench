@@ -470,3 +470,23 @@ fn f32_vectors_refuse_a_non_canonical_nan_a_short_payload_and_the_wrong_value() 
     assert!(encode(&c, ty, &vecf(4, &[1.0, 2.0, 3.0, 4.0])).is_err());
     assert!(encode(&c, ty, &Val::Vec(3, Rc::new([1.0, 2.0, 3.0, 0.0]))).is_err());
 }
+
+/// The bytes of 300 generated values of each of ten types, hashed together. Computed from the
+/// encoder before it read values through a reader trait: a change here is a change of the format
+/// (`binary::VERSION`), not of the encoder's shape.
+#[test]
+fn the_bytes_of_every_generated_value_are_pinned() {
+    let c = checked(TYPES);
+    let mut all = Vec::new();
+    for probe in PROBES {
+        let ty = param_ty(&c, probe);
+        for seed in 0..300 {
+            let v = Gen::new(&c, seed).value(ty, 0);
+            all.extend(encode(&c, ty, &v).unwrap());
+        }
+    }
+    assert_eq!(
+        hex(&wb_base::sha256(&all)),
+        "aa6ce3f1c14d238aa382c6c13bf3b019e61fde4dd460b28a4e0833a695237c31"
+    );
+}

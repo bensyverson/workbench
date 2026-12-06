@@ -1,7 +1,7 @@
 // Times hot Bench code through the Rust core's two interpreters (`wb bench run --engine tree|ir`)
 // against the same computation in plain JavaScript. See README.md.
 //
-//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw] [--wb <path>] [--wasm <path>]
+//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--wb <path>] [--wasm <path>]
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aimedRay, atPlane, traceRay } from "../../examples/gallery/lens-bench/lensbench/optics/trace.js";
 import { voice } from "./fm.js";
+import { runParse } from "../../examples/gallery/playground/langplay/peg-run.js";
 import { coreImports } from "../../web/compiled.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -78,6 +79,49 @@ function rawWorkJs(sys, m, theta, zImg) {
   return t;
 }
 
+// The PEG workload: the calculator grammar of the port's goldens, parsed over a generated program.
+const pegGolden = JSON.parse(readFileSync(join(root, "crates/bench-eval/tests/golden/ports-peg.json"), "utf8"));
+const PEG_GRAMMAR_GOLDEN = pegGolden.find((c) => c.grammar === "calc").g; // the original's shape: a union case is {case: ...}, rules an object
+
+/** The same grammar in bench-rt's JSON form (docs: bench-rt/src/json.rs): a map as pairs, a case as {<name>: {<fields>}}, a case without fields as its name. */
+function pegGrammarBench(g) {
+  const ex = (e) => {
+    const { case: name, ...fields } = e;
+    for (const k of ["e", "a"]) if (k in fields) fields[k] = Array.isArray(fields[k]) ? fields[k].map(ex) : ex(fields[k]);
+    return Object.keys(fields).length ? { [name]: fields } : name;
+  };
+  return { start: g.start, rules: Object.entries(g.rules).map(([n, r]) => [n, { line: r.line, e: ex(r.e) }]) };
+}
+const PEG_GRAMMAR = pegGrammarBench(PEG_GRAMMAR_GOLDEN);
+
+/** The same grammar in peg-run.js's form: rules in a Map, kinds in `k`, class bounds as one-character strings. */
+function pegGrammarJs(g) {
+  const ex = (e) => {
+    switch (e.case) {
+      case "lit": return { k: "lit", s: e.s };
+      case "cls": return { k: "cls", r: e.r.map(([a, b]) => [String.fromCodePoint(a), String.fromCodePoint(b)]), neg: e.neg, src: e.src };
+      case "any": return { k: "any" };
+      case "ref": return { k: "ref", n: e.n };
+      case "seq": case "alt": return { k: e.case, a: e.a.map(ex) };
+      case "rep": return { k: "rep", e: ex(e.e), min: e.min, max: e.max === null ? Infinity : e.max };
+      case "and": case "not": return { k: e.case, e: ex(e.e) };
+      default: throw new Error(`peg grammar: unknown case ${e.case}`);
+    }
+  };
+  return { start: g.start, rules: new Map(Object.entries(g.rules).map(([n, r]) => [n, { line: r.line, body: ex(r.e) }])) };
+}
+const PEG_GRAMMAR_JS = pegGrammarJs(PEG_GRAMMAR_GOLDEN);
+
+/** A program of n statements, deterministic: `let` and `fn` lines alternate. */
+const pegText = (n) =>
+  Array.from({ length: n }, (_, i) => (i % 2 === 0 ? `let a${i} = ${i} + 2 * 3` : `fn f${i}(x, y) = x ^ 2 + y * ${i}`)).join("\n");
+
+const nodeCountJs = (n) => n.k.reduce((c, k) => c + nodeCountJs(k), 1);
+function pegWorkJs(n) {
+  const r = runParse(PEG_GRAMMAR_JS, pegText(n));
+  return { stmts: n, nodes: r.parsed ? nodeCountJs(r.tree) : -1, steps: r.parsed ? r.steps : 0, memoHits: r.parsed ? r.memoHits : 0 };
+}
+
 /**
  * Each workload: a Bench file and function, its JSON arguments at a size, the JS twin, the unit
  * the time is divided by, and a small and a large size (the small run's time is subtracted, so
@@ -114,18 +158,34 @@ const WORKLOADS = {
     small: 10,
     large: 20000,
   },
+  peg: {
+    file: () => pegFile(),
+    fn: "pegWork",
+    args: (n) => [PEG_GRAMMAR, pegText(n), n],
+    js: (n) => pegWorkJs(n),
+    units: (r) => r.stmts,
+    unit: "statement parsed",
+    small: 20,
+    large: 400,
+    mayFallBack: true, // the port does not compile yet (maps): the compiled row says why instead of failing
+  },
 };
 
-let opticsPath = null;
-/** The optics port with the driver appended, in a temp folder. */
-function opticsFile() {
-  if (opticsPath) return opticsPath;
+const portPaths = {};
+/** A port with its timing driver appended, in a temp folder. */
+function portWithDriver(name, driver) {
+  if (portPaths[name]) return portPaths[name];
   const dir = mkdtempSync(join(tmpdir(), "interp-speed-"));
-  opticsPath = join(dir, "optics-timed.bench");
-  const port = readFileSync(join(root, "crates/bench-eval/tests/ports/optics.bench"), "utf8");
-  writeFileSync(opticsPath, port + readFileSync(join(here, "optics-driver.bench"), "utf8"));
-  return opticsPath;
+  const path = join(dir, `${name}-timed.bench`);
+  const port = readFileSync(join(root, `crates/bench-eval/tests/ports/${name}.bench`), "utf8");
+  writeFileSync(path, port + readFileSync(join(here, driver), "utf8"));
+  return (portPaths[name] = path);
 }
+const opticsFile = () => portWithDriver("optics", "optics-driver.bench");
+const pegFile = () => portWithDriver("peg", "peg-driver.bench");
+
+/** A compiled run that fell back to the IR interpreter; its message carries the runner's note. */
+class FellBack extends Error {}
 
 // ---- timing ----
 
@@ -170,7 +230,7 @@ function wasmRun(w, engine, size) {
   if (n < 0) throw new Error(`wasm ${w.fn} --engine ${engine}: ${text}`);
   const note = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.note_ptr(), wasm.note_len()));
   // A compiled row that fell back would time the IR interpreter under the compiled label.
-  if (engine === "wasm" && note) throw new Error(`wasm ${w.fn} --engine wasm did not run compiled: ${note.trim()}`);
+  if (engine === "wasm" && note) throw new FellBack(note.trim());
   return { ms, result: JSON.parse(text) };
 }
 
@@ -221,7 +281,9 @@ function wasmStrip(bits) {
   loadWasm().set_strip(bits);
 }
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+/** Equal as JSON, whatever the order of the object keys (Bench sorts them; the JS twin does not). */
+const canon = (x) => JSON.stringify(x, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+const same = (a, b) => canon(a) === canon(b);
 
 for (const [name, w] of Object.entries(WORKLOADS)) {
   if (ONLY && ONLY !== name) continue;
@@ -231,10 +293,19 @@ for (const [name, w] of Object.entries(WORKLOADS)) {
   const ir = SKIP_INTERP ? null : timeBench(w, "ir");
   const wtree = hasWasm && !SKIP_INTERP ? timeBench(w, "tree", wasmRun) : null;
   const wir = hasWasm && !SKIP_INTERP ? timeBench(w, "ir", wasmRun) : null;
-  const compiled = hasWasm ? timeBench(w, "wasm", wasmRun) : null;
+  let compiled = null;
+  let interpreted = null; // the note of a compiled run that fell back (workloads with mayFallBack)
+  if (hasWasm) {
+    try {
+      compiled = timeBench(w, "wasm", wasmRun);
+    } catch (e) {
+      if (!(w.mayFallBack && e instanceof FellBack)) throw e;
+      interpreted = e.message;
+    }
+  }
   /** The same compiled run with the checks, the charges or both left out (bench_wasm::Strip), same process. */
   const stripped = [];
-  if (hasWasm && STRIP) {
+  if (hasWasm && STRIP && compiled) {
     for (const [label, bits] of [["no checks", 1], ["no charges", 2], ["neither", 3]]) {
       wasmStrip(bits);
       stripped.push([label, timeBench(w, "wasm", wasmRun)]);
@@ -250,6 +321,7 @@ for (const [name, w] of Object.entries(WORKLOADS)) {
   if (wtree) console.log(row("wasm tree", wtree));
   if (wir) console.log(row("wasm ir", wir));
   if (compiled) console.log(row("wasm compiled", compiled));
+  if (interpreted) console.log(`  wasm compiled   interpreted: ${interpreted}`);
   for (const [label, r] of stripped) console.log(row(`  ${label}`, r));
   if (!hasWasm) console.log(`  (no wasm rows: build ${WASM}, see README.md)`);
   console.log(`  results   JS ${JSON.stringify(js.result)}`);
@@ -261,4 +333,6 @@ for (const [name, w] of Object.entries(WORKLOADS)) {
     for (const [label, r] of stripped) console.log(`            ${label} ${JSON.stringify(r.result)}`);
     if (tree && !same(tree.result, compiled.result)) console.log("  !! the compiled result differs from the tree walker's");
   }
+  // The PEG results are integers, so every engine must agree with the JS original exactly.
+  if (name === "peg") for (const [label, r] of [["tree", tree], ["ir", ir], ["wasm tree", wtree], ["wasm ir", wir], ["compiled", compiled]]) if (r && !same(js.result, r.result)) console.log(`  !! the ${label} result differs from JS`);
 }

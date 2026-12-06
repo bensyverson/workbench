@@ -44,6 +44,7 @@ pub mod visit;
 pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};
+pub use moddata::name_problem;
 pub use source::{MemorySources, PackageNote, SourceProvider, glob_stem};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
 

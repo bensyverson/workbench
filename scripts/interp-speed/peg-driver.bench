@@ -1,0 +1,26 @@
+
+// ---------- the timing driver (scripts/interp-speed; appended to the PEG port) ----------
+
+pub record PegTally { stmts: int, nodes: int, steps: int, memoHits: int }
+
+fn nodeCount(n: Node) -> int {
+  var c = 1
+  for k in n.k {
+    c += nodeCount(k)
+  }
+  return c
+}
+
+/// One parse of `text` (which holds `stmts` statements of the grammar) under the default step
+/// budget: the size of the parse tree and the parser's own counters, so a reader can see that
+/// every engine did the same work. A failed parse gives nodes -1.
+pub fn pegWork(g: Grammar, text: String, stmts: int) -> PegTally {
+  match runParse(g, text) {
+    .ok(p) => {
+      return PegTally(stmts: stmts, nodes: nodeCount(p.tree), steps: p.counts.steps, memoHits: p.counts.memoHits)
+    }
+    .failed(f) => {
+      return PegTally(stmts: stmts, nodes: -1, steps: 0, memoHits: 0)
+    }
+  }
+}

@@ -27,12 +27,13 @@
 //! `7` vec (size byte); `16` vecf (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
 //! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
 //! count, then name and id of each field); `14` enum (name, count, member names); `15` union
-//! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name);
-//! `18` a value of a kind's types (the kind's name); `19` a range (the base's id, then `lo` and `hi`
+//! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name, written
+//! `Col@a.bench` with its file when another file declares a kind of that spelling);
+//! `18` a value of a kind's types (the same name); `19` a range (the base's id, then `lo` and `hi`
 //! as `f64` bits, little-endian). Names are a LEB128 length and
 //! UTF-8; ids are LEB128 entry numbers. A function type has no encoding.
 //!
-//! Encoding walks the value with an explicit stack, so a state a million levels deep hashes on
+//! Encoding reads the value through a [`ValueReader`] (the bytes are defined once, here, whatever holds the value) and walks it with an explicit stack, so a state a million levels deep hashes on
 //! any stack. Decoding recurses, and refuses nesting past `MAX_DECODE_DEPTH` and a value of more cells than its limit.
 
 use crate::trap::Budget;
@@ -41,6 +42,9 @@ use bench_check::{Checked, DeclInfo, DeclRef, FloatTy, IntTy, TyId, TyKind};
 use std::collections::HashMap;
 use std::rc::Rc;
 use wb_base::OrderedMap;
+
+mod reader;
+pub use reader::{Dynamic, Shape, ValReader, ValueReader};
 
 /// The format's version. A change to anything above is a change of this, except a new schema
 /// tag for a new type kind: it leaves every existing byte as it was, and an older reader refuses it
@@ -116,6 +120,27 @@ fn int_width(t: IntTy) -> (u8, usize) {
 
 fn decl_name(ck: &Checked, d: DeclRef) -> String {
     ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone()
+}
+
+/// The name a kind carries in the schema (tags 17 and 18): its spelling, and where it is declared
+/// (`Col@a.bench`) when another file of the program declares a kind of the same spelling, since
+/// two such kinds are two kinds (`[pkg.kinds-nominal]`) that a log must not mix up. A spelling
+/// no other file shares is written bare, as it always was.
+fn kind_name(ck: &Checked, d: DeclRef) -> String {
+    let spelling = decl_name(ck, d);
+    let shared = ck.files.iter().enumerate().any(|(i, f)| {
+        i as u32 != d.file.0
+            && f.parsed
+                .file
+                .decls
+                .iter()
+                .any(|x| matches!(x, bench_syntax::ast::Decl::Name { .. }) && x.head().name == spelling)
+    });
+    if shared {
+        format!("{spelling}@{}", ck.file(d.file).path)
+    } else {
+        spelling
+    }
 }
 
 /// The types a type directly holds, in the order its schema entry names them.
@@ -228,11 +253,11 @@ pub fn schema(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
             }
             TyKind::NameKind(d) | TyKind::TypedName(d, _) => {
                 out.push(tag::NAME);
-                name(&mut out, &decl_name(ck, *d));
+                name(&mut out, &kind_name(ck, *d));
             }
             TyKind::NameValue(d) | TyKind::Entry(d) => {
                 out.push(tag::NAME_VALUE);
-                name(&mut out, &decl_name(ck, *d));
+                name(&mut out, &kind_name(ck, *d));
             }
             TyKind::Range { base, lo, hi } => {
                 out.push(tag::RANGE);
@@ -256,115 +281,146 @@ fn header(ck: &Checked, ty: TyId) -> Result<Vec<u8>, String> {
 /// The bytes of `v`, a value of type `ty`: header and payload. `Err` for a type with no
 /// encoding or a value that is not of its type.
 pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
+    encode_with(ck, ty, &ValReader::new(), v)
+}
+
+/// `encode` for a value held in any way a [`ValueReader`] can read: the same bytes for the same
+/// value, because the type walk, the schema and the layout of each kind are only here.
+pub fn encode_with<R: ValueReader>(ck: &Checked, ty: TyId, r: &R, v: R::Item) -> Result<Vec<u8>, String> {
     let mut out = header(ck, ty)?;
-    let mut work: Vec<(TyId, &Val)> = vec![(ty, v)];
-    let wrong = |ty: TyId, v: &Val| format!("the value {} is not a {}", v.show(), ck.types.show(ty));
+    let mut work: Vec<(TyId, R::Item)> = vec![(ty, v)];
+    let wrong = |ty: TyId, v: R::Item| format!("the value {} is not a {}", r.describe(v), ck.types.show(ty));
     while let Some((ty, v)) = work.pop() {
-        match (ck.types.kind(ty), v) {
-            (TyKind::Optional(_), Val::None) => out.push(0),
-            (TyKind::Optional(inner), v) => {
-                out.push(1);
-                work.push((*inner, v));
-            }
-            (TyKind::Unit, Val::Unit) => {}
-            (TyKind::Int(t), Val::Int(i)) => {
+        match ck.types.kind(ty) {
+            TyKind::Optional(inner) => match r.optional(v).ok_or_else(|| wrong(ty, v))? {
+                None => out.push(0),
+                Some(x) => {
+                    out.push(1);
+                    work.push((*inner, x));
+                }
+            },
+            TyKind::Unit => r.unit(v).ok_or_else(|| wrong(ty, v))?,
+            TyKind::Int(t) => {
+                let i = r.int(v).ok_or_else(|| wrong(ty, v))?;
                 let (_, w) = int_width(*t);
                 out.extend_from_slice(&i.to_le_bytes()[..w]);
             }
-            (TyKind::Float(f), Val::F64(x)) => {
+            TyKind::Float(f) => {
+                let x = r.float(v).ok_or_else(|| wrong(ty, v))?;
                 if *f == FloatTy::F32 {
-                    out.extend_from_slice(&canonical_f32(*x).to_le_bytes());
+                    out.extend_from_slice(&canonical_f32(x).to_le_bytes());
                 } else {
-                    out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                    out.extend_from_slice(&canonical_f64(x).to_le_bytes());
                 }
             }
-            (TyKind::Bool, Val::Bool(b)) => out.push(u8::from(*b)),
-            (TyKind::Char, Val::Char(c)) => out.extend_from_slice(&(*c as u32).to_le_bytes()),
-            (TyKind::String, Val::Str(s)) => name(&mut out, s),
-            (TyKind::Bytes, Val::List(xs)) => {
-                leb(&mut out, xs.len() as u64);
-                out.extend(xs.iter().map(|x| x.as_int() as u8));
+            TyKind::Bool => out.push(u8::from(r.bool(v).ok_or_else(|| wrong(ty, v))?)),
+            TyKind::Char => {
+                let c = r.char(v).ok_or_else(|| wrong(ty, v))?;
+                out.extend_from_slice(&(c as u32).to_le_bytes());
             }
-            (TyKind::Vec(n), Val::Vec(m, a)) if n == m => {
+            TyKind::String | TyKind::NameKind(_) | TyKind::TypedName(..) => {
+                name(&mut out, &r.string(v).ok_or_else(|| wrong(ty, v))?);
+            }
+            TyKind::Bytes => {
+                let n = r.len(v, Shape::List).ok_or_else(|| wrong(ty, v))?;
+                leb(&mut out, n as u64);
+                for i in 0..n {
+                    let b = r.int(r.item(v, Shape::List, i)).ok_or_else(|| wrong(ty, v))?;
+                    out.push(b as u8);
+                }
+            }
+            TyKind::Vec(n) => {
+                let a = r.vec(v, *n).ok_or_else(|| wrong(ty, v))?;
                 for x in &a[..*n as usize] {
                     out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
                 }
             }
-            (TyKind::VecF(n), Val::VecF(m, a)) if n == m => {
+            TyKind::VecF(n) => {
+                let a = r.vecf(v, *n).ok_or_else(|| wrong(ty, v))?;
                 for x in &a[..*n as usize] {
                     out.extend_from_slice(&canonical_f32(*x).to_le_bytes());
                 }
             }
-            (TyKind::List { elem, .. }, Val::List(xs)) => {
-                leb(&mut out, xs.len() as u64);
-                work.extend(xs.iter().rev().map(|x| (*elem, x)));
+            TyKind::List { elem, max } => {
+                let n = r.len(v, Shape::List).ok_or_else(|| wrong(ty, v))?;
+                // A list past its `max` is not a value of its type.
+                if let Some(m) = max
+                    && n as u64 > *m
+                {
+                    return Err(format!("a list of {n} items is past its max {m}"));
+                }
+                leb(&mut out, n as u64);
+                work.extend((0..n).rev().map(|i| (*elem, r.item(v, Shape::List, i))));
             }
-            (TyKind::Set(elem), Val::Set(s)) => {
-                leb(&mut out, s.len() as u64);
-                let items: Vec<&Val> = s.keys().map(|k| &k.0).collect();
-                work.extend(items.into_iter().rev().map(|x| (*elem, x)));
+            TyKind::Set(elem) => {
+                let n = r.len(v, Shape::Set).ok_or_else(|| wrong(ty, v))?;
+                leb(&mut out, n as u64);
+                work.extend((0..n).rev().map(|i| (*elem, r.item(v, Shape::Set, i))));
             }
-            (TyKind::Map(k, vt), Val::Map(m)) => {
-                leb(&mut out, m.len() as u64);
-                let entries: Vec<(&Val, &Val)> = m.iter().map(|(key, val)| (&key.0, val)).collect();
-                for (key, val) in entries.into_iter().rev() {
+            TyKind::Map(k, vt) => {
+                let n = r.len(v, Shape::Map).ok_or_else(|| wrong(ty, v))?;
+                leb(&mut out, n as u64);
+                for i in (0..n).rev() {
+                    let (key, val) = r.entry(v, i);
                     work.push((*vt, val));
                     work.push((*k, key));
                 }
             }
-            (TyKind::Tuple(ts), Val::Tuple(xs)) if ts.len() == xs.len() => {
-                work.extend(ts.iter().zip(xs.iter()).rev().map(|(t, x)| (*t, x)));
+            TyKind::Tuple(ts) => {
+                if r.len(v, Shape::Tuple) != Some(ts.len()) {
+                    return Err(wrong(ty, v));
+                }
+                work.extend(
+                    ts.iter()
+                        .enumerate()
+                        .rev()
+                        .map(|(i, t)| (*t, r.item(v, Shape::Tuple, i))),
+                );
             }
-            // A param reference encodes as the record it copied, so the state hash ignores it.
-            (TyKind::Record(d), Val::Record(r) | Val::Param(_, r)) if r.decl == *d => {
+            TyKind::Record(d) => {
                 let Some(DeclInfo::Record { fields }) = ck.decl(*d) else {
                     return Err(wrong(ty, v));
                 };
-                if fields.len() != r.fields.len() {
+                if r.record(v, *d) != Some(fields.len()) {
                     return Err(wrong(ty, v));
                 }
-                work.extend(fields.iter().zip(&r.fields).rev().map(|(f, x)| (f.ty, x)));
+                work.extend(fields.iter().enumerate().rev().map(|(i, f)| (f.ty, r.field(v, i))));
             }
-            (TyKind::Enum(d), Val::Enum(e, i)) if e == d => leb(&mut out, u64::from(*i)),
-            (TyKind::NameKind(_) | TyKind::TypedName(..), Val::Str(s)) => name(&mut out, s),
-            (TyKind::NameValue(_) | TyKind::Entry(_), v) => match v {
-                Val::Int(i) => {
+            TyKind::Enum(d) => leb(&mut out, u64::from(r.enum_member(v, *d).ok_or_else(|| wrong(ty, v))?)),
+            TyKind::NameValue(_) | TyKind::Entry(_) => match r.dynamic(v).ok_or_else(|| wrong(ty, v))? {
+                Dynamic::Int(i) => {
                     out.push(form::INT);
                     out.extend_from_slice(&i.to_le_bytes());
                 }
-                Val::F64(x) => {
+                Dynamic::Float(x) => {
                     out.push(form::FLOAT);
-                    out.extend_from_slice(&canonical_f64(*x).to_le_bytes());
+                    out.extend_from_slice(&canonical_f64(x).to_le_bytes());
                 }
-                Val::Str(s) => {
+                Dynamic::Str(s) => {
                     out.push(form::STRING);
-                    name(&mut out, s);
+                    name(&mut out, &s);
                 }
-                Val::Bool(b) => out.extend([form::BOOL, u8::from(*b)]),
-                Val::Char(c) => {
+                Dynamic::Bool(b) => out.extend([form::BOOL, u8::from(b)]),
+                Dynamic::Char(c) => {
                     out.push(form::CHAR);
-                    out.extend_from_slice(&(*c as u32).to_le_bytes());
+                    out.extend_from_slice(&(c as u32).to_le_bytes());
                 }
-                _ => return Err(wrong(ty, v)),
             },
-            (TyKind::Range { base, .. }, v) => work.push((*base, v)),
-            (TyKind::Union(d), Val::Case(r)) if r.decl == *d => {
+            TyKind::Range { base, .. } => work.push((*base, v)),
+            TyKind::Union(d) => {
                 let Some(DeclInfo::Union { cases }) = ck.decl(*d) else {
                     return Err(wrong(ty, v));
                 };
-                let Some(c) = cases.get(r.index as usize).filter(|c| c.fields.len() == r.fields.len()) else {
+                let Some((index, n)) = r.case(v, *d) else {
                     return Err(wrong(ty, v));
                 };
-                leb(&mut out, u64::from(r.index));
-                work.extend(c.fields.iter().zip(&r.fields).rev().map(|(f, x)| (f.ty, x)));
+                let Some(c) = cases.get(index as usize).filter(|c| c.fields.len() == n) else {
+                    return Err(wrong(ty, v));
+                };
+                leb(&mut out, u64::from(index));
+                work.extend(c.fields.iter().enumerate().rev().map(|(i, f)| (f.ty, r.field(v, i))));
             }
             _ => return Err(wrong(ty, v)),
-        }
-        // A list past its `max` is not a value of its type.
-        if let (TyKind::List { max: Some(m), .. }, Val::List(xs)) = (ck.types.kind(ty), v)
-            && xs.len() as u64 > *m
-        {
-            return Err(format!("a list of {} items is past its max {m}", xs.len()));
         }
     }
     Ok(out)
@@ -385,12 +441,17 @@ fn canonical_f64(x: f64) -> u64 {
 /// The state hash: the sha256 of the canonical binary form, equal for equal states however
 /// they were built.
 pub fn state_hash(ck: &Checked, ty: TyId, v: &Val) -> Result<[u8; 32], String> {
-    Ok(wb_base::sha256(&encode(ck, ty, v)?))
+    state_hash_with(ck, ty, &ValReader::new(), v)
+}
+
+/// `state_hash` of a value any [`ValueReader`] can read.
+pub fn state_hash_with<R: ValueReader>(ck: &Checked, ty: TyId, r: &R, v: R::Item) -> Result<[u8; 32], String> {
+    Ok(wb_base::sha256(&encode_with(ck, ty, r, v)?))
 }
 
 /// The value of type `ty` in `bytes`, or what is wrong and where. The header must be the one
 /// `ty` writes (a log from another type or version is refused), the payload must be what the
-/// canonical form would write (a NaN with other bits is refused), and nothing may follow it.
+/// canonical form would write (a NaN with other bits, a ranged number outside its range and the text of a name that is not a name are refused), and nothing may follow it.
 ///
 /// The value may hold at most `Budget::default().cells` cells, counted as a run's charges count
 /// them (`decode_within` takes another limit).
@@ -668,7 +729,15 @@ impl Reader<'_> {
                     fields: xs,
                 }))
             }
-            TyKind::NameKind(_) | TyKind::TypedName(..) => self.value(bench_check::ty::STRING, d)?,
+            TyKind::NameKind(_) | TyKind::TypedName(..) => {
+                let at = self.pos;
+                let v = self.value(bench_check::ty::STRING, d)?;
+                if let Some(why) = bench_check::name_problem(v.as_str()) {
+                    self.pos = at;
+                    return Err(self.err(&format!("\"{}\" is not a name: it {why}", v.as_str())));
+                }
+                v
+            }
             TyKind::NameValue(_) | TyKind::Entry(_) => match self.take(1)?[0] {
                 form::INT => Val::Int(i64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"))),
                 form::FLOAT => Val::F64(self.f64()?),
@@ -677,7 +746,25 @@ impl Reader<'_> {
                 form::CHAR => self.value(bench_check::ty::CHAR, d)?,
                 _ => return Err(self.err("a name's value of no known form")),
             },
-            TyKind::Range { base, .. } => self.value(base, d)?,
+            TyKind::Range { base, lo, hi } => {
+                let at = self.pos;
+                let v = self.value(base, d)?;
+                // The test the JSON reader makes: a NaN is outside every range.
+                let x = match &v {
+                    Val::Int(i) => *i as f64,
+                    Val::F64(f) => *f,
+                    _ => return Ok(v),
+                };
+                if !(x >= f64::from_bits(lo) && x <= f64::from_bits(hi)) {
+                    self.pos = at;
+                    return Err(self.err(&format!(
+                        "{} is outside {}",
+                        wb_base::json::number_text(x),
+                        ck.types.show(ty)
+                    )));
+                }
+                v
+            }
             _ => return Err(self.err("a type with no binary encoding")),
         })
     }

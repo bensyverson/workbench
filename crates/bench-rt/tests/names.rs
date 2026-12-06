@@ -15,9 +15,11 @@ const SRC: &str = r#"
 name Tag
 name Col<T in f64, String> shared
 type Score = int in 0...10
+type Level = f64 in 0.5...2.5
 record R { t: Tag, c: Col<f64>, s: Score, cells: [Col<T>: T] }
 fn tag(t: Tag) -> int { return 0 }
 fn score(s: Score) -> int { return 0 }
+fn level(l: Level) -> int { return 0 }
 fn rec(r: R) -> int { return 0 }
 "#;
 
@@ -121,4 +123,92 @@ fn a_name_a_program_declares_reads_from_json_only_with_the_programs_check() {
     assert!(e.contains("`b` is not a Tag"), "{e}");
     let e = json_to_val_names(&ck, ty, &Value::Number(1.0), &mut no_defaults, &mut names).unwrap_err();
     assert!(e.contains("expected"), "{e}");
+}
+
+#[test]
+fn decode_refuses_a_ranged_number_outside_its_range_and_reads_its_ends() {
+    let ck = checked(SRC);
+    let score = param_ty(&ck, "score");
+    // The encoder writes the base, so a value out of range is bytes a decoder must not read.
+    for (n, ok) in [(-1, false), (0, true), (5, true), (10, true), (11, false)] {
+        let bytes = encode(&ck, score, &Val::Int(n)).unwrap();
+        let got = decode(&ck, score, &bytes);
+        assert_eq!(got.is_ok(), ok, "{n}: {got:?}");
+        if !ok {
+            let e = got.unwrap_err();
+            assert!(e.contains("outside") && e.contains("0...10"), "{e}");
+        }
+    }
+    let level = param_ty(&ck, "level");
+    for (x, ok) in [
+        (0.25, false),
+        (0.5, true),
+        (2.5, true),
+        (2.6, false),
+        (f64::NAN, false),
+        (f64::INFINITY, false),
+    ] {
+        let bytes = encode(&ck, level, &Val::F64(x)).unwrap();
+        assert_eq!(decode(&ck, level, &bytes).is_ok(), ok, "{x}");
+    }
+    // A range inside a record is checked where it sits.
+    let (ty, mut v) = sample(&ck);
+    let Val::Record(r) = &mut v else { unreachable!() };
+    Rc::make_mut(r).fields[2] = Val::Int(99);
+    let bytes = encode(&ck, ty, &v).unwrap();
+    assert!(decode(&ck, ty, &bytes).unwrap_err().contains("outside"));
+}
+
+#[test]
+fn decode_refuses_a_name_that_is_not_a_name_and_reads_one() {
+    let ck = checked(SRC);
+    let tag = param_ty(&ck, "tag");
+    for (text, ok) in [
+        ("a", true),
+        ("Tag_2", true),
+        ("_x", true),
+        ("", false),
+        ("two words", false),
+        ("1st", false),
+        ("_", false),
+        ("fn", false),
+        ("caf\u{e9}", false),
+    ] {
+        let bytes = encode(&ck, tag, &Val::str(text)).unwrap();
+        let got = decode(&ck, tag, &bytes);
+        assert_eq!(got.is_ok(), ok, "{text:?}: {got:?}");
+        if !ok {
+            assert!(got.unwrap_err().contains("not a name"), "{text:?}");
+        }
+    }
+    // A name of a kind with a type argument, inside a record.
+    let (ty, mut v) = sample(&ck);
+    let Val::Record(r) = &mut v else { unreachable!() };
+    Rc::make_mut(r).fields[1] = Val::str("not a name");
+    let bytes = encode(&ck, ty, &v).unwrap();
+    assert!(decode(&ck, ty, &bytes).unwrap_err().contains("not a name"));
+}
+
+#[test]
+fn two_kinds_of_one_spelling_in_different_files_have_different_schemas() {
+    let main = "bench 1\nuse \"a.bench\" { Col as ACol }\nuse \"b.bench\" { Col as BCol }\nuse \"c.bench\" { Solo }\n\
+fn fa(x: [ACol]) -> int { return 0 }\nfn fb(x: [BCol]) -> int { return 0 }\nfn fs(x: [Solo]) -> int { return 0 }\n";
+    let sources = bench_check::MemorySources::new()
+        .with_file("a.bench", "bench 1\npub name Col\n")
+        .with_file("b.bench", "bench 1\npub name Col\n")
+        .with_file("c.bench", "bench 1\npub name Solo\n");
+    let ck = bench_check::check("main.bench", main, &sources);
+    assert!(ck.ok(), "{:?}", ck.diagnostics);
+    let (a, b, s) = (param_ty(&ck, "fa"), param_ty(&ck, "fb"), param_ty(&ck, "fs"));
+    let (sa, sb) = (
+        bench_rt::binary::schema(&ck, a).unwrap(),
+        bench_rt::binary::schema(&ck, b).unwrap(),
+    );
+    assert_ne!(sa, sb, "a log of one kind must not read as the other");
+    let bytes = encode(&ck, a, &Val::list(vec![Val::str("x")])).unwrap();
+    assert!(decode(&ck, a, &bytes).is_ok());
+    assert!(decode(&ck, b, &bytes).unwrap_err().contains("schema"));
+    // A spelling no other file shares keeps its plain schema name.
+    let solo = encode(&ck, s, &Val::list(vec![])).unwrap();
+    assert!(String::from_utf8_lossy(&solo).contains("Solo") && !String::from_utf8_lossy(&solo).contains('@'));
 }

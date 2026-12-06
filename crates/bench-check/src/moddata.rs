@@ -220,7 +220,7 @@ fn collect(j: &Value, steps: &[PathStep], path: &mut String, out: &mut Vec<(Stri
 }
 
 /// What is wrong with a string as a name, if anything (`[settle.data-strings]`).
-pub(crate) fn name_problem(s: &str) -> Option<&'static str> {
+pub fn name_problem(s: &str) -> Option<&'static str> {
     let mut chars = s.chars();
     let first_ok = chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
     if !first_ok || !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
