@@ -104,6 +104,24 @@ fn case_types(ir: &bench_ir::Program, ty: TypeId) -> Vec<Vec<TypeId>> {
     }
 }
 
+/// Whether `ty` and everything it holds has no float or vector (a typed name's value holds a
+/// float case, so it does not qualify).
+fn float_free(types: &bench_ir::TypeTable, ty: TypeId) -> bool {
+    let mut seen = std::collections::HashSet::new();
+    let mut todo = vec![ty];
+    while let Some(t) = todo.pop() {
+        if !seen.insert(t) {
+            continue;
+        }
+        match types.get(t) {
+            Some(Ty::Float(_) | Ty::Vec(_)) => return false,
+            Some(x) => todo.extend(x.children()),
+            None => return false,
+        }
+    }
+    true
+}
+
 fn stub(name: &str, params: usize, results: usize) -> Func {
     FuncBuilder::new(name, &vec![I32; params], &vec![I32; results], false).finish()
 }
@@ -167,6 +185,9 @@ impl Lowerer<'_> {
                 let same = bin(em, BinKind::Eq, I32, a[i], b[i]);
                 if inner.has_pointers() {
                     let r = em.local(I32);
+                    // Set on every pass: this may sit in a loop (a list's step), and a stale 1
+                    // from the last element would call a presence mismatch equal.
+                    em.set(r, Op::Move(c32(0)));
                     em.open();
                     em.open();
                     let inner_eq = self.eq_walk(em, *ity, inner, flat, a, b, z, ptrs, at)?;
@@ -287,6 +308,10 @@ impl Lowerer<'_> {
         let h = self.heap_id(pty, at)?;
         self.eq_step(pty, at)?;
         let hop = c32(h.0 as i32);
+        // A value with no float equals itself under IEEE too, so an identical pair may be skipped
+        // (a doubling DAG compared with itself would otherwise visit every path); nothing inside
+        // compares a float, so the flag changes nothing else.
+        let zop = if float_free(&ir.types, pty) { c32(1) } else { z.op() };
         Ok(match ptrs {
             Ptrs::Call => {
                 let f = self.eq_driver_id();
@@ -294,7 +319,7 @@ impl Lowerer<'_> {
                 em.emit(Stmt::Call {
                     dsts: vec![d],
                     callee: Callee::Func(f),
-                    args: vec![pa, pb, hop, z.op()],
+                    args: vec![pa, pb, hop, zop],
                 });
                 Operand::Local(d)
             }
@@ -302,7 +327,7 @@ impl Lowerer<'_> {
                 em.emit(Stmt::Call {
                     dsts: Vec::new(),
                     callee: Callee::Func(WALK_PUSH),
-                    args: vec![pa, pb, hop, z.op()],
+                    args: vec![pa, pb, hop, zop],
                 });
                 c32(1)
             }
