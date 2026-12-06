@@ -111,6 +111,16 @@ impl Diff<'_> {
                         });
                     }
                 }
+                // a property cannot be taken off, so a dropped one is written back to its empty state
+                for k in old.props.keys() {
+                    if !new.props.contains_key(k) {
+                        self.out.push(Patch::Prop {
+                            id,
+                            name: k.clone(),
+                            value: if k == "checked" { "false" } else { "" }.to_owned(),
+                        });
+                    }
+                }
                 for e in &new.listens {
                     if !old.listens.contains(e) {
                         self.out.push(Patch::Listen { id, event: *e });

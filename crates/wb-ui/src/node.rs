@@ -235,8 +235,8 @@ pub struct Extent {
 }
 
 impl Extent {
-    /// Whether the extent is a 2-D box with area, as a frame can be fitted to.
+    /// Whether the extent is a 2-D box with positive, finite size on both axes (`max` above `min`), as a frame can be fitted to.
     pub fn is_box(&self) -> bool {
-        (0..2).all(|i| self.min[i].is_finite() && self.max[i].is_finite() && self.max[i] != self.min[i])
+        (0..2).all(|i| self.max[i] > self.min[i] && (self.max[i] - self.min[i]).is_finite())
     }
 }

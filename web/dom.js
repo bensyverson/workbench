@@ -106,6 +106,17 @@ export function createDom(root, hooks) {
     /** @type {any} */ (el)[name] = BOOLEAN_PROPS.has(name) ? value === "true" : value;
   };
 
+  /** Writes a property, or holds it for when the person leaves the control they are in (a browser fact: writing it loses their caret and their typing). @param {Element} el @param {string} name @param {string} value */
+  const setProp = (el, name, value) => {
+    if (!(THEIRS.has(name) && theirs(el))) return writeProp(el, name, value);
+    let pending = held.get(el);
+    if (!pending) {
+      held.set(el, (pending = new Map()));
+      el.addEventListener("blur", () => release(el), { once: true });
+    }
+    pending.set(name, value);
+  };
+
   /** The person left the control: what the page wanted in it is written now, even if no patch follows. @param {Element} el */
   const release = (el) => {
     live.delete(el);
@@ -116,6 +127,8 @@ export function createDom(root, hooks) {
 
   /** Sends one event to the core, once for the nearest listener. @param {Element} el @param {number} node @param {number} kind @param {any} ev @param {{ point?: boolean, value?: string }} [what] */
   const forward = (el, node, kind, ev, what = {}) => {
+    // a node that was removed may still get an event, and its id may be another node's by now
+    if (ids.get(el) !== node) return;
     const done = sent.get(ev) ?? sent.set(ev, new Set()).get(ev);
     if (done?.has(kind)) return;
     done?.add(kind);
@@ -200,7 +213,7 @@ export function createDom(root, hooks) {
           const el = /** @type {Element} */ (need(a[0]));
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
           el.setAttribute(name, value);
-          if (LIVE_PROPS.has(name)) /** @type {any} */ (el)[name] = name === "value" ? value : true;
+          if (LIVE_PROPS.has(name)) setProp(el, name, name === "value" ? value : "true");
           break;
         }
         case OP.REMOVE_ATTR:
@@ -209,15 +222,7 @@ export function createDom(root, hooks) {
         case OP.PROP: {
           const el = /** @type {Element} */ (need(a[0]));
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
-          if (THEIRS.has(name) && theirs(el)) {
-            // a browser fact: writing the control a person is in loses their caret and their typing
-            let pending = held.get(el);
-            if (!pending) {
-              held.set(el, (pending = new Map()));
-              el.addEventListener("blur", () => release(el), { once: true });
-            }
-            pending.set(name, value);
-          } else writeProp(el, name, value);
+          setProp(el, name, value);
           break;
         }
         case OP.TEXT:
