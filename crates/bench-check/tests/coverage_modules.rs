@@ -71,7 +71,25 @@ const EXEMPT: &[(&str, &str)] = &[
 
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
-const PENDING: &[&str] = &["decide.gpu"];
+const PENDING: &[&str] = &[
+    // Stage 4 (kit/bench/WORKBENCH.md): the port per declared name and frames, specified in
+    // session 54; bench-check builds them in the leaf `handles`.
+    "port.each",
+    "port.each-events",
+    "port.each-kind",
+    "port.each-read",
+    "port.each-required",
+    "port.each-family",
+    "frame.decl",
+    "frame.unit",
+    "frame.nominal",
+    "frame.tag",
+    "frame.tag-where",
+    "frame.erased",
+    "frame.ports",
+    "frame.extent",
+    "decide.gpu",
+];
 
 fn rule_ids() -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();

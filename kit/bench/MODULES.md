@@ -113,7 +113,7 @@ pub language <B> { <hooks> }
 
 ## Arguments
 
-These rules, and `[decide.one-field-label]`, govern the call of a **builder step**. Constructing a record or a case anywhere else follows LANGUAGE.md (`[rec.construct]`), where a one-field case keeps its label. *(Main thread, 2026-12-04, from the first modules build.)*
+These rules, and `[decide.one-field-label]`, govern the call of a **builder step**. Constructing a record or a case anywhere else follows LANGUAGE.md (`[settle.construct]`; corrected session 54: this cited `[rec.construct]`, which is no id), where a one-field case keeps its label. *(Main thread, 2026-12-04, from the first modules build.)*
 
 - **[arg.labels]** **When the item is a record**, the call passes its fields by label, in any order, and the record's defaults fill the rest: `.<f>(<field>: <v>, <field>: <v>)`. Labels are used only for a record's fields (and a case's); every other call stays positional (`[settle.construct]`).
 - **[arg.one-field]** A record or a union case with **one field** takes it with no label: `.<case>(<v>)`. No exception: a field that is a list or map declaring names (`[<new name>]`, `[<new name>: <v>]`) takes none either (Ben, 2026-12-05).
@@ -295,6 +295,8 @@ pub language <B> {
 | **[port.union]** `<port>: [<Union> max <n>]` | **one parameter, a list of the union** (never a list per case): it makes **one event input per case**, each named by its case, delivered as one list in the order they were sent |
 | **[port.case-max]** `<port>: [<Union> max <n>, <case> max <m>, ...]` | the same, where a named case also has **its own most per step**, `<m>`; `<n>` stays the total and stays required |
 | **[port.value]** `<port>: <T>` or `<port>: <T> = <default>` | a **value input**, read now; with a default it need not be connected. A ranged type (`f64 in 1...24`) is a **refusal, not a clamp**: the host refuses a value outside the range, and holding a value to a range is the step's work |
+| **[port.each]** `<port>: [<Name>: <T>]` or `<port>: [<Name>: <T>?]` | **a value input per declared name**: one value input for each `<Name>` the Program declares, read as `<port>[<n>]` (`[port.each-read]`) |
+| **[port.each-events]** `<port>: [<Name>: [<Rec> max <n>]]` | **an event input per declared name**: one event input for each `<Name>` the Program declares, each with its own `max`; `last <n>` and a union item (`[port.union]`, `[port.case-max]`) work as on a plain event input |
 | **[port.event-out]** `<port>: inout [<Rec> max <n>]` | an **event output**: it starts empty each step; push what you send |
 | **[port.time]** `t: Time` | not a port: `t.now` and `t.dt`, in seconds |
 | **[port.rng]** `rng: inout Rng` | not a port: random numbers, `rng.next()` in 0 ..< 1 |
@@ -307,9 +309,69 @@ pub language <B> {
 - **[port.doc]** A `///` doc comment on a parameter or a field is the port's description, shown to people.
 - **[port.shape]** **Records on a port are matched by shape.** Two packages connect when the records have the same fields with the same types, whatever each package calls its record (`[settle.port-shape]`). Inside a module, a record is its name, as in the core.
 
+### A port per declared name
+
+Use it where a composer may feed one input from several sources (two parts of one package, a probe per rover): an input takes one wire, so give each source its own, one per name the Program declares. The composer declares a name in the Program for each source and wires each into its own input (WORKBENCH.md, `[wb.each-in]`).
+
+```
+name <Name>
+pub builder <B> { <field>: [new <Name>], … }
+
+fn step(st: inout <State>, p: <B>, <port>: [<Name>: <T>?], <port2>: [<Name>: [<Rec> max <n>]]) {
+  for <n> in p.<field> {
+    let <v> = <port>[<n>] ?? <fallback>                  // none when no wire feeds this one
+    for <r> in <port2>[<n>] { … }
+  }
+}
+```
+
+- **[port.each-kind]** `<Name>` is a name kind of the module (`[name.kind]`), not one read from a data file (`[dataname.kind]`): the names are the Program's. A Program that declares no `<Name>` has no such input. Every input has the port's type and the port's `///` description.
+- **[port.each-read]** **Reading never fails:** `<port>[<n>]` with `<n>: <Name>` gives a `<T>` (`<T>?` for the optional form, and a list for the event form, empty when nothing was sent), as `[name.read]` reads a builder field. A loop over the port gives every declared name, in the order the Program declared them.
+- **[port.each-required]** **In `[<Name>: <T>]`, every input must be wired**, as a value input with no default is (`[settle.port-default]`): one unwired name is refused, naming it. In `[<Name>: <T>?]`, an unwired one reads `none`, so the step gives the fallback. A value input per name takes no default of its own: write `<T>?` and the fallback in `step`. An event input per name is never required.
+- **[port.each-family]** It counts as one port for `[settle.port-names]` and as one parameter of `step`. A value output or an event output per declared name is not in this stage (`[later.list]`).
+
+*(Session 54, from [the stage 4 design](../../project/2026-12-05-workbench-files-in-bench-design.md) 2.9: kit/workbench's `each` input family. Passed over: a default per input, `<port>: [<Name>: <T>] = <default>`, where the default is not the parameter's type; un-park it if the dogfood writes the `??` fallback badly.)*
+
+## Frames: units and spaces on ports
+
+**Two packages that measure in different units still connect.** A module declares the frames its ports measure in, and tags a port's numbers with them; the workbench file relates one package's frames to another's, and the kit converts every tagged value that crosses a wire (WORKBENCH.md, "Frames and edges"). The kit's `units` package declares common units, so two packages that both measure in its units need no edge at all.
+
+```
+use "units" { <unit> }
+
+/// <what the axes are and where the origin is>
+frame <F>: <dims>
+type <Alias> = f64 @ <unit>
+
+record <Rec> { <field>: point2 @ <F>, <field2>: <Alias> }
+record <State> { out <port>: vec2 @ <F>/s, … }
+
+fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <unit> = <default>) { … }
+```
+
+*(Ben, 2026-12-05, Call 1 of [the stage 4 design](../../project/2026-12-05-workbench-files-in-bench-design.md): author-defined frames, tags erased in module code and compared only on ports, edges as data, a standard units module whose edges are derived. Not yet parsed by bench-check: the stage 4 leaf `handles` builds it.)*
+
+- **[frame.decl]** **`frame <F>: <dims>` declares a frame**: a space with an origin and `<dims>` axes, 1, 2 or 3. Its `///` doc comment says what the axes are and where the origin is; a composer reads it to decide how to relate it. It is a top-level declaration, `pub` or `export` as any other (`[pkg.export]`), imported with `use` like a type.
+- **[frame.unit]** **`frame <F>: unit` declares a unit**: a scale with no origin and no number of axes of its own. **`frame <F>: unit in <G>(scale: <n>)`** declares a unit of which 1 is `<n>` of `<G>`, a unit of the same module; `<n>` is a positive number literal or constant. Two units that reach one base unit through `in` are related by the product of the scales on the way, so no workbench writes an edge between them (`[wb.units]`). Only units take `in`; a frame's relation to another is the workbench's `.edge`.
+- **[frame.nominal]** **A frame is its module's**, as a name kind is (`[pkg.kinds-nominal]`): two packages that each declare `frame <F>` declare two frames, related only by an edge. Two packages that both `use "units" { <unit> }` share that one unit.
+- **[frame.tag]** **`<T> @ <F>` tags a number type with a frame.** What may be tagged, by kind (as kit/seam's kinds):
+
+  | Written | Kind | Converts by |
+  |---|---|---|
+  | `f64 @ <F>` | a quantity: a length, a duration | the scale's one magnitude |
+  | `point1 @ <F>`, `point2 @ <F>`, `point3 @ <F>` | a position | scale and offset |
+  | `vec2 @ <F>`, `vec3 @ <F>` | a displacement | scale alone |
+  | `f64 @ <F>/s`, `vec2 @ <F>/s`, `vec3 @ <F>/s` | a rate per second | as its quantity or vector |
+
+  A point's dims are its frame's: `point2 @ <F>` needs a 2-axis `<F>`, and a vector's the same. **A unit tags a quantity, a vector or a rate, never a point**, since a position needs an origin; write a frame for it. `/s` is literal: a rate is per second only, and `s` there needs no `use`. `?` after a tagged type covers the whole of it, as after a range (`[settle.range-anywhere]`).
+- **[frame.tag-where]** **A tag is written only on a port's type**: a `step` port parameter (`[port.params]`), a state's `out` field (`[port.out]`), a field of a record that a port carries, directly, nested, or through an `out <port> = <path>` (`[port.out-path]`), and an alias (`type <Alias> = f64 @ <unit>`), which keeps it in one place. A tag anywhere else (a local, a `let`, a function's parameter or return, a record no port carries) is refused, with a fix-it that deletes it.
+- **[frame.erased]** **Inside module code a tag is erased**: `f64 @ <F>` is an `f64`, `vec2 @ <F>` a `vec2`, and so for every type above, for arithmetic, assignment and calls. A point type is its vector: `point1` is an `f64`, `point2` a `vec2`, `point3` a `vec3`; `point<n>` is written only with a tag. So the core gains no unit algebra: nothing inside a module checks that meters are added to meters.
+- **[frame.ports]** **Tags are compared only on ports**, by the composition, never by the checker's type rules: they are part of a port's shape (`[settle.port-shape]`), and a wire between two tagged fields converts along the frames' path, while a tagged field into an untagged one is refused, with a fix-it (`[wb.untagged]`). Two untagged ports connect as they always have.
+- **[frame.extent]** A frame's extent (its smallest and largest point, which stacks of views and the edge words `fit` and `stretch` read) arrives with stage 3's views.
+
 ## Not in this stage
 
-**[later.list]** Not in the language yet, each waiting for a user or a later stage: key paths (`Path< <T> >`, design 2.7; the edit target and a site's type when the UI moves, stage 3); exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3); workbench files and held Programs (stage 4).
+**[later.list]** Not in the language yet, each waiting for a user or a later stage: key paths (`Path< <T> >`, design 2.7; the edit target and a site's type when the UI moves, stage 3); exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3); a value or event output per declared name; a Program holding another Program (parked). Workbench files are [WORKBENCH.md](WORKBENCH.md)'s.
 
 ## Settled at promotion
 
@@ -412,3 +474,5 @@ The promotion left six questions open, each written into the text with a recomme
 - **Q4** `[decide.range-conversion]`: `<x>.checked()` taking the place's range, and an inline `(f64 in <lo>...<hi>)(<x>)`.
 - **Q5** `[decide.gpu]`: provisional; the GPU leaf (4Czla0) settles the subset against a real backend.
 - **Q6** `[decide.event-overflow]`: the draft's split (a union input keeps the first and latest of each case).
+
+**Ben's rulings of 2026-12-05** (stage 4, [the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 5): frames and units on ports (Call 1), written into "Frames: units and spaces on ports" above; a wire does not compute (Call 2, WORKBENCH.md `[wb.no-compute]`); and no comparison across types without an explicit conversion (`[typed.value]`, leaf `MKqGjz`).

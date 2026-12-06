@@ -354,3 +354,27 @@ kit/workbench lets a holder Program declare one Event output per input of anothe
 ## 2026-12-05: a package Program holding another Program (`program()`, `handle()`, `ctx.programs`)
 
 The JS kit lets a Grammar hold other Programs and read their ports in its check. **Why parked:** no gallery package does; in Bench the workbench's `part` field is the one holder of Programs ([the stage 4 design](2026-12-05-workbench-files-in-bench-design.md), 2.9). **Un-park** when a package's check must read another Program's ports, which would also need the reflection that design's 2.1 option C names.
+
+## 2026-12-06: a wire that computes (a Bench lambda on `.wire`)
+
+`.wire(from:, to:, map: (<r>) => <expr>)` would lower like any Program lambda, so the no-JavaScript reason for kit/workbench's rule is gone. **Why parked:** Ben ruled no, for now (2026-12-05, Call 2 of [the stage 4 design](2026-12-05-workbench-files-in-bench-design.md)): wires stay data that `wb show` prints, a package's ports stay its contract, and a composer's rule goes in a small package ([kit/bench/WORKBENCH.md](../kit/bench/WORKBENCH.md), `[wb.no-compute]`). **Un-park** when composers write one-line glue packages again and again, or a conversion that is no scale (decibels) keeps coming up.
+
+## 2026-12-06: unit algebra inside module code
+
+`f64 @ <F>` times `f64 @ <G>` checked by the core, as F#'s units of measure. **Why parked:** Ben took Call 1's option A (2026-12-05): tags are erased inside module code and compared only on ports (MODULES.md, `[frame.erased]`), since the need lives at ports. **Un-park** when a package's bugs are unit bugs inside its own code (a renderer mixing pixels and cells).
+
+## 2026-12-06: an output per declared name, and a default per input of a port per declared name
+
+kit/workbench's `each` families also made one Event output per declared name, and gave every member of an input family the port's `default`. The Bench spec carries only inputs, and a value input per name has no default of its own: `[<Name>: <T>?]` reads `none` unwired and the step writes the fallback (MODULES.md, `[port.each-required]`). **Why parked:** no gallery workbench wires an output per name, and the survey's site default fits `?? <fallback>`. **Un-park** when a package being ported needs one output per declared name, or the dogfood writes the fallback badly.
+
+## 2026-12-06: frames related inside a package, and frames declared against a unit
+
+kit/define let a package relate its own frames (`edges(record)`, computed from the built record). In Bench only units take `in` (MODULES.md, `[frame.unit]`); a package frame is related only by a workbench's `.edge`, and cannot be declared as a unit's space (`frame <F>: 2 in <unit>`). **Why parked:** no gallery package relates its own frames, Ben ruled that a package's own frames take explicit edges, and an edge computed from a record is a computation, not data. **Un-park** when a package must place one of its frames in another of its own (a page in a sheet), or composers write the same `scale` to a unit edge over and over.
+
+## 2026-12-06: units with an offset (temperatures) in the `units` package
+
+The `units` package holds scales only: length, time, mass and angle against SI bases. A temperature in degrees Celsius against kelvins needs an offset, and a unit has no origin (`[frame.unit]`), so it is no unit. **Why parked:** no gallery package measures temperature, and a temperature as a position is a package's 1-D frame (`point1 @ <F>`) related by `.edge` with an offset. **Un-park** when two packages that measure temperature are wired together.
+
+## 2026-12-06: a wire option to opt in to kit/seam's leniencies
+
+kit/seam dropped a producer's extra fields, filled a consumer's defaulted field the producer lacks, and let a list into a larger `max`. Bench's seams match exactly, both ways (wb-run's `seam`, session 53; [kit/bench/WORKBENCH.md](../kit/bench/WORKBENCH.md), `[wb.wire-fit]`), so each is refused (S202, S204). A wire option could opt in, as data `wb show` prints. **Why parked:** converting loses or invents data, and a pair should connect both ways or neither; `.rename` and `.set` cover the named cases. The survey already meets it: its site's `taken` record carries `at`, which the tally's `mark` does not take. **Un-park** if composers hit exact matching often (the stage 4 dogfood is the first test), or a ported package cannot change its port to match.

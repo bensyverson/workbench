@@ -1,0 +1,198 @@
+# Bench workbench files: putting packages together
+
+**This is the spec for stage 4's surface**: how a workbench file is written in Bench, and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md) and [MODULES.md](MODULES.md), whose rules all still hold. bench-check, `crates/wb-workbench` and `crates/wb-run` are to be built to it, and their tests and diagnostics will cite its rules by id. It was written from [the stage 4 design](../../project/2026-12-05-workbench-files-in-bench-design.md) and Ben's two rulings in it (section 5). **Not built yet:** the handles, the frames and the composition check are later leaves; until then the kit's `workbench` package checks with stand-in handle types (the last section).
+
+**Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, and **unique across LANGUAGE.md, MODULES.md and this file**. Syntax shown as `<name>` is a placeholder (`[guarantee.placeholders]`): take names and numbers from your packages and your task, never from a snippet.
+
+**[wb.serves]** A workbench runs Programs of several packages together. Its rules are checked against workbenches that are not the founding three: **the designed camera** (a lens design wired into a scene photographed through it: a record value whose fields are in millimeters on one side and meters on the other, two edges, a delayed focus request back) and **the survey** (three packages: a rover's position into a site's probe per declared name, each sample the site takes into a tally as an Event with a field renamed, and 2-D frames placed by offsets; under exact matching, `[wb.wire-fit]`, the tally's input must also take the site's position field, since the wire no longer drops it). The kit hardcodes no workbench's vocabulary: every part, port, field and frame is a package's own, named by a handle.
+
+## The file
+
+```
+bench 1
+use "workbench" { Workbench }
+use "<package1>" { <B1> }
+use "<package2>"
+
+let <slider> = param(<value>, in: <lo>...<hi>)
+
+let <part1> = <B1>()
+  .<field>(<label>: <value>, …)
+let <part2> = <package2>.<program>
+
+pub let <workbench> = Workbench()
+  .part(<part1>)
+  .part(<part2>)
+  .wire(from: <part1>.out.<output>, to: <part2>.in.<input>)
+  .wire(from: <part2>.out.<output2>, to: <part1>.in.<input2>, delay: true)
+  .rename(<part1>.out.<output>.<field1>, <part2>.in.<input>.<field2>)
+  .set(<part2>.in.<input>.<field3>, <value>)
+  .wire(from: <part1>.out.<output3>, to: <slider>)
+  .edge(from: <part1>.frame.<frame1>, to: <part2>.frame.<frame2>, scale: [<n>], offset: [<x>, <y>])
+  .clock(.none)
+  .show(.row(items: [(<share>, <part1>), (<share>, .controls)]))
+```
+
+- **[wb.file]** **A workbench file is a Program file whose root is the kit's `Workbench` builder.** It `use`s the kit's `workbench` package and its parts' packages, writes or names each part as a top-level `let`, and ends in `pub let <workbench> = Workbench()…`. The workbench's name is its `let`'s (`[program.let]`).
+- **[wb.kit-package]** **`use "workbench"` is built in**: it resolves to the kit's package before any `packages/` folder, and a package folder of that name is refused. So is `use "units"` (`[wb.units]`).
+- **[wb.several]** **A file may hold several workbenches**, each a `pub let` of a `Workbench` chain; `wb` picks one with `--workbench <workbench>` when there is more than one. The file may also hold top-level `let`s, functions, records, unions and enums its chains use (`[program.file]`); `language`, `builder`, `name`, `frame`, `file` and `export` are refused, since a workbench file is no package.
+- **[wb.every-part]** **Every part `let` in the file is handed to some workbench's `.part`.** A Program `let` handed to nothing is refused (B020): nothing would run it.
+- **[wb.part-let]** **A part's name is the `let` that holds it.** In a workbench file, any top-level `let` whose value is a chain of a language's root builder, or a package's exported Program (`<package>.<program>`, `[pkg.per-program]`), is a part's `let`, `pub` or not; the workbenches are the `pub let`s of a `Workbench` chain. Two `let`s of one value, `let <part1> = <package>.<program>` and `let <part2> = <package>.<program>`, are two parts: two runs and two states of one built value, whose params they share (`[wb.package-param]`).
+- **[wb.handle-names]** **A builder may not declare a field named `in`, `out` or `frame`**, since a Program value's handles use those names (`[wb.handles]`), as it may not declare `name` (`[settle.builder-names]`).
+- **[wb.check]** **The composition check is the kit's own**, in Rust (`crates/wb-workbench`), registered as the `Workbench` language's `check`: it reads every part's ports, clock and frames, plans every wire as data, and runs nothing. A package's `language` block still takes Bench hooks alone (`[mod.guarantee]`). **A part's own problems stop the workbench's checks**: the wires are judged once every part builds.
+
+## Parts and handles
+
+- **[wb.part]** **`.part(<part>)` adds one part**, once per part, in the order the file declares them. It takes any Program value: a `let` of a language's root builder chain, or a package's exported Program. A `Workbench` value is no part (S102).
+- **[wb.handles]** **A part's ports, fields and frames are reached through typed handles**, which the checker resolves from the part's `language`; no string names a port, a field or a frame. The handle types are the kit's, like `Site` and `Param< <T> >`: opaque, made only by the checker from a Program value, never constructed, compared or printed.
+
+  | Handle | Type | Names |
+  |---|---|---|
+  | `<part>` | `Part` | the part itself |
+  | `<part>.in.<port>` | `In` | an event input or a value input: a `step` port parameter (`[port.params]`) |
+  | `<part>.in.<case>` | `In` | the event input of one case of a union input (`[port.union]`) |
+  | `<part>.in.<port>.<name>` | `In` | the input of one declared name, of a port per declared name (`[port.each]`, `[port.each-events]`) |
+  | `<part>.out.<port>` | `Out` | an event output (`[port.event-out]`) or a value output, a state's `out` field (`[port.out]`) |
+  | `<part>.in.<port>.<field>`, `<part>.out.<port>.<field>` | `Field< <T> >` | a top-level field of the port's record: an Event's record, a record value, or a list's item. `<T>` is the field's type. Of a port per declared name, the name comes first: `<part>.in.<port>.<name>.<field>` |
+  | `<part>.frame.<frame>` | `Frame` | a frame the part's language declares (`[frame.decl]`), or a unit its ports are tagged with (`[frame.unit]`) |
+
+- **[wb.handle-miss]** **A name the part lacks is refused with the nearest and the list**, as a field is (`[decide.did-you-mean]`): a port, a case, a declared name, a field or a frame. `t` and `rng` are no ports (`[port.time]`, `[port.rng]`).
+- **[wb.handle-use]** **A handle goes only into the workbench's steps**: `.part`, `.wire`, `.rename`, `.set`, `.edge` and `.show`. Read as a value anywhere else (in a function, a `let`, a string) it is refused (S301's meaning).
+- **[wb.required-input]** **A value input with no default must be wired** (`[settle.port-default]`, S113), and so must every input of a `[<Name>: <T>]` port per declared name (`[port.each-required]`). An event input is never required: unwired, its step reads no records.
+- **[wb.each-in]** **Feeding a port per declared name.** The part's chain declares a name for each source, and each source is wired into its own input:
+
+  ```
+  let <part1> = <B1>()
+    .<field>(<name>)                                         // the step that declares a <Name>
+  …
+    .wire(from: <part2>.out.<output>, to: <part1>.in.<port>.<name>)
+  ```
+
+- **[wb.name-on-arrival]** **A name field crossing a wire is checked when the record arrives**: a field of a name kind in an Event's record is read by its spelling against the consumer Program's names (`[dataname.from-text]`, `[settle.name-from-text]`), and a record whose name the consumer lacks is refused at delivery, in the run, not at check time.
+
+## Wires
+
+```
+.wire(from: <part1>.out.<output>, to: <part2>.in.<input>)
+.wire(from: <part1>.out.<output>, to: <part2>.in.<input>, delay: true)
+.wire(from: <part1>.out.<output>, to: <part2>.in.<input>, overflow: .keepLast)
+.rename(<part1>.out.<output>.<field1>, <part2>.in.<input>.<field2>)
+.set(<part2>.in.<input>.<field3>, <value>)
+```
+
+- **[wb.wire]** **`.wire(from:, to:)` connects an output to an input.** `from:` takes any `Out`, `to:` any `In` or a slider (`[wb.param-wire]`). Whether the two fit is not a type question: the composition compares them structurally (`[wb.wire-fit]`), printing both sides.
+- **[wb.wire-fit]** **Two ports fit when their types match exactly, both ways**: the same fields with the same types, whatever each package calls its record, in any field order (`[port.shape]`, `[settle.port-shape]`), after the wire's `.rename`s and `.set`s are applied. Nothing is dropped, filled or widened, since that would lose or invent data. Refused, each with both sides printed in Bench's type syntax (wb-run's `seam` codes): kinds that differ, such as an Event into a value input (S201); a field one side has and the other lacks, a field of another type, or `<T>?` against `<T>` (S202), so **a producer's extra field is refused, not dropped, and a consumer's defaulted field the producer lacks is refused, not filled**; enums or unions whose member or case names differ (S203); lists whose `max` differs, or one with none (S204), so a list into a larger `max` is refused; ranged numbers with other bounds, or a range against a plain number (S209); a name kind against anything but itself (S210); a type a seam cannot carry, a function or a type parameter (S211). A value that is not of its type is S212, a run's error, never a panic. A field the consumer takes and the producer lacks is given by `.set` (`[wb.set]`); one named differently, by `.rename`. Tagged numbers convert along their frames' path (`[wb.frames]`). *(Exact matching is wb-run's decision, session 53; kit/seam's leniencies are parked in the backlog.)*
+- **[wb.one-wire]** **An input takes one wire** (S112), an event input as a value input; an output may feed any number of inputs. To feed one input from several sources, the consumer's package declares a port per declared name (`[port.each]`).
+- **[wb.self-loop]** A part wired to itself is refused (S114). **A loop of wires needs a delayed wire in it** (S115, naming the loop): `delay: true` makes the consumer read the previous instant's value, and on an Event wire take only the records sent before its instant.
+- **[wb.wire-options]** **`delay:` and `overflow:` are labeled on `.wire`**, both optional: `delay: bool = false`, and `overflow: .keepLast | .keepFirst` on an Event wire only (S102 on a value wire), saying which records a step that cannot take them all keeps, the newest or the first. **An Event wire whose queue can overflow** is refused unless it says `overflow:` (S116, a warning with it): its size comes from the two parts' clocks and the producer's `max`.
+- **[wb.rename]** **`.rename(<from field>, <to field>)` renames one field of a wire's record**, as data: a field handle of the producer's output and one of the consumer's input. An input takes one wire, so the consumer's field names the wire. A `.rename` on an input no wire feeds, of a field the producer lacks or the consumer does not take, two renames into one field, or one into a field the producer already sends, is refused (S205, with the nearest).
+- **[wb.set]** **`.set(<to field>, <value>)` gives a field of a wire's record a constant**, as data: `<value>` is the field's type `<T>` (the handle is a `Field< <T> >`), checked where it is written. A `.set` on an input no wire feeds, or on a field the producer also sends (a set never overrides), is refused (S207, S208).
+- **[wb.no-compute]** **A wire does not compute.** It moves, renames, sets and converts, all of it data that `wb show` prints, and nothing else: no lambda, no formula, no merge of two wires. A rule of the composer's own goes in a small package of its own, wired in between. *(Ben, 2026-12-05, Call 2: "no, a wire does not compute, for now.")*
+
+## Params
+
+```
+let <slider> = param(<value>, in: <lo>...<hi>)
+let <part1> = <B1>().<field>(<slider>)
+…
+  .wire(from: <part2>.out.<output>, to: <slider>)
+```
+
+- **[wb.params]** **A workbench file's params are its parts' params.** A top-level `param(…)` in the file is a slider by itself (`[param.slider]`), named by its `let`, and any part's chain written in the file may read it. **One slider for two parts** is one `let` both chains read: no wire is needed.
+- **[wb.param-wire]** **A param wire feeds the slider itself**: `.wire(from: <part>.out.<output>, to: <slider>)`, the output a value output whose type is the param's base type (`f64` for a `Param<f64>`, `int` for a `Param<int>`; S201 otherwise), applied between instants, only when the value changes. It takes neither `delay:` nor `overflow:` (S102), and a slider takes one wire (S112). A param wire from the part that reads the slider, or a loop of param wires alone, is refused (S117); one fed by a part that steps at a rate warns (S118): each change rebuilds the parts that read it.
+- **[wb.package-param]** **A param inside a package's Program** (`<package>.<program>`) is that package file's: its page name is `<package>.<param>`, and every part built from that Program shares it. To give two parts their own sliders, write their chains in the workbench file, each reading its own `let`.
+
+## The clock, and the instant at 0
+
+- **[wb.clock]** **`.clock(.display | .none)`**, at most once (B006), `.display` when left out: `.display` steps the run on display frames; `.none` is a workbench with nothing to animate, which steps only when an input arrives. `.none` beside a part whose clock is `.tick` or `.frame` is refused, once per such part (S123). An audio clock is designed and not built (S122).
+- **[wb.part-clock]** **A part's own clock is its language's `clock(p)` hook** (`[lang.clock]`, `.demand` when there is none, `[decide.default-clock]`). One that traps, or a `.tick` that is no simple fraction of a second, is refused at the part's `.part` (S128).
+- **[wb.instant-zero]** **A composed run has an instant at 0 at which every part steps once**, in wire order, so a value output reaches its consumer before anyone acts (the lens's output reaches the scene before its first picture). Under `.none` this is the run's only instant until an input arrives. One Program run alone (`wb bench play`) keeps its own rule: a `.demand` Program has no instant at 0.
+- **[wb.order]** **Within an instant, parts step in wire order**: a producer before its consumer, a delayed wire read from the instant before. The order of the calls in the file does not matter.
+
+## Frames and edges
+
+```
+.edge(from: <part1>.frame.<frame1>, to: <part2>.frame.<frame2>, scale: [<n>])
+.edge(from: <part1>.frame.<frame1>, to: <part2>.frame.<frame2>, scale: [<n>], offset: [<x>, <y>])
+.edge(from: <part1>.frame.<frame1>, to: <part2>.frame.<frame2>, scale: [<sx>, <sy>], offset: [<x>, <y>])
+```
+
+- **[wb.frames]** **A tagged number converts along its frames' path** whenever it crosses a wire (`[frame.ports]`): from the producer's frame to the consumer's, through every edge on the way, run backward where needed, by its kind (`[frame.tag]`): a quantity by the scale's magnitude, a point by scale and offset, a vector by scale alone, a rate as its quantity or vector. The plan lists each conversion, and `wb show` prints it.
+- **[wb.edge]** **`.edge(from:, to:, scale:, offset:)` says where frame `from` sits in frame `to`**: a point `<p>` in `from` is `<p> * scale + offset` in `to`. `scale` and `offset` are each a list of one number for every axis, or one number per axis; `scale` is `[1.0]` and `offset` `[0.0]` when left out. Both frames have the same dims (a unit, which has none, goes with any), and each belongs to a different part. A scale of 0, the wrong number of numbers, frames of different dims, two frames of one part, an offset on an edge into or out of a unit, and an edge between two units of one module (theirs is derived, `[wb.units]`) are refused (S257).
+- **[wb.units]** **Two units of the kit's `units` package need no edge.** `use "units" { <unit> }` in a package gives its ports units every package shares: two parts whose ports measure in two of its units are related by the units' own scales (`[frame.unit]`), and a wire between them converts with no `.edge` in the file. The units, each against an SI base: length `m`, `km`, `cm`, `mm`, `um`, `inch`, `px` (1/96 in), `pt` (1/72 in); time `s`, `ms`, `us`, `minute`, `hour`; mass `kg`, `g`; angle `rad`, `deg`. A package's own frames still take explicit edges. A conversion that is no scale (decibels, a temperature's offset) is a package of its own (`[wb.no-compute]`).
+- **[wb.untagged]** **A tagged port wired to an untagged one is refused** (S252), whichever way, with a fix-it naming the two ways out: tag the other side in its package, or relate the frames with an edge. Two untagged ports connect as they always have.
+- **[wb.frame-path]** **Tagged on both sides with no path between the frames** is refused (S251), with the `.edge` that would join them. A second path between two frames must agree with the first (S253, naming both). A point into a vector or a vector into a point is refused (S255), and so is a quantity across an edge whose scale differs per axis (S254).
+
+## The page tree before stage 3
+
+```
+.show(<part>)
+.show(.controls)
+.show(.row(items: [(<share>, <cell>), (<share>, <cell>)]))
+.show(.column(items: [(<share>, <cell>), (<share>, <cell>)]))
+.show(.tabs(items: [<cell>, <cell>]))
+```
+
+- **[wb.page]** **`.show(<cell>)` says what the page shows**: required, once (B005, B006). A `<cell>` is a part, a generated view (`.editor`, `.diagnostics`, `.controls`, `.params`, `.readouts`, `.traces`, `.state`, `.text`), or a split of cells: `.row` (left to right) or `.column` (top to bottom), each item a `(<share>, <cell>)` pair whose share is a positive number, or `.tabs`, one tab per cell. A split's cases take their field with its label, `items:`, as any case outside a step does (`[settle.construct]`).
+- **[wb.bare-handles]** **A handle or a slider written bare picks its case**: a part in a `<cell>` place is the part's cell, and in `to:` an `In` is an input and a slider a param, as a name picks its case in a name union (`[arg.name-union]`, widened from names to the kit's handle types). A generated view is always written with its dot, `.<view>`, so a part may share its spelling.
+- **[wb.page-text]** **Before stage 3 a part's cell shows its `text` hook** (`[lang.text]`). A part with no `text` placed in the tree, and a part or a generated view placed twice, are refused (S405's meaning). Stage 3 adds `<part>.view.<view>` cells, `.stack([…])` with `hits:`, the page's Controls (`page.out.<control>`, `.hide`, keys) and the extent words `fit`, `stretch` and anchors.
+- **[wb.log]** **Until stage 3, an unwired event input is fed only from a run's log**, addressed `<part>.<input>` (`<part>.<input>.<name>` for a port per declared name), and a slider as `<slider>`.
+
+## Codes
+
+**[wb.codes]** Each of kit/workbench's codes, and what it is in Bench. **Kept** codes keep their number and meaning; **changed** ones keep their number with the meaning the note gives; **retired** numbers are not reused; **stage 3** codes arrive with views and Controls; **parked** ones wait for a backlog item; **new** ones are Bench's own (S209 to S212 are wb-run's seam codes). Further new codes take the next free numbers.
+
+| Code | In Bench | Meaning, and what changed |
+|---|---|---|
+| B002 | changed: the checker's own | two parts of one name is a duplicate `let`; a Program handed to `.part` twice stays a composition error |
+| B003 | changed: the checker's own | a handle member the part lacks, with the nearest (`[wb.handle-miss]`); a handle of a Program that is no part |
+| B004 | changed: the checker's own | a wrong type where a handle, an option, an edge or a cell goes; "text where a handle goes" cannot be written |
+| B005 | kept | no `.show` |
+| B006 | kept | a second `.show` or `.clock` (`[settle.required-missing]`) |
+| B017 | retired | a file returns nothing: it has `pub let`s |
+| B020 | kept | a Program `let` no workbench parts (`[wb.every-part]`) |
+| S102 | changed | kept: a part that is a workbench, an option on a param wire, `overflow:` on a value wire. Retired: the workbench name's spelling (it is a `let`), a part named as a generated view is (those are dotted). Stage 3: a part named `page`, the `.hide` cases. Parked: a second `.wireEach` |
+| S111 | stage 3 | a page Control there is none of |
+| S112 | kept | an input or a slider wired twice |
+| S113 | kept | a required input with no wire, now also an input of a `[<Name>: <T>]` port per declared name |
+| S114 | kept | a part wired to itself |
+| S115 | kept | a loop of wires with no delayed wire |
+| S116 | kept | an Event wire whose queue can overflow |
+| S117 | kept | a param wire from the part that reads the slider, or a loop of param wires |
+| S118 | kept | a warning: a param wire fed at a rate |
+| S119 | stage 3 | one shared Control declared two ways |
+| S121 | stage 3 | a warning: one key bound by two Controls |
+| S122 | kept | an audio clock |
+| S123 | kept | `.clock(.none)` beside a part that must tick |
+| S124 to S127 | parked | `to` port families, `.wireEach`, `.leave` (backlog) |
+| S128 | kept | a part's `clock(p)` cannot be read |
+| S129 | stage 3 | one key claimed by two parts' Controls |
+| S130 | stage 3 | a warning: a page wire that repeats the automatic one |
+| S201 | kept | port types of different kinds, both sides printed in Bench's type syntax |
+| S202 | changed | a field one side has and the other lacks, or of another type: a producer's extra field is refused, not dropped, and a consumer's defaulted field is not filled (`[wb.wire-fit]`) |
+| S203 | changed | enums or unions whose member or case names differ, either way (an enum the consumer does not accept, and the reverse) |
+| S204 | changed | lists whose `max` differs, or one with none: a list into a larger `max` is refused |
+| S205 | kept | `.rename` |
+| S206 | retired | a warning that a dropped field could fill a defaulted one: exact matching neither drops nor fills, so it has no case |
+| S207, S208 | kept | `.set` |
+| S209 (new) | new | ranged numbers with other bounds, or a range against a plain number (wb-run's `seam`) |
+| S210 (new) | new | a name kind against anything but itself |
+| S211 (new) | new | a type a seam cannot carry: a function, a type parameter, nesting deeper than 256 levels |
+| S212 (new) | new | a value that is not of the type it was given with (a run's error) |
+| S251 | changed | kept: no frame path; the stack case is stage 3 |
+| S252 | changed | a tagged port into an untagged one, now with a fix-it (`[wb.untagged]`) |
+| S253 | kept | two frame paths disagree |
+| S254 | kept | a quantity across a per-axis scale |
+| S255 | kept | a point into a vector, or the reverse |
+| S256 | stage 3 | `fit`, `stretch` and anchors, which read extents |
+| S257 | changed | an edge that is still wrong, now also an offset on a unit, or an edge between two units of one module (`[wb.edge]`) |
+| S301 | changed: the checker's own | a handle read as a value (`[wb.handle-use]`) |
+| S405 | changed | kept: a part with no `text` in the tree, a part or a generated view placed twice. Stage 3: a part with no views, a stacked view with no frame or one that is not 2-D |
+
+## What does not check yet
+
+The kit's packages live in [`packages/`](packages/) beside this file: `workbench` (its records, unions and builder, minus the native check hook) and `units`. `wb bench check --deny-warnings kit/bench/packages/check.bench` checks both. Until the leaves that build stage 4 land, three things are held:
+
+- **The handle types are stand-ins** ([`packages/workbench/handles.bench`](packages/workbench/handles.bench)): `Part`, `In`, `Out`, `Frame` and `Field` are one-field records, since a module cannot declare an opaque type, and Bench has no generic records, so `Field` is untyped and `.set` stores a stand-in `Value`. With the real types, `.set` is the generic step `fn set<T>(w: Workbench, at: Field<T>, value: T) -> Workbench`. No workbench file checks against the stand-ins: `.part(<part>)` reads a record's one field (`[arg.labels]`), and a bare handle picks no case until `[wb.bare-handles]` is built.
+- **Frames do not parse**: `frame <F>: <dims>`, `frame <F>: unit in <G>(scale: <n>)`, `@ <F>` tags and `point<n>` are in MODULES.md's "Frames" and in this file only. The `units` package holds its units as data (`export let <unit>: Unit = Unit(base: <base>, scale: <n>)`), one per frame it will declare, with the same names and numbers.
+- **`use "workbench"` and `use "units"` are found as folders**, through `packages/` searched upward from the entry file; built-in resolution (`[wb.kit-package]`) comes with the handles leaf.

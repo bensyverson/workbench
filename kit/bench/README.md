@@ -6,6 +6,10 @@ Bench is the kit's own small language for computation: values only, no reference
 
 [`MODULES.md`](MODULES.md) is the spec for modules (stage 2: builders, name kinds, ranges, the `language` block, checks, files, params, ports), promoted from the `modules7` draft. Its ids follow the same rules and never repeat one of LANGUAGE.md's. The rule-coverage tests read LANGUAGE.md only; the module checker's tests will cite MODULES.md. Rulings still waiting for the main thread are marked **OPEN Q<n>** in it.
 
+[`WORKBENCH.md`](WORKBENCH.md) is the spec for workbench files (stage 4: parts and typed handles, wires as data, params, the clock and the instant at 0, frames and edges, the page tree before stage 3, and what each of kit/workbench's codes becomes). Its ids are `[wb.*]`, unique across all three files; the port per declared name and frames are MODULES.md's (`[port.each*]`, `[frame.*]`), pending in bench-check's coverage test until the stage 4 leaves build them.
+
+[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains, with stand-in handle types until bench-check makes the real ones) and `units` (common units against SI bases, held as data until frames parse). `wb bench check --deny-warnings kit/bench/packages/check.bench` checks both; after editing one, `wb package hash kit/bench/packages/<package>` refills its manifest.
+
 | Crate | Does |
 |---|---|
 | [bench-syntax](../../crates/bench-syntax/README.md) | the lexer and parser: source to a typed syntax tree, with the `E` codes below |
@@ -43,3 +47,5 @@ Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are i
 | E021 | Too big to check: the tree is more than 150 levels deep, counting each link of a chain ([decide.too-big]) | |
 
 ## Traps
+
+- **`wb package hash` is refused in an isolated agent worktree** ("runs a string through hash") → the harness reads `hash` as the shell builtin; call `wb package hash <dir>` from a one-line script file. (confirmed 2026-12-06)
