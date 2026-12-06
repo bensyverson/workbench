@@ -251,8 +251,10 @@ pub struct ReadCx {
     /// Strings nothing else holds, to be filled again instead of allocating one: the caller gives
     /// each back (a string of a value it is done with) and the next read takes it.
     pub pool: Vec<Rc<String>>,
-    /// Addresses the memory never changes at while this context is used (a program's constants
-    /// image); empty by default. A string read from inside it is remembered by address and shared
+    /// Addresses where no *string block* ever changes while this context is used (a program's
+    /// constants image: its immortal blocks; other bytes in the range, such as a bridge's args
+    /// area, do change, and are never read as a string); empty by default. A string read from
+    /// inside it is remembered by address and shared
     /// by the next read of it, so a constant argument is read once, not once a call.
     pub fixed: std::ops::Range<u32>,
     consts: [Option<(u32, Rc<String>)>; FIXED_SLOTS],

@@ -57,5 +57,6 @@ mod review57b_eqmemo;
 mod review57b_memo_key;
 mod review57b_scratch;
 mod review57b_shared;
+mod review57c_slice;
 mod run_block;
 mod verify_rules;

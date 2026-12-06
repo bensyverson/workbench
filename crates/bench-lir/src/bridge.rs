@@ -119,8 +119,11 @@ fn keep(pool: &mut Vec<Rc<String>>, empty: &Rc<String>, v: &mut Val) {
 }
 
 impl Bridge {
-    /// The bridge, told where the program's constants image lies (`len` bytes at `base`), which
-    /// a run never writes: a string argument read from it is read once, not once a call.
+    /// The bridge, told where the program's constants image lies (`len` bytes at `base`): a string
+    /// block read from it is read once, not once a call. A run does write inside the range (the
+    /// bridged args and result areas, the param table), but never a string block there: those are
+    /// immortal (count 0), which `rt_unique` copies instead of changing, and the memo is keyed by
+    /// the block's address.
     pub fn with_image(self, base: u32, len: u32) -> Bridge {
         self.scratch().read.fixed = base..base.saturating_add(len);
         self
