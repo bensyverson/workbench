@@ -1,12 +1,13 @@
 //! A Bench Program's run (kit/run's scheduler, for one Program): its clock, `init` and `step`
-//! through bench-eval, event and value ports, params, the seeded `Rng` and `Time`, the run log,
-//! and replay by state hashes. No I/O; builds for `wasm32-unknown-unknown`.
+//! through an engine seam (bench-eval or the IR interpreter), event and value ports, params, the
+//! seeded `Rng` and `Time`, the run log, and replay by state hashes. No I/O; builds for `wasm32-unknown-unknown`.
 
 mod build_event;
 mod build_key;
 mod build_why;
 pub mod codes;
 mod driver;
+mod engine;
 mod log;
 mod ports;
 mod replay;
@@ -22,6 +23,7 @@ pub use build_key::{
 pub use build_why::{format_build, time_text, why};
 pub use codes::CODES;
 pub use driver::Driver;
+pub use engine::{EngineKind, EngineUse};
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
 pub use ports::{ParamInfo, Port, PortKind, ValueDefault};
 pub use replay::{Replay, replay, replay_source};

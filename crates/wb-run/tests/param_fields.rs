@@ -127,3 +127,49 @@ pub let b = B()
     assert_eq!(hashes(&run), straight, "rewound, the later history kept");
     assert_eq!(total(&run), 20.0);
 }
+
+/// A Param held in the state keeps reading live after a rebuild (issue 7QhRmB): `boost` is read
+/// by a constant, so its input rebuilds the Program and `init` makes the state again; `speed`,
+/// held in the state, set before the rebuild and after it, must read each value, on both
+/// engines.
+#[test]
+fn a_param_in_the_state_reads_live_after_a_rebuild() {
+    let src = r#"
+let boost = param(1, in: 0...100)
+let speed = param(10, in: 0...100)
+let base: int = boost.value * 2
+pub builder B { x: int = 0 }
+record State { total: int = 0, k: int = 0, held: Param<int> }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> State { return State(k: base, held: speed) }
+  fn step(st: inout State, p: B, t: Time) { st.total = st.held.value }
+}
+pub let b = B()
+"#;
+    let ck = checked(src);
+    for engine in [wb_run::EngineKind::Tree, wb_run::EngineKind::Ir] {
+        let options = RunOptions {
+            engine,
+            ..RunOptions::default()
+        };
+        let mut run = Run::start(ck, "b", options).unwrap();
+        assert_eq!(run.engine().used, engine);
+        run.input(Input::param(s(1, 4), "speed", json("20"))).unwrap();
+        run.input(Input::param(s(3, 4), "boost", json("5"))).unwrap();
+        run.input(Input::param(s(5, 4), "speed", json("30"))).unwrap();
+        run.run_until(s(1, 2)).unwrap();
+        assert_eq!(total(&run), 20.0, "{engine:?}: before the rebuild");
+        run.run_until(s(1, 1)).unwrap();
+        assert_eq!(run.revision(), 2, "{engine:?}: a constant reads boost");
+        assert_eq!(
+            total(&run),
+            20.0,
+            "{engine:?}: the rebuilt state's Param reads the value set before"
+        );
+        run.run_until(s(2, 1)).unwrap();
+        assert_eq!(total(&run), 30.0, "{engine:?}: and the value set after the rebuild");
+        let again = wb_run::replay(ck, &run.record(), options).unwrap();
+        assert!(again.diverged.is_none(), "{engine:?}: {:?}", again.diverged);
+    }
+}

@@ -162,6 +162,7 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-ir",
  "bench-rt",
  "bench-syntax",
  "wb-base",

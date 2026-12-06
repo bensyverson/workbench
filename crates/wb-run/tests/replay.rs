@@ -148,3 +148,19 @@ fn the_seeded_scenario_gives_its_golden_hashes() {
     let golden = std::fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(text, golden, "rewrite with WB_WRITE_GOLDEN=1 after reading the diff");
 }
+
+/// Replay compares the inputs each instant applied, not only its hash (issue 2l5qzg): a record
+/// whose step names other log entries than the run applied there diverges at that instant.
+#[test]
+fn a_changed_list_of_an_instants_inputs_is_a_divergence_at_its_instant() {
+    let mut record = seeded_run().record();
+    let k = record.hashes.iter().position(|h| h.inputs == [1]).unwrap();
+    let at = record.hashes[k].t;
+    record.hashes[k].inputs = vec![0, 1];
+    let d = replay(run_ck(), &record, Default::default())
+        .unwrap()
+        .diverged
+        .expect("diverges");
+    assert_eq!((d.code, d.t), ("N005", Some(at)), "{d:?}");
+    assert!(d.message.contains("inputs"), "{d:?}");
+}

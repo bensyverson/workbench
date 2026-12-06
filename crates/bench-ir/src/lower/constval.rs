@@ -26,7 +26,7 @@ impl<'a> Lowerer<'a> {
             return Ok(*id);
         }
         self.eval_program(at)?;
-        let value = match self.eval.as_ref().and_then(|p| p.as_ref()) {
+        let value = match self.given.or(self.eval.as_ref().and_then(|p| p.as_ref())) {
             None => None,
             Some(p) => {
                 let Some(val) = p.constant_value(d) else {
@@ -50,6 +50,9 @@ impl<'a> Lowerer<'a> {
     /// bench-eval's program, built the first time it is asked for: `None` when building it
     /// trapped (a constant that traps).
     pub(super) fn eval_program(&mut self, at: SrcSpan) -> R<Option<&bench_eval::Program<'a>>> {
+        if let Some(p) = self.given {
+            return Ok(Some(p));
+        }
         if self.eval.is_none() {
             let built = bench_eval::Program::new(self.c, bench_eval::Budget::default());
             self.eval = Some(match built {

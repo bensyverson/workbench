@@ -77,7 +77,8 @@ impl<'a> Run<'a> {
             notes: self.notes.len(),
             slowdown: self.slowdown.clone(),
             slow_note: self.slowdown.note_index().and_then(|i| self.notes.get(i).cloned()),
-            state: self.state.clone(),
+            // A state is never lost between instants: a faulted step restores it at once.
+            state: self.state(),
             rng: self.rng,
             queues: self.queues.clone(),
             values: self.values.clone(),
@@ -125,17 +126,20 @@ impl<'a> Run<'a> {
         self.switch_to(self.checkpoints[i].epoch);
         self.prune_parked();
         let cp = &self.checkpoints[i];
-        self.state = cp.state.clone();
+        self.cur.engine.set_state(cp.state.clone());
         self.rng = cp.rng;
         self.queues = cp.queues.clone();
         self.values = cp.values.clone();
         self.read = cp.read.clone();
         self.params_changed = cp.params_changed;
-        for (p, v) in self.cur.lang.params.iter().zip(&cp.params) {
-            if let Some(v) = v {
-                self.cur.program.set_param(p.decl, v.clone());
-            }
-        }
+        let params: Vec<_> = self
+            .cur
+            .lang
+            .params
+            .iter()
+            .map(|p| p.decl)
+            .zip(cp.params.clone())
+            .collect();
         self.dropped = cp.dropped.clone();
         self.last_instant = cp.last_instant;
         self.tick = cp.tick;
@@ -152,6 +156,12 @@ impl<'a> Run<'a> {
         self.emitted.truncate(cp.emitted);
         self.stopped = None;
         self.t = cp.at.unwrap_or(Seconds::ZERO);
+        for (decl, v) in params {
+            if let Some(v) = v {
+                self.set_param_live(decl, v);
+            }
+        }
+        self.rebase();
     }
 
     /// The instant each checkpoint stands at, in order; `None` for the one at the start.

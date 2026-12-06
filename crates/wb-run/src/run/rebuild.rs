@@ -13,8 +13,14 @@ use crate::ports::PortKind;
 use crate::seconds::Seconds;
 use crate::store::Source;
 use bench_check::{Checked, check};
+use bench_rt::Val;
 use std::collections::VecDeque;
 use wb_base::Severity;
+
+/// Whether `n`, a name an each port's entry is keyed by, is one of `names`.
+fn declared(names: &[String], n: &Val) -> bool {
+    matches!(n, Val::Str(s) if names.iter().any(|x| x == s.as_str()))
+}
 
 /// Something the run noted and went on: a rebuild that failed, an input a rebuild made unreadable,
 /// a record a rebuild dropped. `param` is the param a note is about.
@@ -69,7 +75,7 @@ impl<'a> Run<'a> {
             return Err(failed_check(&ck));
         }
         let ck = source.store.keep(ck);
-        let mut fresh = build_epoch(ck, name, options.budget, options.pacing, &[])?;
+        let mut fresh = build_epoch(ck, name, options.budget, options.pacing, options.engine, &[])?;
         fresh.epoch.build = Some(build);
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
     }
@@ -201,7 +207,7 @@ impl<'a> Run<'a> {
             return Tried::Failed(Some(build), failed_check(&ck));
         }
         let ck = src.store.keep(ck);
-        match build_epoch(ck, &self.name, self.budget, self.pacing, set) {
+        match build_epoch(ck, &self.name, self.budget, self.pacing, self.engine, set) {
             Ok(mut f) => {
                 f.epoch.build = Some(build.clone());
                 f.epoch.text = Some(text.to_string());
@@ -306,7 +312,6 @@ impl<'a> Run<'a> {
     pub(super) fn install(&mut self, fresh: Fresh<'a>, t: Seconds) {
         let Fresh {
             mut epoch,
-            state,
             misfit,
             hash,
         } = fresh;
@@ -367,6 +372,53 @@ impl<'a> Run<'a> {
                 (PortKind::Value { .. }, PortKind::Value { .. }) => {
                     values[j] = self.values[i].as_ref().and_then(|v| carry(port.ty, to.ty, v));
                 }
+                // A port per declared name: each waiting record keeps its name, and each held
+                // value its entry, when the rebuilt Program still declares the name and the value
+                // still reads.
+                (PortKind::EventEach { .. }, PortKind::EventEach { names, .. }) => {
+                    let mut gone = 0;
+                    for (stamp, v) in &self.queues[i] {
+                        let kept = match v {
+                            Val::Tuple(pair) => match pair.as_slice() {
+                                [n, rec] if declared(names, n) => carry(port.item, to.item, rec)
+                                    .map(|r| Val::Tuple(std::rc::Rc::new(vec![n.clone(), r]))),
+                                _ => None,
+                            },
+                            _ => None,
+                        };
+                        match kept {
+                            Some(v) => queues[j].push_back((*stamp, v)),
+                            None => gone += 1,
+                        }
+                    }
+                    if gone > 0 {
+                        lost.push(format!(
+                            "`{}`: {gone} waiting records no longer read as the rebuilt Program's type or name and are dropped",
+                            port.name
+                        ));
+                    }
+                }
+                (PortKind::ValueEach { .. }, PortKind::ValueEach { names, .. }) => {
+                    if let Some(Val::Map(held)) = &self.values[i] {
+                        let mut m = wb_base::OrderedMap::new();
+                        let mut gone = 0;
+                        for (k, v) in held.iter() {
+                            match carry(port.item, to.item, v) {
+                                Some(v) if declared(names, &k.0) => {
+                                    m.insert(k.clone(), v);
+                                }
+                                _ => gone += 1,
+                            }
+                        }
+                        if gone > 0 {
+                            lost.push(format!(
+                                "`{}`: {gone} values no longer read as the rebuilt Program's type or name and are dropped",
+                                port.name
+                            ));
+                        }
+                        values[j] = (!m.is_empty()).then(|| Val::Map(std::rc::Rc::new(m)));
+                    }
+                }
                 _ => {}
             }
         }
@@ -390,9 +442,9 @@ impl<'a> Run<'a> {
         self.queues = queues;
         self.values = values;
         self.dropped = dropped;
-        self.state = state;
         self.params_changed = false;
         self.stopped = None;
+        self.rebase();
     }
 
     /// Brings the epoch `id` into force from the parked ones.

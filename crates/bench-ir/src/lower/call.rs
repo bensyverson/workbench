@@ -37,6 +37,8 @@ const CHANGING: &[&str] = &[
     "removeLast",
     "insert",
     "remove",
+    // `<rng>.next()` advances the `Rng` it draws from.
+    "next",
 ];
 
 impl Fx<'_, '_> {
@@ -359,6 +361,7 @@ impl Fx<'_, '_> {
             ("remove", Ty::List { .. }) => (ChangeOp::Remove, vec![None]),
             ("remove", Ty::Set { elem }) => (ChangeOp::Remove, vec![Some(elem)]),
             ("remove", Ty::Map { key, .. }) => (ChangeOp::Remove, vec![Some(key)]),
+            ("next", Ty::Record { ref name, .. }) if name == "Rng" => (ChangeOp::Next, vec![]),
             _ => return Err(self.unsupported(sp, &format!("`{name}` on this type"))),
         };
         let items: Vec<(AExpr, Option<TypeId>)> = args[1..].iter().copied().zip(wants).collect();
@@ -380,6 +383,11 @@ impl Fx<'_, '_> {
             (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, Ty::List { elem, .. }) => {
                 let l = self.local("item", elem);
                 (Some(l), Some((l, elem)))
+            }
+            (ChangeOp::Next, _) => {
+                let f64_ = self.tys().float(crate::types::FloatTy::F64);
+                let l = self.local("draw", f64_);
+                (Some(l), Some((l, f64_)))
             }
             _ => (None, None),
         };

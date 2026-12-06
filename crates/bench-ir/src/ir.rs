@@ -643,6 +643,9 @@ pub enum ChangeOp {
     Insert,
     /// `remove(<i>)` on a list, `remove(<elem>)` on a set, `remove(<key>)` on a map.
     Remove,
+    /// `next()` on the kit's `Rng` (`[decide.rng]`): the draw goes to `dst` and the `Rng`'s state
+    /// moves on in its place.
+    Next,
 }
 
 impl ChangeOp {
@@ -655,6 +658,7 @@ impl ChangeOp {
             ChangeOp::SwapAt => "swapAt",
             ChangeOp::Insert => "insert",
             ChangeOp::Remove => "remove",
+            ChangeOp::Next => "next",
         }
     }
 }

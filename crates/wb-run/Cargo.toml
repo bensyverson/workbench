@@ -1,6 +1,6 @@
 [package]
 name = "wb-run"
-description = "A Bench Program's run: its clock, init and steps through bench-eval, event and value ports, params, seeded runs, the run log, and replay by state hashes."
+description = "A Bench Program's run: its clock, init and steps through bench-eval or the IR interpreter, event and value ports, params, seeded runs, the run log, and replay by state hashes."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
@@ -8,6 +8,7 @@ version.workspace = true
 [dependencies]
 bench-check = { path = "../bench-check" }
 bench-eval = { path = "../bench-eval" }
+bench-ir = { path = "../bench-ir" }
 bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }

@@ -6,7 +6,7 @@
 
 mod common;
 use common::{checked, json, s};
-use wb_run::{Driver, Input, InputKind, Later, Pacing, Run, RunOptions, Seconds, replay};
+use wb_run::{Driver, EngineKind, Input, InputKind, Later, Pacing, Run, RunOptions, Seconds, replay};
 
 fn program(clock: &str) -> String {
     format!(
@@ -37,12 +37,20 @@ pub let b = B()
 const FRAME: &str = ".frame";
 
 fn start(clock: &str, pacing: Pacing) -> Run<'static> {
+    start_on(clock, pacing, EngineKind::Tree)
+}
+
+/// A run on `engine`, which must not have fallen back.
+fn start_on(clock: &str, pacing: Pacing, engine: EngineKind) -> Run<'static> {
     let options = RunOptions {
         pacing,
         checkpoint_every: s(1, 10),
+        engine,
         ..RunOptions::default()
     };
-    Run::start(checked(&program(clock)), "b", options).unwrap()
+    let run = Run::start(checked(&program(clock)), "b", options).unwrap();
+    assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
+    run
 }
 
 fn display() -> Run<'static> {
@@ -244,6 +252,15 @@ fn no_clock_steps_only_at_inputs_takes_no_checkpoints_and_is_not_driven() {
 
 #[test]
 fn a_run_driven_with_seeded_walls_replays_and_rewinds_consistently() {
+    driven_with_seeded_walls(EngineKind::Tree);
+}
+
+#[test]
+fn a_run_driven_with_seeded_walls_replays_and_rewinds_consistently_on_the_ir_interpreter() {
+    driven_with_seeded_walls(EngineKind::Ir);
+}
+
+fn driven_with_seeded_walls(engine: EngineKind) {
     for seed in 0..16u64 {
         let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(7);
         let mut next = move |n: u64| {
@@ -252,7 +269,7 @@ fn a_run_driven_with_seeded_walls_replays_and_rewinds_consistently() {
             x ^= x << 17;
             x % n
         };
-        let mut run = display();
+        let mut run = start_on(FRAME, Pacing::Display, engine);
         let mut d = Driver::new();
         for _ in 0..30 {
             match next(10) {
@@ -270,7 +287,11 @@ fn a_run_driven_with_seeded_walls_replays_and_rewinds_consistently() {
             }
         }
         let record = run.record();
-        let r = replay(checked(&program(FRAME)), &record, Default::default()).unwrap();
+        let options = RunOptions {
+            engine,
+            ..RunOptions::default()
+        };
+        let r = replay(checked(&program(FRAME)), &record, options).unwrap();
         assert!(r.diverged.is_none(), "seed {seed}: {:?}", r.diverged);
         let all = th(&run);
         run.rewind(run.t(), Later::Keep).unwrap();

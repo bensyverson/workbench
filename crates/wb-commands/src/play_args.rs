@@ -1,9 +1,9 @@
 //! `wb bench play`'s command line: its flags, their values and the refusals between them.
 
 use crate::Output;
-use wb_run::Seconds;
+use wb_run::{EngineKind, Seconds};
 
-pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--json]\n       wb bench play <file> --replay <record.json> [--json]\nSee `wb bench play --help`.\n";
+pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir] [--json]\nSee `wb bench play --help`.\n";
 
 #[derive(Default)]
 pub(super) struct Args<'a> {
@@ -15,6 +15,7 @@ pub(super) struct Args<'a> {
     pub(super) last: bool,
     pub(super) record: Option<&'a str>,
     pub(super) replay: Option<&'a str>,
+    pub(super) engine: Option<EngineKind>,
     pub(super) json: bool,
     pub(super) help: bool,
 }
@@ -46,6 +47,14 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
             "--program" => a.program = Some(value(w)?),
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
+            "--engine" => {
+                let v = value(w)?;
+                a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
+                    usage(format!(
+                        "`--engine {v}`: expected `tree` (bench-eval) or `ir` (the IR interpreter)."
+                    ))
+                })?);
+            }
             "--seed" => {
                 let v = value(w)?;
                 a.seed = Some(

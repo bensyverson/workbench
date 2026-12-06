@@ -1,15 +1,16 @@
 //! The run of one Program: kit/run's scheduler for a single part (its README, "Invariants"),
-//! through bench-eval's hooks. A run is a pure function of the checked program, the Program's
-//! name, the seed and the input log.
+//! with its hooks on an engine (`crate::engine`). A run is a pure function of the checked
+//! program, the Program's name, the seed and the input log, whichever engine runs it.
 
 use crate::build_event::BuildEvent;
 use crate::codes::*;
+use crate::engine::{EngineKind, Fault};
 use crate::log::{Input, InputKind, StepHash};
 use crate::ports::{ParamInfo, Port, core_record};
 use crate::seconds::Seconds;
 use crate::store::Source;
 use bench_check::{Checked, DeclInfo, TyId, TyKind};
-use bench_eval::{Budget, Outcome, Program, Rec, RunError as EvalError};
+use bench_eval::{Budget, Rec, RunError as EvalError};
 use bench_rt::Val;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -22,12 +23,16 @@ mod instant;
 mod param;
 mod read;
 mod rebuild;
+mod redo;
+#[cfg(test)]
+mod tests;
 mod timeline;
 pub use display::Pacing;
 use display::Slowdown;
 pub(crate) use display::min_frame;
 use epoch::{Epoch, Fresh, build_epoch};
 pub use rebuild::Note;
+use redo::Redo;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};
 
@@ -43,6 +48,9 @@ pub struct RunOptions {
     pub pacing: Pacing,
     /// The catch-up cap of a display run (kit/run's `catchUp`, default 1/15 s).
     pub catch_up: Seconds,
+    /// The engine that runs the hooks (`EngineKind`); a build it cannot run falls back along the
+    /// chain, and `run.engine()` says which ran and why.
+    pub engine: EngineKind,
 }
 
 impl Default for RunOptions {
@@ -54,6 +62,7 @@ impl Default for RunOptions {
             checkpoint_every: Seconds::new(1, 1).unwrap_or(Seconds::MILLI),
             pacing: Pacing::Nominal,
             catch_up: Seconds::new(1, 15).unwrap_or(Seconds::MILLI),
+            engine: EngineKind::Tree,
         }
     }
 }
@@ -123,9 +132,14 @@ pub struct Run<'a> {
     frames: Vec<Seconds>,
     jumps: u64,
     slowdown: Slowdown,
+    /// The engine asked for (`RunOptions::engine`); each build says which it runs on.
+    engine: EngineKind,
     /// The `Rng`'s mulberry32 state: one stream per run (`[decide.rng]`).
     rng: u32,
-    state: Val,
+    /// What a state a faulted step lost is restored from.
+    redo: Redo,
+    /// The most each of steps, depth and cells any hook call of the run used.
+    peak: bench_rt::Counts,
     init_hash: [u8; 32],
     /// The hash of the state each landed rebuild's `init` made, in order.
     rebuild_inits: Vec<[u8; 32]>,
@@ -192,7 +206,7 @@ impl<'a> Run<'a> {
     /// not build or has no `init` (N022), a clock that is not one (N006), a trap in `clock` or
     /// `init` (N015). A run started so cannot rebuild from text (N024); see `start_source`.
     pub fn start(ck: &'a Checked, name: &str, options: RunOptions) -> Result<Run<'a>, RunError> {
-        let fresh = build_epoch(ck, name, options.budget, options.pacing, &[])?;
+        let fresh = build_epoch(ck, name, options.budget, options.pacing, options.engine, &[])?;
         Ok(Run::from_fresh(fresh, name, options, None))
     }
 
@@ -212,7 +226,9 @@ impl<'a> Run<'a> {
             slowdown: Slowdown::default(),
             seed: options.seed,
             rng: options.seed,
-            state: fresh.state,
+            engine: options.engine,
+            redo: Redo::default(),
+            peak: bench_rt::Counts::default(),
             init_hash: fresh.hash,
             rebuild_inits: Vec::new(),
             log: Vec::new(),
@@ -238,6 +254,7 @@ impl<'a> Run<'a> {
             later: History::default(),
         };
         run.checkpoints.push(run.snapshot(None));
+        run.rebase();
         run
     }
 
@@ -336,24 +353,16 @@ impl<'a> Run<'a> {
     }
 }
 
-pub(super) fn hook_value(
-    program: &mut Program,
-    hook: &str,
-    args: Vec<Val>,
-    t: Option<Seconds>,
-    what: &str,
-) -> Result<Val, RunError> {
-    match program.hook(hook, args) {
-        Ok(run) => match run.outcome {
-            Outcome::Value(v) => Ok(v),
-            // Hooks cannot fail (`[settle.hook-shapes]`).
-            Outcome::Failed(v) => Err(RunError {
-                code: N004,
-                message: format!("{what} failed with {}", v.show()),
-                t,
-            }),
+/// A hook's fault as the run reports it: a trap (N015), or what is not one (N004).
+pub(super) fn fault_error(f: Fault, t: Option<Seconds>, what: &str) -> RunError {
+    match f {
+        Fault::Run(e) => eval_error(e, t, what),
+        // Hooks cannot fail (`[settle.hook-shapes]`).
+        Fault::Failed(v) => RunError {
+            code: N004,
+            message: format!("{what} failed with {}", v.show()),
+            t,
         },
-        Err(e) => Err(eval_error(e, t, what)),
     }
 }
 
@@ -398,7 +407,11 @@ fn record_of(ck: &Checked, ty: TyId, fields: Vec<Val>) -> Val {
     }))
 }
 
-/// sha256 over the state's canonical binary form (bench-rt's `state_hash`).
-pub(super) fn hash(ck: &Checked, ty: TyId, v: &Val) -> Result<[u8; 32], RunError> {
-    bench_rt::binary::state_hash(ck, ty, v).map_err(|e| refuse(N004, format!("the state does not encode: {e}")))
+/// A state that does not encode (N004): the hash the run keeps after `init` and each step.
+pub(super) fn hash_error(why: String, t: Option<Seconds>) -> RunError {
+    RunError {
+        code: N004,
+        message: format!("the state does not encode: {why}"),
+        t,
+    }
 }

@@ -2,9 +2,10 @@
 //! its clock). A rebuild that changes the build starts a new epoch; a rewind before it brings the
 //! older one back (the run keeps the others parked until no checkpoint stands in them).
 
-use super::{Clock, Pacing, RunError, clock_of, hash, hook_value, refuse};
+use super::{Clock, Pacing, RunError, clock_of, fault_error, hash_error, refuse};
 use crate::build_key::Build;
 use crate::codes::*;
+use crate::engine::{EngineKind, EngineUse, Hooks, hooks_for};
 use crate::ports::{Language, language_of};
 use bench_check::{Checked, DeclRef, TyId};
 use bench_eval::{Budget, BuildError, Program};
@@ -13,9 +14,14 @@ use bench_rt::Val;
 pub(super) struct Epoch<'a> {
     pub id: usize,
     pub ck: &'a Checked,
+    /// bench-eval's program: the build-time engine (constants, defaults, params, JSON), and the
+    /// tree engine's hooks.
     pub program: Program<'a>,
+    /// The hooks, on the engine in use; it holds the state.
+    pub engine: Box<dyn Hooks<'a> + 'a>,
+    /// The engine asked for and the one in use.
+    pub engine_use: EngineUse,
     pub lang: Language,
-    pub p: Val,
     pub clock: Clock,
     pub state_ty: TyId,
     /// How many times the build changed, from 1.
@@ -26,11 +32,11 @@ pub(super) struct Epoch<'a> {
     pub text: Option<String>,
 }
 
-/// A build with its `init` run: the epoch, the state `init` gave and its hash, and the params whose
-/// value did not fit the new build (name and why), which it was built without.
+/// A build with its `init` run: the epoch (its engine holds the state `init` gave), the state's
+/// hash, and the params whose value did not fit the new build (name and why), which it was built
+/// without.
 pub(super) struct Fresh<'a> {
     pub epoch: Epoch<'a>,
-    pub state: Val,
     pub hash: [u8; 32],
     pub misfit: Vec<(String, String)>,
 }
@@ -60,6 +66,7 @@ pub(super) fn build_epoch<'a>(
     name: &str,
     budget: Budget,
     pacing: Pacing,
+    engine: EngineKind,
     set: &[(String, f64)],
 ) -> Result<Fresh<'a>, RunError> {
     let (mut program, mut lang) = stage(ck, name, budget, &[])?;
@@ -78,17 +85,29 @@ pub(super) fn build_epoch<'a>(
     if !overrides.is_empty() {
         (program, lang) = stage(ck, name, budget, &overrides)?;
     }
-    let Some(p) = program.program_value(name).cloned() else {
+    if program.program_value(name).is_none() {
         return Err(refuse(N009, format!("no Program `{name}`")));
-    };
+    }
     let (Some(state_ty), true) = (lang.state_ty, lang.has_init) else {
         return Err(refuse(
             N022,
             format!("`{name}`'s language has no `init`: a Program of data, with nothing to run"),
         ));
     };
+    let hooks: Vec<&str> = [
+        ("clock", lang.has_clock),
+        ("init", true),
+        ("step", lang.step.is_some()),
+        ("text", lang.has_text),
+    ]
+    .into_iter()
+    .filter_map(|(h, has)| has.then_some(h))
+    .collect();
+    let (mut engine, engine_use) = hooks_for(engine, ck, &program, name, &hooks, budget, state_ty);
     let clock = if lang.has_clock {
-        let v = hook_value(&mut program, "clock", vec![p.clone()], None, "`clock`")?;
+        let v = engine
+            .clock(&mut program)
+            .map_err(|f| fault_error(f, None, "`clock`"))?;
         clock_of(ck, &v)?
     } else {
         Clock::Demand
@@ -99,14 +118,15 @@ pub(super) fn build_epoch<'a>(
             format!("the Program's clock is {clock:?}, and a run with no clock plays only a `.demand` Program"),
         ));
     }
-    let state = hook_value(&mut program, "init", vec![p.clone()], None, "`init`")?;
-    let hash = hash(ck, state_ty, &state)?;
+    engine.init(&mut program).map_err(|f| fault_error(f, None, "`init`"))?;
+    let hash = engine.hash().map_err(|why| hash_error(why, None))?;
     let epoch = Epoch {
         id: 0,
         ck,
         program,
+        engine,
+        engine_use,
         lang,
-        p,
         clock,
         state_ty,
         revision: 1,
@@ -115,7 +135,6 @@ pub(super) fn build_epoch<'a>(
     };
     Ok(Fresh {
         epoch,
-        state,
         hash,
         misfit: misfits,
     })

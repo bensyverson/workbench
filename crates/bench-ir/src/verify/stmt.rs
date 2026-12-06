@@ -229,6 +229,9 @@ impl<'a> Walk<'a> {
             (ChangeOp::Insert | ChangeOp::Remove, Some(Ty::Set { elem })) => (vec![Want::Ty(*elem)], None),
             (ChangeOp::Remove, Some(Ty::List { .. })) => (vec![int], None),
             (ChangeOp::Remove, Some(Ty::Map { key, .. })) => (vec![Want::Ty(*key)], None),
+            (ChangeOp::Next, Some(Ty::Record { name, .. })) if name == "Rng" => {
+                (vec![], self.find(&Ty::Float(crate::types::FloatTy::F64)))
+            }
             _ => {
                 let msg = format!("{} does not change a {}", op.name(), self.show(pt));
                 self.report(Rule::BadOperand, at, msg);

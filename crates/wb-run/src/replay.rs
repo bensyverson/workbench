@@ -5,7 +5,6 @@ use crate::log::RunRecord;
 use crate::run::{Run, RunError, RunOptions};
 use crate::store::Source;
 use bench_check::Checked;
-use bench_eval::Budget;
 
 /// A replay's outcome: `diverged` is the first difference (N005), `None` when every hash agrees.
 pub struct Replay<'a> {
@@ -13,27 +12,29 @@ pub struct Replay<'a> {
     pub run: Run<'a>,
 }
 
-/// Runs `record.log` again from the start on `ck` and compares `init`'s hash, every step's instant
-/// and hash, and where the run stopped. An input the new run refuses is an error, not a divergence.
-pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, budget: Budget) -> Result<Replay<'a>, RunError> {
-    let run = Run::start(ck, &record.log.program, options(record, budget))?;
+/// Runs `record.log` again from the start on `ck` and compares `init`'s hash, every step's instant,
+/// hash and the inputs it applied, and where the run stopped. The record gives the seed, the pacing
+/// and the catch-up cap; `options` the budget, the checkpoint interval and the engine, so a record
+/// made on one engine replays on another. An input the new run refuses is an error, not a
+/// divergence.
+pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, options: RunOptions) -> Result<Replay<'a>, RunError> {
+    let run = Run::start(ck, &record.log.program, from_record(record, options))?;
     finish(run, record)
 }
 
 /// `replay` for a run that rebuilds from text: starts from `source`'s entry text, and its log's
 /// rebuild inputs rebuild as they did.
-pub fn replay_source<'a>(source: &Source<'a>, record: &RunRecord, budget: Budget) -> Result<Replay<'a>, RunError> {
-    let run = Run::start_source(source, &record.log.program, options(record, budget))?;
+pub fn replay_source<'a>(source: &Source<'a>, record: &RunRecord, options: RunOptions) -> Result<Replay<'a>, RunError> {
+    let run = Run::start_source(source, &record.log.program, from_record(record, options))?;
     finish(run, record)
 }
 
-fn options(record: &RunRecord, budget: Budget) -> RunOptions {
+fn from_record(record: &RunRecord, options: RunOptions) -> RunOptions {
     RunOptions {
         seed: record.log.seed,
-        budget,
         pacing: record.pacing,
         catch_up: record.catch_up,
-        ..RunOptions::default()
+        ..options
     }
 }
 
@@ -82,6 +83,17 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
             return diverged(
                 Some(a.t.min(b.t)),
                 format!("the replay stepped at {}, the run at {}", a.t.text(), b.t.text()),
+            );
+        }
+        if a.inputs != b.inputs {
+            return diverged(
+                Some(a.t),
+                format!(
+                    "the replay applied the inputs {:?} at {}, the run {:?}",
+                    a.inputs,
+                    a.t.text(),
+                    b.inputs
+                ),
             );
         }
         if a.hash != b.hash {

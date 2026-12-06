@@ -12,14 +12,24 @@ impl<'a> Run<'a> {
         self.t
     }
 
-    /// The state now: `init`'s, then each step's.
-    pub fn state(&self) -> &Val {
-        &self.state
+    /// The state now: `init`'s, then each step's, read from the engine that holds it.
+    pub fn state(&self) -> Val {
+        self.cur.engine.state().unwrap_or(Val::Unit)
     }
 
     /// The state as JSON (bench-rt's form).
     pub fn state_json(&self) -> Value {
-        bench_eval::json::val_to_json(self.cur.ck, self.cur.state_ty, &self.state).unwrap_or(Value::Null)
+        bench_eval::json::val_to_json(self.cur.ck, self.cur.state_ty, &self.state()).unwrap_or(Value::Null)
+    }
+
+    /// The engine the build in force runs its hooks on, the one asked for, and why they differ.
+    pub fn engine(&self) -> &crate::engine::EngineUse {
+        &self.cur.engine_use
+    }
+
+    /// The most steps, depth and cells one `step` call used so far (each its own peak).
+    pub fn peak(&self) -> bench_rt::Counts {
+        self.peak
     }
 
     /// The `text` hook on the state now (`[lang.text]`); empty when the language has none.
@@ -27,19 +37,18 @@ impl<'a> Run<'a> {
         if !self.cur.lang.has_text {
             return Ok(String::new());
         }
-        let v = hook_value(
-            &mut self.cur.program,
-            "text",
-            vec![self.state.clone(), self.cur.p.clone()],
-            Some(self.t),
-            "`text`",
-        )?;
+        let t = self.t;
+        let v = self
+            .cur
+            .engine
+            .text(&mut self.cur.program)
+            .map_err(|f| fault_error(f, Some(t), "`text`"))?;
         Ok(v.as_str().to_string())
     }
 
     /// The value outputs (`[port.out]`, `[port.out-path]`), by name, in field order.
     pub fn outputs(&self) -> Vec<(String, Val)> {
-        let Val::Record(r) = &self.state else {
+        let Val::Record(r) = &self.state() else {
             return Vec::new();
         };
         self.cur
@@ -53,7 +62,7 @@ impl<'a> Run<'a> {
     /// One value output as JSON.
     pub fn output_json(&self, name: &str) -> Option<Value> {
         let (_, i) = self.cur.lang.outputs.iter().find(|(n, _)| n == name)?;
-        let Val::Record(r) = &self.state else {
+        let Val::Record(r) = &self.state() else {
             return None;
         };
         let TyKind::Record(d) = self.cur.ck.types.kind(self.cur.state_ty) else {

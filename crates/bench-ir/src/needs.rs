@@ -125,7 +125,7 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
     for s in &func.stmts {
         match &s.kind {
             StmtKind::While { .. } | StmtKind::Loop { .. } => add(&mut out, Need::Loop, s.span, Vec::new()),
-            StmtKind::Change { op, .. } if !matches!(op, ChangeOp::Truncate) => {
+            StmtKind::Change { op, .. } if !matches!(op, ChangeOp::Truncate | ChangeOp::Next) => {
                 add(&mut out, Need::Trap, s.span, Vec::new())
             }
             // A store through a list index traps when the index is out of range.

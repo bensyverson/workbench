@@ -4,7 +4,7 @@
 
 mod common;
 use common::{checked, json, s};
-use wb_run::{Input, InputKind, Later, Run, RunError, RunOptions, Seconds, replay};
+use wb_run::{EngineKind, Input, InputKind, Later, Run, RunError, RunOptions, Seconds, replay};
 
 /// A Program with an event input (a union), a value input with a default, a param, `Time`, `Rng`
 /// and an event output. A `level` of 3 traps (an index past the list), so a run can stop.
@@ -44,15 +44,23 @@ const TICK: &str = "fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }";
 const FAST_TICK: &str = "fn clock(p: B) -> Clock { return .tick(seconds: 0.05) }";
 
 fn start(src: &str, every: Seconds) -> Run<'static> {
-    Run::start(
+    start_on(src, every, EngineKind::Tree)
+}
+
+/// A run on `engine`, which must not have fallen back.
+fn start_on(src: &str, every: Seconds, engine: EngineKind) -> Run<'static> {
+    let run = Run::start(
         checked(src),
         "b",
         RunOptions {
             checkpoint_every: every,
+            engine,
             ..RunOptions::default()
         },
     )
-    .unwrap()
+    .unwrap();
+    assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
+    run
 }
 
 /// Each instant that stepped, with its hash.
@@ -337,25 +345,29 @@ fn whole_ms(t: Seconds) -> i64 {
     (t.as_f64() * 1000.0).round() as i64
 }
 
-fn replays(src: &str, run: &Run, what: &str) {
-    let r = replay(checked(src), &run.record(), Default::default()).unwrap();
+fn replays(src: &str, run: &Run, what: &str, engine: EngineKind) {
+    let options = RunOptions {
+        engine,
+        ..RunOptions::default()
+    };
+    let r = replay(checked(src), &run.record(), options).unwrap();
     assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);
 }
 
 /// One seed: a straight run; a dropping rewind and the dropped inputs again; a keeping rewind run
 /// forward in chunks; then a chain of random rewinds, inputs and runs, each record replaying.
-fn rewinds_reach_the_original(src: &str, seed: u32, rounds: usize) {
+fn rewinds_reach_the_original(src: &str, seed: u32, rounds: usize, engine: EngineKind) {
     let mut g = wb_base::Rng::new(seed ^ 0x5eed);
     let every = *g.pick(&[Seconds::ZERO, ms(50), ms(250), s(1, 1)]);
     let ops = script(seed, rounds);
-    let mut a = start(src, every);
+    let mut a = start_on(src, every, engine);
     play(&mut a, &ops);
     let end = a.t();
     let target = ms(g.int(0, whole_ms(end)));
     let what = format!("seed {seed}, back to {}", target.text());
 
     // Drop: the same inputs again reach the same hashes.
-    let mut b = start(src, every);
+    let mut b = start_on(src, every, engine);
     play(&mut b, &ops);
     let back = b.rewind(target, Later::Drop);
     let before: Vec<_> = th(a.hashes()).into_iter().filter(|(t, _)| *t <= target).collect();
@@ -364,26 +376,26 @@ fn rewinds_reach_the_original(src: &str, seed: u32, rounds: usize) {
         Some(at) if at <= target => assert_eq!(back.unwrap_err().t, Some(at), "{what}"),
         _ => assert!(back.is_ok(), "{what}: {back:?}"),
     }
-    let mut straight = start(src, every);
+    let mut straight = start_on(src, every, engine);
     for i in a.log().inputs.iter().filter(|i| i.t <= target) {
         straight.input(i.clone()).unwrap();
     }
     let _ = straight.run_until(target);
     assert_eq!(state(&b), state(&straight), "{what}: the state at the target");
-    replays(src, &b, &what);
+    replays(src, &b, &what, engine);
     for i in a.log().inputs.iter().filter(|i| i.t > target) {
         b.input(i.clone()).unwrap();
     }
     let _ = b.run_until(end);
     assert_eq!(th(b.hashes()), th(a.hashes()), "{what}: the same inputs again");
     assert_eq!(b.stopped().and_then(|e| e.t), a.stopped().and_then(|e| e.t), "{what}");
-    replays(src, &b, &what);
+    replays(src, &b, &what, engine);
 
     // Keep: running forward plays the history again.
-    let mut k = start(src, every);
+    let mut k = start_on(src, every, engine);
     play(&mut k, &ops);
     let _ = k.rewind(target, Later::Keep);
-    replays(src, &k, &what);
+    replays(src, &k, &what, engine);
     let mut at = whole_ms(target);
     while at < whole_ms(end) {
         at = (at + g.int(1, 200)).min(whole_ms(end));
@@ -404,13 +416,13 @@ fn rewinds_reach_the_original(src: &str, seed: u32, rounds: usize) {
     assert_eq!(sorted(&k), sorted(&a), "{what}: the log is what it was");
 
     // A chain of rewinds, kept or dropped, with new inputs between: every record replays.
-    let mut c = start(src, every);
+    let mut c = start_on(src, every, engine);
     play(&mut c, &ops);
     for _ in 0..4 {
         let to = ms(g.int(0, whole_ms(c.t())));
         let later = if g.chance(0.5) { Later::Keep } else { Later::Drop };
         let _ = c.rewind(to, later);
-        replays(src, &c, &what);
+        replays(src, &c, &what, engine);
         if g.chance(0.5) {
             let t = ms(whole_ms(c.t()) + g.int(1, 80));
             let kind = if g.chance(0.5) {
@@ -427,7 +439,7 @@ fn rewinds_reach_the_original(src: &str, seed: u32, rounds: usize) {
             c.drop_later();
         }
         let _ = c.run_until(ms(whole_ms(c.t()) + g.int(0, 300)));
-        replays(src, &c, &what);
+        replays(src, &c, &what, engine);
     }
 }
 
@@ -436,7 +448,17 @@ fn seeded_rewinds_reach_the_original_hashes() {
     for (clock, seeds) in [("", 0..30u32), (FAST_TICK, 0..20u32)] {
         let src = program(clock);
         for seed in seeds {
-            rewinds_reach_the_original(&src, seed, 12);
+            rewinds_reach_the_original(&src, seed, 12, EngineKind::Tree);
+        }
+    }
+}
+
+#[test]
+fn seeded_rewinds_reach_the_original_hashes_on_the_ir_interpreter() {
+    for (clock, seeds) in [("", 0..30u32), (FAST_TICK, 0..20u32)] {
+        let src = program(clock);
+        for seed in seeds {
+            rewinds_reach_the_original(&src, seed, 12, EngineKind::Ir);
         }
     }
 }
@@ -447,7 +469,8 @@ fn seeded_rewinds_reach_the_original_hashes_long() {
     for (clock, seeds) in [("", 0..600u32), (FAST_TICK, 0..300u32), (TICK, 0..300u32)] {
         let src = program(clock);
         for seed in seeds {
-            rewinds_reach_the_original(&src, seed, 40);
+            rewinds_reach_the_original(&src, seed, 40, EngineKind::Tree);
+            rewinds_reach_the_original(&src, seed, 40, EngineKind::Ir);
         }
     }
 }

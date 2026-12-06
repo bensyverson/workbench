@@ -116,8 +116,8 @@ example
   wb bench run optics.bench sag '[50.0, 10.0]'
 ";
 
-pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--json]
-wb bench play <file> --replay <record.json> [--json]
+pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]
+wb bench play <file> --replay <record.json> [--engine tree|ir] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
 prints what it does, so you can see your `init` and `step` work. A read verb, unless you pass --record.
@@ -147,8 +147,12 @@ With no log, pass --program <name> (and --seed N, default 0).
 --record FILE   also write the run's record (log, init hash, one hash per step) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when they
                 are the same, exit 1 (N005, with the instant) when not. Takes no other run flags.
---json          one JSON line: {ok, program, seed, clock, init, steps: [{T, inputs, hash, text, outputs,
-                emitted}], stepCount, T, stopped, recorded}; with --replay {ok, program, steps, diverged}
+--engine E      what runs the hooks: `tree` (bench-eval, the default) or `ir` (the IR interpreter). A
+                Program the IR does not lower runs on bench-eval, with a note saying why. The hashes
+                are the same on either, so a record made on one replays on the other
+--json          one JSON line: {ok, program, seed, clock, engine: {requested, used, reason}, init,
+                steps: [{T, inputs, hash, text, outputs, emitted}], stepCount, T, stopped, recorded};
+                with --replay {ok, program, steps, diverged}
 Exit 0 ran (or replayed the same); 1 a hook trapped (the rows up to it still print), the Program
 cannot be played, an input is refused, the file does not check, or a replay differs; 2 usage; 4 the
 file, log or record cannot be read or is not a run log or record.

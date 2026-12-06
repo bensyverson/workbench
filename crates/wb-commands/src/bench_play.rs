@@ -12,7 +12,7 @@ use crate::{Exit, Host, Output};
 use bench_check::Checked;
 use bench_eval::{Budget, Program};
 use wb_base::{Value, canonical, parse};
-use wb_run::{Clock, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, replay};
+use wb_run::{Clock, EngineUse, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, replay};
 
 fn read_json(host: &dyn Host, path: &str, what: &str) -> Result<Value, Output> {
     let bytes = host.read_bytes(path).map_err(|e| {
@@ -91,7 +91,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Some(rec_path) = a.replay {
         let (_, v) = doc.expect("read above");
         return match RunRecord::from_json(&v) {
-            Ok(record) => replay_record(&c, file, &record, a.json),
+            Ok(record) => replay_record(&c, file, &record, a.engine.unwrap_or_default(), a.json),
             Err(why) => bad_shape(rec_path, "record", &why),
         };
     }
@@ -124,9 +124,13 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     play(&c, file, &log, &a, host)
 }
 
-fn replay_record(c: &Checked, file: &str, record: &RunRecord, json: bool) -> Output {
+fn replay_record(c: &Checked, file: &str, record: &RunRecord, engine: wb_run::EngineKind, json: bool) -> Output {
     let program = &record.log.program;
-    match replay(c, record, Budget::default()) {
+    let options = RunOptions {
+        engine,
+        ..RunOptions::default()
+    };
+    match replay(c, record, options) {
         Err(e) => failure(
             json,
             &e,
@@ -173,6 +177,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         RunOptions {
             seed: log.seed,
             budget: Budget::default(),
+            engine: a.engine.unwrap_or_default(),
             ..RunOptions::default()
         },
     ) {
@@ -207,6 +212,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
     // for records past a max), so with no --until it runs until none is due.
     let open_ended = a.until.is_none() && clock == Clock::Demand;
     let program = &log.program;
+    let engine = run.engine().clone();
     let hash = run.init_hash();
     let init = match snapshot(&mut run, c, &hash, 0) {
         Ok(s) => s,
@@ -267,6 +273,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             ("program", Value::string(program.clone())),
             ("seed", Value::Number(f64::from(log.seed))),
             ("clock", Value::string(clock_text(clock))),
+            ("engine", engine_json(&engine)),
             ("init", Value::object(snapshot_json(&init))),
             ("steps", Value::Array(step_docs.collect())),
             ("stepCount", Value::Number(count as f64)),
@@ -281,12 +288,19 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         };
     }
     let mut s = format!(
-        "play {file}: Program `{program}`, clock {}, seed {}\ninit  hash {}\n{}",
+        "play {file}: Program `{program}`, clock {}, seed {}, engine {}\n",
         clock_text(clock),
         log.seed,
-        init.hash,
-        snapshot_rows(&init)
+        engine.used.as_str()
     );
+    if let Some(why) = &engine.reason {
+        s.push_str(&format!(
+            "note: asked for {}, ran on {}: {why}\n",
+            engine.requested.as_str(),
+            engine.used.as_str()
+        ));
+    }
+    s.push_str(&format!("init  hash {}\n{}", init.hash, snapshot_rows(&init)));
     if shown > 0 {
         s.push_str(&format!("... {} earlier steps not shown (--last)\n", shown));
     }
@@ -322,4 +336,13 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         stderr,
         exit,
     }
+}
+
+/// The engine a run asked for and the one its build runs on, and why they differ.
+fn engine_json(e: &EngineUse) -> Value {
+    Value::object([
+        ("requested", Value::string(e.requested.as_str())),
+        ("used", Value::string(e.used.as_str())),
+        ("reason", e.reason.clone().map_or(Value::Null, Value::string)),
+    ])
 }

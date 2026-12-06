@@ -156,7 +156,7 @@ impl<'a> Run<'a> {
             Some(prev) => t.as_f64() - prev.t.as_f64(),
             None => 0.0,
         };
-        let mut args = vec![self.state.clone(), self.cur.p.clone()];
+        let mut args = Vec::new();
         for (i, port) in self.cur.lang.ports.iter().enumerate() {
             let arg = match &port.kind {
                 PortKind::EventIn { max, case_max, .. } => {
@@ -265,20 +265,29 @@ impl<'a> Run<'a> {
         }
         self.read = self.values.clone();
         self.params_changed = false;
-        let run = match self.cur.program.hook("step", args) {
-            Ok(run) => run,
-            Err(e) => {
-                let e = eval_error(e, Some(t), "`step`");
+        self.rebase_if_due();
+        let params = self.live_params();
+        let ran = self.cur.engine.step(&mut self.cur.program, args.clone());
+        let counts = self.cur.engine.counts();
+        self.peak.steps = self.peak.steps.max(counts.steps);
+        self.peak.depth = self.peak.depth.max(counts.depth);
+        self.peak.cells = self.peak.cells.max(counts.cells);
+        let outs = match ran {
+            Ok(outs) => outs,
+            Err(f) => {
+                let mut e = fault_error(f, Some(t), "`step`");
+                // A step that lost the state gives back the last good one; failing that, the
+                // internal error is what the run reports.
+                if let Err(lost) = self.recover(t) {
+                    e = lost;
+                }
                 self.stopped = Some(e.clone());
                 return Err(e);
             }
         };
-        // The `inout` parameters' final values, in order: the state, then each event output and
-        // the `Rng` as they come among the ports.
-        let mut inouts = run.inouts.into_iter();
-        if let Some(st) = inouts.next() {
-            self.state = st;
-        }
+        // The other `inout` parameters' final values, in order: each event output and the `Rng`
+        // as they come among the ports.
+        let mut inouts = outs.into_iter();
         for port in &self.cur.lang.ports {
             match &port.kind {
                 PortKind::EventOut { .. } => {
@@ -300,10 +309,16 @@ impl<'a> Run<'a> {
                 _ => {}
             }
         }
-        let h = hash(self.cur.ck, self.cur.state_ty, &self.state).map_err(|mut e| {
-            e.t = Some(t);
-            e
-        })?;
+        let h = match self.cur.engine.hash() {
+            Ok(h) => h,
+            Err(why) => {
+                // A state that does not encode stops the run, as a trap does.
+                let e = hash_error(why, Some(t));
+                self.stopped = Some(e.clone());
+                return Err(e);
+            }
+        };
+        self.kept_step(args, params, h);
         self.hashes.push(StepHash {
             t,
             hash: h,

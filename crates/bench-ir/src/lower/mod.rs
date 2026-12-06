@@ -140,6 +140,9 @@ pub(crate) struct Lowerer<'a> {
     /// constant once, and the IR holds those values.
     /// `Some(None)`: building it trapped, so no constant has a value here (`Constant::value`).
     eval: Option<Option<bench_eval::Program<'a>>>,
+    /// The host's own bench-eval program (`lower_program_with`): its constants are the IR's, and
+    /// none is built here.
+    given: Option<&'a bench_eval::Program<'a>>,
     /// The IR constant made for each source constant.
     const_ids: HashMap<DeclRef, ConstId>,
     /// The constant list of a data name kind's names, and the constant map of its entries.
@@ -163,7 +166,7 @@ pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
 /// internal) once it has used `stack_budget` bytes below this call. A worker thread or a test
 /// with a small stack passes less than its stack; [`STACK_BUDGET`] assumes the host has more.
 pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Program, LowerError> {
-    lower_for(c, entries, stack_budget, None)
+    lower_for(c, entries, stack_budget, None, None)
 }
 
 /// Lowers the hooks (or functions) `entries` of the Program named `program`, a top-level `pub let`
@@ -178,14 +181,39 @@ pub fn lower_program(c: &Checked, program: &str, entries: &[&str]) -> Result<Pro
             span: SrcSpan::new(0, 0, 0),
         });
     };
-    lower_for(c, entries, STACK_BUDGET, Some(d))
+    lower_for(c, entries, STACK_BUDGET, Some(d), None)
 }
 
-fn lower_for(
-    c: &Checked,
+/// Like [`lower_program`], with the constants `eval` computed: a host that built the program
+/// itself (with params set at build, `Program::build_with_params`, or under its own budget) gets
+/// an IR whose constants and params are that build's, and no second build of the constants.
+/// `eval` must be built from `c`. The program has no initializers (`Program::inits` is empty):
+/// its constants are `eval`'s, which an initializer run again would not give for a param `eval`
+/// was built with, and no engine computes them again per call.
+pub fn lower_program_with<'a>(
+    c: &'a Checked,
+    program: &str,
+    entries: &[&str],
+    eval: &'a bench_eval::Program<'a>,
+) -> Result<Program, LowerError> {
+    let Some(d) = program::find_program(c, program) else {
+        return Err(LowerError {
+            internal: false,
+            message: format!("no Program named {program} (a `pub let` of a language's root builder)"),
+            span: SrcSpan::new(0, 0, 0),
+        });
+    };
+    let mut prog = lower_for(c, entries, STACK_BUDGET, Some(d), Some(eval))?;
+    prog.inits.clear();
+    Ok(prog)
+}
+
+fn lower_for<'a>(
+    c: &'a Checked,
     entries: &[&str],
     stack_budget: usize,
     program: Option<DeclRef>,
+    given: Option<&'a bench_eval::Program<'a>>,
 ) -> Result<Program, LowerError> {
     let cores = core_bodies::checked();
     if !cores.ok() {
@@ -215,6 +243,7 @@ fn lower_for(
         stack_top: stack_mark(),
         stack_budget,
         eval: None,
+        given,
         const_ids: HashMap::new(),
         name_consts: HashMap::new(),
         entry_consts: HashMap::new(),

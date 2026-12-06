@@ -5,7 +5,7 @@
 //! the replay gives the same hashes natively and in wasm.
 
 use bench_check::{MemorySources, check};
-use wb_run::{Input, Run, RunOptions, Seconds, hex, replay};
+use wb_run::{EngineKind, Input, Run, RunOptions, Seconds, hex, replay};
 
 pub const SOURCE: &str = r#"bench 1
 union Kick { push(force: f64), stop }
@@ -54,9 +54,16 @@ fn json(text: &str) -> wb_base::Value {
     wb_base::parse(text).unwrap_or(wb_base::Value::Null)
 }
 
-/// The scenario's text: one line per instant, `<T> <hash>`, then the text hook, then the
-/// replay's verdict. Any failure is a line saying so.
+/// The scenario's text on bench-eval.
+#[allow(dead_code)]
 pub fn run_text() -> String {
+    run_text_on(EngineKind::Tree)
+}
+
+/// The scenario's text: one line per instant, `<T> <hash>`, then the text hook, then the
+/// replay's verdict, with the run and the replay on `engine`. Any failure is a line saying so,
+/// a build that fell back to another engine included.
+pub fn run_text_on(engine: EngineKind) -> String {
     let ck = check("main.bench", SOURCE, &MemorySources::new());
     if !ck.ok() {
         return format!("does not check: {:?}\n", ck.codes());
@@ -66,12 +73,20 @@ pub fn run_text() -> String {
         "walker",
         RunOptions {
             seed: 2026,
+            engine,
             ..RunOptions::default()
         },
     ) {
         Ok(r) => r,
         Err(e) => return format!("does not start: {e:?}\n"),
     };
+    if run.engine().used != engine {
+        return format!(
+            "runs on {:?}, not {engine:?}: {:?}\n",
+            run.engine().used,
+            run.engine().reason
+        );
+    }
     let inputs = [
         Input::event(s(1, 3), "push", json(r#"{"force": 1.5}"#)),
         Input::event(s(1, 3), "push", json(r#"{"force": -0.25}"#)),
@@ -101,7 +116,14 @@ pub fn run_text() -> String {
         .and_then(|j| wb_run::RunRecord::from_json(&j));
     let verdict = match parsed {
         Err(e) => format!("record does not read back: {e}"),
-        Ok(r) => match replay(&ck, &r, RunOptions::default().budget) {
+        Ok(r) => match replay(
+            &ck,
+            &r,
+            RunOptions {
+                engine,
+                ..RunOptions::default()
+            },
+        ) {
             Ok(rp) => match rp.diverged {
                 None => "replay: same hashes".to_string(),
                 Some(e) => format!("replay diverged: {e:?}"),

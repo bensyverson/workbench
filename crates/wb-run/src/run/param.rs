@@ -32,7 +32,7 @@ impl<'a> Run<'a> {
         match self.param_tried(&set) {
             Tried::Same => {
                 let decl = self.cur.lang.params[target].decl;
-                self.cur.program.set_param(decl, val);
+                self.set_param_live(decl, val);
                 self.set_params = next;
                 self.params_changed = true;
             }
@@ -105,7 +105,7 @@ impl<'a> Run<'a> {
         if !differs {
             return Tried::Same;
         }
-        match build_epoch(self.cur.ck, &self.name, self.budget, self.pacing, set) {
+        match build_epoch(self.cur.ck, &self.name, self.budget, self.pacing, self.engine, set) {
             Ok(mut f) => {
                 f.epoch.build = self.cur.build.clone();
                 f.epoch.text = self.cur.text.clone();

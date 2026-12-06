@@ -89,3 +89,37 @@ fn a_name_the_program_did_not_declare_is_no_input() {
         .expect_err("no such input");
     assert!(e.message.contains("hit.a"), "{e:?}");
 }
+
+/// A rebuild carries an each port's held values and its queued events (issue txGFtI): the
+/// values set before a param rebuild and the records waiting at it are read by the steps after.
+#[test]
+fn a_rebuild_keeps_an_each_ports_held_values_and_queued_events() {
+    let src = EACH.replace(
+        "pub let b = B()",
+        "let boost = param(1, in: 0...9)\nlet base: int = boost.value\npub let b = B()",
+    );
+    let ck = checked(&src);
+    for engine in [wb_run::EngineKind::Tree, wb_run::EngineKind::Ir] {
+        let options = RunOptions {
+            engine,
+            ..RunOptions::default()
+        };
+        let mut run = Run::start(ck, "b", options).unwrap();
+        run.input(Input::value(s(1, 1), "level.a", json("1.5"))).unwrap();
+        run.input(Input::value(s(1, 1), "level.b", json("2.5"))).unwrap();
+        run.input(Input::value(s(1, 1), "hint.b", json("0.5"))).unwrap();
+        run.input(Input::event(s(2, 1), "hit.a", json(r#"{"at": 7}"#))).unwrap();
+        run.input(Input::event(s(2, 1), "hit.a", json(r#"{"at": 8}"#))).unwrap();
+        run.input(Input::param(s(2, 1), "boost", json("3"))).unwrap();
+        run.run_until(s(3, 1)).unwrap();
+        assert_eq!(run.revision(), 2, "{engine:?}: a constant reads boost");
+        let st = state(&run);
+        assert!(
+            st.contains(r#""hits":2"#) && st.contains(r#""seen":[7,8]"#),
+            "{engine:?}: {st}"
+        );
+        // init made the state again at 2; the two steps after it read 4.5 each.
+        assert!(st.contains(r#""total":9"#), "{engine:?}: {st}");
+        assert!(run.notes().is_empty(), "{engine:?}: {:?}", run.notes());
+    }
+}

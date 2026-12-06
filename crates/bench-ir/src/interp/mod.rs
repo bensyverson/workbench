@@ -212,6 +212,12 @@ impl<'p, T: Tracer> Interp<'p, T> {
         &self.entry_inouts
     }
 
+    /// The `inout` values of the last entry call, moved out: the caller then holds the only
+    /// count, so the next call that takes the state back changes it in place.
+    pub fn take_inouts(&mut self) -> Vec<(usize, Val)> {
+        std::mem::take(&mut self.entry_inouts)
+    }
+
     /// How many times a change through a place copied a value another holder shared, over every
     /// run so far. A loop of `n` pushes onto a list held once copies it no more than a few
     /// times; a copy per push would count `n`.
@@ -230,7 +236,70 @@ impl<'p, T: Tracer> Interp<'p, T> {
     pub fn into_tracer(self) -> T {
         self.tracer
     }
+}
 
+/// An interpreter set aside without its program: its constants, live params and counters, so a
+/// host that owns the [`Program`] beside it (and cannot hold a borrow of it) resumes the same
+/// interpreter for each call, with no conversion of the constants again. Resume it only with
+/// the program it was made from.
+pub struct Suspended {
+    kinds: Vec<TyKind>,
+    consts: Vec<Val>,
+    params: params::Params,
+    lits: Vec<Vec<Val>>,
+    meter: Meter,
+    copies: u64,
+    ops: u64,
+    entry_inouts: Vec<(usize, Val)>,
+}
+
+impl<'p> Interp<'p, NoTrace> {
+    /// Sets the interpreter aside between calls (see [`Suspended`]); the checked program it named
+    /// traps' functions from is given again on [`Suspended::resume`].
+    pub fn suspend(self) -> Suspended {
+        Suspended {
+            kinds: self.kinds,
+            consts: self.consts,
+            params: self.params,
+            lits: self.lits,
+            meter: self.meter,
+            copies: self.copies,
+            ops: self.ops,
+            entry_inouts: self.entry_inouts,
+        }
+    }
+}
+
+impl Suspended {
+    /// The interpreter again, over `prog` (the program it was made from) and naming traps'
+    /// functions from `checked` when given.
+    pub fn resume<'p>(self, prog: &'p Program, checked: Option<&'p Checked>) -> Interp<'p, NoTrace> {
+        Interp {
+            prog,
+            checked,
+            kinds: self.kinds,
+            consts: self.consts,
+            params: self.params,
+            lits: self.lits,
+            meter: self.meter,
+            tasks: Vec::new(),
+            vals: Vec::new(),
+            frames: Vec::new(),
+            failed: false,
+            outcome: None,
+            here: SrcSpan::new(0, 0, 0),
+            scratch: Vec::new(),
+            copies: self.copies,
+            ops: self.ops,
+            cells_free: false,
+            held: None,
+            entry_inouts: self.entry_inouts,
+            tracer: NoTrace,
+        }
+    }
+}
+
+impl<'p, T: Tracer> Interp<'p, T> {
     // ---- errors ----
 
     pub(crate) fn trap(&self, kind: TrapKind) -> Flow {

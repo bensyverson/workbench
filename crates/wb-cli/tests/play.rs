@@ -554,3 +554,63 @@ pub let counter = Counter()
     );
     assert!(s.contains("ran to 1001/1000: 2 steps"), "{s}");
 }
+
+#[test]
+fn engine_ir_plays_and_replays_a_log_with_the_same_hashes_as_the_tree() {
+    let d = dir("engine");
+    let l = put(&d.join("log.json"), &log("lisp", 3, PICK_JSON));
+    let tree_rec = d.join("tree.json").to_string_lossy().into_owned();
+    let ir_rec = d.join("ir.json").to_string_lossy().into_owned();
+    let t = wb(&["bench", "play", &playground(), &l, "--record", &tree_rec]);
+    let i = wb(&[
+        "bench",
+        "play",
+        &playground(),
+        &l,
+        "--engine",
+        "ir",
+        "--record",
+        &ir_rec,
+    ]);
+    assert_eq!((code(&t), code(&i)), (0, 0), "{}{}", all(&t), all(&i));
+    assert!(out(&i).contains("engine ir"), "{}", out(&i));
+    assert!(out(&t).contains("engine tree"), "{}", out(&t));
+    assert_eq!(hashes(&out(&t)), hashes(&out(&i)));
+    // A record made on one engine replays on the other.
+    let r = wb(&["bench", "play", &playground(), "--replay", &tree_rec, "--engine", "ir"]);
+    assert_eq!(code(&r), 0, "{}", all(&r));
+    assert!(out(&r).contains("same state hashes"), "{}", out(&r));
+    let j = wb(&["bench", "play", &playground(), &l, "--engine", "ir", "--json"]);
+    assert!(
+        out(&j).contains("\"engine\":{\"reason\":null,\"requested\":\"ir\",\"used\":\"ir\"}"),
+        "{}",
+        out(&j)
+    );
+    let bad = wb(&["bench", "play", &playground(), &l, "--engine", "fast"]);
+    assert_eq!(code(&bad), 2, "{}", all(&bad));
+    assert!(err(&bad).contains("tree") && err(&bad).contains("ir"), "{}", err(&bad));
+}
+
+#[test]
+fn a_program_the_ir_does_not_lower_plays_on_the_tree_and_says_why() {
+    let d = dir("engine-fallback");
+    let src = r#"bench 1
+pub builder Wide { }
+record State { out x: f64 in 0.0...1.0 = 0.0 }
+fn wide() -> f64 { return 2.5 }
+pub language Wide {
+  fn init(p: Wide) -> State { return State(x: wide().clamped()) }
+  fn text(st: State, p: Wide) -> String { return "x {st.x}" }
+}
+pub let wide1 = Wide()
+"#;
+    let f = put(&d.join("main.bench"), src);
+    let o = wb(&["bench", "play", &f, "--program", "wide1", "--engine", "ir"]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).contains("engine tree"), "{}", out(&o));
+    assert!(
+        out(&o).contains("note: asked for ir, ran on tree: the IR interpreter cannot run it"),
+        "{}",
+        out(&o)
+    );
+}
