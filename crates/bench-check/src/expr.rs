@@ -263,6 +263,7 @@ impl Cx<'_> {
                 | TyKind::NameKind(_)
                 | TyKind::TypedName(..)
                 | TyKind::NameValue(_)
+                | TyKind::Path(_)
                 | TyKind::Error
                 | TyKind::Never
         );

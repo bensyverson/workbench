@@ -69,6 +69,9 @@ impl<'a> Machine<'a> {
         let span = e.span;
         // A link of a `?.` chain gives `none` when the part before it did.
         let short = info.is_some_and(|i| i.short);
+        if matches!(info.map(|i| &i.res), Some(Res::Path)) {
+            return self.eval_path(fr, id);
+        }
         match &e.kind {
             ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => {
                 let f32_ty = matches!(info.map(|i| self.kind(i.ty)), Some(TyKind::Float(FloatTy::F32)));

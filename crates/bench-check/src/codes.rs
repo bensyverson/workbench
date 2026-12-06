@@ -83,6 +83,10 @@ pub const BUILTIN_PACKAGE: &str = "A078";
 pub const WB_FILE: &str = "A079";
 pub const PARAM_WRITE: &str = "A080";
 pub const EVENT_MAX_ZERO: &str = "A081";
+/// What stands in a `Path<T>` place is no key path from a builder value (`[path.roots]`).
+pub const PATH_PLACE: &str = "A082";
+/// A `Path<T>` kept in a top-level `let` or a Program's state (`[path.value]`).
+pub const PATH_KEPT: &str = "A083";
 /// A handle member the part lacks, or a handle of a Program that is no part (`[wb.handle-miss]`).
 pub const HANDLE_MISS: &str = "B003";
 /// A wrong type where a part goes (`[wb.part]`).
@@ -324,6 +328,14 @@ pub const CODES: &[Code] = &[
     error(
         EVENT_MAX_ZERO,
         "An event input with `max 0`: it could never queue an event",
+    ),
+    error(
+        PATH_PLACE,
+        "A `Path<T>` place given what is no key path: a path starts at a builder value and goes down by fields and indexes, and may end in a param's `.value`",
+    ),
+    error(
+        PATH_KEPT,
+        "A `Path<T>` in a top-level `let` or a Program's state: a path names a place in one built Program, so it is a value of one render",
     ),
     error(
         HANDLE_MISS,

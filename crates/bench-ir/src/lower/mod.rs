@@ -464,7 +464,8 @@ impl<'a> Lowerer<'a> {
             // kind and a typed name lower to `string`, and a number range to its base type (the
             // range bounds what a builder, a param or a conversion accepts, not how a value is
             // held).
-            TyKind::NameKind(_) | TyKind::TypedName(..) => self.prog.types.str_(),
+            // A key path is its address, a string, at run time (`[path.value]`).
+            TyKind::NameKind(_) | TyKind::TypedName(..) | TyKind::Path(_) => self.prog.types.str_(),
             TyKind::Range { base, .. } => self.ir_ty_in(c, base, subst, at)?,
             TyKind::NameValue(d) | TyKind::Entry(d) => {
                 if !self.name_values.contains_key(&d) {

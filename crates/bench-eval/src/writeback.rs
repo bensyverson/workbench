@@ -1,0 +1,281 @@
+//! Write-back (VIEWS.md `[path.literal]`, `[path.param]`): the text edit that writes a value as the
+//! literal a key path's argument is, or why it cannot. The address is a path value's string
+//! (`src/path.rs`); the place is found by the site walk `site(<path>)` uses (`src/site.rs`), whose
+//! spans are what the checker held when it read the text, never a run-time stack.
+
+use crate::Program;
+use crate::site::Proj;
+use bench_check::{DeclInfo, DeclRef, FileId, TyId, TyKind};
+use bench_rt::value::Val;
+use bench_syntax::lexer::{SourceToken, TokenKind};
+use std::rc::Rc;
+use wb_base::{Edit, Span};
+
+/// A value to write: the target's type says which.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Literal {
+    F64(f64),
+    Int(i64),
+}
+
+/// Why a value cannot be written, with the kit's code (`kit/page`'s H011 and H012).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// The address names no place of a built Program (H011).
+    NoPlace,
+    /// The argument is no literal: a name, a constant, arithmetic, or a field left to its default
+    /// (H011).
+    Computed,
+    /// The call is reached more than once, by a loop or a helper, so one literal is several
+    /// places' (H011).
+    Several,
+    /// The value is not finite (H012).
+    NotFinite,
+    /// The text is no longer the one the Program was built from (H012).
+    Changed,
+}
+
+impl WriteRefusal {
+    /// `H011` for a target that cannot be written, `H012` for a write that cannot apply.
+    pub fn code(self) -> &'static str {
+        match self {
+            WriteRefusal::NoPlace | WriteRefusal::Computed | WriteRefusal::Several => "H011",
+            WriteRefusal::NotFinite | WriteRefusal::Changed => "H012",
+        }
+    }
+}
+
+/// The edit that writes a value, and the file it applies to.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Written {
+    pub file: FileId,
+    pub edit: Edit,
+}
+
+/// One part of an address.
+enum Seg {
+    Field(String),
+    Key(String),
+}
+
+/// `<program>.<field>[<key>].<field>` as `(program, segments)`.
+fn parse_address(address: &str) -> Option<(&str, Vec<Seg>)> {
+    let end = address.find(['.', '[']).unwrap_or(address.len());
+    let (program, mut rest) = (&address[..end], &address[end..]);
+    let mut segs = Vec::new();
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix('.') {
+            let e = r.find(['.', '[']).unwrap_or(r.len());
+            segs.push(Seg::Field(r[..e].to_string()));
+            rest = &r[e..];
+        } else {
+            let r = rest.strip_prefix('[')?;
+            let e = r.find(']')?;
+            segs.push(Seg::Key(r[..e].to_string()));
+            rest = &r[e + 1..];
+        }
+    }
+    (!program.is_empty()).then_some((program, segs))
+}
+
+/// The number as a person would type it: float noise (a few ulps) is rounded away at 15
+/// significant digits, a whole number keeps its `.0` so the place stays a float, and no exponent
+/// is written (Bench has none). Mirrors kit/page/round.js.
+fn number_text(v: f64) -> String {
+    let r = if v == 0.0 {
+        0.0
+    } else if v.fract() == 0.0 {
+        v
+    } else {
+        let cut: f64 = format!("{v:.14e}").parse().unwrap_or(v);
+        if cut.is_finite() && (cut - v).abs() <= 8.0 * f64::EPSILON * v.abs() {
+            cut
+        } else {
+            v
+        }
+    };
+    let s = format!("{r}");
+    if s.contains('.') { s } else { format!("{s}.0") }
+}
+
+impl<'a> Program<'a> {
+    /// The text edit that writes `value` into the Program's text at the place `address` names
+    /// (a path value's string, `<program>.<field>[<i>].<field>`, or `….<param>.value`).
+    /// `text_of` gives a file's current text: a write applies only to the text the Program was
+    /// built from.
+    pub fn write_back(
+        &mut self,
+        address: &str,
+        value: Literal,
+        text_of: &dyn Fn(FileId) -> Option<String>,
+    ) -> Result<Written, WriteRefusal> {
+        if let Literal::F64(v) = value
+            && !v.is_finite()
+        {
+            return Err(WriteRefusal::NotFinite);
+        }
+        let (program, segs) = parse_address(address).ok_or(WriteRefusal::NoPlace)?;
+        let root = self.program_value(program).cloned().ok_or(WriteRefusal::NoPlace)?;
+        let projs = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
+        let walked = self
+            .m
+            .site_walk(None, root, &projs)
+            .map_err(|_| WriteRefusal::NoPlace)?;
+        let (site, used, at) = walked.ok_or(WriteRefusal::NoPlace)?;
+        // A param is reached through its `.value`, which the walk does not go into.
+        let param = used + 1 == projs.len()
+            && match &at {
+                Val::Record(r) => r.decl.file == self.m.ck.core_file,
+                Val::Param(..) => true,
+                _ => false,
+            };
+        if used != projs.len() && !param {
+            return Err(WriteRefusal::NoPlace);
+        }
+        let Val::Int(id) = site else {
+            return Err(WriteRefusal::NoPlace);
+        };
+        let (file, span) = usize::try_from(id)
+            .ok()
+            .and_then(|i| self.m.sites.get(i))
+            .copied()
+            .ok_or(WriteRefusal::NoPlace)?;
+        if self.m.sites.iter().filter(|s| **s == (file, span)).count() > 1 {
+            return Err(WriteRefusal::Several);
+        }
+        let checked = self.m.ck.file(file);
+        if text_of(file).as_deref() != Some(checked.text.as_str()) {
+            return Err(WriteRefusal::Changed);
+        }
+        let map_value = matches!(segs.last(), Some(Seg::Key(_)));
+        let range = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
+            .ok_or(WriteRefusal::Computed)?;
+        let text = match value {
+            Literal::F64(v) => number_text(v),
+            Literal::Int(i) => i.to_string(),
+        };
+        Ok(Written {
+            file,
+            edit: Edit { range, text },
+        })
+    }
+
+    /// An address's segments as the site walk's projections: a field by its position in its
+    /// builder or record, an index as the key it names (a whole number is a list position, any
+    /// other text a map's name). `None` when a field is not one the type has.
+    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<Vec<Proj>> {
+        let ck = self.m.ck;
+        let Val::Record(r) = root else { return None };
+        let mut decl: Option<DeclRef> = Some(r.decl);
+        let mut out = Vec::new();
+        for seg in segs {
+            match seg {
+                Seg::Field(name) => {
+                    let d = decl?;
+                    if let Some(steps) = ck.builders.get(&d) {
+                        let i = steps.iter().position(|s| &s.name == name)?;
+                        out.push(Proj::Field(i));
+                        decl = steps[i].item.and_then(|t| record_of(ck, t));
+                    } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
+                        let i = fields.iter().position(|f| &f.name == name)?;
+                        out.push(Proj::Field(i));
+                        decl = record_of(ck, fields[i].ty);
+                    } else {
+                        return None;
+                    }
+                }
+                Seg::Key(k) => out.push(Proj::Key(match k.parse::<i64>() {
+                    Ok(i) => Val::Int(i),
+                    Err(_) => Val::Str(Rc::new(k.clone())),
+                })),
+            }
+        }
+        Some(out)
+    }
+}
+
+/// The record or builder a type is, or holds as its items.
+fn record_of(ck: &bench_check::Checked, t: TyId) -> Option<DeclRef> {
+    match ck.types.kind(t) {
+        TyKind::Record(d) => Some(*d),
+        TyKind::List { elem, .. } | TyKind::Optional(elem) => record_of(ck, *elem),
+        TyKind::Map(_, v) => record_of(ck, *v),
+        _ => None,
+    }
+}
+
+/// Where the number literal is, in the text a site spans: a whole step (`.<field>(<value>)`,
+/// `.<field>(<name>, <value>)` for a map) or one argument (`<label>: <value>`). A param's literal
+/// is the first argument of its `param(...)`. `None` when the argument is no literal.
+fn literal_span(tokens: &[SourceToken], text: &str, site: Span, param: bool, map_value: bool) -> Option<Span> {
+    let from = tokens.partition_point(|t| t.start < site.start);
+    let ts: Vec<&SourceToken> = tokens[from..]
+        .iter()
+        .take_while(|t| t.end <= site.end)
+        .filter(|t| !matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
+        .collect();
+    let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &text[t.start..t.end] == s;
+    // The arguments of the call a step's text is, each as its tokens.
+    let mut arg: Vec<&SourceToken> =
+        if ts.len() >= 3 && is(ts[0], ".") && ts[1].kind == TokenKind::Ident && is(ts[2], "(") {
+            let inner = &ts[3..ts.len().checked_sub(1)?];
+            let args = split_args(inner, &is);
+            let pick = if map_value { 1 } else { 0 };
+            let a = args.get(pick)?.clone();
+            // A labeled argument of a step is a record item's field the Program left to its default.
+            if a.len() >= 2 && a[0].kind == TokenKind::Ident && is(a[1], ":") {
+                return None;
+            }
+            a
+        } else {
+            ts
+        };
+    // `<label>: <value>`
+    if arg.len() >= 2 && arg[0].kind == TokenKind::Ident && is(arg[1], ":") {
+        arg.drain(..2);
+    }
+    if param {
+        // `param(<value>, in: ...)`
+        if !(arg.len() >= 3
+            && arg[0].kind == TokenKind::Ident
+            && &text[arg[0].start..arg[0].end] == "param"
+            && is(arg[1], "("))
+        {
+            return None;
+        }
+        let inner = &arg[2..];
+        arg = split_args(inner, &is).into_iter().next()?;
+    }
+    number_of(&arg, &is)
+}
+
+/// The tokens of each top-level, comma-separated argument.
+fn split_args<'t>(ts: &[&'t SourceToken], is: &dyn Fn(&SourceToken, &str) -> bool) -> Vec<Vec<&'t SourceToken>> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), Vec::new(), 0i32);
+    for t in ts {
+        if is(t, "(") || is(t, "[") || is(t, "{") {
+            depth += 1;
+        } else if is(t, ")") || is(t, "]") || is(t, "}") {
+            depth -= 1;
+        }
+        if depth == 0 && is(t, ",") {
+            out.push(std::mem::take(&mut cur));
+        } else {
+            cur.push(*t);
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// A number literal, with an optional minus, as the whole of `ts`.
+fn number_of(ts: &[&SourceToken], is: &dyn Fn(&SourceToken, &str) -> bool) -> Option<Span> {
+    let is_num = |t: &SourceToken| matches!(t.kind, TokenKind::Int | TokenKind::Float);
+    match ts {
+        [n] if is_num(n) => Some(Span::new(n.start, n.end)),
+        [m, n] if is(m, "-") && is_num(n) => Some(Span::new(m.start, n.end)),
+        _ => None,
+    }
+}

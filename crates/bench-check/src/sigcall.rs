@@ -475,7 +475,8 @@ impl Cx<'_> {
     fn unify_arg(&mut self, arg: ExprId, p: TyId, t: TyId, s: &mut Subst) -> bool {
         let place = self.apply_quiet(s, p);
         let inner = self.sema.types.optional_inner(place).unwrap_or(place);
-        if self.sema.types.range_of(inner).is_some() && !self.sema.types.has_param(place) {
+        let path_place = matches!(self.kind(inner), TyKind::Path(_));
+        if (self.sema.types.range_of(inner).is_some() || path_place) && !self.sema.types.has_param(place) {
             if self.coerce(arg, t, place) {
                 return true;
             }

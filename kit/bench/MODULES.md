@@ -373,7 +373,7 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 
 ## Not in this stage
 
-**[later.list]** Not in the language yet, each waiting for a user or a later stage: key paths (`Path< <T> >`, design 2.7; the edit target and a site's type when the UI moves, stage 3: specified in [VIEWS.md](VIEWS.md), `[path.*]`, not built); exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3: the `ui` block, specified in [VIEWS.md](VIEWS.md), not built); a value or event output per declared name; a Program holding another Program (parked). Workbench files are [WORKBENCH.md](WORKBENCH.md)'s.
+**[later.list]** Not in the language yet, each waiting for a user or a later stage: exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3: the `ui` block, specified in [VIEWS.md](VIEWS.md), not built); a value or event output per declared name; a Program holding another Program (parked). Workbench files are [WORKBENCH.md](WORKBENCH.md)'s.
 
 ## Settled at promotion
 

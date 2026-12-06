@@ -9,9 +9,11 @@ use bench_syntax::ast::{Decl, ExprId, ExprKind};
 use std::rc::Rc;
 
 /// One part of a `site` path.
-enum Proj {
+pub(crate) enum Proj {
     Field(usize),
     Index(ExprId),
+    /// An index already evaluated: a list position or a map's key.
+    Key(Val),
     Other,
 }
 
@@ -49,12 +51,28 @@ impl<'a> Machine<'a> {
             }
         }
         projs.reverse();
-        let mut v = self.eval(fr, cur)?;
-        let Some(n) = self.builder_fields(&v) else {
+        let v = self.eval(fr, cur)?;
+        let Some((site, _, _)) = self.site_walk(Some(fr), v, &projs)? else {
             return Err(self.internal(fr.fid, fr.span(path)));
         };
+        Ok(self.site_value(&site))
+    }
+
+    /// The walk of a site path down a builder value (`[settle.site-paths]`): the site reached, how
+    /// many projections it took and the value there. `None` when `v` is no builder value. An index
+    /// the Program does not have stops the walk at the field's site, short of the end. `fr` is
+    /// needed only for an index written as an expression; a `Proj::Key` is already a value.
+    pub(crate) fn site_walk(
+        &mut self,
+        mut fr: Option<&mut Frame<'a>>,
+        mut v: Val,
+        projs: &[Proj],
+    ) -> R<Option<(Val, usize, Val)>> {
+        let Some(n) = self.builder_fields(&v) else {
+            return Ok(None);
+        };
         let Val::Record(r) = &v else {
-            return Err(self.internal(fr.fid, fr.span(path)));
+            return Ok(None);
         };
         let mut site = r.fields[n + 1].clone();
         let mut i = 0;
@@ -81,12 +99,18 @@ impl<'a> Machine<'a> {
                 Val::Map(ss) => ss.values().next().cloned().unwrap_or(site),
                 _ => site,
             };
-            let Some(Proj::Index(e)) = projs.get(i + 1) else {
-                v = item;
-                i += 1;
-                continue;
+            let k = match projs.get(i + 1) {
+                Some(Proj::Index(e)) => match fr.as_deref_mut() {
+                    Some(f) => self.eval(f, *e)?,
+                    None => return Ok(None),
+                },
+                Some(Proj::Key(k)) => k.clone(),
+                _ => {
+                    v = item;
+                    i += 1;
+                    continue;
+                }
             };
-            let k = self.eval(fr, *e)?;
             let found = match (&field_sites, &item) {
                 (Val::List(ss), Val::List(xs)) => usize::try_from(k.as_int())
                     .ok()
@@ -105,7 +129,7 @@ impl<'a> Machine<'a> {
             v = x;
             i += 2;
         }
-        Ok(self.site_value(&site))
+        Ok(Some((site, i, v)))
     }
 
     /// `reads(<f>, <Name>)` (`[check.reads]`, `[settle.reads-results]`): the names of the kind the

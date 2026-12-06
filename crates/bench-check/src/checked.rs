@@ -401,6 +401,9 @@ pub enum Res {
     Handle(Box<HandleInfo>),
     /// The front of a handle path (`<part>.in`): no value of its own.
     HandlePrefix,
+    /// An expression written in a `Path<T>` place: a key path from a builder value, not a read
+    /// (`[path.target]`). `ty` is the `Path<T>`; the sub-expressions keep their own information.
+    Path,
     /// A bare handle or slider written where a union takes it: the case that holds it
     /// (`[wb.bare-handles]`). `ty` is the union; `inner` is what the expression itself resolved to.
     HandleCase {
@@ -509,6 +512,9 @@ pub struct CheckedFile {
     /// The package the file belongs to (its own name for a package's first file, the package of the
     /// importer for its other files); `None` for the entry program's files.
     pub pkg: Option<String>,
+    /// The text that was checked: what a write-back compares the file's current text with, and
+    /// what the spans of `parsed` and of a built Program's sites index.
+    pub text: String,
     pub parsed: Parsed,
     /// Parallel to `parsed.file.decls`.
     pub decls: Vec<DeclInfo>,

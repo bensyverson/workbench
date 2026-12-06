@@ -8,9 +8,11 @@ mod files;
 mod interp;
 pub mod json;
 mod nametype;
+mod path;
 mod place;
 mod site;
 mod stmt;
+mod writeback;
 
 pub use bench_rt::{
     Budget, Counts, Engine, Execution, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES,
@@ -19,6 +21,7 @@ pub use bench_rt::{
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
 pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
+pub use writeback::{Literal, WriteRefusal, Written};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
 use bench_rt::Flow;

@@ -26,6 +26,7 @@ mod modfile;
 mod modlang;
 mod modname;
 mod modpartial;
+mod modpath;
 mod modports;
 mod names;
 mod ops;
@@ -119,6 +120,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
     frames::check_tag_places(&src, &mut sema);
     handles::check_every_part(&src, &mut sema);
     modcheck::check_build_only(&src, &mut sema);
+    modpath::check_path_kept(&src, &mut sema);
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);
@@ -185,6 +187,7 @@ fn assemble(
             path: f.path,
             package: f.package,
             pkg: f.pkg,
+            text: f.text,
             parsed: f.parsed,
             decls: t
                 .decls
