@@ -281,7 +281,7 @@ pub language <B> {
   ```
 - **[lang.state]** `<State>` is a record you declare: what the run remembers between steps and changes. `init` makes the first one, and its return type is the run's state. Constructing it omits every `out <port> = <path>` field (`[port.out-path]`: giving one is refused); a plain `out <port>: <T>` field is given like any other. A record from a library that you keep in the state can be made empty with `<Rec>()` when every one of its fields has a default, so a library meant for this gives them.
 - **[lang.program-not-copied]** **What the Program says needs no copy in the state:** `text` gets `p`, and so do the views, which draw the state and the Program together (views are Bench, stage 3). Keep in the state only what running changes.
-- **[lang.clock]** `Clock` is `.tick(<seconds>)` (step at a fixed rate), `.frame` (step once per screen frame) or `.demand` (step only when an input arrives or a param changes).
+- **[lang.clock]** `Clock` is `.tick(seconds: <n>)` (step at a fixed rate), `.frame` (step once per screen frame) or `.demand` (step only when an input arrives or a param changes).
 - **[lang.text]** `text` describes the run in a few lines, for a model reading the screen.
 
 ## Ports: how a running Program talks to the page and to other packages

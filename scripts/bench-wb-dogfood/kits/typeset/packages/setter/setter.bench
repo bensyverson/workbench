@@ -1,0 +1,107 @@
+bench 1
+
+// The `setter` package of the stage 4 dogfood: sets a text in a font's widths and breaks it into lines
+// and pages. Its port surface is the gallery's (examples/gallery/grotesk-page/setter); its hooks are a
+// stand-in greedy line breaker.
+//
+// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
+// check yet", so the ports below are untagged):
+//   fu     1-D, font design units: thousandths of the type size. Every width and height in `Metrics`.
+//   desk   2-D, points on the proof sheet (no port uses it)
+
+/// The font's metrics table, in frame fu. The same shape as a typeface package sends.
+export record Metrics {
+  advance: [f64 max 95],
+  line: f64,
+  ascent: f64,
+  fallback: f64,
+  family: String,
+}
+
+/// New text to set.
+export record Write { value: String }
+
+export builder Setter {
+  measure: Param<f64>,
+  height: Param<f64>,
+  size: Param<f64>,
+  text: String,
+}
+
+record State {
+  metrics: Metrics,
+  text: String,
+  /// How many pages the text takes.
+  out pages: f64,
+  /// How many lines the text takes.
+  out lines: f64,
+}
+
+fn standin() -> Metrics {
+  var advance: [f64 max 95] = []
+  for _ in 0 ..< 95 {
+    advance.push(500)
+  }
+  return Metrics(advance: advance, line: 1200, ascent: 900, fallback: 500, family: "sans-serif")
+}
+
+fn widthOf(m: Metrics, word: String) -> f64 {
+  var w = 0.0
+  for c in word.chars {
+    w += m.advance.get(c.code - 32) ?? m.fallback
+  }
+  return w
+}
+
+fn lineCount(m: Metrics, text: String, measure: f64, size: f64) -> int {
+  let limit = measure * 1000 / max(size, 1)
+  let space = widthOf(m, " ")
+  var lines = 0
+  for paragraph in text.split("\n") {
+    var used = 0.0
+    var any = false
+    for word in paragraph.words() {
+      let w = widthOf(m, word)
+      if any && used + space + w > limit {
+        lines += 1
+        used = w
+      } else {
+        used += (if any { space } else { 0.0 }) + w
+      }
+      any = true
+    }
+    lines += 1
+  }
+  return lines
+}
+
+fn counted(st: inout State, p: Setter) {
+  let n = lineCount(st.metrics, st.text, p.measure.value, p.size.value)
+  let perPage = max(1.0, floor(p.height.value / (st.metrics.line * p.size.value / 1000)))
+  st.lines = f64(n)
+  st.pages = ceil(f64(n) / perPage)
+}
+
+pub language Setter {
+  fn clock(p: Setter) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Setter) -> State {
+    var st = State(metrics: standin(), text: p.text, pages: 0, lines: 0)
+    counted(&st, p)
+    return st
+  }
+
+  fn step(st: inout State, p: Setter, metrics: Metrics = standin(), write: [Write max 2]) {
+    st.metrics = metrics
+    for w in write {
+      st.text = w.value
+    }
+    counted(&st, p)
+  }
+
+  fn text(st: State, p: Setter) -> String {
+    return "{p.name}: {st.lines} lines on {st.pages} pages in {st.metrics.family}"
+  }
+}

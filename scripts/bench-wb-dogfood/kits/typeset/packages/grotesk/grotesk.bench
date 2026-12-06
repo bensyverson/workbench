@@ -1,0 +1,67 @@
+bench 1
+
+// The `grotesk` package of the stage 4 dogfood: a typeface drawn from a few parameters. Its port surface
+// is the gallery's (examples/gallery/grotesk-page/grotesk); its hooks are a stand-in that widens each
+// character by a rule of thumb, not outlines.
+//
+// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
+// check yet", so the ports below are untagged):
+//   em     1-D, font design units: thousandths of the type size. Every width and height in `Metrics`.
+//   word   2-D, font units across the typed text (no port uses it)
+
+/// The face's metrics table, in frame em: `advance[i]` is the width of the character with code 32 + i,
+/// tracking included; `fallback` is the width of any other character; `line` is baseline to baseline;
+/// `ascent` is the line's top to the baseline.
+export record Metrics {
+  advance: [f64 max 95],
+  line: f64,
+  ascent: f64,
+  fallback: f64,
+  family: String,
+}
+
+/// The text typed into the page's Text control.
+export record Typed { value: String }
+
+export builder Face {
+  width: Param<f64>,
+  stem: Param<f64>,
+  bearing: Param<f64>,
+  tracking: Param<f64>,
+  family: String = "sans-serif",
+}
+
+record State {
+  /// The metrics table.
+  out metrics: Metrics,
+  text: String,
+}
+
+fn metrics(p: Face) -> Metrics {
+  var advance: [f64 max 95] = []
+  for i in 0 ..< 95 {
+    advance.push((400 + p.stem.value * 2 + f64(i % 7) * 20) * p.width.value + 2 * p.bearing.value + p.tracking.value)
+  }
+  return Metrics(advance: advance, line: 1200, ascent: 900, fallback: 500 * p.width.value, family: p.family)
+}
+
+pub language Face {
+  fn clock(p: Face) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Face) -> State {
+    return State(metrics: metrics(p), text: "")
+  }
+
+  fn step(st: inout State, p: Face, text: [Typed last 1]) {
+    st.metrics = metrics(p)
+    for t in text {
+      st.text = t.value
+    }
+  }
+
+  fn text(st: State, p: Face) -> String {
+    return "{p.name}: {st.metrics.family}, a is {st.metrics.advance[65]:.0} units wide"
+  }
+}

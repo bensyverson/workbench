@@ -1,0 +1,9 @@
+{
+  "name": "grotesk",
+  "version": "1.0.0",
+  "description": "A typeface drawn from a few parameters, published as its metrics.",
+  "modules": ["grotesk.bench"],
+  "files": {
+    "grotesk.bench": "sha256-DrYK/smuGJve2nc9pSSp5qKL4mkgWJBWimERz2auK3s="
+  }
+}
