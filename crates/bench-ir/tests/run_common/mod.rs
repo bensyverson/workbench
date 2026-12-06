@@ -297,9 +297,11 @@ pub fn corpus() -> Vec<Case> {
 }
 
 fn eval_test_files() -> Vec<(String, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench-eval/tests");
-    let mut files: Vec<_> = std::fs::read_dir(dir)
-        .expect("dir")
+    // The merged binary's modules, and the few tests that keep their own binary.
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bench-eval/tests");
+    let mut files: Vec<_> = ["it", "."]
+        .iter()
+        .flat_map(|d| std::fs::read_dir(tests.join(d)).expect("dir"))
         .map(|e| e.expect("entry").path())
         .filter(|p| p.extension().is_some_and(|x| x == "rs"))
         .collect();

@@ -35,7 +35,9 @@ for (const m of text.matchAll(/<testcase name="([^"]*)" time="([\d.]+)"[^>]*file
   tests.push({ name: m[1], file, ms });
 }
 const fmt = (/** @type {number} */ ms) => ms.toFixed(0).padStart(7) + " ms";
-console.log("slowest files (sum of test times):");
+const total = [...byFile.values()].reduce((a, b) => a + b, 0);
+console.log(`${tests.length} tests in ${byFile.size} files, sum of test times ${(total / 1000).toFixed(1)} s`);
+console.log("\nslowest files (sum of test times):");
 for (const [f, ms] of [...byFile].sort((a, b) => b[1] - a[1]).slice(0, top)) console.log(fmt(ms), f);
 console.log("\nslowest tests:");
 for (const t of tests.sort((a, b) => b.ms - a.ms).slice(0, top)) console.log(fmt(t.ms), t.file, "::", t.name);

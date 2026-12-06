@@ -30,4 +30,4 @@ const caller = instantiate(emitKernel(k), scope);            // the helpers are 
 - **Every compound expression is parenthesized**, so precedence is never at risk; a statement's own expression drops its outer pair.
 - **The line map** has one entry per emitted line. Statement lines point at their statement's span; the function's first and last lines point at the whole lambda.
 
-`scripts/dmg-lower/test/emit-oracle.test.js` swaps each emitted lambda of presets 04–07 into the DMG runtime and compares a seeded run with the original's.
+`scripts/dmg-lower/prerelease/emit-oracle.prerelease.js` swaps each emitted lambda of presets 04–07 into the DMG runtime and compares a seeded run with the original's.

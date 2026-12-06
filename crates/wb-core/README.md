@@ -38,6 +38,10 @@ let settled = s.tick(300.0);                             // checks, runs `one`, 
 - **A frame patches only what changed** (status, picker options, findings rows, result), compared against what the page shows.
 - **Per edit the whole file is lexed and parsed once** (`bench_syntax::parse` returns its tokens); the check and the run wait for `SETTLE_MS` of quiet.
 
+## Tests
+
+Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-core --test it [<file name>]`; the file name filters by module). **To add a test file:** put it in `tests/it/`, add `mod <name>;` to `tests/it/main.rs`, and reach a helper folder (`tests/common/`, declared there with `#[path = "../common/mod.rs"]`) as `use crate::common;`, never `mod common;`. A file left loose in `tests/` still builds, as its own binary, but costs a link and runs serially: keep one there only if it needs its own process (a `#[global_allocator]` or process-wide state) and say why in its header. A test over about 2 s goes behind `#[ignore = "prerelease"]`.
+
 ## Traps
 
 - **Findings from the checker vanish on the next keystroke** → by design: they describe the text they were computed for; the parser's findings show immediately and the checker's return when the page settles. (confirmed 2026-12-04)

@@ -1,0 +1,64 @@
+//! One integration-test binary for the crate: each file beside this one is a module, so the
+//! tests run as parallel threads and link once. To add a test file: put it here and add
+//! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
+
+#[macro_use]
+#[path = "../../../bench-syntax/tests/common/mutate.rs"]
+mod mutate;
+#[macro_use]
+#[path = "../common/mod.rs"]
+mod common;
+mod advice;
+mod calls;
+mod cascade;
+mod corpus;
+mod coverage;
+mod coverage_modules;
+mod coverage_views;
+mod fix;
+mod fix_review;
+mod fixits;
+mod flow;
+mod fuzz;
+mod mod50c_rulings;
+mod modules_builders;
+mod modules_case_max;
+mod modules_cases;
+mod modules_check;
+mod modules_data;
+mod modules_docs_pass;
+mod modules_flow;
+mod modules_frames;
+mod modules_language;
+mod modules_legs;
+mod modules_names;
+mod modules_numbers;
+mod modules_params;
+mod modules_parts;
+mod modules_ports;
+mod modules_programs;
+mod modules_steps;
+mod modules_time;
+mod modules_typed;
+mod modules_values;
+mod modules_workbench;
+mod names;
+mod numbers;
+mod package_data;
+mod quarry;
+mod rev49mod_probes;
+mod review47_flow_probes;
+mod review47_probes;
+mod review50_probes;
+mod review50b_probes;
+mod review51_probes;
+mod review51b_probes;
+mod review51c_probes;
+mod review52_probes;
+mod review53e_probes;
+mod review55b_probes;
+mod review_probes;
+mod rulings;
+mod tree;
+mod values;
+mod views_paths;

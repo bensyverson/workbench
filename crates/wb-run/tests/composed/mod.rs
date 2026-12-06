@@ -1,6 +1,6 @@
 //! The workbenches the composed run's tests play: the designed camera and the survey (bench-check's
 //! fixtures over the stage 4 dogfood's packages), and `relay`, a test package made for what crosses a
-//! wire (renames, sets, names, overflow, param wires). Shared by `tests/workbench.rs` and the wasm
+//! wire (renames, sets, names, overflow, param wires). Shared by `tests/it/workbench.rs` and the wasm
 //! example (`examples/wasm_replay.rs`), so both run the same scenarios.
 
 #![allow(dead_code)]

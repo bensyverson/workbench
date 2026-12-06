@@ -1,6 +1,6 @@
 //! The harness: `rt!(name, "rule.id", source, expected)` checks a program, runs its `main` and
 //! compares the value's `show()`; a failure shows as `fail:<value>`, a trap as `trap:<code>`.
-//! The rule id is what `tests/coverage.rs` reads.
+//! The rule id is what `tests/it/coverage.rs` reads.
 #![allow(dead_code)]
 
 use bench_check::{Checked, check_source};
@@ -49,7 +49,7 @@ macro_rules! rt {
         #[test]
         fn $name() {
             let _rule: &str = $id;
-            assert_eq!(common::show($src), $want);
+            assert_eq!($crate::common::show($src), $want);
         }
     };
 }

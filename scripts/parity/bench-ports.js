@@ -1,6 +1,6 @@
 // Goldens for the three Bench ports under crates/bench-eval/tests/ports/: the JS originals (Lens Bench's optics,
 // the playground's PEG runner and calculator evaluator) run over a seeded corpus, and their answers written for
-// crates/bench-eval/tests/ports.rs. Numbers are the originals' own (stock V8 Math), written as text so that -0, NaN and
+// crates/bench-eval/tests/it/ports.rs. Numbers are the originals' own (stock V8 Math), written as text so that -0, NaN and
 // every bit survive; the Rust side compares floats within a tolerance and everything discrete exactly.
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";

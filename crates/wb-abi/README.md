@@ -24,11 +24,15 @@ Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-ab
 
 ## Invariants
 
-- **One definition.** Header words, opcodes and kinds exist once, in `schema.rs`; the JS file is generated from the same tables. `tests/frame.rs` fails when the committed `web/abi.js` differs from `abi_js()`.
+- **One definition.** Header words, opcodes and kinds exist once, in `schema.rs`; the JS file is generated from the same tables. `tests/it/frame.rs` fails when the committed `web/abi.js` differs from `abi_js()`.
 - **Header indices are table positions** (`0..WORDS`); a new header word goes at the end and bumps `VERSION`.
 - **Strings are UTF-8 in the blob** and named by offset and length; the window's and an edit's text are UTF-16 in their own sections, padded to a whole word.
 - **Patches address nodes by id.** Id 0 is the page's root element; the core allocates the rest.
 - **A frame's size follows what changed**, not the document: spans and text are only the requested window's.
+
+## Tests
+
+Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-abi --test it [<file name>]`; the file name filters by module). **To add a test file:** put it in `tests/it/`, add `mod <name>;` to `tests/it/main.rs`, and reach a helper folder (`tests/common/`, declared there with `#[path = "../common/mod.rs"]`) as `use crate::common;`, never `mod common;`. A file left loose in `tests/` still builds, as its own binary, but costs a link and runs serially: keep one there only if it needs its own process (a `#[global_allocator]` or process-wide state) and say why in its header. A test over about 2 s goes behind `#[ignore = "prerelease"]`.
 
 ## Traps
 

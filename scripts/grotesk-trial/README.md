@@ -18,7 +18,7 @@ GROTESK_SETUP_ONLY=1 scripts/grotesk-trial/run.sh /private/tmp/<id>-look sonnet 
 
 | Path | What |
 |---|---|
-| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted whole; six parts; what the checker does) and the rules (R1 to R8; R7 is REPORT.md's five sections). They name no Control set, frame or glyph set as a floor, and hold no line of kit code (`test/setup.test.js`). `<KIT>` and `<DIR>` are filled in |
+| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted whole; six parts; what the checker does) and the rules (R1 to R8; R7 is REPORT.md's five sections). They name no Control set, frame or glyph set as a floor, and hold no line of kit code (`prerelease/setup.prerelease.js`). `<KIT>` and `<DIR>` are filled in |
 | `brief.md`, `run.sh`, `setup.js` | the brief, the launcher and the leg's folder: the task and rules, the kit's author documents laid out as in the repository (`kit/START.md`, `API.md`, `docs/*.md`, the pages API.md links, the view contract draft), `check.sh`, `hash.sh`. No fixture, glyph, plist or worked view |
 | `check.js`, `checker/` | the checker. `leg.js` the order of the checks, `drive.js` what is done to the running page (markup, typing, a Grip's drag, the export), `env.js` the page in Node, `plist.js` and `glyphs.js` a plist reader and a glyph reader that do not share the leg's writer, `scan.js` text checks, `codes.js` every code |
 | `fixtures/leg/` | the reference leg: a seven-glyph face (`workbench.js`, `grotesk/`, `REPORT.md`) that checks clean. Never a leg's input. Each file starts with `// @ts-nocheck`, since it imports `kit/define` by name and `tsconfig.json` is shared |

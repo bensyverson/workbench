@@ -16,7 +16,7 @@ The directory must be fresh, absolute, and outside the repository and `~/.claude
 
 | Path | What |
 |---|---|
-| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted word for word; the grammar notation; the calculator language; the names the checker reads; the Bench account; the kit gaps) and the rules (R8 is REPORT.md's eleven sections). Placeholders only, no code block: `test/setup.test.js` holds it |
+| `docs/task.md`, `docs/rules.md` | the task (Ben's sketch quoted word for word; the grammar notation; the calculator language; the names the checker reads; the Bench account; the kit gaps) and the rules (R8 is REPORT.md's eleven sections). Placeholders only, no code block: `prerelease/setup.prerelease.js` holds it |
 | `brief.md`, `run.sh` | the brief and the launcher |
 | `check.js`, `checker/` | the command (exit 0 clean, 1 violations, 2 usage, 3 the checker failed, 4 the folder is missing) and its parts: `leg.js` (the order of the checks), `load.js` (loading a leg as the page does; a play session on it), `phases.js` (the table, the grammars, the views, the capacity gap), `views.js` (what the views show, as text), `report.js` (REPORT.md), `pathological.js` (the child process), `spec.js` (all the data), `env.js` (the page's session in Node) |
 | `fixtures/reference-leg/`, `fixtures/reference-leg-notes.md` | a small leg that passes the checker: a package `calc` (a PEG interpreter in trusted runtime JS, an evaluator, two panels, two text Controls) and `workbench.js`; the notes are its `REPORT.md`, kept under another name and copied in by the tests. **Never given to a leg** |

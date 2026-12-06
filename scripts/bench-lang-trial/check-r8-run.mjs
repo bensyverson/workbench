@@ -71,7 +71,7 @@ check("geometryProblems(a second lens)", "geometryProblems", [fine], geo.geometr
 
 // ---- the tracer, against the ports' goldens
 
-const TRACER_TOLERANCE = 1e-12; // as the Rust ports test holds the aimed rays (crates/bench-eval/tests/ports.rs)
+const TRACER_TOLERANCE = 1e-12; // as the Rust ports test holds the aimed rays (crates/bench-eval/tests/it/ports.rs)
 const golden = JSON.parse(readFileSync(path.join(root, "crates/bench-eval/tests/golden/ports-optics.json"), "utf8"));
 const source = readFileSync(file, "utf8");
 

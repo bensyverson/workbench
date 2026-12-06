@@ -1,0 +1,36 @@
+//! One integration-test binary for the crate: each file beside this one is a module, so the
+//! tests run as parallel threads and link once. To add a test file: put it here and add
+//! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
+
+#[macro_use]
+#[path = "../legs/mod.rs"]
+mod leg_files;
+#[macro_use]
+#[path = "../seeded/mod.rs"]
+mod seeded;
+#[macro_use]
+#[path = "../common/mod.rs"]
+mod common;
+#[macro_use]
+#[path = "../composed/mod.rs"]
+mod composed;
+mod build_keys;
+mod dogfood_legs;
+mod driver;
+mod each_port_log;
+mod engines;
+mod modules_run;
+mod param_fields;
+mod ports_each;
+mod rebuild;
+mod replay;
+mod review53d_probes;
+mod review54a_probes;
+mod review55d_probes;
+mod review56c_probes;
+mod review_probes;
+mod run;
+mod seams;
+mod seconds;
+mod timeline;
+mod workbench;

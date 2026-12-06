@@ -24,7 +24,7 @@ STRINGS_SETUP_ONLY=1 scripts/strings-trial/run.sh p /private/tmp/78nz2P-look son
 | Path | What |
 |---|---|
 | `LEG-PROMPT.md` | the prompt each leg gets (the text after its `---` line, `<DIR>` filled in) |
-| `docs/p/task.md`, `docs/g/task.md`, `docs/rules.md`, `docs/idioms.md` | the tasks, rules R1 to R8 (the draft's section 11 as rules a program decides; R8 is `REPORT.md`'s seven sections) and the idioms page: placeholder snippets only, no worked parser (`test/setup.test.js` holds it) |
+| `docs/p/task.md`, `docs/g/task.md`, `docs/rules.md`, `docs/idioms.md` | the tasks, rules R1 to R8 (the draft's section 11 as rules a program decides; R8 is `REPORT.md`'s seven sections) and the idioms page: placeholder snippets only, no worked parser (`prerelease/setup.prerelease.js` holds it) |
 | `scaffold/p/`, `scaffold/g/` | the package and `workbench.js` a leg starts from: `exprlang` (slot `run`, Control `source`, outputs `parsed ok value errorLine errorColumn message`) and `wordlay` (slot `layout`, Control `text`, outputs `count total`, state `words`, data file `advances.json`) |
 | `setup.js`, `run.sh` | the leg's folder (the kit page lists are `scripts/grotesk-trial/setup.js`'s) and the launcher |
 | `check.js`, `checker/` | the command and its parts: `leg.js` (the order of the checks and every code), `scan.js` (the static scan, R1), `play.js` (a session on the page's host: types into the Control, reads outputs and state), `phases-p.js`, `phases-g.js`, `oracle-p.js`, `oracle-g.js` (the checker's own reading of each task in plain JavaScript), `report.js`, `spec.js` |

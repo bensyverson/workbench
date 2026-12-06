@@ -1,6 +1,6 @@
 # wb-run build keys: content keys, revisions, build events and the why text
 
-The Rust port of [kit/build](../../kit/build/README.md) for one Bench Program (leaf `9vjOPg`). Files: `src/build_key.rs`, `src/build_event.rs`, `src/build_why.rs`; tests `tests/build_keys.rs` (30). No I/O; builds for wasm32; the key is plain text (`sha256-<base64>`, and the same digest as 64 hex digits for a file or a compiled-module cache name).
+The Rust port of [kit/build](../../kit/build/README.md) for one Bench Program (leaf `9vjOPg`). Files: `src/build_key.rs`, `src/build_event.rs`, `src/build_why.rs`; tests `tests/it/build_keys.rs` (30). No I/O; builds for wasm32; the key is plain text (`sha256-<base64>`, and the same digest as 64 hex digits for a file or a compiled-module cache name).
 
 ```rust,ignore
 let m = MemorySources::new().with_file("util.bench", "...");
@@ -46,5 +46,5 @@ The key is computed after `check` and before `Program::build`, so a cache keyed 
 
 ## Traps
 
-- **A pinned key test fails after a change to the checker's reads or to the key's text** → that is the point: update `PINNED` in `tests/build_keys.rs` and bump `KEY_FORMAT`. (confirmed 2026-12-05)
+- **A pinned key test fails after a change to the checker's reads or to the key's text** → that is the point: update `PINNED` in `tests/it/build_keys.rs` and bump `KEY_FORMAT`. (confirmed 2026-12-05)
 - **Two keys differ for one world** → check the provider answers deterministically (a provider that lists a glob in random order is sorted here; one whose `file` answers differ between calls is not). (confirmed 2026-12-05)

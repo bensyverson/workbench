@@ -1,5 +1,5 @@
 // The optics port as the core would emit it (tests/golden/optics.json, written by
-// `BLESS_GOLDEN=1 cargo test -p bench-wasm --test optics_module`, which also fails when the file
+// `BLESS_GOLDEN=1 cargo test -p bench-wasm --test it optics_module`, which also fails when the file
 // is stale): the module validates, has no memory, data or start section, imports only the
 // documented names, and exports its entries. A second case shows the constants image is the
 // core's to write: with the image at the address the lowering named a string constant reads back,
@@ -10,7 +10,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 const path = fileURLToPath(new URL("../golden/optics.json", import.meta.url));
-const BUILD = "BLESS_GOLDEN=1 cargo test -p bench-wasm --test optics_module";
+const BUILD = "BLESS_GOLDEN=1 cargo test -p bench-wasm --test it optics_module";
 assert.ok(existsSync(path), `${path} is missing: run ${BUILD}`);
 const fx = JSON.parse(readFileSync(path, "utf8"));
 const fromHex = (h) => Uint8Array.from(h.match(/../g) ?? [], (b) => parseInt(b, 16));

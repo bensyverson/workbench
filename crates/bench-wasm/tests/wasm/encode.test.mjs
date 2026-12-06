@@ -2,7 +2,7 @@
 // in tests/golden/cases.json holds a module's bytes (hex) and, per call, the arguments, the budget
 // and what the interpreter gave: the status, the values, the trap record, the counts and the
 // live-block and copy counters.
-// The fixture is written by: BLESS_GOLDEN=1 cargo test -p bench-wasm --test fixture
+// The fixture is written by: BLESS_GOLDEN=1 cargo test -p bench-wasm --test it fixture
 // (`cargo test -p bench-wasm` fails when the file is stale). This test fails, never skips, when it
 // is missing.
 import { test } from "node:test";
@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const fixturePath = fileURLToPath(new URL("../golden/cases.json", import.meta.url));
-const BUILD = "BLESS_GOLDEN=1 cargo test -p bench-wasm --test fixture";
+const BUILD = "BLESS_GOLDEN=1 cargo test -p bench-wasm --test it fixture";
 
 // The run block's address and field offsets (bench-lir's run_block.rs); the stand-in core puts
 // the block where the interpreter's region does.

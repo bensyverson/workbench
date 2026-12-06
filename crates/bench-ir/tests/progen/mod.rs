@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! A seeded generator of checked Bench programs, for the parity sweep (`tests/parity_gen.rs`).
+//! A seeded generator of checked Bench programs, for the parity sweep (`tests/it/parity_gen.rs`).
 //!
 //! **Its shape: type-directed generation of source text.** Every expression is made for a type it
 //! must have, from the variables in scope of that type, literals, operators, calls and the core

@@ -6,7 +6,7 @@
 //! lossily. Conversion and the shape hash are in [`convert`] and [`shape_hash`].
 //!
 //! Where kit/seam's JavaScript does not map to Bench types, and what is decided here (for the
-//! README, `tests/seams.rs` holds each):
+//! README, `tests/it/seams.rs` holds each):
 //!
 //! - **Exact, both ways.** kit/seam drops a producer's extra field, fills a consumer's defaulted
 //!   one, lets `'coin'` into `str` and a list into a larger `max`. Bench's rule is "the same

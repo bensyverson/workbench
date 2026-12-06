@@ -31,7 +31,7 @@ Widths come through a trait the caller supplies: `Measure { width, unmeasured, b
 
 ## Held to kit/panel
 
-`scripts/parity/parity.js panel` runs kit/panel over 717 cases and writes `tests/golden/panel.json`: 207 written by hand (the trees that kit/panel's `solve`, `problems`, `report`, `pieces`, `limits` and `hostile` tests solve, and a case for each G code and each send shape; its picture tests and the load check's are not here) and 510 trees from two seeded generators: 360 whose cells are too small, so every kind of fix gets tried, and 150 with every prop in play (odd sizes, lines, sends, bars out of range, grids with rows of the wrong length) in cells down to 0 by 0. Each case is a tree written as data (the calls a layout makes on `ui`), a cell, and the JS answer: the solved boxes (whole when there are 40 or fewer, otherwise their hash), the mistakes, the problems with their fix lines, the report lines and `clean`, and `sends_of`. `tests/golden.rs` rebuilds each tree here and compares. `measure.json` holds 64 strings with their graphemes, widths, unmeasured characters and wraps and cuts at nine widths.
+`scripts/parity/parity.js panel` runs kit/panel over 717 cases and writes `tests/golden/panel.json`: 207 written by hand (the trees that kit/panel's `solve`, `problems`, `report`, `pieces`, `limits` and `hostile` tests solve, and a case for each G code and each send shape; its picture tests and the load check's are not here) and 510 trees from two seeded generators: 360 whose cells are too small, so every kind of fix gets tried, and 150 with every prop in play (odd sizes, lines, sends, bars out of range, grids with rows of the wrong length) in cells down to 0 by 0. Each case is a tree written as data (the calls a layout makes on `ui`), a cell, and the JS answer: the solved boxes (whole when there are 40 or fewer, otherwise their hash), the mistakes, the problems with their fix lines, the report lines and `clean`, and `sends_of`. `tests/it/golden.rs` rebuilds each tree here and compares. `measure.json` holds 64 strings with their graphemes, widths, unmeasured characters and wraps and cuts at nine widths.
 
 ```sh
 node scripts/parity/parity.js panel     # rewrite the goldens from kit/panel
@@ -41,7 +41,7 @@ node scripts/parity/panel-tables.mjs    # rewrite src/tables.rs from V8's Unicod
 
 ## Invariants
 
-kit/panel's README names these; each that carries over is a test in `tests/invariants.rs` (and holds in every golden case):
+kit/panel's README names these; each that carries over is a test in `tests/it/invariants.rs` (and holds in every golden case):
 
 | Invariant | Test |
 |---|---|
@@ -100,6 +100,10 @@ The goldens hold the strings and trees they list. A review (2026-12-06) also com
 | G007 | a child that is not a node or `null`, a `gridRow` outside a grid, a row of the wrong length, a header row after another row |
 | G008 | two children of one box with one key |
 | G009 | boxes more than 200 one inside another |
+
+## Tests
+
+Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-panel --test it [<file name>]`; the file name filters by module). **To add a test file:** put it in `tests/it/`, add `mod <name>;` to `tests/it/main.rs`, and reach a helper folder (`tests/common/`, declared there with `#[path = "../common/mod.rs"]`) as `use crate::common;`, never `mod common;`. A file left loose in `tests/` still builds, as its own binary, but costs a link and runs serially: keep one there only if it needs its own process (a `#[global_allocator]` or process-wide state) and say why in its header. A test over about 2 s goes behind `#[ignore = "prerelease"]`.
 
 ## Traps
 

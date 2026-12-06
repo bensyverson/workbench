@@ -1,6 +1,6 @@
 # suite-times
 
-Where the JS fast suite's time goes. Runs `npm test`'s file set with node's junit reporter and prints the slowest test files (the sum of their tests' own times) and the slowest single tests.
+Where the JS fast suite's time goes. Runs `npm test`'s file set with node's junit reporter and prints the total (tests, files, sum of test times) and the slowest test files (the sum of their tests' own times) and the slowest single tests.
 
 ```
 node scripts/suite-times/suite-times.js [--top 25]
@@ -11,5 +11,6 @@ Tests run in parallel across files, so the suite's wall time is bounded by the s
 
 ## Traps
 
+- **`npm test` fails the wasm-driven tests ("is missing" or "is older than the Rust sources") in a fresh worktree or after a Rust source edit** → build both wasm files and touch them: `cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev`, the same for `-p bench-wasm-check`, then `touch target/wasm32-unknown-unknown/wasm-dev/*.wasm`. (confirmed 2026-12-06)
 - **Times read high and the suite goes over 30 s while other agents build Rust** → compare the sum of test times or `/usr/bin/time -p npm test` user+sys, not wall time, and note the load (`uptime`). (confirmed 2026-12-05)
 - **A file named `test-*.js` anywhere is run by `npm test` as a test** → don't name a tool script `test-<x>.js`. (confirmed 2026-12-05)

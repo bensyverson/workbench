@@ -1,5 +1,5 @@
 //! The build-time harness: checks an entry file and its files, builds it, and says what happened
-//! as one line (see `tests/modules_build.rs`).
+//! as one line (see `tests/it/modules_build.rs`).
 #![allow(dead_code)]
 
 use bench_check::{MemorySources, check};

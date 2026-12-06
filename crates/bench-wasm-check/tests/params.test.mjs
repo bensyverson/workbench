@@ -3,7 +3,7 @@
 // the module's param table before each call; every read of a param (top-level, held in a constant,
 // a local or a list, and through a place) must agree with bench-eval and run compiled.
 // The same program is held to the IR interpreter and the LIR engine in
-// crates/bench-lir/tests/lower_params.rs.
+// crates/bench-lir/tests/it/lower_params.rs.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ask, load } from "./harness.mjs";

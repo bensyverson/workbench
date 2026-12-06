@@ -44,6 +44,10 @@ assert_eq!(map.range16(Span::new(3, 6)), Some([2, 5]));      // bytes in, UTF-16
 
 wb-base defines no diagnostic codes; it holds the registry other crates fill. A code is one or more capital letters then three or more digits (`E001`, `P012`); `Registry::add` refuses a duplicate or a malformed one. Each crate lists its own codes in its README and registers them in one `const` slice.
 
+## Tests
+
+Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-base --test it [<file name>]`; the file name filters by module). **To add a test file:** put it in `tests/it/`, add `mod <name>;` to `tests/it/main.rs`, and reach a helper folder (`tests/common/`, declared there with `#[path = "../common/mod.rs"]`) as `use crate::common;`, never `mod common;`. A file left loose in `tests/` still builds, as its own binary, but costs a link and runs serially: keep one there only if it needs its own process (a `#[global_allocator]` or process-wide state) and say why in its header. A test over about 2 s goes behind `#[ignore = "prerelease"]`.
+
 ## Traps
 
 - **A test that builds a `Value::Object` and compares it with `==` fails when only the key order differs** → `OrderedMap` equality is order-sensitive on purpose; compare `canonical(&v)` when order is not the point. (confirmed 2026-12-04)

@@ -1,4 +1,4 @@
-// Runs the modules `LOWERED_OUT=<path> cargo test -p bench-wasm --test lowered_corpus` wrote
+// Runs the modules `LOWERED_OUT=<path> cargo test -p bench-wasm --test it lowered_corpus` wrote
 // (every corpus program the lowering compiles) in node and compares each call with what the LIR
 // interpreter gave: status, trap kind and site, steps, cells, peak depth and the result area's
 // bytes. A program with heap values runs on a memory laid out as the interpreter's is (the run

@@ -1,0 +1,21 @@
+//! One integration-test binary for the crate: each file beside this one is a module, so the
+//! tests run as parallel threads and link once. To add a test file: put it here and add
+//! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
+
+mod build;
+mod bundle;
+mod cli;
+mod data;
+mod fix;
+mod format;
+mod kit_packages;
+mod package_hash;
+mod packages;
+mod play;
+mod review51c_probes;
+mod review52_probes;
+mod review53d_play;
+mod review56f_probes;
+mod stages;
+mod warnings;
+mod workbench;

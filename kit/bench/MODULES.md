@@ -192,7 +192,7 @@ fn <namesRead>(<s>: <Step>) -> [<Key>] {                // build time only: chec
 }
 ```
 
-> **Correction (2026-12-05, mod50b):** the `.<keep>` arm was written `=> if !<test>(<out>) { return none }`, which the language refuses: an arm body is an expression, a block or a bare assignment (`[rec.match-assign]`), and an `if` statement is none of them. It takes braces now. The block is checked by `the_worked_example_checks_with_a_braced_statement_arm` (`crates/bench-check/tests/modules_typed.rs`), placeholders filled with real names.
+> **Correction (2026-12-05, mod50b):** the `.<keep>` arm was written `=> if !<test>(<out>) { return none }`, which the language refuses: an arm body is an expression, a block or a bare assignment (`[rec.match-assign]`), and an `if` statement is none of them. It takes braces now. The block is checked by `the_worked_example_checks_with_a_braced_statement_arm` (`crates/bench-check/tests/it/modules_typed.rs`), placeholders filled with real names.
 
 Reading one entry by a name of any of the kind's types gives a `<Key>.Value?`: `if <bag>[<k>] != none { … }` tests it and narrows it to a `<Key>.Value`, and two such values order with `<` (a sort over any column). With a typed name in hand (`<k>: <Key><f64>`) the read is an `f64?`, and narrowing opens it as any optional.
 

@@ -1,5 +1,5 @@
 //! The three trial ports' tests (`tests/ports/*.bench`), written once for any engine: each test
-//! takes an `Exec`, the engine that runs a call. `tests/ports.rs` runs them on bench-eval; bench-ir's
+//! takes an `Exec`, the engine that runs a call. `tests/it/ports.rs` runs them on bench-eval; bench-ir's
 //! `tests/parity_ports.rs` on both engines at once, which must agree exactly (values, traps and
 //! counts) before the answer is compared with the JavaScript original's.
 //!

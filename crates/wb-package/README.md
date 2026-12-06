@@ -59,7 +59,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 
 ## Invariants
 
-- **The hash and the content key are kit/package's, byte for byte**, and the zip is kit/zip's, entry for entry: goldens written by `node scripts/parity/parity.js package` (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.
+- **The hash and the content key are kit/package's, byte for byte**, and the zip is kit/zip's, entry for entry: goldens written by `node scripts/parity/parity.js package` (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/it/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.
 - **Hashes are over bytes.** A file hashes the same however a host held it, a byte order mark included. A file that is not UTF-8 is data (or K007 if it is a `.bench` file).
 - **The zip is reproducible:** one fixed timestamp (1980-01-01), no extra fields, no Zip64. It refuses a name that is not a plain relative path or has a format control (`BadName`), a name twice, a file and a folder of one name (`FileAndFolder`), more than 65,534 entries, a name over 65,535 bytes and an archive (local part, directory and end record together) over 4 GB less 2 bytes (`TooLarge`, checked before the buffer is sized, so a 32-bit `usize` cannot overflow). A `Files` map is not zipped in a fixed order by this crate: the caller's order is the archive's.
 - **The manifest is read by wb-base's JSON reader**, which refuses a repeated key (K001). A diagnostic names its `file` when the problem is in one file of the package.
@@ -92,6 +92,10 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | K023 | Warning: a `.bench` file the package holds that `modules` does not list |
 
 The letters and numbers are kit/package's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.
+
+## Tests
+
+Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-package --test it [<file name>]`; the file name filters by module). **To add a test file:** put it in `tests/it/`, add `mod <name>;` to `tests/it/main.rs`, and reach a helper folder (`tests/common/`, declared there with `#[path = "../common/mod.rs"]`) as `use crate::common;`, never `mod common;`. A file left loose in `tests/` still builds, as its own binary, but costs a link and runs serially: keep one there only if it needs its own process (a `#[global_allocator]` or process-wide state) and say why in its header. A test over about 2 s goes behind `#[ignore = "prerelease"]`.
 
 ## Traps
 
