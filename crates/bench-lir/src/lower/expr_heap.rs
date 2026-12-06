@@ -242,14 +242,13 @@ impl Fx<'_, '_> {
             acc = Operand::Local(out);
             temp = Some(acc);
         }
-        let result = if temp.is_some() {
-            Ev::owned(vec![acc])
-        } else {
-            // One string: its text, as the same block.
-            let ev = evs[0].clone();
-            self.own(ev.clone(), tys[0], span)?;
-            Ev::owned(ev.vals)
-        };
+        if temp.is_none() {
+            // One string: its text, as the same block. Owning it (a dup when borrowed) hands its
+            // count to the result, so it is not released below.
+            let vals = self.own(evs[0].clone(), tys[0], span)?;
+            return Ok(Ev::owned(vals));
+        }
+        let result = Ev::owned(vec![acc]);
         for (ev, ty) in evs.iter().zip(tys) {
             self.release(ev, *ty, span)?;
         }

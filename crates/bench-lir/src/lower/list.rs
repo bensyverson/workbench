@@ -139,6 +139,9 @@ impl Fx<'_, '_> {
     /// Runs `body(idx)` for `idx` in `0..n`: no step is charged (the pass is the lowering's own).
     pub fn counted_loop(&mut self, n: Operand, body: &mut dyn FnMut(&mut Self, Operand)) {
         let i = self.em.local(I32);
+        // Locals are zero only on function entry: a loop run again in one activation (inside a
+        // `for` or `while`) must start its count over.
+        self.em.set(i, Op::Move(c32(0)));
         let (brk, top) = (self.em.label(), self.em.label());
         self.em.open();
         self.em.open();
