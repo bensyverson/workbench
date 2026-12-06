@@ -70,6 +70,19 @@ impl ParamId {
 }
 
 impl Rec {
+    /// Whether `new` may replace `self` as a param's live value (`Engine::set_param`): the same
+    /// declaration, and each field of the form its old one has. An integer must fit an `int`
+    /// (32 bits), which is all a compiled engine stores, so no engine reads what another truncates.
+    pub fn accepts_param(&self, new: &Rec) -> bool {
+        self.decl == new.decl
+            && self.fields.len() == new.fields.len()
+            && self.fields.iter().zip(&new.fields).all(|(old, new)| match (old, new) {
+                (Val::Int(_), Val::Int(n)) => i32::try_from(*n).is_ok(),
+                (Val::F64(_), Val::F64(_)) => true,
+                _ => false,
+            })
+    }
+
     /// Whether the record's declaration has an `out <port> = <path>` field (`[port.out-path]`).
     pub fn has_derived(&self, ck: &bench_check::Checked) -> bool {
         matches!(ck.decl(self.decl), Some(bench_check::DeclInfo::Record { fields }) if fields.iter().any(|f| f.derived.is_some()))

@@ -66,9 +66,7 @@ impl Params {
         let Some(i) = self.slot(id) else {
             return false;
         };
-        let fits = matches!((&self.build[i], &v), (Val::Record(old), Val::Record(new))
-            if old.decl == new.decl && old.fields.len() == new.fields.len()
-                && old.fields.iter().zip(&new.fields).all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b)));
+        let fits = matches!((&self.build[i], &v), (Val::Record(old), Val::Record(new)) if old.accepts_param(new));
         if fits {
             self.live[i] = Some(v);
         }

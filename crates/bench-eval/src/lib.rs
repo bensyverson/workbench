@@ -140,7 +140,7 @@ impl<'a> Program<'a> {
     pub fn set_param(&mut self, d: DeclRef, value: Val) -> bool {
         let same_kind = match (self.m.consts.get(&d), &value) {
             (Some(Val::Record(old)), Val::Record(new)) => {
-                old.decl == new.decl
+                old.accepts_param(new)
                     && old.decl.file == self.m.ck.core_file
                     && matches!(self.m.decl(old.decl).head().name.as_str(), "ParamF64" | "ParamInt")
             }

@@ -72,7 +72,7 @@ impl Codec<'_> {
         }
         match (slot.mem, r.fields.as_slice()) {
             (Mem::F64, [Val::F64(x)]) => Some(x.to_bits()),
-            (Mem::I32, [Val::Int(i)]) => Some(*i as u64),
+            (Mem::I32, [Val::Int(i)]) => i32::try_from(*i).ok().map(|i| i as u64),
             _ => None,
         }
     }
