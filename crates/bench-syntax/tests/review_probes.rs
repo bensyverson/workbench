@@ -79,22 +79,19 @@ fn timed(name: &str, src: impl Fn(usize) -> String) {
 }
 
 #[test]
-#[ignore = "red probe for qdlxbx"]
-fn red_probe_many_unclosed_parens_are_not_quadratic() {
+fn many_unclosed_parens_are_not_quadratic() {
     timed("parens", |n| format!("bench 1\nfn f() {{\n{}}}\n", "x = (\n".repeat(n)));
 }
 
 #[test]
-#[ignore = "red probe for qdlxbx"]
-fn red_probe_many_unclosed_brackets_are_not_quadratic() {
+fn many_unclosed_brackets_are_not_quadratic() {
     timed("brackets", |n| {
         format!("bench 1\nfn f() {{\n{}}}\n", "x = [\n".repeat(n))
     });
 }
 
 #[test]
-#[ignore = "red probe for qdlxbx"]
-fn red_probe_many_lambda_probes_are_not_quadratic() {
+fn many_lambda_probes_are_not_quadratic() {
     timed("lambda", |n| {
         format!("bench 1\nfn f() {{\n{}}}\n", "x = (a, b\n".repeat(n))
     });

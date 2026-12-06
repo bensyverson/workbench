@@ -858,21 +858,22 @@ fn a_function_with_more_parameters_than_locals_is_a_finding() {
     assert!(matches!(r.result, Err(LirError::Internal(_))));
 }
 
-/// FINDING 3 (to file): the interpreter stops at `MAX_FRAMES` (262,144) frames with an internal
-/// error, so a counted recursion under a depth budget past that is not a Bench `depth` trap or a
-/// finished run, as bench-rt's meter would give.
-#[test]
-#[ignore = "red probe for the frame cap under a depth budget past MAX_FRAMES"]
-fn red_probe_a_recursion_inside_a_large_depth_budget_finishes() {
+/// A counted recursion under a depth budget past `MAX_FRAMES`: within the engine's ceiling it
+/// finishes; past it, it traps `depth` at the ceiling (the engine's own limit, so the count may
+/// differ from bench-eval's), never an internal error. Decision: the README's "Depth ceiling".
+fn counted_recursion(n: i32, extra_locals: usize) -> Run {
     let mut p = Program::default();
     let s = site(&mut p, &[TrapKind::Depth, TrapKind::Steps], 0, "rec");
     let mut b = FuncBuilder::new("rec", &[I32], &[], true);
-    let n = b.param(0);
+    let n_ = b.param(0);
+    for _ in 0..extra_locals {
+        b.local(I32);
+    }
     b.emit(Stmt::Enter(s));
-    let more = b.let_(I32, Op::Bin(BinKind::GtS, I32, n.into(), i32c(0)));
+    let more = b.let_(I32, Op::Bin(BinKind::GtS, I32, n_.into(), i32c(0)));
     let id = FuncId(0);
     b.if_(more, |b| {
-        let m = b.let_(I32, Op::Bin(BinKind::Sub, I32, n.into(), i32c(1)));
+        let m = b.let_(I32, Op::Bin(BinKind::Sub, I32, n_.into(), i32c(1)));
         let st = b.local(I32);
         b.emit(Stmt::Call {
             dsts: vec![st],
@@ -882,17 +883,41 @@ fn red_probe_a_recursion_inside_a_large_depth_budget_finishes() {
     });
     b.emit(Stmt::Leave);
     p.add_func(b.finish());
-    let r = run_with(
+    run_with(
         &p,
         "rec",
-        &[c32(300_000)],
+        &[c32(n)],
         Budget {
             steps: 10_000_000,
             depth: 400_000,
             cells: 10,
         },
-    );
+    )
+}
+
+#[test]
+fn a_recursion_inside_a_large_depth_budget_and_the_ceiling_finishes() {
+    let r = counted_recursion(200_000, 0);
     assert!(r.result.is_ok(), "{:?}", r.result);
+}
+
+#[test]
+fn frames_with_many_locals_trap_depth_at_the_stack_word_ceiling() {
+    // 100,000 frames of 2,000 locals would be 1.6 GiB of locals, outside the region limit.
+    let r = counted_recursion(100_000, 2_000);
+    match r.result {
+        Err(LirError::Trap(t)) => assert_eq!(t.kind, TrapKind::Depth),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_recursion_past_the_frame_ceiling_traps_depth() {
+    let r = counted_recursion(300_000, 0);
+    match r.result {
+        Err(LirError::Trap(t)) => assert_eq!(t.kind, TrapKind::Depth),
+        other => panic!("{other:?}"),
+    }
 }
 
 #[test]

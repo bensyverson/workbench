@@ -550,8 +550,7 @@ fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
 }
 
 #[test]
-#[ignore = "red probe for UIiTjC"]
-fn red_probe_depth_budget_past_max_frames_is_a_depth_trap() {
+fn depth_budget_past_max_frames_is_a_depth_trap() {
     let src = "fn f(n: int) -> int { return f(n + 1) + 1 }\nfn main() -> int { return f(0) }";
     let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
     assert!(c.ok());

@@ -3,7 +3,7 @@
 
 use bench_rt::{Budget, Trap, TrapKind};
 
-use crate::interp::{Imports, LirError, MAX_FRAMES, RT_CHUNK, Returned, Run};
+use crate::interp::{Imports, LirError, MAX_FRAMES, MAX_STACK_WORDS, RT_CHUNK, Returned, Run};
 use crate::lir::*;
 use crate::ops;
 use crate::region::Region;
@@ -14,6 +14,8 @@ pub struct Machine<'p> {
     prog: &'p Program,
     region: Region,
     limit: u32,
+    /// The site of the latest `Enter`: where a frame ceiling reports its depth trap.
+    last_enter: Option<SiteId>,
 }
 
 /// A position in a block.
@@ -61,6 +63,7 @@ impl<'p> Machine<'p> {
             prog,
             region: Region::default(),
             limit: crate::region::DEFAULT_LIMIT,
+            last_enter: None,
         }
     }
 
@@ -76,6 +79,7 @@ impl<'p> Machine<'p> {
     /// for `budget`.
     pub fn begin(&mut self, budget: Budget) {
         self.region = Region::new(budget).with_limit(self.limit);
+        self.last_enter = None;
         self.region.place_data(&self.prog.data);
     }
 
@@ -144,7 +148,7 @@ impl<'p> Machine<'p> {
     }
 
     fn enter_frame(
-        &self,
+        &mut self,
         frames: &mut Vec<Frame<'p>>,
         locals: &mut Vec<u64>,
         func: FuncId,
@@ -156,8 +160,13 @@ impl<'p> Machine<'p> {
         if args.len() != f.params as usize || f.params as usize > f.locals.len() {
             return internal(format!("{}: {} arguments", f.name, args.len()));
         }
-        if frames.len() >= MAX_FRAMES {
-            return internal("too many frames");
+        if frames.len() >= MAX_FRAMES || locals.len() + f.locals.len() > MAX_STACK_WORDS {
+            // A depth budget past the engine's ceiling traps depth at the ceiling. Only counted
+            // code has a site to report; uncounted runaway recursion stays internal.
+            return match self.last_enter {
+                Some(site) => Err(self.trap(TrapKind::Depth, site)),
+                None => internal("too many frames"),
+            };
         }
         let base = locals.len();
         locals.extend(args);
@@ -381,6 +390,7 @@ impl<'p> Machine<'p> {
                 }
             }
             Stmt::Enter(site) => {
+                self.last_enter = Some(*site);
                 let depth = self.rb_u32(rb::DEPTH);
                 if u64::from(depth) + 1 > u64::from(self.rb_u32(rb::DEPTH_LIMIT)) {
                     return Err(self.trap(TrapKind::Depth, *site));

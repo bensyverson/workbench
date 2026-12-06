@@ -395,20 +395,8 @@ impl Parser<'_> {
 
     /// Whether the `(` at the cursor opens a lambda: its `)` is followed by `=>` or `->`.
     fn is_lambda_ahead(&self) -> bool {
-        let mut depth = 0;
-        let mut k = 0;
-        while self.peek(k).kind != Kind::Eof {
-            if self.is_p_at("(", k) {
-                depth += 1;
-            } else if self.is_p_at(")", k) {
-                depth -= 1;
-                if depth == 0 {
-                    return self.is_p_at("=>", k + 1) || self.is_p_at("->", k + 1);
-                }
-            }
-            k += 1;
-        }
-        false
+        self.closer_offset()
+            .is_some_and(|k| self.is_p_at("=>", k + 1) || self.is_p_at("->", k + 1))
     }
 
     fn parse_lambda(&mut self) -> R<ExprId> {
@@ -477,7 +465,7 @@ impl Parser<'_> {
                 }
                 // Parse the interpolation with this parser's cursor swapped for a fresh one.
                 let first_start = sub.tokens[0].start;
-                let saved_tokens = std::mem::replace(&mut self.tokens, sub.tokens);
+                let saved_tokens = self.swap_tokens(sub.tokens);
                 let (si, ss, sa, sl) = (self.i, self.sig, self.arm, self.last_end);
                 self.i = 0;
                 self.sig = false;
@@ -485,7 +473,7 @@ impl Parser<'_> {
                 self.last_end = first_start;
                 // The interpolation is a tree level between the string and its expression.
                 let r = self.nested(|p| p.parse_interp_expr());
-                self.tokens = saved_tokens;
+                self.restore_tokens(saved_tokens);
                 self.i = si;
                 self.sig = ss;
                 self.arm = sa;
@@ -678,20 +666,8 @@ impl Parser<'_> {
 
     /// `[T]()`: a `]` followed by `()`.
     fn is_collection_ahead(&self) -> bool {
-        let mut depth = 0;
-        let mut k = 0;
-        while self.peek(k).kind != Kind::Eof {
-            if self.is_p_at("[", k) {
-                depth += 1;
-            } else if self.is_p_at("]", k) {
-                depth -= 1;
-                if depth == 0 {
-                    return self.is_p_at("(", k + 1) && self.is_p_at(")", k + 2);
-                }
-            }
-            k += 1;
-        }
-        false
+        self.closer_offset()
+            .is_some_and(|k| self.is_p_at("(", k + 1) && self.is_p_at(")", k + 2))
     }
 
     /// An empty-collection constructor: `[T]()`, `[K: V]()`, `Set<T>()`.

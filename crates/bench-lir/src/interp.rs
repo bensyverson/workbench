@@ -8,9 +8,14 @@ use crate::lir::*;
 /// The import name the machine serves itself: a new chunk for the region.
 pub const RT_CHUNK: &str = "rt_chunk";
 
-/// The most frames a call may stack; past it, an internal error (runaway recursion of uncounted
-/// code: counted code meets its depth budget long before).
+/// The most frames a call may stack. Past it the run traps `depth` at the `Enter` site last
+/// passed, however large the depth budget: the ceiling is the engine's, so the count may differ
+/// from bench-eval's. Uncounted recursion (no `Enter` yet) is an internal error.
 pub const MAX_FRAMES: usize = 1 << 18;
+
+/// The most local-variable words all frames may hold together (256 MiB), so a few huge frames
+/// cannot take gigabytes outside the region limit; past it, the same depth trap as `MAX_FRAMES`.
+pub const MAX_STACK_WORDS: usize = 1 << 25;
 
 /// The host's functions behind a program's imports (bench-math's and the like). `rt_chunk` is
 /// the machine's own and never reaches this.

@@ -57,6 +57,39 @@ pub struct Parser<'a> {
     pub last_end: usize,
     /// Whether `...` ends an expression (a range bound) instead of being refused.
     pub dots_ok: bool,
+    /// For each `(` and `[` token, the index of its matching closer (same bracket kind, depth
+    /// counted among that kind only); `NO_CLOSER` for others and for unclosed openers. Computed
+    /// once so lookaheads over an unclosed opener do not each rescan to the end of the file.
+    closers: Vec<usize>,
+}
+
+const NO_CLOSER: usize = usize::MAX;
+
+fn match_closers(tokens: &[Token<'_>]) -> Vec<usize> {
+    let mut out = vec![NO_CLOSER; tokens.len()];
+    let mut parens: Vec<usize> = Vec::new();
+    let mut brackets: Vec<usize> = Vec::new();
+    for (i, t) in tokens.iter().enumerate() {
+        if t.kind != Kind::Punct {
+            continue;
+        }
+        match t.text {
+            "(" => parens.push(i),
+            "[" => brackets.push(i),
+            ")" => {
+                if let Some(o) = parens.pop() {
+                    out[o] = i;
+                }
+            }
+            "]" => {
+                if let Some(o) = brackets.pop() {
+                    out[o] = i;
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 impl<'a> Parser<'a> {
@@ -64,6 +97,7 @@ impl<'a> Parser<'a> {
         let last_end = tokens.first().map_or(0, |t| t.start);
         Parser {
             src,
+            closers: match_closers(&tokens),
             tokens,
             diags: Vec::new(),
             ast: Ast::default(),
@@ -83,6 +117,23 @@ impl<'a> Parser<'a> {
 
     pub fn peek(&self, k: usize) -> &Token<'a> {
         &self.tokens[(self.i + k).min(self.tokens.len() - 1)]
+    }
+
+    /// The offset from the cursor to the closer matching the `(` or `[` at the cursor.
+    pub fn closer_offset(&self) -> Option<usize> {
+        let c = *self.closers.get(self.i)?;
+        (c != NO_CLOSER).then(|| c - self.i)
+    }
+
+    /// Replaces the token stream (an interpolation's), returning what to hand to `restore_tokens`.
+    pub fn swap_tokens(&mut self, tokens: Vec<Token<'a>>) -> (Vec<Token<'a>>, Vec<usize>) {
+        let closers = std::mem::replace(&mut self.closers, match_closers(&tokens));
+        (std::mem::replace(&mut self.tokens, tokens), closers)
+    }
+
+    pub fn restore_tokens(&mut self, saved: (Vec<Token<'a>>, Vec<usize>)) {
+        self.tokens = saved.0;
+        self.closers = saved.1;
     }
 
     pub fn next(&mut self) -> Token<'a> {
