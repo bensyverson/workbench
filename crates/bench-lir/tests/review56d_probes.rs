@@ -116,11 +116,37 @@ fn a_doubling_dag_compares_to_itself_without_visiting_every_path() {
 }
 
 /// Two separate doubling DAGs: no pointer is shared across them, so only a memo of the pairs seen
-/// (bench-rt's) avoids the 2^40 paths. The README lists the missing memo as passed over.
+/// (bench-rt's) avoids the 2^40 paths.
 #[test]
-#[ignore = "red probe for Gm9uQl"]
-fn red_probe_two_distinct_doubling_dags_compare_without_visiting_every_path() {
+fn two_distinct_doubling_dags_compare_without_visiting_every_path() {
     assert!(finishes(&format!("{DAG}t == u }}\n")), "t == u did not finish in 20 s");
+}
+
+/// The memo skips a pair it has seen and nothing else: IEEE (a `nan` leaf makes a DAG unequal to
+/// itself and to a copy), a difference at the bottom of one path, equal copies of every size, and
+/// the same walk in SameValueZero, all as bench-eval answers.
+#[test]
+fn the_pair_memo_changes_no_answer() {
+    let dag = |leaf: &str, n: u32, name: &str| {
+        format!("var {name}: T = .leaf(n: {leaf})\nfor i in 0 ..< {n} {{ {name} = .node(l: {name}, r: {name}) }}\n")
+    };
+    for (a, b, n) in [
+        ("1.0", "1.0", 40),
+        ("1.0", "2.0", 40),
+        ("nan", "nan", 40),
+        ("-0.0", "0.0", 40),
+        ("1.0", "1.0", 3),
+        ("1.0", "2.0", 7),
+        ("nan", "nan", 6),
+        ("1.0", "1.0", 0),
+    ] {
+        same(&format!(
+            "union T {{ leaf(n: f64), node(l: T, r: T) }}\nfn main() -> (bool, bool, bool, bool) {{ {}{}\
+             return (t == u, t != u, t == t, [t].contains(u)) }}",
+            dag(a, n, "t"),
+            dag(b, n, "u")
+        ));
+    }
 }
 
 #[test]

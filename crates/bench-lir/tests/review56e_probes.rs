@@ -184,12 +184,15 @@ fn odd_key_and_value_types() {
 /// checker wraps it): the IR does not verify (V204, `Entry` does not fit `[int?: int]`). Not in
 /// this commit's code; a refusal at worst, but it is a hole in the IR.
 #[test]
-#[ignore = "red probe for vWRNd2"]
-fn red_probe_optional_key_given_a_plain_int_lowers_to_bad_ir() {
-    same_program(
+fn optional_key_given_a_plain_int_lowers_to_good_ir() {
+    for src in [
         "fn main() -> int { var m: [int?: int] = []\nfor i in 0 ..< 3 { m[i] = i }\nreturn m.count }",
-        B,
-    );
+        "fn main() -> int { var m: [int?: int] = []\nfor i in 0 ..< 3 { m[i, default: 5] += i }\nreturn m.count + (m[2] ?? 0) }",
+        "fn main() -> bool { var m: [int?: int] = []\nlet i = 4\nm[i] = 1\nlet a = m.contains(i)\nm.remove(i)\nreturn a && !m.contains(i) }",
+        "fn main() -> int { var m: [String?: [int]] = []\nm[\"k\", default: []].push(3)\nm[\"k\", default: []].push(4)\nreturn (m[\"k\"] ?? []).count }",
+    ] {
+        same_program(src, B);
+    }
 }
 
 /// List changes: bad indexes, empty lists, counted items, truncate to every length.

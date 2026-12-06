@@ -86,14 +86,18 @@ impl Fx<'_, '_> {
     fn index_step(&mut self, p: Place, kind: IndexKind, index: AExpr, default: Option<AExpr>, sp: Span) -> R<Place> {
         let k = self.expr(index)?;
         self.at(sp);
-        let key = self.spill_local("k", k);
         if kind != IndexKind::Map {
+            let key = self.spill_local("k", k);
             return Ok(p.with(Step::Index(key)));
         }
         let mt = self.place_type(&p, sp)?;
-        let Ty::Map { val, .. } = self.kind(mt) else {
+        let Ty::Map { key: key_ty, val } = self.kind(mt) else {
             return Err(self.internal(sp, "a map index into a non-map"));
         };
+        // The checker wraps a `T` given to a `T?` key; the local holds the key as the map has it.
+        let k = self.coerce(k, key_ty);
+        self.at(sp);
+        let key = self.spill_local("k", k);
         let entry = p.clone().with(Step::Entry(key));
         let Some(d) = default else {
             // A plain store: the entry is overwritten, never read.

@@ -68,7 +68,16 @@ impl<T: Tracer> Interp<'_, T> {
         }
         let here = self.spot();
         let prog = self.prog;
-        call_prim(self, &prog.types, name, result, first, args, (here.file, here.range))
+        let mut args = args;
+        call_prim(
+            self,
+            &prog.types,
+            name,
+            result,
+            first,
+            &mut args,
+            (here.file, here.range),
+        )
     }
 }
 
@@ -81,7 +90,7 @@ pub fn call_prim<H: CoreHost>(
     name: &str,
     result: TypeId,
     first: Option<TypeId>,
-    mut args: Vec<Val>,
+    args: &mut Vec<Val>,
     site: (FileId, Span),
 ) -> R {
     let (fid, span) = site;
@@ -91,12 +100,12 @@ pub fn call_prim<H: CoreHost>(
     }
     match (name, args.as_slice()) {
         ("get", [Val::Map(m), k]) => return Ok(Val::opt(m.get(&Key(k.clone())).cloned())),
-        ("add", [_, _]) => return add(h, result, args, site),
+        ("add", [_, _]) => return add(h, result, args.drain(..), site),
         ("show", [v]) => return Ok(Val::str(&print(h, types, v, first, None, site)?)),
         ("format", [v, Val::Str(spec)]) => return Ok(Val::str(&print(h, types, v, first, Some(spec), site)?)),
         ("concat", _) => {
             let mut out = String::new();
-            for a in &args {
+            for a in args.iter() {
                 out.push_str(a.as_str());
             }
             h.charge(out.chars().count(), fid, span)?;
@@ -163,12 +172,11 @@ pub fn call_prim<H: CoreHost>(
         span,
         recv_ty: first.map(|t| TyId(t.0)),
     };
-    h.core_call_named(name, first.map(|t| TyId(t.0)), &mut args, &cx)
+    h.core_call_named(name, first.map(|t| TyId(t.0)), args, &cx)
 }
 
 /// `+` on two strings or two lists: only what is added is a cell.
-fn add<H: CoreHost>(h: &mut H, result: TypeId, args: Vec<Val>, (fid, span): (FileId, Span)) -> R {
-    let mut it = args.into_iter();
+fn add<H: CoreHost>(h: &mut H, result: TypeId, mut it: std::vec::Drain<'_, Val>, (fid, span): (FileId, Span)) -> R {
     let (Some(mut a), Some(b)) = (it.next(), it.next()) else {
         return Err(h.internal(fid, span));
     };

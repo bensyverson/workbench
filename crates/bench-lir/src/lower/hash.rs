@@ -268,7 +268,7 @@ impl Lowerer<'_> {
             _ => false,
         };
         if !heap {
-            return Err(NotCompiled::new("key hash of a map, set or Bytes", at));
+            return Err(NotCompiled::new("key hash of a map or set", at));
         }
         let h = self.heap_id(pty, at)?;
         self.hash_step(pty, at)?;

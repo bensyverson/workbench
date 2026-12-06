@@ -27,7 +27,7 @@ use bench_check::{DeclRef, FileId, TyId, TyKind};
 use bench_ir::interp::{call_prim, type_kinds};
 use bench_ir::{ParamDecl, TypeTable};
 use bench_rt::{CoreHost, Flow, Internal, R, Trap, TrapKind, Val};
-use std::cell::Cell;
+use std::cell::{Cell, UnsafeCell};
 use wb_base::Span;
 
 /// What the bridge reads a running program by: its type table and params (for the codec), its
@@ -40,6 +40,18 @@ pub struct Bridge {
     kinds: Vec<TyKind>,
     /// Calls per table entry: the debug counter the measurement leaf reads ([`Bridge::calls`]).
     calls: Vec<Cell<u64>>,
+    /// What a call keeps while it runs (see [`Scratch`]).
+    scratch: UnsafeCell<Scratch>,
+}
+
+/// The values a call holds while compiled code may throw through it (the result's `alloc` calls
+/// back into the module, and so may a memory access): a throw never returns into [`Bridge::run`],
+/// so anything its frame owned would leak. They live here instead, are cleared when the next call
+/// starts (and when this one finishes), and are freed with the bridge.
+#[derive(Default)]
+struct Scratch {
+    vals: Vec<Val>,
+    out: Option<Val>,
 }
 
 impl Bridge {
@@ -51,6 +63,7 @@ impl Bridge {
             prims: lir.prims.clone(),
             kinds: type_kinds(&ir.types),
             calls: lir.prims.iter().map(|_| Cell::new(0)).collect(),
+            scratch: UnsafeCell::new(Scratch::default()),
         }
     }
 
@@ -103,9 +116,12 @@ impl Bridge {
             types: &self.types,
             params: &self.params,
         };
-        let mut vals = Vec::with_capacity(e.args.len());
+        let scratch = self.scratch();
+        scratch.vals.clear();
+        scratch.out = None;
         for (ty, off) in &e.args {
-            vals.push(codec.read(m, *ty, args.checked_add(*off).ok_or(None)?).ok_or(None)?);
+            let v = codec.read(m, *ty, args.checked_add(*off).ok_or(None)?).ok_or(None)?;
+            scratch.vals.push(v);
         }
         let first = e.args.first().map(|(t, _)| *t);
         let mut host = Host {
@@ -115,12 +131,40 @@ impl Bridge {
             kinds: &self.kinds,
         };
         let here = (FileId(0), Span::new(0, 0));
-        let v = match call_prim(&mut host, &self.types, &e.name, e.result, first, vals, here) {
+        let v = match call_prim(
+            &mut host,
+            &self.types,
+            &e.name,
+            e.result,
+            first,
+            &mut scratch.vals,
+            here,
+        ) {
             Ok(v) => v,
             Err(Flow::Trap(t)) => return Err(Some(t.kind)),
             Err(_) => return Err(None),
         };
-        codec.write(m, e.result, &v, result).ok_or(None)
+        scratch.vals.clear();
+        let v = scratch.out.insert(v);
+        let written = codec.write(m, e.result, v, result).ok_or(None);
+        scratch.out = None;
+        written
+    }
+
+    /// The call's buffers.
+    #[allow(unsafe_code)] // the one unsafe block: see SAFETY below
+    #[allow(clippy::mut_from_ref)]
+    fn scratch(&self) -> &mut Scratch {
+        // SAFETY: a `Bridge` is `!Sync` (the `UnsafeCell`), so one thread uses it; the only caller
+        // is `run`. `run` can be re-entered only through code it calls while the `&mut` is live:
+        // (1) `call_prim` -> bench-rt: a primitive reaches Bench code only by `CoreHost::call_value`,
+        // which this bridge's `Host` answers with an internal error, and the lowering refuses a
+        // primitive given a function value, so it never re-enters; (2) the memory's `alloc`/`store`:
+        // the program's `rt_alloc` and the run block's stores are prelude code, which imports only
+        // `rt_chunk`, never `rt_prim`. A throw abandons the reference, and the next call takes a
+        // fresh one after the old one is dead. So no two references to the buffers are live together.
+        // (A busy flag would not help: a throw would leave it set for every later call.)
+        unsafe { &mut *self.scratch.get() }
     }
 }
 

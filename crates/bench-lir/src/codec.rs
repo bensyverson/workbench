@@ -42,6 +42,48 @@ pub fn place_data<M: CodecMem>(m: &mut M, base: u32, image: &[u8]) -> Option<()>
 /// A box whose contents are still to be written: its type, the value, and the box's address.
 type Pending<'v> = (TypeId, &'v Val, u32);
 
+/// What a write is in the middle of: the boxes still to fill, and the blocks written so far by
+/// the identity of the host value that made them, so a value the host shares (a DAG) is one block
+/// counted once per reference, as the program itself would hold it, and not one block per path.
+#[derive(Default)]
+struct Out<'v> {
+    stack: Vec<Pending<'v>>,
+    written: HashMap<(usize, TypeId), u32>,
+}
+
+/// Where a shared host value lives, when it has an identity worth sharing by.
+fn identity(v: &Val) -> Option<usize> {
+    Some(match v {
+        Val::Str(r) => Rc::as_ptr(r) as *const () as usize,
+        Val::List(r) => Rc::as_ptr(r) as *const () as usize,
+        Val::Map(r) => Rc::as_ptr(r) as *const () as usize,
+        Val::Set(r) => Rc::as_ptr(r) as *const () as usize,
+        Val::Record(r) | Val::Case(r) => Rc::as_ptr(r) as *const () as usize,
+        _ => return None,
+    })
+}
+
+impl Out<'_> {
+    /// Points `at` (a pointer slot) at the block already written for `v` as a `ty`, counting the
+    /// new reference: `Some(true)` when there was one.
+    fn share<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<bool> {
+        let Some(p) = identity(v).and_then(|id| self.written.get(&(id, ty))) else {
+            return Some(false);
+        };
+        let count = m.load(Mem::I32, *p)?;
+        m.store(Mem::I32, *p, count + 1)?;
+        m.store(Mem::I32, at, u64::from(*p))?;
+        Some(true)
+    }
+
+    /// Remembers the block `p` written for `v` as a `ty`.
+    fn note(&mut self, ty: TypeId, v: &Val, p: u32) {
+        if let Some(id) = identity(v) {
+            self.written.insert((id, ty), p);
+        }
+    }
+}
+
 /// What a read has built: boxes already read (by address), and the boxes a value needs that it
 /// has not built yet.
 #[derive(Default)]
@@ -111,9 +153,9 @@ impl Codec<'_> {
     /// Writes `v` of type `ty` at `at`.
     pub fn write<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<()> {
         let shape = layout(self.types, ty).ok()?.shape;
-        let mut pending: Vec<Pending> = Vec::new();
+        let mut pending = Out::default();
         self.put(m, ty, &shape, v, at, &mut pending)?;
-        while let Some((bty, bv, p)) = pending.pop() {
+        while let Some((bty, bv, p)) = pending.stack.pop() {
             let cl = box_contents(self.types, bty).ok()?;
             self.put(m, bty, &cl.shape, bv, p + align_up(4, cl.align), &mut pending)?;
         }
@@ -193,7 +235,7 @@ impl Codec<'_> {
         shape: &Shape,
         v: &'v Val,
         at: u32,
-        pending: &mut Vec<Pending<'v>>,
+        pending: &mut Out<'v>,
     ) -> Option<()> {
         let t = self.types.get(ty)?;
         match (t, shape) {
@@ -284,15 +326,23 @@ impl Codec<'_> {
                     .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at, pending))
             }
             (t, Shape::Pointer { offset, .. }) if boxed_kind(t) => {
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let cl = box_contents(self.types, ty).ok()?;
                 let p = m.alloc(align_up(4, cl.align).checked_add(cl.size)?)?;
                 m.store(Mem::I32, at + offset, u64::from(p))?;
-                pending.push((ty, v, p));
+                pending.note(ty, v, p);
+                pending.stack.push((ty, v, p));
                 Some(())
             }
             (Ty::Str, Shape::Pointer { offset, .. }) => {
                 let Val::Str(s) = v else { return None };
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let p = m.alloc(12 + u32::try_from(s.len()).ok()?)?;
+                pending.note(ty, v, p);
                 m.store(Mem::I32, p + 4, s.len() as u64)?;
                 m.store(Mem::I32, p + 8, s.chars().count() as u64)?;
                 m.write_bytes(p + 12, s.as_bytes())?;
@@ -300,11 +350,15 @@ impl Codec<'_> {
             }
             (Ty::List { elem, .. }, Shape::Pointer { offset, .. }) => {
                 let Val::List(xs) = v else { return None };
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let l = layout(self.types, *elem).ok()?;
                 let items_at = align_up(12, l.align);
                 let n = u32::try_from(xs.len()).ok()?;
                 let size = items_at.checked_add(n.checked_mul(l.size)?)?;
                 let p = m.alloc(size)?;
+                pending.note(ty, v, p);
                 m.store(Mem::I32, p + 4, u64::from(n))?;
                 m.store(Mem::I32, p + 8, u64::from(n))?;
                 for (i, x) in xs.iter().enumerate() {
@@ -314,8 +368,12 @@ impl Codec<'_> {
             }
             (Ty::Bytes, Shape::Pointer { offset, .. }) => {
                 let Val::List(xs) = v else { return None };
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let n = u32::try_from(xs.len()).ok()?;
                 let p = m.alloc(12u32.checked_add(n)?)?;
+                pending.note(ty, v, p);
                 m.store(Mem::I32, p + 4, u64::from(n))?;
                 m.store(Mem::I32, p + 8, u64::from(n))?;
                 for (i, x) in xs.iter().enumerate() {
@@ -326,10 +384,14 @@ impl Codec<'_> {
             }
             (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
                 let Val::Map(map) = v else { return None };
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let l = entry_layout(self.types, *key, Some(*val)).ok()?;
                 let Shape::Fields(parts) = &l.shape else { return None };
                 let (items_at, n) = (align_up(MAP_HEADER, l.align), u32::try_from(map.len()).ok()?);
                 let p = m.alloc(items_at.checked_add(n.checked_mul(l.size)?)?)?;
+                pending.note(ty, v, p);
                 for (w, x) in [(4, n), (8, n), (MAP_INDEX_AT, 0)] {
                     m.store(Mem::I32, p + w, u64::from(x))?;
                 }
@@ -342,9 +404,13 @@ impl Codec<'_> {
             }
             (Ty::Set { elem }, Shape::Pointer { offset, .. }) => {
                 let Val::Set(set) = v else { return None };
+                if pending.share(m, ty, v, at + offset)? {
+                    return Some(());
+                }
                 let l = entry_layout(self.types, *elem, None).ok()?;
                 let (items_at, n) = (align_up(MAP_HEADER, l.align), u32::try_from(set.len()).ok()?);
                 let p = m.alloc(items_at.checked_add(n.checked_mul(l.size)?)?)?;
+                pending.note(ty, v, p);
                 for (w, x) in [(4, n), (8, n), (MAP_INDEX_AT, 0)] {
                     m.store(Mem::I32, p + w, u64::from(x))?;
                 }

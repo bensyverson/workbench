@@ -946,9 +946,11 @@ impl Fx<'_, '_> {
     /// missing (`[decide.map-default-lazy]`).
     fn map_read(&mut self, m: ExprId, k: ExprId, default: Option<AExpr>, t: TypeId, sp: Span) -> R<ExprId> {
         let mt = self.ety(m);
-        let Ty::Map { val, .. } = self.kind(mt) else {
+        let Ty::Map { key, val } = self.kind(mt) else {
             return Err(self.internal(sp, "a map read of a non-map"));
         };
+        // The checker wraps a `T` given to a `T?` key; the primitive takes the key as the map has it.
+        let k = self.coerce(k, key);
         let opt_val = self.tys().opt(val);
         let got = self.e(
             opt_val,

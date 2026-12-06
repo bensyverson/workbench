@@ -33,6 +33,7 @@ mod list;
 mod list_change;
 mod map_fn;
 mod maps;
+mod memo;
 mod own;
 mod param;
 mod place;
@@ -40,7 +41,7 @@ mod shape;
 mod stmt;
 mod stmt_loops;
 
-pub use engine::LirEngine;
+pub use engine::{InitMemo, LirEngine, init_error};
 pub use entry::{EntryAbi, entry_abi};
 #[doc(hidden)]
 pub use equal::probe_eq;

@@ -528,11 +528,6 @@ fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
                     ..budget
                 };
                 let t = tree(&c, "main", Vec::new(), b);
-                // A budget below a constant's initializer traps in bench-eval's initializer; compiled
-                // code takes constants as values (README, "Decisions"), so that run has no twin.
-                if account(&t).starts_with("trap") && t.counts == bench_rt::Counts::default() {
-                    continue;
-                }
                 let r = lir_run(&c, &p, "main", Vec::new(), b).expect("compiled");
                 runs += 1;
                 if !agree_n(&t, &r) {
@@ -552,6 +547,96 @@ fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
         bad.iter().take(8).cloned().collect::<Vec<_>>().join("\n")
     );
     assert!(runs > 500);
+}
+
+#[test]
+fn a_budget_below_a_constants_initializer_traps_as_bench_eval_does() {
+    let src = "let K: int = 3 * 4\nlet TWICE: int = double(K)\nfn double(x: int) -> int { return x * 2 }\nfn main() -> int { return TWICE }";
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    assert!(c.ok(), "{src}");
+    let p = lowered(&c, "main").expect("lowers");
+    let b = Budget {
+        steps: 0,
+        depth: 50,
+        cells: 5_000,
+    };
+    let t = tree(&c, "main", Vec::new(), b);
+    assert!(account(&t).starts_with("trap"), "{}", account_n(&t));
+    let r = lir_run(&c, &p, "main", Vec::new(), b).expect("compiled");
+    assert!(agree_n(&t, &r), "tree {}\n  lir  {}", account_n(&t), account_n(&r));
+    // A budget that fits still agrees, with the counts of `main` alone.
+    let ok = budget();
+    let t = tree(&c, "main", Vec::new(), ok);
+    let r = lir_run(&c, &p, "main", Vec::new(), ok).expect("compiled");
+    assert!(agree_n(&t, &r), "tree {}\n  lir  {}", account_n(&t), account_n(&r));
+}
+
+#[test]
+fn a_second_call_with_the_same_budget_runs_no_initializer() {
+    use bench_rt::Engine;
+    let src = "let K: int = 3 * 4\nlet TWICE: int = double(K)\nfn double(x: int) -> int { return x * 2 }\nfn main() -> int { return TWICE }";
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    let p = lowered(&c, "main").expect("lowers");
+    let mut e = bench_lir::lower::LirEngine::new(&p, &["main"])
+        .expect("compiles")
+        .with_checked(&c);
+    let tiny = Budget { steps: 0, ..budget() };
+    assert_eq!(e.init_runs(), 0);
+    for _ in 0..3 {
+        assert!(account(&e.execute("main", Vec::new(), budget())).starts_with("value"));
+    }
+    assert_eq!(e.init_runs(), 1, "three calls, one budget, one run of the initializers");
+    // A trap is remembered too, and a different budget runs them again.
+    for _ in 0..2 {
+        assert!(account(&e.execute("main", Vec::new(), tiny)).starts_with("trap"));
+    }
+    assert_eq!(e.init_runs(), 2);
+    assert!(account(&e.execute("main", Vec::new(), budget())).starts_with("value"));
+    assert_eq!(e.init_runs(), 2);
+}
+
+/// Not an assertion: the per-call cost of the initializer check on `scripts/interp-speed/fm.bench`
+/// (`voice`, two constants), with the memo and without it (`init_error` every call).
+/// `cargo test --release -p bench-lir --test review54b_probes init_check_cost -- --nocapture --ignored`
+#[test]
+#[ignore = "timing only"]
+fn init_check_cost() {
+    use bench_rt::Engine;
+    let src = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../scripts/interp-speed/fm.bench"
+    ))
+    .expect("fm.bench");
+    let c = bench_check::check_source(&src);
+    assert!(c.ok());
+    let p = lowered(&c, "voice").expect("lowers");
+    let args = || {
+        vec![
+            bench_rt::Val::F64(440.0),
+            bench_rt::Val::F64(0.0005),
+            bench_rt::Val::F64(44100.0),
+        ]
+    };
+    let b = Budget {
+        steps: 10_000_000_000,
+        depth: 100,
+        cells: 10_000_000_000,
+    };
+    let mut e = bench_lir::lower::LirEngine::new(&p, &["voice"])
+        .expect("compiles")
+        .with_checked(&c);
+    let n = 300;
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        e.execute("voice", args(), b);
+    }
+    let with = t.elapsed() / n;
+    let t = std::time::Instant::now();
+    for _ in 0..n {
+        let _ = bench_lir::lower::init_error(&p, Some(&c), b);
+    }
+    let check = t.elapsed() / n;
+    println!("voice call with the memo {with:?}; the unmemoized check alone {check:?} per call");
 }
 
 #[test]

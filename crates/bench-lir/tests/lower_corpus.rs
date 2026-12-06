@@ -55,7 +55,7 @@ fn every_corpus_program_the_lir_compiles_runs_as_bench_eval_runs_it() {
 
 #[test]
 fn a_budget_one_short_traps_where_bench_eval_traps() {
-    let (mut bad, mut compiled, mut trapped, mut init_traps) = (Vec::new(), 0, 0, 0);
+    let (mut bad, mut compiled, mut trapped) = (Vec::new(), 0, 0);
     for Case { name, src, budget } in corpus() {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
@@ -95,13 +95,6 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
                 continue;
             };
             let a = tree(&c, "main", Vec::new(), b);
-            // A budget below what a constant's initializer costs traps in bench-eval's initializer,
-            // before `main` counts anything; compiled code takes the constants as values and does
-            // not run initializers (bench-lir README, "Decisions"), so such a run has no twin.
-            if account(&a).starts_with("trap") && a.counts == bench_rt::Counts::default() {
-                init_traps += 1;
-                continue;
-            }
             compiled += 1;
             if account(&a).starts_with("trap") {
                 trapped += 1;
@@ -115,9 +108,7 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
             }
         }
     }
-    println!(
-        "cut runs compiled {compiled}, trapped {trapped}, skipped for a trap in a constant's initializer {init_traps}"
-    );
+    println!("cut runs compiled {compiled}, trapped {trapped}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
     assert!(trapped >= 10, "{trapped}");
 }

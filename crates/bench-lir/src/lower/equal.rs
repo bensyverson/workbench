@@ -444,6 +444,9 @@ impl Lowerer<'_> {
         let Some(id) = self.eq_driver else { return };
         let mut steps: Vec<(HeapId, FuncId)> = self.eq_steps.values().copied().collect();
         steps.sort_by_key(|(h, _)| h.0);
+        let memo_new = self.out.add_func(super::memo::memo_new());
+        let memo_free = self.out.add_func(super::memo::memo_free());
+        let memo_insert = self.out.add_func(super::memo::memo_insert());
         let mut b = FuncBuilder::new("rt_eq", &[I32, I32, I32, I32], &[I32], false);
         let (p, q, h, z) = (b.param(0), b.param(1), b.param(2), b.param(3));
         let same = b.let_(I32, Op::Bin(BinKind::Eq, I32, p.into(), q.into()));
@@ -466,6 +469,18 @@ impl Lowerer<'_> {
             callee: Callee::Func(WALK_PUSH),
             args: vec![p.into(), q.into(), h.into(), c32(0)],
         });
+        // The pairs compared so far, and the memo of them once there are enough to be worth one.
+        let compared = b.let_(I32, Op::Move(c32(0)));
+        let memo = b.let_(I32, Op::Move(c32(0)));
+        let free_memo = |b: &mut FuncBuilder| {
+            b.if_(memo, |b| {
+                b.emit(Stmt::Call {
+                    dsts: Vec::new(),
+                    callee: Callee::Func(memo_free),
+                    args: vec![memo.into()],
+                });
+            });
+        };
         b.block(|b, out| {
             b.loop_(|b, top| {
                 let len = ld(b, rbk, rb::WALK_LEN);
@@ -485,6 +500,33 @@ impl Lowerer<'_> {
                 let off = b.let_(I32, Op::Bin(BinKind::Mul, I32, last.into(), c32(12)));
                 let e = b.let_(I32, Op::Bin(BinKind::Add, I32, stack.into(), off.into()));
                 let (cp, cq, ch) = (ld(b, e, 0), ld(b, e, 4), ld(b, e, 8));
+                // As bench-rt's `eq`: after 64 pairs, one already seen is skipped.
+                b.emit(Stmt::Set {
+                    dst: compared,
+                    op: Op::Bin(BinKind::Add, I32, compared.into(), c32(1)),
+                });
+                let memoizing = b.let_(
+                    I32,
+                    Op::Bin(BinKind::GtU, I32, compared.into(), c32(super::memo::UNMEMOIZED)),
+                );
+                b.if_(memoizing, |b| {
+                    let none = b.let_(I32, Op::Un(UnKind::Eqz, I32, memo.into()));
+                    b.if_(none, |b| {
+                        b.emit(Stmt::Call {
+                            dsts: vec![memo],
+                            callee: Callee::Func(memo_new),
+                            args: Vec::new(),
+                        });
+                    });
+                    let fresh = b.local(I32);
+                    b.emit(Stmt::Call {
+                        dsts: vec![fresh],
+                        callee: Callee::Func(memo_insert),
+                        args: vec![memo.into(), cp.into(), cq.into()],
+                    });
+                    let seen = b.let_(I32, Op::Un(UnKind::Eqz, I32, fresh.into()));
+                    b.if_(seen, |b| b.emit(Stmt::Br(top)));
+                });
                 for (hk, step) in &steps {
                     let is = b.let_(I32, Op::Bin(BinKind::Eq, I32, ch.into(), c32(hk.0 as i32)));
                     b.if_(is, |b| {
@@ -502,6 +544,7 @@ impl Lowerer<'_> {
                                 offset: rb::WALK_LEN,
                                 value: base.into(),
                             });
+                            free_memo(b);
                             b.emit(Stmt::Return(vec![c32(0)]));
                         });
                         b.emit(Stmt::Br(top));
@@ -510,6 +553,7 @@ impl Lowerer<'_> {
                 b.emit(Stmt::Br(top));
             });
         });
+        free_memo(&mut b);
         b.emit(Stmt::Return(vec![c32(1)]));
         self.out.funcs[id.0 as usize] = b.finish();
     }

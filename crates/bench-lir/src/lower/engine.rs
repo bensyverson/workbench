@@ -27,6 +27,7 @@ pub struct LirEngine<'p> {
     copies: u32,
     /// The params the host set (`set_param`), as their table bits; the rest keep their build value.
     params: Vec<(bench_rt::ParamId, u64)>,
+    inits: InitMemo,
     /// The primitive bridge, when the program calls `rt_prim`.
     bridge: Option<Rc<Bridge>>,
 }
@@ -64,6 +65,7 @@ impl<'p> LirEngine<'p> {
             live: None,
             copies: 0,
             params: Vec::new(),
+            inits: InitMemo::default(),
             bridge: None,
         }
         .with_bridge())
@@ -80,6 +82,7 @@ impl<'p> LirEngine<'p> {
             live: None,
             copies: 0,
             params: Vec::new(),
+            inits: InitMemo::default(),
             bridge: None,
         }
         .with_bridge()
@@ -117,6 +120,12 @@ impl<'p> LirEngine<'p> {
     /// a block leaked. `None` when the run trapped (its region is freed whole) or failed to start.
     pub fn live_blocks(&self) -> Option<u32> {
         self.live
+    }
+
+    /// How many times the constants' initializers ran for this engine's calls (one per distinct
+    /// budget).
+    pub fn init_runs(&self) -> u32 {
+        self.inits.runs()
     }
 
     /// How many times a change copied a shared block (copy-on-write) in the last run.
@@ -161,6 +170,9 @@ impl<'p> LirEngine<'p> {
                 },
                 none,
             );
+        }
+        if let Some(e) = self.inits.check(ir, self.checked, budget) {
+            return fail(e, none);
         }
         let Ok(abi) = entry_abi(ir, fid) else {
             return fail(Self::internal(), none);
@@ -231,6 +243,59 @@ impl<'p> LirEngine<'p> {
             self.live = Some(m.region().live_blocks());
         }
         Execution { result, counts }
+    }
+}
+
+/// What bench-eval's build of the program's constants gives under `budget`: the error of the
+/// first initializer that traps, with no counts, or `None` (the counts then start over for the
+/// run). Compiled code takes each constant as a value, so a host runs the initializers itself
+/// (here, on the IR interpreter) before it calls in; a program with none costs nothing.
+pub fn init_error(ir: &Program, checked: Option<&Checked>, budget: Budget) -> Option<RunError> {
+    if ir.inits.is_empty() {
+        return None;
+    }
+    let mut interp = match bench_ir::interp::Interp::new(ir) {
+        Ok(i) => i,
+        Err(e) => return Some(e),
+    };
+    if let Some(c) = checked {
+        interp = interp.with_checked(c);
+    }
+    interp.init_constants(budget).err()
+}
+
+/// [`init_error`] remembered per budget. The outcome is a pure function of the program and the
+/// budget, so a host keeps one of these per program (an engine, a cached module) and a later call
+/// with a budget it has seen runs no initializer and builds no interpreter.
+#[derive(Default)]
+pub struct InitMemo {
+    seen: std::cell::RefCell<std::collections::HashMap<(u64, u32, u64), Option<RunError>>>,
+    runs: std::cell::Cell<u32>,
+}
+
+impl InitMemo {
+    /// What the initializers give under `budget`, computed on first use.
+    pub fn check(&self, ir: &Program, checked: Option<&Checked>, budget: Budget) -> Option<RunError> {
+        if ir.inits.is_empty() {
+            return None;
+        }
+        let key = (budget.steps, budget.depth, budget.cells);
+        if let Some(r) = self.seen.borrow().get(&key) {
+            return r.clone();
+        }
+        self.runs.set(self.runs.get() + 1);
+        let r = init_error(ir, checked, budget);
+        let mut seen = self.seen.borrow_mut();
+        if seen.len() >= 256 {
+            seen.clear();
+        }
+        seen.insert(key, r.clone());
+        r
+    }
+
+    /// How many times the initializers actually ran (a test's counter).
+    pub fn runs(&self) -> u32 {
+        self.runs.get()
     }
 }
 

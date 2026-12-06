@@ -487,28 +487,15 @@ impl<'p, T: Tracer> Interp<'p, T> {
         Ok(())
     }
 
-    fn run_entry(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
-        let Some(at) = self.prog.entries.iter().position(|(n, _)| n == entry) else {
-            return Err(RunError::NoSuchFunction(entry.to_string()));
-        };
-        let id = self.prog.entries[at].1;
-        let Some(f) = self.prog.funcs.get(id.index()) else {
-            return Err(RunError::NoSuchFunction(entry.to_string()));
-        };
-        // The arguments a host left off must each have a default (the trailing ones).
-        let defaults: Vec<FuncId> = (args.len()..f.params.len())
-            .filter_map(|i| self.prog.entry_defaults.get(at)?.get(i).copied().flatten())
-            .collect();
-        if args.len() > f.params.len() || args.len() + defaults.len() != f.params.len() {
-            return Err(RunError::Arity {
-                expected: f.params.len(),
-                got: args.len(),
-            });
-        }
+    /// Computes every top-level constant under `budget`, in bench-eval's order, then resets the
+    /// counts; a trap in one stops the program with no counts. The host of a compiled program runs
+    /// this before its own run, since compiled code takes the constants as values.
+    pub fn init_constants(&mut self, budget: Budget) -> Result<(), RunError> {
         // The constants first, in bench-eval's order and under the budget: one that traps stops
         // the program (with no counts, as bench-eval's `Program::new` gives none); the counts
         // start over for the run.
         // While they run, a param reads its build-time value, as bench-eval builds them.
+        self.meter.reset(budget);
         self.params.building = true;
         for (cid, init) in &self.prog.inits {
             self.here = SrcSpan::new(0, 0, 0);
@@ -545,6 +532,30 @@ impl<'p, T: Tracer> Interp<'p, T> {
             self.vals.clear();
             self.frames.clear();
         }
+        self.params.building = false;
+        self.meter.reset(budget);
+        Ok(())
+    }
+
+    fn run_entry(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Result<Outcome, RunError> {
+        let Some(at) = self.prog.entries.iter().position(|(n, _)| n == entry) else {
+            return Err(RunError::NoSuchFunction(entry.to_string()));
+        };
+        let id = self.prog.entries[at].1;
+        let Some(f) = self.prog.funcs.get(id.index()) else {
+            return Err(RunError::NoSuchFunction(entry.to_string()));
+        };
+        // The arguments a host left off must each have a default (the trailing ones).
+        let defaults: Vec<FuncId> = (args.len()..f.params.len())
+            .filter_map(|i| self.prog.entry_defaults.get(at)?.get(i).copied().flatten())
+            .collect();
+        if args.len() > f.params.len() || args.len() + defaults.len() != f.params.len() {
+            return Err(RunError::Arity {
+                expected: f.params.len(),
+                got: args.len(),
+            });
+        }
+        self.init_constants(budget)?;
         self.params.building = false;
         self.refresh_params();
         self.meter.reset(budget);

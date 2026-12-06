@@ -147,6 +147,8 @@ struct Module {
     used: u64,
     /// The primitive bridge, when the module imports `rt_prim`.
     bridge: Option<Rc<Bridge>>,
+    /// What the constants' initializers give per budget (see `InitMemo`).
+    inits: bench_lir::lower::InitMemo,
 }
 
 /// Cache statistics, for tests and the check cdylib.
@@ -283,6 +285,12 @@ impl Compiler {
             .and_then(|m| m.bridge.as_ref())
             .map(|b| b.calls())
             .unwrap_or_default()
+    }
+
+    /// How many times the constants' initializers ran for a cached module's calls (one per
+    /// distinct budget), if it is cached.
+    pub fn init_runs(&self, ir: &Program, entry: &str) -> Option<u32> {
+        self.cache.get(&self.key(ir, entry)).map(|m| m.inits.runs())
     }
 
     /// The first table slot a cached module of `ir`'s `entry` holds, if it is cached.
@@ -444,6 +452,7 @@ impl Compiler {
             abi,
             locals: widest_frame(prog),
             used: 0,
+            inits: Default::default(),
             bridge: (!prog.prims.is_empty()).then(|| Rc::new(Bridge::new(ir, prog))),
         })
     }
@@ -607,6 +616,11 @@ fn run_module(
             expected: func.params.len(),
             got: args.len(),
         }));
+    }
+    // The constants are values in the module's image; bench-eval computes them under the run's
+    // budget first, so a budget below one's cost traps here too, with no counts.
+    if let Some(e) = m.inits.check(ir, Some(c), budget) {
+        return Some(fail(e));
     }
     // A run starts from a zeroed run block (the allocator's lists and counters are in it) and no
     // chunk from the last run.
