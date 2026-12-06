@@ -15,6 +15,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
+> **Settled after wrap-up (Ben, 2026-12-05):** Call 1 is A plus a standard `units` module, with tags only on port types and a tagged port refusing an untagged one (`jFFtvF` closed; `fGcmoH` is unblocked). Call 2: wires do not compute. `MKqGjz`: no comparison across types without an explicit conversion. All three are recorded in the stage 4 design doc and MODULES.md. Nothing below waits on Ben any more except a second look at bench-wasm's calls, if he wants one.
+
 - **`jFFtvF`:** frames and units in Bench types (Call 1 of `project/2026-12-05-workbench-files-in-bench-design.md`).
 - **The stage 4 doc's Call 2:** may a wire compute? Recommended: not now.
 - **`MKqGjz`:** whether MODULES.md or the engines change.
