@@ -309,12 +309,13 @@ impl Body<'_> {
                 self.ctx.prog.func(f).is_some_and(|f| f.status)
             }
             Callee::Import(i) => {
-                if self.ctx.prog.imports.get(i.0 as usize).is_none() {
+                let Some(imp) = self.ctx.prog.imports.get(i.0 as usize) else {
                     return malformed(format!("no import i{}", i.0));
-                }
+                };
+                let status = imp.status;
                 self.op(CALL);
                 self.u(u64::from(i.0));
-                false
+                status
             }
         };
         for d in dsts.iter().rev() {

@@ -385,18 +385,20 @@ fn borrowed_operand_then_later_operand_changes_the_place() {
     );
 }
 
-/// Every interpolation of a String is refused today (`show` of a heap type), so `concat` (list.rs
-/// and expr_heap.rs) is never reached. When this fails, `concat` of one owned string releases the
-/// value it returns (SUSPECTED, see the report): check it before accepting the change.
+/// Was `interpolation_of_strings_is_refused_today`: `show` of a String was refused, so `concat`
+/// (list.rs and expr_heap.rs) was never reached, and the probe asked that `concat` of one owned
+/// string be checked for releasing the value it returns (SUSPECTED) once it compiled. The
+/// primitive bridge (leaf LAGjfu) compiles `show`; the check is this: each program agrees with
+/// bench-eval at every cut budget with zero live blocks after the result is read out.
 #[test]
-fn interpolation_of_strings_is_refused_today() {
+fn interpolation_of_strings_compiles_and_frees_what_it_made() {
     for src in [
         "fn mk() -> String { return \"a\" + \"b\" }\nfn main() -> String { let s = \"{mk()}\"\nreturn s }",
         "fn main() -> String { let s = \"ab\"\nreturn \"{s}\" }",
         "fn main() -> String { let s = \"ab\"\nreturn \"a{s}b\" }",
     ] {
         match judge(src) {
-            Verdict::Refused(w) => assert!(w.contains("show"), "{w}"),
+            Verdict::Agree => {}
             v => panic!("{src}: {v:?}"),
         }
     }

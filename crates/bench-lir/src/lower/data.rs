@@ -23,7 +23,7 @@ impl Lowerer<'_> {
         Ok(HeapId(self.heap_types.len() as u32 - 1))
     }
 
-    fn data_alloc(&mut self, size: u32) -> u32 {
+    pub(super) fn data_alloc(&mut self, size: u32) -> u32 {
         let at = align_up(self.out.data.len() as u32, 16);
         self.out.data.resize((at + size) as usize, 0);
         at

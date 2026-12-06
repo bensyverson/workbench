@@ -4,6 +4,7 @@
 //! verifier, a deterministic printer and an interpreter that reports bench-rt's `Trap` and
 //! `Counts`. See the README.
 
+pub mod bridge;
 pub mod codec;
 pub mod interp;
 pub mod layout;

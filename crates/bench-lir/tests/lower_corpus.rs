@@ -47,7 +47,10 @@ fn every_corpus_program_the_lir_compiles_runs_as_bench_eval_runs_it() {
         refused.show()
     );
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
-    assert!(compiled >= 20, "{compiled}");
+    assert!(
+        compiled >= 220,
+        "{compiled} (169 before the primitive bridge, 220 with it)"
+    );
 }
 
 #[test]

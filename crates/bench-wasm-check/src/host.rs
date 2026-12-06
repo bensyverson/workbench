@@ -7,7 +7,7 @@ use bench_wasm::engine::{Compiler, DEPTH_CEILING, STACK_BYTES, Used};
 use std::cell::RefCell;
 use wb_base::{Value, parse};
 
-pub use wb_wasm::compiled::{WasmBackend, rt_chunk};
+pub use wb_wasm::compiled::{WasmBackend, rt_chunk, rt_prim};
 
 /// `wb` with one file and the page's compiled-code engine: what `--engine wasm` runs on.
 struct OneFile(String, &'static RefCell<Compiler>);
@@ -117,6 +117,30 @@ pub extern "C" fn check_stats() -> usize {
     }))
 }
 
+/// The primitive bridge's counters as text: how many compiled calls threw with a bridged call
+/// open, then each primitive's bridged calls in the last case's module (`<name>=<calls>`).
+#[unsafe(no_mangle)]
+pub extern "C" fn check_bridge() -> usize {
+    answer(format!(
+        "{}{}",
+        bench_wasm::engine::bridge_throws(),
+        BRIDGE.with(|b| b.borrow().clone())
+    ))
+}
+
+thread_local! {
+    static BRIDGE: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn note_bridge(k: &Compiler, ir: &bench_ir::Program, entry: &str) {
+    let calls: String = k
+        .bridge_calls(ir, entry)
+        .iter()
+        .map(|(n, c)| format!(" {n}={c}"))
+        .collect();
+    BRIDGE.with(|b| *b.borrow_mut() = calls);
+}
+
 fn show(e: &bench_rt::Execution) -> String {
     format!("{:?} {:?}", e.result, e.counts)
 }
@@ -189,6 +213,10 @@ fn case(req: &Value) -> String {
             depth: reference.counts.depth.saturating_sub(1),
             ..budget
         },
+        Budget {
+            cells: reference.counts.cells.saturating_sub(1),
+            ..budget
+        },
     ];
     let ceiling = req.get("ceiling").and_then(Value::as_f64).map(|x| x as u32);
     let fresh = req.get("fresh").is_some();
@@ -240,6 +268,7 @@ fn case(req: &Value) -> String {
             }
             first.get_or_insert(k.slot_of(&ir, entry));
         }
+        note_bridge(k, &ir, entry);
         format!("ok {used} slot {}", first.flatten().map_or(-1, i64::from))
     })
 }
@@ -305,6 +334,7 @@ fn bare(
         }
         let ran = k.run(c, ir, entry, args, budget);
         let frame = k.locals_of(ir, entry).map_or(-1, i64::from);
+        note_bridge(k, ir, entry);
         let used = match ran.used {
             Used::Compiled => "compiled".to_string(),
             Used::Interpreted(why) => format!("interpreted: {why}"),

@@ -412,14 +412,34 @@ impl Func {
     }
 }
 
-/// A function the host provides (bench-math's, the runtime's core services). Imports never have a
-/// status.
+/// A function the host provides (bench-math's, the runtime's core services, the primitive
+/// bridge). With `status`, the import returns an `i32` status before its results and a call of it
+/// passes a trap up as a call of a status function does (the bridge, [`RT_PRIM`]); the rest have
+/// none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Import {
     pub module: String,
     pub name: String,
     pub params: Vec<ScalarTy>,
     pub results: Vec<ScalarTy>,
+    pub status: bool,
+}
+
+/// The primitive bridge's import: `env.rt_prim(prim, site, args, result) -> status`
+/// ([`crate::bridge`]).
+pub const RT_PRIM: &str = "rt_prim";
+
+/// One entry of the primitive table: a bench-rt primitive the lowering does not lower natively,
+/// which compiled code runs through [`RT_PRIM`] by the entry's place in [`Program::prims`]. The
+/// arguments sit in the call's args area at their offsets, the result at 0 of its result area,
+/// each laid out by the layout function.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrimEntry {
+    /// bench-rt's name (the IR's `PrimOp`).
+    pub name: String,
+    /// Each argument's type and offset in the args area.
+    pub args: Vec<(TypeId, u32)>,
+    pub result: TypeId,
 }
 
 /// Where a trap can happen: the kinds it can raise, the span bench-eval reports, and the
@@ -483,6 +503,8 @@ pub struct Program {
     /// call (`codec::Codec::write_params`). A lowered read of a param, and `value` on a reference to
     /// one, loads it there; a reference's slot holds one more than its param's place here.
     pub params: Vec<ParamSlot>,
+    /// The primitive table: what the bridge's `prim` operand numbers.
+    pub prims: Vec<PrimEntry>,
 }
 
 /// One param's place in the table: whose value it is, its `Param` record type, where its value

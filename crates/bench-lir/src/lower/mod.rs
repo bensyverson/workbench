@@ -17,6 +17,7 @@
 //! `inout` parameter's slots; the unused part is zero. The two do not share slots.
 
 mod arith;
+mod bridge;
 mod data;
 mod emit;
 mod engine;
@@ -105,6 +106,11 @@ pub(crate) struct Lowerer<'p> {
     str_cat: Option<lir::FuncId>,
     /// Whether a type (or what it holds) has a heap form not compiled, memoized.
     unsupported: HashMap<TypeId, Option<&'static str>>,
+    /// The bridge's import, once a primitive is bridged.
+    bridge_import: Option<ImportId>,
+    /// The primitive table's entries by name and types, and each entry's args and result areas.
+    prim_index: HashMap<(String, Vec<TypeId>, TypeId), u32>,
+    prim_areas: Vec<(u32, u32)>,
 }
 
 pub(crate) fn none_span() -> SrcSpan {
@@ -127,6 +133,9 @@ impl<'p> Lowerer<'p> {
             str_eq: None,
             str_cat: None,
             unsupported: HashMap::new(),
+            bridge_import: None,
+            prim_index: HashMap::new(),
+            prim_areas: Vec::new(),
         }
     }
 
@@ -180,6 +189,7 @@ impl<'p> Lowerer<'p> {
             name: name.to_string(),
             params: params.to_vec(),
             results: results.to_vec(),
+            status: false,
         });
         self.imports.insert(name.to_string(), id);
         id

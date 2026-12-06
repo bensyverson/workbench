@@ -2,7 +2,7 @@
 //! The test hands over one JSON request per case (`check_case`): the source, an entry, its
 //! arguments, the budget and options. This module checks it, lowers it, runs bench-eval (the
 //! reference, never the IR interpreter) and the compiled engine on the budget and with each of
-//! steps and depth cut one short, compares everything (value or failure, trap kind, place and
+//! steps, depth and cells cut one short, compares everything (value or failure, trap kind, place and
 //! function, steps, depth and cells) and answers one line: `ok ...` or `DIFF ...`. JavaScript only
 //! instantiates the modules; the comparing is Rust's. Natively this crate is empty.
 #![allow(unsafe_code, reason = "raw wasm exports in `host`")]

@@ -73,6 +73,15 @@ pub extern "C" fn rt_chunk(min: u32) -> u32 {
     zero_chunk(&RUN, min.max(bench_lir::region::MIN_CHUNK)).unwrap_or(0)
 }
 
+/// The module's `rt_prim(prim, site, args, result) -> status`: the primitive bridge (bench-lir's
+/// one implementation, through bench-wasm's engine) over this core's memory and table, for a
+/// bench-rt primitive compiled code does not lower natively. It reaches the running module only
+/// through the context the engine publishes for the call, so no borrow is held across it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rt_prim(prim: u32, site: u32, args: u32, result: u32) -> i32 {
+    bench_wasm::engine::bridge_call(&mut WasmBackend, prim, site, args, result)
+}
+
 macro_rules! math1 {
     ($($export:ident => $f:path),* $(,)?) => {$(
         #[allow(non_snake_case, reason = "the export is named by the Bench function")]

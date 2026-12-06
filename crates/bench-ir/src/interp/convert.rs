@@ -30,7 +30,7 @@ fn check_float(t: FloatTy) -> bench_check::FloatTy {
 }
 
 /// The checker's kind of each IR type, indexed by `TypeId`.
-pub(super) fn kinds(types: &TypeTable) -> Vec<TyKind> {
+pub fn kinds(types: &TypeTable) -> Vec<TyKind> {
     let id = |t: &TypeId| TyId(t.0);
     types
         .iter()

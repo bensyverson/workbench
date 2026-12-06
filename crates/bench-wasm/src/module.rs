@@ -105,7 +105,15 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8
     let import_types: Vec<u32> = prog
         .imports
         .iter()
-        .map(|i| types.of(types_of(&i.params), types_of(&i.results)))
+        .map(|i| {
+            // A status import returns its status first, as a status function does.
+            let mut results = Vec::new();
+            if i.status {
+                results.push(val_type(ScalarTy::I32));
+            }
+            results.extend(types_of(&i.results));
+            types.of(types_of(&i.params), results)
+        })
         .collect();
 
     let mut out = MAGIC_AND_VERSION.to_vec();

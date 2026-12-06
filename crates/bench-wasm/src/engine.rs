@@ -10,6 +10,7 @@
 use crate::{Strip, encode_with};
 use bench_check::{Checked, FileId};
 use bench_ir::Program;
+use bench_lir::bridge::Bridge;
 use bench_lir::codec::{Codec, CodecMem, place_data, write_params};
 use bench_lir::layout::align_up;
 use bench_lir::lower::NotCompiled;
@@ -17,13 +18,14 @@ use bench_lir::lower::{entry_abi, lower_at};
 use bench_lir::run_block as rb;
 use bench_lir::{FuncId, Mem};
 use bench_rt::{Budget, Counts, Engine, Execution, Internal, Outcome, ParamId, RunError, Trap, Val};
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 use wb_base::{Span, sha256_hex};
 
 /// The emitter's version: part of every cache key, so a changed lowering or encoder never serves
 /// an older module. Bump it with any change to either.
-pub const EMITTER_VERSION: u32 = 2;
+pub const EMITTER_VERSION: u32 = 3;
 /// How many modules the cache keeps before it releases the least recently used one.
 pub const CACHE_SIZE: usize = 8;
 /// The deepest depth budget the compiled engine runs: compiled frames live on the wasm engine's
@@ -143,6 +145,8 @@ struct Module {
     /// The most locals any function of the module has: the widest frame.
     locals: u32,
     used: u64,
+    /// The primitive bridge, when the module imports `rt_prim`.
+    bridge: Option<Rc<Bridge>>,
 }
 
 /// Cache statistics, for tests and the check cdylib.
@@ -269,6 +273,16 @@ impl Compiler {
     /// How many modules the cache holds.
     pub fn cached(&self) -> usize {
         self.cache.len()
+    }
+
+    /// Bridged calls per primitive of a cached module of `ir`'s `entry`, over every run of it
+    /// (`Bridge::calls`); empty when it bridges none or is not cached.
+    pub fn bridge_calls(&self, ir: &Program, entry: &str) -> Vec<(String, u64)> {
+        self.cache
+            .get(&self.key(ir, entry))
+            .and_then(|m| m.bridge.as_ref())
+            .map(|b| b.calls())
+            .unwrap_or_default()
     }
 
     /// The first table slot a cached module of `ir`'s `entry` holds, if it is cached.
@@ -430,6 +444,7 @@ impl Compiler {
             abi,
             locals: widest_frame(prog),
             used: 0,
+            bridge: (!prog.prims.is_empty()).then(|| Rc::new(Bridge::new(ir, prog))),
         })
     }
 }
@@ -473,6 +488,69 @@ fn interpret_with(
         },
     };
     Ran { execution, used }
+}
+
+/// What the core's `rt_prim` export reads while a compiled call runs: the running module's bridge,
+/// its `rt_alloc` slot and its run block. The call is re-entrant (compiled code calls back into
+/// the core), so nothing here is borrowed across it: the export clones the `Rc` out and lets go.
+#[derive(Clone)]
+struct Context {
+    bridge: Rc<Bridge>,
+    alloc: u32,
+    block: u32,
+}
+
+thread_local! {
+    static CONTEXT: RefCell<Option<Context>> = const { RefCell::new(None) };
+    /// Bridged calls entered and not yet returned: nonzero after a call only when compiled code
+    /// threw while a bridged call was on the stack (its frames never returned).
+    static OPEN: Cell<u32> = const { Cell::new(0) };
+    /// How many compiled calls threw with a bridged call open ([`bridge_throws`]).
+    static THREW_OPEN: Cell<u32> = const { Cell::new(0) };
+}
+
+/// The bridge's context for one compiled call: published when made, cleared when dropped, which
+/// `run_module` does on every path out of the call, a throw included (the thin layer's `call`
+/// catches it, so control comes back here).
+struct Published;
+
+impl Published {
+    fn new(bridge: Option<Rc<Bridge>>, alloc: u32, block: u32) -> Published {
+        let cx = bridge.map(|bridge| Context { bridge, alloc, block });
+        CONTEXT.with(|c| *c.borrow_mut() = cx);
+        OPEN.with(|o| o.set(0));
+        Published
+    }
+}
+
+impl Drop for Published {
+    fn drop(&mut self) {
+        CONTEXT.with(|c| *c.borrow_mut() = None);
+        if OPEN.with(|o| o.replace(0)) > 0 {
+            THREW_OPEN.with(|t| t.set(t.get() + 1));
+        }
+    }
+}
+
+/// The core's `rt_prim(prim, site, args, result) -> status` export, over the backend `b` (the
+/// core's memory and table): the running module's bridge with its memory, `rt_alloc` called back
+/// through the table for the result's blocks. With no compiled call running it returns 2 with no
+/// record written, which the engine reads as internal.
+pub fn bridge_call(b: &mut dyn Backend, prim: u32, site: u32, args: u32, result: u32) -> i32 {
+    let Some(cx) = CONTEXT.with(|c| c.borrow().clone()) else {
+        return rb::STATUS_TRAPPED;
+    };
+    OPEN.with(|o| o.set(o.get() + 1));
+    let mut mem = Mem2 { b, alloc: cx.alloc };
+    let status = cx.bridge.call(&mut mem, cx.block, prim, site, args, result);
+    OPEN.with(|o| o.set(o.get().saturating_sub(1)));
+    status
+}
+
+/// How many compiled calls threw while a bridged call was open, since the core started: a test's
+/// proof that a throw out of compiled code during a bridged call happened (and the core went on).
+pub fn bridge_throws() -> u32 {
+    THREW_OPEN.with(Cell::get)
 }
 
 /// One call of a module's entry: the codec writes the arguments, the wrapper runs, the run block
@@ -565,7 +643,10 @@ fn run_module(
             return Some(fail(internal()));
         }
     }
-    let Some(status) = b.call_entry(wrapper, base, res_at) else {
+    let published = Published::new(m.bridge.clone(), alloc, block);
+    let status = b.call_entry(wrapper, base, res_at);
+    std::mem::drop(published);
+    let Some(status) = status else {
         // Compiled code threw: nothing it wrote can be trusted, and the next run starts from a
         // zeroed run block and no chunks.
         b.run_free();

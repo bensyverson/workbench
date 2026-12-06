@@ -452,7 +452,7 @@ impl Fx<'_, '_> {
 
     // ---- the core's scalar functions ----
 
-    pub fn prim(&mut self, name: &str, ty: TypeId, tys: &[TypeId], a: Vec<Vals>, span: SrcSpan) -> R<Vals> {
+    pub fn prim(&mut self, name: &str, ty: TypeId, tys: &[TypeId], a: Vec<Vals>, span: SrcSpan) -> R<Option<Vals>> {
         let types = &self.lw.ir.types;
         let fty = |t: TypeId| match types.get(t) {
             Some(Ty::Float(f)) => Some(*f),
@@ -470,7 +470,7 @@ impl Fx<'_, '_> {
                 _ => None,
             };
             if let Some(vop) = vop {
-                return Ok(self.vec_op(vop, *vt, a));
+                return Ok(Some(self.vec_op(vop, *vt, a)));
             }
         }
         if name == "Char" {
@@ -481,7 +481,7 @@ impl Fx<'_, '_> {
             let sur = self.bin(BinKind::And, I32, lo, hi);
             let bad = self.bin(BinKind::Or, I32, big, sur);
             let ok = self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, bad));
-            return Ok(vec![ok, v]);
+            return Ok(Some(vec![ok, v]));
         }
         let math1: Option<&str> = match name {
             "exp" | "log" | "sin" | "cos" | "tan" | "sign" | "roundHalfUp" | "roundHalfAway" | "roundHalfEven" => {
@@ -489,7 +489,7 @@ impl Fx<'_, '_> {
             }
             _ => None,
         };
-        Ok(vec![match (name, first) {
+        Ok(Some(vec![match (name, first) {
             ("charge", _) => {
                 // The meter reads a count unsigned; the primitive clamps a negative one to 0.
                 let neg = self.bin(BinKind::LtS, I32, op(0), c32(0));
@@ -503,7 +503,7 @@ impl Fx<'_, '_> {
                 );
                 let site = self.site(&[TrapKind::Cells], span);
                 self.em.emit(Stmt::Charge { n, site });
-                return Ok(Vec::new());
+                return Ok(Some(Vec::new()));
             }
             ("reserve", _) => {
                 let neg = self.bin(BinKind::LtS, I32, op(0), c32(0));
@@ -517,24 +517,24 @@ impl Fx<'_, '_> {
                 );
                 let site = self.site(&[TrapKind::Cells], span);
                 self.em.emit(Stmt::Reserve { n, site });
-                return Ok(Vec::new());
+                return Ok(Some(Vec::new()));
             }
             ("hold", _) => {
                 self.em.emit(Stmt::Hold);
-                return Ok(Vec::new());
+                return Ok(Some(Vec::new()));
             }
             ("settle", _) => {
                 let site = self.site(&[TrapKind::Cells], span);
                 self.em.emit(Stmt::Settle(site));
-                return Ok(Vec::new());
+                return Ok(Some(Vec::new()));
             }
             ("abs", Some(f)) => self.em.tmp(st(f), Op::Un(UnKind::Abs, st(f), op(0))),
             ("abs", None) => {
                 let Some(Ty::Int(i)) = types.get(tys[0]) else {
-                    return Err(NotCompiled::new("prim abs", span));
+                    return Ok(None);
                 };
                 let i = *i;
-                return Ok(vec![self.int_op(IntOp::Abs, i, op(0), None, span)?]);
+                return Ok(Some(vec![self.int_op(IntOp::Abs, i, op(0), None, span)?]));
             }
             ("floor" | "ceil" | "trunc" | "sqrt", Some(f)) => {
                 let k = match name {
@@ -551,7 +551,7 @@ impl Fx<'_, '_> {
             }
             ("min" | "max", None) => {
                 let Some(Ty::Int(i)) = types.get(tys[0]) else {
-                    return Err(NotCompiled::new(format!("prim {name}"), span));
+                    return Ok(None);
                 };
                 let k = match (name == "min", i.signed()) {
                     (true, true) => BinKind::LtS,
@@ -606,23 +606,24 @@ impl Fx<'_, '_> {
             ("code", None) if matches!(types.get(tys[0]), Some(Ty::Char)) => op(0),
             (n, _) if n.starts_with("vec") => {
                 let Some(Ty::Vec(to)) = types.get(ty) else {
-                    return Err(NotCompiled::new(format!("prim {n}"), span));
+                    return Ok(None);
                 };
                 let Some(Ty::Vec(from)) = types.get(tys[0]) else {
-                    return Err(NotCompiled::new(format!("prim {n}"), span));
+                    return Ok(None);
                 };
                 let (from, to) = (from.of, to.of);
-                return Ok(a[0]
-                    .iter()
-                    .map(|x| match (from, to) {
-                        (FloatTy::F64, FloatTy::F32) => self.demote(*x, FloatTy::F32),
-                        (FloatTy::F32, FloatTy::F64) => self.promote(*x, FloatTy::F32),
-                        _ => *x,
-                    })
-                    .collect());
+                return Ok(Some(
+                    a[0].iter()
+                        .map(|x| match (from, to) {
+                            (FloatTy::F64, FloatTy::F32) => self.demote(*x, FloatTy::F32),
+                            (FloatTy::F32, FloatTy::F64) => self.promote(*x, FloatTy::F32),
+                            _ => *x,
+                        })
+                        .collect(),
+                ));
             }
-            _ => return Err(NotCompiled::new(format!("prim {name}"), span)),
-        }])
+            _ => return Ok(None),
+        }]))
     }
 }
 

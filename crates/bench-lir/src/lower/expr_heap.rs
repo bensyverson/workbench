@@ -1,10 +1,10 @@
 //! Expressions that take or give counted values: they know which operands they keep (made owned)
 //! and which they only look at (released if they were temporaries). The rest are `expr_inner`'s.
 
+use super::R;
 use super::fx::{Fx, Vals};
 use super::own::Ev;
 use super::shape::{eq, slots_of, zeros};
-use super::{NotCompiled, R};
 use crate::layout::Shape;
 use crate::lir::{BinKind, Callee, Const, Op, Operand, ScalarTy, Stmt, UnKind};
 use bench_ir::{ExprId, ExprKind, SrcSpan, Ty, TypeId};
@@ -293,12 +293,19 @@ impl Fx<'_, '_> {
             }
             _ => {}
         }
+        // A primitive over heap values has no native lowering yet (but those above): the bridge.
+        let mut heap = false;
         for t in tys.iter().chain(std::iter::once(&ty)) {
-            if self.layout_has_ptr(*t, span)? {
-                return Err(NotCompiled::new(format!("prim {name} of heap type"), span));
-            }
+            heap |= self.layout_has_ptr(*t, span)?;
+        }
+        if heap {
+            let evs = self.evs(args)?;
+            return self.bridged(name, &tys, ty, evs, span);
         }
         let vs = self.exprs(args)?;
-        Ok(Ev::borrowed(self.prim(name, ty, &tys, vs, span)?))
+        match self.prim(name, ty, &tys, vs.clone(), span)? {
+            Some(v) => Ok(Ev::borrowed(v)),
+            None => self.bridged(name, &tys, ty, vs.into_iter().map(Ev::borrowed).collect(), span),
+        }
     }
 }

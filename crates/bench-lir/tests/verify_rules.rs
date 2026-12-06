@@ -107,6 +107,36 @@ fn l106_no_status() {
     breaks(&ticking(false, &[TrapKind::Steps]), Rule::NoStatus);
 }
 
+/// A call of a status import (the primitive bridge): its status comes first, and only a status
+/// function may make it.
+fn calling_status_import(status: bool, dsts: usize) -> Program {
+    let mut p = Program::default();
+    let imp = p.add_import(Import {
+        module: "env".into(),
+        name: "rt_prim".into(),
+        params: vec![I32],
+        results: vec![],
+        status: true,
+    });
+    let mut b = FuncBuilder::new("f", &[I32], &[], status);
+    let ds = (0..dsts).map(|_| b.local(I32)).collect();
+    b.emit(Stmt::Call {
+        dsts: ds,
+        callee: Callee::Import(imp),
+        args: vec![l(0)],
+    });
+    b.emit(Stmt::Return(vec![]));
+    p.add_func(b.finish());
+    p
+}
+
+#[test]
+fn a_status_import_needs_a_status_function_and_a_status_destination() {
+    passes(&calling_status_import(true, 1));
+    breaks(&calling_status_import(false, 1), Rule::NoStatus);
+    breaks(&calling_status_import(true, 0), Rule::BadArity);
+}
+
 #[test]
 fn l107_bad_site() {
     passes(&ticking(true, &[TrapKind::Steps, TrapKind::Depth]));

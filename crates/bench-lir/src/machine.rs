@@ -243,20 +243,21 @@ impl<'p> Machine<'p> {
     }
 
     fn trap(&mut self, kind: TrapKind, site: SiteId) -> Stop {
-        self.rb_set_u32(rb::TRAP_KIND, rb::trap_code(kind));
-        self.rb_set_u32(rb::TRAP_SITE, site.0);
+        let block = self.region.run_block();
+        if rb::record_trap(&mut self.region, block, Some(kind), site.0).is_none() {
+            return Stop::Internal("the run block is outside memory".into());
+        }
         Stop::Trap(kind, site)
     }
 
-    /// Charges `n` cells at once (no hold), as bench-rt's `Meter::charge`: counted, then checked.
-    fn charge_now(&mut self, n: u64, site: SiteId) -> Result<(), Stop> {
-        let at = self.region.run_block() + rb::CELLS_LEFT;
-        let left = self.region.read_u64(at);
-        self.region.write_u64(at, left.wrapping_sub(n));
-        if n > left {
-            return Err(self.trap(TrapKind::Cells, site));
+    /// A run-block operation's answer as the step loop's: a trap it recorded, or memory it could
+    /// not reach.
+    fn block_op(r: Option<Result<(), TrapKind>>, site: SiteId) -> Result<(), Stop> {
+        match r {
+            Some(Ok(())) => Ok(()),
+            Some(Err(kind)) => Err(Stop::Trap(kind, site)),
+            None => internal("the run block is outside memory"),
         }
-        Ok(())
     }
 
     fn runtime(&self) -> Result<&'p Runtime, Stop> {
@@ -338,6 +339,14 @@ impl<'p> Machine<'p> {
                         if dsts.len() != out.len() {
                             return internal(format!("{}: wrong result count", imp.name));
                         }
+                        if imp.status && out.first().map(|s| *s as u32 as i32) == Some(rb::STATUS_TRAPPED) {
+                            // The import wrote the record; a kind of 0 is its internal error.
+                            let site = SiteId(self.rb_u32(rb::TRAP_SITE));
+                            return match rb::trap_kind(self.rb_u32(rb::TRAP_KIND)) {
+                                Some(kind) => Err(Stop::Trap(kind, site)),
+                                None => internal(format!("{}: an internal error", imp.name)),
+                            };
+                        }
                         for (d, v) in dsts.iter().zip(out) {
                             set(locals, base, f, *d, v)?;
                         }
@@ -406,27 +415,19 @@ impl<'p> Machine<'p> {
                 self.rb_set_u32(rb::DEPTH, d);
             }
             Stmt::Charge { n, site } => {
-                let n = val(n)? as u32;
-                let held = self.rb_u32(rb::HELD) as i32;
-                if held >= 0 {
-                    let more = (held as u32).saturating_add(n).min(i32::MAX as u32);
-                    self.rb_set_u32(rb::HELD, more);
-                } else {
-                    self.charge_now(u64::from(n), *site)?;
-                }
+                let n = u64::from(val(n)? as u32);
+                let block = self.region.run_block();
+                Self::block_op(rb::charge(&mut self.region, block, n, site.0), *site)?;
             }
             Stmt::Reserve { n, site } => {
                 let n = u64::from(val(n)? as u32);
-                let left = self.region.read_u64(self.region.run_block() + rb::CELLS_LEFT);
-                if n > left {
-                    return Err(self.trap(TrapKind::Cells, *site));
-                }
+                let block = self.region.run_block();
+                Self::block_op(rb::reserve(&mut self.region, block, n, site.0), *site)?;
             }
             Stmt::Hold => self.rb_set_u32(rb::HELD, 0),
             Stmt::Settle(site) => {
-                let held = (self.rb_u32(rb::HELD) as i32).max(0) as u64;
-                self.rb_set_u32(rb::HELD, u32::MAX);
-                self.charge_now(held, *site)?;
+                let block = self.region.run_block();
+                Self::block_op(rb::settle(&mut self.region, block, site.0), *site)?;
             }
             Stmt::TrapIf { cond, kind, site } => {
                 if val(cond)? as u32 != 0 {
@@ -460,6 +461,17 @@ impl<'p> Machine<'p> {
                 .ok_or_else(|| Stop::Internal("the region is out of memory".into()))?;
             return Ok(vec![u64::from(at)]);
         }
+        if imp.status && imp.name == RT_PRIM {
+            let Some(bridge) = imports.bridge() else {
+                return internal("rt_prim with no bridge");
+            };
+            let &[prim, site, a, r] = args else {
+                return internal("rt_prim takes four arguments");
+            };
+            let block = self.region.run_block();
+            let status = bridge.call(self, block, prim as u32, site as u32, a as u32, r as u32);
+            return Ok(vec![u64::from(status as u32)]);
+        }
         let consts: Vec<Const> = imp
             .params
             .iter()
@@ -468,6 +480,34 @@ impl<'p> Machine<'p> {
             .collect();
         let out = imports.call(imp, &consts)?;
         Ok(out.into_iter().map(ops::to_bits).collect())
+    }
+}
+
+/// The interpreter's memory as a codec's: blocks come from the program's own `rt_alloc`, called
+/// as a nested run of the machine (also from inside a running call: the primitive bridge).
+impl crate::codec::CodecMem for Machine<'_> {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
+        self.region.load(mem, addr)
+    }
+    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
+        self.region.store(mem, addr, bits)
+    }
+    fn alloc(&mut self, size: u32) -> Option<u32> {
+        let alloc = self.prog.runtime.as_ref()?.alloc;
+        match self.call(alloc, &[Const::I32(size as i32)], &mut crate::interp::NoImports) {
+            Ok(Returned::Value(v)) => match v.as_slice() {
+                [Const::I32(p)] => Some(*p as u32),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
+        self.region.bytes(addr, len).map(<[u8]>::to_vec)
+    }
+    fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
+        self.region.bytes_mut(addr, bytes.len() as u32)?.copy_from_slice(bytes);
+        Some(())
     }
 }
 

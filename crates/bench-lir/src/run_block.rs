@@ -3,6 +3,7 @@
 //! prelude and the core's bridge charge in one place. Every field is little-endian at the offset
 //! named here; the table is in the README.
 
+use crate::lir::Mem;
 use bench_rt::TrapKind;
 
 /// Steps left before a `steps` trap (`u64`; wraps below zero on the trapping step).
@@ -66,4 +67,81 @@ pub fn trap_code(kind: TrapKind) -> u32 {
 /// The kind a number names; `None` for 0 or a number past the last kind.
 pub fn trap_kind(code: u32) -> Option<TrapKind> {
     code.checked_sub(1).and_then(|i| KINDS.get(i as usize).copied())
+}
+
+/// The memory the run block's operations read and write: the interpreter's region, or the core's
+/// memory under a compiled module (the primitive bridge).
+pub trait BlockMem {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64>;
+    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()>;
+}
+
+impl BlockMem for crate::region::Region {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
+        crate::region::Region::load(self, mem, addr)
+    }
+    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
+        crate::region::Region::store(self, mem, addr, bits)
+    }
+}
+
+fn field<M: BlockMem + ?Sized>(m: &M, block: u32, off: u32, mem: Mem) -> Option<u64> {
+    m.load(mem, block.checked_add(off)?)
+}
+
+fn set_field<M: BlockMem + ?Sized>(m: &mut M, block: u32, off: u32, mem: Mem, bits: u64) -> Option<()> {
+    m.store(mem, block.checked_add(off)?, bits)
+}
+
+/// Writes a trap's record: its kind ([`trap_code`]; `None` writes 0, which names no trap, so the
+/// engine reads it back as an internal error) and its site.
+pub fn record_trap<M: BlockMem + ?Sized>(m: &mut M, block: u32, kind: Option<TrapKind>, site: u32) -> Option<()> {
+    set_field(m, block, TRAP_KIND, Mem::I32, u64::from(kind.map_or(0, trap_code)))?;
+    set_field(m, block, TRAP_SITE, Mem::I32, u64::from(site))
+}
+
+/// Charges `n` cells at once, as bench-rt's `Meter::charge`: counted, then a `cells` trap
+/// (recorded at `site`) when it passed the budget.
+fn charge_now<M: BlockMem + ?Sized>(m: &mut M, block: u32, n: u64, site: u32) -> Option<Result<(), TrapKind>> {
+    let left = field(m, block, CELLS_LEFT, Mem::I64)?;
+    set_field(m, block, CELLS_LEFT, Mem::I64, left.wrapping_sub(n))?;
+    if n > left {
+        record_trap(m, block, Some(TrapKind::Cells), site)?;
+        return Some(Err(TrapKind::Cells));
+    }
+    Some(Ok(()))
+}
+
+/// The LIR's `Charge`: while a hold is open, `n` more held (saturating at `i32::MAX`); else
+/// charged at once. `None` when the block is outside memory.
+pub fn charge<M: BlockMem + ?Sized>(m: &mut M, block: u32, n: u64, site: u32) -> Option<Result<(), TrapKind>> {
+    let held = field(m, block, HELD, Mem::I32)? as u32 as i32;
+    if held >= 0 {
+        let more = (held as u64).saturating_add(n).min(i32::MAX as u64);
+        set_field(m, block, HELD, Mem::I32, more)?;
+        return Some(Ok(()));
+    }
+    charge_now(m, block, n, site)
+}
+
+/// The LIR's `Settle`: closes the hold and charges what it held.
+pub fn settle<M: BlockMem + ?Sized>(m: &mut M, block: u32, site: u32) -> Option<Result<(), TrapKind>> {
+    let held = (field(m, block, HELD, Mem::I32)? as u32 as i32).max(0) as u64;
+    set_field(m, block, HELD, Mem::I32, u64::from(u32::MAX))?;
+    charge_now(m, block, held, site)
+}
+
+/// Whether `n` more cells fit the budget (bench-rt's `Meter::guard`); records nothing.
+pub fn fits<M: BlockMem + ?Sized>(m: &M, block: u32, n: u64) -> Option<bool> {
+    Some(n <= field(m, block, CELLS_LEFT, Mem::I64)?)
+}
+
+/// The LIR's `Reserve`: a `cells` trap (recorded at `site`) when `n` more would pass the budget,
+/// counting nothing.
+pub fn reserve<M: BlockMem + ?Sized>(m: &mut M, block: u32, n: u64, site: u32) -> Option<Result<(), TrapKind>> {
+    if fits(m, block, n)? {
+        return Some(Ok(()));
+    }
+    record_trap(m, block, Some(TrapKind::Cells), site)?;
+    Some(Err(TrapKind::Cells))
 }

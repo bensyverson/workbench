@@ -12,6 +12,8 @@ mod prim;
 mod stmt;
 mod trace;
 
+pub use convert::kinds as type_kinds;
+pub use prim::call_prim;
 pub use trace::{Event, NoTrace, NodeRef, Tracer};
 
 use crate::ir::*;

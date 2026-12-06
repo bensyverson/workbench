@@ -6,10 +6,11 @@
 use super::NotCompiled;
 use super::arith::host_math;
 use super::entry::entry_abi;
-use crate::codec::{Codec, CodecMem};
+use crate::bridge::Bridge;
+use crate::codec::Codec;
 use crate::interp::{Imports, LirError, NoImports, Returned};
 use crate::layout::align_up;
-use crate::lir::{self, Const, Import, Mem};
+use crate::lir::{self, Const, Import};
 use crate::machine::Machine;
 use bench_check::{Checked, FileId};
 use bench_ir::{Program, TypeId};
@@ -26,43 +27,18 @@ pub struct LirEngine<'p> {
     copies: u32,
     /// The params the host set (`set_param`), as their table bits; the rest keep their build value.
     params: Vec<(bench_rt::ParamId, u64)>,
+    /// The primitive bridge, when the program calls `rt_prim`.
+    bridge: Option<Rc<Bridge>>,
 }
 
-/// The interpreter's memory as a codec's: blocks come from the program's own `rt_alloc`.
-struct MachineMem<'m, 'p>(&'m mut Machine<'p>);
+/// The LIR engine's imports: bench-math's functions, and the program's primitive bridge.
+struct Host<'b>(Option<&'b Bridge>);
 
-impl CodecMem for MachineMem<'_, '_> {
-    fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
-        self.0.region().load(mem, addr)
-    }
-    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
-        self.0.region_mut().store(mem, addr, bits)
-    }
-    fn alloc(&mut self, size: u32) -> Option<u32> {
-        let alloc = self.0.runtime_ids()?.alloc;
-        match self.0.call(alloc, &[Const::I32(size as i32)], &mut NoImports) {
-            Ok(Returned::Value(v)) => match v.as_slice() {
-                [Const::I32(p)] => Some(*p as u32),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
-        self.0.region().bytes(addr, len).map(<[u8]>::to_vec)
-    }
-    fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
+impl Imports for Host<'_> {
+    fn bridge(&self) -> Option<&Bridge> {
         self.0
-            .region_mut()
-            .bytes_mut(addr, bytes.len() as u32)?
-            .copy_from_slice(bytes);
-        Some(())
     }
-}
 
-struct Host;
-
-impl Imports for Host {
     fn call(&mut self, import: &Import, args: &[Const]) -> Result<Vec<Const>, String> {
         let xs: Vec<f64> = args
             .iter()
@@ -88,7 +64,9 @@ impl<'p> LirEngine<'p> {
             live: None,
             copies: 0,
             params: Vec::new(),
-        })
+            bridge: None,
+        }
+        .with_bridge())
     }
 
     /// An engine over a program already lowered from `ir` (by [`super::lower`]), shared across
@@ -102,7 +80,22 @@ impl<'p> LirEngine<'p> {
             live: None,
             copies: 0,
             params: Vec::new(),
+            bridge: None,
         }
+        .with_bridge()
+    }
+
+    fn with_bridge(mut self) -> Self {
+        if !self.lir.prims.is_empty() {
+            self.bridge = Some(Rc::new(Bridge::new(self.ir, &self.lir)));
+        }
+        self
+    }
+
+    /// Bridged calls per primitive over every run of this engine (`Bridge::calls`); empty when
+    /// the program bridges none.
+    pub fn bridge_calls(&self) -> Vec<(String, u64)> {
+        self.bridge.as_ref().map(|b| b.calls()).unwrap_or_default()
     }
 
     /// Names a trap's function by the declaration that holds its span, as bench-eval does.
@@ -179,7 +172,7 @@ impl<'p> LirEngine<'p> {
         self.live = None;
         let mut m = Machine::new(&self.lir);
         m.begin(budget);
-        if crate::codec::write_params(&mut MachineMem(&mut m), &self.lir.params, &self.params).is_none() {
+        if crate::codec::write_params(&mut m, &self.lir.params, &self.params).is_none() {
             return fail(Self::internal(), none);
         }
         let res_off = align_up(abi.args_size, 16);
@@ -189,24 +182,22 @@ impl<'p> LirEngine<'p> {
         let res_at = base + res_off;
         m.region_mut().write_u32(base, args.len() as u32);
         for (v, (ty, off)) in args.iter().zip(&abi.params) {
-            if codec.write(&mut MachineMem(&mut m), *ty, v, base + off).is_none() {
+            if codec.write(&mut m, *ty, v, base + off).is_none() {
                 return fail(Self::internal(), none);
             }
         }
         let run = m.call(
             wrapper,
             &[Const::I32(base as i32), Const::I32(res_at as i32)],
-            &mut Host,
+            &mut Host(self.bridge.as_deref()),
         );
         let counts = m.region().counts();
         self.copies = m.region().copies();
         self.inouts.clear();
         let mut owned: Vec<(TypeId, u32)> = Vec::new();
         let mut read = |ty: TypeId, off: u32, m: &mut Machine| {
-            let mut mm = MachineMem(m);
-            let v = codec.read(&mm, ty, res_at + off)?;
-            codec.pointers(&mm, ty, res_at + off, &mut owned)?;
-            let _ = &mut mm;
+            let v = codec.read(&*m, ty, res_at + off)?;
+            codec.pointers(&*m, ty, res_at + off, &mut owned)?;
             Some(v)
         };
         let result = match run {

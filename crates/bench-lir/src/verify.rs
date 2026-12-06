@@ -523,7 +523,14 @@ impl FuncCheck<'_> {
                 };
                 let name = i.name.clone();
                 self.args(args, &i.params, &name);
-                self.dsts(dsts, &i.results, &name);
+                let mut results = i.results.clone();
+                if i.status {
+                    results.insert(0, ScalarTy::I32);
+                    if !self.f.status {
+                        self.find(Rule::NoStatus, format!("a call of import {name}, which has a status"));
+                    }
+                }
+                self.dsts(dsts, &results, &name);
             }
         }
     }
