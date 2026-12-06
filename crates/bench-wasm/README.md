@@ -84,3 +84,7 @@ The budget statements read and write the run block exactly as bench-lir's README
 
 - **`tests/wasm/encode.test.mjs` fails with "is missing" or after a change to the encoder, the cases or bench-lir** → the fixture is stale: `BLESS_GOLDEN=1 cargo test -p bench-wasm --test fixture`, read the diff, rerun node. `cargo test -p bench-wasm` fails on a stale fixture too, so the node test never runs against old bytes unnoticed. (confirmed 2026-12-05)
 - **A float result differs only in a NaN's payload** → the node test accepts any NaN where the interpreter gave one; a payload is the engine's choice, not the encoder's. (confirmed 2026-12-05)
+
+## Measurement switch and refusal cache
+
+`Strip` (`encode_with`, `Compiler::set_strip`) leaves the traps of checked arithmetic (`checks`) or the budget's charges (`charges`: `Tick`, `Enter`, `Leave`, `Charge`, `Reserve`, `Hold`, `Settle`) out of the emitted code, so a timing can price them (`scripts/interp-speed/time.mjs --strip`). A stripped module does not trap: for timing programs that do not trap, never a product mode. The cache keeps each variant apart. A program the lowering or the instantiator refused is remembered (eight at most) so a rerun goes straight to the IR interpreter without lowering and encoding again.

@@ -24,7 +24,7 @@ let settled = s.tick(300.0);                             // checks, runs `one`, 
 | `panic_notice(message)`, `stopped_notice(message)` | the restarted core shows why; or, when the page has stopped restarting a core that keeps failing, says so and that the text is kept read-only |
 | `model::Model`, `history::History` | the text model and its undo grouping (a typing run, a backspace run, one composition each; a pause, a newline or a paste closes a group) |
 | `result::{render, classify, Outcome}` | a value by its shape: text, a table for a list of records, a plot (one SVG path of dots) for a list of number pairs |
-| `run::run_function(name, text, function)` | `wb bench run` through [wb-commands](../wb-commands/README.md), as an `Outcome` |
+| `Session::with_compiler(compiler)`, `run::run_function(name, text, function, compiler)` | `wb bench run` through [wb-commands](../wb-commands/README.md), as an `Outcome`: with `--engine wasm` when the session hosts a compiler (wb-wasm gives it one in the page; natively there is none and the tree walker runs), so the page runs compiled code and a program the compiler refuses falls back to the IR interpreter |
 
 ## Invariants
 

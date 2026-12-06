@@ -24,3 +24,4 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 ## Traps
 
 - **The page shows a blank screen after a `web/` edit** → a module broke the join rules (a multi-line import, or two modules sharing a top-level name); run `wb bundle` and `node --check` the module script (the `wb-cli` bundle test does). (confirmed 2026-12-04)
+- **The bundled page says "The page could not start: Can't find variable: <name>"** → a `web/` module imports a file that `MODULES` in `src/lib.rs` does not list (a new module must be added there, before its importers; a test now checks it). (confirmed 2026-12-06)

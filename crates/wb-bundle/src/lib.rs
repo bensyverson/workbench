@@ -11,10 +11,11 @@ const INDEX: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/host.css");
 
 /// The thin layer's modules in dependency order: each may import only from the ones before it.
-const MODULES: [(&str, &str); 5] = [
+const MODULES: [(&str, &str); 6] = [
     ("abi.js", include_str!("../../../web/abi.js")),
     ("dom.js", include_str!("../../../web/dom.js")),
     ("text-input.js", include_str!("../../../web/text-input.js")),
+    ("compiled.js", include_str!("../../../web/compiled.js")),
     ("host.js", include_str!("../../../web/host.js")),
     ("boot.js", include_str!("../../../web/boot.js")),
 ];
@@ -92,6 +93,20 @@ mod tests {
         assert!(j.contains("\nconst X = 1;\n"));
         assert!(j.contains("\nfunction f() { return X; }\n"));
         assert!(j.contains("const y = \"export \";"), "only a leading export goes");
+    }
+
+    #[test]
+    fn every_module_a_module_imports_is_bundled_before_it() {
+        for (i, (name, src)) in MODULES.iter().enumerate() {
+            for line in src.lines().filter(|l| l.starts_with("import ")) {
+                let from = line.split("from \"./").nth(1).and_then(|r| r.split('"').next());
+                let Some(from) = from else { continue };
+                assert!(
+                    MODULES[..i].iter().any(|(n, _)| *n == from),
+                    "{name} imports ./{from}, which is not bundled before it: the page would not start"
+                );
+            }
+        }
     }
 
     #[test]

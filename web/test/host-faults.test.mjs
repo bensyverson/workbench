@@ -1,7 +1,7 @@
 // Review probes for the page slice (rev48-page). Each test is a finding's reproduction.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { instantiateCore, readWasm, skip } from "./wasm.mjs";
 import { createHost } from "../host.js";
 
 const bytes = () => {
@@ -13,7 +13,7 @@ import { makeCore } from "../host.js";
 import { readFrame } from "../abi.js";
 
 test("a truncated frame is refused, not decoded into an empty one", { skip }, async () => {
-  const { instance } = await WebAssembly.instantiate(readWasm(), {});
+  const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   core.run("init", []);
   const buf = core.run("load", ["a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0]).buf;

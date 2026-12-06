@@ -2,7 +2,7 @@
 // missing or older than the Rust sources), gives it the web layer's generic imports and relays
 // requests. JavaScript only instantiates and relays; the comparing is Rust's.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { coreImports } from "../../../web/compiled.js";
 
@@ -10,19 +10,26 @@ export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const WASM = `${root}target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm`;
 const BUILD = "cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev";
 
-function newestSource() {
+/**
+ * The newest mtime among what the wasm builds from: every crate's sources and manifests (but not
+ * a crate's own `tests/` or `target/`: an integration test is not linked into the wasm, while a
+ * `tests` folder inside `src/` is a module of it) and the workspace files that change the build.
+ * @param {string} base the repository root
+ */
+export function newestSource(base = root) {
   let newest = 0;
   const walk = (dir) => {
+    const isCrateRoot = existsSync(`${dir}/Cargo.toml`);
     for (const e of readdirSync(dir, { withFileTypes: true })) {
       const p = `${dir}/${e.name}`;
       if (e.isDirectory()) {
-        if (e.name === "tests" || e.name === "target" || e.name === "node_modules") continue;
+        if ((e.name === "tests" && isCrateRoot) || e.name === "target" || e.name === "node_modules") continue;
         walk(p);
       } else if (e.name.endsWith(".rs") || e.name === "Cargo.toml") newest = Math.max(newest, statSync(p).mtimeMs);
     }
   };
-  walk(`${root}crates`);
-  for (const f of ["Cargo.lock", ".cargo/config.toml"]) newest = Math.max(newest, statSync(`${root}${f}`).mtimeMs);
+  walk(`${base}/crates`);
+  for (const f of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"]) newest = Math.max(newest, statSync(`${base}/${f}`).mtimeMs);
   return newest;
 }
 

@@ -22,6 +22,8 @@ const flag = (name, dflt) => {
 };
 const SAMPLES = Number(flag("--samples", "5"));
 const ONLY = flag("--only", null);
+const SKIP_INTERP = args.includes("--skip-interp"); // time only JS and the compiled rows
+const STRIP = args.includes("--strip"); // also the compiled rows without checks, without charges, without both
 const WB = flag("--wb", join(root, "target/release/wb"));
 const WASM = flag("--wasm", join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm"));
 
@@ -144,13 +146,18 @@ function wbRun(w, engine, size) {
 }
 
 let wasm = null;
-/** The same command inside wasm (wasm-runner/), in this process: wall milliseconds and the result. */
-function wasmRun(w, engine, size) {
+/** The runner's instance, made once. */
+function loadWasm() {
   if (!wasm) {
     const box = {};
     box.x = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), coreImports(() => box.x)).exports;
     wasm = box.x;
   }
+  return wasm;
+}
+/** The same command inside wasm (wasm-runner/), in this process: wall milliseconds and the result. */
+function wasmRun(w, engine, size) {
+  loadWasm();
   const argv = ["bench", "run", "file.bench", w.fn, JSON.stringify(w.args(size)), "--engine", engine,
     "--steps", "100000000000", "--cells", "100000000000"];
   const req = new TextEncoder().encode([...argv, readFileSync(w.file(), "utf8")].join("\0"));
@@ -161,6 +168,9 @@ function wasmRun(w, engine, size) {
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   const text = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.out_ptr(), Math.abs(n)));
   if (n < 0) throw new Error(`wasm ${w.fn} --engine ${engine}: ${text}`);
+  const note = new TextDecoder().decode(new Uint8Array(wasm.memory.buffer, wasm.note_ptr(), wasm.note_len()));
+  // A compiled row that fell back would time the IR interpreter under the compiled label.
+  if (engine === "wasm" && note) throw new Error(`wasm ${w.fn} --engine wasm did not run compiled: ${note.trim()}`);
   return { ms, result: JSON.parse(text) };
 }
 
@@ -206,24 +216,49 @@ function spreadOf(xs) {
 const fmt = (ns) => (ns >= 1000 ? `${(ns / 1000).toFixed(2)} µs` : `${ns.toFixed(1)} ns`);
 const pct = (x) => `${(x * 100).toFixed(0)}%`;
 
+/** Leaves checked arithmetic (bit 0) and the budget's charges (bit 1) out of the compiled modules made from now on. */
+function wasmStrip(bits) {
+  loadWasm().set_strip(bits);
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
 for (const [name, w] of Object.entries(WORKLOADS)) {
   if (ONLY && ONLY !== name) continue;
   const js = timeJs(w);
-  const tree = timeBench(w, "tree");
-  const ir = timeBench(w, "ir");
   const hasWasm = existsSync(WASM);
-  const wtree = hasWasm ? timeBench(w, "tree", wasmRun) : null;
-  const wir = hasWasm ? timeBench(w, "ir", wasmRun) : null;
-  console.log(`\n${name}: one ${w.unit}, large size ${w.large}, small ${w.small}, ${SAMPLES} samples each`);
-  console.log(`  JS warm   ${fmt(js.perUnitNs).padStart(10)}   (cold first call ${fmt(js.coldNs)}, spread ${pct(js.spread)})`);
-  console.log(`  tree      ${fmt(tree.perUnitNs).padStart(10)}   ${(tree.perUnitNs / js.perUnitNs).toFixed(1)}x JS   (fixed ${tree.fixedMs.toFixed(1)} ms, spread ${pct(tree.spread)})`);
-  console.log(`  ir        ${fmt(ir.perUnitNs).padStart(10)}   ${(ir.perUnitNs / js.perUnitNs).toFixed(1)}x JS   (fixed ${ir.fixedMs.toFixed(1)} ms, spread ${pct(ir.spread)})`);
-  for (const [label, r] of [["wasm tree", wtree], ["wasm ir", wir]]) {
-    if (r) console.log(`  ${label.padEnd(9)} ${fmt(r.perUnitNs).padStart(10)}   ${(r.perUnitNs / js.perUnitNs).toFixed(1)}x JS   (fixed ${r.fixedMs.toFixed(1)} ms, spread ${pct(r.spread)})`);
+  const tree = SKIP_INTERP ? null : timeBench(w, "tree");
+  const ir = SKIP_INTERP ? null : timeBench(w, "ir");
+  const wtree = hasWasm && !SKIP_INTERP ? timeBench(w, "tree", wasmRun) : null;
+  const wir = hasWasm && !SKIP_INTERP ? timeBench(w, "ir", wasmRun) : null;
+  const compiled = hasWasm ? timeBench(w, "wasm", wasmRun) : null;
+  /** The same compiled run with the checks, the charges or both left out (bench_wasm::Strip), same process. */
+  const stripped = [];
+  if (hasWasm && STRIP) {
+    for (const [label, bits] of [["no checks", 1], ["no charges", 2], ["neither", 3]]) {
+      wasmStrip(bits);
+      stripped.push([label, timeBench(w, "wasm", wasmRun)]);
+    }
+    wasmStrip(0);
   }
+  const row = (label, r) =>
+    `  ${label.padEnd(15)} ${fmt(r.perUnitNs).padStart(10)}   ${(r.perUnitNs / js.perUnitNs).toFixed(2)}x JS   (fixed ${r.fixedMs.toFixed(1)} ms, spread ${pct(r.spread)})`;
+  console.log(`\n${name}: one ${w.unit}, large size ${w.large}, small ${w.small}, ${SAMPLES} samples each`);
+  console.log(`  JS warm         ${fmt(js.perUnitNs).padStart(10)}   (cold first call ${fmt(js.coldNs)}, spread ${pct(js.spread)})`);
+  if (tree) console.log(row("tree", tree));
+  if (ir) console.log(row("ir", ir));
+  if (wtree) console.log(row("wasm tree", wtree));
+  if (wir) console.log(row("wasm ir", wir));
+  if (compiled) console.log(row("wasm compiled", compiled));
+  for (const [label, r] of stripped) console.log(row(`  ${label}`, r));
   if (!hasWasm) console.log(`  (no wasm rows: build ${WASM}, see README.md)`);
   console.log(`  results   JS ${JSON.stringify(js.result)}`);
-  console.log(`            tree ${JSON.stringify(tree.result)}`);
-  console.log(`            ir   ${JSON.stringify(ir.result)}`);
+  if (tree) console.log(`            tree ${JSON.stringify(tree.result)}`);
+  if (ir) console.log(`            ir   ${JSON.stringify(ir.result)}`);
   if (wtree) console.log(`            wasm ${JSON.stringify(wtree.result)} ${JSON.stringify(wir.result)}`);
+  if (compiled) {
+    console.log(`            compiled ${JSON.stringify(compiled.result)}`);
+    for (const [label, r] of stripped) console.log(`            ${label} ${JSON.stringify(r.result)}`);
+    if (tree && !same(tree.result, compiled.result)) console.log("  !! the compiled result differs from the tree walker's");
+  }
 }

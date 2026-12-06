@@ -3,6 +3,8 @@
 
 use crate::result::Outcome;
 use bench_check::SourceProvider;
+use bench_wasm::engine::Compiler;
+use std::cell::RefCell;
 use wb_base::{Value, parse};
 use wb_commands::{Exit, Host, run_cli};
 
@@ -10,6 +12,8 @@ use wb_commands::{Exit, Host, run_cli};
 struct OpenDoc<'a> {
     name: &'a str,
     text: &'a str,
+    /// The page's compiled-code engine, when the thin layer provides one.
+    compiler: Option<&'a RefCell<Compiler>>,
 }
 
 impl SourceProvider for OpenDoc<'_> {
@@ -35,17 +39,25 @@ impl Host for OpenDoc<'_> {
     fn write_file(&self, _path: &str, _bytes: &[u8]) -> Result<(), String> {
         Err("the page writes no files".into())
     }
+    fn compiler(&self) -> Option<&RefCell<Compiler>> {
+        self.compiler
+    }
 }
 
-/// `wb bench run <name> <function>` on `text`, as an outcome.
-pub fn run_function(name: &str, text: &str, function: &str) -> Outcome {
-    let args = [
+/// `wb bench run <name> <function>` on `text`, as an outcome: with `--engine wasm` when the page
+/// hosts a compiler (a program it cannot run falls back to the IR interpreter, which the answer's
+/// stderr names and this does not show), on the tree walker otherwise.
+pub fn run_function(name: &str, text: &str, function: &str, compiler: Option<&RefCell<Compiler>>) -> Outcome {
+    let mut args = vec![
         "bench".to_string(),
         "run".into(),
         name.to_string(),
         function.to_string(),
     ];
-    let out = run_cli(&args, &OpenDoc { name, text });
+    if compiler.is_some() {
+        args.extend(["--engine".to_string(), "wasm".into()]);
+    }
+    let out = run_cli(&args, &OpenDoc { name, text, compiler });
     interpret(out.exit, &out.stdout, &out.stderr)
 }
 
@@ -69,6 +81,9 @@ pub fn interpret(exit: Exit, stdout: &str, stderr: &str) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bench_wasm::engine::Backend;
+    use std::cell::Cell;
+    use std::rc::Rc;
 
     const SRC: &str = "bench 1\n\
 fn n() -> int { return 42 }\n\
@@ -79,8 +94,11 @@ fn idx() -> int { let xs: [int] = []\n return xs[3] }\n";
 
     #[test]
     fn a_value_function_gives_its_json() {
-        assert_eq!(run_function("a.bench", SRC, "n"), Outcome::Value(Value::Number(42.0)));
-        let Outcome::Value(v) = run_function("a.bench", SRC, "pts") else {
+        assert_eq!(
+            run_function("a.bench", SRC, "n", None),
+            Outcome::Value(Value::Number(42.0))
+        );
+        let Outcome::Value(v) = run_function("a.bench", SRC, "pts", None) else {
             panic!("not a value")
         };
         assert_eq!(wb_base::canonical(&v), "[[0,1],[2,3]]");
@@ -89,22 +107,94 @@ fn idx() -> int { let xs: [int] = []\n return xs[3] }\n";
     #[test]
     fn a_failure_a_budget_and_a_trap_are_stops_with_their_words() {
         assert_eq!(
-            run_function("a.bench", SRC, "bad"),
+            run_function("a.bench", SRC, "bad", None),
             Outcome::Failed(Value::string("nope"))
         );
-        let Outcome::Stopped(s) = run_function("a.bench", SRC, "loops") else {
+        let Outcome::Stopped(s) = run_function("a.bench", SRC, "loops", None) else {
             panic!("a loop must stop")
         };
         assert!(s.starts_with("trap "), "{s}");
-        let Outcome::Stopped(t) = run_function("a.bench", SRC, "idx") else {
+        let Outcome::Stopped(t) = run_function("a.bench", SRC, "idx", None) else {
             panic!("an index trap must stop")
         };
         assert!(t.contains("trap"), "{t}");
     }
 
+    /// A backend whose instantiator refuses, counting how often the engine asked: enough to show
+    /// the page's run reached the compiled engine, which then fell back to the interpreter.
+    struct Refusing(Rc<Cell<u32>>);
+
+    impl Backend for Refusing {
+        fn instantiate(&mut self, _bytes: &[u8], _block: u32) -> Result<u32, i32> {
+            self.0.set(self.0.get() + 1);
+            Err(-1)
+        }
+        fn release(&mut self, _first: u32, _n: u32) {}
+        fn state_alloc(&mut self, _bytes: u32) -> Option<u32> {
+            Some(16)
+        }
+        fn state_free(&mut self, _addr: u32) {}
+        fn run_free(&mut self) {}
+        fn run_chunk(&mut self, _min: u32) -> Option<u32> {
+            None
+        }
+        fn call_entry(&mut self, _slot: u32, _args: u32, _result: u32) -> Option<i32> {
+            None
+        }
+        fn call_alloc(&mut self, _slot: u32, _size: u32) -> u32 {
+            0
+        }
+        fn call_drop(&mut self, _slot: u32, _address: u32, _heap: u32) {}
+        fn load(&self, _mem: bench_lir::Mem, _addr: u32) -> Option<u64> {
+            None
+        }
+        fn store(&mut self, _mem: bench_lir::Mem, _addr: u32, _bits: u64) -> Option<()> {
+            Some(())
+        }
+        fn read_bytes(&self, _addr: u32, _len: u32) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _addr: u32, _bytes: &[u8]) -> Option<()> {
+            Some(())
+        }
+    }
+
+    #[test]
+    fn a_hosted_compiler_is_asked_to_run_and_the_answer_is_the_same() {
+        let asked = Rc::new(Cell::new(0));
+        let compiler = RefCell::new(Compiler::new(Box::new(Refusing(asked.clone()))));
+        assert_eq!(
+            run_function("a.bench", SRC, "n", Some(&compiler)),
+            Outcome::Value(Value::Number(42.0))
+        );
+        assert_eq!(asked.get(), 1, "the run went to the compiler's instantiator");
+        assert_eq!(
+            run_function("a.bench", SRC, "bad", Some(&compiler)),
+            Outcome::Failed(Value::string("nope"))
+        );
+        assert_eq!(asked.get(), 2);
+        // A program the instantiator refused is not lowered and encoded again on the next run.
+        assert_eq!(
+            run_function("a.bench", SRC, "n", Some(&compiler)),
+            Outcome::Value(Value::Number(42.0))
+        );
+        assert_eq!(asked.get(), 2, "the refusal was remembered");
+    }
+
+    #[test]
+    fn without_a_compiler_the_run_never_asks_one() {
+        let asked = Rc::new(Cell::new(0));
+        let _compiler = RefCell::new(Compiler::new(Box::new(Refusing(asked.clone()))));
+        assert_eq!(
+            run_function("a.bench", SRC, "n", None),
+            Outcome::Value(Value::Number(42.0))
+        );
+        assert_eq!(asked.get(), 0);
+    }
+
     #[test]
     fn an_unknown_function_is_a_stop_that_names_the_choices() {
-        let Outcome::Stopped(s) = run_function("a.bench", SRC, "nothing") else {
+        let Outcome::Stopped(s) = run_function("a.bench", SRC, "nothing", None) else {
             panic!("must stop")
         };
         assert!(s.contains("no function `nothing`"), "{s}");

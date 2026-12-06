@@ -37,5 +37,46 @@ pub enum EncodeError {
 /// the program's imports under its own module and name. Exports: one per entry, named by the
 /// function, in `entries` order. No memory, table, data, element or start section.
 pub fn encode(prog: &Program, entries: &[FuncId]) -> Result<Vec<u8>, EncodeError> {
-    module::encode(prog, entries)
+    module::encode(prog, entries, Strip::NONE)
+}
+
+/// What a measurement leaves out of the emitted code, to price it (`scripts/interp-speed`). A
+/// stripped module no longer traps where the original would, so it is for timing a program that
+/// does not trap: never a product mode (compiled code counts exactly in the IDE).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Strip {
+    /// The traps of checked arithmetic: overflow, division by zero, conversion, negative exponent.
+    pub checks: bool,
+    /// The budget: steps, call depth, cells (`Tick`, `Enter`, `Leave`, `Charge`, `Reserve`, `Hold`, `Settle`).
+    pub charges: bool,
+}
+
+impl Strip {
+    pub const NONE: Strip = Strip {
+        checks: false,
+        charges: false,
+    };
+    pub const CHECKS: Strip = Strip {
+        checks: true,
+        charges: false,
+    };
+    pub const CHARGES: Strip = Strip {
+        checks: false,
+        charges: true,
+    };
+    pub const BOTH: Strip = Strip {
+        checks: true,
+        charges: true,
+    };
+
+    /// A trap kind that [`Strip::checks`] drops: the arithmetic ones, not an index or a capacity.
+    pub(crate) fn is_arithmetic(kind: bench_rt::TrapKind) -> bool {
+        use bench_rt::TrapKind::*;
+        matches!(kind, Overflow | DivisionByZero | Conversion | NegativeExponent)
+    }
+}
+
+/// [`encode`] with `strip` left out of the code. See [`Strip`].
+pub fn encode_with(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8>, EncodeError> {
+    module::encode(prog, entries, strip)
 }

@@ -6,14 +6,14 @@
 // No browser and no IME here: the page code over a fake box, and the real core.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { instantiateCore, skip } from "./wasm.mjs";
 import { FLAGS, readFrame } from "../abi.js";
 import { makeCore } from "../host.js";
 import { createEditor } from "../text-input.js";
 import { El } from "./fake-dom.mjs";
 
 async function page(start = "a") {
-  const { instance } = await WebAssembly.instantiate(readWasm(), {});
+  const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   let clock = 1000;
   /** @type {string[]} */

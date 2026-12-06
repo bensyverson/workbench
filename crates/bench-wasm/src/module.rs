@@ -8,7 +8,7 @@ use bench_lir::{Func, FuncId, Import, Program, ScalarTy};
 use crate::code::{Ctx, function_body};
 use crate::leb;
 use crate::opcodes::val_type;
-use crate::{BLOCK, ENV, EncodeError, MEMORY};
+use crate::{BLOCK, ENV, EncodeError, MEMORY, Strip};
 
 const MAGIC_AND_VERSION: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 const SECTION_TYPE: u8 = 1;
@@ -77,7 +77,7 @@ fn import_entry(out: &mut Vec<u8>, i: &Import, ty: u32) {
     leb::write_u(out, u64::from(ty));
 }
 
-pub fn encode(prog: &Program, entries: &[FuncId]) -> Result<Vec<u8>, EncodeError> {
+pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8>, EncodeError> {
     let findings = verify(prog);
     if !findings.is_empty() {
         return Err(EncodeError::Unverified(findings));
@@ -163,7 +163,11 @@ pub fn encode(prog: &Program, entries: &[FuncId]) -> Result<Vec<u8>, EncodeError
     }
 
     if !prog.funcs.is_empty() {
-        let ctx = Ctx { prog, func_imports };
+        let ctx = Ctx {
+            prog,
+            func_imports,
+            strip,
+        };
         let mut body = Vec::new();
         for f in &prog.funcs {
             let code = function_body(&ctx, f)?;

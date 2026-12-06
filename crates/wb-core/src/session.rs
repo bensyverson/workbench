@@ -7,6 +7,8 @@ use crate::page;
 use crate::result::{Outcome, render};
 use crate::run::run_function;
 use bench_check::{FileId, MemorySources, check};
+use bench_wasm::engine::Compiler;
+use std::cell::RefCell;
 use wb_abi::schema::{event, flags, mime};
 use wb_abi::{EditStep, Frame, Request, Span16, Window};
 use wb_bundle::{Doc, build};
@@ -45,6 +47,8 @@ pub struct Session {
     checked: Option<Vec<Finding>>,
     notice: Option<String>,
     requests: Vec<Request>,
+    /// The compiled-code engine the thin layer provides, if it does; the run goes through it.
+    compiler: Option<RefCell<Compiler>>,
 }
 
 impl Default for Session {
@@ -54,6 +58,12 @@ impl Default for Session {
 }
 
 impl Session {
+    /// A session whose runs go through `compiler`, the page's host of compiled code.
+    pub fn with_compiler(mut self, compiler: Compiler) -> Session {
+        self.compiler = Some(RefCell::new(compiler));
+        self
+    }
+
     pub fn new() -> Session {
         Session {
             model: Model::default(),
@@ -66,6 +76,7 @@ impl Session {
             checked: None,
             notice: None,
             requests: Vec::new(),
+            compiler: None,
         }
     }
 
@@ -223,7 +234,7 @@ impl Session {
         let outcome = match (&self.chosen, c.ok()) {
             (_, false) => Outcome::Idle("Fix the findings to run a function.".into()),
             (None, true) => Outcome::Idle("This file has no function without parameters to run.".into()),
-            (Some(f), true) => run_function(&self.name, &self.model.text, f),
+            (Some(f), true) => run_function(&self.name, &self.model.text, f, self.compiler.as_ref()),
         };
         self.nodes.clear(page::RESULT);
         render(&mut self.nodes, page::RESULT, &outcome);

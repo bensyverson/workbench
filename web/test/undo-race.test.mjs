@@ -4,7 +4,7 @@
 // hash of the content, so any divergence heals. Runs the real core for the hash parity.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { instantiateCore, skip } from "./wasm.mjs";
 import { hashUnits, readFrame } from "../abi.js";
 import { makeCore } from "../host.js";
 import { createEditor } from "../text-input.js";
@@ -12,7 +12,7 @@ import { El } from "./fake-dom.mjs";
 
 
 async function coreOf() {
-  const { instance } = await WebAssembly.instantiate(readWasm(), {});
+  const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   const call = (op, ...args) => {
     const r = core.run(op, args);

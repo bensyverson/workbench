@@ -7,7 +7,7 @@
 //! A program the lowering refuses, a module that will not instantiate, or a depth budget over the
 //! measured ceiling runs on the IR interpreter instead, per program, and the run says why.
 
-use crate::encode;
+use crate::{Strip, encode_with};
 use bench_check::{Checked, FileId};
 use bench_ir::Program;
 use bench_lir::codec::{Codec, CodecMem, place_data};
@@ -157,6 +157,10 @@ pub struct CacheStats {
 pub struct Compiler {
     backend: Box<dyn Backend>,
     cache: HashMap<String, Module>,
+    /// Programs that could not be compiled or instantiated, so a rerun does not lower and encode
+    /// them again just to fail; cleared when full.
+    refused: HashMap<String, Why>,
+    strip: Strip,
     tick: u64,
     stats: CacheStats,
     ceiling: u32,
@@ -210,10 +214,28 @@ impl Compiler {
         Compiler {
             backend,
             cache: HashMap::new(),
+            refused: HashMap::new(),
+            strip: Strip::NONE,
             tick: 0,
             stats: CacheStats::default(),
             ceiling: DEPTH_CEILING,
             stack: STACK_BYTES,
+        }
+    }
+
+    /// Leaves `strip` out of the modules made from now on, for a timing that prices the checks and
+    /// the budget (see [`Strip`]); the cache keeps each variant apart. Never set in the product.
+    pub fn set_strip(&mut self, strip: Strip) {
+        self.strip = strip;
+    }
+
+    /// The cache key of an entry under the current emitter switches.
+    fn key(&self, ir: &Program, entry: &str) -> String {
+        let key = cache_key(ir, entry);
+        if self.strip == Strip::NONE {
+            key
+        } else {
+            format!("{key}+{:?}", self.strip)
         }
     }
 
@@ -231,7 +253,7 @@ impl Compiler {
 
     /// The widest frame (most locals of any function) of a cached module of `ir`'s `entry`.
     pub fn locals_of(&self, ir: &Program, entry: &str) -> Option<u32> {
-        self.cache.get(&cache_key(ir, entry)).map(|m| m.locals)
+        self.cache.get(&self.key(ir, entry)).map(|m| m.locals)
     }
 
     /// Runs compiled code only up to this depth budget (the default is [`DEPTH_CEILING`]).
@@ -251,7 +273,7 @@ impl Compiler {
 
     /// The first table slot a cached module of `ir`'s `entry` holds, if it is cached.
     pub fn slot_of(&self, ir: &Program, entry: &str) -> Option<u32> {
-        self.cache.get(&cache_key(ir, entry)).map(|m| m.first)
+        self.cache.get(&self.key(ir, entry)).map(|m| m.first)
     }
 
     /// Runs `entry` of `ir` (lowered from `c`) compiled, or on the IR interpreter and says why.
@@ -269,7 +291,7 @@ impl Compiler {
                 },
             );
         }
-        let key = cache_key(ir, entry);
+        let key = self.key(ir, entry);
         if let Err(why) = self.ensure(&key, ir, entry) {
             return interpret(c, ir, entry, args, budget, why);
         }
@@ -301,8 +323,17 @@ impl Compiler {
             self.stats.hits += 1;
             return Ok(());
         }
+        if let Some(why) = self.refused.get(key) {
+            self.stats.hits += 1;
+            return Err(why.clone());
+        }
         self.stats.misses += 1;
-        let module = self.make(ir, entry)?;
+        let module = self.make(ir, entry).inspect_err(|why| {
+            if self.refused.len() >= CACHE_SIZE {
+                self.refused.clear();
+            }
+            self.refused.insert(key.to_string(), why.clone());
+        })?;
         while self.cache.len() >= CACHE_SIZE {
             let oldest = self.cache.iter().min_by_key(|(_, m)| m.used).map(|(k, _)| k.clone());
             let Some(m) = oldest.and_then(|k| self.cache.remove(&k)) else {
@@ -363,7 +394,7 @@ impl Compiler {
             .ok_or_else(|| bad("no entry wrapper"))?;
         let rt = prog.runtime.clone().ok_or_else(|| bad("no runtime"))?;
         let entries: [FuncId; 3] = [wrapper, rt.alloc, rt.drop];
-        let bytes = encode(prog, &entries).map_err(|e| Why::Instantiate(format!("encode: {e:?}")))?;
+        let bytes = encode_with(prog, &entries, self.strip).map_err(|e| Why::Instantiate(format!("encode: {e:?}")))?;
         let mut mem = Mem2 {
             b: self.backend.as_mut(),
             alloc: 0,
@@ -521,11 +552,10 @@ fn run_module(
         _ => Err(internal()),
     };
     if result.is_ok() {
-        let mut inouts = Vec::new();
-        for (i, t, off) in &abi.inouts {
-            if let Some(v) = read(*t, *off, b) {
-                inouts.push((*i, v));
-            }
+        // An in-out parameter's value is not part of the result; only the blocks it owns are.
+        for (_, t, off) in &abi.inouts {
+            let mm = Mem2 { b: &mut *b, alloc };
+            codec.pointers(&mm, *t, res_at + off, &mut owned);
         }
         // What was read out is released; a block still live after that leaked.
         for (ty, p) in std::mem::take(&mut owned) {

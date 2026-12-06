@@ -2,7 +2,7 @@
 // minimal fake DOM. Skips when the wasm has not been built (see crates/wb-wasm/README.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { instantiateCore, skip } from "./wasm.mjs";
 import { EVENT, FLAGS, HEADER, OP, readFrame, REQUEST } from "../abi.js";
 import { createDom, requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
@@ -12,7 +12,7 @@ import { highlightHtml } from "../text-input.js";
 const DOC = "bench 1\nfn one() -> int { return 1 }\nfn pts() -> [vec2] { return [vec2(0.0, 0.0), vec2(1.0, 2.0)] }\n";
 
 async function boot() {
-  const { instance } = await WebAssembly.instantiate(readWasm(), {});
+  const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   const call = (op, ...args) => {
     const r = core.run(op, args);
@@ -153,4 +153,20 @@ test("highlighting paints the window with classes and underlines a finding with 
 
 test("the patch opcodes the decoder knows are the ones the schema generated", () => {
   assert.deepEqual(Object.values(OP).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6, 7]);
+});
+
+test("the settled run is compiled code: the page's imports instantiate and call it", { skip }, async () => {
+  const El = fakeDocument();
+  const { instance, counters } = await instantiateCore();
+  const core = makeCore(instance.exports);
+  const root = new El("div");
+  const dom = createDom(root, { event() {}, mountEditor() {} });
+  const send = (op, ...args) => readFrame(core.run(op, args).buf);
+  dom.apply(send("init"));
+  dom.apply(send("load", "a.bench", DOC, 0));
+  assert.equal(counters.instantiate, 0, "nothing runs before the page settles");
+  dom.apply(send("tick", 400));
+  assert.match(root.textContent, /Result\s*1/, "the answer is the interpreter's");
+  assert.equal(counters.instantiate, 1, "the function was compiled and instantiated once");
+  assert.equal(counters.call, 1, "and its entry was called through the page's `call` import");
 });

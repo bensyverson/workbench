@@ -21,8 +21,18 @@ struct State {
     out: Vec<u8>,
 }
 
+/// The page's session. In the page's wasm it hosts the compiled-code engine over the thin layer's
+/// `instantiate`, `release` and `call` imports, so a run goes through compiled code; natively
+/// there is no table to call through, and the tree walker runs.
+fn new_session() -> Session {
+    #[cfg(target_arch = "wasm32")]
+    return Session::new().with_compiler(compiled::WasmBackend::compiler());
+    #[cfg(not(target_arch = "wasm32"))]
+    Session::new()
+}
+
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State { session: Session::new(), out: Vec::new() });
+    static STATE: RefCell<State> = RefCell::new(State { session: new_session(), out: Vec::new() });
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {

@@ -4,15 +4,17 @@ use bench_lir::{
     BlockId, Callee, Const, Func, FuncId, Label, LocalId, MAX_NEST, Mem, Op, Operand, Program, ScalarTy, Stmt,
 };
 
-use crate::EncodeError;
 use crate::leb;
 use crate::opcodes::*;
+use crate::{EncodeError, Strip};
 
 /// What a function's body needs to know about its program.
 pub struct Ctx<'a> {
     pub prog: &'a Program,
     /// Function imports come first in wasm's function index space.
     pub func_imports: u32,
+    /// What a measurement leaves out of the code (nothing, in the product).
+    pub strip: crate::Strip,
 }
 
 /// The locals the budget expansions use, appended after the function's own.
@@ -424,6 +426,15 @@ impl Body<'_> {
                 }
                 self.op(RETURN);
             }
+            Stmt::Tick(_)
+            | Stmt::Enter(_)
+            | Stmt::Leave
+            | Stmt::Charge { .. }
+            | Stmt::Reserve { .. }
+            | Stmt::Hold
+            | Stmt::Settle(_)
+                if self.ctx.strip.charges => {}
+            Stmt::TrapIf { kind, .. } if self.ctx.strip.checks && Strip::is_arithmetic(*kind) => {}
             Stmt::Tick(site) => self.tick(*site)?,
             Stmt::Enter(site) => self.enter(*site)?,
             Stmt::Leave => self.leave(),
