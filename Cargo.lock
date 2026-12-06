@@ -133,6 +133,7 @@ dependencies = [
  "wb-bundle",
  "wb-package",
  "wb-run",
+ "wb-workbench",
 ]
 
 [[package]]

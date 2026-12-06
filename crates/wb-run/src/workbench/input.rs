@@ -123,9 +123,14 @@ impl<'a> WorkbenchRun<'a> {
             }
             InputKind::Event | InputKind::Value => {
                 let (p, address) = self.address(input)?;
+                // A port per declared name (`<port>.<name>`) has a queue per name: only the wired
+                // address is refused. A union port's cases share one queue, so any case is.
+                let per_name = address.contains('.');
                 let port = port_of(&self.parts[p], &address);
                 if let Some(w) = self.wires.iter().find(|w| {
-                    w.to == p && (w.address == address || port.is_some() && port_of(&self.parts[p], &w.address) == port)
+                    w.to == p
+                        && (w.address == address
+                            || !per_name && port.is_some() && port_of(&self.parts[p], &w.address) == port)
                 }) {
                     return Err(refuse(
                         N011,

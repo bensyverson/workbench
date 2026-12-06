@@ -20,7 +20,7 @@ use bench_check::{Checked, FileDiagnostic};
 use bench_eval::Program;
 use cx::Cx;
 
-pub use value::{Handle, HandleKind};
+pub use value::{Handle, HandleKind, workbenches};
 /// The composed record is wb-run's (`wb_run::composed`), so the run and the check share one struct.
 pub use wb_run::composed::*;
 

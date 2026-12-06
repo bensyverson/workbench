@@ -46,7 +46,8 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
         .ok_or_else(|| format!("`{name}` is no Program"))?;
     let lang = wb_run::language_at(ck, program, decl).ok_or_else(|| format!("`{name}` has no language"))?;
     let language = lang.info.clone();
-    let package = ck.file(language.decl.file).path.clone();
+    let file = ck.file(language.decl.file);
+    let package = file.pkg.clone().unwrap_or_else(|| file.path.clone());
     let ports = lang
         .ports
         .iter()

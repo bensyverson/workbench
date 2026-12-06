@@ -273,6 +273,17 @@ pub fn frame_decl(cx: &Cx, part: usize, name: &str) -> Option<DeclRef> {
     if let Some(d) = find(file) {
         return Some(d);
     }
+    // The checker lists a part's frames package-wide (`Checked::part_frames`), so a frame declared
+    // in another file of the part's package resolves too, imported or not.
+    if let Some(pkg) = &f.pkg {
+        for (i, other) in cx.ck.files.iter().enumerate() {
+            if other.pkg.as_ref() == Some(pkg)
+                && let Some(d) = find(bench_check::FileId(i as u32))
+            {
+                return Some(d);
+            }
+        }
+    }
     for u in &f.parsed.file.uses {
         let takes = match &u.names {
             None => true,

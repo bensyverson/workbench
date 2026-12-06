@@ -1,0 +1,169 @@
+//! The command lines of `wb check`, `wb play` and `wb show`: their flags, their values and the
+//! refusals between them.
+
+use crate::Output;
+use crate::play_args::read_seconds;
+use wb_run::{EngineKind, Seconds};
+
+/// The three verbs over a workbench file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Verb {
+    Check,
+    Play,
+    Show,
+}
+
+impl Verb {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Verb::Check => "check",
+            Verb::Play => "play",
+            Verb::Show => "show",
+        }
+    }
+
+    fn usage(self) -> &'static str {
+        match self {
+            Verb::Check => "usage: wb check <file> [--workbench NAME] [--json]\nSee `wb check --help`.\n",
+            Verb::Show => "usage: wb show <file> [--workbench NAME] [--json]\nSee `wb show --help`.\n",
+            Verb::Play => {
+                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir] [--json]\nSee `wb play --help`.\n"
+            }
+        }
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Args<'a> {
+    pub(crate) file: Option<&'a str>,
+    pub(crate) log: Option<&'a str>,
+    pub(crate) workbench: Option<&'a str>,
+    pub(crate) seed: Option<u32>,
+    pub(crate) until: Option<Seconds>,
+    pub(crate) last: bool,
+    pub(crate) record: Option<&'a str>,
+    pub(crate) replay: Option<&'a str>,
+    pub(crate) engine: Option<EngineKind>,
+    pub(crate) json: bool,
+    pub(crate) help: bool,
+}
+
+fn usage(verb: Verb, why: String) -> Output {
+    Output::usage(format!("{why}\n{}", verb.usage()))
+}
+
+/// Which flags a verb takes (all but these are refused by name).
+fn takes(verb: Verb, flag: &str) -> bool {
+    match flag {
+        "--help" | "-h" | "--json" | "--workbench" => true,
+        "--seed" | "--until" | "--last" | "--record" | "--replay" | "--engine" => verb == Verb::Play,
+        _ => false,
+    }
+}
+
+pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output> {
+    let mut a = Args::default();
+    let mut words: Vec<&str> = Vec::new();
+    let mut it = args.iter().copied().peekable();
+    while let Some(w) = it.next() {
+        // A flag's value is never another flag: `--record --json` is a missing path, not a file
+        // named `--json`.
+        let mut value = |name: &str| match it.peek() {
+            Some(v) if !v.starts_with("--") => Ok(it.next().unwrap_or_default()),
+            _ => Err(usage(verb, format!("`{name}` needs a value."))),
+        };
+        if w.starts_with("--") && w.len() > 2 && !takes(verb, w) {
+            return Err(usage(verb, format!("`{w}` is not a flag of `wb {}`.", verb.name())));
+        }
+        match w {
+            "--help" | "-h" => a.help = true,
+            "--json" => a.json = true,
+            "--last" => a.last = true,
+            "--workbench" => a.workbench = Some(value(w)?),
+            "--record" => a.record = Some(value(w)?),
+            "--replay" => a.replay = Some(value(w)?),
+            "--engine" => {
+                let v = value(w)?;
+                a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
+                    usage(
+                        verb,
+                        format!("`--engine {v}`: expected `tree` (bench-eval) or `ir` (the IR interpreter)."),
+                    )
+                })?);
+            }
+            "--seed" => {
+                let v = value(w)?;
+                a.seed = Some(v.parse().map_err(|_| {
+                    usage(
+                        verb,
+                        format!("`--seed {v}`: expected a whole number from 0 to 4294967295."),
+                    )
+                })?);
+            }
+            "--until" => {
+                let v = value(w)?;
+                a.until = Some(read_seconds(v).ok_or_else(|| {
+                    usage(
+                        verb,
+                        format!("`--until {v}`: expected seconds as `3/2`, `2` or `1.5` (not negative)."),
+                    )
+                })?);
+            }
+            w => words.push(w),
+        }
+    }
+    if a.help {
+        return Ok(a);
+    }
+    match (verb, words.as_slice()) {
+        (_, [file]) => a.file = Some(file),
+        (Verb::Play, [file, log]) => {
+            a.file = Some(file);
+            a.log = Some(log);
+        }
+        (Verb::Play, _) => {
+            return Err(usage(
+                verb,
+                "expected a Bench workbench file and, optionally, a log file.".to_string(),
+            ));
+        }
+        _ => return Err(usage(verb, "expected one Bench workbench file.".to_string())),
+    }
+    if verb == Verb::Play {
+        refuse_combinations(&a)?;
+    }
+    Ok(a)
+}
+
+/// What `play`'s flags cannot say together: a replay is the record's own run, and a log holds its
+/// own workbench and seed (one place says each).
+fn refuse_combinations(a: &Args) -> Result<(), Output> {
+    if a.replay.is_some() {
+        let stray = [
+            (a.log.is_some(), "a log file"),
+            (a.workbench.is_some(), "--workbench"),
+            (a.seed.is_some(), "--seed"),
+            (a.until.is_some(), "--until"),
+            (a.last, "--last"),
+            (a.record.is_some(), "--record"),
+        ];
+        if let Some((_, what)) = stray.iter().find(|(set, _)| *set) {
+            return Err(usage(
+                Verb::Play,
+                format!("`--replay` takes the record's own workbench, seed, log and end, so {what} does not apply."),
+            ));
+        }
+    } else if a.log.is_some() && a.seed.is_some() {
+        return Err(usage(
+            Verb::Play,
+            "the log holds the seed (`\"seed\"`): edit it there, or leave the log out and pass --seed.".to_string(),
+        ));
+    } else if a.log.is_some() && a.workbench.is_some() {
+        return Err(usage(
+            Verb::Play,
+            "the log names the workbench (`\"program\"`): edit it there, or leave the log out and pass --workbench."
+                .to_string(),
+        ));
+    }
+    Ok(())
+}

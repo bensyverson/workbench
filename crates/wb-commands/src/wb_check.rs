@@ -1,0 +1,112 @@
+//! `wb check`: a workbench file's composition check. The file is checked, built (every part), and
+//! each workbench composed by `wb-workbench`; this prints its findings as `wb bench check` does.
+
+use crate::bench::{diagnostics_json, plural};
+use crate::bench_build::problem_json;
+use crate::help;
+use crate::wb_args::{Verb, parse};
+use crate::wb_file::{Pick, compose_file, finding_rows, load};
+use crate::{Exit, Host, Output};
+use wb_base::{Value, canonical};
+use wb_run::Composed;
+
+/// One line saying what a composed workbench holds.
+fn summary(r: &Composed) -> String {
+    format!(
+        "{}, {}, {}, {}",
+        plural(r.parts.len(), "part"),
+        plural(r.wires.len(), "wire"),
+        plural(r.params.len(), "param"),
+        plural(r.edges.len(), "edge"),
+    )
+}
+
+pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
+    let a = match parse(Verb::Check, args) {
+        Ok(a) => a,
+        Err(o) => return o,
+    };
+    if a.help {
+        return Output::ok(help::WB_CHECK_HELP);
+    }
+    let file = a.file.unwrap_or_default();
+    let loaded = match load(Verb::Check, file, a.json, host) {
+        Ok(l) => l,
+        Err(o) => return o,
+    };
+    let composed = match compose_file(Verb::Check, file, &loaded, Pick::NamedOrAll(a.workbench), a.json, host) {
+        Ok(c) => c,
+        Err(o) => return o,
+    };
+    let c = &loaded.checked;
+    let (mut rows, mut errors, mut warnings) = (String::new(), 0, 0);
+    let mut diagnostics: Vec<Value> = Vec::new();
+    let mut lines = String::new();
+    for (i, (name, composition)) in composed.workbenches.iter().enumerate() {
+        // The build's warnings belong to the file: shown once, before the first workbench's rows.
+        let build: &[_] = if i == 0 { &composed.warnings } else { &[] };
+        let (r, e, w) = finding_rows(c, host, &loaded.text, composition, build);
+        rows.push_str(&r);
+        errors += e;
+        warnings += w;
+        if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &composition.diagnostics) {
+            diagnostics.extend(ds.into_iter().map(|mut d| {
+                if let Value::Object(o) = &mut d {
+                    o.insert("workbench".to_string(), Value::string(name.clone()));
+                }
+                d
+            }));
+        }
+        if let Some(r) = &composition.record {
+            lines.push_str(&format!("checked {file}: workbench {name}: {}\n", summary(r)));
+        }
+    }
+    warnings += composed.warnings.len();
+    let ok = errors == 0;
+    let exit = if ok { Exit::Ok } else { Exit::No };
+    if a.json {
+        let problems = composed
+            .warnings
+            .iter()
+            .map(|p| problem_json(c, host, &loaded.text, p))
+            .collect();
+        let names = composed.workbenches.iter().map(|(n, _)| Value::string(n.clone()));
+        let doc = Value::object([
+            ("ok", Value::Bool(ok)),
+            ("workbenches", Value::Array(names.collect())),
+            ("diagnostics", Value::Array(diagnostics)),
+            ("problems", Value::Array(problems)),
+        ]);
+        return Output {
+            stdout: canonical(&doc) + "\n",
+            stderr: String::new(),
+            exit,
+        };
+    }
+    // Each workbench that composed says so, whatever another one did.
+    let mut s = rows;
+    s.push_str(&lines);
+    if ok {
+        if warnings > 0 {
+            s.push_str(&format!("{} in {file}\n", plural(warnings, "warning")));
+        }
+    } else {
+        s.push_str(&format!("{} in {file}", plural(errors, "finding")));
+        if warnings > 0 {
+            s.push_str(&format!(", {}", plural(warnings, "warning")));
+        }
+        s.push('\n');
+    }
+    let stderr = if ok {
+        String::new()
+    } else {
+        format!(
+            "`{file}` does not compose. Fix the findings above (each names its step); `wb check {file}` runs the same check again.\n"
+        )
+    };
+    Output {
+        stdout: s,
+        stderr,
+        exit,
+    }
+}

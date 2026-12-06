@@ -243,6 +243,21 @@ fn function_steps(ck: &Checked, decl: DeclRef) -> (FileId, Vec<(String, Span)>) 
     (decl.file, steps)
 }
 
+/// The Programs of a built file that are workbenches (a value of the kit's `Workbench` builder), in
+/// declaration order. A part is a Program too, and is not one.
+pub fn workbenches(ck: &Checked, program: &Program) -> Vec<String> {
+    program
+        .programs()
+        .into_iter()
+        .filter(|name| {
+            matches!(
+                program.program_value(name),
+                Some(Val::Record(r)) if ck.file(r.decl.file).package && ck.file(r.decl.file).path == "workbench"
+            ) && read(ck, program, name).is_some()
+        })
+        .collect()
+}
+
 /// The workbench `name`, read back from its built value.
 pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> {
     let Val::Record(r) = program.program_value(name)? else {

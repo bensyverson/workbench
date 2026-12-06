@@ -4,6 +4,7 @@
 
 use super::record::InstantHash;
 use super::{Delivery, Overflow, WorkbenchRun, carry};
+use crate::codes::N012;
 use crate::log::{Input, InputKind};
 use crate::run::{Clock, Note};
 use crate::seconds::Seconds;
@@ -150,10 +151,39 @@ impl<'a> WorkbenchRun<'a> {
             }
             if self.wires[w].event {
                 let wire = &self.wires[w];
-                let Some(item) = wire.item else { continue };
-                for (_, record) in fresh.iter().filter(|(p, _)| *p == wire.port) {
-                    let Ok(j) = bench_eval::json::val_to_json(self.ck, item, record) else {
-                        continue;
+                let mine: Vec<&bench_rt::Val> = fresh.iter().filter(|(p, _)| *p == wire.port).map(|(_, r)| r).collect();
+                let Some(item) = wire.item else {
+                    // The check proved the wire's ends, so this is a plan that does not match the run.
+                    if !mine.is_empty() {
+                        self.notes.push(Note {
+                            code: N012,
+                            t,
+                            message: format!(
+                                "`{}`: the producer's output `{}` has no event record type, so {} sent record(s) were not carried",
+                                wire.text,
+                                wire.port,
+                                mine.len()
+                            ),
+                            param: None,
+                        });
+                    }
+                    continue;
+                };
+                for record in mine {
+                    let j = match bench_eval::json::val_to_json(self.ck, item, record) {
+                        Ok(j) => j,
+                        Err(why) => {
+                            self.notes.push(Note {
+                                code: N012,
+                                t,
+                                message: format!(
+                                    "`{}`: a record the producer sent has no JSON form, so it was not carried: {why}",
+                                    wire.text
+                                ),
+                                param: None,
+                            });
+                            continue;
+                        }
                     };
                     let value = carry::carry(&j, &wire.renames, &wire.conversions, &wire.sets);
                     let d = Delivery {
@@ -219,3 +249,6 @@ impl<'a> WorkbenchRun<'a> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

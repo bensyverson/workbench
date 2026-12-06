@@ -14,23 +14,23 @@ use bench_eval::{Budget, Program};
 use wb_base::{Value, canonical, parse};
 use wb_run::{Clock, EngineUse, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, replay};
 
-fn read_json(host: &dyn Host, path: &str, what: &str) -> Result<Value, Output> {
+pub(crate) fn read_json(host: &dyn Host, path: &str, what: &str, cmd: &str) -> Result<Value, Output> {
     let bytes = host.read_bytes(path).map_err(|e| {
         Output::fail(
             Exit::Target,
-            format!("cannot read {what} `{path}`: {e}. Check the path, then run `wb bench play` again.\n"),
+            format!("cannot read {what} `{path}`: {e}. Check the path, then run `{cmd}` again.\n"),
         )
     })?;
     let text = String::from_utf8(bytes).map_err(|_| {
         Output::fail(
             Exit::Target,
-            format!("{what} `{path}` is not text: it should be JSON. See `wb bench play --help`.\n"),
+            format!("{what} `{path}` is not text: it should be JSON. See `{cmd} --help`.\n"),
         )
     })?;
     parse(&text).map_err(|_| {
         Output::fail(
             Exit::Target,
-            format!("{what} `{path}` is not JSON. A log is one JSON object, `\"format\": \"{LOG_FORMAT}\"`; see `wb bench play --help` for its shape.\n"),
+            format!("{what} `{path}` is not JSON. A log is one JSON object, `\"format\": \"{LOG_FORMAT}\"`; see `{cmd} --help` for its shape.\n"),
         )
     })
 }
@@ -67,7 +67,12 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     // The log or record is read before the file is checked: a missing one is the quicker mistake.
     let doc = match a.replay.or(a.log) {
-        Some(path) => match read_json(host, path, if a.replay.is_some() { "record" } else { "log" }) {
+        Some(path) => match read_json(
+            host,
+            path,
+            if a.replay.is_some() { "record" } else { "log" },
+            "wb bench play",
+        ) {
             Ok(v) => Some((path, v)),
             Err(o) => return o,
         },

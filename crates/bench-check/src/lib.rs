@@ -184,6 +184,7 @@ fn assemble(
         .map(|(f, t)| CheckedFile {
             path: f.path,
             package: f.package,
+            pkg: f.pkg,
             parsed: f.parsed,
             decls: t
                 .decls

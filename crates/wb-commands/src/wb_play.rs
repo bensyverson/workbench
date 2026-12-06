@@ -1,0 +1,409 @@
+//! `wb play`: a workbench run from a scripted input log (`wb-run`'s `RunLog`, its inputs addressed
+//! `<part>.<input>` or `<slider>`), printed instant by instant; its record written; a record
+//! replayed. Every decision about the run is `wb-run`'s; this reads the arguments and files, and prints.
+
+use crate::bench::plural;
+use crate::bench_play::read_json;
+use crate::help;
+use crate::play_print::{Snapshot, at, error_json, failure};
+use crate::wb_args::{Args, Verb, parse};
+use crate::wb_file::{Pick, compose_file, load, refused};
+use crate::wb_play_rows::{part_json, part_rows, snapshot};
+use crate::{Exit, Host, Output};
+use bench_check::Checked;
+use wb_base::{Value, canonical};
+use wb_run::{
+    Composed, EngineUse, Input, RunError, RunLog, RunOptions, Seconds, WorkbenchRecord, WorkbenchRun, replay_workbench,
+};
+
+/// Instants one play prints at most: a delayed loop that never settles, or a frame clock run for
+/// hours, ends in exit 3 and a way to a shorter run instead of a flood.
+const MAX_INSTANTS: usize = 100_000;
+
+fn bad_shape(path: &str, what: &str, why: &str) -> Output {
+    Output::fail(
+        Exit::Target,
+        format!("{what} `{path}` is not a run {what}: {why}. See `wb play --help` for the shape.\n"),
+    )
+}
+
+/// What a log's input addresses, for the remedy of a refused one.
+fn inputs_line(composed: &Composed) -> String {
+    let parts: Vec<&str> = composed.parts.iter().map(|p| p.name.as_str()).collect();
+    let sliders: Vec<&str> = composed.params.iter().map(|p| p.name.as_str()).collect();
+    format!(
+        "An input is addressed `<part>.<input>` (the parts: {}); a slider by its name (the sliders: {}).",
+        parts.join(", "),
+        if sliders.is_empty() {
+            "none".to_string()
+        } else {
+            sliders.join(", ")
+        }
+    )
+}
+
+/// The engine each part runs on, as one word (or `a=tree, b=ir` when they differ).
+fn engines(run: &WorkbenchRun) -> (String, Vec<String>) {
+    let uses: Vec<(&String, &EngineUse)> = run
+        .part_names()
+        .iter()
+        .filter_map(|n| run.part(n).map(|p| (n, p.engine())))
+        .collect();
+    let first = uses.first().map(|(_, e)| e.used.as_str()).unwrap_or("tree");
+    let word = if uses.iter().all(|(_, e)| e.used.as_str() == first) {
+        first.to_string()
+    } else {
+        uses.iter()
+            .map(|(n, e)| format!("{n}={}", e.used.as_str()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let notes = uses
+        .iter()
+        .filter_map(|(n, e)| {
+            e.reason.as_ref().map(|why| {
+                format!(
+                    "note: part `{n}` asked for {}, ran on {}: {why}\n",
+                    e.requested.as_str(),
+                    e.used.as_str()
+                )
+            })
+        })
+        .collect();
+    (word, notes)
+}
+
+pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
+    let a = match parse(Verb::Play, args) {
+        Ok(a) => a,
+        Err(o) => return o,
+    };
+    if a.help {
+        return Output::ok(help::WB_PLAY_HELP);
+    }
+    let file = a.file.unwrap_or_default();
+    let loaded = match load(Verb::Play, file, a.json, host) {
+        Ok(l) => l,
+        Err(o) => return o,
+    };
+    // The log or record is read before the workbench is composed: a missing one is the quicker mistake.
+    let doc = match a.replay.or(a.log) {
+        Some(path) => match read_json(host, path, if a.replay.is_some() { "record" } else { "log" }, "wb play") {
+            Ok(v) => Some((path, v)),
+            Err(o) => return o,
+        },
+        None => None,
+    };
+    // What the data names: a record its workbench and seed, a log its workbench, seed and inputs.
+    let mut record: Option<WorkbenchRecord> = None;
+    let mut log: Option<RunLog> = None;
+    if let Some((path, v)) = &doc {
+        if a.replay.is_some() {
+            match WorkbenchRecord::from_json(v) {
+                Ok(r) => record = Some(r),
+                Err(why) => return bad_shape(path, "record", &why),
+            }
+        } else {
+            match RunLog::from_json(v) {
+                Ok(l) => log = Some(l),
+                Err(why) => return bad_shape(path, "log", &why),
+            }
+        }
+    }
+    let pick = match (&record, &log) {
+        (Some(r), _) => Pick::Exactly(&r.workbench),
+        (_, Some(l)) => Pick::Exactly(&l.program),
+        _ => Pick::One(a.workbench),
+    };
+    let composed = match compose_file(Verb::Play, file, &loaded, pick, a.json, host) {
+        Ok(c) => c,
+        Err(o) => return o,
+    };
+    let (name, composition) = composed.workbenches.first().expect("one workbench picked");
+    let Some(rec) = &composition.record else {
+        return refused(Verb::Play, file, name, &loaded, &composed, host);
+    };
+    let c = &loaded.checked;
+    if let Some(record) = &record {
+        return replay_record(c, file, rec, record, a.engine.unwrap_or_default(), a.json);
+    }
+    let log = log.unwrap_or_else(|| RunLog {
+        program: name.clone(),
+        seed: a.seed.unwrap_or(0),
+        inputs: Vec::new(),
+    });
+    play(c, file, rec, &log, &a, host)
+}
+
+fn replay_record(
+    c: &Checked,
+    file: &str,
+    rec: &Composed,
+    record: &WorkbenchRecord,
+    engine: wb_run::EngineKind,
+    json: bool,
+) -> Output {
+    let options = RunOptions {
+        engine,
+        ..RunOptions::default()
+    };
+    let name = &record.workbench;
+    match replay_workbench(c, rec, record, options) {
+        Err(e) => failure(
+            json,
+            &e,
+            &format!(
+                "The record's log has an input this source refuses, so it cannot be replayed; play the log again with `wb play {file} <log.json>` to see which."
+            ),
+            None,
+            Exit::No,
+        ),
+        Ok(r) => {
+            let instants = r.run.hashes().len();
+            match r.diverged {
+                None if json => Output::ok(
+                    canonical(&Value::object([
+                        ("ok", Value::Bool(true)),
+                        ("workbench", Value::string(name.clone())),
+                        ("instants", Value::Number(instants as f64)),
+                        ("diverged", Value::Null),
+                    ])) + "\n",
+                ),
+                None => Output::ok(format!(
+                    "replayed {file}: workbench `{name}`, {}, same part hashes (each part's init and each instant)\n",
+                    plural(instants, "instant")
+                )),
+                Some(e) if json => failure(true, &e, "", None, Exit::No),
+                Some(e) => Output::fail(
+                    Exit::No,
+                    format!(
+                        "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n",
+                        e.code,
+                        at(&e),
+                        e.message
+                    ),
+                ),
+            }
+        }
+    }
+}
+
+/// One instant that stepped: its stamp and what each stepped part left.
+type Instant = (Seconds, Vec<(String, Snapshot)>);
+
+fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &dyn Host) -> Output {
+    let options = RunOptions {
+        seed: log.seed,
+        engine: a.engine.unwrap_or_default(),
+        ..RunOptions::default()
+    };
+    let mut run = match WorkbenchRun::start(c, rec, options) {
+        Ok(r) => r,
+        Err(e) => {
+            let remedy = format!("`wb check {file}` shows the composition; a part must start on its own.");
+            return failure(a.json, &e, &remedy, None, Exit::No);
+        }
+    };
+    for (i, input) in log.inputs.iter().enumerate() {
+        if let Err(e) = run.input(input.clone()) {
+            return refused_input(a.json, i, input, e, rec);
+        }
+    }
+    let until = a
+        .until
+        .or_else(|| log.inputs.iter().map(|i| i.t).max())
+        .unwrap_or(Seconds::ZERO);
+    // With no part on a clock, every instant comes from the log or a wire; run until none is due.
+    let open_ended = a.until.is_none() && rec.parts.iter().all(|p| p.clock == "demand");
+    let names: Vec<String> = run.part_names().to_vec();
+    let (engine, engine_notes) = engines(&run);
+    let mut init: Vec<(String, Snapshot)> = Vec::new();
+    for (part, hash) in run.init_hashes() {
+        match snapshot(&mut run, c, &part, &hash, 0) {
+            Ok(s) => init.push((part, s)),
+            Err(e) => return failure(a.json, &e, &format!("Fix part `{part}`'s `text` hook."), None, Exit::No),
+        }
+    }
+    let mut instants: Vec<Instant> = Vec::new();
+    let mut capped = false;
+    while let Some(t) = run.next_instant().filter(|t| open_ended || *t <= until) {
+        if instants.len() >= MAX_INSTANTS {
+            capped = true;
+            break;
+        }
+        let from: Vec<usize> = names
+            .iter()
+            .map(|n| run.part(n).map_or(0, |p| p.emitted().len()))
+            .collect();
+        let before = run.hashes().len();
+        run.step();
+        if run.hashes().len() == before {
+            continue;
+        }
+        let stepped = run.hashes().last().map(|h| h.parts.clone()).unwrap_or_default();
+        let mut snaps = Vec::new();
+        for (part, hash) in &stepped {
+            let i = names.iter().position(|n| n == part).unwrap_or(0);
+            // A stopped part has no `text` to read; its hash is still its state's.
+            let s = snapshot(&mut run, c, part, hash, from[i]).unwrap_or_else(|_| Snapshot {
+                hash: wb_run::hex(hash),
+                text: String::new(),
+                outputs: Vec::new(),
+                emitted: Vec::new(),
+            });
+            snaps.push((part.clone(), s));
+        }
+        instants.push((t, snaps));
+    }
+    if !capped {
+        run.run_until(until.max(run.t()));
+    }
+    let recorded = match a.record {
+        Some(path) => match host.write_file(path, run.record().to_text().as_bytes()) {
+            Ok(()) => Some(path),
+            Err(e) => {
+                return Output::fail(
+                    Exit::Target,
+                    format!("cannot write the record `{path}`: {e}. Choose a writable path and run again.\n"),
+                );
+            }
+        },
+        None => None,
+    };
+    let stopped = run.stopped();
+    let exit = if capped {
+        Exit::Conflict
+    } else if stopped.is_empty() {
+        Exit::Ok
+    } else {
+        Exit::No
+    };
+    let shown = if a.last { instants.len().saturating_sub(1) } else { 0 };
+    let clock = if rec.clock == "none" { "none" } else { "display" };
+    if a.json {
+        let snaps = |v: &[(String, Snapshot)]| Value::Array(v.iter().map(|(n, s)| part_json(n, s)).collect());
+        let doc = Value::object([
+            ("ok", Value::Bool(stopped.is_empty() && !capped)),
+            ("workbench", Value::string(log.program.clone())),
+            ("seed", Value::Number(f64::from(log.seed))),
+            ("clock", Value::string(clock)),
+            ("engine", Value::string(engine.clone())),
+            ("init", snaps(&init)),
+            (
+                "instants",
+                Value::Array(
+                    instants[shown..]
+                        .iter()
+                        .map(|(t, s)| Value::object([("T", Value::string(t.text())), ("parts", snaps(s))]))
+                        .collect(),
+                ),
+            ),
+            ("instantCount", Value::Number(run.hashes().len() as f64)),
+            ("T", Value::string(run.t().text())),
+            (
+                "notes",
+                Value::Array(
+                    run.notes()
+                        .iter()
+                        .map(|n| {
+                            Value::object([
+                                ("code", Value::string(n.code)),
+                                ("T", Value::string(n.t.text())),
+                                ("message", Value::string(n.message.clone())),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            (
+                "stopped",
+                Value::Array(
+                    stopped
+                        .iter()
+                        .map(|(p, e)| error_json(e, Some(("part", Value::string(p.clone())))))
+                        .collect(),
+                ),
+            ),
+            ("capped", Value::Bool(capped)),
+            ("recorded", recorded.map_or(Value::Null, Value::string)),
+        ]);
+        return Output {
+            stdout: canonical(&doc) + "\n",
+            stderr: String::new(),
+            exit,
+        };
+    }
+    let mut s = format!(
+        "play {file}: workbench `{}`, clock {clock}, seed {}, engine {engine}\n",
+        log.program, log.seed
+    );
+    for n in engine_notes {
+        s.push_str(&n);
+    }
+    s.push_str("init\n");
+    for (n, snap) in &init {
+        s.push_str(&part_rows(n, snap));
+    }
+    if shown > 0 {
+        s.push_str(&format!("... {shown} earlier instants not shown (--last)\n"));
+    }
+    for (t, snaps) in &instants[shown..] {
+        s.push_str(&format!("@ {}\n", t.text()));
+        for (n, snap) in snaps {
+            s.push_str(&part_rows(n, snap));
+        }
+    }
+    for n in run.notes() {
+        s.push_str(&format!("note {} at {}: {}\n", n.code, n.t.text(), n.message));
+    }
+    if !capped && stopped.is_empty() {
+        s.push_str(&format!(
+            "ran to {}: {}\n",
+            run.t().text(),
+            plural(run.hashes().len(), "instant")
+        ));
+    }
+    if let Some(p) = recorded {
+        s.push_str(&format!("wrote {p}\n"));
+    }
+    let mut stderr = String::new();
+    for (part, e) in &stopped {
+        stderr.push_str(&format!(
+            "part `{part}` stopped: {}{}: {}. It stepped no more; the other parts went on. Fix its hook, and read the rows above for the state before it.\n",
+            e.code,
+            at(e),
+            e.message
+        ));
+    }
+    if capped {
+        stderr.push_str(&format!(
+            "stopped after {} at {}: the run had more instants due. Pass --until <T> to end it, or look for a delayed loop whose values never settle.\n",
+            plural(MAX_INSTANTS, "instant"),
+            run.t().text()
+        ));
+    }
+    Output {
+        stdout: s,
+        stderr,
+        exit,
+    }
+}
+
+/// A log input the workbench run refuses: which one, and what the workbench takes.
+fn refused_input(json: bool, i: usize, input: &Input, e: RunError, rec: &Composed) -> Output {
+    let what = format!(
+        "input {i} (`{} {}` at {})",
+        input.kind.as_str(),
+        input.name,
+        input.t.text()
+    );
+    let e = RunError {
+        message: format!("{what}: {}", e.message),
+        ..e
+    };
+    let remedy = match e.code {
+        "N011" | "N012" | "N008" | "N009" => format!("Fix the log entry. {}", inputs_line(rec)),
+        _ => "Fix the log entry: stamps must come after the last instant run.".to_string(),
+    };
+    failure(json, &e, &remedy, Some(("input", Value::Number(i as f64))), Exit::No)
+}

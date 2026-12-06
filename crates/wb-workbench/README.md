@@ -14,6 +14,7 @@ if let Some(record) = &c.record { println!("{}", record.to_text()); }
 
 | Item | Does |
 |---|---|
+| `workbenches(&Checked, &Program) -> Vec<String>` | the Programs of a built file that are workbenches (a value of the kit's `Workbench` builder), in declaration order; a part is a Program and is not listed (`tests/workbenches.rs`). `wb check`, `wb play` and `wb show` use it to name the workbench |
 | `compose(&Checked, &mut Program, name) -> Composition` | judges the workbench `name`. **A part's own problems stop the checks**: a part whose clock cannot be read (S128) ends it there, with no record, since the wires are judged once every part builds |
 | `Composition { record, diagnostics }` | `record` is `Some` only when no finding is an error (warnings keep it); `diagnostics` are bench-check's `FileDiagnostic`, in the order the checks ran: wires, loops, wire options and queues, required inputs, param wires, clock, page, edges, conversions |
 | `Composed`, `PartRec`, `PortRec`, `WireRec`, `SetRec`, `ConvRec`, `QueueRec`, `ParamWireRec`, `ParamRec`, `EdgeRec`, `Cell` | the record (wb-run's `composed` module): parts (package, clock, ports with their Bench types and maxes, the frames and units the part names), the step `order` within an instant, each wire planned (both types printed, renames, sets with their text and JSON value, each conversion along the frame path, the queue bound), param wires, sliders and who reads them, edges, the clock source, the page tree. A set prints as `{"field", "text", "value"}` |
@@ -53,6 +54,8 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A part's `clock` is called with `Program::hook_of`** (a small addition to bench-eval): `Program::hook` finds the first language that has the hook, and a workbench holds several languages. `site_span` and `program_decl` are the other two.
 - **The port reading is wb-run's** (`wb_run::language_at`, by the part's `let`; issue `fS5gMK`): `src/parts.rs` adds only the clock call and the params a part holds. `tests/ports.rs` shows the record's port listing and a part's own run agree on every fixture.
 - **A part's frames in the record** are the checker's own list (`Checked::part_frames`, bench-check; issue `EoygN9`), not a second rule: the frames the part's package declares, then each `use`'s, by name or, for a `use` with no braces, every unit it exports (`TnmUmg`). `tests/frames.rs` holds the record's list to it.
+- **A frame resolves package-wide, as the list does** (issue `0B2a4n`): `frame_decl` looks in the language's own file, then the other files of its package (`CheckedFile::pkg`), then its `use`s, so a frame the record lists in a two-file package is one `.edge` can name (`tests/package_frames.rs`; before, such an edge was skipped with no finding). A part's `package` in the record is the package's name (`CheckedFile::pkg`), not its language's file's path (a manifest package's file is `<module>.bench`).
+- **A `.set` constant with no JSON form is S211** (issue `o6iY94`), not a `null` the run would carry; it needs a value nested past JSON's depth, which the type's own depth check refuses first, so no file shows it.
 - **The tag walk** (`src/leaves.rs`) goes through a port's type and its syntax together (the checker keeps a tag beside the type's node), through records, unions, lists and aliases found by name in the same file or any other.
 
 ## kit/workbench's cases
@@ -74,7 +77,7 @@ The JS suite (`kit/workbench/test/`) is the reference for meaning. Where a case'
 | S124 to S127, `families` (`to` families, `.wireEach`, `.leave`) | parked (backlog) |
 | `auto-wire` (a page Control wired automatically) | stage 3 |
 | `replan`, `composed.test.js`'s re-plan after a rebuild | the composed run's (wb-run); this crate plans once |
-| `second-diagnostic`, `tool`, `review` (the printed form of a diagnostic, the tool's rows) | `wb check`'s (leaf `cTZfFJ`) |
+| `second-diagnostic`, `tool`, `review` (the printed form of a diagnostic, the tool's rows) | `wb check`'s (leaf `cTZfFJ`, built: `wb-commands`) |
 | `coin-bursts` composes with a fit edge's offset | not carried: no `fit` word (stage 3); the camera and survey goldens plan an edge's offset and scale |
 
 The two goldens (`tests/golden/camera.json`, `survey.json`) are the composed records of bench-check's camera and survey fixtures, reviewed by hand against the files (criterion Ro1): the camera plans `focus` as a point x0.001 +0 (lens mm ahead to scene meters deep) and the delayed `to` as x1000 back, with `focal` and `sensor` no conversion (the shared `mm`); the survey plans no conversion, since no field its packages carry is tagged, and records its two edges and a queue of 4 into a consumer that takes 4. Rewrite with `WB_WRITE_GOLDEN=1 cargo test -p wb-workbench --test composed`, and read the diff.

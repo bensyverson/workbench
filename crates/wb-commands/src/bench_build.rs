@@ -23,7 +23,7 @@ fn line_col(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span)
         .map(|p| (p.line, p.column + 1))
 }
 
-fn problem_rows(c: &Checked, host: &dyn Host, entry: &str, problems: &[Problem]) -> String {
+pub(crate) fn problem_rows(c: &Checked, host: &dyn Host, entry: &str, problems: &[Problem]) -> String {
     let mut s = String::new();
     for p in problems {
         let at = place(c, host, entry, p.file, p.span);
@@ -35,7 +35,7 @@ fn problem_rows(c: &Checked, host: &dyn Host, entry: &str, problems: &[Problem])
     s
 }
 
-fn problem_json(c: &Checked, host: &dyn Host, entry: &str, p: &Problem) -> Value {
+pub(crate) fn problem_json(c: &Checked, host: &dyn Host, entry: &str, p: &Problem) -> Value {
     let pos = line_col(c, host, entry, p.file, p.span);
     Value::object([
         ("program", Value::string(p.program.clone())),
@@ -147,9 +147,25 @@ pub(crate) fn build_verb(args: &[&str], host: &dyn Host) -> Output {
             s.push('\n');
             Output::ok(s)
         }
-        Err(BuildError::Problems(ps)) => {
-            if p.json {
-                let rows = ps.iter().map(|q| problem_json(&c, host, &text, q)).collect();
+        Err(e) => build_failure(&c, host, &text, file, e, p.json, "wb bench build"),
+    }
+}
+
+/// What a build that did not finish answers, as `wb bench build` prints it: the problems' rows, a
+/// trap, or a data file the host cannot serve. `again` is the command that shows it again.
+pub(crate) fn build_failure(
+    c: &Checked,
+    host: &dyn Host,
+    text: &str,
+    file: &str,
+    e: BuildError,
+    json: bool,
+    again: &str,
+) -> Output {
+    match e {
+        BuildError::Problems(ps) => {
+            if json {
+                let rows = ps.iter().map(|q| problem_json(c, host, text, q)).collect();
                 let stdout = json_doc(false, &named_by_problems(&ps), rows, None);
                 return Output {
                     stdout,
@@ -158,25 +174,25 @@ pub(crate) fn build_verb(args: &[&str], host: &dyn Host) -> Output {
                 };
             }
             Output {
-                stdout: format!("{}{}\n", problem_rows(&c, host, &text, &ps), count_line(&ps, file)),
+                stdout: format!("{}{}\n", problem_rows(c, host, text, &ps), count_line(&ps, file)),
                 stderr: String::new(),
                 exit: Exit::No,
             }
         }
-        Err(BuildError::Run(RunError::Trap(t))) => {
-            let mut o = trap_output(&c, host, &text, &t);
-            if p.json {
-                o.stdout = json_doc(false, &[], Vec::new(), Some(("trap", trap_json(&c, host, &text, &t))));
+        BuildError::Run(RunError::Trap(t)) => {
+            let mut o = trap_output(c, host, text, &t);
+            if json {
+                o.stdout = json_doc(false, &[], Vec::new(), Some(("trap", trap_json(c, host, text, &t))));
                 o.stderr = String::new();
             }
             o
         }
-        Err(BuildError::Run(RunError::Internal(i))) => internal_output(&c, host, &text, i.file, i.span),
-        Err(BuildError::Run(RunError::DataFile { name, path, message })) => {
+        BuildError::Run(RunError::Internal(i)) => internal_output(c, host, text, i.file, i.span),
+        BuildError::Run(RunError::DataFile { name, path, message }) => {
             let human = format!(
-                "cannot build `{file}`: the data file for `{name}` ({path}) cannot be used: {message}. Fix the file or the declaration, then run `wb bench build {file}` again.\n"
+                "cannot build `{file}`: the data file for `{name}` ({path}) cannot be used: {message}. Fix the file or the declaration, then run `{again} {file}` again.\n"
             );
-            if p.json {
+            if json {
                 let err = Value::object([
                     ("kind", Value::string("data-file")),
                     ("name", Value::string(name)),
@@ -191,6 +207,6 @@ pub(crate) fn build_verb(args: &[&str], host: &dyn Host) -> Output {
             }
             Output::fail(Exit::No, human)
         }
-        Err(BuildError::Run(e)) => Output::fail(Exit::Env, format!("cannot build `{file}`: {e:?}\n")),
+        BuildError::Run(e) => Output::fail(Exit::Env, format!("cannot build `{file}`: {e:?}\n")),
     }
 }

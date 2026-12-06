@@ -119,8 +119,19 @@ pub(crate) fn plural(n: usize, word: &str) -> String {
 
 /// One row per finding, errors and warnings alike.
 fn finding_rows(c: &Checked, host: &dyn Host, entry: &str) -> String {
+    diagnostic_rows(c, host, entry, &c.diagnostics)
+}
+
+/// One row per diagnostic of `diagnostics`, which name files of `c`: the checker's own, or a
+/// composition's.
+pub(crate) fn diagnostic_rows(
+    c: &Checked,
+    host: &dyn Host,
+    entry: &str,
+    diagnostics: &[bench_check::FileDiagnostic],
+) -> String {
     let mut s = String::new();
-    for d in &c.diagnostics {
+    for d in diagnostics {
         let at = place(c, host, entry, d.file, d.diagnostic.range);
         s.push_str(&format!("{at} {} {}\n", d.diagnostic.code, d.diagnostic.message));
         if !d.diagnostic.tip.is_empty() {
@@ -145,22 +156,32 @@ pub(crate) fn findings_text(c: &Checked, host: &dyn Host, entry: &str, file: &st
 }
 
 pub(crate) fn findings_json(c: &Checked, host: &dyn Host, entry: &str, ok: bool) -> String {
-    let rows: Vec<Value> = c
-        .diagnostics
-        .iter()
-        .map(|d| {
-            let map = OffsetMap::new(&text_of(c, host, entry, d.file).unwrap_or_default());
-            let mut v = d.diagnostic.to_json_with_applicability(&map).unwrap_or(Value::Null);
-            if let Value::Object(o) = &mut v {
-                o.insert("file".to_string(), Value::string(c.file(d.file).path.clone()));
-            }
-            v
-        })
-        .collect();
     canonical(&Value::object([
         ("ok", Value::Bool(ok)),
-        ("diagnostics", Value::Array(rows)),
+        ("diagnostics", diagnostics_json(c, host, entry, &c.diagnostics)),
     ])) + "\n"
+}
+
+/// `wb-base`'s diagnostic shape for each of `diagnostics`, with its `file`.
+pub(crate) fn diagnostics_json(
+    c: &Checked,
+    host: &dyn Host,
+    entry: &str,
+    diagnostics: &[bench_check::FileDiagnostic],
+) -> Value {
+    Value::Array(
+        diagnostics
+            .iter()
+            .map(|d| {
+                let map = OffsetMap::new(&text_of(c, host, entry, d.file).unwrap_or_default());
+                let mut v = d.diagnostic.to_json_with_applicability(&map).unwrap_or(Value::Null);
+                if let Value::Object(o) = &mut v {
+                    o.insert("file".to_string(), Value::string(c.file(d.file).path.clone()));
+                }
+                v
+            })
+            .collect(),
+    )
 }
 
 pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {

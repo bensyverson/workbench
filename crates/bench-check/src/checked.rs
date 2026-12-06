@@ -506,6 +506,9 @@ pub struct CheckedFile {
     pub path: String,
     /// Loaded as a package: the user cannot edit it, so no warning is reported for it.
     pub package: bool,
+    /// The package the file belongs to (its own name for a package's first file, the package of the
+    /// importer for its other files); `None` for the entry program's files.
+    pub pkg: Option<String>,
     pub parsed: Parsed,
     /// Parallel to `parsed.file.decls`.
     pub decls: Vec<DeclInfo>,

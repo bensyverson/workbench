@@ -4,13 +4,98 @@ pub(crate) const PRIMER: &str = "\
 wb: the workbench command line.
 
 Commands
+  wb check      does a workbench file's composition fit? (read)
+  wb play       run a workbench's parts on one time from a scripted log (read; --record writes)
+  wb show       a composed workbench: parts, ports, wires and how each converts, params, edges (read)
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
   wb package    work with packages: fill a manifest's file hashes
 
 Start here
   wb bench check <file.bench>      does it check?
+  wb check <workbench.bench>       does the workbench compose?
 ";
+
+pub(crate) const WB_CHECK_HELP: &str = "\
+wb check <file> [--workbench NAME] [--json]
+
+Checks a workbench file: the file and every file it `use`s, then builds every part, then composes
+each workbench (or the one named) and judges its wires, loops, queues, params, clock, edges and
+frame conversions. Read verb: it changes nothing. A part's own problem stops its workbench's checks.
+Prints one row per finding (`file:line:col CODE message`, then `  tip: ...`), then `N findings in <file>`;
+or, when every workbench composes, one `checked <file>: workbench <name>: P parts, W wires, ...` row each.
+Warnings print beside the rows and do not change the exit code.
+Exit 0 when each composes, 1 when a finding is an error, the file does not check or build, or it holds
+no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file cannot be read.
+--workbench NAME  check only that workbench (default: every workbench of the file)
+--json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\"}; a diagnostic has wb-base's shape, a `file`
+                  and its `workbench`; `problems` are the build's warnings
+
+example
+  wb check camera.bench
+";
+
+pub(crate) const WB_SHOW_HELP: &str = "\
+wb show <file> [--workbench NAME] [--json]
+
+Shows a workbench as the composition plans it. Read verb: it changes nothing. Checks and composes
+first; a workbench that does not compose prints its findings (as `wb check`) and exits 1.
+Rows: `workbench <name>  clock <none|display>`; `part <name>  <package>  clock <demand|frame|tick ..>`
+with its `in`/`out` ports (the address a log or a wire writes, the port's kind, its Bench type, `max`
+or `last`, `names`, `required`) and its `frames`; `wire <from> -> <to>  <kind>` with `delay` and
+`overflow` and, indented, its `types`, `rename`, `set`, `convert` and `queue`; `paramwire`;
+`param <name>  <kind>  read by <parts>`; `edge <from> -> <to>  scale  offset`; `order` (the order
+parts step in within an instant); a count line.
+--workbench NAME  which workbench, when the file holds several
+--json            the composed record, as `wb-workbench` keeps it (`\"format\": \"wb-composed\"`)
+Exit 0 shown, 1 does not compose (or no workbench), 2 usage, 4 file unreadable.
+
+example
+  wb show survey.bench --json
+";
+
+pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]
+wb play <file> --replay <record.json> [--engine tree|ir] [--json]
+
+Runs a workbench's parts on one time (`wb-run`'s composed run) and prints what each part does. A read
+verb, unless you pass --record. Checks and composes the file first (as `wb check`); one that does not
+compose prints its findings and exits 1. Prints:
+  init                                   each part's `init` hash, `text`, outputs
+    <part>  hash <sha256>
+      text / out <name> = <json> / emit <port> <json>
+  @ <T>                                  one block per instant at which a part stepped, each part that
+    <part>  hash <sha256>                stepped with its `text`, outputs and the event records it sent
+  note <code> at <T>: ...                a delivery a part refused, noted with its wire (the run goes on)
+  ran to <T>: N instants
+Every part steps once at 0, in wire order (a producer before its consumer). With `.clock(.none)` only
+demand parts run; `.display` runs headless on the nominal grid. Time is exact seconds.
+
+<log.json> is the log format a run keeps its inputs in, its "program" the workbench's name:
+  {"format": "wb-run-log", "program": "<workbench>", "seed": 0, "inputs": [
+    {"T": "1/2", "kind": "event", "name": "<part>.<event input, or a union port's case>", "value": {<the record's fields>}},
+    {"T": "1/1", "kind": "value", "name": "<part>.<value input>", "value": <json>},
+    {"T": "2/1", "kind": "param", "name": "<slider>", "value": <number>} ]}
+An input a wire feeds is refused (exit 1, N011, naming the wire), as is a slider a param wire feeds; a
+port per declared name is addressed `<part>.<port>.<name>`. With no log, a file of one workbench plays
+it; with several, pass --workbench <name> (and --seed N, default 0). The log holds both when there is one.
+
+--until T       run every instant up to T seconds: `3/2`, `2` or `1.5`. Default: when no part is on a clock,
+                until no instant is due; else the last input's stamp (0 with no inputs)
+--last          print init and only the last instant
+--record FILE   also write the run's record (log, init hashes, each instant's part hashes) to FILE
+--replay FILE   run the record's log again on this source and compare every hash: exit 0 when the same,
+                exit 1 (N005, with the instant) when not. Takes no other run flags.
+--engine E      what runs each part's hooks: `tree` (bench-eval, the default) or `ir`; the hashes are the same
+--json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
+                text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}; with --replay
+                {ok, workbench, instants, diverged}
+Exit 0 ran (or replayed the same); 1 a part trapped (its rows up to it print, the others go on), the file does
+not compose, an input is refused, or a replay differs; 2 usage; 3 more than 100000 instants were due; 4 the
+file, log or record cannot be read or is not a run log or record.
+
+example
+  wb play camera.bench log.json --record run.json && wb play camera.bench --replay run.json
+"#;
 
 pub(crate) const PACKAGE_PRIMER: &str = "\
 wb package: work with a package folder (`packages/<name>/`, the folder `use \"<name>\"` finds).

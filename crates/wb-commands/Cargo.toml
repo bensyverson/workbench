@@ -17,6 +17,7 @@ wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }
 wb-package = { path = "../wb-package" }
 wb-run = { path = "../wb-run" }
+wb-workbench = { path = "../wb-workbench" }
 
 [lints]
 workspace = true

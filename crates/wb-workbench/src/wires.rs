@@ -232,11 +232,24 @@ pub fn check(cx: &mut Cx) -> Vec<Planned> {
                             );
                         }
                         // The constant's JSON form in its field's type: what the run gives the field.
-                        let value = fb
-                            .iter()
-                            .find(|f| f.name == field)
-                            .and_then(|f| bench_eval::json::val_to_json(cx.ck, f.ty, &s.value).ok())
-                            .unwrap_or(wb_base::Value::Null);
+                        // A field the input does not take was refused above; one whose constant has no
+                        // JSON form (only past JSON's depth) is refused here, so no record carries null.
+                        let value = match fb.iter().find(|f| f.name == field) {
+                            Some(f) => match bench_eval::json::val_to_json(cx.ck, f.ty, &s.value) {
+                                Ok(v) => v,
+                                Err(why) => {
+                                    problems = true;
+                                    cx.error(
+                                        s.site,
+                                        "S211",
+                                        format!("`{text}`: the constant for `{field}` has no JSON form, so a seam cannot carry it: {why}"),
+                                        "set a smaller value",
+                                    );
+                                    wb_base::Value::Null
+                                }
+                            },
+                            None => wb_base::Value::Null,
+                        };
                         sets.push(SetRec {
                             field,
                             text: s.value.show(),
