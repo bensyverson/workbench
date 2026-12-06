@@ -1,18 +1,19 @@
 [package]
 name = "bench-wasm"
-description = "Encodes a verified bench-lir Program as wasm module bytes, by hand: no crates, no engine."
+description = "Encodes a verified bench-lir Program as wasm module bytes, by hand, and runs it through the core's table: no crates."
 edition.workspace = true
 license.workspace = true
 version.workspace = true
 
 [dependencies]
+bench-check = { path = "../bench-check" }
+bench-ir = { path = "../bench-ir" }
 bench-lir = { path = "../bench-lir" }
 bench-rt = { path = "../bench-rt" }
+wb-base = { path = "../wb-base" }
 
 [dev-dependencies]
-bench-check = { path = "../bench-check" }
 bench-eval = { path = "../bench-eval" }
-bench-ir = { path = "../bench-ir" }
 bench-syntax = { path = "../bench-syntax" }
 
 [lints]

@@ -5,7 +5,6 @@
 use super::{Lowerer, NotCompiled, R};
 use crate::layout::{Shape, align_up};
 use crate::lir::{HeapId, Mem};
-use crate::region::DATA_BASE;
 use bench_ir::{SrcSpan, Ty, TypeId, Value};
 
 impl Lowerer<'_> {
@@ -45,7 +44,7 @@ impl Lowerer<'_> {
                 self.put(at + 4, Mem::I32, s.len() as u64);
                 self.put(at + 8, Mem::I32, s.chars().count() as u64);
                 self.out.data[at as usize + 12..at as usize + 12 + s.len()].copy_from_slice(s.as_bytes());
-                let addr = DATA_BASE + at;
+                let addr = self.data_base + at;
                 self.strings.insert(s.clone(), addr);
                 Some(addr)
             }
@@ -59,7 +58,7 @@ impl Lowerer<'_> {
                 for (i, x) in xs.iter().enumerate() {
                     self.put_value(*elem, &l.shape, x, at + items_at + i as u32 * l.size)?;
                 }
-                Some(DATA_BASE + at)
+                Some(self.data_base + at)
             }
             _ => None,
         }

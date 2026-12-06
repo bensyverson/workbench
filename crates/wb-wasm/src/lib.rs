@@ -1,6 +1,9 @@
 #![doc = include_str!("../README.md")]
 #![allow(unsafe_code, reason = "raw wasm exports: the page hands over memory by pointer")]
 
+#[cfg(target_arch = "wasm32")]
+pub mod compiled;
+
 use std::cell::RefCell;
 use wb_core::Session;
 

@@ -68,7 +68,15 @@ pub(crate) type R<T> = Result<T, NotCompiled>;
 
 /// Lowers the entries (source names of `p.entries`) and everything they reach.
 pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled> {
+    lower_at(p, entries, crate::region::DATA_BASE)
+}
+
+/// [`lower`] with the constants image addressed from `data_base`: the address the backend will
+/// place `Program::data` at. The interpreter's memory fixes it at `region::DATA_BASE`; a backend
+/// over another memory (the core's, where the image is in a chunk) names its own.
+pub fn lower_at(p: &Program, entries: &[&str], data_base: u32) -> Result<lir::Program, NotCompiled> {
     let mut lw = Lowerer::new(p);
+    lw.data_base = data_base;
     for name in entries {
         lw.entry(name)?;
     }
@@ -79,6 +87,8 @@ pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled>
 pub(crate) struct Lowerer<'p> {
     pub ir: &'p Program,
     pub out: lir::Program,
+    /// Where the backend places `out.data`.
+    pub data_base: u32,
     layouts: HashMap<TypeId, Rc<Layout>>,
     sites: HashMap<(Vec<&'static str>, SrcSpan, String), SiteId>,
     imports: HashMap<String, ImportId>,
@@ -104,6 +114,7 @@ impl<'p> Lowerer<'p> {
         Lowerer {
             ir,
             out: lir::Program::default(),
+            data_base: crate::region::DATA_BASE,
             layouts: HashMap::new(),
             sites: HashMap::new(),
             imports: HashMap::new(),

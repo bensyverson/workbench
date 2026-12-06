@@ -19,6 +19,7 @@ members = [
     "crates/wb-core",
     "crates/wb-cli",
     "crates/wb-wasm",
+    "crates/bench-wasm-check",
 ]
 
 [workspace.package]

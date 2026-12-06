@@ -1,0 +1,63 @@
+// Shared by the check cdylib's node tests: loads the wasm (failing, not skipping, when it is
+// missing or older than the Rust sources), gives it the web layer's generic imports and relays
+// requests. JavaScript only instantiates and relays; the comparing is Rust's.
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { coreImports } from "../../../web/compiled.js";
+
+export const root = fileURLToPath(new URL("../../../", import.meta.url));
+const WASM = `${root}target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm`;
+const BUILD = "cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev";
+
+function newestSource() {
+  let newest = 0;
+  const walk = (dir) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = `${dir}/${e.name}`;
+      if (e.isDirectory()) {
+        if (e.name === "tests" || e.name === "target" || e.name === "node_modules") continue;
+        walk(p);
+      } else if (e.name.endsWith(".rs") || e.name === "Cargo.toml") newest = Math.max(newest, statSync(p).mtimeMs);
+    }
+  };
+  walk(`${root}crates`);
+  for (const f of ["Cargo.lock", ".cargo/config.toml"]) newest = Math.max(newest, statSync(`${root}${f}`).mtimeMs);
+  return newest;
+}
+
+export function load() {
+  let built;
+  try { built = statSync(WASM).mtimeMs; } catch { assert.fail(`${WASM} is missing: run ${BUILD}`); }
+  assert.ok(built >= newestSource(), `${WASM} is older than the Rust sources: run ${BUILD}`);
+  const counters = { instantiate: 0, release: 0, failNext: false, codes: [] };
+  const box = { x: null };
+  const imports = coreImports(() => box.x);
+  const real = imports.env;
+  imports.env = {
+    instantiate(...a) {
+      counters.instantiate++;
+      if (counters.failNext) return -1;
+      return real.instantiate(...a);
+    },
+    release(first, n) { counters.release++; counters.codes.push(first); return real.release(first, n); },
+  };
+  const inst = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), imports);
+  box.x = inst.exports;
+  return { x: inst.exports, counters };
+}
+
+export function ask(core, req) {
+  const x = core.x;
+  const bytes = new TextEncoder().encode(JSON.stringify(req));
+  const p = x.check_alloc(bytes.length);
+  new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+  const n = x.check_case(p, bytes.length);
+  return new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.check_out(), n).slice());
+}
+export const stats = (core) => {
+  const n = core.x.check_stats();
+  const [hits, misses, evicted, cached] = new TextDecoder().decode(new Uint8Array(core.x.memory.buffer, core.x.check_out(), n).slice()).split(" ").map(Number);
+  return { hits, misses, evicted, cached };
+};
+

@@ -1,5 +1,6 @@
 //! `wb bench check` and `wb bench run`.
 
+use crate::bench_engines as engines;
 use crate::help;
 use crate::{Exit, Host, Output};
 use bench_check::{Checked, FileId};
@@ -26,6 +27,10 @@ enum Engine {
     Tree,
     /// The IR interpreter (lowering, then bench-ir's heap-frame interpreter).
     Ir,
+    /// The LIR interpreter over the lowered memory form (any host).
+    Lir,
+    /// Compiled code through the host's instantiator (the page's wasm only).
+    Wasm,
 }
 
 pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>, Output> {
@@ -62,9 +67,11 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
                 p.engine = match it.next() {
                     Some("tree") => Engine::Tree,
                     Some("ir") => Engine::Ir,
+                    Some("lir") => Engine::Lir,
+                    Some("wasm") => Engine::Wasm,
                     other => {
                         return Err(Output::usage(format!(
-                            "`--engine {}`: expected `tree` or `ir`. See `wb bench run --help`.\n",
+                            "`--engine {}`: expected `tree`, `ir`, `lir` or `wasm`. See `wb bench run --help`.\n",
                             other.unwrap_or("")
                         )));
                     }
@@ -328,24 +335,50 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
             Err(e) => return Output::usage(format!("argument `{name}`: {e}.\n")),
         }
     }
+    let mut note = String::new();
     let ran = match p.engine {
         Engine::Tree => program.call(func, vals),
         Engine::Ir => match run_ir(&c, func, vals, budget) {
             Ok(r) => r,
             Err(o) => return o,
         },
+        Engine::Lir => match engines::run_lir(&c, func, vals, budget) {
+            Ok(r) => r,
+            Err(o) => return o,
+        },
+        Engine::Wasm => match engines::run_wasm(&c, func, vals, budget, host) {
+            Ok((r, n)) => {
+                note = n;
+                r
+            }
+            Err(o) => return o,
+        },
     };
+    let mut out = finish(ran, &c, host, &text, func, sig.ret, &sig.fails);
+    out.stderr.push_str(&note);
+    out
+}
+
+/// The answer for a finished call.
+fn finish(
+    ran: Result<Outcome, RunError>,
+    c: &Checked,
+    host: &dyn Host,
+    text: &str,
+    func: &str,
+    ret: bench_check::ty::TyId,
+    fails: &bench_check::Fails,
+) -> Output {
     match ran {
-        Ok(Outcome::Value(v)) => match val_to_json(&c, sig.ret, &v) {
+        Ok(Outcome::Value(v)) => match val_to_json(c, ret, &v) {
             Ok(j) => Output::ok(canonical(&j) + "\n"),
             Err(e) => no_json(&e),
         },
         Ok(Outcome::Failed(v)) => {
-            let ty = sig
-                .fails
+            let ty = fails
                 .payload(bench_check::ty::STRING)
                 .unwrap_or(bench_check::ty::STRING);
-            let j = match val_to_json(&c, ty, &v) {
+            let j = match val_to_json(c, ty, &v) {
                 Ok(j) => j,
                 Err(e) => return no_json(&e),
             };
@@ -356,8 +389,8 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
                 exit: Exit::No,
             }
         }
-        Err(RunError::Trap(t)) => trap_output(&c, host, &text, &t),
-        Err(RunError::Internal(i)) => internal_output(&c, host, &text, i.file, i.span),
+        Err(RunError::Trap(t)) => trap_output(c, host, text, &t),
+        Err(RunError::Internal(i)) => internal_output(c, host, text, i.file, i.span),
         Err(e) => Output::fail(Exit::Env, format!("cannot run `{func}`: {e:?}\n")),
     }
 }

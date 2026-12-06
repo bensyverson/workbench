@@ -4,6 +4,7 @@
 
 mod code;
 mod emit;
+pub mod engine;
 mod module;
 mod opcodes;
 

@@ -9,6 +9,9 @@ version.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+bench-lir = { path = "../bench-lir" }
+bench-math = { path = "../bench-math" }
+bench-wasm = { path = "../bench-wasm" }
 wb-abi = { path = "../wb-abi" }
 wb-core = { path = "../wb-core" }
 

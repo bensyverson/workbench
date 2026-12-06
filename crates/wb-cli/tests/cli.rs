@@ -266,13 +266,52 @@ fn the_default_engine_is_the_tree_walker_and_a_bad_engine_is_a_usage_error() {
     let f = temp("engine_default.bench", "bench 1\nfn main() -> int { return 6 * 7 }\n");
     let o = wb(&["bench", "run", &f, "main", "--engine", "tree"]);
     assert_eq!((code(&o), out(&o).trim()), (0, "42"));
-    let o = wb(&["bench", "run", &f, "main", "--engine", "wasm"]);
+    let o = wb(&["bench", "run", &f, "main", "--engine", "bogus"]);
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("--engine"), "{}", err(&o));
     let o = wb(&["bench", "run", &f, "main", "--engine"]);
     assert_eq!(code(&o), 2);
     let o = wb(&["bench", "check", &f, "--engine", "ir"]);
     assert_eq!(code(&o), 2);
+}
+
+/// `--engine lir` answers as the tree walker does (rows, failures, traps and their places).
+#[test]
+fn run_engine_lir_gives_the_tree_engines_answers() {
+    let f = temp(
+        "engines_lir.bench",
+        "bench 1\nfn half(x: int) -> int fails { if x % 2 != 0 { fail(\"odd\") }\nreturn x / 2 }\nfn bad(z: int) -> int { return 10 / z }\nfn spin() { while true { } }\nrecord P { x: int, tag: String }\nfn mk(n: int) -> P { return P(x: n * 2, tag: \"t{n}\") }\nfn xs() -> [String] { return [\"a\", \"bc\"] }\n",
+    );
+    for (func, args) in [
+        ("half", &["[4]"][..]),
+        ("half", &["[3]"][..]),
+        ("bad", &["[0]"][..]),
+        ("bad", &["[5]"][..]),
+        ("spin", &[][..]),
+        ("xs", &[][..]),
+    ] {
+        let mut tree = vec!["bench", "run", f.as_str(), func];
+        tree.extend_from_slice(args);
+        let mut lir = tree.clone();
+        tree.extend_from_slice(&["--engine", "tree"]);
+        lir.extend_from_slice(&["--engine", "lir"]);
+        let (t, l) = (wb(&tree), wb(&lir));
+        assert_eq!(out(&t), out(&l), "{func} {args:?}");
+        assert_eq!(err(&t), err(&l), "{func} {args:?}");
+        assert_eq!(code(&t), code(&l), "{func} {args:?}");
+    }
+}
+
+/// A native host cannot instantiate wasm: `--engine wasm` says so and names the engine to use.
+#[test]
+fn run_engine_wasm_natively_says_to_use_lir() {
+    let f = temp(
+        "engine_wasm_native.bench",
+        "bench 1\nfn main() -> int { return 6 * 7 }\n",
+    );
+    let o = wb(&["bench", "run", &f, "main", "--engine", "wasm"]);
+    assert_eq!(code(&o), 5, "{}", err(&o));
+    assert!(err(&o).contains("--engine lir"), "{}", err(&o));
 }
 
 #[test]

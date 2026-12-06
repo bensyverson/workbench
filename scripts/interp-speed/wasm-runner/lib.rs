@@ -4,9 +4,13 @@
 //! at `out_ptr()`, or stderr when the result is negative.
 
 use std::cell::RefCell;
+use bench_wasm::engine::Compiler;
 use wb_commands::{Host, run_cli};
+// The core's exports (`alloc`, `rt_chunk`, bench-math's functions) come from wb-wasm; this module
+// supplies the page's `instantiate` and `release` imports (web/compiled.js) for `--engine wasm`.
+use wb_wasm::compiled::WasmBackend;
 
-struct OneFile(String);
+struct OneFile(String, &'static RefCell<Compiler>);
 
 impl wb_commands::Host for OneFile {
     fn read_entry(&self, _path: &str) -> Result<String, String> {
@@ -17,6 +21,9 @@ impl wb_commands::Host for OneFile {
     }
     fn write_file(&self, path: &str, _bytes: &[u8]) -> Result<(), String> {
         Err(format!("{path}: no files here"))
+    }
+    fn compiler(&self) -> Option<&RefCell<Compiler>> {
+        Some(self.1)
     }
 }
 
@@ -30,16 +37,9 @@ impl bench_check::SourceProvider for OneFile {
 }
 
 thread_local! {
+    /// One compiler for the module's life, so its cache serves repeated runs.
+    static COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(WasmBackend::compiler())));
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Memory for the caller to write the request into (never freed: one per call is fine here).
-#[unsafe(no_mangle)]
-pub extern "C" fn alloc(bytes: usize) -> *mut u8 {
-    let mut v = vec![0u8; bytes];
-    let p = v.as_mut_ptr();
-    std::mem::forget(v);
-    p
 }
 
 #[unsafe(no_mangle)]
@@ -57,7 +57,7 @@ pub extern "C" fn run(ptr: *const u8, len: usize) -> i64 {
     let text = String::from_utf8_lossy(bytes).into_owned();
     let mut parts: Vec<String> = text.split('\0').map(str::to_string).collect();
     let file = parts.pop().unwrap_or_default();
-    let host = OneFile(file);
+    let host = OneFile(file, COMPILER.with(|c| *c));
     let out = run_cli(&parts, &host as &dyn Host);
     let ok = out.exit == wb_commands::Exit::Ok;
     let answer = if ok { out.stdout } else { out.stderr };

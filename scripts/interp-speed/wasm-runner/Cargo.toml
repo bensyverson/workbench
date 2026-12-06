@@ -12,6 +12,8 @@ path = "lib.rs"
 
 [dependencies]
 bench-check = { path = "../../../crates/bench-check" }
+bench-wasm = { path = "../../../crates/bench-wasm" }
+wb-wasm = { path = "../../../crates/wb-wasm" }
 wb-commands = { path = "../../../crates/wb-commands" }
 
 # Its own workspace, so the repository's workspace and gate never build it.

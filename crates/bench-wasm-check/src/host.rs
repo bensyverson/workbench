@@ -1,0 +1,260 @@
+//! The check cdylib's exports (wasm only).
+#![allow(unsafe_code, reason = "raw wasm exports: the test hands over text by pointer")]
+
+use bench_eval::json::json_to_val;
+use bench_rt::{Budget, Engine};
+use bench_wasm::engine::{Compiler, Used};
+use std::cell::RefCell;
+use wb_base::{Value, parse};
+
+pub use wb_wasm::compiled::{WasmBackend, rt_chunk};
+
+/// `wb` with one file and the page's compiled-code engine: what `--engine wasm` runs on.
+struct OneFile(String, &'static RefCell<Compiler>);
+
+impl bench_check::SourceProvider for OneFile {
+    fn file(&self, _path: &str) -> Option<String> {
+        None
+    }
+    fn package(&self, _name: &str) -> Option<String> {
+        None
+    }
+}
+
+impl wb_commands::Host for OneFile {
+    fn read_entry(&self, _path: &str) -> Result<String, String> {
+        Ok(self.0.clone())
+    }
+    fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        Err(format!("{path}: no files here"))
+    }
+    fn write_file(&self, path: &str, _bytes: &[u8]) -> Result<(), String> {
+        Err(format!("{path}: no files here"))
+    }
+    fn compiler(&self) -> Option<&RefCell<Compiler>> {
+        Some(self.1)
+    }
+}
+
+thread_local! {
+    static CLI_COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(WasmBackend::compiler())));
+}
+
+/// `wb <args>` on a request of NUL-ended arguments then the file's text: the answer is
+/// `<exit code>\n<stderr>\n<stdout>`, its length returned.
+///
+/// # Safety
+/// `ptr` and `len` must be a request written into memory from `check_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn check_cli(ptr: *const u8, len: usize) -> usize {
+    // SAFETY: the test wrote `len` bytes at `ptr` (from `check_alloc`) before calling.
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+    let mut parts: Vec<String> = String::from_utf8_lossy(bytes).split('\0').map(str::to_string).collect();
+    let file = parts.pop().unwrap_or_default();
+    let host = OneFile(file, CLI_COMPILER.with(|c| *c));
+    let out = wb_commands::run_cli(&parts, &host);
+    let code = match out.exit {
+        wb_commands::Exit::Ok => 0,
+        e => e as i32,
+    };
+    answer(format!("{code}\n{}\n{}", out.stderr.replace('\n', "\\n"), out.stdout))
+}
+
+thread_local! {
+    static COMPILER: RefCell<Option<Compiler>> = const { RefCell::new(None) };
+    static OUT: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// Memory for the test to write a request into.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_alloc(bytes: usize) -> *mut u8 {
+    let mut v = Vec::<u8>::with_capacity(bytes.max(1));
+    let p = v.as_mut_ptr();
+    std::mem::forget(v);
+    p
+}
+
+/// Where the last answer is.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_out() -> *const u8 {
+    OUT.with(|o| o.borrow().as_ptr())
+}
+
+fn answer(s: String) -> usize {
+    OUT.with(|o| {
+        *o.borrow_mut() = s;
+        o.borrow().len()
+    })
+}
+
+fn num(req: &Value, key: &str, default: f64) -> f64 {
+    req.get(key).and_then(Value::as_f64).unwrap_or(default)
+}
+
+/// Runs one request; the answer's length (its text at `check_out`).
+///
+/// # Safety
+/// `ptr` and `len` must be a request written into memory from `check_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn check_case(ptr: *const u8, len: usize) -> usize {
+    // SAFETY: the test wrote `len` bytes at `ptr` (from `check_alloc`) before calling.
+    let text = unsafe { std::slice::from_raw_parts(ptr, len) };
+    answer(match std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) {
+        Some(req) => case(&req),
+        None => "DIFF the request is not JSON".to_string(),
+    })
+}
+
+/// The cache's counters as text: hits, misses, evicted, cached.
+#[unsafe(no_mangle)]
+pub extern "C" fn check_stats() -> usize {
+    answer(COMPILER.with(|c| match c.borrow().as_ref() {
+        Some(c) => {
+            let s = c.stats();
+            format!("{} {} {} {}", s.hits, s.misses, s.evicted, c.cached())
+        }
+        None => "0 0 0 0".to_string(),
+    }))
+}
+
+fn show(e: &bench_rt::Execution) -> String {
+    format!("{:?} {:?}", e.result, e.counts)
+}
+
+fn case(req: &Value) -> String {
+    let (Some(src), Some(entry)) = (
+        req.get("src").and_then(Value::as_str),
+        req.get("entry").and_then(Value::as_str),
+    ) else {
+        return "DIFF the request lacks src or entry".into();
+    };
+    let budget = Budget {
+        steps: num(req, "steps", 10_000_000.0) as u64,
+        depth: num(req, "depth", 372.0) as u32,
+        cells: num(req, "cells", 10_000_000.0) as u64,
+    };
+    let c = bench_check::check_source(src);
+    if !c.ok() {
+        return format!("DIFF the source does not check: {:?}", c.diagnostics);
+    }
+    let ir = match bench_ir::lower(&c, &[entry]) {
+        Ok(p) => p,
+        Err(e) => return format!("DIFF the IR does not lower: {e}"),
+    };
+    let tree = |args: Vec<bench_rt::Val>, b: Budget| match bench_eval::Program::new(&c, b) {
+        Ok(mut p) => p.execute(entry, args, b),
+        Err(e) => bench_rt::Execution {
+            result: Err(e),
+            counts: Default::default(),
+        },
+    };
+    let Ok(p0) = bench_eval::Program::new(&c, budget) else {
+        return "DIFF bench-eval cannot start".into();
+    };
+    let Some(sig) = p0.signature(entry) else {
+        return format!("DIFF no function {entry}");
+    };
+    let given: Vec<Value> = req
+        .get("args")
+        .and_then(Value::as_array)
+        .map(<[Value]>::to_vec)
+        .unwrap_or_default();
+    let mut args = Vec::new();
+    for (g, (name, ty)) in given.iter().zip(&sig.params) {
+        match json_to_val(&c, *ty, g) {
+            Ok(v) => args.push(v),
+            Err(e) => return format!("DIFF argument {name}: {e}"),
+        }
+    }
+    if req.get("bare").is_some() {
+        return bare(&c, &ir, entry, args, budget);
+    }
+    let reference = tree(args.clone(), budget);
+    let cuts = [
+        budget,
+        Budget {
+            steps: reference.counts.steps.saturating_sub(1),
+            ..budget
+        },
+        Budget {
+            depth: reference.counts.depth.saturating_sub(1),
+            ..budget
+        },
+    ];
+    let ceiling = req.get("ceiling").and_then(Value::as_f64).map(|x| x as u32);
+    let fresh = req.get("fresh").is_some();
+    COMPILER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() || fresh || ceiling.is_some() {
+            let mut k = WasmBackend::compiler();
+            if let Some(n) = ceiling {
+                k = k.with_ceiling(n);
+            }
+            *slot = Some(k);
+        }
+        let k = slot.as_mut().expect("set above");
+        let mut used = String::new();
+        let mut first = None;
+        for (i, b) in cuts.iter().enumerate() {
+            let want = if i == 0 {
+                reference.clone_exec()
+            } else {
+                tree(args.clone(), *b)
+            };
+            let mut e = bench_wasm::engine::CompiledEngine {
+                compiler: k,
+                checked: &c,
+                ir: &ir,
+                used: None,
+            };
+            let got = e.execute(entry, args.clone(), *b);
+            if show(&want) != show(&got) {
+                return format!("DIFF budget {b:?}\n want {}\n got  {}", show(&want), show(&got));
+            }
+            // How the call on the given budget ran; the cut budgets must agree with the reference too.
+            if i == 0 {
+                used = match e.used {
+                    Some(Used::Compiled) => "compiled".to_string(),
+                    Some(Used::Interpreted(why)) => format!("interpreted: {why}"),
+                    None => "none".to_string(),
+                };
+            }
+            first.get_or_insert(k.slot_of(&ir, entry));
+        }
+        format!("ok {used} slot {}", first.flatten().map_or(-1, i64::from))
+    })
+}
+
+/// The compiled engine alone, with no reference run (which would use the engine's stack too): for
+/// measuring how deep compiled frames go (`scripts/compiled-depth/`).
+fn bare(
+    c: &bench_check::Checked,
+    ir: &bench_ir::Program,
+    entry: &str,
+    args: Vec<bench_rt::Val>,
+    budget: Budget,
+) -> String {
+    COMPILER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        let k = slot.get_or_insert_with(|| WasmBackend::compiler().with_ceiling(u32::MAX));
+        let ran = k.run(c, ir, entry, args, budget);
+        let used = match ran.used {
+            Used::Compiled => "compiled".to_string(),
+            Used::Interpreted(why) => format!("interpreted: {why}"),
+        };
+        format!("ok {used} {}", show(&ran.execution))
+    })
+}
+
+trait CloneExec {
+    fn clone_exec(&self) -> bench_rt::Execution;
+}
+
+impl CloneExec for bench_rt::Execution {
+    fn clone_exec(&self) -> bench_rt::Execution {
+        bench_rt::Execution {
+            result: self.result.clone(),
+            counts: self.counts,
+        }
+    }
+}

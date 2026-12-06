@@ -7,6 +7,11 @@
 set -e
 budget=30
 npm run --silent typecheck
+# The node parity tests run the compiled engine inside a wasm build of crates/bench-wasm-check, and
+# fail (they do not skip) when it is older than the Rust sources, so build it before the JS gate.
+if command -v cargo >/dev/null 2>&1; then
+  cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev --quiet
+fi
 start=$(date +%s)
 npm test --silent
 elapsed=$(( $(date +%s) - start ))

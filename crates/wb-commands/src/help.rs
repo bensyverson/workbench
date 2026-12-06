@@ -47,7 +47,7 @@ Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
                                                          its problems, or `built`; exit 1 on an error problem or a trap
-  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir]
+  wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
                                                          call a function; the result is JSON on stdout
   wb bench play <file> <log.json> [--until T] [--record FILE] [--json]
                                                          run a Program from a scripted input log: per step its `text`, outputs and
@@ -99,7 +99,7 @@ example
 ";
 
 pub(crate) const RUN_HELP: &str = "\
-wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir]
+wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
 
 Checks the file, then calls one of its functions. <json args> is a JSON array of the
 arguments, in order (omit it for a function that takes none). Records are objects, enums
@@ -108,7 +108,9 @@ The result is JSON on stdout (exit 0). A function that fails prints {\"failed\":
 a trap prints its code and place on stderr (exit 1, or 3 when a budget ran out).
 Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
-the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet).
+the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
+memory-form interpreter; any host) or wasm (the compiled module, only where the host can instantiate
+wasm: the page's core; a program it cannot compile runs on ir and stderr says why).
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'

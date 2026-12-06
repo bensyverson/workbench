@@ -1,6 +1,6 @@
 # bench-wasm: the memory LIR as wasm module bytes
 
-Turns a verified [`bench-lir`](../bench-lir/README.md) `Program` into the bytes of a wasm module ([the design](../../project/2026-12-05-bench-wasm-design.md), sections 1, 3 and 5). It is close to one-to-one: the lowering already decided layout, counts and traps. No crate beyond the workspace's (LEB128, sections, types and code are written by hand), no engine, no I/O, builds for `wasm32-unknown-unknown`. Instantiating the bytes is the core's job (the `instantiate` import), not this crate's.
+Turns a verified [`bench-lir`](../bench-lir/README.md) `Program` into the bytes of a wasm module ([the design](../../project/2026-12-05-bench-wasm-design.md), sections 1, 3 and 5). It is close to one-to-one: the lowering already decided layout, counts and traps. No crate beyond the workspace's (LEB128, sections, types and code are written by hand), no I/O, builds for `wasm32-unknown-unknown`. `encode` only makes bytes; instantiating them is the core's job (the `instantiate` import), which `engine.rs` drives through a `Backend` the core supplies.
 
 ```rust
 use bench_wasm::encode;
@@ -26,13 +26,19 @@ Sections in standard order, each only when used: type, import, function, export,
 |---|---|---|
 | `env.memory` | memory, minimum 0 | the core's one linear memory |
 | `env.block` | immutable `i32` global | the run block's address |
-| each `Program::imports` entry, in order | function | under its own module and name (`env.rt_chunk`, bench-math's, the host's) |
+| each `Program::imports` entry, in order | function | under its own module and name: `env.rt_chunk`, bench-math's as `bench_math.<name>` (`sin`, `hypot3`, `roundHalfUp`, ...), the host's. The thin layer resolves a function import generically: module `env` is the core's export `<name>`, any other module the core's export `<module>_<name>` (`bench_math_sin`) |
 
 Function index space: function imports first, then the program's functions, so LIR function `f` is index `imports.len() + f`. The module's instance never grows memory; the core's memory is shared, so a core-side grow is seen by the module.
 
 **Entries** are plain exports named by the LIR function. The thin layer's `instantiate` puts each export in the core's function table (`table.grow`, `table.set`), in export order: the module has no table of its own. The encoder does not check an entry's signature; the lowering makes entries `(args address, result address) -> status`.
 
 **Features used**: MVP, multi-value (several results, and a status first), bulk memory (`memory.copy`, `memory.fill`) and non-trapping float-to-int (`trunc_sat`; the main thread's ruling, session 53, because a LIR float-to-integer `Convert` saturates). The first two are in [the design](../../project/2026-12-05-bench-wasm-design.md); the third is wasm 2.0 and in every current engine.
+
+**No data section; the core writes the constants image.** `Program::data` (string and list constants, immortal blocks) is placed by the core at instantiation, at the address the program was lowered for (`lower_at`): the engine reserves a state chunk (the run block, then the image), lowers with its address, and writes the image with `bench_lir::codec::place_data`. `tests/wasm/optics.test.mjs` shows a constant reads back with the image written and not without.
+
+## The engine (`engine.rs`)
+
+`Compiler::new(Box<dyn Backend>)` runs a program compiled: lower (`lower_at`), encode, `Backend::instantiate` (the thin layer's import, returning the first table slot of the exports `[entry wrapper, rt_alloc, rt_drop]`), write the image, then per call write arguments with the shared codec, call the wrapper through its slot, read the run block (counts, the trap record) and the result area, drop what was read out. `Backend` is the whole surface the core supplies (`wb-wasm`'s `WasmBackend` is the real one: memory as chunks it owns, the one function-pointer call). **Fallback, per program**, to the IR interpreter with the reason in `Ran::used` (`Used::Interpreted(Why)`): a form the lowering refuses, an instantiate failure (a negative code), or a depth budget over `DEPTH_CEILING` (measured, see the constant's comment). **Cache**: eight modules keyed by sha256 of the emitter version, the entry and the printed IR (`cache_key`; wb-run's build key replaces it with leaf 9vjOPg); the least recently used is released (`Backend::release`) when a ninth arrives. Run it with `wb bench run <file> <fn> --engine wasm` where the host has a compiler (`wb_commands::Host::compiler`); natively the answer is exit 5 and `--engine lir` is the native engine.
 
 ## How each node is encoded
 
@@ -69,6 +75,9 @@ The budget statements read and write the run block exactly as bench-lir's README
 | `tests/common/cases.rs` | hand-built programs using every node kind (arithmetic at four types, conversions, memory, control, status, budgets, heap with the prelude) and their calls |
 | `tests/fixture.rs` | writes and checks `tests/golden/cases.json`: each case's module hex and the interpreter's answers |
 | `tests/lowered_corpus.rs`, `tests/lowered/run.mjs` | every corpus program the lowering compiles, encoded: the Rust test checks each encodes and holds the interpreter's answers; `LOWERED_OUT=<path> cargo test -p bench-wasm --test lowered_corpus` writes them and `node crates/bench-wasm/tests/lowered/run.mjs <path>` runs each module in node (validation, status, trap record, counts, result bytes). Not wired into `npm test`: the fixture would churn with every lowering change |
+| `tests/optics_module.rs`, `tests/wasm/optics.test.mjs` | the optics port (with the timing driver) lowered and encoded as the core would: the node test validates it, checks no memory, data or start section, only the documented imports and the exported entries, and that a string constant needs the core-written image. Fixture `tests/golden/optics.json`: `BLESS_GOLDEN=1 cargo test -p bench-wasm --test optics_module` |
+| `tests/parity_cases.rs` | records the optics port's own test calls (sampled), the driver's `spotWork`/`rawWork` and the FM `voice` as `crates/bench-wasm-check/tests/golden/cases.json`: `BLESS_GOLDEN=1 cargo test -p bench-wasm --test parity_cases` |
+| `../bench-wasm-check/` | the test cdylib: `check_case` lowers, emits, instantiates (through `web/compiled.js`) and runs a case on bench-eval and the compiled engine inside wasm, with each of steps and depth cut one short, and compares; `check_cli` runs `wb` with the compiled engine. `tests/parity.test.mjs` and `tests/engines.test.mjs` drive it and **fail, not skip**, when `target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm` is older than any Rust source (`cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev`; the pre-commit hook builds it first) |
 | `tests/wasm/encode.test.mjs` | instantiates every case in node against a stand-in core (memory, run block, `rt_chunk`, host functions), calls each function, and compares values, status, trap record, counts, live blocks and copies with the fixture; also `WebAssembly.validate`, the import list and the section ids |
 
 ## Traps

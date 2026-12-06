@@ -2,6 +2,7 @@
 // that works in a published artifact and from file://), copies text in and frames out, and
 // keeps a per-call trace. It holds no decisions: every branch here is about the browser.
 import { readFrame } from "./abi.js";
+import { coreImports } from "./compiled.js";
 
 /**
  * The core's driver. It is stringified into the Worker, so it must stay one self-contained
@@ -89,12 +90,15 @@ export function makeCore(x) {
 /** The Worker's whole source: the driver and a message loop. */
 function workerSource() {
   return `${makeCore.toString()}
+${coreImports.toString()}
 let core = null;
 onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.op === "boot") {
-      const { instance } = await WebAssembly.instantiate(m.bytes, {});
+      let exports = null;
+      const { instance } = await WebAssembly.instantiate(m.bytes, coreImports(() => exports));
+      exports = instance.exports;
       core = makeCore(instance.exports);
       postMessage({ id: m.id, ready: true });
       return;
@@ -177,7 +181,9 @@ export function createHost(wasmBytes, hooks) {
     } catch {
       // No Worker (or no blob workers): run the same driver on the main thread.
       worker = null;
-      const { instance } = await WebAssembly.instantiate(wasmBytes, {});
+      /** @type {any} */ let exports = null;
+      const { instance } = await WebAssembly.instantiate(wasmBytes, coreImports(() => exports));
+      exports = instance.exports;
       inline = makeCore(instance.exports);
     }
   }

@@ -1,0 +1,23 @@
+[package]
+name = "bench-wasm-check"
+description = "Test cdylib: runs compiled Bench inside wasm against bench-eval, so `node --test` only instantiates and compares. Not part of the product."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+bench-ir = { path = "../bench-ir" }
+bench-rt = { path = "../bench-rt" }
+bench-wasm = { path = "../bench-wasm" }
+wb-base = { path = "../wb-base" }
+wb-commands = { path = "../wb-commands" }
+wb-wasm = { path = "../wb-wasm" }
+
+[lints]
+workspace = true

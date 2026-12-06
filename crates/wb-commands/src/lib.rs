@@ -2,6 +2,7 @@
 
 mod bench;
 mod bench_build;
+mod bench_engines;
 mod bench_fix;
 mod bench_format;
 mod bench_play;
@@ -75,6 +76,11 @@ pub trait Host: SourceProvider {
     }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
+    /// The host's compiled-code engine, when it can instantiate wasm (the page's core and the wasm
+    /// runner do; a native host says none and `--engine wasm` answers so).
+    fn compiler(&self) -> Option<&std::cell::RefCell<bench_wasm::engine::Compiler>> {
+        None
+    }
 }
 
 /// Runs `wb <args>`: the whole command line after the program name.

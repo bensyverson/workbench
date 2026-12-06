@@ -34,6 +34,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-lir"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-math",
+ "bench-rt",
+ "wb-base",
+]
+
+[[package]]
 name = "bench-math"
 version = "0.1.0"
 
@@ -55,12 +66,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-wasm"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-lir",
+ "bench-rt",
+ "wb-base",
+]
+
+[[package]]
 name = "interp-speed-wasm-runner"
 version = "0.0.0"
 dependencies = [
  "bench-check",
+ "bench-wasm",
  "wb-commands",
+ "wb-wasm",
 ]
+
+[[package]]
+name = "wb-abi"
+version = "0.1.0"
 
 [[package]]
 name = "wb-base"
@@ -80,8 +108,53 @@ dependencies = [
  "bench-check",
  "bench-eval",
  "bench-ir",
+ "bench-lir",
+ "bench-rt",
+ "bench-syntax",
+ "bench-wasm",
+ "wb-base",
+ "wb-bundle",
+ "wb-package",
+ "wb-run",
+]
+
+[[package]]
+name = "wb-core"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-syntax",
+ "wb-abi",
+ "wb-base",
+ "wb-bundle",
+ "wb-commands",
+]
+
+[[package]]
+name = "wb-package"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
+]
+
+[[package]]
+name = "wb-run"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
  "bench-rt",
  "bench-syntax",
  "wb-base",
- "wb-bundle",
+]
+
+[[package]]
+name = "wb-wasm"
+version = "0.1.0"
+dependencies = [
+ "bench-lir",
+ "bench-math",
+ "bench-wasm",
+ "wb-abi",
+ "wb-core",
 ]

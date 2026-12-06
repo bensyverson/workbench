@@ -10,6 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { aimedRay, atPlane, traceRay } from "../../examples/gallery/lens-bench/lensbench/optics/trace.js";
 import { voice } from "./fm.js";
+import { coreImports } from "../../web/compiled.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -146,7 +147,9 @@ let wasm = null;
 /** The same command inside wasm (wasm-runner/), in this process: wall milliseconds and the result. */
 function wasmRun(w, engine, size) {
   if (!wasm) {
-    wasm = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), {}).exports;
+    const box = {};
+    box.x = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), coreImports(() => box.x)).exports;
+    wasm = box.x;
   }
   const argv = ["bench", "run", "file.bench", w.fn, JSON.stringify(w.args(size)), "--engine", engine,
     "--steps", "100000000000", "--cells", "100000000000"];

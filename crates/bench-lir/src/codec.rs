@@ -22,6 +22,16 @@ pub trait CodecMem {
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()>;
 }
 
+/// Writes a program's constants image (`Program::data`) at `base`, the address it was lowered for
+/// (`lower_at`). A module has no data section, so the core does this once at instantiation and
+/// nothing frees the image while the module is in use. `None` if it does not fit.
+pub fn place_data<M: CodecMem>(m: &mut M, base: u32, image: &[u8]) -> Option<()> {
+    if image.is_empty() {
+        return Some(());
+    }
+    m.write_bytes(base, image)
+}
+
 pub struct Codec<'a> {
     pub types: &'a TypeTable,
 }
