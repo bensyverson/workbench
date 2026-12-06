@@ -104,17 +104,38 @@ fn convert_leaf(v: &Value, c: &ConvRec) -> Value {
         _ => x * axis(&c.scale, i, 1.0) + axis(&c.offset, i, 0.0),
     };
     match v {
-        Value::Number(x) => Value::Number(one(*x, 0)),
         Value::Array(xs) => Value::Array(
             xs.iter()
                 .enumerate()
-                .map(|(i, x)| match x {
-                    Value::Number(n) => Value::Number(one(*n, i)),
-                    other => other.clone(),
-                })
+                .map(|(i, x)| number(x).map_or_else(|| x.clone(), |n| json_number(one(n, i))))
                 .collect(),
         ),
-        other => other.clone(),
+        x => number(x).map_or_else(|| x.clone(), |n| json_number(one(n, 0))),
+    }
+}
+
+/// A leaf's number: bench-rt writes a float that is not finite as the string `nan`, `inf` or `-inf`.
+fn number(v: &Value) -> Option<f64> {
+    match v {
+        Value::Number(x) => Some(*x),
+        Value::String(s) => match s.as_str() {
+            "nan" => Some(f64::NAN),
+            "inf" => Some(f64::INFINITY),
+            "-inf" => Some(f64::NEG_INFINITY),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// `x` in bench-rt's JSON form, so a product that overflows reads back as `inf`, not as `null`.
+fn json_number(x: f64) -> Value {
+    if x.is_nan() {
+        Value::string("nan")
+    } else if x.is_infinite() {
+        Value::string(if x > 0.0 { "inf" } else { "-inf" })
+    } else {
+        Value::Number(x)
     }
 }
 
@@ -171,6 +192,23 @@ mod tests {
         );
         // A set gives a record's field; a list's items take none (the plan refuses that, S207).
         assert_eq!(wb_base::canonical(&out), r#"[{"keep":1,"to":950}]"#);
+    }
+
+    #[test]
+    fn a_non_finite_number_converts_as_a_number_does() {
+        // bench-rt writes `inf`, `-inf` and `nan` as strings: a flip still turns one around.
+        let v = j(r#"{"p": ["inf", "-inf"], "q": "nan", "d": "inf"}"#);
+        let out = carry(
+            &v,
+            &[],
+            &[
+                conv("p", "point", &[-2.0], &[10.0]),
+                conv("q", "point", &[-2.0], &[10.0]),
+                conv("d", "vector", &[-1.0], &[0.0]),
+            ],
+            &[],
+        );
+        assert_eq!(wb_base::canonical(&out), r#"{"d":"-inf","p":["-inf","inf"],"q":"nan"}"#);
     }
 
     #[test]
