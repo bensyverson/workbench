@@ -1,0 +1,49 @@
+# wb-ui: a view's nodes, from Bench to the page
+
+What a view shows. A view's render returns `Node`s of the kit's `view` package ([VIEWS.md](../../kit/bench/VIEWS.md), `[node.*]`); this crate reads that value, lands it in its frame, lowers it to the strings the browser reads and diffs it against the tree the page holds, so the page gets DOM patches by node id and no tree ever crosses. Zero crates of its own: `bench-check` and `bench-rt` for the values, `wb-abi` for the patches. It builds for `wasm32-unknown-unknown`. Grips, Controls, panels and the render check are later leaves; the three seams they stand on are here: `Gestures` on a node, `listens_of`, and `Options::value_of`.
+
+```rust,ignore
+let reader = Reader::new(&checked);
+let node = reader.node(&render_result)?;                     // a bench-rt Val of `Node`
+let extent = reader.extent(&extent_result).ok();             // the view's `frame <F>` extent, if it has one
+let mut view = View::new(host_node_id, schema::VIEW_NODE_BASE, schema::VIEW_NODE_SPAN);
+let rendered = view.render(&node, extent.as_ref(), &Options::default())?;
+// rendered.patches: what the page applies, in order; rendered.findings: W007 and G008 for the render check
+let who = view.holders(event.target);                         // the gestures an event on a node is subject to, nearest first
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `table::{TAGS, ATTRS, tag, attr, TagSel, Dom, AttrTy}` | the tag and attribute table as data (`[node.tags]`, `[attr.table]`): each attribute's type, its DOM name (`Same`, `Name`, `Css`, `Presence`, `Kit`) and which tags take it. `tests/it/table.rs` compares it with VIEWS.md's two tables and with `Tag` and `Attrs` in `packages/view` |
+| `node::{Node, Element, Attrs, Value, Color, Ink, Transform, Gesture, GestureKind, Extent}` | the typed nodes; an attribute left out is absent; a gesture keeps its kind and the value the run made |
+| `read::Reader::{node, extent}`, `MAX_DEPTH`, `ReadError` | a render's `Val` read by the checked program's case, field and member names (never by position); an attribute the table lacks is refused, a tree deeper than `MAX_DEPTH` (256) is `TooDeep` |
+| `lower::{lower, Lowering, Options, listens_of, color_css}` | typed nodes to `DomNode`s: attributes by DOM name, the CSS ones in one `style` (the written `style` last), colors and enums as CSS and SVG spell them, `checked` also as a property, `key` taken out, and the `schema::event` kinds the node's gestures need (`listens_of` is the one place that says so). `Options::value_of` is where a leaf that knows a bound target's value supplies the `value` property |
+| `land::land(node, extent, opts)` | the frame rule (`[land.*]`): geometry into a nested `svg` whose `viewBox` is the extent (y negated and the geometry flipped inside it when the extent says `y: .up`), each element with an `at` lifted into a pixel layer at its point (percent of the extent) inside a `wb-upright` group, held by one kit-made `g` for each gesture-holding element that was around it. With no extent, or one with no area, nothing lands |
+| `findings::{misplaced, duplicate_keys, Finding}` | W007 for an attribute on a tag that does not take it, G008 for two siblings with one key; `land` adds W007 for a root that is no `.svg`, a sized root, a `.text` in the geometry, and an `at` or a Grip in a view with no frame |
+| `dom::{DomNode, Kind, Gestures}` | what the page holds, with the gestures kept in the core. `DomNode::markup()` writes it as sorted-attribute markup, which the tests and the golden frames compare |
+| `diff::Diff` | the diff: children matched by `key`, else by their place among the keyless; the unmatched old ones removed; the new list walked from its end so the longest run that kept its order stays and every other node is moved (`MOVE`) or made (`CREATE_BEFORE`) before the one after it. A matched node keeps its id; a listener is added, never taken off |
+| `view::View::{new, render, show, reset, dom, node, holders}` | a view in the page: its host node, the range of ids it makes (`VIEW_NODE_BASE`, `VIEW_NODE_SPAN`), the tree last shown. A render that could outgrow the range clears the host and starts again from the first id; a tree bigger than the whole range is `TooBig`. `holders(target)` is the nodes whose gestures an event on `target` is subject to |
+
+## What the page does with it
+
+`web/dom.js` applies the patches and forwards the events a `LISTEN` asked for; `web/abi.js` is generated from [wb-abi](../wb-abi/README.md). The browser facts it keeps (focus, caret, a range input not overwritten while it is dragged) are `web/dom.js`'s, tested over a fake DOM in `web/test/dom-views.test.mjs`, which applies the frames this crate writes (`web/test/fixtures/view-frames.json`, kept current by `tests/it/golden.rs`).
+
+## Tests
+
+`cargo test -p wb-ui` (one test binary, `tests/it/main.rs`: add a file there with `mod <name>;`). Views are Bench over the kit's `view` package, run by bench-eval (`tests/common/`).
+
+| File | Holds |
+|---|---|
+| `tests/it/table.rs` | the table against VIEWS.md and `packages/view` |
+| `tests/it/read.rs`, `tests/it/lower.rs` | reading values, and the strings they lower to, with the events each gesture needs |
+| `tests/it/land.rs` | the frame rule: kit/view/land.js's cases in the new design, y up, holders, what cannot land |
+| `tests/it/diff.rs` | the diff against a page that applies patches as `web/dom.js` does (`tests/common/page.rs`), minimal patches, keyed moves, id ranges, and 400 rounds of random trees, each shown and edited three times |
+| `tests/it/view.rs` | Bench views end to end: a recursive tree and a framed cross-section, two states each |
+| `tests/it/golden.rs` | the committed frames are the diff's output (`cargo run -p wb-ui --example gen_view_frames > web/test/fixtures/view-frames.json`) |
+
+## Traps
+
+- **`web/test/fixtures/view-frames.json` is stale (`tests/it/golden.rs` fails)** → regenerate it with the example's command above; the file changes whenever the diff, the lowering, the ABI `VERSION` or the fixture views do. (confirmed 2026-12-06)
+- **A test that builds a 200-deep tree overflows the stack in a debug build** → run it on a thread of 64 MiB (`tests/it/view.rs` does); the recursion over reading, lowering and diffing is the reason for `MAX_DEPTH`, which is not yet measured against a browser's wasm call stack. (confirmed 2026-12-06)

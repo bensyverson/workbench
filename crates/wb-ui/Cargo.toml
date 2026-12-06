@@ -1,0 +1,17 @@
+[package]
+name = "wb-ui"
+description = "A view's nodes read from Bench, the tag and attribute table, frame landing and the diff to DOM patches by node id."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-rt = { path = "../bench-rt" }
+wb-abi = { path = "../wb-abi" }
+
+[dev-dependencies]
+bench-eval = { path = "../bench-eval" }
+
+[lints]
+workspace = true

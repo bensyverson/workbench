@@ -20,7 +20,10 @@ Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-ab
 | `Frame::encode(&mut Vec<u8>)`, `Frame::decode(&[u8])` | the writer, and a reader that refuses another version, a short frame, a bad opcode or a blob range outside the blob |
 | `text_hash(units)` | FNV-1a over UTF-16 units; every frame's `TEXT_HASH` word is the hash of the whole document, so the page can compare content, not only length (`hashUnits` in `web/abi.js` is the same function) |
 | `RunJob`, `RunReport`, `RunDiag`, `RunOutcome` (`encode`, `decode`) | what crosses between the editor core and the run worker: the text to check and run (tagged), and the findings (byte ranges of that text) and outcome (values as canonical JSON) that answer it. The page forwards both as opaque bytes, so only Rust reads them; a `Request::Run { job, bytes }` frame carries the job, `Request::CancelRun` stops the run in flight (version 4) |
-| `abi_js()` | the text of `web/abi.js`: the groups as frozen objects, and `readFrame(buffer)` |
+| `Patch::{CreateBefore, TextNode, Move, RemoveAttr, Prop, MarkBox}` | what a view's diff needs beyond the chrome's patches (version 5): an element or a text node placed before a sibling (a text node is a node of its own, so text and elements mix), a node moved before a sibling, an attribute removed, a property such as an input's `value` set (the page does not write `value` or `checked` into the control a person is in), and a box that pointer events report their point against and whose size is reported |
+| `Event`, `EventDecodeError`, `schema::{event, mods, event_words}` | what the page forwards from a view's node (`LISTEN`), as words the page writes (`encodeEvent` in `web/abi.js`, generated) and the core reads: node, target (the element hit), kind (`POINTER_DOWN`, `_MOVE`, `_UP`, `_CANCEL`, `INPUT`, `CHANGE_VALUE`, `RESIZE`, `ACTIVATE`), modifier bits, pointer id, the point in the marked box and the box's size (`f32`), and a control's value as text. The chrome's `CLICK` and `CHANGE` keep their three-number call |
+| `schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN}` | a view's node ids come from a range of their own, above the chrome's |
+| `abi_js()` | the text of `web/abi.js`: the groups as frozen objects, `readFrame(buffer)` and `encodeEvent(event)` |
 
 ## Invariants
 

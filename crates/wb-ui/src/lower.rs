@@ -1,0 +1,211 @@
+//! Typed nodes lowered to what the browser reads (`[attr.table]`'s DOM names): attributes as strings,
+//! the CSS ones gathered into one `style`, colors and enums spelled as CSS and SVG spell them, and the
+//! event kinds each node's gestures ask the page to forward.
+
+use crate::dom::{DomNode, Gestures};
+use crate::node::{Color, Element, GestureKind, Node, Transform, Value};
+use crate::table::{AttrTy, Dom, Ns};
+use bench_rt::fmt::js_f64;
+use wb_abi::schema::event;
+
+/// The kit's three font stacks (`face`).
+pub const FACE_SANS: &str = "system-ui, -apple-system, \"Segoe UI\", sans-serif";
+pub const FACE_SERIF: &str = "Georgia, \"Times New Roman\", serif";
+pub const FACE_MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+
+/// What the page shows in a native control now, from an element (`Options::value_of`).
+pub type ValueOf<'a> = &'a dyn Fn(&Element) -> Option<String>;
+
+/// What a caller adds to lowering.
+#[derive(Default)]
+pub struct Options<'a> {
+    /// The value a native control shows now, which the view does not write (`[gesture.bind]`): the
+    /// leaf that knows a target's value supplies it, and it becomes the `value` property.
+    pub value_of: Option<ValueOf<'a>>,
+}
+
+/// Lowers nodes, numbering the elements it makes in document order from 1 (`DomNode::src`).
+pub struct Lowering<'a> {
+    next_src: u32,
+    opts: &'a Options<'a>,
+}
+
+/// A tree lowered as it is, with no frame: the page's HTML or SVG as written.
+pub fn lower(n: &Node, opts: &Options) -> DomNode {
+    Lowering::new(opts).node(n)
+}
+
+impl<'a> Lowering<'a> {
+    pub fn new(opts: &'a Options<'a>) -> Lowering<'a> {
+        Lowering { next_src: 0, opts }
+    }
+
+    pub fn node(&mut self, n: &Node) -> DomNode {
+        match n {
+            Node::Text(t) => DomNode::text(t),
+            Node::El(e) => {
+                let mut d = self.shell(e);
+                d.kids = e.kids.iter().map(|k| self.node(k)).collect();
+                d
+            }
+        }
+    }
+
+    /// An element's own node, with no children.
+    pub fn shell(&mut self, e: &Element) -> DomNode {
+        self.next_src += 1;
+        let info = e.tag.info();
+        let html = info.ns == Ns::Html;
+        let mut d = DomNode::element(info.name, info.ns == Ns::Svg);
+        d.src = self.next_src;
+        let mut css: Vec<(String, String)> = Vec::new();
+        let mut gestures = Gestures::default();
+        for (id, v) in e.attrs.iter() {
+            let a = id.info();
+            match a.dom {
+                Dom::Kit => match v {
+                    Value::Str(k) if a.name == "key" => d.key = Some(k.clone()),
+                    Value::Gesture(g) => gestures.on = Some(g.clone()),
+                    Value::Opaque(val) if a.name == "drag" => gestures.drag = Some(val.clone()),
+                    Value::Opaque(val) => gestures.over = Some(val.clone()),
+                    _ => {}
+                },
+                Dom::Presence => {
+                    if matches!(v, Value::Bool(true)) {
+                        d.attrs.insert(a.name.to_owned(), String::new());
+                    }
+                    if a.name == "checked" {
+                        let on = matches!(v, Value::Bool(true));
+                        d.props.insert("checked".into(), on.to_string());
+                    }
+                }
+                Dom::Css(prop) => css.push((prop.to_owned(), text_of(a.ty, v, true))),
+                Dom::Same if html && a.name == "opacity" => css.push(("opacity".into(), text_of(a.ty, v, true))),
+                Dom::Same => {
+                    d.attrs.insert(a.name.to_owned(), text_of(a.ty, v, html));
+                }
+                Dom::Name(n) => {
+                    d.attrs.insert(n.to_owned(), text_of(a.ty, v, html));
+                }
+            }
+        }
+        if !css.is_empty() {
+            let mut style = css
+                .iter()
+                .map(|(p, v)| format!("{p}:{v}"))
+                .collect::<Vec<_>>()
+                .join(";");
+            if let Some(user) = d.attrs.get("style") {
+                style.push(';');
+                style.push_str(user);
+            }
+            d.attrs.insert("style".into(), style);
+        }
+        if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
+            d.listens = listens_of(e, &gestures);
+            d.gestures = Some(gestures);
+        }
+        if let Some(value) = self.opts.value_of.and_then(|f| f(e)) {
+            d.props.insert("value".into(), value);
+        }
+        d
+    }
+}
+
+/// The event kinds a node's gestures need the page to forward, sorted. The one place that says it: a
+/// leaf that plays a gesture differently changes it here.
+pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
+    const POINTER: [u32; 4] = [
+        event::POINTER_DOWN,
+        event::POINTER_MOVE,
+        event::POINTER_UP,
+        event::POINTER_CANCEL,
+    ];
+    let mut out: Vec<u32> = Vec::new();
+    if g.drag.is_some() {
+        out.extend(POINTER);
+    }
+    if let Some(on) = &g.on {
+        match on.kind {
+            GestureKind::Grip => out.extend(POINTER),
+            // a click is held to its press (kit/view's press.js), so the press is forwarded too
+            GestureKind::Send => out.extend([event::POINTER_DOWN, event::ACTIVATE]),
+            GestureKind::Set if is_choice_input(e) => out.push(event::CHANGE_VALUE),
+            GestureKind::Set => out.extend([event::POINTER_DOWN, event::ACTIVATE]),
+            // a release outside the view puts the control's old value back (`[gesture.release]`)
+            GestureKind::Bind | GestureKind::Play => {
+                out.extend([
+                    event::POINTER_UP,
+                    event::POINTER_CANCEL,
+                    event::INPUT,
+                    event::CHANGE_VALUE,
+                ]);
+            }
+            GestureKind::Other => {}
+        }
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// A checkbox or radio: it sends on `change`, not on a click.
+fn is_choice_input(e: &Element) -> bool {
+    e.tag.name() == "input" && matches!(e.attrs.get("kind"), Some(Value::Member(k)) if k == "checkbox" || k == "radio")
+}
+
+fn text_of(ty: AttrTy, v: &Value, html: bool) -> String {
+    match v {
+        Value::Num(x) => js_f64(*x),
+        Value::Int(x) => x.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Str(s) => s.clone(),
+        Value::Vec2([x, y]) => format!("{} {}", js_f64(*x), js_f64(*y)),
+        Value::Points(ps) => ps
+            .iter()
+            .map(|[x, y]| format!("{},{}", js_f64(*x), js_f64(*y)))
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Nums(ns) => ns.iter().map(|n| js_f64(*n)).collect::<Vec<_>>().join(" "),
+        Value::Color(c) => color_css(*c, html),
+        Value::Member(m) => match ty {
+            AttrTy::Face => match m.as_str() {
+                "serif" => FACE_SERIF,
+                "mono" => FACE_MONO,
+                _ => FACE_SANS,
+            }
+            .to_owned(),
+            _ => m.clone(),
+        },
+        Value::Transforms(ts) => ts
+            .iter()
+            .map(|t| match t {
+                Transform::Translate(x, y) => format!("translate({} {})", js_f64(*x), js_f64(*y)),
+                Transform::Rotate(d) => format!("rotate({})", js_f64(*d)),
+                Transform::Scale(x, y) => format!("scale({} {})", js_f64(*x), js_f64(*y)),
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+        Value::Gesture(_) | Value::Opaque(_) => String::new(),
+    }
+}
+
+/// A color as CSS and SVG write it. Nothing painted is `none` in SVG and `transparent` in CSS.
+pub fn color_css(c: Color, html: bool) -> String {
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    let byte = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    match c {
+        Color::Rgb { r, g, b, a } if a >= 1.0 => hex([byte(r), byte(g), byte(b)]),
+        Color::Rgb { r, g, b, a } => format!(
+            "rgba({},{},{},{})",
+            byte(r),
+            byte(g),
+            byte(b),
+            js_f64(a.clamp(0.0, 1.0))
+        ),
+        Color::Ink(i) => hex(i.rgb()),
+        Color::NoPaint if html => "transparent".to_owned(),
+        Color::NoPaint => "none".to_owned(),
+        Color::Current => "currentColor".to_owned(),
+    }
+}

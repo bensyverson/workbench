@@ -1,0 +1,267 @@
+// web/dom.js applies a view's patches and forwards the events a view's nodes ask for. The frames come
+// from the Rust diff (fixtures/view-frames.json, kept current by crates/wb-ui/tests/it/golden.rs); the
+// rest are hand-made frames for each opcode and each event kind. No browser: view-dom.mjs is a fake.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { EVENT, MODS, OP, PATCH_ARGS, EVENT_WORDS, VERSION, VIEW_NODE_BASE, readFrame } from "../abi.js";
+import { createDom } from "../dom.js";
+import { installViewDom, markup } from "./view-dom.mjs";
+
+/** A frame holding `ops`, each `[opcode, ...args]` where a string argument goes in the blob. */
+function frame(ops) {
+  const enc = new TextEncoder();
+  const chunks = [];
+  let at = 0;
+  const words = [];
+  for (const [op, ...args] of ops) {
+    words.push(op);
+    for (const a of args) {
+      if (typeof a === "string") {
+        const b = enc.encode(a);
+        words.push(at, b.length);
+        chunks.push(b);
+        at += b.length;
+      } else words.push(a);
+    }
+  }
+  const blob = new Uint8Array(at);
+  let o = 0;
+  for (const c of chunks) { blob.set(c, o); o += c.length; }
+  const dec = new TextDecoder();
+  return { patches: Uint32Array.from(words), str: (off, len) => dec.decode(blob.subarray(off, off + len)) };
+}
+
+/** Words of an encoded event, by `EVENT_WORDS` name, and its value text. */
+function decodeEvent(bytes) {
+  const w = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+  const f = new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
+  const len = w[EVENT_WORDS.VALUE_LEN];
+  return {
+    node: w[EVENT_WORDS.NODE], target: w[EVENT_WORDS.TARGET], kind: w[EVENT_WORDS.KIND], mods: w[EVENT_WORDS.MODS],
+    pointer: w[EVENT_WORDS.POINTER], x: f[EVENT_WORDS.X], y: f[EVENT_WORDS.Y], boxW: f[EVENT_WORDS.BOX_W], boxH: f[EVENT_WORDS.BOX_H],
+    value: new TextDecoder().decode(bytes.subarray(EVENT_WORDS.WORDS * 4, EVENT_WORDS.WORDS * 4 + len)),
+  };
+}
+
+function rig() {
+  const { doc, root } = installViewDom();
+  const events = [];
+  const views = [];
+  const dom = createDom(root, { event: (...a) => events.push(a), mountEditor() {}, view: (b) => views.push(decodeEvent(b)) });
+  return { doc, root, dom, events, views };
+}
+
+const A = VIEW_NODE_BASE;
+const O = OP;
+
+test("the argument counts are one per opcode, and the new opcodes are in them", () => {
+  assert.equal(PATCH_ARGS.length, Object.keys(OP).length);
+  assert.ok(OP.CREATE_BEFORE && OP.TEXT_NODE && OP.MOVE && OP.REMOVE_ATTR && OP.PROP && OP.MARK_BOX);
+  assert.equal(VERSION, 5);
+});
+
+test("the Rust diff's frames rebuild the same DOM, state after state", () => {
+  const golden = JSON.parse(readFileSync(new URL("./fixtures/view-frames.json", import.meta.url), "utf8"));
+  assert.equal(golden.version, VERSION);
+  for (const sc of golden.scenarios) {
+    const { root, dom } = rig();
+    let made = 0;
+    for (const step of sc.steps) {
+      const b = Buffer.from(step.frame, "base64");
+      const f = readFrame(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+      dom.apply(f);
+      assert.equal(root.childNodes.map(markup).join(""), step.markup, `${sc.name}: after ${step.fn}`);
+      made = dom.count();
+    }
+    assert.ok(made > 1, sc.name);
+  }
+});
+
+test("a second state sends only the changed patches, and the page's nodes are the same objects", () => {
+  const golden = JSON.parse(readFileSync(new URL("./fixtures/view-frames.json", import.meta.url), "utf8"));
+  const sc = golden.scenarios[0];
+  const { root, dom } = rig();
+  const read = (s) => { const b = Buffer.from(s, "base64"); return readFrame(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
+  const first = read(sc.steps[0].frame);
+  dom.apply(first);
+  const ul = root.childNodes[0];
+  const second = read(sc.steps[1].frame);
+  assert.ok(second.patches.length < first.patches.length / 2);
+  dom.apply(second);
+  assert.equal(root.childNodes[0], ul, "the root node is the one the first state made");
+  assert.equal(root.childNodes.map(markup).join(""), sc.steps[1].markup);
+});
+
+test("an element is made before a sibling, a text node is a node of its own, and a node can move", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "ul"], [O.CREATE, A + 1, A, 0, "li"], [O.CREATE, A + 2, A, 0, "li"]]));
+  dom.apply(frame([[O.CREATE_BEFORE, A + 3, A, A + 2, 0, "li"], [O.TEXT_NODE, A + 4, A + 3, 0, "x"], [O.TEXT_NODE, A + 5, A, A + 1, "head "]]));
+  assert.equal(markup(root.childNodes[0]), "<ul>head <li></li><li>x</li><li></li></ul>");
+  dom.apply(frame([[O.MOVE, A + 2, A, A + 3], [O.TEXT, A + 4, "y"]]));
+  assert.equal(markup(root.childNodes[0]), "<ul>head <li></li><li></li><li>y</li></ul>");
+  dom.apply(frame([[O.MOVE, A + 1, A, 0]]));
+  assert.equal(markup(root.childNodes[0]), "<ul>head <li></li><li>y</li><li></li></ul>");
+});
+
+test("an attribute is removed, a property is set, and a removed node's id is forgotten with its children", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "div"], [O.ATTR, A, "class", "k"], [O.ATTR, A, "title", "t"], [O.CREATE, A + 1, A, 0, "input"]]));
+  dom.apply(frame([[O.REMOVE_ATTR, A, "class"], [O.PROP, A + 1, "value", "3.5"], [O.PROP, A + 1, "checked", "true"]]));
+  assert.equal(markup(root.childNodes[0]), '<div title="t"><input></input></div>');
+  const input = root.childNodes[0].childNodes[0];
+  assert.equal(input.value, "3.5");
+  assert.equal(input.checked, true);
+  dom.apply(frame([[O.PROP, A + 1, "checked", "false"]]));
+  assert.equal(input.checked, false);
+  dom.apply(frame([[O.REMOVE, A]]));
+  assert.equal(root.childNodes.length, 0);
+  assert.equal(dom.count(), 1);
+  assert.throws(() => dom.apply(frame([[O.PROP, A + 1, "value", "x"]])), /node \d+, which does not exist/);
+});
+
+test("the control a person is in keeps its value, and gets the page's back when they leave it", () => {
+  const { doc, root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "input"]]));
+  const input = root.childNodes[0];
+  dom.apply(frame([[O.PROP, A, "value", "1"]]));
+  assert.deepEqual(input.writes, [["value", "1"]]);
+  doc.activeElement = input;
+  dom.apply(frame([[O.PROP, A, "value", "2"]]));
+  assert.deepEqual(input.writes, [["value", "1"]], "not written into the focused control");
+  // the other attributes are still patched
+  dom.apply(frame([[O.ATTR, A, "min", "0"]]));
+  assert.equal(input.getAttribute("min"), "0");
+  doc.activeElement = null;
+  input.dispatch("blur");
+  assert.deepEqual(input.writes, [["value", "1"], ["value", "2"]], "put back once they leave");
+});
+
+test("a control between its first input and its change keeps its value though it was never focused", () => {
+  const { doc, root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "input"], [O.ATTR, A, "type", "range"], [O.LISTEN, A, EVENT.INPUT], [O.LISTEN, A, EVENT.CHANGE_VALUE]]));
+  const el = root.childNodes[0];
+  el.value = "5";
+  el.dispatch("input");
+  assert.equal(views.at(-1).kind, EVENT.INPUT);
+  assert.equal(views.at(-1).value, "5");
+  dom.apply(frame([[O.PROP, A, "value", "9"]]));
+  assert.equal(el.value, "5", "a range being dragged is not overwritten");
+  el.dispatch("change");
+  assert.equal(views.at(-1).kind, EVENT.CHANGE_VALUE);
+  assert.equal(el.value, "9", "the page's value is put back when the move ends");
+  // let go with no change: a pointer release anywhere ends it
+  el.value = "6";
+  el.dispatch("input");
+  dom.apply(frame([[O.PROP, A, "value", "1"]]));
+  assert.equal(el.value, "6");
+  doc.fire("pointerup", {});
+  assert.equal(el.value, "1");
+});
+
+test("a pointer event is forwarded with its node, its target, its modifiers and its point in the marked box", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A],
+    [O.CREATE, A + 1, A, 1, "g"], [O.CREATE, A + 2, A + 1, 1, "circle"],
+    [O.LISTEN, A + 1, EVENT.POINTER_DOWN], [O.LISTEN, A + 1, EVENT.POINTER_MOVE],
+    [O.LISTEN, A + 1, EVENT.POINTER_UP], [O.LISTEN, A + 1, EVENT.POINTER_CANCEL],
+  ]));
+  const svg = root.childNodes[0];
+  svg.box = { left: 100, top: 40, width: 640, height: 360 };
+  const circle = svg.childNodes[0].childNodes[0];
+  circle.dispatch("pointerdown", { pointerId: 3, clientX: 130, clientY: 60, altKey: true, shiftKey: true });
+  circle.dispatch("pointermove", { pointerId: 3, clientX: 131.5, clientY: 61 });
+  circle.dispatch("pointerup", { pointerId: 3, clientX: 131.5, clientY: 61, ctrlKey: true, metaKey: true });
+  circle.dispatch("pointercancel", { pointerId: 3, clientX: 0, clientY: 0 });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_MOVE, EVENT.POINTER_UP, EVENT.POINTER_CANCEL]);
+  assert.deepEqual(views[0], { node: A + 1, target: A + 2, kind: EVENT.POINTER_DOWN, mods: MODS.ALT | MODS.SHIFT, pointer: 3, x: 30, y: 20, boxW: 640, boxH: 360, value: "" });
+  assert.equal(views[1].x, 31.5);
+  assert.equal(views[2].mods, MODS.CTRL | MODS.META);
+});
+
+test("with no marked box above it a node reports its own", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "div"], [O.LISTEN, A, EVENT.ACTIVATE]]));
+  const el = root.childNodes[0];
+  el.box = { left: 10, top: 10, width: 50, height: 20 };
+  el.dispatch("click", { clientX: 15, clientY: 12 });
+  assert.deepEqual([views[0].x, views[0].y, views[0].boxW, views[0].boxH, views[0].node, views[0].target], [5, 2, 50, 20, A, A]);
+});
+
+test("a click is forwarded once, by the node nearest the target, though the ones around it listen too", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 0, "li"], [O.CREATE, A + 1, A, 0, "span"], [O.CREATE, A + 2, A + 1, 0, "b"],
+    [O.LISTEN, A, EVENT.ACTIVATE], [O.LISTEN, A + 1, EVENT.ACTIVATE],
+  ]));
+  root.childNodes[0].childNodes[0].childNodes[0].dispatch("click", { clientX: 0, clientY: 0 });
+  assert.equal(views.length, 1);
+  assert.deepEqual([views[0].node, views[0].target], [A + 1, A + 2]);
+  // a click on the outer row, outside the span, is the row's
+  root.childNodes[0].dispatch("click", { clientX: 0, clientY: 0 });
+  assert.deepEqual(views.map((v) => v.node), [A + 1, A]);
+});
+
+test("a checkbox's value is its checked state, and a select's is its value", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 0, "input"], [O.ATTR, A, "type", "checkbox"], [O.LISTEN, A, EVENT.CHANGE_VALUE],
+    [O.CREATE, A + 1, 0, 0, "select"], [O.LISTEN, A + 1, EVENT.CHANGE_VALUE],
+  ]));
+  const [box, sel] = root.childNodes;
+  box.checked = true;
+  box.dispatch("change");
+  sel.value = "member";
+  sel.dispatch("change");
+  assert.deepEqual(views.map((v) => v.value), ["true", "member"]);
+});
+
+test("the chrome's click and change still arrive as three numbers", () => {
+  const { root, dom, events, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "button"], [O.LISTEN, A, EVENT.CLICK], [O.CREATE, A + 1, 0, 0, "select"], [O.LISTEN, A + 1, EVENT.CHANGE]]));
+  const [button, select] = root.childNodes;
+  button.dispatch("click");
+  select.selectedIndex = 2;
+  select.dispatch("change");
+  assert.deepEqual(events, [[A, EVENT.CLICK, 0], [A + 1, EVENT.CHANGE, 2]]);
+  assert.equal(views.length, 0);
+});
+
+test("a marked box reports its size when it is first measured and each time it changes", () => {
+  const { root, dom, views } = rig();
+  let observer;
+  const observed = [];
+  globalThis.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; observer = this; }
+    observe(el) { observed.push(el); }
+    unobserve(el) { observed.splice(observed.indexOf(el), 1); }
+  };
+  try {
+    dom.apply(frame([[O.CREATE, A, 0, 0, "svg"], [O.MARK_BOX, A]]));
+    const svg = root.childNodes[0];
+    assert.deepEqual(observed, [svg]);
+    observer.cb([{ target: svg, contentRect: { width: 300, height: 150 } }]);
+    observer.cb([{ target: svg, contentRect: { width: 301, height: 150 } }]);
+    assert.deepEqual(views.map((v) => [v.kind, v.node, v.boxW, v.boxH]), [[EVENT.RESIZE, A, 300, 150], [EVENT.RESIZE, A, 301, 150]]);
+    dom.apply(frame([[O.REMOVE, A]]));
+    assert.deepEqual(observed, [], "a removed box is no longer watched");
+  } finally {
+    delete globalThis.ResizeObserver;
+  }
+});
+
+test("with no observer in the page a marked box still works", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "div"], [O.MARK_BOX, A]]));
+  assert.equal(root.childNodes.length, 1);
+});
+
+test("a node that was cleared takes its children's ids with it", () => {
+  const { root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 0, "div"], [O.CREATE, A + 1, A, 0, "p"], [O.TEXT_NODE, A + 2, A + 1, 0, "t"]]));
+  assert.equal(dom.count(), 4);
+  dom.apply(frame([[O.CLEAR, 0]]));
+  assert.equal(dom.count(), 1);
+  assert.equal(root.childNodes.length, 0);
+});

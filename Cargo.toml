@@ -19,6 +19,7 @@ members = [
     "crates/wb-commands",
     "crates/wb-core",
     "crates/wb-panel",
+    "crates/wb-ui",
     "crates/wb-cli",
     "crates/wb-wasm",
     "crates/bench-wasm-check",

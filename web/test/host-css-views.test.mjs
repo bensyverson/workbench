@@ -1,0 +1,25 @@
+// A view's static rules live in host.css: the light paper (kit/view's paper.js, ported), and the two rules the
+// frame rule needs. The core's landing writes `wb-layer` and `wb-upright`; these are what they mean.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const css = readFileSync(new URL("../host.css", import.meta.url), "utf8");
+
+test("a view's paper is light in both themes and has no specificity, so a view's own rule wins", () => {
+  const rule = css.match(/:where\(\.wb-view\)\s*\{([^}]*)\}/);
+  assert.ok(rule, "a :where(.wb-view) rule");
+  assert.match(rule[1], /color-scheme:\s*light/);
+  assert.match(rule[1], /background:\s*#fff/);
+  assert.match(rule[1], /color:\s*#1a1a1a/);
+});
+
+test("a framed view's geometry keeps its strokes in pixels, and a lifted element can be flipped back", () => {
+  assert.match(css, /\.wb-view svg\[wb-layer="frame"\] \*\s*\{[^}]*vector-effect:\s*non-scaling-stroke/);
+  assert.match(css, /\.wb-view \.wb-upright\s*\{[^}]*scale\(var\(--wb-flip-x, 1\), var\(--wb-flip-y, 1\)\)/);
+});
+
+test("the dark theme does not reach a view's paper", () => {
+  const dark = css.slice(css.indexOf("prefers-color-scheme: dark"));
+  assert.ok(!/wb-view/.test(dark.slice(0, dark.indexOf("}}") + 2)), "no theme rule names the view");
+});

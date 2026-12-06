@@ -1,0 +1,86 @@
+//! What the render check says about the nodes a view made (`[render.check]`): an attribute on a tag that
+//! does not take it, a frame rule broken, two siblings with one key. Each finding is a code, what is
+//! wrong and what to write. The checker owns what it can read without a run; these need a rendered tree.
+
+use crate::node::{Element, GestureKind, Node, Value};
+use crate::table::attr_id;
+
+/// One finding of the render check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Finding {
+    /// `W007` or `G008` (VIEW-CODES.md).
+    pub code: &'static str,
+    pub message: String,
+    pub fix: String,
+}
+
+impl Finding {
+    pub fn w007(message: impl Into<String>, fix: impl Into<String>) -> Finding {
+        Finding {
+            code: "W007",
+            message: message.into(),
+            fix: fix.into(),
+        }
+    }
+}
+
+/// Every attribute set on a tag that does not take it (`[attr.misplaced]`, W007), in document order.
+pub fn misplaced(n: &Node) -> Vec<Finding> {
+    let mut out = Vec::new();
+    visit(n, &mut |e| {
+        for (id, _) in e.attrs.iter() {
+            let a = id.info();
+            if !a.tags.takes(e.tag.info()) {
+                out.push(Finding::w007(
+                    format!("`{}` is not an attribute of `.{}`", a.name, e.tag.name()),
+                    format!(
+                        "write `{}` only on the tags its row of the attribute table names (VIEWS.md, `[attr.table]`)",
+                        a.name
+                    ),
+                ));
+            }
+        }
+    });
+    out
+}
+
+/// Two siblings with one `key` (`[node.key]`, G008's meaning).
+pub fn duplicate_keys(n: &Node) -> Vec<Finding> {
+    let mut out = Vec::new();
+    visit(n, &mut |e| {
+        let mut seen: Vec<&str> = Vec::new();
+        for k in &e.kids {
+            let Node::El(k) = k else { continue };
+            if let Some(Value::Str(key)) = key_id().and_then(|id| k.attrs.get_id(id)) {
+                if seen.contains(&key.as_str()) {
+                    out.push(Finding {
+                        code: "G008",
+                        message: format!("two children of `.{}` have the key {key:?}", e.tag.name()),
+                        fix: "give each sibling its own key".into(),
+                    });
+                }
+                seen.push(key);
+            }
+        }
+    });
+    out
+}
+
+fn key_id() -> Option<crate::table::AttrId> {
+    attr_id("key")
+}
+
+/// Every element of the tree, parents first.
+pub fn visit(n: &Node, f: &mut dyn FnMut(&Element)) {
+    if let Node::El(e) = n {
+        f(e);
+        for k in &e.kids {
+            visit(k, f);
+        }
+    }
+}
+
+/// Whether the element is a Grip's handle.
+pub fn is_grip(e: &Element) -> bool {
+    matches!(e.attrs.get("on"), Some(Value::Gesture(g)) if g.kind == GestureKind::Grip)
+}

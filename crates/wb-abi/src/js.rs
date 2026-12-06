@@ -5,7 +5,7 @@ use crate::schema as s;
 use std::fmt::Write;
 
 /// Group name in JS, and its table.
-const GROUPS: [(&str, &[(&str, u32)]); 10] = [
+const GROUPS: [(&str, &[(&str, u32)]); 12] = [
     ("HEADER", s::header::ALL),
     ("FLAGS", s::flags::ALL),
     ("SENTINEL", s::sentinel::ALL),
@@ -15,6 +15,8 @@ const GROUPS: [(&str, &[(&str, u32)]); 10] = [
     ("REQUEST", s::request::ALL),
     ("MIME", s::mime::ALL),
     ("EVENT", s::event::ALL),
+    ("MODS", s::mods::ALL),
+    ("EVENT_WORDS", s::event_words::ALL),
     ("OP", s::op::ALL),
 ];
 
@@ -78,6 +80,44 @@ export function codeText(word) {
   return (/[A-Za-z]/.test(letter) ? letter : "") + String(word & 0xffffff).padStart(3, "0");
 }
 
+/**
+ * What the page tells the core of an event on a view's node: the core's `wb_abi::Event`, as words.
+ * @typedef {object} ViewEvent
+ * @property {number} node the node the listener was added to
+ * @property {number} target the element that was hit
+ * @property {number} kind an `EVENT` kind
+ * @property {number} [mods] `MODS` bits
+ * @property {number} [pointer]
+ * @property {number} [x] CSS pixels from the marked box's top left
+ * @property {number} [y]
+ * @property {number} [boxW] that box's size
+ * @property {number} [boxH]
+ * @property {string} [value] a native control's value as text
+ */
+
+/**
+ * @param {ViewEvent} e
+ * @returns {Uint8Array}
+ */
+export function encodeEvent(e) {
+  const value = e.value ? new TextEncoder().encode(e.value) : new Uint8Array(0);
+  const buf = new ArrayBuffer(EVENT_WORDS.WORDS * 4 + Math.ceil(value.length / 4) * 4);
+  const w = new Uint32Array(buf);
+  const f = new Float32Array(buf);
+  w[EVENT_WORDS.NODE] = e.node;
+  w[EVENT_WORDS.TARGET] = e.target;
+  w[EVENT_WORDS.KIND] = e.kind;
+  w[EVENT_WORDS.MODS] = e.mods ?? 0;
+  w[EVENT_WORDS.POINTER] = e.pointer ?? 0;
+  f[EVENT_WORDS.X] = e.x ?? 0;
+  f[EVENT_WORDS.Y] = e.y ?? 0;
+  f[EVENT_WORDS.BOX_W] = e.boxW ?? 0;
+  f[EVENT_WORDS.BOX_H] = e.boxH ?? 0;
+  w[EVENT_WORDS.VALUE_LEN] = value.length;
+  new Uint8Array(buf, EVENT_WORDS.WORDS * 4).set(value);
+  return new Uint8Array(buf);
+}
+
 const utf8 = new TextDecoder();
 const utf16 = new TextDecoder("utf-16le");
 
@@ -137,6 +177,8 @@ pub fn abi_js() -> String {
     );
     let _ = writeln!(out, "\nexport const VERSION = {};", s::VERSION);
     let _ = writeln!(out, "export const ROOT_NODE = {};", s::ROOT_NODE);
+    let _ = writeln!(out, "export const VIEW_NODE_BASE = {};", s::VIEW_NODE_BASE);
+    let _ = writeln!(out, "export const VIEW_NODE_SPAN = {};", s::VIEW_NODE_SPAN);
     let args: Vec<String> = s::PATCH_ARGS.iter().map(u32::to_string).collect();
     let _ = writeln!(
         out,

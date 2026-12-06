@@ -1,11 +1,13 @@
 //! The boundary between the Rust core and the page: the output frame, defined once (`schema`,
 //! `frame`), with the page's decoder generated from it (`js`). See the crate README.
 
+pub mod event;
 pub mod frame;
 pub mod js;
 pub mod run;
 pub mod schema;
 
+pub use event::{Event, EventDecodeError};
 pub use frame::{
     DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
 };

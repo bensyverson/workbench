@@ -73,3 +73,13 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 #wb-events pre { margin: 0; max-height: 35vh; overflow: auto; white-space: pre-wrap; font: inherit; }
 
 .wb-toast { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); max-width: 80vw; padding: 8px 14px; background: var(--panel); color: var(--err); border: 1px solid var(--line); border-radius: 4px; font: 13px/1.4 system-ui, sans-serif; z-index: 10; }
+
+/* A view's slot (the element the core fills with a view's nodes). Its paper is light in both themes: a view's author writes dark ink
+   on a white page and cannot ask which theme is showing, and `color-scheme` makes its native controls light too. No specificity, so any
+   rule of the page's or a view's own wins. Panels and the generated views follow the theme instead. */
+:where(.wb-view) { color-scheme: light; background: #fff; color: #1a1a1a; }
+.wb-view { display: block; }
+/* The frame rule: geometry is in frame units, so its strokes stay in pixels; a lifted element reads upright under a mirrored stack
+   (the stack sets --wb-flip-x and --wb-flip-y to -1 on its layer). */
+.wb-view svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
+.wb-view .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }

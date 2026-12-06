@@ -94,6 +94,41 @@ pub enum Patch {
         id: u32,
         parent: u32,
     },
+    /// A new element before the parent's child `before` (0: last).
+    CreateBefore {
+        id: u32,
+        parent: u32,
+        before: u32,
+        svg: bool,
+        tag: String,
+    },
+    /// A new text node before the parent's child `before` (0: last).
+    TextNode {
+        id: u32,
+        parent: u32,
+        before: u32,
+        text: String,
+    },
+    /// An existing node moved before the parent's child `before` (0: to the end).
+    Move {
+        id: u32,
+        parent: u32,
+        before: u32,
+    },
+    RemoveAttr {
+        id: u32,
+        name: String,
+    },
+    /// A property such as an input's `value`, kept apart from its attribute.
+    Prop {
+        id: u32,
+        name: String,
+        value: String,
+    },
+    /// The node is a box pointer events are reported against.
+    MarkBox {
+        id: u32,
+    },
 }
 
 /// Something the core asks the host to do.
@@ -247,6 +282,38 @@ impl Frame {
                 Patch::Remove { id } => patches.extend_from_slice(&[op::REMOVE, *id]),
                 Patch::Listen { id, event } => patches.extend_from_slice(&[op::LISTEN, *id, *event]),
                 Patch::Editor { id, parent } => patches.extend_from_slice(&[op::EDITOR, *id, *parent]),
+                Patch::CreateBefore {
+                    id,
+                    parent,
+                    before,
+                    svg,
+                    tag,
+                } => {
+                    let (a, b) = blob.put(tag.as_bytes());
+                    patches.extend_from_slice(&[op::CREATE_BEFORE, *id, *parent, *before, u32::from(*svg), a, b]);
+                }
+                Patch::TextNode {
+                    id,
+                    parent,
+                    before,
+                    text,
+                } => {
+                    let (a, b) = blob.put(text.as_bytes());
+                    patches.extend_from_slice(&[op::TEXT_NODE, *id, *parent, *before, a, b]);
+                }
+                Patch::Move { id, parent, before } => {
+                    patches.extend_from_slice(&[op::MOVE, *id, *parent, *before]);
+                }
+                Patch::RemoveAttr { id, name } => {
+                    let (a, b) = blob.put(name.as_bytes());
+                    patches.extend_from_slice(&[op::REMOVE_ATTR, *id, a, b]);
+                }
+                Patch::Prop { id, name, value } => {
+                    let (a, b) = blob.put(name.as_bytes());
+                    let (c, d) = blob.put(value.as_bytes());
+                    patches.extend_from_slice(&[op::PROP, *id, a, b, c, d]);
+                }
+                Patch::MarkBox { id } => patches.extend_from_slice(&[op::MARK_BOX, *id]),
             }
         }
         let (panic_off, panic_len) = self.panic.as_ref().map_or((0, 0), |m| blob.put(m.as_bytes()));
@@ -427,7 +494,36 @@ fn decode_patches(
             op::CLEAR => Patch::Clear { id: a[0] },
             op::REMOVE => Patch::Remove { id: a[0] },
             op::LISTEN => Patch::Listen { id: a[0], event: a[1] },
-            _ => Patch::Editor { id: a[0], parent: a[1] },
+            op::EDITOR => Patch::Editor { id: a[0], parent: a[1] },
+            op::CREATE_BEFORE => Patch::CreateBefore {
+                id: a[0],
+                parent: a[1],
+                before: a[2],
+                svg: a[3] != 0,
+                tag: text(a[4], a[5])?,
+            },
+            op::TEXT_NODE => Patch::TextNode {
+                id: a[0],
+                parent: a[1],
+                before: a[2],
+                text: text(a[3], a[4])?,
+            },
+            op::MOVE => Patch::Move {
+                id: a[0],
+                parent: a[1],
+                before: a[2],
+            },
+            op::REMOVE_ATTR => Patch::RemoveAttr {
+                id: a[0],
+                name: text(a[1], a[2])?,
+            },
+            op::PROP => Patch::Prop {
+                id: a[0],
+                name: text(a[1], a[2])?,
+                value: text(a[3], a[4])?,
+            },
+            op::MARK_BOX => Patch::MarkBox { id: a[0] },
+            _ => return Err(DecodeError::Corrupt("opcode")),
         });
         i += 1 + argc;
     }

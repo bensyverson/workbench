@@ -1,0 +1,261 @@
+//! Typed nodes lowered to the strings the browser reads: each attribute by the table's DOM name, the
+//! CSS ones in one `style`, colors and enums as the browser spells them, and the event kinds a
+//! node's gestures ask the page to forward.
+
+use crate::common;
+use wb_abi::schema::event;
+use wb_ui::dom::DomNode;
+use wb_ui::lower::{FACE_MONO, Options, lower};
+use wb_ui::node::{Color, Ink, Node, Transform, Value};
+use wb_ui::read::Reader;
+
+fn num(x: f64) -> Value {
+    Value::Num(x)
+}
+fn member(s: &str) -> Value {
+    Value::Member(s.into())
+}
+fn low(n: &Node) -> DomNode {
+    lower(n, &Options::default())
+}
+
+#[test]
+fn svg_attributes_are_written_under_their_dom_names() {
+    let n = Node::el(
+        "circle",
+        vec![
+            ("cx", num(1.5)),
+            ("cy", num(-2.0)),
+            ("r", num(3.0)),
+            (
+                "fill",
+                Value::Color(Color::Rgb {
+                    r: 1.0,
+                    g: 128.0 / 255.0,
+                    b: 0.0,
+                    a: 1.0,
+                }),
+            ),
+            ("stroke", Value::Color(Color::Ink(Ink::Accent))),
+            ("strokeWidth", num(2.0)),
+            ("opacity", num(0.5)),
+            ("dash", Value::Nums(vec![4.0, 2.0])),
+            ("cap", member("round")),
+            ("join", member("bevel")),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        low(&n).markup(),
+        r##"<circle cx="1.5" cy="-2" fill="#ff8000" opacity="0.5" r="3" stroke="#005cc5" stroke-dasharray="4 2" stroke-linecap="round" stroke-linejoin="bevel" stroke-width="2"></circle>"##
+    );
+    let none = Node::el(
+        "rect",
+        vec![
+            ("fill", Value::Color(Color::NoPaint)),
+            ("stroke", Value::Color(Color::Current)),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        low(&none).markup(),
+        r#"<rect fill="none" stroke="currentColor"></rect>"#
+    );
+}
+
+#[test]
+fn lists_and_transforms_are_written_as_svg_reads_them() {
+    let n = Node::el(
+        "polyline",
+        vec![
+            ("points", Value::Points(vec![[0.0, 1.0], [2.5, -3.0]])),
+            (
+                "transform",
+                Value::Transforms(vec![
+                    Transform::Translate(1.0, 2.0),
+                    Transform::Rotate(30.0),
+                    Transform::Scale(2.0, 0.5),
+                ]),
+            ),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        low(&n).markup(),
+        r#"<polyline points="0,1 2.5,-3" transform="translate(1 2) rotate(30) scale(2 0.5)"></polyline>"#
+    );
+}
+
+#[test]
+fn css_attributes_share_one_style_and_a_written_style_comes_last() {
+    let n = Node::el(
+        "div",
+        vec![
+            ("color", Value::Color(Color::Ink(Ink::Ink))),
+            ("background", Value::Color(Color::NoPaint)),
+            ("weight", member("bold")),
+            ("face", member("mono")),
+            ("opacity", num(0.25)),
+            ("style", Value::Str("padding: 2px".into())),
+            ("class", Value::Str("k".into())),
+        ],
+        vec![],
+    );
+    assert_eq!(
+        low(&n).markup(),
+        format!(
+            r#"<div class="k" style="color:#181818;background:transparent;opacity:0.25;font-weight:bold;font-family:{FACE_MONO};padding: 2px"></div>"#
+        )
+    );
+}
+
+#[test]
+fn text_is_data_and_is_escaped_only_in_the_markup_a_test_reads() {
+    let n = Node::el(
+        "p",
+        vec![],
+        vec![Node::text("a < b & \"c\""), Node::el("br", vec![], vec![])],
+    );
+    let d = low(&n);
+    assert_eq!(d.markup(), "<p>a &lt; b &amp; &quot;c&quot;<br></br></p>");
+    assert!(matches!(&d.kids[0].kind, wb_ui::dom::Kind::Text(t) if t == "a < b & \"c\""));
+}
+
+#[test]
+fn native_controls_write_their_state_as_attributes_and_properties() {
+    let n = Node::el(
+        "input",
+        vec![
+            ("kind", member("range")),
+            ("min", num(0.0)),
+            ("max", num(9.0)),
+            ("step", num(0.5)),
+            ("checked", Value::Bool(true)),
+            ("disabled", Value::Bool(false)),
+            ("placeholder", Value::Str("p".into())),
+            ("maxLength", Value::Int(12)),
+        ],
+        vec![],
+    );
+    let d = low(&n);
+    assert_eq!(
+        d.markup(),
+        r#"<input checked="" max="9" maxlength="12" min="0" placeholder="p" step="0.5" type="range"></input>"#
+    );
+    assert_eq!(d.props.get("checked").map(String::as_str), Some("true"));
+    let off = Node::el(
+        "input",
+        vec![("kind", member("checkbox")), ("checked", Value::Bool(false))],
+        vec![],
+    );
+    let d = low(&off);
+    assert_eq!(d.markup(), r#"<input type="checkbox"></input>"#);
+    assert_eq!(d.props.get("checked").map(String::as_str), Some("false"));
+}
+
+#[test]
+fn the_kits_own_attributes_are_not_the_doms() {
+    let n = Node::el(
+        "g",
+        vec![
+            ("at", Value::Vec2([1.0, 2.0])),
+            ("from", Value::Vec2([0.0, 0.0])),
+            ("key", Value::Str("k".into())),
+        ],
+        vec![],
+    );
+    let d = low(&n);
+    assert_eq!(d.markup(), "<g></g>");
+    assert_eq!(d.key.as_deref(), Some("k"));
+}
+
+#[test]
+fn svg_elements_are_made_in_the_svg_namespace_and_html_ones_inside_a_foreign_object_are_not() {
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::el("foreignObject", vec![], vec![Node::el("div", vec![], vec![])])],
+    );
+    let d = low(&n);
+    let svg = |n: &DomNode| matches!(&n.kind, wb_ui::dom::Kind::Element { svg, .. } if *svg);
+    assert!(svg(&d) && svg(&d.kids[0]) && !svg(&d.kids[0].kids[0]));
+}
+
+#[test]
+fn elements_are_numbered_in_document_order_from_one() {
+    let n = Node::el(
+        "div",
+        vec![],
+        vec![
+            Node::el("p", vec![], vec![Node::text("t")]),
+            Node::el("p", vec![], vec![]),
+        ],
+    );
+    let d = low(&n);
+    assert_eq!((d.src, d.kids[0].src, d.kids[1].src), (1, 2, 3));
+}
+
+#[test]
+fn a_shown_value_comes_from_the_caller_as_a_property() {
+    let n = Node::el("input", vec![("kind", member("text"))], vec![]);
+    let d = lower(
+        &n,
+        &Options {
+            value_of: Some(&|e: &wb_ui::node::Element| (e.tag.name() == "input").then(|| "hello".to_owned())),
+        },
+    );
+    assert_eq!(d.props.get("value").map(String::as_str), Some("hello"));
+}
+
+/// Gestures made by a real run, so each case is the package's own.
+const GESTURES: &str = r#"bench 1
+use "view" { Node, Control, el, grip, send, set, bind, play, drag, over }
+
+pub let pick = Control().record().label("pick")
+pub builder Cfg { size: [f64] }
+pub let cfg = Cfg().size(1.0)
+
+fn gestures() -> [Node] {
+  return [
+    el(.circle, .(on: grip(.length(to: cfg.size[0], axis: vec2(0.0, 1.0)))), []),
+    el(.span, .(on: send(pick, 1)), []),
+    el(.span, .(on: set(cfg.size[0], 2.0)), []),
+    el(.input, .(kind: .range, on: bind(cfg.size[0])), []),
+    el(.input, .(kind: .checkbox, on: set(cfg.size[0], 2.0)), []),
+    el(.input, .(kind: .text, on: play(pick, "x")), []),
+    el(.div, .(drag: drag(pick, 1), over: over(3)), []),
+    el(.div, .(), []),
+  ]
+}
+"#;
+
+#[test]
+fn a_gesture_asks_the_page_for_the_events_it_needs() {
+    let ck = common::checked(GESTURES);
+    let v = common::run(&ck, "gestures");
+    let bench_rt::Val::List(ref items) = v else {
+        panic!("list")
+    };
+    let reader = Reader::new(&ck);
+    let listens: Vec<Vec<u32>> = items
+        .iter()
+        .map(|i| low(&reader.node(i).expect("node")).listens)
+        .collect();
+    use event::{ACTIVATE, CHANGE_VALUE, INPUT, POINTER_CANCEL, POINTER_DOWN, POINTER_MOVE, POINTER_UP};
+    assert_eq!(
+        listens,
+        vec![
+            vec![POINTER_DOWN, POINTER_MOVE, POINTER_UP, POINTER_CANCEL],
+            vec![POINTER_DOWN, ACTIVATE],
+            vec![POINTER_DOWN, ACTIVATE],
+            vec![POINTER_UP, POINTER_CANCEL, INPUT, CHANGE_VALUE],
+            vec![CHANGE_VALUE],
+            vec![POINTER_UP, POINTER_CANCEL, INPUT, CHANGE_VALUE],
+            vec![POINTER_DOWN, POINTER_MOVE, POINTER_UP, POINTER_CANCEL],
+            vec![],
+        ]
+    );
+    let d = low(&reader.node(&items[6]).expect("node"));
+    let g = d.gestures.expect("gestures");
+    assert!(g.on.is_none() && g.drag.is_some() && g.over.is_some());
+}

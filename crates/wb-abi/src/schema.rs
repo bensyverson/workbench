@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -126,11 +126,63 @@ table! {
 }
 
 table! {
-    /// Event kinds the page forwards, by node id.
+    /// Event kinds the page forwards, by node id. `CLICK` and `CHANGE` are the chrome's scalar calls
+    /// (`event(node, kind, value)`); every other kind is a view's and crosses as an encoded
+    /// [`crate::Event`] (`event_words`), carrying its target, its modifiers and, as the kind needs, the
+    /// point in a marked box and that box's size, or the element's value as text.
     event {
         CLICK = 1,
         /// `value` is the chosen option's index.
         CHANGE = 2,
+        /// A pointer went down on the node or inside it. `x`, `y`, `box_w`, `box_h` are in CSS pixels,
+        /// the point from the top left of the nearest box marked by `op::MARK_BOX` at or above the node
+        /// (the node's own box when none is), the size that box's.
+        POINTER_DOWN = 3,
+        POINTER_MOVE = 4,
+        POINTER_UP = 5,
+        /// The browser lost the pointer.
+        POINTER_CANCEL = 6,
+        /// A native control's value changed (every step of a drag or a keystroke): `value` is its text
+        /// (a checkbox or radio: `true` or `false`).
+        INPUT = 7,
+        /// A native control's value was left: `value` as for `INPUT`.
+        CHANGE_VALUE = 8,
+        /// A marked box's size changed, and once when it is first measured: `box_w`, `box_h`.
+        RESIZE = 9,
+        /// A click, with its target and modifiers (the chrome's `CLICK` has neither).
+        ACTIVATE = 10,
+    }
+}
+
+table! {
+    /// Modifier keys held during an event, as bits of `Event::mods`.
+    mods {
+        SHIFT = 1,
+        /// Alt, or Option.
+        ALT = 2,
+        CTRL = 4,
+        /// Command, or the Windows key.
+        META = 8,
+    }
+}
+
+table! {
+    /// Word indices of an encoded `Event` (little-endian `u32`s; the floats are `f32` bits), then the
+    /// value's `VALUE_LEN` UTF-8 bytes padded to a whole word.
+    event_words {
+        NODE = 0,
+        /// The element that was hit: `NODE` or one inside it.
+        TARGET = 1,
+        KIND = 2,
+        MODS = 3,
+        POINTER = 4,
+        X = 5,
+        Y = 6,
+        BOX_W = 7,
+        BOX_H = 8,
+        VALUE_LEN = 9,
+        /// Words before the value.
+        WORDS = 10,
     }
 }
 
@@ -151,11 +203,30 @@ table! {
         LISTEN = 6,
         /// `id, parent`: a text editor widget as the parent's last child (the page draws it; the core owns its text).
         EDITOR = 7,
+        /// `id, parent, before, ns, tagOff, tagLen`: a new element placed before the parent's child `before` (0: as the last child).
+        CREATE_BEFORE = 8,
+        /// `id, parent, before, off, len`: a new text node (a node of its own, so text and elements mix), placed as `CREATE_BEFORE` does.
+        TEXT_NODE = 9,
+        /// `id, parent, before`: an existing node moved before the parent's child `before` (0: to the end).
+        MOVE = 10,
+        /// `id, nameOff, nameLen`: removes an attribute.
+        REMOVE_ATTR = 11,
+        /// `id, nameOff, nameLen, valOff, valLen`: sets a property the browser keeps apart from the attribute (`value`, `checked`). The page does not write `value` or `checked` into the control a person is in: a browser fact, so the value is theirs until they leave it.
+        PROP = 12,
+        /// `id`: the node is a box that pointer events report their point against, and whose size is reported by `RESIZE`.
+        MARK_BOX = 13,
     }
 }
 
 /// Argument words per opcode, in `op` order (index = opcode - 1).
-pub const PATCH_ARGS: [u32; 7] = [5, 5, 3, 1, 1, 2, 2];
+pub const PATCH_ARGS: [u32; 13] = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1];
+
+/// The first node id of a view. The chrome allocates below it; a view's ids come from a range of
+/// its own (plan question 14), `VIEW_NODE_SPAN` ids wide, so a run worker and the editor core never
+/// make one id twice.
+pub const VIEW_NODE_BASE: u32 = 1 << 24;
+/// How many ids one view's range holds.
+pub const VIEW_NODE_SPAN: u32 = 1 << 20;
 
 /// Node id of the page's root element; the core allocates every other id.
 pub const ROOT_NODE: u32 = 0;

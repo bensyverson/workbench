@@ -1,0 +1,90 @@
+//! An event the page forwards from a view's node, as flat words the page writes and the core reads
+//! (`web/abi.js`'s `encodeEvent` is the writer, generated from `schema::event_words`).
+//!
+//! Layout: `schema::event_words::WORDS` little-endian `u32`s, then the value's UTF-8 bytes padded to a
+//! whole word. The four floats are `f32` bits.
+
+use crate::schema::event_words as w;
+
+/// One event on a node the core asked to listen on (`Patch::Listen`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Event {
+    /// The node the listener was added to.
+    pub node: u32,
+    /// The element that was hit: `node`, or one inside it.
+    pub target: u32,
+    /// A `schema::event` kind.
+    pub kind: u32,
+    /// `schema::mods` bits.
+    pub mods: u32,
+    /// The pointer's id; 0 for an event that has none.
+    pub pointer: u32,
+    /// The point in CSS pixels from the top left of the marked box, and that box's size (`schema::event::POINTER_DOWN`).
+    pub x: f32,
+    pub y: f32,
+    pub box_w: f32,
+    pub box_h: f32,
+    /// A native control's value as text (`INPUT`, `CHANGE_VALUE`); empty for the rest.
+    pub value: String,
+}
+
+/// Why bytes are not an event.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EventDecodeError {
+    Short,
+    Utf8,
+}
+
+impl Event {
+    /// Writes the event into `out` (cleared first).
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        out.clear();
+        let mut head = [0u32; w::WORDS as usize];
+        head[w::NODE as usize] = self.node;
+        head[w::TARGET as usize] = self.target;
+        head[w::KIND as usize] = self.kind;
+        head[w::MODS as usize] = self.mods;
+        head[w::POINTER as usize] = self.pointer;
+        head[w::X as usize] = self.x.to_bits();
+        head[w::Y as usize] = self.y.to_bits();
+        head[w::BOX_W as usize] = self.box_w.to_bits();
+        head[w::BOX_H as usize] = self.box_h.to_bits();
+        head[w::VALUE_LEN as usize] = self.value.len() as u32;
+        for word in head {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        out.extend_from_slice(self.value.as_bytes());
+        out.resize(out.len().div_ceil(4) * 4, 0);
+    }
+
+    /// Reads an event back. A value that runs past the bytes, or is not UTF-8, is refused.
+    pub fn decode(bytes: &[u8]) -> Result<Event, EventDecodeError> {
+        let head_len = w::WORDS as usize * 4;
+        let head = bytes.get(..head_len).ok_or(EventDecodeError::Short)?;
+        let word = |i: u32| {
+            let at = i as usize * 4;
+            u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]])
+        };
+        let len = word(w::VALUE_LEN) as usize;
+        let end = head_len.checked_add(len).ok_or(EventDecodeError::Short)?;
+        let padded = head_len
+            .checked_add(len.div_ceil(4) * 4)
+            .ok_or(EventDecodeError::Short)?;
+        if bytes.len() < padded {
+            return Err(EventDecodeError::Short);
+        }
+        let value = std::str::from_utf8(&bytes[head_len..end]).map_err(|_| EventDecodeError::Utf8)?;
+        Ok(Event {
+            node: word(w::NODE),
+            target: word(w::TARGET),
+            kind: word(w::KIND),
+            mods: word(w::MODS),
+            pointer: word(w::POINTER),
+            x: f32::from_bits(word(w::X)),
+            y: f32::from_bits(word(w::Y)),
+            box_w: f32::from_bits(word(w::BOX_W)),
+            box_h: f32::from_bits(word(w::BOX_H)),
+            value: value.to_owned(),
+        })
+    }
+}
