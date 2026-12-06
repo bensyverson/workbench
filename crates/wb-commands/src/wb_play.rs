@@ -42,13 +42,24 @@ fn inputs_line(composed: &Composed) -> String {
     )
 }
 
-/// The engine each part runs on, as one word (or `a=tree, b=ir` when they differ).
-fn engines(run: &WorkbenchRun) -> (String, Vec<String>) {
-    let uses: Vec<(&String, &EngineUse)> = run
+/// Where each part ran against where it was asked to: the engine word (or `a=tree, b=ir` when
+/// they differ), a `note:` row for each part that fell back, and the same as JSON rows.
+struct EngineReport {
+    word: String,
+    notes: Vec<String>,
+    fallbacks: Vec<Value>,
+}
+
+fn engines(run: &WorkbenchRun) -> EngineReport {
+    let uses: Vec<(&str, &EngineUse)> = run
         .part_names()
         .iter()
-        .filter_map(|n| run.part(n).map(|p| (n, p.engine())))
+        .filter_map(|n| run.part(n).map(|p| (n.as_str(), p.engine())))
         .collect();
+    engine_report(&uses)
+}
+
+fn engine_report(uses: &[(&str, &EngineUse)]) -> EngineReport {
     let first = uses.first().map(|(_, e)| e.used.as_str()).unwrap_or("tree");
     let word = if uses.iter().all(|(_, e)| e.used.as_str() == first) {
         first.to_string()
@@ -58,19 +69,30 @@ fn engines(run: &WorkbenchRun) -> (String, Vec<String>) {
             .collect::<Vec<_>>()
             .join(", ")
     };
-    let notes = uses
-        .iter()
-        .filter_map(|(n, e)| {
-            e.reason.as_ref().map(|why| {
-                format!(
-                    "note: part `{n}` asked for {}, ran on {}: {why}\n",
-                    e.requested.as_str(),
-                    e.used.as_str()
-                )
-            })
+    let fell_back = || {
+        uses.iter()
+            .filter_map(|(n, e)| e.reason.as_ref().map(|why| (*n, *e, why)))
+    };
+    let notes = fell_back()
+        .map(|(n, e, why)| {
+            format!(
+                "note: part `{n}` asked for {}, ran on {}: {why}\n",
+                e.requested.as_str(),
+                e.used.as_str()
+            )
         })
         .collect();
-    (word, notes)
+    let fallbacks = fell_back()
+        .map(|(n, e, why)| {
+            Value::object([
+                ("part", Value::string(n)),
+                ("requested", Value::string(e.requested.as_str())),
+                ("used", Value::string(e.used.as_str())),
+                ("reason", Value::string(why.clone())),
+            ])
+        })
+        .collect();
+    EngineReport { word, notes, fallbacks }
 }
 
 pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
@@ -169,6 +191,10 @@ fn replay_record(
         ),
         Ok(r) => {
             let instants = r.run.hashes().len();
+            // The replay is faithful to a run in which a part trapped: it stops at the same place.
+            // That is still a match (exit 0), but the reader must be told the part is stopped.
+            let stopped = r.run.stopped();
+            let EngineReport { notes, fallbacks, .. } = engines(&r.run);
             match r.diverged {
                 None if json => Output::ok(
                     canonical(&Value::object([
@@ -176,12 +202,36 @@ fn replay_record(
                         ("workbench", Value::string(name.clone())),
                         ("instants", Value::Number(instants as f64)),
                         ("diverged", Value::Null),
+                        ("fallbacks", Value::Array(fallbacks)),
+                        (
+                            "stopped",
+                            Value::Array(
+                                stopped
+                                    .iter()
+                                    .map(|(p, e)| error_json(e, Some(("part", Value::string(p.clone())))))
+                                    .collect(),
+                            ),
+                        ),
                     ])) + "\n",
                 ),
-                None => Output::ok(format!(
-                    "replayed {file}: workbench `{name}`, {}, same part hashes (each part's init and each instant)\n",
-                    plural(instants, "instant")
-                )),
+                None => {
+                    let mut s = format!(
+                        "replayed {file}: workbench `{name}`, {}, same part hashes (each part's init and each instant)\n",
+                        plural(instants, "instant")
+                    );
+                    for n in &notes {
+                        s.push_str(n);
+                    }
+                    for (part, e) in &stopped {
+                        s.push_str(&format!(
+                            "part `{part}` stopped: {}{}: {}. The recorded run stopped it at the same place; the replay matches it.\n",
+                            e.code,
+                            at(e),
+                            e.message
+                        ));
+                    }
+                    Output::ok(s)
+                }
                 Some(e) if json => failure(true, &e, "", None, Exit::No),
                 Some(e) => Output::fail(
                     Exit::No,
@@ -225,7 +275,11 @@ fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &
     // With no part on a clock, every instant comes from the log or a wire; run until none is due.
     let open_ended = a.until.is_none() && rec.parts.iter().all(|p| p.clock == "demand");
     let names: Vec<String> = run.part_names().to_vec();
-    let (engine, engine_notes) = engines(&run);
+    let EngineReport {
+        word: engine,
+        notes: engine_notes,
+        fallbacks,
+    } = engines(&run);
     let mut init: Vec<(String, Snapshot)> = Vec::new();
     for (part, hash) in run.init_hashes() {
         match snapshot(&mut run, c, &part, &hash, 0) {
@@ -297,6 +351,7 @@ fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &
             ("seed", Value::Number(f64::from(log.seed))),
             ("clock", Value::string(clock)),
             ("engine", Value::string(engine.clone())),
+            ("fallbacks", Value::Array(fallbacks)),
             ("init", snaps(&init)),
             (
                 "instants",
@@ -415,4 +470,36 @@ fn refused_input(json: bool, i: usize, input: &Input, e: RunError, rec: &Compose
         _ => "Fix the log entry: stamps must come after the last instant run.".to_string(),
     };
     failure(json, &e, &remedy, Some(("input", Value::Number(i as f64))), Exit::No)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wb_run::EngineKind;
+
+    #[test]
+    fn a_part_that_fell_back_is_reported_with_what_it_asked_for_and_why() {
+        let tree = EngineUse {
+            requested: EngineKind::Tree,
+            used: EngineKind::Tree,
+            reason: None,
+        };
+        let fell = EngineUse {
+            requested: EngineKind::Ir,
+            used: EngineKind::Tree,
+            reason: Some("the IR cannot lower `f`".into()),
+        };
+        let r = engine_report(&[("a", &tree), ("b", &fell)]);
+        assert_eq!(r.word, "tree");
+        assert_eq!(
+            r.notes,
+            ["note: part `b` asked for ir, ran on tree: the IR cannot lower `f`\n"]
+        );
+        assert_eq!(
+            canonical(&Value::Array(r.fallbacks)),
+            r#"[{"part":"b","reason":"the IR cannot lower `f`","requested":"ir","used":"tree"}]"#
+        );
+        let none = engine_report(&[("a", &tree)]);
+        assert!(none.notes.is_empty() && none.fallbacks.is_empty());
+    }
 }

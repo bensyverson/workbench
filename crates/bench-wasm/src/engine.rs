@@ -28,6 +28,9 @@ use wb_base::{Span, sha256_hex};
 pub const EMITTER_VERSION: u32 = 3;
 /// How many modules the cache keeps before it releases the least recently used one.
 pub const CACHE_SIZE: usize = 8;
+
+/// What `Backend::instantiate` answers when the core lacks an import the module needs (`web/compiled.js`).
+const INSTANTIATE_MISSING_IMPORT: i32 = -2;
 /// The deepest depth budget the compiled engine runs: compiled frames live on the wasm engine's
 /// own stack, which the core cannot measure, so a deeper budget runs on the IR interpreter, whose
 /// frames are on the heap. This caps even the narrowest frames (a tiny recursion ran 41,250 deep
@@ -93,6 +96,9 @@ pub enum Why {
     NotCompiled(String),
     /// The module would not be made or instantiated (a code: the encoder's or the thin layer's).
     Instantiate(String),
+    /// The module could not be placed for lack of room now (state memory, the function table):
+    /// not a fact about the program, so it is never remembered as a refusal.
+    Resources(String),
     /// The depth budget is over the compiled ceiling.
     Depth { budget: u32, ceiling: u32 },
     /// The depth budget times the program's widest frame is over the engine's stack.
@@ -106,7 +112,7 @@ impl std::fmt::Display for Why {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Why::NotCompiled(s) => write!(f, "{s}"),
-            Why::Instantiate(s) => write!(f, "the module did not instantiate: {s}"),
+            Why::Instantiate(s) | Why::Resources(s) => write!(f, "the module did not instantiate: {s}"),
             Why::Depth { budget, ceiling } => {
                 write!(f, "the depth budget {budget} is over the compiled ceiling {ceiling}")
             }
@@ -367,6 +373,10 @@ impl Compiler {
         }
         self.stats.misses += 1;
         let module = self.make(ir, entry).inspect_err(|why| {
+            // Only a fact about the program is remembered: a refusal for room (eviction frees it) is tried again.
+            if matches!(why, Why::Resources(_)) {
+                return;
+            }
             if self.refused.len() >= CACHE_SIZE {
                 self.refused.clear();
             }
@@ -395,7 +405,7 @@ impl Compiler {
         let state = self
             .backend
             .state_alloc(head + first.data.len() as u32)
-            .ok_or_else(|| Why::Instantiate("no memory for the module's state".into()))?;
+            .ok_or_else(|| Why::Resources("no memory for the module's state".into()))?;
         let prog = if first.data.is_empty() {
             first
         } else {
@@ -437,11 +447,18 @@ impl Compiler {
             b: self.backend.as_mut(),
             alloc: 0,
         };
-        place_data(&mut mem, state + head, &prog.data).ok_or_else(|| bad("the image does not fit"))?;
-        let first = self
-            .backend
-            .instantiate(&bytes, state)
-            .map_err(|code| Why::Instantiate(format!("code {code}")))?;
+        place_data(&mut mem, state + head, &prog.data)
+            .ok_or_else(|| Why::Resources("the image does not fit".into()))?;
+        // The page's instantiator answers -1 for any failure, a full function table among them, and
+        // -2 when the core lacks an import the module needs (a fact about the module).
+        let first = self.backend.instantiate(&bytes, state).map_err(|code| {
+            let what = format!("code {code}");
+            if code == INSTANTIATE_MISSING_IMPORT {
+                Why::Instantiate(what)
+            } else {
+                Why::Resources(what)
+            }
+        })?;
         Ok(Module {
             first,
             slots: entries.len() as u32,
@@ -816,6 +833,113 @@ mod tests {
         assert_eq!(frame_bytes(10), FRAME_BASE_BYTES + 10 * LOCAL_BYTES);
         assert!(fits_stack(5, 0, 5 * FRAME_BASE_BYTES));
         assert!(!fits_stack(5, 0, 5 * FRAME_BASE_BYTES - 1));
+    }
+
+    /// A backend whose state memory is full for its first `full_for` requests and whose instantiator
+    /// answers `code`, counting each instantiation it is asked for.
+    struct Scarce {
+        full_for: u32,
+        code: i32,
+        instantiated: Rc<Cell<u32>>,
+    }
+
+    impl Backend for Scarce {
+        fn instantiate(&mut self, _: &[u8], _: u32) -> Result<u32, i32> {
+            self.instantiated.set(self.instantiated.get() + 1);
+            Err(self.code)
+        }
+        fn release(&mut self, _: u32, _: u32) {}
+        fn state_alloc(&mut self, _: u32) -> Option<u32> {
+            if self.full_for > 0 {
+                self.full_for -= 1;
+                None
+            } else {
+                Some(16)
+            }
+        }
+        fn state_free(&mut self, _: u32) {}
+        fn run_free(&mut self) {}
+        fn run_chunk(&mut self, _: u32) -> Option<u32> {
+            None
+        }
+        fn call_entry(&mut self, _: u32, _: u32, _: u32) -> Option<i32> {
+            None
+        }
+        fn call_alloc(&mut self, _: u32, _: u32) -> u32 {
+            0
+        }
+        fn call_drop(&mut self, _: u32, _: u32, _: u32) {}
+        fn load(&self, _: Mem, _: u32) -> Option<u64> {
+            None
+        }
+        fn store(&mut self, _: Mem, _: u32, _: u64) -> Option<()> {
+            Some(())
+        }
+        fn read_bytes(&self, _: u32, _: u32) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _: u32, _: &[u8]) -> Option<()> {
+            Some(())
+        }
+    }
+
+    fn scarce(full_for: u32, code: i32) -> (Compiler, Rc<Cell<u32>>, Program) {
+        let c = bench_check::check(
+            "a.bench",
+            "bench 1\nfn n() -> int { return 42 }\n",
+            &bench_check::MemorySources::default(),
+        );
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let ir = bench_ir::lower(&c, &["n"]).expect("lowers");
+        let instantiated = Rc::new(Cell::new(0));
+        let backend = Scarce {
+            full_for,
+            code,
+            instantiated: instantiated.clone(),
+        };
+        (Compiler::new(Box::new(backend)), instantiated, ir)
+    }
+
+    /// A refusal that is only about room now (no memory for the module's state) is asked again on
+    /// the next run: it is not a fact about the program (qIDQrG).
+    #[test]
+    fn a_refusal_for_lack_of_memory_is_not_remembered() {
+        let (mut compiler, instantiated, ir) = scarce(1, -1);
+        let key = compiler.key(&ir, "n");
+        assert!(matches!(compiler.ensure(&key, &ir, "n"), Err(Why::Resources(_))));
+        assert_eq!(instantiated.get(), 0, "the first try never reached the instantiator");
+        // Room is back: the second try gets as far as the instantiator, which refuses on its own.
+        assert!(compiler.ensure(&key, &ir, "n").is_err());
+        assert_eq!(instantiated.get(), 1, "the second try was made");
+    }
+
+    /// A refusal of the instantiator can be a full function table, which eviction frees: the same.
+    #[test]
+    fn a_refusal_of_the_instantiator_is_asked_again() {
+        let (mut compiler, instantiated, ir) = scarce(0, -1);
+        let key = compiler.key(&ir, "n");
+        for n in 1..=2 {
+            assert!(compiler.ensure(&key, &ir, "n").is_err());
+            assert_eq!(instantiated.get(), n, "try {n} reached the instantiator");
+        }
+    }
+
+    /// What must still be remembered: a program the lowering does not compile, and a module the
+    /// page's instantiator says imports what the core lacks (code -2: a fact about the module).
+    #[test]
+    fn a_refusal_that_is_a_fact_about_the_program_is_remembered() {
+        let (mut compiler, instantiated, ir) = scarce(0, -2);
+        let key = compiler.key(&ir, "n");
+        assert!(compiler.ensure(&key, &ir, "n").is_err());
+        assert!(compiler.ensure(&key, &ir, "n").is_err());
+        assert_eq!(instantiated.get(), 1, "the second try was answered from the cache");
+        let (mut compiler, _, ir) = scarce(0, -1);
+        let key = compiler.key(&ir, "no_such_entry");
+        assert!(matches!(
+            compiler.ensure(&key, &ir, "no_such_entry"),
+            Err(Why::NotCompiled(_))
+        ));
+        assert!(compiler.refused.contains_key(&key), "a lowering refusal is cached");
     }
 
     /// A backend that only watches `Rc::strong_count` of a bridge while a bridged call runs: the

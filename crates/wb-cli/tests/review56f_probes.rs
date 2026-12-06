@@ -132,7 +132,6 @@ fn trapped(test: &str) -> (String, PathBuf) {
 /// The play of a run in which a part traps exits 1; the replay of its record reproduces the trap (the
 /// library compares where each part stopped) and says nothing of it.
 #[test]
-#[ignore = "red probe for YJz224"]
 fn red_probe_a_replay_of_a_run_that_trapped_says_so() {
     let (file, dir) = trapped("trapreplay");
     let log = dir.join("log.json").to_string_lossy().into_owned();
@@ -142,4 +141,84 @@ fn red_probe_a_replay_of_a_run_that_trapped_says_so() {
     let replayed = wb(&["play", &file, "--replay", &rec]);
     let said = format!("{}{}", out(&replayed), err(&replayed));
     assert!(said.contains("stopped"), "the replay hides the stopped part: {said}");
+}
+
+/// YJz224: the replay names the stopped part in text and JSON, and still exits 0 (it matched).
+#[test]
+fn a_replay_of_a_trapped_run_names_the_stopped_part_in_text_and_json_and_exits_0() {
+    let (file, dir) = trapped("trapreplay2");
+    let log = dir.join("log.json").to_string_lossy().into_owned();
+    let rec = dir.join("rec.json").to_string_lossy().into_owned();
+    let played = wb(&["play", &file, &log, "--record", &rec]);
+    assert_eq!(code(&played), 1, "{}{}", out(&played), err(&played));
+    let text = wb(&["play", &file, "--replay", &rec]);
+    assert_eq!(code(&text), 0, "{}{}", out(&text), err(&text));
+    let said = out(&text);
+    assert!(said.contains("same part hashes") && said.contains("part `"), "{said}");
+    assert!(said.contains(" stopped: "), "{said}");
+    let json = wb(&["play", &file, "--replay", &rec, "--json"]);
+    assert_eq!(code(&json), 0, "{}{}", out(&json), err(&json));
+    let j = out(&json);
+    assert!(j.contains("\"diverged\":null") && j.contains("\"stopped\":[{"), "{j}");
+}
+
+/// Ntx2TB: a repeated flag is a usage error naming it (the last one used to win silently).
+#[test]
+fn a_repeated_flag_is_a_usage_error() {
+    let (file, _) = camera("repeatflag");
+    for args in [
+        vec!["play", &file, "--seed", "1", "--seed", "2"],
+        vec!["play", &file, "--json", "--json"],
+        vec!["play", &file, "--engine", "ir", "--engine", "tree"],
+        vec!["check", &file, "--workbench", "a", "--workbench", "b"],
+    ] {
+        let o = wb(&args);
+        assert_eq!(code(&o), 2, "{args:?}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("twice"), "{args:?}: {}", err(&o));
+    }
+}
+
+/// Ntx2TB: a single-dash word is an unknown flag, not a file name (exit 2, not 4).
+#[test]
+fn a_single_dash_word_is_an_unknown_flag() {
+    let (file, _) = camera("dashword");
+    for args in [
+        vec!["play", &file, "-x"],
+        vec!["play", "-x", &file],
+        vec!["check", &file, "-q"],
+    ] {
+        let o = wb(&args);
+        assert_eq!(code(&o), 2, "{args:?}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("is not a flag"), "{args:?}: {}", err(&o));
+    }
+}
+
+/// Ntx2TB: `--help` wins over a bad value anywhere in the line.
+#[test]
+fn help_wins_over_a_bad_value() {
+    let o = wb(&["play", "--seed", "x", "--help"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("wb play"), "{}", out(&o));
+    let o = wb(&["play", "--bogus", "--help"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+/// What must still work: a replay of a clean run says nothing of stopped parts in text, and `[]` in JSON.
+#[test]
+fn a_replay_of_a_clean_run_has_no_stopped_part() {
+    let (file, dir) = camera("cleanreplay");
+    let log = dir.join("log.json").to_string_lossy().into_owned();
+    let rec = dir.join("rec.json").to_string_lossy().into_owned();
+    std::fs::write(
+        &log,
+        r#"{"format":"wb-run-log","version":1,"program":"camera","seed":7,"inputs":[]}"#,
+    )
+    .expect("log");
+    let played = wb(&["play", &file, &log, "--record", &rec]);
+    assert_eq!(code(&played), 0, "{}{}", out(&played), err(&played));
+    let text = wb(&["play", &file, "--replay", &rec]);
+    assert_eq!(code(&text), 0, "{}{}", out(&text), err(&text));
+    assert!(!out(&text).contains("stopped"), "{}", out(&text));
+    let json = wb(&["play", &file, "--replay", &rec, "--json"]);
+    assert!(out(&json).contains("\"stopped\":[]"), "{}", out(&json));
 }

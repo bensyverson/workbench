@@ -51,4 +51,3 @@ Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are i
 ## Traps
 
 - **`wb package hash` is refused in an isolated agent worktree** ("runs a string through hash") → the harness reads `hash` as the shell builtin; call `wb package hash <dir>` from a one-line script file. (confirmed 2026-12-06)
-- **A keyword as a label in a record literal is E001** (`.(type: <v>)`, though `[lines.keyword-fields]` lets `type` be a field) → name the field otherwise; the `view` package says `kind` for an input's type. (confirmed 2026-12-06)

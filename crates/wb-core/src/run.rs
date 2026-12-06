@@ -182,7 +182,9 @@ fn idx() -> int { let xs: [int] = []\n return xs[3] }\n";
     impl Backend for Refusing {
         fn instantiate(&mut self, _bytes: &[u8], _block: u32) -> Result<u32, i32> {
             self.0.set(self.0.get() + 1);
-            Err(-1)
+            // -2: the core lacks an import the module needs, a fact about the module that is
+            // remembered. (-1 can be a full table, which is asked again: bench-wasm's engine tests.)
+            Err(-2)
         }
         fn release(&mut self, _first: u32, _n: u32) {}
         fn state_alloc(&mut self, _bytes: u32) -> Option<u32> {

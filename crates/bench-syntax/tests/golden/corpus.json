@@ -192,7 +192,7 @@
  {
   "path": "scripts/bench-lang-trial/legs/round1/c-sonnet/prims.bench",
   "source": "sha256-wuN31zdkPQNGzc5vzlkrae0Cx6eatH7atIlVpqiXCq8=",
-  "dump": "sha256-xgvNiFW37eLBInAVVx72+MxccAgZdr43m/LcRzYABJ0="
+  "dump": "sha256-nVS5LgtLro7a5da5+XIqStAPo2GLW0ptXkHrZORWhwY="
  },
  {
   "path": "scripts/bench-lang-trial/legs/round2/b2-haiku/prims.bench",
@@ -217,7 +217,7 @@
  {
   "path": "scripts/bench-lang-trial/legs/round2/c1-haiku/prims.bench",
   "source": "sha256-cEACTJ7onJs+OpzaP2XhwFqKmyJqBjjDsEkg8l2D6wE=",
-  "dump": "sha256-X33N1BOu/LA7lnXI1s88rYMXFQrJcuWIVtDhFdNtCnI="
+  "dump": "sha256-cE+vg1vSq2NW50xBRt8pMCUspXHQ8d38hGFHKy5J5uE="
  },
  {
   "path": "scripts/bench-lang-trial/legs/round2/c1-haiku/synth.bench",
@@ -227,7 +227,7 @@
  {
   "path": "scripts/bench-lang-trial/legs/round2/c1-sonnet/prims.bench",
   "source": "sha256-FuK8Jk/usywOm5HUXJKbUzBDbPlI+jFZc5VV+AQZXoI=",
-  "dump": "sha256-Lry9LfDJhN/udmPOsblisUkeAH0s/c4hvIvjJMY4rCU="
+  "dump": "sha256-bYqzZtLvjd/DhN37JoLF1DeYzNs6CGiAar0K16uriPw="
  },
  {
   "path": "scripts/bench-lang-trial/legs/round2/c1-sonnet/synth.bench",
@@ -237,7 +237,7 @@
  {
   "path": "scripts/bench-lang-trial/legs/round2/c3-haiku/prims.bench",
   "source": "sha256-J0pYLIthm3Uqu1YfpBXqcC+vRj2kRSwb47QRO8antbU=",
-  "dump": "sha256-DTGzlg4ek0sTJqqseYmqpYtNVrufgfTNPOO9J8A4M4E="
+  "dump": "sha256-GbqCFL5c4eUaR6azfQSFzNSMjOM0PdDYxUlYG15D5Vc="
  },
  {
   "path": "scripts/bench-lang-trial/legs/round2/c3-haiku/synth.bench",
@@ -247,7 +247,7 @@
  {
   "path": "scripts/bench-lang-trial/legs/round2/c3-sonnet/prims.bench",
   "source": "sha256-oVTHRz1I8+pGDiBCYY27BbkBKl4yzCZcVh/SLLgW+ZM=",
-  "dump": "sha256-aQZ8luvcqdaCt9HgSzkBuH/M25u3lO5o2MpYr4/g44o="
+  "dump": "sha256-xZj/I7fqakjHIjtnyrz8ODtKAilZi9YBuiI1WxBUR8A="
  },
  {
   "path": "scripts/bench-lang-trial/legs/round2/c3-sonnet/synth.bench",

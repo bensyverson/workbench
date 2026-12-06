@@ -125,25 +125,25 @@ fn map_entries_are_in_insertion_order_in_both_forms() {
 #[test]
 fn binary_goldens_pin_the_format() {
     let c = checked(TYPES);
-    // "BNV", version 1 | one entry: int, width int | payload: 5 as four little-endian bytes.
+    // "BNV", version 2 | one entry: int, width int | payload: 5 as four little-endian bytes.
     let int = param_ty(&c, "probeInt");
     assert_eq!(
         hex(&encode(&c, int, &Val::Int(5)).unwrap()),
-        "424e5601010100".to_string() + "05000000"
+        "424e5602010100".to_string() + "05000000"
     );
     // A list of f64: two entries (list of entry 1, no max; f64) | length 2, -0 then the one quiet NaN.
     let f = param_ty(&c, "probeF");
     let v = Val::list(vec![Val::F64(-0.0), Val::F64(f64::from_bits(0x7ff8_0000_0000_0001))]);
     assert_eq!(
         hex(&encode(&c, f, &v).unwrap()),
-        "424e560102080100".to_string() + "0200" + "02" + "0000000000000080" + "000000000000f87f"
+        "424e560202080100".to_string() + "0200" + "02" + "0000000000000080" + "000000000000f87f"
     );
     // A list of optionals, `[int?]`: entries list, optional, int | none, then a present 258.
     let o = param_ty(&c, "probeOpt");
     let v = Val::list(vec![Val::None, Val::Int(258)]);
     assert_eq!(
         hex(&encode(&c, o, &v).unwrap()),
-        "424e560103".to_string() + "080100" + "0c02" + "0100" + "02" + "00" + "01" + "02010000"
+        "424e560203".to_string() + "080100" + "0c02" + "0100" + "02" + "00" + "01" + "02010000"
     );
     // A record with an enum, a string and an optional: the header names the type's parts.
     let e = param_ty(&c, "probeEvent");
@@ -179,7 +179,7 @@ fn binary_goldens_pin_the_format() {
     assert_eq!(
         hex(&bytes),
         concat!(
-            "424e56 01",
+            "424e56 02",
             // seven entries: Event, int, Kind, vec2, String?, Bytes, String
             "07",
             "0d 054576656e74 05 01 74 01 04 6b696e64 02 02 6174 03 03 746167 04 04 64617461 05",
@@ -197,7 +197,7 @@ fn binary_goldens_pin_the_format() {
     // The state hash is the sha256 of exactly these bytes (checked against `hashlib`, not this crate).
     assert_eq!(
         hex(&state_hash(&c, e, &ev).unwrap()),
-        "28ad52a07f1948f4dc0df6938dc2ed8a6b4bd478772e528d3bfd23dd70dc2813"
+        "cc1d1659e28dc12173fe439ea7dee70cadc82d8baefa390405d70da9ac7977f0"
     );
 }
 
@@ -217,9 +217,9 @@ fn binary_refuses_what_is_not_this_type_or_not_canonical() {
     assert!(decode(&c, int, &good).unwrap_err().contains("schema"));
     // Not a log at all, and a version this reader does not know.
     assert!(decode(&c, int, b"nope").is_err());
-    let mut v2 = encode(&c, int, &Val::Int(1)).unwrap();
-    v2[3] = 2;
-    assert!(decode(&c, int, &v2).unwrap_err().contains("version"));
+    let mut v3 = encode(&c, int, &Val::Int(1)).unwrap();
+    v3[3] = 3;
+    assert!(decode(&c, int, &v3).unwrap_err().contains("version"));
     // A NaN with other bits is not canonical, so it is refused rather than read two ways.
     let mut odd = good.clone();
     let n = odd.len();
@@ -421,12 +421,12 @@ fn f32_vector_goldens_pin_the_form() {
     let v = vecf(3, &[-0.0, 1.5, f32::NAN]);
     assert_eq!(
         hex(&encode(&c, ty, &v).unwrap()),
-        "424e5601011003".to_string() + "00000080" + "0000c03f" + "0000c07f"
+        "424e5602011003".to_string() + "00000080" + "0000c03f" + "0000c07f"
     );
     // Inside a list the entry is shared: list of entry 1, then the vecf entry.
     let l = param_ty(&c, "probeList");
     let bytes = encode(&c, l, &Val::list(vec![vecf(3, &[1.0, 2.0, 3.0])])).unwrap();
-    assert_eq!(&bytes[..11], &[0x42, 0x4e, 0x56, 1, 2, 8, 1, 0, 16, 3, 1][..]);
+    assert_eq!(&bytes[..11], &[0x42, 0x4e, 0x56, 2, 2, 8, 1, 0, 16, 3, 1][..]);
 }
 
 #[test]
@@ -487,6 +487,6 @@ fn the_bytes_of_every_generated_value_are_pinned() {
     }
     assert_eq!(
         hex(&wb_base::sha256(&all)),
-        "aa6ce3f1c14d238aa382c6c13bf3b019e61fde4dd460b28a4e0833a695237c31"
+        "e10acca81241b53953baadfa085fb15323b42e08915b02913f3fb259ff4f774c"
     );
 }

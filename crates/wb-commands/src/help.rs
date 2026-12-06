@@ -84,11 +84,13 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
 --last          print init and only the last instant
 --record FILE   also write the run's record (log, init hashes, each instant's part hashes) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when the same,
-                exit 1 (N005, with the instant) when not. Takes no other run flags.
+                exit 1 (N005, with the instant) when not. A part that trapped in the run is named (and listed
+                under "stopped" in --json), still exit 0. Takes no other run flags.
 --engine E      what runs each part's hooks: `tree` (bench-eval, the default) or `ir`; the hashes are the same
+                (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
-                text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}; with --replay
-                {ok, workbench, instants, diverged}
+                text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}, plus fallbacks; with --replay
+                {ok, workbench, instants, diverged, fallbacks, stopped}
 Exit 0 ran (or replayed the same); 1 a part trapped (its rows up to it print, the others go on), the file does
 not compose, an input is refused, or a replay differs; 2 usage; 3 more than 100000 instants were due; 4 the
 file, log or record cannot be read or is not a run log or record.

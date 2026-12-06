@@ -7,6 +7,10 @@
 //! Two mutant hashes (13 and 346, a union case `not(e)` whose field has no name) were changed by hand on
 //! 2026-12-04: a one-field case may now omit the field's name (`[case.one-field-binder]`), so `not(e)` parses
 //! where the JS parser refused it.
+//! On 2026-12-06 (R4mVUm) five corpus dumps (the `prims.bench` legs, which label `Node(type: …)`) and 39
+//! mutant hashes were changed by hand: a keyword may label an argument or a record literal field
+//! (`[lines.keyword-fields]`), where the JS parser gave E001. Each new hash is the Rust dump's, and each of
+//! those mutants holds a `<keyword>:` label (checked by scanning the sources).
 
 mod common;
 

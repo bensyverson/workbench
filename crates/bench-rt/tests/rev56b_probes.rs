@@ -376,7 +376,6 @@ fn decode_refuses_non_minimal_forms() {
 /// A kind's schema name depends on every file of the program, imported by the kind's users or
 /// not: a helper file's private `name Tag` changes the bytes (so the hash) of main's `Tag`.
 #[test]
-#[ignore = "red probe for A3xl7c: kind_name qualifies a spelling shared with any file of the program, even a private kind nothing imports"]
 fn red_probe_a_private_kind_of_a_helper_file_changes_the_bytes_of_an_unrelated_kind() {
     let main = "bench 1\nuse \"h.bench\" { helper }\nname Tag\nfn pt(x: Tag) -> Tag { return x }\nfn q() -> int { return helper() }\n";
     let plain =

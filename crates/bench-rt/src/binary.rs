@@ -27,8 +27,8 @@
 //! `7` vec (size byte); `16` vecf (size byte); `8` list (element id, `max + 1` or 0); `9` map (key id, value id);
 //! `10` set (element id); `11` tuple (count, ids); `12` optional (inner id); `13` record (name,
 //! count, then name and id of each field); `14` enum (name, count, member names); `15` union
-//! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name, written
-//! `Col@a.bench` with its file when another file declares a kind of that spelling);
+//! (name, count, then each case's name, field count, and fields); `17` a name (the kind's name, always written
+//! `Col@a.bench` with its declaring file; version 1 wrote it bare unless another file shared the spelling);
 //! `18` a value of a kind's types (the same name); `19` a range (the base's id, then `lo` and `hi`
 //! as `f64` bits, little-endian). Names are a LEB128 length and
 //! UTF-8; ids are LEB128 entry numbers. A function type has no encoding.
@@ -49,7 +49,7 @@ pub use reader::{Dynamic, Shape, ValReader, ValueReader};
 /// The format's version. A change to anything above is a change of this, except a new schema
 /// tag for a new type kind: it leaves every existing byte as it was, and an older reader refuses it
 /// as an unknown tag (`vecf`, tag 16, was added so).
-pub const VERSION: u8 = 1;
+pub const VERSION: u8 = 2;
 
 /// How deeply `decode` nests before it refuses (the encoder has no limit).
 pub const MAX_DECODE_DEPTH: usize = 256;
@@ -122,25 +122,12 @@ fn decl_name(ck: &Checked, d: DeclRef) -> String {
     ck.file(d.file).parsed.file.decls[d.index as usize].head().name.clone()
 }
 
-/// The name a kind carries in the schema (tags 17 and 18): its spelling, and where it is declared
-/// (`Col@a.bench`) when another file of the program declares a kind of the same spelling, since
-/// two such kinds are two kinds (`[pkg.kinds-nominal]`) that a log must not mix up. A spelling
-/// no other file shares is written bare, as it always was.
+/// The name a kind carries in the schema (tags 17 and 18): its spelling and the file that declares
+/// it (`Col@a.bench`), always. Two same-spelled kinds are two kinds (`[pkg.kinds-nominal]`), and
+/// qualifying only on a clash would make a kind's bytes (so its state hash and log header) depend
+/// on which other files the program holds.
 fn kind_name(ck: &Checked, d: DeclRef) -> String {
-    let spelling = decl_name(ck, d);
-    let shared = ck.files.iter().enumerate().any(|(i, f)| {
-        i as u32 != d.file.0
-            && f.parsed
-                .file
-                .decls
-                .iter()
-                .any(|x| matches!(x, bench_syntax::ast::Decl::Name { .. }) && x.head().name == spelling)
-    });
-    if shared {
-        format!("{spelling}@{}", ck.file(d.file).path)
-    } else {
-        spelling
-    }
+    format!("{}@{}", decl_name(ck, d), ck.file(d.file).path)
 }
 
 /// The types a type directly holds, in the order its schema entry names them.

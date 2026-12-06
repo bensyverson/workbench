@@ -22,7 +22,7 @@ Bench is a language for computation that must give the same answer in a browser,
 - **[lines.pub]** Declarations are private to their file unless marked `pub`, which goes first: `pub fn …`, `pub record …`, `pub let …`. A package's files share `pub` declarations among themselves; `export` shares one beyond the package (MODULES.md, `[pkg.export]`).
 - **[lines.constants]** **Top-level constants:** `let <NAME>: <T> = <value>`, the type written (A034 without it, with the edit for a literal; unlike a local `let`, which takes its value's type). The value may be any expression that uses no `var` (calls included: `Set([<a>, <b>])`, `<f>(<CONST>)`); it is computed once, before the program runs, and never changes. A constant may not fail. There are no top-level `var`s.
 - **[lines.alias]** **Type aliases:** `type <Name> = <T>`.
-- **[lines.keyword-fields]** Keywords may be field names: `<r>.type` is fine.
+- **[lines.keyword-fields]** Keywords may be field names: `<r>.type` is fine, and `.(type: <v>)` and `<f>(type: <v>)` may label one.
 - **[lines.eval-order]** Expressions are evaluated left to right, arguments included.
 - **[lines.decl-order]** Top-level declarations may come in any order, and functions may call each other in a cycle.
 

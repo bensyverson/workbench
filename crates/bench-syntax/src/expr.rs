@@ -362,9 +362,7 @@ impl Parser<'_> {
                 }
                 let mut label: Option<String> = None;
                 let t = p.tok().clone();
-                if (t.kind == Kind::Ident || (t.kind == Kind::Kw && (t.text == "else" || t.text == "in")))
-                    && p.is_p_at(":", 1)
-                {
+                if matches!(t.kind, Kind::Ident | Kind::Kw) && p.is_p_at(":", 1) {
                     label = Some(t.text.to_string());
                     p.next();
                     p.next();

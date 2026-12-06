@@ -64,8 +64,8 @@ fn sample(ck: &Checked) -> (TyId, Val) {
 fn a_name_encodes_as_its_text_under_a_name_schema_entry() {
     let ck = checked(SRC);
     let bytes = encode(&ck, param_ty(&ck, "tag"), &Val::str("a")).unwrap();
-    // "BNV", version 1; one schema entry: tag 17, the kind's name "Tag"; the payload: "a".
-    assert_eq!(hex(&bytes), "424e56010111035461670161");
+    // "BNV", version 2; one schema entry: tag 17, the kind's name "Tag@main.bench"; the payload: "a".
+    assert_eq!(hex(&bytes), "424e560201110e546167406d61696e2e62656e63680161");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn a_ranged_number_encodes_as_its_base_under_a_range_schema_entry() {
     // The payload is the `int`'s 4 bytes.
     assert_eq!(
         hex(&bytes),
-        "424e560102130100000000000000000000000000002440010003000000"
+        "424e560202130100000000000000000000000000002440010003000000"
     );
 }
 
@@ -208,7 +208,7 @@ fn fa(x: [ACol]) -> int { return 0 }\nfn fb(x: [BCol]) -> int { return 0 }\nfn f
     let bytes = encode(&ck, a, &Val::list(vec![Val::str("x")])).unwrap();
     assert!(decode(&ck, a, &bytes).is_ok());
     assert!(decode(&ck, b, &bytes).unwrap_err().contains("schema"));
-    // A spelling no other file shares keeps its plain schema name.
+    // A spelling no other file shares is qualified too (a kind's bytes do not depend on other files).
     let solo = encode(&ck, s, &Val::list(vec![])).unwrap();
-    assert!(String::from_utf8_lossy(&solo).contains("Solo") && !String::from_utf8_lossy(&solo).contains('@'));
+    assert!(String::from_utf8_lossy(&solo).contains("Solo@c.bench"));
 }

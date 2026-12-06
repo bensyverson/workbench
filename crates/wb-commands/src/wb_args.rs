@@ -63,7 +63,13 @@ fn takes(verb: Verb, flag: &str) -> bool {
 
 pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output> {
     let mut a = Args::default();
+    // Help has no preconditions: it wins over any bad flag or value elsewhere on the line.
+    if args.iter().any(|w| matches!(*w, "--help" | "-h")) {
+        a.help = true;
+        return Ok(a);
+    }
     let mut words: Vec<&str> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
     let mut it = args.iter().copied().peekable();
     while let Some(w) = it.next() {
         // A flag's value is never another flag: `--record --json` is a missing path, not a file
@@ -72,11 +78,19 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
             Some(v) if !v.starts_with("--") => Ok(it.next().unwrap_or_default()),
             _ => Err(usage(verb, format!("`{name}` needs a value."))),
         };
-        if w.starts_with("--") && w.len() > 2 && !takes(verb, w) {
+        // A single dash starts a flag too (`-x`), never a file name; only a lone `-` is a word.
+        let flaglike =
+            (w.starts_with("--") && w.len() > 2) || (w.starts_with('-') && !w.starts_with("--") && w.len() > 1);
+        if flaglike && !takes(verb, w) {
             return Err(usage(verb, format!("`{w}` is not a flag of `wb {}`.", verb.name())));
         }
+        if flaglike {
+            if seen.contains(&w) {
+                return Err(usage(verb, format!("`{w}` is given twice; give it once.")));
+            }
+            seen.push(w);
+        }
         match w {
-            "--help" | "-h" => a.help = true,
             "--json" => a.json = true,
             "--last" => a.last = true,
             "--workbench" => a.workbench = Some(value(w)?),
