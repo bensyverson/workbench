@@ -172,6 +172,31 @@ pub(super) fn check_entry_defaults(p: &Program, out: &mut Vec<Finding>) {
     }
 }
 
+/// Each top-level param names a constant in the table, and that constant's type is a `Param`
+/// record (V605): an engine reads the live value through it.
+pub(super) fn check_params(p: &Program, out: &mut Vec<Finding>) {
+    for (i, d) in p.params.iter().enumerate() {
+        let at = Node::Const(d.konst);
+        match p.consts.get(d.konst.index()) {
+            None => out.push(finding(
+                Rule::BadParam,
+                at,
+                format!(
+                    "param {i} names constant c{}, and there are {}",
+                    d.konst.0,
+                    p.consts.len()
+                ),
+            )),
+            Some(c) if !p.types.is_param_record(c.ty) => out.push(finding(
+                Rule::BadParam,
+                at,
+                format!("param {i}: constant {} is not a Param record", c.name),
+            )),
+            Some(_) => {}
+        }
+    }
+}
+
 fn value_kind(v: &Value) -> &'static str {
     match v {
         Value::Bool(_) => "a bool",

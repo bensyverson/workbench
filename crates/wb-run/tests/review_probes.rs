@@ -54,8 +54,9 @@ fn probe_max_forms() {
         ("[Note max N]", "let N: int = 2", Some(all)),
         ("[Note last 2]", "", Some(latest.clone())),
         ("[Note last N]", "let N: int = 2", Some(latest)),
-        ("[Note max 0]", "", Some(Ok(r#"{"got":[]}"#.to_string()))),
-        // Not forms of a limit: the checker refuses them, so no limit is read as 0 by mistake.
+        // Not forms of a limit: the checker refuses them, so no limit is read as 0 by mistake
+        // (`max 0` itself is refused as A081: an input that can never queue).
+        ("[Note max 0]", "", None),
         ("[Note max 1 + 1]", "", None),
         ("[Note]", "", None),
         ("[Note last N * 1]", "let N: int = 2", None),
@@ -383,10 +384,11 @@ fn probe_param_range_forms() {
     run.input(Input::param(s(1, 1), "q", json("10"))).unwrap();
 }
 
-/// A demand Program whose event input has `max 0` can never deliver its records, so the
-/// held-back records make an instant a millisecond later, forever.
+/// A demand Program whose event input has `max 0` could never deliver its records, so the
+/// held-back records would make an instant a millisecond later, forever: the checker now refuses
+/// the input (A081), so the run never sees it.
 #[test]
-fn probe_demand_max_zero_does_not_spin() {
+fn probe_demand_max_zero_is_refused_by_the_checker() {
     let src = r#"
 record Note { pitch: int }
 pub builder B { x: int = 0 }
@@ -399,10 +401,11 @@ pub language B {
 }
 pub let b = B()
 "#;
-    let ck = common::checked(src);
-    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
-    run.input(Input::event(s(1, 2), "notes", json(r#"{"pitch": 1}"#)))
-        .unwrap();
-    run.run_until(s(1, 1)).unwrap();
-    assert!(run.hashes().len() < 100, "{} steps to reach 1 s", run.hashes().len());
+    let text = format!("bench 1\n{src}\n");
+    let ck = bench_check::check("main.bench", &text, &MemorySources::new());
+    assert!(
+        ck.diagnostics.iter().any(|d| d.diagnostic.code == "A081"),
+        "{:?}",
+        ck.diagnostics
+    );
 }

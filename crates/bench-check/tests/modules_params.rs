@@ -90,7 +90,7 @@ ok!(
 bad!(
     param_id_write_bad,
     "param.id",
-    codes::NOT_ASSIGNABLE,
+    codes::PARAM_WRITE,
     "let vol = param(0.5, in: 0...1)\nfn f() { vol.value = 1.0 }"
 );
 
@@ -153,4 +153,32 @@ bad_files!(
         "lib.bench",
         "pub builder B { n: int }\npub language B {}\nlet depth = param(0.5, in: 0...1)"
     )]
+);
+
+// ---- [param.id] a write through a param held in a variable or a builder is refused too ----
+bad!(
+    param_id_write_through_builder_bad,
+    "param.id",
+    codes::PARAM_WRITE,
+    "builder B { g: Param<f64> }\nfn f(c: inout B) { c.g.value = 5.0 }",
+    "Read it into a local"
+);
+bad!(
+    param_id_write_through_var_bad,
+    "param.id",
+    codes::PARAM_WRITE,
+    "let vol = param(0.5, in: 0...1)\nfn f() { var v = vol\n v.value = 1.0 }",
+    "Read it into a local"
+);
+bad!(
+    param_id_compound_write_bad,
+    "param.id",
+    codes::PARAM_WRITE,
+    "builder B { n: Param<int> }\nfn f(c: inout B) { c.n.value += 1 }",
+    "Read it into a local"
+);
+ok!(
+    param_id_copy_of_value_ok,
+    "param.id",
+    "builder B { g: Param<f64> }\nfn f(c: inout B) -> f64 { var x = c.g.value\n x = 5.0\n return x }"
 );

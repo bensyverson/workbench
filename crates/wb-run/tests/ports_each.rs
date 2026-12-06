@@ -105,6 +105,7 @@ fn a_rebuild_keeps_an_each_ports_held_values_and_queued_events() {
             ..RunOptions::default()
         };
         let mut run = Run::start(ck, "b", options).unwrap();
+        assert_eq!(run.engine().used, engine);
         run.input(Input::value(s(1, 1), "level.a", json("1.5"))).unwrap();
         run.input(Input::value(s(1, 1), "level.b", json("2.5"))).unwrap();
         run.input(Input::value(s(1, 1), "hint.b", json("0.5"))).unwrap();

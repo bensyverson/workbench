@@ -1,6 +1,6 @@
 //! A Param read from a top-level param's `let` is a `Val::Param` reference (`[param.id]`): `.value`
-//! on it reads what `set_param` last set. A write to its `value` (which the checker lets through,
-//! though it refuses `.with` on the opaque `Param`) makes the local value a plain record.
+//! on it reads what `set_param` last set. A write to its `value` is refused by the checker (A080), so
+//! no evaluator ever runs one.
 
 use bench_check::check_source;
 use bench_eval::{Budget, Outcome, ParamId, Program, Rec, Val};
@@ -52,15 +52,18 @@ fn a_held_reference_reads_the_live_value() {
 }
 
 #[test]
-fn a_write_to_a_held_params_value_makes_the_field_a_plain_record() {
-    let body = "fn f() -> int {\n  var c = Cfg(speed: boost)\n  c.speed.value = 5\n  return c.speed.value\n}\n";
-    assert_eq!(run(body, "f", Some(42)), "5");
-    let body = "fn f() -> int {\n  var c = Cfg(speed: boost)\n  c.speed.value += 1\n  return c.speed.value\n}\n";
-    assert_eq!(
-        run(body, "f", Some(42)),
-        "43",
-        "a compound write starts from the live value"
-    );
+fn a_write_to_a_held_params_value_is_refused_by_the_checker() {
+    for op in ["=", "+="] {
+        let body = format!(
+            "fn f() -> int {{\n  var c = Cfg(speed: boost)\n  c.speed.value {op} 5\n  return c.speed.value\n}}\n"
+        );
+        let ck = check_source(&format!("{HEAD}{body}"));
+        assert!(
+            ck.diagnostics.iter().any(|d| d.diagnostic.code == "A080"),
+            "{op}: {:?}",
+            ck.diagnostics
+        );
+    }
 }
 
 #[test]

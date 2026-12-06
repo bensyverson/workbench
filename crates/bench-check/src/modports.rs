@@ -130,6 +130,9 @@ pub(crate) fn check_ports(
                     );
                     continue;
                 }
+                if event_max_zero(src, sema, file, p, node) {
+                    continue;
+                }
                 case_limits(src, sema, file, p, node, &item);
                 Port::EventIn
             }
@@ -352,7 +355,32 @@ fn each_port(src: &Sources, sema: &mut Sema, file: FileId, p: &Param, node: &Typ
         );
         return None;
     }
+    if event_max_zero(src, sema, file, p, list_node) {
+        return None;
+    }
     Some(Port::EventIn)
+}
+
+/// `[port.events]`: an event input with `max 0` could never queue an event, which is a mistake
+/// (a `last 0` is not refused here). True when it was refused.
+fn event_max_zero(src: &Sources, sema: &mut Sema, file: FileId, p: &Param, node: &Type) -> bool {
+    let TypeKind::List { max: Some(m), .. } = &node.kind else {
+        return false;
+    };
+    if crate::typeres::const_int(src, file, *m, 0) != Some(0) {
+        return false;
+    }
+    sema.err(
+        file,
+        codes::EVENT_MAX_ZERO,
+        node.span,
+        format!(
+            "The event input `{}` has `max 0`, so it could never queue an event.",
+            p.name
+        ),
+        "A limit is at least 1: write `max 1` or more, or remove the port.",
+    );
+    true
 }
 
 /// A union port is one input per case, named by the case (`[port.union]`): the case names are

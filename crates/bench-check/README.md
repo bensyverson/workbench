@@ -203,6 +203,8 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A077 | a frame, a unit or a tag that does not fit MODULES.md `[frame.*]`: a frame of other than 1, 2 or 3 axes, a unit measured in no unit of its module or in a loop, a tag on something but `f64`, `vec2`, `vec3` or `point<n>`, a unit or a rate tagging a point, a point of the wrong size, an unknown frame, a frame named like a unit it imports from `units` (by name or qualified: `<part>.frame.<frame>` has one spelling), a tag where no port carries it (with an edit that deletes it) |
 | A078 | a package a host holds named `workbench` or `units` with other text than the kit's (`[wb.kit-package]`) |
 | A079 | a `language`, `builder`, `name`, `frame`, `file` or `export` in a workbench file (`[wb.several]`) |
+| A080 | a write through a param's `.value` (`c.speed.value = 5`, `+=` too): the value is the host's; the tip says to read it into a local (`[param.id]`) |
+| A081 | an event input with `max 0`, which could never queue an event (`[port.events]`) |
 | B003 | a handle name the part lacks, or a handle of a workbench: a port, case, declared name, field or frame, with the nearest and the list (`[wb.handle-miss]`) |
 | B004 | a value that is no part where `.part(...)` takes one (`[wb.part]`) |
 | B020 | a Program `let` of a workbench file no `.part(...)` takes (`[wb.every-part]`) |

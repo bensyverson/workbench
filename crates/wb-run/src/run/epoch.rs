@@ -46,6 +46,10 @@ pub(super) fn misfit(param: &crate::ports::ParamInfo, x: f64) -> Option<String> 
     if !x.is_finite() || (param.int && x.fract() != 0.0) {
         return Some(format!("{x}: it takes a whole number"));
     }
+    // A `Param<int>` holds an `i64`: without readable bounds, a number past it would saturate.
+    if param.int && !(-9223372036854775808.0..9223372036854775808.0).contains(&x) {
+        return Some(format!("{x}: it is outside the range of an i64"));
+    }
     match param.range {
         Some((lo, hi)) if !(lo..=hi).contains(&x) => Some(format!("{x}: its range is {lo}...{hi}")),
         _ => None,
@@ -181,4 +185,39 @@ fn stage<'a>(
     let lang = language_of(ck, &mut program, name)
         .ok_or_else(|| refuse(N009, format!("`{name}` is not a Program of a language")))?;
     Ok((program, lang))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::misfit;
+    use crate::ports::ParamInfo;
+    use bench_check::{DeclRef, FileId};
+
+    fn param(int: bool, range: Option<(f64, f64)>) -> ParamInfo {
+        ParamInfo {
+            name: "p".into(),
+            decl: DeclRef {
+                file: FileId(0),
+                index: 0,
+            },
+            int,
+            range,
+        }
+    }
+
+    /// A `Param<int>` whose bounds the host cannot read has no range to check, so a number
+    /// beyond `i64` is refused instead of saturating through `x as i64`.
+    #[test]
+    fn an_int_param_with_unresolvable_bounds_refuses_a_value_beyond_i64() {
+        let p = param(true, None);
+        for x in [1e30, -1e30, 9.3e18, -9.3e18, 9223372036854775808.0] {
+            assert!(misfit(&p, x).is_some_and(|w| w.contains("i64")), "{x}");
+        }
+        for x in [0.0, -9223372036854775808.0, 4e12, 9007199254740992.0] {
+            assert_eq!(misfit(&p, x), None, "{x}");
+        }
+        // A float param takes any finite number, and a ranged int is held to its range.
+        assert_eq!(misfit(&param(false, None), 1e30), None);
+        assert!(misfit(&param(true, Some((0.0, 5.0))), 6.0).is_some());
+    }
 }

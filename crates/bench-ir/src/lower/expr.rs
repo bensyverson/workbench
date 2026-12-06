@@ -915,6 +915,7 @@ impl Fx<'_, '_> {
                 (bench_check::IndexKind::List, Ty::List { elem, .. }) => *elem,
                 (bench_check::IndexKind::Bytes, _) => fx.tys().int(crate::types::IntTy::U8),
                 (bench_check::IndexKind::Vec, Ty::Vec(v)) => fx.tys().float(v.of),
+                (bench_check::IndexKind::MapKnown, Ty::Map { val, .. }) => *val,
                 (bench_check::IndexKind::Map, Ty::Map { val, .. }) => {
                     if default.is_some() {
                         *val
@@ -926,6 +927,16 @@ impl Fx<'_, '_> {
             };
             match kind {
                 bench_check::IndexKind::Map => fx.map_read(o, idx, default, rt, sp),
+                // A key the builder declares is always present (`[name.read]`), so the read is the
+                // value itself: the primitive's untagged result is the value, even when that is
+                // an optional holding `none`.
+                bench_check::IndexKind::MapKnown => Ok(fx.e(
+                    rt,
+                    ExprKind::Prim {
+                        op: PrimOp::new("get"),
+                        args: vec![o, idx],
+                    },
+                )),
                 _ => Ok(fx.e(rt, ExprKind::Index(o, idx))),
             }
         })

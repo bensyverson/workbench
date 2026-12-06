@@ -224,7 +224,7 @@ pub let <program> = <B>()
 - **[param.make]** A param is a number a person can change while the Program plays, with a slider. `param(<value>, in: <lo>...<hi>)` makes one, at build time, as a top-level `let` in a Program file or as the argument of a `Param< <T> >` field.
 - **[param.slider]** **A top-level param is a slider by itself**, named by its `let`: no builder field needs to list it, and the Program's lambdas use it by that name.
 - **[param.type]** Its type is `Param<f64>` or `Param<int>`. `<param>.value` is its value now: read it in a lambda or in `step`.
-- **[param.id]** A param is an id of a value the host owns, so a lambda that captures it always reads the current value. A slider, a wire or the timeline changes it.
+- **[param.id]** A param is an id of a value the host owns, so a lambda that captures it always reads the current value. A slider, a wire or the timeline changes it. Code never writes it: `<param>.value = <x>` is refused with a tip (A080); read it into a local to change a copy.
 
 ## Checks and problems
 

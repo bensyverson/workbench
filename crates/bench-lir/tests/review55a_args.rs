@@ -89,7 +89,7 @@ fn arg_probes() {
     arg_probe("listargsret", "fn t(xs: [Inner]) -> [Inner] { return xs }", "lst2");
     arg_probe(
         "listargsmut",
-        "fn t(xs: [Inner]) -> int { var ys = xs\n ys[0].speed.value = 1\n return xs[0].speed.value * 1000 + ys[0].speed.value }",
+        "fn t(xs: [Inner]) -> int { var ys = xs\n ys[0].speed = boost\n return xs[0].speed.value * 1000 + ys[0].speed.value }",
         "lst2",
     );
     arg_probe(

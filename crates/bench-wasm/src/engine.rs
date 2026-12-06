@@ -18,7 +18,7 @@ use bench_lir::lower::{entry_abi, lower_at};
 use bench_lir::run_block as rb;
 use bench_lir::{FuncId, Mem};
 use bench_rt::{Budget, Counts, Engine, Execution, Internal, Outcome, ParamId, RunError, Trap, Val};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use wb_base::{Span, sha256_hex};
@@ -492,16 +492,20 @@ fn interpret_with(
 
 /// What the core's `rt_prim` export reads while a compiled call runs: the running module's bridge,
 /// its `rt_alloc` slot and its run block. The call is re-entrant (compiled code calls back into
-/// the core), so nothing here is borrowed across it: the export clones the `Rc` out and lets go.
-#[derive(Clone)]
+/// the core), so nothing here is borrowed across it. The bridge is a pointer, not an `Rc` or a
+/// borrow guard, because compiled code that throws leaves `bridge_call`'s frame behind without
+/// running a destructor (wasm has no unwinding): anything the frame owned would leak (an `Rc`
+/// count that keeps the module's bridge alive for good, or a guard that keeps the cell borrowed).
+/// [`Published`] owns the `Rc` and is the one thing that is dropped on every path.
+#[derive(Clone, Copy)]
 struct Context {
-    bridge: Rc<Bridge>,
+    bridge: *const Bridge,
     alloc: u32,
     block: u32,
 }
 
 thread_local! {
-    static CONTEXT: RefCell<Option<Context>> = const { RefCell::new(None) };
+    static CONTEXT: Cell<Option<Context>> = const { Cell::new(None) };
     /// Bridged calls entered and not yet returned: nonzero after a call only when compiled code
     /// threw while a bridged call was on the stack (its frames never returned).
     static OPEN: Cell<u32> = const { Cell::new(0) };
@@ -512,20 +516,27 @@ thread_local! {
 /// The bridge's context for one compiled call: published when made, cleared when dropped, which
 /// `run_module` does on every path out of the call, a throw included (the thin layer's `call`
 /// catches it, so control comes back here).
-struct Published;
+struct Published {
+    /// Keeps the bridge alive for as long as [`CONTEXT`] points at it.
+    _bridge: Option<Rc<Bridge>>,
+}
 
 impl Published {
     fn new(bridge: Option<Rc<Bridge>>, alloc: u32, block: u32) -> Published {
-        let cx = bridge.map(|bridge| Context { bridge, alloc, block });
-        CONTEXT.with(|c| *c.borrow_mut() = cx);
+        let cx = bridge.as_ref().map(|b| Context {
+            bridge: Rc::as_ptr(b),
+            alloc,
+            block,
+        });
+        CONTEXT.with(|c| c.set(cx));
         OPEN.with(|o| o.set(0));
-        Published
+        Published { _bridge: bridge }
     }
 }
 
 impl Drop for Published {
     fn drop(&mut self) {
-        CONTEXT.with(|c| *c.borrow_mut() = None);
+        CONTEXT.with(|c| c.set(None));
         if OPEN.with(|o| o.replace(0)) > 0 {
             THREW_OPEN.with(|t| t.set(t.get() + 1));
         }
@@ -536,13 +547,20 @@ impl Drop for Published {
 /// core's memory and table): the running module's bridge with its memory, `rt_alloc` called back
 /// through the table for the result's blocks. With no compiled call running it returns 2 with no
 /// record written, which the engine reads as internal.
+#[allow(unsafe_code)] // the one unsafe block: see SAFETY below, and the type of `Context`
 pub fn bridge_call(b: &mut dyn Backend, prim: u32, site: u32, args: u32, result: u32) -> i32 {
-    let Some(cx) = CONTEXT.with(|c| c.borrow().clone()) else {
+    let Some(cx) = CONTEXT.with(Cell::get) else {
         return rb::STATUS_TRAPPED;
     };
+    // SAFETY: `cx.bridge` came from `Rc::as_ptr` of the `Rc<Bridge>` that the live `Published`
+    // owns, and `Published::drop` clears `CONTEXT` before that `Rc` is released; compiled code
+    // (the only caller of `rt_prim`) runs only between the two, on this thread, so the pointee is
+    // alive for the whole call. The call needs only `&Bridge` (its counters are `Cell`s), so a
+    // re-entrant call makes a second shared reference, never a mutable one.
+    let bridge = unsafe { &*cx.bridge };
     OPEN.with(|o| o.set(o.get() + 1));
     let mut mem = Mem2 { b, alloc: cx.alloc };
-    let status = cx.bridge.call(&mut mem, cx.block, prim, site, args, result);
+    let status = bridge.call(&mut mem, cx.block, prim, site, args, result);
     OPEN.with(|o| o.set(o.get().saturating_sub(1)));
     status
 }
@@ -784,5 +802,73 @@ mod tests {
         assert_eq!(frame_bytes(10), FRAME_BASE_BYTES + 10 * LOCAL_BYTES);
         assert!(fits_stack(5, 0, 5 * FRAME_BASE_BYTES));
         assert!(!fits_stack(5, 0, 5 * FRAME_BASE_BYTES - 1));
+    }
+
+    /// A backend that only watches `Rc::strong_count` of a bridge while a bridged call runs: the
+    /// record of a trap is written through `store`, which the bridge reaches from inside its call.
+    struct Watch {
+        bridge: Rc<Bridge>,
+        seen: Vec<usize>,
+    }
+
+    impl Backend for Watch {
+        fn instantiate(&mut self, _: &[u8], _: u32) -> Result<u32, i32> {
+            unreachable!()
+        }
+        fn release(&mut self, _: u32, _: u32) {}
+        fn state_alloc(&mut self, _: u32) -> Option<u32> {
+            None
+        }
+        fn state_free(&mut self, _: u32) {}
+        fn run_free(&mut self) {}
+        fn run_chunk(&mut self, _: u32) -> Option<u32> {
+            None
+        }
+        fn call_entry(&mut self, _: u32, _: u32, _: u32) -> Option<i32> {
+            None
+        }
+        fn call_alloc(&mut self, _: u32, _: u32) -> u32 {
+            0
+        }
+        fn call_drop(&mut self, _: u32, _: u32, _: u32) {}
+        fn load(&self, _: Mem, _: u32) -> Option<u64> {
+            Some(0)
+        }
+        fn store(&mut self, _: Mem, _: u32, _: u64) -> Option<()> {
+            self.seen.push(Rc::strong_count(&self.bridge));
+            Some(())
+        }
+        fn read_bytes(&self, _: u32, _: u32) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _: u32, _: &[u8]) -> Option<()> {
+            None
+        }
+    }
+
+    /// Compiled code that throws with a bridged call open never returns into `bridge_call`, so
+    /// anything the call's frame owns is leaked: a clone of the module's `Rc<Bridge>` would stay
+    /// counted forever and the module's bridge could never be freed. During the call the frame
+    /// holds no count: the bridge is the one `Published` owns (and drops, throw or not).
+    #[test]
+    fn a_bridged_call_holds_no_count_of_the_bridge_in_its_frame() {
+        let bridge = Rc::new(Bridge::new(&Program::default(), &bench_lir::Program::default()));
+        let mut watch = Watch {
+            bridge: bridge.clone(),
+            seen: Vec::new(),
+        };
+        let published = Published::new(Some(bridge.clone()), 0, 0);
+        // The test's two clones and `Published`'s own.
+        let before = Rc::strong_count(&bridge);
+        // A primitive the table lacks: the bridge records an internal error through `store`.
+        bridge_call(&mut watch, 0, 0, 0, 0);
+        assert!(!watch.seen.is_empty(), "the bridge never reached the backend");
+        assert!(
+            watch.seen.iter().all(|n| *n == before),
+            "counts during the call {:?}, outside it {before}",
+            watch.seen
+        );
+        drop(published);
+        assert_eq!(Rc::strong_count(&bridge), before - 1, "Published let go of its count");
     }
 }

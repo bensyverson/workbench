@@ -1449,3 +1449,33 @@ fn every_rule_has_a_unique_code_and_name_and_is_in_the_readme() {
         assert!(readme.contains(r.code()), "README lacks {}", r.code());
     }
 }
+
+// ---- V605 bad-param ----
+
+#[test]
+fn v605_bad_param() {
+    // One param over a constant of the given type and place in the table.
+    let build = |param_record: bool, konst: u32| {
+        let mut c = Ctx::new();
+        let kind = if param_record {
+            RecordKind::Param
+        } else {
+            RecordKind::Plain
+        };
+        let t = c.p.types.declare_record_of(decl(0), "ParamF64", kind);
+        c.p.types.define_record(t, vec![Field::new("value", c.f64)]);
+        c.p.consts.push(Constant {
+            name: "speed".into(),
+            ty: t,
+            value: Some(Value::Record(vec![Value::F64(1.0)])),
+        });
+        c.p.params.push(ParamDecl {
+            id: bench_rt::ParamId(0),
+            konst: ConstId(konst),
+        });
+        c.p
+    };
+    assert_passes(&build(true, 0));
+    assert_finds(&build(true, 3), Rule::BadParam);
+    assert_finds(&build(false, 0), Rule::BadParam);
+}

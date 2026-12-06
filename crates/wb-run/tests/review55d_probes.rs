@@ -218,8 +218,7 @@ fn rng_draws_in_helpers_and_branches_match_across_engines_and_a_rewind() {
 }
 
 #[test]
-#[ignore = "red probe for rCXvqW: an each-port Program does not verify on the IR (V302), so --engine ir falls back"]
-fn red_probe_each_ports_run_on_the_ir_not_a_silent_fallback() {
+fn each_ports_run_on_the_ir_not_a_silent_fallback() {
     let src = r#"
 name Probe
 record Hit { at: int }

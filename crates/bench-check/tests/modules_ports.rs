@@ -489,3 +489,24 @@ bad!(
     each!("level: [Probe: f64], level: f64 = 1.0", "st.n += 1"),
     "used twice"
 );
+
+// ---- [port.events] an event input that can never queue is a mistake ----
+bad!(
+    port_events_max_zero_bad,
+    "port.events",
+    codes::EVENT_MAX_ZERO,
+    each!("hit: [Hit max 0]", "st.n += 1"),
+    "at least 1"
+);
+bad!(
+    port_each_events_max_zero_bad,
+    "port.each-events",
+    codes::EVENT_MAX_ZERO,
+    each!("hit: [Probe: [Hit max 0]]", "st.n += 1"),
+    "at least 1"
+);
+ok!(
+    port_events_max_one_ok,
+    "port.events",
+    each!("hit: [Hit max 1], per: [Probe: [Hit max 1]]", "st.n += 1")
+);

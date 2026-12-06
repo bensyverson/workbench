@@ -180,6 +180,7 @@ A finding is a kit bug, never the author's: it is not a `Diagnostic`. It names t
 | V602 | bad-id | an expression, statement, block, function or constant id outside its arena, including the ids in `Program::inits` |
 | V603 | bad-span | a span in a file the program's table lacks |
 | V604 | bad-entry | an entry point naming no function; an entry default that is not a no-parameter function returning its parameter's type, or that stands past the last parameter |
+| V605 | bad-param | a `Program::params` entry whose constant is outside the table or whose type is not a `Param` record |
 
 What the verifier does not check, on purpose: that a function returns on every path, that a narrowed optional is really `some` (`Unwrap` is trusted from flow), that a charge or step count survives an optimization (parity tests do), and a `Prim`'s signature without a `PrimSigs`.
 

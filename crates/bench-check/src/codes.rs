@@ -81,6 +81,8 @@ pub const DATA_NAME: &str = "A076";
 pub const FRAME: &str = "A077";
 pub const BUILTIN_PACKAGE: &str = "A078";
 pub const WB_FILE: &str = "A079";
+pub const PARAM_WRITE: &str = "A080";
+pub const EVENT_MAX_ZERO: &str = "A081";
 /// A handle member the part lacks, or a handle of a Program that is no part (`[wb.handle-miss]`).
 pub const HANDLE_MISS: &str = "B003";
 /// A wrong type where a part goes (`[wb.part]`).
@@ -314,6 +316,14 @@ pub const CODES: &[Code] = &[
     error(
         WB_FILE,
         "A declaration a workbench file may not hold: `language`, `builder`, `name`, `frame`, `file` or `export`, since a workbench file is no package",
+    ),
+    error(
+        PARAM_WRITE,
+        "A write through a param's `.value`: a param's value is the host's, so read it into a local to change a copy",
+    ),
+    error(
+        EVENT_MAX_ZERO,
+        "An event input with `max 0`: it could never queue an event",
     ),
     error(
         HANDLE_MISS,

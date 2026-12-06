@@ -69,10 +69,12 @@ pub enum Rule {
     BadSpan,
     /// An entry point that names no function.
     BadEntry,
+    /// A `Program::params` entry whose constant is out of range or not a `Param` record.
+    BadParam,
 }
 
 impl Rule {
-    pub const ALL: [Rule; 27] = [
+    pub const ALL: [Rule; 28] = [
         Rule::NestedOptional,
         Rule::BadTypeId,
         Rule::BadVector,
@@ -100,6 +102,7 @@ impl Rule {
         Rule::BadId,
         Rule::BadSpan,
         Rule::BadEntry,
+        Rule::BadParam,
     ];
 
     pub fn code(self) -> &'static str {
@@ -131,6 +134,7 @@ impl Rule {
             Rule::BadId => "V602",
             Rule::BadSpan => "V603",
             Rule::BadEntry => "V604",
+            Rule::BadParam => "V605",
         }
     }
 
@@ -163,6 +167,7 @@ impl Rule {
             Rule::BadId => "bad-id",
             Rule::BadSpan => "bad-span",
             Rule::BadEntry => "bad-entry",
+            Rule::BadParam => "bad-param",
         }
     }
 }
@@ -243,6 +248,7 @@ pub fn verify_with(p: &Program, sigs: Option<&dyn PrimSigs>) -> Vec<Finding> {
         }
     }
     table::check_entry_defaults(p, &mut out);
+    table::check_params(p, &mut out);
     for (i, f) in p.funcs.iter().enumerate() {
         func::check_function(p, FuncId(i as u32), f, sigs, &mut out);
     }

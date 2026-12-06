@@ -131,12 +131,12 @@ fn probes() {
     );
     probe(
         "nestedwrite",
-        "fn t() -> int { var o = mkOuter()\n o.mid.inner.speed.value = 5\n return o.mid.inner.speed.value }",
+        "fn t() -> int { var o = mkOuter()\n o.n = 5\n return o.mid.inner.speed.value + o.n }",
         "t",
     );
     probe(
         "nestedwritef",
-        "fn t() -> f64 { var o = mkOuter()\n o.mid.g.value += 0.25\n return o.mid.g.value }",
+        "fn t() -> f64 { var o = mkOuter()\n o.mid.g = gain\n return o.mid.g.value }",
         "t",
     );
     probe("retouter", "fn t() -> Outer { return mkOuter() }", "t");
@@ -152,17 +152,17 @@ fn probes() {
     );
     probe(
         "lwrite",
-        "fn t() -> int { var xs = [Inner(speed: boost), Inner(speed: boost)]\n xs[0].speed.value = 1\n return xs[0].speed.value * 1000 + xs[1].speed.value }",
+        "fn t() -> int { var xs = [Inner(speed: boost), Inner(speed: boost)]\n xs[0].speed = boost\n return xs[0].speed.value * 1000 + xs[1].speed.value }",
         "t",
     );
     probe(
         "cow",
-        "fn t() -> int { let a = Inner(speed: boost)\n var b = a\n b.speed.value = 7\n return a.speed.value * 100 + b.speed.value }",
+        "fn t() -> int { let a = Inner(speed: boost)\n var b = a\n b.speed = boost\n return a.speed.value * 100 + b.speed.value }",
         "t",
     );
     probe(
         "cowlist",
-        "fn t() -> int { let a = [Inner(speed: boost)]\n var b = a\n b[0].speed.value = 7\n return a[0].speed.value * 100 + b[0].speed.value }",
+        "fn t() -> int { let a = [Inner(speed: boost)]\n var b = a\n b[0].speed = boost\n return a[0].speed.value * 100 + b[0].speed.value }",
         "t",
     );
     probe(
@@ -173,7 +173,7 @@ fn probes() {
     probe("constlistret", "fn t() -> [Inner] { return cfgs }", "t");
     probe(
         "constlistcopy",
-        "fn t() -> int { var c = cfgs\n c[0].speed.value = 1\n return cfgs[0].speed.value * 100 + c[0].speed.value }",
+        "fn t() -> int { var c = cfgs\n c[0].speed = boost\n return cfgs[0].speed.value * 100 + c[0].speed.value }",
         "t",
     );
     probe("dbl", "fn t() -> f64 { return dbl }", "t");
@@ -214,7 +214,7 @@ fn probes() {
     );
     probe(
         "liststate",
-        "fn t() -> int { var xs: [Inner] = []\n for i in 0 ..< 3 { xs.push(Inner(speed: boost)) }\n xs[1].speed.value = 9\n var s = 0\n for x in xs { s += x.speed.value }\n return s }",
+        "fn t() -> int { var xs: [Inner] = []\n for i in 0 ..< 3 { xs.push(Inner(speed: boost)) }\n xs[1].speed = boost\n var s = 0\n for x in xs { s += x.speed.value }\n return s }",
         "t",
     );
     probe(
@@ -224,12 +224,12 @@ fn probes() {
     );
     probe(
         "listeqmix",
-        "fn t() -> bool { let a = [Inner(speed: boost)]\n var b = [Inner(speed: boost)]\n b[0].speed.value = 10\n return a == b }",
+        "fn t() -> bool { let a = [Inner(speed: boost)]\n var b = [Inner(speed: boost)]\n b[0].speed = boost\n return a == b }",
         "t",
     );
     probe(
         "recseq",
-        "fn t() -> bool { let a = Inner(speed: boost)\n var b = a\n b.speed.value = 10\n return a == b }",
+        "fn t() -> bool { let a = Inner(speed: boost)\n var b = a\n b.speed = boost\n return a == b }",
         "t",
     );
     probe(
@@ -259,7 +259,7 @@ fn probes() {
     );
     probe(
         "inout",
-        "fn bump(c: inout Inner) { c.speed.value += 1 }\nfn t() -> int { var c = Inner(speed: boost)\n bump(&c)\n return c.speed.value }",
+        "fn bump(c: inout Inner) { c.speed = boost }\nfn t() -> int { var c = Inner(speed: boost)\n bump(&c)\n return c.speed.value }",
         "t",
     );
     probe(
@@ -269,7 +269,7 @@ fn probes() {
     );
     probe(
         "inoutlist",
-        "fn bump(xs: inout [Inner]) { xs[1].speed.value = 77 }\nfn t() -> int { var xs = [Inner(speed: boost), Inner(speed: boost)]\n bump(&xs)\n return xs[0].speed.value * 1000 + xs[1].speed.value }",
+        "fn bump(xs: inout [Inner]) { xs[1].speed = boost }\nfn t() -> int { var xs = [Inner(speed: boost), Inner(speed: boost)]\n bump(&xs)\n return xs[0].speed.value * 1000 + xs[1].speed.value }",
         "t",
     );
     probe(
@@ -292,12 +292,12 @@ fn probes() {
     );
     probe(
         "pushrec",
-        "fn t() -> int { var xs: [Inner] = [Inner(speed: boost)]\n var y = xs[0]\n y.speed.value = 3\n xs.push(y)\n xs.push(Inner(speed: boost))\n return xs[0].speed.value * 10000 + xs[1].speed.value * 100 + xs[2].speed.value }",
+        "fn t() -> int { var xs: [Inner] = [Inner(speed: boost)]\n var y = xs[0]\n y.speed = boost\n xs.push(y)\n xs.push(Inner(speed: boost))\n return xs[0].speed.value * 10000 + xs[1].speed.value * 100 + xs[2].speed.value }",
         "t",
     );
     probe(
         "compound",
-        "fn t() -> int { var c = Box2(a: boost, b: 1)\n c.a.value *= 2\n return c.a.value }",
+        "fn t() -> int { var c = Box2(a: boost, b: 1)\n c.b *= 2\n return c.a.value * 10 + c.b }",
         "t",
     );
     probe(
@@ -307,12 +307,12 @@ fn probes() {
     );
     probe(
         "overwrite",
-        "fn t() -> int { var c = Inner(speed: boost)\n c.speed.value = 4\n c = Inner(speed: boost)\n return c.speed.value }",
+        "fn t() -> int { var c = Inner(speed: boost)\n c.speed = boost\n c = Inner(speed: boost)\n return c.speed.value }",
         "t",
     );
     probe(
         "overwritelist",
-        "fn t() -> int { var xs = [Inner(speed: boost)]\n xs[0].speed.value = 4\n xs[0] = Inner(speed: boost)\n return xs[0].speed.value }",
+        "fn t() -> int { var xs = [Inner(speed: boost)]\n xs[0].speed = boost\n xs[0] = Inner(speed: boost)\n return xs[0].speed.value }",
         "t",
     );
     probe(
@@ -322,32 +322,32 @@ fn probes() {
     );
     probe(
         "wholewrite",
-        "fn t() -> int { var c = Box2(a: boost, b: 1)\n c.a.value = 5\n c.a = boost\n return c.a.value }",
+        "fn t() -> int { var c = Box2(a: boost, b: 1)\n c.b = 5\n c.a = boost\n return c.a.value }",
         "t",
     );
     probe(
         "recwithlisteq",
-        "record H { xs: [Inner] }\nfn t() -> bool { let a = H(xs: [Inner(speed: boost)])\n var b = H(xs: [Inner(speed: boost)])\n b.xs[0].speed.value = 10\n return a == b }",
+        "record H { xs: [Inner] }\nfn t() -> bool { let a = H(xs: [Inner(speed: boost)])\n var b = H(xs: [Inner(speed: boost)])\n b.xs[0].speed = boost\n return a == b }",
         "t",
     );
     probe(
         "optlisteq",
-        "record H { xs: [Inner] }\nfn t() -> bool { let a: H? = H(xs: [Inner(speed: boost)])\n var b = H(xs: [Inner(speed: boost)])\n b.xs[0].speed.value = 10\n return a == b }",
+        "record H { xs: [Inner] }\nfn t() -> bool { let a: H? = H(xs: [Inner(speed: boost)])\n var b = H(xs: [Inner(speed: boost)])\n b.xs[0].speed = boost\n return a == b }",
         "t",
     );
     probe(
         "mapkey",
-        "fn t() -> int { var b = Box2(a: boost, b: 1)\n let m: [Box2: int] = [b: 5]\n b.a.value = 10\n return m[b] ?? 0 }",
+        "fn t() -> int { var b = Box2(a: boost, b: 1)\n let m: [Box2: int] = [b: 5]\n b.b = 10\n return m[b] ?? 0 }",
         "t",
     );
     probe(
         "mapkeyref",
-        "fn t() -> int { let b = Box2(a: boost, b: 1)\n let m: [Box2: int] = [b: 5]\n var c = Box2(a: boost, b: 1)\n c.a.value = 10\n return (m[b] ?? 0) * 10 + (m[c] ?? 0) }",
+        "fn t() -> int { let b = Box2(a: boost, b: 1)\n let m: [Box2: int] = [b: 5]\n var c = Box2(a: boost, b: 1)\n c.b = 10\n return (m[b] ?? 0) * 10 + (m[c] ?? 0) }",
         "t",
     );
     probe(
         "tupeq",
-        "fn t() -> bool { let a = (Inner(speed: boost), 1)\n var b = (Inner(speed: boost), 1)\n b.0.speed.value = 10\n return a == b }",
+        "fn t() -> bool { let a = (Inner(speed: boost), 1)\n var b = (Inner(speed: boost), 1)\n b.0.speed = boost\n return a == b }",
         "t",
     );
     probe(
@@ -364,7 +364,7 @@ fn probes() {
     probe("c4val", "fn t() -> int { return c4.value }", "t");
     probe(
         "c2write",
-        "fn t() -> int { var o = c2\n o.mid.inner.speed.value = 1\n return o.mid.inner.speed.value * 100 + c2.mid.inner.speed.value }",
+        "fn t() -> int { var o = c2\n o.n = 1\n return o.n * 100 + c2.n }",
         "t",
     );
     probe(

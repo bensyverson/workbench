@@ -4,6 +4,7 @@
 use crate::checked::*;
 use crate::codes;
 use crate::cx::Cx;
+use crate::sema::decl_of;
 use crate::ty::*;
 use bench_syntax::ast::*;
 use wb_base::Span;
@@ -388,6 +389,16 @@ impl Cx<'_> {
     fn assign(&mut self, op: AssignOp, target: ExprId, value: ExprId, span: Span) {
         let tspan = self.span(target);
         let tt = self.expr(target, None);
+        if self.is_param_value(target) {
+            self.expr(value, None);
+            self.err(
+                tspan,
+                codes::PARAM_WRITE,
+                "A param's value is the host's, so code cannot write through `.value`.".to_string(),
+                "Read it into a local to change a copy: `var <x> = <param>.value`.",
+            );
+            return;
+        }
         let mut place = tt;
         let is_map_read = matches!(self.info(target).map(|i| &i.res), Some(Res::Index(IndexKind::Map)))
             && matches!(self.ast()[target].kind, ExprKind::Index { default: None, .. });
@@ -441,6 +452,26 @@ impl Cx<'_> {
                 format!("The result of this operation is a plain number, and the place is `{shown}`."),
                 "Write `<x> = (<x> + <y>).clamped()`, or convert it with an alias.",
             );
+        }
+    }
+
+    /// Whether `e` is `<param>.value`, the read of a `Param<T>`'s value (`[param.id]`).
+    fn is_param_value(&self, e: ExprId) -> bool {
+        match &self.ast()[e].kind {
+            ExprKind::Paren(i) => self.is_param_value(*i),
+            ExprKind::Member { object, name, .. } if name == "value" => {
+                let Some(ty) = self.info(*object).map(|i| i.ty) else {
+                    return false;
+                };
+                match self.kind(ty) {
+                    TyKind::Record(d) => {
+                        self.sema.is_core(*d)
+                            && matches!(decl_of(self.src, *d).head().name.as_str(), "ParamF64" | "ParamInt")
+                    }
+                    _ => false,
+                }
+            }
+            _ => false,
         }
     }
 

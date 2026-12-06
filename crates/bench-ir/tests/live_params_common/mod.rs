@@ -28,9 +28,10 @@ fn listed() -> int {
   return xs[1].value
 }
 fn mutated() -> int {
-  var c = Cfg(speed: boost)
-  c.speed.value += 1
-  return c.speed.value
+  let c = Cfg(speed: boost)
+  var x = c.speed.value
+  x += 1
+  return x
 }
 ";
 
