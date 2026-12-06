@@ -6,7 +6,7 @@ use crate::bench::{diagnostic_rows, findings_json, findings_text, plural};
 use crate::bench_build::{build_failure, problem_rows};
 use crate::wb_args::Verb;
 use crate::{Exit, Host, Output};
-use bench_check::Checked;
+use bench_check::{Checked, FileDiagnostic};
 use bench_eval::{Budget, Problem, Program};
 use wb_base::Severity;
 use wb_workbench::{Composition, compose, workbenches};
@@ -158,15 +158,24 @@ fn unknown(verb: Verb, file: &str, name: &str, via: &str, names: &[String], from
     }
 }
 
-/// The rows for a composition's findings, and whether any is an error.
+/// The checker's own warnings: what the file passed its check with, and `wb bench check` shows.
+pub(crate) fn file_warnings(c: &Checked) -> Vec<FileDiagnostic> {
+    c.warnings().cloned().collect()
+}
+
+/// The rows for a composition's findings: `warnings` first (the build's, and the checker's own, which
+/// belong to the file and so go with one workbench's rows only), then the composition's. Returns the
+/// rows, the composition's errors and every warning shown.
 pub(crate) fn finding_rows(
     c: &Checked,
     host: &dyn Host,
     text: &str,
     composition: &Composition,
     warnings: &[Problem],
+    file_level: &[FileDiagnostic],
 ) -> (String, usize, usize) {
-    let mut rows = problem_rows(c, host, text, warnings);
+    let mut rows = diagnostic_rows(c, host, text, file_level);
+    rows.push_str(&problem_rows(c, host, text, warnings));
     rows.push_str(&diagnostic_rows(c, host, text, &composition.diagnostics));
     let warns = composition
         .diagnostics
@@ -174,7 +183,7 @@ pub(crate) fn finding_rows(
         .filter(|d| d.diagnostic.severity == Severity::Warning)
         .count();
     let errors = composition.diagnostics.len() - warns;
-    (rows, errors, warns)
+    (rows, errors, warns + file_level.len())
 }
 
 /// A workbench that does not compose: its findings (exit 1), as `wb check` prints them.
@@ -191,7 +200,14 @@ pub(crate) fn refused(
         .iter()
         .find(|(n, _)| n == name)
         .expect("composed above");
-    let (rows, errors, warns) = finding_rows(&loaded.checked, host, &loaded.text, composition, &composed.warnings);
+    let (rows, errors, warns) = finding_rows(
+        &loaded.checked,
+        host,
+        &loaded.text,
+        composition,
+        &composed.warnings,
+        &file_warnings(&loaded.checked),
+    );
     let mut s = rows;
     s.push_str(&format!("{} in {file}", plural(errors, "finding")));
     if warns > 0 {

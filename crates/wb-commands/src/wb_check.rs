@@ -5,7 +5,7 @@ use crate::bench::{diagnostics_json, plural};
 use crate::bench_build::problem_json;
 use crate::help;
 use crate::wb_args::{Verb, parse};
-use crate::wb_file::{Pick, compose_file, finding_rows, load};
+use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load};
 use crate::{Exit, Host, Output};
 use wb_base::{Value, canonical};
 use wb_run::Composed;
@@ -42,10 +42,15 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let (mut rows, mut errors, mut warnings) = (String::new(), 0, 0);
     let mut diagnostics: Vec<Value> = Vec::new();
     let mut lines = String::new();
+    // The checker's own warnings belong to the file: shown once, with the first workbench's rows.
+    let own = file_warnings(c);
+    if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &own) {
+        diagnostics.extend(ds);
+    }
     for (i, (name, composition)) in composed.workbenches.iter().enumerate() {
         // The build's warnings belong to the file: shown once, before the first workbench's rows.
-        let build: &[_] = if i == 0 { &composed.warnings } else { &[] };
-        let (r, e, w) = finding_rows(c, host, &loaded.text, composition, build);
+        let (build, own): (&[_], &[_]) = if i == 0 { (&composed.warnings, &own) } else { (&[], &[]) };
+        let (r, e, w) = finding_rows(c, host, &loaded.text, composition, build, own);
         rows.push_str(&r);
         errors += e;
         warnings += w;

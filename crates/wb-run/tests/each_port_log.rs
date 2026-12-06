@@ -86,3 +86,14 @@ fn a_wire_into_one_case_of_a_union_port_blocks_the_whole_port() {
     // A different port is untouched.
     run.input(event("l.jobs.right")).expect("another port");
 }
+
+#[test]
+fn probe_dotted_union_case_address_does_not_slip_past_a_wire() {
+    let f = lanes("  .wire(from: a.out.made, to: l.in.add)");
+    let mut run = start(&f);
+    for name in ["l.cmd.clear", "l.cmd.add", "l.cmd"] {
+        let r = run.input(event(name));
+        eprintln!("{name}: {r:?}");
+        assert!(r.is_err(), "{name} slipped through");
+    }
+}

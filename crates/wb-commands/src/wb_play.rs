@@ -7,7 +7,7 @@ use crate::bench_play::read_json;
 use crate::help;
 use crate::play_print::{Snapshot, at, error_json, failure};
 use crate::wb_args::{Args, Verb, parse};
-use crate::wb_file::{Pick, compose_file, load, refused};
+use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load, refused};
 use crate::wb_play_rows::{part_json, part_rows, snapshot};
 use crate::{Exit, Host, Output};
 use bench_check::Checked;
@@ -132,7 +132,16 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
         seed: a.seed.unwrap_or(0),
         inputs: Vec::new(),
     });
-    play(c, file, rec, &log, &a, host)
+    // The warnings the file and its composition carry are findings worth seeing, ahead of the run.
+    let (findings, _, _) = finding_rows(
+        c,
+        host,
+        &loaded.text,
+        composition,
+        &composed.warnings,
+        &file_warnings(c),
+    );
+    play(c, file, rec, &log, &a, host, &findings)
 }
 
 fn replay_record(
@@ -191,7 +200,7 @@ fn replay_record(
 /// One instant that stepped: its stamp and what each stepped part left.
 type Instant = (Seconds, Vec<(String, Snapshot)>);
 
-fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &dyn Host) -> Output {
+fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &dyn Host, findings: &str) -> Output {
     let options = RunOptions {
         seed: log.seed,
         engine: a.engine.unwrap_or_default(),
@@ -334,7 +343,7 @@ fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &
         };
     }
     let mut s = format!(
-        "play {file}: workbench `{}`, clock {clock}, seed {}, engine {engine}\n",
+        "{findings}play {file}: workbench `{}`, clock {clock}, seed {}, engine {engine}\n",
         log.program, log.seed
     );
     for n in engine_notes {

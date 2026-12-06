@@ -100,8 +100,12 @@ pub(crate) fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -
     if file.0 == 0 {
         return Some(entry.to_string());
     }
-    let path = &c.file(file).path;
-    host.file(path).or_else(|| host.package(path))
+    let f = c.file(file);
+    let path = &f.path;
+    // A manifest package's file is named relative to its package (`scene.bench`), which is no path
+    // the host's `file` could read.
+    let of_package = f.pkg.as_deref().and_then(|p| host.package_file(p, path));
+    of_package.or_else(|| host.file(path)).or_else(|| host.package(path))
 }
 
 pub(crate) fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> String {

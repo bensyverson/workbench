@@ -29,7 +29,7 @@ Exit 0 when each composes, 1 when a finding is an error, the file does not check
 no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file cannot be read.
 --workbench NAME  check only that workbench (default: every workbench of the file)
 --json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\"}; a diagnostic has wb-base's shape, a `file`
-                  and its `workbench`; `problems` are the build's warnings
+                  and its `workbench` (none for a warning of the file itself); `problems` are the build's warnings
 
 example
   wb check camera.bench

@@ -275,16 +275,23 @@ pub fn frame_decl(cx: &Cx, part: usize, name: &str) -> Option<DeclRef> {
     }
     // The checker lists a part's frames package-wide (`Checked::part_frames`), so a frame declared
     // in another file of the part's package resolves too, imported or not.
-    if let Some(pkg) = &f.pkg {
-        for (i, other) in cx.ck.files.iter().enumerate() {
-            if other.pkg.as_ref() == Some(pkg)
-                && let Some(d) = find(bench_check::FileId(i as u32))
-            {
-                return Some(d);
-            }
+    let siblings: Vec<&bench_check::CheckedFile> = match &f.pkg {
+        Some(pkg) => cx.ck.files.iter().filter(|o| o.pkg.as_ref() == Some(pkg)).collect(),
+        None => Vec::new(),
+    };
+    for (i, other) in cx.ck.files.iter().enumerate() {
+        if siblings.iter().any(|s| std::ptr::eq(*s, other))
+            && let Some(d) = find(bench_check::FileId(i as u32))
+        {
+            return Some(d);
         }
     }
-    for u in &f.parsed.file.uses {
+    // What the language's file imports, and what any other file of its package imports (the checker
+    // lists both).
+    for u in std::iter::once(f)
+        .chain(siblings.iter().copied())
+        .flat_map(|s| &s.parsed.file.uses)
+    {
         let takes = match &u.names {
             None => true,
             Some(ns) => ns.iter().any(|n| n.name == name || n.alias.as_deref() == Some(name)),

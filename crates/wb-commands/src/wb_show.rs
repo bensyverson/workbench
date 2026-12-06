@@ -4,7 +4,7 @@
 use crate::bench::plural;
 use crate::help;
 use crate::wb_args::{Verb, parse};
-use crate::wb_file::{Pick, compose_file, finding_rows, load, refused};
+use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load, refused};
 use crate::{Host, Output};
 use wb_run::composed::{Composed, ParamWireRec, PartRec, PortRec, WireRec};
 
@@ -138,6 +138,13 @@ pub(crate) fn show_verb(args: &[&str], host: &dyn Host) -> Output {
         return Output::ok(record.to_text());
     }
     // A warning is a finding worth seeing, ahead of the rows it is about.
-    let (findings, _, _) = finding_rows(&loaded.checked, host, &loaded.text, composition, &composed.warnings);
+    let (findings, _, _) = finding_rows(
+        &loaded.checked,
+        host,
+        &loaded.text,
+        composition,
+        &composed.warnings,
+        &file_warnings(&loaded.checked),
+    );
     Output::ok(format!("{findings}{}", rows(record)))
 }
