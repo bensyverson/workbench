@@ -35,8 +35,11 @@ pub(super) enum Tried<'a> {
     Failed(Option<Build>, RunError),
 }
 
-/// The last candidate tried (`text` none for a param's), with the params it was built with.
+/// The last candidate tried (`text` none for a param's), with the params it was built with and the
+/// build in force it was judged against (`Same` means the key of that one, so a rewind that brings
+/// another build back makes the candidate stale).
 pub(super) struct Trial<'a> {
+    epoch: usize,
     text: Option<String>,
     set: Vec<(String, f64)>,
     tried: Tried<'a>,
@@ -157,6 +160,7 @@ impl<'a> Run<'a> {
 
     fn remember(&self, text: Option<&str>, tried: Tried<'a>) {
         *self.trial.borrow_mut() = Some(Trial {
+            epoch: self.cur.id,
             text: text.map(str::to_string),
             set: self.set_list(),
             tried,
@@ -167,6 +171,7 @@ impl<'a> Run<'a> {
     fn tried(&self, text: &str) -> Tried<'a> {
         let set = self.set_list();
         if let Some(t) = self.trial.borrow_mut().take()
+            && t.epoch == self.cur.id
             && t.text.as_deref() == Some(text)
             && t.set == set
         {
@@ -345,6 +350,7 @@ impl<'a> Run<'a> {
     /// with those in force, params themselves aside; a difference builds the Program in full.
     fn param_tried(&self, set: &[(String, f64)]) -> Tried<'a> {
         if let Some(t) = self.trial.borrow_mut().take()
+            && t.epoch == self.cur.id
             && t.text.is_none()
             && t.set == set
         {
@@ -404,7 +410,12 @@ impl<'a> Run<'a> {
             }),
             _ => Ok(()),
         };
-        *self.trial.borrow_mut() = Some(Trial { text: None, set, tried });
+        *self.trial.borrow_mut() = Some(Trial {
+            epoch: self.cur.id,
+            text: None,
+            set,
+            tried,
+        });
         result
     }
 

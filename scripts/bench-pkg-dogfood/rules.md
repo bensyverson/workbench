@@ -1,6 +1,6 @@
 # Package tasks: the rules and what to hand back
 
-Each task asks you to define a workbench's language as a Bench module and to write Programs in it, in your folder, which is the package. Nothing runs a Program's `init` or `step` yet: what the checker accepts, what build time reports, what you write and your report are the data.
+Each task asks you to define a workbench's language as a Bench module and to write Programs in it, in your folder, which is the package. What the checker accepts, what build time reports, what a play run shows, what you write and your report are the data.
 
 ## The rules
 
@@ -13,7 +13,7 @@ Each task asks you to define a workbench's language as a Bench module and to wri
 
 ## How you work
 
-Run the check script your brief names on your folder. It runs the real checker (`wb bench check`) on every `.bench` file in your folder; then it builds your Program and each `broken-*.bench` (`wb bench build`: every top-level `let` once, then each Program's `check` and `describe`). It passes when every file checks, your Program builds with no error, and each `broken-*.bench` is refused by the checker or reports at least one problem when built. Fix what it reports and run it again, until it prints `all passed` and exits 0. Count every run. When a message misleads you, write down what it said and what you did, before you fix it. A passing script is not the finish: the whole task must be written, every input, output, hook and check it describes.
+Run the check script your brief names on your folder. It runs the real checker (`wb bench check`) on every `.bench` file in your folder; then it builds your Program and each `broken-*.bench` (`wb bench build`: every top-level `let` once, then each Program's `check` and `describe`). It passes when every file checks, your Program builds with no error, and each `broken-*.bench` is refused by the checker or reports at least one problem when built. Fix what it reports and run it again, until it prints `all passed` and exits 0. To see your Program's `init` and `step` run, play it: `wb bench play <file> --program <name>` prints the state hash after `init` and after each step, with its `text` and `out` fields; `wb bench play --help` shows how to feed it inputs from a log. Play is not part of the check script's pass, but report what it showed you. Count every run. When a message misleads you, write down what it said and what you did, before you fix it. A passing script is not the finish: the whole task must be written, every input, output, hook and check it describes.
 
 ## What to hand back
 
