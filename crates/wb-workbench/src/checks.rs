@@ -4,12 +4,12 @@
 use crate::cx::Cx;
 use crate::ends::{Kind, resolve_out};
 use crate::queue::{clock_text, producer_steps};
-use crate::record::QueueRec;
 use crate::rings::rings;
 use crate::value::Sink;
 use crate::wires::Planned;
 use bench_check::{DeclInfo, DeclRef, TyKind};
 use std::collections::BTreeSet;
+use wb_run::composed::QueueRec;
 use wb_run::{Clock, PortKind};
 
 /// S102 and S116 of one port wire.

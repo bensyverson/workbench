@@ -249,6 +249,52 @@ fn is_kit_unit(cx: &Cx, d: DeclRef) -> bool {
     cx.ck.file(d.file).path == "units" && matches!(cx.ck.decl(d), Some(DeclInfo::Frame(f)) if f.dims.is_none())
 }
 
+/// Every frame and unit a part's language can name, in the order `frame_decl` finds them: its file's
+/// own frames, then each `use`'s (by name, or every exported frame of a qualified one, by its bare
+/// spelling). What the composed record prints as a part's frames.
+pub fn part_frames(cx: &Cx, part: usize) -> Vec<String> {
+    let file = cx.parts[part].language.decl.file;
+    let f = cx.ck.file(file);
+    let frames_of = |fi: bench_check::FileId, exported: bool| -> Vec<String> {
+        cx.ck
+            .file(fi)
+            .parsed
+            .file
+            .decls
+            .iter()
+            .filter_map(|d| match d {
+                Decl::Frame { head, .. } if !exported || head.export => Some(head.name.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut names = frames_of(file, false);
+    for u in &f.parsed.file.uses {
+        let used: Vec<String> = cx
+            .ck
+            .files
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| other.path == u.path)
+            .flat_map(|(i, _)| frames_of(bench_check::FileId(i as u32), true))
+            .collect();
+        let named: Vec<String> = match &u.names {
+            None => used,
+            Some(ns) => ns
+                .iter()
+                .filter(|n| used.contains(&n.name))
+                .map(|n| n.name.clone())
+                .collect(),
+        };
+        for n in named {
+            if !names.contains(&n) {
+                names.push(n);
+            }
+        }
+    }
+    names
+}
+
 /// The frame or unit a part's language can name `name`: its own, or one its file imports (a unit
 /// imported bare or qualified is named by its bare spelling).
 pub fn frame_decl(cx: &Cx, part: usize, name: &str) -> Option<DeclRef> {
@@ -514,7 +560,7 @@ pub fn plan(cx: &mut Cx, g: &mut Graph, planned: &[Planned]) -> Vec<Vec<Conversi
                 .collect();
         }
         for lb in &b {
-            if p.sets.iter().any(|(f, _)| f == top(&lb.path)) {
+            if p.sets.iter().any(|x| x.field == top(&lb.path)) {
                 continue;
             }
             let la = a.iter().find(|la| {

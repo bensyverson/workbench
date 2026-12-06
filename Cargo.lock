@@ -166,6 +166,7 @@ dependencies = [
  "bench-rt",
  "bench-syntax",
  "wb-base",
+ "wb-workbench",
 ]
 
 [[package]]

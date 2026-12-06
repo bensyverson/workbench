@@ -7,6 +7,7 @@ use crate::fit::{fit, shape_of};
 use crate::rings::rings;
 use crate::value::{Handle, HandleKind, Sink};
 use std::collections::BTreeMap;
+use wb_run::SetRec;
 
 /// A port wire that resolved, with the renames and sets that belong to it.
 #[derive(Clone, Debug)]
@@ -17,8 +18,8 @@ pub struct Planned {
     pub to: End,
     /// Producer field to consumer field.
     pub renames: Vec<(String, String)>,
-    /// A consumer field and its constant, as printed.
-    pub sets: Vec<(String, String)>,
+    /// A consumer field and its constant, printed and as JSON.
+    pub sets: Vec<SetRec>,
     /// The wire fits: its types match, so its frames can be planned.
     pub fits: bool,
 }
@@ -187,7 +188,7 @@ pub fn check(cx: &mut Cx) -> Vec<Planned> {
                 }
             }
         }
-        let mut sets: Vec<(String, String)> = Vec::new();
+        let mut sets: Vec<SetRec> = Vec::new();
         if !mine_s.is_empty() {
             match &shapes {
                 (Some((fa, _)), Some((fb, to_list))) => {
@@ -230,7 +231,17 @@ pub fn check(cx: &mut Cx) -> Vec<Planned> {
                                 "set one of the input's fields",
                             );
                         }
-                        sets.push((field, s.value.show()));
+                        // The constant's JSON form in its field's type: what the run gives the field.
+                        let value = fb
+                            .iter()
+                            .find(|f| f.name == field)
+                            .and_then(|f| bench_eval::json::val_to_json(cx.ck, f.ty, &s.value).ok())
+                            .unwrap_or(wb_base::Value::Null);
+                        sets.push(SetRec {
+                            field,
+                            text: s.value.show(),
+                            value,
+                        });
                     }
                 }
                 _ => {
@@ -248,7 +259,7 @@ pub fn check(cx: &mut Cx) -> Vec<Planned> {
         }
         let mut fits = !problems;
         if !problems {
-            let set_fields: Vec<String> = sets.iter().map(|(f, _)| f.clone()).collect();
+            let set_fields: Vec<String> = sets.iter().map(|x| x.field.clone()).collect();
             for m in fit(cx.ck, &from, &to, &renames, &set_fields) {
                 fits = false;
                 cx.error(w.site, m.code, format!("`{text}`: {}", m.message), fix_for(m.code));

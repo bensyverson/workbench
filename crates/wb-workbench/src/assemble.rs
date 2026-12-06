@@ -2,12 +2,11 @@
 
 use crate::cx::Cx;
 use crate::ends::Kind;
-use crate::frames::{Conversion, Graph, frame_decl};
-use crate::record::*;
+use crate::frames::{Conversion, Graph, part_frames};
 use crate::value::Sink;
 use crate::wires::Planned;
 use bench_check::{DeclInfo, DeclRef, TyKind};
-use bench_syntax::ast::Decl;
+use wb_run::composed::*;
 use wb_run::{Clock, PortKind};
 
 fn clock_word(c: &Result<Clock, String>) -> String {
@@ -65,25 +64,7 @@ fn parts(cx: &Cx) -> Vec<PartRec> {
                 names: vec![],
             });
         }
-        // The frames the part's package declares, then the ones its file imports by name.
-        let file = ck.file(p.language.decl.file);
-        let mut frames: Vec<String> = file
-            .parsed
-            .file
-            .decls
-            .iter()
-            .filter_map(|d| match d {
-                Decl::Frame { head, .. } => Some(head.name.clone()),
-                _ => None,
-            })
-            .collect();
-        for u in &file.parsed.file.uses {
-            for n in u.names.iter().flatten() {
-                if frame_decl(cx, pi, &n.name).is_some() && !frames.contains(&n.name) {
-                    frames.push(n.name.clone());
-                }
-            }
-        }
+        let frames = part_frames(cx, pi);
         out.push(PartRec {
             name: p.name.clone(),
             package: p.package.clone(),

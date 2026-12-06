@@ -55,23 +55,17 @@ impl<'a> Run<'a> {
             .lang
             .outputs
             .iter()
-            .map(|(n, i)| (n.clone(), r.field(self.cur.ck, *i)))
+            .map(|o| (o.name.clone(), r.field(self.cur.ck, o.index)))
             .collect()
     }
 
     /// One value output as JSON.
     pub fn output_json(&self, name: &str) -> Option<Value> {
-        let (_, i) = self.cur.lang.outputs.iter().find(|(n, _)| n == name)?;
+        let o = self.cur.lang.outputs.iter().find(|o| o.name == name)?;
         let Val::Record(r) = &self.state() else {
             return None;
         };
-        let TyKind::Record(d) = self.cur.ck.types.kind(self.cur.state_ty) else {
-            return None;
-        };
-        let Some(DeclInfo::Record { fields }) = self.cur.ck.decl(*d) else {
-            return None;
-        };
-        bench_eval::json::val_to_json(self.cur.ck, fields[*i].ty, &r.field(self.cur.ck, *i)).ok()
+        bench_eval::json::val_to_json(self.cur.ck, o.ty, &r.field(self.cur.ck, o.index)).ok()
     }
 
     /// Every record the event outputs sent, with the instant that sent it, in order.

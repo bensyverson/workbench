@@ -12,7 +12,6 @@ mod leaves;
 mod page;
 mod parts;
 mod queue;
-mod record;
 mod rings;
 mod value;
 mod wires;
@@ -21,8 +20,9 @@ use bench_check::{Checked, FileDiagnostic};
 use bench_eval::Program;
 use cx::Cx;
 
-pub use record::*;
-pub use value::{Cell, Handle, HandleKind};
+pub use value::{Handle, HandleKind};
+/// The composed record is wb-run's (`wb_run::composed`), so the run and the check share one struct.
+pub use wb_run::composed::*;
 
 /// The result of composing one workbench.
 pub struct Composition {

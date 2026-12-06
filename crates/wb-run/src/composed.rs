@@ -1,8 +1,19 @@
-//! The composed record: what the composition planned, as one struct with a JSON form. The composed
-//! run reads this struct, `wb show --json` prints its JSON, and a page reads the same text.
+//! The composed record: what the composition planned, as one struct with a JSON form. wb-workbench's
+//! check builds it, the composed run (`crate::workbench`) reads it, `wb show --json` prints its JSON,
+//! and a page reads the same text. It lives here, below both, so there is one definition.
 
-use crate::value::Cell;
 use wb_base::Value;
+
+/// What the page shows (`[wb.page]`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Part(String),
+    /// A generated view, by its case's name: `controls`, `editor`...
+    View(String),
+    Row(Vec<(f64, Cell)>),
+    Column(Vec<(f64, Cell)>),
+    Tabs(Vec<Cell>),
+}
 
 /// A workbench, composed (`[wb.check]`).
 #[derive(Clone, Debug, PartialEq)]
@@ -86,10 +97,19 @@ pub struct WireRec {
     pub overflow: Option<String>,
     /// Producer field and the consumer field it arrives as.
     pub renames: Vec<(String, String)>,
-    /// A consumer field and its constant, as printed.
-    pub sets: Vec<(String, String)>,
+    /// The consumer fields a constant gives (`.set`).
+    pub sets: Vec<SetRec>,
     pub conversions: Vec<ConvRec>,
     pub queue: Option<QueueRec>,
+}
+
+/// A wire constant: the consumer's field, the constant as Bench prints it, and its JSON form (bench-rt's,
+/// in the field's type), which the composed run gives each value or record it carries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SetRec {
+    pub field: String,
+    pub text: String,
+    pub value: Value,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -207,7 +227,21 @@ impl Composed {
                                 ("delay", Value::Bool(w.delay)),
                                 ("overflow", opt(&w.overflow)),
                                 ("renames", pairs(&w.renames)),
-                                ("sets", pairs(&w.sets)),
+                                (
+                                    "sets",
+                                    Value::Array(
+                                        w.sets
+                                            .iter()
+                                            .map(|x| {
+                                                Value::object([
+                                                    ("field", s(&x.field)),
+                                                    ("text", s(&x.text)),
+                                                    ("value", x.value.clone()),
+                                                ])
+                                            })
+                                            .collect(),
+                                    ),
+                                ),
                                 (
                                     "conversions",
                                     Value::Array(

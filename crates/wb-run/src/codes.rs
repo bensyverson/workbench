@@ -74,7 +74,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         N022,
-        "A Program the run cannot play: it does not build, its language has no `init`, or the checked files hold more than one language",
+        "A Program the run cannot play: it does not build or its language has no `init`; or a workbench run on display frames, which is not built",
     ),
     error(
         N023,

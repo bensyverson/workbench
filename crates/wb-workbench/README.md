@@ -1,6 +1,6 @@
 # wb-workbench: the workbench composition check
 
-From a built `Workbench` value (a workbench file, `kit/bench/WORKBENCH.md`), it reads every part's ports, clock and frames, plans every wire as data and reports what does not fit, each finding at the step that caused it. It runs nothing but a part's `clock` hook. The result is the **composed record**: one Rust struct (`Composed`) with a JSON form, which the composed run, `wb show --json` and a page read: no second definition. It is the kit's `check` for the `Workbench` language (`[wb.check]`), and the Rust side of [kit/workbench](../../kit/workbench/README.md)'s composition ([the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 3). No I/O, no crate beyond the workspace's.
+From a built `Workbench` value (a workbench file, `kit/bench/WORKBENCH.md`), it reads every part's ports, clock and frames, plans every wire as data and reports what does not fit, each finding at the step that caused it. It runs nothing but a part's `clock` hook. The result is the **composed record**: one Rust struct (`Composed`) with a JSON form, which the composed run (wb-run's `WorkbenchRun`), `wb show --json` and a page read: no second definition. The struct is defined in wb-run (`wb_run::composed`, re-exported here), below both crates. It is the kit's `check` for the `Workbench` language (`[wb.check]`), and the Rust side of [kit/workbench](../../kit/workbench/README.md)'s composition ([the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 3). No I/O, no crate beyond the workspace's.
 
 ```rust,ignore
 let checked = bench_check::check("main.bench", &text, &sources);
@@ -16,7 +16,7 @@ if let Some(record) = &c.record { println!("{}", record.to_text()); }
 |---|---|
 | `compose(&Checked, &mut Program, name) -> Composition` | judges the workbench `name`. **A part's own problems stop the checks**: a part whose clock cannot be read (S128) ends it there, with no record, since the wires are judged once every part builds |
 | `Composition { record, diagnostics }` | `record` is `Some` only when no finding is an error (warnings keep it); `diagnostics` are bench-check's `FileDiagnostic`, in the order the checks ran: wires, loops, wire options and queues, required inputs, param wires, clock, page, edges, conversions |
-| `Composed`, `PartRec`, `PortRec`, `WireRec`, `ConvRec`, `QueueRec`, `ParamWireRec`, `ParamRec`, `EdgeRec`, `Cell` | the record: parts (package, clock, ports with their Bench types and maxes, frames), the step `order` within an instant, each wire planned (both types printed, renames, sets, each conversion along the frame path, the queue bound), param wires, sliders and who reads them, edges, the clock source, the page tree |
+| `Composed`, `PartRec`, `PortRec`, `WireRec`, `SetRec`, `ConvRec`, `QueueRec`, `ParamWireRec`, `ParamRec`, `EdgeRec`, `Cell` | the record (wb-run's `composed` module): parts (package, clock, ports with their Bench types and maxes, the frames and units the part names), the step `order` within an instant, each wire planned (both types printed, renames, sets with their text and JSON value, each conversion along the frame path, the queue bound), param wires, sliders and who reads them, edges, the clock source, the page tree. A set prints as `{"field", "text", "value"}` |
 | `Composed::to_json()`, `to_text()` | the JSON form (`"format": "wb-composed"`), and the same indented one value to a line, which the goldens hold. Not built: reading it back (`from_json`) |
 
 ## What it checks
@@ -51,7 +51,8 @@ Each is reported to the integrator; a ruling can overturn one.
 - **`.rename` and `.set` are exported step functions, so the build records no site for them**; their site is read from the chain's syntax (the nth call of that name), from its dot to its parenthesis.
 - **`audio` is a member of the clock's enum** (`Pace { display, none, audio }`) so S122 can be written; passed over: S122 unreachable, which leaves a kept code with no case.
 - **A part's `clock` is called with `Program::hook_of`** (a small addition to bench-eval): `Program::hook` finds the first language that has the hook, and a workbench holds several languages. `site_span` and `program_decl` are the other two.
-- **The port reading is a copy of wb-run's `step_ports`** (`src/parts.rs`), since wb-run's is private and finds a Program only by a `pub let`, which a part's `let` is not in a workbench file. It should be one function: export wb-run's reader taking a `DeclRef` and drop this one.
+- **The port reading is wb-run's** (`wb_run::language_at`, by the part's `let`; issue `fS5gMK`): `src/parts.rs` adds only the clock call and the params a part holds. `tests/ports.rs` shows the record's port listing and a part's own run agree on every fixture.
+- **A part's frames in the record** are every frame and unit its language can name (`frames::part_frames`, the list `frame_decl` resolves): its file's own frames, then each `use`'s, by name or, for a qualified `use "units"`, every unit it exports (issue `TnmUmg`).
 - **The tag walk** (`src/leaves.rs`) goes through a port's type and its syntax together (the checker keeps a tag beside the type's node), through records, unions, lists and aliases found by name in the same file or any other.
 
 ## kit/workbench's cases
@@ -80,7 +81,7 @@ The two goldens (`tests/golden/camera.json`, `survey.json`) are the composed rec
 
 ## Tests
 
-`cargo test -p wb-workbench` (about 95 tests, under 1 s): `tests/wires.rs` (fit, one wire, loops, rename, set), `tests/rules.rs` (required inputs, options and queues, clocks, param wires), `tests/frames.rs` (units, frame paths, edges), `tests/page.rs`, `tests/sites.rs` (a finding's range is its step), `tests/composed.rs` (the camera and the survey, with goldens), `tests/coverage.rs`, `tests/review55e_probes.rs` (review regressions: union-case limits and conversions). `tests/common/mod.rs` holds the test packages (`hub`, `strict`, `knob`, `plates`): small languages whose ports are made for one family of rules, none a founding example's.
+`cargo test -p wb-workbench` (about 100 tests, under 1 s): `tests/wires.rs` (fit, one wire, loops, rename, set), `tests/rules.rs` (required inputs, options and queues, clocks, param wires), `tests/frames.rs` (units, frame paths, edges), `tests/page.rs`, `tests/sites.rs` (a finding's range is its step), `tests/composed.rs` (the camera and the survey, with goldens), `tests/ports.rs` (the record's ports against wb-run's), `tests/coverage.rs`, `tests/review55e_probes.rs` (review regressions: union-case limits and conversions). `tests/common/mod.rs` holds the test packages (`hub`, `strict`, `knob`, `plates`): small languages whose ports are made for one family of rules, none a founding example's.
 
 ## Traps
 

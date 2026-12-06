@@ -5,7 +5,7 @@
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, LanguageInfo, TyId, TyKind};
 use bench_eval::Program;
 use bench_rt::Val;
-use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeKind, UnaryOp};
+use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeId, TypeKind, UnaryOp};
 
 /// One `step` parameter after `st` and `p` (`[port.params]`).
 #[derive(Clone, Debug)]
@@ -59,6 +59,20 @@ pub struct Port {
     pub ty: TyId,
     /// The record or union of an event port; the type itself for a value input.
     pub item: TyId,
+    /// The syntax node of the port's type in the language's file, which carries a frame's tag.
+    pub node: TypeId,
+}
+
+/// A value output: a field of the state marked `out` (`[port.out]`).
+#[derive(Clone, Debug)]
+pub struct Output {
+    pub name: String,
+    /// The field's index in the state record.
+    pub index: usize,
+    pub ty: TyId,
+    /// The file of the state record, and the syntax node of the field's type (which carries a tag).
+    pub file: FileId,
+    pub node: TypeId,
 }
 
 /// A top-level param (`[param.make]`, `[settle.param-names]`): a value the host owns.
@@ -76,6 +90,8 @@ pub struct ParamInfo {
 /// What the run reads of a Program's language.
 #[derive(Clone, Debug)]
 pub struct Language {
+    /// The language block the Program's root builder belongs to.
+    pub info: LanguageInfo,
     pub step: Option<HookInfo>,
     pub has_init: bool,
     pub has_clock: bool,
@@ -83,15 +99,32 @@ pub struct Language {
     pub ports: Vec<Port>,
     /// The state's type: `init`'s return type.
     pub state_ty: Option<TyId>,
-    /// The state's `out` fields (`[port.out]`, `[port.out-path]`): name and field index.
-    pub outputs: Vec<(String, usize)>,
+    /// The state's `out` fields (`[port.out]`, `[port.out-path]`).
+    pub outputs: Vec<Output>,
     pub params: Vec<ParamInfo>,
 }
 
-/// The language whose root builder is the Program's type.
-pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<Language> {
-    let d = program_decl(ck, name)?;
-    let Some(DeclInfo::Const { ty }) = ck.decl(d) else {
+/// The language of the Program `name`: any Program bench-eval built, a workbench file's part `let`
+/// included (`[wb.part-let]`).
+pub fn language_of(ck: &Checked, program: &Program, name: &str) -> Option<Language> {
+    language_at(ck, program, program.program_decl(name)?)
+}
+
+/// The `language` block of the Program `name`: a workbench's files hold several, each with its hooks.
+pub(crate) fn language_decl(ck: &Checked, program: &Program, name: &str) -> Option<DeclRef> {
+    let Some(DeclInfo::Const { ty }) = ck.decl(program.program_decl(name)?) else {
+        return None;
+    };
+    let TyKind::Record(root) = ck.types.kind(*ty) else {
+        return None;
+    };
+    ck.languages.iter().find(|l| l.root == *root).map(|l| l.decl)
+}
+
+/// The language of the Program held by the `let` `decl`: the one reader of a Program's ports, value
+/// outputs and params, for a run and for the composition check alike.
+pub fn language_at(ck: &Checked, program: &Program, decl: DeclRef) -> Option<Language> {
+    let Some(DeclInfo::Const { ty }) = ck.decl(decl) else {
         return None;
     };
     let TyKind::Record(root) = ck.types.kind(*ty) else {
@@ -103,7 +136,7 @@ pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<La
     let init = hook("init");
     let state_ty = init.as_ref().map(|h| h.sig.ret);
     let ports = match &step {
-        Some(h) => step_ports(ck, program, name, &info, h),
+        Some(h) => step_ports(ck, program, decl, &info, h),
         None => Vec::new(),
     };
     let outputs = state_ty.map(|t| outputs_of(ck, t)).unwrap_or_default();
@@ -111,6 +144,7 @@ pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<La
         has_init: init.is_some(),
         has_clock: hook("clock").is_some(),
         has_text: hook("text").is_some(),
+        info,
         step,
         ports,
         state_ty,
@@ -119,31 +153,10 @@ pub fn language_of(ck: &Checked, program: &mut Program, name: &str) -> Option<La
     })
 }
 
-/// The `pub let` that is the Program `name`.
-pub fn program_decl(ck: &Checked, name: &str) -> Option<DeclRef> {
-    for (fi, f) in ck.files.iter().enumerate() {
-        if FileId(fi as u32) == ck.core_file {
-            continue;
-        }
-        for (di, decl) in f.parsed.file.decls.iter().enumerate() {
-            if let Decl::Const { head, .. } = decl
-                && head.public
-                && head.name == name
-            {
-                return Some(DeclRef {
-                    file: FileId(fi as u32),
-                    index: di as u32,
-                });
-            }
-        }
-    }
-    None
-}
-
-/// The names of `kind` the Program `name` declares, in the order its builder value holds them
-/// (`[port.each-read]`: a loop over the port gives every declared name in declaration order).
-fn declared_names(ck: &Checked, program: &Program, name: &str, info: &LanguageInfo, kind: DeclRef) -> Vec<String> {
-    let (Some(Val::Record(r)), Some(sigs)) = (program.program_value(name), ck.builders.get(&info.root)) else {
+/// The names of `kind` the Program of the `let` `decl` declares, in the order its builder value holds
+/// them (`[port.each-read]`: a loop over the port gives every declared name in declaration order).
+fn declared_names(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInfo, kind: DeclRef) -> Vec<String> {
+    let (Some(Val::Record(r)), Some(sigs)) = (program.constant_value(decl), ck.builders.get(&info.root)) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -166,7 +179,7 @@ fn declared_names(ck: &Checked, program: &Program, name: &str, info: &LanguageIn
     out
 }
 
-fn step_ports(ck: &Checked, program: &mut Program, name: &str, info: &LanguageInfo, h: &HookInfo) -> Vec<Port> {
+fn step_ports(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInfo, h: &HookInfo) -> Vec<Port> {
     let file = ck.file(info.decl.file);
     let ast = &file.parsed.ast;
     let Some(Decl::Language { hooks, .. }) = file.parsed.file.decls.get(info.decl.index as usize) else {
@@ -230,7 +243,7 @@ fn step_ports(ck: &Checked, program: &mut Program, name: &str, info: &LanguageIn
             )
         {
             // `[port.each]`: one input for each name of the kind the Program declares.
-            let names = declared_names(ck, program, name, info, *kd);
+            let names = declared_names(ck, program, decl, info, *kd);
             let inner = ck.types.optional_inner(*v).unwrap_or(*v);
             match (ck.types.kind(inner), &ast[p.param_type].kind) {
                 (TyKind::List { elem, .. }, TypeKind::Map { value, .. })
@@ -270,6 +283,7 @@ fn step_ports(ck: &Checked, program: &mut Program, name: &str, info: &LanguageIn
             kind,
             ty: ps.ty,
             item,
+            node: p.param_type,
         });
     }
     out
@@ -335,18 +349,27 @@ fn core_decl_name(ck: &Checked, d: DeclRef) -> Option<&str> {
 }
 
 /// The state record's `out` fields, by the record declaration's AST (`[port.out]`).
-fn outputs_of(ck: &Checked, state: TyId) -> Vec<(String, usize)> {
+fn outputs_of(ck: &Checked, state: TyId) -> Vec<Output> {
     let TyKind::Record(d) = ck.types.kind(state) else {
         return Vec::new();
     };
-    let Some(Decl::Record { fields, .. }) = ck.file(d.file).parsed.file.decls.get(d.index as usize) else {
+    let (Some(Decl::Record { fields, .. }), Some(DeclInfo::Record { fields: sigs })) =
+        (ck.file(d.file).parsed.file.decls.get(d.index as usize), ck.decl(*d))
+    else {
         return Vec::new();
     };
     fields
         .iter()
+        .zip(sigs)
         .enumerate()
-        .filter(|(_, f)| f.out)
-        .map(|(i, f)| (f.name.clone(), i))
+        .filter(|(_, (f, _))| f.out)
+        .map(|(i, (f, s))| Output {
+            name: f.name.clone(),
+            index: i,
+            ty: s.ty,
+            file: d.file,
+            node: f.field_type,
+        })
         .collect()
 }
 

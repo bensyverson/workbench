@@ -4,7 +4,7 @@
 //! gives back on request its hash and its value; bench-eval stays the build-time engine whatever
 //! runs the hooks (constants, a value input's default, the param-rebuild judgment, JSON).
 
-use bench_check::{Checked, TyId};
+use bench_check::{Checked, DeclRef, TyId};
 use bench_eval::{Budget, Outcome, Program};
 use bench_ir::interp::{Interp, Suspended};
 use bench_rt::{Counts, Engine, ParamId, RunError as EvalError, Val};
@@ -93,6 +93,10 @@ pub(crate) fn hooks_for<'a>(
     state_ty: TyId,
 ) -> (Box<dyn Hooks<'a> + 'a>, EngineUse) {
     let p = build.program_value(name).cloned().unwrap_or(Val::Unit);
+    let language = crate::ports::language_decl(ck, build, name).unwrap_or(DeclRef {
+        file: ck.core_file,
+        index: 0,
+    });
     let tree = |reason| {
         let used = EngineUse {
             requested,
@@ -101,6 +105,7 @@ pub(crate) fn hooks_for<'a>(
         };
         let hooks: Box<dyn Hooks<'a> + 'a> = Box::new(TreeHooks {
             ck,
+            language,
             state_ty,
             p: p.clone(),
             state: None,
@@ -135,6 +140,8 @@ fn state_hash(ck: &Checked, ty: TyId, state: Option<&Val>) -> Result<[u8; 32], S
 /// step, so a trapped step leaves it as it was (today's behavior, kept as the reference).
 struct TreeHooks<'a> {
     ck: &'a Checked,
+    /// The Program's language block: a workbench's files hold several, each with its own hooks.
+    language: DeclRef,
     state_ty: TyId,
     p: Val,
     state: Option<Val>,
@@ -143,7 +150,7 @@ struct TreeHooks<'a> {
 
 impl<'a> TreeHooks<'a> {
     fn call(&mut self, build: &mut Program<'a>, hook: &str, args: Vec<Val>) -> Result<bench_eval::HookRun, Fault> {
-        let r = build.hook(hook, args);
+        let r = build.hook_of(self.language, hook, args);
         self.counts = build.counts();
         match r {
             Ok(run) => match run.outcome {

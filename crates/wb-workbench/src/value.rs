@@ -8,6 +8,7 @@ use bench_rt::value::{Rec, Val};
 use bench_syntax::ast::{Decl, ExprKind};
 use std::rc::Rc;
 use wb_base::Span;
+pub use wb_run::composed::Cell;
 
 /// The fields of the kit's `Workbench` builder, in the order `workbench.bench` declares them.
 const PART: usize = 0;
@@ -123,17 +124,6 @@ pub struct EdgeIn {
     pub scale: Vec<f64>,
     pub offset: Vec<f64>,
     pub site: Site,
-}
-
-/// What the page shows (`[wb.page]`).
-#[derive(Clone, Debug, PartialEq)]
-pub enum Cell {
-    Part(String),
-    /// A generated view, by its case's name: `controls`, `editor`...
-    View(String),
-    Row(Vec<(f64, Cell)>),
-    Column(Vec<(f64, Cell)>),
-    Tabs(Vec<Cell>),
 }
 
 pub struct WorkbenchIn {

@@ -6,6 +6,7 @@ mod build_event;
 mod build_key;
 mod build_why;
 pub mod codes;
+pub mod composed;
 mod driver;
 mod engine;
 mod log;
@@ -15,6 +16,7 @@ mod run;
 pub mod seam;
 mod seconds;
 mod store;
+mod workbench;
 
 pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, causes};
 pub use build_key::{
@@ -22,11 +24,15 @@ pub use build_key::{
 };
 pub use build_why::{format_build, time_text, why};
 pub use codes::CODES;
+pub use composed::{Composed, SetRec};
 pub use driver::Driver;
 pub use engine::{EngineKind, EngineUse};
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
-pub use ports::{ParamInfo, Port, PortKind, ValueDefault};
+pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of};
 pub use replay::{Replay, replay, replay_source};
-pub use run::{Clock, Emitted, Later, Note, Pacing, Run, RunError, RunOptions};
+pub use run::{Clock, Emitted, Later, Note, Pacing, Run, RunError, RunOptions, clock_of};
 pub use seconds::Seconds;
 pub use store::{Source, Store};
+pub use workbench::{
+    InstantHash, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay, WorkbenchRun, replay_workbench,
+};

@@ -100,7 +100,7 @@ impl Input {
         }
     }
 
-    fn to_json(&self) -> Value {
+    pub(crate) fn to_json(&self) -> Value {
         Value::object([
             ("T", Value::string(self.t.text())),
             ("kind", Value::string(self.kind.as_str())),
@@ -109,7 +109,7 @@ impl Input {
         ])
     }
 
-    fn from_json(j: &Value, at: &str) -> Result<Input, String> {
+    pub(crate) fn from_json(j: &Value, at: &str) -> Result<Input, String> {
         let text = |k: &str| {
             j.get(k)
                 .and_then(Value::as_str)
@@ -205,7 +205,7 @@ pub fn hex(h: &[u8; 32]) -> String {
     h.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-fn unhex(s: &str) -> Option<[u8; 32]> {
+pub(crate) fn unhex(s: &str) -> Option<[u8; 32]> {
     if s.len() != 64 || !s.is_ascii() {
         return None;
     }

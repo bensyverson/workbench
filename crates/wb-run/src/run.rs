@@ -21,6 +21,7 @@ mod epoch;
 mod input;
 mod instant;
 mod param;
+mod part;
 mod read;
 mod rebuild;
 mod redo;
@@ -161,6 +162,9 @@ pub struct Run<'a> {
     tick: i64,
     /// On a demand clock, the instant made for records that waited past a max.
     carry_at: Option<Seconds>,
+    /// A workbench part: a demand Program steps once at an instant at 0 (the composed run's,
+    /// design doc 2.6). One Program run alone has none (Ben's ruling).
+    zero: bool,
     t: Seconds,
     hashes: Vec<StepHash>,
     emitted: Vec<Emitted>,
@@ -242,6 +246,7 @@ impl<'a> Run<'a> {
             last_instant: None,
             tick: 0,
             carry_at: None,
+            zero: false,
             t: Seconds::ZERO,
             hashes: Vec::new(),
             emitted: Vec::new(),
@@ -367,7 +372,7 @@ pub(super) fn fault_error(f: Fault, t: Option<Seconds>, what: &str) -> RunError 
 }
 
 /// The `Clock` value `clock` gave (`[settle.kit-types]`: `tick(seconds: f64)`, `frame`, `demand`).
-pub(super) fn clock_of(ck: &Checked, v: &Val) -> Result<Clock, RunError> {
+pub fn clock_of(ck: &Checked, v: &Val) -> Result<Clock, RunError> {
     let Val::Case(r) = v else {
         return Err(refuse(N006, format!("`clock` gave {}, which is no Clock", v.show())));
     };

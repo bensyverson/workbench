@@ -42,6 +42,7 @@ impl<'a> Run<'a> {
                     _ => self.next_pending(|k| k == InputKind::Frame),
                 },
                 Clock::Frame => nominal_frame().times(self.tick),
+                Clock::Demand if self.zero && self.last_instant.is_none() => Some(Seconds::ZERO),
                 Clock::Demand => {
                     let input = self.next_pending(|k| k != InputKind::Frame);
                     match (input, self.carry_at) {
@@ -106,6 +107,8 @@ impl<'a> Run<'a> {
     }
 
     pub(super) fn instant(&mut self, t: Seconds) -> Result<(), RunError> {
+        // A workbench part's instant at 0 steps a demand Program once (`zero`).
+        let at_zero = self.zero && self.last_instant.is_none() && t == Seconds::ZERO;
         // The inputs stamped by `t` apply first, in stamp order, then log order.
         let due = self.pending.partition_point(|&i| self.log[i].input.t <= t);
         let applied: Vec<usize> = self.pending.drain(..due).collect();
@@ -132,7 +135,7 @@ impl<'a> Run<'a> {
         }
         if self.stopped.is_none()
             && self.cur.lang.step.is_some()
-            && (on_grid || (self.cur.clock == Clock::Demand && self.woken(t)))
+            && (on_grid || (self.cur.clock == Clock::Demand && (at_zero || self.woken(t))))
         {
             self.run_step(t, applied)?;
         }

@@ -173,3 +173,21 @@ fn s257_an_edge_between_two_units_of_one_module() {
         "units",
     );
 }
+
+// ---- the record's part frames (issue `TnmUmg`) ----
+
+/// A package that imports `units` qualified and tags a field `units.mm`.
+const QUAL: &str = "bench 1\nuse \"units\"\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+
+#[test]
+fn a_unit_imported_qualified_is_among_the_part_frames() {
+    let m = packages().with_package("qual", QUAL);
+    let entry = "bench 1\nuse \"workbench\" { Workbench }\nuse \"qual\" { Q }\nlet p = Q()\npub let w = Workbench()\n  .part(p)\n  .show(p)\n";
+    let c = compose_in(&m, entry, "w");
+    clean(&c);
+    let r = c.record.expect("a record");
+    let frames = &r.parts[0].frames;
+    assert!(frames.contains(&"a".to_string()), "{frames:?}");
+    // `<part>.frame.mm` names the unit, so the printed record lists it with the frames a part names.
+    assert!(frames.contains(&"mm".to_string()), "{frames:?}");
+}

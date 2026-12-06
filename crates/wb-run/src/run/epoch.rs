@@ -62,9 +62,9 @@ pub(super) fn override_of(param: &crate::ports::ParamInfo, x: f64) -> (DeclRef, 
 }
 
 /// Builds the checked program with the params in `set` (name and value) taking the values given, finds
-/// the Program `name`, reads its clock and runs `init`. Refused: N009 (no such Program), N022 (it
-/// does not build, has no `init`, or the files hold more than one language), N006 (a clock that is
-/// not one), N015 (a trap in `clock` or `init`).
+/// the Program `name` (a workbench part's `let` included), reads its clock and runs `init`. Refused:
+/// N009 (no such Program), N022 (it does not build or has no `init`), N006 (a clock that is not
+/// one), N015 (a trap in `clock` or `init`).
 pub(super) fn build_epoch<'a>(
     ck: &'a Checked,
     name: &str,
@@ -168,7 +168,7 @@ fn stage<'a>(
             ),
         ),
     })?;
-    let mut program = built.program;
+    let program = built.program;
     if program.program_value(name).is_none() {
         let names = program.programs().join(", ");
         return Err(refuse(
@@ -176,13 +176,8 @@ fn stage<'a>(
             format!("no Program `{name}` in the checked files (they hold: {names})"),
         ));
     }
-    if ck.languages.len() > 1 {
-        return Err(refuse(
-            N022,
-            "the checked files hold more than one language; a run plays one",
-        ));
-    }
-    let lang = language_of(ck, &mut program, name)
+    // The files may hold several languages (a workbench's parts): the Program's is its root builder's.
+    let lang = language_of(ck, &program, name)
         .ok_or_else(|| refuse(N009, format!("`{name}` is not a Program of a language")))?;
     Ok((program, lang))
 }
