@@ -2,7 +2,7 @@
 // surrogate, so the core and the textarea count the same characters from the first key.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { readWasm } from "./wasm.mjs";
 import { El, installDocument } from "./fake-dom.mjs";
 
 
@@ -12,7 +12,7 @@ const until = async (what, f, ms = 4000) => {
   assert.fail("timed out waiting for " + what);
 };
 
-test("a CRLF or CR document with a lone surrogate opens as LF text the core holds the same way", { skip }, async () => {
+test("a CRLF or CR document with a lone surrogate opens as LF text the core holds the same way", async () => {
   const root = new El("div");
   const wasm = new El("script");
   wasm.textContent = readWasm().toString("base64");

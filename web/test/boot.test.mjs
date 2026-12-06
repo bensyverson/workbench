@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readWasm, skip } from "./wasm.mjs";
+import { readWasm } from "./wasm.mjs";
 import { fileURLToPath } from "node:url";
 import { El, installDocument } from "./fake-dom.mjs";
 
@@ -17,7 +17,7 @@ const until = async (what, f, ms = 4000) => {
   assert.fail("timed out waiting for " + what);
 };
 
-test("the page boots, plots, offers a download and survives a panic", { skip }, async () => {
+test("the page boots, plots, offers a download and survives a panic", async () => {
   const root = new El("div");
   const wasm = new El("script");
   wasm.textContent = readWasm().toString("base64");

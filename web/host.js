@@ -190,9 +190,14 @@ export function createHost(wasmBytes, hooks) {
    * @returns {Promise<import("./runner.js").RunResult>}
    */
   async function run(job, bytes) {
+    // Job numbers restart with the core, so an answer for a job of a core that has since been
+    // replaced must say nothing: a `runfailed` for it could stop the new core's job of that number.
+    const mine = generation;
     const r = await runner.run(job, bytes);
+    if (mine !== generation) return { cancelled: true };
     if (!r.unavailable) return r;
     const c = await call("runjob", [bytes]);
+    if (mine !== generation) return { cancelled: true };
     if (c.raw) return { report: c.raw };
     return { failed: "the run could not start" };
   }

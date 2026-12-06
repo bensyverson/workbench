@@ -2,7 +2,7 @@
 // minimal fake DOM. Skips when the wasm has not been built (see crates/wb-wasm/README.md).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { instantiateCore, skip } from "./wasm.mjs";
+import { instantiateCore } from "./wasm.mjs";
 import { EVENT, FLAGS, HEADER, OP, readFrame, REQUEST } from "../abi.js";
 import { createDom, requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
@@ -38,7 +38,7 @@ function fakeDocument() {
   return El;
 }
 
-test("init builds the chrome through the page's decoder and patcher", { skip }, async () => {
+test("init builds the chrome through the page's decoder and patcher", async () => {
   const El = fakeDocument();
   const { call } = await boot();
   const root = new El("div");
@@ -55,7 +55,7 @@ test("init builds the chrome through the page's decoder and patcher", { skip }, 
   assert.deepEqual(events[0].slice(1), [EVENT.CLICK, 0]);
 });
 
-test("load, settle and choose: the result reaches the DOM and the window has the text", { skip }, async () => {
+test("load, settle and choose: the result reaches the DOM and the window has the text", async () => {
   const El = fakeDocument();
   const { call } = await boot();
   const root = new El("div");
@@ -88,7 +88,7 @@ test("load, settle and choose: the result reaches the DOM and the window has the
   assert.equal(root.find("path").length, 1);
 });
 
-test("an edit is a flat call: the frame stays small however large the document is", { skip }, async () => {
+test("an edit is a flat call: the frame stays small however large the document is", async () => {
   const { call } = await boot();
   const big = "bench 1\n" + "let a = 1\n".repeat(20000);
   call("load", "big.bench", big, 0);
@@ -100,7 +100,7 @@ test("an edit is a flat call: the frame stays small however large the document i
   assert.equal(f.winLo, 100);
 });
 
-test("a failing edit range is refused with -1; undo of nothing is -2; the history clears on load", { skip }, async () => {
+test("a failing edit range is refused with -1; undo of nothing is -2; the history clears on load", async () => {
   const { call } = await boot();
   call("init");
   call("load", "a.bench", "bench 1\n// \u{1F600}\n", 0);
@@ -113,7 +113,7 @@ test("a failing edit range is refused with -1; undo of nothing is -2; the histor
   assert.equal(call("undo", 7).code, -2, "an old step must not edit the new document");
 });
 
-test("a panic traps, leaves its message readable, and a fresh instance carries on with the text kept", { skip }, async () => {
+test("a panic traps, leaves its message readable, and a fresh instance carries on with the text kept", async () => {
   const { core, call } = await boot();
   call("init");
   assert.throws(() => call("crash"), /unreachable|RuntimeError/);
@@ -126,7 +126,7 @@ test("a panic traps, leaves its message readable, and a fresh instance carries o
   assert.match(n.panic, /crash_for_test/);
 });
 
-test("the text check returns the core's text as UTF-16", { skip }, async () => {
+test("the text check returns the core's text as UTF-16", async () => {
   const { call } = await boot();
   call("init");
   const text = "bench 1\n// \u{1F600} héllo\n";
@@ -135,7 +135,7 @@ test("the text check returns the core's text as UTF-16", { skip }, async () => {
   assert.equal(new TextDecoder("utf-16le").decode(r.raw), text);
 });
 
-test("frames name the version the page was generated for", { skip }, async () => {
+test("frames name the version the page was generated for", async () => {
   const { call } = await boot();
   const raw = call("init");
   assert.ok(raw.code > HEADER.WORDS * 4);
@@ -170,7 +170,7 @@ function runRequest(frame) {
   return r && { job: r.c, bytes: frame.blob.slice(r.a, r.a + r.b) };
 }
 
-test("the settled run is compiled code on the run worker's instance: the page's imports instantiate and call it, and the editor core's never do", { skip }, async () => {
+test("the settled run is compiled code on the run worker's instance: the page's imports instantiate and call it, and the editor core's never do", async () => {
   const El = fakeDocument();
   const editor = await instantiateCore();
   const runner = await instantiateCore();
@@ -195,7 +195,7 @@ test("the settled run is compiled code on the run worker's instance: the page's 
   assert.deepEqual([editor.counters.instantiate, editor.counters.call], [0, 0], "the editor core never runs a program");
 });
 
-test("a report for text an edit has since changed is dropped, and the edit asked the page to cancel", { skip }, async () => {
+test("a report for text an edit has since changed is dropped, and the edit asked the page to cancel", async () => {
   const editor = await instantiateCore();
   const runner = await instantiateCore();
   const core = makeCore(editor.instance.exports);

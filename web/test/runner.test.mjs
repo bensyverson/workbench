@@ -4,7 +4,7 @@
 // and can hold a job's answer to play a long run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { instantiateCore, skip } from "./wasm.mjs";
+import { instantiateCore } from "./wasm.mjs";
 import { createHost, makeCore } from "../host.js";
 import { REQUEST } from "../abi.js";
 import { requestsOf } from "../dom.js";
@@ -62,7 +62,7 @@ async function aJob() {
   return { job: r.c, bytes: f.blob.slice(r.a, r.a + r.b) };
 }
 
-test("a run answers with the worker's report bytes", { skip }, async () => {
+test("a run answers with the worker's report bytes", async () => {
   installFakeWorker();
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -73,7 +73,7 @@ test("a run answers with the worker's report bytes", { skip }, async () => {
   runner.stop();
 });
 
-test("cancel stops the run, answers `cancelled`, and a fresh worker takes the next run; the old one is not heard", { skip }, async () => {
+test("cancel stops the run, answers `cancelled`, and a fresh worker takes the next run; the old one is not heard", async () => {
   installFakeWorker({ hold: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -101,7 +101,7 @@ test("cancel stops the run, answers `cancelled`, and a fresh worker takes the ne
   runner.stop();
 });
 
-test("the respawn waits a task: cancel itself starts nothing, so the key's frame is not held up", { skip }, async () => {
+test("the respawn waits a task: cancel itself starts nothing, so the key's frame is not held up", async () => {
   installFakeWorker({ hold: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -116,7 +116,7 @@ test("the respawn waits a task: cancel itself starts nothing, so the key's frame
   runner.stop();
 });
 
-test("a worker that traps is a failed run and is replaced", { skip }, async () => {
+test("a worker that traps is a failed run and is replaced", async () => {
   installFakeWorker({ trap: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -128,7 +128,7 @@ test("a worker that traps is a failed run and is replaced", { skip }, async () =
   runner.stop();
 });
 
-test("the inline fallback: with no Worker at all the host runs the job on the one core and the result still paints", { skip }, async () => {
+test("the inline fallback: with no Worker at all the host runs the job on the one core and the result still paints", async () => {
   delete globalThis.Worker;
   const { readWasm } = await import("./wasm.mjs");
   const b = readWasm();
@@ -153,7 +153,7 @@ test("with no Worker the run is unavailable, so the host runs it on the editor c
   assert.equal(runner.cancel(), false);
 });
 
-test("a cancel while the worker is still starting stops the run that waits for it (rev56a)", { skip }, async () => {
+test("a cancel while the worker is still starting stops the run that waits for it (rev56a)", async () => {
   installFakeWorker({ slowBoot: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -171,7 +171,7 @@ test("a cancel while the worker is still starting stops the run that waits for i
   runner.stop();
 });
 
-test("a run worker that dies after it was ready is replaced, so the next run is not sent to the editor core (rev56a)", { skip }, async () => {
+test("a run worker that dies after it was ready is replaced, so the next run is not sent to the editor core (rev56a)", async () => {
   installFakeWorker();
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -186,7 +186,7 @@ test("a run worker that dies after it was ready is replaced, so the next run is 
   runner.stop();
 });
 
-test("a worker that fails to boot is not respawned in a loop (rev56a)", { skip }, async () => {
+test("a worker that fails to boot is not respawned in a loop (rev56a)", async () => {
   installFakeWorker({ slowBoot: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();

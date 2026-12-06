@@ -2,7 +2,7 @@
 // keeps the text in a read-only box, and stops (it used to restart forever).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readWasm, skip } from "./wasm.mjs";
+import { readWasm } from "./wasm.mjs";
 import { El, installDocument } from "./fake-dom.mjs";
 
 
@@ -12,7 +12,7 @@ const until = async (what, f, ms = 4000) => {
   assert.fail("timed out waiting for " + what);
 };
 
-test("a core that fails on every load is restarted twice, then the notice shows and the text is kept", { skip }, async () => {
+test("a core that fails on every load is restarted twice, then the notice shows and the text is kept", async () => {
   const root = new El("div");
   const wasm = new El("script");
   wasm.textContent = readWasm().toString("base64");

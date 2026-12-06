@@ -30,7 +30,7 @@ The one wasm the page loads. It exports raw functions (no bindgen, no crates) ov
 
 ## Tests
 
-`cargo test -p wb-wasm` calls the exports natively with real pointers (the same functions the wasm exports). `web/test/` loads the built wasm in node and drives the page's own decoder over it.
+`cargo test -p wb-wasm` calls the exports natively with real pointers (the same functions the wasm exports). `web/test/` loads the wasm-dev build in node (failing, not skipping, when it is missing or stale) and drives the page's own decoder over it.
 
 ## Traps
 

@@ -1,7 +1,7 @@
 // Review probes for the page slice (rev48-page). Each test is a finding's reproduction.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { instantiateCore, readWasm, skip } from "./wasm.mjs";
+import { instantiateCore, readWasm } from "./wasm.mjs";
 import { createHost } from "../host.js";
 
 const bytes = () => {
@@ -12,7 +12,7 @@ const bytes = () => {
 import { makeCore } from "../host.js";
 import { readFrame } from "../abi.js";
 
-test("a truncated frame is refused, not decoded into an empty one", { skip }, async () => {
+test("a truncated frame is refused, not decoded into an empty one", async () => {
   const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   core.run("init", []);
@@ -26,7 +26,7 @@ test("a truncated frame is refused, not decoded into an empty one", { skip }, as
   }
 });
 
-test("a call made while the core restarts is answered, not thrown", { skip }, async () => {
+test("a call made while the core restarts is answered, not thrown", async () => {
   const host = createHost(bytes(), { onPanic: () => {} });
   await host.start();
   const restarting = host.restart();
@@ -66,4 +66,33 @@ test("a RangeError is a depth trap only when the call stack ran out", async () =
   assert.match(other.told[0], /Invalid array length/);
   const deep = await stubbed(stub("Maximum call stack size exceeded"));
   assert.match(deep.told[0], /depth trap/);
+});
+
+test("a run the old core asked for is cancelled when the core restarts under it, not failed into the new core", async () => {
+  // Job numbers restart at 0 with the core, so a `runfailed(job)` for the old core's job would stop
+  // the new core's job of the same number. The run worker is made unavailable (every odd Worker
+  // fails to construct) so the run falls back to the editor core, whose answer is held.
+  const realWorker = globalThis.Worker;
+  let made = 0;
+  globalThis.Worker = class {
+    constructor() {
+      if (++made % 2 === 1) throw new Error("no run worker");
+      this.dead = false;
+    }
+    postMessage(m) {
+      queueMicrotask(() => { if (!this.dead && m.op === "boot") this.onmessage({ data: { id: m.id, ready: true } }); });
+    }
+    terminate() { this.dead = true; }
+  };
+  try {
+    const host = createHost(new ArrayBuffer(8), { onPanic: () => {} });
+    await host.start();
+    const run = host.run(1, new Uint8Array(4));
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(host.pending(), 1, "the job is held in the old core");
+    await host.restart();
+    assert.deepEqual(await run, { cancelled: true });
+  } finally {
+    globalThis.Worker = realWorker;
+  }
 });

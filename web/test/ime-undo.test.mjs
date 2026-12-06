@@ -6,7 +6,7 @@
 // No browser and no IME here: the page code over a fake box, and the real core.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { instantiateCore, skip } from "./wasm.mjs";
+import { instantiateCore } from "./wasm.mjs";
 import { FLAGS, readFrame } from "../abi.js";
 import { makeCore } from "../host.js";
 import { createEditor } from "../text-input.js";
@@ -86,7 +86,7 @@ async function page(start = "a") {
   return { ta, fire, compose, commit, settle, text, calls, lines, depth: () => [last.undoDepth, last.redoDepth], composing: () => (last.flags & FLAGS.COMPOSING) !== 0 };
 }
 
-test("WebKit's commit (delete pending, insert final, then compositionend) is one undo step, and redo restores it", { skip }, async () => {
+test("WebKit's commit (delete pending, insert final, then compositionend) is one undo step, and redo restores it", async () => {
   const p = await page();
   p.compose();
   p.commit("日本語");
@@ -104,7 +104,7 @@ test("WebKit's commit (delete pending, insert final, then compositionend) is one
   assert.equal(p.text(), "a日本語");
 });
 
-test("a composition the browser ended without compositionend does not swallow Cmd+Z", { skip }, async () => {
+test("a composition the browser ended without compositionend does not swallow Cmd+Z", async () => {
   const p = await page();
   p.compose();
   p.commit("日本語", false);
@@ -120,7 +120,7 @@ test("a composition the browser ended without compositionend does not swallow Cm
   assert.equal(p.ta.value, "a日本語");
 });
 
-test("the Edit menu's undo (beforeinput historyUndo) also ends a composition the browser already ended", { skip }, async () => {
+test("the Edit menu's undo (beforeinput historyUndo) also ends a composition the browser already ended", async () => {
   const p = await page();
   p.compose();
   p.commit("日本語", false);
@@ -132,7 +132,7 @@ test("the Edit menu's undo (beforeinput historyUndo) also ends a composition the
   assert.equal(p.text(), "a");
 });
 
-test("Cmd+Z while the browser still composes stays the IME's: the box's undo is cancelled, the core's history is not stepped", { skip }, async () => {
+test("Cmd+Z while the browser still composes stays the IME's: the box's undo is cancelled, the core's history is not stepped", async () => {
   const p = await page();
   p.compose();
   await p.settle();
@@ -143,7 +143,7 @@ test("Cmd+Z while the browser still composes stays the IME's: the box's undo is 
   assert.equal(p.ta.value, "a日本語");
 });
 
-test("a lost compositionend is healed by the next plain key, so typing after it is its own step", { skip }, async () => {
+test("a lost compositionend is healed by the next plain key, so typing after it is its own step", async () => {
   const p = await page();
   p.compose();
   p.commit("日本語", false);
@@ -160,7 +160,7 @@ test("a lost compositionend is healed by the next plain key, so typing after it 
   assert.equal(p.ta.value, "a日本語");
 });
 
-test("a composition that starts in the same task as the last one ends stays open", { skip }, async () => {
+test("a composition that starts in the same task as the last one ends stays open", async () => {
   const p = await page();
   p.compose();
   // A commit by typing on: compositionend, then at once compositionstart for the next word.
@@ -174,7 +174,7 @@ test("a composition that starts in the same task as the last one ends stays open
   assert.ok(p.composing(), "the core still holds a composition");
 });
 
-test("Cmd+Z and Cmd+Y are found by their physical key when the layout names them otherwise", { skip }, async () => {
+test("Cmd+Z and Cmd+Y are found by their physical key when the layout names them otherwise", async () => {
   const p = await page("ab");
   p.fire("beforeinput", { inputType: "insertText", data: "c", isComposing: false });
   p.ta.value = "abc";
@@ -193,7 +193,7 @@ test("Cmd+Z and Cmd+Y are found by their physical key when the layout names them
   assert.ok(!q.prevented, "AZERTY's Cmd+W is not undo");
 });
 
-test("the event log lists each event with its inputType, isComposing and data, and the undo depth after it", { skip }, async () => {
+test("the event log lists each event with its inputType, isComposing and data, and the undo depth after it", async () => {
   const p = await page();
   p.compose();
   p.commit("日本語");

@@ -4,7 +4,7 @@
 // hash of the content, so any divergence heals. Runs the real core for the hash parity.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
-import { instantiateCore, skip } from "./wasm.mjs";
+import { instantiateCore } from "./wasm.mjs";
 import { hashUnits, readFrame } from "../abi.js";
 import { makeCore } from "../host.js";
 import { createEditor } from "../text-input.js";
@@ -51,7 +51,7 @@ function editorOver(call, gate = Promise.resolve()) {
   return { ed, ta, fire };
 }
 
-test("typing while an undo is in flight is refused, so the box cannot diverge from the core", { skip }, async () => {
+test("typing while an undo is in flight is refused, so the box cannot diverge from the core", async () => {
   const { call, text } = await coreOf();
   call("load", "a.bench", "ab", 0);
   call("edit", 2, 2, "c", 1);
@@ -73,7 +73,7 @@ test("typing while an undo is in flight is refused, so the box cannot diverge fr
   assert.ok(!fire("beforeinput", { inputType: "insertText", data: "Z" }).prevented);
 });
 
-test("a redo in flight refuses input too, and a refused undo (nothing to undo) releases it", { skip }, async () => {
+test("a redo in flight refuses input too, and a refused undo (nothing to undo) releases it", async () => {
   const { call } = await coreOf();
   call("load", "a.bench", "ab", 0);
   const { ed, fire } = editorOver(call);
@@ -89,7 +89,7 @@ test("a redo in flight refuses input too, and a refused undo (nothing to undo) r
   release();
 });
 
-test("an idle box with the core's length but other content is healed (verify compares a hash)", { skip }, async () => {
+test("an idle box with the core's length but other content is healed (verify compares a hash)", async () => {
   const { call, text } = await coreOf();
   const f = call("load", "a.bench", "abc", 0).frame;
   mock.timers.enable({ apis: ["setTimeout"] });
@@ -110,7 +110,7 @@ test("an idle box with the core's length but other content is healed (verify com
   }
 });
 
-test("the page's hash of a text is the core's hash, astral characters included", { skip }, async () => {
+test("the page's hash of a text is the core's hash, astral characters included", async () => {
   const { call } = await coreOf();
   for (const t of ["", "a", "bench 1\n", "ab\u{1F600}\nx", "héllo\n".repeat(50)]) {
     const f = call("load", "a.bench", t, 0).frame;

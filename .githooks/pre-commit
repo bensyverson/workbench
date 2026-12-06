@@ -14,6 +14,10 @@ if command -v cargo >/dev/null 2>&1; then
   # the artifact older than its sources for good: touch it once cargo has said it is current.
   cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev --quiet \
     && touch target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm
+  # The web tests (web/test/wasm.mjs) run the page's core from this build and fail, not skip,
+  # when it is missing or older than the Rust sources.
+  cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev --quiet \
+    && touch target/wasm32-unknown-unknown/wasm-dev/wb_wasm.wasm
 fi
 start=$(date +%s)
 npm test --silent
