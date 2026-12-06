@@ -3,7 +3,8 @@
 //! to them is generated per type, as `rt_kids_<h>` is, and called:
 //!
 //! - `map_find(m, key...) -> position or -1`: a scan while the map is small, else a lookup in its
-//!   **index**; the first lookup of a map past [`INDEX_THRESHOLD`] entries builds the index.
+//!   **index**; the first lookup of a map past [`INDEX_THRESHOLD`] entries builds the index (but
+//!   never in an immortal constant map, whose block is shared by every run).
 //! - `map_slot(m, key...) -> (m, position, added)`: the entry of a key, added (the key, with a zero
 //!   value) when missing. `m` must be unique; a copy-on-write copy has no index.
 //! - `map_remove(m, key...) -> m`: drops the entry and moves the later ones down.
@@ -299,8 +300,13 @@ impl Lowerer<'_> {
         let index_fn = self.map_fn(info.ty, MapFn::Index, at)?;
         em.open();
         {
-            // A small map is scanned.
-            let small = bin(em, BinKind::LeU, len, c32(INDEX_THRESHOLD as i32));
+            // A small map is scanned, and so is an immortal one (count 0, a constant): its block is
+            // in the constants image, which every call of a module shares while the region its
+            // index would live in is freed between calls.
+            let few = bin(em, BinKind::LeU, len, c32(INDEX_THRESHOLD as i32));
+            let count = ld(em, m, 0);
+            let immortal = em.tmp(I32, Op::Un(UnKind::Eqz, I32, count));
+            let small = bin(em, BinKind::Or, few, immortal);
             em.open();
             let i = em.local(I32);
             let (brk, top) = (em.label(), em.label());

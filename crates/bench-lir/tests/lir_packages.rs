@@ -366,4 +366,7 @@ fn zz_a_leg_compiles_what_it_can() {
     let stats = STATS.lock().expect("stats");
     println!("hooks compiled {}; refused by form: {:?}", stats.0, stats.1);
     assert!(stats.0 > 0, "no hook of any leg compiled: {:?}", stats.1);
+    // Every hook of these two scripts compiles (696 across the binary when this was written): a
+    // refusal here would silently turn a compiled-vs-eval comparison into a no-op.
+    assert!(stats.1.is_empty(), "hooks the lowering refused: {:?}", stats.1);
 }
