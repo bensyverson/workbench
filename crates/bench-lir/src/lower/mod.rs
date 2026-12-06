@@ -89,6 +89,18 @@ pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled>
 /// place `Program::data` at. The interpreter's memory fixes it at `region::DATA_BASE`; a backend
 /// over another memory (the core's, where the image is in a chunk) names its own.
 pub fn lower_at(p: &Program, entries: &[&str], data_base: u32) -> Result<lir::Program, NotCompiled> {
+    lower_with(p, entries, data_base, &crate::pass::default_pipeline())
+}
+
+/// [`lower_at`] with the passes it runs after the lowering named: the interpreter and every
+/// backend run what the pipeline leaves, so one pipeline serves them all. An empty one gives the
+/// lowering's own output, which the parity tests start from to check each pass in turn.
+pub fn lower_with(
+    p: &Program,
+    entries: &[&str],
+    data_base: u32,
+    pipeline: &[crate::pass::Pass],
+) -> Result<lir::Program, NotCompiled> {
     let mut lw = Lowerer::new(p);
     lw.data_base = data_base;
     lw.param_table()?;
@@ -96,7 +108,9 @@ pub fn lower_at(p: &Program, entries: &[&str], data_base: u32) -> Result<lir::Pr
         lw.entry(name)?;
     }
     lw.drain()?;
-    lw.finish()
+    let mut out = lw.finish()?;
+    crate::pass::run(&mut out, pipeline);
+    Ok(out)
 }
 
 pub(crate) struct Lowerer<'p> {

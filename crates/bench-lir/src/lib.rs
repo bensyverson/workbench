@@ -12,9 +12,11 @@ pub mod lir;
 pub mod lower;
 pub mod machine;
 pub mod ops;
+pub mod pass;
 pub mod prelude;
 pub mod print;
 pub mod region;
+pub mod reuse_locals;
 pub mod run_block;
 pub mod verify;
 

@@ -21,8 +21,26 @@ fn main() {
     let ir = bench_ir::lower(&ck, &["pegWork"]).unwrap_or_else(|e| panic!("{e:?}"));
     std::fs::write(format!("{dir}/peg-{variant}.ir.txt"), bench_ir::print_program(&ir)).expect("write");
     let t0 = Instant::now();
-    let lir = bench_lir::lower::lower(&ir, &["pegWork"]).unwrap_or_else(|e| panic!("{e}"));
+    let mut lir = bench_lir::lower::lower_with(&ir, &["pegWork"], bench_lir::region::DATA_BASE, &[])
+        .unwrap_or_else(|e| panic!("{e}"));
     let lower_ms = t0.elapsed().as_secs_f64() * 1e3;
+    // The default pipeline, one pass at a time: its time and what it did to the program's size.
+    // Reported, never gated.
+    let s = bench_lir::pass::size(&lir);
+    println!(
+        "pass (none: the lowering)   funcs {} locals {} stmts {} widest {}",
+        s.funcs, s.locals, s.stmts, s.widest
+    );
+    for pass in bench_lir::pass::default_pipeline() {
+        let t = Instant::now();
+        (pass.run)(&mut lir);
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        let s = bench_lir::pass::size(&lir);
+        println!(
+            "pass {:<22} funcs {} locals {} stmts {} widest {}   {us:.0} us",
+            pass.name, s.funcs, s.locals, s.stmts, s.widest
+        );
+    }
     let text = bench_lir::print::print_program(&lir);
     std::fs::write(format!("{dir}/peg-{variant}.lir.txt"), &text).expect("write");
     println!(

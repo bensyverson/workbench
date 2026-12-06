@@ -22,6 +22,17 @@ The main thread's stack is about 984 KB (like a browser Worker's). The cost is c
 
 The Worker column (node's 4 MB: 123,200 at K = 0 down to 793 at K = 120) is in the JSON the command prints and is not the basis: it is not monotonic in the frame width (optimized code replaces the frame mid-run), and it only has more room than the main thread.
 
+## The PEG port, before and after reusing locals (leaf `UTWNC0`, 2026-12-06)
+
+The rule `STACK_BYTES / frame_bytes(widest frame)` decides what depth budget a program may run compiled with; the widest frame is the most locals of any function of the program's own. The PEG port (`scripts/interp-speed/peg-driver.bench` over `crates/bench-eval/tests/ports/peg.bench`, entry `pegWork`), counted by `target/peg-profile/release/peg-counters /tmp/<dir> base 20` (build and inputs in `scripts/peg-profile/README.md`), whose first lines print the pass table:
+
+| | Widest frame (`parseExpr`) | Bytes a frame | Depth ceiling `800,000 / bytes` | `time.mjs --only peg` compiled at the default depth 372 |
+|---|---|---|---|---|
+| before (no pass) | 759 locals | 6,136 | 130 | `interpreted: ... depth budget 372 of frames of 759 locals (6136 bytes each) is over the compiled stack of 800000 bytes` |
+| after (`reuse-locals`) | 67 locals | 600 | 1,333 | compiled; same result (9801 nodes, 76988 steps, 2600 memo hits) |
+
+All 89 functions: 3,124 locals before, 687 after; statements unchanged (4,943). Check of the rule on the page's engine: `node scripts/interp-speed/time.mjs --only peg --samples 2 --skip-interp --depth 1300` runs compiled, `--depth 1400` falls back with the message above. The ceiling is the engine's model (this README's calibration), not a measured recursion of the PEG port itself; `measure.mjs` is unchanged and still the calibration.
+
 ## Traps
 
 - **The result is far smaller than the table's** → the check wasm is stale or the comparison run was on; `bare` skips the reference, and the harness fails on a stale build. Rebuild with the command above. (confirmed 2026-12-06)

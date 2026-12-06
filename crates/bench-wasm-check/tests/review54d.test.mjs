@@ -34,8 +34,10 @@ function fatDown(n, x) {
 test("a wide frame over the stack budget falls back with its reason and agrees with bench-eval", () => {
   const core = load();
   // `stack` shrinks the budget so bench-eval, which has its own deep frames, can be the reference.
-  const r = ask(core, { src: FAT, entry: "down", args: [20, 1.0], depth: 30, steps: 100000000, stack: 20000 });
-  assert.match(r, /^ok interpreted: the depth budget 30 of frames of \d+ locals \(\d+ bytes each\) is over the compiled stack of 20000 bytes/, r);
+  // The frame is 66 locals (592 bytes) now that the lowering reuses locals, so 30 frames are 17,760
+  // bytes: over 10,000. The old 20,000 was over with a local per temporary and is not any more.
+  const r = ask(core, { src: FAT, entry: "down", args: [20, 1.0], depth: 30, steps: 100000000, stack: 10000 });
+  assert.match(r, /^ok interpreted: the depth budget 30 of frames of \d+ locals \(\d+ bytes each\) is over the compiled stack of 10000 bytes/, r);
 });
 
 test("a wide frame within the stack budget still runs compiled and agrees with bench-eval", () => {

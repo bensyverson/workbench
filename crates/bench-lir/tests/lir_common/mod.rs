@@ -140,3 +140,68 @@ pub fn same_program(src: &str, b: Budget) -> String {
     }
     account_n(&t)
 }
+
+/// Where `parity_passes` found a program that no longer matches bench-eval: `pass` is the pass
+/// that had just run (`"lowering"` for the lowering's own output), `detail` says what differed.
+#[derive(Debug)]
+pub struct PassParity {
+    pub pass: String,
+    pub detail: String,
+}
+
+/// `src`'s `main` lowered with no passes, then held to bench-eval (value, trap, span and counts, and
+/// each of steps, depth and cells cut one short) on the lowering's output and again after each pass
+/// of `pipeline`, which must also verify. The first difference stops the run and names the pass.
+/// Returns the tree's account.
+pub fn parity_passes(src: &str, b: Budget, pipeline: &[bench_lir::pass::Pass]) -> Result<String, PassParity> {
+    use crate::run_common::*;
+    let c = checked(src);
+    let p = lowered(&c, "main").unwrap_or_else(|e| panic!("{src}: {e}"));
+    let mut lir = bench_lir::lower::lower_with(&p, &["main"], bench_lir::region::DATA_BASE, &[])
+        .unwrap_or_else(|e| panic!("{src}: {e}"));
+    let full = tree(&c, "main", Vec::new(), b);
+    let n = full.counts;
+    let budgets = [
+        b,
+        Budget {
+            steps: n.steps.saturating_sub(1),
+            ..b
+        },
+        Budget {
+            depth: n.depth.saturating_sub(1),
+            ..b
+        },
+        Budget {
+            cells: n.cells.saturating_sub(1),
+            ..b
+        },
+    ];
+    let check = |lir: &bench_lir::Program| -> Result<(), String> {
+        let found = bench_lir::verify::verify(lir);
+        if !found.is_empty() {
+            return Err(format!("the LIR does not verify: {found:?}"));
+        }
+        for budget in budgets {
+            let t = tree(&c, "main", Vec::new(), budget);
+            let mut e = LirEngine::from_lowered(&p, Rc::new(lir.clone())).with_checked(&c);
+            let r = Engine::execute(&mut e, "main", Vec::new(), budget);
+            if !agree_n(&t, &r) {
+                return Err(format!(
+                    "at budget {budget:?}\n  tree {}\n  lir  {}",
+                    account_n(&t),
+                    account_n(&r)
+                ));
+            }
+        }
+        Ok(())
+    };
+    check(&lir).map_err(|detail| PassParity {
+        pass: "lowering".into(),
+        detail,
+    })?;
+    bench_lir::pass::run_checked(&mut lir, pipeline, |_, after| check(after)).map_err(|f| PassParity {
+        pass: f.pass.into(),
+        detail: f.error,
+    })?;
+    Ok(account_n(&full))
+}
