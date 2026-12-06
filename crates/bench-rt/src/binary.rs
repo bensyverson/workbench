@@ -315,7 +315,8 @@ pub fn encode(ck: &Checked, ty: TyId, v: &Val) -> Result<Vec<u8>, String> {
             (TyKind::Tuple(ts), Val::Tuple(xs)) if ts.len() == xs.len() => {
                 work.extend(ts.iter().zip(xs.iter()).rev().map(|(t, x)| (*t, x)));
             }
-            (TyKind::Record(d), Val::Record(r)) if r.decl == *d => {
+            // A param reference encodes as the record it copied, so the state hash ignores it.
+            (TyKind::Record(d), Val::Record(r) | Val::Param(_, r)) if r.decl == *d => {
                 let Some(DeclInfo::Record { fields }) = ck.decl(*d) else {
                     return Err(wrong(ty, v));
                 };

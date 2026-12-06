@@ -27,6 +27,7 @@ mod fx;
 mod helpers;
 mod list;
 mod own;
+mod param;
 mod place;
 mod shape;
 mod stmt;
@@ -77,6 +78,7 @@ pub fn lower(p: &Program, entries: &[&str]) -> Result<lir::Program, NotCompiled>
 pub fn lower_at(p: &Program, entries: &[&str], data_base: u32) -> Result<lir::Program, NotCompiled> {
     let mut lw = Lowerer::new(p);
     lw.data_base = data_base;
+    lw.param_table()?;
     for name in entries {
         lw.entry(name)?;
     }

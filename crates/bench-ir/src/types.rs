@@ -109,6 +109,16 @@ impl Case {
     }
 }
 
+/// What a record type is besides its fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum RecordKind {
+    Plain,
+    /// The kit's `Param<f64>` or `Param<int>` record (`ParamF64`, `ParamInt`): a value of it may be
+    /// a reference to a top-level param ([`crate::Value::Param`], bench-rt's `Val::Param`), whose
+    /// `value` field an engine reads from the live param (`Program::params`).
+    Param,
+}
+
 /// One entry of the table.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Ty {
@@ -144,6 +154,7 @@ pub enum Ty {
         decl: DeclRef,
         name: String,
         fields: Vec<Field>,
+        kind: RecordKind,
     },
     /// A member is its index.
     Enum {
@@ -337,11 +348,26 @@ impl TypeTable {
     }
     /// A record with no fields yet; give them with [`TypeTable::define_record`].
     pub fn declare_record(&mut self, decl: DeclRef, name: &str) -> TypeId {
+        self.declare_record_of(decl, name, RecordKind::Plain)
+    }
+    /// [`TypeTable::declare_record`] of a given kind.
+    pub fn declare_record_of(&mut self, decl: DeclRef, name: &str, kind: RecordKind) -> TypeId {
         self.intern(Ty::Record {
             decl,
             name: name.to_string(),
             fields: Vec::new(),
+            kind,
         })
+    }
+    /// Whether `id` is a `Param` record ([`RecordKind::Param`]).
+    pub fn is_param_record(&self, id: TypeId) -> bool {
+        matches!(
+            self.get(id),
+            Some(Ty::Record {
+                kind: RecordKind::Param,
+                ..
+            })
+        )
     }
     /// A union with no cases yet; give them with [`TypeTable::define_cases`].
     pub fn declare_union(&mut self, decl: DeclRef, name: &str) -> TypeId {

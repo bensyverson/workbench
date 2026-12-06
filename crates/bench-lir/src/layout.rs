@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use bench_ir::{Case, Field, IntTy, Ty, TypeId, TypeTable};
+use bench_ir::{Case, Field, IntTy, RecordKind, Ty, TypeId, TypeTable};
 
 use crate::lir::{Heap, HeapKind, Mem, ScalarTy};
 
@@ -325,9 +325,22 @@ fn lay_uncached(
                 shape: Shape::Fields(parts),
             }
         }
-        Ty::Record { fields, .. } => {
+        Ty::Record { fields, kind, .. } => {
             let parts: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
-            let (flat, size, align, parts) = record(types, &parts, depth, memo, ty)?;
+            let (mut flat, mut size, mut align, mut parts) = record(types, &parts, depth, memo, ty)?;
+            if *kind == RecordKind::Param {
+                // The reference after the fields: 0 for a plain record, else one more than the
+                // param's place in the program's param table (`Program::params`).
+                let at = align_up(size, 4);
+                parts.push(Shape::Scalar {
+                    slot: flat.len() as u32,
+                    offset: at,
+                    mem: Mem::I32,
+                });
+                flat.push(ScalarTy::I32);
+                align = align.max(4);
+                size = align_up(at + 4, align);
+            }
             Layout {
                 flat,
                 size,

@@ -48,6 +48,12 @@ pub fn print_program_with(p: &Program, opts: &PrintOptions) -> String {
             c.value.as_ref().map_or_else(|| "<traps>".to_string(), value)
         );
     }
+    if !p.params.is_empty() {
+        out.push_str("params\n");
+        for d in &p.params {
+            let _ = writeln!(out, "  param#{} = c{}", d.id.0, d.konst.0);
+        }
+    }
     out.push_str("entries\n");
     for (name, f) in &p.entries {
         let _ = writeln!(out, "  {name} = f{}", f.0);
@@ -181,6 +187,11 @@ fn value(v: &Value) -> String {
             Value::Case(i, xs) => {
                 let _ = write!(out, "case {i}(");
                 seq(&mut stack, None, vals(xs), ")");
+            }
+            Value::Param(id, x) => {
+                let _ = write!(out, "param#{}(", id.0);
+                stack.push(Item::Text(")"));
+                stack.push(Item::Val(x));
             }
         }
     }

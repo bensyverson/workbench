@@ -141,8 +141,17 @@ fn case(req: &Value) -> String {
         Ok(p) => p,
         Err(e) => return format!("DIFF the IR does not lower: {e}"),
     };
+    let params = match live_params(&c, req) {
+        Ok(ps) => ps,
+        Err(e) => return format!("DIFF {e}"),
+    };
     let tree = |args: Vec<bench_rt::Val>, b: Budget| match bench_eval::Program::new(&c, b) {
-        Ok(mut p) => p.execute(entry, args, b),
+        Ok(mut p) => {
+            for (id, v) in &params {
+                Engine::set_param(&mut p, *id, v.clone());
+            }
+            p.execute(entry, args, b)
+        }
         Err(e) => bench_rt::Execution {
             result: Err(e),
             counts: Default::default(),
@@ -210,7 +219,13 @@ fn case(req: &Value) -> String {
                 checked: &c,
                 ir: &ir,
                 used: None,
+                params: Vec::new(),
             };
+            for (id, v) in &params {
+                if !e.set_param(*id, v.clone()) {
+                    return format!("DIFF the compiled engine refuses param {id:?}");
+                }
+            }
             let got = e.execute(entry, args.clone(), *b);
             if show(&want) != show(&got) {
                 return format!("DIFF budget {b:?}\n want {}\n got  {}", show(&want), show(&got));
@@ -227,6 +242,46 @@ fn case(req: &Value) -> String {
         }
         format!("ok {used} slot {}", first.flatten().map_or(-1, i64::from))
     })
+}
+
+/// The request's `params`, `[[<name>, <number>], ...]`: each top-level param's live value, as a
+/// plain record of its own `Param` declaration (an integer for `Param<int>`).
+fn live_params(c: &bench_check::Checked, req: &Value) -> Result<Vec<(bench_rt::ParamId, bench_rt::Val)>, String> {
+    let Some(list) = req.get("params").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let p = bench_eval::Program::new(c, Budget::default()).map_err(|e| format!("bench-eval cannot start: {e:?}"))?;
+    let mut out = Vec::new();
+    for item in list {
+        let (Some(name), Some(x)) = (
+            item.as_array().and_then(|a| a.first()).and_then(Value::as_str),
+            item.as_array().and_then(|a| a.get(1)).and_then(Value::as_f64),
+        ) else {
+            return Err("a param is [<name>, <number>]".into());
+        };
+        let at = c
+            .const_order
+            .iter()
+            .position(|d| c.file(d.file).parsed.file.decls[d.index as usize].head().name == name)
+            .ok_or_else(|| format!("no top-level param {name}"))?;
+        let Some(bench_rt::Val::Record(old)) = p.constant_value(c.const_order[at]) else {
+            return Err(format!("{name} is no param"));
+        };
+        let v = match old.fields.first() {
+            Some(bench_rt::Val::Int(_)) => bench_rt::Val::Int(x as i64),
+            _ => bench_rt::Val::F64(x),
+        };
+        let rec = bench_rt::Rec {
+            decl: old.decl,
+            index: 0,
+            fields: vec![v],
+        };
+        out.push((
+            bench_rt::ParamId(at as u32),
+            bench_rt::Val::Record(std::rc::Rc::new(rec)),
+        ));
+    }
+    Ok(out)
 }
 
 /// The compiled engine alone, with no reference run (which would use the engine's stack too): for

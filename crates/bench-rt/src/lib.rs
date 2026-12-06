@@ -16,4 +16,4 @@ pub use trap::{
     Budget, Counts, Engine, Execution, Flow, Internal, Meter, NATIVE_STACK_CAP, Outcome, R, RunError, STACK_BASE,
     STACK_PER_CALL, Trap, TrapKind, WASM_STACK_BYTES, default_stack_bytes,
 };
-pub use value::{FuncVal, Key, Rec, Val, same_value_zero, val_cmp, val_eq};
+pub use value::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};

@@ -86,7 +86,9 @@ fn go(cx: Cx, a: TyId, b: TyId, v: &Val, path: &str, depth: usize) -> Result<Val
 
 #[inline(never)]
 fn record(cx: Cx, x: DeclRef, y: DeclRef, v: &Val, path: &str, depth: usize) -> Result<Val, Mismatch> {
-    let Val::Record(r) = v else {
+    // A param reference crosses as the record it copied: its id names a param of this package's
+    // program, not of the other's.
+    let (Val::Record(r) | Val::Param(_, r)) = v else {
         return Err(bad(path, "a record is expected"));
     };
     if r.decl != x {
@@ -379,7 +381,8 @@ impl Enc<'_> {
                 }
                 Ok(())
             }
-            (TyKind::Record(d), Val::Record(r)) if r.decl == *d => {
+            // A param reference hashes as the record it copied, as bench-rt's hashes do.
+            (TyKind::Record(d), Val::Record(r) | Val::Param(_, r)) if r.decl == *d => {
                 self.out.push(13);
                 self.fields(record_fields(ck, *d), r, path, next)
             }

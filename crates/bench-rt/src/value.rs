@@ -41,42 +41,35 @@ pub enum Val {
     Case(Rc<Rec>),
     Enum(DeclRef, u32),
     Func(Rc<FuncVal>),
+    /// A reference to a top-level param (`[param.id]`): what a read of the param's `let` gives, so
+    /// a `Param` held in a field or a state is an id the host's `set_param` reaches. The record is
+    /// a plain `Param` record (`ParamF64`, `ParamInt`) copying the value the param had when the
+    /// reference was made: a reader that resolves params (`.value`) looks the id up, and one that
+    /// does not (`show`, JSON, the binary form, equality, hashing) sees the copy.
+    Param(ParamId, Rc<Rec>),
 }
 
 /// A record's or union case's fields in declaration order.
 #[derive(Clone, Debug)]
 pub struct Rec {
     pub decl: DeclRef,
-    /// The case's index; 0 for a record, except a reference to a param: read it through
-    /// `param_id`, make one with `Rec::param_ref`, never by hand.
+    /// The case's index; 0 for a record.
     pub index: u32,
     pub fields: Vec<Val>,
 }
 
-/// Which top-level param a reference names: the position of its `let` in the checked program's
-/// `const_order`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ParamId(pub usize);
+/// Which top-level param a [`Val::Param`] names: the position of its `let` in the checked
+/// program's `const_order`, the same in every engine run from one checked program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ParamId(pub u32);
+
+impl ParamId {
+    pub fn index(self) -> usize {
+        self.0 as usize
+    }
+}
 
 impl Rec {
-    /// A reference to the param `id`: a `Param` record (`ParamF64`, `ParamInt`) of `decl` whose
-    /// `fields` copy the value the param had when the reference was made. A reader that wants
-    /// the live value looks the param up (bench-eval's `Machine::resolve_param`); one that does
-    /// not (a constant lowered to IR, JSON, the binary form) sees an ordinary `Param` record
-    /// holding that copy. Stored in `index`, which a record otherwise leaves 0.
-    pub fn param_ref(decl: DeclRef, id: ParamId, copy: Vec<Val>) -> Rec {
-        Rec {
-            decl,
-            index: id.0 as u32 + 1,
-            fields: copy,
-        }
-    }
-
-    /// The param this record references, if it is a `param_ref`.
-    pub fn param_id(&self) -> Option<ParamId> {
-        (self.index > 0).then(|| ParamId(self.index as usize - 1))
-    }
-
     /// Whether the record's declaration has an `out <port> = <path>` field (`[port.out-path]`).
     pub fn has_derived(&self, ck: &bench_check::Checked) -> bool {
         matches!(ck.decl(self.decl), Some(bench_check::DeclInfo::Record { fields }) if fields.iter().any(|f| f.derived.is_some()))
@@ -117,7 +110,8 @@ fn walk_path(rec: &Rec, path: &[u32]) -> Val {
     };
     match (rec.fields.get(at as usize), rest.is_empty()) {
         (Some(v), true) => v.clone(),
-        (Some(Val::Record(r)), false) => walk_path(r, rest),
+        // A derived field is stored, so a path through a param reference reads its copy.
+        (Some(Val::Record(r) | Val::Param(_, r)), false) => walk_path(r, rest),
         _ => Val::None,
     }
 }
@@ -159,7 +153,14 @@ impl Val {
     fn holds_values(&self) -> bool {
         matches!(
             self,
-            Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) | Val::Func(_)
+            Val::List(_)
+                | Val::Tuple(_)
+                | Val::Map(_)
+                | Val::Set(_)
+                | Val::Record(_)
+                | Val::Case(_)
+                | Val::Func(_)
+                | Val::Param(..)
         )
     }
 
@@ -192,7 +193,7 @@ impl Val {
                     }
                 }
             }
-            Val::Record(r) | Val::Case(r) => {
+            Val::Record(r) | Val::Case(r) | Val::Param(_, r) => {
                 if let Some(r) = Rc::get_mut(r) {
                     r.fields.drain(..).for_each(|v| keep(v, work));
                 }
@@ -237,7 +238,9 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
         Val::Vec(n, a) | Val::VecF(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
         Val::Enum(_, i) => i.hash(hh),
         Val::Func(_) => 1u8.hash(hh),
-        Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) => return false,
+        Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) | Val::Param(..) => {
+            return false;
+        }
     }
     true
 }
@@ -248,7 +251,7 @@ fn node_id(v: &Val) -> Option<usize> {
         Val::List(x) | Val::Tuple(x) => Rc::as_ptr(x) as *const () as usize,
         Val::Map(x) => Rc::as_ptr(x) as *const () as usize,
         Val::Set(x) => Rc::as_ptr(x) as *const () as usize,
-        Val::Record(x) | Val::Case(x) => Rc::as_ptr(x) as *const () as usize,
+        Val::Record(x) | Val::Case(x) | Val::Param(_, x) => Rc::as_ptr(x) as *const () as usize,
         _ => return None,
     })
 }
@@ -272,7 +275,8 @@ impl<'a> HashFrame<'a> {
             Val::List(xs) | Val::Tuple(xs) => (0u8, xs.len()).hash(&mut hasher),
             Val::Map(m) => (1u8, m.len()).hash(&mut hasher),
             Val::Set(s) => (2u8, s.len()).hash(&mut hasher),
-            Val::Record(r) => (3u8, r.fields.len()).hash(&mut hasher),
+            // A param reference hashes as the record it copied: hashes ignore the reference.
+            Val::Record(r) | Val::Param(_, r) => (3u8, r.fields.len()).hash(&mut hasher),
             Val::Case(r) => (3u8, r.index, r.fields.len()).hash(&mut hasher),
             _ => {}
         }
@@ -291,7 +295,7 @@ impl<'a> HashFrame<'a> {
         let i = self.next;
         match self.v {
             Val::List(xs) | Val::Tuple(xs) => xs.get(i),
-            Val::Record(r) | Val::Case(r) => r.fields.get(i),
+            Val::Record(r) | Val::Case(r) | Val::Param(_, r) => r.fields.get(i),
             Val::Map(m) => m
                 .get_index(i / 2)
                 .map(|(k, v)| if i.is_multiple_of(2) { &k.0 } else { v }),
@@ -462,8 +466,8 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
         (Val::Vec(n, x), Val::Vec(m, y)) | (Val::VecF(n, x), Val::VecF(m, y)) => {
             n == m && x[..*n as usize].iter().zip(y.iter()).all(|(p, q)| num_eq(*p, *q, z))
         }
-        (Val::Record(x), Val::Record(y)) => {
-            // A record's index is 0 unless it references a param, which equals its copy.
+        // A param reference equals the record it copied: `==` ignores the reference.
+        (Val::Record(x) | Val::Param(_, x), Val::Record(y) | Val::Param(_, y)) => {
             pairs.extend(x.fields.iter().zip(y.fields.iter()));
             x.decl == y.decl
         }
@@ -524,7 +528,7 @@ impl Val {
         self.render(false)
     }
 
-    /// `show`, except that a reference to a param (`Rec::index`) prints as the param it is
+    /// `show`, except that a reference to a param (`Val::Param`) prints as the param it is
     /// (`{param#<n>}`), not as the value it copied: two builds' constants that hold the same
     /// param then compare equal when only the param's value moved.
     pub fn show_ids(&self) -> String {
@@ -587,11 +591,9 @@ impl Val {
                     let items: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f32(*x)).collect();
                     parts.push(Piece::Owned(format!("vec{n}f({})", items.join(", "))));
                 }
-                Val::Record(r) if ids && r.param_id().is_some() => {
-                    let id = r.param_id().map_or(0, |p| p.0);
-                    parts.push(Piece::Owned(format!("{{param#{id}}}")));
-                }
-                Val::Record(r) => {
+                Val::Param(id, _) if ids => parts.push(Piece::Owned(format!("{{param#{}}}", id.0))),
+                // `show` prints a reference as the record it copied.
+                Val::Record(r) | Val::Param(_, r) => {
                     seq(
                         &mut parts,
                         Piece::Text("{"),

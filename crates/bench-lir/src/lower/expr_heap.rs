@@ -38,6 +38,11 @@ impl Fx<'_, '_> {
             ExprKind::Eq(a, b) | ExprKind::Ne(a, b) => {
                 let evs = self.evs(&[*a, *b])?;
                 let aty = self.ty_of(*a);
+                // `==` ignores a param reference (bench-rt compares the copies); the shape's
+                // compare would compare the reference slots too.
+                if super::param::holds_param(&ir.types, aty) {
+                    return self.err("== on a Param", span);
+                }
                 let lay = self.lay_of(aty, span)?;
                 let streq = lay.shape.has_pointers().then(|| self.lw.str_eq_func());
                 let mut bad = false;
@@ -138,7 +143,14 @@ impl Fx<'_, '_> {
                 ev.vals = ev.vals.split_off(1);
                 ev
             }
-            ExprKind::Make { fields } => Ev::owned(self.owned_parts(fields, span)?),
+            ExprKind::Make { fields } => {
+                let mut parts = self.owned_parts(fields, span)?;
+                // A Param record made here is plain: its reference slot is 0.
+                if self.lw.ir.types.is_param_record(ty) {
+                    parts.push(c32(0));
+                }
+                Ev::owned(parts)
+            }
             ExprKind::MakeTuple(xs) | ExprKind::MakeVec(xs) => Ev::owned(self.owned_parts(xs, span)?),
             ExprKind::MakeCase { case, fields } => {
                 let vs = self.evs(fields)?;
@@ -167,6 +179,12 @@ impl Fx<'_, '_> {
             ExprKind::Field(a, i) | ExprKind::Item(a, i) => {
                 let ev = self.ev(*a)?;
                 let aty = self.ty_of(*a);
+                // `value` of a Param record: the live param when it is a reference.
+                if matches!(x.kind, ExprKind::Field(..))
+                    && let Some(v) = self.param_field(aty, &ev.vals, *i, span)?
+                {
+                    return Ok(Ev::borrowed(v));
+                }
                 let lay = self.lay_of(aty, span)?;
                 let Shape::Fields(parts) = &lay.shape else {
                     return self.err("field of a non-record", span);

@@ -64,7 +64,8 @@ fn scalar_const(types: &TypeTable, ty: TypeId, v: &Value) -> Option<Operand> {
 }
 
 /// Writes the constant `v` of type `ty` into `out` (a zeroed flat vector of the root type) at the
-/// slots of `shape`. `None` when the value does not fit the type or holds a heap value.
+/// slots of `shape`. `None` when the value does not fit the type or holds a heap value. `param`
+/// gives what a reference's slot holds for a param id (`Lowerer::param_ref`).
 pub fn fill(
     types: &TypeTable,
     ty: TypeId,
@@ -72,9 +73,18 @@ pub fn fill(
     v: &Value,
     out: &mut [Operand],
     data: &mut dyn FnMut(TypeId, &Value) -> Option<u32>,
+    param: &dyn Fn(bench_rt::ParamId) -> Option<u32>,
 ) -> Option<()> {
     let put = |out: &mut [Operand], slot: u32, o: Operand| out.get_mut(slot as usize).map(|s| *s = o);
     match (types.get(ty)?, shape, v) {
+        // A param reference: its copy, then its slot.
+        (Ty::Record { .. }, Shape::Fields(parts), Value::Param(id, x)) => {
+            fill(types, ty, shape, x, out, data, param)?;
+            let Some(Shape::Scalar { slot, .. }) = parts.last() else {
+                return None;
+            };
+            put(out, *slot, Operand::Const(Const::I32(param(*id)? as i32)))
+        }
         (Ty::Vec(vt), Shape::Fields(parts), Value::Vec(xs)) => {
             for (p, x) in parts.iter().zip(xs) {
                 let Shape::Scalar { slot, .. } = p else { return None };
@@ -88,20 +98,20 @@ pub fn fill(
         }
         (Ty::Tuple(tys), Shape::Fields(parts), Value::Tuple(vs)) => {
             for ((t, p), x) in tys.iter().zip(parts).zip(vs) {
-                fill(types, *t, p, x, out, data)?;
+                fill(types, *t, p, x, out, data, param)?;
             }
             Some(())
         }
         (Ty::Record { fields, .. }, Shape::Fields(parts), Value::Record(vs)) => {
             for ((f, p), x) in fields.iter().zip(parts).zip(vs) {
-                fill(types, f.ty, p, x, out, data)?;
+                fill(types, f.ty, p, x, out, data, param)?;
             }
             Some(())
         }
         (Ty::Opt(_), Shape::Opt { .. }, Value::None) => Some(()),
         (Ty::Opt(inner), Shape::Opt { slot, inner: s, .. }, Value::Some(x)) => {
             put(out, *slot, Operand::Const(Const::I32(1)))?;
-            fill(types, *inner, s, x, out, data)
+            fill(types, *inner, s, x, out, data, param)
         }
         (
             Ty::Union { cases, .. } | Ty::Closures { cases, .. },
@@ -113,7 +123,7 @@ pub fn fill(
             put(out, *slot, Operand::Const(Const::I32(*i as i32)))?;
             let case: &Case = cases.get(*i as usize)?;
             for ((f, p), x) in case.fields.iter().zip(shapes.get(*i as usize)?).zip(vs) {
-                fill(types, f.ty, p, x, out, data)?;
+                fill(types, f.ty, p, x, out, data, param)?;
             }
             Some(())
         }

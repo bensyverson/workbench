@@ -277,6 +277,17 @@ impl<'a> Lowerer<'a> {
                 }
                 Value::Record(out)
             }
+            // A reference to a top-level param stays one: its value is read from the live param.
+            (
+                Ty::Record {
+                    kind: crate::types::RecordKind::Param,
+                    ..
+                },
+                Val::Param(id, r),
+            ) => {
+                let copy = self.value_of(&Val::Record(r.clone()), ty, at)?;
+                Value::Param(*id, Box::new(copy))
+            }
             (Ty::Record { fields, .. }, Val::Record(r)) if fields.len() == r.fields.len() => {
                 let tys: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
                 Value::Record(self.items(&r.fields, &tys, at)?)
@@ -459,7 +470,7 @@ impl<'a> Lowerer<'a> {
     /// lowering computed stay in `consts` for a backend that does not run them.
     pub fn lower_const_inits(&mut self) -> R<()> {
         let c = self.c;
-        for d in c.const_order.clone() {
+        for (pos, d) in c.const_order.clone().into_iter().enumerate() {
             if d.file == c.core_file {
                 continue;
             }
@@ -481,6 +492,15 @@ impl<'a> Lowerer<'a> {
                 continue;
             }
             let cid = self.const_id(d, want, span)?;
+            // A top-level param (`let <n> = param(..)`, `[param.make]`): the engines keep its live
+            // value. A `let` that reads another param holds a reference to that one instead.
+            let plain = matches!(self.prog.consts[cid.index()].value, Some(Value::Record(_)));
+            if self.prog.types.is_param_record(want) && plain {
+                self.prog.params.push(ParamDecl {
+                    id: bench_rt::ParamId(pos as u32),
+                    konst: cid,
+                });
+            }
             let name = format!("init {}", head.name);
             let mut fx = Fx::new(self, Src::User, d, Vec::new(), Subst::new(), &name, want, None, span);
             fx.fb.counted(false);

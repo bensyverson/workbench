@@ -81,6 +81,10 @@ impl Fx<'_, '_> {
         Ok(match &x.kind {
             ExprKind::Lit(v) => self.literal(ty, v, span)?,
             ExprKind::Const(c) => match ir.consts.get(c.index()) {
+                Some(k) if ir.params.iter().any(|p| p.konst == *c) => match self.param_const(*c, k.ty, span)? {
+                    Some(v) => v,
+                    None => return self.err("param constant", span),
+                },
                 Some(k) => match &k.value {
                     Some(v) => self.literal(k.ty, v, span)?,
                     None => return self.err("constant that traps", span),
@@ -159,8 +163,18 @@ impl Fx<'_, '_> {
         let lay = self.lay_of(ty, span)?;
         let mut out = super::shape::zeros(&lay.flat);
         let ir = self.lw.ir;
+        let ids: Vec<bench_rt::ParamId> = self.lw.out.params.iter().map(|p| p.id).collect();
+        let param = |id: bench_rt::ParamId| ids.iter().position(|p| *p == id).map(|i| i as u32 + 1);
         let lw = &mut *self.lw;
-        match fill(&ir.types, ty, &lay.shape, v, &mut out, &mut |t, x| lw.data_block(t, x)) {
+        match fill(
+            &ir.types,
+            ty,
+            &lay.shape,
+            v,
+            &mut out,
+            &mut |t, x| lw.data_block(t, x),
+            &param,
+        ) {
             Some(()) => Ok(out),
             None => self.err("literal", span),
         }

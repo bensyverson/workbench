@@ -14,6 +14,18 @@ use std::rc::Rc;
 
 const I32: ScalarTy = ScalarTy::I32;
 
+/// The type one place step leads to from `ty`.
+fn step_ty(types: &bench_ir::TypeTable, ty: bench_ir::TypeId, s: &Step) -> Option<bench_ir::TypeId> {
+    use bench_ir::Ty;
+    match (types.get(ty)?, s) {
+        (Ty::Record { fields, .. }, Step::Field(i)) => fields.get(*i as usize).map(|f| f.ty),
+        (Ty::Tuple(items), Step::Item(i)) => items.get(*i as usize).copied(),
+        (Ty::Opt(inner), Step::Unwrap) => Some(*inner),
+        (Ty::List { elem, .. }, Step::Index(_)) => Some(*elem),
+        _ => None,
+    }
+}
+
 /// Where a value sits: in the flat locals of a root, or in memory at `addr` (an item's start;
 /// `base` is where the shapes' offsets begin).
 pub(super) enum Medium {
@@ -27,6 +39,9 @@ pub(super) struct Target {
     pub medium: Medium,
     pub shape: Shape,
     pub layout: Rc<Layout>,
+    /// For the `value` of a `Param` record: the record's reference slot (in the same medium). A
+    /// read goes through the param it names; a write makes the record plain (`param.rs`).
+    pub param_ref: Option<(Shape, Mem)>,
 }
 
 fn c32(n: i32) -> Operand {
@@ -81,8 +96,14 @@ impl Fx<'_, '_> {
             medium: Medium::Slots(root),
             shape: layout.shape.clone(),
             layout,
+            param_ref: None,
         };
+        // The IR type at the walk's position, to know a step into a `Param` record.
+        let mut cur = Some(ty);
         for s in &p.path {
+            let types = &self.lw.ir.types;
+            let into_param = matches!(s, Step::Field(_)) && cur.is_some_and(|c| types.is_param_record(c));
+            cur = cur.and_then(|c| step_ty(types, c, s));
             match s {
                 Step::Field(i) | Step::Item(i) | Step::Comp(i) => {
                     let Shape::Fields(mut parts) = std::mem::replace(&mut t.shape, Shape::Fields(Vec::new())) else {
@@ -90,6 +111,12 @@ impl Fx<'_, '_> {
                     };
                     if (*i as usize) >= parts.len() {
                         return self.err("bad place step", span);
+                    }
+                    if into_param {
+                        let (Some(Shape::Scalar { mem, .. }), Some(r)) = (parts.first(), parts.last()) else {
+                            return self.err("bad place step", span);
+                        };
+                        t.param_ref = Some((r.clone(), *mem));
                     }
                     t.shape = parts.swap_remove(*i as usize);
                 }
@@ -136,6 +163,7 @@ impl Fx<'_, '_> {
                         },
                         shape: info.item.shape.clone(),
                         layout: info.item,
+                        param_ref: None,
                     };
                 }
                 Step::Entry(_) => return self.err("place entry", span),
@@ -154,17 +182,29 @@ impl Fx<'_, '_> {
         self.em.tmp(I32, Op::Bin(BinKind::Add, I32, ptr, off))
     }
 
-    /// The target's value, its slots in `slots_of` order.
+    /// The target's value, its slots in `slots_of` order; a `Param` record's `value` through the
+    /// param its reference names.
     pub fn target_read(&mut self, t: &Target) -> Vals {
+        let vals = self.target_read_raw(t, &t.shape);
+        let Some((r, mem)) = &t.param_ref else {
+            return vals;
+        };
+        let (Some(v), Some(r)) = (vals.first().copied(), self.target_read_raw(t, r).first().copied()) else {
+            return vals;
+        };
+        vec![self.param_value(v, r, *mem)]
+    }
+
+    fn target_read_raw(&mut self, t: &Target, shape: &Shape) -> Vals {
         match &t.medium {
-            Medium::Slots(ids) => slots_of(&t.shape)
+            Medium::Slots(ids) => slots_of(shape)
                 .into_iter()
                 .map(|i| Operand::Local(ids[i as usize]))
                 .collect(),
             Medium::Mem { addr, base } => {
                 let dst = self.em.locals_of(&t.layout.flat);
-                load(&mut self.em, &t.shape, &dst, *addr, *base);
-                slots_of(&t.shape)
+                load(&mut self.em, shape, &dst, *addr, *base);
+                slots_of(shape)
                     .into_iter()
                     .map(|i| Operand::Local(dst[i as usize]))
                     .collect()
@@ -181,8 +221,20 @@ impl Fx<'_, '_> {
         out
     }
 
-    /// Replaces the target's value by the owned `vals`, dropping the old one's counts.
+    /// Replaces the target's value by the owned `vals`, dropping the old one's counts. A write to a
+    /// `Param` record's `value` makes the record plain: the change is this value's, not the param's.
     pub fn target_write(&mut self, t: &Target, vals: &[Operand], at: SrcSpan) {
+        if let Some((Shape::Scalar { slot, offset, mem }, _)) = &t.param_ref {
+            match &t.medium {
+                Medium::Slots(ids) => self.em.set(ids[*slot as usize], Op::Move(c32(0))),
+                Medium::Mem { addr, base } => self.em.emit(Stmt::Store {
+                    mem: *mem,
+                    addr: *addr,
+                    offset: base + offset,
+                    value: c32(0),
+                }),
+            }
+        }
         match &t.medium {
             Medium::Slots(ids) => {
                 let pos = slots_of(&t.shape);

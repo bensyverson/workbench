@@ -24,6 +24,8 @@ pub struct LirEngine<'p> {
     inouts: Vec<(usize, Val)>,
     live: Option<u32>,
     copies: u32,
+    /// The params the host set (`set_param`), as their table bits; the rest keep their build value.
+    params: Vec<(bench_rt::ParamId, u64)>,
 }
 
 /// The interpreter's memory as a codec's: blocks come from the program's own `rt_alloc`.
@@ -85,6 +87,7 @@ impl<'p> LirEngine<'p> {
             inouts: Vec::new(),
             live: None,
             copies: 0,
+            params: Vec::new(),
         })
     }
 
@@ -98,6 +101,7 @@ impl<'p> LirEngine<'p> {
             inouts: Vec::new(),
             live: None,
             copies: 0,
+            params: Vec::new(),
         }
     }
 
@@ -168,10 +172,16 @@ impl<'p> LirEngine<'p> {
         let Ok(abi) = entry_abi(ir, fid) else {
             return fail(Self::internal(), none);
         };
-        let codec = Codec { types: &ir.types };
+        let codec = Codec {
+            types: &ir.types,
+            params: &ir.params,
+        };
         self.live = None;
         let mut m = Machine::new(&self.lir);
         m.begin(budget);
+        if crate::codec::write_params(&mut MachineMem(&mut m), &self.lir.params, &self.params).is_none() {
+            return fail(Self::internal(), none);
+        }
         let res_off = align_up(abi.args_size, 16);
         let Some(base) = m.region_mut().chunk(res_off + abi.result_size + 16) else {
             return fail(Self::internal(), none);
@@ -236,5 +246,24 @@ impl<'p> LirEngine<'p> {
 impl Engine for LirEngine<'_> {
     fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
         self.run(entry, args, budget)
+    }
+
+    fn set_param(&mut self, id: bench_rt::ParamId, value: Val) -> bool {
+        let codec = Codec {
+            types: &self.ir.types,
+            params: &self.ir.params,
+        };
+        let Some(bits) = self
+            .lir
+            .params
+            .iter()
+            .find(|s| s.id == id)
+            .and_then(|s| codec.param_bits(s, &value))
+        else {
+            return false;
+        };
+        self.params.retain(|(p, _)| *p != id);
+        self.params.push((id, bits));
+        true
     }
 }

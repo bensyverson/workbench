@@ -10,20 +10,20 @@
 use crate::{Strip, encode_with};
 use bench_check::{Checked, FileId};
 use bench_ir::Program;
-use bench_lir::codec::{Codec, CodecMem, place_data};
+use bench_lir::codec::{Codec, CodecMem, place_data, write_params};
 use bench_lir::layout::align_up;
 use bench_lir::lower::NotCompiled;
 use bench_lir::lower::{entry_abi, lower_at};
 use bench_lir::run_block as rb;
 use bench_lir::{FuncId, Mem};
-use bench_rt::{Budget, Counts, Engine, Execution, Internal, Outcome, RunError, Trap, Val};
+use bench_rt::{Budget, Counts, Engine, Execution, Internal, Outcome, ParamId, RunError, Trap, Val};
 use std::collections::HashMap;
 use std::rc::Rc;
 use wb_base::{Span, sha256_hex};
 
 /// The emitter's version: part of every cache key, so a changed lowering or encoder never serves
 /// an older module. Bump it with any change to either.
-pub const EMITTER_VERSION: u32 = 1;
+pub const EMITTER_VERSION: u32 = 2;
 /// How many modules the cache keeps before it releases the least recently used one.
 pub const CACHE_SIZE: usize = 8;
 /// The deepest depth budget the compiled engine runs: compiled frames live on the wasm engine's
@@ -278,6 +278,22 @@ impl Compiler {
 
     /// Runs `entry` of `ir` (lowered from `c`) compiled, or on the IR interpreter and says why.
     pub fn run(&mut self, c: &Checked, ir: &Program, entry: &str, args: Vec<Val>, budget: Budget) -> Ran {
+        self.run_with(c, ir, entry, args, budget, &[])
+    }
+
+    /// [`Compiler::run`] with the live value of each param in `params` (`Engine::set_param`): the
+    /// core writes them into the module's param table before the call, and the IR interpreter is
+    /// given them when the run falls back. A param not listed reads its build-time value.
+    pub fn run_with(
+        &mut self,
+        c: &Checked,
+        ir: &Program,
+        entry: &str,
+        args: Vec<Val>,
+        budget: Budget,
+        params: &[(ParamId, Val)],
+    ) -> Ran {
+        let interpret = |c, ir, entry, args, budget, why| interpret_with(c, ir, entry, args, budget, why, params);
         if budget.depth > self.ceiling {
             return interpret(
                 c,
@@ -309,7 +325,7 @@ impl Compiler {
         }
         self.tick += 1;
         m.used = self.tick;
-        match run_module(self.backend.as_mut(), m, c, ir, entry, args.clone(), budget) {
+        match run_module(self.backend.as_mut(), m, (c, ir), entry, args.clone(), budget, params) {
             Some(execution) => Ran {
                 execution,
                 used: Used::Compiled,
@@ -429,9 +445,28 @@ impl Drop for Compiler {
 
 /// The IR interpreter's run of `entry`, with the reason it ran there.
 pub fn interpret(c: &Checked, ir: &Program, entry: &str, args: Vec<Val>, budget: Budget, why: Why) -> Ran {
+    interpret_with(c, ir, entry, args, budget, why, &[])
+}
+
+/// [`interpret`] with the live params `params`.
+fn interpret_with(
+    c: &Checked,
+    ir: &Program,
+    entry: &str,
+    args: Vec<Val>,
+    budget: Budget,
+    why: Why,
+    params: &[(ParamId, Val)],
+) -> Ran {
     let used = Used::Interpreted(why);
     let execution = match bench_ir::interp::Interp::new(ir) {
-        Ok(it) => it.with_checked(c).execute(entry, args, budget),
+        Ok(it) => {
+            let mut it = it.with_checked(c);
+            for (id, v) in params {
+                it.set_param(*id, v.clone());
+            }
+            it.execute(entry, args, budget)
+        }
         Err(_) => Execution {
             result: Err(internal()),
             counts: Counts::default(),
@@ -445,11 +480,11 @@ pub fn interpret(c: &Checked, ir: &Program, entry: &str, args: Vec<Val>, budget:
 fn run_module(
     b: &mut dyn Backend,
     m: &Module,
-    c: &Checked,
-    ir: &Program,
+    (c, ir): (&Checked, &Program),
     entry: &str,
     args: Vec<Val>,
     budget: Budget,
+    params: &[(ParamId, Val)],
 ) -> Option<Execution> {
     let fail = |e: RunError| Execution {
         result: Err(e),
@@ -490,13 +525,34 @@ fn run_module(
     if b.write_bytes(block, &zero).is_none() {
         return Some(fail(internal()));
     }
+    let codec = Codec {
+        types: &ir.types,
+        params: &ir.params,
+    };
+    // The param table holds each param's live value for this call (the image is the module's,
+    // shared by every call, so a param not set gets its build-time value back).
+    let mut live = Vec::new();
+    for (id, v) in params {
+        if let Some(bits) = m
+            .prog
+            .params
+            .iter()
+            .find(|s| s.id == *id)
+            .and_then(|s| codec.param_bits(s, v))
+        {
+            live.push((*id, bits));
+        }
+    }
+    let mut mm = Mem2 { b: &mut *b, alloc: 0 };
+    if write_params(&mut mm, &m.prog.params, &live).is_none() {
+        return Some(fail(internal()));
+    }
     let res_off = align_up(abi.args_size, 16);
     let Some(base) = b.run_chunk(res_off + abi.result_size + 16) else {
         b.run_free();
         return Some(fail(internal()));
     };
     let res_at = base + res_off;
-    let codec = Codec { types: &ir.types };
     let (wrapper, alloc, drop) = (m.first, m.first + 1, m.first + 2);
     if b.store(Mem::I32, base, args.len() as u64).is_none() {
         b.run_free();
@@ -595,13 +651,31 @@ pub struct CompiledEngine<'a> {
     pub ir: &'a Program,
     /// How the last call ran.
     pub used: Option<Used>,
+    /// The live params (`Engine::set_param`), by id, for every later call.
+    pub params: Vec<(ParamId, Val)>,
 }
 
 impl Engine for CompiledEngine<'_> {
     fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
-        let r = self.compiler.run(self.checked, self.ir, entry, args, budget);
+        let r = self
+            .compiler
+            .run_with(self.checked, self.ir, entry, args, budget, &self.params);
         self.used = Some(r.used);
         r.execution
+    }
+
+    /// Checked as the IR interpreter checks it (its own `set_param` on a fresh interpreter of the
+    /// program), so the compiled and the interpreted runs refuse the same values.
+    fn set_param(&mut self, id: ParamId, value: Val) -> bool {
+        let Ok(mut it) = bench_ir::interp::Interp::new(self.ir) else {
+            return false;
+        };
+        if !it.set_param(id, value.clone()) {
+            return false;
+        }
+        self.params.retain(|(p, _)| *p != id);
+        self.params.push((id, value));
+        true
     }
 }
 

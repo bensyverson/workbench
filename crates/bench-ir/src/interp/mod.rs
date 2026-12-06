@@ -6,6 +6,7 @@
 
 mod convert;
 mod expr;
+mod params;
 mod place;
 mod prim;
 mod stmt;
@@ -93,6 +94,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     checked: Option<&'p Checked>,
     kinds: Vec<TyKind>,
     consts: Vec<Val>,
+    /// The live params: a param's constant holds a reference to it (`Val::Param`).
+    params: params::Params,
     /// Each function's literals as values, by expression index (`Val::Unit` for the rest).
     lits: Vec<Vec<Val>>,
     meter: Meter,
@@ -156,11 +159,18 @@ impl<'p, T: Tracer> Interp<'p, T> {
             }
             lits.push(v);
         }
+        let params = params::Params::new(prog, &consts);
+        for p in &prog.params {
+            if let (Some(slot), Some(r)) = (consts.get_mut(p.konst.index()), params.reference(p.id)) {
+                *slot = r;
+            }
+        }
         Ok(Interp {
             prog,
             checked: None,
             kinds: convert::kinds(&prog.types),
             consts,
+            params,
             lits,
             meter: Meter::new(Budget::default()),
             tasks: Vec::new(),
@@ -427,6 +437,8 @@ impl<'p, T: Tracer> Interp<'p, T> {
         // The constants first, in bench-eval's order and under the budget: one that traps stops
         // the program (with no counts, as bench-eval's `Program::new` gives none); the counts
         // start over for the run.
+        // While they run, a param reads its build-time value, as bench-eval builds them.
+        self.params.building = true;
         for (cid, init) in &self.prog.inits {
             self.here = SrcSpan::new(0, 0, 0);
             let ran = self.push_frame(*init, Vec::new(), None).and_then(|()| self.run());
@@ -435,15 +447,25 @@ impl<'p, T: Tracer> Interp<'p, T> {
                 (Err(Flow::Trap(t)), _) => {
                     let t = self.named(*t);
                     self.meter.reset(budget);
+                    self.params.building = false;
                     return Err(RunError::Trap(t));
                 }
                 _ => {
                     self.meter.reset(budget);
+                    self.params.building = false;
                     return Err(RunError::Internal(Internal {
                         file: self.here.file,
                         span: self.here.range,
                     }));
                 }
+            };
+            // A param's constant holds a reference to the param, never its record.
+            let value = match self.prog.params.iter().find(|p| p.konst == *cid) {
+                Some(p) => {
+                    self.params.built(p.id, value);
+                    self.params.reference(p.id).unwrap_or(Val::Unit)
+                }
+                None => value,
             };
             if let Some(slot) = self.consts.get_mut(cid.index()) {
                 *slot = value;
@@ -452,6 +474,8 @@ impl<'p, T: Tracer> Interp<'p, T> {
             self.vals.clear();
             self.frames.clear();
         }
+        self.params.building = false;
+        self.refresh_params();
         self.meter.reset(budget);
         self.held = None;
         // The arguments the host left off, from their defaults, under the run's budget and
@@ -495,6 +519,15 @@ impl<'p, T: Tracer> Interp<'p, T> {
         }
     }
 
+    /// Each param's constant: a reference carrying the param's value as it is now.
+    fn refresh_params(&mut self) {
+        for p in &self.prog.params {
+            if let (Some(slot), Some(r)) = (self.consts.get_mut(p.konst.index()), self.params.reference(p.id)) {
+                *slot = r;
+            }
+        }
+    }
+
     /// The trap with its function named: by the declaration that holds the span when the checked
     /// program is known, else the IR function that was running (without its type arguments).
     fn named(&self, t: Trap) -> Trap {
@@ -532,6 +565,14 @@ impl<T: Tracer> Engine for Interp<'_, T> {
         self.vals.clear();
         self.frames.clear();
         Execution { result, counts }
+    }
+
+    fn set_param(&mut self, id: bench_rt::ParamId, value: Val) -> bool {
+        let done = self.params.set(id, value);
+        if done {
+            self.refresh_params();
+        }
+        done
     }
 }
 

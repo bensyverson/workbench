@@ -294,6 +294,12 @@ pub trait Engine {
     /// Calls the entry function `entry` with `args` (trailing parameters with a default may be
     /// left off) under `budget`, with the counts starting at zero.
     fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution;
+
+    /// Sets the top-level param `id`'s live value (`[param.id]`) for every later call: a read of
+    /// its `.value`, and of a reference to it held anywhere (`Val::Param`), gives `value`. `value`
+    /// is a plain `Param` record of the param's own declaration; `false`, and nothing changes,
+    /// for one of another kind or an id that names no param.
+    fn set_param(&mut self, id: crate::value::ParamId, value: Val) -> bool;
 }
 
 /// An internal error: where in the program the interpreter met a tree shape it does not run.

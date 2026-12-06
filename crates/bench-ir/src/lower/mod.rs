@@ -515,7 +515,13 @@ impl<'a> Lowerer<'a> {
         let empty = Subst::new();
         match info {
             Some(DeclInfo::Record { fields }) => {
-                let id = self.prog.types.declare_record(d, &name);
+                let is_param = d.file == c.core_file && matches!(self.decl_name(d), "ParamF64" | "ParamInt");
+                let kind = if is_param {
+                    crate::types::RecordKind::Param
+                } else {
+                    crate::types::RecordKind::Plain
+                };
+                let id = self.prog.types.declare_record_of(d, &name, kind);
                 self.nominal.insert(d, id);
                 let mut fs = Vec::new();
                 // A builder value is build-time data. Its function-valued fields are closure unions

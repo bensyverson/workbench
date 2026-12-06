@@ -287,6 +287,11 @@ impl<T: Tracer> Interp<'_, T> {
             }
             ExprKind::Field(_, i) => match &self.pop()? {
                 Val::Record(r) => r.fields.get(*i as usize).cloned().ok_or_else(|| self.internal_here())?,
+                // A param reference reads the param as it is now.
+                Val::Param(id, _) => match self.params.value(*id) {
+                    Some(Val::Record(r)) => r.fields.get(*i as usize).cloned().ok_or_else(|| self.internal_here())?,
+                    _ => return Err(self.internal_here()),
+                },
                 _ => return Err(self.internal_here()),
             },
             ExprKind::Item(_, i) => match &self.pop()? {

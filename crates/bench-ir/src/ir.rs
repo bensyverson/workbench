@@ -75,6 +75,10 @@ pub enum Value {
     Enum(u32),
     /// A case's index and its fields.
     Case(u32, Vec<Value>),
+    /// A reference to the top-level param `id` (bench-rt's `Val::Param`), of a `Param` record type
+    /// ([`crate::RecordKind::Param`]), and the record (a `Value::Record`) it copied when it was
+    /// made: an engine reads `value` from the live param, never from the copy.
+    Param(bench_rt::ParamId, Box<Value>),
 }
 
 /// Unnests with an explicit stack, so a value nested 100,000 deep drops without host recursion.
@@ -91,7 +95,7 @@ impl Drop for Value {
                         stack.push(x);
                     }
                 }
-                Value::Some(x) => stack.push(std::mem::replace(&mut **x, Value::None)),
+                Value::Some(x) | Value::Param(_, x) => stack.push(std::mem::replace(&mut **x, Value::None)),
                 _ => {}
             }
         }
@@ -195,8 +199,28 @@ pub struct Program {
     /// For a program lowered for a Program (`lower_program`): its name and its builder constant,
     /// the `p` each of its hooks is called with (`Interp::program_value`).
     pub program: Option<(String, ConstId)>,
+    /// Every top-level param of the checked program, in `const_order`: the live values an engine
+    /// keeps (`Engine::set_param`) and reads a param through. A read of the constant gives a
+    /// reference to the param (`Val::Param`), and `value` on a reference reads the live value.
+    pub params: Vec<ParamDecl>,
     /// File names, indexed by `FileId`.
     pub files: Vec<String>,
+}
+
+/// A top-level param: its id (bench-rt's `ParamId`, the `let`'s place in `const_order`) and the
+/// constant that holds it (its type is a [`crate::RecordKind::Param`] record, its value the
+/// param's build-time value, a plain `Value::Record`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamDecl {
+    pub id: bench_rt::ParamId,
+    pub konst: ConstId,
+}
+
+impl Program {
+    /// The param `id`'s place in [`Program::params`].
+    pub fn param_slot(&self, id: bench_rt::ParamId) -> Option<usize> {
+        self.params.iter().position(|p| p.id == id)
+    }
 }
 
 // ---- places ----

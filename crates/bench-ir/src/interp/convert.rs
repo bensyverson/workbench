@@ -136,6 +136,11 @@ fn value(types: &TypeTable, ty: TypeId, v: &Value, depth: u32) -> Option<Val> {
                 fields: fs,
             }))
         }
+        // A param reference: the copy is a record of the same Param type.
+        (Ty::Record { .. }, Value::Param(id, x)) => match &sub(ty, x)? {
+            Val::Record(r) => Val::Param(*id, r.clone()),
+            _ => return None,
+        },
         (Ty::Enum { decl, .. }, Value::Enum(i)) => Val::Enum(*decl, *i),
         // A typed name's value is held as its payload (transparent: the case is its form).
         (Ty::Union { cases, .. }, Value::Case(i, xs)) if t.is_name_value() && xs.len() == 1 => {

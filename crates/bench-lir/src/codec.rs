@@ -7,9 +7,9 @@
 //! back ([`Codec::pointers`]).
 
 use crate::layout::{Shape, align_up, layout};
-use crate::lir::Mem;
-use bench_ir::{FloatTy, IntTy, Ty, TypeId, TypeTable};
-use bench_rt::{Rec, Val};
+use crate::lir::{Mem, ParamSlot};
+use bench_ir::{FloatTy, IntTy, ParamDecl, Ty, TypeId, TypeTable};
+use bench_rt::{ParamId, Rec, Val};
 use std::rc::Rc;
 
 /// The memory a codec reads and writes.
@@ -34,6 +34,22 @@ pub fn place_data<M: CodecMem>(m: &mut M, base: u32, image: &[u8]) -> Option<()>
 
 pub struct Codec<'a> {
     pub types: &'a TypeTable,
+    /// The IR program's params, in table order: a reference's slot holds one more than its
+    /// param's place here (`bench_ir::Program::params`).
+    pub params: &'a [ParamDecl],
+}
+
+/// The live value of each param of `table` (`lir::Program::params`), by id, for the host to write
+/// before a call; a param not in `live` gets its build-time value.
+pub fn write_params<M: CodecMem>(m: &mut M, table: &[ParamSlot], live: &[(ParamId, u64)]) -> Option<()> {
+    for slot in table {
+        let bits = live
+            .iter()
+            .find(|(id, _)| *id == slot.id)
+            .map_or(slot.build, |(_, b)| *b);
+        m.store(slot.mem, slot.at, bits)?;
+    }
+    Some(())
 }
 
 fn int_of(bits: u64, t: IntTy) -> i64 {
@@ -45,6 +61,27 @@ fn int_of(bits: u64, t: IntTy) -> i64 {
 }
 
 impl Codec<'_> {
+    /// The table bits of `v` as the live value of `slot`'s param: `None` unless `v` is a plain
+    /// record of the param's own `Param` type holding a value of its form.
+    pub fn param_bits(&self, slot: &ParamSlot, v: &Val) -> Option<u64> {
+        let (Some(Ty::Record { decl, .. }), Val::Record(r)) = (self.types.get(slot.ty), v) else {
+            return None;
+        };
+        if r.decl != *decl {
+            return None;
+        }
+        match (slot.mem, r.fields.as_slice()) {
+            (Mem::F64, [Val::F64(x)]) => Some(x.to_bits()),
+            (Mem::I32, [Val::Int(i)]) => Some(*i as u64),
+            _ => None,
+        }
+    }
+
+    /// What a reference's slot holds for `id`: one more than its place in the table.
+    fn param_ref(&self, id: ParamId) -> Option<u64> {
+        self.params.iter().position(|p| p.id == id).map(|i| i as u64 + 1)
+    }
+
     /// Writes `v` of type `ty` at `at`.
     pub fn write<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<()> {
         let shape = layout(self.types, ty).ok()?.shape;
@@ -117,12 +154,27 @@ impl Codec<'_> {
                     .try_for_each(|((t, p), x)| self.put(m, *t, p, x, at))
             }
             (Ty::Record { fields, .. }, Shape::Fields(parts)) => {
-                let Val::Record(rec) = v else { return None };
+                let rec = match v {
+                    Val::Record(rec) | Val::Param(_, rec) => rec,
+                    _ => return None,
+                };
                 fields
                     .iter()
                     .zip(parts)
                     .zip(&rec.fields)
-                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))
+                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))?;
+                if !self.types.is_param_record(ty) {
+                    return Some(());
+                }
+                // A Param record's reference slot: 0 for a plain record.
+                let Some(Shape::Scalar { offset, mem, .. }) = parts.last() else {
+                    return None;
+                };
+                let r = match v {
+                    Val::Param(id, _) => self.param_ref(*id)?,
+                    _ => 0,
+                };
+                m.store(*mem, at + offset, r)
             }
             (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
                 if matches!(v, Val::None) {
@@ -227,15 +279,27 @@ impl Codec<'_> {
                     .map(|(t, p)| self.get(m, *t, p, at))
                     .collect::<Option<Vec<_>>>()?,
             )),
-            (Ty::Record { decl, fields, .. }, Shape::Fields(parts)) => Val::Record(Rc::new(Rec {
-                decl: *decl,
-                index: 0,
-                fields: fields
-                    .iter()
-                    .zip(parts)
-                    .map(|(f, p)| self.get(m, f.ty, p, at))
-                    .collect::<Option<Vec<_>>>()?,
-            })),
+            (Ty::Record { decl, fields, .. }, Shape::Fields(parts)) => {
+                let rec = Rc::new(Rec {
+                    decl: *decl,
+                    index: 0,
+                    fields: fields
+                        .iter()
+                        .zip(parts)
+                        .map(|(f, p)| self.get(m, f.ty, p, at))
+                        .collect::<Option<Vec<_>>>()?,
+                });
+                // A Param record's reference slot: a reference to the param it names, or plain.
+                let r = match (self.types.is_param_record(ty), parts.last()) {
+                    (true, Some(Shape::Scalar { offset, mem, .. })) => m.load(*mem, at + offset)?,
+                    (true, _) => return None,
+                    (false, _) => 0,
+                };
+                match r {
+                    0 => Val::Record(rec),
+                    r => Val::Param(self.params.get(r as usize - 1)?.id, rec),
+                }
+            }
             (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
                 if m.load(Mem::I8U, at + offset)? == 0 {
                     Val::None

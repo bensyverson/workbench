@@ -191,6 +191,7 @@ fn value_kind(v: &Value) -> &'static str {
         Value::Record(_) => "a record",
         Value::Enum(_) => "an enum member",
         Value::Case(..) => "a union case",
+        Value::Param(..) => "a param reference",
     }
 }
 
@@ -251,6 +252,14 @@ pub(super) fn value_matches(types: &TypeTable, value: &Value, ty: TypeId) -> Res
                 }
                 stack.extend(xs.iter().zip(fields).map(|(x, f)| (x, f.ty)));
             }
+            // A param reference's copy must be a plain record of its own Param type.
+            (
+                Value::Param(_, x),
+                Ty::Record {
+                    kind: crate::types::RecordKind::Param,
+                    ..
+                },
+            ) if matches!(**x, Value::Record(_)) => stack.push((x, t)),
             (Value::Enum(i), Ty::Enum { members, .. }) => {
                 if *i as usize >= members.len() {
                     return Err(format!("member {i} of {}", types.show(t)));

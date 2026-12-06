@@ -134,7 +134,8 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
                 a[..*n as usize].iter().map(|x| float_json(*x, true)).collect(),
             ))
         }
-        (_, Val::Record(r)) => match ck.decl(r.decl) {
+        // A param reference is shown as the record it copied: JSON holds values, not ids.
+        (_, Val::Record(r) | Val::Param(_, r)) => match ck.decl(r.decl) {
             Some(DeclInfo::Record { fields }) => Ok(Value::Object(object(ck, fields, r, room(1)?)?)),
             _ => Ok(Value::Null),
         },

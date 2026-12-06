@@ -5,7 +5,7 @@
 use super::Interp;
 use super::Tracer;
 use crate::ir::{Place, Step};
-use bench_rt::{Flow, Key, R, TrapKind, Val};
+use bench_rt::{Flow, Key, ParamId, R, TrapKind, Val};
 use std::rc::Rc;
 
 pub(super) enum Seg {
@@ -38,12 +38,22 @@ fn resolve(locals: &[Val], place: &Place, out: &mut Vec<Seg>) -> Result<(), Plac
     Ok(())
 }
 
-/// The value at `path` below `root`.
-pub(super) fn read(root: &Val, path: &[Seg]) -> Result<Val, PlaceErr> {
+/// How a walk reads a param reference's live value (a plain `Param` record).
+pub(super) type Live<'a> = &'a dyn Fn(ParamId) -> Option<Val>;
+
+/// The value at `path` below `root`; through a param reference, the param as it is now.
+pub(super) fn read(root: &Val, path: &[Seg], live: Live) -> Result<Val, PlaceErr> {
     let mut cur = root;
     for (i, seg) in path.iter().enumerate() {
         cur = match (seg, cur) {
             (Seg::Field(k), Val::Record(r)) => r.fields.get(*k).ok_or(PlaceErr::Bad)?,
+            (Seg::Field(k), Val::Param(id, _)) => {
+                let Some(Val::Record(r)) = &live(*id) else {
+                    return Err(PlaceErr::Bad);
+                };
+                let v = r.fields.get(*k).ok_or(PlaceErr::Bad)?.clone();
+                return read(&v, &path[i + 1..], live);
+            }
             (Seg::Item(k), Val::Tuple(t)) => t.get(*k).ok_or(PlaceErr::Bad)?,
             (Seg::Index(k), Val::List(xs)) => usize::try_from(*k)
                 .ok()
@@ -104,8 +114,13 @@ pub(super) enum Slot<'a> {
     Comp(&'a mut f64),
 }
 
-/// One step down a path to a value (not a vector component, which is no `Val`).
-fn step<'a>(seg: &Seg, cur: &'a mut Val, cost: &mut Cost) -> Result<&'a mut Val, PlaceErr> {
+/// One step down a path to a value (not a vector component, which is no `Val`). Through a param
+/// reference, the place becomes a plain record of the param as it is now, then changes: a write
+/// changes this value, never the host's param.
+fn step<'a>(seg: &Seg, cur: &'a mut Val, cost: &mut Cost, live: Live) -> Result<&'a mut Val, PlaceErr> {
+    if let (Seg::Field(_), Val::Param(id, _)) = (seg, &*cur) {
+        *cur = live(*id).ok_or(PlaceErr::Bad)?;
+    }
     Ok(match (seg, cur) {
         (Seg::Field(k), Val::Record(r)) => own(r, cost).fields.get_mut(*k).ok_or(PlaceErr::Bad)?,
         (Seg::Item(k), Val::Tuple(t)) => own(t, cost).get_mut(*k).ok_or(PlaceErr::Bad)?,
@@ -130,13 +145,13 @@ fn step<'a>(seg: &Seg, cur: &'a mut Val, cost: &mut Cost) -> Result<&'a mut Val,
 
 /// The slot at `path`, copying each shared level; a missing map key is added, as a placeholder
 /// the store then fills (a plain store; `cost` counts them, a cell each, and the copies).
-pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], cost: &mut Cost) -> Result<Slot<'a>, PlaceErr> {
+pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], cost: &mut Cost, live: Live) -> Result<Slot<'a>, PlaceErr> {
     let mut cur = root;
     let Some((last, init)) = path.split_last() else {
         return Ok(Slot::Val(cur));
     };
     for seg in init {
-        cur = step(seg, cur, cost)?;
+        cur = step(seg, cur, cost, live)?;
     }
     if let Seg::Comp(k) = last {
         return match cur {
@@ -147,7 +162,7 @@ pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], cost: &mut Cost) -> Resu
             _ => Err(PlaceErr::Bad),
         };
     }
-    Ok(Slot::Val(step(last, cur, cost)?))
+    Ok(Slot::Val(step(last, cur, cost, live)?))
 }
 
 impl<T: Tracer> Interp<'_, T> {
@@ -189,8 +204,10 @@ impl<T: Tracer> Interp<'_, T> {
 
     fn place_read_here(&mut self, place: &Place) -> R {
         let segs = self.segs(place)?;
+        let params = &self.params;
+        let live = |id: ParamId| params.value(id).cloned();
         let r = match self.frames.last().and_then(|f| f.locals.get(place.local.index())) {
-            Some(root) => read(root, &segs),
+            Some(root) => read(root, &segs, &live),
             None => Err(PlaceErr::Bad),
         };
         self.scratch = segs;
@@ -231,12 +248,14 @@ impl<T: Tracer> Interp<'_, T> {
     fn place_with_here<X>(&mut self, place: &Place, f: impl FnOnce(Slot<'_>) -> X) -> R<X> {
         let segs = self.segs(place)?;
         let mut cost = Cost::default();
+        let params = &self.params;
+        let live = |id: ParamId| params.value(id).cloned();
         let r = match self
             .frames
             .last_mut()
             .and_then(|f| f.locals.get_mut(place.local.index()))
         {
-            Some(root) => slot(root, &segs, &mut cost).map(f),
+            Some(root) => slot(root, &segs, &mut cost, &live).map(f),
             None => Err(PlaceErr::Bad),
         };
         self.scratch = segs;

@@ -216,10 +216,10 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// The param record a reference (`Rec::index`) names, as the param is now: `set_param` and
-    /// the build keep it in `consts`. `None` for a record that is no reference.
-    pub(crate) fn resolve_param(&self, r: &Rec) -> Option<&Val> {
-        let d = self.ck.const_order.get(r.param_id()?.0)?;
+    /// The param record a reference (`Val::Param`) names, as the param is now: `set_param` and
+    /// the build keep it in `consts`.
+    pub(crate) fn resolve_param(&self, id: bench_rt::ParamId) -> Option<&Val> {
+        let d = self.ck.const_order.get(id.index())?;
         self.consts.get(d)
     }
 
@@ -516,7 +516,7 @@ impl<'a> Machine<'a> {
         let res = fr.info(id).map(|i| &i.res);
         // A param reference reads the param as it is now.
         let live = match &o {
-            Val::Record(r) if r.param_id().is_some() => self.resolve_param(r).cloned(),
+            Val::Param(id, _) => self.resolve_param(*id).cloned(),
             _ => None,
         };
         let o = live.unwrap_or(o);

@@ -130,6 +130,20 @@ impl<'a> Machine<'a> {
         };
         let mut added = 0usize;
         let parent = nav(root, parents, fid, place.span, &mut added)?;
+        // Through a param reference, a read reads the param as it is now; a write
+        // (`c.speed.value = 5`) changes this value, not the host's param: the place becomes a
+        // plain record of the param as it is now, then changes.
+        if let Val::Param(id, copy) = parent {
+            let live = self.resolve_param(*id).cloned();
+            let live = live.unwrap_or_else(|| Val::Record(copy.clone()));
+            if matches!(op, Op::Get) {
+                return Ok(match (last, &live) {
+                    (Proj::Field(i), Val::Record(r)) => r.fields.get(*i).cloned().unwrap_or(Val::None),
+                    _ => return Err(self.internal(fid, place.span)),
+                });
+            }
+            *parent = live;
+        }
         let bad = || Flow::Trap(Box::new(bench_rt::Trap::new(TrapKind::Index, fid, place.span)));
         let r = match (last, parent) {
             (Proj::Field(i), Val::Record(r)) => Ok(apply(&mut Rc::make_mut(r).fields[*i], op)),

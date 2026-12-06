@@ -4,8 +4,11 @@
 
 use super::{Lowerer, NotCompiled, R};
 use crate::layout::{Shape, align_up};
-use crate::lir::{HeapId, Mem};
+use crate::lir::{HeapId, Mem, ParamSlot};
 use bench_ir::{SrcSpan, Ty, TypeId, Value};
+
+/// The bytes of one param's entry in the param table: room for any `value` form (`f64`, `i32`).
+pub(crate) const PARAM_STRIDE: u32 = 8;
 
 impl Lowerer<'_> {
     /// The heap kind of a pointer type (a string or a list), registered on first use.
@@ -64,11 +67,74 @@ impl Lowerer<'_> {
         }
     }
 
+    /// The param table (`lir::Program::params`): [`PARAM_STRIDE`] bytes per param of the IR program,
+    /// in its order, in one block of the image, each holding the param's build-time value until the
+    /// host writes the live one. A value is found from a reference's slot `r` at
+    /// `table + (r - 1) * PARAM_STRIDE`.
+    pub fn param_table(&mut self) -> R<()> {
+        let ir = self.ir;
+        if ir.params.is_empty() {
+            return Ok(());
+        }
+        let span = super::none_span();
+        let at = self.data_alloc(ir.params.len() as u32 * PARAM_STRIDE);
+        for (i, p) in ir.params.iter().enumerate() {
+            let Some(k) = ir.consts.get(p.konst.index()) else {
+                return Err(NotCompiled::new("param constant", span));
+            };
+            let lay = self.lay(k.ty, span)?;
+            let (Shape::Fields(parts), Some(Ty::Record { fields, .. })) = (&lay.shape, ir.types.get(k.ty)) else {
+                return Err(NotCompiled::new("param record", span));
+            };
+            let (Some(Shape::Scalar { mem, .. }), Some(f)) = (parts.first(), fields.first()) else {
+                return Err(NotCompiled::new("param record", span));
+            };
+            let entry = at + i as u32 * PARAM_STRIDE;
+            if let Some(Value::Record(xs)) = &k.value
+                && let Some(x) = xs.first()
+            {
+                let one = Shape::Scalar {
+                    slot: 0,
+                    offset: 0,
+                    mem: *mem,
+                };
+                self.put_value(f.ty, &one, x, entry)
+                    .ok_or_else(|| NotCompiled::new("param value", span))?;
+            }
+            let n = mem.bytes() as usize;
+            let mut bits = [0u8; 8];
+            bits[..n].copy_from_slice(&self.out.data[entry as usize..entry as usize + n]);
+            self.out.params.push(ParamSlot {
+                id: p.id,
+                ty: k.ty,
+                at: self.data_base + entry,
+                mem: *mem,
+                build: u64::from_le_bytes(bits),
+            });
+        }
+        Ok(())
+    }
+
+    /// What a reference's slot holds for the param `id`: one more than its place in the table.
+    pub fn param_ref(&self, id: bench_rt::ParamId) -> Option<u32> {
+        self.out.params.iter().position(|p| p.id == id).map(|i| i as u32 + 1)
+    }
+
     /// Writes `v` of type `ty` into the image at `at` by `shape` (offsets relative to `at`).
     fn put_value(&mut self, ty: TypeId, shape: &Shape, v: &Value, at: u32) -> Option<()> {
         let ir = self.ir;
         match (ir.types.get(ty)?, shape, v) {
             (Ty::Unit, _, _) => Some(()),
+            // A param reference: its copy, then its slot.
+            (Ty::Record { .. }, Shape::Fields(parts), Value::Param(id, x)) => {
+                self.put_value(ty, shape, x, at)?;
+                let Some(Shape::Scalar { offset, mem, .. }) = parts.last() else {
+                    return None;
+                };
+                let r = self.param_ref(*id)?;
+                self.put(at + offset, *mem, u64::from(r));
+                Some(())
+            }
             (Ty::Vec(vt), Shape::Fields(parts), Value::Vec(xs)) => {
                 for (p, x) in parts.iter().zip(xs) {
                     let Shape::Scalar { offset, mem, .. } = p else {

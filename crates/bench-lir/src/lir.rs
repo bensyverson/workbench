@@ -478,6 +478,23 @@ pub struct Program {
     /// inside are absolute addresses in that image. A backend places it at that address before
     /// running (a wasm data segment); the lowering's constants point into it.
     pub data: Vec<u8>,
+    /// The param table (`[param.id]`): per param of the IR program (`bench_ir::Program::params`,
+    /// in that order), the address of its live value in the image, which the host writes before a
+    /// call (`codec::Codec::write_params`). A lowered read of a param, and `value` on a reference to
+    /// one, loads it there; a reference's slot holds one more than its param's place here.
+    pub params: Vec<ParamSlot>,
+}
+
+/// One param's place in the table: whose value it is, its `Param` record type, where its value
+/// sits (an absolute address in the image), how it is stored there (the `value` field's memory
+/// form) and the bits of its build-time value, which the image starts with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamSlot {
+    pub id: bench_rt::ParamId,
+    pub ty: bench_ir::TypeId,
+    pub at: u32,
+    pub mem: Mem,
+    pub build: u64,
 }
 
 impl Program {
