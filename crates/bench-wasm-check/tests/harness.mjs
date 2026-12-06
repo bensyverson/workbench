@@ -11,12 +11,39 @@ const WASM = `${root}target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.was
 const BUILD = "cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev";
 
 /**
- * The newest mtime among what the wasm builds from: every crate's sources and manifests (but not
- * a crate's own `tests/` or `target/`: an integration test is not linked into the wasm, while a
- * `tests` folder inside `src/` is a module of it) and the workspace files that change the build.
+ * The crates a crate is built from: itself and, transitively, every path dependency outside its
+ * `[dev-dependencies]` (a dev-dependency links into tests, not into the wasm).
  * @param {string} base the repository root
+ * @param {string} start the crate's folder name under `crates/`
  */
-export function newestSource(base = root) {
+function buildClosure(base, start) {
+  const seen = new Set();
+  const todo = [start];
+  while (todo.length) {
+    const name = /** @type {string} */ (todo.pop());
+    if (seen.has(name)) continue;
+    seen.add(name);
+    let section = "";
+    for (const line of readFileSync(`${base}/crates/${name}/Cargo.toml`, "utf8").split("\n")) {
+      const head = line.match(/^\s*\[([^\]]+)\]/);
+      if (head) section = head[1];
+      const dep = line.match(/path\s*=\s*"\.\.\/([^"/]+)"/);
+      if (dep && /dependencies$/.test(section) && !/dev-dependencies$/.test(section)) todo.push(dep[1]);
+    }
+  }
+  return [...seen];
+}
+
+/**
+ * The newest mtime among what the wasm builds from: the sources and manifests of the crates in its
+ * build closure (but not a crate's own `tests/` or `target/`: an integration test is not linked
+ * into the wasm, while a `tests` folder inside `src/` is a module of it) and the workspace files
+ * that change the build. A crate outside the closure never makes it stale, since cargo would not
+ * rebuild it for that crate's edit.
+ * @param {string} base the repository root
+ * @param {string} crate the wasm's crate, under `crates/`
+ */
+export function newestSource(base = root, crate = "bench-wasm-check") {
   let newest = 0;
   const walk = (dir) => {
     const isCrateRoot = existsSync(`${dir}/Cargo.toml`);
@@ -28,7 +55,7 @@ export function newestSource(base = root) {
       } else if (e.name.endsWith(".rs") || e.name === "Cargo.toml") newest = Math.max(newest, statSync(p).mtimeMs);
     }
   };
-  walk(`${base}/crates`);
+  for (const c of buildClosure(base, crate)) walk(`${base}/crates/${c}`);
   for (const f of ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml"]) newest = Math.max(newest, statSync(`${base}/${f}`).mtimeMs);
   return newest;
 }

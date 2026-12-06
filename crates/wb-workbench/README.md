@@ -29,7 +29,7 @@ Each code has a file that is refused and one that must still compose, in `tests/
 | S112 | an input, an input of a port per declared name, or a slider wired twice | `wires.rs`, `rules.rs` |
 | S113 | an input with no default, or an input per declared name, with no wire | `rules.rs` |
 | S114, S115 | a part wired to itself; a loop of wires with no delayed wire (names the loop, the same whatever order the wires are written in) | `wires.rs` |
-| S116 | an Event wire whose queue can hold more than the consumer takes a step: an error, or a warning with `overflow:`. The bound is kit/workbench's `queues.js`: producer steps between two consumer steps (from both clocks, exact) times the producer's `max` | `rules.rs`, `composed.rs` |
+| S116 | an Event wire whose queue can hold more than the consumer takes a step: an error, or a warning with `overflow:`. The bound is kit/workbench's `queues.js`: producer steps between two consumer steps (from both clocks, exact) times the producer's `max`. A wire into a union input's case is held to that case's own limit (`[port.case-max]`), and the wires into the cases of one port together to its total, since the cases share one queue | `rules.rs`, `composed.rs`, `review55e_probes.rs` |
 | S117, S118 | a param wire from the part that reads the slider, or a loop of param wires alone; a warning when the producer steps at a rate | `rules.rs` |
 | S122, S123, S128 | `.clock(.audio)` (designed, not built); `.clock(.none)` beside a part that ticks, once for each; a part whose `clock` traps or gives a tick that never steps | `rules.rs` |
 | S201 to S204, S209 | wb-run's exact seam compare, after renames and sets, with both sides printed in Bench's type syntax | `wires.rs` |
@@ -80,7 +80,7 @@ The two goldens (`tests/golden/camera.json`, `survey.json`) are the composed rec
 
 ## Tests
 
-`cargo test -p wb-workbench` (87 tests, under 1 s): `tests/wires.rs` (fit, one wire, loops, rename, set), `tests/rules.rs` (required inputs, options and queues, clocks, param wires), `tests/frames.rs` (units, frame paths, edges), `tests/page.rs`, `tests/sites.rs` (a finding's range is its step), `tests/composed.rs` (the camera and the survey, with goldens), `tests/coverage.rs`. `tests/common/mod.rs` holds the test packages (`hub`, `strict`, `knob`, `plates`): small languages whose ports are made for one family of rules, none a founding example's.
+`cargo test -p wb-workbench` (about 95 tests, under 1 s): `tests/wires.rs` (fit, one wire, loops, rename, set), `tests/rules.rs` (required inputs, options and queues, clocks, param wires), `tests/frames.rs` (units, frame paths, edges), `tests/page.rs`, `tests/sites.rs` (a finding's range is its step), `tests/composed.rs` (the camera and the survey, with goldens), `tests/coverage.rs`, `tests/review55e_probes.rs` (review regressions: union-case limits and conversions). `tests/common/mod.rs` holds the test packages (`hub`, `strict`, `knob`, `plates`): small languages whose ports are made for one family of rules, none a founding example's.
 
 ## Traps
 

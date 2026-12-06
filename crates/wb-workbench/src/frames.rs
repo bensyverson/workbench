@@ -497,12 +497,22 @@ pub fn plan(cx: &mut Cx, g: &mut Graph, planned: &[Planned]) -> Vec<Vec<Conversi
             p.from.file,
             carried_node(cx, p.from.file, p.from.node, event),
         );
-        let b: Vec<Leaf> = leaves(
+        let mut b: Vec<Leaf> = leaves(
             cx.ck,
             p.to.item,
             p.to.file,
             carried_node(cx, p.to.file, p.to.node, event),
         );
+        // A union's leaves are by case (`add.len`); a case handle takes its own case's fields alone.
+        if let Some(case) = &p.to.case {
+            b = b
+                .into_iter()
+                .filter_map(|mut l| {
+                    l.path = l.path.strip_prefix(case.as_str())?.strip_prefix('.')?.to_string();
+                    Some(l)
+                })
+                .collect();
+        }
         for lb in &b {
             if p.sets.iter().any(|(f, _)| f == top(&lb.path)) {
                 continue;

@@ -54,12 +54,14 @@ pub fn options(cx: &mut Cx, p: &Planned) -> Option<QueueRec> {
     let all: Vec<Clock> = cx.parts.iter().filter_map(|x| x.clock.as_ref().ok().copied()).collect();
     let steps = producer_steps(*pc, *cc, &all);
     let bound = steps * p.from.max as i128;
+    // A case with its own limit is held to it, inside the port's total (`[port.case-max]`).
+    let max = p.to.case_limit.map_or(p.to.max, |m| m.min(p.to.max));
     let queue = Some(QueueRec {
         bound: bound as usize,
-        max: p.to.max,
+        max,
         steps: steps as usize,
     });
-    if bound <= p.to.max as i128 {
+    if bound <= max as i128 {
         return queue;
     }
     let (from, to) = (cx.parts[p.from.part].name.clone(), cx.parts[p.to.part].name.clone());
@@ -70,7 +72,7 @@ pub fn options(cx: &mut Cx, p: &Planned) -> Option<QueueRec> {
         clock_text(*pc),
         clock_text(*cc),
         p.to.text,
-        p.to.max
+        max
     );
     match &w.overflow {
         None => cx.error(
@@ -283,5 +285,56 @@ pub fn param_wires(cx: &mut Cx) {
             ),
             "break the loop: feed one slider from a part outside it",
         );
+    }
+}
+
+/// S116 across the cases of one union input: its cases share one queue, so the wires into them together
+/// can hold more than the port's total `max` though each alone fits.
+pub fn shared(cx: &mut Cx, planned: &[Planned], queues: &[Option<QueueRec>]) {
+    let mut groups: Vec<((usize, String), Vec<usize>)> = Vec::new();
+    for (i, p) in planned.iter().enumerate() {
+        if queues[i].is_none() || p.to.case.is_none() {
+            continue;
+        }
+        let key = (p.to.part, p.to.port.clone());
+        match groups.iter_mut().find(|(k, _)| *k == key) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((key, vec![i])),
+        }
+    }
+    for ((part, port), members) in groups {
+        let total = planned[members[0]].to.max as i128;
+        let sum: i128 = members
+            .iter()
+            .filter_map(|&i| queues[i].as_ref())
+            .map(|q| q.bound as i128)
+            .sum();
+        if members.len() < 2 || sum <= total {
+            continue;
+        }
+        let last = *members.last().unwrap_or(&members[0]);
+        let w = &cx.wb.wires[planned[last].wire];
+        let names: Vec<String> = members.iter().map(|&i| format!("`{}`", planned[i].from.text)).collect();
+        let all_dropping = members.iter().all(|&i| cx.wb.wires[planned[i].wire].overflow.is_some());
+        let consumer = cx.parts[part].name.clone();
+        let msg = format!(
+            "the wires {} into the cases of `{consumer}.in.{port}` can hold {sum} records together when {consumer} steps; the cases share one queue, and `{consumer}.in.{port}` takes at most {total} per step",
+            names.join(", ")
+        );
+        if all_dropping {
+            cx.warn(
+                w.site,
+                "S116",
+                msg,
+                format!("raise `{consumer}.in.{port}`'s max to keep every record"),
+            );
+        } else {
+            cx.error(
+                w.site,
+                "S116",
+                format!("{msg}, and the delivery is reliable, so records could not all be delivered"),
+                format!("add `overflow: .keepLast` or `overflow: .keepFirst` to each wire, raise `{consumer}.in.{port}`'s max, or push fewer records per step"),
+            );
+        }
     }
 }

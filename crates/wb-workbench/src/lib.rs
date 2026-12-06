@@ -81,6 +81,7 @@ pub fn compose(ck: &Checked, program: &mut Program, name: &str) -> Composition {
     let planned = wires::check(&mut cx);
     wires::loops(&mut cx, &planned);
     let queues: Vec<Option<QueueRec>> = planned.iter().map(|p| checks::options(&mut cx, p)).collect();
+    checks::shared(&mut cx, &planned, &queues);
     checks::required(&mut cx);
     checks::param_wires(&mut cx);
     checks::clock(&mut cx);

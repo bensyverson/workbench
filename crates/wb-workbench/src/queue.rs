@@ -67,8 +67,17 @@ pub fn tick_instants(periods: &[Q], span: Q) -> i128 {
     if kept.len() < 2 {
         return bound;
     }
-    let d = kept.iter().fold(1i128, |l, p| l / gcd(l, p.d) * p.d);
-    let ns: Vec<i128> = kept.iter().map(|p| p.n * d / p.d).collect();
+    // Many periods with unrelated denominators can pass i128: the sum is the safe bound then.
+    let Some(d) = kept.iter().try_fold(1i128, |l, p| (l / gcd(l, p.d)).checked_mul(p.d)) else {
+        return bound;
+    };
+    let Some(ns) = kept
+        .iter()
+        .map(|p| p.n.checked_mul(d).map(|x| x / p.d))
+        .collect::<Option<Vec<i128>>>()
+    else {
+        return bound;
+    };
     let g = ns.iter().copied().fold(0, gcd);
     if g == 0 {
         return bound;
@@ -82,7 +91,10 @@ pub fn tick_instants(periods: &[Q], span: Q) -> i128 {
         }
     }
     // The window in units of the finest common step.
-    let width = Q::new(span.n * d, span.d * g);
+    let (Some(wn), Some(wd)) = (span.n.checked_mul(d), span.d.checked_mul(g)) else {
+        return bound;
+    };
+    let width = Q::new(wn, wd);
     let reach = (width.n + width.d - 1).div_euclid(width.d);
     let on = |x: i128| ks.iter().any(|k| x % k == 0);
     let mut prefix = vec![0i128];
@@ -143,5 +155,21 @@ pub fn clock_text(c: Clock) -> String {
         Clock::Tick(s) => format!("ticks every {} s", s.text()),
         Clock::Frame => "steps once per display frame, at most every 1/240 s".to_string(),
         Clock::Demand => "steps on demand, at most once per instant".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_unrelated_periods_fall_back_to_the_sum_instead_of_overflowing() {
+        let primes = [
+            997, 991, 983, 977, 971, 967, 953, 947, 941, 937, 929, 919, 911, 907, 887, 883,
+        ];
+        let periods: Vec<Q> = primes.iter().map(|p| Q::new(1, *p)).collect();
+        let span = Q::new(1, 10);
+        let sum: i128 = periods.iter().map(|p| ceil_div(span, *p)).sum();
+        assert_eq!(tick_instants(&periods, span), sum);
     }
 }

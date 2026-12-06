@@ -35,6 +35,11 @@ pub struct End {
     /// An event input of a union with cases and each case's own limit.
     pub case_max: Vec<Option<usize>>,
     pub cases: Vec<String>,
+    /// The most records of the case a case handle names, when its port gives that case its own limit
+    /// (`[port.case-max]`).
+    pub case_limit: Option<usize>,
+    /// The port the end belongs to (a case handle names its port's case).
+    pub port: String,
     /// A value input that has a default.
     pub has_default: bool,
 }
@@ -60,6 +65,8 @@ pub fn resolve_out(parts: &[PartInfo], h: &Handle) -> Option<End> {
         node,
         case_max: Vec::new(),
         cases: Vec::new(),
+        case_limit: None,
+        port: h.port.clone(),
         has_default: false,
     };
     if let Some(pi) = p.ports.iter().find(|pi| pi.port.name == h.port)
@@ -92,6 +99,8 @@ pub fn resolve_in(parts: &[PartInfo], h: &Handle) -> Option<End> {
             node: pi.node,
             case_max: Vec::new(),
             cases: Vec::new(),
+            case_limit: None,
+            port: port.name.clone(),
             has_default: false,
         };
         match &port.kind {
@@ -105,6 +114,11 @@ pub fn resolve_in(parts: &[PartInfo], h: &Handle) -> Option<End> {
                 e.cases = cases.clone().unwrap_or_default();
                 e.case_max = case_max.clone();
                 e.case = case.then(|| h.port.clone());
+                e.case_limit = e
+                    .case
+                    .as_ref()
+                    .and_then(|c| e.cases.iter().position(|n| n == c))
+                    .and_then(|i| e.case_max.get(i).copied().flatten());
             }
             PortKind::EventLast { last } if port.name == h.port => {
                 e.kind = Kind::Event;
