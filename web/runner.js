@@ -31,6 +31,9 @@ export function createRunner(makeSource, wasmBytes) {
   /** Resolves true when the current worker has instantiated the wasm, false when none could start. @type {Promise<boolean>} */
   let ready = Promise.resolve(false);
   let nextId = 0;
+  /** Counts the stops asked for, so a run still waiting for its worker to start can tell it was cancelled. */
+  let epoch = 0;
+  let waiting = 0;
   /** @type {{ id: number, job: number, res: (r: RunResult) => void, trace: RunTrace } | null} */
   let pending = null;
   /** Milliseconds from starting a worker to its being ready, one per start. @type {number[]} */
@@ -67,10 +70,12 @@ export function createRunner(makeSource, wasmBytes) {
       const url = URL.createObjectURL(new Blob([makeSource()], { type: "text/javascript" }));
       const w = new Worker(url);
       worker = w;
+      let up = false;
       w.onmessage = (e) => {
         const m = e.data;
         if (w !== worker) return;
         if (m.ready) {
+          up = true;
           startMs.push(now() - t0);
           settle(true);
         } else if (pending && m.id === pending.id) {
@@ -93,6 +98,8 @@ export function createRunner(makeSource, wasmBytes) {
           const p = pending;
           pending = null;
           if (p) p.res({ failed: "the run worker stopped" });
+          // One that worked and then died is replaced; one that never started is not tried again.
+          if (up) spawn(true);
         }
       };
       w.postMessage({ id: 0, op: "boot", bytes: wasmBytes.slice(0) });
@@ -116,7 +123,12 @@ export function createRunner(makeSource, wasmBytes) {
    * @returns {Promise<RunResult>}
    */
   async function run(job, bytes) {
-    if (!(await ready) || !worker) return { unavailable: true };
+    const mine = epoch;
+    waiting++;
+    const up = await ready;
+    waiting--;
+    if (mine !== epoch) return { cancelled: true };
+    if (!up || !worker) return { unavailable: true };
     const id = ++nextId;
     const trace = { job, post: now(), done: 0, cancelled: false };
     return new Promise((res) => {
@@ -128,7 +140,13 @@ export function createRunner(makeSource, wasmBytes) {
   /** Stops the run in flight, if any. Returns whether there was one. */
   function cancel() {
     const p = pending;
-    if (!p) return false;
+    if (!p) {
+      // A run that is still waiting for its worker to start has not been posted: it never will be.
+      if (waiting === 0) return false;
+      epoch++;
+      return true;
+    }
+    epoch++;
     pending = null;
     p.trace.done = now();
     p.trace.cancelled = true;
@@ -140,6 +158,7 @@ export function createRunner(makeSource, wasmBytes) {
 
   /** Throws the worker away (the core was restarted: whatever it ran is stale); `spawn` starts the next. */
   function reset() {
+    epoch++;
     const p = pending;
     pending = null;
     if (p) p.res({ cancelled: true });

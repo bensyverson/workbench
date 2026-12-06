@@ -17,7 +17,7 @@ The one wasm the page loads. It exports raw functions (no bindgen, no crates) ov
 | `bundle(wasm, bytes)` | the page hands over its own bytes; the frame asks it to download the single-file page | frame |
 | `panic_notice(msg, bytes)`, `stopped_notice(msg, bytes)`, `panic_ptr()`, `panic_len()` | a panic message out of a dead instance, and into the new one; or the notice that the page stopped restarting a core that keeps failing | frame / pointer / length |
 | `run_job(job, bytes)` | the run worker's call: checks and runs an encoded `RunJob`, answers an encoded `RunReport` at `frame_ptr()` (not a frame; the page forwards it unread), or -3. The editor core never calls it, the run worker never calls anything else | report length / -3 |
-| `apply_report(report, bytes)`, `run_failed(job, msg, bytes)` | the editor core's side: paint the report (a frame), or 0 when it is stale; a stop for a run worker that died | frame / 0 / -3 |
+| `apply_report(report, bytes)`, `run_failed(job, msg, bytes)` | the editor core's side: paint the report (a frame), or 0 when it is stale; a stop for a run worker that died, or for bytes that are not a report while a run is out (-3 when none is) | frame / 0 / -3 |
 | `text_units()` | the document's UTF-16 text at `frame_ptr()`, for the page's sync check | unit count |
 | `crash_for_test()` | panics on purpose, for the boundary test | traps |
 

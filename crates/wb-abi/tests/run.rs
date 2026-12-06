@@ -67,6 +67,44 @@ fn a_cut_or_foreign_message_is_refused_not_misread() {
 }
 
 #[test]
+fn bytes_after_the_message_and_words_out_of_range_are_refused() {
+    // rev56a: a decoder that stops reading at the last field accepts a message that has more in it.
+    let mut longer = job().encode();
+    longer.push(0xAA);
+    assert!(RunJob::decode(&longer).is_err(), "trailing bytes after a job");
+    let report = RunReport {
+        job: 1,
+        diags: vec![],
+        outcome: RunOutcome::Idle(String::new()),
+    };
+    let mut longer = report.encode();
+    longer.extend_from_slice(&[0, 0, 0, 0]);
+    assert!(RunReport::decode(&longer).is_err(), "trailing bytes after a report");
+    let bad_severity = RunReport {
+        diags: vec![RunDiag {
+            start: 0,
+            end: 1,
+            severity: 7,
+            code: "E".into(),
+            message: String::new(),
+            tip: String::new(),
+        }],
+        ..report
+    };
+    assert!(
+        RunReport::decode(&bad_severity.encode()).is_err(),
+        "a severity that is not one"
+    );
+    // The has-function word is a flag: 0 or 1 (after version, kind, job, name length and the name).
+    let mut flag = job().encode();
+    let at = 16 + "a.bench".len();
+    flag[at..at + 4].copy_from_slice(&2u32.to_le_bytes());
+    assert!(RunJob::decode(&flag).is_err(), "a flag of 2");
+    // And what must still work: the exact encodings.
+    assert!(RunJob::decode(&job().encode()).is_ok());
+}
+
+#[test]
 fn the_frame_carries_a_run_request_and_a_cancel() {
     let f = wb_abi::Frame {
         requests: vec![

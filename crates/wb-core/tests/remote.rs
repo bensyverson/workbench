@@ -139,3 +139,16 @@ fn run_job_reports_each_outcome() {
     assert!(matches!(bad.outcome, RunOutcome::Idle(_)) && bad.diags.len() == 1);
     assert_eq!(bad.job, 1);
 }
+
+#[test]
+fn an_unreadable_report_for_the_run_out_is_a_stop_not_a_status_that_never_clears() {
+    // rev56a: apply_report answered an error and left the run "out", so the status read
+    // "checking..." for good and no result ever came.
+    let mut s = opened(DOC);
+    s.tick(300.0);
+    assert!(s.apply_report(&[1, 2, 3]).is_err());
+    let f = s.run_unreadable().expect("a run was out");
+    assert!(texts(&f).iter().any(|t| t.contains("unreadable")), "{:?}", texts(&f));
+    assert!(!texts(&f).contains(&"checking..."), "{:?}", texts(&f));
+    assert!(s.run_unreadable().is_none(), "nothing is out now");
+}

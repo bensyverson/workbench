@@ -15,7 +15,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 /** Workers started, newest last. @type {any[]} */
 let started = [];
 
-function installFakeWorker({ hold = false, trap = false } = {}) {
+function installFakeWorker({ hold = false, trap = false, slowBoot = false } = {}) {
   started = [];
   globalThis.Worker = class {
     constructor() {
@@ -31,10 +31,12 @@ function installFakeWorker({ hold = false, trap = false } = {}) {
         if (m.op === "boot") {
           const { instance } = await instantiateCore();
           this.core = makeCore(instance.exports);
-          this.reply({ id: m.id, ready: true });
+          const ready = () => this.reply({ id: m.id, ready: true });
+          if (slowBoot) this.finishBoot = ready; else ready();
         } else if (trap) {
           this.reply({ id: m.id, trap: "boom", panic: "the core panicked" });
         } else {
+          this.posted = (this.posted || 0) + 1;
           const r = this.core.run(m.op, m.args);
           const answer = () => this.reply({ id: m.id, buf: r.buf, t: r.t });
           if (hold) this.held.push(answer); else answer();
@@ -149,4 +151,50 @@ test("with no Worker the run is unavailable, so the host runs it on the editor c
   runner.spawn();
   assert.deepEqual(await runner.run(1, new Uint8Array(0)), { unavailable: true });
   assert.equal(runner.cancel(), false);
+});
+
+test("a cancel while the worker is still starting stops the run that waits for it (rev56a)", { skip }, async () => {
+  installFakeWorker({ slowBoot: true });
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  const { job, bytes } = await aJob();
+  const first = runner.run(job, bytes);
+  await tick();
+  assert.equal(started[0].posted, undefined, "the job waits for the worker to be ready");
+  // The edit that made the job stale arrives now: cancel must reach the job that is not posted yet.
+  runner.cancel();
+  started[0].finishBoot?.();
+  const res = await first;
+  await tick();
+  assert.deepEqual(res, { cancelled: true });
+  assert.equal(started[0].posted, undefined, "a cancelled job is never run: it would hold the worker against the next job");
+  runner.stop();
+});
+
+test("a run worker that dies after it was ready is replaced, so the next run is not sent to the editor core (rev56a)", { skip }, async () => {
+  installFakeWorker();
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  assert.equal(await runner.ready(), true);
+  started[0].onerror({});
+  await tick();
+  await tick();
+  assert.equal(started.length, 2, "a fresh worker started");
+  const { job, bytes } = await aJob();
+  const res = await runner.run(job, bytes);
+  assert.ok(res.report instanceof ArrayBuffer, JSON.stringify(res));
+  runner.stop();
+});
+
+test("a worker that fails to boot is not respawned in a loop (rev56a)", { skip }, async () => {
+  installFakeWorker({ slowBoot: true });
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  await tick();
+  started[0].onerror({});
+  assert.equal(await runner.ready(), false);
+  await tick();
+  await tick();
+  assert.equal(started.length, 1, "no respawn before it ever worked");
+  runner.stop();
 });

@@ -306,6 +306,13 @@ impl Session {
         Ok(Some(self.frame(0.0, None)))
     }
 
+    /// The run worker's answer was not a report (`apply_report` refused it): the run out is shown
+    /// as a stop, so the status does not read "checking..." for good. `None` when none is out.
+    pub fn run_unreadable(&mut self) -> Option<Frame> {
+        let job = self.running?;
+        self.run_failed(job, "the run worker's report was unreadable")
+    }
+
     /// The run worker died before it answered job `job`: shown as a stop, if that job is current.
     pub fn run_failed(&mut self, job: u32, message: &str) -> Option<Frame> {
         if self.running != Some(job) {

@@ -6,7 +6,7 @@
 //! `schema::VERSION`, the second names the message (`job` or `report`), so one cannot be read as
 //! the other.
 
-use crate::schema::VERSION;
+use crate::schema::{self, VERSION};
 
 const KIND_JOB: u32 = 1;
 const KIND_REPORT: u32 = 2;
@@ -115,6 +115,14 @@ impl<'a> Reader<'a> {
         let n = self.word()? as usize;
         String::from_utf8(self.take(n)?.to_vec()).map_err(|_| RunDecodeError::Corrupt("utf-8"))
     }
+    /// A message ends where its last field does: more bytes mean it is not the message.
+    fn end(&self) -> Result<(), RunDecodeError> {
+        if self.at == self.bytes.len() {
+            Ok(())
+        } else {
+            Err(RunDecodeError::Corrupt("trailing bytes"))
+        }
+    }
 }
 
 impl RunJob {
@@ -132,9 +140,14 @@ impl RunJob {
         let mut r = Reader::new(bytes, KIND_JOB)?;
         let job = r.word()?;
         let name = r.str()?;
-        let has = r.word()? != 0;
+        let has = match r.word()? {
+            0 => false,
+            1 => true,
+            _ => return Err(RunDecodeError::Corrupt("function flag")),
+        };
         let function = r.str()?;
         let text = r.str()?;
+        r.end()?;
         Ok(RunJob {
             job,
             name,
@@ -174,10 +187,14 @@ impl RunReport {
         let n = r.word()?;
         let mut diags = Vec::new();
         for _ in 0..n {
+            let (start, end, severity) = (r.word()?, r.word()?, r.word()?);
+            if severity != schema::severity::ERROR && severity != schema::severity::WARNING {
+                return Err(RunDecodeError::Corrupt("severity"));
+            }
             diags.push(RunDiag {
-                start: r.word()?,
-                end: r.word()?,
-                severity: r.word()?,
+                start,
+                end,
+                severity,
                 code: r.str()?,
                 message: r.str()?,
                 tip: r.str()?,
@@ -192,6 +209,7 @@ impl RunReport {
             STOPPED => RunOutcome::Stopped(text),
             _ => return Err(RunDecodeError::Corrupt("outcome")),
         };
+        r.end()?;
         Ok(RunReport { job, diags, outcome })
     }
 }

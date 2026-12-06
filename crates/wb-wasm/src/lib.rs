@@ -266,7 +266,7 @@ pub extern "C" fn apply_report(report: *const u8, len: usize) -> i32 {
     with(|s| match s.session.apply_report(bytes(report, len)) {
         Ok(Some(f)) => answer(s, f),
         Ok(None) => 0,
-        Err(_) => BAD_RUN_MESSAGE,
+        Err(_) => s.session.run_unreadable().map_or(BAD_RUN_MESSAGE, |f| answer(s, f)),
     })
 }
 
