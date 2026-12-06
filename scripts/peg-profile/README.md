@@ -1,0 +1,48 @@
+# peg-profile: where compiled PEG's time goes
+
+Attributes the compiled engine's time on interp-speed's `peg` workload (the PEG port parsing a generated program) by timing source variants that each remove one suspected cost, by counting bridged calls and copies on the LIR engine, and by pricing the primitive bridge with micro-benchmarks. Written for [the compiler-toolkit study](../../project/2026-12-06-compiler-toolkit-study.md) (leaf `hmeV71`). Nothing here changes the product: the variants edit a copy of the port.
+
+## Tools
+
+| File | Does |
+|---|---|
+| [`variants.mjs`](variants.mjs) `<out dir>` | writes `peg-<v>.bench` (the port plus `scripts/interp-speed/peg-driver.bench`, as `time.mjs` builds it) for each variant, and `args-<n>.json` for n = 10 to 800 statements |
+| [`time-variant.mjs`](time-variant.mjs) `<file> <fn> <args small> <args large> <units small> <units large> [--samples N] [--depth N]` | one function compiled (`--engine wasm` in the interp-speed wasm runner), timed as `time.mjs` does: the difference of the medians over the difference in units; `@<path>` reads the arguments from a file |
+| [`micro.bench`](micro.bench) | `native` (a loop), `bridged` (the same loop calling `startsWith`), `sliceBig(len, n)` (n bridged two-item slices of a len-item list) |
+| [`cpuprof-groups.mjs`](cpuprof-groups.mjs) `<file.cpuprofile> [N]` | a V8 profile's self time grouped into the generated module, the bridge (codec and memory access, layout, Rust's allocator, the primitive), the front end, and the rest; then the top N functions |
+| [`counters/`](counters/) `peg-counters <dir> <variant> <n>...` | the variant on the LIR engine: wall time on the LIR and IR interpreters, bridged calls per primitive, copies, the widest frames and the primitive table; writes the IR and LIR text beside the inputs. Its own Cargo workspace, like `interp-speed/wasm-runner` |
+| [`run.sh`](run.sh) `<out dir> [samples]` | the recorded run: every variant at 20 and 400 statements, then the micro-benchmarks, with `uptime` |
+
+| Variant | Removes |
+|---|---|
+| `base` | nothing: the port as timed |
+| `A` | the literal test's bridged `slice` of the whole input (`c.units.slice(i, i + want.count) == want` becomes a unit-by-unit loop) |
+| `B` | `truncate`'s bridged `slice` of a `[Node]` (becomes `removeLast` in a loop, native) |
+| `C` | a literal's failure text when `noteFail` would drop it |
+| `D` | the widest arm of `parseExpr` (`.ref`), moved to its own function: 742 locals become 494 |
+| `AB`, `AC`, `ABC`, `ABD` | combinations |
+
+Every variant returns the same `{nodes, steps, memoHits}` as the port; `time-variant.mjs` prints it.
+
+## Run
+
+```sh
+cargo build --release --target wasm32-unknown-unknown \
+  --manifest-path scripts/interp-speed/wasm-runner/Cargo.toml --target-dir target/interp-speed
+zsh scripts/peg-profile/run.sh /tmp/peg-profile 3
+cargo build --release --manifest-path scripts/peg-profile/counters/Cargo.toml --target-dir target/peg-profile
+target/peg-profile/release/peg-counters /tmp/peg-profile base 20 50 100 200 400
+node --cpu-prof --cpu-prof-interval 50 --cpu-prof-dir /tmp/peg-prof scripts/peg-profile/time-variant.mjs \
+  /tmp/peg-profile/peg-AB.bench pegWork @/tmp/peg-profile/args-400.json @/tmp/peg-profile/args-400.json 400 400 --samples 5 --depth 100
+node scripts/peg-profile/cpuprof-groups.mjs /tmp/peg-prof/*.cpuprofile
+```
+
+(The profiled run uses the same size twice, so its per-unit figure is meaningless; only the profile is read.)
+
+The recorded results are in the study doc, section "The PEG slowdown".
+
+## Traps
+
+- **A variant fails to check** → the port changed under a `rep()` string; `variants.mjs` throws naming the missing text. Update the replacement, keeping the variant's result equal to the port's. (confirmed 2026-12-06)
+- **`cargo build` in `counters/` leaves a `target/` inside `scripts/`** → always pass `--target-dir target/peg-profile`. (confirmed 2026-12-06)
+- **Absolute times move with the machine's load** → compare variants within one run and record `uptime`, as interp-speed's README says. (confirmed 2026-12-06)

@@ -1,0 +1,46 @@
+bench 1
+
+// The primitive bridge's costs, compiled (scripts/peg-profile): a fixed cost per bridged call, and a
+// cost per item of an argument the codec reads.
+
+/// n bridged calls of a primitive on short strings.
+pub fn bridged(n: int) -> int {
+  var c = 0
+  var i = 0
+  while i < n {
+    if "_ab".startsWith("_") {
+      c += 1
+    }
+    i += 1
+  }
+  return c
+}
+
+/// The same loop with a native test instead of the bridged call.
+pub fn native(n: int) -> int {
+  var c = 0
+  var i = 0
+  let s = "_ab"
+  while i < n {
+    if s != "" {
+      c += 1
+    }
+    i += 1
+  }
+  return c
+}
+
+/// n bridged slices of two items out of a list of len items: the codec reads the whole list each call.
+pub fn sliceBig(len: int, n: int) -> int {
+  var xs: [int] = []
+  for j in 0 ..< len {
+    xs.push(j)
+  }
+  var c = 0
+  var i = 0
+  while i < n {
+    c += xs.slice(i % len, i % len + 2).count
+    i += 1
+  }
+  return c
+}

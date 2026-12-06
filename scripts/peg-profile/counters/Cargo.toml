@@ -1,0 +1,25 @@
+[package]
+name = "peg-profile-counters"
+description = "The PEG workload's counters on the LIR engine, for scripts/peg-profile; not part of the product."
+edition = "2024"
+license = "MIT"
+version = "0.0.0"
+publish = false
+
+[[bin]]
+name = "peg-counters"
+path = "src/main.rs"
+
+[dependencies]
+bench-check = { path = "../../../crates/bench-check" }
+bench-eval = { path = "../../../crates/bench-eval" }
+bench-ir = { path = "../../../crates/bench-ir" }
+bench-lir = { path = "../../../crates/bench-lir" }
+bench-rt = { path = "../../../crates/bench-rt" }
+wb-base = { path = "../../../crates/wb-base" }
+
+# Its own workspace, so the repository's workspace and gate never build it.
+[workspace]
+
+[profile.release]
+opt-level = 3

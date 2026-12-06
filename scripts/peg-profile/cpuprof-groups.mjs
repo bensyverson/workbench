@@ -1,0 +1,34 @@
+// Self time from a V8 .cpuprofile (node --cpu-prof), grouped by where it runs: the generated module
+// (its functions have no names: wasm-function[N]), the primitive bridge (codec, the backend's memory
+// access, the layout recomputed per call, Rust's allocator, bench-rt's primitive), the front end and
+// compiler, and the rest; then the top functions. See README.md.
+//
+//   node scripts/peg-profile/cpuprof-groups.mjs <file.cpuprofile> [top N]
+
+import { readFileSync } from "node:fs";
+
+const p = JSON.parse(readFileSync(process.argv[2], "utf8"));
+const TOP = Number(process.argv[3] ?? 12);
+const byId = new Map(p.nodes.map((n) => [n.id, n]));
+const groups = [
+  ["generated module", (f) => /^wasm-function\[/.test(f)],
+  ["bridge: layout recomputed per call", (f) => /bench_lir6layout/.test(f) || /BTreeMap.*Layout/.test(f)],
+  ["bridge: codec and memory access", (f) => /bench_lir5codec|Backend4load|Backend5store|Backend10read_bytes|Backend11write_bytes|^rt_prim$|bench_lir6bridge/.test(f)],
+  ["bridge: Rust allocator", (f) => /dlmalloc|rust_realloc|rust_alloc|rust_dealloc|drop_glue|drop_slow/.test(f)],
+  ["bridge: bench-rt primitive", (f) => /bench_rt/.test(f)],
+  ["front end, lowering, encoding", (f) => /bench_syntax|bench_check|bench_ir|bench_wasm|wb_base|wb_commands|sha256/.test(f)],
+];
+const group = new Map();
+const fn = new Map();
+const dt = p.timeDeltas;
+for (let i = 0; i < p.samples.length; i++) {
+  const f = byId.get(p.samples[i]).callFrame.functionName || "(anonymous)";
+  const g = (groups.find(([, t]) => t(f)) ?? ["other (idle, GC, JS)"])[0];
+  group.set(g, (group.get(g) ?? 0) + (dt[i] ?? 0));
+  fn.set(f, (fn.get(f) ?? 0) + (dt[i] ?? 0));
+}
+const total = [...group.values()].reduce((a, b) => a + b, 0);
+const pct = (v) => `${((100 * v) / total).toFixed(1).padStart(5)}%`;
+for (const [k, v] of [...group].sort((a, b) => b[1] - a[1])) console.log(`${pct(v)}  ${k}`);
+console.log("top functions:");
+for (const [k, v] of [...fn].sort((a, b) => b[1] - a[1]).slice(0, TOP)) console.log(`${pct(v)}  ${k.slice(0, 140)}`);

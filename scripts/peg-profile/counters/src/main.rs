@@ -1,0 +1,91 @@
+//! The PEG workload on the LIR engine (the lowering bench-wasm encodes): per size, wall time on the
+//! LIR and IR interpreters, bridged calls per primitive and copy-on-write copies; once, the widest
+//! LIR frames and the primitive table. Writes the IR and LIR text beside the inputs.
+//!
+//!   peg-counters <dir> <variant> <n>...
+//!
+//! `<dir>` holds `peg-<variant>.bench` and `args-<n>.json`, as `variants.mjs` writes them.
+use bench_lir::lower::LirEngine;
+use bench_rt::{Budget, Engine};
+use std::rc::Rc;
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let (dir, variant) = (&args[1], &args[2]);
+    let src = std::fs::read_to_string(format!("{dir}/peg-{variant}.bench")).expect("the variant's source");
+    let ck = bench_check::check_source(&src);
+    let prog = bench_eval::Program::new(&ck, Budget::default()).unwrap_or_else(|e| panic!("{e:?}"));
+    let sig = prog.signature("pegWork").expect("pegWork");
+    let ir = bench_ir::lower(&ck, &["pegWork"]).unwrap_or_else(|e| panic!("{e:?}"));
+    std::fs::write(format!("{dir}/peg-{variant}.ir.txt"), bench_ir::print_program(&ir)).expect("write");
+    let t0 = Instant::now();
+    let lir = bench_lir::lower::lower(&ir, &["pegWork"]).unwrap_or_else(|e| panic!("{e}"));
+    let lower_ms = t0.elapsed().as_secs_f64() * 1e3;
+    let text = bench_lir::print::print_program(&lir);
+    std::fs::write(format!("{dir}/peg-{variant}.lir.txt"), &text).expect("write");
+    println!(
+        "lower (IR to LIR) {lower_ms:.1} ms; {} LIR lines, {} functions, {} primitive table entries",
+        text.lines().count(),
+        lir.funcs.len(),
+        lir.prims.len()
+    );
+    let mut fs: Vec<_> = lir
+        .funcs
+        .iter()
+        .map(|f| {
+            (
+                f.locals.len(),
+                f.blocks.iter().map(Vec::len).sum::<usize>(),
+                f.name.clone(),
+            )
+        })
+        .collect();
+    fs.sort_by_key(|f| std::cmp::Reverse(f.0));
+    println!("widest frames (locals, statements, function):");
+    for f in fs.iter().take(6) {
+        println!("  {:5} {:6} {}", f.0, f.1, f.2);
+    }
+    for p in &lir.prims {
+        let tys: Vec<String> = p.args.iter().map(|a| format!("{:?}", a.0)).collect();
+        println!("  prim {} ({})", p.name, tys.join(", "));
+    }
+    let budget = Budget {
+        steps: 100_000_000_000,
+        depth: 100,
+        cells: 100_000_000_000,
+    };
+    let lir = Rc::new(lir);
+    for n in &args[3..] {
+        let json = std::fs::read_to_string(format!("{dir}/args-{n}.json")).expect("the size's arguments");
+        let Ok(wb_base::Value::Array(given)) = wb_base::parse(&json) else {
+            panic!("args-{n}.json is not an array")
+        };
+        let vals: Vec<_> = given
+            .iter()
+            .zip(&sig.params)
+            .map(|(g, (_, ty))| bench_eval::json::json_to_val(&ck, *ty, g).expect("an argument"))
+            .collect();
+        let mut e = LirEngine::from_lowered(&ir, lir.clone()).with_checked(&ck);
+        let t = Instant::now();
+        let r = e.execute("pegWork", vals.clone(), budget);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        let mut calls = e.bridge_calls();
+        calls.sort_by_key(|c| std::cmp::Reverse(c.1));
+        let total: u64 = calls.iter().map(|c| c.1).sum();
+        println!(
+            "n={n}: LIR interpreter {ms:.1} ms; steps {}, cells {}; copies {}; bridged calls {total} {calls:?}",
+            r.counts.steps,
+            r.counts.cells,
+            e.copies()
+        );
+        let mut it = bench_ir::interp::Interp::new(&ir).expect("builds").with_checked(&ck);
+        let t = Instant::now();
+        let r2 = it.execute("pegWork", vals, budget);
+        println!(
+            "  IR interpreter {:.1} ms; same result and counts as the LIR: {}",
+            t.elapsed().as_secs_f64() * 1e3,
+            format!("{:?}", r2.result) == format!("{:?}", r.result) && r2.counts == r.counts
+        );
+    }
+}
