@@ -1,14 +1,15 @@
-// The two imports the core's wasm may call to run compiled code: `instantiate` and `release`.
+// The three imports the core's wasm may call to run compiled code: `instantiate`, `release` and `call`.
 // Generic on purpose: it knows no language, no program and no function name. The core hands
 // over the bytes of a module it made; this compiles and instantiates them against the core's own
 // exports and puts the module's exports in the core's function table, where the core calls them
-// without JavaScript on the path. Every failure is a negative code, so nothing unwinds through
-// the core. Self-contained (no imports, no outer names) so a Worker's source can embed it.
+// without JavaScript on the path but for the entry call, which `call` wraps so a throw (the
+// engine's stack running out) is a status the core reads. Every failure is a negative code, so
+// nothing unwinds through the core. Self-contained (no imports, no outer names) so a Worker's source can embed it.
 
 /**
  * @param {() => any} getExports the core instance's exports, read at call time (the core is
  *   instantiated after its imports are made)
- * @returns {{ env: { instantiate(ptr: number, len: number, block: number): number, release(first: number, n: number): void } }}
+ * @returns {{ env: { instantiate(ptr: number, len: number, block: number): number, release(first: number, n: number): void, call(slot: number, args: number, result: number): number } }}
  */
 export function coreImports(getExports) {
   /** Cleared ranges of the table, by length, ready to be set again. @type {Map<number, number[]>} */
@@ -35,6 +36,13 @@ export function coreImports(getExports) {
           const first = reuse ?? table.grow(names.length);
           names.forEach((n, i) => table.set(first + i, inst.exports[n]));
           return first;
+        } catch {
+          return -1;
+        }
+      },
+      call(slot, args, result) {
+        try {
+          return getExports().__indirect_function_table.get(slot)(args, result);
         } catch {
           return -1;
         }

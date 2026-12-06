@@ -40,6 +40,7 @@ export function load() {
       if (counters.failNext) return -1;
       return real.instantiate(...a);
     },
+    call: (...a) => real.call(...a),
     release(first, n) { counters.release++; counters.codes.push(first); return real.release(first, n); },
   };
   const inst = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), imports);

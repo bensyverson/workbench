@@ -3,7 +3,7 @@
 
 use bench_eval::json::json_to_val;
 use bench_rt::{Budget, Engine};
-use bench_wasm::engine::{Compiler, Used};
+use bench_wasm::engine::{Compiler, DEPTH_CEILING, STACK_BYTES, Used};
 use std::cell::RefCell;
 use wb_base::{Value, parse};
 
@@ -167,7 +167,7 @@ fn case(req: &Value) -> String {
         }
     }
     if req.get("bare").is_some() {
-        return bare(&c, &ir, entry, args, budget);
+        return bare(&c, &ir, entry, args, budget, req.get("guarded").is_some());
     }
     let reference = tree(args.clone(), budget);
     let cuts = [
@@ -183,12 +183,16 @@ fn case(req: &Value) -> String {
     ];
     let ceiling = req.get("ceiling").and_then(Value::as_f64).map(|x| x as u32);
     let fresh = req.get("fresh").is_some();
+    let stack = req.get("stack").and_then(Value::as_f64).map(|x| x as u64);
     COMPILER.with(|slot| {
         let mut slot = slot.borrow_mut();
-        if slot.is_none() || fresh || ceiling.is_some() {
+        if slot.is_none() || fresh || ceiling.is_some() || stack.is_some() {
             let mut k = WasmBackend::compiler();
             if let Some(n) = ceiling {
                 k = k.with_ceiling(n);
+            }
+            if let Some(n) = stack {
+                k = k.with_stack(n);
             }
             *slot = Some(k);
         }
@@ -233,16 +237,24 @@ fn bare(
     entry: &str,
     args: Vec<bench_rt::Val>,
     budget: Budget,
+    guarded: bool,
 ) -> String {
     COMPILER.with(|slot| {
         let mut slot = slot.borrow_mut();
-        let k = slot.get_or_insert_with(|| WasmBackend::compiler().with_ceiling(u32::MAX));
+        let k = slot.get_or_insert_with(WasmBackend::compiler);
+        // The measurement wants no limit; `guarded` keeps the engine's own.
+        if guarded {
+            k.set_limits(DEPTH_CEILING, STACK_BYTES);
+        } else {
+            k.set_limits(u32::MAX, u64::MAX);
+        }
         let ran = k.run(c, ir, entry, args, budget);
+        let frame = k.locals_of(ir, entry).map_or(-1, i64::from);
         let used = match ran.used {
             Used::Compiled => "compiled".to_string(),
             Used::Interpreted(why) => format!("interpreted: {why}"),
         };
-        format!("ok {used} {}", show(&ran.execution))
+        format!("ok {used} locals {frame} {}", show(&ran.execution))
     })
 }
 

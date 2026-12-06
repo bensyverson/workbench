@@ -15,7 +15,14 @@ unsafe extern "C" {
     fn instantiate(bytes: *const u8, len: usize, block: u32) -> i32;
     /// Clears `n` table slots from `first`.
     fn release(first: u32, n: u32);
+    /// Calls the entry wrapper at table slot `slot` with `(args, result)`: its status, or
+    /// [`THREW`] when it threw (a `RangeError` from the engine's stack). An exception must not
+    /// cross the core: its borrows would stay held and every later call would panic.
+    fn call(slot: u32, args: u32, result: u32) -> i32;
 }
+
+/// What the page's `call` returns when the compiled code threw; no wrapper returns it.
+const THREW: i32 = -1;
 
 /// A block of the core's memory the compiled code reads and writes: owned here so its addresses
 /// stay valid, found again by address so every access is bounds-checked in safe code.
@@ -170,10 +177,11 @@ impl Backend for WasmBackend {
     fn run_chunk(&mut self, min: u32) -> Option<u32> {
         zero_chunk(&RUN, min)
     }
-    fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> i32 {
-        // SAFETY: slot 0 of a module's exports is its entry wrapper, `(i32, i32) -> i32`.
-        let f: extern "C" fn(u32, u32) -> i32 = unsafe { at(slot) };
-        f(args, result)
+    fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32> {
+        // SAFETY: an import of plain integers; the page's `call` runs slot 0 of a module's
+        // exports, its entry wrapper `(i32, i32) -> i32`, and catches a throw.
+        let status = unsafe { call(slot, args, result) };
+        (status != THREW).then_some(status)
     }
     fn call_alloc(&mut self, slot: u32, size: u32) -> u32 {
         // SAFETY: slot 1 of a module's exports is the prelude's `rt_alloc`, `(i32) -> i32`.

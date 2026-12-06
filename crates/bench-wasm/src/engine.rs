@@ -28,11 +28,32 @@ pub const EMITTER_VERSION: u32 = 1;
 pub const CACHE_SIZE: usize = 8;
 /// The deepest depth budget the compiled engine runs: compiled frames live on the wasm engine's
 /// own stack, which the core cannot measure, so a deeper budget runs on the IR interpreter, whose
-/// frames are on the heap. Measured per engine by `node scripts/compiled-depth/measure.mjs`: V8 in
-/// node 26.13.1 ran 41,250 deep on the main thread (about a megabyte of stack, like a browser's
-/// Worker) and 164,500 in a Worker with node's 4 MB; this is a tenth of the smaller, since other
-/// engines and unoptimized code use more per frame (2026-12-06).
+/// frames are on the heap. This caps even the narrowest frames (a tiny recursion ran 41,250 deep
+/// on V8's main thread in node 26.13.1, 2026-12-06: a tenth of that); [`STACK_BYTES`] lowers it
+/// for wide frames, and the thin layer's `call` catches what both let through.
 pub const DEPTH_CEILING: u32 = 4_000;
+/// The wasm engine's stack the compiled frames may fill, in the bytes [`frame_bytes`] counts:
+/// `STACK_BYTES / frame_bytes(widest frame)` is the deepest budget a program runs compiled, so a
+/// wide frame (many locals live across a call) gets a lower ceiling than a narrow one. Calibrated
+/// by `node scripts/compiled-depth/measure.mjs` (its README has the numbers and the margin): V8's
+/// main thread (about 984 KB) ran frames of 27 to 614 locals at 191 to 4,920 bytes each, which
+/// `FRAME_BASE_BYTES + LOCAL_BYTES * locals` matches within 6% (over for narrow, under by at most
+/// 6% in between); the budget is 81% of the stack. A miss costs a rerun, not a crash.
+pub const STACK_BYTES: u64 = 800_000;
+/// What a compiled frame costs besides its locals, in the same bytes.
+pub const FRAME_BASE_BYTES: u64 = 64;
+/// What each local of a frame costs, in the same bytes.
+pub const LOCAL_BYTES: u64 = 8;
+
+/// What one compiled frame of a function with `locals` locals costs on the engine's stack.
+pub fn frame_bytes(locals: u32) -> u64 {
+    FRAME_BASE_BYTES + LOCAL_BYTES * u64::from(locals)
+}
+
+/// Whether `depth` frames of `locals` locals fit in `stack` bytes.
+pub fn fits_stack(depth: u32, locals: u32, stack: u64) -> bool {
+    u64::from(depth).saturating_mul(frame_bytes(locals)) <= stack
+}
 
 /// What the core gives the engine: a wasm instantiator (the thin layer's two imports), the table
 /// calls, and the core's memory as chunks it owns. Addresses are `u32`s of the module's memory.
@@ -50,8 +71,9 @@ pub trait Backend {
     fn run_free(&mut self);
     /// A zeroed, 16-aligned chunk of the run's region.
     fn run_chunk(&mut self, min: u32) -> Option<u32>;
-    /// `(args address, result address) -> status`: the entry wrapper at `slot`.
-    fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> i32;
+    /// `(args address, result address) -> status`: the entry wrapper at `slot`. `None` when the
+    /// call threw (the engine's stack ran out): the thin layer catches it, so the core is intact.
+    fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32>;
     /// `rt_alloc(size) -> address` at `slot`.
     fn call_alloc(&mut self, slot: u32, size: u32) -> u32;
     /// `rt_drop(address, heap id)` at `slot`.
@@ -71,6 +93,11 @@ pub enum Why {
     Instantiate(String),
     /// The depth budget is over the compiled ceiling.
     Depth { budget: u32, ceiling: u32 },
+    /// The depth budget times the program's widest frame is over the engine's stack.
+    Stack { budget: u32, locals: u32, stack: u64 },
+    /// Compiled code threw (the engine's stack ran out, or it trapped): the run was repeated on
+    /// the interpreter.
+    Threw,
 }
 
 impl std::fmt::Display for Why {
@@ -81,6 +108,12 @@ impl std::fmt::Display for Why {
             Why::Depth { budget, ceiling } => {
                 write!(f, "the depth budget {budget} is over the compiled ceiling {ceiling}")
             }
+            Why::Stack { budget, locals, stack } => write!(
+                f,
+                "the depth budget {budget} of frames of {locals} locals ({} bytes each) is over the compiled stack of {stack} bytes",
+                frame_bytes(*locals)
+            ),
+            Why::Threw => write!(f, "compiled code threw (the engine's stack ran out)"),
         }
     }
 }
@@ -107,6 +140,8 @@ struct Module {
     prog: Rc<bench_lir::Program>,
     heaps: Vec<bench_ir::TypeId>,
     abi: bench_lir::lower::EntryAbi,
+    /// The most locals any function of the module has: the widest frame.
+    locals: u32,
     used: u64,
 }
 
@@ -125,6 +160,7 @@ pub struct Compiler {
     tick: u64,
     stats: CacheStats,
     ceiling: u32,
+    stack: u64,
 }
 
 /// The cache key of an entry of a program: the emitter's version and the printed IR with every
@@ -177,7 +213,25 @@ impl Compiler {
             tick: 0,
             stats: CacheStats::default(),
             ceiling: DEPTH_CEILING,
+            stack: STACK_BYTES,
         }
+    }
+
+    /// Runs compiled code only while the depth budget times the widest frame fits `bytes` of stack.
+    pub fn with_stack(mut self, bytes: u64) -> Compiler {
+        self.stack = bytes;
+        self
+    }
+
+    /// Changes both limits of a compiler already holding modules.
+    pub fn set_limits(&mut self, ceiling: u32, stack: u64) {
+        self.ceiling = ceiling;
+        self.stack = stack;
+    }
+
+    /// The widest frame (most locals of any function) of a cached module of `ir`'s `entry`.
+    pub fn locals_of(&self, ir: &Program, entry: &str) -> Option<u32> {
+        self.cache.get(&cache_key(ir, entry)).map(|m| m.locals)
     }
 
     /// Runs compiled code only up to this depth budget (the default is [`DEPTH_CEILING`]).
@@ -223,12 +277,22 @@ impl Compiler {
             let why = Why::Instantiate("the module was evicted".into());
             return interpret(c, ir, entry, args, budget, why);
         };
+        if !fits_stack(budget.depth, m.locals, self.stack) {
+            let why = Why::Stack {
+                budget: budget.depth,
+                locals: m.locals,
+                stack: self.stack,
+            };
+            return interpret(c, ir, entry, args, budget, why);
+        }
         self.tick += 1;
         m.used = self.tick;
-        let execution = run_module(self.backend.as_mut(), m, c, ir, entry, args, budget);
-        Ran {
-            execution,
-            used: Used::Compiled,
+        match run_module(self.backend.as_mut(), m, c, ir, entry, args.clone(), budget) {
+            Some(execution) => Ran {
+                execution,
+                used: Used::Compiled,
+            },
+            None => interpret(c, ir, entry, args, budget, Why::Threw),
         }
     }
 
@@ -317,6 +381,7 @@ impl Compiler {
             prog: Rc::new(prog.clone()),
             heaps: prog.heaps.iter().map(|h| h.ty).collect(),
             abi,
+            locals: widest_frame(prog),
             used: 0,
         })
     }
@@ -354,16 +419,16 @@ fn run_module(
     entry: &str,
     args: Vec<Val>,
     budget: Budget,
-) -> Execution {
+) -> Option<Execution> {
     let fail = |e: RunError| Execution {
         result: Err(e),
         counts: Counts::default(),
     };
     let Some(idx) = ir.entries.iter().position(|(n, _)| n == entry) else {
-        return fail(RunError::NoSuchFunction(entry.to_string()));
+        return Some(fail(RunError::NoSuchFunction(entry.to_string())));
     };
     let Some(func) = ir.funcs.get(ir.entries[idx].1.index()) else {
-        return fail(RunError::NoSuchFunction(entry.to_string()));
+        return Some(fail(RunError::NoSuchFunction(entry.to_string())));
     };
     let defaults = (args.len()..func.params.len())
         .filter(|i| {
@@ -376,10 +441,10 @@ fn run_module(
         })
         .count();
     if args.len() > func.params.len() || args.len() + defaults != func.params.len() {
-        return fail(RunError::Arity {
+        return Some(fail(RunError::Arity {
             expected: func.params.len(),
             got: args.len(),
-        });
+        }));
     }
     // A run starts from a zeroed run block (the allocator's lists and counters are in it) and no
     // chunk from the last run.
@@ -392,28 +457,33 @@ fn run_module(
     zero[rb::DEPTH_LIMIT as usize..][..4].copy_from_slice(&budget.depth.to_le_bytes());
     zero[rb::HELD as usize..][..4].copy_from_slice(&u32::MAX.to_le_bytes());
     if b.write_bytes(block, &zero).is_none() {
-        return fail(internal());
+        return Some(fail(internal()));
     }
     let res_off = align_up(abi.args_size, 16);
     let Some(base) = b.run_chunk(res_off + abi.result_size + 16) else {
         b.run_free();
-        return fail(internal());
+        return Some(fail(internal()));
     };
     let res_at = base + res_off;
     let codec = Codec { types: &ir.types };
     let (wrapper, alloc, drop) = (m.first, m.first + 1, m.first + 2);
     if b.store(Mem::I32, base, args.len() as u64).is_none() {
         b.run_free();
-        return fail(internal());
+        return Some(fail(internal()));
     }
     for (v, (ty, off)) in args.iter().zip(&abi.params) {
         let mut mm = Mem2 { b: &mut *b, alloc };
         if codec.write(&mut mm, *ty, v, base + off).is_none() {
             b.run_free();
-            return fail(internal());
+            return Some(fail(internal()));
         }
     }
-    let status = b.call_entry(wrapper, base, res_at);
+    let Some(status) = b.call_entry(wrapper, base, res_at) else {
+        // Compiled code threw: nothing it wrote can be trusted, and the next run starts from a
+        // zeroed run block and no chunks.
+        b.run_free();
+        return None;
+    };
     let field = |b: &dyn Backend, at: u32, mem: Mem| b.load(mem, block + at).unwrap_or(0);
     let counts = Counts {
         steps: budget.steps.wrapping_sub(field(&*b, rb::STEPS_LEFT, Mem::I64)),
@@ -465,7 +535,27 @@ fn run_module(
         }
     }
     b.run_free();
-    Execution { result, counts }
+    Some(Execution { result, counts })
+}
+
+/// The most locals any of the program's own functions has: the widest frame that can recurse. The
+/// runtime's functions (its allocator is wide, and recurses only as deep as a value nests) and the
+/// entry wrappers do not count.
+fn widest_frame(prog: &bench_lir::Program) -> u32 {
+    let rt: Vec<FuncId> = prog.runtime.iter().flat_map(runtime_funcs).collect();
+    prog.funcs
+        .iter()
+        .enumerate()
+        .filter(|(i, f)| !f.name.starts_with("entry$") && !rt.contains(&FuncId(*i as u32)))
+        .map(|(_, f)| f.locals.len() as u32)
+        .max()
+        .unwrap_or(0)
+}
+
+fn runtime_funcs(r: &bench_lir::Runtime) -> Vec<FuncId> {
+    let mut v = vec![r.alloc, r.free, r.dup, r.drop, r.grow];
+    v.extend(&r.unique);
+    v
 }
 
 /// A [`Compiler`] as a bench-rt [`Engine`] over one program and its checked source.
@@ -482,5 +572,32 @@ impl Engine for CompiledEngine<'_> {
         let r = self.compiler.run(self.checked, self.ir, entry, args, budget);
         self.used = Some(r.used);
         r.execution
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wide_frame_fits_fewer_levels_than_a_narrow_one() {
+        assert!(
+            fits_stack(372, 256, STACK_BYTES),
+            "the default budget of a wide real program"
+        );
+        assert!(
+            fits_stack(4_000, 10, STACK_BYTES),
+            "a narrow frame reaches the flat ceiling"
+        );
+        assert!(!fits_stack(4_000, 300, STACK_BYTES), "a wide frame does not");
+        assert!(!fits_stack(u32::MAX, 300, STACK_BYTES), "no overflow in the product");
+    }
+
+    #[test]
+    fn a_frame_costs_its_base_and_its_locals() {
+        assert_eq!(frame_bytes(0), FRAME_BASE_BYTES);
+        assert_eq!(frame_bytes(10), FRAME_BASE_BYTES + 10 * LOCAL_BYTES);
+        assert!(fits_stack(5, 0, 5 * FRAME_BASE_BYTES));
+        assert!(!fits_stack(5, 0, 5 * FRAME_BASE_BYTES - 1));
     }
 }
