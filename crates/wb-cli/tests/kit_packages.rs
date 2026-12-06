@@ -1,4 +1,4 @@
-//! The kit's own Bench packages (`kit/bench/packages/`: `workbench`, `units`) check clean through
+//! The kit's own Bench packages (`kit/bench/packages/`: `workbench`, `units`, `view`) check clean through
 //! `kit/bench/packages/check.bench`, so a stale manifest hash or a bad edit fails the suite.
 
 use std::path::{Path, PathBuf};
@@ -63,4 +63,81 @@ fn an_edit_without_a_rehash_fails_the_check() {
     let o = wb(&["bench", "check", "--deny-warnings", entry.to_str().expect("utf-8")]);
     assert_eq!(o.status.code(), Some(1), "{}", all(&o));
     assert!(all(&o).contains("K006"), "{}", all(&o));
+}
+
+/// A view written against the `view` package (kit/bench/VIEWS.md), over a fixture state: a framed
+/// view with a length Grip on each surface's radius (Lens Bench's case) and a recursive tree with a
+/// click that sends a Control's record (the PEG playground's). Until leaf `decls` builds the `ui`
+/// block, a view is a top-level function and a Control a top-level `let` (VIEWS.md, the stand-ins).
+const VIEW_FIXTURE: &str = r#"bench 1
+use "view" { Node, View, Control, el, text, grip, send }
+
+record Item { label: String, at: int, kids: [Item] }
+record Pick { node: int }
+record State { root: Item, chosen: int = -1 }
+record Surface { radius: f64 in -500...500, thickness: f64 in 0...100 = 5.0 }
+pub builder Lens { surface: [Surface] }
+pub language Lens {
+  fn init(p: Lens) -> State {
+    return State(root: Item(label: "sum", at: 0, kids: [Item(label: "term", at: 1, kids: [])]))
+  }
+  fn step(st: inout State, p: Lens, pick: [Pick max 4]) {
+    for r in pick { st.chosen = r.node }
+  }
+}
+
+pub let pick = Control().record()
+pub let sample = Lens().surface(radius: 20.0).surface(radius: -35.0)
+
+fn section(st: State, p: Lens, v: View) -> Node {
+  var kids: [Node] = []
+  for (i, s) in p.surface.indexed() {
+    let x = f64(i) * 10.0
+    kids.push(el(.line, .(x1: x, y1: -5, x2: x, y2: 5), []))
+    kids.push(el(.circle, .(at: vec2(x, 5.0), r: 6, on: grip(.length(to: p.surface[i].radius, axis: vec2(0, 1)))), []))
+  }
+  return el(.svg, .(), kids)
+}
+
+fn branch(it: Item) -> Node {
+  return el(.li, .(key: "{it.at}"), [
+    el(.span, .(on: send(pick, Pick(node: it.at))), [text(it.label)]),
+    el(.ul, .(), it.kids.map(branch)),
+  ])
+}
+
+fn tree(st: State, p: Lens, v: View) -> Node {
+  return el(.ul, .(), [branch(st.root)])
+}
+
+fn demo() -> [Node] {
+  let st = State(root: Item(label: "sum", at: 0, kids: [Item(label: "term", at: 1, kids: [])]))
+  let v = View(time: 0, paused: false, live: true, extent: none)
+  return [section(st, sample, v), tree(st, sample, v)]
+}
+"#;
+
+#[test]
+fn a_view_over_a_fixture_state_returns_nodes() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-kit-view-fixture");
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_dir(&kit_packages(), &dir.join("packages"));
+    let file = dir.join("views.bench");
+    std::fs::write(&file, VIEW_FIXTURE).expect("write");
+    let path = file.to_str().expect("utf-8");
+    let checked = wb(&["bench", "check", "--deny-warnings", path]);
+    assert_eq!(checked.status.code(), Some(0), "{}", all(&checked));
+    let ran = wb(&["bench", "run", path, "demo"]);
+    assert_eq!(ran.status.code(), Some(0), "{}", all(&ran));
+    let out = String::from_utf8_lossy(&ran.stdout);
+    for want in [
+        r#""tag":"circle""#,
+        r#""grip""#,
+        r#""length""#,
+        r#""tag":"li""#,
+        r#""send""#,
+        r#""control":"pick""#,
+    ] {
+        assert!(out.contains(want), "no {want} in {out}");
+    }
 }

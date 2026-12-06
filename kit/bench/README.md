@@ -8,7 +8,9 @@ Bench is the kit's own small language for computation: values only, no reference
 
 [`WORKBENCH.md`](WORKBENCH.md) is the spec for workbench files (stage 4: parts and typed handles, wires as data, params, the clock and the instant at 0, frames and edges, the page tree before stage 3, and what each of kit/workbench's codes becomes). Its ids are `[wb.*]`, unique across all three files; the port per declared name and frames are MODULES.md's (`[port.each*]`, `[frame.*]`), pending in bench-check's coverage test until the stage 4 leaves build them.
 
-[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains; its handle types `Part`, `In`, `Out`, `Frame`, `Field<T>` and `Value` are the checker's own) and `units` (common units against SI bases, as `frame` declarations). Both are built into bench-check (`use "workbench"` and `use "units"` need no folder): these files are their text. `wb bench check --deny-warnings kit/bench/packages/check.bench` checks both; after editing one, `wb package hash kit/bench/packages/<package>` refills its manifest.
+[`VIEWS.md`](VIEWS.md) is the spec for views (stage 3: the `ui` block, typed nodes and attributes, gestures, key paths as targets, Grips, Controls, the drag, panels, and what each of kit/view's W, kit/panel's G and the page's H codes becomes). Its ids are unique across all four files. Nothing in it is built yet but its vocabulary, the `view` package, which checks today with stand-ins the spec lists.
+
+[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains; its handle types `Part`, `In`, `Out`, `Frame`, `Field<T>` and `Value` are the checker's own) and `units` (common units against SI bases, as `frame` declarations). Both are built into bench-check (`use "workbench"` and `use "units"` need no folder): these files are their text. `view` (the vocabulary [VIEWS.md](VIEWS.md) specifies: nodes, attributes, gestures, Controls, panels) is not built in yet: `use "view"` finds it on disk, from a file with `packages/view/` beside it or above it. `wb bench check --deny-warnings kit/bench/packages/check.bench` checks all three; after editing one, `wb package hash kit/bench/packages/<package>` refills its manifest.
 
 | Crate | Does |
 |---|---|
@@ -49,3 +51,4 @@ Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are i
 ## Traps
 
 - **`wb package hash` is refused in an isolated agent worktree** ("runs a string through hash") → the harness reads `hash` as the shell builtin; call `wb package hash <dir>` from a one-line script file. (confirmed 2026-12-06)
+- **A keyword as a label in a record literal is E001** (`.(type: <v>)`, though `[lines.keyword-fields]` lets `type` be a field) → name the field otherwise; the `view` package says `kind` for an input's type. (confirmed 2026-12-06)
