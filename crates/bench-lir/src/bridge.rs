@@ -20,7 +20,7 @@
 //! the interpreter's machine; in wasm the module's exported `rt_alloc` through the core's table).
 //! There is no Rust copy of the allocator.
 
-use crate::codec::{Codec, CodecMem, ReadMem, Window};
+use crate::codec::{Codec, CodecMem, ReadCx, ReadMem, Window};
 use crate::layout::{Shape, layout};
 use crate::lir::PrimEntry;
 use crate::run_block::{self as rb, STATUS_OK, STATUS_TRAPPED};
@@ -29,6 +29,7 @@ use bench_ir::interp::{call_prim, type_kinds};
 use bench_ir::{ParamDecl, TypeTable};
 use bench_rt::{CoreHost, Flow, Internal, R, Trap, TrapKind, Val};
 use std::cell::{Cell, UnsafeCell};
+use std::rc::Rc;
 use wb_base::Span;
 
 /// What the bridge reads a running program by: its type table and params (for the codec), its
@@ -79,9 +80,52 @@ fn shapes_of(types: &TypeTable, e: &PrimEntry) -> Option<Shapes> {
 struct Scratch {
     vals: Vec<Val>,
     out: Option<Val>,
+    /// What the argument reads keep from call to call: its string pool holds strings of earlier
+    /// calls nothing else held, so a call whose arguments are strings allocates none once warm.
+    read: ReadCx,
+    /// The empty string a value's slot is left holding when its string moves to the pool.
+    empty: Rc<String>,
+}
+
+/// The most strings the pool keeps, and the longest (in bytes of capacity) it keeps one: a call
+/// that read a huge string must not pin its buffer for good.
+const POOL_STRINGS: usize = 8;
+const POOL_CAPACITY: usize = 4096;
+
+impl Scratch {
+    /// Empties the call's values, keeping the strings only it held.
+    fn clear(&mut self) {
+        let Scratch { vals, out, read, empty } = self;
+        while let Some(mut v) = vals.pop() {
+            keep(&mut read.pool, empty, &mut v);
+        }
+        if let Some(mut v) = out.take() {
+            keep(&mut read.pool, empty, &mut v);
+        }
+    }
+}
+
+/// Moves `v`'s string to `pool` when nothing else holds it (a `Val` has a `Drop`, so a string
+/// leaves it by swapping in the shared `empty` one).
+fn keep(pool: &mut Vec<Rc<String>>, empty: &Rc<String>, v: &mut Val) {
+    if let Val::Str(rc) = v
+        && pool.len() < POOL_STRINGS
+        && Rc::strong_count(rc) == 1
+        && Rc::weak_count(rc) == 0
+        && rc.capacity() <= POOL_CAPACITY
+    {
+        pool.push(std::mem::replace(rc, Rc::clone(empty)));
+    }
 }
 
 impl Bridge {
+    /// The bridge, told where the program's constants image lies (`len` bytes at `base`), which
+    /// a run never writes: a string argument read from it is read once, not once a call.
+    pub fn with_image(self, base: u32, len: u32) -> Bridge {
+        self.scratch().read.fixed = base..base.saturating_add(len);
+        self
+    }
+
     /// The bridge of `lir`, lowered from `ir`.
     pub fn new(ir: &bench_ir::Program, lir: &crate::lir::Program) -> Bridge {
         Bridge {
@@ -155,13 +199,13 @@ impl Bridge {
         };
         n.set(n.get() + 1);
         let scratch = self.scratch();
-        scratch.vals.clear();
-        scratch.out = None;
+        scratch.clear();
+
         let r = self.work(m, block, e, sh, args, result, site, scratch);
         // Every way out leaves the scratch empty (a throw out of compiled code skips this; the
         // next call's start clears it).
-        scratch.vals.clear();
-        scratch.out = None;
+        scratch.clear();
+
         r
     }
 
@@ -187,7 +231,8 @@ impl Bridge {
             let area = Window::new(behind, args, sh.span).ok_or(None)?;
             for ((ty, off), shape) in e.args.iter().zip(&sh.args) {
                 let at = args.checked_add(*off).ok_or(None)?;
-                scratch.vals.push(codec.read_shaped(&area, *ty, shape, at).ok_or(None)?);
+                let v = codec.read_shaped_in(&area, *ty, shape, at, &mut scratch.read);
+                scratch.vals.push(v.ok_or(None)?);
             }
         }
         let first = e.args.first().map(|(t, _)| *t);
@@ -211,7 +256,7 @@ impl Bridge {
             Err(Flow::Trap(t)) => return Err(Some(t.kind)),
             Err(_) => return Err(None),
         };
-        scratch.vals.clear();
+        scratch.clear();
         let v = scratch.out.insert(v);
         codec.write_shaped(m, e.result, &sh.result, v, result).ok_or(None)
     }

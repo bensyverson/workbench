@@ -38,6 +38,8 @@ impl Chunks {
     fn borrow(&self) -> &Vec<Chunk> {
         // SAFETY: the core is single-threaded, and every access is a short closure of this module
         // that calls nothing that reaches a chunk list again, so no `&mut` is live beside this.
+        // That includes the closures a caller lends to `with_bytes` and `with_block`: the trait
+        // makes them copy from the slice they are handed and gives them no way to the memory.
         unsafe { &*self.0.get() }
     }
 
@@ -163,20 +165,40 @@ impl WasmBackend {
     }
 }
 
+/// How many pages (of [`PAGE`] bytes) the access table tells apart, a power of two.
+const PAGES: usize = 256;
+const PAGE: u32 = 4096;
+
 thread_local! {
-    /// Which list and chunk the last access found: the next one is usually in it too (an args
-    /// area, a string and the run block all live in a module's state), so it is tried first. A
-    /// stale index only misses: every hit is checked against the chunk's own bounds.
-    static LAST: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+    /// Where the chunk of each page of the address space was last found: the list in the top bit,
+    /// the chunk's place in it, plus one (0: unknown). An access reads its page's entry and goes
+    /// straight to the chunk, with no search; a chunk is 64 KiB or more, so a page it covers stays
+    /// the same entry for every access inside it. A stale or shared entry only misses (the page's
+    /// chunk is searched for and the entry rewritten): every hit is checked against the chunk's own
+    /// bounds, so the table is a hint and cannot make an access wrong.
+    static WHERE: [std::cell::Cell<u32>; PAGES] = const { [const { std::cell::Cell::new(0) }; PAGES] };
 }
 
 const LISTS: [&std::thread::LocalKey<Chunks>; 2] = [&RUN, &STATE];
 
-fn find<R>(addr: u32, len: u32, f: impl Fn(&Chunk, std::ops::Range<usize>) -> R) -> Option<R> {
-    let (k, i) = LAST.with(std::cell::Cell::get);
-    let hit = LISTS[k].with(|l| l.borrow().get(i).and_then(|c| c.slice(addr, len).map(|r| f(c, r))));
-    if hit.is_some() {
-        return hit;
+/// The entry of `addr`'s page, as (list, place) when it holds one.
+fn hint(addr: u32) -> (usize, usize, usize) {
+    let page = (addr / PAGE) as usize % PAGES;
+    let e = WHERE.with(|w| w[page].get());
+    ((e >> 31) as usize, (e & 0x7fff_ffff) as usize, page)
+}
+
+fn remember(page: usize, k: usize, i: usize) {
+    WHERE.with(|w| w[page].set(((k as u32) << 31) | (i as u32 + 1)));
+}
+
+fn find<R>(addr: u32, len: u32, mut f: impl FnMut(&Chunk, std::ops::Range<usize>) -> R) -> Option<R> {
+    let (k, place, page) = hint(addr);
+    if let Some(i) = place.checked_sub(1) {
+        let hit = LISTS[k].with(|l| l.borrow().get(i).and_then(|c| c.slice(addr, len).map(|r| f(c, r))));
+        if hit.is_some() {
+            return hit;
+        }
     }
     for (k, list) in LISTS.iter().enumerate() {
         let hit = list.with(|l| {
@@ -186,7 +208,7 @@ fn find<R>(addr: u32, len: u32, f: impl Fn(&Chunk, std::ops::Range<usize>) -> R)
                 .find_map(|(i, c)| c.slice(addr, len).map(|r| (i, f(c, r))))
         });
         if let Some((i, r)) = hit {
-            LAST.with(|h| h.set((k, i)));
+            remember(page, k, i);
             return Some(r);
         }
     }
@@ -195,14 +217,16 @@ fn find<R>(addr: u32, len: u32, f: impl Fn(&Chunk, std::ops::Range<usize>) -> R)
 
 fn find_mut<R>(addr: u32, len: u32, f: impl FnOnce(&mut [u8]) -> R) -> Option<R> {
     let mut f = Some(f);
-    let (k, i) = LAST.with(std::cell::Cell::get);
-    let hit = LISTS[k].with(|l| {
-        l.borrow_mut()
-            .get_mut(i)
-            .and_then(|c| c.slice(addr, len).map(|r| (f.take().expect("once"))(&mut c.mem[r])))
-    });
-    if hit.is_some() {
-        return hit;
+    let (k, place, page) = hint(addr);
+    if let Some(i) = place.checked_sub(1) {
+        let hit = LISTS[k].with(|l| {
+            l.borrow_mut()
+                .get_mut(i)
+                .and_then(|c| c.slice(addr, len).map(|r| (f.take().expect("once"))(&mut c.mem[r])))
+        });
+        if hit.is_some() {
+            return hit;
+        }
     }
     for (k, list) in LISTS.iter().enumerate() {
         let hit = list.with(|l| {
@@ -212,7 +236,7 @@ fn find_mut<R>(addr: u32, len: u32, f: impl FnOnce(&mut [u8]) -> R) -> Option<R>
             })
         });
         if let Some((i, r)) = hit {
-            LAST.with(|h| h.set((k, i)));
+            remember(page, k, i);
             return Some(r);
         }
     }
@@ -258,22 +282,10 @@ impl Backend for WasmBackend {
         f(address, heap)
     }
     fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
-        find(addr, mem.bytes(), |c, r| {
-            let b = &c.mem[r];
-            let mut raw = [0u8; 8];
-            raw[..b.len()].copy_from_slice(b);
-            let v = u64::from_le_bytes(raw);
-            match mem {
-                Mem::I8S => v as u8 as i8 as i32 as u32 as u64,
-                Mem::I16S => v as u16 as i16 as i32 as u32 as u64,
-                _ => v,
-            }
-        })
+        find(addr, mem.bytes(), |c, r| mem.decode(&c.mem[r]))
     }
     fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
-        find_mut(addr, mem.bytes(), |s| {
-            s.copy_from_slice(&bits.to_le_bytes()[..mem.bytes() as usize])
-        })
+        find_mut(addr, mem.bytes(), |s| mem.encode(bits, s))
     }
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
         find(addr, len, |c, r| c.mem[r].to_vec())
@@ -286,6 +298,20 @@ impl Backend for WasmBackend {
             let n = u32::from_le_bytes(c.mem[r].try_into().ok()?);
             let r = c.slice(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
             Some((n, c.mem[r].to_vec()))
+        })?
+    }
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        // The closure only copies from the slice (the trait's rule), so it reaches no chunk list.
+        find(addr, len, |c, r| f(&c.mem[r]))
+    }
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        let header = at.checked_add(4)?;
+        find(at, items_at, |c, _| {
+            let r = c.slice(header, 4)?;
+            let n = u32::from_le_bytes(c.mem[r].try_into().ok()?);
+            let r = c.slice(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
+            f(n, &c.mem[r]);
+            Some(())
         })?
     }
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {

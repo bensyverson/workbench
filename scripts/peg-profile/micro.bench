@@ -44,3 +44,17 @@ pub fn sliceBig(len: int, n: int) -> int {
   }
   return c
 }
+
+/// `bridged` with both strings given as arguments, so they are blocks the run holds, not constants
+/// in the module's image: what a bridged call costs when its strings are read each time.
+pub fn bridgedDyn(s: String, p: String, n: int) -> int {
+  var c = 0
+  var i = 0
+  while i < n {
+    if s.startsWith(p) {
+      c += 1
+    }
+    i += 1
+  }
+  return c
+}

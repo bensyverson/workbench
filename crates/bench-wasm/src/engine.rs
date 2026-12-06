@@ -93,6 +93,18 @@ pub trait Backend {
         let n = self.load(Mem::I32, at.checked_add(4)?)? as u32;
         Some((n, self.read_bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?))
     }
+    /// `f` on the `len` bytes at `addr` (`CodecMem::with_bytes`): a backend that owns the bytes
+    /// overrides it to lend them, copying nothing. `f` must not reach the backend again.
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        f(&self.read_bytes(addr, len)?);
+        Some(())
+    }
+    /// A counted block lent: `f(count, items)` (`CodecMem::with_block`), under the same rule.
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        let (n, bytes) = self.read_block(at, items_at, unit)?;
+        f(n, &bytes);
+        Some(())
+    }
 }
 
 /// Why a program ran on the IR interpreter.
@@ -224,6 +236,12 @@ impl CodecMem for Mem2<'_> {
     }
     fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
         self.b.read_block(at, items_at, unit)
+    }
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        self.b.with_bytes(addr, len, f)
+    }
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        self.b.with_block(at, items_at, unit, f)
     }
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
         self.b.write_bytes(addr, bytes)
@@ -479,7 +497,8 @@ impl Compiler {
             locals: widest_frame(prog),
             used: 0,
             inits: Default::default(),
-            bridge: (!prog.prims.is_empty()).then(|| Rc::new(Bridge::new(ir, prog))),
+            bridge: (!prog.prims.is_empty())
+                .then(|| Rc::new(Bridge::new(ir, prog).with_image(state + head, prog.data.len() as u32))),
         })
     }
 }

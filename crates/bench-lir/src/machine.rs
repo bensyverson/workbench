@@ -505,6 +505,15 @@ impl crate::codec::CodecMem for Machine<'_> {
     fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
         self.region.bytes(addr, len).map(<[u8]>::to_vec)
     }
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        f(self.region.bytes(addr, len)?);
+        Some(())
+    }
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        let n = self.region.load(Mem::I32, at.checked_add(4)?)? as u32;
+        f(n, self.region.bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?);
+        Some(())
+    }
     fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
         self.region.bytes_mut(addr, bytes.len() as u32)?.copy_from_slice(bytes);
         Some(())

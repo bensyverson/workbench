@@ -105,22 +105,12 @@ impl Region {
     /// Reads `mem` at `addr` as the bits of its scalar (an `i32` sign- or zero-extended to 32
     /// bits, then held in the low half).
     pub fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
-        let b = self.bytes(addr, mem.bytes())?;
-        let mut raw = [0u8; 8];
-        raw[..b.len()].copy_from_slice(b);
-        let v = u64::from_le_bytes(raw);
-        Some(match mem {
-            Mem::I8S => v as u8 as i8 as i32 as u32 as u64,
-            Mem::I16S => v as u16 as i16 as i32 as u32 as u64,
-            _ => v,
-        })
+        Some(mem.decode(self.bytes(addr, mem.bytes())?))
     }
 
     /// Writes the low `mem.bytes()` bytes of `bits` at `addr`.
     pub fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
-        let n = mem.bytes();
-        let b = self.bytes_mut(addr, n)?;
-        b.copy_from_slice(&bits.to_le_bytes()[..n as usize]);
+        mem.encode(bits, self.bytes_mut(addr, mem.bytes())?);
         Some(())
     }
 

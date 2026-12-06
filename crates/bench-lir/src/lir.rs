@@ -140,6 +140,30 @@ impl Mem {
             Mem::I64 | Mem::F64 => 8,
         }
     }
+    /// What a load of this width gives from its `bytes()` little-endian bytes: the bits a
+    /// register holds (a signed narrow load sign-extends to 32 bits). Fixed-size copies, so a
+    /// load is not a call to `memcpy` with a length.
+    pub fn decode(self, b: &[u8]) -> u64 {
+        match (self, b) {
+            (Mem::I8U, [x]) => u64::from(*x),
+            (Mem::I8S, [x]) => *x as i8 as i32 as u32 as u64,
+            (Mem::I16U, [x, y]) => u64::from(u16::from_le_bytes([*x, *y])),
+            (Mem::I16S, [x, y]) => i16::from_le_bytes([*x, *y]) as i32 as u32 as u64,
+            (Mem::I32 | Mem::F32, [a, b, c, d]) => u64::from(u32::from_le_bytes([*a, *b, *c, *d])),
+            (Mem::I64 | Mem::F64, [a, b, c, d, e, f, g, h]) => u64::from_le_bytes([*a, *b, *c, *d, *e, *f, *g, *h]),
+            _ => 0,
+        }
+    }
+    /// Writes the low `bytes()` bytes of `bits` to `dst`, which is that long.
+    pub fn encode(self, bits: u64, dst: &mut [u8]) {
+        match (self.bytes(), dst) {
+            (1, [x]) => *x = bits as u8,
+            (2, [x, y]) => [*x, *y] = (bits as u16).to_le_bytes(),
+            (4, [a, b, c, d]) => [*a, *b, *c, *d] = (bits as u32).to_le_bytes(),
+            (8, [a, b, c, d, e, f, g, h]) => [*a, *b, *c, *d, *e, *f, *g, *h] = bits.to_le_bytes(),
+            _ => {}
+        }
+    }
     pub fn name(self) -> &'static str {
         match self {
             Mem::I8S => "i8s",
