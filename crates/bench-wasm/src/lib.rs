@@ -37,7 +37,16 @@ pub enum EncodeError {
 /// the program's imports under its own module and name. Exports: one per entry, named by the
 /// function, in `entries` order. No memory, table, data, element or start section.
 pub fn encode(prog: &Program, entries: &[FuncId]) -> Result<Vec<u8>, EncodeError> {
-    module::encode(prog, entries, Strip::NONE)
+    module::encode(prog, entries, Strip::NONE, Names::Omit)
+}
+
+/// Which names the module's name section carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Names {
+    /// No name section: the bytes the goldens pin.
+    Omit,
+    /// Function names, so a profile says `parseExpr#12` instead of `wasm-function[412]`.
+    Functions,
 }
 
 /// What a measurement leaves out of the emitted code, to price it (`scripts/interp-speed`). A
@@ -78,5 +87,12 @@ impl Strip {
 
 /// [`encode`] with `strip` left out of the code. See [`Strip`].
 pub fn encode_with(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8>, EncodeError> {
-    module::encode(prog, entries, strip)
+    module::encode(prog, entries, strip, Names::Omit)
+}
+
+/// [`encode_with`] plus a name section (function names, after the code), so a profiler or a
+/// stack trace says `parseExpr` where it would say `wasm-function[412]`. The compiled engine
+/// emits this; the bare encoders stay free of it, since their bytes are what the goldens pin.
+pub fn encode_named(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8>, EncodeError> {
+    module::encode(prog, entries, strip, Names::Functions)
 }

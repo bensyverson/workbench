@@ -1,6 +1,7 @@
 //! The PEG workload on the LIR engine (the lowering bench-wasm encodes): per size, wall time on the
 //! LIR and IR interpreters, bridged calls per primitive and copy-on-write copies; once, the widest
-//! LIR frames and the primitive table. Writes the IR and LIR text beside the inputs.
+//! LIR frames, the primitive table and the encoded module's size with and without its name
+//! section. Writes the IR and LIR text beside the inputs.
 //!
 //!   peg-counters <dir> <variant> <n>...
 //!
@@ -50,6 +51,19 @@ fn main() {
         let tys: Vec<String> = p.args.iter().map(|a| format!("{:?}", a.0)).collect();
         println!("  prim {} ({})", p.name, tys.join(", "));
     }
+    // The module the compiled engine would encode: the entry wrapper and the runtime's two exports.
+    let rt = lir.runtime.clone().expect("the runtime");
+    let wrapper = lir.find_func("entry$pegWork").expect("the entry wrapper");
+    let entries = [wrapper, rt.alloc, rt.drop];
+    let bare = bench_wasm::encode(&lir, &entries).expect("encodes");
+    let named = bench_wasm::encode_named(&lir, &entries, bench_wasm::Strip::NONE).expect("encodes");
+    println!(
+        "module bytes: {} bare, {} with the name section (+{}, {:.1}%)",
+        bare.len(),
+        named.len(),
+        named.len() - bare.len(),
+        (named.len() - bare.len()) as f64 * 100.0 / bare.len() as f64
+    );
     let budget = Budget {
         steps: 100_000_000_000,
         depth: 100,

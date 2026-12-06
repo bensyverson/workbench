@@ -7,7 +7,7 @@
 //! A program the lowering refuses, a module that will not instantiate, or a depth budget over the
 //! measured ceiling runs on the IR interpreter instead, per program, and the run says why.
 
-use crate::{Strip, encode_with};
+use crate::{Strip, encode_named};
 use bench_check::{Checked, FileId};
 use bench_ir::Program;
 use bench_lir::bridge::Bridge;
@@ -25,7 +25,7 @@ use wb_base::{Span, sha256_hex};
 
 /// The emitter's version: part of every cache key, so a changed lowering or encoder never serves
 /// an older module. Bump it with any change to either.
-pub const EMITTER_VERSION: u32 = 3;
+pub const EMITTER_VERSION: u32 = 4;
 /// How many modules the cache keeps before it releases the least recently used one.
 pub const CACHE_SIZE: usize = 8;
 
@@ -451,7 +451,7 @@ impl Compiler {
             .ok_or_else(|| bad("no entry wrapper"))?;
         let rt = prog.runtime.clone().ok_or_else(|| bad("no runtime"))?;
         let entries: [FuncId; 3] = [wrapper, rt.alloc, rt.drop];
-        let bytes = encode_with(prog, &entries, self.strip).map_err(|e| Why::Instantiate(format!("encode: {e:?}")))?;
+        let bytes = encode_named(prog, &entries, self.strip).map_err(|e| Why::Instantiate(format!("encode: {e:?}")))?;
         let mut mem = Mem2 {
             b: self.backend.as_mut(),
             alloc: 0,

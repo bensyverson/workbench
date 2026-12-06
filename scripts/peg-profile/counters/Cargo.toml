@@ -16,6 +16,7 @@ bench-eval = { path = "../../../crates/bench-eval" }
 bench-ir = { path = "../../../crates/bench-ir" }
 bench-lir = { path = "../../../crates/bench-lir" }
 bench-rt = { path = "../../../crates/bench-rt" }
+bench-wasm = { path = "../../../crates/bench-wasm" }
 wb-base = { path = "../../../crates/wb-base" }
 
 # Its own workspace, so the repository's workspace and gate never build it.

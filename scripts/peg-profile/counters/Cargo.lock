@@ -66,6 +66,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-wasm"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-lir",
+ "bench-rt",
+ "wb-base",
+]
+
+[[package]]
 name = "peg-profile-counters"
 version = "0.0.0"
 dependencies = [
@@ -74,6 +85,7 @@ dependencies = [
  "bench-ir",
  "bench-lir",
  "bench-rt",
+ "bench-wasm",
  "wb-base",
 ]
 

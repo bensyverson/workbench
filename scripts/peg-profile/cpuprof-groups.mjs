@@ -1,5 +1,5 @@
 // Self time from a V8 .cpuprofile (node --cpu-prof), grouped by where it runs: the generated module
-// (its functions have no names: wasm-function[N]), the primitive bridge (codec, the backend's memory
+// (named by the encoder's name section: `parseExpr#12`; an older module's are `wasm-function[N]`), the primitive bridge (codec, the backend's memory
 // access, the layout recomputed per call, Rust's allocator, bench-rt's primitive), the front end and
 // compiler, and the rest; then the top functions. See README.md.
 //
@@ -11,7 +11,7 @@ const p = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const TOP = Number(process.argv[3] ?? 12);
 const byId = new Map(p.nodes.map((n) => [n.id, n]));
 const groups = [
-  ["generated module", (f) => /^wasm-function\[/.test(f)],
+  ["generated module", (f, url) => /^wasm-function\[/.test(f) || /^wasm:\/\/wasm\/[0-9a-f]+$/.test(url)],
   ["bridge: layout recomputed per call", (f) => /bench_lir6layout/.test(f) || /BTreeMap.*Layout/.test(f)],
   ["bridge: codec and memory access", (f) => /bench_lir5codec|Backend4load|Backend5store|Backend10read_bytes|Backend11write_bytes|^rt_prim$|bench_lir6bridge/.test(f)],
   ["bridge: Rust allocator", (f) => /dlmalloc|rust_realloc|rust_alloc|rust_dealloc|drop_glue|drop_slow/.test(f)],
@@ -22,8 +22,9 @@ const group = new Map();
 const fn = new Map();
 const dt = p.timeDeltas;
 for (let i = 0; i < p.samples.length; i++) {
-  const f = byId.get(p.samples[i]).callFrame.functionName || "(anonymous)";
-  const g = (groups.find(([, t]) => t(f)) ?? ["other (idle, GC, JS)"])[0];
+  const frame = byId.get(p.samples[i]).callFrame;
+  const f = frame.functionName || "(anonymous)";
+  const g = (groups.find(([, t]) => t(f, frame.url)) ?? ["other (idle, GC, JS)"])[0];
   group.set(g, (group.get(g) ?? 0) + (dt[i] ?? 0));
   fn.set(f, (fn.get(f) ?? 0) + (dt[i] ?? 0));
 }

@@ -8,7 +8,7 @@ use bench_lir::{Func, FuncId, Import, Program, ScalarTy};
 use crate::code::{Ctx, function_body};
 use crate::leb;
 use crate::opcodes::val_type;
-use crate::{BLOCK, ENV, EncodeError, MEMORY, Strip};
+use crate::{BLOCK, ENV, EncodeError, MEMORY, Names, Strip};
 
 const MAGIC_AND_VERSION: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 const SECTION_TYPE: u8 = 1;
@@ -16,6 +16,8 @@ const SECTION_IMPORT: u8 = 2;
 const SECTION_FUNCTION: u8 = 3;
 const SECTION_EXPORT: u8 = 7;
 const SECTION_CODE: u8 = 10;
+const SECTION_CUSTOM: u8 = 0;
+const NAME_SUBSECTION_FUNCTIONS: u8 = 1;
 const FUNC_TYPE: u8 = 0x60;
 const KIND_FUNC: u8 = 0x00;
 const KIND_MEMORY: u8 = 0x02;
@@ -77,7 +79,7 @@ fn import_entry(out: &mut Vec<u8>, i: &Import, ty: u32) {
     leb::write_u(out, u64::from(ty));
 }
 
-pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8>, EncodeError> {
+pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) -> Result<Vec<u8>, EncodeError> {
     let findings = verify(prog);
     if !findings.is_empty() {
         return Err(EncodeError::Unverified(findings));
@@ -185,6 +187,23 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip) -> Result<Vec<u8
         let mut s = Vec::new();
         write_vec(&mut s, prog.funcs.len(), &body);
         section(&mut out, SECTION_CODE, &s);
+    }
+
+    // The name section goes last, after the code, as the format orders it. Imports are functions
+    // too, so the program's own start after them.
+    if names == Names::Functions && !prog.funcs.is_empty() {
+        let mut map = Vec::new();
+        leb::write_u(&mut map, prog.funcs.len() as u64);
+        for (i, f) in prog.funcs.iter().enumerate() {
+            leb::write_u(&mut map, u64::from(func_imports) + i as u64);
+            write_name(&mut map, &f.name);
+        }
+        let mut s = Vec::new();
+        write_name(&mut s, "name");
+        s.push(NAME_SUBSECTION_FUNCTIONS);
+        leb::write_u(&mut s, map.len() as u64);
+        s.extend(map);
+        section(&mut out, SECTION_CUSTOM, &s);
     }
     Ok(out)
 }

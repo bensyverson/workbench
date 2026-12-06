@@ -58,7 +58,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         };
         match a {
             "--help" | "-h" => p.help = true,
-            "--json" if verb == "check" || verb == "build" => p.json = true,
+            "--json" if matches!(verb, "check" | "build" | "ir" | "lir") => p.json = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
             "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
             "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),

@@ -128,7 +128,7 @@ example
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\
-wb bench: check, build, run, play, format and fix Bench programs.
+wb bench: check, build, run, ir, lir, play, format and fix Bench programs.
 
 Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
@@ -136,6 +136,8 @@ Read verbs
                                                          its problems, or `built`; exit 1 on an error problem or a trap
   wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
                                                          call a function; the result is JSON on stdout
+  wb bench ir <file> <function> [--json]                 the function's IR (and what it reaches), with each function's local count
+  wb bench lir <file> <function> [--json]                the same lowered to the memory LIR the compiler encodes
   wb bench play <file> <log.json> [--until T] [--record FILE] [--json]
                                                          run a Program from a scripted input log: per step its `text`, outputs and
                                                          state hash; `--replay <record>` checks a record still replays
@@ -147,7 +149,7 @@ Write verbs
   wb bench fix <file> [--suggested] [--dry-run]          apply the checker's fixes to the file and the files it `use`s
 
 Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
-Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
+Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench ir --help`, `wb bench lir --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
@@ -201,6 +203,39 @@ wasm: the page's core; a program it cannot compile runs on ir and stderr says wh
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'
+";
+
+pub(crate) const IR_HELP: &str = "\
+wb bench ir <file> <function> [--json]
+
+Prints the IR of one function and of every function it reaches (what `--engine ir` runs): the
+printer's own text, so a golden or a verifier finding reads the same. Read verb: it changes nothing.
+The whole reachable program is printed, not the one function: a callee's cost is part of its caller's,
+and functions the entry never calls are left out. Rows `# f<N> <name>: L locals, P params` lead
+(`L` counts the parameters), then a blank line, then the text; `f<N>` is the printer's own name for
+the function.
+--json prints one line {\"stage\": \"ir\", \"entry\", \"functions\": [{id, name, params, locals}], \"text\"}.
+Exit 0; 1 when the file does not check; 2 usage (an unknown function lists the file's functions);
+4 file not found; 5 when lowering does not cover a form (`wb bench run --engine tree` still runs it).
+
+example
+  wb bench ir optics.bench sag
+";
+
+pub(crate) const LIR_HELP: &str = "\
+wb bench lir <file> <function> [--json]
+
+Prints the memory LIR of one function and of everything it reaches (what the compiled engine
+encodes to wasm): imports, the primitive table, call sites, heap types, the runtime prelude, then
+each function, in the printer's own text. Read verb: it changes nothing. Rows
+`# f<N> <name>: L locals, P params` lead; `L` counts the parameters and sets the compiled frame's
+size (`64 + 8 * L` bytes), so the depth the engine holds. `f<N>` is the printer's name.
+The runtime's own functions (`rt_alloc` and the rest) are printed too: they are in the module.
+--json prints one line {\"stage\": \"lir\", \"entry\", \"functions\": [{id, name, params, locals}], \"text\"}.
+Exit as `wb bench ir`: 0, 1 does not check, 2 usage, 4 file not found, 5 a form lowering does not cover.
+
+example
+  wb bench lir optics.bench sag
 ";
 
 pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]
