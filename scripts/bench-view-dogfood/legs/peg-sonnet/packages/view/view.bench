@@ -1,0 +1,346 @@
+bench 1
+// The kit's `view` package: what a view's function returns (kit/bench/VIEWS.md). A view is Bench
+// returning typed nodes: `Node` for web markup the browser lays out ([node.surface]), `Box` for a
+// panel the kit solves ([panel.box]). Tags and attributes are closed tables (`Tag`, `Attrs`), so an
+// unknown name is a checker refusal and the render check reads every gesture without running
+// anything ([gesture.typed]).
+//
+// STAND-INS, until leaf `decls` builds the `ui` block and leaf `paths` builds `Path<T>`
+// (VIEWS.md, "What does not check yet"):
+// - a target (`Path<T>`, [path.target]) is written as the path it will be, and checks today as the
+//   value the path reads: `to: f64` below stands for `to: Path<f64>`;
+// - `Control` is a builder a package's top-level `let` chains, for `control <input> = …` in the
+//   `ui` block ([control.decl]); its name is its `let`'s;
+// - `send`, `set`, `bind` and `drag` check their record or value as any argument is checked, and
+//   keep only the Control's name: the record's type is not yet held to the Control's, nor a value
+//   to its target's.
+// This package is not built in yet: `use "view"` finds this folder from any file under kit/bench
+// or a copy of `packages/` beside it.
+
+// ---------------------------------------------------------------------------------------------
+// Nodes: web markup, laid out by the browser ([node.surface])
+
+/// The elements a view may make ([node.tags]). An element that is not here cannot be written:
+/// no script, style, link, image or canvas element.
+export enum Tag {
+  // SVG
+  svg, g, rect, circle, ellipse, line, polyline, polygon, path, text, tspan, foreignObject,
+  // HTML
+  div, span, p, b, i, em, strong, code, pre, small, sub, sup, br, hr, h1, h2, h3, h4,
+  ul, ol, li, table, thead, tbody, tr, th, td, label, input, select, textarea, button,
+  details, summary, section,
+}
+
+/// The kit's named inks, shared with panels ([attr.color]). On a view's paper `ink` is dark.
+export enum Ink { paper, ink, dim, hair, shade, accent, good, warn, bad }
+
+/// A color ([attr.color]): each channel 0 to 1. `noPaint` is SVG's `none`: nothing is painted
+/// and the shape takes no pointer; `current` is the element's text color.
+export union Color {
+  rgb(r: f64 in 0...1, g: f64 in 0...1, b: f64 in 0...1, a: f64 in 0...1 = 1.0),
+  ink(of: Ink),
+  noPaint,
+  current,
+}
+
+export enum Anchor { start, middle, end }
+export enum Baseline { auto, middle, hanging, central }
+export enum Weight { normal, bold }
+export enum Face { sans, serif, mono }
+export enum Cap { butt, round, square }
+export enum Join { miter, round, bevel }
+/// What a native `<input>` is ([attr.input]). `select` and `textarea` are tags of their own.
+export enum InputKind { text, number, range, checkbox, radio, color }
+
+/// One step of an element's `transform` ([attr.table]), in the order written.
+export union Transform {
+  translate(x: f64, y: f64),
+  rotate(degrees: f64),
+  scale(x: f64, y: f64),
+}
+
+/// An unframed `<svg>`'s own coordinate box ([attr.table]); refused in a framed view.
+export record Rect { x: f64, y: f64, width: f64, height: f64 }
+
+/// Every attribute an element may carry, by its Bench name ([attr.table]). Which tags take which
+/// is the table in VIEWS.md; one on a tag that does not take it is the render check's (W007).
+export record Attrs {
+  // geometry: frame units in a framed view, pixels otherwise ([land.units])
+  x: f64? = none, y: f64? = none, cx: f64? = none, cy: f64? = none, r: f64? = none,
+  rx: f64? = none, ry: f64? = none, x1: f64? = none, y1: f64? = none, x2: f64? = none,
+  y2: f64? = none, width: f64? = none, height: f64? = none, points: [vec2]? = none,
+  d: String? = none,
+  // always pixels ([land.units])
+  dx: f64? = none, dy: f64? = none, strokeWidth: f64? = none, fontSize: f64? = none,
+  // paint and text
+  fill: Color? = none, stroke: Color? = none, color: Color? = none, background: Color? = none,
+  opacity: f64 in 0...1? = none, dash: [f64]? = none, cap: Cap? = none, join: Join? = none,
+  anchor: Anchor? = none, baseline: Baseline? = none, weight: Weight? = none,
+  face: Face? = none, transform: [Transform]? = none, viewBox: Rect? = none,
+  // the browser's own
+  style: String? = none, class: String? = none, title: String? = none,
+  // native inputs and tables
+  kind: InputKind? = none, min: f64? = none, max: f64? = none, step: f64? = none,
+  checked: bool? = none, disabled: bool? = none, placeholder: String? = none,
+  rows: int? = none, cols: int? = none, maxLength: int? = none, colspan: int? = none,
+  rowspan: int? = none, open: bool? = none,
+  // the kit's own ([gesture.one], [land.at], [node.key], [drag.over])
+  at: vec2? = none, on: Gesture? = none, drag: Drag? = none, over: Over? = none,
+  from: vec2? = none, key: String? = none,
+}
+
+/// What a view's function returns ([node.surface]): an element, or text. Text is data, never
+/// markup, so nothing needs escaping ([node.text]).
+export union Node {
+  el(tag: Tag, attrs: Attrs, kids: [Node]),
+  text(value: String),
+}
+
+/// `el(.<tag>, .(<attr>: <value>, …), [<child>, …])`: one element ([node.el]).
+export fn el(tag: Tag, attrs: Attrs, kids: [Node]) -> Node {
+  return .el(tag: tag, attrs: attrs, kids: kids)
+}
+
+/// A text node ([node.text]).
+export fn text(value: String) -> Node {
+  return .text(value: value)
+}
+
+/// `hex(0x<rrggbb>)`: a color from its six hex digits ([attr.color]).
+export fn hex(rgb: int) -> Color {
+  return .rgb(
+    r: (f64((rgb >> 16) & 255) / 255.0).clamped(),
+    g: (f64((rgb >> 8) & 255) / 255.0).clamped(),
+    b: (f64(rgb & 255) / 255.0).clamped(),
+  )
+}
+
+// ---------------------------------------------------------------------------------------------
+// Gestures ([gesture.*]): what a person does to an element, as typed values
+
+/// The unit a `rotate` Grip's target is in ([grip.kinds]).
+export enum Angle { deg, rad }
+
+/// How a Grip's drag moves its target ([grip.kinds]): the value is worked from the target's value
+/// at the press and the pointer's travel in frame units, then held to the target's range and
+/// rounded to `step` (Alt suspends it). STAND-IN: each `f64` target is a `Path<f64>`.
+export union Move {
+  translate(x: f64, y: f64, step: f64? = none),
+  length(to: f64, axis: vec2, step: f64? = none),
+  rotate(to: f64, center: vec2, unit: Angle = .deg, step: f64? = none),
+  scale(to: f64, center: vec2, step: f64? = none),
+}
+
+/// An element's one gesture ([gesture.one]). STAND-IN: `send` and `play` hold the Control's
+/// name; `set` and `bind` hold nothing until `Path<T>` lands.
+export union Gesture {
+  grip(move: Move),
+  send(control: String),
+  set,
+  bind,
+  play(control: String),
+}
+
+/// `on: grip(.<kind>(…))`: the element is a Grip's handle ([grip.handle]).
+export fn grip(move: Move) -> Gesture {
+  return .grip(move: move)
+}
+
+/// `on: send(<input>, <record>)`: a click sends the Control its record ([gesture.send]).
+export fn send<R>(control: Control, rec: R) -> Gesture {
+  return .send(control: control.name)
+}
+
+/// `on: set(<target>, <value>)`: a click writes the value to the target ([gesture.set]).
+export fn set<T>(to: T, value: T) -> Gesture {
+  return .set
+}
+
+/// `on: bind(<target>)`: a native input shows the target's value and writes what a person leaves
+/// it at; its range is the target's ([gesture.bind]).
+export fn bind<T>(to: T) -> Gesture {
+  return .bind
+}
+
+/// `on: play(<input>)`: a native input plays a one-value Control ([gesture.play]).
+export fn play(control: Control) -> Gesture {
+  return .play(control: control.name)
+}
+
+/// What a drag's phase field is told ([drag.record]).
+export enum DragPhase { preview, commit, outside, cancel }
+
+/// `drag: drag(<input>, <record>)`: a drag from the element sends a `record` Control ([drag.*]).
+/// STAND-IN: holds the Control's name.
+export record Drag { control: String }
+
+export fn drag<R>(control: Control, rec: R) -> Drag {
+  return Drag(control: control.name)
+}
+
+/// `over: over(<value>)`: the element is a drop target; a fitting drag's record gains the value
+/// in its field of that type ([drag.over]). STAND-IN: the value is not kept.
+export record Over { kept: bool = false }
+
+export fn over<T>(value: T) -> Over {
+  return Over()
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a view's function receives ([render.receives])
+
+/// A frame's extent: its least and greatest point, in frame units ([land.extent]).
+export record Extent { min: vec2, max: vec2 }
+
+/// The kit's half of a view's arguments ([render.receives]): `(st: <State>, p: <B>, v: View)`.
+export record View {
+  /// The run's time, in seconds, for display only.
+  time: f64,
+  paused: bool,
+  /// False while a person has scrubbed back.
+  live: bool,
+  /// The view's frame's extent; `none` for a view with no frame.
+  extent: Extent?,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Controls ([control.*]). STAND-IN: `pub let <input> = Control().<kind>(…)` for the `ui` block's
+// `control <input> = .<kind>(…)`.
+
+/// A key, by `KeyboardEvent.code` in Bench's spelling ([control.keys]).
+export enum Key {
+  keyA, keyB, keyC, keyD, keyE, keyF, keyG, keyH, keyI, keyJ, keyK, keyL, keyM, keyN, keyO,
+  keyP, keyQ, keyR, keyS, keyT, keyU, keyV, keyW, keyX, keyY, keyZ,
+  digit0, digit1, digit2, digit3, digit4, digit5, digit6, digit7, digit8, digit9,
+  arrowUp, arrowDown, arrowLeft, arrowRight, space, enter, tab, backspace,
+  minus, equal, bracketLeft, bracketRight, semicolon, quote, comma, period, slash, backslash,
+  backquote,
+}
+
+export enum Curve { linear, log }
+export enum NumberLook { slider, knob, field }
+export enum ChoiceLook { menu, tabs, radio }
+export enum PointsLook { curve, list }
+
+/// A number Control's keys: held down, the value moves by its step ([control.keys]).
+export record Nudge { down: [Key] = [], up: [Key] = [] }
+/// A choice Control's keys: each press moves one option ([control.keys]).
+export record Cycle { prev: [Key] = [], next: [Key] = [] }
+/// A number Control's MIDI: a control change, channel 1 to 16 or any ([control.devices]).
+export record Midi { cc: int in 0...127, channel: int in 1...16? = none }
+/// A triggers Control's MIDI: notes, from `first` ([control.devices]).
+export record Notes { channel: int in 1...16? = none }
+
+/// The Control kinds ([control.kinds]). A Control's record, its range and its first value are its
+/// Event input's record type: the kind adds only how a person plays it.
+export union ControlKind {
+  buttons(keys: [[Key]] = [], gamepad: [int] = []),
+  toggle(keys: [Key] = []),
+  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none),
+  vector,
+  color,
+  choice(look: ChoiceLook = .menu, keys: Cycle? = none),
+  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1),
+  pick,
+  points(look: PointsLook = .curve),
+  triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none),
+  record,
+}
+
+/// How soon a Control's records reach the run ([control.decl]).
+export enum Latency { frame, direct }
+
+/// STAND-IN for a `control` entry of the `ui` block ([control.decl]).
+export builder Control {
+  kind: [ControlKind min 1 max 1],
+  label: String?,
+  note: String?,
+  perFrame: int?,
+  latency: Latency = .frame,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Panels: boxes the kit solves ([panel.*]; kit/panel is the behavioral reference)
+
+/// A box's size ([panel.sizes]): pixels, its content's, or a share of the room left.
+export union Size {
+  px(n: f64 in 0...1000000),
+  fit,
+  fill(weight: f64 in 0...1000000 = 1.0),
+}
+
+export enum Justify { start, center, end, between }
+export enum Align { start, center, end, stretch }
+export enum Edge { top, right, bottom, left }
+export enum Tone { accent, good, warn, bad }
+export enum TextAlign { left, center, right }
+
+/// Every prop a box may carry ([panel.props]); kit/panel's table says which kinds take which.
+export record Props {
+  width: Size? = none, height: Size? = none, key: String? = none, on: Gesture? = none,
+  gap: f64 in 0...1000000 = 0.0, pad: f64 in 0...1000000 = 0.0,
+  justify: Justify? = none, align: Align? = none, background: Ink? = none,
+  line: [Edge] = [], scroll: bool = false, header: bool = false,
+  color: Ink? = none, bold: bool = false, wrap: bool = false, maxLines: int? = none,
+  textAlign: TextAlign? = none, tone: Tone? = none, disabled: bool = false,
+}
+
+/// What a panel's function returns ([panel.box]). A grid's header row and body rows are its own
+/// fields, so a row outside a grid and a header after a body row cannot be written.
+export union Box {
+  row(props: Props, kids: [Box]),
+  col(props: Props, kids: [Box]),
+  grid(props: Props, columns: [Size], header: [Box]?, rows: [[Box]]),
+  tabs(props: Props, pages: [(String, Box)]),
+  label(value: String, props: Props),
+  button(value: String, props: Props),
+  slider(props: Props),
+  meter(value: f64, min: f64, max: f64, props: Props),
+  space(props: Props),
+}
+
+export fn row(props: Props, kids: [Box]) -> Box { return .row(props: props, kids: kids) }
+export fn col(props: Props, kids: [Box]) -> Box { return .col(props: props, kids: kids) }
+export fn grid(props: Props, columns: [Size], header: [Box]?, rows: [[Box]]) -> Box {
+  return .grid(props: props, columns: columns, header: header, rows: rows)
+}
+export fn tabs(props: Props, pages: [(String, Box)]) -> Box { return .tabs(props: props, pages: pages) }
+export fn label(value: String, props: Props) -> Box { return .label(value: value, props: props) }
+export fn button(value: String, props: Props) -> Box { return .button(value: value, props: props) }
+/// A slider is a range input: `on: bind(<target>)` or `on: play(<input>)`, its range the target's.
+export fn slider(props: Props) -> Box { return .slider(props: props) }
+export fn meter(value: f64, min: f64, max: f64, props: Props) -> Box {
+  return .meter(value: value, min: min, max: max, props: props)
+}
+export fn space(props: Props) -> Box { return .space(props: props) }
+
+// The pieces ([panel.pieces]): kit/panel's, as Bench functions.
+
+/// A heading and an optional note beside it.
+export fn heading(title: String, note: String) -> Box {
+  var kids = [label(title, .(bold: true))]
+  if note != "" { kids.push(label(note, .(color: .dim))) }
+  return row(.(gap: 8.0, align: .center), kids)
+}
+
+/// A word in a tone.
+export fn badge(word: String, tone: Tone) -> Box {
+  return label(word, .(tone: tone, bold: true))
+}
+
+/// A label and its value, on one row.
+export fn field(name: String, value: Box) -> Box {
+  return row(.(gap: 8.0), [label(name, .(color: .dim)), value])
+}
+
+/// What a list or a table shows when it has nothing.
+export fn empty(message: String) -> Box {
+  return label(message, .(color: .dim, wrap: true))
+}
+
+/// A table: a header of column names, one row per item, scrolling; `empty` when it has none.
+export fn table(columns: [(String, Size)], rows: [[Box]], whenEmpty: String) -> Box {
+  if rows.count == 0 { return empty(whenEmpty) }
+  let header = columns.map((c) => label(c.0, .(bold: true)))
+  return grid(.(height: .fill(weight: 1.0), scroll: true), columns.map((c) => c.1), header, rows)
+}

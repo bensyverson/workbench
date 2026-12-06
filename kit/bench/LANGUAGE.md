@@ -1,5 +1,7 @@
 # Bench: a small language
 
+**Read to the end**: this file is longer than one read of an agent's file tool, and its last section is "Decided at promotion". A reader that returns part of a file must be called again from where it stopped.
+
 **This is the spec.** The parser, checker and interpreter in `crates/bench-syntax`, `bench-check` and `bench-eval` are built to it, and their tests and diagnostics cite its rules by id. A change to the language edits this file and its tests together. Modules (builders, names, language blocks, ports, files, `Param`) are stage 2 and are not in it; their spec is [MODULES.md](MODULES.md), whose ids never repeat one of this file's.
 
 **Rule ids.** Every rule starts with an id in bold brackets, `**[area.name]**`, as in `**[lines.edition]**`. An id is stable: reword a rule freely, but keep its id, and never reuse a retired one. The functions in the two function tables are cited as `[str.fn.<name>]` and `[list.fn.<name>]`. The last two sections hold rules the draft this spec came from left unsaid or stated loosely; each is marked.

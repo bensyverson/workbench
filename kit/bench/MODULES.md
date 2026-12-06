@@ -1,5 +1,7 @@
 # Bench modules: defining a language
 
+**Read to the end**: this file is longer than one read of an agent's file tool, and its last section is "Decided after promotion". A reader that returns part of a file must be called again from where it stopped.
+
 **This is the spec for stage 2.** The module checker and the build-time interpreter in `crates/bench-check` and `crates/bench-eval` are built to it, and their tests and diagnostics cite its rules by id. It adds to [LANGUAGE.md](LANGUAGE.md), whose rules all still hold; a module rule never weakens a core rule unless it says so and names the core rule. It was promoted from the trial draft `scripts/bench-lang-trial/drafts/modules7/modules.md`, with the round 7 edge table ([the findings](../../project/2026-12-04-bench-round6-and-modules-probe-round3-findings.md), last section) and sections 1 to 2.12 of [the native definitions design](../../project/2026-12-04-bench-native-definitions-design.md) folded in.
 
 **Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused. **An id is unique across LANGUAGE.md and this file**, so a test or a diagnostic may cite either without naming the file. The last three sections hold rules the draft left unsaid (Settled), rulings on gaps it left open (Decided), and the six rulings decided after promotion (Q1 to Q6), each marked where it applies.
@@ -116,7 +118,7 @@ pub language <B> { <hooks> }
 These rules, and `[decide.one-field-label]`, govern the call of a **builder step**. Constructing a record or a case anywhere else follows LANGUAGE.md (`[settle.construct]`; corrected session 54: this cited `[rec.construct]`, which is no id), where a one-field case keeps its label. *(Main thread, 2026-12-04, from the first modules build.)*
 
 - **[arg.labels]** **When the item is a record**, the call passes its fields by label, in any order, and the record's defaults fill the rest: `.<f>(<field>: <v>, <field>: <v>)`. Labels are used only for a record's fields (and a case's); every other call stays positional (`[settle.construct]`).
-- **[arg.one-field]** A record or a union case with **one field** takes it with no label: `.<case>(<v>)`. No exception: a field that is a list or map declaring names (`[<new name>]`, `[<new name>: <v>]`) takes none either (Ben, 2026-12-05).
+- **[arg.one-field]** **In a builder step's call**, a record or a union case with **one field** takes it with no label (made anywhere else, it keeps its label: `.<case>(<field>: <v>)`, `[settle.construct]`): `.<case>(<v>)`. No exception: a field that is a list or map declaring names (`[<new name>]`, `[<new name>: <v>]`) takes none either (Ben, 2026-12-05).
 - **[arg.name-first]** A step that declares a name takes the name first, by position: `.<f>(<new name>, <field>: <v>)`.
 - **[arg.tuple]** When the item is a tuple, its parts go by position: `.<f>(<a>, <b>, <c>)`.
 - **[arg.single]** When the item is a single value (not a record or a tuple), it is the one argument: `.<f>(<v>)`.

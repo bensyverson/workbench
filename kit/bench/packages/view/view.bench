@@ -59,9 +59,6 @@ export union Transform {
   scale(x: f64, y: f64),
 }
 
-/// An unframed `<svg>`'s own coordinate box ([attr.table]); refused in a framed view.
-export record Rect { x: f64, y: f64, width: f64, height: f64 }
-
 /// Every attribute an element may carry, by its Bench name ([attr.table]). Which tags take which
 /// is the table in VIEWS.md; one on a tag that does not take it is the render check's (W007).
 export record Attrs {
@@ -76,7 +73,7 @@ export record Attrs {
   fill: Color? = none, stroke: Color? = none, color: Color? = none, background: Color? = none,
   opacity: f64 in 0...1? = none, dash: [f64]? = none, cap: Cap? = none, join: Join? = none,
   anchor: Anchor? = none, baseline: Baseline? = none, weight: Weight? = none,
-  face: Face? = none, transform: [Transform]? = none, viewBox: Rect? = none,
+  face: Face? = none, transform: [Transform]? = none,
   // the browser's own
   style: String? = none, class: String? = none, title: String? = none,
   // native inputs and tables
@@ -162,8 +159,10 @@ export fn bind<T>(to: T) -> Gesture {
   return .bind
 }
 
-/// `on: play(<input>)`: a native input plays a one-value Control ([gesture.play]).
-export fn play(control: Control) -> Gesture {
+/// `on: play(<input>, <value>)`: a native input plays a one-value Control and shows `<value>`, the
+/// value the state keeps for it ([gesture.play]). STAND-IN: `shows` is not yet held to the Control's
+/// record's `value` type, and is not kept.
+export fn play<T>(control: Control, shows: T) -> Gesture {
   return .play(control: control.name)
 }
 
@@ -189,8 +188,12 @@ export fn over<T>(value: T) -> Over {
 // ---------------------------------------------------------------------------------------------
 // What a view's function receives ([render.receives])
 
-/// A frame's extent: its least and greatest point, in frame units ([land.extent]).
-export record Extent { min: vec2, max: vec2 }
+/// Which way a framed view's y runs on the screen ([land.y]).
+export enum YAxis { down, up }
+
+/// A frame's extent: its least and greatest point, in frame units ([land.extent]), and which way its
+/// y runs on the screen: down (`min` at the top left) unless `y: .up` (`min` at the bottom left).
+export record Extent { min: vec2, max: vec2, y: YAxis = .down }
 
 /// The kit's half of a view's arguments ([render.receives]): `(st: <State>, p: <B>, v: View)`.
 export record View {
@@ -280,7 +283,7 @@ export record Props {
   width: Size? = none, height: Size? = none, key: String? = none, on: Gesture? = none,
   gap: f64 in 0...1000000 = 0.0, pad: f64 in 0...1000000 = 0.0,
   justify: Justify? = none, align: Align? = none, background: Ink? = none,
-  line: [Edge] = [], scroll: bool = false, header: bool = false,
+  line: [Edge] = [], scroll: bool = false,
   color: Ink? = none, bold: bool = false, wrap: bool = false, maxLines: int? = none,
   textAlign: TextAlign? = none, tone: Tone? = none, disabled: bool = false,
 }
@@ -290,7 +293,7 @@ export record Props {
 export union Box {
   row(props: Props, kids: [Box]),
   col(props: Props, kids: [Box]),
-  grid(props: Props, columns: [Size], header: [Box]?, rows: [[Box]]),
+  grid(props: Props, columns: [Size], header: [Box]?, rows: [GridRow]),
   tabs(props: Props, pages: [(String, Box)]),
   label(value: String, props: Props),
   button(value: String, props: Props),
@@ -299,15 +302,22 @@ export union Box {
   space(props: Props),
 }
 
+/// One body row of a grid ([panel.grid-row]): its cells, and props for the whole row (`on` makes
+/// the row one click; `background` and `line` paint it; `key` keeps it among its siblings).
+export record GridRow { props: Props, cells: [Box] }
+
+/// `gridRow(<props>, [<cell>…])`: a body row of a grid or a table ([panel.grid-row]).
+export fn gridRow(props: Props, cells: [Box]) -> GridRow { return GridRow(props: props, cells: cells) }
+
 export fn row(props: Props, kids: [Box]) -> Box { return .row(props: props, kids: kids) }
 export fn col(props: Props, kids: [Box]) -> Box { return .col(props: props, kids: kids) }
-export fn grid(props: Props, columns: [Size], header: [Box]?, rows: [[Box]]) -> Box {
+export fn grid(props: Props, columns: [Size], header: [Box]?, rows: [GridRow]) -> Box {
   return .grid(props: props, columns: columns, header: header, rows: rows)
 }
 export fn tabs(props: Props, pages: [(String, Box)]) -> Box { return .tabs(props: props, pages: pages) }
 export fn label(value: String, props: Props) -> Box { return .label(value: value, props: props) }
 export fn button(value: String, props: Props) -> Box { return .button(value: value, props: props) }
-/// A slider is a range input: `on: bind(<target>)` or `on: play(<input>)`, its range the target's.
+/// A slider is a range input: `on: bind(<target>)` or `on: play(<input>, <value>)`, its range the target's.
 export fn slider(props: Props) -> Box { return .slider(props: props) }
 export fn meter(value: f64, min: f64, max: f64, props: Props) -> Box {
   return .meter(value: value, min: min, max: max, props: props)
@@ -338,9 +348,12 @@ export fn empty(message: String) -> Box {
   return label(message, .(color: .dim, wrap: true))
 }
 
-/// A table: a header of column names, one row per item, scrolling; `empty` when it has none.
-export fn table(columns: [(String, Size)], rows: [[Box]], whenEmpty: String) -> Box {
+/// A table: a header of column names, one `gridRow` per item, scrolling; `empty` when it has none.
+export fn table(columns: [(String, Size)], rows: [GridRow], whenEmpty: String) -> Box {
   if rows.count == 0 { return empty(whenEmpty) }
-  let header = columns.map((c) => label(c.0, .(bold: true)))
-  return grid(.(height: .fill(weight: 1.0), scroll: true), columns.map((c) => c.1), header, rows)
+  // kit/panel's table: a grid takes no `scroll`, so a column around it scrolls.
+  let header = columns.map((c) => label(c.0, .(width: .fill(weight: 1.0), color: .dim)))
+  return col(.(height: .fill(weight: 1.0), scroll: true), [
+    grid(.(gap: 6.0), columns.map((c) => c.1), header, rows),
+  ])
 }

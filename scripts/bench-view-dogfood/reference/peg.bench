@@ -2,7 +2,7 @@ bench 1
 
 // The builder's reference solution for the `peg` task: check.sh must pass it. Kept out of every leg's
 // reading list; copy it into a leg folder as peg.bench to test the kit.
-use "view" { Ink, Node, Box, View, Control, el, text, play, send, col, label, heading, table }
+use "view" { Ink, Node, Box, View, GridRow, Control, el, text, play, send, col, label, heading, table, gridRow }
 use "langplay" { State, Play, Tree, Select }
 
 /// The source box
@@ -55,7 +55,7 @@ pub fn source(st: State, p: Play, v: View) -> Node {
     shown.push(el(.span, .(), [text(st.source)]))
   }
   return el(.div, .(), [
-    el(.textarea, .(rows: 4, on: play(edit)), []),
+    el(.textarea, .(rows: 4, on: play(edit, st.source)), []),
     el(.pre, .(), shown),
     el(.p, .(color: .ink(of: .bad)), [text(st.errorMessage)]),
   ])
@@ -64,9 +64,9 @@ pub fn source(st: State, p: Play, v: View) -> Node {
 /// The rules
 /// Each rule of the grammar and its calls.
 pub fn rules(st: State, p: Play, v: View) -> Box {
-  var rows: [[Box]] = []
+  var rows: [GridRow] = []
   for r in st.rules {
-    rows.push([label(r.rule, .()), label("{r.calls}", .())])
+    rows.push(gridRow(.(), [label(r.rule, .()), label("{r.calls}", .())]))
   }
   return col(.(gap: 6.0, pad: 6.0), [
     heading("Rules", ""),

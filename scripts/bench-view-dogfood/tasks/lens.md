@@ -9,7 +9,7 @@ The package `lensbench` is in your folder under `packages/` (and `view`, the kit
 - **The Program `Lens`**: an f-number param and a list of surfaces, front to back. Each surface has a radius (0 is flat), the thickness of the gap behind it, a semi-diameter (the clear aperture), and the index of the glass behind it. All in millimeters. The values a person drags are in the Program's text, so a handle edits a surface's radius, a surface's semi-diameter or a gap's thickness at that surface.
 - **The state `State`**: the lens's effective focal length and back focus (value outputs), the position of each surface's vertex along the axis, the row of the table the person chose (-1 when none), and the spots: where 24 rays land on the image plane, in three groups, one per field point (0, 1, 2).
 - **One input a person plays: `choose`**, taking a `Choose` record (the row, counted from 0). The package's `step` keeps the row it was last sent; the state shows it as the chosen row.
-- **Two frames**: `section` (millimeters, x along the axis from the first vertex, y across it) for the cross-section, and `image` (millimeters across the image plane, the axis at 0, 0) for the spots.
+- **Two frames**: `section` (millimeters, x along the axis from the first vertex, y up from the axis) for the cross-section, and `image` (millimeters across the image plane, the axis at 0, 0) for the spots.
 
 The check script runs each of your views on a doublet (four surfaces), on the doublet with row 2 chosen, and on a singlet (two surfaces).
 

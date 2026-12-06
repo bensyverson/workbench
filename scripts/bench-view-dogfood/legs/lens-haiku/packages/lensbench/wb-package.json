@@ -1,0 +1,9 @@
+{
+  "name": "lensbench",
+  "version": "1.0.0",
+  "description": "A lens design: surfaces and an f-number, with a spot pattern and the row of a table chosen.",
+  "modules": ["lensbench.bench"],
+  "files": {
+    "lensbench.bench": "sha256-RxqUNIFbeHlFUduSVBP25ulxQ4pqhYGwRD7n8lc7qEs="
+  }
+}

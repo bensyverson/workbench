@@ -1,0 +1,146 @@
+bench 1
+// Lens Bench's views as the best leg of the stage 3 dogfood wrote them (lens-sonnet, 2026-12-06), kept for
+// leaf p8UBsO, which draws them live. Massaged to the design changed after the dogfood: rows are gridRows
+// with the click and the chosen mark on the row, the framed views name their frames (`// @ <F>`) and the
+// spot extent is `imageExtent` (project/2026-12-06-stage3-view-dogfood-findings.md). The leg's GUESS and
+// STRAIN lines are its own. It draws y down; the `section` frame's y runs up (`y: .up`, [land.y]).
+// check.sh passes it: copy it into a leg folder as lens.bench.
+use "view" { Node, Box, GridRow, Color, Size, View, Extent, Control, el, text, grip, send, hex, heading, field, table, label, col, row, gridRow }
+use "lensbench" { Lens, State, Surface, Choose }
+
+// STRAIN: the Control is a builder chain, `Control().kind(.record)`, not VIEWS.md's `control choose = .record`.
+// GUESS: `.record` is the kind for a Control only a click sends (the table lists no kind for "pick a row").
+/// Choose a row
+pub let choose = Control().record().label("Choose a row")
+
+// ---- the cross-section ----------------------------------------------------------------------------
+
+// Sag of a surface of radius `r` at height `y` above the axis; a flat surface (r 0) has none.
+fn sag(r: f64, y: f64) -> f64 {
+  if r == 0 { return 0.0 }
+  let root = sqrt(max(r * r - y * y, 0.0))
+  return if r > 0 { r - root } else { r + root }
+}
+
+fn profile(x0: f64, r: f64, semi: f64) -> [vec2] {
+  return List(17, (k) => {
+    let y = -semi + 2.0 * semi * f64(k) / 16.0
+    return vec2(x0 + sag(r, y), y)
+  })
+}
+
+// Frame extent of the cross-section, in mm.
+pub fn sectionExtent(st: State, p: Lens) -> Extent {
+  var tall = 1.0
+  for s in p.surface { tall = max(tall, s.semi) }
+  let last = st.vertex.get(st.vertex.count - 1) ?? 0.0
+  return Extent(min: vec2(-8.0, -tall - 8.0), max: vec2(max(last + 12.0, 12.0), tall + 8.0))
+}
+
+fn surfaceNodes(st: State, p: Lens, i: int, s: Surface) -> [Node] {
+  let x0 = st.vertex.get(i) ?? 0.0
+  let pick = st.chosen == i
+  let ink: Color = if pick { .ink(of: .accent) } else { .ink(of: .ink) }
+  var out: [Node] = []
+  out.push(el(.polyline, .(points: profile(x0, s.radius, s.semi), fill: .noPaint, stroke: ink, strokeWidth: 2.0), []))
+  // the surface's number, above its rim
+  out.push(el(.text, .(at: vec2(x0, -s.semi), dy: -6.0, fontSize: 11.0, anchor: .middle, fill: ink), [text("{i + 1}")]))
+  // handle: radius, dragged along the axis
+  // STRAIN: a Grip's `axis` is "the frame vector one unit of the value moves the handle", but a radius moves the vertex's curve, not this point; I wanted `.length` from the center of curvature.
+  out.push(el(.circle, .(at: vec2(x0, s.semi * -0.5), r: 5.0, fill: .ink(of: .good), on: grip(.length(to: p.surface[i].radius, axis: vec2(1.0, 0.0)))), []))
+  // handle: semi-diameter, dragged up the rim
+  // GUESS: frame y grows downward on screen (extent.min is the top left), so +y is toward the bottom rim.
+  out.push(el(.circle, .(at: vec2(x0, s.semi), r: 5.0, fill: .ink(of: .warn), on: grip(.length(to: p.surface[i].semi, axis: vec2(0.0, 1.0)))), []))
+  // handle: the gap behind this surface (none behind the last)
+  if i < p.surface.count - 1 {
+    out.push(el(.circle, .(at: vec2(x0 + s.t * 0.5, 0.0), r: 5.0, fill: .ink(of: .bad), on: grip(.length(to: p.surface[i].t, axis: vec2(1.0, 0.0), step: 0.1))), []))
+  }
+  return out
+}
+
+/// Cross-section
+/// The lens drawn surface by surface, in mm, with handles to drag.
+pub fn crossSection(st: State, p: Lens, v: View) -> Node { // @ section
+  let ext = v.extent ?? sectionExtent(st, p)
+  var kids: [Node] = [
+    el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [4.0, 3.0]), []),
+  ]
+  for (i, s) in p.surface.indexed() {
+    kids = kids + surfaceNodes(st, p, i, s)
+  }
+  return el(.svg, .(), kids)
+}
+
+// ---- the spot diagram -----------------------------------------------------------------------------
+
+/// Frame extent of the spot diagram, in mm: the hits plus a margin, at least 2 mm wide.
+pub fn imageExtent(st: State, p: Lens) -> Extent {
+  var lo = vec2(-1.0, -1.0)
+  var hi = vec2(1.0, 1.0)
+  for h in st.spots {
+    lo = vec2(min(lo.x, h.at.x - 0.5), min(lo.y, h.at.y - 0.5))
+    hi = vec2(max(hi.x, h.at.x + 0.5), max(hi.y, h.at.y + 0.5))
+  }
+  return Extent(min: lo, max: hi)
+}
+
+fn fieldColor(f: int) -> Color {
+  return match f {
+    0 => .ink(of: .accent)
+    1 => .ink(of: .good)
+    _ => .ink(of: .bad)
+  }
+}
+
+/// Spot diagram
+/// Where the rays land on the image plane, one color per field point.
+pub fn spots(st: State, p: Lens, v: View) -> Node { // @ image
+  let ext = v.extent ?? imageExtent(st, p)
+  var kids: [Node] = [
+    el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+    el(.line, .(x1: 0.0, y1: ext.min.y, x2: 0.0, y2: ext.max.y, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+  ]
+  for h in st.spots {
+    kids.push(el(.circle, .(at: h.at, r: 3.0, fill: fieldColor(h.field)), []))
+  }
+  return el(.svg, .(), kids)
+}
+
+// ---- the prescription table -----------------------------------------------------------------------
+
+fn cell(st: State, i: int, word: String) -> Box {
+  return label(word, .(bold: st.chosen == i))
+}
+
+fn tableRow(st: State, i: int, s: Surface) -> GridRow {
+  let radius = if s.radius == 0 { "flat" } else { "{s.radius:.2}" }
+  let mark = st.chosen == i
+  return gridRow(.(on: send(choose, Choose(row: i.clamped())), background: if mark { .shade } else { .paper }), [
+    cell(st, i, "{i + 1}"),
+    cell(st, i, radius),
+    cell(st, i, "{s.t:.2}"),
+    cell(st, i, "{s.semi:.2}"),
+    cell(st, i, "{s.index:.3}"),
+  ])
+}
+
+/// Prescription
+/// Focal length, back focus and one row per surface; a click chooses a row.
+pub fn prescription(st: State, p: Lens, v: View) -> Box {
+  let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
+  let columns: [(String, Size)] = [
+    ("#", .px(n: 32.0)),
+    ("radius", .fill(weight: 1.0)),
+    ("gap", .fill(weight: 1.0)),
+    ("semi", .fill(weight: 1.0)),
+    ("index", .fill(weight: 1.0)),
+  ]
+  return col(.(gap: 8.0, pad: 8.0), [
+    heading("Prescription", "mm"),
+    row(.(gap: 16.0), [
+      field("focal length", label(if st.efl == 0 { "none" } else { "{st.efl:.2}" }, .())),
+      field("back focus", label("{st.bfl:.2}", .())),
+    ]),
+    table(columns, rows, "no surfaces"),
+  ])
+}

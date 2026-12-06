@@ -1,0 +1,66 @@
+bench 1
+
+use "view" { Node, Box, View, Color, Control, el, text, label, table, send, play }
+use "langplay" { State, Play, Tree, Select }
+
+// The source box is bound to the `edit` input. Its record is { value: String }, so a text Control fits.
+pub let edit = Control().text(max: 4000).label("Source")
+
+// Chosen nodes arrive as a Select record; a view only sends it, so the kind is `record`.
+pub let select = Control().record().label("Chosen node")
+
+/// One node of the tree as a list item: its rule, the source it covers, and the nodes inside it.
+fn node(t: Tree, cs: [Char], chosen: int) -> Node {
+  let mark: Color? = if chosen == t.id { Color.ink(of: .accent) } else { none }
+  let covered = String(cs.slice(t.s, t.e))
+  return el(.li, .(key: "{t.id}", on: send(select, Select(id: t.id.clamped())), background: mark), [
+    el(.span, .(), [text("{t.rule}: ")]),
+    el(.code, .(), [text(covered)]),
+    el(.ul, .(), t.kids.map((k) => node(k, cs, chosen))),
+  ])
+}
+
+/// The syntax tree: the root's node and every node inside it, nested; a click chooses a node.
+pub fn tree(st: State, p: Play, v: View) -> Node {
+  if st.tree == none {
+    return el(.p, .(), [text("The source is empty, so there is no tree.")])
+  }
+  return el(.ul, .(), [node(st.tree, st.source.chars, st.selected)])
+}
+
+/// The source box, bound to the `edit` input.
+pub fn source(st: State, p: Play, v: View) -> Node {
+  // GUESS: a textarea's child text is the value it shows before the first edit. STRAIN: `play(edit)`
+  // shows the Control's last record, which starts empty, so the child text is the only way to show
+  // the source as it stands now.
+  return el(.div, .(), [
+    el(.textarea, .(on: play(edit), rows: 3, placeholder: "Type a source"), [text(st.source)]),
+  ])
+}
+
+/// The source again, with the character the parse failed at marked, and the message under it.
+pub fn error(st: State, p: Play, v: View) -> Node {
+  // The source is shown again whether or not it parsed; only a failure marks a character and gives a message.
+  if st.parsed {
+    return el(.div, .(), [el(.code, .(), [text(st.source)])])
+  }
+  let cs = st.source.chars
+  let before = String(cs.slice(0, st.errorAt))
+  let after = String(cs.slice(st.errorAt + 1))
+  // GUESS: a failure past the end of the text is marked with words, since there is no character to mark.
+  let mark = if st.errorAt < cs.count { String(cs.slice(st.errorAt, st.errorAt + 1)) } else { "end of text" }
+  return el(.div, .(), [
+    el(.code, .(), [
+      text(before),
+      el(.span, .(background: Color.ink(of: .warn), weight: .bold), [text(mark)]),
+      text(after),
+    ]),
+    el(.p, .(color: Color.ink(of: .bad)), [text(st.errorMessage)]),
+  ])
+}
+
+/// Each rule of the grammar and how many times a parse called it.
+pub fn rules(st: State, p: Play, v: View) -> Box {
+  let rows = st.rules.map((r) => [label(r.rule, .()), label("{r.calls}", .())])
+  return table([("Rule", .fill(weight: 1.0)), ("Calls", .px(n: 64.0))], rows, "The grammar has no rules.")
+}

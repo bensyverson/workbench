@@ -5,6 +5,11 @@
 // Usage: node run-views.mjs <wb binary> <leg folder> <task>      (a .mjs: not part of the typecheck)
 // Prints `TALLY` lines (one per view and state: node count, tags, gestures), `FINDING` lines (each is a
 // failure) and `RESULT`. Exit 0 when there are no findings, 1 otherwise.
+//
+// A framed view says its frame on its signature line, `pub fn <view>(…) -> Node { // @ <F>`, and gets the
+// extent of `pub fn <F>Extent(st, p) -> Extent` (VIEWS.md, "What does not check yet"); any other view gets
+// `extent: none`. Beside the task's demands it checks, on the returned nodes, what the render check will:
+// the frame rules (W007) and which box takes which prop (G002, kit/panel's table).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -51,15 +56,22 @@ const finding = (/** @type {string} */ text) => findings.push(text);
 // A view or panel: `pub fn <name>(<st>, <p>, <v: View>) -> Node | Box`; an extent: `-> Extent` of two parameters.
 const views = [];
 const extents = [];
-for (const m of source.matchAll(/^pub fn (\w+)\(([^)]*)\)\s*->\s*(\w+)/gm)) {
+for (const m of source.matchAll(/^pub fn (\w+)\(([^)]*)\)\s*->\s*(\w+)([^\n]*)/gm)) {
   const params = m[2].split(",").map((s) => s.trim()).filter(Boolean);
   if ((m[3] === "Node" || m[3] === "Box") && params.length === 3 && /:\s*(view\.)?View$/.test(params[2])) {
-    views.push({ name: m[1], kind: m[3] });
+    const frame = /\/\/\s*@\s*(\w+)/.exec(m[4])?.[1] ?? null;
+    views.push({ name: m[1], kind: m[3], frame });
   } else if (m[3] === "Extent" && params.length === 2) {
     extents.push(m[1]);
   }
 }
 const controls = [...source.matchAll(/^pub let (\w+)\s*=\s*Control\(\)/gm)].map((m) => m[1]);
+const guesses = [...source.matchAll(/\/\/\s*GUESS:/g)].length;
+const strains = [...source.matchAll(/\/\/\s*STRAIN:/g)].length;
+for (const v of views) {
+  if (v.kind === "Box" && v.frame) finding(`${v.name}: a panel has no frame ([ui.panel]); drop its \`// @ ${v.frame}\``);
+  else if (v.frame && !extents.includes(`${v.frame}Extent`)) finding(`${v.name} draws in the frame ${v.frame}, but there is no \`pub fn ${v.frame}Extent(st: <State>, p: <Program>) -> Extent\` to give its extent ([ui.frame])`);
+}
 
 if (views.length === 0) {
   finding(`no view found in ${file}: a view is a top-level \`pub fn <name>(st: <State>, p: <Program>, v: View) -> Node\` (a panel returns Box)`);
@@ -74,14 +86,15 @@ const lines = [
   `use "${fixture.package}"`,
   ...(imports.length ? [`use "${file}" { ${imports.join(", ")} }`] : []),
 ];
-const extentArg = (/** @type {{p: string, st: string}} */ c) => (extents.length ? `${extents[0]}(${c.st}, ${c.p})` : "none");
+const extentArg = (/** @type {{frame: string | null}} */ v, /** @type {{p: string, st: string}} */ c) =>
+  (v.frame && extents.includes(`${v.frame}Extent`) ? `${v.frame}Extent(${c.st}, ${c.p})` : "none");
 const jobs = [];
 for (const [ci, c] of fixture.cases.entries()) {
   for (const v of views) {
     const fn = `run_${v.name}_${ci}`;
     lines.push(
       `pub fn ${fn}() -> ${v.kind} {`,
-      `  return ${v.name}(${c.st}, ${c.p}, View(time: 0.0, paused: false, live: true, extent: ${extentArg(c)}))`,
+      `  return ${v.name}(${c.st}, ${c.p}, View(time: 0.0, paused: false, live: true, extent: ${extentArg(v, c)}))`,
       "}",
     );
     jobs.push({ fn, view: v, case: c });
@@ -101,9 +114,45 @@ function runFn(fn) {
   return r;
 }
 
-/** What one returned tree holds: elements and boxes, tags, gestures, depth, painted elements. */
-function analyze(/** @type {any} */ root) {
-  const t = { nodes: 0, texts: 0, boxes: 0, tags: /** @type {Record<string, number>} */ ({}), gestures: /** @type {Record<string, number>} */ ({}), depth: 0, painted: 0, text: "", keys: /** @type {string[]} */ ([]), elements: 0 };
+// Which box takes which prop, beside `width`, `height`, `key` and `on` (kit/panel's props.js TAKES, in
+// the view package's names; a grid row takes no width or height). A prop left at its default is not given.
+const EVERY = ["width", "height", "key", "on"];
+const BOX_PROPS = ["gap", "pad", "justify", "align", "background", "line", "scroll"];
+const TAKES = /** @type {Record<string, string[]>} */ ({
+  row: [...EVERY, ...BOX_PROPS],
+  col: [...EVERY, ...BOX_PROPS],
+  grid: [...EVERY, "gap", "pad"],
+  gridRow: ["key", "on", "background", "line"],
+  tabs: EVERY,
+  label: [...EVERY, "color", "bold", "wrap", "maxLines", "textAlign"],
+  button: [...EVERY, "tone", "disabled"],
+  slider: [...EVERY, "disabled"],
+  meter: [...EVERY, "tone"],
+  space: EVERY,
+});
+// `header` is a retired prop that a leg's older copy of `view` still carries.
+const PROP_DEFAULTS = /** @type {Record<string, unknown>} */ ({ gap: 0, pad: 0, bold: false, wrap: false, disabled: false, scroll: false, header: false });
+const given = (/** @type {Record<string, any>} */ props) =>
+  Object.entries(props ?? {}).filter(([k, v]) => v != null && v !== (PROP_DEFAULTS[k] ?? null) && !(Array.isArray(v) && v.length === 0)).map(([k]) => k);
+const propFindings = (/** @type {string} */ kind, /** @type {Record<string, any>} */ props, /** @type {Set<string>} */ into) => {
+  const own = TAKES[kind].filter((p) => !EVERY.includes(p));
+  for (const k of given(props).filter((k) => !TAKES[kind].includes(k))) {
+    into.add(`G002 a ${kind} takes no \`${k}\` (it takes ${kind === "gridRow" ? TAKES.gridRow.join(", ") : `${EVERY.join(", ")}${own.length ? `, ${own.join(", ")}` : ""}`}; [panel.props])`);
+  }
+};
+
+/**
+ * What one returned tree holds: elements and boxes, tags, gestures, depth, painted elements, and what the
+ * render check will refuse (`rules`: the frame rules on a view, the props on a panel). `frame` is the view's
+ * frame, or null for a view with none.
+ */
+function analyze(/** @type {any} */ root, /** @type {string | null} */ frame) {
+  const t = { nodes: 0, texts: 0, boxes: 0, tags: /** @type {Record<string, number>} */ ({}), gestures: /** @type {Record<string, number>} */ ({}), depth: 0, painted: 0, text: "", keys: /** @type {string[]} */ ([]), elements: 0, rules: /** @type {Set<string>} */ (new Set()) };
+  if (frame && root && typeof root === "object" && "el" in root) {
+    const r = root.el;
+    if (r.tag !== "svg") t.rules.add(`W007 a framed view returns one .svg element ([land.root]); this one returns .${r.tag}`);
+    else if (r.attrs?.width != null || r.attrs?.height != null) t.rules.add("W007 a framed view's .svg has no size: the kit sizes it ([land.root])");
+  }
   const BOXES = ["row", "col", "grid", "tabs", "label", "button", "slider", "meter", "space"];
   const bump = (/** @type {Record<string, number>} */ o, k) => { o[k] = (o[k] ?? 0) + 1; };
   const gesture = (/** @type {any} */ g) => {
@@ -115,8 +164,8 @@ function analyze(/** @type {any} */ root) {
     else bump(t.gestures, kind);
   };
   const PAINT = ["fill", "stroke", "color", "background", "class", "style", "weight", "dash", "title", "opacity"];
-  (function walk(/** @type {any} */ x, /** @type {number} */ depth) {
-    if (Array.isArray(x)) { for (const y of x) walk(y, depth); return; }
+  (function walk(/** @type {any} */ x, /** @type {number} */ depth, lifted = false) {
+    if (Array.isArray(x)) { for (const y of x) walk(y, depth, lifted); return; }
     if (!x || typeof x !== "object") return;
     const keys = Object.keys(x);
     if (keys.length === 1 && keys[0] === "el") {
@@ -129,7 +178,21 @@ function analyze(/** @type {any} */ root) {
       if (a.over) bump(t.gestures, "over");
       if (a.key != null) t.keys.push(a.key);
       if (PAINT.some((k) => a[k] != null)) t.painted++;
-      for (const k of e.kids ?? []) walk(k, depth + 1);
+      const lifts = lifted || a.at != null;
+      if (frame) {
+        if (e.tag === "text" && !lifts) t.rules.add("W007 a .text with no `at` in a framed view would be sized in frame units: lift it with `at:` ([land.at])");
+      } else {
+        if (a.at != null || a.from != null) t.rules.add("W007 `at:` or `from:` in a view with no frame: mark the view's frame with `// @ <F>` ([land.at])");
+        if (a.on && typeof a.on === "object" && "grip" in a.on) t.rules.add("W007 a Grip in a view with no frame has no frame point: mark the view's frame with `// @ <F>` ([grip.handle])");
+      }
+      for (const k of e.kids ?? []) walk(k, depth + 1, lifts);
+      return;
+    }
+    if (keys.length === 2 && "cells" in x && "props" in x) {
+      // A grid's body row (`gridRow`): its props are the whole row's.
+      if (x.props?.on) gesture(x.props.on);
+      propFindings("gridRow", x.props, t.rules);
+      walk(x.cells, depth + 1);
       return;
     }
     if (keys.length === 1 && keys[0] === "text") {
@@ -143,6 +206,7 @@ function analyze(/** @type {any} */ root) {
       t.nodes++; t.boxes++; t.depth = Math.max(t.depth, depth);
       bump(t.tags, keys[0]);
       if (b.props?.on) gesture(b.props.on);
+      propFindings(keys[0], b.props, t.rules);
       if (typeof b.value === "string") t.text += b.value;
       for (const [k, v] of Object.entries(b)) if (k !== "props" && k !== "value") walk(v, depth + 1);
       return;
@@ -153,6 +217,7 @@ function analyze(/** @type {any} */ root) {
 }
 
 const results = new Map(); // `${view}/${case}` -> {analysis, json}
+const ruled = new Map(); // `${view}: ${rule}` -> the states it was found on: one finding each
 for (const job of jobs) {
   const r = runFn(job.fn);
   const where = `${job.view ? job.view.name : job.extent} on ${job.case.name}`;
@@ -167,16 +232,22 @@ for (const job of jobs) {
     console.log(`EXTENT ${where}: ${r.stdout.trim()}`);
     continue;
   }
-  const a = analyze(json);
+  const a = analyze(json, job.view.frame);
   results.set(`${job.view.name}/${job.case.name}`, { a, json: r.stdout });
   const tags = Object.entries(a.tags).sort().map(([k, n]) => `${k}:${n}`).join(" ");
   const gs = Object.entries(a.gestures).sort().map(([k, n]) => `${k}:${n}`).join(" ") || "none";
   console.log(`TALLY ${job.view.kind.toLowerCase()} ${where}: nodes=${a.nodes} depth=${a.depth} painted=${a.painted} tags[${tags}] gestures[${gs}]`);
-  if (a.nodes <= 1 && a.texts + a.boxes + a.elements <= 1) finding(`${where}: returned next to nothing (${a.nodes} node)`);
+  const nGestures = Object.values(a.gestures).reduce((n, k) => n + k, 0);
+  if (a.elements + a.boxes <= 1 && a.text.trim() === "" && nGestures === 0) finding(`${where}: returned an empty view (at most one element or box, with no text and no gesture in it): show what there is, or say in words that there is nothing`);
+  for (const r of a.rules) {
+    const key = `${job.view.name}: ${r}`;
+    ruled.set(key, [...(ruled.get(key) ?? []), job.case.name]);
+  }
   const dup = a.keys.filter((k, i) => a.keys.indexOf(k) !== i);
   if (dup.length) finding(`${where}: two nodes with one key (${[...new Set(dup)].slice(0, 3).join(", ")}): keys must differ among siblings`);
 }
 rmSync(join(leg, driver), { force: true });
+for (const [key, states] of ruled) finding(`${key}, on ${states.join(", ")} (the render check's code: it is not built yet, so this script checks it)`);
 
 // What the task asks, held to the numbers. Each reads the tallies by case.
 const names = views.map((v) => v.name);
@@ -196,7 +267,7 @@ if (results.size > 0) {
     if (!changed("doublet", "doublet-row2")) finding("choosing a row changes nothing shown: the chosen row must be marked");
     if (controls.length === 0) finding("no Control declared (`pub let <input> = Control().<kind>(…)`): a click sends to one");
   } else {
-    if (count("sum", "play:") === 0) finding("no native text control bound to the source (`on: play(<input>)` on a textarea or text input)");
+    if (count("sum", "play:") === 0) finding("no native text control bound to the source (`on: play(<input>, <value>)` on a textarea or text input)");
     const nSum = count("sum", "send"), nNest = count("nested", "send");
     if (nSum === 0) finding("no click on the tree's nodes (`on: send(<input>, …)`)");
     else if (nNest <= nSum) finding(`the tree does not follow the source: ${nSum} clicks on the sum, ${nNest} on the nested one (every node is a click, to any depth)`);
@@ -210,6 +281,7 @@ if (results.size > 0) {
   }
 }
 
-console.log(`RESULT views=${views.length} panels=${views.filter((v) => v.kind === "Box").length} extents=${extents.length} controls=${controls.length} findings=${findings.length}`);
+console.log(`RESULT views=${views.length} panels=${views.filter((v) => v.kind === "Box").length} framed=${views.filter((v) => v.frame).length} extents=${extents.length} controls=${controls.length} guess=${guesses} strain=${strains} findings=${findings.length}`);
+if (guesses + strains === 0) console.log("NOTE no `// GUESS:` or `// STRAIN:` line in the file: rules.md asks for one on each line you guessed or found awkward");
 for (const f of findings) console.log(`FINDING ${f}`);
 process.exit(findings.length ? 1 : 0);

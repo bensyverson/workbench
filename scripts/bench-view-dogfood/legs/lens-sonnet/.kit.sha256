@@ -1,0 +1,5 @@
+edbf47d140a9cbc59dc4ee2a70830c0461c1eb66e22c4c78aa71f14931a00e90  ./kit-check.bench
+471a9434815b78794551db925413f6e6e971438a6a8581b0443ee7f2573ba84b  ./packages/lensbench/lensbench.bench
+3c662418732cd191fc52f91b1a394fb7637851dd6960f3a1dce7433a2d859491  ./packages/lensbench/wb-package.json
+44dd9a0fd45b387c6659e6bd8c4388d6d9c0ff9e34a1bc35dfe7aa778a3c37b4  ./packages/view/view.bench
+1d469cc9b5529e085a6085c0e856bed4a51259d42e201e95d7123e9f838cf5a0  ./packages/view/wb-package.json

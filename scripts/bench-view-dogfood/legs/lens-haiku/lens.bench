@@ -1,0 +1,72 @@
+bench 1
+
+use "view" { Node, View, Color, Box, Rect, Size, Control, col, el, text, send, grip, label, button, field, heading, table }
+use "lensbench" { State, Lens, Choose }
+
+// The chosen row's gesture target: a person clicks a row of the table to choose it.
+pub let choose = Control().record().label("Chosen row")
+
+fn inkFor(chosen: bool) -> Color {
+  if chosen { return .ink(of: .accent) }
+  return .ink(of: .ink)
+}
+
+fn fieldInk(f: int) -> Color {
+  return match f {
+    0 => .ink(of: .accent)
+    1 => .ink(of: .good)
+    _ => .ink(of: .warn)
+  }
+}
+
+/// The cross-section in millimeters: each surface a line at its vertex, its semi-diameter above and
+/// below the axis; the chosen one in accent. Handles change each radius, semi-diameter and gap.
+pub fn crossSection(st: State, p: Lens, v: View) -> Node {
+  var kids: [Node] = []
+  let last = st.vertex.get(p.surface.count - 1) ?? 0.0
+  kids.push(el(.line, .(x1: 0.0, y1: 0.0, x2: last + 2.0, y2: 0.0, stroke: .ink(of: .dim), strokeWidth: 0.2), []))
+  for (i, s) in p.surface.indexed() {
+    let x = st.vertex.get(i) ?? 0.0
+    kids.push(el(.line, .(x1: x, y1: -s.semi, x2: x, y2: s.semi, stroke: inkFor(i == st.chosen), strokeWidth: 0.4), []))
+    kids.push(el(.text, .(x: x, y: -s.semi - 2.0, anchor: .middle, fontSize: 9.0), [text("{i + 1}")]))
+    kids.push(el(.circle, .(cx: x, cy: 0.0, r: 1.2, fill: .ink(of: .accent), on: grip(.length(to: p.surface[i].radius, axis: vec2(1.0, 0.0)))), []))
+    kids.push(el(.circle, .(cx: x, cy: s.semi, r: 1.2, fill: .ink(of: .accent), on: grip(.length(to: p.surface[i].semi, axis: vec2(0.0, 1.0)))), []))
+    if i + 1 < p.surface.count {
+      let mid = x + s.t / 2.0
+      kids.push(el(.rect, .(x: mid - 0.8, y: -1.5, width: 1.6, height: 3.0, fill: .ink(of: .accent), on: grip(.length(to: p.surface[i].t, axis: vec2(1.0, 0.0)))), []))
+    }
+  }
+  return el(.svg, .(viewBox: Rect(x: -4.0, y: -20.0, width: last + 8.0, height: 40.0)), kids)
+}
+
+/// The spot diagram on the image plane, in millimeters: one dot per landing point, a color per field point.
+pub fn spotDiagram(st: State, p: Lens, v: View) -> Node {
+  var kids: [Node] = []
+  for h in st.spots {
+    kids.push(el(.circle, .(cx: h.at.x, cy: h.at.y, r: 0.05, fill: fieldInk(h.field)), []))
+  }
+  return el(.svg, .(viewBox: Rect(x: -1.0, y: -1.0, width: 6.0, height: 2.0)), kids)
+}
+
+/// The prescription table: focal length and back focus above, one row per surface; a click on a row chooses it.
+pub fn prescription(st: State, p: Lens, v: View) -> Box {
+  var rows: [[Box]] = []
+  for (i, s) in p.surface.indexed() {
+    let picked = i == st.chosen
+    rows.push([
+      button("{i + 1}", .(on: send(choose, Choose(row: i.clamped())), bold: picked)),
+      label("{s.radius:.1}", .(bold: picked)),
+      label("{s.t:.1}", .()),
+      label("{s.semi:.1}", .()),
+      label("{s.index:.3}", .()),
+      label(if picked { "chosen" } else { "" }, .(color: .accent)),
+    ])
+  }
+  let columns: [(String, Size)] = [("#", .px(n: 28.0)), ("Radius", .fill(weight: 1.0)), ("Thickness", .fill(weight: 1.0)), ("Semi", .fill(weight: 1.0)), ("Index", .fill(weight: 1.0)), ("", .fit)]
+  return col(.(gap: 6.0), [
+    heading("Prescription", ""),
+    field("Focal length", label("{st.efl:.1} mm", .())),
+    field("Back focus", label("{st.bfl:.1} mm", .())),
+    table(columns, rows, "no surfaces"),
+  ])
+}

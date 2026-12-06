@@ -1,0 +1,210 @@
+bench 1
+
+// The `langplay` package of the stage 3 view dogfood: a small-language playground, as the gallery's PEG
+// playground has it (examples/gallery/playground). Its Program and state have the gallery's shape; its
+// hooks are a stand-in parser of numbers, `+ - *` and parentheses, not a PEG engine. A view is written
+// over `State` and `Play`; the rest is the fixture's.
+
+/// Characters of the source: `s` and `e` of a tree node are places in it, counted from 0.
+frame text: 1
+
+/// The source the person edits: the whole text, replaced at each change.
+export record Edit { value: String }
+
+/// A tree node chosen: its number in the tree, counted from 0 in pre-order, root first.
+export record Select { id: int in 0...999 }
+
+/// One node of the syntax tree: the rule that matched, the characters `s` up to but not including `e`
+/// of the source, and the nodes inside it. `id` is its pre-order number.
+export record Tree {
+  id: int,
+  rule: String,
+  s: int,
+  e: int,
+  kids: [Tree],
+}
+
+/// One rule of the grammar and how often a parse called it.
+export record RuleStat {
+  rule: String,
+  calls: int,
+}
+
+export builder Play {
+  grammar: String,
+  source: String,
+}
+
+/// What a run holds. `out` fields are the value outputs.
+export record State {
+  /// The source as the person last left it.
+  source: String,
+  /// Whether the whole source matched.
+  out parsed: bool,
+  /// The character the parse failed at, or -1 when it matched.
+  errorAt: int,
+  /// What went wrong, in words; empty when it matched.
+  errorMessage: String,
+  /// The syntax tree, as far as it was understood (the root, or none for an empty source).
+  tree: Tree?,
+  /// The rules and their calls.
+  rules: [RuleStat],
+  /// The tree node the person chose, or -1.
+  selected: int,
+}
+
+record Parsed {
+  tree: Tree,
+  next: int,
+  err: int,
+}
+
+fn leaf(rule: String, s: int, e: int) -> Tree {
+  return Tree(id: 0, rule: rule, s: s, e: e, kids: [])
+}
+
+fn parseSeq(cs: [int], start: int, depth: int) -> Parsed {
+  var i = start
+  var kids: [Tree] = []
+  var err = -1
+  var done = false
+  while i < cs.count && err < 0 && !done {
+    let c = cs.get(i) ?? 0
+    if c == 32 {
+      i += 1
+    } else if c >= 48 && c <= 57 {
+      var j = i
+      while j < cs.count && (cs.get(j) ?? 0) >= 48 && (cs.get(j) ?? 0) <= 57 {
+        j += 1
+      }
+      kids.push(leaf("Number", i, j))
+      i = j
+    } else if c == 43 || c == 45 || c == 42 {
+      kids.push(leaf("Op", i, i + 1))
+      i += 1
+    } else if c == 40 {
+      let inner = parseSeq(cs, i + 1, depth + 1)
+      if inner.err >= 0 {
+        err = inner.err
+      } else if (cs.get(inner.next) ?? 0) != 41 {
+        err = inner.next
+      } else {
+        kids.push(Tree(id: 0, rule: "Group", s: i, e: inner.next + 1, kids: [inner.tree]))
+        i = inner.next + 1
+      }
+    } else if c == 41 && depth > 0 {
+      done = true
+    } else {
+      err = i
+    }
+  }
+  return Parsed(tree: Tree(id: 0, rule: "Seq", s: start, e: i, kids: kids), next: i, err: err)
+}
+
+fn numbered(t: Tree, next: inout int) -> Tree {
+  let mine = next
+  next += 1
+  var kids: [Tree] = []
+  for k in t.kids {
+    kids.push(numbered(k, &next))
+  }
+  return Tree(id: mine, rule: t.rule, s: t.s, e: t.e, kids: kids)
+}
+
+fn tally(t: Tree, rule: String) -> int {
+  var n = if t.rule == rule { 1 } else { 0 }
+  for k in t.kids {
+    n += tally(k, rule)
+  }
+  return n
+}
+
+/// The state a Program starts in, or a source is typed into: parsed again, nothing chosen.
+export fn parsedFrom(source: String, selected: int) -> State {
+  var cs: [int] = []
+  for c in source.chars {
+    cs.push(c.code)
+  }
+  let r = parseSeq(cs, 0, 0)
+  var next = 0
+  let tree = numbered(r.tree, &next)
+  var err = r.err
+  var message = ""
+  if err < 0 && r.next < cs.count {
+    err = r.next
+  }
+  if err >= 0 {
+    message = "unexpected character at {err}"
+  }
+  var rules: [RuleStat] = []
+  for name in ["Seq", "Group", "Number", "Op"] {
+    rules.push(RuleStat(rule: name, calls: tally(tree, name)))
+  }
+  return State(
+    source: source,
+    parsed: err < 0,
+    errorAt: err,
+    errorMessage: message,
+    tree: if source == "" { none } else { tree },
+    rules: rules,
+    selected: selected,
+  )
+}
+
+export fn initial(p: Play) -> State {
+  return parsedFrom(p.source, -1)
+}
+
+/// The state after the person typed a source.
+export fn typed(p: Play, source: String) -> State {
+  return parsedFrom(source, -1)
+}
+
+/// The state after the person chose a tree node.
+export fn chosenNode(p: Play, id: int) -> State {
+  return parsedFrom(p.source, id)
+}
+
+/// A sum with a group.
+export let sum = Play()
+  .grammar("Seq <- (Number / Op / Group)*")
+  .source("1 + 2 * (3 + 4)")
+
+/// Groups inside groups.
+export let nested = Play()
+  .grammar("Seq <- (Number / Op / Group)*")
+  .source("((((1 + 2)) * 3)) - 4")
+
+/// A source that fails to parse.
+export let broken = Play()
+  .grammar("Seq <- (Number / Op / Group)*")
+  .source("12 + x7")
+
+/// Nothing to parse.
+export let blank = Play()
+  .grammar("Seq <- (Number / Op / Group)*")
+  .source("")
+
+pub language Play {
+  fn clock(p: Play) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Play) -> State {
+    return initial(p)
+  }
+
+  /// The source the person typed (the latest wins), and the tree node they chose (the latest wins).
+  fn step(st: inout State, p: Play, edit: [Edit last 1], select: [Select last 1]) {
+    for e in edit {
+      st = parsedFrom(e.value, st.selected)
+    }
+    for s in select {
+      st.selected = s.id
+    }
+  }
+
+  fn text(st: State, p: Play) -> String {
+    return "{p.name}: {st.rules.count} rules, " + (if st.parsed { "parsed" } else { st.errorMessage })
+  }
+}

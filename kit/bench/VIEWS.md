@@ -1,8 +1,8 @@
 # Bench views: what a package shows, and what a person does to it
 
-**This is the spec for stage 3's surface**: how a package draws its Programs' runs in Bench, how a person plays them (Controls, Grips, clicks, bound inputs, drags), and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md), [MODULES.md](MODULES.md) and [WORKBENCH.md](WORKBENCH.md), whose rules all still hold. bench-check, bench-eval and `crates/wb-ui` are to be built to it (leaves `paths`, `decls`, `nodes`, `grips`, `controls`, `panel-page`, `drag`, `check`), and their tests and diagnostics will cite its rules by id. It was written from [the wb-ui plan](../../project/2026-12-06-wb-ui-plan.md) and Ben's two rulings in it (forks A1 and B1); the plan's "Decided in the spec" block says where this file departs from its recommendations, and why. **Nothing here is built yet** except the vocabulary itself: [`packages/view/`](packages/view/) checks today, with the stand-ins listed in [What does not check yet](#what-does-not-check-yet).
+**This is the spec for stage 3's surface**: how a package draws its Programs' runs in Bench, how a person plays them (Controls, Grips, clicks, bound inputs, drags), and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md), [MODULES.md](MODULES.md) and [WORKBENCH.md](WORKBENCH.md), whose rules all still hold. bench-check, bench-eval and `crates/wb-ui` are to be built to it, citing its rules by id; [the wb-ui plan](../../project/2026-12-06-wb-ui-plan.md) says why each choice was made. **Nothing here is built yet** except the vocabulary itself: [`packages/view/`](packages/view/) checks today, with the stand-ins listed in [What does not check yet](#what-does-not-check-yet).
 
-**Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, and **unique across LANGUAGE.md, MODULES.md, WORKBENCH.md and this file**. Syntax shown as `<name>` is a placeholder (`[guarantee.placeholders]`): take names and numbers from your package and your task, never from a snippet.
+**Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, and **unique across LANGUAGE.md, MODULES.md, WORKBENCH.md, [VIEW-CODES.md](VIEW-CODES.md) and this file**. Syntax shown as `<name>` is a placeholder (`[guarantee.placeholders]`): take names and numbers from your package and your task, never from a snippet. **Read to the end**: the last section is "Not in this spec", and the stand-ins you write today are in "What does not check yet", just before it; a reader that returns part of a file must be called again from where it stopped.
 
 **[ui.serves]** A view's rules are checked against workbenches that are not the founding three: **Lens Bench** (a cross-section drawn in a frame of millimeters, with a handle on each surface's radius and semi-diameter and on each gap's thickness that a person drags to edit the Program's text; a prescription table whose row a person clicks to choose), **the PEG playground** (a parse tree drawn as nested lists of any depth, each node a click that marks its span in the source; a source box bound to a text Control; marks on the source where an error is) and **the FM synth** (number knobs over operators' ratios, played on screen, by MIDI CC and by keys). The kit hardcodes no workbench's vocabulary: every view, Control, field and target is the package's own, and no string names one. Each names a package's own `<view>`, `<input>` and `p.<field>`, never the kit's.
 
@@ -32,7 +32,7 @@ pub ui <B> {
 - **[ui.label]** **A view's, panel's or Control's label is the first line of its `///` doc comment**; the rest is its note, shown to people (`[port.doc]`'s rule). With no doc comment, the name is the label. `/// <label>` then `/// <note>` on the lines above `fn <view>(…)`.
 - **[ui.frame]** **`frame <F>(st: <State>, p: <B>) -> Extent { … }` gives a frame's extent now**: its least and greatest point, in `<F>`'s units (`[land.extent]`, MODULES.md `[frame.extent]`). Every frame a view draws in needs one; a frame entry no view uses is a warning. `<F>` is a frame the package declares, never a unit (a unit has no origin).
 - **[ui.functions]** **The block's functions are run-time code** (`[time.run]`): they may call any function in scope, and `reads` and `site` are refused in them (`[decide.build-only-code]`). They are pure: a view has no clock or random number unless the state holds one, so the same arguments give the same nodes. `fn <view>(st: <State>, p: <B>, v: View) -> Node { return <helper>(st, p) }`.
-- **[ui.names]** **A Control's name is a name of the package, of the kit type `Control< <R> >`**, written bare where a `Control` goes (`send(<input>, …)`, `play(<input>)`), as a top-level `let`'s is. A name the block does not declare is refused with the nearest (kit/view's W005). Views and panels are named only by the workbench file (`<part>.view.<view>`); no gesture names one. **Grips are not declared**: each is the gesture on its handle (`[grip.handle]`).
+- **[ui.names]** **A Control's name is a name of the package, of the kit type `Control< <R> >`**, written bare where a `Control` goes (`send(<input>, …)`, `play(<input>, …)`), as a top-level `let`'s is. A name the block does not declare is refused with the nearest (kit/view's W005). Views and panels are named only by the workbench file (`<part>.view.<view>`); no gesture names one. **Grips are not declared**: each is the gesture on its handle (`[grip.handle]`).
 - **[ui.preview]** **`preview <sample>(<width>, <height>) -> (<State>, <B>) { … }` is a sample a panel or view is laid out on** with no run: `wb preview` and the render check use it (the Program a chain written in the body, `<B>().<step>(…)`, which may declare no names, `[settle.name-where]`). Its sends are checked by name and type only.
 
 ## What a view receives
@@ -41,7 +41,7 @@ pub ui <B> {
 
   ```
   record View { time: f64, paused: bool, live: bool, extent: Extent? }
-  record Extent { min: vec2, max: vec2 }
+  record Extent { min: vec2, max: vec2, y: YAxis = .down }    // enum YAxis { down, up }, [land.y]
   ```
 
   `time` is the run's time in seconds, for display only; `live` is false while a person has scrubbed back; `extent` is the view's frame's extent (`[ui.frame]`), `none` for a view with no frame. There are no reads (JS `reads` retire: compute in a function of your own) and no Grip list (Grips are gestures, `[grip.handle]`).
@@ -62,10 +62,13 @@ text(<string>)
 - **[node.key]** **`key: <string>` gives an element its identity among its siblings**: the diff matches keyed children by key and the rest by place, so an item removed from the middle of a list takes its own element, focus and scroll with it. Give each item of a list that changes a key; two siblings with one key are a finding (the render check, G008's meaning).
 - **[node.reserved]** **`image` and `surface` are reserved node cases**: an image of pixels drawn by the browser (a buffer the core fills), and a GPU surface (leaf `4Czla0`). Neither is in the `Node` union yet ([the backlog](../../project/backlog.md), 2026-12-06 "The image node"). Until then `el(.<tag>, …)` and `text(<string>)` are the only nodes.
 
-| `Tag` member | Element | | `Tag` member | Element |
-|---|---|---|---|---|
-| `svg`, `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `tspan`, `foreignObject` | SVG's of that name | | `div`, `span`, `p`, `b`, `i`, `em`, `strong`, `code`, `pre`, `small`, `sub`, `sup`, `br`, `hr`, `h1` to `h4`, `section`, `details`, `summary` | HTML's of that name |
-| `ul`, `ol`, `li`, `table`, `thead`, `tbody`, `tr`, `th`, `td` | HTML lists and tables | | `label`, `input`, `select`, `textarea`, `button` | HTML's native controls (`[attr.input]`) |
+| Kind | `Tag` members, each the element of that name |
+|---|---|
+| SVG | `svg`, `g`, `rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`, `path`, `text`, `tspan`, `foreignObject` |
+| HTML blocks | `div`, `p`, `pre` (monospace, white space kept), `section`, `details`, `summary`, `h1`, `h2`, `h3`, `h4`, `hr` |
+| HTML text | `span`, `b`, `i`, `em`, `strong`, `code`, `small`, `sub`, `sup`, `br` |
+| HTML lists and tables | `ul`, `ol`, `li`, `table`, `thead`, `tbody`, `tr`, `th`, `td` |
+| HTML native controls (`[attr.input]`) | `label`, `input`, `select`, `textarea`, `button` |
 
 ## Attributes
 
@@ -89,7 +92,6 @@ text(<string>)
   | `anchor`, `baseline` | `Anchor`, `Baseline` | `text-anchor`, `dominant-baseline` | `text`, `tspan` | |
   | `weight`, `face` | `Weight`, `Face` | CSS `font-weight`, `font-family` (the kit's three stacks) | any | |
   | `transform` | `[Transform]` | `transform` | SVG elements | the element's own units |
-  | `viewBox` | `Rect` | `viewBox` | `svg` in a view with no frame | |
   | `style`, `class`, `title` | `String` | same (`title` is a tooltip) | any | |
   | `kind` | `InputKind` | `type` | `input` | |
   | `min`, `max`, `step` | `f64` | same | `input` | the target's (`[gesture.range]`) |
@@ -101,7 +103,7 @@ text(<string>)
   | `drag`, `over` | `Drag`, `Over` | none: the kit's (`[drag.record]`, `[drag.over]`) | any but a native control | |
   | `key` | `String` | none: the kit's (`[node.key]`) | any | |
 - **[attr.misplaced]** **An attribute on a tag the table does not give it is a finding of the render check** (W007), found on the rendered nodes, since the tag and the record are separate values. Write each attribute only on the tags its row names. `el(.<tag>, .(<attr its row does not name>: <value>), [])` is W007.
-- **[attr.color]** **A color is a `Color`**: `.rgb(r: <r>, g: <g>, b: <b>)` with each channel from 0 to 1 (`a:` 1 when left out), `hex(0x<rrggbb>)`, `.ink(of: .<ink>)` for one of the kit's inks (`paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`: on a view's paper, the light theme's), `.noPaint` (SVG's `none`: nothing painted, and the shape takes no pointer) or `.current` (the text color). A shape that must take the pointer and show nothing is filled `.rgb(r: 0, g: 0, b: 0, a: 0)`.
+- **[attr.color]** **A color is a `Color`**: `.rgb(r: <r>, g: <g>, b: <b>)` with each channel from 0 to 1 (`a:` 1 when left out), `hex(0x<rrggbb>)`, `.ink(of: .<ink>)` for one of the kit's inks (`paper`, `ink`, `dim`, `hair`, `shade`, `accent`, `good`, `warn`, `bad`: on a view's paper, the light theme's), `.noPaint` (SVG's `none`: nothing painted, and the shape takes no pointer) or `.current` (the text color). A shape that must take the pointer and show nothing is filled `.rgb(r: 0, g: 0, b: 0, a: 0)`. On an HTML element, paint nothing by leaving the attribute out, `background: if <chosen> { <color> } else { none }` (the field is `Color?`); `.noPaint` there is CSS `transparent`.
 - **[attr.input]** **A native control is `.input` with a `kind:`, or `.select`, `.textarea` or `.button`**: `el(.input, .(kind: .range, on: bind(<target>)), [])`. The kinds are `text`, `number`, `range`, `checkbox`, `radio` and `color`; one no person changes (`hidden`, `file`, `submit`) cannot be written. A `.select` bound to a target of an enum type, or played by a `choice` Control, gets its options from the type, one per member, its text the member's name (`[gesture.options]`).
 
 ## The paper
@@ -124,7 +126,8 @@ pub ui <B> {
 ```
 
 - **[land.units]** **In a framed view, geometry is in frame units and everything else in pixels.** An element with no `at` is geometry: its coordinates (the table's "geometry" rows) are `<F>`'s units, stretched to the view's box, and its strokes stay `strokeWidth` pixels. Text sizes, `dx`, `dy` and dashes are pixels at any size. In a view with no frame, every number is CSS pixels.
-- **[land.root]** **A framed view returns one `.svg` element with no `viewBox` and no size**: the kit sizes it, and places `extent.min` at the top left and `extent.max` at the bottom right. Another root, a `viewBox` in it, or a size on it is W007. `el(.svg, .(), [<geometry>, <lifted element>, …])`.
+- **[land.root]** **A framed view returns one `.svg` element with no size**: the kit sizes it to the view's box and fits the extent in it (`[land.y]` says which corner is which). Another root, or a size on it, is W007. There is no `viewBox`: a drawing in a package's own units is a framed view. `el(.svg, .(), [<geometry>, <lifted element>, …])`.
+- **[land.y]** **y runs down the screen unless the extent says `y: .up`.** By default `extent.min` is the top left and `extent.max` the bottom right, as in SVG. A frame whose doc comment says its y runs up (a cross-section's height above an axis, a plot) returns `Extent(min: <least>, max: <greatest>, y: .up)` from its `frame` entry: `min` is then the bottom left, the geometry is flipped and every `at` element stays upright, as `[land.mirror]` does, and a Grip's travel and `axis` are in the frame's own directions either way. `dx` and `dy` are pixels, `dy` toward the bottom of the screen.
 - **[land.at]** **`at: vec2(<x>, <y>)` lifts an element out of the geometry** and draws it with its origin at that frame point, in pixels: write it around `0, 0` (`r`, `x`, `y`, `dx`, `dy` are pixels there). Labels and handles go here. A `.text` with no `at` in a framed view is W007 (it would be sized in frame units). A lifted element keeps the gestures of the elements around it (a label inside a handle drags with the handle) and nothing else of theirs (a `class`, a `transform`, an `opacity`). `at` in a view with no frame is W007.
 - **[land.extent]** **The extent comes from the frame's `frame <F>` entry** (`[ui.frame]`), computed from the state and the Program each time the view renders, and handed to the view as `v.extent`. While a pointer is held on the view, the kit keeps the extent and the place it had at the press, so a drag that changes the extent does not move the view under the hand; the view is fitted again at the release (kit/page/host's hold).
 - **[land.mirror]** **A stack whose edge mirrors the view mirrors the geometry, and flips every `at` element back**, so text reads left to right (leaf `4jWnye` places stacks). There, `el(.text, .(at: vec2(<x>, <y>)), [text(<string>)])` stays upright.
@@ -156,21 +159,21 @@ p.<field>.value                    // a param the Program holds: Path<f64> or Pa
   | `send(<input>, <record>)` | any element but a native control | clicks it | the record, to the Control `<input>` |
   | `set(<target>, <value>)` | any element but a text, number or range input (on a radio or checkbox, its `change`) | clicks it | the value, to the target |
   | `bind(<target>)` | a native control | moves or types into it | each value it is left at, to the target |
-  | `play(<input>)` | a native control | moves or types into it | a record holding each value, to the Control `<input>` |
+  | `play(<input>, <value>)` | a native control | moves or types into it | a record holding each value, to the Control `<input>` |
 
-- **[gesture.send]** **`send(<input>, <record>)` sends a Control its record on a click**: `<record>` is of `<input>`'s record type (`Control< <R> >`), checked where it is written, so a ranged field's literal out of range is refused there and a computed one needs `.clamped()` (`[range.into]`). A click sends what the element said at the press, once, and nothing if the press began elsewhere (kit/view's `press.js`); a sender inside a label acts alone.
+- **[gesture.send]** **`send(<input>, <record>)` sends a Control its record on a click**: `<record>` is of `<input>`'s record type (`Control< <R> >`), checked where it is written, so a ranged field's literal out of range is refused there and a computed one needs `.clamped()` or a conversion (`[range.into]`), **even when you know it is in range** (a tree node's number, a loop's index): the checker does not follow a value's range through a loop or a field. Write `.clamped()` where the nearest in-range value is right, and the conversion where a value out of range is a bug (it traps, W001, and the view is shown by its text). A click sends what the element said at the press, once, and nothing if the press began elsewhere (kit/view's `press.js`). **Senders nest**: a click goes to the sender nearest it (a node's own `send` inside its parent's), and the ones around it send nothing; a sender inside a `label` acts alone.
 - **[gesture.set]** **`set(<target>, <value>)` writes a value to a target on a click**, as one edit: `<value>` is the target's type `<T>`, ranges included.
 - **[gesture.bind]** **`bind(<target>)` binds a native control to a target**: the control shows the target's value now (the kit sets it as a property; the author writes no `value`), previews each value as it moves and writes the last one back on `change`. The control's kind must hold the target's type: a `range` or `number` input a number, a `checkbox` a `bool`, a `.select` an enum or an `int in` range, a `text` input or `.textarea` a `String`, a `color` input a `vec3`.
-- **[gesture.play]** **`play(<input>)` binds a native control to a one-value Control** (`number`, `toggle`, `choice`, `text`, `color`): it shows the Control's last record's `value`, and each value it is left at is sent as a record, a preview while it moves and a commit at `change`.
+- **[gesture.play]** **`play(<input>, <value>)` binds a native control to a one-value Control** (`number`, `toggle`, `choice`, `text`, `color`): it shows `<value>`, which the view reads from the state, and each value a person leaves it at is sent as a record, a preview while it moves and a commit at `change`. `<value>` is of the type of the record's `value` field: what `step` kept of the Control's last record, or what the run began with before any (a source the Program holds, `[render.decides-nothing]`). The control a person is in keeps what they typed until they leave it. A `.textarea`'s children are not its value: give it none. `el(.textarea, .(on: play(<input>, st.<field>)), [])`.
 - **[gesture.range]** **A bound control takes its range from its target** (or its Control's record): a `range` or `number` input bound to a `f64 in <lo>...<hi>` gets `min` and `max` from the type and `step` 1 for an `int` target, the Control's `step` for a Control, else any number; nothing is copied by hand. A literal `min:`, `max:` or `step:` on it narrows the range and must sit inside the target's (W009 when the render check sees one outside). A number target with no range takes `min:` and `max:` from the element, required (W009 without them). A text target takes `maxLength:` or the text Control's `max`.
 - **[gesture.options]** **A choice's options come from its type**: a `.select` bound to an enum target or played by a `choice` Control lists the enum's members, and one bound to an `int in <lo>...<hi>` lists the numbers. Radios are one `el(.input, .(kind: .radio, checked: <bool>, on: set(<target>, .<member>)), [])` per option, `checked:` from the target's value now.
-- **[gesture.delivered]** **Every record sent is delivered, equal to the last or not**, and a preview reaches the Control's Event input as a commit does; only a Control's `to` write-back waits for the commit (kit/API.md, "Controls"). Two clicks on `send(<input>, <record>)` with one record send it twice.
+- **[gesture.delivered]** **Every record sent is delivered, equal to the last or not**, and a preview reaches the Control's Event input as a commit does; only a Control's `to` write-back waits for the commit. Two clicks on `send(<input>, <record>)` with one record send it twice.
 - **[gesture.release]** **A release outside the view cancels** a Grip's drag, a record drag and a bound range input's move (kit/view's `release.js`): the input's value from before the press is sent again as a preview, and nothing is written. A release within 3 px of the press is never outside. So `.(kind: .range, on: bind(<target>))` let go outside sends its first value as a preview.
 
 ## Grips
 
 - **[grip.handle]** **A Grip is the gesture on its handle**: `on: grip(<move>)` on any element of a framed view, usually lifted with `at:` to its point. There is no Grip declaration: the handle says the kind, the target and the kind's geometry, and one handle per item is one element per item in the view's loop (`[path.each]`). A Grip in a view with no frame is W007 (its pointer has no frame point).
-- **[grip.kinds]** **Four kinds**, each worked from the target's value at the press, `v0`, and the pointer's travel `p0` to `p` in frame units (kit/API.md, "Targets and Grips"):
+- **[grip.kinds]** **Four kinds**, each worked from the target's value at the press, `v0`, and the pointer's travel `p0` to `p` in frame units:
 
   | `Move` | Its target | The value a drag gives |
   |---|---|---|
@@ -179,6 +182,7 @@ p.<field>.value                    // a param the Program holds: Path<f64> or Pa
   | `.rotate(to: <target>, center: vec2(<cx>, <cy>), unit: .<angle>)` | an `f64` target | `v0 +` the signed angle at `center` from `p0` to `p`, in `.deg` (the default) or `.rad`; positive turns +x toward +y (`atan2` from bench-math) |
   | `.scale(to: <target>, center: vec2(<cx>, <cy>))` | an `f64` target | `v0 *` the distance from `center` to `p` over the distance to `p0`; `v0` when `p0` is at `center` |
 
+  **Each kind is linear in the pointer's travel, wherever the handle is drawn**: the handle's place is the view's choice, and the value comes from the travel alone. So place a handle where its travel maps to its value one to one. A radius is the hard case: the exact place is the surface's center of curvature (the vertex plus the radius along the axis, `.length` with the axis's direction), which is off the drawing for a long radius; a handle on the surface with `axis` along the optical axis is a linear stand-in whose feel is not the curve's. No kind follows a curve today ([the findings](../../project/2026-12-06-stage3-view-dogfood-findings.md), "A radius handle").
 - **[grip.clamp]** **Then the value is held to the target's range and rounded**: to a whole number for an `int in` target, else to the move's `step:` (Alt held suspends it), else to the 15 significant digits a double holds. A Grip has no range of its own. `.length(to: <target>, axis: <axis>, step: <step>)` rounds to `<step>`.
 - **[grip.drag]** **A drag previews, commits once and can be cancelled.** It previews at the press and at each move, at most once a frame, by a rebuild with the literal replaced (wb-run's Rebuilds); the release writes the literal into the text as one edit, one undo step; a cancel (a release outside the view, Escape where keys arrive, a lost pointer) puts the value it began on back through the log and writes nothing. The kit drops a held drag, logging nothing, when the record in force changes under it (a new text, another rebuild) and on a scrub. All of it from one attribute: `on: grip(.<kind>(…))`.
 - **[grip.disabled]** **A Grip whose target cannot be written is drawn disabled** and sends nothing (H011, `[path.literal]`): the kit marks its handle, which the paper's style dims. A view need not know. `.<field>(<name>)` in the Program disables `grip(.<kind>(to: p.<field>, …))`.
@@ -196,7 +200,7 @@ pub ui <B> {
 
 - **[control.decl]** **A Control is a declared input a person plays: on screen, by keys, MIDI or a gamepad.** `control <input> = .<kind>(…)` plays the Event input `<input>` of `step` (`[port.events]`); one with `to:` plays a target instead, and its name is its own. Each entry also takes `perFrame: <n>` (how many records a frame keeps) and `latency: .direct`. A name that is neither an Event input nor given a `to:` is refused, with the nearest input.
 - **[control.record]** **A Control's record, range and first value are its Event input's record type**: a `number` Control over `record <Rec> { value: f64 in <lo>...<hi> = <first> }` is a slider from `<lo>` to `<hi>` starting at `<first>`. The kind adds only how a person plays it. A Control with `to:` takes them from the target's type (`[gesture.range]`) and the Program's literal.
-- **[control.kinds]** **The kinds are a closed list**, each with the record its input must take (kit/API.md's table, typed):
+- **[control.kinds]** **The kinds are a closed list**, each with the record its input must take:
 
   | `.<kind>(…)` | The input's record | Its keys |
   |---|---|---|
@@ -210,7 +214,7 @@ pub ui <B> {
   | `.pick` | `{ value: <Name> }` of a `name <Name> from <file>` kind | none |
   | `.points(…)` | `{ value: [vec2 max <n>] }` | `look: .curve \| .list` |
   | `.triggers(…)` | `{ index: int, on: bool, velocity: f64 in 0...1 }` | `count`, `first`, `keys: [.<key>, …]` (one per trigger), `midi: .(channel: <n>)` |
-  | `.record` | the input's own record; only a view sends it (`[gesture.send]`, `[drag.record]`) | none |
+  | `.record` | the input's own record, of any shape: what a view's click (`send`, `[gesture.send]`) or drag (`[drag.record]`) sends; a choice made in a view (a row, a node) is one. The generated `controls` view does not draw it | none |
 
 - **[control.keys]** **A key is a `Key` member**, the `KeyboardEvent.code` in Bench's spelling (`.keyA`, `.digit1`, `.arrowUp`, `.space`). The keys a package gives are the page's only keys. A key bound by two Controls is a warning (S121's meaning). `keys: [.<key>, …]`.
 - **[control.devices]** **MIDI and a gamepad are pure functions of the declaration** (kit/page's `devices.js`): a CC scaled by the Control's curve and held inside its range; notes from `first` with velocity over 127; a gamepad's axis or buttons by index. The page forwards raw bytes and pad state. `midi: .(cc: <n>)`, `axis: <index>`.
@@ -236,18 +240,32 @@ pub ui <B> {
   fn <panel>(st: <State>, p: <B>, v: View) -> Box {
     return col(.(gap: <n>, pad: <n>), [
       heading(<title>, <note>),
-      table([(<column>, .px(<n>)), (<column>, .fill(weight: <w>))], <rows>, <when empty>),
+      table([(<column>, .px(n: <n>)), (<column>, .fill(weight: <w>))], <items>.map((<item>) => gridRow(.(on: send(<input>, <record>)), [<cell>, <cell>])), <when empty>),
       slider(.(on: bind(<target>))),
     ])
   }
 }
 ```
 
-- **[panel.box]** **A panel returns a `Box`**, a tree the kit solves with no browser, so `wb preview` can say what overflows, is clipped or squeezed, with a fix for each (Ben, 2026-12-06, fork A1: `Node` for markup the browser lays out, `Box` for panels the kit solves). Use a panel for tables, lists, readouts, buttons and sliders that must fit; draw pictures as views. The boxes: `row(<props>, [<box>…])`, `col(<props>, [<box>…])`, `grid(<props>, [<size>…], <header row or none>, [[<box>…]…])`, `tabs(<props>, [(<label>, <box>)…])`, `label(<string>, <props>)`, `button(<string>, <props>)`, `slider(<props>)`, `meter(<value>, <min>, <max>, <props>)`, `space(<props>)`. A grid's header and rows are its own arguments, so a row outside a grid and a header after a row cannot be written.
-- **[panel.props]** **Props are one record, `Props`**, written `.(<prop>: <value>, …)` as attributes are: `width`, `height`, `key`, `on`, `gap`, `pad`, `justify`, `align`, `background`, `line`, `scroll`, `header`, `color`, `bold`, `wrap`, `maxLines`, `textAlign`, `tone`, `disabled`. Colors are `Ink` members only (a color literal cannot be written, G004's meaning). A prop on a box kind kit/panel's table does not give it is a finding (G002).
-- **[panel.sizes]** **A size is `.px(<n>)`, `.fit` or `.fill(weight: <w>)`**, with kit/panel's defaults and its scroll gutter of 8 px. A box with `scroll: true` needs a height (`.px` or `.fill`; G005 otherwise).
-- **[panel.sends]** **A panel's sends are gestures, as a view's are**: a button's `on: send(<input>, <record>)` or `set(<target>, <value>)`, a slider's `on: bind(<target>)` or `play(<input>)`, its range the target's (`[gesture.range]`). A press is a click (`[gesture.send]`).
-- **[panel.pieces]** **The pieces are Bench functions of the package**: `heading(<title>, <note>)`, `badge(<word>, .<tone>)`, `field(<name>, <box>)`, `empty(<message>)`, `table(<columns>, <rows>, <when empty>)`.
+- **[panel.box]** **A panel returns a `Box`**, a tree the kit solves with no browser, so `wb preview` can say what overflows, is clipped or squeezed, with a fix for each (Ben, 2026-12-06, fork A1: `Node` for markup the browser lays out, `Box` for panels the kit solves). Use a panel for tables, lists, readouts, buttons and sliders that must fit; draw pictures as views. The boxes: `row(<props>, [<box>…])`, `col(<props>, [<box>…])`, `grid(<props>, [<size>…], <header row or none>, [<gridRow>…])`, `tabs(<props>, [(<label>, <box>)…])`, `label(<string>, <props>)`, `button(<string>, <props>)`, `slider(<props>)`, `meter(<value>, <min>, <max>, <props>)`, `space(<props>)`. A grid's header and rows are its own arguments, so a row outside a grid and a header after a row cannot be written.
+- **[panel.grid-row]** **A grid's body row is `gridRow(<props>, [<cell>…])`**, one cell per column, with props for the whole row: `on` makes the row one click (a row a person chooses), `background` and `line` paint it (the row chosen now), `key` keeps it. `table`'s rows are gridRows too. `gridRow(.(on: send(<input>, <record>), background: if <chosen> { .shade } else { .paper }), [<cell>, …])`.
+- **[panel.props]** **Props are one record, `Props`**, written `.(<prop>: <value>, …)` as attributes are. Colors are `Ink` members only (a color literal cannot be written, G004's meaning). **A prop on a box that does not take it is a finding (G002)**, by kit/panel's table:
+
+  | Box | Takes, beside `width`, `height`, `key` and `on` |
+  |---|---|
+  | `row`, `col` | `gap`, `pad`, `justify`, `align`, `background`, `line`, `scroll` |
+  | `grid` | `gap`, `pad` (it does not scroll: put it in a `col` that does, as `table` does) |
+  | `gridRow` | `background`, `line` (and `key`, `on`; no `width` or `height`) |
+  | `label` | `color`, `bold`, `wrap`, `maxLines`, `textAlign` |
+  | `button` | `tone`, `disabled` (no `bold`) |
+  | `slider` | `disabled` |
+  | `meter` | `tone` |
+  | `tabs`, `space` | nothing more |
+
+  Every box takes `on`: a `label` with `on: send(…)` is a click as a `button` is. To mark one cell, give its `label` a `color` or `bold`; to mark a row, its `gridRow` a `background`.
+- **[panel.sizes]** **A size is `.px(n: <n>)`, `.fit` or `.fill(weight: <w>)`**: constructed cases, so `n:` keeps its label (`[settle.construct]`; `[arg.one-field]` is for builder steps). kit/panel's defaults and its scroll gutter of 8 px hold. A box with `scroll: true` needs a height (`.px` or `.fill`; G005 otherwise).
+- **[panel.sends]** **A panel's sends are gestures, as a view's are**: a box's `on: send(<input>, <record>)` or `set(<target>, <value>)`, a slider's `on: bind(<target>)` or `play(<input>, <value>)`, its range the target's (`[gesture.range]`). A press is a click (`[gesture.send]`), and goes to the box nearest it that has an `on`.
+- **[panel.pieces]** **The pieces are Bench functions of the package**: `heading(<title>, <note>)`, `badge(<word>, .<tone>)`, `field(<name>, <box>)`, `empty(<message>)`, `table(<columns>, [<gridRow>…], <when empty>)` (a scrolling `col` around a `grid`, its header the columns' names).
 - **[panel.page]** **The page draws a panel as solved**, with text widths the browser measured (one batched request per frame; the CLI uses the monospace bound), every box at the solver's place, a header row that sticks, tabs whose choice is the page's own and is not logged, and a slider as a native range input (kit/view's "The panel on the page"). A panel follows the page's theme. `label(<string>, .(maxLines: <n>))` is drawn one element per line.
 
 ## The custom element, parked
@@ -256,58 +274,17 @@ pub ui <B> {
 
 ## The render check
 
-- **[render.check]** **The render check runs each view and panel and judges what it can send by declared type and range, never by building the workbench per value.** It runs on each part's `init` state and the first instants a seeded run reaches (four display frames), and on every `preview`; results are cached by the hashes of the texts and the state, so a recheck of an unchanged text renders nothing. What the checker owns (names, types, ranges written as literals, the shapes of every gesture) it refuses before anything runs; the render check reports only what needs a rendered tree: a trap (W001), a frame rule broken (W007), an attribute or prop on the wrong tag or box (W007, G002), keys twice (G008), a bound control narrowed outside its target (W009), a drag that can never send (W012), and a panel's solved problems. Whether a value builds (its Program's own `check` passes with it) is asked when it is sent, by a rebuild cached by the text, the target and the value. `wb check <workbench file>` lists each finding under the view's package and file.
-
-## Codes
-
-**[views.codes]** Each code of kit/view (W), kit/panel (G) and the page's (H), and what it is in Bench. **Kept** codes keep their number and meaning, narrowed where the note says; **checker** codes become refusals of bench-check (their own A or B codes, citing this file's rule); **retired** numbers are not reused; **4jWnye** codes arrive with workbench views, stacks and page Controls. H codes whose subject is not a view (package tests, actions, tools) are kept for their owners and listed so the table is whole. A finding prints as `<file>:<line>:<col> <code> <message>`, then its tip.
-
-| Code | In Bench | Meaning, and what changed |
-|---|---|---|
-| W001 | kept | a view or panel trapped on a state (`[render.total]`) |
-| W002 | checker | a render's result is no string: a view's return type is `Node` or `Box` (`[ui.view]`) |
-| W003 | retired | markup not well formed: there is no markup (`[node.text]`) |
-| W004 | retired | an enabled Grip with no handle: a Grip is its handle (`[grip.handle]`) |
-| W005 | checker | a gesture naming what the part lacks: a Control is a typed name (`[ui.names]`), a target a checked path (`[path.roots]`), a record a typed value (`[gesture.send]`) |
-| W006 | retired | an impure render: a Bench function has no clock or random number (`[ui.functions]`) |
-| W007 | kept, narrowed | framed markup that cannot land (`[land.root]`, `[land.at]`), a Grip in a view with no frame, an attribute on a tag that does not take it (`[attr.misplaced]`). Retired: an attribute that cannot be read or written in two letter cases, an HTML name in upper case (attributes are typed fields, tags enum members) |
-| W008 | checker | no render export: a view is a `ui` entry whose shape the checker holds (`[ui.view]`) |
-| W009 | kept, narrowed | a send the host refuses, judged by type and range with no build: a bound control narrowed outside its target, a number target with no range and no `min`/`max`, a text past its Control's `max` (`[gesture.range]`, `[control.refused]`). What a literal or a type rules out is the checker's |
-| W010 | retired | a bound input whose values cannot be listed: such inputs cannot be written (`[attr.input]`) |
-| W011 | checker | previews that cannot be read: a `preview` entry is typed (`[ui.preview]`) |
-| W012 | kept | a drag that can never send: no `over` in the view gives its target's type (`[drag.over]`) |
-| W013 | kept | a warning: a view's drags can send more than 2,000 records, so the check judged a sample (leaf `drag`) |
-| G001 | checker | a box's arguments: typed functions (`[panel.box]`) |
-| G002 | kept | a prop the box does not take (`[panel.props]`) |
-| G003 | kept, narrowed | numbers that disagree (`max` at or under `min`, a meter's value outside them, `maxLines` above 1 without `wrap`); a wrong type is the checker's |
-| G004 | checker | a color literal: props take `Ink` only (`[panel.props]`) |
-| G005 | kept | `scroll` on a box with no height (`[panel.sizes]`) |
-| G006 | checker | a send missing or of no shape: a send is a typed `Gesture` (`[panel.sends]`) |
-| G007 | kept, narrowed | a grid row of the wrong length; a child that is no box, a row outside a grid and a header after a row cannot be written (`[panel.box]`) |
-| G008 | kept | two children of one box with one key, and now two sibling elements of a view (`[node.key]`) |
-| G009 | kept | boxes more than 200 deep |
-| H004 | kept | a frame threw: the run's, not a view's |
-| H005 | retired | a JavaScript Program file made no Program: a Bench Program is a checked `pub let` |
-| H006 to H008 | kept | a package test's expectation, error or failure to run: package tests, not views |
-| H011 | kept | a target that cannot be written: a path whose argument is computed or whose call is reached twice; its gestures are disabled (`[path.literal]`, `[grip.disabled]`) |
-| H012 | kept | a write-back that cannot apply: the text changed, or the edit does not build (leaf `paths`) |
-| H013 | kept | an action threw: actions are not in this spec |
-| H014 | kept | a device adapter absent or refused (`[control.devices]`) |
-| H015 | changed | kept: a view that trapped on the page, shown by its part's text until the next rebuild. Retired: a module or element that did not load (there are none). 4jWnye: a stack that cannot be placed |
-| H016 | retired | a view's read failed: reads retire (`[render.receives]`) |
-| H017 | kept | a package example run alone under an unsafe name: examples, not views |
-| H018, H019 | kept | a tool's view asking for an action or a reveal the host does not do: tools, not this spec |
-| H001 to H003, H009, H010 | retired | already retired in kit/page (the canvas; declared Controls) |
-| N012 | kept | a record outside its type's range or a text past its `max`, refused, never clamped (`[control.refused]`) |
-| N013 | checker | a Control the view's part lacks (`[ui.names]`) |
+- **[render.check]** **The render check runs each view and panel and judges what it can send by declared type and range, never by building the workbench per value.** It runs on each part's `init` state and the first instants a seeded run reaches (four display frames), and on every `preview`; results are cached by the hashes of the texts and the state, so a recheck of an unchanged text renders nothing. What the checker owns (names, types, ranges written as literals, the shapes of every gesture) it refuses before anything runs; the render check reports only what needs a rendered tree: a trap (W001), a frame rule broken (W007), an attribute or prop on the wrong tag or box (W007, G002), keys twice (G008), a bound control narrowed outside its target (W009), a drag that can never send (W012), and a panel's solved problems. Whether a value builds (its Program's own `check` passes with it) is asked when it is sent, by a rebuild cached by the text, the target and the value. `wb check <workbench file>` lists each finding under the view's package and file. Each W, G, H and N code, kept, moved to the checker or retired, is in [VIEW-CODES.md](VIEW-CODES.md) (`[views.codes]`).
 
 ## What does not check yet
 
 Until leaves `paths` and `decls` land, `packages/view` stands in for what the checker lacks, so view code can be written, checked and run (`wb bench run`) today:
 
-- **The `ui` block does not parse.** Write each view and panel as a top-level `pub fn <view>(st: <State>, p: <B>, v: View) -> Node`, each frame's extent as a top-level `pub fn` returning `Extent`, and each Control as a top-level `pub let <input> = Control().<kind>(<key>: <value>, …)` (the stand-in `Control` builder; `.label(<string>)` for its label). A view's frame is not declared (`-> Node @ <F>` is not written).
+- **The `ui` block does not parse.** Write each view and panel as a top-level `pub fn <view>(st: <State>, p: <B>, v: View) -> Node` (`-> Box` for a panel), on one line.
+- **A Control is a top-level `let` of the stand-in `Control` builder**: its kind is a step named for the kind's case, with `()` when you give no keys, then `.label(<string>)` for its label: `pub let <input> = Control().<kind>(<key>: <value>, …).label("<label>")`, `pub let <input> = Control().record().label("<label>")`. `Control().kind(…)` is refused (A063: `kind` is the builder's field, not a step).
+- **A framed view is written as it will be, and names its frame in a comment**: `-> Node @ <F>` is not written, so end the signature line with `// @ <F>`, and give the frame's extent as `pub fn <F>Extent(st: <State>, p: <B>) -> Extent` (for `frame <F>(…)`). Everything else is the frame rule's (`[land.*]`, `[grip.handle]`): one `.svg` root, geometry in `<F>`'s units, `at:` for labels and handles. A frame the language declares need not be exported for this. `pub fn <view>(st: <State>, p: <B>, v: View) -> Node { // @ <F>`.
 - **`Path<T>` is not a type.** A target is written as the path it will be (`p.<field>[<i>].<field>`) and checks as the value it reads: a computed target is not refused yet, and a target's type is not held to a `set`'s value's range.
-- **`Control< <R> >` has no record type.** `send`, `play` and `drag` check their record as any argument is checked and keep only the Control's name; a record of another Control's type is not refused yet.
+- **`Control< <R> >` has no record type.** `send`, `play` and `drag` check their record as any argument is checked and keep only the Control's name; a record of another Control's type, or a `play` value of another type than the record's `value`, is not refused yet.
 - **A Control's `to:` cannot be written yet** (a lambda over `<B>` needs the block's types), nor can a `.buttons` Control's keys be checked against its record's fields; `perFrame` and `latency` are the stand-in builder's steps, `.perFrame(<n>)` and `.latency(.direct)`.
 - **The kit's half is not built in**: `use "view"` finds `packages/view/` on disk, from any file with a `packages/` folder holding it beside it or above it.
 

@@ -18,7 +18,7 @@ The check script runs each of your views on a source that parses, on a deeper on
 
 1. **The syntax tree.** The root's node and every node inside it, nested as lists inside lists, each showing its rule and the characters it covers. A deeper source shows a deeper tree: the view does not know how deep a tree is. Each node is clickable, and a click chooses that node. The chosen node is marked. An empty source has no tree: say so in words.
 2. **The source box.** A box a person types the source into, bound to the `edit` input, showing the source as it stands now.
-3. **The error's place.** Below the box, the source again with the character the parse failed at marked (set apart from the text around it), and the message under it. A source that parsed shows no mark and no message.
+3. **The error's place.** Below the box, the source again, whether it parsed or not, with the character the parse failed at marked (set apart from the text around it) and the message under it. A source that parsed is shown with no mark and no message.
 4. **The rules list.** Each rule of the grammar and how many times a parse called it. A table is boxes and text the kit lays out itself: draw it as the panel VIEWS.md describes if you judge that fits, and say in your report why or why not.
 5. **A total view.** An empty source, a failure at the first character and a failure past the end of the text: nothing the package can hold makes a view trap.
 

@@ -2,7 +2,7 @@ bench 1
 
 // The builder's reference solution for the `lens` task: check.sh must pass it. Kept out of every leg's
 // reading list; copy it into a leg folder as lens.bench to test the kit.
-use "view" { Ink, Node, Box, View, Extent, Control, el, text, hex, grip, send, row, col, label, button, heading, table }
+use "view" { Ink, Node, Box, View, Extent, GridRow, Control, el, text, hex, grip, send, row, col, label, heading, table, gridRow }
 use "lensbench" { State, Lens, Choose }
 
 /// The prescription table's row choice.
@@ -14,16 +14,16 @@ pub fn sectionExtent(st: State, p: Lens) -> Extent {
     top = max(top, s.semi)
   }
   let last = st.vertex.get(st.vertex.count - 1) ?? 0.0
-  return Extent(min: vec2(-5.0, -top - 5.0), max: vec2(last + st.bfl + 10.0, top + 5.0))
+  return Extent(min: vec2(-5.0, -top - 5.0), max: vec2(last + st.bfl + 10.0, top + 5.0), y: .up)
 }
 
 pub fn imageExtent(st: State, p: Lens) -> Extent {
-  return Extent(min: vec2(-1.0, -1.0), max: vec2(7.0, 1.0))
+  return Extent(min: vec2(-1.0, -1.0), max: vec2(7.0, 1.0), y: .up)
 }
 
 /// The cross-section
 /// Surfaces and gaps with a handle on each radius, semi-diameter and thickness.
-pub fn section(st: State, p: Lens, v: View) -> Node {
+pub fn section(st: State, p: Lens, v: View) -> Node { // @ section
   var geo: [Node] = []
   var lifted: [Node] = []
   for (i, s) in p.surface.indexed() {
@@ -44,7 +44,7 @@ pub fn section(st: State, p: Lens, v: View) -> Node {
 
 /// The spot diagram
 /// Where the rays land, one dot each.
-pub fn spots(st: State, p: Lens, v: View) -> Node {
+pub fn spots(st: State, p: Lens, v: View) -> Node { // @ image
   var kids: [Node] = []
   for (i, h) in st.spots.indexed() {
     kids.push(el(.circle, .(at: h.at, r: 2.0, fill: hex(0x333333), key: "{i}"), []))
@@ -55,14 +55,15 @@ pub fn spots(st: State, p: Lens, v: View) -> Node {
 /// The prescription table
 /// One row a surface; click a row to choose it.
 pub fn prescription(st: State, p: Lens, v: View) -> Box {
-  var rows: [[Box]] = []
+  var rows: [GridRow] = []
   for (i, s) in p.surface.indexed() {
-    rows.push([
-      button("{i + 1}", .(on: send(choose, Choose(row: i.clamped())))),
+    let ink = if st.chosen == i { Ink.shade } else { Ink.paper }
+    rows.push(gridRow(.(on: send(choose, Choose(row: i.clamped())), background: ink, key: "{i}"), [
+      label("{i + 1}", .()),
       label("{s.radius:.1}", .()),
       label("{s.t:.1}", .()),
       label("{s.semi:.1}", .()),
-    ])
+    ]))
   }
   return col(.(gap: 6.0, pad: 6.0), [
     heading("Prescription", "mm"),

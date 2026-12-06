@@ -17,7 +17,10 @@ Read exactly these files, and no others in the repository:
 - the files already in your folder, /Users/ben/git/workbench/scripts/bench-view-dogfood/legs/<leg>/
   (the packages under packages/: the task's fixture and `view`, the kit's view package; you may read their code)
 
-VIEWS.md names other files (kit/API.md, plans, the native design): don't read them, and say in your report
+LANGUAGE.md and MODULES.md are longer than one read of a file tool returns, and VIEWS.md is near that size: read each
+to its last line, in parts if your reader stops early (each says at its top which section is its last).
+
+VIEWS.md names other files (plans, the native design, VIEW-CODES.md): don't read them, and say in your report
 where the page leaned on one. Don't read the crates, other Bench programs (anything under scripts/ besides the
 above, examples/, other legs' folders), the rest of kit/, project/ documents or other files. Don't search the web.
 

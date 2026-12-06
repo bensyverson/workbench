@@ -1,0 +1,9 @@
+{
+  "name": "langplay",
+  "version": "1.0.0",
+  "description": "A small-language playground: a source, its syntax tree, its error and its rules.",
+  "modules": ["langplay.bench"],
+  "files": {
+    "langplay.bench": "sha256-J+1g/aOILV5AJWybiedMBQ8OYy4a9xAqCZetUAJY1c0="
+  }
+}
