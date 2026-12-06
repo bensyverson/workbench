@@ -1,0 +1,19 @@
+bench 1
+// STAND-INS, deleted when bench-check makes the real ones (WORKBENCH.md, [wb.handles]).
+//
+// The kit's handle types are opaque and made only by the checker, from a Program value held in a
+// workbench file: `<part>` itself is a `Part`, `<part>.in.<port>` an `In`, `<part>.out.<port>` an
+// `Out`, `<part>.frame.<frame>` a `Frame`, and a port's `.<field>` a `Field< <T> >` that carries the
+// field's type. Bench has no opaque types a module can declare, and no generic records, so these
+// records only let the `workbench` module check today. A file must never construct one: with the
+// real types it cannot, and no workbench file written against these stand-ins is valid.
+//
+// `Field` here is untyped, and `Value` stands for the kit's erased constant: the real `.set` is the
+// generic step `fn set<T>(w: Workbench, at: Field<T>, value: T) -> Workbench`.
+
+pub record Part { id: int }
+pub record In { id: int }
+pub record Out { id: int }
+pub record Frame { id: int }
+pub record Field { id: int }
+pub record Value { id: int }

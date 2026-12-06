@@ -1,0 +1,39 @@
+bench 1
+use "workbench" { Workbench }
+use "lensbench" { LensBench }
+use "scene" { Scene }
+
+// Frames: design's `mm` and `ahead`, stage's `mm` and `depth` (intent only; tags do not parse yet).
+let sensorSlider = param(43.27, in: 5.0...120.0)
+let fnumberSlider = param(2.0, in: 0.7...22.0)
+let objdistSlider = param(1500.0, in: 150.0...1000000.0)
+
+// The lens: three surfaces.
+let design = LensBench()
+  .sensor(sensorSlider)
+  .fnumber(fnumberSlider)
+  .objdist(objdistSlider)
+  .surface(radius: 40.0, t: 4.0, index: 1.5)
+  .surface(radius: -40.0, t: 20.0, index: 1.0)
+  .surface(radius: 0.0, t: 0.0, index: 1.0)
+
+// The scene: eye height 0.5 m and three shapes, depth in meters in front of the camera.
+let stage = Scene()
+  .eye(0.5)
+  .shape(x: -0.6, y: 0.0, z: 0.95, size: 0.2)
+  .shape(x: 0.0, y: 0.3, z: 1.5, size: 0.4)
+  .shape(x: 0.5, y: 0.0, z: 2.4, size: 0.3)
+
+pub let camera = Workbench()
+  .part(design)
+  .part(stage)
+  .wire(from: design.out.camera, to: stage.in.lens)
+  // GUESS: the scene's focus request comes back delayed, since the two parts form a loop.
+  .wire(from: stage.out.focusRequest, to: design.in.focusAt, delay: true)
+  .rename(stage.out.focusRequest.distance, design.in.focusAt.to)
+  // mm to mm, scale 1.
+  .edge(from: design.frame.mm, to: stage.frame.mm, scale: [1.0])
+  // GUESS: ahead (mm) to depth (m): scale 0.001; offset left out (0), since the origins are not stated.
+  .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
+  .clock(.none)
+  .show(.row(items: [(10, design), (4, .column(items: [(3, stage), (1, .controls)]))]))

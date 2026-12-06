@@ -1,0 +1,26 @@
+bench 1
+use "site" { Site, Size }
+use "rover" { Rover, Field, Pos }
+use "tally" { Tally }
+
+let reachSlider = param(6.0, in: 2...20)
+let speedSlider = param(30.0, in: 5...80)
+
+pub let ground = Site()
+  .reach(reachSlider)
+  .size(width: 160, height: 100)
+  .sample(x: 30, y: 40, worth: 5)
+  .sample(x: 60, y: 55, worth: 3)
+  .sample(x: 95, y: 20, worth: 8)
+  .sample(x: 120, y: 70, worth: 2)
+  .sample(x: 150, y: 90, worth: 10)
+  .probe(scout)
+
+pub let scout = Rover()
+  .speed(speedSlider)
+  .field(width: 160, height: 100)
+  .start(x: 20, y: 50)
+
+pub let log = Tally()
+  .title("Survey")
+

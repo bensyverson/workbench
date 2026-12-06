@@ -1,0 +1,12 @@
+88c177ad0ae9ea57cdf7514a90f08edfa35d2bcc59c7ed0fb9078bb745c0ac2b  ./kit-check.bench
+18a8fe8435ed7554afdc10f85e7c7374cc5e434f34d0aa43e845a58235af482b  ./packages/rover/rover.bench
+5e9b57cc440bdf0b11babe0c55aaac6d2df4574dc47f337d2227122fcb573de4  ./packages/rover/wb-package.json
+c771b359f786d0fa73f82c2e2bfa0ee2d2bae660e6053dfdbc847495157823ce  ./packages/site/site.bench
+1bc1a36fa9b54235031178e3d3b4bec4cc80d1396ce6b934845086a2ceb19caa  ./packages/site/wb-package.json
+05e5d454e5110daebb21f93b79983c30eda9e99bb945b6a955b704de395052ac  ./packages/tally/tally.bench
+a76179d797bb2500837e69bbab21ae3eb79585f3fefadcc873d9b2040815d392  ./packages/tally/wb-package.json
+e75ee7bfc05788083d537367f799716764b17e1735e9918dbaa33ce48c9c169a  ./packages/units/units.bench
+dacc7134cdaf56b25b9a79eb97280855856a5ce2b6c06418f5115a026eba2f6a  ./packages/units/wb-package.json
+7359bd0f8e4a94cf9c2ea4f4af795dd39fd52eae56b3b5cb27b1e16d21a32ceb  ./packages/workbench/handles.bench
+5c16ebfc3a7bac498e09905484fa40ccd7e57d06cf01c9ec3d1381250a7a3778  ./packages/workbench/wb-package.json
+198c69c58a9eefac7282eaa01fc92597d365f80a61289666f4b2ef2de8dcca03  ./packages/workbench/workbench.bench

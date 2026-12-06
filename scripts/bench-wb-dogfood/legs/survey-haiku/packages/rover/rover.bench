@@ -1,0 +1,66 @@
+bench 1
+
+// The `rover` package of the stage 4 dogfood: a rover driven over a field.
+// Its port surface is the survey's (examples/survey/rover); its hooks are a stand-in.
+//
+// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
+// check yet", so the ports below are untagged):
+//   d   2-D, meters on the rover's field: x east and y south of the field's north-west corner. The
+//       `at` output is a point in `d`; `speed` is meters a second.
+
+/// A point on the field, in meters (frame d).
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// The field's size in meters.
+export record Field {
+  width: f64,
+  height: f64,
+}
+
+/// The four drive buttons, each true while held.
+export record Drive {
+  up: bool,
+  down: bool,
+  left: bool,
+  right: bool,
+}
+
+export builder Rover {
+  speed: Param<f64>,
+  field: Field,
+  start: Pos,
+}
+
+record State {
+  /// Where the rover stands (frame d).
+  out at: Pos,
+}
+
+pub language Rover {
+  fn clock(p: Rover) -> Clock {
+    return .tick(seconds: 0.05)
+  }
+
+  fn init(p: Rover) -> State {
+    return State(at: p.start)
+  }
+
+  /// Each record moves the rover for one tick, held inside the field.
+  fn step(st: inout State, p: Rover, t: Time, drive: [Drive max 4]) {
+    for d in drive {
+      let dx = (if d.right { 1.0 } else { 0.0 }) - (if d.left { 1.0 } else { 0.0 })
+      let dy = (if d.down { 1.0 } else { 0.0 }) - (if d.up { 1.0 } else { 0.0 })
+      st.at = Pos(
+        x: min(max(st.at.x + dx * p.speed.value * t.dt, 0), p.field.width),
+        y: min(max(st.at.y + dy * p.speed.value * t.dt, 0), p.field.height),
+      )
+    }
+  }
+
+  fn text(st: State, p: Rover) -> String {
+    return "{p.name}: at ({st.at.x:.1}, {st.at.y:.1}) m"
+  }
+}

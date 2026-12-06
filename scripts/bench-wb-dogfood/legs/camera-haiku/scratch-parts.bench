@@ -1,0 +1,21 @@
+bench 1
+use "lensbench" { LensBench }
+use "scene" { Scene }
+
+let sensorSlider = param(43.27, in: 5.0...120.0)
+let fnumberSlider = param(2.0, in: 0.7...22.0)
+let objdistSlider = param(1500.0, in: 150.0...1000000.0)
+
+pub let design = LensBench()
+  .sensor(sensorSlider)
+  .fnumber(fnumberSlider)
+  .objdist(objdistSlider)
+  .surface(radius: 40.0, t: 4.0, index: 1.5)
+  .surface(radius: -40.0, t: 20.0, index: 1.0)
+  .surface(radius: 0.0, t: 0.0, index: 1.0)
+
+pub let stage = Scene()
+  .eye(0.5)
+  .shape(x: -0.6, y: 0.0, z: 0.95, size: 0.2)
+  .shape(x: 0.0, y: 0.3, z: 1.5, size: 0.4)
+  .shape(x: 0.5, y: 0.0, z: 2.4, size: 0.3)

@@ -1,0 +1,10 @@
+{
+  "name": "workbench",
+  "version": "0.1.0",
+  "description": "The kit's workbench builder: parts, wires, edges, the clock and the page tree, as data.",
+  "modules": ["workbench.bench", "handles.bench"],
+  "files": {
+    "handles.bench": "sha256-c1m9D45KlM+cLqT0r3ld05/VLq5Ws7XLJ7HhbSGjLOs=",
+    "workbench.bench": "sha256-GYxpxYqe76xyguqgH8kll9Nl+AphKJZm9LLvLejcygM="
+  }
+}

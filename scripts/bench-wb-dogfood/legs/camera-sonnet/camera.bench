@@ -1,0 +1,51 @@
+bench 1
+use "workbench" { Workbench }
+use "lensbench" { LensBench }
+use "scene" { Scene }
+
+// The three sliders of the lens. Each is one `let`, named by it ([wb.params]).
+let sensor = param(43.27, in: 5...120)
+let fnumber = param(2, in: 0.7...22)
+let objdist = param(1500.0, in: 150.0...1000000.0)
+
+// The lens. Its package's builder is `LensBench`; a surface is called with its record's fields by label.
+let design = LensBench()
+  .sensor(sensor)
+  .fnumber(fnumber)
+  .objdist(objdist)
+  .surface(radius: 60, t: 6, index: 1.5)
+  .surface(radius: -60, t: 4, index: 1)
+  .surface(radius: 0, t: 0, index: 1)
+
+// The scene, in meters in front of the camera.
+let stage = Scene()
+  .eye(0.5)
+  .shape(x: -0.3, y: 0, z: 0.95, size: 0.2)
+  .shape(x: 0.0, y: 0, z: 1.5, size: 0.3)
+  .shape(x: 0.4, y: 0, z: 2.4, size: 0.5)
+
+pub let camera = Workbench()
+  .part(design)
+  .part(stage)
+  // The lens as a camera feeds the scene's lens. Same four fields, same types, so the wire fits both ways.
+  // `focal` and `sensor` are mm on both sides; `focus` is mm ahead (design) into meters depth (stage):
+  // the edges below convert it.
+  .wire(from: design.out.camera, to: stage.in.lens)
+  // The scene's request goes back, delayed (the two wires form a loop, [wb.self-loop]). Several taps can
+  // arrive in one instant and the lens keeps one, so the queue can overflow: keep the newest.
+  .wire(from: stage.out.focusRequest, to: design.in.focusAt, delay: true, overflow: .keepLast) // GUESS: `overflow: .keepLast` is the right policy for a focus request; the pages do not say which suits
+  // The two packages name the distance differently.
+  .rename(stage.out.focusRequest.distance, design.in.focusAt.to)
+  // mm to mm: the same size and origin, so scale 1 (frame mm of the lens, frame mm of the scene).
+  .edge(from: design.frame.mm, to: stage.frame.mm, scale: [1.0])
+  // lens `ahead` (mm in front of the first vertex) to scene `depth` (meters in front of the camera):
+  // a point p mm ahead is p * 0.001 meters deep. // GUESS: no offset, i.e. the first vertex sits at the camera
+  .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
+  .clock(.none)
+  .show(.row(items: [
+    (10, design),
+    (4, .column(items: [
+      (3, stage),
+      (1, .controls),
+    ])),
+  ]))

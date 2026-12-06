@@ -1,0 +1,9 @@
+{
+  "name": "site",
+  "version": "1.0.0",
+  "description": "Samples lying on a rectangle of ground, taken by probes.",
+  "modules": ["site.bench"],
+  "files": {
+    "site.bench": "sha256-x3GzWfeG0Ppz+CwuK/oO4tK65mDmBT39vIR0lRV4I84="
+  }
+}

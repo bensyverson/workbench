@@ -1,0 +1,9 @@
+{
+  "name": "rover",
+  "version": "1.0.0",
+  "description": "A rover driven over a field.",
+  "modules": ["rover.bench"],
+  "files": {
+    "rover.bench": "sha256-GKj+hDXtdVSv3BD4XnxzdMxeQ0800KpD6EWlgjWvSCs="
+  }
+}

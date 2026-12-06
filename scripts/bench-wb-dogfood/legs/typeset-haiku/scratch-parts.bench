@@ -1,0 +1,21 @@
+bench 1
+use "grotesk" { Face }
+use "setter" { Setter }
+let width = param(1.0, in: 0.6...1.7)
+let stem = param(84.0, in: 24.0...200.0)
+let bearing = param(50.0, in: 10.0...160.0)
+let tracking = param(0.0, in: -60.0...120.0)
+let measureNarrow = param(140.0, in: 80.0...420.0)
+let heightNarrow = param(320.0, in: 80.0...500.0)
+let size = param(12.0, in: 6.0...36.0)
+let sample: String = "Pack my box."
+let design = Face()
+  .width(width)
+  .stem(stem)
+  .bearing(bearing)
+  .tracking(tracking)
+let narrow = Setter()
+  .measure(measureNarrow)
+  .height(heightNarrow)
+  .size(size)
+  .text(sample)

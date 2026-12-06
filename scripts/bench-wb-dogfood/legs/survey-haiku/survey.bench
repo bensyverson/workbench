@@ -1,0 +1,39 @@
+bench 1
+use "workbench" { Workbench }
+use "site"
+use "rover"
+use "tally"
+
+// Frames (intent only, no tags): site = m, rover = d, tally plate = c.
+
+pub let ground = site.Site()
+  .reach(param(6.0, in: 2.0...20.0))
+  .size(width: 160.0, height: 100.0)
+  .sample(x: 10.0, y: 20.0, worth: 3.0)
+  .sample(x: 40.0, y: 30.0, worth: 5.0)
+  .sample(x: 70.0, y: 60.0, worth: 2.0)
+  .sample(x: 100.0, y: 80.0, worth: 4.0)
+  .sample(x: 130.0, y: 15.0, worth: 6.0)
+  .probe(scout)
+
+let scout = rover.Rover()
+  .speed(param(30.0, in: 5.0...80.0))
+  .field(width: 160.0, height: 100.0)
+  .start(x: 20.0, y: 50.0)
+
+let log = tally.Tally()
+  .title("Survey")
+
+pub let survey = Workbench()
+  .part(ground)
+  .part(scout)
+  .part(log)
+  .wire(from: scout.out.at, to: ground.in.probe.scout)
+  .wire(from: ground.out.taken, to: log.in.mark)
+  .rename(ground.out.taken.worth, log.in.mark.points)
+  .wire(from: ground.out.left, to: log.in.left)
+  // The rover's field lies on the ground point for point: identity.
+  .edge(from: scout.frame.d, to: ground.frame.m, scale: [1.0, 1.0], offset: [0.0, 0.0])
+  // The plate's cells are meters, placed 2 m in from the ground's north-west corner.
+  .edge(from: log.frame.c, to: ground.frame.m, scale: [1.0, 1.0], offset: [2.0, 2.0])
+  .show(.row(items: [(2.0, ground), (1.0, .controls), (1.0, log)]))

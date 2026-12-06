@@ -1,0 +1,66 @@
+bench 1
+// The kit's `workbench` package: the builder a workbench file chains (kit/bench/WORKBENCH.md).
+// `use "workbench" { Workbench }` resolves to this package before any `packages/` folder.
+// The composition check is the kit's own, in Rust (crates/wb-workbench), registered as this
+// language's `check` ([wb.check]); nothing here runs a part.
+use "handles.bench" { Part, In, Out, Frame, Field, Value }
+
+/// What an Event wire drops when its consumer cannot take every record in one step ([wb.wire-options]).
+export enum Overflow { keepLast, keepFirst }
+
+/// Where a wire ends: an input of a part, or a slider ([wb.param-wire]). A bare handle or slider
+/// picks its case ([wb.bare-handles]).
+export union Sink {
+  port(at: In),
+  real(at: Param<f64>),
+  count(at: Param<int>),
+}
+
+/// One wire, as data ([wb.wire]): a wire does not compute ([wb.no-compute]).
+export record Wire {
+  from: Out,
+  to: Sink,
+  delay: bool = false,
+  overflow: Overflow? = none,
+}
+
+/// Where frame `from` sits in frame `to`: a point `p` in `from` is `p * scale + offset` in `to`.
+/// Each is one number for every axis, or one per axis ([wb.edge]).
+export record Edge {
+  from: Frame,
+  to: Frame,
+  scale: [f64 max 3] = [1.0],
+  offset: [f64 max 3] = [0.0],
+}
+
+/// What steps the composed run ([wb.clock]).
+export enum Pace { display, none }
+
+/// What the page shows, before stage 3's views ([wb.page]). A share is a positive number.
+export union Cell {
+  part(at: Part),
+  row(items: [(f64, Cell)]),
+  column(items: [(f64, Cell)]),
+  tabs(items: [Cell]),
+  editor,
+  diagnostics,
+  controls,
+  params,
+  readouts,
+  traces,
+  state,
+  text,
+}
+
+export builder Workbench {
+  part: [Part min 1],
+  wire: [Wire],
+  rename: [(Field, Field)],
+  set: [(Field, Value)],
+  edge: [Edge],
+  clock: Pace = .display,
+  show: Cell,
+}
+
+// The check hook is native: the kit adds it, and no package may ([wb.check]).
+pub language Workbench {}

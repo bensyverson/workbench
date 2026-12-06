@@ -1,0 +1,9 @@
+{
+  "name": "setter",
+  "version": "1.0.0",
+  "description": "Sets a text in a font's widths and counts its lines and pages.",
+  "modules": ["setter.bench"],
+  "files": {
+    "setter.bench": "sha256-UfGpSzviuizAqUFaTJyQtRh6zDO6u7sxKXjg5Aum2O4="
+  }
+}

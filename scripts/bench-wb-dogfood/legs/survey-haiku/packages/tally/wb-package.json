@@ -1,0 +1,9 @@
+{
+  "name": "tally",
+  "version": "1.0.0",
+  "description": "Counts finds and adds up their points.",
+  "modules": ["tally.bench"],
+  "files": {
+    "tally.bench": "sha256-BeXUVOURDa67Ifk7eZg8MO2p6Zu5RbapVbcE3jlQUqw="
+  }
+}

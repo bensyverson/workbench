@@ -1,0 +1,10 @@
+db2dd1d74b60fa6379c687a8fa58b8ccab5b36cfe88b7361d493b2e6f5fbd722  ./kit-check.bench
+e5fbf3a21ecc3fc2b9677c26c2560651837fee9c76baaee6a8bda3e3c9418c7e  ./packages/lensbench/lensbench.bench
+099192af3f74dcb6dbb07c5034bf1b385423c1ea02de41233509a215028452ce  ./packages/lensbench/wb-package.json
+631d5a2d4a6b26732156f35b8ae060c8b429b9973ce79b8f9575179a2ea4b556  ./packages/scene/scene.bench
+9349de1a34313deaf19b598a1d9cad411713ce14a94675bb12a2a568de67495e  ./packages/scene/wb-package.json
+e75ee7bfc05788083d537367f799716764b17e1735e9918dbaa33ce48c9c169a  ./packages/units/units.bench
+dacc7134cdaf56b25b9a79eb97280855856a5ce2b6c06418f5115a026eba2f6a  ./packages/units/wb-package.json
+7359bd0f8e4a94cf9c2ea4f4af795dd39fd52eae56b3b5cb27b1e16d21a32ceb  ./packages/workbench/handles.bench
+5c16ebfc3a7bac498e09905484fa40ccd7e57d06cf01c9ec3d1381250a7a3778  ./packages/workbench/wb-package.json
+198c69c58a9eefac7282eaa01fc92597d365f80a61289666f4b2ef2de8dcca03  ./packages/workbench/workbench.bench

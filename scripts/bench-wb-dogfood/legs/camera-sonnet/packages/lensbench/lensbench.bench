@@ -1,0 +1,84 @@
+bench 1
+
+// The `lensbench` package of the stage 4 dogfood: a lens design. Its port surface is the gallery's
+// (examples/gallery/designed-camera/lensbench); its hooks are a stand-in thin-lens sum, not a tracer.
+//
+// FRAMES (declared in intent only: `frame` declarations do not parse yet, WORKBENCH.md "What does not
+// check yet", so the ports below are untagged):
+//   mm      1-D, millimeters: `focal` and `sensor`
+//   ahead   1-D, millimeters in front of the first vertex along the axis: `focus`, and `focusAt.to`
+//   section 2-D, millimeters: the cross-section view (no port uses it)
+
+/// One surface of the lens: its radius and thickness in mm (0 radius is flat), and the glass's index.
+export record Surface {
+  radius: f64,
+  t: f64 = 0,
+  index: f64 = 1,
+}
+
+/// The lens as a camera. Its fields are in the frames noted above: `focal` and `sensor` in mm,
+/// `focus` in mm ahead.
+export record Camera {
+  focal: f64,
+  aperture: f64,
+  focus: f64,
+  sensor: f64,
+}
+
+/// A request to focus at a distance, in mm ahead of the first vertex.
+export record FocusAt { to: f64 }
+
+export builder LensBench {
+  sensor: Param<f64>,
+  fnumber: Param<f64>,
+  objdist: Param<f64>,
+  surface: [Surface min 1 max 16],
+}
+
+record State {
+  /// The lens as a camera: focal length (0 while the surfaces form no image), f-number's aperture, the
+  /// object distance it is set for, and the sensor width.
+  out camera: Camera,
+  requested: bool,
+}
+
+fn power(p: LensBench) -> f64 {
+  var k = 0.0
+  for s in p.surface {
+    if s.radius != 0 {
+      k += (s.index - 1) / s.radius
+    }
+  }
+  return k
+}
+
+fn camera(p: LensBench, focus: f64) -> Camera {
+  let k = power(p)
+  let focal = if k == 0 { 0.0 } else { abs(1 / k) }
+  return Camera(focal: focal, aperture: p.fnumber.value, focus: focus, sensor: p.sensor.value)
+}
+
+pub language LensBench {
+  fn clock(p: LensBench) -> Clock {
+    return .demand
+  }
+
+  fn init(p: LensBench) -> State {
+    return State(camera: camera(p, p.objdist.value), requested: false)
+  }
+
+  /// Where the lens is asked to focus; the latest request wins.
+  fn step(st: inout State, p: LensBench, focusAt: [FocusAt last 1]) {
+    var focus = p.objdist.value
+    st.requested = false
+    for f in focusAt {
+      focus = f.to
+      st.requested = true
+    }
+    st.camera = camera(p, focus)
+  }
+
+  fn text(st: State, p: LensBench) -> String {
+    return "{p.name}: focal {st.camera.focal:.1} mm, f/{st.camera.aperture:.1}, focus {st.camera.focus:.0} mm"
+  }
+}

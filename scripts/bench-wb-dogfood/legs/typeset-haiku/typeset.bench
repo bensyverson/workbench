@@ -1,0 +1,55 @@
+bench 1
+use "workbench" { Workbench }
+use "grotesk" { Face }
+use "setter" { Setter }
+
+// The sliders. Face and Setter take Param<f64>, and a top-level param takes its type from its literals,
+// so every number here has a decimal point (STRAIN: a bare 84 would make a Param<int>).
+let width = param(1.0, in: 0.6...1.7)
+let stem = param(84.0, in: 24.0...200.0)
+let bearing = param(50.0, in: 10.0...160.0)
+let tracking = param(0.0, in: -60.0...120.0)
+let measureNarrow = param(140.0, in: 80.0...420.0)
+let measureWide = param(360.0, in: 80.0...420.0)
+// GUESS: the task gives one height, 320, and does not say whether it is shared; one slider per sheet.
+let heightNarrow = param(320.0, in: 80.0...500.0)
+let heightWide = param(320.0, in: 80.0...500.0)
+// One type size, read by both sheets.
+let size = param(12.0, in: 6.0...36.0)
+
+let sample: String = "Pack my box with five dozen liquor jugs. How vexingly quick daft zebras jump, said the typesetter. The quick brown fox jumps over the lazy dog, and the proof is set again."
+
+// The face. Its metrics are in frame em.
+let design = Face()
+  .width(width)
+  .stem(stem)
+  .bearing(bearing)
+  .tracking(tracking)
+
+// The two proof sheets. Their metrics input is in frame fu.
+let narrow = Setter()
+  .measure(measureNarrow)
+  .height(heightNarrow)
+  .size(size)
+  .text(sample)
+
+let wide = Setter()
+  .measure(measureWide)
+  .height(heightWide)
+  .size(size)
+  .text(sample)
+
+pub let typeset = Workbench()
+  .part(design)
+  .part(narrow)
+  .part(wide)
+  .wire(from: design.out.metrics, to: narrow.in.metrics)
+  .wire(from: design.out.metrics, to: wide.in.metrics)
+  // em (face) to fu (sheet): one em is one fu, so scale 1 and no offset.
+  .edge(from: design.frame.em, to: narrow.frame.fu, scale: [1.0], offset: [0.0])
+  .edge(from: design.frame.em, to: wide.frame.fu, scale: [1.0], offset: [0.0])
+  // Nothing animates; the run steps only when a slider moves.
+  .clock(.none)
+  // Controls on top, one share; the two sheets in a row below, six shares.
+  // The face's cell is not placed: its text is not shown (see the report).
+  .show(.column(items: [(1, .controls), (6, .row(items: [(1, narrow), (1, wide)]))]))
