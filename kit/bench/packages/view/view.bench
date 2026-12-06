@@ -5,17 +5,15 @@ bench 1
 // unknown name is a checker refusal and the render check reads every gesture without running
 // anything ([gesture.typed]).
 //
-// STAND-INS, until leaf `decls` builds the `ui` block and leaf `paths` builds `Path<T>`
-// (VIEWS.md, "What does not check yet"):
-// - a target (`Path<T>`, [path.target]) is written as the path it will be, and checks today as the
-//   value the path reads: `to: f64` below stands for `to: Path<f64>`;
-// - `Control` is a builder a package's top-level `let` chains, for `control <input> = …` in the
-//   `ui` block ([control.decl]); its name is its `let`'s;
-// - `send`, `set`, `bind` and `drag` check their record or value as any argument is checked, and
-//   keep only the Control's name: the record's type is not yet held to the Control's, nor a value
-//   to its target's.
-// This package is not built in yet: `use "view"` finds this folder from any file under kit/bench
-// or a copy of `packages/` beside it.
+// Built in: `use "view" { Node, View, el, text, … }` finds this package as `workbench` and `units`
+// are, whatever folder the file is in. A package's UI is its `ui <B> { … }` block ([ui.block]); the
+// kit's types it types its views, Controls and gestures against are the ones below:
+// - a target is a `Path<T>` ([path.target]) and a Control a `Control<R>` ([ui.names]), both of the
+//   checker; a gesture's functions take them, so a record or a value is held to its type where it
+//   is written ([gesture.send], [gesture.set]);
+// - a gesture keeps the address of its target and the Control's name, as text, with the record or
+//   the value it sends as it prints: wb-ui's later leaves read them (the run-time seam is in the
+//   README of bench-eval).
 
 // ---------------------------------------------------------------------------------------------
 // Nodes: web markup, laid out by the browser ([node.surface])
@@ -120,22 +118,22 @@ export enum Angle { deg, rad }
 
 /// How a Grip's drag moves its target ([grip.kinds]): the value is worked from the target's value
 /// at the press and the pointer's travel in frame units, then held to the target's range and
-/// rounded to `step` (Alt suspends it). STAND-IN: each `f64` target is a `Path<f64>`.
+/// rounded to `step` (Alt suspends it).
 export union Move {
-  translate(x: f64, y: f64, step: f64? = none),
-  length(to: f64, axis: vec2, step: f64? = none),
-  rotate(to: f64, center: vec2, unit: Angle = .deg, step: f64? = none),
-  scale(to: f64, center: vec2, step: f64? = none),
+  translate(x: Path<f64>, y: Path<f64>, step: f64? = none),
+  length(to: Path<f64>, axis: vec2, step: f64? = none),
+  rotate(to: Path<f64>, center: vec2, unit: Angle = .deg, step: f64? = none),
+  scale(to: Path<f64>, center: vec2, step: f64? = none),
 }
 
-/// An element's one gesture ([gesture.one]). STAND-IN: `send` and `play` hold the Control's
-/// name; `set` and `bind` hold nothing until `Path<T>` lands.
+/// An element's one gesture ([gesture.one]). Each case keeps what wb-ui plays: a Grip's move, a
+/// Control's name, a target's address, the record or value as it prints.
 export union Gesture {
   grip(move: Move),
-  send(control: String),
-  set,
-  bind,
-  play(control: String),
+  send(control: String, record: String),
+  set(target: String, value: String),
+  bind(target: String),
+  play(control: String, shows: String),
 }
 
 /// `on: grip(.<kind>(…))`: the element is a Grip's handle ([grip.handle]).
@@ -143,46 +141,46 @@ export fn grip(move: Move) -> Gesture {
   return .grip(move: move)
 }
 
-/// `on: send(<input>, <record>)`: a click sends the Control its record ([gesture.send]).
-export fn send<R>(control: Control, rec: R) -> Gesture {
-  return .send(control: control.name)
+/// `on: send(<input>, <record>)`: a click sends the Control its record ([gesture.send]); the record
+/// is the Control's own type, so a ranged field's literal is checked where it is written.
+export fn send<R>(control: Control<R>, rec: R) -> Gesture {
+  return .send(control: "{control}", record: "{rec}")
 }
 
-/// `on: set(<target>, <value>)`: a click writes the value to the target ([gesture.set]).
-export fn set<T>(to: T, value: T) -> Gesture {
-  return .set
+/// `on: set(<target>, <value>)`: a click writes the value to the target ([gesture.set]); the value
+/// is the target's type, its range included.
+export fn set<T>(to: Path<T>, value: T) -> Gesture {
+  return .set(target: "{to}", value: "{value}")
 }
 
 /// `on: bind(<target>)`: a native input shows the target's value and writes what a person leaves
 /// it at; its range is the target's ([gesture.bind]).
-export fn bind<T>(to: T) -> Gesture {
-  return .bind
+export fn bind<T>(to: Path<T>) -> Gesture {
+  return .bind(target: "{to}")
 }
 
 /// `on: play(<input>, <value>)`: a native input plays a one-value Control and shows `<value>`, the
-/// value the state keeps for it ([gesture.play]). STAND-IN: `shows` is not yet held to the Control's
-/// record's `value` type, and is not kept.
-export fn play<T>(control: Control, shows: T) -> Gesture {
-  return .play(control: control.name)
+/// value the state keeps for it ([gesture.play]): the type of the record's `value` field.
+export fn play<R, T>(control: Control<R>, shows: T) -> Gesture {
+  return .play(control: "{control}", shows: "{shows}")
 }
 
 /// What a drag's phase field is told ([drag.record]).
 export enum DragPhase { preview, commit, outside, cancel }
 
 /// `drag: drag(<input>, <record>)`: a drag from the element sends a `record` Control ([drag.*]).
-/// STAND-IN: holds the Control's name.
-export record Drag { control: String }
+export record Drag { control: String, record: String }
 
-export fn drag<R>(control: Control, rec: R) -> Drag {
-  return Drag(control: control.name)
+export fn drag<R>(control: Control<R>, rec: R) -> Drag {
+  return Drag(control: "{control}", record: "{rec}")
 }
 
 /// `over: over(<value>)`: the element is a drop target; a fitting drag's record gains the value
-/// in its field of that type ([drag.over]). STAND-IN: the value is not kept.
-export record Over { kept: bool = false }
+/// in its field of that type ([drag.over]).
+export record Over { value: String }
 
 export fn over<T>(value: T) -> Over {
-  return Over()
+  return Over(value: "{value}")
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -207,8 +205,7 @@ export record View {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Controls ([control.*]). STAND-IN: `pub let <input> = Control().<kind>(…)` for the `ui` block's
-// `control <input> = .<kind>(…)`.
+// Controls ([control.*]): `control <input> = .<kind>(…)` in the `ui` block.
 
 /// A key, by `KeyboardEvent.code` in Bench's spelling ([control.keys]).
 export enum Key {
@@ -237,30 +234,21 @@ export record Notes { channel: int in 1...16? = none }
 /// The Control kinds ([control.kinds]). A Control's record, its range and its first value are its
 /// Event input's record type: the kind adds only how a person plays it.
 export union ControlKind {
-  buttons(keys: [[Key]] = [], gamepad: [int] = []),
-  toggle(keys: [Key] = []),
-  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none),
-  vector,
-  color,
-  choice(look: ChoiceLook = .menu, keys: Cycle? = none),
-  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1),
-  pick,
-  points(look: PointsLook = .curve),
-  triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none),
-  record,
+  buttons(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame),
+  toggle(keys: [Key] = [], perFrame: int? = none, latency: Latency = .frame),
+  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, perFrame: int? = none, latency: Latency = .frame),
+  vector(perFrame: int? = none, latency: Latency = .frame),
+  color(perFrame: int? = none, latency: Latency = .frame),
+  choice(look: ChoiceLook = .menu, keys: Cycle? = none, perFrame: int? = none, latency: Latency = .frame),
+  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, perFrame: int? = none, latency: Latency = .frame),
+  pick(perFrame: int? = none, latency: Latency = .frame),
+  points(look: PointsLook = .curve, perFrame: int? = none, latency: Latency = .frame),
+  triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none, perFrame: int? = none, latency: Latency = .frame),
+  record(perFrame: int? = none, latency: Latency = .frame),
 }
 
 /// How soon a Control's records reach the run ([control.decl]).
 export enum Latency { frame, direct }
-
-/// STAND-IN for a `control` entry of the `ui` block ([control.decl]).
-export builder Control {
-  kind: [ControlKind min 1 max 1],
-  label: String?,
-  note: String?,
-  perFrame: int?,
-  latency: Latency = .frame,
-}
 
 // ---------------------------------------------------------------------------------------------
 // Panels: boxes the kit solves ([panel.*]; kit/panel is the behavioral reference)

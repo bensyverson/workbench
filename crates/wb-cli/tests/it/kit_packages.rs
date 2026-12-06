@@ -67,16 +67,17 @@ fn an_edit_without_a_rehash_fails_the_check() {
 
 /// A view written against the `view` package (kit/bench/VIEWS.md), over a fixture state: a framed
 /// view with a length Grip on each surface's radius (Lens Bench's case) and a recursive tree with a
-/// click that sends a Control's record (the PEG playground's). Until leaf `decls` builds the `ui`
-/// block, a view is a top-level function and a Control a top-level `let` (VIEWS.md, the stand-ins).
+/// click that sends a Control's record (the PEG playground's). The views are `ui` entries; the demo
+/// runs the functions they return (an entry is a host's to call, so `demo` cannot).
 const VIEW_FIXTURE: &str = r#"bench 1
-use "view" { Node, View, Control, el, text, grip, send }
+use "view" { Node, View, Extent, el, text, grip, send }
 
 record Item { label: String, at: int, kids: [Item] }
 record Pick { node: int }
 record State { root: Item, chosen: int = -1 }
 record Surface { radius: f64 in -500...500, thickness: f64 in 0...100 = 5.0 }
 pub builder Lens { surface: [Surface] }
+frame cross: 2
 pub language Lens {
   fn init(p: Lens) -> State {
     return State(root: Item(label: "sum", at: 0, kids: [Item(label: "term", at: 1, kids: [])]))
@@ -86,10 +87,9 @@ pub language Lens {
   }
 }
 
-pub let pick = Control().record()
 pub let sample = Lens().surface(radius: 20.0).surface(radius: -35.0)
 
-fn section(st: State, p: Lens, v: View) -> Node {
+fn sectionNodes(st: State, p: Lens, v: View) -> Node {
   var kids: [Node] = []
   for (i, s) in p.surface.indexed() {
     let x = f64(i) * 10.0
@@ -106,14 +106,27 @@ fn branch(it: Item) -> Node {
   ])
 }
 
-fn tree(st: State, p: Lens, v: View) -> Node {
+fn treeNodes(st: State, p: Lens, v: View) -> Node {
   return el(.ul, .(), [branch(st.root)])
 }
+
+pub ui Lens {
+  control pick = .record
+  fn section(st: State, p: Lens, v: View) -> Node @ cross { return sectionNodes(st, p, v) }
+  frame cross(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, -10.0), max: vec2(30.0, 10.0), y: .up) }
+  fn tree(st: State, p: Lens, v: View) -> Node { return treeNodes(st, p, v) }
+}
+
+fn fixtureState() -> State {
+  return State(root: Item(label: "sum", at: 0, kids: [Item(label: "term", at: 1, kids: [])]))
+}
+
+fn fixtureView() -> View { return View(time: 0, paused: false, live: true, extent: none) }
 
 fn demo() -> [Node] {
   let st = State(root: Item(label: "sum", at: 0, kids: [Item(label: "term", at: 1, kids: [])]))
   let v = View(time: 0, paused: false, live: true, extent: none)
-  return [section(st, sample, v), tree(st, sample, v)]
+  return [sectionNodes(st, sample, v), treeNodes(st, sample, v)]
 }
 "#;
 
@@ -140,4 +153,32 @@ fn a_view_over_a_fixture_state_returns_nodes() {
     ] {
         assert!(out.contains(want), "no {want} in {out}");
     }
+}
+
+#[test]
+fn a_ui_entry_runs_as_a_host_calls_it() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-kit-ui-entry");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("dir");
+    let file = dir.join("views.bench");
+    std::fs::write(&file, VIEW_FIXTURE).expect("write");
+    let path = file.to_str().expect("utf-8");
+    let tree = wb(&["bench", "run", path, "ui:tree", "fixtureState", "sample", "fixtureView"]);
+    assert_eq!(tree.status.code(), Some(0), "{}", all(&tree));
+    assert!(
+        String::from_utf8_lossy(&tree.stdout).contains(r#""tag":"li""#),
+        "{}",
+        all(&tree)
+    );
+    let extent = wb(&["bench", "run", path, "ui:frame:cross", "fixtureState", "sample"]);
+    assert_eq!(extent.status.code(), Some(0), "{}", all(&extent));
+    assert!(
+        String::from_utf8_lossy(&extent.stdout).contains("30"),
+        "{}",
+        all(&extent)
+    );
+    // A name the block lacks lists the entries it has.
+    let miss = wb(&["bench", "run", path, "ui:trea", "fixtureState", "sample", "fixtureView"]);
+    assert_ne!(miss.status.code(), Some(0));
+    assert!(all(&miss).contains("tree"), "{}", all(&miss));
 }

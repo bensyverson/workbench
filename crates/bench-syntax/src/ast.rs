@@ -616,11 +616,36 @@ pub enum Decl {
         head: Head,
         hooks: Vec<FnDecl>,
     },
+    /// `ui <B> { <entries> }`; the head's name is the root builder (`[ui.block]`).
+    Ui {
+        head: Head,
+        entries: Vec<UiEntry>,
+    },
     /// `frame <F>: <dims>` or `frame <F>: unit [in <G>(scale: <n>)]` (`[frame.decl]`, `[frame.unit]`).
     Frame {
         head: Head,
         kind: FrameDecl,
     },
+}
+
+/// The words a `ui` block's entries start with (`fn` is a keyword).
+pub const UI_ENTRY_WORDS: [&str; 4] = ["fn", "frame", "control", "preview"];
+
+/// One entry of a `ui` block (`[ui.block]`). Its functions are checked as the `language` block's
+/// hooks are: they share the block's locals.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UiEntry {
+    /// `fn <view>(st, p, v) -> Node [@ <F>] { … }`, or a panel returning `Box` (`[ui.view]`, `[ui.panel]`).
+    Fn(FnDecl),
+    /// `frame <F>(st, p) -> Extent { … }`: the head's name is the frame's (`[ui.frame]`).
+    Frame(FnDecl),
+    /// `preview <sample>(<width>, <height>) -> (<State>, <B>) { … }`: `f` has no parameters
+    /// (`[ui.preview]`).
+    Preview { f: FnDecl, width: ExprId, height: ExprId },
+    /// `control <input> = <expression>`: a kind written `.<kind>(<key>: <value>, …)` (`[control.decl]`).
+    Control { head: Head, value: ExprId },
+    /// A word the block has no entry for: the checker refuses it with the nearest entry word.
+    Unknown { word: String, span: Span },
 }
 
 /// What follows `frame <F>:`.
@@ -679,6 +704,7 @@ impl Decl {
             | Decl::Builder { head, .. }
             | Decl::File { head, .. }
             | Decl::Language { head, .. }
+            | Decl::Ui { head, .. }
             | Decl::Frame { head, .. } => head,
         }
     }

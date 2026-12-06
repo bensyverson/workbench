@@ -311,6 +311,51 @@ impl<'a> Machine<'a> {
         }
     }
 
+    /// Calls the function entry `e` (a view, panel, frame extent or preview) of the `ui` block `ui`:
+    /// the entries share the block's locals, so the frame is the block's and the parameters start
+    /// at the entry's first slot.
+    pub fn call_ui(
+        &mut self,
+        ui: DeclRef,
+        e: &bench_check::UiEntryInfo,
+        args: Vec<Val>,
+        site: (FileId, Span),
+    ) -> Called {
+        let fail = |f: Flow| Called {
+            r: Err(f),
+            inouts: Vec::new(),
+        };
+        let Decl::Ui { entries, .. } = self.decl(ui) else {
+            return fail(self.internal(site.0, site.1));
+        };
+        let body = match entries.get(e.index as usize) {
+            Some(bench_syntax::ast::UiEntry::Fn(f) | bench_syntax::ast::UiEntry::Frame(f)) => f.body,
+            Some(bench_syntax::ast::UiEntry::Preview { f, .. }) => f.body,
+            _ => return fail(self.internal(site.0, site.1)),
+        };
+        if let Err(f) = self.tick(site.0, site.1) {
+            return fail(f);
+        }
+        if let Err(f) = self.enter(site.0, site.1) {
+            return fail(f);
+        }
+        let mut fr = Frame::new(self.ck, ui.file, self.nlocals(ui));
+        let base = e.first_local as usize;
+        let outer = self.enter_program(&args);
+        for (i, a) in args.into_iter().enumerate() {
+            if let Some(slot) = fr.locals.get_mut(base + i) {
+                *slot = a;
+            }
+        }
+        let r = self.run_block(&mut fr, body);
+        self.program = outer;
+        self.meter.leave();
+        Called {
+            r: finish(r.map(|()| Val::Unit)),
+            inouts: Vec::new(),
+        }
+    }
+
     /// Runs a function body; a `return` arrives as `Err(Flow::Return)`.
     fn run_block(&mut self, fr: &mut Frame<'a>, b: BlockId) -> R<()> {
         self.exec_block(fr, b)

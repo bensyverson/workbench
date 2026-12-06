@@ -6,6 +6,7 @@
 pub(crate) fn text(name: &str) -> Option<&'static str> {
     match name {
         "workbench" => Some(include_str!("../../../kit/bench/packages/workbench/workbench.bench")),
+        "view" => Some(include_str!("../../../kit/bench/packages/view/view.bench")),
         "units" => Some(include_str!("../../../kit/bench/packages/units/units.bench")),
         _ => None,
     }

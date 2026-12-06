@@ -1,0 +1,154 @@
+//! VIEWS.md "The `ui` block", built: a package's views, panels, extents and Controls as values a
+//! host reads (`[ui.label]`, `[ui.view]`, `[ui.frame]`, `[control.decl]`, `[gesture.send]`,
+//! `[grip.kinds]`). The checker's side is bench-check's `tests/views_decls.rs`; its
+//! `tests/coverage_views.rs` reads both.
+
+use bench_check::{Checked, UiEntryKind, check_source};
+use bench_eval::{Budget, Outcome, Program, Val};
+
+const SOURCE: &str = "bench 1
+use \"view\" { Node, View, Extent, el, text, send, bind, grip }
+record Choose { row: int in 0...15 }
+record Level { value: f64 in 0...1 = 0.5 }
+record State { chosen: int }
+pub builder Lens { title: String, gap: f64 in 0...5 = 1.0 }
+frame section: 2
+pub language Lens {
+  fn init(p: Lens) -> State { return State(chosen: 0) }
+  fn step(st: inout State, p: Lens, choose: [Choose max 4], level: [Level max 4]) {
+    for c in choose { st.chosen = c.row }
+  }
+  fn text(st: State, p: Lens) -> String { return p.title }
+}
+pub ui Lens {
+  /// Rows
+  /// One row for each entry.
+  fn rows(st: State, p: Lens, v: View) -> Node {
+    return el(.div, .(on: send(choose, Choose(row: st.chosen.clamped()))), [text(p.title)])
+  }
+  fn plain(st: State, p: Lens, v: View) -> Node @ section { return el(.svg, .(), [el(.circle, .(at: vec2(1.0, 2.0), on: grip(.length(to: p.gap, axis: vec2(1.0, 0.0)))), [])]) }
+  frame section(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(4.0, 2.0)) }
+  /// Which row
+  control choose = .record
+  control level = .number(step: 0.25)
+}
+fn st() -> State { return State(chosen: 3) }
+fn vw() -> View { return View(time: 1.5, paused: false, live: true, extent: none) }
+pub let a = Lens().title(\"hello\").gap(2.0)
+";
+
+fn checked() -> Checked {
+    let c = check_source(SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    c
+}
+
+fn built(c: &Checked) -> Program<'_> {
+    Program::build(c, Budget::default())
+        .unwrap_or_else(|e| panic!("{e:?}"))
+        .program
+}
+
+fn value(p: &mut Program, name: &str) -> Val {
+    match p.call(name, vec![]) {
+        Ok(Outcome::Value(v)) => v,
+        other => panic!("{other:?}"),
+    }
+}
+
+macro_rules! ok {
+    ($name:ident, $rule:literal, $body:block) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $body
+        }
+    };
+}
+macro_rules! bad {
+    ($name:ident, $rule:literal, $body:block) => {
+        #[test]
+        fn $name() {
+            let _rule: &str = $rule;
+            $body
+        }
+    };
+}
+
+fn run_view(p: &mut Program, name: &str) -> String {
+    let (st, a, v) = (value(p, "st"), p.program_value("a").cloned().unwrap(), value(p, "vw"));
+    match p.call_ui(UiEntryKind::View, name, vec![st, a, v]) {
+        Ok(Outcome::Value(v)) => v.show(),
+        other => panic!("{other:?}"),
+    }
+}
+
+// ---- [ui.label] the first doc line is the label, the rest its note, the name when there is none ----
+ok!(ui_label_doc_ok, "ui.label", {
+    let c = checked();
+    let p = built(&c);
+    let items = p.ui_items();
+    let rows = items.iter().find(|i| i.entry.name == "rows").unwrap();
+    assert_eq!(rows.label, "Rows");
+    assert_eq!(rows.note.as_deref(), Some("One row for each entry."));
+    let choose = items.iter().find(|i| i.entry.name == "choose").unwrap();
+    assert_eq!(choose.label, "Which row");
+});
+bad!(ui_label_name_when_no_doc_bad, "ui.label", {
+    let c = checked();
+    let p = built(&c);
+    let plain = p.ui_items().into_iter().find(|i| i.entry.name == "plain").unwrap();
+    assert_eq!((plain.label.as_str(), plain.note), ("plain", None));
+});
+
+// ---- [ui.view] a view is a function a host calls with the state, the Program and View ----
+ok!(ui_view_runs_ok, "ui.view", {
+    let c = checked();
+    let mut p = built(&c);
+    let shown = run_view(&mut p, "rows");
+    assert!(shown.contains("hello"), "{shown}");
+    let items = p.ui_items();
+    let kinds: Vec<_> = items.iter().map(|i| (i.entry.name.as_str(), i.entry.kind)).collect();
+    assert!(kinds.contains(&("rows", UiEntryKind::View)), "{kinds:?}");
+    assert!(kinds.contains(&("section", UiEntryKind::Frame)), "{kinds:?}");
+    assert!(kinds.contains(&("choose", UiEntryKind::Control)), "{kinds:?}");
+});
+
+// ---- [gesture.send] a Control is its name, and a click keeps the record it sends ----
+ok!(gesture_send_keeps_control_and_record_ok, "gesture.send", {
+    let c = checked();
+    let mut p = built(&c);
+    let shown = run_view(&mut p, "rows");
+    assert!(shown.contains("\"choose\""), "{shown}");
+    // The record is the value the run made (a `Choose` holding 3), not its text.
+    assert!(shown.contains("{3}") && !shown.contains("\"{3}\""), "{shown}");
+});
+
+// ---- [grip.kinds] a Grip's target is the address of its path ----
+ok!(grip_target_is_an_address_ok, "grip.kinds", {
+    let c = checked();
+    let mut p = built(&c);
+    let shown = run_view(&mut p, "plain");
+    assert!(shown.contains("a.gap"), "{shown}");
+});
+
+// ---- [ui.frame] a frame entry is an extent function a host calls ----
+ok!(ui_frame_extent_ok, "ui.frame", {
+    let c = checked();
+    let mut p = built(&c);
+    let (st, a) = (value(&mut p, "st"), p.program_value("a").cloned().unwrap());
+    let Ok(Outcome::Value(v)) = p.call_ui(UiEntryKind::Frame, "section", vec![st, a]) else {
+        panic!()
+    };
+    assert!(v.show().contains("4"), "{}", v.show());
+});
+
+// ---- [control.decl] a Control's declaration: its kind's value and its record's type ----
+ok!(control_decl_read_ok, "control.decl", {
+    let c = checked();
+    let mut p = built(&c);
+    let d = p.control_decl("level").unwrap().unwrap();
+    assert!(d.kind.show().contains("0.25"), "{}", d.kind.show());
+    assert_eq!(c.types.show(d.record), "Level");
+    assert!(p.control_decl("absent").unwrap().is_none());
+});

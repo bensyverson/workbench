@@ -44,7 +44,7 @@ pub(crate) fn run(c: &mut Checked) {
             .filter(|d| d.file == id)
             .map(|d| d.diagnostic.range)
             .collect();
-        flow_file(file, id, &refused, &c.languages, &mut out);
+        flow_file(file, id, &refused, &c.languages, &c.uis, &mut out);
     }
     c.diagnostics.extend(out);
     // Findings that start together (`try` edits of nested calls) go outer first, so the edits
@@ -63,6 +63,7 @@ fn flow_file(
     id: FileId,
     refused: &[Span],
     languages: &[LanguageInfo],
+    uis: &[UiInfo],
     out: &mut Vec<FileDiagnostic>,
 ) {
     let mut uses = vec![false; file.parsed.ast.exprs.len()];
@@ -102,6 +103,23 @@ fn flow_file(
                     if clean(f.head.span.join(ast[f.body].span)) {
                         cx.begin(locals);
                         cx.function(f, &h.sig);
+                    }
+                }
+            }
+            (Decl::Ui { entries, .. }, _) => {
+                // The entries share the block's locals; each function is walked as the function it is.
+                let Some(ui) = uis.iter().find(|u| u.decl.file == id && u.decl.index as usize == i) else {
+                    continue;
+                };
+                for e in &ui.entries {
+                    let f = match entries.get(e.index as usize) {
+                        Some(UiEntry::Fn(f) | UiEntry::Frame(f)) => f,
+                        _ => continue,
+                    };
+                    let Some(sig) = &e.sig else { continue };
+                    if clean(f.head.span.join(ast[f.body].span)) {
+                        cx.begin(locals);
+                        cx.function(f, sig);
                     }
                 }
             }

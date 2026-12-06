@@ -56,6 +56,8 @@ pub struct Written {
 enum Seg {
     Field(String),
     Key(String),
+    /// A quoted key: text, never a list position.
+    Name(String),
 }
 
 /// `<program>.<field>[<key>].<field>` as `(program, segments)`.
@@ -70,12 +72,34 @@ fn parse_address(address: &str) -> Option<(&str, Vec<Seg>)> {
             rest = &r[e..];
         } else {
             let r = rest.strip_prefix('[')?;
-            let e = r.find(']')?;
-            segs.push(Seg::Key(r[..e].to_string()));
-            rest = &r[e + 1..];
+            let (seg, after) = parse_key(r)?;
+            segs.push(seg);
+            rest = after;
         }
     }
     (!program.is_empty()).then_some((program, segs))
+}
+
+/// One bracketed key, after its `[`, and what follows its `]`: a quoted key (`"…"`, with `\\` and
+/// `"` escaped) is always text, a bare one is a list position when it is a whole number.
+fn parse_key(r: &str) -> Option<(Seg, &str)> {
+    if let Some(q) = r.strip_prefix('"') {
+        let mut key = String::new();
+        let mut chars = q.char_indices();
+        while let Some((i, c)) = chars.next() {
+            match c {
+                '\\' => key.push(chars.next()?.1),
+                '"' => {
+                    let after = q[i + 1..].strip_prefix(']')?;
+                    return Some((Seg::Name(key), after));
+                }
+                c => key.push(c),
+            }
+        }
+        return None;
+    }
+    let e = r.find(']')?;
+    Some((Seg::Key(r[..e].to_string()), &r[e + 1..]))
 }
 
 /// The number as a person would type it: float noise (a few ulps) is rounded away at 15
@@ -147,7 +171,7 @@ impl<'a> Program<'a> {
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
             return Err(WriteRefusal::Changed);
         }
-        let map_value = matches!(segs.last(), Some(Seg::Key(_)));
+        let map_value = matches!(segs.last(), Some(Seg::Key(_) | Seg::Name(_)));
         let range = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
             .ok_or(WriteRefusal::Computed)?;
         let text = match value {
@@ -184,6 +208,7 @@ impl<'a> Program<'a> {
                         return None;
                     }
                 }
+                Seg::Name(k) => out.push(Proj::Key(Val::Str(Rc::new(k.clone())))),
                 Seg::Key(k) => out.push(Proj::Key(match k.parse::<i64>() {
                     Ok(i) => Val::Int(i),
                     Err(_) => Val::Str(Rc::new(k.clone())),

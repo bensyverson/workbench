@@ -213,6 +213,11 @@ impl<'a> Machine<'a> {
         match fr.info(id).map(|i| &i.res) {
             Some(Res::Local(l)) => Ok(fr.locals[l.0 as usize].clone()),
             Some(Res::Const(d)) => Ok(self.const_value(*d)),
+            // A Control is its name (`[ui.names]`).
+            Some(Res::Control(_)) => match &fr.file.parsed.ast[id].kind {
+                ExprKind::Ident(n) => Ok(Val::Str(Rc::new(n.clone()))),
+                _ => Err(self.internal(fr.fid, span)),
+            },
             Some(Res::Func(d)) => Ok(Val::Func(Rc::new(FuncVal::Fn(*d)))),
             Some(Res::CoreFn(d)) => Ok(Val::Func(Rc::new(FuncVal::Core(*d)))),
             Some(Res::Handle(h)) => Ok(self.handle_value(h)),
@@ -373,6 +378,14 @@ impl<'a> Machine<'a> {
 
     #[inline(never)]
     fn eval_string(&mut self, fr: &mut Frame<'a>, id: ExprId, parts: &[StringPart]) -> R {
+        // The kit's `view` package keeps a gesture's record or value as the run made it: `"{x}"`
+        // of a type parameter, alone, is `x` itself (the checker lets only that package print one).
+        if let [StringPart::Interp { expr, .. }] = parts
+            && fr.file.pkg.as_deref() == Some("view")
+            && matches!(fr.info(*expr).map(|i| self.kind(i.ty)), Some(TyKind::Param(_)))
+        {
+            return self.eval(fr, *expr);
+        }
         let mut out = String::new();
         for p in parts {
             match p {

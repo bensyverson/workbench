@@ -174,7 +174,7 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             crate::modname::check_name_decl(src, sema, d, head, kind);
             DeclInfo::Invalid
         }
-        Decl::Language { .. } => DeclInfo::Invalid,
+        Decl::Language { .. } | Decl::Ui { .. } => DeclInfo::Invalid,
         Decl::Frame { head, kind } => crate::frames::resolve_frame_decl(src, sema, d, head, kind),
     };
     sema.set_slot(d, Slot::Done(info));
@@ -569,6 +569,7 @@ pub(crate) fn check_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
             crate::modbuilder::check_builder_names(src, sema, d, head);
         }
         Decl::Language { head, hooks } => crate::modlang::check_language(src, sema, d, head, hooks),
+        Decl::Ui { head, entries } => crate::modui::check_ui(src, sema, d, head, entries),
         Decl::Name { .. } | Decl::File { .. } | Decl::Frame { .. } => {}
     }
 }
@@ -628,7 +629,7 @@ fn check_field_defaults(src: &Sources, sema: &mut Sema, d: DeclRef, fields: &[Fi
 }
 
 /// Runs `f` in a context that continues the declaration's numbering of locals, then stores them.
-fn with_cx(src: &Sources, sema: &mut Sema, d: DeclRef, ctx: Ctx, f: impl FnOnce(&mut Cx)) {
+pub(crate) fn with_cx(src: &Sources, sema: &mut Sema, d: DeclRef, ctx: Ctx, f: impl FnOnce(&mut Cx)) {
     let fi = d.file.0 as usize;
     let existing = std::mem::take(&mut sema.files[fi].bodies[d.index as usize].locals);
     let mut cx = Cx::new(src, sema, d, ctx);

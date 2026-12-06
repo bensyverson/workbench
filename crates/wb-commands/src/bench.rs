@@ -3,7 +3,7 @@
 use crate::bench_engines as engines;
 use crate::help;
 use crate::{Exit, Host, Output};
-use bench_check::{Checked, FileId};
+use bench_check::{Checked, FileId, UiEntryKind};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Budget, Outcome, Program, RunError, Trap, TrapKind};
 use wb_base::{OffsetMap, Span, Value, canonical, parse};
@@ -296,6 +296,7 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
     }
     let (file, func, json) = match p.words.as_slice() {
         [f, n] => (*f, *n, None),
+        [f, n, _, _] | [f, n, _, _, _] if n.starts_with("ui:") => (*f, *n, None),
         [f, n, j] => (*f, *n, Some(*j)),
         _ => {
             return Output::usage("usage: wb bench run <file> <function> [<json args>]. See `wb bench run --help`.\n");
@@ -327,6 +328,9 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         Err(RunError::Internal(i)) => return internal_output(&c, host, &text, i.file, i.span),
         Err(e) => return Output::fail(Exit::Env, format!("cannot start `{file}`: {e:?}\n")),
     };
+    if let Some(entry) = func.strip_prefix("ui:") {
+        return run_ui(&c, host, &text, &mut program, entry, &p.words[2..]);
+    }
     let Some(sig) = program.signature(func) else {
         let names = program.functions().join(", ");
         return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));
@@ -382,6 +386,73 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
     let mut out = finish(ran, &c, host, &text, func, sig.ret, &sig.fails);
     out.stderr.push_str(&note);
     out
+}
+
+/// `wb bench run <file> ui:<entry> <state function> <program> [<view function>]`: a view, panel or
+/// frame extent (`ui:frame:<F>`) of the file's `ui` block called as a host calls it (`[ui.view]`, `[ui.frame]`):
+/// with the state a zero-argument function gives, a Program of the file, and for a view or panel a
+/// `View` a zero-argument function gives; the nodes as JSON.
+fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry: &str, words: &[&str]) -> Output {
+    // A frame shares its name with the views that draw in it: `ui:frame:<F>` is the frame's.
+    let (entry, want_frame) = match entry.strip_prefix("frame:") {
+        Some(f) => (f, true),
+        None => (entry, false),
+    };
+    let items = program.ui_items();
+    let callable = |i: &&bench_eval::UiItem| match i.entry.kind {
+        UiEntryKind::Frame => want_frame,
+        UiEntryKind::View | UiEntryKind::Panel => !want_frame,
+        _ => false,
+    };
+    let Some(item) = items.iter().filter(callable).find(|i| i.entry.name == entry) else {
+        let names: Vec<String> = items
+            .iter()
+            .filter(|i| i.entry.sig.is_some() && i.entry.kind != UiEntryKind::Preview)
+            .map(|i| match i.entry.kind {
+                UiEntryKind::Frame => format!("frame:{}", i.entry.name),
+                _ => i.entry.name.clone(),
+            })
+            .collect();
+        return Output::usage(format!(
+            "the `ui` block has no view, panel or frame `{entry}`. Its entries: {}.\n",
+            names.join(", ")
+        ));
+    };
+    let (kind, ret, fails) = (
+        item.entry.kind,
+        item.entry.sig.as_ref().map_or(bench_check::ty::UNIT, |s| s.ret),
+        item.entry.sig.as_ref().map_or(bench_check::Fails::No, |s| s.fails),
+    );
+    let want = if kind == UiEntryKind::Frame { 2 } else { 3 };
+    if words.len() != want {
+        return Output::usage(format!(
+            "`ui:{entry}` takes {} words after it: a state function, a Program{}.\n",
+            want,
+            if want == 3 { " and a View function" } else { "" }
+        ));
+    }
+    let mut args = Vec::new();
+    for (i, w) in words.iter().enumerate() {
+        let v = if i == 1 {
+            program.program_value(w).cloned()
+        } else {
+            match program.call(w, Vec::new()) {
+                Ok(Outcome::Value(v)) => Some(v),
+                _ => None,
+            }
+        };
+        match v {
+            Some(v) => args.push(v),
+            None => {
+                return Output::usage(format!(
+                    "`{w}` is no {} of the file.\n",
+                    if i == 1 { "Program" } else { "zero-argument function" }
+                ));
+            }
+        }
+    }
+    let ran = program.call_ui(kind, entry, args);
+    finish(ran, c, host, text, entry, ret, &fails)
 }
 
 /// The answer for a finished call.

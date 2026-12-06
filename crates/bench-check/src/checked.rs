@@ -404,6 +404,8 @@ pub enum Res {
     /// An expression written in a `Path<T>` place: a key path from a builder value, not a read
     /// (`[path.target]`). `ty` is the `Path<T>`; the sub-expressions keep their own information.
     Path,
+    /// A `ui` block's Control named as a value; at run time its name (`[ui.names]`).
+    Control(DeclRef),
     /// A bare handle or slider written where a union takes it: the case that holds it
     /// (`[wb.bare-handles]`). `ty` is the union; `inner` is what the expression itself resolved to.
     HandleCase {
@@ -575,6 +577,8 @@ pub struct Checked {
     pub builders: wb_base::OrderedMap<DeclRef, Vec<StepSig>>,
     /// Each `language` block: its root builder and its hooks (`[lang.hooks]`).
     pub languages: Vec<LanguageInfo>,
+    /// Each `ui` block: its views, panels, frame extents, Controls and previews (`[ui.block]`).
+    pub uis: Vec<UiInfo>,
     /// The decoded JSON of each `file` declaration whose data file the host held and that decoded into
     /// its type (`[settle.data-checked]`): the build turns it into the constant's value. A file the host
     /// did not hold has no entry.
@@ -593,6 +597,43 @@ pub struct Checked {
     /// The frames and units each `language` block's part can name, by the block's declaration
     /// (`Checked::part_frames`).
     pub(crate) language_frames: wb_base::OrderedMap<DeclRef, Vec<String>>,
+}
+
+/// A `ui` block, for the build and the run: its entries live in the block's declaration and share
+/// its local numbering (`bodies[decl.index]`), as a `language`'s hooks do.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiInfo {
+    pub decl: DeclRef,
+    pub root: DeclRef,
+    /// The `language` block of the same root builder.
+    pub language: DeclRef,
+    pub entries: Vec<UiEntryInfo>,
+}
+
+/// What an entry of a `ui` block is (`[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[control.decl]`,
+/// `[ui.preview]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiEntryKind {
+    View,
+    Panel,
+    Frame,
+    Control,
+    Preview,
+}
+
+/// One entry of a `ui` block: its name, its place in the block's `entries`, and for a function its
+/// signature and the local slot of its first parameter.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UiEntryInfo {
+    pub name: String,
+    pub kind: UiEntryKind,
+    pub index: u32,
+    pub sig: Option<FnSig>,
+    pub first_local: u32,
+    /// The frame a view draws in (`-> Node @ <F>`).
+    pub frame: Option<String>,
+    /// A Control's type, `Control<R>`.
+    pub control: Option<TyId>,
 }
 
 /// A `language` block, for the build and the run: the hooks live in the block's declaration, and

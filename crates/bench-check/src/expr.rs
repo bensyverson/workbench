@@ -252,6 +252,13 @@ impl Cx<'_> {
     }
 
     fn interp_type(&mut self, span: wb_base::Span, t: TyId, format: Option<&str>) {
+        // The kit's `view` package keeps a gesture's record or value as the text it prints (a
+        // generic gesture function cannot name its type), so it alone may print a type parameter.
+        if matches!(self.kind(t), TyKind::Param(_))
+            && self.src.files[self.file.0 as usize].pkg.as_deref() == Some("view")
+        {
+            return;
+        }
         let ok = matches!(
             self.kind(t),
             TyKind::Int(_)
@@ -264,6 +271,7 @@ impl Cx<'_> {
                 | TyKind::TypedName(..)
                 | TyKind::NameValue(_)
                 | TyKind::Path(_)
+                | TyKind::Control(_)
                 | TyKind::Error
                 | TyKind::Never
         );
@@ -382,6 +390,28 @@ impl Cx<'_> {
         let message = format!("`{name}` is not defined here.");
         let mut tip = "Declare it with `let`, `fn` or another declaration, or import it with `use`.".to_string();
         let mut edits = Vec::new();
+        // A Control the `ui` block declares, spelled nearly (`[ui.names]`).
+        let controls: Vec<String> = self.src.files[self.file.0 as usize]
+            .parsed
+            .file
+            .decls
+            .iter()
+            .flat_map(|d| match d {
+                Decl::Ui { entries, .. } => entries
+                    .iter()
+                    .filter_map(|e| match e {
+                        UiEntry::Control { head, .. } => Some(head.name.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>(),
+                _ => Vec::new(),
+            })
+            .collect();
+        if let Some(best) = controls.iter().min_by_key(|c| crate::chain::distance(name, c))
+            && crate::chain::distance(name, best) <= 2.max(best.len() / 3)
+        {
+            tip = crate::chain::nearest_tip(name, &controls);
+        }
         let scope = &self.src.scopes[self.file.0 as usize];
         'found: for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
             for &f in files {
@@ -459,6 +489,13 @@ impl Cx<'_> {
             Decl::Fn(_) => {
                 self.sema.note_dep(self.decl, d);
                 self.fn_value(d, name, span, exp)
+            }
+            Decl::Ui { .. } => {
+                let controls = crate::modui::controls_of(self.src, self.sema, d);
+                match controls.iter().find(|(n, _)| n == name) {
+                    Some((_, ty)) => Out::new(*ty, Res::Control(d)),
+                    None => Out::plain(ERROR),
+                }
             }
             _ => {
                 self.err(

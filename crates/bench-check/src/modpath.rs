@@ -34,15 +34,37 @@ impl Cx<'_> {
             self.mismatch(span, to, have);
             return Some(false);
         }
-        // Parentheses around a path are still the path: each level has the type, the innermost
-        // holds the resolution that tells the interpreter to make an address.
+        self.mark_path(e, have);
+        Some(true)
+    }
+
+    /// `e` is a path of type `have`. Parentheses around a path are still the path: each level has
+    /// the type, the innermost holds the resolution that tells the interpreter to make an address.
+    pub(crate) fn mark_path(&mut self, e: ExprId, have: TyId) {
         let mut cur = e;
         self.record(cur, have, Res::Path);
         while let ExprKind::Paren(inner) = &self.ast()[cur].kind {
             cur = *inner;
             self.record(cur, have, Res::Path);
         }
-        Some(true)
+    }
+
+    /// `e` written where a generic `Path<T>` goes: the path's own type, `Path<read>`, or `None`
+    /// (with the refusal made) when `e` is no path (`[path.roots]`).
+    pub(crate) fn generic_path(&mut self, e: ExprId) -> Option<TyId> {
+        let Some(read) = self.path_read(e) else {
+            let span = self.span(e);
+            self.err(
+                span,
+                codes::PATH_PLACE,
+                "A path place takes a key path, not a computed value.".to_string(),
+                "Write the place as it is read from the Program: `p.<field>`, `p.<list>[<i>].<field>`, `p.<map>[<name>].<field>` or `p.<param>.value`.",
+            );
+            return None;
+        };
+        let have = self.sema.types.intern(TyKind::Path(read));
+        self.mark_path(e, have);
+        Some(have)
     }
 
     /// The type the path `e` reads as, when `e` is a path (`[path.roots]`, `[path.param]`).

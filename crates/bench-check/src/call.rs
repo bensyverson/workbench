@@ -194,7 +194,7 @@ impl Cx<'_> {
                 self.record(callee, t, Res::Ctor);
                 self.name_from_text(t, name, args, span)
             }
-            Decl::Builder { .. } | Decl::Language { .. } => {
+            Decl::Builder { .. } | Decl::Language { .. } | Decl::Ui { .. } => {
                 self.loose_args(args);
                 self.err(
                     cspan,
@@ -382,6 +382,12 @@ impl Cx<'_> {
             pre: Vec::new(),
         };
         let r = self.check_sig_call(&sig, &ins, &opts, span);
+        if name == "play"
+            && self.src.files[d.file.0 as usize].pkg.as_deref() == Some("view")
+            && let [rec, shown] = r.type_args[..]
+        {
+            self.check_play_value(args, rec, shown);
+        }
         if !self.tparams.is_empty() && !r.type_args.is_empty() {
             let at = self.span(callee);
             self.sema.generic_calls.push(crate::recur::GenericCall {

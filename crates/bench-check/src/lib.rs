@@ -21,6 +21,7 @@ mod infer;
 mod member;
 mod modbuilder;
 mod modcheck;
+mod modcontrol;
 mod moddata;
 mod modfile;
 mod modlang;
@@ -28,6 +29,7 @@ mod modname;
 mod modpartial;
 mod modpath;
 mod modports;
+mod modui;
 mod names;
 mod ops;
 mod pat;
@@ -154,6 +156,7 @@ fn assemble(
         diags: found,
         builders,
         languages,
+        uis,
         data_files,
         data_names,
         data_globs,
@@ -213,6 +216,7 @@ fn assemble(
         diagnostics: unique,
         builders,
         languages,
+        uis,
         data_files,
         data_names,
         data_globs,

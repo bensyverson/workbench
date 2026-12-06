@@ -40,5 +40,6 @@ mod review52_probes;
 mod stack;
 mod strings;
 mod vectors_f32;
+mod views_decls;
 mod views_paths;
 mod workbench_build;

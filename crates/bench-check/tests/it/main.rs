@@ -61,4 +61,5 @@ mod review_probes;
 mod rulings;
 mod tree;
 mod values;
+mod views_decls;
 mod views_paths;

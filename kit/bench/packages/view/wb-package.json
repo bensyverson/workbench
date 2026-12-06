@@ -4,6 +4,6 @@
   "description": "The kit's view vocabulary: typed nodes, gestures, Controls and panels, as data.",
   "modules": ["view.bench"],
   "files": {
-    "view.bench": "sha256-JYx9mRZYXPB/F/43FLKvBl3xKJLAldhy6XsweU0w98s="
+    "view.bench": "sha256-HdR0aXOCjZ4Zybat9r4Wbi14aG1XI/5mWxSNgG1JmsQ="
   }
 }

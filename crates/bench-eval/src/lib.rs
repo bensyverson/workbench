@@ -12,6 +12,7 @@ mod path;
 mod place;
 mod site;
 mod stmt;
+mod ui;
 mod writeback;
 
 pub use bench_rt::{
@@ -21,6 +22,7 @@ pub use bench_rt::{
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
 pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
+pub use ui::{ControlDecl, UiItem};
 pub use writeback::{Literal, WriteRefusal, Written};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};

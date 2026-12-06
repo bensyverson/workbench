@@ -1,12 +1,13 @@
 //! The file and its declarations.
 
+use crate::ast::UI_ENTRY_WORDS;
 use crate::ast::*;
 use crate::codes::*;
 use crate::core::*;
 use crate::lexer::{Kind, Val};
 use wb_base::{Edit, Span};
 
-const MODULE_WORDS: [&str; 5] = ["name", "builder", "language", "file", "frame"];
+const MODULE_WORDS: [&str; 6] = ["name", "builder", "language", "file", "frame", "ui"];
 const DECL_STARTS: [&str; 9] = ["fn", "pub", "record", "enum", "union", "type", "let", "var", "use"];
 
 /// What a declaration has before its keyword; its name and span come once it is parsed.
@@ -233,6 +234,7 @@ impl Parser<'_> {
                 "builder" => self.parse_builder(&prefix),
                 "file" => self.parse_file_decl(&prefix),
                 "frame" => self.parse_frame_decl(&prefix),
+                "ui" => self.parse_ui(&prefix),
                 _ => self.parse_language(&prefix),
             };
         }
@@ -494,6 +496,127 @@ impl Parser<'_> {
         Ok(Decl::Language {
             head: prefix.head(self, name),
             hooks,
+        })
+    }
+
+    /// `ui <B> { fn … | frame … | control … | preview … }` (`[ui.block]`).
+    fn parse_ui(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("the root builder's name")?.text.to_string();
+        self.expect_p("{")?;
+        let mut entries: Vec<UiEntry> = Vec::new();
+        self.within(false, false, |p| {
+            while !p.is_p("}") {
+                if p.tok().kind == Kind::Eof {
+                    return p.unexpected("`}` to close the `ui` block", None);
+                }
+                entries.push(p.parse_ui_entry()?);
+            }
+            Ok(())
+        })?;
+        self.expect_p("}")?;
+        Ok(Decl::Ui {
+            head: prefix.head(self, name),
+            entries,
+        })
+    }
+
+    fn parse_ui_entry(&mut self) -> R<UiEntry> {
+        let doc = self.tok().doc.as_ref().map(|d| d.to_string());
+        let start = self.tok().start;
+        let prefix = Prefix {
+            start,
+            public: false,
+            export: false,
+            doc,
+        };
+        let t = self.tok().clone();
+        let word_is = |w: &str| (t.kind == Kind::Ident || t.kind == Kind::Kw) && t.text == w;
+        if word_is("fn") || word_is("frame") {
+            let Decl::Fn(f) = self.parse_fn(&prefix)? else {
+                unreachable!("parse_fn gives a Fn")
+            };
+            return Ok(if word_is("fn") {
+                UiEntry::Fn(f)
+            } else {
+                UiEntry::Frame(f)
+            });
+        }
+        if word_is("control") {
+            self.next();
+            let name = self.expect_ident("a Control's name")?.text.to_string();
+            self.expect_p("=")?;
+            let value = self.parse_expr()?;
+            return Ok(UiEntry::Control {
+                head: prefix.head(self, name),
+                value,
+            });
+        }
+        if word_is("preview") {
+            self.next();
+            let name = self.expect_ident("a preview's name")?.text.to_string();
+            self.expect_p("(")?;
+            let (mut width, mut height) = (None, None);
+            self.within(false, false, |p| {
+                width = Some(p.parse_expr()?);
+                p.expect_p(",")?;
+                height = Some(p.parse_expr()?);
+                if p.is_p(",") {
+                    p.next();
+                }
+                Ok(())
+            })?;
+            self.expect_p(")")?;
+            let mut ret = None;
+            if self.is_p("->") {
+                self.next();
+                ret = Some(self.parse_type()?);
+            }
+            let body = self.parse_block()?;
+            let head = prefix.head(self, name);
+            let (Some(width), Some(height)) = (width, height) else {
+                return self.unexpected("the sample's width and height", None);
+            };
+            return Ok(UiEntry::Preview {
+                f: FnDecl {
+                    head,
+                    type_params: Vec::new(),
+                    params: Vec::new(),
+                    ret,
+                    fails: None,
+                    body,
+                },
+                width,
+                height,
+            });
+        }
+        // Anything else is the checker's to refuse, with the nearest entry word: skip its tokens
+        // up to the next line that starts an entry or closes the block.
+        let word = t.text.to_string();
+        if t.kind == Kind::Punct {
+            return self.unexpected("an entry: `fn`, `frame`, `control` or `preview`", None);
+        }
+        self.next();
+        let mut depth = 0i32;
+        while self.tok().kind != Kind::Eof {
+            let u = self.tok().clone();
+            let starts = (u.kind == Kind::Kw || u.kind == Kind::Ident) && UI_ENTRY_WORDS.contains(&u.text);
+            if depth == 0 && u.nl && (starts || (u.kind == Kind::Punct && u.text == "}")) {
+                break;
+            }
+            if u.kind == Kind::Punct && (u.text == "{" || u.text == "(" || u.text == "[") {
+                depth += 1;
+            } else if u.kind == Kind::Punct && (u.text == "}" || u.text == ")" || u.text == "]") {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+            }
+            self.next();
+        }
+        Ok(UiEntry::Unknown {
+            word,
+            span: self.span_from(start),
         })
     }
 

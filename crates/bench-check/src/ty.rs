@@ -136,6 +136,9 @@ pub enum TyKind {
     /// `Path<T>`: a key path from a builder value to a place that reads as `T` (`[path.target]`),
     /// `T` ranged when the place is. At run time its address, a string.
     Path(TyId),
+    /// `Control<R>`: a declared Control, `R` its Event input's record type (`[ui.names]`,
+    /// `[gesture.send]`). At run time its name, a string.
+    Control(TyId),
 }
 
 /// Which handle a `TyKind::Handle` is.
@@ -342,7 +345,7 @@ impl Types {
         match self.kind(t) {
             TyKind::Param(_) => which(t),
             TyKind::TypedName(_, x) => self.any_param(*x, which),
-            TyKind::Handle(Handle::Field(Some(x))) | TyKind::Path(x) => self.any_param(*x, which),
+            TyKind::Handle(Handle::Field(Some(x))) | TyKind::Path(x) | TyKind::Control(x) => self.any_param(*x, which),
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
             TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
@@ -464,6 +467,7 @@ impl Types {
             ),
             TyKind::Entry(_) => "T".into(),
             TyKind::Path(x) => format!("Path<{}>", self.show(*x)),
+            TyKind::Control(x) => format!("Control<{}>", self.show(*x)),
             TyKind::Handle(h) => match h {
                 Handle::Part => "Part".into(),
                 Handle::In => "In".into(),

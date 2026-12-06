@@ -476,6 +476,27 @@ impl Cx<'_> {
         let place = self.apply_quiet(s, p);
         let inner = self.sema.types.optional_inner(place).unwrap_or(place);
         let path_place = matches!(self.kind(inner), TyKind::Path(_));
+        // A generic `Path<T>`: the path is read first, and `T` is what it reads as.
+        if path_place && self.sema.types.has_param(place) {
+            let Some(have) = self.generic_path(arg) else {
+                s.mismatched = true;
+                return false;
+            };
+            if self.unify(p, have, s) {
+                return true;
+            }
+            s.mismatched = true;
+            let want = self.apply_quiet(s, p);
+            let span = self.span(arg);
+            let (w, f) = (self.show(want), self.show(have));
+            self.err(
+                span,
+                codes::MISMATCH,
+                format!("Expected something that fits `{w}`, found `{f}`."),
+                "",
+            );
+            return false;
+        }
         if (self.sema.types.range_of(inner).is_some() || path_place) && !self.sema.types.has_param(place) {
             if self.coerce(arg, t, place) {
                 return true;

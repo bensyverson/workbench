@@ -92,6 +92,10 @@ pub(crate) struct Sema {
     pub parted: Vec<DeclRef>,
     /// Each `language` block and its hooks, for `Checked::languages`.
     pub languages: Vec<LanguageInfo>,
+    /// Each `ui` block, for `Checked::uis`.
+    pub uis: Vec<UiInfo>,
+    /// The Controls each `ui` block declares, with their types (`[ui.names]`), read on demand.
+    pub ui_controls: OrderedMap<DeclRef, Vec<(String, crate::ty::TyId)>>,
 }
 
 impl Sema {
@@ -122,6 +126,8 @@ impl Sema {
             builders: OrderedMap::new(),
             step_fns: Vec::new(),
             languages: Vec::new(),
+            uis: Vec::new(),
+            ui_controls: OrderedMap::new(),
             data_entry: OrderedMap::new(),
             data_files: OrderedMap::new(),
             data_names: OrderedMap::new(),

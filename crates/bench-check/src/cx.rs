@@ -294,6 +294,7 @@ impl<'a> Cx<'a> {
             // A path to a ranged place is a path to its base (`[path.target]`): the range is the
             // place's, and a bound input or a Grip reads it from the path's own type.
             (TyKind::Path(a), TyKind::Path(b)) => a == b || ty.decay(*a) == *b,
+            (TyKind::Control(a), TyKind::Control(b)) => a == b || *a == ERROR || *b == ERROR,
             // A typed name is a name of its kind (`[typed.is-a-name]`); not the other way.
             (TyKind::TypedName(a, _), TyKind::NameKind(b)) => a == b,
             // A ranged place takes only its own range here; `coerce` checks what else fits it.

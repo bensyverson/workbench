@@ -618,6 +618,23 @@ fn resolve_generic(
         }
         return sema.types.intern(TyKind::Path(t));
     }
+    if name == "Control" && qualifier.is_none() && !matches!(src.scopes[file.0 as usize].lookup(name), Lookup::One(_)) {
+        let [x] = args else {
+            sema.err(
+                file,
+                codes::UNKNOWN_TYPE,
+                span,
+                "`Control<...>` takes one type.".to_string(),
+                "Write `Control<R>`: R is the record the Control's input takes.",
+            );
+            return ERROR;
+        };
+        let t = resolve_type(src, sema, file, tparams, *x);
+        if t == ERROR {
+            return ERROR;
+        }
+        return sema.types.intern(TyKind::Control(t));
+    }
     if name == "Field"
         && qualifier.is_none()
         && handles_visible(src, file)

@@ -5,13 +5,11 @@ bench 1
 // spot extent is `imageExtent` (project/2026-12-06-stage3-view-dogfood-findings.md). The leg's GUESS and
 // STRAIN lines are its own. It draws y down; the `section` frame's y runs up (`y: .up`, [land.y]).
 // check.sh passes it: copy it into a leg folder as lens.bench.
-use "view" { Node, Box, GridRow, Color, Size, View, Extent, Control, el, text, grip, send, hex, heading, field, table, label, col, row, gridRow }
-use "lensbench" { Lens, State, Surface, Choose }
+use "view" { Node, Box, GridRow, Color, Size, View, Extent, el, text, grip, send, hex, heading, field, table, label, col, row, gridRow }
+use "lensbench" { Lens, State, Surface, Choose, section, image }
 
 // STRAIN: the Control is a builder chain, `Control().kind(.record)`, not VIEWS.md's `control choose = .record`.
 // GUESS: `.record` is the kind for a Control only a click sends (the table lists no kind for "pick a row").
-/// Choose a row
-pub let choose = Control().record().label("Choose a row")
 
 // ---- the cross-section ----------------------------------------------------------------------------
 
@@ -27,14 +25,6 @@ fn profile(x0: f64, r: f64, semi: f64) -> [vec2] {
     let y = -semi + 2.0 * semi * f64(k) / 16.0
     return vec2(x0 + sag(r, y), y)
   })
-}
-
-// Frame extent of the cross-section, in mm.
-pub fn sectionExtent(st: State, p: Lens) -> Extent {
-  var tall = 1.0
-  for s in p.surface { tall = max(tall, s.semi) }
-  let last = st.vertex.get(st.vertex.count - 1) ?? 0.0
-  return Extent(min: vec2(-8.0, -tall - 8.0), max: vec2(max(last + 12.0, 12.0), tall + 8.0))
 }
 
 fn surfaceNodes(st: State, p: Lens, i: int, s: Surface) -> [Node] {
@@ -58,31 +48,9 @@ fn surfaceNodes(st: State, p: Lens, i: int, s: Surface) -> [Node] {
   return out
 }
 
-/// Cross-section
-/// The lens drawn surface by surface, in mm, with handles to drag.
-pub fn crossSection(st: State, p: Lens, v: View) -> Node { // @ section
-  let ext = v.extent ?? sectionExtent(st, p)
-  var kids: [Node] = [
-    el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [4.0, 3.0]), []),
-  ]
-  for (i, s) in p.surface.indexed() {
-    kids = kids + surfaceNodes(st, p, i, s)
-  }
-  return el(.svg, .(), kids)
-}
 
 // ---- the spot diagram -----------------------------------------------------------------------------
 
-/// Frame extent of the spot diagram, in mm: the hits plus a margin, at least 2 mm wide.
-pub fn imageExtent(st: State, p: Lens) -> Extent {
-  var lo = vec2(-1.0, -1.0)
-  var hi = vec2(1.0, 1.0)
-  for h in st.spots {
-    lo = vec2(min(lo.x, h.at.x - 0.5), min(lo.y, h.at.y - 0.5))
-    hi = vec2(max(hi.x, h.at.x + 0.5), max(hi.y, h.at.y + 0.5))
-  }
-  return Extent(min: lo, max: hi)
-}
 
 fn fieldColor(f: int) -> Color {
   return match f {
@@ -92,19 +60,6 @@ fn fieldColor(f: int) -> Color {
   }
 }
 
-/// Spot diagram
-/// Where the rays land on the image plane, one color per field point.
-pub fn spots(st: State, p: Lens, v: View) -> Node { // @ image
-  let ext = v.extent ?? imageExtent(st, p)
-  var kids: [Node] = [
-    el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
-    el(.line, .(x1: 0.0, y1: ext.min.y, x2: 0.0, y2: ext.max.y, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
-  ]
-  for h in st.spots {
-    kids.push(el(.circle, .(at: h.at, r: 3.0, fill: fieldColor(h.field)), []))
-  }
-  return el(.svg, .(), kids)
-}
 
 // ---- the prescription table -----------------------------------------------------------------------
 
@@ -124,23 +79,74 @@ fn tableRow(st: State, i: int, s: Surface) -> GridRow {
   ])
 }
 
-/// Prescription
-/// Focal length, back focus and one row per surface; a click chooses a row.
-pub fn prescription(st: State, p: Lens, v: View) -> Box {
-  let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
-  let columns: [(String, Size)] = [
-    ("#", .px(n: 32.0)),
-    ("radius", .fill(weight: 1.0)),
-    ("gap", .fill(weight: 1.0)),
-    ("semi", .fill(weight: 1.0)),
-    ("index", .fill(weight: 1.0)),
-  ]
-  return col(.(gap: 8.0, pad: 8.0), [
-    heading("Prescription", "mm"),
-    row(.(gap: 16.0), [
-      field("focal length", label(if st.efl == 0 { "none" } else { "{st.efl:.2}" }, .())),
-      field("back focus", label("{st.bfl:.2}", .())),
-    ]),
-    table(columns, rows, "no surfaces"),
-  ])
+// Frame extent of the section, in mm.
+fn sectionExtent(st: State, p: Lens) -> Extent {
+  var tall = 1.0
+  for s in p.surface { tall = max(tall, s.semi) }
+  let last = st.vertex.get(st.vertex.count - 1) ?? 0.0
+  return Extent(min: vec2(-8.0, -tall - 8.0), max: vec2(max(last + 12.0, 12.0), tall + 8.0))
+}
+
+// Frame extent of the image, in mm.
+fn imageExtent(st: State, p: Lens) -> Extent {
+  var lo = vec2(-1.0, -1.0)
+  var hi = vec2(1.0, 1.0)
+  for h in st.spots {
+    lo = vec2(min(lo.x, h.at.x - 0.5), min(lo.y, h.at.y - 0.5))
+    hi = vec2(max(hi.x, h.at.x + 0.5), max(hi.y, h.at.y + 0.5))
+  }
+  return Extent(min: lo, max: hi)
+}
+
+pub ui Lens {
+  /// Choose a row
+  control choose = .record
+  frame section(st: State, p: Lens) -> Extent { return sectionExtent(st, p) }
+  /// Cross-section
+  /// The lens drawn surface by surface, in mm, with handles to drag.
+  fn crossSection(st: State, p: Lens, v: View) -> Node @ section {
+    let ext = v.extent ?? sectionExtent(st, p)
+    var kids: [Node] = [
+      el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [4.0, 3.0]), []),
+    ]
+    for (i, s) in p.surface.indexed() {
+      kids = kids + surfaceNodes(st, p, i, s)
+    }
+    return el(.svg, .(), kids)
+  }
+  /// Frame extent of the spot diagram, in mm: the hits plus a margin, at least 2 mm wide.
+  frame image(st: State, p: Lens) -> Extent { return imageExtent(st, p) }
+  /// Spot diagram
+  /// Where the rays land on the image plane, one color per field point.
+  fn spots(st: State, p: Lens, v: View) -> Node @ image {
+    let ext = v.extent ?? imageExtent(st, p)
+    var kids: [Node] = [
+      el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+      el(.line, .(x1: 0.0, y1: ext.min.y, x2: 0.0, y2: ext.max.y, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+    ]
+    for h in st.spots {
+      kids.push(el(.circle, .(at: h.at, r: 3.0, fill: fieldColor(h.field)), []))
+    }
+    return el(.svg, .(), kids)
+  }
+  /// Prescription
+  /// Focal length, back focus and one row per surface; a click chooses a row.
+  fn prescription(st: State, p: Lens, v: View) -> Box {
+    let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
+    let columns: [(String, Size)] = [
+      ("#", .px(n: 32.0)),
+      ("radius", .fill(weight: 1.0)),
+      ("gap", .fill(weight: 1.0)),
+      ("semi", .fill(weight: 1.0)),
+      ("index", .fill(weight: 1.0)),
+    ]
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading("Prescription", "mm"),
+      row(.(gap: 16.0), [
+        field("focal length", label(if st.efl == 0 { "none" } else { "{st.efl:.2}" }, .())),
+        field("back focus", label("{st.bfl:.2}", .())),
+      ]),
+      table(columns, rows, "no surfaces"),
+    ])
+  }
 }

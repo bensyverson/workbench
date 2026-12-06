@@ -2,14 +2,10 @@ bench 1
 
 // The builder's reference solution for the `peg` task: check.sh must pass it. Kept out of every leg's
 // reading list; copy it into a leg folder as peg.bench to test the kit.
-use "view" { Ink, Node, Box, View, GridRow, Control, el, text, play, send, col, label, heading, table, gridRow }
+use "view" { Ink, Node, Box, View, GridRow, el, text, play, send, col, label, heading, table, gridRow }
 use "langplay" { State, Play, Tree, Select }
 
-/// The source box
-pub let edit = Control().text(max: 2000, lines: 4).label("Source")
 
-/// The tree node chosen
-pub let select = Control().record().label("Choose a node")
 
 fn slice(s: String, from: int, to: int) -> String {
   var out = ""
@@ -34,42 +30,46 @@ fn treeItem(t: Tree, selected: int) -> Node {
   return el(.li, .(), kids)
 }
 
-/// The syntax tree
-/// Nested lists; click a node to choose it.
-pub fn tree(st: State, p: Play, v: View) -> Node {
-  if st.tree != none {
-    return el(.ul, .(), [treeItem(st.tree, st.selected)])
+pub ui Play {
+  /// The source box
+  control edit = .text(max: 2000, lines: 4)
+  /// The tree node chosen
+  control select = .record
+  /// The syntax tree
+  /// Nested lists; click a node to choose it.
+  fn tree(st: State, p: Play, v: View) -> Node {
+    if st.tree != none {
+      return el(.ul, .(), [treeItem(st.tree, st.selected)])
+    }
+    return el(.p, .(color: .ink(of: .dim)), [text("nothing to show")])
   }
-  return el(.p, .(color: .ink(of: .dim)), [text("nothing to show")])
-}
-
-/// The source
-/// A box bound to the source, and the source again with the error marked.
-pub fn source(st: State, p: Play, v: View) -> Node {
-  var shown: [Node] = []
-  if st.errorAt >= 0 {
-    shown.push(el(.span, .(), [text(slice(st.source, 0, st.errorAt))]))
-    shown.push(el(.span, .(background: .ink(of: .bad), color: .ink(of: .paper)), [text(slice(st.source, st.errorAt, st.errorAt + 1))]))
-    shown.push(el(.span, .(), [text(slice(st.source, st.errorAt + 1, 100000))]))
-  } else {
-    shown.push(el(.span, .(), [text(st.source)]))
+  /// The source
+  /// A box bound to the source, and the source again with the error marked.
+  fn source(st: State, p: Play, v: View) -> Node {
+    var shown: [Node] = []
+    if st.errorAt >= 0 {
+      shown.push(el(.span, .(), [text(slice(st.source, 0, st.errorAt))]))
+      shown.push(el(.span, .(background: .ink(of: .bad), color: .ink(of: .paper)), [text(slice(st.source, st.errorAt, st.errorAt + 1))]))
+      shown.push(el(.span, .(), [text(slice(st.source, st.errorAt + 1, 100000))]))
+    } else {
+      shown.push(el(.span, .(), [text(st.source)]))
+    }
+    return el(.div, .(), [
+      el(.textarea, .(rows: 4, on: play(edit, st.source)), []),
+      el(.pre, .(), shown),
+      el(.p, .(color: .ink(of: .bad)), [text(st.errorMessage)]),
+    ])
   }
-  return el(.div, .(), [
-    el(.textarea, .(rows: 4, on: play(edit, st.source)), []),
-    el(.pre, .(), shown),
-    el(.p, .(color: .ink(of: .bad)), [text(st.errorMessage)]),
-  ])
-}
-
-/// The rules
-/// Each rule of the grammar and its calls.
-pub fn rules(st: State, p: Play, v: View) -> Box {
-  var rows: [GridRow] = []
-  for r in st.rules {
-    rows.push(gridRow(.(), [label(r.rule, .()), label("{r.calls}", .())]))
+  /// The rules
+  /// Each rule of the grammar and its calls.
+  fn rules(st: State, p: Play, v: View) -> Box {
+    var rows: [GridRow] = []
+    for r in st.rules {
+      rows.push(gridRow(.(), [label(r.rule, .()), label("{r.calls}", .())]))
+    }
+    return col(.(gap: 6.0, pad: 6.0), [
+      heading("Rules", ""),
+      table([("rule", .fill(weight: 1.0)), ("calls", .px(n: 60.0))], rows, "no rules"),
+    ])
   }
-  return col(.(gap: 6.0, pad: 6.0), [
-    heading("Rules", ""),
-    table([("rule", .fill(weight: 1.0)), ("calls", .px(n: 60.0))], rows, "no rules"),
-  ])
 }

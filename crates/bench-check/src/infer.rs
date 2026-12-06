@@ -66,6 +66,14 @@ impl Cx<'_> {
                 let x = self.apply(s, x, nested);
                 self.sema.types.intern(TyKind::Handle(Handle::Field(Some(x))))
             }
+            TyKind::Path(x) => {
+                let x = self.apply(s, x, nested);
+                self.sema.types.intern(TyKind::Path(x))
+            }
+            TyKind::Control(x) => {
+                let x = self.apply(s, x, nested);
+                self.sema.types.intern(TyKind::Control(x))
+            }
             TyKind::Optional(i) => {
                 let i = self.apply(s, i, nested);
                 match self.sema.types.optional(i) {
@@ -163,6 +171,9 @@ impl Cx<'_> {
                         true
                     }
                 }
+            }
+            (TyKind::Path(x), TyKind::Path(y)) | (TyKind::Control(x), TyKind::Control(y)) => {
+                self.unify_in(x, y, s, true)
             }
             (TyKind::Optional(q), TyKind::Optional(r)) => self.unify_in(q, r, s, strict),
             (TyKind::Optional(q), _) => !strict && self.unify_in(q, a, s, strict),

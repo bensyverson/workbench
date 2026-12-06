@@ -52,7 +52,7 @@ impl<'a> Machine<'a> {
                     let k = self.eval(fr, e)?;
                     out.push('[');
                     match &k {
-                        Val::Str(s) => out.push_str(s),
+                        Val::Str(s) => out.push_str(&key_text(s)),
                         other => out.push_str(&other.show()),
                     }
                     out.push(']');
@@ -61,4 +61,24 @@ impl<'a> Machine<'a> {
         }
         Ok(Val::Str(Rc::new(out)))
     }
+}
+
+/// A map key as an address writes it: bare when it is a plain name, else in quotes with `\` and
+/// `"` escaped, so no key can end its bracket early, read as a field or become a list position
+/// (`"3"` is a name, `3` an index). `parse_key` in `src/writeback.rs` reads it back.
+pub(crate) fn key_text(key: &str) -> String {
+    let plain = key.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        && key.chars().all(|c| c.is_alphanumeric() || c == '_');
+    if plain {
+        return key.to_string();
+    }
+    let mut out = String::from('"');
+    for c in key.chars() {
+        if c == '"' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('"');
+    out
 }

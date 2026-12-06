@@ -213,30 +213,43 @@ fn with_no_frame_nothing_lands_and_a_frame_point_there_is_a_finding() {
 }
 
 const HELD: &str = r#"bench 1
-use "view" { Node, Control, el, text, grip, send, set, drag, over }
+use "view" { Node, el, text, grip, send, set, drag, over }
 
-pub let pick = Control().record().label("pick")
+record Pick { node: int in 0...1000 }
+record Named { value: String }
+record Mark { n: int }
 pub builder Cfg { size: [f64] }
+pub language Cfg {
+  fn init(p: Cfg) -> Mark { return Mark(n: 0) }
+  fn step(st: inout Mark, p: Cfg, pick: [Pick max 4], name: [Named max 4]) {}
+}
+pub ui Cfg {
+  /// pick
+  control pick = .record
+  control name = .text()
+}
 pub let cfg = Cfg().size(1.0)
 
-fn held() -> Node {
+fn held_p(p: Cfg) -> Node {
   return el(.svg, .(), [
     el(.g, .(over: over(1)), [
-      el(.g, .(drag: drag(pick, 1), from: vec2(3.0, 4.0)), [
+      el(.g, .(drag: drag(pick, Pick(node: 1)), from: vec2(3.0, 4.0)), [
         el(.rect, .(), []),
         el(.g, .(), [el(.text, .(at: vec2(100.0, 0.0)), [text("name")])]),
       ]),
     ]),
-    el(.g, .(on: grip(.length(to: cfg.size[0], axis: vec2(1.0, 0.0)))), [
+    el(.g, .(on: grip(.length(to: p.size[0], axis: vec2(1.0, 0.0)))), [
       el(.circle, .(at: vec2(0.0, 0.0), r: 4.0), []),
     ]),
     el(.g, .(class: "plain"), [el(.text, .(at: vec2(1.0, 1.0)), [text("free")])]),
   ])
 }
+fn held() -> Node { return held_p(cfg) }
 
-fn unframed_grip() -> Node {
-  return el(.svg, .(), [el(.circle, .(on: grip(.length(to: cfg.size[0], axis: vec2(1.0, 0.0)))), [])])
+fn unframed_grip_p(p: Cfg) -> Node {
+  return el(.svg, .(), [el(.circle, .(on: grip(.length(to: p.size[0], axis: vec2(1.0, 0.0)))), [])])
 }
+fn unframed_grip() -> Node { return unframed_grip_p(cfg) }
 "#;
 
 #[test]

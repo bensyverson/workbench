@@ -6,10 +6,10 @@ bench 1
 
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image,
 /// y up from the axis.
-frame section: 2
+export frame section: 2
 
 /// Millimeters across the image plane, for a spot diagram: x and y from the optical axis, 0, 0 on it.
-frame image: 2
+export frame image: 2
 
 /// One surface of the lens, front to back: its radius (0 is flat), the thickness of the gap behind it,
 /// its semi-diameter (clear aperture), all in mm, and the index of the glass behind it (1 is air).

@@ -209,24 +209,36 @@ fn a_shown_value_comes_from_the_caller_as_a_property() {
 
 /// Gestures made by a real run, so each case is the package's own.
 const GESTURES: &str = r#"bench 1
-use "view" { Node, Control, el, grip, send, set, bind, play, drag, over }
+use "view" { Node, el, grip, send, set, bind, play, drag, over }
 
-pub let pick = Control().record().label("pick")
+record Pick { node: int in 0...1000 }
+record Named { value: String }
+record Mark { n: int }
 pub builder Cfg { size: [f64] }
+pub language Cfg {
+  fn init(p: Cfg) -> Mark { return Mark(n: 0) }
+  fn step(st: inout Mark, p: Cfg, pick: [Pick max 4], name: [Named max 4]) {}
+}
+pub ui Cfg {
+  /// pick
+  control pick = .record
+  control name = .text()
+}
 pub let cfg = Cfg().size(1.0)
 
-fn gestures() -> [Node] {
+fn gestures_p(p: Cfg) -> [Node] {
   return [
-    el(.circle, .(on: grip(.length(to: cfg.size[0], axis: vec2(0.0, 1.0)))), []),
-    el(.span, .(on: send(pick, 1)), []),
-    el(.span, .(on: set(cfg.size[0], 2.0)), []),
-    el(.input, .(kind: .range, on: bind(cfg.size[0])), []),
-    el(.input, .(kind: .checkbox, on: set(cfg.size[0], 2.0)), []),
-    el(.input, .(kind: .text, on: play(pick, "x")), []),
-    el(.div, .(drag: drag(pick, 1), over: over(3)), []),
+    el(.circle, .(on: grip(.length(to: p.size[0], axis: vec2(0.0, 1.0)))), []),
+    el(.span, .(on: send(pick, Pick(node: 1))), []),
+    el(.span, .(on: set(p.size[0], 2.0)), []),
+    el(.input, .(kind: .range, on: bind(p.size[0])), []),
+    el(.input, .(kind: .checkbox, on: set(p.size[0], 2.0)), []),
+    el(.input, .(kind: .text, on: play(name, "x")), []),
+    el(.div, .(drag: drag(pick, Pick(node: 1)), over: over(3)), []),
     el(.div, .(), []),
   ]
 }
+fn gestures() -> [Node] { return gestures_p(cfg) }
 "#;
 
 #[test]

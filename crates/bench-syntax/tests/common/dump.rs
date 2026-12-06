@@ -455,6 +455,7 @@ impl Dump<'_> {
             Decl::File { .. } => "FileDecl",
             Decl::Frame { .. } => "FrameDecl",
             Decl::Language { .. } => "LanguageDecl",
+            Decl::Ui { .. } => "UiDecl",
             Decl::Alias { alias_of, .. } => {
                 props.push(("aliasOf", self.ty(*alias_of)));
                 "AliasDecl"

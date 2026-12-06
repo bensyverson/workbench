@@ -6,6 +6,7 @@ use crate::codes;
 use crate::sema::diagnostic;
 use crate::source::{SourceFile, qualifier_of};
 use bench_syntax::ast::Decl;
+use bench_syntax::ast::UiEntry;
 use wb_base::OrderedMap;
 
 /// Names the language reserves for its own types: a declaration may not take one.
@@ -108,6 +109,27 @@ pub(crate) fn collect_own(files: &[SourceFile], core: FileId, diags: &mut Vec<Fi
             let r = DeclRef { file, index: di as u32 };
             // A `language` block names its root builder; it declares no name of its own.
             if matches!(d, Decl::Language { .. }) {
+                continue;
+            }
+            // A `ui` block declares no name of its own, but each Control is a name of the
+            // package, as a top-level `let`'s is (`[ui.names]`).
+            if let Decl::Ui { entries, .. } = d {
+                for e in entries {
+                    let UiEntry::Control { head, .. } = e else { continue };
+                    if scope.own.contains_key(&head.name) {
+                        diags.push(FileDiagnostic {
+                            file,
+                            diagnostic: diagnostic(
+                                codes::DUPLICATE_DECL,
+                                format!("`{}` is declared twice in this file: types, functions and constants share one namespace.", head.name),
+                                "Rename one of them.",
+                                head.span,
+                            ),
+                        });
+                    } else {
+                        scope.own.insert(head.name.clone(), r);
+                    }
+                }
                 continue;
             }
             if file == core {

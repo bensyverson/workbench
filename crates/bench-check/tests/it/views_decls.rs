@@ -1,0 +1,572 @@
+//! VIEWS.md: the `ui` block, nodes, attributes, gestures, Controls and panels, as the checker
+//! holds them (leaf `decls`). Rules the render check or wb-ui own are in `coverage_views.rs`'s
+//! `EXEMPT`; run-time reads of a built UI are in bench-eval's `tests/views_decls.rs`.
+
+use bench_check::*;
+
+/// A lens: a Program with a list of surfaces, a frame, a language whose `step` takes two Event
+/// inputs, and a `ui` block's head and tail around the body a test gives.
+const HEAD: &str = "use \"view\" { Node, Box, View, Extent, Props, Size, ControlKind, DragPhase, el, text, hex, send, set, bind, play, grip, drag, over, col, row, label, button, slider, space, grid, tabs, meter, table, gridRow, heading }
+record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
+record Choose { row: int in 0...15 }
+record Level { value: f64 in 0...1 = 0.5 }
+record Mark { on: bool, at: int }
+record Keys { left: bool, right: bool }
+enum Mode { fast, slow }
+record Pick { value: Mode }
+record State { chosen: int, level: f64 }
+pub builder Lens {
+  title: String,
+  gap: f64 in 0...5 = 1.0,
+  count: int = 2,
+  mode: Mode = .fast,
+  surface: [Surface],
+}
+frame section: 2
+frame image: unit
+pub language Lens {
+  fn init(p: Lens) -> State { return State(chosen: 0, level: 0.5) }
+  fn step(st: inout State, p: Lens, choose: [Choose max 4], level: [Level max 4], mark: [Mark max 4], keys: [Keys max 4], pick: [Pick max 4]) {
+    for c in choose { st.chosen = c.row }
+  }
+  fn text(st: State, p: Lens) -> String { return p.title }
+}
+";
+
+/// A whole file: the kit's head, the Program's language and a `ui` block holding `body`.
+fn ui(body: &str) -> String {
+    format!("{HEAD}pub ui Lens {{\n{body}\n}}\n")
+}
+
+/// The same, with declarations `pre` between the language and the block.
+fn ui_after(pre: &str, body: &str) -> String {
+    format!("{HEAD}{pre}\npub ui Lens {{\n{body}\n}}\n")
+}
+
+const VIEW: &str = "  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"x\") }\n";
+
+// ---- [ui.block] one `pub ui <B>` beside the language, entries only ----
+ok!(ui_block_ok, "ui.block", &ui(VIEW));
+bad!(
+    ui_block_not_pub_bad,
+    "ui.block",
+    codes::UI_BLOCK,
+    &format!("{HEAD}ui Lens {{\n{VIEW}}}\n"),
+    "pub"
+);
+bad!(
+    ui_block_unknown_entry_bad,
+    "ui.block",
+    codes::UI_BLOCK,
+    &ui("  grip handle = .length(to: p.gap)\n"),
+    "preview"
+);
+bad!(
+    ui_block_two_bad,
+    "ui.block",
+    codes::UI_BLOCK,
+    &format!("{HEAD}pub ui Lens {{\n{VIEW}}}\npub ui Lens {{\n}}\n"),
+    "at most one"
+);
+bad!(
+    ui_block_no_language_bad,
+    "ui.block",
+    codes::UI_BLOCK,
+    &format!("{HEAD}pub builder Other {{ a: int }}\npub ui Other {{\n}}\n"),
+    "language"
+);
+
+/// A view `rows` whose body returns `expr`.
+fn view(expr: &str) -> String {
+    ui(&format!(
+        "  fn rows(st: State, p: Lens, v: View) -> Node {{ return {expr} }}\n"
+    ))
+}
+
+/// A panel `board` whose body returns `expr`.
+fn panel(expr: &str) -> String {
+    ui(&format!(
+        "  fn board(st: State, p: Lens, v: View) -> Box {{ return {expr} }}\n"
+    ))
+}
+
+const CHOOSE: &str = "  control choose = .record\n";
+const LEVEL: &str = "  control level = .number(step: 0.1)\n";
+const MARK: &str = "  control mark = .record\n";
+
+/// A view whose one element has the attributes `expr`, with three Controls declared.
+fn attrs(expr: &str) -> String {
+    ui(&format!(
+        "{CHOOSE}{LEVEL}{MARK}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.svg, {expr}, []) }}\n"
+    ))
+}
+
+/// A view whose one element has the gesture `expr` as its `on:`.
+fn with_controls(expr: &str) -> String {
+    attrs(&format!(".(on: {expr})"))
+}
+
+const FRAMED: &str = "  fn sec(st: State, p: Lens, v: View) -> Node @ section { return el(.svg, .(), []) }\n  frame section(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0)) }\n";
+
+// ---- [ui.view] a function of the state, the Program and the kit's View, returning Node ----
+ok!(ui_view_framed_ok, "ui.view", &ui(FRAMED));
+bad!(
+    ui_view_returns_text_bad,
+    "ui.view",
+    codes::UI_BLOCK,
+    &ui("  fn rows(st: State, p: Lens, v: View) -> String { return \"x\" }\n"),
+    "Node"
+);
+bad!(
+    ui_view_params_bad,
+    "ui.view",
+    codes::UI_BLOCK,
+    &ui("  fn rows(st: State, p: Lens) -> Node { return text(\"x\") }\n"),
+    "three"
+);
+bad!(
+    ui_view_wrong_state_bad,
+    "ui.view",
+    codes::UI_BLOCK,
+    &ui("  fn rows(st: int, p: Lens, v: View) -> Node { return text(\"x\") }\n"),
+    "State"
+);
+
+// ---- [ui.panel] a function returning Box, with no frame ----
+ok!(ui_panel_ok, "ui.panel", &panel("col(.(), [label(\"x\", .())])"));
+bad!(
+    ui_panel_frame_bad,
+    "ui.panel",
+    codes::UI_BLOCK,
+    &ui("  fn board(st: State, p: Lens, v: View) -> Box @ section { return col(.(), []) }\n"),
+    "no frame"
+);
+
+// ---- [ui.frame] a frame entry for each frame a view draws in ----
+ok!(ui_frame_ok, "ui.frame", &ui(FRAMED));
+bad!(
+    ui_frame_missing_bad,
+    "ui.frame",
+    codes::UI_BLOCK,
+    &ui("  fn sec(st: State, p: Lens, v: View) -> Node @ section { return el(.svg, .(), []) }\n"),
+    "frame section"
+);
+bad!(
+    ui_frame_unit_bad,
+    "ui.frame",
+    codes::UI_BLOCK,
+    &ui("  frame image(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0)) }\n"),
+    "unit"
+);
+
+// ---- [ui.functions] run-time code: `site` and `reads` are build-time ----
+ok!(
+    ui_functions_helper_ok,
+    "ui.functions",
+    &ui_after(
+        "fn word(p: Lens) -> String { return p.title }",
+        "  fn rows(st: State, p: Lens, v: View) -> Node { return text(word(p)) }\n"
+    )
+);
+bad!(
+    ui_functions_site_bad,
+    "ui.functions",
+    codes::BUILD_ONLY,
+    &view("text(\"{site(p.gap)}\")")
+);
+
+// ---- [ui.names] a Control is a name of the package, typed by its record ----
+ok!(ui_names_ok, "ui.names", &with_controls("send(choose, Choose(row: 1))"));
+bad!(
+    ui_names_typo_bad,
+    "ui.names",
+    codes::UNKNOWN_NAME,
+    &with_controls("send(choos, Choose(row: 1))"),
+    "choose"
+);
+
+// ---- [ui.preview] a sample the view is laid out on ----
+ok!(
+    ui_preview_ok,
+    "ui.preview",
+    &ui("  preview wide(640, 480) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n")
+);
+bad!(
+    ui_preview_size_bad,
+    "ui.preview",
+    codes::UI_BLOCK,
+    &ui("  preview wide(0, 480) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n"),
+    "whole number"
+);
+
+// ---- [render.receives] the state, the Program and View ----
+ok!(
+    render_receives_ok,
+    "render.receives",
+    &ui(
+        "  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"{v.time} {v.live} {st.chosen} {p.title}\") }\n"
+    )
+);
+bad!(
+    render_receives_no_grips_bad,
+    "render.receives",
+    codes::NO_MEMBER,
+    &ui("  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"{v.grips}\") }\n"),
+    "grips"
+);
+
+// ---- [node.surface] a view returns a Node: an element or text ----
+ok!(node_surface_ok, "node.surface", &view("el(.div, .(), [text(\"a\")])"));
+bad!(node_surface_text_bad, "node.surface", codes::MISMATCH, &view("\"a\""));
+
+// ---- [node.el] a tag, a record of attributes and a list of children ----
+ok!(
+    node_el_ok,
+    "node.el",
+    &view("el(.svg, .(width: 10.0), [el(.g, .(), [])])")
+);
+bad!(
+    node_el_child_bad,
+    "node.el",
+    codes::MISMATCH,
+    &view("el(.div, .(), [\"a\"])")
+);
+
+// ---- [node.text] text is a String, shown as it is ----
+ok!(node_text_ok, "node.text", &view("text(\"<b>&\")"));
+bad!(node_text_number_bad, "node.text", codes::MISMATCH, &view("text(3)"));
+
+// ---- [node.tags] a closed enum ----
+ok!(node_tags_ok, "node.tags", &view("el(.foreignObject, .(), [])"));
+bad!(
+    node_tags_script_bad,
+    "node.tags",
+    codes::NO_MEMBER,
+    &view("el(.script, .(), [])"),
+    "svg"
+);
+
+// ---- [attr.typed] an attribute's value is typed where the core reads it ----
+ok!(
+    attr_typed_ok,
+    "attr.typed",
+    &view("el(.circle, .(cx: 1.0, r: 2.0, fill: hex(0xff0000), style: \"x\"), [])")
+);
+bad!(
+    attr_typed_number_bad,
+    "attr.typed",
+    codes::MISMATCH,
+    &view("el(.circle, .(cx: \"1\"), [])")
+);
+
+// ---- [attr.table] closed: an unknown name is no field ----
+ok!(
+    attr_table_ok,
+    "attr.table",
+    &view("el(.rect, .(strokeWidth: 1.0, fontSize: 9.0, class: \"a\"), [])")
+);
+bad!(
+    attr_table_unknown_bad,
+    "attr.table",
+    codes::LABEL,
+    &view("el(.circle, .(radius: 1.0), [])"),
+    "r"
+);
+
+// ---- [attr.color] a Color ----
+ok!(
+    attr_color_ok,
+    "attr.color",
+    &view(
+        "el(.rect, .(fill: .rgb(r: 1.0, g: 0.0, b: 0.0), stroke: .ink(of: .dim), color: .noPaint, background: .current), [])"
+    )
+);
+bad!(
+    attr_color_range_bad,
+    "attr.color",
+    codes::LITERAL_RANGE,
+    &view("el(.rect, .(fill: .rgb(r: 2.0, g: 0.0, b: 0.0)), [])")
+);
+
+// ---- [attr.input] a native control is an input with a kind of the list ----
+ok!(
+    attr_input_ok,
+    "attr.input",
+    &view("el(.input, .(kind: .range, min: 0.0, max: 5.0), [])")
+);
+bad!(
+    attr_input_hidden_bad,
+    "attr.input",
+    codes::NO_MEMBER,
+    &view("el(.input, .(kind: .hidden), [])"),
+    "text"
+);
+
+// ---- [gesture.typed] a gesture is a typed value on its element ----
+ok!(
+    gesture_typed_ok,
+    "gesture.typed",
+    &with_controls("send(choose, Choose(row: 1))")
+);
+bad!(gesture_typed_bad, "gesture.typed", codes::MISMATCH, &with_controls("5"));
+
+// ---- [gesture.one] one `on:` per element ----
+ok!(
+    gesture_one_ok,
+    "gesture.one",
+    &attrs(".(on: set(p.gap, 2.0), drag: drag(mark, Mark(on: true, at: 1)))")
+);
+bad!(
+    gesture_one_twice_bad,
+    "gesture.one",
+    codes::LABEL,
+    &attrs(".(on: set(p.gap, 2.0), on: bind(p.gap))")
+);
+
+// ---- [gesture.send] the record is the Control's, checked where written ----
+ok!(
+    gesture_send_ok,
+    "gesture.send",
+    &with_controls("send(choose, Choose(row: 15))")
+);
+bad!(
+    gesture_send_range_bad,
+    "gesture.send",
+    codes::LITERAL_RANGE,
+    &with_controls("send(choose, Choose(row: 16))")
+);
+bad!(
+    gesture_send_other_record_bad,
+    "gesture.send",
+    codes::MISMATCH,
+    &with_controls("send(choose, Level(value: 0.5))")
+);
+
+// ---- [gesture.set] the value is the target's type, range included ----
+ok!(gesture_set_ok, "gesture.set", &with_controls("set(p.gap, 2.5)"));
+bad!(
+    gesture_set_range_bad,
+    "gesture.set",
+    codes::LITERAL_RANGE,
+    &with_controls("set(p.gap, 9.0)")
+);
+bad!(
+    gesture_set_type_bad,
+    "gesture.set",
+    codes::MISMATCH,
+    &with_controls("set(p.gap, \"a\")")
+);
+
+// ---- [gesture.bind] a native control bound to a path ----
+ok!(gesture_bind_ok, "gesture.bind", &with_controls("bind(p.gap)"));
+ok!(
+    gesture_bind_item_ok,
+    "gesture.bind",
+    &with_controls("bind(p.surface[0].radius)")
+);
+bad!(
+    gesture_bind_value_bad,
+    "gesture.bind",
+    codes::PATH_PLACE,
+    &with_controls("bind(2.0)")
+);
+
+// ---- [gesture.play] a one-value Control shows a value of its record's `value` type ----
+ok!(gesture_play_ok, "gesture.play", &with_controls("play(level, st.level)"));
+bad!(
+    gesture_play_type_bad,
+    "gesture.play",
+    codes::MISMATCH,
+    &with_controls("play(level, \"x\")")
+);
+
+// ---- [gesture.range] min, max and step are numbers; the range itself is the target's ----
+ok!(
+    gesture_range_ok,
+    "gesture.range",
+    &attrs(".(kind: .range, on: bind(p.gap), min: 1.0, max: 2.0, step: 0.5)")
+);
+bad!(
+    gesture_range_text_bad,
+    "gesture.range",
+    codes::MISMATCH,
+    &attrs(".(kind: .range, on: bind(p.gap), min: \"1\")")
+);
+
+// ---- [grip.kinds] four Moves, each target a Path<f64> ----
+ok!(
+    grip_kinds_ok,
+    "grip.kinds",
+    &with_controls("grip(.length(to: p.gap, axis: vec2(1.0, 0.0), step: 0.1))")
+);
+ok!(
+    grip_kinds_translate_ok,
+    "grip.kinds",
+    &with_controls("grip(.translate(x: p.gap, y: p.surface[0].thickness))")
+);
+bad!(
+    grip_kinds_unknown_bad,
+    "grip.kinds",
+    codes::NO_MEMBER,
+    &with_controls("grip(.curve(to: p.gap))"),
+    "length"
+);
+bad!(
+    grip_kinds_int_target_bad,
+    "grip.kinds",
+    codes::MISMATCH,
+    &with_controls("grip(.length(to: p.count, axis: vec2(1.0, 0.0)))")
+);
+
+// ---- [control.decl] a Control plays an Event input of `step` ----
+ok!(control_decl_ok, "control.decl", &ui(&format!("{CHOOSE}{LEVEL}")));
+bad!(
+    control_decl_input_bad,
+    "control.decl",
+    codes::CONTROL_NAME,
+    &ui("  control chose = .record\n"),
+    "choose"
+);
+
+// ---- [control.record] the record, its range and first value are the input's ----
+ok!(control_record_ok, "control.record", &ui(LEVEL));
+bad!(
+    control_record_unranged_bad,
+    "control.record",
+    codes::CONTROL,
+    &ui("  control choose = .number()\n"),
+    "f64 in"
+);
+
+// ---- [control.kinds] a closed list, each with the record its input takes ----
+ok!(
+    control_kinds_ok,
+    "control.kinds",
+    &ui("  control keys = .buttons(keys: [[.keyA], [.space]])\n  control choose = .record\n")
+);
+bad!(
+    control_kinds_unknown_bad,
+    "control.kinds",
+    codes::NO_MEMBER,
+    &ui("  control level = .slider()\n"),
+    "number"
+);
+bad!(
+    control_kinds_keys_bad,
+    "control.kinds",
+    codes::CONTROL,
+    &ui("  control keys = .buttons(keys: [[.keyA]])\n"),
+    "one key list"
+);
+bad!(
+    control_kinds_toggle_bad,
+    "control.kinds",
+    codes::CONTROL,
+    &ui("  control mark = .toggle()\n"),
+    "value: bool"
+);
+
+// ---- [drag.record] a drag sends a record Control, checked where written ----
+ok!(
+    drag_record_ok,
+    "drag.record",
+    &attrs(".(drag: drag(mark, Mark(on: true, at: 1)), from: vec2(0.0, 0.0))")
+);
+bad!(
+    drag_record_type_bad,
+    "drag.record",
+    codes::MISMATCH,
+    &attrs(".(drag: drag(mark, Choose(row: 1)))")
+);
+
+// ---- [drag.over] an element is a target for a value ----
+ok!(drag_over_ok, "drag.over", &attrs(".(over: over(3))"));
+bad!(
+    drag_over_arity_bad,
+    "drag.over",
+    codes::ARITY,
+    &attrs(".(over: over())")
+);
+
+// ---- [panel.box] Box values: row, col, grid, tabs, label, button, slider, meter, space ----
+ok!(
+    panel_box_ok,
+    "panel.box",
+    &panel(
+        "col(.(gap: 4.0), [row(.(), [label(\"a\", .(bold: true)), button(\"b\", .(tone: .good))]), slider(.()), space(.())])"
+    )
+);
+bad!(
+    panel_box_child_bad,
+    "panel.box",
+    codes::MISMATCH,
+    &panel("col(.(), [text(\"x\")])")
+);
+bad!(
+    panel_box_prop_bad,
+    "panel.box",
+    codes::LABEL,
+    &panel("col(.(wrapped: true), [])"),
+    "wrap"
+);
+
+// ---- [panel.grid-row] gridRow(props, cells) ----
+ok!(
+    panel_grid_row_ok,
+    "panel.grid-row",
+    &panel(
+        "grid(.(), [.fill(weight: 1.0), .px(n: 40.0)], none, [gridRow(.(background: .shade), [label(\"a\", .()), label(\"b\", .())])])"
+    )
+);
+bad!(
+    panel_grid_row_raw_bad,
+    "panel.grid-row",
+    codes::MISMATCH,
+    &panel("grid(.(), [.fill(weight: 1.0)], none, [label(\"a\", .())])")
+);
+
+// ---- [panel.sends] a box's gesture is a typed gesture ----
+ok!(
+    panel_sends_ok,
+    "panel.sends",
+    &ui(&format!(
+        "{CHOOSE}  fn board(st: State, p: Lens, v: View) -> Box {{ return button(\"x\", .(on: send(choose, Choose(row: 1)))) }}\n"
+    ))
+);
+bad!(
+    panel_sends_bad,
+    "panel.sends",
+    codes::MISMATCH,
+    &panel("button(\"x\", .(on: 3))")
+);
+
+// ---- [panel.pieces] heading, table and the rest, as functions ----
+ok!(
+    panel_pieces_ok,
+    "panel.pieces",
+    &panel(
+        "col(.(), [heading(\"t\", \"n\"), table([(\"a\", .fill(weight: 1.0))], [gridRow(.(), [label(\"a\", .())])], \"none\")])"
+    )
+);
+bad!(
+    panel_pieces_arity_bad,
+    "panel.pieces",
+    codes::ARITY,
+    &panel("heading(\"t\")")
+);
+
+// ---- [gesture.options] a choice's options come from its enum ----
+ok!(
+    gesture_options_ok,
+    "gesture.options",
+    &ui(
+        "  control pick = .choice(look: .tabs)\n  fn rows(st: State, p: Lens, v: View) -> Node { return el(.select, .(on: bind(p.mode)), []) }\n"
+    )
+);
+bad!(
+    gesture_options_not_an_enum_bad,
+    "gesture.options",
+    codes::CONTROL,
+    &ui("  control choose = .choice()\n"),
+    "<Enum>"
+);

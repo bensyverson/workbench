@@ -6,10 +6,21 @@ use wb_ui::node::{Color, GestureKind, Ink, Node, Transform, Value};
 use wb_ui::read::{ReadError, Reader};
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, Extent, Control, el, text, hex, grip, send, set, bind }
+use "view" { Node, View, Extent, el, text, hex, grip, send, set, bind }
 
-pub let pick = Control().record().label("pick")
+record Pick { node: int in 0...1000 }
+record Named { value: String }
+record Mark { n: int }
 pub builder Cfg { size: [f64] }
+pub language Cfg {
+  fn init(p: Cfg) -> Mark { return Mark(n: 0) }
+  fn step(st: inout Mark, p: Cfg, pick: [Pick max 4], name: [Named max 4]) {}
+}
+pub ui Cfg {
+  /// pick
+  control pick = .record
+  control name = .text()
+}
 pub let cfg = Cfg().size(1.0)
 
 fn plain() -> Node {
@@ -28,13 +39,14 @@ fn shapes() -> Node {
   ])
 }
 
-fn gestures() -> Node {
-  return el(.div, .(on: send(pick, 1)), [
-    el(.circle, .(at: vec2(0.0, 0.0), r: 4.0, on: grip(.length(to: cfg.size[0], axis: vec2(0.0, 1.0)))), []),
-    el(.input, .(kind: .range, checked: true, min: 0.0, max: 9.0, on: bind(cfg.size[0])), []),
-    el(.span, .(key: "k1", on: set(cfg.size[0], 2.0)), []),
+fn gestures_p(p: Cfg) -> Node {
+  return el(.div, .(on: send(pick, Pick(node: 1))), [
+    el(.circle, .(at: vec2(0.0, 0.0), r: 4.0, on: grip(.length(to: p.size[0], axis: vec2(0.0, 1.0)))), []),
+    el(.input, .(kind: .range, checked: true, min: 0.0, max: 9.0, on: bind(p.size[0])), []),
+    el(.span, .(key: "k1", on: set(p.size[0], 2.0)), []),
   ])
 }
+fn gestures() -> Node { return gestures_p(cfg) }
 
 fn extent_up() -> Extent {
   return Extent(min: vec2(-1.0, -2.0), max: vec2(3.0, 4.0), y: .up)

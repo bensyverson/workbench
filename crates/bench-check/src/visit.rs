@@ -61,6 +61,20 @@ impl Walker<'_> {
                     self.block(f.body);
                 }
             }
+            Decl::Ui { entries, .. } => {
+                for e in entries {
+                    match e {
+                        UiEntry::Fn(f) | UiEntry::Frame(f) => self.block(f.body),
+                        UiEntry::Preview { f, width, height } => {
+                            self.expr(*width);
+                            self.expr(*height);
+                            self.block(f.body);
+                        }
+                        UiEntry::Control { value, .. } => self.expr(*value),
+                        UiEntry::Unknown { .. } => {}
+                    }
+                }
+            }
             Decl::Enum { .. } | Decl::Alias { .. } | Decl::Name { .. } | Decl::File { .. } | Decl::Frame { .. } => {}
         }
     }

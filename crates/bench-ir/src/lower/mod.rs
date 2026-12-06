@@ -465,7 +465,9 @@ impl<'a> Lowerer<'a> {
             // range bounds what a builder, a param or a conversion accepts, not how a value is
             // held).
             // A key path is its address, a string, at run time (`[path.value]`).
-            TyKind::NameKind(_) | TyKind::TypedName(..) | TyKind::Path(_) => self.prog.types.str_(),
+            TyKind::NameKind(_) | TyKind::TypedName(..) | TyKind::Path(_) | TyKind::Control(_) => {
+                self.prog.types.str_()
+            }
             TyKind::Range { base, .. } => self.ir_ty_in(c, base, subst, at)?,
             TyKind::NameValue(d) | TyKind::Entry(d) => {
                 if !self.name_values.contains_key(&d) {

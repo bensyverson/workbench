@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # The stage 3 view dogfood's check. A leg writes one file, <task>.bench, of views, panels and Controls:
-#   1. the kit's files (fixture packages, the kit's `view` package copy, kit-check.bench) are unchanged;
+#   1. the kit's files (fixture packages, kit-check.bench) are unchanged;
 #   2. every other .bench file at the top of the leg's folder checks clean (kit-check.bench among them, so the
 #      fixtures load);
 #   3. the leg's file <task>.bench exists and `wb bench check` is clean: a finding with an E code is a parse
 #      error, K a package that did not load, the rest (A, B, S) the checker's, each printed with its tip;
-#   4. every view (a top-level `pub fn <name>(st, p, v: View) -> Node`; a panel returns Box) runs with
-#      `wb bench run` on each of the fixture's states and returns nodes: run-views.mjs prints a TALLY line per
+#   4. every view (an entry `fn <name>(st, p, v: View) -> Node` of the file's `ui` block; a panel returns Box)
+#      runs with `wb bench run <file> ui:<name>` on each of the fixture's states and returns nodes:
+#      run-views.mjs prints a TALLY line per
 #      view and state (nodes, tags, gestures found) and a FINDING for each thing the task asks that the nodes
 #      do not show (a Grip per surface, a click per row or node, the error marked, a deeper tree for a deeper
 #      source). A finding fails the run.
-# What the kit cannot judge yet is in VIEWS.md "What does not check yet": a target's type, a Control's record,
-# the render check's frame rules. So a passing run does not say the views are right; the leg's REPORT is the data.
+# What the checker holds now is in VIEWS.md: a target's type, a Control's record, every name and attribute.
+# What it does not is the render check's (frame rules, props, a bound range): run-views.mjs prints those as
+# findings until that leaf lands. A passing run does not say the views are right; the leg's REPORT is the data.
 # Exit 0 when nothing in 1 to 4 is wrong, 1 on any finding, 2 on usage.
 # Usage: check.sh <leg folder>      (the folder's name starts with the task: lens- or peg-)
 # Uses $WB if set, else target/release/wb, built with `cargo build -p wb-cli --release` when missing.

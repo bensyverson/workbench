@@ -1,0 +1,611 @@
+//! The `ui` block (VIEWS.md "The `ui` block"): views and panels as functions, frame extents,
+//! Controls and previews. Each entry's function is an ordinary function whose body the checker
+//! checks, as a `language` hook's is; the block fixes their shapes, and a Control is a name of
+//! the package typed `Control<R>` with `R` its Event input's record (`[ui.names]`).
+
+use crate::chain::nearest_tip;
+use crate::checked::*;
+use crate::codes;
+use crate::decls::{check_decl, check_fn_body, resolve_decl, resolve_fn_sig};
+use crate::sema::{Sema, decl_of};
+use crate::source::Sources;
+use crate::ty::*;
+use bench_syntax::ast::*;
+
+/// The entries of a `ui` block that are functions and the words that name each kind of entry.
+fn entry_words() -> Vec<String> {
+    bench_syntax::ast::UI_ENTRY_WORDS
+        .iter()
+        .map(|s| (*s).to_string())
+        .collect()
+}
+
+/// The kit `view` package's declaration `name`, when a file of this check loaded the package.
+pub(crate) fn kit_decl(src: &Sources, name: &str) -> Option<DeclRef> {
+    src.files.iter().enumerate().find_map(|(fi, f)| {
+        if f.pkg.as_deref() != Some("view") {
+            return None;
+        }
+        f.parsed
+            .file
+            .decls
+            .iter()
+            .position(|d| d.head().name == name && d.head().public)
+            .map(|i| DeclRef {
+                file: FileId(fi as u32),
+                index: i as u32,
+            })
+    })
+}
+
+/// Whether `t` is the kit type `name` of the `view` package.
+fn is_kit_type(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
+    let Some(k) = kit_decl(src, name) else { return false };
+    matches!(sema.types.kind(t), TyKind::Record(d) | TyKind::Union(d) if *d == k)
+}
+
+/// The `language` block of the root builder `name` a `ui` block names: one of this file's, else
+/// the one in the file that declares the builder this file imports (a package's views may live
+/// in a file of their own, beside the Program that uses them).
+fn language_of(src: &Sources, file: FileId, name: &str) -> Option<(DeclRef, Vec<FnDecl>)> {
+    let find = |f: FileId| {
+        src.files[f.0 as usize]
+            .parsed
+            .file
+            .decls
+            .iter()
+            .enumerate()
+            .find_map(|(i, d)| match d {
+                Decl::Language { head, hooks } if head.name == name => Some((
+                    DeclRef {
+                        file: f,
+                        index: i as u32,
+                    },
+                    hooks.clone(),
+                )),
+                _ => None,
+            })
+    };
+    find(file).or_else(|| match src.scopes[file.0 as usize].lookup(name) {
+        crate::scope::Lookup::One(b) if b.file != file => find(b.file),
+        _ => None,
+    })
+}
+
+/// The Event inputs of a language's `step`, each with its record type: the names a Control may
+/// play (`[control.decl]`, `[port.events]`).
+pub(crate) fn event_inputs(src: &Sources, sema: &mut Sema, file: FileId, root: &str) -> Vec<(String, TyId)> {
+    let Some((lang, hooks)) = language_of(src, file, root) else {
+        return Vec::new();
+    };
+    let Some(step) = hooks.iter().find(|h| h.head.name == "step") else {
+        return Vec::new();
+    };
+    let sig = resolve_fn_sig(src, sema, lang.file, step);
+    sig.params
+        .iter()
+        .filter_map(|p| match sema.types.kind(p.ty).clone() {
+            TyKind::List { elem, .. } if matches!(sema.types.kind(elem), TyKind::Record(_)) => {
+                Some((p.name.clone(), elem))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The Controls a `ui` block declares, each typed `Control<R>` (`[ui.names]`); a name that is no
+/// Event input has the type `Control<error>`, which the block's check refuses.
+pub(crate) fn controls_of(src: &Sources, sema: &mut Sema, d: DeclRef) -> Vec<(String, TyId)> {
+    if let Some(c) = sema.ui_controls.get(&d) {
+        return c.clone();
+    }
+    let Decl::Ui { head, entries } = decl_of(src, d) else {
+        return Vec::new();
+    };
+    let inputs = event_inputs(src, sema, d.file, &head.name);
+    let mut out = Vec::new();
+    for e in entries {
+        if let UiEntry::Control { head: h, .. } = e {
+            let r = inputs.iter().find(|(n, _)| *n == h.name).map_or(ERROR, |(_, r)| *r);
+            let t = sema.types.intern(TyKind::Control(r));
+            out.push((h.name.clone(), t));
+        }
+    }
+    sema.ui_controls.insert(d, out.clone());
+    out
+}
+
+pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, entries: &[UiEntry]) {
+    let file = d.file;
+    let bad = |sema: &mut Sema, span, msg: String, tip: &str| sema.err(file, codes::UI_BLOCK, span, msg, tip);
+    // [ui.block]: `pub`, one per package, beside the language of the same root builder.
+    if !head.public {
+        bad(
+            sema,
+            head.span,
+            "A package's `ui` block is written `pub`.".to_string(),
+            "Write `pub ui <B> { ... }`.",
+        );
+    }
+    let decls = &src.files[file.0 as usize].parsed.file.decls;
+    if decls
+        .iter()
+        .enumerate()
+        .any(|(i, x)| i < d.index as usize && matches!(x, Decl::Ui { .. }))
+    {
+        bad(
+            sema,
+            head.span,
+            "A package has at most one `ui` block.".to_string(),
+            "Keep one `ui` block and move its entries in.",
+        );
+    }
+    let Some((lang, _)) = language_of(src, file, &head.name) else {
+        bad(
+            sema,
+            head.span,
+            format!("`ui {}` names no `language` of this package.", head.name),
+            "`ui <B>` takes the root builder of the package's `language <B>`.",
+        );
+        return;
+    };
+    // The block's State is `init`'s return type: check the language first so it is known.
+    check_decl(src, sema, lang);
+    let Some(info) = sema.languages.iter().find(|l| l.decl == lang).cloned() else {
+        return;
+    };
+    let root_ty = sema.types.intern(TyKind::Record(info.root));
+    let state_ty = info.hooks.iter().find(|h| h.name == "init").map(|h| h.sig.ret);
+    // Every entry needs the kit's `view` package, to type its nodes, Extent and Controls.
+    if kit_decl(src, "Node").is_none() && !entries.is_empty() {
+        bad(
+            sema,
+            head.span,
+            "A `ui` block needs the kit's `view` package.".to_string(),
+            "Write `use \"view\" { Node, View, el, text }` at the top of the file.",
+        );
+        return;
+    }
+
+    let mut names: Vec<(String, &'static str)> = Vec::new();
+    let mut frames_declared: Vec<(String, wb_base::Span)> = Vec::new();
+    let mut frames_used: Vec<String> = Vec::new();
+    let mut infos: Vec<UiEntryInfo> = Vec::new();
+    let controls = controls_of(src, sema, d);
+    let inputs = event_inputs(src, sema, file, &head.name);
+
+    for (index, entry) in entries.iter().enumerate() {
+        let (name, kind, span) = match entry {
+            UiEntry::Fn(f) => (f.head.name.clone(), "view", f.head.span),
+            UiEntry::Frame(f) => (f.head.name.clone(), "frame", f.head.span),
+            UiEntry::Preview { f, .. } => (f.head.name.clone(), "preview", f.head.span),
+            UiEntry::Control { head: h, .. } => (h.name.clone(), "control", h.span),
+            UiEntry::Unknown { word, span } => {
+                bad(
+                    sema,
+                    *span,
+                    format!("`{word}` is no entry of a `ui` block."),
+                    &nearest_tip(word, &entry_words()),
+                );
+                continue;
+            }
+        };
+        // Views, panels and previews share one namespace per kind; a Control's is the package's.
+        if names.iter().any(|(n, k)| *n == name && *k == kind) {
+            bad(sema, span, format!("The {kind} `{name}` is written twice."), "");
+            continue;
+        }
+        names.push((name.clone(), kind));
+        match entry {
+            UiEntry::Fn(f) => {
+                let (mut shape, frame) = split_frame(src, file, f);
+                let sig = resolve_fn_sig(src, sema, file, &shape);
+                let role = view_role(src, sema, sig.ret);
+                check_view_sig(
+                    src,
+                    sema,
+                    file,
+                    f,
+                    &sig,
+                    role,
+                    frame.as_ref().map(|x| x.0.as_str()),
+                    root_ty,
+                    state_ty,
+                );
+                if let Some((frame_name, frame_span)) = &frame {
+                    if role == Some(UiRole::Panel) {
+                        bad(
+                            sema,
+                            *frame_span,
+                            "A panel has no frame: its boxes are laid out by the kit.".to_string(),
+                            "Remove `@ <F>`, or return `Node` to draw in a frame.",
+                        );
+                    } else {
+                        frames_used.push(frame_name.clone());
+                    }
+                }
+                shape.ret = f.ret;
+                sema.current_hook = Some("ui");
+                let before = sema.files[file.0 as usize].bodies[d.index as usize].locals.len();
+                check_fn_body(src, sema, d, &shape, &sig);
+                sema.current_hook = None;
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: match role {
+                        Some(UiRole::Panel) => UiEntryKind::Panel,
+                        _ => UiEntryKind::View,
+                    },
+                    index: index as u32,
+                    sig: Some(sig),
+                    first_local: first_param_local(sema, d, before),
+                    frame: frame.map(|x| x.0),
+                    control: None,
+                });
+            }
+            UiEntry::Frame(f) => {
+                let sig = resolve_fn_sig(src, sema, file, f);
+                check_frame_entry(src, sema, file, f, &sig, root_ty, state_ty);
+                frames_declared.push((name.clone(), f.head.span));
+                sema.current_hook = Some("ui");
+                let before = sema.files[file.0 as usize].bodies[d.index as usize].locals.len();
+                check_fn_body(src, sema, d, f, &sig);
+                sema.current_hook = None;
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: UiEntryKind::Frame,
+                    index: index as u32,
+                    sig: Some(sig),
+                    first_local: first_param_local(sema, d, before),
+                    frame: None,
+                    control: None,
+                });
+            }
+            UiEntry::Preview { f, width, height } => {
+                check_preview(src, sema, d, f, *width, *height, root_ty, state_ty);
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: UiEntryKind::Preview,
+                    index: index as u32,
+                    sig: None,
+                    first_local: 0,
+                    frame: None,
+                    control: None,
+                });
+            }
+            UiEntry::Control { head: h, value } => {
+                let ty = controls.iter().find(|(n, _)| *n == h.name).map(|(_, t)| *t);
+                crate::modcontrol::check_control(src, sema, d, h, *value, &inputs);
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: UiEntryKind::Control,
+                    index: index as u32,
+                    sig: None,
+                    first_local: 0,
+                    frame: None,
+                    control: ty,
+                });
+            }
+            UiEntry::Unknown { .. } => {}
+        }
+    }
+    // [ui.frame]: every frame a view draws in has an entry; an entry no view uses is a warning.
+    for used in &frames_used {
+        if !frames_declared.iter().any(|(n, _)| n == used) {
+            let span = entries
+                .iter()
+                .find_map(|e| match e {
+                    UiEntry::Fn(f) => split_frame(src, file, f).1.filter(|x| &x.0 == used).map(|x| x.1),
+                    _ => None,
+                })
+                .unwrap_or(head.span);
+            bad(
+                sema,
+                span,
+                format!("A view draws in the frame `{used}`, and the `ui` block has no `frame {used}(...)` entry."),
+                "Add `frame <F>(st: <State>, p: <B>) -> Extent { ... }` for the frame's extent.",
+            );
+        }
+    }
+    for (name, span) in &frames_declared {
+        if !frames_used.contains(name) {
+            sema.err(
+                file,
+                codes::UI_FRAME_UNUSED,
+                *span,
+                format!("The frame entry `{name}` is drawn in by no view."),
+                "Remove it, or write `-> Node @ <F>` on the view that uses it.",
+            );
+        }
+    }
+    sema.uis.push(UiInfo {
+        decl: d,
+        root: info.root,
+        language: lang,
+        entries: infos,
+    });
+}
+
+/// The slot of a function's first parameter among the block's shared locals.
+fn first_param_local(sema: &Sema, d: DeclRef, before: usize) -> u32 {
+    let locals = &sema.files[d.file.0 as usize].bodies[d.index as usize].locals;
+    locals[before..]
+        .iter()
+        .position(|l| matches!(l.kind, LocalKind::Param | LocalKind::InoutParam))
+        .map_or(before, |i| before + i) as u32
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UiRole {
+    View,
+    Panel,
+}
+
+/// What a view's return type makes it: `Node` a view, `Box` a panel (`[ui.view]`, `[ui.panel]`).
+fn view_role(src: &Sources, sema: &Sema, ret: TyId) -> Option<UiRole> {
+    if is_kit_type(src, sema, ret, "Node") {
+        Some(UiRole::View)
+    } else if is_kit_type(src, sema, ret, "Box") {
+        Some(UiRole::Panel)
+    } else {
+        None
+    }
+}
+
+/// `-> Node @ <F>` as a function with `-> Node`, and the frame's name and span.
+fn split_frame(src: &Sources, file: FileId, f: &FnDecl) -> (FnDecl, Option<(String, wb_base::Span)>) {
+    let mut shape = f.clone();
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let mut frame = None;
+    if let Some(r) = f.ret
+        && let TypeKind::Tagged {
+            base,
+            frame: name,
+            frame_span,
+            ..
+        } = &ast[r].kind
+    {
+        shape.ret = Some(*base);
+        frame = Some((name.clone(), *frame_span));
+    }
+    (shape, frame)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_view_sig(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    f: &FnDecl,
+    sig: &FnSig,
+    role: Option<UiRole>,
+    _frame: Option<&str>,
+    root_ty: TyId,
+    state_ty: Option<TyId>,
+) {
+    let bad = |sema: &mut Sema, span, msg: String, tip: &str| sema.err(file, codes::UI_BLOCK, span, msg, tip);
+    if role.is_none() && sig.ret != ERROR {
+        bad(
+            sema,
+            f.head.span,
+            format!(
+                "`{}` returns `{}`, and a view returns `Node` or `Box`.",
+                f.head.name,
+                sema.types.show(sig.ret)
+            ),
+            "Return a `Node` (web markup) from a view, or a `Box` from a panel.",
+        );
+    }
+    let shape = "`fn <view>(st: <State>, p: <B>, v: View) -> Node`";
+    if sig.params.len() != 3 {
+        bad(
+            sema,
+            f.head.span,
+            format!(
+                "`{}` takes three parameters: the state, the Program and the `View`.",
+                f.head.name
+            ),
+            &format!("Write {shape}."),
+        );
+        return;
+    }
+    if let Some(s) = state_ty
+        && sig.params[0].ty != s
+        && sig.params[0].ty != ERROR
+    {
+        bad(
+            sema,
+            f.params[0].span,
+            format!(
+                "A view's first parameter is the state `init` makes, `{}`.",
+                sema.types.show(s)
+            ),
+            &format!("Write {shape}."),
+        );
+    }
+    if sig.params[1].ty != root_ty && sig.params[1].ty != ERROR {
+        bad(
+            sema,
+            f.params[1].span,
+            format!(
+                "A view's second parameter is the Program, `{}`.",
+                sema.types.show(root_ty)
+            ),
+            &format!("Write {shape}."),
+        );
+    }
+    if !is_kit_type(src, sema, sig.params[2].ty, "View") && sig.params[2].ty != ERROR {
+        bad(
+            sema,
+            f.params[2].span,
+            "A view's third parameter is the kit's `View`.".to_string(),
+            "Import it with `use \"view\" { View }`.",
+        );
+    }
+    if sig.params.iter().any(|p| p.inout) || sig.fails != Fails::No {
+        bad(
+            sema,
+            f.head.span,
+            "A view is pure: no `inout` parameter and no failure.".to_string(),
+            "",
+        );
+    }
+}
+
+fn check_frame_entry(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    f: &FnDecl,
+    sig: &FnSig,
+    root_ty: TyId,
+    state_ty: Option<TyId>,
+) {
+    let bad = |sema: &mut Sema, span, msg: String, tip: &str| sema.err(file, codes::UI_BLOCK, span, msg, tip);
+    let name = &f.head.name;
+    // `<F>` is a frame the package declares, never a unit (a unit has no origin).
+    let found = src.scopes[file.0 as usize].lookup(name);
+    let declared = match found {
+        crate::scope::Lookup::One(fd) => {
+            resolve_decl(src, sema, fd);
+            match sema.info(fd) {
+                Some(DeclInfo::Frame(fi)) => Some(fi.dims),
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    match declared {
+        None => bad(
+            sema,
+            f.head.span,
+            format!("`frame {name}(...)` names no frame this package declares."),
+            "Declare it with `frame <F>: 2` (two axes) in the package.",
+        ),
+        Some(None) => bad(
+            sema,
+            f.head.span,
+            format!("`{name}` is a unit, and a unit has no origin: a frame entry gives a frame's extent."),
+            "Name a frame declared with `frame <F>: 2`.",
+        ),
+        Some(Some(n)) if n != 2 => bad(
+            sema,
+            f.head.span,
+            format!("A view draws in a 2-D frame, and `{name}` has {n} axes."),
+            "Name a frame declared with `frame <F>: 2`.",
+        ),
+        Some(Some(_)) => {}
+    }
+    if sig.params.len() != 2
+        || (state_ty.is_some_and(|s| sig.params[0].ty != s && sig.params[0].ty != ERROR))
+        || (sig.params[1].ty != root_ty && sig.params[1].ty != ERROR)
+    {
+        bad(
+            sema,
+            f.head.span,
+            format!("`frame {name}` takes the state and the Program."),
+            "Write `frame <F>(st: <State>, p: <B>) -> Extent { ... }`.",
+        );
+    }
+    if !is_kit_type(src, sema, sig.ret, "Extent") && sig.ret != ERROR {
+        bad(
+            sema,
+            f.head.span,
+            format!("`frame {name}` returns an `Extent`."),
+            "Return `Extent(min: vec2(<x0>, <y0>), max: vec2(<x1>, <y1>))`.",
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn check_preview(
+    src: &Sources,
+    sema: &mut Sema,
+    d: DeclRef,
+    f: &FnDecl,
+    width: ExprId,
+    height: ExprId,
+    root_ty: TyId,
+    state_ty: Option<TyId>,
+) {
+    let file = d.file;
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    crate::decls::with_cx(src, sema, d, crate::cx::Ctx::Const, |cx| {
+        cx.expr_as(width, INT);
+        cx.expr_as(height, INT);
+    });
+    for (what, e) in [("width", width), ("height", height)] {
+        let ok = matches!(&ast[e].kind, ExprKind::Int { value, .. } if *value >= 1.0);
+        if !ok {
+            sema.err(
+                file,
+                codes::UI_BLOCK,
+                ast[e].span,
+                format!("A preview's {what} is a whole number of pixels, 1 or more."),
+                "Write `preview <sample>(<width>, <height>) -> (<State>, <B>) { ... }` with numbers.",
+            );
+        }
+    }
+    let sig = resolve_fn_sig(src, sema, file, f);
+    sema.current_hook = Some("ui");
+    check_fn_body(src, sema, d, f, &sig);
+    sema.current_hook = None;
+    if let Some(s) = state_ty {
+        let want = sema.types.tuple(vec![s, root_ty]);
+        if sig.ret != want && sig.ret != ERROR {
+            sema.err(
+                file,
+                codes::UI_BLOCK,
+                f.head.span,
+                format!(
+                    "A preview returns `{}`: the state and the Program.",
+                    sema.types.show(want)
+                ),
+                "Write `-> (<State>, <B>)`.",
+            );
+        }
+    }
+}
+
+impl crate::cx::Cx<'_> {
+    /// `play(<input>, <value>)`: `<value>` is of the type of the Control's record's `value`
+    /// (`[gesture.play]`), which the generic signature cannot say.
+    pub(crate) fn check_play_value(&mut self, args: &[Arg], rec: TyId, shown: TyId) {
+        let TyKind::Record(rd) = self.sema.types.kind(rec).clone() else {
+            return;
+        };
+        resolve_decl(self.src, self.sema, rd);
+        let Some(DeclInfo::Record { fields }) = self.sema.info(rd).cloned() else {
+            return;
+        };
+        let span = args
+            .get(1)
+            .map_or_else(|| self.span(args[0].value), |a| self.span(a.value));
+        let Some(value) = fields.iter().find(|f| f.name == "value") else {
+            self.err(
+                span,
+                codes::MISMATCH,
+                format!(
+                    "`play` takes a one-value Control, and `{}` has no `value` field.",
+                    self.show(rec)
+                ),
+                "Play a `number`, `toggle`, `choice`, `text` or `color` Control, whose record is `{ value: <T> }`.",
+            );
+            return;
+        };
+        let (want, have) = (self.sema.types.decay(value.ty), self.sema.types.decay(shown));
+        if want != have && have != ERROR && want != ERROR {
+            let msg = format!(
+                "Expected `{}`, the type of `{}`'s `value`, found `{}`.",
+                self.show(want),
+                self.show(rec),
+                self.show(have)
+            );
+            self.err(
+                span,
+                codes::MISMATCH,
+                msg,
+                "Show the value the state keeps for this Control.",
+            );
+        }
+    }
+}

@@ -87,6 +87,14 @@ pub const EVENT_MAX_ZERO: &str = "A081";
 pub const PATH_PLACE: &str = "A082";
 /// A `Path<T>` kept in a top-level `let` or a Program's state (`[path.value]`).
 pub const PATH_KEPT: &str = "A083";
+/// The `ui` block or one of its entries is wrong: not `pub`, a second block, no `language`, an
+/// entry that is no entry, a view or frame or preview whose shape is not the block's
+/// (`[ui.block]`, `[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[ui.preview]`).
+pub const UI_BLOCK: &str = "A084";
+/// A `control` that plays no Event input of `step` (`[control.decl]`, `[ui.names]`).
+pub const CONTROL_NAME: &str = "A085";
+/// A `control` whose kind does not fit its input's record (`[control.kinds]`, `[control.record]`).
+pub const CONTROL: &str = "A086";
 /// A handle member the part lacks, or a handle of a Program that is no part (`[wb.handle-miss]`).
 pub const HANDLE_MISS: &str = "B003";
 /// A wrong type where a part goes (`[wb.part]`).
@@ -101,6 +109,8 @@ pub const HANDLE_USE: &str = "S301";
 // Warnings: advice, reported beside the errors (`src/advice.rs`).
 pub const INOUT_NOT_CHANGED: &str = "W001";
 pub const FAILS_IGNORED: &str = "W002";
+/// A `frame` entry of a `ui` block that no view draws in (`[ui.frame]`).
+pub const UI_FRAME_UNUSED: &str = "W003";
 
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
@@ -338,6 +348,18 @@ pub const CODES: &[Code] = &[
         "A `Path<T>` in a top-level `let` or a Program's state: a path names a place in one built Program, so it is a value of one render",
     ),
     error(
+        UI_BLOCK,
+        "A `ui` block that is not `pub`, is a second one, names no `language`, holds a word that is no entry, or has a view, frame or preview of the wrong shape",
+    ),
+    error(
+        CONTROL_NAME,
+        "A `control` that plays no Event input of `step`, with the nearest input",
+    ),
+    error(
+        CONTROL,
+        "A `control` whose kind does not fit the record its Event input takes",
+    ),
+    error(
         HANDLE_MISS,
         "A part's `in`, `out` or `frame` handle names a port, case, declared name, field or frame the part lacks, with the nearest",
     ),
@@ -363,6 +385,7 @@ pub const CODES: &[Code] = &[
         FAILS_IGNORED,
         "A private failing function whose every caller ignores the reason: an optional is simpler",
     ),
+    warning(UI_FRAME_UNUSED, "A `frame` entry of a `ui` block that no view draws in"),
 ];
 
 pub fn registry() -> Registry {

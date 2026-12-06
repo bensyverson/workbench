@@ -13,6 +13,12 @@ use std::collections::BTreeMap;
 const SPEC: &str = include_str!("../../../../kit/bench/VIEWS.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("views_paths.rs", include_str!("views_paths.rs")),
+    ("views_decls.rs", include_str!("views_decls.rs")),
+    // A built UI is run time: bench-eval's `ok!` and `bad!` read each entry as a host does.
+    (
+        "bench-eval views_decls.rs",
+        include_str!("../../../bench-eval/tests/it/views_decls.rs"),
+    ),
     // Write-back is run time: bench-eval's `ok!` and `bad!` build a Program and write into it.
     (
         "bench-eval views_paths.rs",
@@ -89,44 +95,9 @@ const EXEMPT: &[(&str, &str)] = &[
     ("panel.page", "wb-ui draws a solved panel"),
 ];
 
-/// Rules of the checker not built yet: leaf `decls`.
-const PENDING: &[&str] = &[
-    "ui.block",
-    "ui.view",
-    "ui.panel",
-    "ui.label",
-    "ui.frame",
-    "ui.functions",
-    "ui.names",
-    "ui.preview",
-    "render.receives",
-    "node.surface",
-    "node.el",
-    "node.text",
-    "node.tags",
-    "attr.typed",
-    "attr.table",
-    "attr.color",
-    "attr.input",
-    "gesture.typed",
-    "gesture.one",
-    "gesture.send",
-    "gesture.set",
-    "gesture.bind",
-    "gesture.play",
-    "gesture.range",
-    "gesture.options",
-    "grip.kinds",
-    "control.decl",
-    "control.record",
-    "control.kinds",
-    "drag.record",
-    "drag.over",
-    "panel.box",
-    "panel.grid-row",
-    "panel.sends",
-    "panel.pieces",
-];
+/// Rules of the checker not built yet: none; a rule joins this list only when a new one is added to
+/// VIEWS.md before its tests.
+const PENDING: &[&str] = &[];
 
 fn rule_ids() -> Vec<String> {
     let mut ids: Vec<String> = Vec::new();

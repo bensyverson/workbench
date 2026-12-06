@@ -1,6 +1,6 @@
 # Bench views: what a package shows, and what a person does to it
 
-**This is the spec for stage 3's surface**: how a package draws its Programs' runs in Bench, how a person plays them (Controls, Grips, clicks, bound inputs, drags), and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md), [MODULES.md](MODULES.md) and [WORKBENCH.md](WORKBENCH.md), whose rules all still hold. bench-check, bench-eval and `crates/wb-ui` are to be built to it, citing its rules by id; [the wb-ui plan](../../project/2026-12-06-wb-ui-plan.md) says why each choice was made. **Nothing here is built yet** except the vocabulary itself: [`packages/view/`](packages/view/) checks today, with the stand-ins listed in [What does not check yet](#what-does-not-check-yet).
+**This is the spec for stage 3's surface**: how a package draws its Programs' runs in Bench, how a person plays them (Controls, Grips, clicks, bound inputs, drags), and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md), [MODULES.md](MODULES.md) and [WORKBENCH.md](WORKBENCH.md), whose rules all still hold. bench-check, bench-eval and `crates/wb-ui` are to be built to it, citing its rules by id; [the wb-ui plan](../../project/2026-12-06-wb-ui-plan.md) says why each choice was made. **The checker and the interpreter hold it** (bench-check's `ui` block, `Control<R>` and `Path<T>`; bench-eval's built UI); wb-ui's Grips, Controls, panels and the render check are later leaves. The vocabulary is [`packages/view/`](packages/view/), built in: `use "view"` finds it with no folder. What is left is listed in [What does not check yet](#what-does-not-check-yet).
 
 **Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, and **unique across LANGUAGE.md, MODULES.md, WORKBENCH.md, [VIEW-CODES.md](VIEW-CODES.md) and this file**. Syntax shown as `<name>` is a placeholder (`[guarantee.placeholders]`): take names and numbers from your package and your task, never from a snippet. **Read to the end**: the last section is "Not in this spec", and the stand-ins you write today are in "What does not check yet", just before it; a reader that returns part of a file must be called again from where it stopped.
 
@@ -278,15 +278,14 @@ pub ui <B> {
 
 ## What does not check yet
 
-Until leaves `paths` and `decls` land, `packages/view` stands in for what the checker lacks, so view code can be written, checked and run (`wb bench run`) today:
+The stand-ins of the first drafts are gone (leaf `decls`): the `ui` block parses and checks, a Control is a typed name, a target is a `Path<T>` and `send`, `play` and `drag` hold their record to the Control's. What the checker still does not hold:
 
-- **The `ui` block does not parse.** Write each view and panel as a top-level `pub fn <view>(st: <State>, p: <B>, v: View) -> Node` (`-> Box` for a panel), on one line.
-- **A Control is a top-level `let` of the stand-in `Control` builder**: its kind is a step named for the kind's case, with `()` when you give no keys, then `.label(<string>)` for its label: `pub let <input> = Control().<kind>(<key>: <value>, …).label("<label>")`, `pub let <input> = Control().record().label("<label>")`. `Control().kind(…)` is refused (A063: `kind` is the builder's field, not a step).
-- **A framed view is written as it will be, and names its frame in a comment**: `-> Node @ <F>` is not written, so end the signature line with `// @ <F>`, and give the frame's extent as `pub fn <F>Extent(st: <State>, p: <B>) -> Extent` (for `frame <F>(…)`). Everything else is the frame rule's (`[land.*]`, `[grip.handle]`): one `.svg` root, geometry in `<F>`'s units, `at:` for labels and handles. A frame the language declares need not be exported for this. `pub fn <view>(st: <State>, p: <B>, v: View) -> Node { // @ <F>`.
-- **`Path<T>` is a type** (leaf `paths`, built): a target is written as the read it names in a place typed `Path<T>` (a function parameter, a typed `let`, a list's item); `to: f64` in `packages/view`'s `Move` still stands for `to: Path<f64>` until leaf `decls` retypes it. A target's type is not yet held to a `set`'s value's range.
-- **`Control< <R> >` has no record type.** `send`, `play` and `drag` check their record as any argument is checked and keep only the Control's name; a record of another Control's type, or a `play` value of another type than the record's `value`, is not refused yet.
-- **A Control's `to:` cannot be written yet** (a lambda over `<B>` needs the block's types), nor can a `.buttons` Control's keys be checked against its record's fields; `perFrame` and `latency` are the stand-in builder's steps, `.perFrame(<n>)` and `.latency(.direct)`.
-- **The kit's half is not built in**: `use "view"` finds `packages/view/` on disk, from any file with a `packages/` folder holding it beside it or above it.
+- **A Control with `to:`** (`control <name> = .number(to: (p) => p.<field>.value, …)`, `[control.decl]`) is not built: a lambda over `<B>` returning a `Path<T>` has no place in `ControlKind` yet, so `to:` is refused as no field. A Control plays an Event input of `step`.
+- **A `.buttons` Control's keys** are checked only for their count against the record's fields, not each key against the `Key` enum's duplicates (`[control.keys]`, S121's warning).
+- **A union-port Control** (`[port.union]`, one input per case) has no record type, so it is not a Control name yet; a plain `[<Rec> max <n>]` input is.
+- **A gesture keeps text and values, not types, in its package**: `Gesture.send.record`, `set.value`, `play.shows` and `Drag.record` hold the value the run made, whatever its type (the `view` package alone may print a type parameter, and bench-eval makes that the value itself); wb-ui reads them by the case's field names.
+- **A bound input's range** (`[gesture.range]`) is the render check's: the checker holds `min:`, `max:` and `step:` to numbers, not inside the target's range.
+- **`ui <B>` for a builder of another package** is read as the builder's own `language` (a file of its own beside the Program that uses it); a package that wants one block per package keeps it in the language's file.
 
 ## Not in this spec
 

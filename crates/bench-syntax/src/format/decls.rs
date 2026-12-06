@@ -136,6 +136,30 @@ impl Fmt<'_> {
                     text("}"),
                 ])
             }
+            Decl::Ui { entries, .. } => {
+                let docs = self.entries(
+                    entries,
+                    |e| {
+                        let h = match e {
+                            UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Preview { f, .. } => f.head.span,
+                            UiEntry::Control { head, .. } => head.span,
+                            UiEntry::Unknown { span, .. } => *span,
+                        };
+                        (h.start, h.end)
+                    },
+                    |f, e| (f.ui_entry(e), Kind::Decl { heavy: true }),
+                    limit,
+                );
+                let body = if docs.is_empty() {
+                    Doc::Nil
+                } else {
+                    concat(vec![
+                        nest(concat(vec![Doc::HardLine, self.join(docs, false)])),
+                        Doc::HardLine,
+                    ])
+                };
+                concat(vec![text(format!("{public}ui {} {{", head.name)), body, text("}")])
+            }
             Decl::Frame { kind, .. } => match kind {
                 FrameDecl::Space { dims, .. } => text(format!("{public}frame {}: {}", head.name, dims)),
                 FrameDecl::Unit { of: None } => text(format!("{public}frame {}: unit", head.name)),
@@ -154,6 +178,34 @@ impl Fmt<'_> {
                 s.push_str(" = ");
                 concat(vec![text(s), self.expr(*value)])
             }
+        }
+    }
+
+    /// One entry of a `ui` block.
+    fn ui_entry(&mut self, e: &UiEntry) -> Doc {
+        match e {
+            UiEntry::Fn(f) => self.fn_decl(f, ""),
+            UiEntry::Frame(f) => self.fn_decl_as(f, "", "frame"),
+            UiEntry::Control { head, value } => {
+                concat(vec![text(format!("control {} = ", head.name)), self.expr(*value)])
+            }
+            UiEntry::Preview { f, width, height } => {
+                let mut tail = String::new();
+                if let Some(r) = f.ret {
+                    tail.push_str(&format!(" -> {}", self.ty(r)));
+                }
+                tail.push(' ');
+                concat(vec![
+                    text(format!("preview {}(", f.head.name)),
+                    self.expr(*width),
+                    text(", ".to_string()),
+                    self.expr(*height),
+                    text(")".to_string()),
+                    text(tail),
+                    self.body(f.body),
+                ])
+            }
+            UiEntry::Unknown { word, .. } => text(word.clone()),
         }
     }
 
@@ -185,7 +237,12 @@ impl Fmt<'_> {
     }
 
     fn fn_decl(&mut self, f: &FnDecl, public: &str) -> Doc {
-        let mut head = format!("{public}fn {}", f.head.name);
+        self.fn_decl_as(f, public, "fn")
+    }
+
+    /// A function written with the entry word `word` (`fn`, or a `ui` block's `frame`).
+    fn fn_decl_as(&mut self, f: &FnDecl, public: &str, word: &str) -> Doc {
+        let mut head = format!("{public}{word} {}", f.head.name);
         if !f.type_params.is_empty() {
             head.push_str(&format!("<{}>", f.type_params.join(", ")));
         }

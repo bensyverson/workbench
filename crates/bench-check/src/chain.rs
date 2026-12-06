@@ -1123,7 +1123,7 @@ pub(crate) fn nearest_tip(name: &str, names: &[String]) -> String {
 }
 
 /// The edit distance between two spellings.
-fn distance(a: &str, b: &str) -> usize {
+pub(crate) fn distance(a: &str, b: &str) -> usize {
     let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let mut prev: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {

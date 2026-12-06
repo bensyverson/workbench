@@ -17,6 +17,7 @@ pub builder Lens {
   speed: Param<f64>,
   surface: [Surface],
   op: [Op: f64],
+  tag: [String: f64],
 }
 pub language Lens {
   fn init(p: Lens) -> State { return State(n: 0) }
@@ -36,6 +37,10 @@ fn speedAddr(p: Lens) -> String {
 }
 fn opAddr(p: Lens, o: Op) -> String {
   let t: Path<f64> = p.op[o]
+  return \"{t}\"
+}
+fn tagAddr(p: Lens, k: String) -> String {
+  let t: Path<f64> = p.tag[k]
   return \"{t}\"
 }
 fn same(p: Lens, i: int, j: int) -> bool {
@@ -135,6 +140,33 @@ ok!(path_each_names_ok, "path.each", {
 bad!(path_each_unwritten_index_bad, "path.each", {
     // A path may name a place the Program does not have; it is written nowhere.
     let r = write(ONE, "a.surface[7].radius", Literal::F64(5.0));
+    assert!(matches!(r, Err(WriteRefusal::NoPlace)), "{r:?}");
+});
+
+// A map key is text: a key with a bracket, a dot, a quote, a backslash or only digits is quoted in
+// the address, so the address reads back as the key it was made from.
+ok!(path_each_awkward_keys_ok, "path.each", {
+    let c = checked(ONE);
+    let mut p = built(&c);
+    let a = p.program_value("a").cloned().unwrap();
+    let addr = |p: &mut Program, k: &str| match p.call("tagAddr", vec![a.clone(), Val::Str(k.to_string().into())]) {
+        Ok(Outcome::Value(Val::Str(ref s))) => s.to_string(),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(addr(&mut p, "plain"), "a.tag[plain]");
+    assert_eq!(addr(&mut p, "a]b"), r#"a.tag["a]b"]"#);
+    assert_eq!(addr(&mut p, "3"), r#"a.tag["3"]"#);
+    assert_eq!(addr(&mut p, "x.y[0]"), r#"a.tag["x.y[0]"]"#);
+    assert_eq!(addr(&mut p, r#"q"\"#), r#"a.tag["q\"\\"]"#);
+});
+bad!(path_each_quoted_key_bad, "path.each", {
+    // The quoted spelling is a key as well: it reaches the call the bare one does, and a quoted key
+    // that closes its bracket early reaches nothing.
+    let out = write(ONE, "a.op[\"carrier\"]", Literal::F64(0.5)).unwrap();
+    assert_eq!(out, ONE.replace("op(carrier, 2.0)", "op(carrier, 0.5)"));
+    let r = write(ONE, "a.op[\"carrier\"]]", Literal::F64(0.5));
+    assert!(matches!(r, Err(WriteRefusal::NoPlace)), "{r:?}");
+    let r = write(ONE, "a.op[carrier].x", Literal::F64(0.5));
     assert!(matches!(r, Err(WriteRefusal::NoPlace)), "{r:?}");
 });
 

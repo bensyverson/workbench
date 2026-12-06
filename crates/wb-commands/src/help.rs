@@ -196,6 +196,10 @@ are member names, union cases are {\"case\": \"name\", ...}, optionals are null 
 The result is JSON on stdout (exit 0). A function that fails prints {\"failed\": ...} (exit 1);
 a trap prints its code and place on stderr (exit 1, or 3 when a budget ran out).
 Budgets default to 10000000 steps, 372 calls deep and 10000000 list cells.
+A view, panel or frame of the file's `ui` block is called as a host calls it:
+`wb bench run <file> ui:<entry> <state function> <program> [<view function>]`, the state and
+the `View` from zero-argument functions of the file and the Program a `pub let` of it; the
+nodes are JSON; a frame is `ui:frame:<F>`.
 --engine picks the interpreter: tree (the default, the reference) or ir (lowers the function and runs
 the IR on heap frames; same answers and counts; exit 5 for a form it does not lower yet), lir (the
 memory-form interpreter; any host) or wasm (the compiled module, only where the host can instantiate
