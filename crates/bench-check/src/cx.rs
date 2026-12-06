@@ -3,7 +3,7 @@
 
 use crate::checked::*;
 use crate::codes;
-use crate::sema::Sema;
+use crate::sema::{Sema, decl_of};
 use crate::source::Sources;
 use crate::ty::*;
 use bench_syntax::ast::*;
@@ -57,6 +57,9 @@ pub(crate) struct Cx<'a> {
     /// The outermost chain being checked may declare no names: it is in a function, or it is a
     /// `let` of a builder that is no language's root (`[settle.name-where]`).
     pub names_refused: bool,
+    /// Where `pub ` would make the outermost chain a Program: it is a top-level `let` of a
+    /// language's root builder without `pub`. Taken by the first refused name's fix-it.
+    pub names_need_pub: Option<usize>,
     /// A call inside the Program's chain was refused before its arguments could declare names, so a name
     /// no one declared may be one of them: it is not reported (`finish_names`).
     pub names_poisoned: bool,
@@ -111,6 +114,7 @@ impl<'a> Cx<'a> {
             static_range: std::collections::HashMap::new(),
             chain_depth: 0,
             names_refused: false,
+            names_need_pub: None,
             names_poisoned: false,
             declared: Vec::new(),
             union_names: Vec::new(),
@@ -378,8 +382,74 @@ impl<'a> Cx<'a> {
             return true;
         }
         let span = self.span(e);
-        self.mismatch(span, to, from);
+        if !self.int_param_let(e, from, to) {
+            self.mismatch(span, to, from);
+        }
         false
+    }
+
+    /// A `Param<int>` where a `Param<f64>` goes, read from a top-level `let <x> = param(...)` of
+    /// integer literals (`[settle.param-call]`): the finding names the `let` and rewrites its
+    /// literals as float ones. Gives whether it reported.
+    fn int_param_let(&mut self, e: ExprId, from: TyId, to: TyId) -> bool {
+        if from != crate::typeres::param_record(self.src, self.sema, true)
+            || to != crate::typeres::param_record(self.src, self.sema, false)
+        {
+            return false;
+        }
+        let Some(Res::Const(d)) = self.info(e).map(|i| i.res.clone()) else {
+            return false;
+        };
+        let Decl::Const {
+            head,
+            decl_type: None,
+            value,
+        } = decl_of(self.src, d)
+        else {
+            return false;
+        };
+        let ast = &self.src.files[d.file.0 as usize].parsed.ast;
+        let ExprKind::Call { args, .. } = &ast[*value].kind else {
+            return false;
+        };
+        let mut ints = Vec::new();
+        for a in args {
+            match &ast[a.value].kind {
+                ExprKind::Bounds { lo, hi } => {
+                    int_literals(ast, *lo, &mut ints);
+                    int_literals(ast, *hi, &mut ints);
+                }
+                _ => int_literals(ast, a.value, &mut ints),
+            }
+        }
+        let name = head.name.clone();
+        let span = self.span(e);
+        let message =
+            format!("Expected `Param<f64>`, found `Param<int>`: `{name}` is a `param(...)` of integer literals.");
+        let tip = format!(
+            "A top-level `param(...)` takes its type from its own literals (`[settle.param-call]`), so integer ones make a `Param<int>`: write `{name}`'s value and bounds as float literals (`1.0`, not `1`)."
+        );
+        // An edit can only go into the file being checked.
+        if d.file != self.file || ints.is_empty() {
+            self.err(span, codes::MISMATCH, message, &tip);
+            return true;
+        }
+        let edits = ints
+            .into_iter()
+            .map(|(at, v)| wb_base::Edit {
+                range: at,
+                text: format!("{v:?}"),
+            })
+            .collect();
+        self.err_edits(
+            span,
+            codes::MISMATCH,
+            message,
+            &tip,
+            edits,
+            wb_base::Applicability::Suggested,
+        );
+        true
     }
 
     pub fn note_narrow(&mut self, e: ExprId) {
@@ -481,5 +551,16 @@ impl<'a> Cx<'a> {
             ExprKind::Paren(i) => self.is_waiting(*i),
             _ => self.is_literal_tree(e),
         }
+    }
+}
+
+/// The integer literals of a number written as a literal, maybe negated or in parentheses: where
+/// each is and its value.
+fn int_literals(ast: &Ast, e: ExprId, out: &mut Vec<(Span, f64)>) {
+    match &ast[e].kind {
+        ExprKind::Int { value, .. } => out.push((ast[e].span, *value)),
+        ExprKind::Unary { operand, .. } => int_literals(ast, *operand, out),
+        ExprKind::Paren(inner) => int_literals(ast, *inner, out),
+        _ => {}
     }
 }

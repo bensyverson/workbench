@@ -182,8 +182,17 @@ impl<'a> Cx<'a> {
         let ty = self.sema.types.intern(TyKind::Record(chain.builder));
         if self.chain_depth == 0 {
             let pub_const = matches!(decl_of(self.src, self.decl), Decl::Const { head, .. } if head.public);
-            self.names_refused =
-                self.ctx != crate::cx::Ctx::Const || !pub_const || !self.is_root_builder(chain.builder);
+            let root = self.is_root_builder(chain.builder);
+            self.names_refused = self.ctx != crate::cx::Ctx::Const || !pub_const || !root;
+            // A top-level `let` whose whole value is this chain is a Program once it is `pub`.
+            self.names_need_pub = match decl_of(self.src, self.decl) {
+                Decl::Const { head, value, .. }
+                    if self.ctx == crate::cx::Ctx::Const && !head.public && root && *value == outer =>
+                {
+                    Some(head.span.start)
+                }
+                _ => None,
+            };
         }
         self.chain_depth += 1;
         if !chain.root_args.is_empty() {
@@ -892,12 +901,24 @@ impl<'a> Cx<'a> {
         self.record(a.value, kind, Res::Name);
         let span = self.span(a.value);
         if self.names_refused {
-            self.err(
-                span,
-                codes::NAME_DECLARED,
-                format!("`{n}` cannot be declared here: names are declared only in a Program, a top-level `pub let`."),
-                "A Program is a top-level `pub let` of a language's root builder (`[settle.program-def]`); a function, a `let` without `pub` or another builder's `let` declares no names.",
-            );
+            let message =
+                format!("`{n}` cannot be declared here: names are declared only in a Program, a top-level `pub let`.");
+            let tip = "A Program is a top-level `pub let` of a language's root builder (`[settle.program-def]`); a function, a `let` without `pub` or another builder's `let` declares no names.";
+            // The first refused name carries the `pub` edit; the others would repeat it.
+            match self.names_need_pub.take() {
+                Some(at) => self.err_edits(
+                    span,
+                    codes::NAME_DECLARED,
+                    message,
+                    &format!("{tip} Write `pub let` to make this `let` a Program."),
+                    vec![wb_base::Edit {
+                        range: wb_base::Span::new(at, at),
+                        text: "pub ".to_string(),
+                    }],
+                    wb_base::Applicability::Suggested,
+                ),
+                None => self.err(span, codes::NAME_DECLARED, message, tip),
+            }
             return;
         }
         let shared = matches!(self.kind(kind), TyKind::NameKind(d)

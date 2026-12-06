@@ -254,3 +254,111 @@ fn the_parsers_semicolon_and_edition_edits_are_safe() {
         .unwrap();
     assert_eq!(d.diagnostic.applicability, Safe);
 }
+
+// ---- Found by the stage 4 dogfood (session 54) ----
+
+const PARAM_F64: &str = "pub builder B { gain: Param<f64> }\npub language B {}\n";
+
+#[test]
+fn a_param_let_of_int_literals_where_a_f64_param_goes_is_named_and_given_float_literals() {
+    // [settle.param-call]: a top-level `param(...)` of integer literals is a `Param<int>`; the
+    // finding is at the call that reads it, so it names the `let` and rewrites its literals.
+    let body = format!("{PARAM_F64}let g = param(50, in: 0...500)\npub let p = B().gain(g)");
+    refuses_with(&body, codes::MISMATCH, "`g`");
+    let fixed = fixes(&body, codes::MISMATCH, &[]);
+    assert!(fixed.contains("let g = param(50.0, in: 0.0...500.0)"), "{fixed}");
+}
+
+#[test]
+fn a_param_let_with_negative_int_literals_gets_negative_float_literals() {
+    let body = format!("{PARAM_F64}let g = param(-5, in: -10...10)\npub let p = B().gain(g)");
+    let fixed = fixes(&body, codes::MISMATCH, &[]);
+    assert!(fixed.contains("let g = param(-5.0, in: -10.0...10.0)"), "{fixed}");
+}
+
+#[test]
+fn a_param_let_to_float_literals_is_suggested() {
+    let body = format!("{PARAM_F64}let g = param(50, in: 0...500)\npub let p = B().gain(g)");
+    assert_eq!(applicability_of(&body, codes::MISMATCH), [Suggested]);
+}
+
+#[test]
+fn a_param_let_with_a_written_type_gets_no_literal_edit() {
+    // The `let` says `Param<int>` itself: rewriting its literals would trade one refusal for another.
+    let body = format!("{PARAM_F64}let g: Param<int> = param(50, in: 0...500)\npub let p = B().gain(g)");
+    let c = refuses(&body, codes::MISMATCH);
+    assert!(
+        c.diagnostics.iter().all(|d| d.diagnostic.edits.is_empty()),
+        "{}",
+        describe(&c)
+    );
+}
+
+const NAMED: &str = "name Col\npub builder Tab { col: [Col: (f64) -> f64] }\npub language Tab {}\n";
+
+#[test]
+fn a_part_let_that_declares_names_is_offered_pub() {
+    // [settle.program-def]: only a `pub let` of a root builder declares names, so A065 offers `pub`.
+    let fixed = fixes(
+        &format!("{NAMED}let p = Tab().col(x, (v) => v)"),
+        codes::NAME_DECLARED,
+        &[],
+    );
+    assert!(fixed.contains("pub let p = Tab().col(x, (v) => v)"), "{fixed}");
+}
+
+#[test]
+fn a_part_let_offered_pub_is_suggested() {
+    let a = applicability_of(&format!("{NAMED}let p = Tab().col(x, (v) => v)"), codes::NAME_DECLARED);
+    assert_eq!(a, [Suggested]);
+}
+
+#[test]
+fn a_chain_in_a_function_that_declares_names_is_offered_nothing() {
+    // `pub` cannot help a chain in a function: no edit.
+    let c = refuses(
+        &format!("{NAMED}fn f() -> Tab {{ return Tab().col(x, (v) => v) }}"),
+        codes::NAME_DECLARED,
+    );
+    assert!(
+        c.diagnostics.iter().all(|d| d.diagnostic.edits.is_empty()),
+        "{}",
+        describe(&c)
+    );
+}
+
+#[test]
+fn a_string_constant_is_given_its_type() {
+    // [lines.constants]: a top-level constant writes its type; a literal's is obvious, so it is offered.
+    let fixed = fixes(
+        "let sample = \"a b c\"\nfn f() -> String { return sample }",
+        codes::NEEDS_TYPE,
+        &[],
+    );
+    assert!(fixed.contains("let sample: String = \"a b c\""), "{fixed}");
+}
+
+#[test]
+fn number_and_bool_constants_are_given_their_types() {
+    let fixed = fixes(
+        "let n = 5\nlet x = 2.5\nlet b = true\nfn f() -> int { return n }\nfn g() -> f64 { return x }\nfn h() -> bool { return b }",
+        codes::NEEDS_TYPE,
+        &[],
+    );
+    assert!(fixed.contains("let n: int = 5"), "{fixed}");
+    assert!(fixed.contains("let x: f64 = 2.5"), "{fixed}");
+    assert!(fixed.contains("let b: bool = true"), "{fixed}");
+}
+
+#[test]
+fn a_constant_of_another_value_gets_no_type_edit() {
+    let body = "let xs = [1, 2]\nfn f() -> [int] { return xs }";
+    let c = refuses(body, codes::NEEDS_TYPE);
+    assert!(
+        c.diagnostics.iter().all(|d| d.diagnostic.edits.is_empty()),
+        "{}",
+        describe(&c)
+    );
+    // The tip says why a top-level constant needs its type written when a local `let` does not.
+    refuses_with(body, codes::NEEDS_TYPE, "local");
+}

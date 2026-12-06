@@ -91,13 +91,20 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
                     // A chain that starts at a name no one defines is refused where it is checked.
                     None if unresolved_chain_root(src, sema, file, *value) => ERROR,
                     None => {
-                        sema.err(
-                            file,
-                            codes::NEEDS_TYPE,
-                            head.span,
-                            format!("The constant `{}` needs a type.", head.name),
-                            "Write `let NAME: <T> = <value>`.",
-                        );
+                        let message = format!("The constant `{}` needs a type.", head.name);
+                        let tip = "A top-level constant writes its type, `let NAME: <T> = <value>` (`[lines.constants]`); only a local `let` takes its value's.";
+                        match const_type_edit(src, file, head, *value) {
+                            Some(edit) => sema.err_edits(
+                                file,
+                                codes::NEEDS_TYPE,
+                                head.span,
+                                message,
+                                tip,
+                                vec![edit],
+                                wb_base::Applicability::Safe,
+                            ),
+                            None => sema.err(file, codes::NEEDS_TYPE, head.span, message, tip),
+                        }
                         ERROR
                     }
                 },
@@ -723,6 +730,42 @@ fn param_call_type(src: &Sources, file: FileId, e: ExprId) -> Option<bool> {
         return None;
     }
     Some(param_is_int(ast, args))
+}
+
+/// The edit that writes a literal constant's type after its name: `let <x> = "<s>"` gives
+/// `let <x>: String = "<s>"`. `None` for a value that is no plain literal.
+fn const_type_edit(
+    src: &Sources,
+    file: FileId,
+    head: &bench_syntax::ast::Head,
+    value: ExprId,
+) -> Option<wb_base::Edit> {
+    fn literal(ast: &Ast, e: ExprId) -> Option<&'static str> {
+        match &ast[e].kind {
+            ExprKind::Int { .. } => Some("int"),
+            ExprKind::Float { .. } => Some("f64"),
+            ExprKind::String(_) => Some("String"),
+            ExprKind::Bool(_) => Some("bool"),
+            ExprKind::Unary { operand, .. } => literal(ast, *operand).filter(|t| *t != "String" && *t != "bool"),
+            ExprKind::Paren(inner) => literal(ast, *inner),
+            _ => None,
+        }
+    }
+    let f = &src.files[file.0 as usize];
+    let ty = literal(&f.parsed.ast, value)?;
+    // The name follows `let` and white space.
+    let rest = f.text.get(head.span.start..head.span.end)?;
+    let after_let = rest.find("let")? + "let".len();
+    let gap = rest[after_let..].len() - rest[after_let..].trim_start().len();
+    let name_at = after_let + gap;
+    if !rest[name_at..].starts_with(head.name.as_str()) {
+        return None;
+    }
+    let at = head.span.start + name_at + head.name.len();
+    Some(wb_base::Edit {
+        range: wb_base::Span::new(at, at),
+        text: format!(": {ty}"),
+    })
 }
 
 /// `param(50, in: 0...500)` is a `Param<int>`; a float literal among the value and the bounds

@@ -2,7 +2,7 @@
 
 Each task asks you to write one workbench file in Bench: it puts several packages (already in your folder, under `packages/`) together into one workbench, per `WORKBENCH.md`. What you write, what the checker says about the parts you write, and your report are the data.
 
-**The kit does not check a workbench file yet.** The Workbench builder's handles (`<part>.in.<port>`, `.out`, `.frame`) are a later piece of work, so nothing can tell you whether your wires, edges, renames or page are right. The check script tells you only that your file **parses**, that its `pub let <name> = Workbench()` exists, and that your other files check. It also prints the checker's findings on your file and does not count them: until the handles exist, every `<part>.in.<port>` and `.part(<part>)` reports one, and real mistakes in your part `let`s (a misspelled step, a wrong field) show among them. So **a passing script says almost nothing, and your report is the data**: what you wrote, what you expect the kit to accept or refuse, and where `WORKBENCH.md` misled you or left you guessing.
+**The kit does not check a workbench file yet.** The Workbench builder's handles (`<part>.in.<port>`, `.out`, `.frame`) are a later piece of work, so nothing can tell you whether your wires, edges, renames or page are right. The check script tells you only that your file **parses**, that its `pub let <name> = Workbench()` exists, and that your other files check. It also prints the checker's findings on your file and does not count them, in two groups: **STAND-IN NOISE**, which every `<part>.in.<port>`, `.out`, `.frame`, `.part(<part>)` and bare part in a cell gives until the handles exist, and which says nothing about your file; and **OTHER FINDINGS**, which are real mistakes in your part `let`s (a misspelled step, a wrong field, a param's type), each with its tip. So **a passing script says almost nothing, and your report is the data**: what you wrote, what you expect the kit to accept or refuse, and where `WORKBENCH.md` misled you or left you guessing.
 
 ## The rules
 
@@ -16,7 +16,7 @@ Each task asks you to write one workbench file in Bench: it puts several package
 
 ## How you work
 
-Write your file, then run the check script your brief names on your folder, until it prints `all passed`. Count every run. The script runs `wb bench check` on every other `.bench` file of your folder and on yours. Parse errors (code `E…`) in your file fail it. The checker's other findings on your file (`A…`) are printed and do not fail it.
+Write your file, then run the check script your brief names on your folder, until it prints `all passed`. Count every run. The script runs `wb bench check` on every other `.bench` file of your folder and on yours. Parse errors (code `E…`) in your file fail it. The checker's other findings on your file (`A…`) are printed, split into stand-in noise and other findings, and do not fail it.
 
 You may run the checker yourself: `wb bench check <file>`; `--json` gives each finding's code. **Check your parts as their own Programs** to see real mistakes: put the part `let`s, without the workbench, into a scratch file, `wb bench check` it, and `wb bench build` it (it runs the part's own `check` and `describe` hooks).
 

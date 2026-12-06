@@ -20,7 +20,7 @@ Bench is a language for computation that must give the same answer in a browser,
 - **[lines.core-prelude]** **The core is a prelude.** Its names (`min`, `max`, `abs`, `sqrt`, `pi`, …) are in scope in every file, but your own declarations and the names you import take their place: a file that imports a `min` and calls `min(…)` gets the imported one. `core.<name>` always reaches the core's, so write `core.min(<a>, <b>)` where you have shadowed `min`.
 - **[lines.clash]** **A clash between two of your own sources is refused.** When two `use`d packages, or a `use`d package and your own declaration, give one name, a use of the name is refused until it says which: `<package>.<name>` (or `<file>.<name>`), or rename one with `as`. This holds for types, functions, constants and name kinds alike.
 - **[lines.pub]** Declarations are private to their file unless marked `pub`, which goes first: `pub fn …`, `pub record …`, `pub let …`. A package's files share `pub` declarations among themselves; `export` shares one beyond the package (MODULES.md, `[pkg.export]`).
-- **[lines.constants]** **Top-level constants:** `let <NAME>: <T> = <value>`. The value may be any expression that uses no `var` (calls included: `Set([<a>, <b>])`, `<f>(<CONST>)`); it is computed once, before the program runs, and never changes. A constant may not fail. There are no top-level `var`s.
+- **[lines.constants]** **Top-level constants:** `let <NAME>: <T> = <value>`, the type written (A034 without it, with the edit for a literal; unlike a local `let`, which takes its value's type). The value may be any expression that uses no `var` (calls included: `Set([<a>, <b>])`, `<f>(<CONST>)`); it is computed once, before the program runs, and never changes. A constant may not fail. There are no top-level `var`s.
 - **[lines.alias]** **Type aliases:** `type <Name> = <T>`.
 - **[lines.keyword-fields]** Keywords may be field names: `<r>.type` is fine.
 - **[lines.eval-order]** Expressions are evaluated left to right, arguments included.
@@ -301,7 +301,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 
 | JavaScript | Bench |
 |---|---|
-| `const x = …` | `let <x> = …` |
+| `const x = …` | `let <x> = …` in a function; at the top level, `let <x>: <T> = …` with its type (`[lines.constants]`) |
 | `x ? a : b` | `if <x> { <a> } else { <b> }` |
 | `Math.max(a, b)`, `Math.sqrt(x)` | `max(<a>, <b>)`, `sqrt(<x>)` (no `Math.`) |
 | `Math.round(x)` | `roundHalfUp(<x>)` |
