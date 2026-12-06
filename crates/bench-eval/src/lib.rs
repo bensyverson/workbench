@@ -147,6 +147,14 @@ impl<'a> Program<'a> {
             _ => false,
         };
         if same_kind {
+            // A reference to the param (a Param held in a field) resolves through `consts`, so it
+            // reads this value too; the reference a read of the `let` gives carries a fresh copy.
+            if let (Some(Val::Record(r)), Val::Record(new)) = (self.m.param_refs.get(&d), &value)
+                && let Some(id) = r.param_id()
+            {
+                let made = Val::Record(std::rc::Rc::new(Rec::param_ref(new.decl, id, new.fields.clone())));
+                self.m.param_refs.insert(d, made);
+            }
             self.m.consts.insert(d, value);
         }
         same_kind
@@ -304,6 +312,21 @@ impl<'a> Program<'a> {
                         index: 0,
                         fields: vec![n.clone()],
                     }));
+                }
+                // A top-level param: a read of its `let` is a reference to it, so a Param stored
+                // in a field is an id and not a copy (native definitions design, rule 4).
+                if let Val::Record(r) = &v
+                    && r.param_id().is_none()
+                    && r.decl.file == checked.core_file
+                    && matches!(p.m.decl(r.decl).head().name.as_str(), "ParamF64" | "ParamInt")
+                    && let Some(pos) = checked.const_order.iter().position(|c| c == d)
+                {
+                    let made = Val::Record(std::rc::Rc::new(Rec::param_ref(
+                        r.decl,
+                        bench_rt::value::ParamId(pos),
+                        r.fields.clone(),
+                    )));
+                    p.m.param_refs.insert(*d, made);
                 }
                 p.m.consts.insert(*d, v);
             }

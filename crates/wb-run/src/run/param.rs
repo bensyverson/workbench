@@ -99,8 +99,8 @@ impl<'a> Run<'a> {
         };
         let differs = self.cur.ck.const_order.iter().any(|d| {
             !self.cur.lang.params.iter().any(|p| p.decl == *d)
-                && self.cur.program.constant_value(*d).map(bench_rt::Val::show)
-                    != trial.constant_value(*d).map(bench_rt::Val::show)
+                && self.cur.program.constant_value(*d).map(bench_rt::Val::show_ids)
+                    != trial.constant_value(*d).map(bench_rt::Val::show_ids)
         });
         if !differs {
             return Tried::Same;

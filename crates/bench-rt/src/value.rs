@@ -47,12 +47,36 @@ pub enum Val {
 #[derive(Clone, Debug)]
 pub struct Rec {
     pub decl: DeclRef,
-    /// The case's index; 0 for a record.
+    /// The case's index; 0 for a record, except a reference to a param: read it through
+    /// `param_id`, make one with `Rec::param_ref`, never by hand.
     pub index: u32,
     pub fields: Vec<Val>,
 }
 
+/// Which top-level param a reference names: the position of its `let` in the checked program's
+/// `const_order`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamId(pub usize);
+
 impl Rec {
+    /// A reference to the param `id`: a `Param` record (`ParamF64`, `ParamInt`) of `decl` whose
+    /// `fields` copy the value the param had when the reference was made. A reader that wants
+    /// the live value looks the param up (bench-eval's `Machine::resolve_param`); one that does
+    /// not (a constant lowered to IR, JSON, the binary form) sees an ordinary `Param` record
+    /// holding that copy. Stored in `index`, which a record otherwise leaves 0.
+    pub fn param_ref(decl: DeclRef, id: ParamId, copy: Vec<Val>) -> Rec {
+        Rec {
+            decl,
+            index: id.0 as u32 + 1,
+            fields: copy,
+        }
+    }
+
+    /// The param this record references, if it is a `param_ref`.
+    pub fn param_id(&self) -> Option<ParamId> {
+        (self.index > 0).then(|| ParamId(self.index as usize - 1))
+    }
+
     /// Whether the record's declaration has an `out <port> = <path>` field (`[port.out-path]`).
     pub fn has_derived(&self, ck: &bench_check::Checked) -> bool {
         matches!(ck.decl(self.decl), Some(bench_check::DeclInfo::Record { fields }) if fields.iter().any(|f| f.derived.is_some()))
@@ -248,7 +272,8 @@ impl<'a> HashFrame<'a> {
             Val::List(xs) | Val::Tuple(xs) => (0u8, xs.len()).hash(&mut hasher),
             Val::Map(m) => (1u8, m.len()).hash(&mut hasher),
             Val::Set(s) => (2u8, s.len()).hash(&mut hasher),
-            Val::Record(r) | Val::Case(r) => (3u8, r.index, r.fields.len()).hash(&mut hasher),
+            Val::Record(r) => (3u8, r.fields.len()).hash(&mut hasher),
+            Val::Case(r) => (3u8, r.index, r.fields.len()).hash(&mut hasher),
             _ => {}
         }
         HashFrame {
@@ -437,7 +462,12 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
         (Val::Vec(n, x), Val::Vec(m, y)) | (Val::VecF(n, x), Val::VecF(m, y)) => {
             n == m && x[..*n as usize].iter().zip(y.iter()).all(|(p, q)| num_eq(*p, *q, z))
         }
-        (Val::Record(x), Val::Record(y)) | (Val::Case(x), Val::Case(y)) => {
+        (Val::Record(x), Val::Record(y)) => {
+            // A record's index is 0 unless it references a param, which equals its copy.
+            pairs.extend(x.fields.iter().zip(y.fields.iter()));
+            x.decl == y.decl
+        }
+        (Val::Case(x), Val::Case(y)) => {
             pairs.extend(x.fields.iter().zip(y.fields.iter()));
             x.decl == y.decl && x.index == y.index
         }
@@ -491,6 +521,17 @@ impl Val {
     /// `enum<n>`, strings and characters quoted. Written with a stack of pieces, not by
     /// recursion, so a deep value prints.
     pub fn show(&self) -> String {
+        self.render(false)
+    }
+
+    /// `show`, except that a reference to a param (`Rec::index`) prints as the param it is
+    /// (`{param#<n>}`), not as the value it copied: two builds' constants that hold the same
+    /// param then compare equal when only the param's value moved.
+    pub fn show_ids(&self) -> String {
+        self.render(true)
+    }
+
+    fn render(&self, ids: bool) -> String {
         let mut out = String::new();
         let mut todo = vec![Piece::Val(self)];
         while let Some(piece) = todo.pop() {
@@ -545,6 +586,10 @@ impl Val {
                 Val::VecF(n, a) => {
                     let items: Vec<String> = a[..*n as usize].iter().map(|x| crate::fmt::js_f32(*x)).collect();
                     parts.push(Piece::Owned(format!("vec{n}f({})", items.join(", "))));
+                }
+                Val::Record(r) if ids && r.param_id().is_some() => {
+                    let id = r.param_id().map_or(0, |p| p.0);
+                    parts.push(Piece::Owned(format!("{{param#{id}}}")));
                 }
                 Val::Record(r) => {
                     seq(

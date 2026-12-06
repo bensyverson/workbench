@@ -39,6 +39,9 @@ pub(crate) struct Machine<'a> {
     /// Whether any record has an `out <port> = <path>` field, so writes must refresh it.
     pub has_derived: bool,
     pub consts: OrderedMap<DeclRef, Val>,
+    /// For each top-level param, the reference to it that a read of its `let` gives
+    /// (`Rec::index`), so a Param stored in a field is an id `set_param` reaches.
+    pub param_refs: OrderedMap<DeclRef, Val>,
     pub meter: Meter,
     /// Where the stack stood when the run began (an address), and how far below it the
     /// evaluator may go before it traps `depth` instead of overflowing.
@@ -93,6 +96,7 @@ impl<'a> Machine<'a> {
                 |d| matches!(d, bench_check::DeclInfo::Record { fields } if fields.iter().any(|f| f.derived.is_some())),
             ),
             consts: OrderedMap::new(),
+            param_refs: OrderedMap::new(),
             meter: Meter::new(budget),
             stack_base: stack_here(),
             stack_limit: stack_limit(bench_rt::default_stack_bytes(&budget)),

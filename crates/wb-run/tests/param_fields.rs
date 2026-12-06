@@ -44,11 +44,9 @@ fn a_param_in_a_record_field_reads_what_the_param_is_now() {
     assert_eq!(total(&run), 20.0, "the field reads the param as it is now");
 }
 
-/// The design (rule 4: a Param is an id read live) would not restart the state for a slider that
-/// only a hook reads. It needs a decision in bench-eval (a Param stored in a field is a reference,
-/// or a copy `set_param` updates), so it waits; see the README, "A Param held in a field".
+/// Rule 4 (a Param is an id read live): a slider that only a hook reads does not restart the state.
+/// A Param stored in a field is a reference to the top-level param, so `set_param` reaches it.
 #[test]
-#[ignore = "needs a design decision for 0731Sg item 4: Param by reference in bench-eval"]
 fn red_probe_a_param_in_a_record_field_does_not_restart_the_state() {
     let ck = checked(&program("cfg.speed.value"));
     let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
@@ -60,4 +58,72 @@ fn red_probe_a_param_in_a_record_field_does_not_restart_the_state() {
         1,
         "a slider move that only a hook reads does not rebuild"
     );
+}
+
+/// Only a constant computed from the param's value still rebuilds: the build reads it.
+#[test]
+fn a_constant_computed_from_the_params_value_still_rebuilds() {
+    let src = program("cfg.k").replace("Cfg(speed: boost)", "Cfg(speed: boost, k: boost.value)");
+    let ck = checked(&src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    assert_eq!(total(&run), 10.0);
+    run.input(Input::param(s(3, 4), "boost", json("20"))).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    assert_eq!(run.revision(), 2, "the constant `k` was computed from the value");
+    assert_eq!(total(&run), 20.0);
+}
+
+/// A slider move that does not rebuild is still in the record: the state's hashes replay.
+#[test]
+fn a_run_with_a_held_param_moved_replays() {
+    let ck = checked(&program("cfg.speed.value"));
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    run.input(Input::param(s(3, 4), "boost", json("70"))).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    assert_eq!(total(&run), 70.0);
+    assert_eq!(run.revision(), 1);
+    let again = wb_run::replay(ck, &run.record(), Default::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+}
+
+fn hashes(run: &Run) -> Vec<String> {
+    run.hashes().iter().map(|h| format!("{h:?}")).collect()
+}
+
+/// A Param kept in the state (it is allowed) reads the live param; a rewind past a checkpoint and
+/// forward again, with the later history dropped or kept, and a replay all give the straight run's
+/// hashes: the run stays a function of its record.
+#[test]
+fn a_param_in_the_state_survives_a_rewind_and_a_replay() {
+    let src = r#"
+let boost = param(10, in: 0...100)
+pub builder B { x: int = 0 }
+record State { total: int = 0, held: Param<int> }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> State { return State(held: boost) }
+  fn step(st: inout State, p: B, t: Time) { st.total = st.held.value }
+}
+pub let b = B()
+"#;
+    let ck = checked(src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    run.input(Input::param(s(5, 4), "boost", json("20"))).unwrap();
+    run.run_until(s(3, 1)).unwrap();
+    assert_eq!(total(&run), 20.0, "the state's Param reads the live param");
+    assert_eq!(run.revision(), 1);
+    let straight = hashes(&run);
+    let again = wb_run::replay(ck, &run.record(), Default::default()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    run.rewind(s(1, 1), wb_run::Later::Drop).unwrap();
+    run.input(Input::param(s(5, 4), "boost", json("20"))).unwrap();
+    run.run_until(s(3, 1)).unwrap();
+    assert_eq!(hashes(&run), straight, "rewound, dropped, then the same input");
+    run.rewind(s(1, 2), wb_run::Later::Keep).unwrap();
+    run.run_until(s(3, 1)).unwrap();
+    assert_eq!(hashes(&run), straight, "rewound, the later history kept");
+    assert_eq!(total(&run), 20.0);
 }
