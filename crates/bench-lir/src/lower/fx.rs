@@ -1,13 +1,14 @@
 //! One function's lowering state: locals, places, assignment, calls and the function frame.
 
 use super::emit::Emit;
-use super::shape::{slots_of, zero, zeros};
+use super::own::Held;
+use super::shape::{zero, zeros};
 use super::{Lowerer, NotCompiled, R, none_span};
-use crate::layout::{Layout, Shape};
+use crate::layout::Layout;
 use crate::lir::{self, Callee, Op, Operand, ScalarTy, SiteId, Stmt};
-use bench_ir::{Arg, ExprId, ExprKind, FuncId, Function, Label, ParamMode, Place, SrcSpan, Step, TypeId};
+use bench_ir::{Arg, ExprId, ExprKind, FuncId, Function, Label, ParamMode, SrcSpan, TypeId};
 use bench_rt::TrapKind;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 pub(super) type Vals = Vec<Operand>;
@@ -23,6 +24,12 @@ pub(super) struct Fx<'a, 'p> {
     pub em: Emit,
     pub locals: Vec<Option<Vec<lir::LocalId>>>,
     pub loops: HashMap<Label, (lir::Label, lir::Label)>,
+    /// Per loop label: the scope index a `break` drops from, and a `continue` drops from.
+    pub loop_scopes: HashMap<Label, (usize, usize)>,
+    /// The counted locals of each open scope (see `own.rs`).
+    pub scopes: Vec<Vec<Held>>,
+    /// IR locals already bound in a scope.
+    pub bound: HashSet<bench_ir::LocalId>,
     /// Where a core body was entered: every trap and charge inside reports there.
     pub ctx: Option<SrcSpan>,
     pub fname: String,
@@ -104,6 +111,9 @@ pub(super) fn lower_function(lw: &mut Lowerer<'_>, id: FuncId, ctx: Option<SrcSp
         em,
         locals: vec![None; f.locals.len()],
         loops: HashMap::new(),
+        loop_scopes: HashMap::new(),
+        scopes: vec![Vec::new()],
+        bound: HashSet::new(),
         ctx,
         fname: stripped(&f.name),
         depth: 0,
@@ -133,24 +143,14 @@ impl Fx<'_, '_> {
         Err(NotCompiled::new(form, span))
     }
 
-    /// Every local and expression holds a heap-free type.
+    /// Every local and expression type is one the lowering compiles (`lay` refuses the rest).
     fn check_types(&mut self) -> R<()> {
         let f = self.f;
         for l in &f.locals {
-            let lay = self.lw.lay(l.ty, l.span)?;
-            if lay.shape.has_pointers() {
-                return self.err(format!("heap type {}", self.lw.ir.types.show(l.ty)), l.span);
-            }
+            self.lw.lay(l.ty, l.span)?;
         }
         for e in &f.exprs {
-            let lay = self.lw.lay(e.ty, e.span)?;
-            if lay.shape.has_pointers() {
-                let form = match &e.kind {
-                    ExprKind::Prim { op, .. } => format!("prim {} of heap type", op.0),
-                    k => format!("{} of heap type", kind_name(k)),
-                };
-                return self.err(form, e.span);
-            }
+            self.lw.lay(e.ty, e.span)?;
         }
         Ok(())
     }
@@ -220,45 +220,6 @@ impl Fx<'_, '_> {
             .collect()
     }
 
-    /// The locals a place names and the root slots its value occupies.
-    pub fn place(&mut self, p: &Place, at: SrcSpan) -> R<(Vec<lir::LocalId>, Vec<usize>)> {
-        let span = p.span.unwrap_or(at);
-        let root = self.local_slots(p.local, span)?;
-        let ty = self
-            .f
-            .local(p.local)
-            .map(|l| l.ty)
-            .ok_or_else(|| NotCompiled::new("bad local", span))?;
-        let mut shape: Shape = self.lw.lay(ty, span)?.shape.clone();
-        for s in &p.path {
-            shape = match (s, shape) {
-                (Step::Field(i) | Step::Item(i) | Step::Comp(i), Shape::Fields(mut parts))
-                    if (*i as usize) < parts.len() =>
-                {
-                    parts.swap_remove(*i as usize)
-                }
-                (Step::Unwrap, Shape::Opt { inner, .. }) => *inner,
-                (Step::Index(_), _) => return self.err("place index", span),
-                (Step::Entry(_), _) => return self.err("place entry", span),
-                _ => return self.err("bad place step", span),
-            };
-        }
-        let pos = slots_of(&shape).into_iter().map(|s| s as usize).collect();
-        Ok((root, pos))
-    }
-
-    pub fn read_place(&mut self, p: &Place, at: SrcSpan) -> R<Vals> {
-        let (root, pos) = self.place(p, at)?;
-        Ok(pos.into_iter().map(|i| Operand::Local(root[i])).collect())
-    }
-
-    pub fn write_place(&mut self, p: &Place, vals: &[Operand], at: SrcSpan) -> R<()> {
-        let (root, pos) = self.place(p, at)?;
-        let targets: Vec<lir::LocalId> = pos.into_iter().map(|i| root[i]).collect();
-        self.assign(&targets, vals);
-        Ok(())
-    }
-
     /// Whether evaluating `e` may change a local of this function (a call with an `inout` place).
     pub fn mutates(&mut self, e: ExprId) -> bool {
         if let Some(b) = self.inout_memo.get(&e) {
@@ -297,6 +258,7 @@ impl Fx<'_, '_> {
             }
         }
         ops.extend(self.inout_now()?);
+        self.drop_scopes(0, false, none_span());
         if fail.is_some() {
             // The result part is zero on a failure.
             let rty = self.lw.lay(self.f.result, none_span())?;
@@ -324,14 +286,19 @@ impl Fx<'_, '_> {
             .iter()
             .filter_map(|a| if let Arg::Value(e) = a { Some(*e) } else { None })
             .collect();
-        let mut evaluated = self.exprs(&value_exprs)?.into_iter();
+        let evaluated = self.evs(&value_exprs)?;
+        // An owned temporary is released after the call: a callee borrows its arguments.
+        let temps: Vec<(super::own::Ev, TypeId)> = evaluated
+            .iter()
+            .zip(&value_exprs)
+            .filter(|(ev, _)| ev.owned)
+            .map(|(ev, e)| (ev.clone(), self.ty_of(*e)))
+            .collect();
+        let mut evaluated = evaluated.into_iter();
         for a in args {
             match a {
-                Arg::Value(_) => argv.extend(evaluated.next().unwrap_or_default()),
-                Arg::Place(p) => {
-                    let v = self.read_place(p, span)?;
-                    argv.extend(self.snapshot(&v));
-                }
+                Arg::Value(_) => argv.extend(evaluated.next().map(|ev| ev.vals).unwrap_or_default()),
+                Arg::Place(p) => argv.extend(self.take_place(p, span)?),
             }
         }
         let cspan = self.at(span);
@@ -355,6 +322,9 @@ impl Fx<'_, '_> {
         if counted {
             self.em.emit(Stmt::Leave);
         }
+        for (ev, ty) in &temps {
+            self.release(ev, *ty, span)?;
+        }
         let mut at = sig.result.flat.len();
         let result: Vals = outs[..at].iter().map(|l| Operand::Local(*l)).collect();
         let fail: Vals = match &sig.fail {
@@ -375,6 +345,7 @@ impl Fx<'_, '_> {
             if let Some(p) = place_args.next() {
                 self.write_place(p, &back, span)?;
             }
+            let _ = pi;
         }
         Ok((Operand::Local(status), result, fail))
     }

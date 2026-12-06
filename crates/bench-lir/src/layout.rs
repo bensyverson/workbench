@@ -11,6 +11,14 @@ use crate::lir::{Heap, HeapKind, Mem, ScalarTy};
 /// The deepest type nesting the layout follows; past it, [`LayoutError::TooDeep`].
 pub const MAX_TYPE_DEPTH: usize = 256;
 
+/// The most flat slots one value may take; past it, [`LayoutError::TooLarge`]. A value's shape has
+/// one leaf per slot, so this also bounds the work of a layout (a doubling type would otherwise
+/// build 2^n leaves before its size overflowed).
+pub const MAX_FLAT_SLOTS: usize = 1 << 16;
+
+/// The largest size or stride in memory, in bytes: below the wasm region's 4 GiB, with room to add.
+pub const MAX_VALUE_BYTES: u32 = 1 << 30;
+
 /// Where each scalar of a value sits: `slot` indexes [`Layout::flat`], `offset` is bytes from the
 /// value's start in memory. A nested shape carries absolute slots and offsets within the outer
 /// value, so a consumer reads a field's slots and offsets off its sub-shape.
@@ -94,6 +102,8 @@ pub enum LayoutError {
     BadType(TypeId),
     /// Nested past [`MAX_TYPE_DEPTH`].
     TooDeep(TypeId),
+    /// More than [`MAX_FLAT_SLOTS`] slots or [`MAX_VALUE_BYTES`] bytes: refused, never wrapped.
+    TooLarge(TypeId),
     /// A heap kind whose block layout is not decided yet (maps and sets: slice 2).
     NotLaidOut { ty: TypeId, what: &'static str },
 }
@@ -105,13 +115,16 @@ pub fn align_up(n: u32, align: u32) -> u32 {
 
 /// The layout of `ty`. A self-containing nominal type ([`is_boxed`]) is one pointer to its box.
 pub fn layout(types: &TypeTable, ty: TypeId) -> Result<Layout, LayoutError> {
-    lay(types, ty, 0, false)
+    lay(types, ty, 0, false, &mut Memo::new())
 }
+
+/// Finished layouts by (type, unbox): a type met again (a doubling tuple) is laid out once.
+type Memo = BTreeMap<(TypeId, bool), Layout>;
 
 /// The layout of a boxed type's contents: its own fields, unboxed one level (a field of the same
 /// type is still a pointer). For a type that is not boxed, the same as [`layout`].
 pub fn box_contents(types: &TypeTable, ty: TypeId) -> Result<Layout, LayoutError> {
-    lay(types, ty, 0, true)
+    lay(types, ty, 0, true, &mut Memo::new())
 }
 
 fn scalar(mem: Mem) -> Layout {
@@ -134,6 +147,10 @@ fn pointer(ty: TypeId) -> Layout {
         align: 4,
         shape: Shape::Pointer { slot: 0, offset: 0, ty },
     }
+}
+
+fn flat_too_big(n: usize) -> bool {
+    n > MAX_FLAT_SLOTS
 }
 
 /// The member width of an enum or a union's tag: a byte up to 256, then 16 and 32 bits.
@@ -161,14 +178,20 @@ fn record(
     types: &TypeTable,
     parts: &[TypeId],
     depth: usize,
+    memo: &mut Memo,
+    whole: TypeId,
 ) -> Result<(Vec<ScalarTy>, u32, u32, Vec<Shape>), LayoutError> {
-    let (mut flat, mut size, mut align, mut shapes) = (Vec::new(), 0, 1, Vec::new());
+    let (mut flat, mut size, mut align, mut shapes) = (Vec::new(), 0u32, 1, Vec::new());
     for &p in parts {
-        let mut l = lay(types, p, depth + 1, false)?;
+        let mut l = lay(types, p, depth + 1, false, memo)?;
         let at = align_up(size, l.align);
+        let end = at.checked_add(l.size).filter(|e| *e <= MAX_VALUE_BYTES);
+        let (Some(end), true) = (end, flat.len() + l.flat.len() <= MAX_FLAT_SLOTS) else {
+            return Err(LayoutError::TooLarge(whole));
+        };
         l.shape.shift(flat.len() as u32, at);
         flat.extend(l.flat);
-        size = at + l.size;
+        size = end;
         align = align.max(l.align);
         shapes.push(l.shape);
     }
@@ -177,12 +200,18 @@ fn record(
 
 const POOL_ORDER: [ScalarTy; 4] = [ScalarTy::I32, ScalarTy::I64, ScalarTy::F32, ScalarTy::F64];
 
-fn union(types: &TypeTable, cases: &[Case], depth: usize) -> Result<Layout, LayoutError> {
+fn union(
+    types: &TypeTable,
+    cases: &[Case],
+    depth: usize,
+    memo: &mut Memo,
+    whole: TypeId,
+) -> Result<Layout, LayoutError> {
     let tag = tag_mem(cases.len());
     let mut laid = Vec::new();
     for c in cases {
         let parts: Vec<TypeId> = c.fields.iter().map(|f: &Field| f.ty).collect();
-        laid.push(record(types, &parts, depth)?);
+        laid.push(record(types, &parts, depth, memo, whole)?);
     }
     // The pool: after the tag, for each scalar type in POOL_ORDER, as many slots as the case that
     // needs most of that type.
@@ -202,6 +231,10 @@ fn union(types: &TypeTable, cases: &[Case], depth: usize) -> Result<Layout, Layo
     let payload_align = laid.iter().map(|l| l.2).fold(1, u32::max);
     let payload = align_up(tag.bytes(), payload_align);
     let largest = laid.iter().map(|l| l.1).max().unwrap_or(0);
+    let size = payload.checked_add(largest).filter(|s| *s <= MAX_VALUE_BYTES);
+    let (Some(size), true) = (size, flat.len() <= MAX_FLAT_SLOTS) else {
+        return Err(LayoutError::TooLarge(whole));
+    };
     let mut shapes = Vec::new();
     for (case_flat, _, _, mut parts) in laid {
         // The k-th slot of type t in this case goes to the k-th pool slot of type t.
@@ -220,7 +253,7 @@ fn union(types: &TypeTable, cases: &[Case], depth: usize) -> Result<Layout, Layo
     }
     Ok(Layout {
         flat,
-        size: align_up(payload + largest, align),
+        size: align_up(size, align),
         align,
         shape: Shape::Union {
             slot: 0,
@@ -231,7 +264,22 @@ fn union(types: &TypeTable, cases: &[Case], depth: usize) -> Result<Layout, Layo
     })
 }
 
-fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool) -> Result<Layout, LayoutError> {
+fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool, memo: &mut Memo) -> Result<Layout, LayoutError> {
+    if let Some(l) = memo.get(&(ty, unbox)) {
+        return Ok(l.clone());
+    }
+    let l = lay_uncached(types, ty, depth, unbox, memo)?;
+    memo.insert((ty, unbox), l.clone());
+    Ok(l)
+}
+
+fn lay_uncached(
+    types: &TypeTable,
+    ty: TypeId,
+    depth: usize,
+    unbox: bool,
+    memo: &mut Memo,
+) -> Result<Layout, LayoutError> {
     if depth > MAX_TYPE_DEPTH {
         return Err(LayoutError::TooDeep(ty));
     }
@@ -269,7 +317,7 @@ fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool) -> Result<Layou
             }
         }
         Ty::Tuple(items) => {
-            let (flat, size, align, parts) = record(types, items, depth)?;
+            let (flat, size, align, parts) = record(types, items, depth, memo, ty)?;
             Layout {
                 flat,
                 size,
@@ -279,7 +327,7 @@ fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool) -> Result<Layou
         }
         Ty::Record { fields, .. } => {
             let parts: Vec<TypeId> = fields.iter().map(|f| f.ty).collect();
-            let (flat, size, align, parts) = record(types, &parts, depth)?;
+            let (flat, size, align, parts) = record(types, &parts, depth, memo, ty)?;
             Layout {
                 flat,
                 size,
@@ -288,8 +336,11 @@ fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool) -> Result<Layou
             }
         }
         Ty::Opt(inner) => {
-            let mut l = lay(types, *inner, depth + 1, false)?;
+            let mut l = lay(types, *inner, depth + 1, false, memo)?;
             let at = align_up(1, l.align);
+            if flat_too_big(l.flat.len() + 1) || l.size > MAX_VALUE_BYTES {
+                return Err(LayoutError::TooLarge(ty));
+            }
             l.shape.shift(1, at);
             let align = l.align.max(1);
             let mut flat = vec![ScalarTy::I32];
@@ -305,7 +356,7 @@ fn lay(types: &TypeTable, ty: TypeId, depth: usize, unbox: bool) -> Result<Layou
                 },
             }
         }
-        Ty::Union { cases, .. } | Ty::Closures { cases, .. } => union(types, cases, depth)?,
+        Ty::Union { cases, .. } | Ty::Closures { cases, .. } => union(types, cases, depth, memo, ty)?,
         Ty::Unit => Layout {
             flat: Vec::new(),
             size: 0,

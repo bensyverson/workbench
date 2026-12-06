@@ -1,0 +1,257 @@
+//! Places: a local and a path into it. A walk to *read* follows the path and borrows what it
+//! finds. A walk to *change* makes every counted block on the path unique first (copy-on-write: a
+//! block held once is changed where it is, a shared one is copied, once) and writes the unique
+//! pointer back where it was found, so the change is private to this place.
+
+use super::fx::{Fx, Vals};
+use super::shape::{load, slots_of, store, zero};
+use super::{NotCompiled, R};
+use crate::layout::{Layout, Shape};
+use crate::lir::{BinKind, Const, LocalId, Mem, Op, Operand, ScalarTy, Stmt};
+use bench_ir::{Place, SrcSpan, Step};
+use bench_rt::TrapKind;
+use std::rc::Rc;
+
+const I32: ScalarTy = ScalarTy::I32;
+
+/// Where a value sits: in the flat locals of a root, or in memory at `addr` (an item's start;
+/// `base` is where the shapes' offsets begin).
+pub(super) enum Medium {
+    Slots(Vec<LocalId>),
+    Mem { addr: Operand, base: u32 },
+}
+
+/// A (sub)value of a place: its medium, its shape (slots and offsets absolute in the medium's
+/// root value) and the root's layout.
+pub(super) struct Target {
+    pub medium: Medium,
+    pub shape: Shape,
+    pub layout: Rc<Layout>,
+}
+
+fn c32(n: i32) -> Operand {
+    Operand::Const(Const::I32(n))
+}
+
+impl Fx<'_, '_> {
+    /// The operand of the pointer stored in a `Shape::Pointer` target.
+    pub fn target_ptr(&mut self, t: &Target) -> R<Operand> {
+        let Shape::Pointer { slot, offset, .. } = &t.shape else {
+            return self.err("index of a non-list", super::none_span());
+        };
+        Ok(match &t.medium {
+            Medium::Slots(ids) => Operand::Local(ids[*slot as usize]),
+            Medium::Mem { addr, base } => self.em.tmp(
+                I32,
+                Op::Load {
+                    mem: Mem::I32,
+                    addr: *addr,
+                    offset: base + offset,
+                },
+            ),
+        })
+    }
+
+    pub fn target_set_ptr(&mut self, t: &Target, p: Operand) {
+        let Shape::Pointer { slot, offset, .. } = &t.shape else {
+            return;
+        };
+        match &t.medium {
+            Medium::Slots(ids) => self.em.set(ids[*slot as usize], Op::Move(p)),
+            Medium::Mem { addr, base } => self.em.emit(Stmt::Store {
+                mem: Mem::I32,
+                addr: *addr,
+                offset: base + offset,
+                value: p,
+            }),
+        }
+    }
+
+    /// Follows `p`. With `change`, each list on the path is made unique first.
+    pub fn walk(&mut self, p: &Place, at: SrcSpan, change: bool) -> R<Target> {
+        let span = p.span.unwrap_or(at);
+        let root = self.local_slots(p.local, span)?;
+        let ty = self
+            .f
+            .local(p.local)
+            .map(|l| l.ty)
+            .ok_or_else(|| NotCompiled::new("bad local", span))?;
+        let layout = self.lay_of(ty, span)?;
+        let mut t = Target {
+            medium: Medium::Slots(root),
+            shape: layout.shape.clone(),
+            layout,
+        };
+        for s in &p.path {
+            match s {
+                Step::Field(i) | Step::Item(i) | Step::Comp(i) => {
+                    let Shape::Fields(mut parts) = std::mem::replace(&mut t.shape, Shape::Fields(Vec::new())) else {
+                        return self.err("bad place step", span);
+                    };
+                    if (*i as usize) >= parts.len() {
+                        return self.err("bad place step", span);
+                    }
+                    t.shape = parts.swap_remove(*i as usize);
+                }
+                Step::Unwrap => {
+                    let Shape::Opt { inner, .. } = std::mem::replace(&mut t.shape, Shape::Fields(Vec::new())) else {
+                        return self.err("bad place step", span);
+                    };
+                    t.shape = *inner;
+                }
+                Step::Index(l) => {
+                    let Shape::Pointer { ty: lt, .. } = &t.shape else {
+                        return self.err("place index", span);
+                    };
+                    let info = self.list_info(*lt, span)?;
+                    let ptr = self.target_ptr(&t)?;
+                    let idx = self.local_slots(*l, span)?[0];
+                    let len = self.em.tmp(
+                        I32,
+                        Op::Load {
+                            mem: Mem::I32,
+                            addr: ptr,
+                            offset: 4,
+                        },
+                    );
+                    let oob = self.em.tmp(I32, Op::Bin(BinKind::GeU, I32, Operand::Local(idx), len));
+                    self.trap_if(oob, TrapKind::Index, span);
+                    let ptr = if change {
+                        let q = self.em.local(I32);
+                        self.em.emit(Stmt::Unique {
+                            dst: q,
+                            value: ptr,
+                            heap: info.heap,
+                        });
+                        self.target_set_ptr(&t, Operand::Local(q));
+                        Operand::Local(q)
+                    } else {
+                        ptr
+                    };
+                    let addr = self.item_addr(ptr, Operand::Local(idx), info.stride);
+                    t = Target {
+                        medium: Medium::Mem {
+                            addr,
+                            base: info.items_at,
+                        },
+                        shape: info.item.shape.clone(),
+                        layout: info.item,
+                    };
+                }
+                Step::Entry(_) => return self.err("place entry", span),
+            }
+        }
+        Ok(t)
+    }
+
+    /// `ptr + idx * stride`: the address of an item's start (less `items_at`).
+    pub fn item_addr(&mut self, ptr: Operand, idx: Operand, stride: u32) -> Operand {
+        let off = match stride {
+            0 => return ptr,
+            1 => idx,
+            n => self.em.tmp(I32, Op::Bin(BinKind::Mul, I32, idx, c32(n as i32))),
+        };
+        self.em.tmp(I32, Op::Bin(BinKind::Add, I32, ptr, off))
+    }
+
+    /// The target's value, its slots in `slots_of` order.
+    pub fn target_read(&mut self, t: &Target) -> Vals {
+        match &t.medium {
+            Medium::Slots(ids) => slots_of(&t.shape)
+                .into_iter()
+                .map(|i| Operand::Local(ids[i as usize]))
+                .collect(),
+            Medium::Mem { addr, base } => {
+                let dst = self.em.locals_of(&t.layout.flat);
+                load(&mut self.em, &t.shape, &dst, *addr, *base);
+                slots_of(&t.shape)
+                    .into_iter()
+                    .map(|i| Operand::Local(dst[i as usize]))
+                    .collect()
+            }
+        }
+    }
+
+    /// `vals` (in `slots_of` order) spread to a root's flat slots, zero elsewhere.
+    fn spread(&self, t: &Target, vals: &[Operand]) -> Vals {
+        let mut out: Vals = t.layout.flat.iter().map(|ty| zero(*ty)).collect();
+        for (s, v) in slots_of(&t.shape).into_iter().zip(vals) {
+            out[s as usize] = *v;
+        }
+        out
+    }
+
+    /// Replaces the target's value by the owned `vals`, dropping the old one's counts.
+    pub fn target_write(&mut self, t: &Target, vals: &[Operand], at: SrcSpan) {
+        match &t.medium {
+            Medium::Slots(ids) => {
+                let pos = slots_of(&t.shape);
+                if t.shape.has_pointers() {
+                    let old: Vals = ids.iter().map(|l| Operand::Local(*l)).collect();
+                    // The old value is kept in temporaries: the new one may be built from it.
+                    let old = self.snapshot(&old);
+                    let dsts: Vec<LocalId> = pos.iter().map(|i| ids[*i as usize]).collect();
+                    self.assign(&dsts, vals);
+                    self.drop_vals(&t.shape, &old, at);
+                } else {
+                    let dsts: Vec<LocalId> = pos.iter().map(|i| ids[*i as usize]).collect();
+                    self.assign(&dsts, vals);
+                }
+            }
+            Medium::Mem { addr, base } => {
+                let src = self.spread(t, vals);
+                if t.shape.has_pointers() {
+                    let old = self.em.locals_of(&t.layout.flat);
+                    load(&mut self.em, &t.shape, &old, *addr, *base);
+                    store(&mut self.em, &t.shape, &src, *addr, *base);
+                    let old_ops: Vals = old.iter().map(|l| Operand::Local(*l)).collect();
+                    self.drop_vals(&t.shape, &old_ops, at);
+                } else {
+                    store(&mut self.em, &t.shape, &src, *addr, *base);
+                }
+            }
+        }
+    }
+
+    /// Reads the target and leaves zeros in it, so the value moves out (an `inout` argument).
+    pub fn target_take(&mut self, t: &Target) -> Vals {
+        let vals = self.target_read(t);
+        let vals = self.snapshot(&vals);
+        let zeros: Vals = vals
+            .iter()
+            .map(|v| match v {
+                Operand::Local(l) => zero(self.em.locals[l.0 as usize]),
+                Operand::Const(k) => zero(k.ty()),
+            })
+            .collect();
+        match &t.medium {
+            Medium::Slots(ids) => {
+                let dsts: Vec<LocalId> = slots_of(&t.shape).iter().map(|i| ids[*i as usize]).collect();
+                self.assign(&dsts, &zeros);
+            }
+            Medium::Mem { addr, base } => {
+                let src = self.spread(t, &zeros);
+                store(&mut self.em, &t.shape, &src, *addr, *base);
+            }
+        }
+        vals
+    }
+
+    pub fn read_place(&mut self, p: &Place, at: SrcSpan) -> R<Vals> {
+        let t = self.walk(p, at, false)?;
+        Ok(self.target_read(&t))
+    }
+
+    /// Stores the owned `vals` into the place, dropping what it held.
+    pub fn write_place(&mut self, p: &Place, vals: &[Operand], at: SrcSpan) -> R<()> {
+        let t = self.walk(p, at, true)?;
+        self.target_write(&t, vals, p.span.unwrap_or(at));
+        Ok(())
+    }
+
+    /// Moves the value out of the place for an `inout` argument.
+    pub fn take_place(&mut self, p: &Place, at: SrcSpan) -> R<Vals> {
+        let t = self.walk(p, at, true)?;
+        Ok(self.target_take(&t))
+    }
+}

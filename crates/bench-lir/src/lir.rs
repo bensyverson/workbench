@@ -474,6 +474,10 @@ pub struct Program {
     pub sites: Vec<Site>,
     pub heaps: Vec<Heap>,
     pub runtime: Option<Runtime>,
+    /// Immortal constant blocks (count 0), byte for byte at [`crate::region::DATA_BASE`]; pointers
+    /// inside are absolute addresses in that image. A backend places it at that address before
+    /// running (a wasm data segment); the lowering's constants point into it.
+    pub data: Vec<u8>,
 }
 
 impl Program {

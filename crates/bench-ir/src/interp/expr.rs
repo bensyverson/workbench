@@ -187,15 +187,22 @@ impl<T: Tracer> Interp<'_, T> {
             ExprKind::Cmp { op, .. } | ExprKind::CmpNum { op, .. } => {
                 let b = self.pop()?;
                 let a = self.pop()?;
+                // `[num.ieee]`: `!=` is the negation of `==`, so a NaN is unequal to everything.
+                let ne = *op == CmpOp::Ne;
                 let want: &[Ordering] = match op {
                     CmpOp::Lt => &[Ordering::Less],
                     CmpOp::Le => &[Ordering::Less, Ordering::Equal],
                     CmpOp::Gt => &[Ordering::Greater],
                     CmpOp::Ge => &[Ordering::Greater, Ordering::Equal],
                     CmpOp::Eq => &[Ordering::Equal],
-                    CmpOp::Ne => &[Ordering::Less, Ordering::Greater],
+                    CmpOp::Ne => &[],
                 };
-                Val::Bool(val_cmp(&a, &b).is_some_and(|o| want.contains(&o)))
+                let got = val_cmp(&a, &b);
+                Val::Bool(if ne {
+                    got != Some(Ordering::Equal)
+                } else {
+                    got.is_some_and(|o| want.contains(&o))
+                })
             }
             ExprKind::Eq(..) => {
                 let b = self.pop()?;

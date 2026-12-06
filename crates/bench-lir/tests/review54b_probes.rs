@@ -700,8 +700,7 @@ fn assignment_hazards_and_nested_shapes() {
 }
 
 #[test]
-#[ignore = "red probe for gDIDZF"]
-fn red_probe_mixed_type_ne_with_nan() {
+fn mixed_type_ne_with_nan_is_true() {
     // `1 != nan` is true in bench-eval (IEEE: `!=` is the negation of `==`); the IR lowering
     // makes it `CmpNum Ne` and both the IR interpreter and the LIR give false.
     let src = "fn main() -> (bool, bool, bool, bool) { let a: int = 1\nlet b: f64 = nan\nlet c: f32 = f32(nan)\nlet d: u8 = 1\nreturn (a != b, b != a, c != a, d != c) }";

@@ -1,0 +1,144 @@
+//! Constants of a heap type: immortal blocks (count 0) in the program's data image, which a
+//! backend places at `region::DATA_BASE`. A pointer to one is an absolute address, so a constant is
+//! an operand like any other, and `dup` and `drop` leave it alone.
+
+use super::{Lowerer, NotCompiled, R};
+use crate::layout::{Shape, align_up};
+use crate::lir::{HeapId, Mem};
+use crate::region::DATA_BASE;
+use bench_ir::{SrcSpan, Ty, TypeId, Value};
+
+impl Lowerer<'_> {
+    /// The heap kind of a pointer type (a string or a list), registered on first use.
+    pub fn heap_id(&mut self, ty: TypeId, at: SrcSpan) -> R<HeapId> {
+        if let Some(i) = self.heap_types.iter().position(|t| *t == ty) {
+            return Ok(HeapId(i as u32));
+        }
+        if !matches!(self.ir.types.get(ty), Some(Ty::Str | Ty::List { .. })) {
+            return Err(NotCompiled::new("heap kind", at));
+        }
+        self.heap_types.push(ty);
+        Ok(HeapId(self.heap_types.len() as u32 - 1))
+    }
+
+    fn data_alloc(&mut self, size: u32) -> u32 {
+        let at = align_up(self.out.data.len() as u32, 16);
+        self.out.data.resize((at + size) as usize, 0);
+        at
+    }
+
+    fn put(&mut self, at: u32, mem: Mem, bits: u64) {
+        let n = mem.bytes() as usize;
+        let at = at as usize;
+        self.out.data[at..at + n].copy_from_slice(&bits.to_le_bytes()[..n]);
+    }
+
+    /// The absolute address of an immortal block holding `v` (a string or a list) of type `ty`.
+    pub fn data_block(&mut self, ty: TypeId, v: &Value) -> Option<u32> {
+        let ir = self.ir;
+        match (ir.types.get(ty)?, v) {
+            (Ty::Str, Value::Str(s)) => {
+                if let Some(a) = self.strings.get(s) {
+                    return Some(*a);
+                }
+                let at = self.data_alloc(12 + s.len() as u32);
+                self.put(at + 4, Mem::I32, s.len() as u64);
+                self.put(at + 8, Mem::I32, s.chars().count() as u64);
+                self.out.data[at as usize + 12..at as usize + 12 + s.len()].copy_from_slice(s.as_bytes());
+                let addr = DATA_BASE + at;
+                self.strings.insert(s.clone(), addr);
+                Some(addr)
+            }
+            (Ty::List { elem, .. }, Value::List(xs)) => {
+                let l = crate::layout::layout(&ir.types, *elem).ok()?;
+                let items_at = align_up(12, l.align);
+                let n = xs.len() as u32;
+                let at = self.data_alloc(items_at + n * l.size);
+                self.put(at + 4, Mem::I32, u64::from(n));
+                self.put(at + 8, Mem::I32, u64::from(n));
+                for (i, x) in xs.iter().enumerate() {
+                    self.put_value(*elem, &l.shape, x, at + items_at + i as u32 * l.size)?;
+                }
+                Some(DATA_BASE + at)
+            }
+            _ => None,
+        }
+    }
+
+    /// Writes `v` of type `ty` into the image at `at` by `shape` (offsets relative to `at`).
+    fn put_value(&mut self, ty: TypeId, shape: &Shape, v: &Value, at: u32) -> Option<()> {
+        let ir = self.ir;
+        match (ir.types.get(ty)?, shape, v) {
+            (Ty::Unit, _, _) => Some(()),
+            (Ty::Vec(vt), Shape::Fields(parts), Value::Vec(xs)) => {
+                for (p, x) in parts.iter().zip(xs) {
+                    let Shape::Scalar { offset, mem, .. } = p else {
+                        return None;
+                    };
+                    let bits = match vt.of {
+                        bench_ir::FloatTy::F64 => x.to_bits(),
+                        bench_ir::FloatTy::F32 => u64::from((*x as f32).to_bits()),
+                    };
+                    self.put(at + offset, *mem, bits);
+                }
+                Some(())
+            }
+            (Ty::Tuple(tys), Shape::Fields(parts), Value::Tuple(vs)) => tys
+                .iter()
+                .zip(parts)
+                .zip(vs)
+                .try_for_each(|((t, p), x)| self.put_value(*t, p, x, at)),
+            (Ty::Record { fields, .. }, Shape::Fields(parts), Value::Record(vs)) => fields
+                .iter()
+                .zip(parts)
+                .zip(vs)
+                .try_for_each(|((f, p), x)| self.put_value(f.ty, p, x, at)),
+            (Ty::Opt(_), Shape::Opt { offset, .. }, Value::None) => {
+                self.put(at + offset, Mem::I8U, 0);
+                Some(())
+            }
+            (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }, Value::Some(x)) => {
+                self.put(at + offset, Mem::I8U, 1);
+                self.put_value(*inner, s, x, at)
+            }
+            (
+                Ty::Union { cases, .. } | Ty::Closures { cases, .. },
+                Shape::Union {
+                    offset,
+                    mem,
+                    cases: shapes,
+                    ..
+                },
+                Value::Case(i, vs),
+            ) => {
+                self.put(at + offset, *mem, u64::from(*i));
+                let case = cases.get(*i as usize)?;
+                case.fields
+                    .iter()
+                    .zip(shapes.get(*i as usize)?)
+                    .zip(vs)
+                    .try_for_each(|((f, p), x)| self.put_value(f.ty, p, x, at))
+            }
+            (_, Shape::Pointer { offset, .. }, v) => {
+                let a = self.data_block(ty, v)?;
+                self.put(at + offset, Mem::I32, u64::from(a));
+                Some(())
+            }
+            (t, Shape::Scalar { offset, mem, .. }, v) => {
+                let bits = match (t, v) {
+                    (Ty::Bool, Value::Bool(b)) => u64::from(*b),
+                    (Ty::Int(_), Value::Int(i)) => *i as u64,
+                    (Ty::Char, Value::Char(c)) => u64::from(*c as u32),
+                    (Ty::Enum { .. }, Value::Enum(i)) => u64::from(*i),
+                    (Ty::Float(bench_ir::FloatTy::F64), Value::F64(x)) => x.to_bits(),
+                    (Ty::Float(bench_ir::FloatTy::F32), Value::F32(x)) => u64::from(x.to_bits()),
+                    (Ty::Float(bench_ir::FloatTy::F32), Value::F64(x)) => u64::from((*x as f32).to_bits()),
+                    _ => return None,
+                };
+                self.put(at + offset, *mem, bits);
+                Some(())
+            }
+            _ => None,
+        }
+    }
+}

@@ -1,6 +1,8 @@
-//! Lowering from bench-ir to the LIR, for the forms that hold no heap value: scalars, vectors,
-//! records, tuples, optionals, unions and closure unions (flattened to slots by the layout
-//! function), control, counted calls, failure and `inout` as value-result. Anything else is
+//! Lowering from bench-ir to the LIR: scalars, vectors, records, tuples, optionals, unions and
+//! closure unions (flattened to slots by the layout function), lists and strings (counted blocks,
+//! see `own.rs` for the reference rules), control, counted calls, failure and `inout` as
+//! value-result. Anything else (maps, sets, `Bytes`, recursive types, string operations beyond
+//! `==` and `+`) is
 //! [`NotCompiled`] (a program with one is not compiled, the per-program fallback); lowering never
 //! reports an internal error.
 //!
@@ -15,13 +17,20 @@
 //! `inout` parameter's slots; the unused part is zero. The two do not share slots.
 
 mod arith;
+mod data;
 mod emit;
 mod engine;
 mod entry;
 mod expr;
+mod expr_heap;
 mod fx;
+mod helpers;
+mod list;
+mod own;
+mod place;
 mod shape;
 mod stmt;
+mod stmt_loops;
 
 pub use engine::LirEngine;
 pub use entry::{EntryAbi, entry_abi};
@@ -75,6 +84,15 @@ pub(crate) struct Lowerer<'p> {
     imports: HashMap<String, ImportId>,
     insts: HashMap<(FuncId, Option<SrcSpan>), lir::FuncId>,
     queue: Vec<(FuncId, Option<SrcSpan>, lir::FuncId)>,
+    /// The pointer types a function drops, dups or makes unique, in the order met: the first
+    /// entries of the program's heap table, so a type's index is its `HeapId`.
+    heap_types: Vec<TypeId>,
+    /// String constants already in the data image, by text.
+    strings: HashMap<String, u32>,
+    str_eq: Option<lir::FuncId>,
+    str_cat: Option<lir::FuncId>,
+    /// Whether a type (or what it holds) has a heap form not compiled, memoized.
+    unsupported: HashMap<TypeId, Option<&'static str>>,
 }
 
 pub(crate) fn none_span() -> SrcSpan {
@@ -91,6 +109,11 @@ impl<'p> Lowerer<'p> {
             imports: HashMap::new(),
             insts: HashMap::new(),
             queue: Vec::new(),
+            heap_types: Vec::new(),
+            strings: HashMap::new(),
+            str_eq: None,
+            str_cat: None,
+            unsupported: HashMap::new(),
         }
     }
 
@@ -98,10 +121,22 @@ impl<'p> Lowerer<'p> {
         if let Some(l) = self.layouts.get(&ty) {
             return Ok(l.clone());
         }
+        if let Some(what) = self.unsupported_heap(ty) {
+            return Err(NotCompiled::new(what, at));
+        }
         let l = layout(&self.ir.types, ty).map_err(|e| NotCompiled::new(format!("type ({e:?})"), at))?;
         let l = Rc::new(l);
         self.layouts.insert(ty, l.clone());
         Ok(l)
+    }
+
+    fn unsupported_heap(&mut self, ty: TypeId) -> Option<&'static str> {
+        if let Some(r) = self.unsupported.get(&ty) {
+            return *r;
+        }
+        let r = own::unsupported_heap(&self.ir.types, ty);
+        self.unsupported.insert(ty, r);
+        r
     }
 
     /// A trap site: the kinds it can raise, where bench-eval reports them, and the function.
@@ -167,11 +202,30 @@ impl<'p> Lowerer<'p> {
         Ok(())
     }
 
+    /// Points every call of the `rt_grow` stand-in at the prelude's function.
+    fn patch_runtime_calls(&mut self) {
+        let Some(rt) = self.out.runtime.clone() else { return };
+        for f in &mut self.out.funcs {
+            for stmt in f.blocks.iter_mut().flatten() {
+                if let lir::Stmt::Call {
+                    callee: lir::Callee::Func(id),
+                    ..
+                } = stmt
+                    && *id == list::GROW
+                {
+                    *id = rt.grow;
+                }
+            }
+        }
+    }
+
     fn finish(mut self) -> R<lir::Program> {
-        self.out.heaps = crate::layout::heap_table(&self.ir.types, &[])
+        self.out.heaps = crate::layout::heap_table(&self.ir.types, &self.heap_types)
             .map_err(|e| NotCompiled::new(format!("heap table ({e:?})"), none_span()))?;
+        debug_assert!(self.heap_types.iter().zip(&self.out.heaps).all(|(t, h)| *t == h.ty));
         crate::prelude::add_prelude(&mut self.out)
             .map_err(|e| NotCompiled::new(format!("prelude ({e:?})"), none_span()))?;
+        self.patch_runtime_calls();
         Ok(self.out)
     }
 }

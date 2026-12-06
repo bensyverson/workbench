@@ -76,6 +76,12 @@ impl<'p> Machine<'p> {
     /// for `budget`.
     pub fn begin(&mut self, budget: Budget) {
         self.region = Region::new(budget).with_limit(self.limit);
+        self.region.place_data(&self.prog.data);
+    }
+
+    /// The program's runtime (its prelude's function ids), if it has one.
+    pub fn runtime_ids(&self) -> Option<crate::lir::Runtime> {
+        self.prog.runtime.clone()
     }
 
     pub fn region(&self) -> &Region {

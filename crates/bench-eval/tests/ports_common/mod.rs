@@ -447,6 +447,34 @@ pub fn optics_first_order_is_exact(exec: &Exec) {
     }
 }
 
+/// The timing driver's entries (`scripts/interp-speed/optics-driver.bench`, appended to the port) at
+/// small sizes, on the first few systems of the corpus: what the speed leaf times, run on `exec` so
+/// a second engine is held to bench-eval on it.
+pub fn optics_driver_runs_small(exec: &Exec) {
+    let path = format!("{}/../../scripts/interp-speed/optics-driver.bench", eval_dir());
+    let driver = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let port = Port::new(exec, &format!("{}\n{driver}", port_source("optics.bench")));
+    let g = golden("ports-optics.json");
+    let aimed = get(&g, "aimed").as_array().unwrap();
+    let mut seen: Vec<String> = Vec::new();
+    for c in aimed {
+        let name = get(c, "sys").as_str().unwrap().to_string();
+        if seen.contains(&name) || seen.len() >= 4 {
+            continue;
+        }
+        seen.push(name.clone());
+        let sys = get(get(&g, "systems"), &name).clone();
+        let z = get(c, "zImg").clone();
+        for (n_rays, theta) in [(3.0, 0.0), (5.0, 0.1)] {
+            port.call("spotWork", &[sys.clone(), n(n_rays), n(theta), z.clone()])
+                .unwrap();
+            port.call("rawWork", &[sys.clone(), n(n_rays + 2.0), n(theta / 2.0), z.clone()])
+                .unwrap();
+        }
+    }
+    assert!(!seen.is_empty());
+}
+
 fn raw_trace(o: &Optics, c: &Value) -> Vec<f64> {
     let sys = o.sys(get(c, "sys").as_str().unwrap()).clone();
     let r = words(

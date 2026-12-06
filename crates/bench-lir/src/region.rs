@@ -12,6 +12,8 @@ use crate::run_block as rb;
 pub const NULL_GUARD: u32 = 16;
 /// The run block's address in the interpreter's memory.
 pub const RUN_BLOCK_AT: u32 = NULL_GUARD;
+/// Where a program's constant image sits: just past the run block.
+pub const DATA_BASE: u32 = (RUN_BLOCK_AT + rb::SIZE).next_multiple_of(16);
 /// The fewest bytes a chunk has.
 pub const MIN_CHUNK: u32 = 64 << 10;
 /// The default limit on the memory's size.
@@ -47,6 +49,15 @@ impl Region {
         r.write_u32(b + rb::DEPTH_LIMIT, budget.depth);
         r.write_u32(b + rb::HELD, u32::MAX);
         r
+    }
+
+    /// Places a program's constant image at [`DATA_BASE`] (before any chunk).
+    pub fn place_data(&mut self, image: &[u8]) {
+        let end = (DATA_BASE as usize + image.len()).next_multiple_of(16);
+        if self.mem.len() < end {
+            self.mem.resize(end, 0);
+        }
+        self.mem[DATA_BASE as usize..DATA_BASE as usize + image.len()].copy_from_slice(image);
     }
 
     /// Caps the memory at `bytes`; a chunk past it is refused.

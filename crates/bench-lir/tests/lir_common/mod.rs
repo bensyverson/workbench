@@ -25,7 +25,11 @@ pub fn lir_run(
         "the LIR does not verify: {found:?}\n{}",
         bench_lir::print::print_program(e.lir())
     );
-    Ok(e.execute(entry, args, budget))
+    let run = e.execute(entry, args, budget);
+    if let Some(live) = e.live_blocks() {
+        assert_eq!(live, 0, "{entry}: {live} block(s) live after the result was read out");
+    }
+    Ok(run)
 }
 
 /// A vector's lanes past its size are no part of its value (equality, hashing, `show` and the
@@ -92,4 +96,47 @@ impl Refused {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+/// Both engines on `src`'s `main` (the LIR must compile it) under `b`, and again one short of each
+/// count it used; they must agree on value, trap and counts. Returns the tree's account.
+pub fn same_program(src: &str, b: Budget) -> String {
+    use crate::run_common::*;
+    let full = format!("bench 1\n{src}\n");
+    let c = bench_check::check_source(&full);
+    assert!(c.ok(), "{src}: {:?}", c.diagnostics);
+    let p = lowered(&c, "main").unwrap_or_else(|e| panic!("{src}: {e}"));
+    let t = tree(&c, "main", Vec::new(), b);
+    let r = lir_run(&c, &p, "main", Vec::new(), b).unwrap_or_else(|e| panic!("{src}: {e}"));
+    assert!(
+        agree_n(&t, &r),
+        "{src}\n  tree {}\n  lir  {}",
+        account_n(&t),
+        account_n(&r)
+    );
+    let n = t.counts;
+    for cut in [
+        Budget {
+            steps: n.steps.saturating_sub(1),
+            ..b
+        },
+        Budget {
+            depth: n.depth.saturating_sub(1),
+            ..b
+        },
+        Budget {
+            cells: n.cells.saturating_sub(1),
+            ..b
+        },
+    ] {
+        let t = tree(&c, "main", Vec::new(), cut);
+        let r = lir_run(&c, &p, "main", Vec::new(), cut).expect("compiled");
+        assert!(
+            agree_n(&t, &r),
+            "{src} cut {cut:?}\n  tree {}\n  lir  {}",
+            account_n(&t),
+            account_n(&r)
+        );
+    }
+    account_n(&t)
 }

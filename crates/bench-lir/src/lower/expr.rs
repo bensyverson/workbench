@@ -1,63 +1,76 @@
 //! Expressions: each gives the flat slots of its value as operands.
 
 use super::fx::{Fx, MAX_EXPR_DEPTH, Vals, kind_name};
-use super::shape::{eq, fill, slots_of, zeros};
+use super::own::Ev;
+use super::shape::fill;
 use super::{NotCompiled, R};
-use crate::layout::Shape;
 use crate::lir::{BinKind, Const, Op, Operand, ScalarTy, Stmt, UnKind};
 use bench_ir::{CmpOp, ExprId, ExprKind, SrcSpan, Ty, TypeId};
 
 impl Fx<'_, '_> {
-    /// Evaluates `es` in order. A value read from a local is copied when a later one may change
-    /// that local (an `inout` call), so the order the source wrote holds.
-    pub fn exprs(&mut self, es: &[ExprId]) -> R<Vec<Vals>> {
+    /// Evaluates `es` in order. A value read from a local is copied (and a counted one made
+    /// owned) when a later one may change that local (an `inout` call), so the order the source
+    /// wrote holds.
+    pub fn evs(&mut self, es: &[ExprId]) -> R<Vec<Ev>> {
         let mut out = Vec::new();
         for (i, e) in es.iter().enumerate() {
-            let v = self.expr(*e)?;
+            let mut ev = self.ev(*e)?;
             let mut later = false;
             for x in &es[i + 1..] {
                 later |= self.mutates(*x);
             }
-            out.push(if later { self.snapshot(&v) } else { v });
+            if later {
+                let (ty, span) = (self.ty_of(*e), self.span_of(*e));
+                let heap = self.layout_has_ptr(ty, span)?;
+                let owned = ev.owned || heap;
+                let vals = if heap { self.own(ev, ty, span)? } else { ev.vals };
+                ev = Ev {
+                    vals: self.snapshot(&vals),
+                    owned,
+                };
+            }
+            out.push(ev);
         }
         Ok(out)
     }
 
+    /// `evs`, for operands that hold no counted pointer (arithmetic, comparisons).
+    pub fn exprs(&mut self, es: &[ExprId]) -> R<Vec<Vals>> {
+        Ok(self.evs(es)?.into_iter().map(|e| e.vals).collect())
+    }
+
+    /// The slots of a value that holds no counted pointer.
     pub fn expr(&mut self, e: ExprId) -> R<Vals> {
+        Ok(self.ev(e)?.vals)
+    }
+
+    pub fn ev(&mut self, e: ExprId) -> R<Ev> {
         let span = self.f.expr(e).map_or(super::none_span(), |x| x.span);
         if self.depth >= MAX_EXPR_DEPTH {
             return self.err("expression nested too deep", span);
         }
         self.depth += 1;
-        let r = self.expr_inner(e);
+        let r = self.ev_inner(e);
         self.depth -= 1;
         r
     }
 
-    fn one(&mut self, e: ExprId) -> R<Operand> {
+    pub fn one(&mut self, e: ExprId) -> R<Operand> {
         let v = self.expr(e)?;
         v.first()
             .copied()
             .ok_or_else(|| NotCompiled::new("unit value", super::none_span()))
     }
 
-    fn ty_of(&self, e: ExprId) -> TypeId {
+    pub fn span_of(&self, e: ExprId) -> SrcSpan {
+        self.f.expr(e).map_or(super::none_span(), |x| x.span)
+    }
+
+    pub fn ty_of(&self, e: ExprId) -> TypeId {
         self.f.expr(e).map_or(TypeId(0), |x| x.ty)
     }
 
-    /// The operands of the part `i` of a record or tuple value of type `ty`.
-    fn part(&mut self, ty: TypeId, i: u32, v: &[Operand], span: SrcSpan) -> R<Vals> {
-        let lay = self.lay_of(ty, span)?;
-        let Shape::Fields(parts) = &lay.shape else {
-            return self.err("field of a non-record", span);
-        };
-        let Some(p) = parts.get(i as usize) else {
-            return self.err("field out of range", span);
-        };
-        Ok(slots_of(p).into_iter().map(|s| v[s as usize]).collect())
-    }
-
-    fn expr_inner(&mut self, e: ExprId) -> R<Vals> {
+    pub fn expr_inner(&mut self, e: ExprId) -> R<Vals> {
         let f = self.f;
         let ir = self.lw.ir;
         let Some(x) = f.expr(e) else {
@@ -93,19 +106,14 @@ impl Fx<'_, '_> {
                 let vs = self.exprs(args)?;
                 self.vec_op(*op, *vty, vs)
             }
+            ExprKind::Cmp { a, .. } | ExprKind::CmpNum { a, .. }
+                if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) =>
+            {
+                return self.err("string order", span);
+            }
             ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b } => {
                 let vs = self.exprs(&[*a, *b])?;
                 vec![self.compare(*op, self.ty_of(*a), self.ty_of(*b), vs[0][0], vs[1][0])]
-            }
-            ExprKind::Eq(a, b) | ExprKind::Ne(a, b) => {
-                let vs = self.exprs(&[*a, *b])?;
-                let lay = self.lay_of(self.ty_of(*a), span)?;
-                let r = eq(&mut self.em, &lay.shape, &lay.flat, &vs[0], &vs[1]);
-                if matches!(x.kind, ExprKind::Ne(..)) {
-                    vec![self.em.tmp(ScalarTy::I32, Op::Un(UnKind::Eqz, ScalarTy::I32, r))]
-                } else {
-                    vec![r]
-                }
             }
             ExprKind::And(a, b) | ExprKind::Or(a, b) => {
                 let is_and = matches!(x.kind, ExprKind::And(..));
@@ -138,121 +146,21 @@ impl Fx<'_, '_> {
                 let v = self.one(*a)?;
                 vec![self.em.tmp(ScalarTy::I32, Op::Un(UnKind::Eqz, ScalarTy::I32, v))]
             }
-            ExprKind::Select { cond, a, b } => {
-                let cv = self.one(*cond)?;
-                self.em.open();
-                let av = self.expr(*a)?;
-                let then = self.em.close();
-                self.em.open();
-                let bv = self.expr(*b)?;
-                let els = self.em.close();
-                let lay = self.lay_of(ty, span)?;
-                // An arm with no statements is a plain operand: a select per slot.
-                if self.em.is_empty_block(then) && self.em.is_empty_block(els) {
-                    av.iter()
-                        .zip(&bv)
-                        .zip(&lay.flat)
-                        .map(|((p, q), t)| self.em.tmp(*t, Op::Select { cond: cv, a: *p, b: *q }))
-                        .collect()
-                } else {
-                    let r = self.em.locals_of(&lay.flat);
-                    for (blk, vals) in [(then, &av), (els, &bv)] {
-                        for (t, v) in r.iter().zip(vals.iter()) {
-                            self.em.push_to(
-                                blk,
-                                Stmt::Set {
-                                    dst: *t,
-                                    op: Op::Move(*v),
-                                },
-                            );
-                        }
-                    }
-                    self.em.emit(Stmt::If {
-                        cond: cv,
-                        then,
-                        els: Some(els),
-                    });
-                    r.into_iter().map(Operand::Local).collect()
-                }
-            }
             ExprKind::Convert { kind, a } => {
                 let v = self.one(*a)?;
                 vec![self.convert(*kind, self.ty_of(*a), ty, v, span)?]
             }
-            ExprKind::Wrap(a) => {
-                let mut v = vec![c32(1)];
-                v.extend(self.expr(*a)?);
-                v
-            }
-            ExprKind::None => {
-                let lay = self.lay_of(ty, span)?;
-                zeros(&lay.flat)
-            }
-            ExprKind::IsNone(a) => {
-                let v = self.expr(*a)?;
-                vec![self.em.tmp(ScalarTy::I32, Op::Un(UnKind::Eqz, ScalarTy::I32, v[0]))]
-            }
-            ExprKind::Unwrap(a) => self.expr(*a)?.split_off(1),
-            ExprKind::Make { fields } => self.exprs(fields)?.into_iter().flatten().collect(),
-            ExprKind::MakeTuple(xs) | ExprKind::MakeVec(xs) => self.exprs(xs)?.into_iter().flatten().collect(),
-            ExprKind::MakeCase { case, fields } => {
-                let vs = self.exprs(fields)?;
-                let lay = self.lay_of(ty, span)?;
-                let Shape::Union { slot, cases, .. } = &lay.shape else {
-                    return self.err("case of a non-union", span);
-                };
-                let mut out = zeros(&lay.flat);
-                out[*slot as usize] = c32(*case as i32);
-                let Some(shapes) = cases.get(*case as usize) else {
-                    return self.err("case out of range", span);
-                };
-                for (p, v) in shapes.iter().zip(vs) {
-                    for (s, o) in slots_of(p).into_iter().zip(v) {
-                        out[s as usize] = o;
-                    }
-                }
-                out
-            }
             ExprKind::Member(i) => vec![c32(*i as i32)],
-            ExprKind::Field(a, i) | ExprKind::Item(a, i) => {
-                let v = self.expr(*a)?;
-                self.part(self.ty_of(*a), *i, &v, span)?
-            }
-            ExprKind::Comp(a, i) => {
-                let v = self.expr(*a)?;
-                match v.get(*i as usize) {
-                    Some(o) => vec![*o],
-                    None => return self.err("component out of range", span),
-                }
-            }
-            ExprKind::Index(a, b) => {
-                let vs = self.exprs(&[*a, *b])?;
-                if !matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Vec(_))) {
-                    return self.err("index of a list", span);
-                }
-                vec![self.vec_index(&vs[0], vs[1][0], self.ty_of(*b), span)?]
-            }
-            ExprKind::IsCase(a, c) => {
-                let v = self.expr(*a)?;
-                vec![
-                    self.em
-                        .tmp(ScalarTy::I32, Op::Bin(BinKind::Eq, ScalarTy::I32, v[0], c32(*c as i32))),
-                ]
-            }
-            ExprKind::Call { func, args } => self.call(*func, args, span)?.1,
-            ExprKind::Prim { op, args } => {
-                let vs = self.exprs(args)?;
-                let tys: Vec<TypeId> = args.iter().map(|a| self.ty_of(*a)).collect();
-                self.prim(&op.0, ty, &tys, vs, span)?
-            }
             other => return self.err(kind_name(other), span),
         })
     }
 
-    fn literal(&mut self, ty: TypeId, v: &bench_ir::Value, span: SrcSpan) -> R<Vals> {
+    pub fn literal(&mut self, ty: TypeId, v: &bench_ir::Value, span: SrcSpan) -> R<Vals> {
         let lay = self.lay_of(ty, span)?;
-        let mut out = zeros(&lay.flat);
-        match fill(&self.lw.ir.types, ty, &lay.shape, v, &mut out) {
+        let mut out = super::shape::zeros(&lay.flat);
+        let ir = self.lw.ir;
+        let lw = &mut *self.lw;
+        match fill(&ir.types, ty, &lay.shape, v, &mut out, &mut |t, x| lw.data_block(t, x)) {
             Some(()) => Ok(out),
             None => self.err("literal", span),
         }
@@ -273,12 +181,8 @@ impl Fx<'_, '_> {
                 CmpOp::Le => self.cmp(BinKind::Le, t, a, b),
                 CmpOp::Gt => self.cmp(BinKind::Gt, t, a, b),
                 CmpOp::Ge => self.cmp(BinKind::Ge, t, a, b),
-                // A NaN is neither less nor greater: `!=` of two numbers is false then.
-                CmpOp::Ne => {
-                    let l = self.cmp(BinKind::Lt, t, a, b);
-                    let g = self.cmp(BinKind::Gt, t, a, b);
-                    self.cmp(BinKind::Or, ScalarTy::I32, l, g)
-                }
+                // `!=` is the negation of `==`: a NaN is unequal to everything.
+                CmpOp::Ne => self.cmp(BinKind::Ne, t, a, b),
             };
         }
         // Integers and characters: both sides extended to 64 bits by their own signedness.

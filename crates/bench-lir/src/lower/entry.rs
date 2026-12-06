@@ -7,10 +7,12 @@
 
 use super::emit::Emit;
 use super::fx::stripped;
+use super::own::each_pointer;
 use super::shape::{load, store};
 use super::{Lowerer, NotCompiled, R, none_span};
 use crate::layout::{align_up, layout};
 use crate::lir::{BinKind, Callee, Const, Op, Operand, ScalarTy, Stmt};
+use bench_ir::ParamMode;
 use bench_ir::{FuncId, Program, SrcSpan, TypeId};
 use bench_rt::TrapKind;
 
@@ -105,6 +107,9 @@ impl Lowerer<'_> {
             },
         );
         let mut argv: Vec<Operand> = Vec::new();
+        // The arguments the host made are dropped after the call, but an `inout` one moves into
+        // the call and comes back in the result area.
+        let mut to_drop: Vec<(usize, Vec<Operand>)> = Vec::new();
         for (i, ((_, off), l)) in abi.params.iter().zip(&sig.params).enumerate() {
             let dst = em.locals_of(&l.flat);
             let default = ir.entry_defaults.get(idx).and_then(|d| d.get(i)).copied().flatten();
@@ -140,7 +145,21 @@ impl Lowerer<'_> {
             } else {
                 load(&mut em, &l.shape, &dst, args, *off);
             }
+            if func.params.get(i).is_some_and(|p| p.mode == ParamMode::Value) {
+                to_drop.push((i, dst.iter().map(|l| Operand::Local(*l)).collect()));
+            }
             argv.extend(dst.into_iter().map(Operand::Local));
+        }
+        // Every pointer type the host may read back has a heap kind to be dropped by.
+        let mut tys = vec![sig.result.clone()];
+        tys.extend(sig.fail.clone());
+        tys.extend(sig.params.iter().cloned());
+        for l in tys {
+            let mut ptys = Vec::new();
+            crate::layout::pointers_of(&l.shape, &mut ptys);
+            for ty in ptys {
+                let _ = self.heap_id(ty, at);
+            }
         }
         let target = self.inst(fid, span);
         if func.counted {
@@ -159,6 +178,14 @@ impl Lowerer<'_> {
         });
         if func.counted {
             em.emit(Stmt::Leave);
+        }
+        for (i, ops) in to_drop {
+            let shape = &sig.params[i].shape;
+            each_pointer(&mut em, shape, &ops, &mut |em, ty, p| {
+                if let Ok(h) = self.heap_id(ty, at) {
+                    em.emit(Stmt::Drop { value: p, heap: h });
+                }
+            });
         }
         let outs: Vec<Operand> = outs.into_iter().map(Operand::Local).collect();
         let mut at_slot = sig.result.flat.len();

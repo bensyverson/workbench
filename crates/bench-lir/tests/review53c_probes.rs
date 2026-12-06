@@ -240,7 +240,6 @@ fn a_doubling_tuple_lays_out_correctly_at_small_depth() {
 /// FINDING (to file): `layout` has no memo and no size limit. Depth 40 is 2^40 visits and a size
 /// of 2^42 bytes, which overflows `u32` (a debug panic, a silent wrap in release).
 #[test]
-#[ignore = "red probe for layout of a doubling tuple: exponential time and a u32 size overflow"]
 fn red_probe_layout_of_a_doubling_tuple_must_refuse() {
     let (t, ty) = doubling(40);
     assert!(layout(&t, ty).is_err());

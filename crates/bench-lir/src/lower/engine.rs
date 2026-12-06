@@ -1,27 +1,61 @@
-//! The LIR engine: bench-rt's `Engine` over the LIR interpreter, with a codec for the values the
-//! heap-free forms hold (scalars, vectors, records, tuples, optionals, enums, unions) between
-//! `Val`s and the entry wrapper's args and result areas (`entry_abi`). A value with a heap
-//! part (a list, a string) is not coded here: the call is an internal error.
+//! The LIR engine: bench-rt's `Engine` over the LIR interpreter, with the shared codec
+//! (`crate::codec`) between `Val`s and the entry wrapper's args and result areas (`entry_abi`).
+//! The host owns the blocks the codec makes for the arguments (the wrapper drops them) and drops
+//! the blocks of what it read back, so a finished run leaves no live block (`live_blocks`).
 
 use super::NotCompiled;
 use super::arith::host_math;
-use super::entry::{EntryAbi, entry_abi};
-use crate::interp::{Imports, LirError, Returned};
-use crate::layout::{Shape, align_up, layout};
+use super::entry::entry_abi;
+use crate::codec::{Codec, CodecMem};
+use crate::interp::{Imports, LirError, NoImports, Returned};
+use crate::layout::align_up;
 use crate::lir::{self, Const, Import, Mem};
 use crate::machine::Machine;
-use crate::region::Region;
 use bench_check::{Checked, FileId};
-use bench_ir::{FloatTy, IntTy, Program, Ty, TypeId};
-use bench_rt::{Budget, Engine, Execution, Internal, Outcome, Rec, RunError, Val};
+use bench_ir::{Program, TypeId};
+use bench_rt::{Budget, Engine, Execution, Internal, Outcome, RunError, Val};
 use std::rc::Rc;
 use wb_base::Span;
 
 pub struct LirEngine<'p> {
     ir: &'p Program,
-    lir: lir::Program,
+    lir: Rc<lir::Program>,
     checked: Option<&'p Checked>,
     inouts: Vec<(usize, Val)>,
+    live: Option<u32>,
+    copies: u32,
+}
+
+/// The interpreter's memory as a codec's: blocks come from the program's own `rt_alloc`.
+struct MachineMem<'m, 'p>(&'m mut Machine<'p>);
+
+impl CodecMem for MachineMem<'_, '_> {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
+        self.0.region().load(mem, addr)
+    }
+    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()> {
+        self.0.region_mut().store(mem, addr, bits)
+    }
+    fn alloc(&mut self, size: u32) -> Option<u32> {
+        let alloc = self.0.runtime_ids()?.alloc;
+        match self.0.call(alloc, &[Const::I32(size as i32)], &mut NoImports) {
+            Ok(Returned::Value(v)) => match v.as_slice() {
+                [Const::I32(p)] => Some(*p as u32),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
+        self.0.region().bytes(addr, len).map(<[u8]>::to_vec)
+    }
+    fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
+        self.0
+            .region_mut()
+            .bytes_mut(addr, bytes.len() as u32)?
+            .copy_from_slice(bytes);
+        Some(())
+    }
 }
 
 struct Host;
@@ -46,10 +80,25 @@ impl<'p> LirEngine<'p> {
     pub fn new(ir: &'p Program, entries: &[&str]) -> Result<LirEngine<'p>, NotCompiled> {
         Ok(LirEngine {
             ir,
-            lir: super::lower(ir, entries)?,
+            lir: Rc::new(super::lower(ir, entries)?),
             checked: None,
             inouts: Vec::new(),
+            live: None,
+            copies: 0,
         })
+    }
+
+    /// An engine over a program already lowered from `ir` (by [`super::lower`]), shared across
+    /// engines so a sweep of calls lowers once.
+    pub fn from_lowered(ir: &'p Program, lir: Rc<lir::Program>) -> LirEngine<'p> {
+        LirEngine {
+            ir,
+            lir,
+            checked: None,
+            inouts: Vec::new(),
+            live: None,
+            copies: 0,
+        }
     }
 
     /// Names a trap's function by the declaration that holds its span, as bench-eval does.
@@ -65,6 +114,17 @@ impl<'p> LirEngine<'p> {
     /// The final value of each `inout` parameter of the last entry call, by position.
     pub fn inouts(&self) -> &[(usize, Val)] {
         &self.inouts
+    }
+
+    /// The live blocks the last run left, after its result was read out and released: zero unless
+    /// a block leaked. `None` when the run trapped (its region is freed whole) or failed to start.
+    pub fn live_blocks(&self) -> Option<u32> {
+        self.live
+    }
+
+    /// How many times a change copied a shared block (copy-on-write) in the last run.
+    pub fn copies(&self) -> u32 {
+        self.copies
     }
 
     fn internal() -> RunError {
@@ -108,7 +168,8 @@ impl<'p> LirEngine<'p> {
         let Ok(abi) = entry_abi(ir, fid) else {
             return fail(Self::internal(), none);
         };
-        let codec = Codec { ir };
+        let codec = Codec { types: &ir.types };
+        self.live = None;
         let mut m = Machine::new(&self.lir);
         m.begin(budget);
         let res_off = align_up(abi.args_size, 16);
@@ -116,10 +177,9 @@ impl<'p> LirEngine<'p> {
             return fail(Self::internal(), none);
         };
         let res_at = base + res_off;
-        let region = m.region_mut();
-        region.write_u32(base, args.len() as u32);
+        m.region_mut().write_u32(base, args.len() as u32);
         for (v, (ty, off)) in args.iter().zip(&abi.params) {
-            if codec.write(region, *ty, v, base + off).is_none() {
+            if codec.write(&mut MachineMem(&mut m), *ty, v, base + off).is_none() {
                 return fail(Self::internal(), none);
             }
         }
@@ -129,18 +189,22 @@ impl<'p> LirEngine<'p> {
             &mut Host,
         );
         let counts = m.region().counts();
+        self.copies = m.region().copies();
         self.inouts.clear();
-        let region = m.region();
+        let mut owned: Vec<(TypeId, u32)> = Vec::new();
+        let mut read = |ty: TypeId, off: u32, m: &mut Machine| {
+            let mut mm = MachineMem(m);
+            let v = codec.read(&mm, ty, res_at + off)?;
+            codec.pointers(&mm, ty, res_at + off, &mut owned)?;
+            let _ = &mut mm;
+            Some(v)
+        };
         let result = match run {
-            Ok(Returned::Value(_)) => codec
-                .read(region, abi.result.0, res_at + abi.result.1)
+            Ok(Returned::Value(_)) => read(abi.result.0, abi.result.1, &mut m)
                 .map(Outcome::Value)
                 .ok_or_else(Self::internal),
             Ok(Returned::Failed(_)) => match abi.fail {
-                Some((t, off)) => codec
-                    .read(region, t, res_at + off)
-                    .map(Outcome::Failed)
-                    .ok_or_else(Self::internal),
+                Some((t, off)) => read(t, off, &mut m).map(Outcome::Failed).ok_or_else(Self::internal),
                 None => Err(Self::internal()),
             },
             Err(LirError::Trap(t)) => Err(RunError::Trap(match self.checked {
@@ -149,228 +213,28 @@ impl<'p> LirEngine<'p> {
             })),
             Err(LirError::Internal(_)) => Err(Self::internal()),
         };
-        if result.is_ok() {
-            self.inouts = read_inouts(&codec, region, &abi, res_at);
+        let ok = result.is_ok();
+        if ok {
+            for (i, t, off) in &abi.inouts {
+                if let Some(v) = read(*t, *off, &mut m) {
+                    self.inouts.push((*i, v));
+                }
+            }
+            // Release what was read out; a block still live after that leaked.
+            let (drop, heaps) = (m.runtime_ids().map(|r| r.drop), &self.lir.heaps);
+            for (ty, p) in owned {
+                if let (Some(drop), Some(h)) = (drop, heaps.iter().position(|h| h.ty == ty)) {
+                    let _ = m.call(drop, &[Const::I32(p as i32), Const::I32(h as i32)], &mut NoImports);
+                }
+            }
+            self.live = Some(m.region().live_blocks());
         }
         Execution { result, counts }
     }
 }
 
-fn read_inouts(codec: &Codec, region: &Region, abi: &EntryAbi, res_at: u32) -> Vec<(usize, Val)> {
-    abi.inouts
-        .iter()
-        .filter_map(|(i, t, off)| codec.read(region, *t, res_at + off).map(|v| (*i, v)))
-        .collect()
-}
-
 impl Engine for LirEngine<'_> {
     fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
         self.run(entry, args, budget)
-    }
-}
-
-/// `Val`s to and from memory by a type's layout.
-struct Codec<'a> {
-    ir: &'a Program,
-}
-
-fn int_of(bits: u64, t: IntTy) -> i64 {
-    if t.signed() {
-        i64::from(bits as u32 as i32)
-    } else {
-        i64::from(bits as u32)
-    }
-}
-
-impl Codec<'_> {
-    fn shape(&self, ty: TypeId) -> Option<Shape> {
-        let l = layout(&self.ir.types, ty).ok()?;
-        (!l.shape.has_pointers()).then_some(l.shape)
-    }
-
-    fn write(&self, r: &mut Region, ty: TypeId, v: &Val, at: u32) -> Option<()> {
-        let shape = self.shape(ty)?;
-        self.put(r, ty, &shape, v, at)
-    }
-
-    fn read(&self, r: &Region, ty: TypeId, at: u32) -> Option<Val> {
-        let shape = self.shape(ty)?;
-        self.get(r, ty, &shape, at)
-    }
-
-    fn put(&self, r: &mut Region, ty: TypeId, shape: &Shape, v: &Val, at: u32) -> Option<()> {
-        let t = self.ir.types.get(ty)?;
-        match (t, shape) {
-            (Ty::Unit, _) => Some(()),
-            (Ty::Vec(_), Shape::Fields(parts)) => {
-                let (Val::Vec(_, a) | Val::VecF(_, a)) = v else {
-                    return None;
-                };
-                for (p, x) in parts.iter().zip(a.iter()) {
-                    let Shape::Scalar { offset, mem, .. } = p else {
-                        return None;
-                    };
-                    let bits = if *mem == Mem::F32 {
-                        u64::from((*x as f32).to_bits())
-                    } else {
-                        x.to_bits()
-                    };
-                    r.store(*mem, at + offset, bits)?;
-                }
-                Some(())
-            }
-            (Ty::Tuple(tys), Shape::Fields(parts)) => {
-                let Val::Tuple(vs) = v else { return None };
-                tys.iter()
-                    .zip(parts)
-                    .zip(vs.iter())
-                    .try_for_each(|((t, p), x)| self.put(r, *t, p, x, at))
-            }
-            (Ty::Record { fields, .. }, Shape::Fields(parts)) => {
-                let Val::Record(rec) = v else { return None };
-                fields
-                    .iter()
-                    .zip(parts)
-                    .zip(&rec.fields)
-                    .try_for_each(|((f, p), x)| self.put(r, f.ty, p, x, at))
-            }
-            (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
-                if matches!(v, Val::None) {
-                    return r.store(Mem::I8U, at + offset, 0);
-                }
-                r.store(Mem::I8U, at + offset, 1)?;
-                self.put(r, *inner, s, v, at)
-            }
-            (
-                Ty::Union { cases, .. } | Ty::Closures { cases, .. },
-                Shape::Union {
-                    offset,
-                    mem,
-                    cases: shapes,
-                    ..
-                },
-            ) => {
-                let (index, fields): (u32, Vec<Val>) = if t.is_name_value() {
-                    let i = match v {
-                        Val::Int(_) => 0,
-                        Val::F64(_) => 1,
-                        Val::Bool(_) => 3,
-                        Val::Char(_) => 4,
-                        _ => return None,
-                    };
-                    (i, vec![v.clone()])
-                } else {
-                    let Val::Case(rec) = v else { return None };
-                    (rec.index, rec.fields.clone())
-                };
-                r.store(*mem, at + offset, u64::from(index))?;
-                let (case, ps) = (cases.get(index as usize)?, shapes.get(index as usize)?);
-                case.fields
-                    .iter()
-                    .zip(ps)
-                    .zip(&fields)
-                    .try_for_each(|((f, p), x)| self.put(r, f.ty, p, x, at))
-            }
-            (_, Shape::Scalar { offset, mem, .. }) => {
-                let bits = match (t, v) {
-                    (Ty::Int(_), Val::Int(i)) => *i as u64,
-                    (Ty::Bool, Val::Bool(b)) => u64::from(*b),
-                    (Ty::Char, Val::Char(c)) => u64::from(*c as u32),
-                    (Ty::Enum { .. }, Val::Enum(_, i)) => u64::from(*i),
-                    (Ty::Float(FloatTy::F64), Val::F64(x)) => x.to_bits(),
-                    (Ty::Float(FloatTy::F32), Val::F64(x)) => u64::from((*x as f32).to_bits()),
-                    _ => return None,
-                };
-                r.store(*mem, at + offset, bits)
-            }
-            _ => None,
-        }
-    }
-
-    fn get(&self, r: &Region, ty: TypeId, shape: &Shape, at: u32) -> Option<Val> {
-        let t = self.ir.types.get(ty)?;
-        Some(match (t, shape) {
-            (Ty::Unit, _) => Val::Unit,
-            (Ty::Vec(vt), Shape::Fields(parts)) => {
-                let mut a = [0.0; 4];
-                for (slot, p) in a.iter_mut().zip(parts) {
-                    let Shape::Scalar { offset, mem, .. } = p else {
-                        return None;
-                    };
-                    let bits = r.load(*mem, at + offset)?;
-                    *slot = if *mem == Mem::F32 {
-                        f64::from(f32::from_bits(bits as u32))
-                    } else {
-                        f64::from_bits(bits)
-                    };
-                }
-                match vt.of {
-                    FloatTy::F64 => Val::Vec(vt.n, Rc::new(a)),
-                    FloatTy::F32 => Val::VecF(vt.n, Rc::new(a)),
-                }
-            }
-            (Ty::Tuple(tys), Shape::Fields(parts)) => Val::Tuple(Rc::new(
-                tys.iter()
-                    .zip(parts)
-                    .map(|(t, p)| self.get(r, *t, p, at))
-                    .collect::<Option<Vec<_>>>()?,
-            )),
-            (Ty::Record { decl, fields, .. }, Shape::Fields(parts)) => Val::Record(Rc::new(Rec {
-                decl: *decl,
-                index: 0,
-                fields: fields
-                    .iter()
-                    .zip(parts)
-                    .map(|(f, p)| self.get(r, f.ty, p, at))
-                    .collect::<Option<Vec<_>>>()?,
-            })),
-            (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
-                if r.load(Mem::I8U, at + offset)? == 0 {
-                    Val::None
-                } else {
-                    self.get(r, *inner, s, at)?
-                }
-            }
-            (
-                Ty::Union { decl, cases, .. },
-                Shape::Union {
-                    offset,
-                    mem,
-                    cases: shapes,
-                    ..
-                },
-            ) => {
-                let index = r.load(*mem, at + offset)? as u32;
-                let (case, ps) = (cases.get(index as usize)?, shapes.get(index as usize)?);
-                let fields = case
-                    .fields
-                    .iter()
-                    .zip(ps)
-                    .map(|(f, p)| self.get(r, f.ty, p, at))
-                    .collect::<Option<Vec<_>>>()?;
-                if t.is_name_value() {
-                    fields.into_iter().next()?
-                } else {
-                    Val::Case(Rc::new(Rec {
-                        decl: *decl,
-                        index,
-                        fields,
-                    }))
-                }
-            }
-            (_, Shape::Scalar { offset, mem, .. }) => {
-                let bits = r.load(*mem, at + offset)?;
-                match t {
-                    Ty::Int(i) => Val::Int(int_of(bits, *i)),
-                    Ty::Bool => Val::Bool(bits & 1 != 0),
-                    Ty::Char => Val::Char(char::from_u32(bits as u32)?),
-                    Ty::Enum { decl, .. } => Val::Enum(*decl, bits as u32),
-                    Ty::Float(FloatTy::F64) => Val::F64(f64::from_bits(bits)),
-                    Ty::Float(FloatTy::F32) => Val::F64(f64::from(f32::from_bits(bits as u32))),
-                    _ => return None,
-                }
-            }
-            _ => return None,
-        })
     }
 }

@@ -1,13 +1,15 @@
 //! Statements and control. A loop is a `Block` (a `break` leaves it) around a `Loop`, with an
-//! inner `Block` for the body (a `continue` leaves it, to the step and the next pass).
+//! inner `Block` for the body (a `continue` leaves it, to the step and the next pass); the loops
+//! are in `stmt_loops.rs`. Every block of statements is a scope: the counted locals bound in it are
+//! dropped where it ends (`own.rs`).
 
 use super::fx::Fx;
+use super::own::Ev;
 use super::shape::{slots_of, zeros};
 use super::{NotCompiled, R};
 use crate::layout::Shape;
-use crate::lir::{BinKind, Const, Op, Operand, ScalarTy, Stmt, UnKind};
-use bench_ir::{BlockId, ExprKind, Label, Pat, SrcSpan, StmtId, StmtKind, Ty};
-use bench_rt::TrapKind;
+use crate::lir::{BinKind, Const, Op, Operand, ScalarTy, Stmt};
+use bench_ir::{BlockId, ChangeOp, ExprKind, Pat, SrcSpan, StmtId, StmtKind};
 
 use ScalarTy::I32;
 
@@ -16,6 +18,7 @@ fn c32(n: i32) -> Operand {
 }
 
 impl Fx<'_, '_> {
+    /// The statements of `b`, in the current scope.
     pub fn block(&mut self, b: BlockId) -> R<()> {
         let Some(stmts) = self.f.block(b) else {
             return self.err("bad block", super::none_span());
@@ -26,25 +29,21 @@ impl Fx<'_, '_> {
         Ok(())
     }
 
-    /// A block of its own, as a LIR block id.
-    fn sub(&mut self, b: BlockId) -> R<crate::lir::BlockId> {
+    /// A block of its own scope, as a LIR block id.
+    pub fn sub(&mut self, b: BlockId) -> R<crate::lir::BlockId> {
         self.em.open();
+        self.push_scope();
         let r = self.block(b);
+        self.pop_scope(super::none_span());
         let id = self.em.close();
         r.map(|()| id)
     }
 
-    fn pass(&mut self, span: SrcSpan) {
-        if self.f.counted {
-            let site = self.site(&[TrapKind::Steps], span);
-            self.em.emit(Stmt::Tick(site));
-        }
-    }
-
-    fn loop_labels(&mut self, l: Label) -> (crate::lir::Label, crate::lir::Label) {
-        let pair = (self.em.label(), self.em.label());
-        self.loops.insert(l, pair);
-        pair
+    /// An expression whose owned value is bound or stored: made owned.
+    pub fn owned_expr(&mut self, e: bench_ir::ExprId, span: SrcSpan) -> R<Vec<Operand>> {
+        let ev = self.ev(e)?;
+        let ty = self.ty_of(e);
+        self.own(ev, ty, span)
     }
 
     fn stmt(&mut self, s: StmtId) -> R<()> {
@@ -58,20 +57,27 @@ impl Fx<'_, '_> {
         }
         match &st.kind {
             StmtKind::Let(l, e) => {
-                let v = self.expr(*e)?;
+                let v = self.owned_expr(*e, span)?;
+                self.bind(*l, span)?;
                 let t = self.local_slots(*l, span)?;
                 self.assign(&t, &v);
             }
             StmtKind::Set(p, e) => {
-                let v = self.expr(*e)?;
+                let v = self.owned_expr(*e, span)?;
                 self.write_place(p, &v, span)?;
             }
             StmtKind::Declare(l) => {
+                self.bind(*l, span)?;
                 self.local_slots(*l, span)?;
             }
-            StmtKind::Change { op, .. } => return self.err(format!("change {}", op.name()), span),
+            StmtKind::Change { op, place, args, dst } => match (op, dst) {
+                (ChangeOp::Push, None) => self.push(place, args, span, s)?,
+                _ => return self.err(format!("change {}", op.name()), span),
+            },
             StmtKind::Eval(e) => {
-                self.expr(*e)?;
+                let ev = self.ev(*e)?;
+                let ty = self.ty_of(*e);
+                self.release(&ev, ty, span)?;
             }
             StmtKind::If { cond, then, els } => {
                 let c = self.expr(*cond)?[0];
@@ -90,124 +96,39 @@ impl Fx<'_, '_> {
                 start,
                 end,
                 body,
-            } => {
-                let vs = self.exprs(&[*start, *end])?;
-                let Some(Ty::Int(it)) = f.local(*counter).and_then(|l| self.lw.ir.types.get(l.ty)) else {
-                    return self.err("range over a non-integer", span);
-                };
-                let signed = it.signed();
-                let cur = self.em.local(I32);
-                let stop = self.em.local(I32);
-                self.em.set(cur, Op::Move(vs[0][0]));
-                self.em.set(stop, Op::Move(vs[1][0]));
-                let (brk, cont) = self.loop_labels(*label);
-                let top = self.em.label();
-                let counter = self.local_slots(*counter, span)?;
-                self.em.open();
-                self.em.open();
-                let done = self.em.tmp(
-                    I32,
-                    Op::Bin(
-                        if signed { BinKind::GeS } else { BinKind::GeU },
-                        I32,
-                        Operand::Local(cur),
-                        Operand::Local(stop),
-                    ),
-                );
-                self.em.emit(Stmt::BrIf { cond: done, label: brk });
-                self.pass(span);
-                self.em.set(counter[0], Op::Move(Operand::Local(cur)));
-                let inner = self.sub(*body)?;
-                self.em.emit(Stmt::Block {
-                    label: cont,
-                    body: inner,
-                });
-                self.em
-                    .set(cur, Op::Bin(BinKind::Add, I32, Operand::Local(cur), c32(1)));
-                self.em.emit(Stmt::Br(top));
-                let body = self.em.close();
-                self.em.emit(Stmt::Loop { label: top, body });
-                let outer = self.em.close();
-                self.em.emit(Stmt::Block {
-                    label: brk,
-                    body: outer,
-                });
-            }
-            StmtKind::ForEach { .. } => return self.err("for over a collection", span),
+            } => self.for_range(*label, *counter, *start, *end, *body, span)?,
+            StmtKind::ForEach {
+                label,
+                binding,
+                source,
+                body,
+            } => self.for_each(*label, *binding, *source, *body, span)?,
             StmtKind::While {
                 label,
                 test,
                 cond,
                 body,
-            } => {
-                let (brk, cont) = self.loop_labels(*label);
-                let top = self.em.label();
-                self.em.open();
-                self.em.open();
-                self.block(*test)?;
-                let c = self.expr(*cond)?[0];
-                let no = self.em.tmp(I32, Op::Un(UnKind::Eqz, I32, c));
-                self.em.emit(Stmt::BrIf { cond: no, label: brk });
-                self.pass(span);
-                let inner = self.sub(*body)?;
-                self.em.emit(Stmt::Block {
-                    label: cont,
-                    body: inner,
-                });
-                self.em.emit(Stmt::Br(top));
-                let lbody = self.em.close();
-                self.em.emit(Stmt::Loop {
-                    label: top,
-                    body: lbody,
-                });
-                let outer = self.em.close();
-                self.em.emit(Stmt::Block {
-                    label: brk,
-                    body: outer,
-                });
-            }
-            StmtKind::Loop { label, body } => {
-                let (brk, cont) = self.loop_labels(*label);
-                let top = self.em.label();
-                self.em.open();
-                self.em.open();
-                self.pass(span);
-                let inner = self.sub(*body)?;
-                self.em.emit(Stmt::Block {
-                    label: cont,
-                    body: inner,
-                });
-                self.em.emit(Stmt::Br(top));
-                let lbody = self.em.close();
-                self.em.emit(Stmt::Loop {
-                    label: top,
-                    body: lbody,
-                });
-                let outer = self.em.close();
-                self.em.emit(Stmt::Block {
-                    label: brk,
-                    body: outer,
-                });
-            }
+            } => self.while_loop(*label, *test, *cond, *body, span)?,
+            StmtKind::Loop { label, body } => self.plain_loop(*label, *body, span)?,
             StmtKind::Break(l) | StmtKind::Continue(l) => {
-                let Some((brk, cont)) = self.loops.get(l).copied() else {
+                let (Some((brk, cont)), Some((from_break, from_cont))) =
+                    (self.loops.get(l).copied(), self.loop_scopes.get(l).copied())
+                else {
                     return self.err("break outside a loop", span);
                 };
-                self.em.emit(Stmt::Br(if matches!(st.kind, StmtKind::Break(_)) {
-                    brk
-                } else {
-                    cont
-                }));
+                let is_break = matches!(st.kind, StmtKind::Break(_));
+                self.drop_scopes(if is_break { from_break } else { from_cont }, true, span);
+                self.em.emit(Stmt::Br(if is_break { brk } else { cont }));
             }
             StmtKind::Return(e) => {
                 let v = match e {
-                    Some(e) => self.expr(*e)?,
+                    Some(e) => self.owned_expr(*e, span)?,
                     None => Vec::new(),
                 };
                 self.ret(v, None)?;
             }
             StmtKind::Fail(e) => {
-                let v = self.expr(*e)?;
+                let v = self.owned_expr(*e, span)?;
                 let zero = zeros(&self.lay_of(f.result, span)?.flat);
                 self.ret(zero, Some(v))?;
             }
@@ -225,17 +146,26 @@ impl Fx<'_, '_> {
                     return self.err("try of a non-call", span);
                 };
                 let (status, res, fail) = self.call(*func, args, x.span)?;
+                // `ok` outlives the statement when `on_fail` leaves, so both bind in this scope.
+                self.bind(*err, span)?;
+                if let Some(o) = ok {
+                    self.bind(*o, span)?;
+                }
                 self.em.open();
                 let t = self.local_slots(*err, span)?;
                 self.assign(&t, &fail);
+                self.push_scope();
                 self.block(*on_fail)?;
+                self.pop_scope(span);
                 let then = self.em.close();
                 self.em.open();
                 if let Some(o) = ok {
                     let t = self.local_slots(*o, span)?;
                     self.assign(&t, &res);
                 }
+                self.push_scope();
                 self.block(*on_ok)?;
+                self.pop_scope(span);
                 let els = self.em.close();
                 self.em.emit(Stmt::If {
                     cond: status,
@@ -254,14 +184,22 @@ impl Fx<'_, '_> {
         default: Option<BlockId>,
         span: SrcSpan,
     ) -> R<()> {
-        let v = self.expr(on)?;
-        let ty = self.f.expr(on).map_or(bench_ir::TypeId(0), |x| x.ty);
+        let ev: Ev = self.ev(on)?;
+        let v = ev.vals.clone();
+        let ty = self.ty_of(on);
         let lay = self.lay_of(ty, span)?;
         let shapes: Vec<Vec<Shape>> = match &lay.shape {
             Shape::Union { cases, .. } => cases.clone(),
             _ => Vec::new(),
         };
         let end = self.em.label();
+        // A temporary subject lives, and is dropped, with the whole `switch`.
+        self.push_scope();
+        if ev.owned && lay.shape.has_pointers() {
+            let held = self.em.locals_of(&lay.flat);
+            self.assign(&held, &v);
+            self.bind_temp(held, lay.clone());
+        }
         self.em.open();
         for arm in arms {
             let want = match &arm.pat {
@@ -272,23 +210,22 @@ impl Fx<'_, '_> {
             };
             let hit = self.em.tmp(I32, Op::Bin(BinKind::Eq, I32, v[0], c32(want)));
             self.em.open();
-            if let (Pat::Tag(i), Some(fields)) = (
-                &arm.pat,
-                shapes.get(match &arm.pat {
-                    Pat::Tag(i) => *i as usize,
-                    _ => 0,
-                }),
-            ) {
+            self.push_scope();
+            if let (Pat::Tag(i), Some(fields)) = (&arm.pat, shapes.get(arm_index(&arm.pat))) {
                 let _ = i;
                 for (bind, p) in arm.binds.iter().zip(fields) {
+                    self.bind(*bind, span)?;
                     let t = self.local_slots(*bind, span)?;
                     let vals: Vec<Operand> = slots_of(p).into_iter().map(|s| v[s as usize]).collect();
+                    self.dup_vals(p, &v, span);
                     self.assign(&t, &vals);
                 }
             } else if !arm.binds.is_empty() {
                 return self.err("binders of a non-union arm", span);
             }
             self.block(arm.body)?;
+            self.pop_scope(span);
+            // Leaving through the end label drops the subject's scope after it.
             self.em.emit(Stmt::Br(end));
             let then = self.em.close();
             self.em.emit(Stmt::If {
@@ -298,11 +235,21 @@ impl Fx<'_, '_> {
             });
         }
         if let Some(d) = default {
+            self.push_scope();
             self.block(d)?;
+            self.pop_scope(span);
         }
         let body = self.em.close();
         self.em.emit(Stmt::Block { label: end, body });
+        self.pop_scope(span);
         Ok(())
+    }
+}
+
+fn arm_index(p: &Pat) -> usize {
+    match p {
+        Pat::Tag(i) => *i as usize,
+        _ => 0,
     }
 }
 

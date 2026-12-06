@@ -1,0 +1,295 @@
+//! The codec: bench-rt `Val`s to and from a linear memory by the layout, for an entry's arguments,
+//! result, failure and `inout` values. It is written once over [`CodecMem`], so the LIR engine
+//! (the interpreter's region) and the wasm engine (an instance's memory) share it.
+//!
+//! A list or string is written as a fresh counted block (count 1) that the *host* owns: the entry
+//! wrapper drops the value arguments it was given, and the host drops the pointers of what it read
+//! back ([`Codec::pointers`]).
+
+use crate::layout::{Shape, align_up, layout};
+use crate::lir::Mem;
+use bench_ir::{FloatTy, IntTy, Ty, TypeId, TypeTable};
+use bench_rt::{Rec, Val};
+use std::rc::Rc;
+
+/// The memory a codec reads and writes.
+pub trait CodecMem {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64>;
+    fn store(&mut self, mem: Mem, addr: u32, bits: u64) -> Option<()>;
+    /// A new counted block of `size` bytes (count 1, live), as the runtime's `rt_alloc`.
+    fn alloc(&mut self, size: u32) -> Option<u32>;
+    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>>;
+    fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()>;
+}
+
+pub struct Codec<'a> {
+    pub types: &'a TypeTable,
+}
+
+fn int_of(bits: u64, t: IntTy) -> i64 {
+    if t.signed() {
+        i64::from(bits as u32 as i32)
+    } else {
+        i64::from(bits as u32)
+    }
+}
+
+impl Codec<'_> {
+    /// Writes `v` of type `ty` at `at`.
+    pub fn write<M: CodecMem>(&self, m: &mut M, ty: TypeId, v: &Val, at: u32) -> Option<()> {
+        let shape = layout(self.types, ty).ok()?.shape;
+        self.put(m, ty, &shape, v, at)
+    }
+
+    /// Reads a value of type `ty` from `at`.
+    pub fn read<M: CodecMem>(&self, m: &M, ty: TypeId, at: u32) -> Option<Val> {
+        let shape = layout(self.types, ty).ok()?.shape;
+        self.get(m, ty, &shape, at)
+    }
+
+    /// The counted pointers a value of type `ty` at `at` holds (not what they point to), each with
+    /// its pointer type: what a host drops once it has read the value.
+    pub fn pointers<M: CodecMem>(&self, m: &M, ty: TypeId, at: u32, out: &mut Vec<(TypeId, u32)>) -> Option<()> {
+        let shape = layout(self.types, ty).ok()?.shape;
+        Self::collect(m, &shape, at, out)
+    }
+
+    fn collect<M: CodecMem>(m: &M, shape: &Shape, at: u32, out: &mut Vec<(TypeId, u32)>) -> Option<()> {
+        match shape {
+            Shape::Scalar { .. } => Some(()),
+            Shape::Pointer { offset, ty, .. } => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                if p != 0 {
+                    out.push((*ty, p));
+                }
+                Some(())
+            }
+            Shape::Fields(parts) => parts.iter().try_for_each(|p| Self::collect(m, p, at, out)),
+            Shape::Opt { offset, inner, .. } => {
+                if m.load(Mem::I8U, at + offset)? == 0 {
+                    return Some(());
+                }
+                Self::collect(m, inner, at, out)
+            }
+            Shape::Union { offset, mem, cases, .. } => {
+                let tag = m.load(*mem, at + offset)? as usize;
+                cases.get(tag)?.iter().try_for_each(|p| Self::collect(m, p, at, out))
+            }
+        }
+    }
+
+    fn put<M: CodecMem>(&self, m: &mut M, ty: TypeId, shape: &Shape, v: &Val, at: u32) -> Option<()> {
+        let t = self.types.get(ty)?;
+        match (t, shape) {
+            (Ty::Unit, _) => Some(()),
+            (Ty::Vec(_), Shape::Fields(parts)) => {
+                let (Val::Vec(_, a) | Val::VecF(_, a)) = v else {
+                    return None;
+                };
+                for (p, x) in parts.iter().zip(a.iter()) {
+                    let Shape::Scalar { offset, mem, .. } = p else {
+                        return None;
+                    };
+                    let bits = if *mem == Mem::F32 {
+                        u64::from((*x as f32).to_bits())
+                    } else {
+                        x.to_bits()
+                    };
+                    m.store(*mem, at + offset, bits)?;
+                }
+                Some(())
+            }
+            (Ty::Tuple(tys), Shape::Fields(parts)) => {
+                let Val::Tuple(vs) = v else { return None };
+                tys.iter()
+                    .zip(parts)
+                    .zip(vs.iter())
+                    .try_for_each(|((t, p), x)| self.put(m, *t, p, x, at))
+            }
+            (Ty::Record { fields, .. }, Shape::Fields(parts)) => {
+                let Val::Record(rec) = v else { return None };
+                fields
+                    .iter()
+                    .zip(parts)
+                    .zip(&rec.fields)
+                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))
+            }
+            (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
+                if matches!(v, Val::None) {
+                    return m.store(Mem::I8U, at + offset, 0);
+                }
+                m.store(Mem::I8U, at + offset, 1)?;
+                self.put(m, *inner, s, v, at)
+            }
+            (
+                Ty::Union { cases, .. } | Ty::Closures { cases, .. },
+                Shape::Union {
+                    offset,
+                    mem,
+                    cases: shapes,
+                    ..
+                },
+            ) => {
+                let (index, fields): (u32, Vec<Val>) = if t.is_name_value() {
+                    let i = match v {
+                        Val::Int(_) => 0,
+                        Val::F64(_) => 1,
+                        Val::Bool(_) => 3,
+                        Val::Char(_) => 4,
+                        _ => return None,
+                    };
+                    (i, vec![v.clone()])
+                } else {
+                    let Val::Case(rec) = v else { return None };
+                    (rec.index, rec.fields.clone())
+                };
+                m.store(*mem, at + offset, u64::from(index))?;
+                let (case, ps) = (cases.get(index as usize)?, shapes.get(index as usize)?);
+                case.fields
+                    .iter()
+                    .zip(ps)
+                    .zip(&fields)
+                    .try_for_each(|((f, p), x)| self.put(m, f.ty, p, x, at))
+            }
+            (Ty::Str, Shape::Pointer { offset, .. }) => {
+                let Val::Str(s) = v else { return None };
+                let p = m.alloc(12 + u32::try_from(s.len()).ok()?)?;
+                m.store(Mem::I32, p + 4, s.len() as u64)?;
+                m.store(Mem::I32, p + 8, s.chars().count() as u64)?;
+                m.write_bytes(p + 12, s.as_bytes())?;
+                m.store(Mem::I32, at + offset, u64::from(p))
+            }
+            (Ty::List { elem, .. }, Shape::Pointer { offset, .. }) => {
+                let Val::List(xs) = v else { return None };
+                let l = layout(self.types, *elem).ok()?;
+                let items_at = align_up(12, l.align);
+                let n = u32::try_from(xs.len()).ok()?;
+                let size = items_at.checked_add(n.checked_mul(l.size)?)?;
+                let p = m.alloc(size)?;
+                m.store(Mem::I32, p + 4, u64::from(n))?;
+                m.store(Mem::I32, p + 8, u64::from(n))?;
+                for (i, x) in xs.iter().enumerate() {
+                    self.put(m, *elem, &l.shape, x, p + items_at + i as u32 * l.size)?;
+                }
+                m.store(Mem::I32, at + offset, u64::from(p))
+            }
+            (_, Shape::Scalar { offset, mem, .. }) => {
+                let bits = match (t, v) {
+                    (Ty::Int(_), Val::Int(i)) => *i as u64,
+                    (Ty::Bool, Val::Bool(b)) => u64::from(*b),
+                    (Ty::Char, Val::Char(c)) => u64::from(*c as u32),
+                    (Ty::Enum { .. }, Val::Enum(_, i)) => u64::from(*i),
+                    (Ty::Float(FloatTy::F64), Val::F64(x)) => x.to_bits(),
+                    (Ty::Float(FloatTy::F32), Val::F64(x)) => u64::from((*x as f32).to_bits()),
+                    _ => return None,
+                };
+                m.store(*mem, at + offset, bits)
+            }
+            _ => None,
+        }
+    }
+
+    fn get<M: CodecMem>(&self, m: &M, ty: TypeId, shape: &Shape, at: u32) -> Option<Val> {
+        let t = self.types.get(ty)?;
+        Some(match (t, shape) {
+            (Ty::Unit, _) => Val::Unit,
+            (Ty::Vec(vt), Shape::Fields(parts)) => {
+                let mut a = [0.0; 4];
+                for (slot, p) in a.iter_mut().zip(parts) {
+                    let Shape::Scalar { offset, mem, .. } = p else {
+                        return None;
+                    };
+                    let bits = m.load(*mem, at + offset)?;
+                    *slot = if *mem == Mem::F32 {
+                        f64::from(f32::from_bits(bits as u32))
+                    } else {
+                        f64::from_bits(bits)
+                    };
+                }
+                match vt.of {
+                    FloatTy::F64 => Val::Vec(vt.n, Rc::new(a)),
+                    FloatTy::F32 => Val::VecF(vt.n, Rc::new(a)),
+                }
+            }
+            (Ty::Tuple(tys), Shape::Fields(parts)) => Val::Tuple(Rc::new(
+                tys.iter()
+                    .zip(parts)
+                    .map(|(t, p)| self.get(m, *t, p, at))
+                    .collect::<Option<Vec<_>>>()?,
+            )),
+            (Ty::Record { decl, fields, .. }, Shape::Fields(parts)) => Val::Record(Rc::new(Rec {
+                decl: *decl,
+                index: 0,
+                fields: fields
+                    .iter()
+                    .zip(parts)
+                    .map(|(f, p)| self.get(m, f.ty, p, at))
+                    .collect::<Option<Vec<_>>>()?,
+            })),
+            (Ty::Opt(inner), Shape::Opt { offset, inner: s, .. }) => {
+                if m.load(Mem::I8U, at + offset)? == 0 {
+                    Val::None
+                } else {
+                    self.get(m, *inner, s, at)?
+                }
+            }
+            (
+                Ty::Union { decl, cases, .. },
+                Shape::Union {
+                    offset,
+                    mem,
+                    cases: shapes,
+                    ..
+                },
+            ) => {
+                let index = m.load(*mem, at + offset)? as u32;
+                let (case, ps) = (cases.get(index as usize)?, shapes.get(index as usize)?);
+                let fields = case
+                    .fields
+                    .iter()
+                    .zip(ps)
+                    .map(|(f, p)| self.get(m, f.ty, p, at))
+                    .collect::<Option<Vec<_>>>()?;
+                if t.is_name_value() {
+                    fields.into_iter().next()?
+                } else {
+                    Val::Case(Rc::new(Rec {
+                        decl: *decl,
+                        index,
+                        fields,
+                    }))
+                }
+            }
+            (Ty::Str, Shape::Pointer { offset, .. }) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                let len = m.load(Mem::I32, p + 4)? as u32;
+                let bytes = m.read_bytes(p + 12, len)?;
+                Val::Str(Rc::new(String::from_utf8(bytes).ok()?))
+            }
+            (Ty::List { elem, .. }, Shape::Pointer { offset, .. }) => {
+                let p = m.load(Mem::I32, at + offset)? as u32;
+                let n = m.load(Mem::I32, p + 4)? as u32;
+                let l = layout(self.types, *elem).ok()?;
+                let items_at = align_up(12, l.align);
+                let mut items = Vec::new();
+                for i in 0..n {
+                    items.push(self.get(m, *elem, &l.shape, p + items_at + i * l.size)?);
+                }
+                Val::List(Rc::new(items))
+            }
+            (_, Shape::Scalar { offset, mem, .. }) => {
+                let bits = m.load(*mem, at + offset)?;
+                match t {
+                    Ty::Int(i) => Val::Int(int_of(bits, *i)),
+                    Ty::Bool => Val::Bool(bits & 1 != 0),
+                    Ty::Char => Val::Char(char::from_u32(bits as u32)?),
+                    Ty::Enum { decl, .. } => Val::Enum(*decl, bits as u32),
+                    Ty::Float(FloatTy::F64) => Val::F64(f64::from_bits(bits)),
+                    Ty::Float(FloatTy::F32) => Val::F64(f64::from(f32::from_bits(bits as u32))),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+}

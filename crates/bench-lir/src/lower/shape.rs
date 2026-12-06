@@ -65,7 +65,14 @@ fn scalar_const(types: &TypeTable, ty: TypeId, v: &Value) -> Option<Operand> {
 
 /// Writes the constant `v` of type `ty` into `out` (a zeroed flat vector of the root type) at the
 /// slots of `shape`. `None` when the value does not fit the type or holds a heap value.
-pub fn fill(types: &TypeTable, ty: TypeId, shape: &Shape, v: &Value, out: &mut [Operand]) -> Option<()> {
+pub fn fill(
+    types: &TypeTable,
+    ty: TypeId,
+    shape: &Shape,
+    v: &Value,
+    out: &mut [Operand],
+    data: &mut dyn FnMut(TypeId, &Value) -> Option<u32>,
+) -> Option<()> {
     let put = |out: &mut [Operand], slot: u32, o: Operand| out.get_mut(slot as usize).map(|s| *s = o);
     match (types.get(ty)?, shape, v) {
         (Ty::Vec(vt), Shape::Fields(parts), Value::Vec(xs)) => {
@@ -81,20 +88,20 @@ pub fn fill(types: &TypeTable, ty: TypeId, shape: &Shape, v: &Value, out: &mut [
         }
         (Ty::Tuple(tys), Shape::Fields(parts), Value::Tuple(vs)) => {
             for ((t, p), x) in tys.iter().zip(parts).zip(vs) {
-                fill(types, *t, p, x, out)?;
+                fill(types, *t, p, x, out, data)?;
             }
             Some(())
         }
         (Ty::Record { fields, .. }, Shape::Fields(parts), Value::Record(vs)) => {
             for ((f, p), x) in fields.iter().zip(parts).zip(vs) {
-                fill(types, f.ty, p, x, out)?;
+                fill(types, f.ty, p, x, out, data)?;
             }
             Some(())
         }
         (Ty::Opt(_), Shape::Opt { .. }, Value::None) => Some(()),
         (Ty::Opt(inner), Shape::Opt { slot, inner: s, .. }, Value::Some(x)) => {
             put(out, *slot, Operand::Const(Const::I32(1)))?;
-            fill(types, *inner, s, x, out)
+            fill(types, *inner, s, x, out, data)
         }
         (
             Ty::Union { cases, .. } | Ty::Closures { cases, .. },
@@ -106,9 +113,13 @@ pub fn fill(types: &TypeTable, ty: TypeId, shape: &Shape, v: &Value, out: &mut [
             put(out, *slot, Operand::Const(Const::I32(*i as i32)))?;
             let case: &Case = cases.get(*i as usize)?;
             for ((f, p), x) in case.fields.iter().zip(shapes.get(*i as usize)?).zip(vs) {
-                fill(types, f.ty, p, x, out)?;
+                fill(types, f.ty, p, x, out, data)?;
             }
             Some(())
+        }
+        (_, Shape::Pointer { slot, .. }, v) => {
+            let a = data(ty, v)?;
+            put(out, *slot, Operand::Const(Const::I32(a as i32)))
         }
         (_, Shape::Scalar { slot, .. }, v) => put(out, *slot, scalar_const(types, ty, v)?),
         _ => None,
@@ -129,25 +140,94 @@ fn and_all(em: &mut Emit, mut xs: Vec<Operand>) -> Operand {
     acc
 }
 
+/// How `eq` compares two pointers of a type: a call or a refusal.
+pub type PtrEq<'a> = &'a mut dyn FnMut(&mut Emit, TypeId, Operand, Operand) -> Operand;
+
 /// `a == b` over a shape (`i32`, 0 or 1): IEEE inside, an absent optional equals an absent one
-/// whatever its payload slots hold, a union compares tags, then the case's fields. Branch-free.
-pub fn eq(em: &mut Emit, shape: &Shape, flat: &[ScalarTy], a: &[Operand], b: &[Operand]) -> Operand {
+/// whatever its payload slots hold, a union compares tags, then the case's fields. Branch-free
+/// unless the shape holds pointers: those are compared by `ptr`, only where they are present.
+pub fn eq(em: &mut Emit, shape: &Shape, flat: &[ScalarTy], a: &[Operand], b: &[Operand], ptr: PtrEq) -> Operand {
     match shape {
-        Shape::Scalar { slot, .. } | Shape::Pointer { slot, .. } => {
+        Shape::Scalar { slot, .. } => {
             let i = *slot as usize;
             bin(em, BinKind::Eq, flat[i], a[i], b[i])
         }
+        Shape::Pointer { slot, ty, .. } => {
+            let i = *slot as usize;
+            ptr(em, *ty, a[i], b[i])
+        }
         Shape::Fields(parts) => {
-            let xs = parts.iter().map(|p| eq(em, p, flat, a, b)).collect();
+            let xs = parts.iter().map(|p| eq(em, p, flat, a, b, ptr)).collect();
             and_all(em, xs)
+        }
+        Shape::Opt { slot, inner, .. } if inner.has_pointers() => {
+            let i = *slot as usize;
+            let r = em.local(ScalarTy::I32);
+            let same = bin(em, BinKind::Eq, ScalarTy::I32, a[i], b[i]);
+            em.open();
+            em.open();
+            let inner_eq = eq(em, inner, flat, a, b, ptr);
+            em.set(r, Op::Move(inner_eq));
+            let present = em.close();
+            em.open();
+            em.set(r, Op::Move(Operand::Const(Const::I32(1))));
+            let absent = em.close();
+            em.emit(Stmt::If {
+                cond: a[i],
+                then: present,
+                els: Some(absent),
+            });
+            let then = em.close();
+            em.emit(Stmt::If {
+                cond: same,
+                then,
+                els: None,
+            });
+            Operand::Local(r)
         }
         Shape::Opt { slot, inner, .. } => {
             let i = *slot as usize;
             let same = bin(em, BinKind::Eq, ScalarTy::I32, a[i], b[i]);
-            let inner_eq = eq(em, inner, flat, a, b);
+            let inner_eq = eq(em, inner, flat, a, b, ptr);
             let absent = em.tmp(ScalarTy::I32, Op::Un(UnKind::Eqz, ScalarTy::I32, a[i]));
             let either = bin(em, BinKind::Or, ScalarTy::I32, absent, inner_eq);
             bin(em, BinKind::And, ScalarTy::I32, same, either)
+        }
+        Shape::Union { slot, cases, .. } if shape.has_pointers() => {
+            let i = *slot as usize;
+            let r = em.local(ScalarTy::I32);
+            let same = bin(em, BinKind::Eq, ScalarTy::I32, a[i], b[i]);
+            em.open();
+            em.set(r, Op::Move(Operand::Const(Const::I32(1))));
+            for (k, fields) in cases.iter().enumerate() {
+                if fields.is_empty() {
+                    continue;
+                }
+                let hit = bin(
+                    em,
+                    BinKind::Eq,
+                    ScalarTy::I32,
+                    a[i],
+                    Operand::Const(Const::I32(k as i32)),
+                );
+                em.open();
+                let parts: Vec<Operand> = fields.iter().map(|p| eq(em, p, flat, a, b, ptr)).collect();
+                let all = and_all(em, parts);
+                em.set(r, Op::Move(all));
+                let then = em.close();
+                em.emit(Stmt::If {
+                    cond: hit,
+                    then,
+                    els: None,
+                });
+            }
+            let then = em.close();
+            em.emit(Stmt::If {
+                cond: same,
+                then,
+                els: None,
+            });
+            Operand::Local(r)
         }
         Shape::Union { slot, cases, .. } => {
             let i = *slot as usize;
@@ -160,7 +240,7 @@ pub fn eq(em: &mut Emit, shape: &Shape, flat: &[ScalarTy], a: &[Operand], b: &[O
                     a[i],
                     Operand::Const(Const::I32(k as i32)),
                 );
-                let parts: Vec<Operand> = fields.iter().map(|p| eq(em, p, flat, a, b)).collect();
+                let parts: Vec<Operand> = fields.iter().map(|p| eq(em, p, flat, a, b, ptr)).collect();
                 let all = and_all(em, parts);
                 xs.push(bin(em, BinKind::Or, ScalarTy::I32, other, all));
             }
