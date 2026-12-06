@@ -1,0 +1,5724 @@
+[
+ {
+  "text": "",
+  "graphemes": [],
+  "width": 0,
+  "unmeasured": [],
+  "wraps": [
+   [],
+   [],
+   [],
+   [],
+   [],
+   [],
+   [],
+   [],
+   []
+  ],
+  "truncates": [
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   },
+   {
+    "text": "",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "a",
+  "graphemes": [
+   "a"
+  ],
+  "width": 7,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ],
+   [
+    "a"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   },
+   {
+    "text": "a",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "abc ñ 30° … “q” €",
+  "graphemes": [
+   "a",
+   "b",
+   "c",
+   " ",
+   "ñ",
+   " ",
+   "3",
+   "0",
+   "°",
+   " ",
+   "…",
+   " ",
+   "“",
+   "q",
+   "”",
+   " ",
+   "€"
+  ],
+  "width": 116,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "b",
+    "c",
+    "",
+    "ñ",
+    "",
+    "3",
+    "0",
+    "°",
+    "",
+    "…",
+    "",
+    "“",
+    "q",
+    "”",
+    "",
+    "€"
+   ],
+   [
+    "a",
+    "b",
+    "c",
+    "",
+    "ñ",
+    "",
+    "3",
+    "0",
+    "°",
+    "",
+    "…",
+    "",
+    "“",
+    "q",
+    "”",
+    "",
+    "€"
+   ],
+   [
+    "a",
+    "b",
+    "c",
+    "ñ",
+    "3",
+    "0",
+    "°",
+    "…",
+    "“",
+    "q",
+    "”",
+    "€"
+   ],
+   [
+    "ab",
+    "c",
+    "ñ",
+    "30",
+    "°",
+    "…",
+    "“q",
+    "”",
+    "€"
+   ],
+   [
+    "abc",
+    "ñ",
+    "30°",
+    "…",
+    "“q”",
+    "€"
+   ],
+   [
+    "abc",
+    "ñ",
+    "30°",
+    "…",
+    "“q”",
+    "€"
+   ],
+   [
+    "abc ñ",
+    "30° …",
+    "“q” €"
+   ],
+   [
+    "abc ñ 30° …",
+    "“q” €"
+   ],
+   [
+    "abc ñ 30° … “q” €"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "ab…",
+    "clipped": true
+   },
+   {
+    "text": "abc…",
+    "clipped": true
+   },
+   {
+    "text": "abc ñ …",
+    "clipped": true
+   },
+   {
+    "text": "abc ñ 30° … “…",
+    "clipped": true
+   },
+   {
+    "text": "abc ñ 30° … “q” €",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "aaaa bbbb cccc dddd eeee",
+  "graphemes": [
+   "a",
+   "a",
+   "a",
+   "a",
+   " ",
+   "b",
+   "b",
+   "b",
+   "b",
+   " ",
+   "c",
+   "c",
+   "c",
+   "c",
+   " ",
+   "d",
+   "d",
+   "d",
+   "d",
+   " ",
+   "e",
+   "e",
+   "e",
+   "e"
+  ],
+  "width": 164,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "",
+    "b",
+    "b",
+    "b",
+    "b",
+    "",
+    "c",
+    "c",
+    "c",
+    "c",
+    "",
+    "d",
+    "d",
+    "d",
+    "d",
+    "",
+    "e",
+    "e",
+    "e",
+    "e"
+   ],
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "",
+    "b",
+    "b",
+    "b",
+    "b",
+    "",
+    "c",
+    "c",
+    "c",
+    "c",
+    "",
+    "d",
+    "d",
+    "d",
+    "d",
+    "",
+    "e",
+    "e",
+    "e",
+    "e"
+   ],
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "b",
+    "b",
+    "b",
+    "b",
+    "c",
+    "c",
+    "c",
+    "c",
+    "d",
+    "d",
+    "d",
+    "d",
+    "e",
+    "e",
+    "e",
+    "e"
+   ],
+   [
+    "aa",
+    "aa",
+    "bb",
+    "bb",
+    "cc",
+    "cc",
+    "dd",
+    "dd",
+    "ee",
+    "ee"
+   ],
+   [
+    "aaa",
+    "a",
+    "bbb",
+    "b",
+    "ccc",
+    "c",
+    "ddd",
+    "d",
+    "eee",
+    "e"
+   ],
+   [
+    "aaaa",
+    "bbbb",
+    "cccc",
+    "dddd",
+    "eeee"
+   ],
+   [
+    "aaaa",
+    "bbbb",
+    "cccc",
+    "dddd",
+    "eeee"
+   ],
+   [
+    "aaaa bbbb cccc",
+    "dddd eeee"
+   ],
+   [
+    "aaaa bbbb cccc dddd eeee"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "aa…",
+    "clipped": true
+   },
+   {
+    "text": "aaa…",
+    "clipped": true
+   },
+   {
+    "text": "aaaa b…",
+    "clipped": true
+   },
+   {
+    "text": "aaaa bbbb ccc…",
+    "clipped": true
+   },
+   {
+    "text": "aaaa bbbb cccc dddd eeee",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "north-glass-house",
+  "graphemes": [
+   "n",
+   "o",
+   "r",
+   "t",
+   "h",
+   "-",
+   "g",
+   "l",
+   "a",
+   "s",
+   "s",
+   "-",
+   "h",
+   "o",
+   "u",
+   "s",
+   "e"
+  ],
+  "width": 116,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "n",
+    "o",
+    "r",
+    "t",
+    "h",
+    "-",
+    "g",
+    "l",
+    "a",
+    "s",
+    "s",
+    "-",
+    "h",
+    "o",
+    "u",
+    "s",
+    "e"
+   ],
+   [
+    "n",
+    "o",
+    "r",
+    "t",
+    "h",
+    "-",
+    "g",
+    "l",
+    "a",
+    "s",
+    "s",
+    "-",
+    "h",
+    "o",
+    "u",
+    "s",
+    "e"
+   ],
+   [
+    "n",
+    "o",
+    "r",
+    "t",
+    "h",
+    "-",
+    "g",
+    "l",
+    "a",
+    "s",
+    "s",
+    "-",
+    "h",
+    "o",
+    "u",
+    "s",
+    "e"
+   ],
+   [
+    "no",
+    "rt",
+    "h-",
+    "gl",
+    "as",
+    "s-",
+    "ho",
+    "us",
+    "e"
+   ],
+   [
+    "nor",
+    "th-",
+    "gla",
+    "ss-",
+    "hou",
+    "se"
+   ],
+   [
+    "nort",
+    "h-",
+    "glas",
+    "s-",
+    "hous",
+    "e"
+   ],
+   [
+    "north-",
+    "glass-",
+    "house"
+   ],
+   [
+    "north-glass-",
+    "house"
+   ],
+   [
+    "north-glass-house"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "n…",
+    "clipped": true
+   },
+   {
+    "text": "no…",
+    "clipped": true
+   },
+   {
+    "text": "nor…",
+    "clipped": true
+   },
+   {
+    "text": "north-…",
+    "clipped": true
+   },
+   {
+    "text": "north-glass-h…",
+    "clipped": true
+   },
+   {
+    "text": "north-glass-house",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "abcdefghij",
+  "graphemes": [
+   "a",
+   "b",
+   "c",
+   "d",
+   "e",
+   "f",
+   "g",
+   "h",
+   "i",
+   "j"
+  ],
+  "width": 69,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j"
+   ],
+   [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j"
+   ],
+   [
+    "a",
+    "b",
+    "c",
+    "d",
+    "e",
+    "f",
+    "g",
+    "h",
+    "i",
+    "j"
+   ],
+   [
+    "ab",
+    "cd",
+    "ef",
+    "gh",
+    "ij"
+   ],
+   [
+    "abc",
+    "def",
+    "ghi",
+    "j"
+   ],
+   [
+    "abcd",
+    "efgh",
+    "ij"
+   ],
+   [
+    "abcdefg",
+    "hij"
+   ],
+   [
+    "abcdefghij"
+   ],
+   [
+    "abcdefghij"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "ab…",
+    "clipped": true
+   },
+   {
+    "text": "abc…",
+    "clipped": true
+   },
+   {
+    "text": "abcdef…",
+    "clipped": true
+   },
+   {
+    "text": "abcdefghij",
+    "clipped": false
+   },
+   {
+    "text": "abcdefghij",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "αβ",
+  "graphemes": [
+   "α",
+   "β"
+  ],
+  "width": 14,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "α",
+    "β"
+   ],
+   [
+    "α",
+    "β"
+   ],
+   [
+    "α",
+    "β"
+   ],
+   [
+    "αβ"
+   ],
+   [
+    "αβ"
+   ],
+   [
+    "αβ"
+   ],
+   [
+    "αβ"
+   ],
+   [
+    "αβ"
+   ],
+   [
+    "αβ"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   },
+   {
+    "text": "αβ",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "Жж",
+  "graphemes": [
+   "Ж",
+   "ж"
+  ],
+  "width": 14,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "Ж",
+    "ж"
+   ],
+   [
+    "Ж",
+    "ж"
+   ],
+   [
+    "Ж",
+    "ж"
+   ],
+   [
+    "Жж"
+   ],
+   [
+    "Жж"
+   ],
+   [
+    "Жж"
+   ],
+   [
+    "Жж"
+   ],
+   [
+    "Жж"
+   ],
+   [
+    "Жж"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   },
+   {
+    "text": "Жж",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "é",
+  "graphemes": [
+   "é"
+  ],
+  "width": 7,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "é",
+  "graphemes": [
+   "é"
+  ],
+  "width": 7,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ],
+   [
+    "é"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   },
+   {
+    "text": "é",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "漢",
+  "graphemes": [
+   "漢"
+  ],
+  "width": 11,
+  "unmeasured": [
+   "漢"
+  ],
+  "wraps": [
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ],
+   [
+    "漢"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   },
+   {
+    "text": "漢",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "漢字漢字",
+  "graphemes": [
+   "漢",
+   "字",
+   "漢",
+   "字"
+  ],
+  "width": 44,
+  "unmeasured": [
+   "漢",
+   "字"
+  ],
+  "wraps": [
+   [
+    "漢",
+    "字",
+    "漢",
+    "字"
+   ],
+   [
+    "漢",
+    "字",
+    "漢",
+    "字"
+   ],
+   [
+    "漢",
+    "字",
+    "漢",
+    "字"
+   ],
+   [
+    "漢",
+    "字",
+    "漢",
+    "字"
+   ],
+   [
+    "漢字",
+    "漢字"
+   ],
+   [
+    "漢字",
+    "漢字"
+   ],
+   [
+    "漢字漢字"
+   ],
+   [
+    "漢字漢字"
+   ],
+   [
+    "漢字漢字"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "漢…",
+    "clipped": true
+   },
+   {
+    "text": "漢…",
+    "clipped": true
+   },
+   {
+    "text": "漢字漢字",
+    "clipped": false
+   },
+   {
+    "text": "漢字漢字",
+    "clipped": false
+   },
+   {
+    "text": "漢字漢字",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "→",
+  "graphemes": [
+   "→"
+  ],
+  "width": 11,
+  "unmeasured": [
+   "→"
+  ],
+  "wraps": [
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ],
+   [
+    "→"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "→",
+    "clipped": false
+   },
+   {
+    "text": "→",
+    "clipped": false
+   },
+   {
+    "text": "→",
+    "clipped": false
+   },
+   {
+    "text": "→",
+    "clipped": false
+   },
+   {
+    "text": "→",
+    "clipped": false
+   },
+   {
+    "text": "→",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "😀",
+  "graphemes": [
+   "😀"
+  ],
+  "width": 16,
+  "unmeasured": [
+   "😀"
+  ],
+  "wraps": [
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ],
+   [
+    "😀"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "😀",
+    "clipped": false
+   },
+   {
+    "text": "😀",
+    "clipped": false
+   },
+   {
+    "text": "😀",
+    "clipped": false
+   },
+   {
+    "text": "😀",
+    "clipped": false
+   },
+   {
+    "text": "😀",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "a漢漢😀",
+  "graphemes": [
+   "a",
+   "漢",
+   "漢",
+   "😀"
+  ],
+  "width": 44,
+  "unmeasured": [
+   "漢",
+   "😀"
+  ],
+  "wraps": [
+   [
+    "a",
+    "漢",
+    "漢",
+    "😀"
+   ],
+   [
+    "a",
+    "漢",
+    "漢",
+    "😀"
+   ],
+   [
+    "a",
+    "漢",
+    "漢",
+    "😀"
+   ],
+   [
+    "a",
+    "漢",
+    "漢",
+    "😀"
+   ],
+   [
+    "a漢",
+    "漢",
+    "😀"
+   ],
+   [
+    "a漢",
+    "漢😀"
+   ],
+   [
+    "a漢漢😀"
+   ],
+   [
+    "a漢漢😀"
+   ],
+   [
+    "a漢漢😀"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "a漢…",
+    "clipped": true
+   },
+   {
+    "text": "a漢漢😀",
+    "clipped": false
+   },
+   {
+    "text": "a漢漢😀",
+    "clipped": false
+   },
+   {
+    "text": "a漢漢😀",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "ת",
+  "graphemes": [
+   "ת"
+  ],
+  "width": 11,
+  "unmeasured": [
+   "ת"
+  ],
+  "wraps": [
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ],
+   [
+    "ת"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   },
+   {
+    "text": "ת",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "שלום",
+  "graphemes": [
+   "ש",
+   "ל",
+   "ו",
+   "ם"
+  ],
+  "width": 44,
+  "unmeasured": [
+   "ש",
+   "ל",
+   "ו",
+   "ם"
+  ],
+  "wraps": [
+   [
+    "ש",
+    "ל",
+    "ו",
+    "ם"
+   ],
+   [
+    "ש",
+    "ל",
+    "ו",
+    "ם"
+   ],
+   [
+    "ש",
+    "ל",
+    "ו",
+    "ם"
+   ],
+   [
+    "ש",
+    "ל",
+    "ו",
+    "ם"
+   ],
+   [
+    "של",
+    "ום"
+   ],
+   [
+    "של",
+    "ום"
+   ],
+   [
+    "שלום"
+   ],
+   [
+    "שלום"
+   ],
+   [
+    "שלום"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "ש…",
+    "clipped": true
+   },
+   {
+    "text": "ש…",
+    "clipped": true
+   },
+   {
+    "text": "שלום",
+    "clipped": false
+   },
+   {
+    "text": "שלום",
+    "clipped": false
+   },
+   {
+    "text": "שלום",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "ไทย",
+  "graphemes": [
+   "ไ",
+   "ท",
+   "ย"
+  ],
+  "width": 33,
+  "unmeasured": [
+   "ไ",
+   "ท",
+   "ย"
+  ],
+  "wraps": [
+   [
+    "ไ",
+    "ท",
+    "ย"
+   ],
+   [
+    "ไ",
+    "ท",
+    "ย"
+   ],
+   [
+    "ไ",
+    "ท",
+    "ย"
+   ],
+   [
+    "ไ",
+    "ท",
+    "ย"
+   ],
+   [
+    "ไท",
+    "ย"
+   ],
+   [
+    "ไท",
+    "ย"
+   ],
+   [
+    "ไทย"
+   ],
+   [
+    "ไทย"
+   ],
+   [
+    "ไทย"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "ไ…",
+    "clipped": true
+   },
+   {
+    "text": "ไ…",
+    "clipped": true
+   },
+   {
+    "text": "ไทย",
+    "clipped": false
+   },
+   {
+    "text": "ไทย",
+    "clipped": false
+   },
+   {
+    "text": "ไทย",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "a​b",
+  "graphemes": [
+   "a",
+   "​",
+   "b"
+  ],
+  "width": 14,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "​",
+    "b"
+   ],
+   [
+    "a",
+    "​",
+    "b"
+   ],
+   [
+    "a​",
+    "b"
+   ],
+   [
+    "a​b"
+   ],
+   [
+    "a​b"
+   ],
+   [
+    "a​b"
+   ],
+   [
+    "a​b"
+   ],
+   [
+    "a​b"
+   ],
+   [
+    "a​b"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   },
+   {
+    "text": "a​b",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "a­b",
+  "graphemes": [
+   "a",
+   "­",
+   "b"
+  ],
+  "width": 14,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "­",
+    "b"
+   ],
+   [
+    "a",
+    "­",
+    "b"
+   ],
+   [
+    "a­",
+    "b"
+   ],
+   [
+    "a­b"
+   ],
+   [
+    "a­b"
+   ],
+   [
+    "a­b"
+   ],
+   [
+    "a­b"
+   ],
+   [
+    "a­b"
+   ],
+   [
+    "a­b"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   },
+   {
+    "text": "a­b",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "👍🏽",
+  "graphemes": [
+   "👍🏽"
+  ],
+  "width": 16,
+  "unmeasured": [
+   "👍🏽"
+  ],
+  "wraps": [
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ],
+   [
+    "👍🏽"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "👍🏽",
+    "clipped": false
+   },
+   {
+    "text": "👍🏽",
+    "clipped": false
+   },
+   {
+    "text": "👍🏽",
+    "clipped": false
+   },
+   {
+    "text": "👍🏽",
+    "clipped": false
+   },
+   {
+    "text": "👍🏽",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "👨‍👩‍👧",
+  "graphemes": [
+   "👨‍👩‍👧"
+  ],
+  "width": 16,
+  "unmeasured": [
+   "👨‍👩‍👧"
+  ],
+  "wraps": [
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ],
+   [
+    "👨‍👩‍👧"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "👨‍👩‍👧",
+    "clipped": false
+   },
+   {
+    "text": "👨‍👩‍👧",
+    "clipped": false
+   },
+   {
+    "text": "👨‍👩‍👧",
+    "clipped": false
+   },
+   {
+    "text": "👨‍👩‍👧",
+    "clipped": false
+   },
+   {
+    "text": "👨‍👩‍👧",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "🇨🇦",
+  "graphemes": [
+   "🇨🇦"
+  ],
+  "width": 16,
+  "unmeasured": [
+   "🇨🇦"
+  ],
+  "wraps": [
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ],
+   [
+    "🇨🇦"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "🇨🇦",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "🇨🇦🇺🇸",
+  "graphemes": [
+   "🇨🇦",
+   "🇺🇸"
+  ],
+  "width": 31,
+  "unmeasured": [
+   "🇨🇦",
+   "🇺🇸"
+  ],
+  "wraps": [
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦",
+    "🇺🇸"
+   ],
+   [
+    "🇨🇦🇺🇸"
+   ],
+   [
+    "🇨🇦🇺🇸"
+   ],
+   [
+    "🇨🇦🇺🇸"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "🇨🇦…",
+    "clipped": true
+   },
+   {
+    "text": "🇨🇦…",
+    "clipped": true
+   },
+   {
+    "text": "🇨🇦🇺🇸",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦🇺🇸",
+    "clipped": false
+   },
+   {
+    "text": "🇨🇦🇺🇸",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "x️",
+  "graphemes": [
+   "x️"
+  ],
+  "width": 16,
+  "unmeasured": [
+   "x️"
+  ],
+  "wraps": [
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ],
+   [
+    "x️"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "x️",
+    "clipped": false
+   },
+   {
+    "text": "x️",
+    "clipped": false
+   },
+   {
+    "text": "x️",
+    "clipped": false
+   },
+   {
+    "text": "x️",
+    "clipped": false
+   },
+   {
+    "text": "x️",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "٣",
+  "graphemes": [
+   "٣"
+  ],
+  "width": 11,
+  "unmeasured": [
+   "٣"
+  ],
+  "wraps": [
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ],
+   [
+    "٣"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   },
+   {
+    "text": "٣",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "हिंदी",
+  "graphemes": [
+   "हिं",
+   "दी"
+  ],
+  "width": 22,
+  "unmeasured": [
+   "हिं",
+   "दी"
+  ],
+  "wraps": [
+   [
+    "हिं",
+    "दी"
+   ],
+   [
+    "हिं",
+    "दी"
+   ],
+   [
+    "हिं",
+    "दी"
+   ],
+   [
+    "हिं",
+    "दी"
+   ],
+   [
+    "हिंदी"
+   ],
+   [
+    "हिंदी"
+   ],
+   [
+    "हिंदी"
+   ],
+   [
+    "हिंदी"
+   ],
+   [
+    "हिंदी"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "हिंदी",
+    "clipped": false
+   },
+   {
+    "text": "हिंदी",
+    "clipped": false
+   },
+   {
+    "text": "हिंदी",
+    "clipped": false
+   },
+   {
+    "text": "हिंदी",
+    "clipped": false
+   },
+   {
+    "text": "हिंदी",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "ａｂｃ",
+  "graphemes": [
+   "ａ",
+   "ｂ",
+   "ｃ"
+  ],
+  "width": 33,
+  "unmeasured": [
+   "ａ",
+   "ｂ",
+   "ｃ"
+  ],
+  "wraps": [
+   [
+    "ａ",
+    "ｂ",
+    "ｃ"
+   ],
+   [
+    "ａ",
+    "ｂ",
+    "ｃ"
+   ],
+   [
+    "ａ",
+    "ｂ",
+    "ｃ"
+   ],
+   [
+    "ａ",
+    "ｂ",
+    "ｃ"
+   ],
+   [
+    "ａｂ",
+    "ｃ"
+   ],
+   [
+    "ａｂ",
+    "ｃ"
+   ],
+   [
+    "ａｂｃ"
+   ],
+   [
+    "ａｂｃ"
+   ],
+   [
+    "ａｂｃ"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "ａ…",
+    "clipped": true
+   },
+   {
+    "text": "ａ…",
+    "clipped": true
+   },
+   {
+    "text": "ａｂｃ",
+    "clipped": false
+   },
+   {
+    "text": "ａｂｃ",
+    "clipped": false
+   },
+   {
+    "text": "ａｂｃ",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "한글",
+  "graphemes": [
+   "한",
+   "글"
+  ],
+  "width": 22,
+  "unmeasured": [
+   "한",
+   "글"
+  ],
+  "wraps": [
+   [
+    "한",
+    "글"
+   ],
+   [
+    "한",
+    "글"
+   ],
+   [
+    "한",
+    "글"
+   ],
+   [
+    "한",
+    "글"
+   ],
+   [
+    "한글"
+   ],
+   [
+    "한글"
+   ],
+   [
+    "한글"
+   ],
+   [
+    "한글"
+   ],
+   [
+    "한글"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "한글",
+    "clipped": false
+   },
+   {
+    "text": "한글",
+    "clipped": false
+   },
+   {
+    "text": "한글",
+    "clipped": false
+   },
+   {
+    "text": "한글",
+    "clipped": false
+   },
+   {
+    "text": "한글",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "日本語 text and more text to wrap at some width",
+  "graphemes": [
+   "日",
+   "本",
+   "語",
+   " ",
+   "t",
+   "e",
+   "x",
+   "t",
+   " ",
+   "a",
+   "n",
+   "d",
+   " ",
+   "m",
+   "o",
+   "r",
+   "e",
+   " ",
+   "t",
+   "e",
+   "x",
+   "t",
+   " ",
+   "t",
+   "o",
+   " ",
+   "w",
+   "r",
+   "a",
+   "p",
+   " ",
+   "a",
+   "t",
+   " ",
+   "s",
+   "o",
+   "m",
+   "e",
+   " ",
+   "w",
+   "i",
+   "d",
+   "t",
+   "h"
+  ],
+  "width": 313,
+  "unmeasured": [
+   "日",
+   "本",
+   "語"
+  ],
+  "wraps": [
+   [
+    "日",
+    "本",
+    "語",
+    "",
+    "t",
+    "e",
+    "x",
+    "t",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "m",
+    "o",
+    "r",
+    "e",
+    "",
+    "t",
+    "e",
+    "x",
+    "t",
+    "",
+    "t",
+    "o",
+    "",
+    "w",
+    "r",
+    "a",
+    "p",
+    "",
+    "a",
+    "t",
+    "",
+    "s",
+    "o",
+    "m",
+    "e",
+    "",
+    "w",
+    "i",
+    "d",
+    "t",
+    "h"
+   ],
+   [
+    "日",
+    "本",
+    "語",
+    "",
+    "t",
+    "e",
+    "x",
+    "t",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "m",
+    "o",
+    "r",
+    "e",
+    "",
+    "t",
+    "e",
+    "x",
+    "t",
+    "",
+    "t",
+    "o",
+    "",
+    "w",
+    "r",
+    "a",
+    "p",
+    "",
+    "a",
+    "t",
+    "",
+    "s",
+    "o",
+    "m",
+    "e",
+    "",
+    "w",
+    "i",
+    "d",
+    "t",
+    "h"
+   ],
+   [
+    "日",
+    "本",
+    "語",
+    "",
+    "t",
+    "e",
+    "x",
+    "t",
+    "a",
+    "n",
+    "d",
+    "m",
+    "o",
+    "r",
+    "e",
+    "t",
+    "e",
+    "x",
+    "t",
+    "t",
+    "o",
+    "w",
+    "r",
+    "a",
+    "p",
+    "a",
+    "t",
+    "s",
+    "o",
+    "m",
+    "e",
+    "w",
+    "i",
+    "d",
+    "t",
+    "h"
+   ],
+   [
+    "日",
+    "本",
+    "語",
+    "te",
+    "xt",
+    "an",
+    "d",
+    "mo",
+    "re",
+    "te",
+    "xt",
+    "to",
+    "wr",
+    "ap",
+    "at",
+    "so",
+    "me",
+    "wi",
+    "dt",
+    "h"
+   ],
+   [
+    "日本",
+    "語",
+    "tex",
+    "t",
+    "and",
+    "mor",
+    "e",
+    "tex",
+    "t",
+    "to",
+    "wra",
+    "p",
+    "at",
+    "som",
+    "e",
+    "wid",
+    "th"
+   ],
+   [
+    "日本",
+    "語",
+    "text",
+    "and",
+    "more",
+    "text",
+    "to",
+    "wrap",
+    "at",
+    "some",
+    "widt",
+    "h"
+   ],
+   [
+    "日本語",
+    "text",
+    "and",
+    "more",
+    "text to",
+    "wrap at",
+    "some",
+    "width"
+   ],
+   [
+    "日本語 text and",
+    "more text to",
+    "wrap at some",
+    "width"
+   ],
+   [
+    "日本語 text and more text to",
+    "wrap at some width"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "日…",
+    "clipped": true
+   },
+   {
+    "text": "日…",
+    "clipped": true
+   },
+   {
+    "text": "日本語 …",
+    "clipped": true
+   },
+   {
+    "text": "日本語 text an…",
+    "clipped": true
+   },
+   {
+    "text": "日本語 text and more text to …",
+    "clipped": true
+   }
+  ]
+ },
+ {
+  "text": "à́b",
+  "graphemes": [
+   "à́",
+   "b"
+  ],
+  "width": 14,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "à́",
+    "b"
+   ],
+   [
+    "à́",
+    "b"
+   ],
+   [
+    "à́",
+    "b"
+   ],
+   [
+    "à́b"
+   ],
+   [
+    "à́b"
+   ],
+   [
+    "à́b"
+   ],
+   [
+    "à́b"
+   ],
+   [
+    "à́b"
+   ],
+   [
+    "à́b"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   },
+   {
+    "text": "à́b",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "́",
+  "graphemes": [
+   "́"
+  ],
+  "width": 0,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ],
+   [
+    "́"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   },
+   {
+    "text": "́",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "tab\tand space",
+  "graphemes": [
+   "t",
+   "a",
+   "b",
+   "\t",
+   "a",
+   "n",
+   "d",
+   " ",
+   "s",
+   "p",
+   "a",
+   "c",
+   "e"
+  ],
+  "width": 93,
+  "unmeasured": [
+   "\t"
+  ],
+  "wraps": [
+   [
+    "t",
+    "a",
+    "b",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "s",
+    "p",
+    "a",
+    "c",
+    "e"
+   ],
+   [
+    "t",
+    "a",
+    "b",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "s",
+    "p",
+    "a",
+    "c",
+    "e"
+   ],
+   [
+    "t",
+    "a",
+    "b",
+    "a",
+    "n",
+    "d",
+    "s",
+    "p",
+    "a",
+    "c",
+    "e"
+   ],
+   [
+    "ta",
+    "b",
+    "an",
+    "d",
+    "sp",
+    "ac",
+    "e"
+   ],
+   [
+    "tab",
+    "and",
+    "spa",
+    "ce"
+   ],
+   [
+    "tab",
+    "and",
+    "spac",
+    "e"
+   ],
+   [
+    "tab\tan",
+    "d space"
+   ],
+   [
+    "tab\tand space"
+   ],
+   [
+    "tab\tand space"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "t…",
+    "clipped": true
+   },
+   {
+    "text": "ta…",
+    "clipped": true
+   },
+   {
+    "text": "tab…",
+    "clipped": true
+   },
+   {
+    "text": "tab\ta…",
+    "clipped": true
+   },
+   {
+    "text": "tab\tand space",
+    "clipped": false
+   },
+   {
+    "text": "tab\tand space",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "-a-b-",
+  "graphemes": [
+   "-",
+   "a",
+   "-",
+   "b",
+   "-"
+  ],
+  "width": 35,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "-",
+    "a",
+    "-",
+    "b",
+    "-"
+   ],
+   [
+    "-",
+    "a",
+    "-",
+    "b",
+    "-"
+   ],
+   [
+    "-",
+    "a",
+    "-",
+    "b",
+    "-"
+   ],
+   [
+    "-a",
+    "-",
+    "b-"
+   ],
+   [
+    "-a-",
+    "b-"
+   ],
+   [
+    "-a-",
+    "b-"
+   ],
+   [
+    "-a-b-"
+   ],
+   [
+    "-a-b-"
+   ],
+   [
+    "-a-b-"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "-…",
+    "clipped": true
+   },
+   {
+    "text": "-a…",
+    "clipped": true
+   },
+   {
+    "text": "-a-…",
+    "clipped": true
+   },
+   {
+    "text": "-a-b-",
+    "clipped": false
+   },
+   {
+    "text": "-a-b-",
+    "clipped": false
+   },
+   {
+    "text": "-a-b-",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "a- b -c",
+  "graphemes": [
+   "a",
+   "-",
+   " ",
+   "b",
+   " ",
+   "-",
+   "c"
+  ],
+  "width": 48,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "-",
+    "",
+    "b",
+    "",
+    "-",
+    "c"
+   ],
+   [
+    "a",
+    "-",
+    "",
+    "b",
+    "",
+    "-",
+    "c"
+   ],
+   [
+    "a",
+    "-",
+    "b",
+    "-",
+    "c"
+   ],
+   [
+    "a-",
+    "b",
+    "-c"
+   ],
+   [
+    "a-",
+    "b",
+    "-c"
+   ],
+   [
+    "a- b",
+    "-c"
+   ],
+   [
+    "a- b -c"
+   ],
+   [
+    "a- b -c"
+   ],
+   [
+    "a- b -c"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "a-…",
+    "clipped": true
+   },
+   {
+    "text": "a- …",
+    "clipped": true
+   },
+   {
+    "text": "a- b -c",
+    "clipped": false
+   },
+   {
+    "text": "a- b -c",
+    "clipped": false
+   },
+   {
+    "text": "a- b -c",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "word word",
+  "graphemes": [
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d"
+  ],
+  "width": 62,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d"
+   ],
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d"
+   ],
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d"
+   ],
+   [
+    "wo",
+    "rd",
+    "wo",
+    "rd"
+   ],
+   [
+    "wor",
+    "d w",
+    "ord"
+   ],
+   [
+    "word",
+    "word"
+   ],
+   [
+    "word wo",
+    "rd"
+   ],
+   [
+    "word word"
+   ],
+   [
+    "word word"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "w…",
+    "clipped": true
+   },
+   {
+    "text": "wo…",
+    "clipped": true
+   },
+   {
+    "text": "wor…",
+    "clipped": true
+   },
+   {
+    "text": "word w…",
+    "clipped": true
+   },
+   {
+    "text": "word word",
+    "clipped": false
+   },
+   {
+    "text": "word word",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "ok😀ok",
+  "graphemes": [
+   "o",
+   "k",
+   "😀",
+   "o",
+   "k"
+  ],
+  "width": 43,
+  "unmeasured": [
+   "😀"
+  ],
+  "wraps": [
+   [
+    "o",
+    "k",
+    "😀",
+    "o",
+    "k"
+   ],
+   [
+    "o",
+    "k",
+    "😀",
+    "o",
+    "k"
+   ],
+   [
+    "o",
+    "k",
+    "😀",
+    "o",
+    "k"
+   ],
+   [
+    "ok",
+    "😀",
+    "ok"
+   ],
+   [
+    "ok",
+    "😀o",
+    "k"
+   ],
+   [
+    "ok",
+    "😀o",
+    "k"
+   ],
+   [
+    "ok😀ok"
+   ],
+   [
+    "ok😀ok"
+   ],
+   [
+    "ok😀ok"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "o…",
+    "clipped": true
+   },
+   {
+    "text": "ok…",
+    "clipped": true
+   },
+   {
+    "text": "ok…",
+    "clipped": true
+   },
+   {
+    "text": "ok😀ok",
+    "clipped": false
+   },
+   {
+    "text": "ok😀ok",
+    "clipped": false
+   },
+   {
+    "text": "ok😀ok",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "𝐀𝐁",
+  "graphemes": [
+   "𝐀",
+   "𝐁"
+  ],
+  "width": 22,
+  "unmeasured": [
+   "𝐀",
+   "𝐁"
+  ],
+  "wraps": [
+   [
+    "𝐀",
+    "𝐁"
+   ],
+   [
+    "𝐀",
+    "𝐁"
+   ],
+   [
+    "𝐀",
+    "𝐁"
+   ],
+   [
+    "𝐀",
+    "𝐁"
+   ],
+   [
+    "𝐀𝐁"
+   ],
+   [
+    "𝐀𝐁"
+   ],
+   [
+    "𝐀𝐁"
+   ],
+   [
+    "𝐀𝐁"
+   ],
+   [
+    "𝐀𝐁"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "𝐀𝐁",
+    "clipped": false
+   },
+   {
+    "text": "𝐀𝐁",
+    "clipped": false
+   },
+   {
+    "text": "𝐀𝐁",
+    "clipped": false
+   },
+   {
+    "text": "𝐀𝐁",
+    "clipped": false
+   },
+   {
+    "text": "𝐀𝐁",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "😀😀😀😀😀😀",
+  "graphemes": [
+   "😀",
+   "😀",
+   "😀",
+   "😀",
+   "😀",
+   "😀"
+  ],
+  "width": 91,
+  "unmeasured": [
+   "😀"
+  ],
+  "wraps": [
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀",
+    "😀"
+   ],
+   [
+    "😀😀😀",
+    "😀😀😀"
+   ],
+   [
+    "😀😀😀😀😀😀"
+   ],
+   [
+    "😀😀😀😀😀😀"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "😀…",
+    "clipped": true
+   },
+   {
+    "text": "😀…",
+    "clipped": true
+   },
+   {
+    "text": "😀😀…",
+    "clipped": true
+   },
+   {
+    "text": "😀😀😀😀😀😀",
+    "clipped": false
+   },
+   {
+    "text": "😀😀😀😀😀😀",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "graphemes": [
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a",
+   "a"
+  ],
+  "width": 682,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a"
+   ],
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a"
+   ],
+   [
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a",
+    "a"
+   ],
+   [
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa",
+    "aa"
+   ],
+   [
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "aaa",
+    "a"
+   ],
+   [
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa",
+    "aaaa"
+   ],
+   [
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aaaaaaa",
+    "aa"
+   ],
+   [
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaa",
+    "aa"
+   ],
+   [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "aaaaaaaaaaaaa"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "a…",
+    "clipped": true
+   },
+   {
+    "text": "aa…",
+    "clipped": true
+   },
+   {
+    "text": "aaa…",
+    "clipped": true
+   },
+   {
+    "text": "aaaaaa…",
+    "clipped": true
+   },
+   {
+    "text": "aaaaaaaaaaaaa…",
+    "clipped": true
+   },
+   {
+    "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaa…",
+    "clipped": true
+   }
+  ]
+ },
+ {
+  "text": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+  "graphemes": [
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " ",
+   "w",
+   "o",
+   "r",
+   "d",
+   " "
+  ],
+  "width": 1023,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    ""
+   ],
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    "",
+    "w",
+    "o",
+    "r",
+    "d",
+    ""
+   ],
+   [
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d",
+    "w",
+    "o",
+    "r",
+    "d"
+   ],
+   [
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd",
+    "wo",
+    "rd"
+   ],
+   [
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d",
+    "wor",
+    "d"
+   ],
+   [
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word"
+   ],
+   [
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word",
+    "word"
+   ],
+   [
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word",
+    "word word word"
+   ],
+   [
+    "word word word word word word",
+    "word word word word word word",
+    "word word word word word word",
+    "word word word word word word",
+    "word word word word word word"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "w…",
+    "clipped": true
+   },
+   {
+    "text": "wo…",
+    "clipped": true
+   },
+   {
+    "text": "wor…",
+    "clipped": true
+   },
+   {
+    "text": "word w…",
+    "clipped": true
+   },
+   {
+    "text": "word word wor…",
+    "clipped": true
+   },
+   {
+    "text": "word word word word word wor…",
+    "clipped": true
+   }
+  ]
+ },
+ {
+  "text": "ünïcödé wörds hëre",
+  "graphemes": [
+   "ü",
+   "n",
+   "ï",
+   "c",
+   "ö",
+   "d",
+   "é",
+   " ",
+   "w",
+   "ö",
+   "r",
+   "d",
+   "s",
+   " ",
+   "h",
+   "ë",
+   "r",
+   "e"
+  ],
+  "width": 123,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "ü",
+    "n",
+    "ï",
+    "c",
+    "ö",
+    "d",
+    "é",
+    "",
+    "w",
+    "ö",
+    "r",
+    "d",
+    "s",
+    "",
+    "h",
+    "ë",
+    "r",
+    "e"
+   ],
+   [
+    "ü",
+    "n",
+    "ï",
+    "c",
+    "ö",
+    "d",
+    "é",
+    "",
+    "w",
+    "ö",
+    "r",
+    "d",
+    "s",
+    "",
+    "h",
+    "ë",
+    "r",
+    "e"
+   ],
+   [
+    "ü",
+    "n",
+    "ï",
+    "c",
+    "ö",
+    "d",
+    "é",
+    "w",
+    "ö",
+    "r",
+    "d",
+    "s",
+    "h",
+    "ë",
+    "r",
+    "e"
+   ],
+   [
+    "ün",
+    "ïc",
+    "öd",
+    "é",
+    "wö",
+    "rd",
+    "s",
+    "hë",
+    "re"
+   ],
+   [
+    "ünï",
+    "cöd",
+    "é",
+    "wör",
+    "ds",
+    "hër",
+    "e"
+   ],
+   [
+    "ünïc",
+    "ödé",
+    "wörd",
+    "s",
+    "hëre"
+   ],
+   [
+    "ünïcödé",
+    "wörds",
+    "hëre"
+   ],
+   [
+    "ünïcödé wörds",
+    "hëre"
+   ],
+   [
+    "ünïcödé wörds hëre"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "ü…",
+    "clipped": true
+   },
+   {
+    "text": "ün…",
+    "clipped": true
+   },
+   {
+    "text": "ünï…",
+    "clipped": true
+   },
+   {
+    "text": "ünïcöd…",
+    "clipped": true
+   },
+   {
+    "text": "ünïcödé wörds…",
+    "clipped": true
+   },
+   {
+    "text": "ünïcödé wörds hëre",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "—dash– and ‘quotes’",
+  "graphemes": [
+   "—",
+   "d",
+   "a",
+   "s",
+   "h",
+   "–",
+   " ",
+   "a",
+   "n",
+   "d",
+   " ",
+   "‘",
+   "q",
+   "u",
+   "o",
+   "t",
+   "e",
+   "s",
+   "’"
+  ],
+  "width": 130,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "—",
+    "d",
+    "a",
+    "s",
+    "h",
+    "–",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "‘",
+    "q",
+    "u",
+    "o",
+    "t",
+    "e",
+    "s",
+    "’"
+   ],
+   [
+    "—",
+    "d",
+    "a",
+    "s",
+    "h",
+    "–",
+    "",
+    "a",
+    "n",
+    "d",
+    "",
+    "‘",
+    "q",
+    "u",
+    "o",
+    "t",
+    "e",
+    "s",
+    "’"
+   ],
+   [
+    "—",
+    "d",
+    "a",
+    "s",
+    "h",
+    "–",
+    "a",
+    "n",
+    "d",
+    "‘",
+    "q",
+    "u",
+    "o",
+    "t",
+    "e",
+    "s",
+    "’"
+   ],
+   [
+    "—d",
+    "as",
+    "h–",
+    "an",
+    "d",
+    "‘q",
+    "uo",
+    "te",
+    "s’"
+   ],
+   [
+    "—da",
+    "sh–",
+    "and",
+    "‘qu",
+    "ote",
+    "s’"
+   ],
+   [
+    "—das",
+    "h–",
+    "and",
+    "‘quo",
+    "tes’"
+   ],
+   [
+    "—dash–",
+    "and",
+    "‘quotes",
+    "’"
+   ],
+   [
+    "—dash– and",
+    "‘quotes’"
+   ],
+   [
+    "—dash– and ‘quotes’"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "—…",
+    "clipped": true
+   },
+   {
+    "text": "—d…",
+    "clipped": true
+   },
+   {
+    "text": "—da…",
+    "clipped": true
+   },
+   {
+    "text": "—dash–…",
+    "clipped": true
+   },
+   {
+    "text": "—dash– and ‘q…",
+    "clipped": true
+   },
+   {
+    "text": "—dash– and ‘quotes’",
+    "clipped": false
+   }
+  ]
+ },
+ {
+  "text": "Ωmega Δelta",
+  "graphemes": [
+   "Ω",
+   "m",
+   "e",
+   "g",
+   "a",
+   " ",
+   "Δ",
+   "e",
+   "l",
+   "t",
+   "a"
+  ],
+  "width": 76,
+  "unmeasured": [],
+  "wraps": [
+   [
+    "Ω",
+    "m",
+    "e",
+    "g",
+    "a",
+    "",
+    "Δ",
+    "e",
+    "l",
+    "t",
+    "a"
+   ],
+   [
+    "Ω",
+    "m",
+    "e",
+    "g",
+    "a",
+    "",
+    "Δ",
+    "e",
+    "l",
+    "t",
+    "a"
+   ],
+   [
+    "Ω",
+    "m",
+    "e",
+    "g",
+    "a",
+    "Δ",
+    "e",
+    "l",
+    "t",
+    "a"
+   ],
+   [
+    "Ωm",
+    "eg",
+    "a",
+    "Δe",
+    "lt",
+    "a"
+   ],
+   [
+    "Ωme",
+    "ga",
+    "Δel",
+    "ta"
+   ],
+   [
+    "Ωmeg",
+    "a",
+    "Δelt",
+    "a"
+   ],
+   [
+    "Ωmega",
+    "Δelta"
+   ],
+   [
+    "Ωmega Δelta"
+   ],
+   [
+    "Ωmega Δelta"
+   ]
+  ],
+  "truncates": [
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "…",
+    "clipped": true
+   },
+   {
+    "text": "Ω…",
+    "clipped": true
+   },
+   {
+    "text": "Ωm…",
+    "clipped": true
+   },
+   {
+    "text": "Ωme…",
+    "clipped": true
+   },
+   {
+    "text": "Ωmega …",
+    "clipped": true
+   },
+   {
+    "text": "Ωmega Δelta",
+    "clipped": false
+   },
+   {
+    "text": "Ωmega Δelta",
+    "clipped": false
+   }
+  ]
+ }
+]

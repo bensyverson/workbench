@@ -8,7 +8,7 @@ import { coreImports } from "../../../web/compiled.js";
 
 export const root = fileURLToPath(new URL("../../../", import.meta.url));
 const WASM = `${root}target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm`;
-const BUILD = "cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev";
+const BUILD = "cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev && touch target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm";
 
 /**
  * The crates a crate is built from: itself and, transitively, every path dependency outside its

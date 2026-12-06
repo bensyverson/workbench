@@ -9,6 +9,7 @@ import { canonical, sha256 } from "../../kit/build/index.js";
 import { random } from "../bench-port/checker/random.js";
 import { benchPortsGoldens } from "./bench-ports.js";
 import { packageGoldens } from "./package.js";
+import { panelGoldens } from "./panel.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -54,6 +55,7 @@ const JOBS = {
   rng: { golden: "crates/wb-base/tests/golden/rng.json", make: rngGolden },
   "bench-ports": { files: benchPortsGoldens },
   package: { files: packageGoldens },
+  panel: { files: panelGoldens },
 };
 
 const args = process.argv.slice(2);

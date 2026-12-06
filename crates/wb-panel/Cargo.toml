@@ -1,0 +1,12 @@
+[package]
+name = "wb-panel"
+description = "The panel solver: nodes, layout, what does not fit and the fixes that work, as kit/panel does, with no Bench and no DOM."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

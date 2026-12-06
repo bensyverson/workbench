@@ -158,6 +158,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wb-panel"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
+]
+
+[[package]]
 name = "wb-run"
 version = "0.1.0"
 dependencies = [

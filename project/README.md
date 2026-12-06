@@ -12,7 +12,7 @@ Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktr
 
 ## Traps
 
-- **`npm test` fails `crates/bench-wasm-check` node tests with "older than the Rust sources" after any Rust edit** → build it first: `cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev` (the hook does; a subagent's own gate must too). (confirmed 2026-12-06)
+- **`npm test` fails `crates/bench-wasm-check` node tests with "older than the Rust sources" after any Rust edit** → build it first and touch it: `cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev && touch target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm` (a new workspace member edits the root manifests but relinks nothing; the hook does both; a subagent's own gate must too). (confirmed 2026-12-06)
 - **Job notes, claims and closes vanish after a `git reset --hard` or `git checkout .`** → `.jobs/log/*.jsonl` is the record and `.jobs.db` only a cache rebuilt from it: commit `.jobs` (a squash commit doesn't stage it) before any reset. (confirmed 2026-12-05)
 - **A worktree's `npm run typecheck` fails: no `node_modules`** → link it with `ln -sfn` (not `ln -s`: a second plain `ln -s` follows the first link and writes a self-link into the main checkout's real folder). (confirmed 2026-11-27)
 - **A `*.test.js` probe kept under `local/` fails `npm test` and the commit** → `local/` is gitignored but still globbed: name kept probes `*.probe.js`, and extract an old `kit/` for comparison under the job's scratch directory. (confirmed 2026-11-29)
