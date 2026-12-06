@@ -6,19 +6,30 @@ import { fileURLToPath } from "node:url";
 
 const target = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "crates", "wb-panel", "src", "tables.rs");
 
-/** The code points a property holds, as [lo, hi] ranges. @param {RegExp} re one code point at a time */
-function ranges(re) {
+/** The code points a property holds, as [lo, hi] ranges. @param {RegExp | ((cp: number) => boolean)} test a regexp, tried on one code point at a time, or a predicate */
+function ranges(test) {
   /** @type {[number, number][]} */
   const out = [];
   for (let cp = 0; cp <= 0x10ffff; cp++) {
     if (cp >= 0xd800 && cp <= 0xdfff) continue;
-    if (!re.test(String.fromCodePoint(cp))) continue;
+    if (!(typeof test === "function" ? test(cp) : test.test(String.fromCodePoint(cp)))) continue;
     const last = out.at(-1);
     if (last && last[1] === cp - 1) last[1] = cp;
     else out.push([cp, cp]);
   }
   return out;
 }
+
+/** The ranges the measuring calls covered, read from measure.js so the two cannot drift. @type {[number, number][]} */
+const covered = (() => {
+  const source = readFileSync(join(dirname(target), "..", "..", "..", "kit", "panel", "measure.js"), "utf8");
+  const found = /const COVERED = (\[\[.*?\]\]);/.exec(source);
+  if (!found) throw new Error("kit/panel/measure.js no longer says const COVERED = [[...]]");
+  return Function(`return ${found[1]}`)();
+})();
+const isCovered = (/** @type {number} */ cp) => covered.some(([lo, hi]) => cp >= lo && cp <= hi);
+/** The first code point of a character's canonical decomposition: what the measuring counts as its base. */
+const baseOf = (/** @type {number} */ cp) => /** @type {number} */ (String.fromCodePoint(cp).normalize("NFD").codePointAt(0));
 
 const scripts = ["Hebrew", "Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Tamil", "Telugu", "Kannada", "Malayalam", "Thai"];
 const TABLES = [
@@ -27,6 +38,8 @@ const TABLES = [
   ["EMOJI_PRESENTATION", "Emoji_Presentation", /^\p{Emoji_Presentation}$/u],
   ["PICTOGRAPHIC", "Extended_Pictographic: what a zero width joiner joins", /^\p{Extended_Pictographic}$/u],
   ["UNSUPPORTED", `scripts the solver cannot place: ${scripts.join(", ")}`, new RegExp(`^[${scripts.map((s) => `\\p{Script=${s}}`).join("")}]$`, "u")],
+  ["NFD_INTO_COVERED", "characters outside the covered ranges whose decomposition starts inside them (Greek Extended, the Ohm sign, the not-equal signs): narrow, as their base is", (/** @type {number} */ cp) => !isCovered(cp) && isCovered(baseOf(cp))],
+  ["NFD_OUT_OF_COVERED", "characters inside the covered ranges whose decomposition starts outside them: a guess, as their base is", (/** @type {number} */ cp) => isCovered(cp) && !isCovered(baseOf(cp))],
 ];
 
 const lines = [
@@ -34,8 +47,11 @@ const lines = [
   "// Sorted, inclusive ranges of code points.",
   "",
 ];
-for (const [name, about, re] of TABLES) {
-  const list = ranges(re);
+lines.push("/// The ranges the nominal advance stands for: Latin, Greek, Cyrillic and punctuation (kit/panel/measure.js).", "#[rustfmt::skip]", "pub const COVERED: &[(u32, u32)] = &[");
+for (let i = 0; i < covered.length; i += 6) lines.push(`    ${covered.slice(i, i + 6).map(([lo, hi]) => `(0x${lo.toString(16)}, 0x${hi.toString(16)})`).join(", ")},`);
+lines.push("];", "");
+for (const [name, about, test] of TABLES) {
+  const list = ranges(test);
   lines.push(`/// ${about}.`, "#[rustfmt::skip]", `pub const ${name}: &[(u32, u32)] = &[`);
   for (let i = 0; i < list.length; i += 6) lines.push(`    ${list.slice(i, i + 6).map(([lo, hi]) => `(0x${lo.toString(16)}, 0x${hi.toString(16)})`).join(", ")},`);
   lines.push("];", "");

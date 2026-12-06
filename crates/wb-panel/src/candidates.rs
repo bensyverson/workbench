@@ -29,6 +29,12 @@ pub struct Candidate {
     pub keep: Option<(String, f64)>,
 }
 
+/// What of `path` is past `from`, as `path.slice(from.length)` is: empty when `from` is the longer, as it is when the
+/// column around a grid that is too tall is the box to scroll.
+fn below<'a>(path: &'a str, from: &str) -> &'a str {
+    path.get(from.len()..).unwrap_or("")
+}
+
 fn up(n: f64) -> f64 {
     (n - 1e-6).ceil()
 }
@@ -509,7 +515,7 @@ impl Layout<'_> {
         if steps.is_empty() {
             return None;
         }
-        let rel = &t.path[self.items[from].path.len()..];
+        let rel = below(&t.path, &self.items[from].path);
         Some(Candidate {
             id: format!("scroll{rel}"),
             text: steps.join("; "),
@@ -537,7 +543,7 @@ impl Layout<'_> {
             ..Edit::default()
         });
         cand(
-            format!("wrap-grid{}", &gp[self.items[from].path.len()..]),
+            format!("wrap-grid{}", below(gp, &self.items[from].path)),
             format!("put {gp} inside ui.col({{ height: \"fill\", scroll: true }}, <that grid>){also}"),
             edits,
         )

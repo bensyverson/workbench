@@ -20,23 +20,56 @@ pub fn round(x: f64) -> f64 {
     if x - f >= 0.5 { f + 1.0 } else { f }
 }
 
+/// How deep a value may be and still be written: past it the recursion would run out of stack, which no one catches.
+/// JavaScript's own limit is not a depth anyone can match, so it is in the same words past this one.
+const WRITE_DEPTH: usize = 1000;
+
+/// What a message says for a value too deep to write.
+const UNWRITABLE: &str = "a value that cannot be written as JSON";
+
 /// A value as `JSON.stringify` writes it: keys in insertion order, a number that is not finite as `null`.
 pub fn stringify(v: &Value) -> String {
+    let mut out = String::new();
+    if write(v, 0, &mut out) { out } else { UNWRITABLE.into() }
+}
+
+/// Appends `v` to `out`; false if it is nested too deep to write.
+fn write(v: &Value, depth: usize, out: &mut String) -> bool {
     match v {
-        Value::Null => "null".into(),
-        Value::Bool(b) => b.to_string(),
-        Value::Number(n) if n.is_finite() => num(*n),
-        Value::Number(_) => "null".into(),
-        Value::String(_) => canonical(v),
-        Value::Array(items) => format!("[{}]", items.iter().map(stringify).collect::<Vec<_>>().join(",")),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!("{}:{}", canonical(&Value::String(k.clone())), stringify(v)))
-                .collect::<Vec<_>>()
-                .join(",")
-        ),
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) if n.is_finite() => out.push_str(&num(*n)),
+        Value::Number(_) => out.push_str("null"),
+        Value::String(_) => out.push_str(&canonical(v)),
+        _ if depth >= WRITE_DEPTH => return false,
+        Value::Array(items) => {
+            out.push('[');
+            for (i, item) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                if !write(item, depth + 1, out) {
+                    return false;
+                }
+            }
+            out.push(']');
+        }
+        Value::Object(m) => {
+            out.push('{');
+            for (i, (k, item)) in m.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                out.push_str(&canonical(&Value::String(k.clone())));
+                out.push(':');
+                if !write(item, depth + 1, out) {
+                    return false;
+                }
+            }
+            out.push('}');
+        }
     }
+    true
 }
 
 /// A value as a message quotes it; `None` is JavaScript's `undefined`.

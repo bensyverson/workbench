@@ -146,6 +146,9 @@ const CASES = [
   ["too tall with its scrolling box", c.col({ height: "fill" }, c.text("head"), c.col({ scroll: true, height: "fill" }, ...items(20)))],
   ["height fill is not repeated", c.col({}, c.col({ height: "fill" }, c.col({ height: "fill", scroll: true }, ...items(20))))],
   ["a grid too tall", c.col({ height: "fill" }, c.text("head"), c.grid({ columns: ["fill"] }, ...items(20).map((t) => c.gridRow({}, t))))],
+  // the scroll fix for a column around a grid names a box above the grid's own
+  ["a grid alone in a column, too tall for its height", c.col({}, c.grid({ columns: ["fill"], height: 200 }, ...rows(8, () => c.gridRow({}, c.space({ width: 10, height: 40 }))))), { width: 200, height: 300 }],
+  ["a grid alone in a fit column, in a small cell", c.col({}, c.grid({ columns: ["fill"], height: 200 }, ...rows(8, () => c.gridRow({}, c.space({ width: 10, height: 40 }))))), { width: 1, height: 1 }],
   ["a row too wide", c.row({}, c.text("x".repeat(10)), c.text("y".repeat(25)))],
   ["a row with a cut meant", c.row({}, c.text("x".repeat(10)), c.text("y".repeat(25), { width: "fill", maxLines: 1 }))],
   ["grid columns too wide", c.grid({ columns: [150, 100] }, c.gridRow({}, c.text("a"), c.text("b")))],
@@ -308,11 +311,59 @@ function wildCases() {
   });
 }
 
+const TEXTS = [...WORDS, "", "  ", "a  b", "tab\tx", "é", "👨‍👩‍👧", "שלום", "ไทย", "-a-b-", "aaaa bbbb cccc dddd eeee ffff", "x".repeat(80), "10 kΩ"];
+
+/** Trees with every prop in play, mistakes among them: odd sizes, lines, backgrounds, sends, keys, bars out of range, grids with rows of the wrong length. A tree is still mostly sound, so the problems and fixes are what differ. @param {ReturnType<typeof random>} r @param {number} depth @returns {any} */
+function rich(r, depth) {
+  const size = () => r.pick([undefined, undefined, 0, 1, 0.5, 7.3, 8, 20, 33.3, 40, 70, 120, 200, "fill", "fit", { fill: 2 }, { fill: 0.5 }, { fill: 1 }, -3, "wide", NaN]);
+  /** @param {Record<string, any>} p */
+  const only = (p) => Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
+  const word = () => Array.from({ length: r.int(1, 4) }, () => r.pick(TEXTS)).join(r.pick([" ", "", "-"]));
+  const kind = depth <= 0 ? r.pick(["text", "text", "button", "space", "meter", "slider"]) : r.pick(["row", "row", "col", "col", "col", "grid", "tabs", "text", "button", "space", "meter", "slider"]);
+  const sized = () => only({ width: size(), height: size() });
+  const extra = () => only({
+    background: r.chance(0.15) ? r.pick(["shade", "paper", "red"]) : undefined,
+    line: r.chance(0.15) ? r.pick([true, "top", ["top", "left"], "x", false]) : undefined,
+    key: r.chance(0.15) ? r.int(1, 3) : undefined,
+    send: r.chance(0.1) ? r.pick([send, { param: "p" }, 5]) : undefined,
+    bogus: r.chance(0.03) ? 1 : undefined,
+  });
+  switch (kind) {
+    case "text": return c.text(word(), only({ ...sized(), ...extra(), wrap: r.chance(0.4) ? true : undefined, maxLines: r.chance(0.25) ? r.pick([1, 2, 3, 0, 1.5]) : undefined, align: r.pick([undefined, "end", "center", "start", "x"]), bold: r.chance(0.2) ? true : undefined, color: r.chance(0.2) ? r.pick(["ink", "dim", "red"]) : undefined }));
+    case "button": return c.button(word(), only({ ...sized(), ...extra(), disabled: r.chance(0.7) ? true : undefined, tone: r.chance(0.3) ? r.pick(["warn", "bad", "x"]) : undefined, send: r.chance(0.5) ? send : undefined }));
+    case "space": return c.space(only({ ...sized(), ...extra() }));
+    case "meter": return c.meter(only({ min: 0, max: r.pick([10, 0, -1]), value: r.pick([4, 0, 10, 11, -1]), ...sized(), ...extra(), tone: r.chance(0.2) ? "good" : undefined }));
+    case "slider": return c.slider(only({ min: 0, max: 10, value: r.pick([4, 0, 10, 12]), step: r.chance(0.3) ? r.pick([1, 0, 0.5]) : undefined, disabled: r.chance(0.6) ? true : undefined, send: r.chance(0.5) ? { param: "p" } : undefined, ...sized(), ...extra() }));
+    case "tabs": return c.tabs(only({ labels: Array.from({ length: r.int(0, 3) }, () => r.pick(["one", "a long tab label", "x".repeat(12), "漢"])), ...sized(), ...extra() }), ...Array.from({ length: r.int(0, 3) }, () => rich(r, depth - 1)));
+    case "grid": {
+      const cols = Array.from({ length: r.int(1, 4) }, () => r.pick([0, 5, 20, 40, 70.5, "fill", "fit", { fill: 2 }, { fill: 0.3 }]));
+      const row = (/** @type {boolean} */ header) => c.gridRow(only({ header: header || undefined, ...(r.chance(0.2) ? { background: "shade" } : {}), ...(r.chance(0.1) ? { key: 1 } : {}) }), ...Array.from({ length: r.chance(0.1) ? r.int(0, 5) : cols.length }, () => (r.chance(0.15) ? null : rich(r, depth - 2))));
+      return c.grid({ columns: cols, ...only({ gap: r.pick([undefined, 0, 4, 10, -1]), pad: r.pick([undefined, 6, [2, 8], [1, 2, 3], -2]), ...sized(), ...extra() }) }, ...(r.chance(0.5) ? [row(true)] : []), ...Array.from({ length: r.int(0, 6) }, () => row(false)), ...(r.chance(0.1) ? [row(true)] : []));
+    }
+    default: {
+      const props = only({ ...sized(), ...extra(), gap: r.pick([undefined, 0, 2, 6, 14, 30, -1, 0.5]), pad: r.pick([undefined, 0, 4, [2, 10], 12, [0, 0], -5]), scroll: r.chance(0.3) ? true : undefined, justifyContent: r.pick([undefined, undefined, "end", "space_between", "center", "start", "bad"]), alignItems: r.pick([undefined, undefined, "center", "end", "start"]) });
+      return c[/** @type {"row" | "col"} */ (kind)](props, ...Array.from({ length: r.int(0, 7) }, () => rich(r, depth - 1)));
+    }
+  }
+}
+
+/** @returns {[string, any, { width: number, height: number }][]} */
+function richCases() {
+  const cells = [{ width: 120, height: 80 }, { width: 200, height: 100 }, { width: 320, height: 200 }, { width: 60, height: 40 }, { width: 260, height: 60 }, { width: 0, height: 0 }, { width: 1, height: 1 }, { width: 7.5, height: 300 }, { width: 1000, height: 20 }];
+  return Array.from({ length: 150 }, (_, i) => {
+    const r = random(5000 + i);
+    return /** @type {[string, any, any]} */ ([`rich tree ${i}`, rich(r, r.int(1, 4)), cells[i % cells.length]]);
+  });
+}
+
 /** Strings the measuring is held to: Latin, accents, Greek, Cyrillic, CJK, emoji, right to left, Thai, marks, joiners. */
 const SAMPLES = [
   "", "a", "abc ñ 30° … “q” €", "aaaa bbbb cccc dddd eeee", "north-glass-house", "abcdefghij", "αβ", "Жж", "é", "é", "漢", "漢字漢字", "→", "😀", "a漢漢😀",
   "ת", "שלום", "ไทย", "a​b", "a­b", "👍🏽", "👨‍👩‍👧", "🇨🇦", "🇨🇦🇺🇸", "x️", "٣", "हिंदी", "ａｂｃ", "한글", "日本語 text and more text to wrap at some width", "à́b", "́", "tab\tand space", "-a-b-", "a- b -c", "word word", "ok😀ok", "𝐀𝐁", "😀😀😀😀😀😀",
   "a".repeat(100), "word ".repeat(30), "ünïcödé wörds hëre", "—dash– and ‘quotes’", "Ωmega Δelta",
+  // characters whose decomposition starts in or out of the covered ranges, and the controls and joiners a mark may follow
+  "10 kΩ", "K", "Å", "≠ ≮ ≯", "ǯ", "ʹ", "` ´", "ἀἈ", "a\u0085", "\u0085", "a\u0085 b",
+  "\ẗ", "​‌", "⁠̈", "﻿́a", "a­́", "\u{1f1e6}‍\u{1f1e8}", "\u{1f1e8}⃣\u{1f1fa}\u{1f1e6}", "\u{1f1f8}️\u{1f3fd}\u{1f1fa}", "👨‍👩‍👧‍👦 ok",
 ];
 const ROOMS = [0, 5, 7, 14, 22, 28, 50, 100, 200];
 
@@ -330,7 +381,7 @@ function measureGolden() {
 /** Everything the panel job writes, by path under the repo root. */
 export function panelGoldens() {
   return {
-    "crates/wb-panel/tests/golden/panel.json": [...CASES.map(([name, tree, cell]) => caseOf(name, tree, cell ?? CELL)), ...wildCases().map(([name, tree, cell]) => caseOf(name, tree, cell, true))],
+    "crates/wb-panel/tests/golden/panel.json": [...CASES.map(([name, tree, cell]) => caseOf(name, tree, cell ?? CELL)), ...wildCases().map(([name, tree, cell]) => caseOf(name, tree, cell, true)), ...richCases().map(([name, tree, cell]) => caseOf(name, tree, cell, true))],
     "crates/wb-panel/tests/golden/measure.json": measureGolden(),
   };
 }

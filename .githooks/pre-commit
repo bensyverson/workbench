@@ -12,12 +12,14 @@ npm run --silent typecheck
 if command -v cargo >/dev/null 2>&1; then
   # A build cargo finds current relinks nothing, so a root manifest edit (a new member) would leave
   # the artifact older than its sources for good: touch it once cargo has said it is current.
-  cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev --quiet \
-    && touch target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm
+  # Two lines each, not `build && touch`: set -e ignores the first command of an && list, so a
+  # failed build would not stop the hook.
+  cargo build -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev --quiet
+  touch target/wasm32-unknown-unknown/wasm-dev/bench_wasm_check.wasm
   # The web tests (web/test/wasm.mjs) run the page's core from this build and fail, not skip,
   # when it is missing or older than the Rust sources.
-  cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev --quiet \
-    && touch target/wasm32-unknown-unknown/wasm-dev/wb_wasm.wasm
+  cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev --quiet
+  touch target/wasm32-unknown-unknown/wasm-dev/wb_wasm.wasm
 fi
 start=$(date +%s)
 npm test --silent

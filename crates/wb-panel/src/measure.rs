@@ -2,7 +2,9 @@
 //! monospace size, 11 px with 15 px lines, an advance of 0.62 em for Latin, Greek, Cyrillic and common punctuation,
 //! 1 em for wide and unknown characters and 1.37 em for emoji, so a measured face is never wider than the solver says.
 
-use crate::tables::{EMOJI_PRESENTATION, PICTOGRAPHIC, SPACING_MARK, UNSUPPORTED, ZERO};
+use crate::tables::{
+    COVERED, EMOJI_PRESENTATION, NFD_INTO_COVERED, NFD_OUT_OF_COVERED, PICTOGRAPHIC, SPACING_MARK, UNSUPPORTED, ZERO,
+};
 
 pub const SIZE: f64 = 11.0;
 pub const LINE: f64 = 15.0;
@@ -10,16 +12,6 @@ const NARROW: f64 = 0.62;
 const UNKNOWN: f64 = 1.0;
 const EMOJI: f64 = 1.37;
 
-/// The ranges the nominal advance stands for: Latin, Greek, Cyrillic and punctuation.
-const COVERED: &[(u32, u32)] = &[
-    (0x20, 0x7e),
-    (0xa0, 0x24f),
-    (0x370, 0x3ff),
-    (0x400, 0x52f),
-    (0x1e00, 0x1eff),
-    (0x2010, 0x205e),
-    (0x20a0, 0x20c0),
-];
 /// East Asian Wide and Fullwidth blocks, coarsely.
 const WIDE: &[(u32, u32)] = &[
     (0x1100, 0x115f),
@@ -85,29 +77,51 @@ fn is_format_only(n: u32) -> bool {
     matches!(n, 0xad | 0x600..=0x605 | 0x61c | 0x6dd | 0x70f | 0x890 | 0x891 | 0x8e2 | 0x180e | 0x200b | 0x200e | 0x200f | 0x202a..=0x202e | 0x2060..=0x206f | 0xfeff | 0xfff9..=0xfffb)
 }
 
+/// Whether nothing may follow `c` in its cluster: a control, a line or paragraph separator, or a format character that
+/// is neither a joiner nor one that takes what follows (GB4).
+fn ends_cluster(c: char) -> bool {
+    let n = cp(c);
+    n < 0x20 || (0x7f..=0x9f).contains(&n) || n == 0x2028 || n == 0x2029 || is_format_only(n) && !is_prepend(n)
+}
+
+/// The format characters that join to the character after them (GB9b).
+fn is_prepend(n: u32) -> bool {
+    matches!(n, 0x600..=0x605 | 0x6dd | 0x70f | 0x890 | 0x891 | 0x8e2)
+}
+
 /// A string's grapheme clusters, by the rules that matter here: marks, joiners and modifiers stay with their base,
 /// a joiner joins a pictograph to the one before it, flags pair, and CR LF is one.
 pub fn graphemes(text: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
-    let mut joined = false; // the cluster so far holds a pictograph
+    let mut open = false; // the cluster so far is a pictograph and marks (GB11's ExtPict Extend*)
+    let mut joinable = false; // the last character is a joiner that followed one
     let mut flags = 0; // regional indicators in the cluster
     let mut last = None::<char>;
     for (i, c) in text.char_indices() {
         if let Some(prev) = last {
             let n = cp(c);
             let keeps = (prev == '\r' && c == '\n')
-                || (extends(c) && prev != '\r' && prev != '\n')
-                || (prev == '\u{200d}' && joined && within(PICTOGRAPHIC, n))
-                || ((0x1f1e6..=0x1f1ff).contains(&n) && flags == 1);
+                || (extends(c) && !ends_cluster(prev))
+                || (joinable && within(PICTOGRAPHIC, n))
+                || ((0x1f1e6..=0x1f1ff).contains(&n) && flags == 1 && (0x1f1e6..=0x1f1ff).contains(&cp(prev)));
             if !keeps {
                 out.push(&text[start..i]);
                 start = i;
-                joined = false;
+                open = false;
                 flags = 0;
             }
         }
-        joined |= within(PICTOGRAPHIC, cp(c));
+        if within(PICTOGRAPHIC, cp(c)) {
+            open = true;
+            joinable = false;
+        } else if c == '\u{200d}' {
+            joinable = open;
+            open = false;
+        } else {
+            joinable = false;
+            open = open && extends(c);
+        }
         if (0x1f1e6..=0x1f1ff).contains(&cp(c)) {
             flags += 1;
         }
@@ -141,6 +155,18 @@ pub fn class_of(g: &str) -> Class {
     Class::Narrow
 }
 
+/// Whether the base of a grapheme is in the covered ranges, the base being the first code point of its decomposition:
+/// there is no NFD table here, so the few characters whose decomposition starts on the other side are listed.
+fn covered(base: u32) -> bool {
+    if within(NFD_INTO_COVERED, base) {
+        true
+    } else if within(NFD_OUT_OF_COVERED, base) {
+        false
+    } else {
+        within(COVERED, base)
+    }
+}
+
 /// One grapheme's advance in em, and whether it is a guess.
 fn advance(g: &str) -> (f64, bool) {
     match class_of(g) {
@@ -149,7 +175,7 @@ fn advance(g: &str) -> (f64, bool) {
         // A grapheme of several code points counts its base.
         kind => {
             let base = g.chars().next().map_or(0, cp);
-            if kind == Class::Narrow && within(COVERED, base) {
+            if kind == Class::Narrow && covered(base) {
                 (NARROW, false)
             } else {
                 (UNKNOWN, true)
@@ -192,9 +218,9 @@ fn fits(m: &dyn Measure, text: &str, room: f64) -> bool {
     m.width(text) <= room + 1e-6
 }
 
-/// JavaScript's `trimEnd`.
+/// JavaScript's `trimEnd`: White_Space less U+0085, which ECMAScript does not count, and U+FEFF, which it does.
 fn trim_end(s: &str) -> &str {
-    s.trim_end_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+    s.trim_end_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 
 /// Greedy wrap: break after a space, after a hyphen that follows a letter or digit, and around a wide character; a
