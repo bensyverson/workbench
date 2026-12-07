@@ -6,7 +6,8 @@ bench 1
 //
 // Not a founding example: it shows the kit serving a design tool with no clock and no game state. Its views are the
 // best leg of the stage 3 dogfood (scripts/bench-view-dogfood/kept/lens.bench), changed to draw rays and spots.
-use "view" { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow }
+use "view" { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow, surface, bind }
+use "shade" { clamp, smoothstep, pmod }
 
 // ---- optics: the port's geometry, paraxial and trace ---------------------------------------------------
 
@@ -185,6 +186,10 @@ frame section: 2
 /// Micrometers on the image plane around each field point's centroid; field f's spots center at x = f * spotPitch.
 frame spot: 2
 
+/// The chart image: the sensor's picture (a square) on the right half of the page's 2 : 1 box, a slider and one handle
+/// per radius on the left half (a drawn canvas stays above whatever shares its pixels, so they do not overlap).
+frame imaging: 2
+
 /// One surface, front to back: its radius (0 is flat), the thickness of the gap behind it, its semi-diameter (clear
 /// aperture) and the glass behind it (`air` is none), all in mm.
 record Surface {
@@ -205,6 +210,8 @@ record Path { field: int, pts: [vec2 max 24] }
 
 pub builder Lens {
   fnumber: Param<f64>,
+  /// How far in front of the first vertex the test chart stands, mm.
+  object: Param<f64>,
   surface: [Surface min 1 max 16],
 }
 
@@ -298,11 +305,149 @@ pub language Lens {
 /// A doublet: a crown and a flint cemented, an achromat of about 100 mm. The first surface is the stop.
 pub let lens = Lens()
   .fnumber(param(4.0, in: 1.0...16.0))
+  .object(param(500.0, in: 150.0...2000.0))
   .surface(radius: 61.5, t: 6.0, semi: 12.5, glass: "bk7")
   .surface(radius: -44.0, t: 2.5, semi: 12.0, glass: "f2")
   .surface(radius: -128.0, t: 90.0, semi: 12.0)
 
+// ---- the chart as the lens images it: per pixel, on the GPU, in f32 -----------------------------------
+//
+// Each pixel of the sensor traces a bundle of rays backward through the surfaces (the image side first) to a test
+// chart that stands `object` mm in front of the first vertex, and shows what they meet there. A ray the lens or a
+// clear aperture stops weighs less, so the corners darken as a real lens's do. Only f32 numbers, records and lists
+// of them are captured, so the picture is one shader and a Grip or the slider only changes its uniforms.
+
+/// One surface as a ray coming back from the image meets it: the vertex (mm), the radius (0 is flat), the clear
+/// semi-diameter, and the glass index on the image side (the ray's medium before) and the object side (after).
+record Optic { z: f32, r: f32, semi: f32, nImg: f32, nObj: f32 }
+
+/// The surfaces last to first, in the shader's units.
+fn opticsBack(p: Lens) -> [Optic max 16] {
+  let sys = buildSystem(p)
+  let n = sys.surf.count
+  var out: [Optic max 16] = []
+  for k in 0 ..< n {
+    let i = n - 1 - k
+    let s = sys.surf[i]
+    let before: f64 = if i == 0 { 1.0 } else { sys.surf[i - 1].n[1] }
+    out.push(Optic(z: f32(s.z), r: f32(s.r), semi: f32(s.semi), nImg: f32(s.n[1]), nObj: f32(before)))
+  }
+  return out
+}
+
+/// Where the image of an object `dist` mm in front of the first vertex forms (paraxially), mm from the first vertex.
+fn sensorZ(p: Lens, dist: f64) -> f64 {
+  let surf = buildSystem(p).surf
+  let lastZ = surf[surf.count - 1].z
+  let r = paraxial(surf, 1, 1, 1 / dist)
+  if abs(r.u) < 1e-9 {
+    return lastZ + 20.0
+  }
+  return lastZ - r.yLast / r.u
+}
+
+/// What a ray from the sensor brings from the chart: the point of the chart plane it meets, and how much of it the
+/// lens lets through (1 whole, 0 stopped).
+record Seen { at: vec2f, w: f32 }
+
+/// Traces `o` heading `d` (toward the object, so `d.z` is negative) through `optics` (last surface first) and on to
+/// the plane `z = zChart`. A surface the ray misses, or a refraction with no exit, stops it (`w` 0); an aperture
+/// stops it over the last percent of its radius, so the weight is continuous.
+fn throughLens(optics: [Optic max 16], o: vec3f, d: vec3f, zChart: f32) -> Seen {
+  var p = o
+  var dir = d
+  var w: f32 = 1.0
+  for s in optics {
+    let lz = p.z - s.z
+    var t: f32 = 0.0
+    if s.r == 0.0 {
+      t = -lz / dir.z
+    } else {
+      let q = vec3f(p.x, p.y, lz)
+      let b = dot(q, dir) - s.r * dir.z
+      let c = dot(q, q) - 2.0 * s.r * lz
+      let disc = b * b - c
+      if disc < 0.0 {
+        w = 0.0
+      }
+      t = -b - sign(s.r) * sign(dir.z) * sqrt(max(disc, 0.0))
+    }
+    if t < 0.0 {
+      w = 0.0
+    }
+    p = p + dir * t
+    let lim = s.semi * s.semi
+    w = min(w, clamp((lim - (p.x * p.x + p.y * p.y)) / (0.02 * lim), 0.0, 1.0))
+    if s.nImg != s.nObj {
+      var normal = vec3f(0.0, 0.0, -1.0)
+      if s.r != 0.0 {
+        normal = vec3f(p.x / s.r, p.y / s.r, (p.z - s.z - s.r) / s.r)
+      }
+      if dot(dir, normal) > 0.0 {
+        normal = normal * -1.0
+      }
+      let cosi = -dot(dir, normal)
+      let eta = s.nImg / s.nObj
+      let k = 1.0 - eta * eta * (1.0 - cosi * cosi)
+      if k < 0.0 {
+        w = 0.0
+      }
+      dir = dir * eta + normal * (eta * cosi - sqrt(max(k, 0.0)))
+    }
+  }
+  let t = (zChart - p.z) / dir.z
+  return Seen(at: vec2f(p.x + t * dir.x, p.y + t * dir.y), w: w)
+}
+
+/// One grid line's weight at `x` mm: 1 on a multiple of `pitch` (a line `halfWidth` either side), 0 well off it.
+fn gridLine(x: f32, pitch: f32, halfWidth: f32) -> f32 {
+  let off = abs(pmod(x + pitch * 0.5, pitch) - pitch * 0.5)
+  return 1.0 - smoothstep(halfWidth, halfWidth + 0.35, off)
+}
+
+/// The test chart at `q` mm from its center: a 10 mm grid in blue, the axes and a ring in red, on paper.
+fn chart(q: vec2f) -> vec3f {
+  let minor = max(gridLine(q.x, 10.0, 0.3), gridLine(q.y, 10.0, 0.3))
+  let axes = max(1.0 - smoothstep(0.5, 1.0, abs(q.x)), 1.0 - smoothstep(0.5, 1.0, abs(q.y)))
+  let ring = 1.0 - smoothstep(0.5, 1.0, abs(length(q) - 30.0))
+  let bold = max(axes, ring)
+  let paper = vec3f(0.98, 0.97, 0.93)
+  let ink = mix(paper, vec3f(0.18, 0.28, 0.55), minor)
+  return mix(ink, vec3f(0.89, 0.0, 0.1), bold)
+}
+
+/// Rays per pixel, spread over the last surface's aperture.
+let RAYS: int = 12
+
+/// The chart the lens images at sensor point `uv` (the unit square, the sensor `half` mm either way from the axis in
+/// x and y), the sensor at `zs`, the chart at `-dist`, the last surface's vertex `zl` and clear radius `ra`.
+fn imaged(optics: [Optic max 16], zs: f32, dist: f32, half: f32, zl: f32, ra: f32, uv: vec2f) -> vec4f {
+  let sx = (uv.x - 0.5) * 2.0 * half
+  let sy = (uv.y - 0.5) * 2.0 * half
+  var acc = vec3f(0.0, 0.0, 0.0)
+  for k in 0 ..< RAYS {
+    let rho = ra * sqrt((f32(k) + 0.5) / f32(RAYS))
+    let th = f32(k) * 2.3999632
+    let a = vec3f(rho * cos(th), rho * sin(th), zl)
+    let o = vec3f(sx, sy, zs)
+    let seen = throughLens(optics, o, normalize(a - o), -dist)
+    acc = acc + chart(seen.at) * seen.w
+  }
+  let c = acc / f32(RAYS)
+  return vec4f(c.x, c.y, c.z, 1.0)
+}
+
 // ---- the views ----------------------------------------------------------------------------------------
+
+/// One slider row: a label and the range input a view binds to a param, in a box of pixels lifted to a point of the frame.
+fn sliderRow(label: String, input: Node, at: vec2) -> Node {
+  return el(.foreignObject, .(at: at, width: 240.0, height: 26.0), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;font:12px system-ui"), [
+      el(.span, .(style: "width:70px"), [text(label)]),
+      input,
+    ]),
+  ])
+}
 
 fn profile(x0: f64, r: f64, semi: f64) -> [vec2] {
   return List(17, (k) => {
@@ -391,17 +536,22 @@ fn spotExtent(st: State, p: Lens) -> Extent {
   return fitted(vec2(-1.4 * r, -1.6 * r), vec2(2.0 * spotPitch(st) + 1.4 * r, 1.6 * r), .up)
 }
 
+/// `x` to two decimals with no trailing zeros: -35.55, 61.5, -128.
+fn short(x: f64) -> String {
+  return "{roundHalfAway(x * 100.0) / 100.0}"
+}
+
 fn cell(st: State, i: int, word: String) -> Box {
   return label(word, .())
 }
 
 fn tableRow(st: State, i: int, s: Surface) -> GridRow {
-  let radius = if s.radius == 0 { "flat" } else { "{s.radius:.2}" }
+  let radius = if s.radius == 0 { "flat" } else { "{short(s.radius)}" }
   return gridRow(.(on: send(choose, Choose(row: i.clamped())), background: if st.chosen == i { .shade } else { .paper }), [
     cell(st, i, "{i + 1}"),
     cell(st, i, radius),
-    cell(st, i, "{s.t:.2}"),
-    cell(st, i, "{s.semi:.2}"),
+    cell(st, i, "{short(s.t)}"),
+    cell(st, i, "{short(s.semi)}"),
     cell(st, i, s.glass),
   ])
 }
@@ -455,7 +605,7 @@ pub ui Lens {
   fn prescription(st: State, p: Lens, v: View) -> Box {
     let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
     let columns: [(String, Size)] = [
-      ("#", .px(n: 32.0)),
+      ("#", .px(n: 24.0)),
       ("radius", .fill(weight: 1.0)),
       ("gap", .fill(weight: 1.0)),
       ("semi", .fill(weight: 1.0)),
@@ -469,5 +619,29 @@ pub ui Lens {
       ]),
       table(columns, rows, "no surfaces"),
     ])
+  }
+  frame imaging(st: State, p: Lens) -> Extent { return Extent(min: vec2(-200.0, -100.0), max: vec2(200.0, 100.0), y: .up) }
+  /// Chart image
+  /// A test chart (a 10 mm grid, its axes and a 30 mm ring) as the lens images it, traced per pixel on the GPU: drag a
+  /// radius handle (x is the radius, mm, 1 : 1) or the slider, which moves the chart.
+  fn chartImage(st: State, p: Lens, v: View) -> Node @ imaging {
+    let dist = p.object.value
+    let optics = opticsBack(p)
+    let zs = f32(sensorZ(p, dist))
+    let d = f32(dist)
+    let zl = f32(st.vertex.get(p.surface.count - 1) ?? 0.0)
+    let last = p.surface.get(p.surface.count - 1)
+    let ra = f32(if last == none { 1.0 } else { last.semi })
+    var kids: [Node] = [
+      // the shader's input is the frame's point, so the rect's corner and side bring it to the unit square
+      surface((uv) => imaged(optics, zs, d, 12.0, zl, ra, (uv - vec2f(0.0, -100.0)) / 200.0), .(x: 0.0, y: -100.0, width: 200.0, height: 200.0)),
+      sliderRow("chart mm", el(.input, .(kind: .range, on: bind(p.object.value), min: 150.0, max: 2000.0, step: 10.0, style: "flex:1"), []), vec2(-195.0, 92.0)),
+    ]
+    for (i, s) in p.surface.indexed() {
+      let y = 40.0 - 25.0 * f64(i)
+      kids.push(el(.text, .(at: vec2(-195.0, y), dy: 4.0, fontSize: 11.0), [text("R{i + 1} {short(s.radius)}")]))
+      kids.push(el(.circle, .(at: vec2(s.radius - 70.0, y - 12.0), r: 5.0, fill: .ink(of: .good), on: grip(.length(to: p.surface[i].radius, axis: vec2(1.0, 0.0), step: 0.5))), []))
+    }
+    return el(.svg, .(), kids)
   }
 }

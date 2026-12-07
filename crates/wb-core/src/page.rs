@@ -75,6 +75,9 @@ pub const fn view_host(slot: usize) -> u32 {
     VIEW_HOST_BASE + slot as u32
 }
 
+/// The most view tiles side by side in the default arrangement; further views are tabs of the first tile.
+pub const MAX_VIEW_TILES: usize = 3;
+
 /// The most views a Program may show as panes; the rest are not drawn.
 pub const MAX_VIEWS: usize = 64;
 
@@ -175,13 +178,22 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
             &[0.55, 0.45],
         ));
     }
+    // Past the cap a row's tiles are too narrow to read (a panel clips at 180 px), so the views that overflow are tabs
+    // of the first tile.
     let tiles: Vec<Node> = views
         .iter()
+        .take(MAX_VIEW_TILES)
         .enumerate()
-        .map(|(i, v)| Node::tile(10 + i as u32, &[*v]))
+        .map(|(i, v)| {
+            let mut held = vec![*v];
+            if i == 0 {
+                held.extend(views.iter().skip(MAX_VIEW_TILES));
+            }
+            Node::tile(10 + i as u32, &held)
+        })
         .collect();
-    let shares = vec![1.0 / views.len() as f64; views.len()];
-    let strip = if views.len() == 1 {
+    let shares = vec![1.0 / tiles.len() as f64; tiles.len()];
+    let strip = if tiles.len() == 1 {
         tiles.into_iter().next().expect("one view")
     } else {
         Node::split(8, Dir::Row, tiles, &shares)

@@ -261,3 +261,32 @@ fn the_picker_groups_package_files_with_their_role_and_why_a_file_is_read_only()
     // the Program is not in a group
     assert!(m.find("lens.bench").unwrap() < m.find("optgroup").unwrap(), "{m}");
 }
+
+#[test]
+fn views_past_the_row_cap_are_tabs_of_the_first_tile_not_new_tiles() {
+    use wb_core::page::{MAX_VIEW_TILES, default_layout};
+    const BASE: u32 = 1 << 30;
+    let strip = |n: u32| -> Vec<Vec<u32>> {
+        let ids: Vec<u32> = (0..n).map(|i| BASE + i).collect();
+        let layout = default_layout(&ids);
+        for v in &ids {
+            assert!(layout.open_views().contains(v), "view {v} is placed with {n} views");
+        }
+        layout
+            .tiles()
+            .iter()
+            .filter(|t| t.views.iter().any(|v| *v >= BASE))
+            .map(|t| t.views.clone())
+            .collect()
+    };
+    let cap = MAX_VIEW_TILES as u32;
+    // up to the cap, one tile each, as before
+    let at_cap = strip(cap);
+    assert_eq!(at_cap.len(), MAX_VIEW_TILES);
+    assert!(at_cap.iter().all(|t| t.len() == 1));
+    // one more is a tab of the first tile, which keeps its own view first
+    let over = strip(cap + 1);
+    assert_eq!(over.len(), MAX_VIEW_TILES);
+    assert_eq!(over[0], vec![BASE, BASE + cap]);
+    assert!(over[1..].iter().all(|t| t.len() == 1));
+}

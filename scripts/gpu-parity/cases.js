@@ -43,10 +43,17 @@ const STRESS_FIGURE = {
     "worst 5.18e-3 recorded on Apple's GPU through WebKit for the JS kit's domain-warp (5.2x the target's 1e-3; 4.85e-3 on the 2026-11-24 rerun): five octaves of noise chained twice at the largest k and seed amplify an f32 rounding difference; the cause is not established (fused multiply-add on this GPU is one candidate), see project/2026-11-23-m2-findings.md",
 };
 
+// Lens Bench's "chartImage" view: a test chart traced per pixel through the doublet (12 rays a pixel through three
+// spherical surfaces, in f32), over the chart's distance. The picture is continuous (grid lines and the vignetting
+// weight have soft edges), so it measures the figure, not a tie.
+const CHART = "examples/lens-bench-live/lens.bench";
+const CHART_SETS = ["object=500", "object=250", "object=1500"];
+
 /** @type {Case[]} */
 export const CASES = [
   { name: "noise-64", file: NOISE, grid: "64", sets: NOISE_SETS },
   { name: "lens-64", file: LENS, grid: "64", sets: LENS_SETS },
+  { name: "chart-64", file: CHART, grid: "64", view: "chartImage", sets: CHART_SETS },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
   { name: "bulge-150", file: BULGE, grid: "150", sets: BULGE_SETS },
   { name: "domain-warp-132x90", file: WARP, grid: "132x90", sets: WARP_SETS },

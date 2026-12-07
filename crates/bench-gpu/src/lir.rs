@@ -469,19 +469,49 @@ impl Module {
         }
     }
 
-    /// The `vec4` slots a uniform of `ty` is counted as against `MAX_UNIFORMS`: one per scalar or vector, however
-    /// small (GLSL ES 3.00 packs a few scalars into a slot but not an array's elements, so this is the safe side).
-    pub fn slots_of(&self, ty: GType) -> u64 {
+    /// The `vec4` rows a value of `ty` takes on its own, by the std140 rules (see [`Module::uniform_rows`]).
+    pub fn rows_of(&self, ty: GType) -> u64 {
+        self.std140(ty).1.div_ceil(16)
+    }
+
+    /// The rows the uniform table takes against the fragment limit, laid out as std140 does (OpenGL ES 3.0 spec
+    /// 2.12.6.4, rules 1 to 5 and 9): a scalar is 4 bytes, a `vec2` 8 aligned to 8, a `vec3` 12 aligned to 16 and a
+    /// `vec4` 16; a struct or array starts on a row, and a struct's size and an array's element stride round up to a
+    /// whole row. Small values share a row in declaration order. GLSL ES 3.00 (appendix A.7) packs uniforms no looser
+    /// than this, so a count here is on the safe side. The host's `wb_resolution` and `wb_frame` are not in the table:
+    /// `lower` reserves their rows.
+    pub fn uniform_rows(&self) -> u64 {
+        let mut end = 0u64;
+        for u in &self.uniforms {
+            let (align, size) = self.std140(u.ty);
+            let (align, size) = if u.count > 1 {
+                (16, u64::from(u.count) * size.div_ceil(16) * 16)
+            } else {
+                (align, size)
+            };
+            end = end.div_ceil(align) * align + size;
+        }
+        end.div_ceil(16)
+    }
+
+    /// `(alignment, size)` in bytes by std140.
+    fn std140(&self, ty: GType) -> (u64, u64) {
         match ty {
-            GType::Struct(s) => self
-                .structs
-                .get(s.0 as usize)
-                .map_or(0, |d| d.fields.iter().map(|f| self.slots_of(f.ty)).sum()),
-            GType::Array(a) => self
-                .arrays
-                .get(a.0 as usize)
-                .map_or(0, |d| u64::from(d.len) * self.slots_of(d.elem)),
-            _ => 1,
+            GType::Vec(2) => (8, 8),
+            GType::Vec(3) => (16, 12),
+            GType::Vec(_) => (16, 16),
+            GType::Struct(s) => {
+                let mut end = 0u64;
+                for f in self.structs.get(s.0 as usize).map_or(&[][..], |d| &d.fields[..]) {
+                    let (a, z) = self.std140(f.ty);
+                    end = end.div_ceil(a) * a + z;
+                }
+                (16, end.div_ceil(16) * 16)
+            }
+            GType::Array(a) => self.arrays.get(a.0 as usize).map_or((16, 0), |d| {
+                (16, u64::from(d.len) * self.std140(d.elem).1.div_ceil(16) * 16)
+            }),
+            _ => (4, 4),
         }
     }
 

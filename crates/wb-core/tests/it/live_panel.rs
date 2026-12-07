@@ -74,7 +74,8 @@ fn the_panel_is_listed_after_the_views() {
         [
             ("crossSection", UiEntryKind::View),
             ("spots", UiEntryKind::View),
-            ("prescription", UiEntryKind::Panel)
+            ("prescription", UiEntryKind::Panel),
+            ("chartImage", UiEntryKind::View)
         ]
     );
 }

@@ -693,17 +693,20 @@ fn p(uv: vec2f) -> vec4f {
 
 #[test]
 fn a_capture_past_the_uniform_limit_is_r008() {
-    // A Disc is 3 slots (a vec2f, an f32, a bool): 70 of them and the count are 211 slots, and 80 are 241.
+    // A Disc (a vec2f, an f32, a bool) packs into one row; a list is its count (one row, padded) then a row an item.
+    // 75 Discs are 76 rows, though counted a slot per leaf they were 226 (over the promised 224).
     let body = "record Disc { c: vec2f, r: f32, on: bool }
 fn p(ds: [Disc max MAX], uv: vec2f) -> vec4f { return vec4f(f32(ds.count), uv.x, 0.0, 1.0) }";
-    let ok = build(&body.replace("MAX", "70"), &["p"]);
+    let ok = build(&body.replace("MAX", "75"), &["p"]);
     let m = ok.module(ok.entry("p", 1));
-    let slots: u64 = m.uniforms.iter().map(|u| m.slots_of(u.ty)).sum();
-    assert_eq!(slots, 1 + 70 * 3);
-    let over = build(&body.replace("MAX", "80"), &["p"]);
+    assert_eq!(m.uniform_rows(), 1 + 75);
+    // The real limit is 224 rows less the host's two: 221 Discs and the count fill 222; 222 Discs are one past.
+    let edge = build(&body.replace("MAX", "221"), &["p"]);
+    assert_eq!(edge.module(edge.entry("p", 1)).uniform_rows(), 222);
+    let over = build(&body.replace("MAX", "222"), &["p"]);
     let r = over.refusals(over.entry("p", 1));
     let found = r.iter().find(|n| n.code == Code::R008).expect("R008");
-    assert!(found.message.contains("241"), "{}", found.message);
+    assert!(found.message.contains("225"), "{}", found.message);
     assert!(found.message.contains("`ds`"), "{}", found.message);
     assert_eq!(r.len(), 1, "{r:?}");
 }

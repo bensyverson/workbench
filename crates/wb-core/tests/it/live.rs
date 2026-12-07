@@ -62,7 +62,7 @@ fn changed_lines(a: &str, b: &str) -> Vec<(usize, String)> {
 fn a_file_whose_language_declares_views_offers_each_view_and_its_panel() {
     let live = open();
     let names: Vec<&str> = live.views().iter().map(|v| v.name.as_str()).collect();
-    assert_eq!(names, ["crossSection", "spots", "prescription"]);
+    assert_eq!(names, ["crossSection", "spots", "prescription", "chartImage"]);
     assert_eq!(live.views()[0].label, "Cross-section");
 }
 
@@ -194,7 +194,7 @@ fn every_view_is_drawn_at_once_each_in_the_pane_host_of_its_own_and_an_id_range_
     let mut live = open();
     let shown = live.show(0);
     let n = live.views().len();
-    assert_eq!(n, 3);
+    assert_eq!(n, 4);
     for i in 0..n {
         let host = wb_core::page::view_host(i);
         assert!(

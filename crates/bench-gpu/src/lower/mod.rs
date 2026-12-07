@@ -14,9 +14,14 @@ use crate::verify::{Finding, verify};
 use bench_ir::{FloatTy, FuncId, Function, IntTy, LocalId, ParamMode, SrcSpan, Ty, TypeId};
 use std::collections::{HashMap, HashSet};
 
-/// The most uniform slots a fragment shader is promised: GLSL ES 3.00 guarantees 224 `vec4` slots, and each scalar,
-/// vector or element of a struct or array is counted as one slot (a few scalars may share one, so this is the safe side).
+/// The most uniform `vec4` rows a fragment shader is promised: GLSL ES 3.00 guarantees 224
+/// (`MAX_FRAGMENT_UNIFORM_VECTORS`). Rows are counted as std140 lays them out ([`Module::uniform_rows`]), with
+/// [`HOST_UNIFORM_ROWS`] taken first.
 pub const MAX_UNIFORMS: usize = 224;
+
+/// The rows the host's own uniforms take: `wb_resolution` (a `vec2`) and `wb_frame` (a `vec4`, in a framed shader),
+/// each whole, since lowering does not know which `main` is emitted.
+pub const HOST_UNIFORM_ROWS: u64 = 2;
 
 /// What to lower: a lifted function and how many of its leading parameters are captures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,20 +61,24 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
         cur: Fcx::default(),
     };
     let ok = lw.entry(entry);
-    let slots: u64 = lw.uniforms.iter().map(|u| lw.types.slots_of(u.ty)).sum();
-    if slots > MAX_UNIFORMS as u64 {
+    let table = Module {
+        uniforms: lw.uniforms.clone(),
+        ..lw.types.clone()
+    };
+    let rows = table.uniform_rows() + HOST_UNIFORM_ROWS;
+    if rows > MAX_UNIFORMS as u64 {
         let span = lw.funcs.last().map_or(SrcSpan::new(0, 0, 0), |f| f.span);
         let biggest = lw
             .uniforms
             .iter()
-            .max_by_key(|u| lw.types.slots_of(u.ty))
-            .map(|u| format!(" (the largest is `{}`, {} of them)", u.leaf, lw.types.slots_of(u.ty)))
+            .max_by_key(|u| lw.types.rows_of(u.ty))
+            .map(|u| format!(" (the largest is `{}`, {} of them)", u.leaf, lw.types.rows_of(u.ty)))
             .unwrap_or_default();
         lw.refused.push(NotLowered {
             code: Code::R008,
             span,
             message: format!(
-                "its captures and params hold {slots} uniform slots, one for each number, vector, record field and list item, and a fragment shader is promised {MAX_UNIFORMS}{biggest}; hold fewer, or a smaller `max`"
+                "its captures and params fill {rows} uniform rows, packed as GLSL ES lays them out with {HOST_UNIFORM_ROWS} rows kept for the page's own, and a fragment shader is promised {MAX_UNIFORMS}{biggest}; hold fewer, or a smaller `max`"
             ),
             via: Vec::new(),
         });

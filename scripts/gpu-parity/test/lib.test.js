@@ -40,7 +40,7 @@ test("a case's arguments name its file, grid and each param set, and its overrid
 
 test("the recorded cases cover every fields sketch (swirl at 74 last), and only the warp's stress case overrides the figure, with a reason", () => {
   assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [
-    ["noise-64", "64"], ["lens-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
+    ["noise-64", "64"], ["lens-64", "64"], ["chart-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
     ["domain-warp-stress", "132x90"], ["coverage-64x48", "64x48"], ["swirl-74", "74"],
   ]);
   assert.deepEqual(CASES.filter((c) => c.figure).map((c) => c.name), ["domain-warp-stress"]);
@@ -54,6 +54,15 @@ test("the recorded cases cover every fields sketch (swirl at 74 last), and only 
 test("a grid prints as <w>x<h>: a bare size is square and a pair stays as written", () => {
   assert.equal(gridLabel("74"), "74x74");
   assert.equal(gridLabel("132x90"), "132x90");
+});
+
+test("a case's view is passed to wb gpu as --view, before the sets", () => {
+  const chart = CASES.find((c) => c.name === "chart-64");
+  assert.ok(chart?.view);
+  const args = caseArgs(chart);
+  assert.deepEqual(args.slice(args.indexOf("--view"), args.indexOf("--view") + 2), ["--view", chart.view]);
+  assert.ok(args.indexOf("--view") < args.indexOf("--set"));
+  assert.ok(!caseArgs({ name: "n", file: "f.bench", grid: "8", sets: ["a=1"] }).includes("--view"));
 });
 
 test("every fault has its own id, a kind and a site that must be in the text it plants into", () => {

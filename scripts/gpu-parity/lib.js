@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** @typedef {{ name: string, file: string, grid: string, sets: string[], figure?: { tolerance: number, reason: string } }} Case */
+/** @typedef {{ name: string, file: string, grid: string, sets: string[], view?: string, figure?: { tolerance: number, reason: string } }} Case */
 /** @typedef {{ glsl: string, table: string, width: number, height: number, sets: { label: string, words: number[], reference: number[] }[] }} Shader what `wb gpu --json` says of a case (the fields this file reads) */
 /** @typedef {{ vendor: string, renderer: string, version: string, floatReadback: boolean }} Renderer */
 /** @typedef {{ id: number, error: string | null, sets: string[] }} Drawn one job's answer: the base64 of each set's RGBA32F floats */
@@ -58,6 +58,7 @@ export function gridLabel(grid) {
  */
 export function caseArgs(c) {
   const args = ["gpu", c.file, "--grid", c.grid];
+  if (c.view) args.push("--view", c.view);
   for (const s of c.sets) args.push("--set", s);
   if (c.figure) args.push("--tolerance", String(c.figure.tolerance), "--reason", c.figure.reason);
   return args;

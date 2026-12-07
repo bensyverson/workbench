@@ -75,7 +75,7 @@ R001 to R006 keep kit/lir's numbers where its meaning carries over; R007 and up 
 | R005 | retired: kit/lir's "a uniform the program does not declare"; captures are the uniforms now, so nothing emits it. The number stays taken |
 | R006 | a float `%`: GLSL's `mod` floors and Bench truncates; write `x - n * floor(x / n)` |
 | R007 | an operation that can trap (integer `+ - * / % ** abs`, `-x`, `int(<x>)`, a vector index), with nothing proving it cannot (`proof.rs`); the message spells the type as the source does (`int`, not `i32`), and a conversion's names floor, `.clamped()`, convert and `[gpu.whole]` |
-| R008 | the captures and params hold more than `MAX_UNIFORMS` uniform slots (a list of records counts every field of every item up to its `max`); the message names the largest and says to hold fewer or a smaller `max` |
+| R008 | the captures and params fill more than `MAX_UNIFORMS` (224) `vec4` rows once `HOST_UNIFORM_ROWS` (2: `wb_resolution` and `wb_frame`) are kept back. Rows are counted as std140 packs them (OpenGL ES 3.0 spec 2.12.6.4: scalar 4 bytes, `vec2` 8 aligned to 8, `vec3` 12 aligned to 16, `vec4` 16; a struct or array starts on a row and its size or element stride rounds up to a row), so small scalars share a row and a `{vec2f, f32, bool}` record is one row per item (`Module::uniform_rows`); the message names the largest and says to hold fewer or a smaller `max` |
 
 ## The pixel debugger's seam (leaf `cFDXXb`; the page's pane is the wb-core page leaf's)
 

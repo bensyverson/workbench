@@ -3,7 +3,7 @@
 
 use crate::common::*;
 use bench_gpu::*;
-use bench_ir::{ExprKind, FuncBuilder, IntTy, ParamMode, SrcSpan, StmtKind as Sk, TypeId, Value};
+use bench_ir::{ExprKind, FuncBuilder, ParamMode, SrcSpan, StmtKind as Sk, TypeId, Value};
 
 /// Wraps `body` in `fn p(uv: vec2f) -> vec4f` with `extra` declared before it.
 fn shader(extra: &str, body: &str) -> String {
@@ -234,8 +234,8 @@ fn r007_in_a_helper_names_the_via_chain() {
     assert_eq!(via, ["deep", "bump"]);
 }
 
-#[test]
-fn r008_more_uniforms_than_a_fragment_shader_is_promised() {
+/// An entry of `captures` captured `vec4f`s (one row each) or `f32`s, then the pixel input.
+fn wide_program(captures: usize, vec4_captures: bool) -> bench_ir::Program {
     let mut p = bench_ir::Program {
         files: vec!["t.bench".into()],
         ..bench_ir::Program::default()
@@ -244,44 +244,57 @@ fn r008_more_uniforms_than_a_fragment_shader_is_promised() {
     let v2 = p.types.vec(2, bench_ir::FloatTy::F32);
     let v4 = p.types.vec(4, bench_ir::FloatTy::F32);
     let span = SrcSpan::new(0, 0, 1);
-    let build_entry = |captures: usize| {
-        let mut b = FuncBuilder::new("wide", v4, span);
-        for i in 0..captures {
-            b.param(&format!("k{i}"), f32_, ParamMode::Value);
-        }
-        b.param("uv", v2, ParamMode::Value);
-        let lits: Vec<_> = (0..4).map(|_| b.expr(f32_, ExprKind::Lit(Value::F32(0.5)))).collect();
-        let color = b.expr(v4, ExprKind::MakeVec(lits));
-        let ret = b.stmt(Sk::Return(Some(color)));
-        b.body(vec![ret]);
-        b.finish()
-    };
-    p.funcs.push(build_entry(MAX_UNIFORMS + 1));
-    let over = lower(
-        &p,
+    let mut b = FuncBuilder::new("wide", v4, span);
+    for i in 0..captures {
+        b.param(
+            &format!("k{i}"),
+            if vec4_captures { v4 } else { f32_ },
+            ParamMode::Value,
+        );
+    }
+    b.param("uv", v2, ParamMode::Value);
+    let lits: Vec<_> = (0..4).map(|_| b.expr(f32_, ExprKind::Lit(Value::F32(0.5)))).collect();
+    let color = b.expr(v4, ExprKind::MakeVec(lits));
+    let ret = b.stmt(Sk::Return(Some(color)));
+    b.body(vec![ret]);
+    p.funcs.push(b.finish());
+    p
+}
+
+fn lower_wide(captures: usize, vec4_captures: bool) -> Result<Module, Failure> {
+    lower(
+        &wide_program(captures, vec4_captures),
         Entry {
             func: bench_ir::FuncId(0),
-            captures: MAX_UNIFORMS + 1,
+            captures,
         },
-    );
-    let Err(Failure::Refused(r)) = over else {
-        panic!("{over:?}")
+    )
+}
+
+#[test]
+fn r008_more_uniforms_than_a_fragment_shader_is_promised() {
+    // A vec4f is one row. The host's `wb_resolution` and `wb_frame` take two of the 224, so 222 rows lower and 223 do not.
+    let Err(Failure::Refused(r)) = lower_wide(MAX_UNIFORMS - 1, true) else {
+        panic!("one row past the real limit lowered")
     };
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].code, Code::R008);
     assert!(r[0].message.contains("225"), "{}", r[0].message);
-    // The limit itself lowers.
-    p.funcs[0] = build_entry(MAX_UNIFORMS);
-    let ok = lower(
-        &p,
-        Entry {
-            func: bench_ir::FuncId(0),
-            captures: MAX_UNIFORMS,
-        },
-    )
-    .expect("lowers");
-    assert_eq!(ok.uniforms.len(), MAX_UNIFORMS);
-    let _ = IntTy::I32;
+    let ok = lower_wide(MAX_UNIFORMS - 2, true).expect("the limit itself lowers");
+    assert_eq!(ok.uniforms.len(), MAX_UNIFORMS - 2);
+    // The promised 224 rows of captures is over the real limit: the host's uniforms are not free.
+    assert!(matches!(lower_wide(MAX_UNIFORMS, true), Err(Failure::Refused(_))));
+}
+
+#[test]
+fn small_scalars_share_a_row_so_many_of_them_lower() {
+    // 300 f32 captures are 75 rows once packed four to a row (std140), not 300.
+    let m = lower_wide(300, false).expect("packed scalars lower");
+    assert_eq!(m.uniforms.len(), 300);
+    assert_eq!(m.uniform_rows(), 75);
+    // 888 of them are 222 rows plus the host's 2: exactly 224. 889 are one row over.
+    assert!(lower_wide(888, false).is_ok());
+    assert!(matches!(lower_wide(889, false), Err(Failure::Refused(_))));
 }
 
 #[test]
