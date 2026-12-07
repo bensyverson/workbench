@@ -6,6 +6,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Next
 
+**Ben's priority (2026-12-07, after asking how close a functioning workbench is):** the upcoming page work before trying real use cases. Order: the reviews (item 1), then Mpo3N1 and P3xT81 (a comfortable clockless workbench), then the run that persists across edits (uE2G9V), the timeline (fecTEO), key routing (CjLTpG) and package files (GUsoRN) for workbenches that run over time and span files; the in-page agent (KaGZWY) after. GPU follow-ups fit in beside these where files don't collide.
+
 1. **Review first** (review.md: each is over the line count or a fail-closed path): `1ee1c77f` (the dock, about 3,400 lines: model, draw, drag, storage, chrome_event routing, boot.js range routing, a dom.js ARIA-separator branch), `4d54315e` (wb gpu, bench-gpu compare, scripts/gpu-parity, view_call extracted from preview), `29f8a780` (release off the page, the editor core's key table; Ben tested it in the browser, the integrator read it).
 2. **p8UBsO is closed** (Ben's file:// screenshot after this handoff was first written), which closed Apu7z9 and unblocks ZmcE7w's and 4Czla0's blocked leaves and 4jWnye. The artifact (https://claude.ai/artifact/W8Du6bgREgsBTf7DuTQ3jJ) predates the dock: republish it after the dock review.
 3. **Mpo3N1** (each app view its own dock pane, arrangement per workbench): unblocked now that skHKS8 landed. The dock takes `set_panes(Vec<Pane { id, title, host }>)`, `use_key(...)` and a default layout from the caller (see crates/wb-core README and dock61's notes on the leaf); the key is today `page::DOCK_KEY`.
