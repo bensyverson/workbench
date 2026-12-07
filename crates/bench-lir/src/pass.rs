@@ -18,6 +18,13 @@ pub struct Pass {
     pub run: fn(&mut Program),
 }
 
+/// Hoists the uniqueness test of a list out of a loop that cannot share it: one test per entry of
+/// the loop, not one per write ([`crate::unique_loops`]).
+pub const UNIQUE_LOOPS: Pass = Pass {
+    name: "unique-loops",
+    run: crate::unique_loops::unique_loops,
+};
+
 /// Writes the fast paths of `Dup`, `Drop` and `Unique` in place ([`crate::inline_rc`]).
 pub const INLINE_RC: Pass = Pass {
     name: "inline-rc",
@@ -32,7 +39,7 @@ pub const REUSE_LOCALS: Pass = Pass {
 
 /// The passes every lowering runs, in order.
 pub fn default_pipeline() -> Vec<Pass> {
-    vec![INLINE_RC, REUSE_LOCALS]
+    vec![UNIQUE_LOOPS, INLINE_RC, REUSE_LOCALS]
 }
 
 /// Runs the passes in order.

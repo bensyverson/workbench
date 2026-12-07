@@ -71,4 +71,5 @@ mod review57d_bench;
 mod review57d_fuzz;
 mod run_block;
 mod session;
+mod unique_loops;
 mod verify_rules;

@@ -83,12 +83,14 @@ fn a_checked_run_that_passes_every_check_is_ok() {
 }
 
 #[test]
-fn the_default_pipeline_inlines_the_counts_before_reusing_locals() {
+fn the_default_pipeline_versions_loops_then_inlines_the_counts_before_reusing_locals() {
+    // unique-loops reads `Unique` statements whole, so it runs before inline-rc expands them.
     let d = pass::default_pipeline();
     let names: Vec<_> = d.iter().map(|p| p.name).collect();
-    assert_eq!(names, ["inline-rc", "reuse-locals"]);
-    assert_eq!(d[0].name, pass::INLINE_RC.name);
-    assert_eq!(d[1].name, pass::REUSE_LOCALS.name);
+    assert_eq!(names, ["unique-loops", "inline-rc", "reuse-locals"]);
+    assert_eq!(d[0].name, pass::UNIQUE_LOOPS.name);
+    assert_eq!(d[1].name, pass::INLINE_RC.name);
+    assert_eq!(d[2].name, pass::REUSE_LOCALS.name);
 }
 
 #[test]

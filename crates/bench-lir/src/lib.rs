@@ -22,6 +22,7 @@ pub mod region;
 pub mod reuse_locals;
 pub mod run_block;
 pub mod session;
+pub mod unique_loops;
 pub mod verify;
 
 pub use interp::{Imports, LirError, MAX_FRAMES, NoImports, RT_CHUNK, Returned, Run};
