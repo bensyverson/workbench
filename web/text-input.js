@@ -195,6 +195,10 @@ export function createEditor(host, hooks) {
     void refreshWindow();
   }
   ta.addEventListener("scroll", () => { place(); state.asked = ""; requestAnimationFrame(refreshWindow); });
+  // the box was moved into a tile, or the tile was resized: how many lines show changed, and the window may no longer cover them
+  if (typeof ResizeObserver !== "undefined") {
+    new ResizeObserver(() => { state.asked = ""; void refreshWindow(); }).observe(ta);
+  }
 
   /** Replaces the document (a load): the box, the scroll and the caret start over. @param {string} text */
   function setText(text) {

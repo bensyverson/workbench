@@ -146,7 +146,11 @@ const dom = createDom(root, {
     if (node >= VIEW_NODE_BASE) void live("livechoose", [node, kind, value]);
     else void send("event", [node, kind, value, now()]);
   },
-  view: (bytes, seen) => { void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes])); },
+  // an event from a node the chrome made (a dock's tab, gutter or box) is the editor core's, as encoded bytes; every other is a live view's
+  view: (bytes, seen, node) => {
+    if (node !== undefined && node < VIEW_NODE_BASE) void send("chromeevent", [bytes, now()]);
+    else void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes]));
+  },
   // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)
   key: (instance, bytes) => { void (instance === INSTANCE.CORE ? send("chromeevent", [bytes, now()]) : live("liveevent", [bytes])); },
   mountEditor: (_id, el) => {

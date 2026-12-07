@@ -90,6 +90,80 @@ fn chrome_event_undoes_and_redoes_on_a_matched_key_and_answers_with_the_edit_ste
 }
 
 #[test]
+fn stored_applies_the_saved_arrangement_the_dock_asked_for_and_a_wrong_tag_or_garbage_changes_nothing() {
+    use wb_abi::schema::store_status;
+    let first = frame_at(wb_wasm::init());
+    let tag = first
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            wb_abi::Request::StorageGet { tag, .. } => Some(*tag),
+            _ => None,
+        })
+        .expect("the dock reads its arrangement at init");
+    let known = [1, 2, 3, 4];
+    let saved = wb_core::page::default_layout()
+        .close_view(wb_core::page::PANE_RUN, &known)
+        .serialize();
+    let (p, n) = put_bytes(saved.as_bytes());
+    assert_eq!(
+        stored(tag + 7, store_status::FOUND, p, n),
+        0,
+        "another question's answer"
+    );
+    let (g, gn) = put_bytes(b"{not json");
+    assert_eq!(
+        stored(tag, store_status::FOUND, g, gn),
+        0,
+        "garbage is the default, which is already shown"
+    );
+    assert_eq!(
+        stored(tag, store_status::FOUND, p, n),
+        0,
+        "the question was answered once"
+    );
+    let again = frame_at(wb_wasm::init());
+    let tag = again
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            wb_abi::Request::StorageGet { tag, .. } => Some(*tag),
+            _ => None,
+        })
+        .expect("a read");
+    let f = frame_at(stored(tag, store_status::FOUND, p, n));
+    assert!(
+        f.patches
+            .iter()
+            .any(|p| matches!(p, wb_abi::Patch::Move { id, parent, .. } if *id == wb_core::page::RUN_HOST && *parent == wb_core::page::STASH)),
+        "the closed pane's host waits in the stash"
+    );
+}
+
+#[test]
+fn chrome_event_takes_a_pointer_on_the_dock() {
+    let first = frame_at(wb_wasm::init());
+    assert!(!first.patches.is_empty());
+    let mut out = Vec::new();
+    wb_abi::Event {
+        node: 999_999,
+        target: 999_999,
+        kind: wb_abi::schema::event::POINTER_MOVE,
+        mods: 0,
+        pointer: 1,
+        x: 1.0,
+        y: 1.0,
+        box_w: 10.0,
+        box_h: 10.0,
+        value: String::new(),
+        under: vec![],
+    }
+    .encode(&mut out);
+    let (p, n) = put_bytes(&out);
+    assert_eq!(chrome_event(p, n, 1.0), 0, "a pointer on nothing the dock made");
+}
+
+#[test]
 fn the_run_workers_page_exports_answer_nothing_yet() {
     assert_eq!(live_frame(1234.5), 0);
     assert_eq!(live_continue(), 0);

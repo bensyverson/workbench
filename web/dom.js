@@ -19,6 +19,10 @@ const THEIRS = new Set(["value", "checked"]);
 /** The two instances a key can go to: the editor core, and the run worker's live views. */
 export const INSTANCE = Object.freeze({ CORE: 0, RUN: 1 });
 
+/** How far an arrow key moves a separator, and with Shift, in the units of its `aria-valuenow` (percent of what it divides). */
+const SEPARATOR_STEP = 1;
+const SEPARATOR_BIG_STEP = 5;
+
 /** The keys a range control takes for itself (a browser fact). */
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
 
@@ -50,9 +54,9 @@ const deviceSize = (e) => {
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
- *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by.
+ *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by; the third is the node the event came from, which says whose it is (the editor core's chrome or a live view's).
  */
 export function createDom(root, hooks) {
   /** @type {Map<number, Node>} */
@@ -206,7 +210,7 @@ export function createDom(root, hooks) {
       const r = boxOf(el).getBoundingClientRect();
       Object.assign(out, { x: (ev.clientX ?? 0) - r.left, y: (ev.clientY ?? 0) - r.top, boxW: r.width, boxH: r.height });
     }
-    hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined);
+    hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined, node);
   };
 
   /** The page's viewport in the space of the box node `node` reports in, for the core to judge a release off the page by (`wb_abi::Seen`). @param {number} node @returns {Uint8Array | undefined} */
@@ -225,7 +229,7 @@ export function createDom(root, hooks) {
         // a canvas is drawn on a grid of device pixels, so that is the size it reports (the core draws that many)
         const device = String(e.target?.localName ?? "") === "canvas";
         const [boxW, boxH] = device ? deviceSize(e) : [e.contentRect.width, e.contentRect.height];
-        hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW, boxH }));
+        hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW, boxH }), undefined, id);
       }
     });
     observer.observe(el);
@@ -256,7 +260,7 @@ export function createDom(root, hooks) {
       if (ids.get(held.el) === held.id) return forward(held.el, held.id, EVENT.POINTER_CANCEL, lost, { point: true });
       // removed mid-drag: its box is gone, so the cancel carries no point
       const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(lost), pointer: lost.pointerId ?? 0, value: undefined };
-      hooks.view?.(encodeEvent(out));
+      hooks.view?.(encodeEvent(out), undefined, held.id);
     });
   };
 
@@ -348,13 +352,41 @@ export function createDom(root, hooks) {
   };
 
   /**
+   * A focused ARIA separator (a splitter) moves by the arrow keys of its orientation, Shift for five, and Home and End, as a
+   * native range does: the page reads where it is from `aria-valuenow` and its range, and sends where the key would put it as
+   * an `INPUT` on the node. Where it goes is the core's to say, and it writes `aria-valuenow` back. True when the key was one.
+   * @param {any} ev
+   */
+  const onSeparatorKey = (ev) => {
+    const el = ev.target;
+    if (el?.getAttribute?.("role") !== "separator" || el.getAttribute("tabindex") === null) return false;
+    const now = Number.parseFloat(el.getAttribute("aria-valuenow") ?? "");
+    if (!Number.isFinite(now)) return false;
+    const min = Number.parseFloat(el.getAttribute("aria-valuemin") ?? "0") || 0;
+    const max = Number.parseFloat(el.getAttribute("aria-valuemax") ?? "100") || 100;
+    const vertical = el.getAttribute("aria-orientation") === "vertical";
+    const [less, more] = vertical ? ["ArrowLeft", "ArrowRight"] : ["ArrowUp", "ArrowDown"];
+    const step = ev.shiftKey ? SEPARATOR_BIG_STEP : SEPARATOR_STEP;
+    let next;
+    if (ev.code === less) next = now - step;
+    else if (ev.code === more) next = now + step;
+    else if (ev.code === "Home") next = min;
+    else if (ev.code === "End") next = max;
+    else return false;
+    const node = idOf(el);
+    ev.preventDefault?.();
+    forward(el, node, EVENT.INPUT, ev, { value: String(Math.min(max, Math.max(min, next))) });
+    return true;
+  };
+
+  /**
    * Routes a key to the instance whose table has it (the editor core's first), and stops the browser's own action for it. A
    * key a typing control, an `own` mark or a slider keeps is left alone. A key-up always goes to the run worker, so it can
    * release what its key-down held, wherever the focus went.
    * @param {any} ev
    */
   const onKeyDown = (ev) => {
-    if (!ev || typeof ev.code !== "string" || keyIsOwn(ev.target, ev)) return;
+    if (!ev || typeof ev.code !== "string" || onSeparatorKey(ev) || keyIsOwn(ev.target, ev)) return;
     const mods = modsOf(ev);
     for (const instance of [INSTANCE.CORE, INSTANCE.RUN]) {
       if (!tables[instance].some((e) => keyMatches(e, ev, mods))) continue;

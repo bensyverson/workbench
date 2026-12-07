@@ -26,6 +26,8 @@ function fakeDocument() {
   class El {
     constructor(tag) { this.tag = tag; this.children = []; this.attrs = {}; this.listeners = {}; this.parent = null; this._text = ""; }
     appendChild(c) { c.parent = this; this.children.push(c); return c; }
+    insertBefore(c, before) { c.remove(); const at = before ? this.children.indexOf(before) : this.children.length; this.children.splice(at < 0 ? this.children.length : at, 0, c); c.parent = this; return c; }
+    removeAttribute(k) { delete this.attrs[k]; }
     setAttribute(k, v) { this.attrs[k] = v; }
     addEventListener(k, f) { (this.listeners[k] ||= []).push(f); }
     set textContent(t) { this.children = []; this._text = t; }
@@ -34,7 +36,7 @@ function fakeDocument() {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this); this.parent = null; }
     find(tag) { return this.children.flatMap((c) => (c.tag === tag ? [c] : [])).concat(this.children.flatMap((c) => c.find(tag))); }
   }
-  globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t) };
+  globalThis.document = { createElement: (t) => new El(t), createElementNS: (_ns, t) => new El(t), createTextNode: (d) => { const t = new El("#text"); t._text = String(d); return t; } };
   return El;
 }
 

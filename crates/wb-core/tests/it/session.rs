@@ -49,15 +49,18 @@ fn init_builds_the_chrome_with_an_editor_and_listeners() {
     let listens: Vec<u32> = f
         .patches
         .iter()
+        // the dock's own nodes (ids from its range up) listen too; the bar's are the chrome's
         .filter_map(|p| match p {
-            Patch::Listen { event, .. } => Some(*event),
+            Patch::Listen { id, event } if *id < wb_core::page::DOCK_PLACE.first => Some(*event),
             _ => None,
         })
         .collect();
     assert_eq!(listens, vec![event::CHANGE, event::CLICK]);
     assert!(
-        f.requests.iter().all(|r| matches!(r, Request::Keys { .. })),
-        "nothing is pending before a document but the key table"
+        f.requests
+            .iter()
+            .all(|r| matches!(r, Request::Keys { .. } | Request::StorageGet { .. })),
+        "nothing is pending before a document but the key table and the dock's read of the saved arrangement"
     );
 }
 

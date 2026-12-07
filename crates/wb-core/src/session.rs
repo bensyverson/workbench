@@ -1,6 +1,7 @@
 //! The session: the open document, what the page shows of it, and every call the page makes.
 //! Each call answers with one [`Frame`] of everything it changed.
 
+use crate::chrome::dock::Dock;
 use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
 use crate::history::StepInfo;
 use crate::keys;
@@ -37,6 +38,8 @@ pub struct Session {
     texts: Texts,
     diag: Diagnostics,
     nodes: Nodes,
+    /// The page's arrangement of panes: the frame it draws and the hosts it places.
+    dock: Dock,
     shown: Shown,
     chosen: Option<String>,
     settle_due: Option<f64>,
@@ -72,6 +75,7 @@ impl Session {
             texts: Texts::default(),
             diag: Diagnostics::default(),
             nodes: Nodes::new(0),
+            dock: Dock::new(page::DOCK_PLACE, page::default_layout()),
             shown: Shown::default(),
             chosen: None,
             settle_due: None,
@@ -96,6 +100,8 @@ impl Session {
     /// The page's first frame: the chrome, with no document, and the core's key table.
     pub fn init(&mut self) -> Frame {
         page::chrome(&mut self.nodes);
+        self.dock.set_panes(page::panes());
+        self.dock.use_key(page::DOCK_KEY);
         self.requests.push(Request::Keys {
             bytes: keys::table().encode(),
         });
@@ -215,6 +221,26 @@ impl Session {
         }
     }
 
+    /// An event from a node the chrome made, as the page encodes it (`chrome_event`): a key the core's table matched (Undo
+    /// or Redo, see [`Session::key`]), or a pointer, input or resize on the dock. `None` when there is nothing to paint.
+    pub fn chrome_event(&mut self, ev: &wb_abi::Event, now: f64) -> Option<Frame> {
+        if ev.kind == event::KEY_DOWN {
+            return self.key(ev, now);
+        }
+        self.dock.event(ev).then(|| self.frame(now, None))
+    }
+
+    /// The page's answer to the storage read the dock asked: the saved arrangement. `None` when it changes nothing (missing,
+    /// refused, unreadable, or an arrangement made since the question).
+    pub fn stored(&mut self, tag: u32, status: u32, bytes: &[u8], now: f64) -> Option<Frame> {
+        self.dock.stored(tag, status, bytes).then(|| self.frame(now, None))
+    }
+
+    /// The dock, for a caller that reads the arrangement or the frame it drew.
+    pub fn dock(&self) -> &Dock {
+        &self.dock
+    }
+
     pub fn compose(&mut self, on: bool, now: f64) -> Frame {
         if on {
             self.texts.begin_composition();
@@ -242,7 +268,9 @@ impl Session {
 
     /// An event on a node the page was told to listen on.
     pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
-        if node == page::PICKER && kind == event::CHANGE {
+        if kind == event::CLICK && self.dock.click(node) {
+            // the dock changed
+        } else if node == page::PICKER && kind == event::CHANGE {
             if let Some(f) = self.entry_model().functions.get(value as usize) {
                 self.chosen = Some(f.clone());
                 self.settle();
@@ -522,6 +550,9 @@ impl Session {
         self.write_load_slot();
         self.sync_chrome();
         let (window, spans) = self.window();
+        let mut patches = self.nodes.take();
+        patches.extend(self.dock.render());
+        self.requests.extend(self.dock.take_requests());
         let mut requests = std::mem::take(&mut self.requests);
         let (stale, composing) = (self.texts.stale(), self.texts.model().composing);
         let wait = match (self.settle_due, stale) {
@@ -551,7 +582,7 @@ impl Session {
             window,
             spans,
             diags: shown_diags.iter().take(MAX_DIAGS).map(|f| f.d.clone()).collect(),
-            patches: self.nodes.take(),
+            patches,
             requests,
             edit,
             undo_depth: undo_depth as u32,

@@ -1,16 +1,22 @@
 //! The page core's exports (version 9), kept apart from the rest so each leaf that fills one
-//! touches only its own function. Every one is a stub that answers 0 (nothing to paint) until its
-//! leaf decides what it does; the page already calls them, so a leaf adds no word to the boundary.
+//! touches only its own function. Every one but `stored` and `chrome_event` (the dock's) is a stub that answers 0
+//! (nothing to paint) until its leaf decides what it does; the page already calls them, so a leaf adds no word to the
+//! boundary.
 //!
 //! The editor core takes `stored`, `saved`, `mark`, `at_step`, `log_tail`, `run_slots`,
 //! `open_file`, `chrome_event` and `run_lost`; the run worker takes `live_frame`, `live_continue`
 //! and, for a download it asked, `saved`. One wasm holds both, so `saved` is one export.
 
-/// A storage read's answer: `tag` is the request's, `status` a `schema::store_status`, the bytes what was found.
+/// A storage read's answer: `tag` is the request's, `status` a `schema::store_status`, the bytes what was found. The dock
+/// asked for its saved arrangement at `init`: the answer is the frame that shows it, or 0 when it changes nothing (missing,
+/// refused, unreadable, or an arrangement made since the question).
 #[unsafe(no_mangle)]
 pub extern "C" fn stored(tag: u32, status: u32, bytes: *const u8, len: usize) -> i32 {
-    let _ = (tag, status, bytes, len);
-    0
+    crate::with(|s| {
+        s.session
+            .stored(tag, status, crate::bytes(bytes, len), 0.0)
+            .map_or(0, |f| crate::answer(s, f))
+    })
 }
 
 /// A download's outcome: `tag` is the request's, `outcome` a `schema::save_outcome`, `code` the host's reason as UTF-8 text.
@@ -55,16 +61,16 @@ pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8,
     0
 }
 
-/// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer on a dock), and the page's
-/// clock. A key the editor core's table matched is Undo or Redo (`wb_core::keys`): the answer is the frame with the edit
-/// step, as `undo` and `redo` answer. 0 when there is nothing to paint: bytes that are not an event, an event this core
-/// does not take yet, or nothing to undo or redo.
+/// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer, input or resize on the dock),
+/// and the page's clock. A key the editor core's table matched is Undo or Redo (`wb_core::keys`): the answer is the frame
+/// with the edit step, as `undo` and `redo` answer. 0 when there is nothing to paint: bytes that are not an event, an event
+/// the dock does not take, or nothing to undo or redo.
 #[unsafe(no_mangle)]
 pub extern "C" fn chrome_event(bytes: *const u8, len: usize, now: f64) -> i32 {
     let Ok(ev) = wb_abi::Event::decode(crate::bytes(bytes, len)) else {
         return 0;
     };
-    crate::with(|s| s.session.key(&ev, now).map_or(0, |f| crate::answer(s, f)))
+    crate::with(|s| s.session.chrome_event(&ev, now).map_or(0, |f| crate::answer(s, f)))
 }
 
 /// The run worker was lost (it hung and the page replaced it): the core answers with a recovery job.

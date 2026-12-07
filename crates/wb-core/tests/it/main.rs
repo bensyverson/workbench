@@ -4,6 +4,8 @@
 
 mod commit;
 mod demo;
+mod dock;
+mod dock_model;
 mod frame_cost;
 mod live;
 mod live_controls;
@@ -15,6 +17,7 @@ mod live_seen;
 mod remote;
 mod rev61c_probes;
 mod session;
+mod session_dock;
 mod session_keys;
 mod session_texts;
 mod texts;

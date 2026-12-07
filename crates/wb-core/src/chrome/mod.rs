@@ -1,0 +1,8 @@
+//! The page's chrome: the dock (tiles of tabbed panes a person arranges), as pure data and as DOM nodes.
+
+pub mod dock;
+mod dock_draw;
+mod dock_events;
+mod dock_hosts;
+pub mod dock_model;
+mod dock_store;

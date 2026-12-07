@@ -25,7 +25,17 @@ export class El {
   get parentElement() { return this.parent; }
   get isConnected() { return this.parent !== null; }
   appendChild(c) { c.parent = this; this.children.push(c); return c; }
+  /** Puts `c` before `before` (null: last), taking it out of where it was: what the dock's MOVE and a node made before another do. */
+  insertBefore(c, before) {
+    c.remove();
+    const at = before ? this.children.indexOf(before) : this.children.length;
+    this.children.splice(at < 0 ? this.children.length : at, 0, c);
+    c.parent = this;
+    return c;
+  }
   setAttribute(k, v) { this.attrs[k] = v; }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  removeAttribute(k) { delete this.attrs[k]; }
   addEventListener(k, f) { (this.listeners[k] ||= []).push(f); }
   set textContent(t) { this.children = []; this._text = t; }
   get textContent() { return this._text + this.children.map((c) => c.textContent).join(""); }
@@ -53,6 +63,7 @@ export function installDocument(byId = {}) {
   globalThis.document = {
     createElement: (t) => new El(t),
     createElementNS: (_ns, t) => new El(t),
+    createTextNode: (data) => { const t = new El("#text"); t._text = String(data); return t; },
     getElementById: (id) => byId[id] ?? null,
     body: new El("body"),
     listeners: {},
