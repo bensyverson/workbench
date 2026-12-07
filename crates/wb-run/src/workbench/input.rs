@@ -6,6 +6,7 @@ use crate::codes::*;
 use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
 use crate::run::{Pacing, Run, RunError, refuse};
+use crate::seconds::Seconds;
 
 /// The input of `run` an address names, as its port's name.
 fn port_of(run: &Run, address: &str) -> Option<String> {
@@ -31,6 +32,18 @@ impl<'a> WorkbenchRun<'a> {
         self.log_push(input.clone());
         self.forward(&input);
         Ok(())
+    }
+
+    /// A slider move now: [`WorkbenchRun::input`] stamped at T, or a millisecond past the last instant run when one ran
+    /// there (the stamp rule `rebuild_now` has, written out here, not shared). Returns the stamp; run to it to see the
+    /// move.
+    pub fn input_now(&mut self, slider: &str, value: wb_base::Value) -> Result<Seconds, RunError> {
+        let stamp = match self.last_instant {
+            Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
+            _ => self.t,
+        };
+        self.input(Input::param(stamp, slider, value))?;
+        Ok(stamp)
     }
 
     /// Appends a judged input to the log (a frame also to the frames' stamps).

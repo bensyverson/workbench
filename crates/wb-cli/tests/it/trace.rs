@@ -182,3 +182,42 @@ fn help_has_an_example_and_the_primer_lists_the_verb() {
     assert!(out(&h).contains("example"), "{}", out(&h));
     assert!(out(&wb(&["bench"])).contains("wb bench trace"));
 }
+
+#[test]
+fn a_row_names_the_file_its_step_ran_in_not_the_entry() {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-cli-trace-two-files");
+    let _ = std::fs::remove_dir_all(&dir);
+    let base = dir.join("packages").join("geo");
+    std::fs::create_dir_all(&base).expect("mkdir");
+    let geo = "bench 1\nexport fn twice(x: f64) -> f64 {\n  let d = x * 2.0\n  return d\n}\n";
+    std::fs::write(base.join("geo.bench"), geo).expect("write");
+    let manifest = format!(
+        "{{\"name\": \"geo\", \"version\": \"1.0.0\", \"modules\": [\"geo.bench\"], \"files\": {{\"geo.bench\": \"{}\"}}}}",
+        wb_package::hash_bytes(geo.as_bytes())
+    );
+    std::fs::write(base.join("wb-package.json"), manifest).expect("write");
+    let main = dir.join("main.bench");
+    std::fs::write(
+        &main,
+        "bench 1\nuse \"geo\"\nfn f() -> f64 {\n  return geo.twice(3.0)\n}\n",
+    )
+    .expect("write");
+    let f = main.to_string_lossy().into_owned();
+    let o = wb(&["bench", "trace", &f, "f"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let s = out(&o);
+    let inner = s
+        .lines()
+        .find(|l| l.contains("let d = x * 2.0"))
+        .unwrap_or_else(|| panic!("no row for the package's let: {s}"));
+    assert!(
+        inner.contains("geo.bench:3:"),
+        "the row names its own file and line: {inner}"
+    );
+    assert!(!inner.contains("main.bench"), "{inner}");
+    let outer = s
+        .lines()
+        .find(|l| l.contains("return geo.twice"))
+        .expect("the entry's row");
+    assert!(outer.contains(&format!("{f}:4:")), "{outer}");
+}

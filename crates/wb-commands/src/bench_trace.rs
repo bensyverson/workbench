@@ -115,7 +115,13 @@ pub(crate) fn trace_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let mut s = header(file, func, &t);
     for (i, step) in t.steps.iter().enumerate() {
-        s.push_str(&row(i + 1, file, step));
+        // the entry is named as the person gave it; another file by its path in the checked program
+        let own = if step.file == 0 {
+            file.to_string()
+        } else {
+            c.file(FileId(step.file)).path.clone()
+        };
+        s.push_str(&row(i + 1, &own, step));
         s.push('\n');
     }
     match &t.end {

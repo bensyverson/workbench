@@ -189,3 +189,35 @@ fn the_survey_opens_with_its_row_and_its_display_clock_asks_for_frames() {
     }
     assert!(s.bench().expect("a workbench").t() > 0.4, "display frames move the run");
 }
+
+#[test]
+fn a_part_that_traps_in_a_frame_is_said_in_the_pane() {
+    let mut job = survey_job();
+    let site = SITE.replacen(
+        "    var pushed = 0\n",
+        "    var pushed = 0\n    let boom = 1 / pushed\n    if boom > 5 { pushed = 9 }\n",
+        1,
+    );
+    assert_ne!(site, SITE, "the edit found its place");
+    job.files[0] = file("site/site.bench", &site);
+    let mut s = SessionRun::new();
+    let a = s.take(&job, None);
+    assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);
+    s.show(0);
+    let mut said = String::new();
+    for k in 0..=32 {
+        said.push_str(&texts(&s.frame(f64::from(k) * 16.0).patches));
+    }
+    assert!(said.contains("N015"), "the trap is said, not dropped: {said}");
+}
+
+#[test]
+fn a_second_slider_move_at_the_same_instant_lands() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    let objdist = slider(&shown, "objdist");
+    s.bench_event(&input(objdist, "2000")).expect("the workbench answers");
+    let second = texts(&s.bench_event(&input(objdist, "3000")).expect("the workbench answers"));
+    assert!(second.contains("focus 3000 mm"), "{second}");
+}

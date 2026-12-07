@@ -281,3 +281,22 @@ fn red_probe_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part() 
         "{stage} / {after}: the scene's lens input is the lens's output after the rebuild"
     );
 }
+
+#[test]
+fn input_now_stamps_past_the_last_instant_so_a_second_move_at_the_same_t_lands() {
+    let mut run = camera_run(RunOptions::default());
+    let t = run.t();
+    let first = run.input_now("objdist", json("2000")).expect("logged");
+    assert!(first >= t);
+    run.run_until(first);
+    let second = run
+        .input_now("objdist", json("3000"))
+        .expect("a second move is not refused");
+    assert!(second > first, "{} vs {}", second.text(), first.text());
+    run.run_until(second);
+    assert!(run.text("design").expect("a text").contains("focus 3000 mm"));
+    assert!(
+        run.input_now("nope", json("1")).is_err(),
+        "an unknown slider is still refused"
+    );
+}

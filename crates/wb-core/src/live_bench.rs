@@ -17,7 +17,7 @@ use wb_abi::schema::{event, severity};
 use wb_abi::{Event, PageCell, Patch, RunDiag};
 use wb_base::{Severity, Value};
 use wb_run::composed::Cell;
-use wb_run::{Composed, Driver, Input, Pacing, RunOptions, Source, Taken, WorkbenchRun};
+use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
 
 /// What a pane shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,6 +72,9 @@ struct Inner<'a> {
     driver: Driver,
     findings: Vec<RunDiag>,
     text: String,
+    /// The run's fault as the page says it: its node (made on the first pane's host when first needed) and its words,
+    /// empty when there is none.
+    fault: Option<(u32, String)>,
 }
 
 /// The composed run of a workbench file and its panes.
@@ -176,6 +179,32 @@ fn tree_of(c: &Cell, names: &mut Vec<String>, shows: &mut Vec<Shows>) -> PageCel
     }
 }
 
+/// The tree without the panes past `page::MAX_VIEWS` of `names` (the ones the session does not open), so no cell names a
+/// pane with no slot; a row or column left empty goes too.
+fn clip(tree: Option<PageCell>, names: &[String]) -> Option<PageCell> {
+    fn go(c: PageCell, dropped: &[&String]) -> Option<PageCell> {
+        let keep = |items: Vec<(u32, PageCell)>| -> Vec<(u32, PageCell)> {
+            items
+                .into_iter()
+                .filter_map(|(s, c)| go(c, dropped).map(|c| (s, c)))
+                .collect()
+        };
+        match c {
+            PageCell::Pane(n) if dropped.contains(&&n) => None,
+            PageCell::Pane(n) => Some(PageCell::Pane(n)),
+            PageCell::Row(xs) => Some(keep(xs)).filter(|v| !v.is_empty()).map(PageCell::Row),
+            PageCell::Column(xs) => Some(keep(xs)).filter(|v| !v.is_empty()).map(PageCell::Column),
+            PageCell::Tabs(xs) => {
+                let v: Vec<PageCell> = xs.into_iter().filter_map(|c| go(c, dropped)).collect();
+                (!v.is_empty()).then_some(PageCell::Tabs(v))
+            }
+        }
+    }
+    let (kept, past) = names.split_at(names.len().min(page::MAX_VIEWS));
+    let dropped: Vec<&String> = past.iter().filter(|n| !kept.contains(n)).collect();
+    tree.and_then(|t| go(t, &dropped))
+}
+
 impl LiveBench {
     /// Opens the workbench file `text` (named `name`, its packages in `provider`) if it checks and holds a workbench.
     /// `Ok(None)` when it holds none; the message when it holds one that does not compose or whose run will not start.
@@ -248,9 +277,12 @@ impl LiveBench {
     /// One display frame `wall` seconds after the last: a clocked run advances.
     pub fn frame(&mut self, wall: f64) -> Vec<Patch> {
         let i = &mut *self.inner;
-        if wall > 0.0 {
-            let _ = i.driver.frame(&mut i.run, wall);
-        }
+        let err = if wall > 0.0 {
+            i.driver.frame(&mut i.run, wall).err()
+        } else {
+            None
+        };
+        i.settle(err);
         i.redraw()
     }
 
@@ -278,7 +310,8 @@ impl LiveBench {
     /// Runs the next instant, paused or not.
     pub fn step(&mut self) -> Vec<Patch> {
         let i = &mut *self.inner;
-        let _ = i.driver.step(&mut i.run);
+        let err = i.driver.step(&mut i.run).err();
+        i.settle(err);
         i.redraw()
     }
 
@@ -293,6 +326,9 @@ impl LiveBench {
         let i = &mut *self.inner;
         let (mut names, mut shows) = (Vec::new(), Vec::new());
         let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));
+        let page = clip(page, &names);
+        names.truncate(page::MAX_VIEWS);
+        shows.truncate(page::MAX_VIEWS);
         if names != i.names || page != i.page {
             return Err("the page tree changed".to_owned());
         }
@@ -305,6 +341,7 @@ impl LiveBench {
         i.findings = c.findings;
         i.text = text.to_owned();
         i.sliders = sliders_of(&i.run, &i.composed);
+        i.settle(None);
         Ok(i.redraw())
     }
 }
@@ -345,6 +382,7 @@ impl<'a> Inner<'a> {
             .map_err(|e| format!("{} {}", e.code, e.message))?;
         let (mut names, mut shows) = (Vec::new(), Vec::new());
         let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));
+        let page = clip(page, &names);
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
@@ -361,11 +399,13 @@ impl<'a> Inner<'a> {
             driver: Driver::new(),
             findings: c.findings,
             text: owned.text.clone(),
+            fault: None,
         }))
     }
 
     fn show(&mut self) -> Vec<Patch> {
         self.nodes = Nodes::new(CHROME_BASE);
+        self.fault = None;
         self.following.clear();
         self.slider_nodes = vec![0; self.sliders.len()];
         for (slot, shows) in self.shows.clone().iter().enumerate() {
@@ -458,6 +498,36 @@ impl<'a> Inner<'a> {
         }
     }
 
+    /// Says the run's fault in the first pane, or takes the words back when there is none: `err` (what the call
+    /// refused) first, else the first part whose run a trap stopped. The patches come with the next [`Inner::redraw`].
+    fn settle(&mut self, err: Option<RunError>) {
+        let message = err
+            .map(|e| format!("{} {}", e.code, e.message))
+            .or_else(|| {
+                self.composed.parts.iter().find_map(|p| {
+                    let e = self.run.part(&p.name)?.stopped()?;
+                    Some(format!("part `{}`: {} {}", p.name, e.code, e.message))
+                })
+            })
+            .unwrap_or_default();
+        match &mut self.fault {
+            Some((node, said)) => {
+                if *said != message {
+                    self.nodes.text(*node, &message);
+                    *said = message;
+                }
+            }
+            None if !message.is_empty() && !self.shows.is_empty() => {
+                let host = page::view_host(0);
+                let node = self
+                    .nodes
+                    .el_text(host, "p", &[("class", "wb-stopped"), ("role", "alert")], &message);
+                self.fault = Some((node, message));
+            }
+            None => {}
+        }
+    }
+
     fn redraw(&mut self) -> Vec<Patch> {
         for k in 0..self.following.len() {
             let text = match self.following[k].1 {
@@ -484,12 +554,40 @@ impl<'a> Inner<'a> {
         };
         let (lo, hi) = self.sliders[k].range;
         let v = if self.sliders[k].int { v.round() } else { v }.clamp(lo.min(hi), hi.max(lo));
-        let t = self.run.t();
         let name = self.sliders[k].name.clone();
-        if self.run.input(Input::param(t, &name, Value::Number(v))).is_err() {
-            return Vec::new();
-        }
-        self.run.run_until(t);
+        let err = match self.run.input_now(&name, Value::Number(v)) {
+            Ok(stamp) => {
+                self.run.run_until(stamp);
+                None
+            }
+            Err(e) => Some(e),
+        };
+        self.settle(err);
         self.redraw()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pane(n: &str) -> PageCell {
+        PageCell::Pane(n.to_owned())
+    }
+
+    #[test]
+    fn the_tree_loses_the_panes_past_the_view_cap_and_keeps_the_fixed_ones() {
+        let names: Vec<String> = (0..page::MAX_VIEWS + 2).map(|i| format!("p{i}")).collect();
+        let last = names[names.len() - 1].clone();
+        let beyond = names[page::MAX_VIEWS].clone();
+        let tree = PageCell::Row(vec![
+            (1, pane(".editor")),
+            (1, PageCell::Column(vec![(1, pane(&beyond)), (1, pane(&last))])),
+            (1, pane("p0")),
+        ]);
+        let want = PageCell::Row(vec![(1, pane(".editor")), (1, pane("p0"))]);
+        assert_eq!(clip(Some(tree), &names), Some(want));
+        assert_eq!(clip(Some(pane("p0")), &names), Some(pane("p0")));
+        assert_eq!(clip(None, &names), None);
     }
 }
