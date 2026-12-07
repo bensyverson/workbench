@@ -72,6 +72,7 @@ pub fn readoutsPanel(st: Solved, p: LensBench) -> Box {
       line("field of view", "{deg(r.fovD)} diagonal ({deg(r.fovH)} × {deg(r.fovV)})"),
       line("magnification", if r.objDist == 0 { "0 (object at infinity)" } else { "{r.mag:.4}×" }),
       line("vignetting", vignettingText(r)),
+      line("RMS spot", "{r.rms:.1} µm at best focus, d line"),
       line("axial color", "{r.axial * 1000:.1} µm (F minus C focus)"),
       line("image plane", "{r.imgZ:.2} mm behind vertex 1"),
     ]

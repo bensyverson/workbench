@@ -39,3 +39,17 @@ export record BestFocusHeld { best: bool = false }
 /// What a person set on the page, which the Program does not say: the format, the wavelengths, the image plane's
 /// distance past the paraxial focus (mm; the focus Controls set it), and the object distance in force (mm).
 pub record Controls { format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0 }
+
+/// What the optimizer works toward, ranked most important first: the spot's size, holding the focal length (exactly,
+/// unless it is ranked last), and compactness (a short lens, first vertex to image).
+export enum Priority {
+  spotFocalCompact,
+  spotCompactFocal,
+  focalSpotCompact,
+  focalCompactSpot,
+  compactSpotFocal,
+  compactFocalSpot,
+}
+
+/// The ranking a person picked.
+export record PriorityPick { value: Priority = .spotFocalCompact }

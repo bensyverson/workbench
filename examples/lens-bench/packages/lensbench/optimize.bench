@@ -1,0 +1,287 @@
+bench 1
+// The optimizer: a pattern search over the radii against a merit built from the person's ranked priorities (the JS
+// reference's optimize.js, written to run in slices). Every slice tries one surface's radius a step each way, so the
+// page stays alive and Cancel works between them; the search is deterministic, with no random numbers.
+//
+// A candidate is judged by its RMS spot at best focus (the spot's size, averaged over the field points), how far its
+// focal length drifted from where it began, and how long the lens is from the first vertex to the image. The ranking
+// sets how much each counts, and whether the focal length is held exactly: every radius scaled together to put it back.
+use "design.bench" { Surface, Priority }
+use "optics.bench" { buildSystem, FIELDS }
+use "setup.bench" { Setup, Spot, SpotField, setup, spotField }
+use "problems.bench" { geometryOf }
+
+/// How many passes over the surfaces the search makes at most.
+pub let MAX_PASSES: int = 60
+
+/// A step smaller than this (mm) on every radius ends the search.
+let MIN_STEP: f64 = 0.02
+
+/// The merit of a lens that cannot be traced.
+let BAD: f64 = 1000000000.0
+
+/// How much each goal counts, by its rank (the most important first), and whether the focal length is held.
+pub record Weights { spot: f64, focal: f64, length: f64, hold: bool }
+
+/// The weight of the goal ranked `r` (0 is the most important).
+fn rankWeight(r: int) -> f64 {
+  return [1.0, 0.4, 0.15][r]
+}
+
+/// The weights a ranking gives. The focal length is held exactly unless it is ranked last, where it only costs.
+pub fn weightsOf(p: Priority) -> Weights {
+  let ranks = match p {
+    .spotFocalCompact => [0, 1, 2]
+    .spotCompactFocal => [0, 2, 1]
+    .focalSpotCompact => [1, 0, 2]
+    .focalCompactSpot => [2, 0, 1]
+    .compactSpotFocal => [1, 2, 0]
+    .compactFocalSpot => [2, 1, 0]
+  }
+  return Weights(spot: rankWeight(ranks[0]), focal: rankWeight(ranks[1]), length: rankWeight(ranks[2]), hold: ranks[1] <= 1)
+}
+
+// ---- the spot's size ----------------------------------------------------------------------------------------------
+
+/// How far to move the image plane from where these spots were taken to minimize the RMS over every field point
+/// together. Past the last surface a ray is straight, so the spot's size is quadratic in the shift and the minimum is exact.
+fn bestShift(fields: [SpotField]) -> f64 {
+  var num = 0.0
+  var den = 0.0
+  for f in fields {
+    if f.pts.count >= 2 {
+      let n = f64(f.pts.count)
+      var mx = 0.0
+      var my = 0.0
+      var msx = 0.0
+      var msy = 0.0
+      for p in f.pts {
+        mx += p.x
+        my += p.y
+        msx += p.sx
+        msy += p.sy
+      }
+      mx = mx / n
+      my = my / n
+      msx = msx / n
+      msy = msy / n
+      for p in f.pts {
+        num += (p.x - mx) * (p.sx - msx) + (p.y - my) * (p.sy - msy)
+        den += (p.sx - msx) * (p.sx - msx) + (p.sy - msy) * (p.sy - msy)
+      }
+    }
+  }
+  if den < 1e-18 {
+    return 0.0
+  }
+  return -num / den
+}
+
+/// The spots' RMS about their centroid in micrometers, after moving the image plane by `shift` mm.
+fn rmsAt(pts: [Spot], shift: f64) -> f64 {
+  if pts.count == 0 {
+    return 0.0
+  }
+  let n = f64(pts.count)
+  var cx = 0.0
+  var cy = 0.0
+  for p in pts {
+    cx += p.x + shift * p.sx
+    cy += p.y + shift * p.sy
+  }
+  cx = cx / n
+  cy = cy / n
+  var sum = 0.0
+  for p in pts {
+    let dx = p.x + shift * p.sx - cx
+    let dy = p.y + shift * p.sy - cy
+    sum += dx * dx + dy * dy
+  }
+  return 1000 * sqrt(sum / n)
+}
+
+/// The RMS spot in micrometers at the best image plane, averaged over the field points.
+pub fn rmsBest(fields: [SpotField]) -> f64 {
+  if fields.count == 0 {
+    return 0.0
+  }
+  let shift = bestShift(fields)
+  var total = 0.0
+  for f in fields {
+    total += rmsAt(f.pts, shift)
+  }
+  return total / f64(fields.count)
+}
+
+// ---- the merit ----------------------------------------------------------------------------------------------------
+
+/// What a candidate is traced against: the sensor's diagonal (mm), the f-number asked for, the object's distance (0 is
+/// infinity) and the wavelengths traced.
+pub record Context { diag: f64, fnumber: f64, objDist: f64, waves: [int] }
+
+/// What the search began from, the merit's units: RMS (micrometers), focal length and image distance (mm).
+pub record Base { rms: f64 = 1.0, efl: f64 = 0.0, length: f64 = 1.0 }
+
+/// The lens set up for a candidate; the image plane is not placed (`bestShift` finds it).
+fn setupOf(surface: [Surface], c: Context) -> Setup {
+  return setup(buildSystem(surface), c.diag, c.fnumber, c.objDist, 0.0)
+}
+
+/// The surfaces with these radii.
+fn withRadii(surface: [Surface], radii: [f64]) -> [Surface] {
+  return surface.indexed().map((e) => e.1.with(radius: radii[e.0].clamped()))
+}
+
+/// The field points' spots, `none` when a field point is lost.
+fn spotsOf(s: Setup, c: Context) -> [SpotField]? {
+  var out: [SpotField] = []
+  for f in FIELDS {
+    let sf = spotField(s, f, c.waves, 2)
+    if sf.pts.count < 3 {
+      return none
+    }
+    out.push(sf)
+  }
+  return out
+}
+
+/// What the lens is now: its RMS spot, focal length and image distance; `none` for a lens with no real focus or a
+/// field point whose rays are lost.
+pub fn baseOf(surface: [Surface], c: Context) -> Base? {
+  let s = setupOf(surface, c)
+  if !s.ok {
+    return none
+  }
+  let sets = spotsOf(s, c)
+  if sets == none {
+    return none
+  }
+  return Base(rms: max(rmsBest(sets), 1.0), efl: s.fo.efl, length: max(s.fo.imgZ[1], 1.0))
+}
+
+/// The merit of a prescription (lower is better).
+pub fn meritOf(surface: [Surface], c: Context, w: Weights, base: Base) -> f64 {
+  let s = setupOf(surface, c)
+  if !s.ok {
+    return BAD
+  }
+  let sets = spotsOf(s, c)
+  if sets == none {
+    return BAD
+  }
+  let spot = w.spot * (rmsBest(sets) / base.rms)
+  let focal = w.focal * 2 * (abs(s.fo.efl - base.efl) / base.efl)
+  let length = w.length * (s.fo.imgZ[1] / base.length)
+  return spot + focal + length + 50 * f64(geometryOf(surface).count)
+}
+
+/// The radii scaled together until the focal length is back to `efl0` (a few passes: the focal length is nearly
+/// proportional to the radii), then rounded to 0.01 mm.
+fn holdFocal(surface: [Surface], radii: [f64], c: Context, efl0: f64) -> [f64] {
+  var r = radii
+  for k in 0 ..< 4 {
+    let s = setupOf(withRadii(surface, r), c)
+    if s.ok {
+      let f = efl0 / s.fo.efl
+      if abs(f - 1) >= 1e-6 {
+        r = r.map((x) => x * f)
+      }
+    }
+  }
+  return r.map((x) => floor(x * 100 + 0.5) / 100)
+}
+
+/// Whether every radius may be: a sphere reaches its semi-diameter, and none is absurdly flat or curved.
+fn allowed(surface: [Surface], radii: [f64]) -> bool {
+  for (i, s) in surface.indexed() {
+    let r = abs(radii[i])
+    if radii[i] != 0 && (r < s.semi * 1.02 || r > 5000) {
+      return false
+    }
+  }
+  return true
+}
+
+// ---- the search, a slice at a time --------------------------------------------------------------------------------
+
+/// The search's work between slices: the radii now, each radius's step, the merit they have and what it began at, and
+/// where in the passes it is. Every field has a default, so the first slice begins from `OptWork()`.
+pub record OptWork {
+  begun: bool = false,
+  radii: [f64] = [],
+  steps: [f64] = [],
+  base: Base = Base(),
+  best: f64 = 0.0,
+  start: f64 = 0.0,
+  pass: int = 0,
+  at: int = 0,
+  improved: bool = false,
+  done: bool = false,
+}
+
+/// How far through the passes the search is, from 0 to 1.
+pub fn progressOf(w: OptWork) -> f64 {
+  let n = max(w.radii.count, 1)
+  return (f64(w.pass) + f64(w.at) / f64(n)) / f64(MAX_PASSES)
+}
+
+/// Begins the search on a lens: its radii, steps a few percent of each, and the merit it starts from. `none` when the
+/// lens has no real focus to hold or traces no field point.
+pub fn begin(surface: [Surface], c: Context, w: Weights) -> OptWork? {
+  let base = baseOf(surface, c)
+  if base == none {
+    return none
+  }
+  let radii = surface.map((s) => s.radius)
+  let merit = meritOf(surface, c, w, base)
+  return OptWork(
+    begun: true,
+    radii: radii,
+    steps: radii.map((r) => if r == 0 { 0.0 } else { max(0.03 * abs(r), 0.2) }),
+    base: base,
+    best: merit,
+    start: merit,
+  )
+}
+
+/// One slice: the radius of surface `w.at` tried a step each way (the first that improves the merit is kept), then on to
+/// the next surface; past the last, a pass without an improvement halves every step, and the search ends when every step
+/// is small or the passes are spent.
+pub fn advance(surface: [Surface], c: Context, w: Weights, work: OptWork) -> OptWork {
+  var o = work
+  let i = o.at
+  if o.steps[i] > 0 {
+    var found = false
+    for dir in [1.0, -1.0] {
+      if !found {
+        var cand = o.radii
+        cand[i] = cand[i] + dir * o.steps[i]
+        if w.hold {
+          cand = holdFocal(surface, cand, c, o.base.efl)
+        }
+        if allowed(surface, cand) {
+          let m = meritOf(withRadii(surface, cand), c, w, o.base)
+          if m < o.best - 1e-9 {
+            o.best = m
+            o.radii = cand
+            o.improved = true
+            found = true
+          }
+        }
+      }
+    }
+  }
+  o.at = i + 1
+  if o.at >= surface.count {
+    o.at = 0
+    o.pass += 1
+    if !o.improved {
+      o.steps = o.steps.map((s) => s / 2)
+    }
+    o.improved = false
+    if o.steps.all((s) => s < MIN_STEP) || o.pass >= MAX_PASSES {
+      o.done = true
+    }
+  }
+  return o
+}

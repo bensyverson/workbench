@@ -14,7 +14,9 @@
     "section.bench",
     "readouts.bench",
     "prescription.bench",
-    "ui.bench"
+    "ui.bench",
+    "optimize.bench",
+    "export.bench"
   ],
   "examples": [
     "examples/singlet.bench",
@@ -46,20 +48,22 @@
     }
   ],
   "files": {
-    "README.md": "sha256-tpZner7i46yohQ7Vw1w9btXOIt4K0yHRmGbOBe43Evw=",
-    "design.bench": "sha256-fLOOTea+9jexOVRN4ExnU/Cnar4cUXinM7d9Qol60Qo=",
+    "README.md": "sha256-sJz1qz2eOt9SHrpdTnXFF2fFaimuVbVL0CRUFCE7g1s=",
+    "design.bench": "sha256-XYjucQtnZiDZEnbFHF0N2Z9Cwqv9JpnHBiAhvkodexQ=",
     "examples/achromat.bench": "sha256-CNhxmlOhc+MwPAOP5VGp45Tlmw6AvROoOywBpPhF+vk=",
     "examples/double-gauss.bench": "sha256-61+kOmDr9XMGDD12dpEsqkQZr+rt6jYvTmPRDYkX8F4=",
     "examples/singlet.bench": "sha256-kJY4EOd1DkHUOFqxH1DYIDRIhFoQVRKPkaj6vocQLDk=",
     "examples/sonnar.bench": "sha256-Ji6UXNNoCuXIjudbsPGbQ5GEIvuO5ViwIo0YZ2O5RcI=",
     "examples/triplet.bench": "sha256-K6mAS8KOYo1sRCMp/efruDxMUEvKcXkmNbDvUyyK/2U=",
+    "export.bench": "sha256-c1vofoC/SwgsoFXJO4/MEl+IFsoI4nbD1qo+yHcOS9U=",
     "focus.bench": "sha256-ubsxDhAF+I6KSdwaXHnFU0vJyncp8kq5JBEOgpR3wt8=",
     "glass.bench": "sha256-M5A6uABocYLddBMRoC4ics0QATbM7xtk3No6Sspr8vI=",
-    "lens.bench": "sha256-2oKdRyVegjnAK3eRzLhG7GeXCGKQcW8nkDsLvgL8Jq0=",
+    "lens.bench": "sha256-kysQa97AgtnANUWsttm5lSHY0LAb2QPN2aCbdlGf7bU=",
     "optics.bench": "sha256-MIU0XNYzOhD73Rg4w0n0U+2MxFWkXAOdHIhjcUmuzxs=",
+    "optimize.bench": "sha256-ujpi30wQIayZyZIM/yxNwtngZzysA1Pg5Cx5U+ZvXNk=",
     "prescription.bench": "sha256-rkx8GtJEKHyTCqPRjSxkDKEnH24vlfrlgtGKDckzoOc=",
     "problems.bench": "sha256-uZkLJS4hU89lHNAxqcdWR9hF/sirb/SbRpew360aYbk=",
-    "readouts.bench": "sha256-hLFjIBbkmMVthaARYeFlFDvJb5aqUB25AKKw9kfYhzI=",
+    "readouts.bench": "sha256-BpUngQocuUFHY2TVH11mkhO4qMQh+i94t908Z1NPVeE=",
     "refusals/curvedstop.bench": "sha256-55ZvMWkHBoy90LrZtnWYqwbu/eFbJZm2UXp+m7Z4Nqs=",
     "refusals/noparam.bench": "sha256-bsDxkSqyTxG73jWVQrom90se3W0JFB/dNS06cofueIc=",
     "refusals/nostop.bench": "sha256-ysFB2M46VwTqJsx5/V2MBbJ3roojdpxbT1AIDPJuZeY=",
@@ -67,7 +71,7 @@
     "refusals/toomany.bench": "sha256-onk/NzHmrStcNwjwv4PeeRuvLIObGCBGgpVfGfo9Hyc=",
     "section.bench": "sha256-tKICU9TeP+UtCE9Pp9z/zTdNPrkF0jTk0H3h6yrBub8=",
     "setup.bench": "sha256-azRKSe/Jx4Q6XrXEmkM0qDfKyG5KHtmk8Dg9znSON+w=",
-    "solve.bench": "sha256-azHuWgo8xiI4EVBNarjmLjpRrkOGWY1J4Nhuww5fhV4=",
-    "ui.bench": "sha256-N3rm9+9c+jM/KCt4EBNvmDC50ONAP0e33Gvivf2E3+c="
+    "solve.bench": "sha256-W4/pU9iJLJ3XnC4Efb/JRWGURpV4xX7irc9/S6k2M3Y=",
+    "ui.bench": "sha256-XsE2VlQr/vHLvaSnsibctjj2et3F/80qcN7gZzmr/Fc="
   }
 }

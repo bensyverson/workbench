@@ -4,14 +4,16 @@ bench 1
 // that needs more of the solve adds a field to `Solved` and fills it in `solve`.
 use "design.bench" { Design, Controls, Format, Bands }
 use "optics.bench" { System, Fate, buildSystem, aimedRay, atPlane, FIELDS, INFINITY_MM, WAVE_D }
-use "setup.bench" { Setup, setup, fieldCfg, fieldDegrees, formatDiagonal, sensorSides, spotField, waveList }
+use "setup.bench" { Setup, SpotField, setup, fieldCfg, fieldDegrees, formatDiagonal, sensorSides, spotField, waveList }
 use "problems.bench" { Note, designNotes }
+use "optimize.bench" { rmsBest }
 
 /// The readouts, in mm and degrees. `fnum` is the f-number the stop gives at infinity (EFL over the entrance pupil),
 /// `fEff` the working f-number at the object distance; `widest` says the f-number asked for was wider than the lens
 /// opens. `mag` is the lateral magnification (0 at infinity). `axial` is the axial color: the F image's place minus
 /// the C image's, mm (a property of the lens, shown whichever wavelengths are traced). `vign` is the share of the d
-/// rays through the pupil that reach the image, at each field point (1 is none lost).
+/// rays through the pupil that reach the image, at each field point (1 is none lost). `rms` is the d line's RMS spot in
+/// micrometers at the best image plane, averaged over the field points.
 pub record Readouts {
   efl: f64 = 0.0,
   bfl: f64 = 0.0,
@@ -32,6 +34,7 @@ pub record Readouts {
   imgZ: f64 = 0.0,
   axial: f64 = 0.0,
   vign: [f64] = [],
+  rms: f64 = 0.0,
 }
 
 /// A ray as the cross-section draws it: its field point (index into FIELDS), its wavelength (index into [F, d, C]),
@@ -75,8 +78,11 @@ pub fn solve(d: Design, c: Controls) -> Solved {
   }
   let fo = s.fo
   var vign: [f64] = []
+  var spots: [SpotField] = []
   for f in FIELDS {
-    vign.push(spotField(s, f, [WAVE_D], 3).vign)
+    let sf = spotField(s, f, [WAVE_D], 3)
+    vign.push(sf.vign)
+    spots.push(sf)
   }
   r = r.with(
     efl: fo.efl,
@@ -92,6 +98,7 @@ pub fn solve(d: Design, c: Controls) -> Solved {
     imgZ: s.zImg,
     axial: fo.imgZ[0] - fo.imgZ[2],
     vign: vign,
+    rms: rmsBest(spots),
   )
   if s.widest {
     notes.push(Note(surface: s.sys.stopI + 1, message: "f/{d.fnumber:.2} is wider than this lens opens: the stop is fully open at f/{s.fMax:.2}", bad: false))

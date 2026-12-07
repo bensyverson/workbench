@@ -1,0 +1,74 @@
+bench 1
+// The prescription as files a lens-design tool reads: a CSV with a row per surface, and a Zemax-style `.zmx` (the
+// sequential text format OpticStudio opens). Both come from the Program's surfaces and the solve's readouts as plain
+// text; the actions in ui.bench give them to the page as downloads.
+use "lens.bench" { LensBench }
+use "design.bench" { Surface }
+use "glass.bench" { glassNamed }
+use "solve.bench" { Solved }
+
+/// A number as a person writes it: whole numbers without a point, else the shortest text that reads back the same.
+fn num(x: f64) -> String {
+  if x == floor(x) && abs(x) < 1000000000.0 {
+    return "{x:.0}"
+  }
+  return "{x}"
+}
+
+/// The thickness after surface `i`: its `t`, and for the last surface the distance to the image plane (the back focal
+/// distance, as the readouts give it).
+fn thickness(st: Solved, p: LensBench, i: int) -> f64 {
+  if i == p.surface.count - 1 {
+    return st.readouts.bfl
+  }
+  return p.surface[i].t
+}
+
+/// The prescription as CSV: one row per surface, object side first, radius 0 for a flat surface, nd 1 for air.
+pub fn prescriptionCsv(st: Solved, p: LensBench) -> String {
+  var out = "surface,radius_mm,thickness_mm,glass,nd,vd,semi_diameter_mm,stop\n"
+  for (i, s) in p.surface.indexed() {
+    let g = glassNamed(s.glass)
+    let nd = if g == none { "1" } else { num(g.nd) }
+    let vd = if g == none { "" } else { num(g.vd) }
+    let t = if i == p.surface.count - 1 { "{thickness(st, p, i):.6}" } else { num(thickness(st, p, i)) }
+    let stop = if s.stop { "stop" } else { "" }
+    out += "{i + 1},{num(s.radius)},{t},{s.glass},{nd},{vd},{num(s.semi)},{stop}\n"
+  }
+  return out
+}
+
+/// One surface of the `.zmx`: `SURF`, its type, `CURV` (1 / radius; a flat surface 0), `DISZ` (the distance to the next
+/// surface), the glass as a model glass by its indices (`GLAS ___BLANK 1 0 nd vd 0 0 0 0 0 0`), and `DIAM` (the
+/// semi-diameter); `STOP` flags the aperture stop.
+fn zmxSurface(st: Solved, p: LensBench, i: int, s: Surface) -> String {
+  var out = "SURF {i + 1}\n"
+  if s.stop {
+    out += "  STOP\n"
+  }
+  let curv = if s.radius == 0 { 0.0 } else { 1 / s.radius }
+  out += "  TYPE STANDARD\n  CURV {num(curv)} 0 0 0 0 \"\"\n  DISZ {num(thickness(st, p, i))}\n"
+  let g = glassNamed(s.glass)
+  if g != none {
+    out += "  GLAS ___BLANK 1 0 {num(g.nd)} {num(g.vd)} 0 0 0 0 0 0\n"
+  }
+  out += "  DIAM {num(s.semi)} 1 0 0 1 \"\"\n"
+  return out
+}
+
+/// The prescription as a Zemax-style sequential file: the header (units, the entrance pupil's diameter, the d line), an
+/// object surface (at infinity, or the distance the solve was made for), each surface, and the image surface at the
+/// sensor. The glasses are model glasses by nd and vd, so the file needs no catalog; it opens in OpticStudio's model-glass
+/// form and was written from the format's fields, not run through Zemax.
+pub fn prescriptionZmx(st: Solved, p: LensBench) -> String {
+  let r = st.readouts
+  var out = "VERS 190101\nMODE SEQ\nNAME {p.name}\nUNIT MM X W X CM MR CPMM\nENPD {num(r.epd)}\n"
+  out += "WAVM 1 0.5876 1\n"
+  let far = if r.objDist == 0 { "INFINITY" } else { num(r.objDist) }
+  out += "SURF 0\n  TYPE STANDARD\n  CURV 0.0 0 0 0 0 \"\"\n  DISZ {far}\n"
+  for (i, s) in p.surface.indexed() {
+    out += zmxSurface(st, p, i, s)
+  }
+  out += "SURF {p.surface.count + 1}\n  TYPE STANDARD\n  CURV 0.0 0 0 0 0 \"\"\n  DISZ 0.0\n  DIAM {num(r.sensorDiag / 2)} 1 0 0 1 \"\"\n"
+  return out
+}

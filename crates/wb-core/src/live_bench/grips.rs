@@ -126,6 +126,11 @@ impl<'r, 'a> HostParts<'r, 'a> {
         }
     }
 
+    /// The Programs of the text in force (after `sync`).
+    pub fn cache(&mut self) -> &mut Cache<'a> {
+        self.cache
+    }
+
     /// The cache moved to the text in force, which the views are drawn on.
     pub fn sync(&mut self) -> bool {
         let text = self.run.text.clone();

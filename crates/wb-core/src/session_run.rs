@@ -175,7 +175,11 @@ impl SessionRun {
             Taken::Stale | Taken::Deferred | Taken::Kept | Taken::Refused
         ) {
             self.packages.plan(&job.files);
-            let list = self.live.as_mut().map(Live::actions).unwrap_or_default();
+            let list = match (self.live.as_mut(), self.bench.as_mut()) {
+                (Some(l), _) => l.actions(),
+                (None, Some(b)) => b.actions(),
+                (None, None) => Vec::new(),
+            };
             self.packages.act.set_list(list);
             if matches!(answer.taken, Taken::InPlace | Taken::Restarted) {
                 self.packages.act.mark_stale();
@@ -589,7 +593,12 @@ impl SessionRun {
             self.replay_slice()
         } else {
             if self.packages.act.is_running() {
-                self.packages.act.slice(self.live.as_mut());
+                let target = match (self.live.as_mut(), self.bench.as_mut()) {
+                    (Some(l), _) => action_run::Target::Live(l),
+                    (None, Some(b)) => action_run::Target::Bench(b),
+                    (None, None) => action_run::Target::None,
+                };
+                self.packages.act.slice(target);
             } else {
                 self.packages.step();
             }

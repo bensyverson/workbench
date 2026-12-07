@@ -167,3 +167,53 @@ Gaps, with the workaround:
     sag would be truer to the picture, and needs a Grip kind that maps a point to a radius (a new kind, not tried).
 19. **The Controls and the panels both draw "Image plane"** (the Control's label, the panel's row), which reads twice.
     Fine until a panel can play a Control (13).
+
+## Optimizer and export
+
+*2026-12-07, leaf `ENDVUf`, agent lensopt65: COMPLETE.md items 19 and 20, built as three `action` entries of the
+`lensbench` package (`exportCsv`, `exportZmx`, `optimize`) plus the `priority` Control. Evidence:
+`cargo test -p wb-core --test it lens_bench_actions` (9 tests, `crates/wb-core/tests/it/lens_bench_actions.rs`),
+`cargo test -p wb-wasm --test it bench_actions`, and the page built as in the heading above, shots
+`2026-12-07-lensopt65-1-open.png` to `-8-zmx.png`.*
+
+| Item | | Evidence |
+|---|---|---|
+| 19 optimizer with ranked priorities, one undoable edit | **met** | the `priority` menu (six orderings of spot, focal length, compactness) sets weights; the triplet's RMS spot goes 39.1 to 28.6 um with EFL 50.00 to 50.03 mm (`the_optimizer_improves_the_triplets_spot_and_holds_its_focal_length_as_one_edit`: under 0.9 of the start, EFL within 0.2 percent); six radius edits are one `Commit` and one Undo puts the text back exactly (`..._one_undo_takes_its_edit_back`; shot 6: Undo goes dead, Redo live, radii and RMS restored); progress and Cancel between slices (shot 3); compact-first gives a shorter lens than spot-first (57.8 against 59.5 mm image distance on the triplet) |
+| 20 CSV and Zemax-style .zmx | **met, the .zmx untried in Zemax** | CSV: a header and a row per surface (`the_double_gauss_exports_as_a_csv_a_spreadsheet_reads`); .zmx: `SURF`, `CURV` (1/radius), `DISZ` (`INFINITY` for the object), `GLAS ___BLANK 1 0 nd vd 0 0 0 0 0 0`, `DIAM`, `STOP`, checked field by field (`..._a_zmx_with_the_formats_fields`; the fields follow quartiq/rayopt's `zemax.py` reader and optiland issue 1282's sample file, no official spec found); shots 7 and 8 show both files as the page saved them |
+
+What was built: `optimize.bench` (the JS reference's pattern search, written as a state machine: one slice tries one
+surface a step each way; deterministic, no random numbers, at most 60 passes), `export.bench`, `Readouts.rms` (the d
+line's RMS spot at best focus, which the optimizer shrinks; it equals the JS optics' `spotField`, `bestShift`,
+`statsAt` to 1e-6 on the triplet: 39.11054894838551 over `pupilGrid(3)`, 38.806495094103155 over `pupilGrid(2)`, which
+is what the search's own merit uses). The slices are cheap: a whole triplet run is about 230 slices in 2.5 s of a debug
+build.
+
+Gaps, in order of cost:
+
+1. **A workbench file's parts had no actions at all** (fixed at the source, red first). `LiveBench` had no
+   `actions`/`action_slice`/`action_commit` and the run worker's session offered only the single Program's, so
+   VIEWS.md's `[action.page]` ("each part offers its package's") was a promise. Built: `live_bench/actions.rs` (a part's
+   actions, called on the part's state and Program value; edits written into the workbench file's text as one
+   `Commit` through the Grip host, a build check by composing the edited text), `live/actions.rs` shares its two
+   helpers (`call_on`, `written_text`), `session_run/action_run.rs` runs either (`Target`). Not built: an action whose
+   name two parts of different builders share finds the first (`call_on` looks the name up in the whole Program).
+2. **The page drew a workbench's Run-pane package half (Actions, Presets, Tests) only on a display frame**, so a
+   workbench with `.clock(.none)` showed an empty Run pane until something else drew it (`live_show` called
+   `pane_patches` only for a single Program). Fixed at the source, red first
+   (`crates/wb-wasm/tests/it/bench_actions.rs`); the presets the heading above lists were probably invisible for the
+   same reason.
+3. **The brief's premise was wrong: `examples/lens-bench-live/lens.bench` has no `Export CSV` or `Tidy radii`.** They
+   are strings in `crates/wb-core/tests/it/live_actions.rs` (`ACTIONS`), spliced into the file for the test.
+4. **A click on the Editor tab in `sleepy` left a translucent blue wedge over the Editor bar** that covered the Undo
+   button (`click --selector` refuses it as covered; the keyboard's Meta+Z worked). Not investigated: it may be the
+   dock's drag overlay never ending for a synthetic click.
+5. **A download in a headless WebKit navigates the page to the file** (the link fallback without the artifact's
+   `downloads`), so shots 7 and 8 are the files themselves, not a button line. The test checks the line
+   (`saved design.csv`).
+6. **An action's file is named after the Program's `let` (`design.csv`)**, since `p.name` is that; a workbench that
+   wants its own name needs a string the Program carries.
+7. **`Edit` values are strings in the kit's `Gives` reader** and parse back to numbers (`written_text`): a radius is
+   written to its literal's own spelling (`21.59`), fine for numbers, and the reason a glass cannot be an edit.
+8. **No `no change improves` test**: a second run from the first run's result still improves (the steps start at
+   3 percent again), so the "at a local optimum" message has no cheap case; the "no focus to hold" message is tested
+   on a diverging lens.

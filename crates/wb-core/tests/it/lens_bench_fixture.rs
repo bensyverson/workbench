@@ -19,12 +19,14 @@ pub(crate) const MODULES: &[(&str, &str)] = pkg![
     "optics.bench",
     "setup.bench",
     "problems.bench",
+    "optimize.bench",
     "solve.bench",
     "focus.bench",
     "lens.bench",
     "section.bench",
     "readouts.bench",
     "prescription.bench",
+    "export.bench",
     "ui.bench",
 ];
 

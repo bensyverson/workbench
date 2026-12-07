@@ -6,6 +6,7 @@
 //! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
 //! allocation it frees when it drops, as `Live` does.
 
+mod actions;
 mod control_to;
 mod grips;
 mod panel_play;

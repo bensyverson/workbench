@@ -8,7 +8,7 @@
 
 mod audio;
 pub use audio::{AudioBlock, AudioFormat};
-mod actions;
+pub(crate) mod actions;
 pub use actions::ActionInfo;
 mod clocked;
 pub use clocked::Timeline;

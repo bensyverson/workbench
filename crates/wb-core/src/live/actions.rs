@@ -4,6 +4,7 @@
 
 use super::{Commit, Inner, Live, commit_of};
 use crate::actions::{Edit, GIVES_BUDGET, SLICE_BUDGET, Step, read_gives, read_step};
+use crate::live_host::Cache;
 use bench_check::{UiEntryKind, check};
 use bench_eval::json::json_to_val;
 use bench_eval::{BuildError, Level, Outcome, Program, RunError, Val};
@@ -14,6 +15,8 @@ use wb_ui::grips::{GripHost, apply_edits};
 /// One action of the Program's `ui` blocks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionInfo {
+    /// The part of a workbench file that offers it; empty for a single Program's.
+    pub part: String,
     pub name: String,
     pub label: String,
     /// It keeps a work record and runs in slices (`-> Step`).
@@ -27,6 +30,7 @@ impl Inner<'_> {
                 .into_iter()
                 .filter(|i| i.entry.kind == UiEntryKind::Action)
                 .map(|i| ActionInfo {
+                    part: String::new(),
                     name: i.entry.name.clone(),
                     label: i.label.clone(),
                     sliced: i.entry.sig.as_ref().is_some_and(|s| s.params.len() == 3),
@@ -47,75 +51,13 @@ impl Inner<'_> {
             .cache
             .with(|_, p| p.program_value(&part).cloned())
             .ok_or("the Program is gone")?;
-        let ck = self.cache.checked();
-        self.cache.with(|_, p| {
-            let item = p
-                .ui_items()
-                .into_iter()
-                .find(|i| i.entry.kind == UiEntryKind::Action && i.entry.name == name)
-                .ok_or_else(|| format!("no action `{name}`"))?;
-            let mut args = vec![state, pv];
-            if let Some(w) = item.entry.sig.as_ref().and_then(|s| s.params.get(2)) {
-                args.push(match work {
-                    Some(w) => w,
-                    None => json_to_val(&ck, w.ty, &Value::object(Vec::<(&str, Value)>::new())).map_err(|e| {
-                        format!("`{name}`'s work record must give every field a default ([action.slices]): {e}")
-                    })?,
-                });
-            }
-            let budget = if item.entry.sig.as_ref().is_some_and(|s| s.params.len() == 3) {
-                SLICE_BUDGET
-            } else {
-                GIVES_BUDGET
-            };
-            let (out, next) = p.call_action(name, args, budget).map_err(|e| match e {
-                RunError::Trap(t) => format!("H013 `{name}` trapped, {}: {}", t.kind.code(), t.kind.message()),
-                e => format!("`{name}` stopped: {e:?}"),
-            })?;
-            let Outcome::Value(v) = out else {
-                return Err(format!("`{name}` failed"));
-            };
-            let sliced = next.is_some();
-            let step = if sliced {
-                read_step(&ck, &v)?
-            } else {
-                Step::Finished(read_gives(&ck, &v)?)
-            };
-            Ok((step, next))
-        })
+        call_on(&self.cache, name, state, pv, work)
     }
 
     /// The edits written into the text in force: one `Commit`, or every refusal, one line each, with nothing written.
     fn action_commit(&mut self, edits: &[Edit]) -> Result<Commit, Vec<String>> {
         let base = self.in_force();
-        let mut refused = Vec::new();
-        let mut written = Vec::new();
-        let mut seen: Vec<&str> = Vec::new();
-        for e in edits {
-            if seen.contains(&e.target.as_str()) {
-                refused.push(format!("H013 {}: two edits to one place", e.target));
-                continue;
-            }
-            seen.push(&e.target);
-            let (x, whole) = match e.value.parse::<i64>() {
-                Ok(i) => (i as f64, true),
-                Err(_) => match e.value.parse::<f64>() {
-                    Ok(x) => (x, false),
-                    Err(_) => {
-                        refused.push(format!("H012 {}: {:?} is not a number", e.target, e.value));
-                        continue;
-                    }
-                },
-            };
-            match self.host().write(&base, &e.target, x, whole) {
-                Ok(edit) => written.push(edit),
-                Err(r) => refused.push(format!("{} {}", r.code, r.message)),
-            }
-        }
-        if !refused.is_empty() {
-            return Err(refused);
-        }
-        let text = apply_edits(&base, &written);
+        let text = written_text(&mut self.host(), &base, edits)?;
         self.builds(&text)?;
         Ok(commit_of(&base, &text))
     }
@@ -144,6 +86,84 @@ impl Inner<'_> {
             Err(BuildError::Run(e)) => Err(vec![format!("{WHY}: {e:?}")]),
         }
     }
+}
+
+/// One call of the action `name` of the Program `cache` holds, on the part's `state` and Program value `pv`.
+pub(crate) fn call_on(
+    cache: &Cache<'_>,
+    name: &str,
+    state: Val,
+    pv: Val,
+    work: Option<Val>,
+) -> Result<(Step, Option<Val>), String> {
+    let ck = cache.checked();
+    cache.with(|_, p| {
+        let item = p
+            .ui_items()
+            .into_iter()
+            .find(|i| i.entry.kind == UiEntryKind::Action && i.entry.name == name)
+            .ok_or_else(|| format!("no action `{name}`"))?;
+        let mut args = vec![state, pv];
+        if let Some(w) = item.entry.sig.as_ref().and_then(|s| s.params.get(2)) {
+            args.push(match work {
+                Some(w) => w,
+                None => json_to_val(&ck, w.ty, &Value::object(Vec::<(&str, Value)>::new())).map_err(|e| {
+                    format!("`{name}`'s work record must give every field a default ([action.slices]): {e}")
+                })?,
+            });
+        }
+        let budget = if item.entry.sig.as_ref().is_some_and(|s| s.params.len() == 3) {
+            SLICE_BUDGET
+        } else {
+            GIVES_BUDGET
+        };
+        let (out, next) = p.call_action(name, args, budget).map_err(|e| match e {
+            RunError::Trap(t) => format!("H013 `{name}` trapped, {}: {}", t.kind.code(), t.kind.message()),
+            e => format!("`{name}` stopped: {e:?}"),
+        })?;
+        let Outcome::Value(v) = out else {
+            return Err(format!("`{name}` failed"));
+        };
+        let sliced = next.is_some();
+        let step = if sliced {
+            read_step(&ck, &v)?
+        } else {
+            Step::Finished(read_gives(&ck, &v)?)
+        };
+        Ok((step, next))
+    })
+}
+
+/// `edits` written into `base` through the Grip `host`: the edited text, or every refusal, one line each.
+pub(crate) fn written_text(host: &mut impl GripHost, base: &str, edits: &[Edit]) -> Result<String, Vec<String>> {
+    let mut refused = Vec::new();
+    let mut written = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for e in edits {
+        if seen.contains(&e.target.as_str()) {
+            refused.push(format!("H013 {}: two edits to one place", e.target));
+            continue;
+        }
+        seen.push(&e.target);
+        let (x, whole) = match e.value.parse::<i64>() {
+            Ok(i) => (i as f64, true),
+            Err(_) => match e.value.parse::<f64>() {
+                Ok(x) => (x, false),
+                Err(_) => {
+                    refused.push(format!("H012 {}: {:?} is not a number", e.target, e.value));
+                    continue;
+                }
+            },
+        };
+        match host.write(base, &e.target, x, whole) {
+            Ok(edit) => written.push(edit),
+            Err(r) => refused.push(format!("{} {}", r.code, r.message)),
+        }
+    }
+    if !refused.is_empty() {
+        return Err(refused);
+    }
+    Ok(apply_edits(base, &written))
 }
 
 impl Live {

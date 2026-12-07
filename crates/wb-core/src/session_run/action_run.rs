@@ -2,10 +2,11 @@
 //! with progress and Cancel; a file goes to the downloads (`crate::downloads`), edits go to the editor core as one commit,
 //! refused with their codes when the text moved; a failure shows beside its button, never in the diagnostics list.
 
-use crate::actions::{Gives, Step};
+use crate::actions::{Edit, Gives, Step};
 use crate::chrome::package_pane::ActionLine;
 use crate::downloads::Downloads;
 use crate::live::{ActionInfo, Commit, Live};
+use crate::live_bench::LiveBench;
 use bench_eval::Val;
 use wb_abi::Request;
 use wb_abi::schema::mime;
@@ -20,6 +21,31 @@ fn media_class(kind: &str) -> u32 {
         t if t.starts_with("text/") || t.ends_with("+xml") || t.ends_with("+json") => mime::TEXT,
         "application/json" | "application/xml" | "application/javascript" => mime::TEXT,
         _ => mime::BINARY,
+    }
+}
+
+/// What an action runs on: the single Program's run, or a workbench file's composed run.
+pub(super) enum Target<'r> {
+    None,
+    Live(&'r mut Live),
+    Bench(&'r mut LiveBench),
+}
+
+impl Target<'_> {
+    fn slice(&mut self, a: &ActionInfo, work: Option<Val>) -> Result<(Step, Option<Val>), String> {
+        match self {
+            Target::None => Err("there is no run to act on".into()),
+            Target::Live(l) => l.action_slice(&a.name, work),
+            Target::Bench(b) => b.action_slice(&a.part, &a.name, work),
+        }
+    }
+
+    fn commit(&mut self, edits: &[Edit]) -> Result<Commit, Vec<String>> {
+        match self {
+            Target::None => Err(vec!["there is no run to act on".into()]),
+            Target::Live(l) => l.action_commit(edits),
+            Target::Bench(b) => b.action_commit(edits),
+        }
     }
 }
 
@@ -95,16 +121,16 @@ impl ActionRun {
         }
     }
 
-    /// One slice of the running action on the live run.
-    pub(super) fn slice(&mut self, live: Option<&mut Live>) {
+    /// One slice of the running action on the live run (a single Program's, or a workbench file's).
+    pub(super) fn slice(&mut self, mut target: Target<'_>) {
         let Some(run) = self.running.take() else { return };
         let i = run.index;
-        let Some(live) = live else {
+        if matches!(target, Target::None) {
             self.lines[i] = "there is no run to act on".into();
             return;
-        };
-        let name = self.list[i].name.clone();
-        match live.action_slice(&name, run.work) {
+        }
+        let info = self.list[i].clone();
+        match target.slice(&info, run.work) {
             Err(e) => self.lines[i] = e,
             Ok((Step::More(p), work)) => {
                 if run.stale && self.list[i].sliced {
@@ -119,18 +145,18 @@ impl ActionRun {
                     stale: run.stale,
                 });
             }
-            Ok((Step::Finished(g), _)) => self.lines[i] = self.finish(live, i, g, run.stale),
+            Ok((Step::Finished(g), _)) => self.lines[i] = self.finish(&mut target, i, g, run.stale),
         }
     }
 
-    fn finish(&mut self, live: &mut Live, i: usize, g: Gives, stale: bool) -> String {
+    fn finish(&mut self, target: &mut Target<'_>, i: usize, g: Gives, stale: bool) -> String {
         match g {
             Gives::Nothing(why) => why,
             Gives::Text { name, kind, text } => self.offer(i, &name, &kind, text.into_bytes()),
             Gives::Bytes { name, kind, bytes } => self.offer(i, &name, &kind, bytes),
             Gives::Edits(e) if e.is_empty() => "no edit was needed".into(),
             Gives::Edits(_) if stale => "H012 the text moved while the action ran; nothing was written".into(),
-            Gives::Edits(e) => match live.action_commit(&e) {
+            Gives::Edits(e) => match target.commit(&e) {
                 Ok(c) => {
                     self.commit = Some(c);
                     // the editor core decides whether the text still fits: its H012 is the verdict, not this line

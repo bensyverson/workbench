@@ -3,7 +3,7 @@ bench 1
 // Program to the modules as plain data (`design(p)`) and keep what they return; `check` makes each surface's site,
 // since `site` is for build-time code in this file.
 use "units" { mm }
-use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick, FocusPick, BestFocusHeld }
+use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick, FocusPick, BestFocusHeld, Priority, PriorityPick }
 use "focus.bench" { focusReport }
 use "setup.bench" { waveList }
 use "problems.bench" { Problem, problemsOf, reportOf }
@@ -46,6 +46,8 @@ pub record State {
   askedAt: f64 = 0.0,
   /// The solve of the Program against the controls: setup, readouts, rays and notes.
   solved: Solved,
+  /// What the optimizer works toward, ranked, which a person picked.
+  priority: Priority = .spotFocalCompact,
 }
 
 /// The Program as the modules read it.
@@ -96,12 +98,15 @@ pub language LensBench {
 
   /// A sensor format and the wavelengths picked; a scene's request to focus at a distance; the image plane's offset set
   /// by hand, or sent to the best focus. The latest of each wins.
-  fn step(st: inout State, p: LensBench, format: [FormatPick last 1], waves: [BandsPick last 1], focusAt: [FocusAt last 1], focus: [FocusPick last 1], bestFocus: [BestFocusHeld max 4]) {
+  fn step(st: inout State, p: LensBench, format: [FormatPick last 1], waves: [BandsPick last 1], priority: [PriorityPick last 1], focusAt: [FocusAt last 1], focus: [FocusPick last 1], bestFocus: [BestFocusHeld max 4]) {
     for f in format {
       st.controls.format = f.value
     }
     for b in waves {
       st.controls.bands = b.value
+    }
+    for r in priority {
+      st.priority = r.value
     }
     for f in focusAt {
       st.focusAt = f.to

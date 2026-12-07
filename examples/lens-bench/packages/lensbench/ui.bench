@@ -1,8 +1,11 @@
 bench 1
 // The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
 // is a function in its own module and one entry here (README.md, "Adding a view").
-use "view" { Node, Box, View, Extent, col, row, label, heading, slider, play }
+use "view" { Node, Box, View, Extent, col, row, label, heading, slider, play, Gives, Step, edit }
 use "lens.bench" { LensBench, State }
+use "export.bench" { prescriptionCsv, prescriptionZmx }
+use "optimize.bench" { OptWork, Context, weightsOf, begin, advance, progressOf }
+use "setup.bench" { waveList }
 use "section.bench" { sectionExtent, sectionNodes }
 use "readouts.bench" { readoutsPanel, catalogPanel }
 use "prescription.bench" { prescriptionTable }
@@ -29,6 +32,10 @@ pub ui LensBench {
   /// Best focus
   /// Moves the image plane to where the spots over the whole field are smallest.
   control bestFocus = .buttons()
+
+  /// Priorities
+  /// What the optimizer works toward, most important first: the spot's size, holding the focal length, compactness.
+  control priority = .choice(look: .menu)
 
   frame section(st: State, p: LensBench) -> Extent {
     return sectionExtent(st.solved, p)
@@ -72,5 +79,42 @@ pub ui LensBench {
   /// The glasses a surface may name, with nd and vd; the ones the lens uses are shaded.
   fn catalog(st: State, p: LensBench, v: View) -> Box {
     return catalogPanel(st.solved, p)
+  }
+
+  /// Export CSV
+  /// The prescription as a table, one row per surface: radius, thickness, glass, nd, vd and semi-diameter.
+  action exportCsv(st: State, p: LensBench) -> Gives {
+    return .text(name: "{p.name}.csv", type: "text/csv", text: prescriptionCsv(st.solved, p))
+  }
+
+  /// Export Zemax
+  /// The prescription as a Zemax-style .zmx: surfaces with curvature, thickness, model glass and semi-diameter.
+  action exportZmx(st: State, p: LensBench) -> Gives {
+    return .text(name: "{p.name}.zmx", type: "text/plain", text: prescriptionZmx(st.solved, p))
+  }
+
+  /// Optimize radii
+  /// Improves the radii for the ranked priorities and writes them back as one edit that one Undo takes back.
+  action optimize(st: State, p: LensBench, w: inout OptWork) -> Step {
+    let s = st.solved.setup
+    let c = Context(diag: s.sensor, fnumber: s.fnumber, objDist: s.objDist, waves: waveList(st.solved.controls.bands))
+    let weights = weightsOf(st.priority)
+    if !w.begun {
+      let first = begin(p.surface, c, weights)
+      if first == none {
+        return .finished(gives: .nothing(why: "the lens has no focus to hold (afocal or diverging), no stop, or no ray reaches a field point: fix that first"))
+      }
+      w = first
+      return .more(progress: 0.0)
+    }
+    w = advance(p.surface, c, weights, w)
+    if !w.done {
+      return .more(progress: progressOf(w).clamped())
+    }
+    if w.best >= w.start - 1e-9 {
+      return .finished(gives: .nothing(why: "no change improves the merit for these priorities: this lens is at a local optimum, or change the priorities"))
+    }
+    let moved = w.radii.indexed().filter((e) => e.1 != p.surface[e.0].radius)
+    return .finished(gives: .edits(changes: moved.map((e) => edit(p.surface[e.0].radius, e.1.clamped()))))
   }
 }
