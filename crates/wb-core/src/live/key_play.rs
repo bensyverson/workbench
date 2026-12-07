@@ -3,7 +3,6 @@
 //! every Control a key held. A page whose Controls take keys waits for its first gesture, like one that takes a device.
 
 use super::{Inner, Reply};
-use std::collections::BTreeSet;
 use wb_abi::schema::{event, key_mods, mods};
 use wb_abi::{KeyEntry, KeyTable};
 use wb_ui::keys::{Hit, Pressed};
@@ -15,11 +14,11 @@ const TAKEN_WITH: [u32; 2] = [0, mods::SHIFT];
 
 /// The table of the codes `map` binds: the physical keys, each with the modifier sets a run takes it with.
 pub(super) fn table_of(map: &std::collections::BTreeMap<String, Hit>) -> KeyTable {
-    let codes: BTreeSet<&String> = map.keys().collect();
     debug_assert!(TAKEN_WITH.iter().all(|&m| m != key_mods::ANY));
     KeyTable {
-        entries: codes
-            .into_iter()
+        // the map's keys are already sorted and unique
+        entries: map
+            .keys()
             .flat_map(|code| {
                 TAKEN_WITH.iter().map(move |&m| KeyEntry {
                     code: code.clone(),

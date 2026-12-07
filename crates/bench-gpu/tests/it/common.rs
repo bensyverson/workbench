@@ -4,7 +4,7 @@ use crate::lir_interp::{LirInterp, V};
 use bench_check::check_source;
 use bench_gpu::*;
 use bench_ir::{FuncId, SrcSpan, lower as lower_ir, verify as verify_ir};
-use bench_rt::{Budget, Engine, Outcome, Val};
+use bench_rt::{Budget, Outcome, Val};
 use std::rc::Rc;
 
 pub struct Built {

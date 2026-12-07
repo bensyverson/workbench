@@ -39,12 +39,16 @@ unsafe_code = "deny"  # deny, not forbid: wb-wasm's raw exports may allow it loc
 opt-level = 3
 lto = true
 codegen-units = 1
+# A wasm build's name section is about 96 KB gzipped of the page core, and the page never reads it. The wasm-dev
+# profile below keeps names, so the web tests' stack traces name their functions (scripts/wasm-size/README.md).
+strip = "symbols"
 
 # The gate's wasm build: release code without LTO, so it builds fast.
 [profile.wasm-dev]
 inherits = "release"
 lto = false
 codegen-units = 16
+strip = "none"
 
 # The parity tests parse and dump thousands of trees; unoptimized they dominate the gate's 30 s budget.
 [profile.dev.package.bench-syntax]

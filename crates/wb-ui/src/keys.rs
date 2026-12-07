@@ -5,7 +5,7 @@
 
 use crate::controls::{Control, Field, FieldTy, Kind, Record};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// What a key plays.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -92,10 +92,26 @@ fn codes_of(c: &Control) -> Vec<(String, KeyTarget)> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyMapError(pub String);
 
+/// The key map the Controls declare, with no override: each code to the Control and target it plays, in
+/// declaration order (the first Control declared takes a code two bind). The page's way in: it has no host
+/// override, so the override's checks and messages stay out of its build.
+pub fn declared_key_map(controls: &[Control]) -> BTreeMap<String, Hit> {
+    let mut map: BTreeMap<String, Hit> = BTreeMap::new();
+    for (i, c) in controls.iter().enumerate() {
+        for (code, target) in codes_of(c) {
+            map.entry(code).or_insert(Hit { control: i, target });
+        }
+    }
+    map
+}
+
 /// The key map: each code to the Control and target it plays. The declarations' codes come first, in
 /// declaration order (the first Control declared takes a code two bind); an override replaces every
 /// code of each target it names.
 pub fn key_map(controls: &[Control], over: &[(&str, &str)]) -> Result<BTreeMap<String, Hit>, KeyMapError> {
+    if over.is_empty() {
+        return Ok(declared_key_map(controls));
+    }
     let targets = key_targets(controls);
     for (code, t) in over {
         if !targets.iter().any(|x| x == t) {
@@ -109,11 +125,11 @@ pub fn key_map(controls: &[Control], over: &[(&str, &str)]) -> Result<BTreeMap<S
             )));
         }
     }
-    let replaced: BTreeSet<&str> = over.iter().map(|(_, t)| *t).collect();
     let mut map: BTreeMap<String, Hit> = BTreeMap::new();
     for (i, c) in controls.iter().enumerate() {
         for (code, target) in codes_of(c) {
-            if replaced.contains(target_text(&c.name, &target).as_str()) {
+            let text = target_text(&c.name, &target);
+            if over.iter().any(|(_, t)| *t == text) {
                 continue;
             }
             map.entry(code).or_insert(Hit { control: i, target });
@@ -140,12 +156,21 @@ pub enum Pressed {
     Record { control: usize, record: Record },
 }
 
+/// The codes holding one target down.
+struct Held {
+    control: usize,
+    target: KeyTarget,
+    codes: Vec<String>,
+}
+
 /// The Controls' state, played from keys.
 pub struct KeyState<'a> {
     controls: Cow<'a, [Control]>,
     map: BTreeMap<String, Hit>,
-    held: BTreeMap<(usize, KeyTarget), BTreeSet<String>>,
-    values: BTreeMap<usize, Field>,
+    /// Sorted by (control, target): a handful of entries, so a sorted list costs less code than a map of sets.
+    held: Vec<Held>,
+    /// Each Control's current value, by position.
+    values: Vec<Option<Field>>,
     locked: bool,
     focused: Option<usize>,
 }
@@ -162,16 +187,12 @@ impl<'a> KeyState<'a> {
     }
 
     fn of(controls: Cow<'a, [Control]>, map: BTreeMap<String, Hit>) -> KeyState<'a> {
-        let values = controls
-            .iter()
-            .enumerate()
-            .filter_map(|(i, c)| c.first_value().map(|f| (i, f)))
-            .collect();
+        let values = controls.iter().map(Control::first_value).collect();
         KeyState {
             controls,
             locked: !map.is_empty(),
             map,
-            held: BTreeMap::new(),
+            held: Vec::new(),
             values,
             focused: None,
         }
@@ -196,7 +217,29 @@ impl<'a> KeyState<'a> {
     }
 
     fn is_held(&self, control: usize, t: &KeyTarget) -> bool {
-        self.held.get(&(control, t.clone())).is_some_and(|s| !s.is_empty())
+        self.held
+            .iter()
+            .any(|h| h.control == control && h.target == *t && !h.codes.is_empty())
+    }
+
+    /// The codes of a target, its entry made (empty) in its sorted place when it has none.
+    fn held_codes(&mut self, control: usize, t: &KeyTarget) -> &mut Vec<String> {
+        let at = match self
+            .held
+            .binary_search_by(|h| (h.control, &h.target).cmp(&(control, t)))
+        {
+            Ok(at) => at,
+            Err(at) => {
+                let held = Held {
+                    control,
+                    target: t.clone(),
+                    codes: Vec::new(),
+                };
+                self.held.insert(at, held);
+                at
+            }
+        };
+        &mut self.held[at].codes
     }
 
     fn buttons(&self, control: usize) -> Record {
@@ -236,16 +279,19 @@ impl<'a> KeyState<'a> {
         };
         // a key typed into a text field is the field's; one let up that was held before the field took
         // focus is still let go, or the button it held would stay held
-        if self.focused.is_some() && (down || !self.held.values().any(|s| s.contains(code))) {
+        if self.focused.is_some() && (down || !self.held.iter().any(|h| h.codes.iter().any(|c| c == code))) {
             return Pressed::Unmapped;
         }
         let Hit { control: n, target: t } = hit;
         let was = self.is_held(n, &t);
-        let codes = self.held.entry((n, t.clone())).or_default();
-        if down {
-            codes.insert(code.to_owned());
-        } else {
-            codes.remove(code);
+        let codes = self.held_codes(n, &t);
+        let at = codes.iter().position(|c| c == code);
+        match (down, at) {
+            (true, None) => codes.push(code.to_owned()),
+            (false, Some(at)) => {
+                codes.remove(at);
+            }
+            _ => {}
         }
         let changed = was != self.is_held(n, &t);
         let c = &self.controls[n];
@@ -257,34 +303,34 @@ impl<'a> KeyState<'a> {
                 _ => return Pressed::Nothing,
             },
             Kind::Toggle { .. } if down && changed => {
-                let v = !matches!(self.values.get(&n), Some(Field::Bool(true)));
-                self.values.insert(n, Field::Bool(v));
+                let v = !matches!(self.values[n], Some(Field::Bool(true)));
+                self.values[n] = Some(Field::Bool(v));
                 value(Field::Bool(v))
             }
             Kind::Number { .. } if down => {
                 let (lo, hi) = c.value_range().unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
                 let step = c.step().unwrap_or((hi - lo) / 100.0);
-                let now = self.values.get(&n).and_then(Field::as_f64).unwrap_or(0.0);
+                let now = self.values[n].as_ref().and_then(Field::as_f64).unwrap_or(0.0);
                 let v = (now + if t == KeyTarget::Up { step } else { -step }).max(lo).min(hi);
                 let f = if matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. })) {
                     Field::Int(v.round() as i64)
                 } else {
                     Field::Num(v)
                 };
-                self.values.insert(n, f.clone());
+                self.values[n] = Some(f.clone());
                 value(f)
             }
             Kind::Choice { .. } if down => {
                 let Some(FieldTy::Member(opts)) = c.schema.field("value").map(|f| &f.ty) else {
                     return Pressed::Nothing;
                 };
-                let i = match self.values.get(&n) {
+                let i = match &self.values[n] {
                     Some(Field::Member(m)) => opts.iter().position(|o| o == m).map_or(-1, |p| p as i64),
                     _ => -1,
                 };
                 let j = (i + if t == KeyTarget::Next { 1 } else { -1 }).clamp(0, opts.len() as i64 - 1) as usize;
                 let f = Field::Member(opts[j].clone());
-                self.values.insert(n, f.clone());
+                self.values[n] = Some(f.clone());
                 value(f)
             }
             _ => return Pressed::Nothing,
@@ -295,40 +341,25 @@ impl<'a> KeyState<'a> {
     /// The records that let go of everything held, for a blur: each held button up (one record per
     /// Control), each held trigger off. Nothing is held afterward.
     pub fn release(&mut self) -> Vec<(usize, Record)> {
-        let mut out = Vec::new();
+        let mut triggers: Vec<(usize, usize)> = Vec::new();
         let mut buttons = Vec::new();
-        let held: Vec<(usize, KeyTarget)> = self
-            .held
-            .iter()
-            .filter(|(_, s)| !s.is_empty())
-            .map(|(k, _)| k.clone())
-            .collect();
-        for (n, t) in held {
-            match (&self.controls[n].kind, &t) {
-                (Kind::Triggers { .. }, KeyTarget::Trigger(i)) => {
-                    if let Some(s) = self.held.get_mut(&(n, t.clone())) {
-                        s.clear();
-                    }
-                    out.push((n, self.trigger(n, *i, false)));
-                }
-                (Kind::Buttons { .. }, _) => {
-                    if let Some(s) = self.held.get_mut(&(n, t.clone())) {
-                        s.clear();
-                    }
-                    if !buttons.contains(&n) {
-                        buttons.push(n);
-                    }
-                }
+        for h in &self.held {
+            if h.codes.is_empty() {
+                continue;
+            }
+            match (&self.controls[h.control].kind, &h.target) {
+                (Kind::Triggers { .. }, KeyTarget::Trigger(i)) => triggers.push((h.control, *i)),
+                (Kind::Buttons { .. }, _) if !buttons.contains(&h.control) => buttons.push(h.control),
                 _ => {}
             }
         }
-        // a toggle's, a nudge's and a choice's keys too: their keyup went with the focus, and a code
+        // every entry, a toggle's, a nudge's and a choice's too: their keyup went with the focus, and a code
         // left held would make the next press of it no change
-        for codes in self.held.values_mut() {
-            codes.clear();
+        for h in &mut self.held {
+            h.codes.clear();
         }
         let mut released: Vec<(usize, Record)> = buttons.into_iter().map(|n| (n, self.buttons(n))).collect();
-        released.append(&mut out);
+        released.extend(triggers.into_iter().map(|(n, i)| (n, self.trigger(n, i, false))));
         released
     }
 }

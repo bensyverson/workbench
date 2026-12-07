@@ -8,6 +8,13 @@ use crate::seconds::Seconds;
 use bench_rt::Val;
 use std::collections::VecDeque;
 
+/// Puts the positions `order` in the order of their instants, equal instants by position (what a stable sort by instant
+/// gives). One sort for every list, taking the instants through `&dyn`: a stable `sort_by_key` per list type was about
+/// 40 KB of the page's wasm.
+fn by_time(order: &mut [usize], t: &dyn Fn(usize) -> Seconds) {
+    order.sort_unstable_by_key(|&j| (t(j), j));
+}
+
 /// What a rewind does with the inputs stamped after its target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Later {
@@ -225,7 +232,10 @@ impl<'a> Run<'a> {
             if let Some(end) = end {
                 let mut held = tail;
                 held.append(&mut self.later.held);
-                held.sort_by_key(|l| l.input.t);
+                let mut order: Vec<usize> = (0..held.len()).collect();
+                by_time(&mut order, &|j| held[j].input.t);
+                let mut slots: Vec<Option<Logged>> = held.into_iter().map(Some).collect();
+                let held = order.into_iter().filter_map(|j| slots[j].take()).collect();
                 self.later = History { held, top: Some(end) };
             }
         }
@@ -233,7 +243,7 @@ impl<'a> Run<'a> {
         let mut pending: Vec<usize> = (0..self.log.len())
             .filter(|&j| at.is_none_or(|at| self.log[j].input.t > at))
             .collect();
-        pending.sort_by_key(|&j| (self.log[j].input.t, j));
+        by_time(&mut pending, &|j| self.log[j].input.t);
         self.pending = pending;
         self.run_until(t)
     }

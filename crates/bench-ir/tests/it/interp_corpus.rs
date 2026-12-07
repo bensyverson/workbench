@@ -8,7 +8,7 @@ use crate::run_common;
 
 use bench_check::{Checked, FileId, TyKind};
 use bench_ir::interp::Interp;
-use bench_rt::{Budget, Engine, Val};
+use bench_rt::{Budget, Val};
 use run_common::*;
 use std::path::Path;
 

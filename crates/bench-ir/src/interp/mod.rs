@@ -253,6 +253,25 @@ pub struct Suspended {
     entry_inouts: Vec<(usize, Val)>,
 }
 
+/// The plain interpreter's entry points, compiled once here. A generic method called from another crate is copied into
+/// that crate, and the interpreter's step is about 30 KB: four hosts in the page's wasm made four copies (a plain
+/// `execute` and `init_constants` on `Interp<NoTrace>` shadow the generic ones for them; `scripts/wasm-size/`).
+impl Interp<'_, NoTrace> {
+    /// Runs `entry` ([`Engine::execute`]).
+    #[inline(never)]
+    pub fn execute(&mut self, entry: &str, args: Vec<Val>, budget: Budget) -> Execution {
+        <Self as Engine>::execute(self, entry, args, budget)
+    }
+
+    /// Computes every top-level constant under `budget`, in bench-eval's order, then resets the
+    /// counts; a trap in one stops the program with no counts. The host of a compiled program runs
+    /// this before its own run, since compiled code takes the constants as values.
+    #[inline(never)]
+    pub fn init_constants(&mut self, budget: Budget) -> Result<(), RunError> {
+        self.init_all_constants(budget)
+    }
+}
+
 impl<'p> Interp<'p, NoTrace> {
     /// Sets the interpreter aside between calls (see [`Suspended`]); the checked program it named
     /// traps' functions from is given again on [`Suspended::resume`].
@@ -490,7 +509,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
     /// Computes every top-level constant under `budget`, in bench-eval's order, then resets the
     /// counts; a trap in one stops the program with no counts. The host of a compiled program runs
     /// this before its own run, since compiled code takes the constants as values.
-    pub fn init_constants(&mut self, budget: Budget) -> Result<(), RunError> {
+    fn init_all_constants(&mut self, budget: Budget) -> Result<(), RunError> {
         // The constants first, in bench-eval's order and under the budget: one that traps stops
         // the program (with no counts, as bench-eval's `Program::new` gives none); the counts
         // start over for the run.
@@ -555,7 +574,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
                 got: args.len(),
             });
         }
-        self.init_constants(budget)?;
+        self.init_all_constants(budget)?;
         self.params.building = false;
         self.refresh_params();
         self.meter.reset(budget);

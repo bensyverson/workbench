@@ -36,7 +36,7 @@ use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{Flushed, Released};
-use wb_ui::keys::{KeyState, key_map};
+use wb_ui::keys::{KeyState, declared_key_map};
 use wb_ui::lower::Options;
 use wb_ui::measure::Measurer;
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
@@ -445,7 +445,7 @@ impl<'a> Inner<'a> {
             return Ok(None);
         };
         let count = views.len();
-        let keys = KeyState::owned(controls.clone(), key_map(&controls, &[]).unwrap_or_default());
+        let keys = KeyState::owned(controls.clone(), declared_key_map(&controls));
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
         // a display's pacing: the page's frames drive a clocked run (a demand one takes none)
         let options = RunOptions {

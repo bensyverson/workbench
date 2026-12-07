@@ -416,3 +416,7 @@ What: what the audio draft (kit/bench/MODULES.md "Audio out (draft)", WORKBENCH.
 ## 2026-12-07: actions beyond one part (a workbench's own actions, an action reading the log)
 
 What: an action that reads several parts (an export of a whole composed scene), a workbench file that declares actions of its own, and an action that reads the run's input log (an export of a performance as MIDI). The actions draft (kit/bench/VIEWS.md "Actions (draft)") gives an action one part's state and Program and nothing else. Why parked: Lens Bench, the PEG playground and the FM synth each export from one part, and a workbench file has no `ui` block to declare one in. Reading the log puts the run's history into package code, which today only the kit replays. Un-park when a workbench needs a file made from more than one part, or a recording of what a person played.
+
+## 2026-12-07: Page core size follow-ups (size63)
+
+Duplicate drop glue (`Checked` held 4 times, `Parsed` 3, `Run` 2; perhaps 5 to 10 KB gzipped), `run_cli` linking every wb-commands verb into the page (193 KB raw), `Debug::fmt` (54 KB raw), and `opt-level = "s"` for the page wasm (a speed trade-off). Details: project/2026-12-07-page-core-size-attribution.md. Parked by Ben's ruling (2026-12-07): no size work until the first finished workbench. **Un-park:** the first finished workbench, as one targeted size pass.

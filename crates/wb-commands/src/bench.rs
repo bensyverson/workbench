@@ -275,7 +275,6 @@ fn run_ir(
     vals: Vec<bench_eval::Val>,
     budget: Budget,
 ) -> Result<Result<Outcome, RunError>, Output> {
-    use bench_rt::Engine as _;
     let refuse = |why: String| {
         Output::fail(
             Exit::Env,

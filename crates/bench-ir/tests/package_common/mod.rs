@@ -6,7 +6,7 @@ use bench_check::{Checked, DeclInfo, MemorySources, TyId, TyKind, check};
 use bench_eval::{Budget, HookRun, Program as EvalProgram};
 use bench_ir::interp::Interp;
 use bench_ir::{LowerError, lower_program, verify};
-use bench_rt::{Engine, Outcome, RunError, Val};
+use bench_rt::{Outcome, RunError, Val};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
