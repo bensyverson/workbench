@@ -11,6 +11,7 @@ import { benchPortsGoldens } from "./bench-ports.js";
 import { packageGoldens } from "./package.js";
 import { panelGoldens } from "./panel.js";
 import { gripGoldens } from "./grips.js";
+import { ihashGolden } from "./ihash.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -58,6 +59,7 @@ const JOBS = {
   package: { files: packageGoldens },
   panel: { files: panelGoldens },
   grips: { files: gripGoldens },
+  ihash: { golden: "crates/bench-gpu/tests/golden/ihash.json", make: ihashGolden },
 };
 
 const args = process.argv.slice(2);

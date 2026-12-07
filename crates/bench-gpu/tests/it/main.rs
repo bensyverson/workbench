@@ -10,5 +10,6 @@ mod names;
 mod refusals;
 mod review60f;
 mod scalar;
+mod shade;
 mod swirl;
 mod verifier;

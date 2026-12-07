@@ -26,9 +26,11 @@ name = "bench-gpu"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-ir",
  "bench-math",
  "bench-rt",
+ "wb-base",
 ]
 
 [[package]]

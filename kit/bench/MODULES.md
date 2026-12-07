@@ -407,7 +407,7 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
   | `int(<x>)`, `u32(<x>)` of a float; a narrowing integer conversion | `conversion` | floor, clamp, convert (`[gpu.whole]`); a mask (`[gpu.proven]`) |
   | `push` and `+` on a list with a `max` | `capacity` | build the list before the shader, and capture it |
 
-  Float arithmetic never traps (`[settle.float-edges]`). Float `%` is refused (R006), since GLSL has no exact form of Bench's truncating remainder: write `pmod` or `fract` (the `shading` package, below).
+  Float arithmetic never traps (`[settle.float-edges]`). Float `%` is refused (R006), since GLSL has no exact form of Bench's truncating remainder: write `pmod` or `fract` (the `shade` package, below).
 - [gpu.proven] **What the check proves**, so the operation is accepted as written:
   - `<xs>[<i>]` inside `for <i> in 0 ..< <xs>.count` or `for (<i>, <x>) in <xs>.indexed()`, where the loop's body does not change `<xs>`;
   - `<v>[<k>]` on a vector, with `<k>` a constant in range;
@@ -446,21 +446,20 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 | R007 | an operation that can trap, not proven safe (`[gpu.traps]`); the fix names the way out |
 | R008 | captures past the uniform space (`[gpu.uniform-limit]`) |
 
-### The `shading` package
+### The `shade` package
 
-`use "shading" { <function>, … }` gives the helpers shaders want and Bench's core lacks. They are Bench, so they run the same on the CPU and the GPU, and any language may use them, `gpu` or not.
+`use "shade" { <function>, … }` gives the helpers shaders want and Bench's core lacks. They are Bench (`kit/bench/packages/shade/shade.bench`, each with a doc comment), so they give the same bits on bench-eval, the IR interpreter and the GPU path's reference, and any language may use them, `gpu` or not. There is no overloading and a generic function cannot do arithmetic (`[gen.opaque]`), so each comes once per type: the bare name takes `f32`, and the name with `2`, `3` or `4` takes `vec2f`, `vec3f` or `vec4f`, each component alone, with the other arguments `f32` (`pmod2(<p>, 10.0)`). `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`), so the package has none.
 
 | Function | Gives |
 |---|---|
 | `fract(<x>: f32) -> f32` | `<x> - floor(<x>)` |
-| `smoothstep(<e0>: f32, <e1>: f32, <x>: f32) -> f32` | 0 at or below `<e0>`, 1 at or above `<e1>`, a smooth Hermite step between; defined for every input |
 | `clamp(<x>: f32, <lo>: f32, <hi>: f32) -> f32` | `min(max(<x>, <lo>), <hi>)`: `nan` stays `nan` |
+| `smoothstep(<e0>: f32, <e1>: f32, <x>: f32) -> f32` | 0 at or below `<e0>`, 1 at or above `<e1>`, a smooth Hermite step between |
 | `pmod(<x>: f32, <n>: f32) -> f32` | the floored remainder, `<x> - <n> * floor(<x> / <n>)`, with `<n>`'s sign |
-| `ihash(<x>: int, <y>: int, <seed>: int) -> f32` | a hash of a lattice cell, in 0 ..< 1 |
+| `fract2`, `clamp2`, `smoothstep2`, `pmod2` (and `3`, `4`) | the same on each component of a `vec2f` (`vec3f`, `vec4f`); `<lo>`, `<hi>`, `<n>` and the edges stay `f32` |
+| `ihash(<x>: u32, <y>: u32, <seed>: u32) -> f32` | the book's integer hash of a lattice cell, `u32` code with `*%`, `^` and `>>`, in 0 ... 1: bit for bit what fields' `ihash` gives (1,356 recorded inputs, `scripts/parity/ihash.js`) |
 | `vnoise(<p>: vec2f, <seed>: int) -> f32` | value noise: the hashes of `<p>`'s cell corners, smoothly mixed |
-| `fbm(<p>: vec2f, <seed>: int) -> f32` | five octaves of `vnoise`, each half the last |
-
-Each takes `f32`, since Bench has no overloading (`[call.no-overloading]`): write a vector a component at a time, `vec2f(fract(<v>.x), fract(<v>.y))`. `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`).
+| `fbm(<p>: vec2f, <seed>: int) -> f32` | five octaves of `vnoise`, gain 0.5, lacunarity 2.02, each turned half a radian |
 
 ### What does not check yet
 
@@ -469,7 +468,7 @@ The first slice is built in order (the plan's leaves `word`, `lir`, `surface`, `
 - **Records, tuples, enums, unions, optionals and lists with a `max`** are refused with R002 (leaf `aggregates`).
 - **Every trapping operation is refused with R007, proven or not** (leaf `proof`): `[gpu.proven]` and `[gpu.whole]` admit nothing yet, and `[gpu.loop-bound]` is not checked.
 - **`f32 in <lo>...<hi>`** does not parse yet, and `.clamped()` does not lower to the IR.
-- **The `shading` package** is a draft: its names and signatures may change in leaf `shade`.
+- **`vnoise` and `fbm` do not lower to the GPU yet** (the `shade` package): each takes a lattice cell from a float with `int(<x>)` and `u32(<x> & <mask>)`, refused R007 until the `proof` leaf; there they become `floor(<x>).clamped()` into an `f32 in <lo>...<hi>`. `ihash` takes `u32` words so it needs no conversion; everything else in the package lowers. `tests/it/shade.rs` in bench-gpu pins the refusal.
 
 ## Not in this stage
 

@@ -10,8 +10,10 @@ bench-ir = { path = "../bench-ir" }
 
 [dev-dependencies]
 bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
 bench-math = { path = "../bench-math" }
 bench-rt = { path = "../bench-rt" }
+wb-base = { path = "../wb-base" }
 
 [lints]
 workspace = true
