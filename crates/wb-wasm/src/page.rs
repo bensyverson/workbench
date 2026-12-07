@@ -36,8 +36,7 @@ pub extern "C" fn mark(file: *const u8, len: usize, start: u32, end: u32, hash: 
 /// The run moved to history step `step` after `moves` timeline moves.
 #[unsafe(no_mangle)]
 pub extern "C" fn at_step(step: u32, moves: u32) -> i32 {
-    let _ = (step, moves);
-    0
+    crate::with(|s| s.session.at_step(step, moves, 0.0).map_or(0, |f| crate::answer(s, f)))
 }
 
 /// An encoded `wb_abi::LogTail` from the run worker.

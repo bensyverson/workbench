@@ -583,6 +583,14 @@ impl Texts {
         Some(self.replay(&a, now))
     }
 
+    /// Moves the history to the step `id` names (0: before any), putting each text as that moment had it; one `Moved` for
+    /// each step passed, in order. `None`, with nothing moved, when the history holds no such step. It makes no step:
+    /// the timeline moved the texts, nobody edited them.
+    pub fn at_step(&mut self, id: u32, now: f64) -> Option<Vec<Moved>> {
+        let moves = self.history.move_to(id)?;
+        Some(moves.iter().map(|a| self.replay(a, now)).collect())
+    }
+
     /// Puts what the history did into every text it touched. The shown text stays when the step
     /// changed it (the editor applies the change); otherwise the file the step changed is shown.
     fn replay(&mut self, a: &crate::history::Applied, now: f64) -> Moved {

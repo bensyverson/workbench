@@ -257,6 +257,22 @@ impl History {
         self.undo.push(g);
         Some(a)
     }
+
+    /// Moves the history to the step `id` names (0: before any step) by undoing or redoing, and answers what each
+    /// move did, in order, for the texts to take. A step makes nothing: the timeline moved the text, not an edit.
+    /// `None`, with nothing moved, when no step the history holds has that id.
+    pub fn move_to(&mut self, id: u32) -> Option<Vec<Applied>> {
+        let holds = |stack: &[Group]| stack.iter().any(|g| g.id == id);
+        let back = id == 0 || holds(&self.undo);
+        if !back && !holds(&self.redo) {
+            return None;
+        }
+        let mut moves = Vec::new();
+        while self.current() != id {
+            moves.push(if back { self.undo()? } else { self.redo()? });
+        }
+        Some(moves)
+    }
 }
 
 fn info(g: &Group) -> StepInfo {
@@ -383,6 +399,48 @@ mod tests {
         assert_eq!(h.current(), 0);
         h.record(0, "", "z", 0.0, false);
         assert!(h.current() > before, "clearing the history never reuses an id");
+    }
+
+    #[test]
+    fn moving_to_a_step_by_id_undoes_or_redoes_to_it_and_names_each_move() {
+        let mut h = History::default();
+        h.record(0, "", "a", 0.0, false);
+        let one = h.current();
+        h.close();
+        h.record(1, "", "b", 5000.0, false);
+        h.close();
+        h.record(2, "", "c", 9000.0, false);
+        let three = h.current();
+        let back = h.move_to(one).expect("a step it holds");
+        assert_eq!(back.len(), 2, "two undone");
+        assert_eq!((back[0].id, back[0].text.as_str()), (three, ""));
+        assert_eq!((h.current(), h.depths()), (one, (1, 2)));
+        let fwd = h.move_to(three).expect("a step on the redo side");
+        assert_eq!(fwd.len(), 2);
+        assert_eq!((fwd[1].id, fwd[1].text.as_str()), (three, "c"));
+        assert_eq!(h.depths(), (3, 0));
+        assert_eq!(
+            h.move_to(three).map(|m| m.len()),
+            Some(0),
+            "already there: nothing moves"
+        );
+        assert_eq!(h.move_to(0).map(|m| m.len()), Some(3), "0 is before any step");
+        assert_eq!(h.current(), 0);
+    }
+
+    #[test]
+    fn moving_to_a_step_it_no_longer_holds_moves_nothing() {
+        let mut h = History::default();
+        h.record(0, "", "a", 0.0, false);
+        let one = h.current();
+        h.undo();
+        h.record(0, "", "z", 10.0, false);
+        assert!(
+            h.move_to(one).is_none(),
+            "an edit made after an undo took the redo side away"
+        );
+        assert!(h.move_to(999).is_none());
+        assert_eq!(h.depths(), (1, 0));
     }
 
     #[test]

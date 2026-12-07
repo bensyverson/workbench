@@ -34,6 +34,9 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
     if s.has_more() {
         out.push(Request::More);
     }
+    if let Some((step, moves)) = s.take_step() {
+        out.push(Request::Step { step, moves });
+    }
     let on = s.wants_frames();
     if FRAMES_ON.with(|f| f.replace(on)) != on {
         out.push(Request::Frames { on });
@@ -83,6 +86,7 @@ fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
         frame.patches.splice(0..0, pending);
         frame.requests.extend(live.take_request());
         frame.requests.extend(live.take_gpu());
+        frame.patches.extend(s.pane_patches());
         frame.requests.extend(session_requests(&mut s));
         Some(frame)
     });
@@ -110,6 +114,10 @@ pub extern "C" fn live_show(index: u32) -> i32 {
             f.requests.extend(l.devices());
             f.requests.extend(l.take_gpu());
         }
+        // a run that is gone leaves the editor core's panes alone: nothing to draw, nothing to clear
+        if s.live().is_some() {
+            f.patches.extend(s.pane_patches());
+        }
         f.requests.extend(session_requests(&mut s));
         f
     });
@@ -121,6 +129,7 @@ pub(crate) fn continue_work() -> i32 {
     let frame = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let mut f = frame_of(s.continue_work(), None);
+        f.patches.extend(s.pane_patches());
         f.requests.extend(session_requests(&mut s));
         f
     });
@@ -137,6 +146,7 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
         let mut s = s.borrow_mut();
         let reply = s.frame(wall_ms);
         let mut f = frame_of(Vec::new(), Some(reply));
+        f.patches.extend(s.pane_patches());
         if let Some(l) = s.live_mut() {
             f.requests.extend(l.take_request());
             f.requests.extend(l.take_gpu());
@@ -156,6 +166,15 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
     let Ok(ev) = Event::decode(bytes(event, len)) else {
         return 0;
     };
+    if let Some(patches) = SESSION.with(|s| s.borrow_mut().pane_event(&ev)) {
+        let frame = SESSION.with(|s| {
+            let mut s = s.borrow_mut();
+            let mut f = frame_of(patches, None);
+            f.requests.extend(session_requests(&mut s));
+            f
+        });
+        return with(|s| answer(s, frame));
+    }
     say(|l| frame_of(Vec::new(), Some(l.event(&ev))))
 }
 

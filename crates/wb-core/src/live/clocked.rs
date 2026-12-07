@@ -6,9 +6,70 @@
 use super::{Derived, Inner, Live, Reply, derive};
 use bench_check::check;
 use wb_abi::Patch;
-use wb_run::{Clock, Input, Note, RunError};
+use wb_run::{Clock, Input, InputKind, Later, Note, Pacing, RunError, Seconds};
+
+/// Where a run in time stands on its timeline, in seconds.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timeline {
+    pub t: f64,
+    /// The scrubber's top: the later history's end while there is one, else T.
+    pub top: f64,
+    pub paused: bool,
+}
 
 impl Live {
+    /// The run's timeline; `None` for a run with none: the demand clock, or clock none (kit/run's `Pacing::None`).
+    pub fn timeline(&self) -> Option<Timeline> {
+        let i = &*self.inner;
+        i.has_timeline().then(|| Timeline {
+            t: i.run.t().as_f64(),
+            top: i.run.later().unwrap_or(i.run.t()).as_f64(),
+            paused: i.driver.paused(),
+        })
+    }
+
+    /// The run's T, exactly.
+    pub fn t_exact(&self) -> Seconds {
+        self.inner.run.t()
+    }
+
+    /// Whether a later history is held: the run was moved back and has not been edited, or played to its end, since.
+    pub fn holds_later(&self) -> bool {
+        self.inner.run.later().is_some()
+    }
+
+    /// The stamps of the rebuilds logged from log index `at` on.
+    pub fn rebuild_stamps_from(&self, at: usize) -> Vec<Seconds> {
+        self.inner
+            .run
+            .log_from(at)
+            .iter()
+            .filter(|l| l.kind == InputKind::Rebuild)
+            .map(|l| l.t)
+            .collect()
+    }
+
+    /// Moves the run to T = `to` (not past the later history's end): back with the later history kept, or forward through
+    /// it. A drag in flight, and the previews no write has taken, are taken out first, through the log, at the moment
+    /// they leave. The shown view is drawn again. A run with no timeline stays.
+    pub fn seek(&mut self, to: Seconds) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        if !i.has_timeline() {
+            return Vec::new();
+        }
+        i.cancel_drag();
+        i.drop_previews();
+        let to = to.min(i.run.later().unwrap_or(i.run.t()));
+        // a trap on the way is the run's stop, which `stopped` reads
+        let _ = if to < i.run.t() {
+            i.run.rewind(to, Later::Keep)
+        } else {
+            i.run.run_until(to)
+        };
+        let keep = i.chosen;
+        i.render_all(keep)
+    }
+
     /// Takes `text` in place: the run rebuilds on it, keeping its state, and the shown view is drawn again (its patches).
     /// Refused, with nothing moved, when the text offers other views, another Program or other Controls than the run
     /// plays, or when the run's rebuild refuses it (the message says why): the session then judges it as a new run.
@@ -107,6 +168,10 @@ impl Live {
 }
 
 impl Inner<'_> {
+    fn has_timeline(&self) -> bool {
+        self.clocked() && self.run.pacing() != Pacing::None
+    }
+
     fn clocked(&self) -> bool {
         matches!(self.run.clock(), Clock::Tick(_) | Clock::Frame)
     }

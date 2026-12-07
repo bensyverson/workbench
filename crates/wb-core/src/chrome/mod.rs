@@ -6,3 +6,4 @@ mod dock_events;
 mod dock_hosts;
 pub mod dock_model;
 mod dock_store;
+pub mod run_pane;

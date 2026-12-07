@@ -219,7 +219,16 @@ fn the_session_publishes_the_table_and_the_lock_when_they_change_and_not_again()
         "the gesture unlocks; the table stays"
     );
     // a run whose Controls take no keys clears the table a person has been using
-    s.take(&job(QUIET), None);
+    // the next job is made on the step the first put in force (timeline62's stale-job rule)
+    s.take(
+        &RunJob {
+            job: 2,
+            step: 2,
+            base_step: 1,
+            ..job(QUIET)
+        },
+        None,
+    );
     s.show(0);
     let (tables, locks) = routing(&mut s);
     assert_eq!(tables.len(), 1);

@@ -9,14 +9,16 @@ mod log;
 
 pub use log::log_kind;
 
-use crate::live::{Live, OPEN_FAILED, Reply};
+use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
+use crate::live::{Live, OPEN_FAILED, Reply, Timeline};
 use crate::run::run_job;
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use wb_abi::schema::{job_kind, severity};
-use wb_abi::{LogEntry, LogTail, Patch, RunDiag, RunFile, RunJob, RunReport};
+use wb_abi::schema::{job_kind, refusal, severity};
+use wb_abi::{Event, LogEntry, LogTail, Patch, RunDiag, RunFile, RunJob, RunReport};
 use wb_base::Severity;
+use wb_run::Seconds;
 
 /// How many log entries one slice of a recovery's replay takes (design61: at most 64 instants a slice). Counted, not
 /// timed: the core has no clock, and a counted slice keeps tests exact.
@@ -49,6 +51,9 @@ pub enum Taken {
     NoRun,
     /// A recovery job opened a run on the log's first text; the rest of its log replays in slices (`continue_work`).
     Recovered,
+    /// The job was made before a move of the timeline the editor core had not heard of: nothing of it is in force, and the
+    /// report says so (`refusal::STALE_TIMELINE`).
+    Stale,
 }
 
 /// A job's answer: the report for the editor core, and what the session did.
@@ -84,6 +89,26 @@ pub struct SessionRun {
     /// The key table and lock the page was last told of (`take_routing`); the table's bytes are empty until the first.
     keys_told: Vec<u8>,
     locked_told: bool,
+    /// The history step of the last job taken, whether or not it built: the next job is made on it (`base_step`).
+    editor_step: u32,
+    /// How many moves of the timeline the editor core was told of (`STEP`): a job made before one is stale.
+    moves: u32,
+    /// The text edits on the timeline, in stamp order: the step each put in force at its stamp.
+    steps: Vec<(Seconds, u32)>,
+    /// The step in force before the first of them: the step the run opened on.
+    open_step: u32,
+    /// After a recovery the steps of the replayed log are not known: no moment up to here names another step.
+    lost_until: Option<Seconds>,
+    /// The `STEP` the editor core has not heard: the step in force and the move count.
+    announce: Option<(u32, u32)>,
+    /// The Timeline pane: the transport and the scrubber.
+    pane: RunPane,
+}
+
+/// Takes `text` in place, and answers its patches with the log length and T it was taken at.
+fn retext_noting(live: &mut Live, text: &str) -> Result<(Vec<Patch>, usize, Seconds), String> {
+    let (at, was) = (live.log_len(), live.t_exact());
+    live.retext(text).map(|p| (p, at, was))
 }
 
 fn note(code: &str, message: String) -> RunDiag {
@@ -106,6 +131,25 @@ impl SessionRun {
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
+        // A write made before the timeline moved (a scrub, a seek, a Resume that played to another text) is not in force
+        // and never is: the editor core lists it, and the `STEP` that follows puts its text where the run is.
+        if self.live.is_some()
+            && job.kind == job_kind::TEXT
+            && job.name == self.name
+            && (job.base_step != self.editor_step || job.moves != self.moves)
+        {
+            let report = RunReport {
+                job: job.job,
+                step: self.step,
+                refusal: refusal::STALE_TIMELINE,
+                ..RunReport::default()
+            };
+            return Answer {
+                report,
+                taken: Taken::Stale,
+            };
+        }
+        self.prune();
         let mut report = run_job(job, compiler);
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
         // a job between a recovery's slices finds the run whole: the rest of the replay runs first
@@ -126,9 +170,19 @@ impl SessionRun {
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
             match (&mut self.live, same_code) {
-                (Some(live), true) => match live.retext(&job.text) {
-                    Ok(patches) => {
+                (Some(live), true) => match retext_noting(live, &job.text) {
+                    Ok((patches, at, was)) => {
                         self.pending.extend(patches);
+                        let stamps = live.rebuild_stamps_from(at);
+                        // the later history the edit discarded took its steps with it
+                        self.steps.retain(|(t, _)| *t <= was);
+                        match stamps.last() {
+                            Some(stamp) => self.steps.push((*stamp, job.step)),
+                            None => match self.steps.last_mut() {
+                                Some(last) => last.1 = job.step,
+                                None => self.open_step = job.step,
+                            },
+                        }
                         Taken::InPlace
                     }
                     Err(why) => self.judge_whole(job, &why, &mut report),
@@ -140,6 +194,18 @@ impl SessionRun {
         if !matches!(taken, Taken::Kept | Taken::Refused) {
             self.step = job.step;
             self.files = job.files.clone();
+        }
+        self.editor_step = job.step;
+        if matches!(
+            taken,
+            Taken::Opened | Taken::Restarted | Taken::NoRun | Taken::Recovered
+        ) {
+            // a new run is a new timeline: it begins on the text of this step, at the move count the editor core holds
+            self.steps.clear();
+            self.open_step = job.step;
+            self.moves = job.moves;
+            self.lost_until = (taken == Taken::Recovered).then_some(Seconds::ZERO);
+            self.announce = None;
         }
         if let Some(l) = &self.live {
             report.diags.extend(l.findings().iter().cloned());
@@ -365,6 +431,7 @@ impl SessionRun {
         let mut reply = live.frame(wall);
         pending.append(&mut reply.patches);
         reply.patches = pending;
+        self.settle_step();
         reply
     }
 
@@ -392,6 +459,119 @@ impl SessionRun {
         if let Some(l) = &mut self.live {
             out.extend(l.step());
         }
+        self.settle_step();
         out
+    }
+
+    /// The run's timeline, if it has one (a clocked run): T, the scrubber's top and whether it is paused.
+    pub fn timeline(&self) -> Option<Timeline> {
+        self.live.as_ref()?.timeline()
+    }
+
+    /// Moves the run to T = `t` seconds (not past the later history's end): back, with the later history kept, or forward
+    /// through it. Every write asked for before it is stale from now on, and the editor core is told where the run is
+    /// (`take_step`). The patches that draw the moment; none for a run with no timeline.
+    pub fn seek(&mut self, t: f64) -> Vec<Patch> {
+        if self.timeline().is_none() {
+            return Vec::new();
+        }
+        let mut out = self.take_pending();
+        let to = Seconds::from_f64(t.max(0.0)).unwrap_or(Seconds::ZERO);
+        if let Some(l) = &mut self.live {
+            out.extend(l.seek(to));
+        }
+        self.moves += 1;
+        self.step = self.step_in_force();
+        self.editor_step = self.step;
+        self.announce = Some((self.step, self.moves));
+        out
+    }
+
+    /// The `STEP` the editor core has not heard, once: the history step in force at T and the number of moves.
+    pub fn take_step(&mut self) -> Option<(u32, u32)> {
+        self.announce.take()
+    }
+
+    /// The step of the text in force at T: the last text edit at or before it, else the one the run opened on.
+    fn step_in_force(&self) -> u32 {
+        let Some(live) = &self.live else { return self.step };
+        let t = live.t_exact();
+        if self.lost_until.is_some_and(|until| t <= until) {
+            return self.step;
+        }
+        self.steps
+            .iter()
+            .rev()
+            .find(|(at, _)| *at <= t)
+            .map_or(self.open_step, |(_, step)| *step)
+    }
+
+    /// After the run moved on its own (a frame, a step): when it has reached a moment with another text, the editor core
+    /// is told, and the move counts.
+    fn settle_step(&mut self) {
+        if self.timeline().is_none() {
+            return;
+        }
+        self.prune();
+        let at = self.step_in_force();
+        if at != self.step {
+            self.step = at;
+            self.editor_step = at;
+            self.moves += 1;
+            self.announce = Some((at, self.moves));
+        }
+    }
+
+    /// Forgets the steps of a later history that is gone (an edit, a Control or a Grip made from an earlier point took it).
+    fn prune(&mut self) {
+        let Some(live) = &self.live else { return };
+        if !live.holds_later() {
+            let t = live.t_exact();
+            self.steps.retain(|(at, _)| *at <= t);
+        }
+    }
+
+    /// What the Timeline pane shows now, drawn in its host (`page::TIMELINE_HOST`): the patches since it was last drawn.
+    pub fn pane_patches(&mut self) -> Vec<Patch> {
+        let state = match self.timeline() {
+            Some(tl) => PaneState::Timeline {
+                t_ms: (tl.t * 1000.0).round() as i64,
+                top_ms: (tl.top * 1000.0).round() as i64,
+                paused: tl.paused,
+            },
+            None if self.live.is_some() => PaneState::NoTimeline,
+            None => PaneState::Idle,
+        };
+        self.pane.draw(state)
+    }
+
+    /// An event on a node the Timeline pane made: a button or the scrubber. `None` when the node is not the pane's. A
+    /// move of the scrubber pauses the run where it lands (scrubbing is looking); Resume plays it on.
+    pub fn pane_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        if !self.pane.owns(ev.node) {
+            return None;
+        }
+        let mut out = Vec::new();
+        match self.pane.ask(ev) {
+            Some(Ask::Pause) => self.pause(),
+            Some(Ask::Resume) => self.resume(),
+            Some(Ask::Step) => out = self.step_once(),
+            Some(Ask::Seek(t)) => {
+                self.pause();
+                out = self.seek(t);
+            }
+            None => {}
+        }
+        out.extend(self.pane_patches());
+        Some(out)
+    }
+
+    /// The node a control of the pane is drawn as, and the pane's markup (for tests).
+    pub fn pane_node(&self, act: PaneAct) -> Option<u32> {
+        self.pane.node_of(act)
+    }
+
+    pub fn pane_markup(&self) -> String {
+        self.pane.markup()
     }
 }

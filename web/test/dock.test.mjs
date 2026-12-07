@@ -148,7 +148,7 @@ test("a refused storage leaves the arrangement for the visit: the dock still mov
   const readsBefore = touched;
   // A tab dragged onto the middle of another tile's body: the dock decides it from the nodes under the pointer.
   const tabs = withClass(dom, "wb-tab");
-  assert.equal(tabs.length, 3, "the three fixed panes' tabs: the views have panes once a run names them");
+  assert.equal(tabs.length, 4, "the four fixed panes' tabs (Timeline shares the Run tile): the views have panes once a run names them");
   const run = tabs.find((id) => dom.nodeOf(id).textContent === "Run");
   const send = (kind, node, x, under = []) => {
     const f = call("chromeevent", [encodeEvent({ node, target: node, kind, pointer: 1, x, y: 10, boxW: 1000, boxH: 600, under }), 1]);
@@ -165,7 +165,7 @@ test("a refused storage leaves the arrangement for the visit: the dock still mov
   // the dock took the change, though nothing could keep it: its tabs show it
   assert.equal(touched, readsBefore, "a refused page does not touch storage again");
   const tilesNow = withClass(dom, "wb-tile").length;
-  assert.equal(tilesNow, 2, "Run joined another tile and its own tile was dropped");
+  assert.equal(tilesNow, 3, "Run joined another tile; Timeline stayed in its old one, so no tile was dropped");
 });
 
 test("a saved arrangement the page found is applied, and a missing one leaves the default", async () => {
@@ -222,7 +222,7 @@ test("two programs keep separate arrangements across a reload: the key names the
   const center = withClass(a.dom, "wb-zone").find((id) => a.dom.nodeOf(id).getAttribute("class").includes("center"));
   a.send(EVENT.POINTER_MOVE, run, 140, [center]);
   a.send(EVENT.POINTER_UP, run, 140, [center]);
-  assert.equal(tilesOf(a.dom), 2);
+  assert.equal(tilesOf(a.dom), 3);
   const wrote = a.keys.filter(([k]) => k === "set").map(([, key]) => key);
   assert.equal(wrote.length, 1);
   assert.ok(wrote[0].includes("first.bench"), wrote[0]);
@@ -235,5 +235,5 @@ test("two programs keep separate arrangements across a reload: the key names the
   const c = await visit(area);
   c.call("init", []);
   c.call("load", ["first.bench", "bench 1\n", 0]);
-  assert.equal(tilesOf(c.dom), 2, "first.bench keeps its arrangement across the reload");
+  assert.equal(tilesOf(c.dom), 3, "first.bench keeps its arrangement across the reload");
 });

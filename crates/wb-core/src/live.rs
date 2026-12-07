@@ -7,6 +7,7 @@
 //! drops (below, the one `unsafe`).
 
 mod clocked;
+pub use clocked::Timeline;
 mod controls;
 #[cfg(test)]
 mod device_gesture;

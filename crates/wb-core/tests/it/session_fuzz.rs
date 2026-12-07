@@ -181,6 +181,7 @@ fn the_core_never_panics_on_a_seeded_sequence_of_edits_settles_frames_refusals_a
         Taken::Refused,
         Taken::NoRun,
         Taken::Recovered,
+        Taken::Stale,
     ]
     .iter()
     .map(|t| format!("{t:?}"))

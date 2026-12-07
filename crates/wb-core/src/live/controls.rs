@@ -225,7 +225,12 @@ impl Inner<'_> {
         };
         let now = self.run.t();
         let t = now.plus(Seconds::MILLI).unwrap_or(now);
-        if self.run.input(Input::event(t, control, value)).is_ok() {
+        let input = Input::event(t, control, value);
+        // an input made from an earlier point discards the later history, once the run would take it
+        if self.run.refusal(&input).is_none() {
+            self.run.drop_later();
+        }
+        if self.run.input(input).is_ok() {
             let _ = self.run.step();
         }
     }

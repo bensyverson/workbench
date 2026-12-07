@@ -26,6 +26,7 @@ mod session_fuzz;
 mod session_keys;
 mod session_run;
 mod session_texts;
+mod session_timeline;
 mod session_views;
 mod texts;
 mod texts_review;

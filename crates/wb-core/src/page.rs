@@ -25,12 +25,15 @@ pub const RESULT: u32 = 12;
 /// The Diagnostics pane's host: the findings, under their heading.
 pub const DIAG_HOST: u32 = 18;
 pub const FINDINGS: u32 = 14;
+/// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
+pub const TIMELINE_HOST: u32 = 19;
 /// A hidden node a closed pane's host waits in.
 pub const STASH: u32 = 17;
 
 pub const PANE_EDITOR: PaneId = 1;
 pub const PANE_RUN: PaneId = 3;
 pub const PANE_DIAGNOSTICS: PaneId = 4;
+pub const PANE_TIMELINE: PaneId = 5;
 
 /// Where the dock works. Editor-core pane `k` takes ids `[k << 20, (k + 1) << 20)`; the dock's frame is pane 1's range.
 pub const DOCK_PLACE: Place = Place {
@@ -80,6 +83,7 @@ pub fn panes() -> Vec<Pane> {
         (PANE_EDITOR, "Editor", EDITOR_HOST),
         (PANE_RUN, "Run", RUN_HOST),
         (PANE_DIAGNOSTICS, "Diagnostics", DIAG_HOST),
+        (PANE_TIMELINE, "Timeline", TIMELINE_HOST),
     ]
     .into_iter()
     .map(|(id, title, host)| Pane {
@@ -111,7 +115,10 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
     let below = Node::split(
         7,
         Dir::Row,
-        vec![Node::tile(3, &[PANE_RUN]), Node::tile(4, &[PANE_DIAGNOSTICS])],
+        vec![
+            Node::tile(3, &[PANE_RUN, PANE_TIMELINE]),
+            Node::tile(4, &[PANE_DIAGNOSTICS]),
+        ],
         &[0.5, 0.5],
     );
     if views.is_empty() {
@@ -123,7 +130,10 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
                 Node::split(
                     6,
                     Dir::Col,
-                    vec![Node::tile(3, &[PANE_RUN]), Node::tile(4, &[PANE_DIAGNOSTICS])],
+                    vec![
+                        Node::tile(3, &[PANE_RUN, PANE_TIMELINE]),
+                        Node::tile(4, &[PANE_DIAGNOSTICS]),
+                    ],
                     &[0.5, 0.5],
                 ),
             ],
@@ -187,6 +197,7 @@ pub fn chrome(n: &mut Nodes) {
     n.put(13, RUN_HOST, "h2", &[("class", "wb-section-title")]);
     n.text(13, "Result");
     n.put(RESULT, RUN_HOST, "div", &[("class", "wb-result")]);
+    n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(15, DIAG_HOST, "h2", &[("class", "wb-section-title")]);
     n.text(15, "Findings");

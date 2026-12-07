@@ -77,12 +77,20 @@ fn the_first_frame_asks_for_the_arrangement_under_the_pages_key_and_places_every
 }
 
 #[test]
-fn the_default_layout_shows_the_three_fixed_panes() {
+fn the_default_layout_shows_the_four_fixed_panes() {
     let mut s = Session::new();
     s.init();
     let mut open = s.dock().layout().open_views();
     open.sort_unstable();
-    assert_eq!(open, vec![page::PANE_EDITOR, page::PANE_RUN, page::PANE_DIAGNOSTICS]);
+    assert_eq!(
+        open,
+        vec![
+            page::PANE_EDITOR,
+            page::PANE_RUN,
+            page::PANE_DIAGNOSTICS,
+            page::PANE_TIMELINE
+        ]
+    );
 }
 
 #[test]
@@ -97,13 +105,18 @@ fn a_saved_arrangement_that_closed_a_pane_moves_its_host_to_the_stash() {
             _ => None,
         })
         .expect("a read");
-    let known = [page::PANE_EDITOR, page::PANE_RUN, page::PANE_DIAGNOSTICS];
+    let known = [
+        page::PANE_EDITOR,
+        page::PANE_RUN,
+        page::PANE_DIAGNOSTICS,
+        page::PANE_TIMELINE,
+    ];
     let saved = s.dock().layout().close_view(page::PANE_RUN, &known).serialize();
     let f = s
         .stored(tag, store_status::FOUND, saved.as_bytes(), 0.0)
         .expect("a frame");
     assert!(moves(&f).contains(&(page::RUN_HOST, page::STASH)), "{:?}", moves(&f));
-    assert_eq!(s.dock().layout().open_views().len(), 2);
+    assert_eq!(s.dock().layout().open_views().len(), 3);
 }
 
 #[test]

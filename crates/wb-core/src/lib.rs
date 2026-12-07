@@ -18,4 +18,4 @@ pub mod session;
 pub mod session_run;
 pub mod texts;
 
-pub use session::{Refused, Session};
+pub use session::{Refused, Session, TIMELINE_DROPPED};

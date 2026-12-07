@@ -25,6 +25,10 @@ const MAX_DIAGS: usize = 500;
 
 pub use crate::texts::Refused;
 
+/// The warning listed under `editor` for a write the timeline dropped (kit/core's H012, cause timeline): a job the run worker
+/// refused as stale, or typing and a job in flight when the run moved to a moment with another text.
+pub const TIMELINE_DROPPED: &str = "H012";
+
 /// What the page's chrome shows now, to patch only what changed.
 #[derive(Default)]
 struct Shown {
@@ -61,6 +65,10 @@ pub struct Session {
     running: Option<u32>,
     /// The history step of the last settled text sent: the next job is made on it.
     sent_step: u32,
+    /// How many timeline moves the run worker told of (`at_step`): a job carries it, and one made before a move is stale.
+    moves: u32,
+    /// What the timeline dropped, listed with the load slot until the next job goes out.
+    dropped: Vec<Entry>,
     /// The run worker's log, as its `LOG` tails gave it: what a recovery replays (the log, not the record).
     run_log: Vec<wb_abi::LogEntry>,
 }
@@ -97,6 +105,8 @@ impl Session {
             job: 0,
             running: None,
             sent_step: 0,
+            moves: 0,
+            dropped: Vec::new(),
             run_log: Vec::new(),
         }
     }
@@ -223,6 +233,45 @@ impl Session {
         let moved = self.texts.redo(now)?;
         self.edited(now);
         Some(self.frame(now, moved.step.map(edit_step)))
+    }
+
+    /// The run worker moved the run to a moment held at history step `step`, after `moves` timeline moves (`STEP`): the history
+    /// moves there without making a step or a job, and the text, `canUndo` and `canRedo` are that moment's. Typing not yet sent
+    /// and a job still out are dropped, listed as H012 (the run holds that text). `None`, with nothing moved, for a step the
+    /// history no longer holds (another workbench was opened) or a move older than the last heard.
+    pub fn at_step(&mut self, step: u32, moves: u32, now: f64) -> Option<Frame> {
+        if moves < self.moves {
+            return None;
+        }
+        let was = self.texts.shown();
+        let before = self.text_units();
+        let moved = self.texts.at_step(step, now)?;
+        self.moves = moves;
+        self.sent_step = step;
+        let waiting = self.settle_due.take().is_some();
+        let out = self.running.take().is_some();
+        if waiting || out {
+            self.drop_note("the text typed after the last settle was not sent to the run: the run moved to an earlier moment's text");
+        }
+        self.checked = None;
+        // the shown text moved by the sum of the steps: one change to the box is the net of them
+        let edit = (self.texts.shown() == was && !moved.is_empty())
+            .then(|| net_edit(&before, &self.text_units()))
+            .flatten();
+        Some(self.frame(now, edit))
+    }
+
+    /// A write was asked for and the timeline moved before it was in force: listed once, as a warning under `editor`.
+    fn drop_note(&mut self, what: &str) {
+        if self.dropped.is_empty() {
+            self.dropped.push(Entry::new(
+                "editor",
+                TIMELINE_DROPPED,
+                Severity::Warning,
+                &format!("A write was dropped because the timeline moved (cause: timeline): {what}"),
+                "Make the edit again at the moment now shown.",
+            ));
+        }
     }
 
     /// A key the page matched against the core's table (`keys::table`): Undo or Redo, as the editor's own keys ask.
@@ -383,9 +432,11 @@ impl Session {
             text,
             step,
             base_step: self.sent_step,
+            moves: self.moves,
             ..RunJob::default()
         };
         self.sent_step = step;
+        self.dropped.clear();
         if self.remote {
             self.job += 1;
             job.job = self.job;
@@ -445,6 +496,7 @@ impl Session {
             text: entry.model.text.clone(),
             step: self.sent_step,
             base_step: self.sent_step,
+            moves: self.moves,
             kind: wb_abi::schema::job_kind::RECOVER,
             log: wb_abi::LogTail {
                 cut_to: 0,
@@ -501,6 +553,11 @@ impl Session {
             return Ok(None);
         }
         self.running = None;
+        if report.refusal == wb_abi::schema::refusal::STALE_TIMELINE {
+            // the run refused the job as made before a move of the timeline: nothing of it is in force
+            self.drop_note("the run had moved to another moment before the text reached it");
+            return Ok(Some(self.frame(0.0, None)));
+        }
         self.accept(&report);
         Ok(Some(self.frame(0.0, None)))
     }
@@ -555,6 +612,7 @@ impl Session {
                 list.extend(t.model.diags.iter().map(|f| entry("parser", &t.path, &t.model, f)));
             }
         }
+        list.extend(self.dropped.iter().cloned());
         self.diag.replace(Slot::Load, list);
     }
 
@@ -676,6 +734,26 @@ impl Session {
             panic: None,
         }
     }
+}
+
+/// The one change that takes `before` to `after` (UTF-16 units): what differs between the common head and the common tail.
+fn net_edit(before: &[u16], after: &[u16]) -> Option<EditStep> {
+    if before == after {
+        return None;
+    }
+    let head = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    let tail = before[head..]
+        .iter()
+        .rev()
+        .zip(after[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    Some(EditStep {
+        start: head as u32,
+        del: (before.len() - head - tail) as u32,
+        text: after[head..after.len() - tail].to_vec(),
+        caret: wb_abi::schema::sentinel::NO_CARET,
+    })
 }
 
 fn edit_step(s: Step) -> EditStep {
