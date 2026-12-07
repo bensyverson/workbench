@@ -416,6 +416,72 @@ fn each_way_a_loop_can_share_its_list_keeps_the_test() {
     }
 }
 
+#[test]
+fn more_ways_a_loop_can_share_its_list_keep_the_test() {
+    // Each of these passed with the matching guard removed (rev60b's mutants): the list as the
+    // second operand of an operation, as an arm of a select, a second name made by a `Unique` that
+    // is not written back, and `x = q` of another list's `Unique`.
+    use bench_lir::{BinKind, Const, HeapId, Op, Operand, ScalarTy, Stmt};
+    type Extra = fn(&mut bench_lir::FuncBuilder, bench_lir::LocalId, bench_lir::LocalId);
+    let shares: [(&str, Extra, usize); 4] = [
+        (
+            "dup of x + 0 read as the second operand",
+            |b, x, _| {
+                let u = b.let_(
+                    ScalarTy::I32,
+                    Op::Bin(BinKind::Add, ScalarTy::I32, Operand::Const(Const::I32(0)), x.into()),
+                );
+                b.emit(Stmt::Dup(u.into()));
+            },
+            1,
+        ),
+        (
+            "dup of a select of x",
+            |b, x, y| {
+                let u = b.let_(
+                    ScalarTy::I32,
+                    Op::Select {
+                        cond: y.into(),
+                        a: Operand::Const(Const::I32(0)),
+                        b: x.into(),
+                    },
+                );
+                b.emit(Stmt::Dup(u.into()));
+            },
+            1,
+        ),
+        (
+            "a second Unique of x kept and dup'd",
+            |b, x, _| {
+                let t = b.local(ScalarTy::I32);
+                b.emit(Stmt::Unique {
+                    dst: t,
+                    value: x.into(),
+                    heap: HeapId(0),
+                });
+                b.emit(Stmt::Dup(t.into()));
+            },
+            2,
+        ),
+        (
+            "x = the Unique of another list",
+            |b, x, y| {
+                let q = b.local(ScalarTy::I32);
+                b.emit(Stmt::Unique {
+                    dst: q,
+                    value: y.into(),
+                    heap: HeapId(0),
+                });
+                b.set(x, Op::Move(q.into()));
+            },
+            1,
+        ),
+    ];
+    for (what, extra, left) in shares {
+        assert_eq!(uniques_left_in_loop(extra), left, "{what}");
+    }
+}
+
 // ---- zero passes, ways out, traps and budgets ----
 
 #[test]

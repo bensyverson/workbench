@@ -83,7 +83,7 @@ fn a_checked_run_that_passes_every_check_is_ok() {
 }
 
 #[test]
-fn the_default_pipeline_versions_loops_then_inlines_the_counts_before_reusing_locals() {
+fn the_default_pipeline_hoists_loop_tests_then_inlines_the_counts_before_reusing_locals() {
     // unique-loops reads `Unique` statements whole, so it runs before inline-rc expands them.
     let d = pass::default_pipeline();
     let names: Vec<_> = d.iter().map(|p| p.name).collect();

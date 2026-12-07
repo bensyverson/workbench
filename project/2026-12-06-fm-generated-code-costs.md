@@ -116,6 +116,8 @@ tasks:
 
       Already decided: [decide.budgets] counts are exact and held to bench-eval. If a copy charges cells or allocates, a test hoisted above a loop that runs zero times would charge where bench-eval does not. Versioning or peeling avoids that; hoisting must prove the loop writes. inline-rc is the pass that expands `unique` today (crates/bench-lir/src/inline_rc.rs); the borrow rules (`0b30393d`) say what a callee may do with a borrowed list.
 
+      > Correction (rev60b, 2026-12-06): the premise above was wrong. A copy-on-write copy charges no cells and no steps (`rt_unique_<h>` has no `Charge`; bench-eval counts none), so a test hoisted above a loop that runs zero times changes no count. `unique-loops` (commit `5ee8dfcc`) hoists without proving the loop writes; the only difference is one more copy on the copies counter when a shared list meets a loop that never writes it. Versioning was measured and passed over (crates/bench-lir/README.md, Decisions).
+
       Seams: crates/bench-lir/src/pass.rs (a pass in the default pipeline, before or inside inline-rc), crates/bench-lir/src/inline_rc.rs, tests in crates/bench-lir/tests/it/. Keep out of crates/bench-lir/src/lower/map_fn.rs and maps.rs while maps59's leaf is open.
 
       Risks: a list shared through a value the loop builds (`let snapshot = turns` inside the loop) must keep its tests. Add a test where the loop shares the list on its second pass and the copy must happen there. A status call in the loop that traps leaves no half-copied state: the trap returns at once.
