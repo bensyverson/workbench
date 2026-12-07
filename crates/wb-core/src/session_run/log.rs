@@ -104,7 +104,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
                 return Err("a rebuild entry's edit is off the text".into());
             }
             text.replace_range(start..end, insert);
-            return Ok(Input::rebuild(t, text));
+            return Ok(Input::rebuild_in(t, &e.name, text));
         }
         _ => return Err(format!("a log entry of kind {} is not an input", e.kind)),
     };
@@ -126,4 +126,29 @@ pub fn last_text(entries: &std::collections::VecDeque<LogEntry>, start: &str) ->
         }
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A rebuild entry carries the version of the package files it was built against (its name): reading it back
+    /// keeps it, so a recovered run builds the text against the same files.
+    #[test]
+    fn a_rebuild_entry_keeps_its_package_version_through_the_log() {
+        let mut text = String::from("bench 1\n");
+        let at = Seconds::parse("1").expect("a time");
+        let input = Input::rebuild_in(at, "files-abc", "bench 1\nlet x = 1\n");
+        let e = entry_of(&input, &mut text);
+        assert_eq!(e.name, "files-abc");
+        let mut base = String::from("bench 1\n");
+        let back = input_of(&e, &mut base).expect("reads");
+        assert_eq!(back.name, "files-abc");
+        let old = entry_of(
+            &Input::rebuild(at, "bench 1\nlet y = 2\n"),
+            &mut String::from("bench 1\n"),
+        );
+        let mut base = String::from("bench 1\n");
+        assert_eq!(input_of(&old, &mut base).expect("reads").name, "");
+    }
 }
