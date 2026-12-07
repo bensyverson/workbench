@@ -49,7 +49,23 @@ test("a settled job that holds views opens them on the run worker: a chooser and
 
 test("a file with no views opens none", async () => {
   const { runner, send } = await opened("bench 1\nfn one() -> int { return 1 }\n");
-  assert.equal(send(runner, "liveshow", 0), 0);
+  assert.equal(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length, 0);
+});
+
+test("a settled job with no views clears the section the last one made, so no dead handles stay on the page", async () => {
+  const { editor, runner, send } = await opened();
+  assert.ok(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length > 0);
+  // the text now holds a syntax error: its report has errors, so no views open on the worker
+  send(editor, "edit", 0, 0, "fn (", 2000);
+  const settled = readFrame(send(editor, "tick", 4000));
+  const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
+  const report = send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b));
+  assert.ok(readFrame(send(editor, "report", report)));
+  const shown = send(runner, "liveshow", 0);
+  assert.ok(shown instanceof ArrayBuffer, "the page is told the views are gone");
+  const f = readFrame(shown);
+  assert.equal(f.patches[0], OP.CLEAR);
+  assert.equal(f.patches[1], 16, "the views section (wb-core page::VIEWS)");
 });
 
 test("a drag asks for a frame, and the release is one edit the editor core applies as one undo step", async () => {

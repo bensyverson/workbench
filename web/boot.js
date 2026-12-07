@@ -218,9 +218,10 @@ async function live(op, args) {
   }
   dom.apply(f);
   for (const r of requestsOf(f)) {
-    if (r.kind === REQUEST.TIMER) {
-      clearTimeout(liveTimer);
-      liveTimer = setTimeout(() => { void live("livetick", []); }, r.a);
+    // a timer already out is kept: every pointer move asks for one, and a timer set again at each would never fire
+    // while the pointer moves faster than a frame
+    if (r.kind === REQUEST.TIMER && liveTimer === undefined) {
+      liveTimer = setTimeout(() => { liveTimer = undefined; void live("livetick", []); }, r.a);
     }
   }
   if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, now()]);

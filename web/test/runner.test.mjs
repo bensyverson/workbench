@@ -15,7 +15,7 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 /** Workers started, newest last. @type {any[]} */
 let started = [];
 
-function installFakeWorker({ hold = false, trap = false, slowBoot = false } = {}) {
+function installFakeWorker({ hold = false, trap = false, slowBoot = false, trapLive = false } = {}) {
   started = [];
   globalThis.Worker = class {
     constructor() {
@@ -33,7 +33,7 @@ function installFakeWorker({ hold = false, trap = false, slowBoot = false } = {}
           this.core = makeCore(instance.exports);
           const ready = () => this.reply({ id: m.id, ready: true });
           if (slowBoot) this.finishBoot = ready; else ready();
-        } else if (trap) {
+        } else if (trap || (trapLive && m.op.startsWith("live"))) {
           this.reply({ id: m.id, trap: "boom", panic: "the core panicked" });
         } else {
           this.posted = (this.posted || 0) + 1;
@@ -125,6 +125,20 @@ test("a worker that traps is a failed run and is replaced", async () => {
   assert.deepEqual(res, { failed: "the core panicked" });
   await tick();
   assert.equal(started.length, 2);
+  runner.stop();
+});
+
+test("a live call that traps while a run is out answers the run as failed, so it is not left waiting on a worker thrown away", async () => {
+  installFakeWorker({ trapLive: true, hold: true });
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  const { job, bytes } = await aJob();
+  const run = runner.run(job, bytes);
+  await tick();
+  await runner.call("livetick", []);
+  const res = await Promise.race([run, new Promise((r) => setTimeout(() => r("waiting"), 100))]);
+  assert.notEqual(res, "waiting", "the run was answered");
+  assert.ok(res.failed);
   runner.stop();
 });
 

@@ -85,8 +85,14 @@ export function createRunner(makeSource, wasmBytes) {
           const res = /** @type {(r: { buf?: ArrayBuffer }) => void} */ (asks.get(m.id));
           asks.delete(m.id);
           res(m.buf instanceof ArrayBuffer ? { buf: m.buf } : {});
-          // a trap in a live call leaves the instance in doubt: it is thrown away like a run that trapped
-          if (m.trap !== undefined) replace();
+          // a trap in a live call leaves the instance in doubt: it is thrown away like a run that trapped, and a run
+          // out in it is answered as failed (nothing it says is heard now)
+          if (m.trap !== undefined) {
+            const p = pending;
+            pending = null;
+            if (p) p.res({ failed: m.panic || m.trap });
+            replace();
+          }
         } else if (pending && m.id === pending.id) {
           const p = pending;
           pending = null;

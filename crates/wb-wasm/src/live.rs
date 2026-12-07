@@ -55,10 +55,17 @@ pub extern "C" fn live_views() -> i32 {
     LIVE.with(|l| l.borrow().as_ref().map_or(0, |l| l.views().len() as i32))
 }
 
-/// Makes the views section and shows view `index`. 0 when the last job had no views.
+/// Makes the views section and shows view `index`. When the last job holds no views (or none opened), the answer clears
+/// the section: the page must not keep the last file's views, whose handles would do nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_show(index: u32) -> i32 {
-    say(|l| frame_of(l.show(index as usize), None))
+    let shown = LIVE.with(|l| l.borrow_mut().as_mut().map(|l| l.show(index as usize)));
+    let patches = shown.unwrap_or_else(|| {
+        vec![Patch::Clear {
+            id: wb_core::live::SECTION,
+        }]
+    });
+    with(|s| answer(s, frame_of(patches, None)))
 }
 
 /// The chooser changed (a chrome event on a node the live made).

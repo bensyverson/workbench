@@ -256,7 +256,7 @@ impl<'a> Inner<'a> {
     /// The section's nodes, then the chosen view.
     fn show_section(&mut self, index: usize) -> Vec<Patch> {
         self.chosen = index.min(self.views.len() - 1);
-        self.desk.drop_drag();
+        self.cancel_drag();
         let mut out = vec![Patch::Clear { id: SECTION }];
         self.nodes.take();
         let bar = self.nodes.el(SECTION, "div", &[("class", "wb-views-bar")]);
@@ -333,10 +333,24 @@ impl<'a> Inner<'a> {
             return Vec::new();
         }
         self.chosen = (value as usize).min(self.views.len() - 1);
-        self.desk.drop_drag();
+        self.cancel_drag();
         let mut out = self.view.reset();
         out.extend(self.render());
         out
+    }
+
+    /// Takes back the preview of a drag in flight, through the log, before the view it was made in goes.
+    fn cancel_drag(&mut self) {
+        let mut host = RunHost {
+            run: &mut self.run,
+            cache: &mut self.cache,
+            store: &self.owned.store,
+            provider: &self.owned.provider,
+            name: &self.owned.name,
+            original: &self.owned.text,
+            rebuilds: &mut self.rebuilds,
+        };
+        self.desk.cancel(&mut host);
     }
 
     fn event(&mut self, ev: &Event) -> Reply {
@@ -348,9 +362,6 @@ impl<'a> Inner<'a> {
             .then(|| grip_at(&self.view, pe.target, &|g| read_move(ck, g).ok()))
             .flatten()
             .map(|(_, m)| m);
-        if pe.phase == Phase::Down {
-            self.drag_base = self.in_force();
-        }
         let extent = self.extent();
         let mut host = RunHost {
             run: &mut self.run,
@@ -363,6 +374,12 @@ impl<'a> Inner<'a> {
         };
         let outcome = self.desk.pointer(&mut host, &pe, grip.as_ref(), extent, None);
         let mut reply = Reply::default();
+        // only a press that took hold sets the base: another pointer's press, which the desk ignores, must not replace
+        // the base of the drag in flight (its preview is in force by then). A press writes nothing, and a press of the
+        // pointer that holds a drag has taken the old preview back first.
+        if outcome == Outcome::Pressed {
+            self.drag_base = self.in_force();
+        }
         match outcome {
             Outcome::Released(Released::Committed { text, .. }) => {
                 reply.commit = Some(commit_of(&self.drag_base, &text));
