@@ -14,6 +14,31 @@ use wb_ui::grip_math::Bounds;
 use wb_ui::grip_target::target_bounds;
 use wb_ui::grips::{GripHost, Refusal};
 
+/// What a Grip host needs of the run that holds the Program: the text in force, a build of a text it can share, and a
+/// rebuild through its log. A single Program's `Run` and a workbench's composed run (`live_bench`) both are one.
+pub(crate) trait HostRun<'a> {
+    /// The entry text the last rebuild that changed the build put in force; `None` before any.
+    fn edited(&self) -> Option<&str>;
+    /// The checked text of a build the run holds of `text`.
+    fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>>;
+    /// Puts `text` in force at once, all or none, through the run's log: the message when it does not build.
+    fn rebuild_now(&mut self, text: &str) -> Result<(), String>;
+}
+
+impl<'a> HostRun<'a> for Run<'a> {
+    fn edited(&self) -> Option<&str> {
+        Run::edited(self)
+    }
+
+    fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>> {
+        Run::checked_of(self, text)
+    }
+
+    fn rebuild_now(&mut self, text: &str) -> Result<(), String> {
+        Run::rebuild_now(self, text).map_err(|e| format!("{} {}", e.code, e.message))
+    }
+}
+
 /// How many texts the cache holds: a drag's base, which every frame writes against, and its preview, which every frame
 /// renders.
 const SLOTS: usize = 2;
@@ -49,7 +74,13 @@ impl<'a> Cache<'a> {
 
     /// Moves the cache to `text`: nothing when it is on it, the Program it holds when it holds one, else one built on the
     /// run's checked text when a build the run holds is of it, else on the text checked here.
-    pub fn on(&mut self, run: &Run<'a>, provider: &MemorySources, name: &str, text: &str) -> Result<(), String> {
+    pub fn on(
+        &mut self,
+        run: &dyn HostRun<'a>,
+        provider: &MemorySources,
+        name: &str,
+        text: &str,
+    ) -> Result<(), String> {
         if let Some(at) = self.slots.iter().position(|s| s.text == text) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
@@ -122,7 +153,7 @@ impl<'a> Cache<'a> {
 
 /// A Grip's host: the run, the cache and where the texts are kept.
 pub(crate) struct RunHost<'r, 'a> {
-    pub run: &'r mut Run<'a>,
+    pub run: &'r mut dyn HostRun<'a>,
     pub cache: &'r mut Cache<'a>,
     pub provider: &'a MemorySources,
     pub name: &'r str,
@@ -158,7 +189,10 @@ impl GripHost for RunHost<'_, '_> {
         if w.file != FileId(0) {
             return Err(Refusal {
                 code: "H012",
-                message: format!("{address}: {:?}", bench_eval::WriteRefusal::Changed),
+                message: format!(
+                    "{address} is written in the package file `{}`, which the page does not rebuild",
+                    self.cache.checked().file(w.file).path
+                ),
             });
         }
         Ok(w.edit)
@@ -184,8 +218,6 @@ impl GripHost for RunHost<'_, '_> {
 
     fn rebuild(&mut self, text: &str) -> Result<(), String> {
         *self.rebuilds += 1;
-        self.run
-            .rebuild_now(text)
-            .map_err(|e| format!("{} {}", e.code, e.message))
+        self.run.rebuild_now(text)
     }
 }

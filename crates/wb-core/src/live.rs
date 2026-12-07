@@ -1004,7 +1004,7 @@ impl<'a> Inner<'a> {
 }
 
 /// What a release is judged against: the page's viewport.
-fn viewport_of(s: &Seen) -> Rect {
+pub(crate) fn viewport_of(s: &Seen) -> Rect {
     let [left, top, right, bottom] = s.viewport.map(f64::from);
     Rect {
         left,

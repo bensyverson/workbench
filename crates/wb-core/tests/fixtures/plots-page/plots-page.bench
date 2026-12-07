@@ -1,0 +1,17 @@
+bench 1
+use "workbench" { Workbench }
+use "plots" { Plots }
+
+// A survey's stakes on a plane: the plane's handles move them, and the table reads them back.
+let stakes = Plots()
+  .spot(x: 20, y: 30)
+  .spot(x: 60, y: 45)
+  .spot(x: 80, y: 80)
+
+pub let page = Workbench()
+  .part(stakes)
+  .clock(.none)
+  .show(.row(items: [
+    (3, stakes.view.plane),
+    (2, stakes.view.marks),
+  ]))

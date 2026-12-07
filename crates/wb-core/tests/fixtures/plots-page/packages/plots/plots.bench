@@ -1,0 +1,89 @@
+bench 1
+
+// The `plots` package of the Grips-in-a-workbench tests: points a person marks on a plane (a survey's stakes), moved by
+// hand, and a table that reads them back. Not a game: no clock, no input.
+use "view" { Node, Box, GridRow, Size, View, Extent, el, grip, heading, label, table, gridRow, col }
+
+/// Meters on the plane, x east and y north of its corner.
+frame plane: 2
+
+/// One mark: where it lies, in meters (frame plane), held to the plane.
+export record Spot {
+  x: f64 in 0...100,
+  y: f64 in 0...100,
+}
+
+export builder Plots {
+  spot: [Spot max 16],
+  /// The plane's datum: its default is written here, in the package, so a handle on it has no literal in the
+  /// workbench file to move.
+  datum: Spot = Spot(x: 10, y: 10),
+}
+
+/// A set of marks the package itself holds, which a workbench may use as a part: its literals are this file's.
+export let benchmarks = Plots()
+  .spot(x: 50, y: 50)
+
+record State {
+  marks: f64,
+}
+
+pub language Plots {
+  fn clock(p: Plots) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Plots) -> State {
+    return State(marks: f64(p.spot.count))
+  }
+
+  fn step(st: inout State, p: Plots) {
+    st.marks = f64(p.spot.count)
+  }
+
+  fn text(st: State, p: Plots) -> String {
+    return "{p.name}: {st.marks} marks"
+  }
+}
+
+fn rowOf(i: int, s: Spot) -> GridRow {
+  return gridRow(.(), [
+    label("{i + 1}", .()),
+    label("{s.x:.1}", .()),
+    label("{s.y:.1}", .()),
+  ])
+}
+
+pub ui Plots {
+  frame plane(st: State, p: Plots) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(100.0, 100.0))
+  }
+
+  /// Plane
+  /// The marks on the plane, each a handle to drag; a release writes its two numbers into the file.
+  fn plane(st: State, p: Plots, v: View) -> Node @ plane {
+    var kids: [Node] = [
+      el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 100.0, fill: .ink(of: .paper), stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+    ]
+    for (i, s) in p.spot.indexed() {
+      kids.push(el(.circle, .(at: vec2(s.x, s.y), r: 4.0, fill: .ink(of: .good), on: grip(.translate(x: p.spot[i].x, y: p.spot[i].y, step: 0.5))), []))
+    }
+    kids.push(el(.circle, .(at: vec2(p.datum.x, p.datum.y), r: 3.0, fill: .ink(of: .warn), on: grip(.translate(x: p.datum.x, y: p.datum.y))), []))
+    return el(.svg, .(), kids)
+  }
+
+  /// Marks
+  /// One row a mark, read back from the file.
+  fn marks(st: State, p: Plots, v: View) -> Box {
+    let rows = p.spot.indexed().map((e) => rowOf(e.0, e.1))
+    let columns: [(String, Size)] = [
+      ("#", .px(n: 32.0)),
+      ("east", .fill(weight: 1.0)),
+      ("north", .fill(weight: 1.0)),
+    ]
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading("Marks", "m"),
+      table(columns, rows, "no marks"),
+    ])
+  }
+}

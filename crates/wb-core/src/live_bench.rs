@@ -6,22 +6,28 @@
 //! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
 //! allocation it frees when it drops, as `Live` does.
 
+mod grips;
+
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT, commit_of};
-use crate::live_bench_views::{LayerPane, PartControls};
+use crate::live_bench_layer::LayerPane;
+use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
-use bench_check::{FileId, MemorySources, check};
+use bench_check::{FileId, MemorySources, UiEntryKind, check};
 use bench_eval::{Budget, Literal, Program};
+use grips::parts;
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
-use wb_abi::{Event, PageCell, Patch, RunDiag};
+use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, Seen};
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
 use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
+use wb_ui::grip_desk::GripDesk;
 use wb_ui::grips::apply_edits;
+use wb_ui::measure::Measurer;
 
 /// One view of a view cell or a stack: what `LayerPane` is made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -86,9 +92,19 @@ struct Inner<'a> {
     owned: &'a Owned,
     /// What each slider's input element was last given: its min, max, step and value.
     slider_attrs: Vec<[String; 4]>,
-    /// The Programs of the text in force, which the parts' views and Controls are called on, and the text they are of.
+    /// The Programs of the text in force, which the parts' views and Controls are called on.
     cache: Cache<'a>,
-    cache_text: String,
+    /// The Grips of the views: one drag at a time over the whole page, the layer it began in, the text in force when it
+    /// began (its edit is described against it), the edit it made (once, for the editor core) and how many rebuilds the
+    /// Grip host made.
+    desk: GripDesk,
+    drag_layer: Option<(usize, usize)>,
+    drag_base: String,
+    rebuilds: usize,
+    /// The page's viewport at the pointer-up being handled (`LiveBench::event_seen`), used once.
+    seen: Option<Seen>,
+    /// The widths the page measured for the panels' strings.
+    measurer: Measurer,
     /// The layers of each pane that shows views, by pane.
     layers: Vec<Vec<LayerPane>>,
     /// The parts' Controls as one form, in the `.controls` pane.
@@ -363,6 +379,14 @@ impl LiveBench {
         self.inner.event(ev)
     }
 
+    /// A pointer-up with the page's viewport: a release off the page cancels a drag.
+    pub fn event_seen(&mut self, ev: &Event, seen: &Seen) -> Vec<Patch> {
+        self.inner.seen = Some(*seen);
+        let patches = self.inner.event(ev);
+        self.inner.seen = None;
+        patches
+    }
+
     /// Why the slider `name` was last not written into the text (it still plays into the run), until a write of it lands.
     pub fn slider_refusal(&self, name: &str) -> Option<&str> {
         self.inner.refused.get(name).map(String::as_str)
@@ -373,9 +397,22 @@ impl LiveBench {
         self.inner.commit.take()
     }
 
+    /// The one request to measure strings for this frame, if a panel wants widths the page has not given.
+    pub fn take_request(&mut self) -> Option<Request> {
+        self.inner.measurer.request()
+    }
+
+    /// The page's answer to a measure request: the patches that draw the panels that waited for it (none for an answer
+    /// that is stale or leaves them waiting).
+    pub fn measured(&mut self, bytes: &[u8]) -> Result<Vec<Patch>, MeasureDecodeError> {
+        self.inner.measured(bytes)
+    }
+
     /// One display frame `wall` seconds after the last: a clocked run advances.
     pub fn frame(&mut self, wall: f64) -> Vec<Patch> {
         let i = &mut *self.inner;
+        // a drag's preview is at most one rebuild a frame
+        i.flush_drag();
         let err = if wall > 0.0 {
             i.driver.frame(&mut i.run, wall).err()
         } else {
@@ -394,7 +431,7 @@ impl LiveBench {
             .parts
             .iter()
             .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
-        i.run.pacing() == Pacing::Display && clocked && !i.driver.paused()
+        i.desk.is_dragging() || (i.run.pacing() == Pacing::Display && clocked && !i.driver.paused())
     }
 
     /// What the run's half of the status line says: T in seconds on a display's clock, else (clock none) how many inputs
@@ -455,6 +492,14 @@ impl Inner<'_> {
         if c.composed.page_controls != self.composed.page_controls || c.composed.hidden != self.composed.hidden {
             return Err("the page's Controls changed".to_owned());
         }
+        // the run's own refusal comes before anything moves: a refused edit leaves a drag and its preview alone
+        match self.run.prepare_rebuild(text, &c.composed) {
+            Ok(Taken::InPlace) => {}
+            Ok(Taken::NewRun(why)) => return Err(why),
+            Err(e) => return Err(format!("{} {}", e.code, e.message)),
+        }
+        // what a drag previews is described against the text it began on, which this replaces
+        self.cancel_drag();
         match self.run.rebuild_now(text, &c.composed) {
             Ok(Taken::InPlace) => {}
             Ok(Taken::NewRun(why)) => return Err(why),
@@ -513,7 +558,12 @@ impl<'a> Inner<'a> {
             owned,
             slider_attrs: Vec::new(),
             cache,
-            cache_text: owned.text.clone(),
+            desk: GripDesk::new(),
+            drag_layer: None,
+            drag_base: String::new(),
+            rebuilds: 0,
+            seen: None,
+            measurer: Measurer::new(),
             layers: Vec::new(),
             part_controls: None,
             unlocked: false,
@@ -538,6 +588,9 @@ impl<'a> Inner<'a> {
     }
 
     fn show(&mut self) -> Vec<Patch> {
+        self.cancel_drag();
+        self.measurer.abandon();
+        parts!(self).sync();
         self.nodes = Nodes::new(CHROME_BASE);
         self.fault = None;
         self.following.clear();
@@ -639,30 +692,38 @@ impl<'a> Inner<'a> {
         }
         for sp in specs {
             let first = self.next_range();
+            let panel = self.cache.with(|_, p| {
+                p.ui_items()
+                    .iter()
+                    .any(|i| i.entry.name == sp.view && i.entry.kind == UiEntryKind::Panel)
+            });
+            let kind = if panel { "wb-panel" } else { "wb-view" };
             let class = match (stacked, sp.hits) {
-                (false, _) => "wb-view wb-layer wb-layer-alone",
-                (true, Hits::Marked) => "wb-view wb-layer wb-hits-marked",
-                (true, Hits::All) => "wb-view wb-layer wb-hits-all",
-                (true, Hits::None) => "wb-view wb-layer wb-hits-none",
+                (false, _) => format!("{kind} wb-layer wb-layer-alone"),
+                (true, Hits::Marked) => format!("{kind} wb-layer wb-hits-marked"),
+                (true, Hits::All) => format!("{kind} wb-layer wb-hits-all"),
+                (true, Hits::None) => format!("{kind} wb-layer wb-hits-none"),
             };
-            let host = self.nodes.el(pane, "div", &[("class", class)]);
-            self.layers[slot].push(LayerPane::new(&sp.part, &sp.view, sp.place.clone(), host, first));
+            let host = self.nodes.el(pane, "div", &[("class", &class)]);
+            if panel {
+                // the page reports a panel's size (`RESIZE`), which it is solved for
+                self.nodes.mark_box(host);
+            }
+            self.layers[slot].push(LayerPane::new(&sp.part, &sp.view, sp.place.clone(), host, first, panel));
         }
     }
 
     /// Every view drawn again on the parts' state now, each stacked layer placed in the bottom one's extent.
     fn draw_layers(&mut self) -> Vec<Patch> {
-        if self.cache_text != self.text
-            && let Ok(c) = self.make_cache()
-        {
-            self.cache = c;
-            self.cache_text = self.text.clone();
-        }
         let mut out = Vec::new();
         for slot in 0..self.layers.len() {
             for l in 0..self.layers[slot].len() {
                 let layer = &mut self.layers[slot][l];
-                out.extend(layer.refresh(&self.cache, &self.run, &mut self.nodes));
+                let state = self.run.part(&layer.part).map(|r| r.state());
+                let mut p = parts!(self);
+                // a text that does not check leaves the views on the last one that did
+                p.sync();
+                out.extend(layer.refresh(&mut p.host(), state, &mut self.measurer, &mut self.nodes));
             }
             let bottom = self.layers[slot].first().and_then(LayerPane::extent);
             for layer in self.layers[slot].iter_mut().skip(1) {
@@ -670,10 +731,6 @@ impl<'a> Inner<'a> {
             }
         }
         out
-    }
-
-    fn make_cache(&self) -> Result<Cache<'a>, String> {
-        Cache::new(&self.owned.provider, &self.owned.name, &self.text)
     }
 
     /// The input elements of the sliders follow the run: their range and step as an edit left them, their value as a
@@ -808,6 +865,9 @@ impl<'a> Inner<'a> {
             return self.key_event(ev).unwrap_or_default();
         }
         if let Some(patches) = self.controls_event(ev) {
+            return patches;
+        }
+        if let Some(patches) = self.layer_event(ev) {
             return patches;
         }
         if !matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {

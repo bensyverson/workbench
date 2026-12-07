@@ -1,0 +1,11 @@
+bench 1
+use "workbench" { Workbench }
+use "plots" { benchmarks }
+
+// A part the package holds: its marks are the package file's literals, not this file's.
+pub let page = Workbench()
+  .part(benchmarks)
+  .clock(.none)
+  .show(.row(items: [
+    (3, benchmarks.view.plane),
+  ]))

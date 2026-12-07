@@ -1,0 +1,263 @@
+//! One view of a workbench file's pane (leaf 4jWnye, stage 3): a view cell is one layer, a stack several, the first at
+//! the bottom. A layer draws a part's view from its run (its state, and the Program value the part's `let` holds in the
+//! text in force), or a part's panel (`-> Box`) solved with the page's own text widths, as the single Program's page
+//! does (`live_render`, `wb_ui::panel`). A view's Grips drag through the Grip host the pane gives it
+//! (`live_bench::grips`).
+
+use crate::live_host::RunHost;
+use crate::live_render::{draw, draw_panel, show};
+use crate::nodes::Nodes;
+use bench_check::UiEntryKind;
+use bench_eval::Val;
+use wb_abi::Patch;
+use wb_ui::measure::Measurer;
+use wb_ui::node::Extent;
+use wb_ui::panel::{Outcome as PanelOutcome, Panel};
+use wb_ui::render_check::program_controls;
+use wb_ui::view::View;
+
+/// One view of a pane: a view cell is one layer, a stack several, the first at the bottom.
+pub(crate) struct LayerPane {
+    pub part: String,
+    pub view: String,
+    /// Where the layer's frame sits in the bottom's: a scale and an offset (`[wb.stack]`).
+    pub place: Option<(Vec<f64>, Vec<f64>)>,
+    ui: View,
+    /// The panel, when the entry is one: its box is a `wb-panel` the page sizes (`RESIZE`).
+    panel: Option<Panel>,
+    /// The size the page reported for a panel's box.
+    cell: (f64, f64),
+    /// The first node id of the layer's range.
+    first: u32,
+    /// The layer's box in its pane.
+    host: u32,
+    extent: Option<Extent>,
+    /// The style last given to the box, so a redraw patches only a change.
+    style: String,
+    /// Why the view is not drawn, while it is not.
+    failed: Option<String>,
+}
+
+impl LayerPane {
+    /// A layer drawing in `host` with node ids from `first`; `panel` when the entry is a panel.
+    pub fn new(
+        part: &str,
+        view: &str,
+        place: Option<(Vec<f64>, Vec<f64>)>,
+        host: u32,
+        first: u32,
+        panel: bool,
+    ) -> Self {
+        let span = wb_abi::schema::VIEW_NODE_SPAN;
+        LayerPane {
+            part: part.to_owned(),
+            view: view.to_owned(),
+            place,
+            ui: View::new(host, first, span),
+            panel: panel.then(|| Panel::new(host, first, span)),
+            cell: (0.0, 0.0),
+            first,
+            host,
+            extent: None,
+            style: String::new(),
+            failed: None,
+        }
+    }
+
+    /// The frame extent the view drew in last.
+    pub fn extent(&self) -> Option<Extent> {
+        self.extent
+    }
+
+    /// The layer's own view of the page's nodes: the Grips an event on `target` may be subject to.
+    pub fn view(&self) -> &View {
+        &self.ui
+    }
+
+    /// Whether the layer draws a panel.
+    pub fn is_panel(&self) -> bool {
+        self.panel.is_some()
+    }
+
+    /// Whether `node` is the layer's box or one it made.
+    pub fn owns(&self, node: u32) -> bool {
+        node == self.host || (self.first..self.first + wb_abi::schema::VIEW_NODE_SPAN).contains(&node)
+    }
+
+    /// The layer's box.
+    pub fn host(&self) -> u32 {
+        self.host
+    }
+
+    /// The panel's box has a size (CSS pixels): it is solved again. Nothing for a view.
+    pub fn resize(&mut self, cell: (f64, f64), m: &mut Measurer, nodes: &mut Nodes) -> Vec<Patch> {
+        self.cell = cell;
+        let Some(panel) = &mut self.panel else {
+            return Vec::new();
+        };
+        let outcome = panel.resize(cell, m);
+        self.panel_patches(outcome, nodes)
+    }
+
+    /// The widths the page measured came: the panel is solved again for them.
+    pub fn settle(&mut self, m: &mut Measurer, nodes: &mut Nodes) -> Vec<Patch> {
+        let Some(panel) = &mut self.panel else {
+            return Vec::new();
+        };
+        let outcome = panel.settle(m);
+        self.panel_patches(outcome, nodes)
+    }
+
+    /// A press on the panel's box.
+    pub fn down(&mut self, target: u32) {
+        if let Some(panel) = &mut self.panel {
+            panel.down(target);
+        }
+    }
+
+    /// A click on the panel: a tab's choice is the page's own, the rest of a panel's gestures are the Controls' (not made
+    /// in a workbench's page yet).
+    pub fn click(&mut self, target: u32) -> Vec<Patch> {
+        match self.panel.as_mut().map(|p| p.click(target, true)) {
+            Some(wb_ui::panel::Click::Tab(patches)) => patches,
+            _ => Vec::new(),
+        }
+    }
+
+    /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.
+    fn panel_patches(&mut self, outcome: PanelOutcome, nodes: &mut Nodes) -> Vec<Patch> {
+        match outcome {
+            PanelOutcome::Idle | PanelOutcome::Waiting => Vec::new(),
+            PanelOutcome::Drawn(patches) => patches,
+            PanelOutcome::Failed { diagnostics, patches } => {
+                let said = diagnostics
+                    .first()
+                    .map_or_else(String::new, |d| format!("{}: {} ({})", d.code, d.message, d.fix));
+                let mut out = patches;
+                nodes.take();
+                nodes.el_text(self.host, "p", &[("class", "wb-stopped")], &said);
+                out.extend(nodes.take());
+                out
+            }
+            PanelOutcome::TooBig(t) => {
+                nodes.take();
+                nodes.el_text(
+                    self.host,
+                    "p",
+                    &[("class", "wb-stopped")],
+                    &format!("the panel makes {} nodes, more than a panel may hold", t.nodes),
+                );
+                nodes.take()
+            }
+        }
+    }
+
+    /// Draws the layer on its part's `state` in force. The message says why it cannot be drawn.
+    fn draw(
+        &mut self,
+        host: &mut RunHost<'_, '_>,
+        state: &Val,
+        m: &mut Measurer,
+        nodes: &mut Nodes,
+    ) -> Result<Vec<Patch>, String> {
+        let kind = host.cache.with(|_, p| {
+            p.ui_items()
+                .iter()
+                .find(|i| i.entry.name == self.view && matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel))
+                .map(|i| i.entry.kind)
+        });
+        let Some(kind) = kind else {
+            return Err(format!("no view `{}`", self.view));
+        };
+        if (kind == UiEntryKind::Panel) != self.panel.is_some() {
+            return Err(format!(
+                "`{}` is now a {}: the page shows it afresh at the next open",
+                self.view,
+                if kind == UiEntryKind::Panel { "panel" } else { "view" }
+            ));
+        }
+        let pv = host
+            .cache
+            .with(|_, p| p.program_value(&self.part).cloned())
+            .ok_or_else(|| format!("the Program of `{}` is gone", self.part))?;
+        if self.panel.is_some() {
+            let controls = host.cache.with(program_controls).unwrap_or_default();
+            let read = draw_panel(host, &self.view, state, &pv, &controls)?;
+            let cell = self.cell;
+            let outcome = self.panel.as_mut().map(|p| p.render(read, cell, m));
+            return Ok(outcome.map_or_else(Vec::new, |o| self.panel_patches(o, nodes)));
+        }
+        let drawn = host.cache.with(|ck, p| draw(ck, p, &self.view, state, &pv))?;
+        let ck = host.cache.checked();
+        let (patches, _findings) = show(&mut self.ui, &ck, host, &drawn)?;
+        self.extent = drawn.extent;
+        Ok(patches)
+    }
+
+    /// Draws the layer; one that cannot be drawn says why in its box, once, and is drawn again when it can.
+    pub fn refresh(
+        &mut self,
+        host: &mut RunHost<'_, '_>,
+        state: Option<Val>,
+        m: &mut Measurer,
+        nodes: &mut Nodes,
+    ) -> Vec<Patch> {
+        let drawn = match &state {
+            Some(s) => self.draw(host, s, m, nodes),
+            None => Err(format!("no part `{}`", self.part)),
+        };
+        match drawn {
+            Ok(patches) if self.failed.is_none() => patches,
+            Ok(_) => {
+                // it draws again: the view's diff state is dropped with the message, and drawn afresh
+                self.failed = None;
+                let mut out = self.ui.reset();
+                if let Some(s) = &state {
+                    out.extend(self.draw(host, s, m, nodes).unwrap_or_default());
+                }
+                out
+            }
+            Err(message) if self.failed.as_deref() == Some(message.as_str()) => Vec::new(),
+            Err(message) => {
+                let out = self.ui.reset();
+                nodes.el_text(self.host, "p", &[("class", "wb-stopped")], &message);
+                self.failed = Some(message);
+                out
+            }
+        }
+    }
+
+    /// The CSS of the layer's box in its pane: the hits it takes, and for a stacked layer where its frame lies in the
+    /// bottom's extent. Patched only when it changed.
+    pub fn restyle(&mut self, nodes: &mut Nodes, bottom: Option<Extent>) {
+        let style = self.css(bottom);
+        if style != self.style {
+            nodes.attr(self.host, "style", &style);
+            self.style = style;
+        }
+    }
+
+    fn css(&self, bottom: Option<Extent>) -> String {
+        let (Some((scale, offset)), Some(mine), Some(b)) = (&self.place, self.extent, bottom) else {
+            return String::new();
+        };
+        let at = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied().unwrap_or(0.0);
+        let map = |p: [f64; 2]| [p[0] * at(scale, 0) + at(offset, 0), p[1] * at(scale, 1) + at(offset, 1)];
+        let (lo, hi) = (map(mine.min), map(mine.max));
+        let (bw, bh) = (b.max[0] - b.min[0], b.max[1] - b.min[1]);
+        if bw <= 0.0 || bh <= 0.0 {
+            return String::new();
+        }
+        let (x0, x1) = (lo[0].min(hi[0]), lo[0].max(hi[0]));
+        let (y0, y1) = (lo[1].min(hi[1]), lo[1].max(hi[1]));
+        let left = (x0 - b.min[0]) / bw * 100.0;
+        let width = (x1 - x0) / bw * 100.0;
+        let top = if b.y_up {
+            (b.max[1] - y1) / bh * 100.0
+        } else {
+            (y0 - b.min[1]) / bh * 100.0
+        };
+        let height = (y1 - y0) / bh * 100.0;
+        format!("left:{left:.4}%;top:{top:.4}%;width:{width:.4}%;height:{height:.4}%")
+    }
+}

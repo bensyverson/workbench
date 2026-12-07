@@ -1,0 +1,9 @@
+{
+  "name": "plots",
+  "version": "1.0.0",
+  "description": "Marks on a plane, moved by hand, and a table that reads them back.",
+  "modules": ["plots.bench"],
+  "files": {
+    "plots.bench": "sha256-zpTr7dhlZynPl9SAN7V91+2gKVn+NWk2kBpaHMTzysU="
+  }
+}

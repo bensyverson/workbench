@@ -262,6 +262,8 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
             f.requests.extend(l.take_request());
             f.requests.extend(l.take_gpu());
         }
+        // a workbench's panels solved again by a preview ask for the widths they lack
+        f.requests.extend(s.bench_request());
         f.requests.extend(session_requests(&mut s));
         f
     });
@@ -273,12 +275,18 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
 
 /// An event on a node a workbench's pane made (leaf 4jWnye), answered as a frame; `None` when the session holds no
 /// workbench, so the event is the single Program's views'.
-fn bench_event(ev: &Event) -> Option<i32> {
+fn bench_event(ev: &Event, seen: Option<&wb_abi::Seen>) -> Option<i32> {
     let frame = SESSION.with(|s| {
         let mut s = s.borrow_mut();
-        let patches = s.bench_event(ev)?;
+        let patches = match seen {
+            Some(seen) => s.bench_event_seen(ev, seen)?,
+            None => s.bench_event(ev)?,
+        };
         let mut f = frame_of(patches, None);
+        // a Grip's release is the editor core's edit, as the single Program's is
         attach_commit(&mut s, &mut f);
+        // a panel's size or a preview asks the page to measure what it has not
+        f.requests.extend(s.bench_request());
         f.requests.extend(session_requests(&mut s));
         Some(f)
     })?;
@@ -301,7 +309,7 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
         });
         return with(|s| answer(s, frame));
     }
-    if let Some(n) = bench_event(&ev) {
+    if let Some(n) = bench_event(&ev, None) {
         return n;
     }
     say(|l| frame_of(Vec::new(), Some(l.event(&ev))))
@@ -315,7 +323,7 @@ pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8,
         return 0;
     };
     let seen = wb_abi::Seen::decode(bytes(seen, seen_len)).ok();
-    if let Some(n) = bench_event(&ev) {
+    if let Some(n) = bench_event(&ev, seen.as_ref()) {
         return n;
     }
     say(|l| {
@@ -349,6 +357,23 @@ pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, has
 /// when it was the answer to the ask in flight. -3 when the bytes are not an answer.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_measured(answer: *const u8, len: usize) -> i32 {
+    // the panels of a workbench's panes ask for their own widths
+    let benched = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let patches = s.bench_measured(bytes(answer, len))?;
+        let Ok(patches) = patches else {
+            return Some(None);
+        };
+        let mut f = frame_of(patches, None);
+        f.requests.extend(s.bench_request());
+        f.requests.extend(session_requests(&mut s));
+        Some(Some(f))
+    });
+    match benched {
+        Some(Some(f)) => return with(|s| crate::answer(s, f)),
+        Some(None) => return crate::BAD_RUN_MESSAGE,
+        None => {}
+    }
     let mut refused = false;
     let n = say(|l| match l.measured(bytes(answer, len)) {
         Ok(patches) => frame_of(patches, None),

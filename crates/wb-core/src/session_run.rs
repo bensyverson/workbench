@@ -23,7 +23,7 @@ use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use wb_abi::schema::{job_kind, refusal, severity};
-use wb_abi::{Event, LogEntry, LogTail, Patch, RunDiag, RunFile, RunJob, RunReport};
+use wb_abi::{Event, LogEntry, LogTail, MeasureDecodeError, Patch, Request, RunDiag, RunFile, RunJob, RunReport, Seen};
 use wb_base::Severity;
 use wb_run::Seconds;
 
@@ -944,6 +944,14 @@ impl SessionRun {
         self.pane.markup()
     }
 
+    /// A workbench's own edit of the text (a Grip's release) joins the one slot the editor core's edit is taken from
+    /// (`take_action_commit`).
+    fn bench_commit(&mut self) {
+        if let Some(c) = self.bench.as_mut().and_then(LiveBench::take_commit) {
+            self.packages.act.commit = Some(c);
+        }
+    }
+
     /// The workbench's composed run, if the session's text is a workbench file.
     pub fn bench(&self) -> Option<&LiveBench> {
         self.bench.as_ref()
@@ -953,12 +961,27 @@ impl SessionRun {
     /// first). `None` when the session holds no workbench.
     pub fn bench_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
         let mut out = std::mem::take(&mut self.pending);
-        let bench = self.bench.as_mut()?;
-        out.extend(bench.event(ev));
-        // a slider's release is an edit for the editor core, which the frame carries as an action's does
-        if let Some(c) = bench.take_commit() {
-            self.packages.act.commit = Some(c);
-        }
+        out.extend(self.bench.as_mut()?.event(ev));
+        self.bench_commit();
         Some(out)
+    }
+
+    /// A pointer-up on a workbench's pane with the page's viewport: a release off the page cancels a Grip's drag.
+    pub fn bench_event_seen(&mut self, ev: &Event, seen: &Seen) -> Option<Vec<Patch>> {
+        let mut out = std::mem::take(&mut self.pending);
+        out.extend(self.bench.as_mut()?.event_seen(ev, seen));
+        self.bench_commit();
+        Some(out)
+    }
+
+    /// The one request to measure strings a workbench's panels made this frame.
+    pub fn bench_request(&mut self) -> Option<Request> {
+        self.bench.as_mut()?.take_request()
+    }
+
+    /// The page's answer to a measure request of a workbench's panels: the patches that draw them. `None` when the
+    /// session holds no workbench.
+    pub fn bench_measured(&mut self, bytes: &[u8]) -> Option<Result<Vec<Patch>, MeasureDecodeError>> {
+        Some(self.bench.as_mut()?.measured(bytes))
     }
 }
