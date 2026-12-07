@@ -43,14 +43,6 @@ fn shade(uv: vec2f, k: f32) -> vec4f { return vec4f(uv.x * k, uv.y, 0.0, 1.0) }
 fn one(k: f32) -> Node { return surface((uv) => shade(uv, k), .()) }
 fn two() -> Node { return el(.div, .(), [one(1.0), one(5.0)]) }
 
-fn same_surface() -> bool {
-  let s = one(1.0)
-  return s == s
-}
-fn same_text() -> bool {
-  let s = text("x")
-  return s == s
-}
 "#;
 
 fn node(ck: &Checked, name: &str) -> Node {
@@ -192,7 +184,6 @@ fn whole() -> Node { return el(.svg, .(), [surface((uv) => shade(uv), .())]) }
 "#;
 
 #[test]
-#[ignore = "prerelease"]
 fn red_probe_a_surface_with_no_rectangle_in_a_frame_shows_the_frames_own_units() {
     // DESIGN QUESTION, not a defect of the code as documented (wb-ui README: none given is the unit square): [gpu.pixel] says
     // the input is in the surface's own units, and a surface with no rectangle fills the whole frame (x from -1 to 1 here),
@@ -222,11 +213,24 @@ fn red_probe_a_surface_with_no_rectangle_in_a_frame_shows_the_frames_own_units()
 
 #[test]
 fn equality_on_a_node_holding_a_surface_is_false_even_with_itself() {
-    // [gpu.surface-value] says `==` on such a Node is refused; the checker admits it (filed gap) and the run answers false
-    // where a text node answers true, and the doc of `Surface`'s `PartialEq` ("the same lambda with equal captures") holds nothing
+    // [gpu.surface-value]: `==` on a Node is refused by the checker (leaf LTzeRe), the one type that may hold a surface,
+    // because the run answers false for a function with itself; the doc of `Surface`'s `PartialEq` ("the same lambda
+    // with equal captures") holds nothing
     let ck = common::checked(SRC);
-    assert_eq!(common::run(&ck, "same_text").show(), "true");
-    assert_eq!(common::run(&ck, "same_surface").show(), "false");
+    for body in [
+        "let s = one(1.0)\n  return s == s",
+        "let s = text(\"x\")\n  return s == s",
+    ] {
+        let refused = bench_check::check(
+            "views.bench",
+            &format!("{SRC}fn same() -> bool {{\n  {body}\n}}\n"),
+            &bench_check::MemorySources::new(),
+        );
+        assert!(
+            refused.diagnostics.iter().any(|d| d.diagnostic.code == "A036"),
+            "a Node is compared: {body}"
+        );
+    }
     let n = node(&ck, "two");
     assert!(n != n.clone(), "a surface node is not equal to its own clone");
 }

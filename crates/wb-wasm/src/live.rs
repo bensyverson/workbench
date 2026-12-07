@@ -18,6 +18,15 @@ pub(crate) fn keep(live: Option<Live>) {
     LIVE.with(|l| *l.borrow_mut() = live);
 }
 
+/// Gives the live views the page's answer to a GPU request: a program that did not build becomes a finding.
+pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) {
+    LIVE.with(|l| {
+        if let Some(live) = l.borrow_mut().as_mut() {
+            live.gpu_answered(answer);
+        }
+    });
+}
+
 fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
     let mut f = Frame {
         patches,

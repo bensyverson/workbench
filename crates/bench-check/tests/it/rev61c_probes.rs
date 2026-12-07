@@ -16,7 +16,6 @@ fn with(body: &str) -> String {
 }
 
 #[test]
-#[ignore = "prerelease"]
 fn red_probe_a_node_in_a_value_input_port_is_refused() {
     // [gpu.surface-value] says a port may not hold a Node; the checker admits it (an event output of a union is A072)
     let c = check_source(
@@ -41,7 +40,6 @@ fn a_node_in_a_state_field_is_refused() {
 }
 
 #[test]
-#[ignore = "prerelease"]
 fn red_probe_a_node_compared_with_equals_is_refused() {
     // [gpu.surface-value]: `==` on a Node that holds a function is refused ([settle.builder-equality]); the build admits it,
     // and bench-rt's `==` on two functions is false even for a function with itself (a surface never equals itself)

@@ -186,7 +186,7 @@ pub(crate) fn check_ports(
                         ),
                         "Take a value input plainly, `<port>: <T>`.",
                     );
-                } else if crate::typeres::holds_function(src, sema, ps.ty) {
+                } else if crate::typeres::holds_function_strict(src, sema, ps.ty) {
                     bad(
                         sema,
                         p.span,
@@ -221,7 +221,7 @@ pub(crate) fn check_ports(
             let fspan = f.span;
             if let Some(DeclInfo::Record { fields: sigs }) = sema.info(r).cloned()
                 && let Some(s) = sigs.iter().find(|s| s.name == f.name)
-                && crate::typeres::holds_function(src, sema, s.ty)
+                && crate::typeres::holds_function_strict(src, sema, s.ty)
             {
                 sema.err(
                     st_file,
@@ -298,7 +298,7 @@ fn each_port(src: &Sources, sema: &mut Sema, file: FileId, p: &Param, node: &Typ
         _ => None,
     };
     let Some(item) = item else {
-        if crate::typeres::holds_function(src, sema, v) {
+        if crate::typeres::holds_function_strict(src, sema, v) {
             bad(
                 sema,
                 p.span,

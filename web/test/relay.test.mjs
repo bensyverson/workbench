@@ -141,6 +141,27 @@ test("a download's outcome goes back to the instance that asked, by its tag", as
   assert.equal(fromRun.log[0][3], "text/plain");
 });
 
+test("a request whose blob range lies outside the frame's blob is dropped, not carried short; a download of one is refused by its tag", async () => {
+  const to = sinks();
+  const forged = [
+    request(REQUEST.LOG, { a: 0, b: 99 }),
+    request(REQUEST.SLOTS, { a: 1000, b: 1 }),
+    request(REQUEST.KEYS, { a: -1, b: 1 }),
+    request(REQUEST.GPU_PROGRAM, { a: "x", c: 0, d: 50, e: 3 }),
+    request(REQUEST.GPU_DRAW, { a: 3, b: 1 << 24, c: 8, d: 8, e: 4, f: 0xffffffff }),
+  ];
+  for (const { f, r } of forged) assert.equal(relayFromRun(f, r, to), true, "consumed: the caller has nothing to do with it");
+  assert.deepEqual(to.log, [], "nothing reached the core, the router or the GPU");
+  const run = request(REQUEST.DOWNLOAD, { a: "a.html", c: 0, d: 99, e: 0, f: 5 });
+  assert.equal(relayFromRun(run.f, run.r, to), true);
+  await new Promise((r) => setTimeout(r, 0));
+  assert.deepEqual(to.log, [["live", "livesaved", 5, SAVE_OUTCOME.REFUSED, "malformed"]]);
+  const core = sinks();
+  const store = request(REQUEST.STORAGE_SET, { a: "k", c: 3, d: 9 });
+  assert.equal(relayFromCore(store.f, store.r, core), true);
+  assert.deepEqual(core.log, []);
+});
+
 test("a request that is not the relay's is left to the caller", () => {
   const to = sinks();
   for (const kind of [REQUEST.TIMER, REQUEST.MEASURE, REQUEST.DEVICES, REQUEST.RUN, REQUEST.MORE, REQUEST.FRAMES]) {

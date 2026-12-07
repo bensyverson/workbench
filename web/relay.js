@@ -19,6 +19,33 @@ import { INSTANCE } from "./dom.js";
 /** @typedef {{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }} Req */
 
 /**
+ * The bytes of a frame's blob at a range a request named, copied; null when the range is not inside the blob (only a forged
+ * or corrupt frame names one: `slice` would carry a short run on as if it were the whole).
+ * @param {import("./abi.js").Frame} f
+ * @param {number} at
+ * @param {number} len
+ * @returns {Uint8Array | null}
+ */
+function blobAt(f, at, len) {
+  if (!(at >= 0 && len >= 0 && at + len <= f.blob.length)) return null;
+  return f.blob.slice(at, at + len);
+}
+
+/**
+ * Hands `use` the blob bytes at a range a request named, if they are there. Always true: the request is the relay's either way,
+ * and one whose range is outside the blob is dropped.
+ * @param {import("./abi.js").Frame} f
+ * @param {number} at
+ * @param {number} len
+ * @param {(bytes: Uint8Array) => void} use
+ */
+function carry(f, at, len, use) {
+  const bytes = blobAt(f, at, len);
+  if (bytes) use(bytes);
+  return true;
+}
+
+/**
  * A download the core asked for, and its outcome sent back to the instance that asked.
  * @param {import("./abi.js").Frame} f
  * @param {Req} r
@@ -27,8 +54,14 @@ import { INSTANCE } from "./dom.js";
  */
 function carryDownload(f, r, to, back) {
   const name = f.str(r.a, r.b);
+  const bytes = blobAt(f, r.c, r.d);
+  if (!bytes) {
+    // the core waits on the tag, so a request that names bytes that are not there is refused, not dropped
+    back(r.f, SAVE_OUTCOME.REFUSED, "malformed");
+    return;
+  }
   // an offer that throws is still an answer: the core waits on the tag
-  void to.offer(name, f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then(
+  void to.offer(name, bytes, r.e === MIME.HTML ? "text/html" : "text/plain").then(
     (o) => {
       if (o.message) to.say(o.message);
       back(r.f, o.outcome, o.code);
@@ -53,12 +86,12 @@ export function relayFromRun(f, r, to) {
   switch (r.kind) {
     case REQUEST.MARK: void to.core("mark", [f.str(r.a, r.b), r.c, r.d, r.e]); return true;
     case REQUEST.STEP: void to.core("atstep", [r.a, r.b]); return true;
-    case REQUEST.LOG: void to.core("logtail", [f.blob.slice(r.a, r.a + r.b)]); return true;
-    case REQUEST.SLOTS: void to.core("runslots", [f.blob.slice(r.a, r.a + r.b)]); return true;
+    case REQUEST.LOG: return carry(f, r.a, r.b, (b) => void to.core("logtail", [b]));
+    case REQUEST.SLOTS: return carry(f, r.a, r.b, (b) => void to.core("runslots", [b]));
     case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d)]); return true;
-    case REQUEST.KEYS: to.keys(INSTANCE.RUN, f.blob.slice(r.a, r.a + r.b)); return true;
-    case REQUEST.GPU_PROGRAM: to.gpu.program(r.e, f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d)); return true;
-    case REQUEST.GPU_DRAW: to.gpu.draw(r.a, r.b, r.c, r.d, f.blob.slice(r.e, r.e + r.f)); return true;
+    case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
+    case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));
+    case REQUEST.GPU_DRAW: return carry(f, r.e, r.f, (b) => to.gpu.draw(r.a, r.b, r.c, r.d, b));
     case REQUEST.GPU_READ: to.gpu.read(r.a, r.b); return true;
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code])); return true;
     default: return false;
@@ -79,8 +112,8 @@ export function relayFromCore(f, r, to) {
       void to.core("stored", [r.f, found.status, found.bytes]);
       return true;
     }
-    case REQUEST.STORAGE_SET: to.storage.set(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d)); return true;
-    case REQUEST.KEYS: to.keys(INSTANCE.CORE, f.blob.slice(r.a, r.a + r.b)); return true;
+    case REQUEST.STORAGE_SET: return carry(f, r.c, r.d, (b) => void to.storage.set(f.str(r.a, r.b), b));
+    case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.CORE, b));
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code])); return true;
     default: return false;
   }

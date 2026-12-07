@@ -8,7 +8,7 @@ use wb_base::{Applicability, Diagnostic, Severity};
 
 /// The slot check's findings of a file that checks clean; none while it has errors (lowering reads
 /// a checked tree) and none when no function value goes into a `gpu` place.
-pub(crate) fn gpu_findings(c: &Checked) -> Vec<FileDiagnostic> {
+pub fn gpu_findings(c: &Checked) -> Vec<FileDiagnostic> {
     if !c.ok() {
         return Vec::new();
     }

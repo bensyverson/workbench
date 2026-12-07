@@ -96,7 +96,6 @@ fn a_released_slider_leaves_the_last_draw_with_the_released_value() {
 }
 
 #[test]
-#[ignore = "prerelease"]
 fn red_probe_a_surface_the_gpu_refuses_says_so_in_the_page() {
     // the shader holds an `f64`, which the GPU refuses (R001); the file checks, since the gpu-slot check is `wb check`'s
     let bad = FIELDS.replace(

@@ -232,20 +232,26 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
 /// name-keyed map or union case that does (`[decide.function-holders]`). A builder is no
 /// holder; it is the one record that may hold functions.
 pub(crate) fn holds_function(src: &Sources, sema: &mut Sema, t: TyId) -> bool {
-    holds_in(src, sema, t, &mut Vec::new())
+    holds_in(src, sema, t, &mut Vec::new(), false)
 }
 
-fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>) -> bool {
+/// [`holds_function`] where the view package's `Node` counts as a holder too: a port, an output and `==` refuse it
+/// (`[gpu.surface-value]`), because a Node that holds a surface holds a function, and a function never equals itself.
+pub(crate) fn holds_function_strict(src: &Sources, sema: &mut Sema, t: TyId) -> bool {
+    holds_in(src, sema, t, &mut Vec::new(), true)
+}
+
+fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>, node_holds: bool) -> bool {
     match sema.types.kind(t).clone() {
         TyKind::Func { .. } => true,
-        TyKind::Optional(i) | TyKind::Set(i) => holds_in(src, sema, i, seen),
-        TyKind::List { elem, .. } => holds_in(src, sema, elem, seen),
-        TyKind::Map(_, v) => holds_in(src, sema, v, seen),
-        TyKind::Tuple(items) => items.into_iter().any(|i| holds_in(src, sema, i, seen)),
+        TyKind::Optional(i) | TyKind::Set(i) => holds_in(src, sema, i, seen, node_holds),
+        TyKind::List { elem, .. } => holds_in(src, sema, elem, seen, node_holds),
+        TyKind::Map(_, v) => holds_in(src, sema, v, seen, node_holds),
+        TyKind::Tuple(items) => items.into_iter().any(|i| holds_in(src, sema, i, seen, node_holds)),
         TyKind::Union(u) => {
             // The view package's `Node` is the one union that may hold a function (its `surface` case's `gpu`
             // function), so a view may build, return and pass it as it does any node.
-            if seen.contains(&u) || crate::modui::kit_decl(src, "Node") == Some(u) {
+            if seen.contains(&u) || (!node_holds && crate::modui::kit_decl(src, "Node") == Some(u)) {
                 return false;
             }
             seen.push(u);
@@ -255,7 +261,7 @@ fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>) ->
             };
             cases
                 .iter()
-                .any(|c| c.fields.iter().any(|f| holds_in(src, sema, f.ty, seen)))
+                .any(|c| c.fields.iter().any(|f| holds_in(src, sema, f.ty, seen, node_holds)))
         }
         _ => false,
     }

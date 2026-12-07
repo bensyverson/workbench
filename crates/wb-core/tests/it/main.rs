@@ -7,6 +7,7 @@ mod demo;
 mod dock;
 mod dock_model;
 mod frame_cost;
+mod gpu_findings;
 mod live;
 mod live_controls;
 mod live_devices;

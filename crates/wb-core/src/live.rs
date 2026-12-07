@@ -9,6 +9,7 @@
 mod controls;
 #[cfg(test)]
 mod device_gesture;
+mod gpu_findings;
 
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
@@ -19,7 +20,7 @@ use bench_eval::{Budget, Program, find_programs};
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
-use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
+use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event};
 use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag, Seen};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
@@ -46,11 +47,21 @@ use wb_ui::view::View;
 pub const OPEN_FAILED: &str = "WB001";
 
 /// Every code the page itself gives, for the registry (the README's Codes line is this list).
-pub const CODES: &[wb_base::Code] = &[wb_base::Code {
-    code: OPEN_FAILED,
-    severity: Severity::Warning,
-    title: "The file holds a Program with views but they could not open (its run did not start); the text and the other findings are unaffected",
-}];
+pub const CODES: &[wb_base::Code] = &[
+    wb_base::Code {
+        code: OPEN_FAILED,
+        severity: Severity::Warning,
+        title: "The file holds a Program with views but they could not open (its run did not start); the text and the other findings are unaffected",
+    },
+    wb_base::Code {
+        code: WB_SURFACE,
+        severity: Severity::Error,
+        title: "A surface's shader is not drawn: it could not be made into a draw, or the browser could not build the program",
+    },
+];
+
+/// The page's code for a surface that is not drawn for a reason the `gpu` slot check (R codes) does not give.
+pub const WB_SURFACE: &str = "WB002";
 
 /// The page's own node the views section is made in (`page::VIEWS`).
 pub const SECTION: u32 = crate::page::VIEWS;
@@ -140,6 +151,10 @@ struct Inner<'a> {
     drag_base: String,
     rebuilds: usize,
     findings: Vec<RunDiag>,
+    /// The `gpu` slot check refused a surface at open, which its findings already say.
+    slot_refused: bool,
+    /// The canvases each program was drawn to, to find the lambda of a program the page could not build.
+    program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
 }
 
 /// The nodes of the views section the live made: the chooser and the host of the chosen entry.
@@ -203,9 +218,16 @@ impl Live {
         &self.inner.views
     }
 
-    /// The render check's findings, for the findings list: each is in the file the page holds.
+    /// The findings for the findings list, each in the file the page holds: the render check's, the `gpu` slot check's
+    /// (a surface the GPU refuses, an R code at its lambda), then those the page learned of since (a surface that could
+    /// not be made into a draw, a program the browser could not build): the report takes the list as it stands.
     pub fn findings(&self) -> &[RunDiag] {
         &self.inner.findings
+    }
+
+    /// The page's answer to a GPU request: a program it could not build becomes a finding at the surface it draws.
+    pub fn gpu_answered(&mut self, answer: &wb_abi::GpuAnswer) {
+        self.inner.gpu_answered(answer);
     }
 
     /// Makes the views section (the chooser and the view's host) and shows view `index`.
@@ -317,7 +339,10 @@ impl<'a> Inner<'a> {
         if views.is_empty() {
             return Ok(None);
         }
-        let findings = findings_of(ck, &mut built.program, &part);
+        let mut findings = findings_of(ck, &mut built.program, &part);
+        let slot = gpu_findings::slot_findings(ck);
+        let slot_refused = !slot.is_empty();
+        findings.extend(slot);
         let controls = program_controls(ck, &mut built.program).unwrap_or_default();
         let mut views = views;
         // the kit's own form of the Controls, when one has a form to draw (a record Control has none)
@@ -362,6 +387,8 @@ impl<'a> Inner<'a> {
             drag_base: String::new(),
             rebuilds: 0,
             findings,
+            slot_refused,
+            program_nodes: BTreeMap::new(),
         }))
     }
 
@@ -495,10 +522,18 @@ impl<'a> Inner<'a> {
 
     /// Asks the page to draw each canvas of the shown view that is sized and whose inputs changed.
     fn draw_surfaces(&mut self) {
-        let ck = self.cache.checked();
-        let sizes = &self.canvas_sizes;
-        let out = self.surfaces.update(&ck, &self.view, &|id| sizes.get(&id).copied());
+        let out = {
+            let ck = self.cache.checked();
+            let sizes = &self.canvas_sizes;
+            self.surfaces.update(&ck, &self.view, &|id| sizes.get(&id).copied())
+        };
+        for r in &out.requests {
+            if let Request::GpuDraw { program, node, .. } = r {
+                self.program_nodes.entry(*program).or_default().insert(*node);
+            }
+        }
         self.gpu.extend(out.requests);
+        self.surfaces_refused(&out.refused);
     }
 
     /// The generated controls view: a form for each Control, drawn from its declaration, showing the last value played.
@@ -768,16 +803,6 @@ fn findings_of(ck: &bench_check::Checked, program: &mut Program, part: &str) -> 
     part_findings(ck, program, &mut check, text_hash(ck), part)
         .into_iter()
         .filter(|d| d.file == FileId(0))
-        .map(|d| RunDiag {
-            start: d.diagnostic.range.start as u32,
-            end: d.diagnostic.range.end as u32,
-            severity: match d.diagnostic.severity {
-                Severity::Error => severity::ERROR,
-                Severity::Warning => severity::WARNING,
-            },
-            code: d.diagnostic.code.clone(),
-            message: d.diagnostic.message.clone(),
-            tip: d.diagnostic.tip.clone(),
-        })
+        .map(|d| gpu_findings::run_diag(&d))
         .collect()
 }

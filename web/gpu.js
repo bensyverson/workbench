@@ -26,6 +26,9 @@ const VIEW_OF = /** @type {Record<number, (buf: ArrayBuffer, at: number, n: numb
 /** The float extension a read needs: without it a float color buffer is not renderable. */
 const FLOAT_EXTENSION = "EXT_color_buffer_float";
 
+/** The most pixels one read allocates floats for (16 bytes each): a read asked for more is a failed read, not an allocation. */
+const MAX_READ_PIXELS = 1 << 23;
+
 /**
  * @typedef {object} Program what the core sent for an id
  * @property {string} glsl
@@ -64,15 +67,42 @@ export function createGpu(hooks) {
   const contexts = new WeakMap();
   /** The contexts of canvases a draw has gone to, so a program sent again is let go in each. @type {Set<any>} */
   const liveContexts = new Set();
+  /** The contexts the browser has taken away and not given back. @type {WeakSet<object>} */
+  const lost = new WeakSet();
   /** @type {any} */
   let checking;
   let checkingMade = false;
 
   /** @param {any} canvas @returns {any} */
   const contextOf = (canvas) => {
-    if (!contexts.has(canvas)) contexts.set(canvas, canvas.getContext("webgl2") ?? null);
+    if (!contexts.has(canvas)) {
+      const gl = canvas.getContext("webgl2") ?? null;
+      contexts.set(canvas, gl);
+      if (gl && canvas.addEventListener) {
+        // preventing the default is what lets the browser restore the context
+        canvas.addEventListener("webglcontextlost", (/** @type {any} */ e) => { e.preventDefault(); lose(gl); });
+        canvas.addEventListener("webglcontextrestored", () => restore(canvas, gl));
+      }
+    }
     return contexts.get(canvas);
   };
+
+  /** The browser took `gl`: every program built in it is gone, and nothing is drawn or built in it until it is restored. @param {any} gl */
+  function lose(gl) {
+    lost.add(gl);
+    built.delete(gl);
+    if (gl === checking) {
+      checking = undefined;
+      checkingMade = false;
+    }
+  }
+
+  /** The browser gave `gl` back, empty: its programs are built again as each is drawn, and each node it showed is drawn again from the last draw kept. @param {any} canvas @param {any} gl */
+  function restore(canvas, gl) {
+    lost.delete(gl);
+    built.delete(gl);
+    for (const [node, d] of draws) if (hooks.canvasOf(node) === canvas) paint(node, d);
+  }
 
   /** The context that checks programs and reads, made on the first need. */
   const scratch = () => {
@@ -112,7 +142,7 @@ export function createGpu(hooks) {
    */
   const build = (gl, id) => {
     const p = programs.get(id);
-    if (!p) return null;
+    if (!p || lost.has(gl)) return null;
     let mine = built.get(gl);
     if (!mine) built.set(gl, (mine = new Map()));
     const have = mine.get(id);
@@ -222,22 +252,34 @@ export function createGpu(hooks) {
     const p = programs.get(id);
     if (!p || p.failed) return;
     const need = p.table.reduce((n, u) => n + u.size * u.len, 0) * 4;
-    if (wordBytes.length < need) {
+    // a draw built for another table (an older one, a newer one) would read its words as other uniforms
+    if (wordBytes.length !== need) {
       console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms; its table needs ${need}`);
       draws.delete(node);
       return;
     }
     const buf = /** @type {ArrayBuffer} */ (wordBytes.buffer.slice(wordBytes.byteOffset, wordBytes.byteOffset + wordBytes.byteLength));
-    draws.set(node, { program: id, width, height, words: buf });
+    const d = { program: id, width, height, words: buf };
+    draws.set(node, d);
+    paint(node, d);
+  }
+
+  /**
+   * Draws `d` to the canvas of `node`, if it has one and its context is there.
+   * @param {number} node
+   * @param {Draw} d
+   */
+  function paint(node, d) {
+    const p = programs.get(d.program);
     const canvas = hooks.canvasOf(node);
-    if (!canvas) return;
+    if (!p || p.failed || !canvas) return;
     const gl = contextOf(canvas);
-    if (!gl) return;
+    if (!gl || lost.has(gl)) return;
     liveContexts.add(gl);
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-    const b = build(gl, id);
-    if (b) render(gl, b, p, buf, width, height);
+    if (canvas.width !== d.width) canvas.width = d.width;
+    if (canvas.height !== d.height) canvas.height = d.height;
+    const b = build(gl, d.program);
+    if (b) render(gl, b, p, d.words, d.width, d.height);
   }
 
   /**
@@ -250,6 +292,9 @@ export function createGpu(hooks) {
     const fail = (/** @type {string} */ why) => say(tag, GPU_ANSWER.READ_FAILED, why);
     const d = draws.get(node);
     if (!d) return fail(`no draw to node ${node} to read`);
+    if (!(d.width > 0 && d.height > 0 && d.width * d.height <= MAX_READ_PIXELS)) {
+      return fail(`a read of ${d.width} by ${d.height} pixels is over the limit of ${MAX_READ_PIXELS} pixels`);
+    }
     const p = /** @type {Program} */ (programs.get(d.program));
     const gl = scratch();
     if (!gl) return fail("WebGL2 is not available in this browser");

@@ -195,7 +195,7 @@ impl Cx<'_> {
                 "Functions cannot be compared.".to_string(),
                 "",
             );
-        } else if self.is_builder(lt) || crate::typeres::holds_function(self.src, self.sema, lt) {
+        } else if self.is_builder(lt) || crate::typeres::holds_function_strict(self.src, self.sema, lt) {
             // `[settle.builder-equality]`
             self.err(
                 span,

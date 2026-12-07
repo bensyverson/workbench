@@ -197,6 +197,16 @@ impl Ctx<'_, '_> {
         let (w, h) = (e.max[0] - e.min[0], e.max[1] - e.min[1]);
         let crate::lower::Placed { mut canvas, rect } = self.lw.surface(s, e.y_up);
         let [rx, ry, rw, rh] = rect.unwrap_or([e.min[0], e.min[1], w, h]);
+        if rect.is_none()
+            && let Some(c) = &mut canvas.canvas
+        {
+            // none given is the whole frame, so the shader's input is the frame's own units (`[gpu.pixel]`)
+            c.frame = if e.y_up {
+                [e.min[0], e.min[1], w, h]
+            } else {
+                [e.min[0], e.max[1], w, -h]
+            };
+        }
         let x = (rx - e.min[0]) / w * 100.0;
         let y = if e.y_up {
             (e.max[1] - (ry + rh)) / h * 100.0

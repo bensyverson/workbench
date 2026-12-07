@@ -113,6 +113,14 @@ export function fakeCanvas(gl = new FakeGl(), { refuse = false } = {}) {
     width: 300,
     height: 150,
     asked: [],
+    listeners: new Map(),
+    addEventListener(type, fn) { canvas.listeners.set(type, fn); },
+    /** What a browser does when a context is lost or comes back: the listener is called with a cancelable event. */
+    fire(type) {
+      const event = { type, prevented: false, preventDefault() { event.prevented = true; } };
+      canvas.listeners.get(type)?.(event);
+      return event;
+    },
     getContext(kind, attrs) {
       canvas.asked.push([kind, attrs]);
       return refuse || kind !== "webgl2" ? null : gl;
