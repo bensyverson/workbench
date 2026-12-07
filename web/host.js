@@ -155,10 +155,10 @@ export function makeCore(x) {
       const [p, n] = putBytes(bytes);
       try { return x.run_slots(p, n); } finally { free(p, n); }
     },
-    openfile: (/** @type {string} */ label, /** @type {string} */ path) => {
+    openfile: (/** @type {string} */ label, /** @type {string} */ path, /** @type {number} */ pkg) => {
       const [p, n] = putBytes(new TextEncoder().encode(label));
       const [q, m] = putBytes(new TextEncoder().encode(path));
-      try { return x.open_file(p, n, q, m); } finally { free(p, n); free(q, m); }
+      try { return x.open_file(p, n, q, m, pkg); } finally { free(p, n); free(q, m); }
     },
     chromeevent: (/** @type {Uint8Array} */ bytes, /** @type {number} */ t) => {
       const [p, n] = putBytes(bytes);

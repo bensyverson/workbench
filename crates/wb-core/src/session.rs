@@ -177,13 +177,13 @@ impl Session {
         self.frame(now, None)
     }
 
-    /// Opens file `path` of package `label` alone as the Program (the run worker's Open on a Preset), the package still
-    /// opening beside it, in a new history. `None` when the package has no such file.
-    pub fn open_file(&mut self, label: &str, path: &str, now: f64) -> Option<Frame> {
-        let pkg = (0..self.texts.len())
+    /// Opens file `path` of package number `pkg` (see [`crate::texts::Text::pkg`]; two packages may share the `label`) alone as
+    /// the Program (the run worker's Open on a Preset), the package still opening beside it, in a new history. `None` when
+    /// no such package has such a file.
+    pub fn open_file(&mut self, label: &str, pkg: usize, path: &str, now: f64) -> Option<Frame> {
+        (0..self.texts.len())
             .filter_map(|i| self.texts.get(i))
-            .find(|t| t.package.as_deref() == Some(label))?
-            .pkg;
+            .find(|t| t.pkg == pkg && t.package.as_deref() == Some(label))?;
         let files = self.texts.package_files(pkg);
         let program = files.iter().find(|(p, _)| p == path)?;
         let name = program.0.clone();
@@ -293,7 +293,9 @@ impl Session {
     /// the range is not on character boundaries. The frame carries the step for the editor to apply, as an undo does.
     /// `moves` is the timeline's move count the release was described against: when the editor core has heard of another
     /// (the timeline moved, so the text it was made on is not the moment shown) the write is dropped, listed as H012, and
-    /// the frame says so.
+    /// the frame says so. A write made against a text that is no longer the editor's (`base_hash`), or whose range is not in
+    /// it, is dropped and listed the same way: the run worker's action line says only that the
+    /// edits were sent, so this listing is the verdict. `None` only when no text is open.
     pub fn commit(
         &mut self,
         start: usize,
@@ -309,11 +311,17 @@ impl Session {
             return Some(self.frame(now, None));
         }
         if wb_abi::text_hash(entry.model.text.encode_utf16()) != base_hash {
-            return None;
+            self.drop_note("the text in the editor is not the text the write was made against (typing not yet settled, or a text that did not build)");
+            return Some(self.frame(now, None));
         }
-        self.texts
+        if self
+            .texts
             .edit_alone(0, start, start + del, &from_utf16(with), now)
-            .ok()?;
+            .is_err()
+        {
+            self.drop_note("the write's range is not in the editor's text");
+            return Some(self.frame(now, None));
+        }
         self.edited(now);
         // The editor applies the step only when it shows the Program.
         let step = (self.texts.shown() == 0).then(|| EditStep {

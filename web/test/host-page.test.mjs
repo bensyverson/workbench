@@ -107,7 +107,7 @@ test("each word the page core added has a call on a core, and the real core answ
   assert.notEqual(core.run("atstep", [5, 2]).buf, 0, "a move is followed even to a step the history lacks");
   none("logtail", Uint8Array.of(1, 2, 3, 4));
   assert.equal(core.run("runslots", [Uint8Array.of(1, 2, 3, 4)]).buf, -3, "bytes that are not slots are refused");
-  none("openfile", "pkg", "dir/a.bench");
+  none("openfile", "pkg", "dir/a.bench", 2);
   none("chromeevent", Uint8Array.of(1, 2, 3, 4));
   // filled by the session leaf (uE2G9V): a lost run worker is answered with a recovery job
   assert.ok(core.run("runlost", []).buf instanceof ArrayBuffer, "runlost");

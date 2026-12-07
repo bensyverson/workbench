@@ -31,7 +31,7 @@ fn the_editor_cores_page_exports_answer_nothing_yet() {
     );
     assert_eq!(log_tail(p, n), 0);
     assert_eq!(run_slots(p, n), BAD_RUN_MESSAGE, "bytes that are not slots are refused");
-    assert_eq!(open_file(p, n, p, n), 0);
+    assert_eq!(open_file(p, n, p, n, 1), 0);
     assert_eq!(chrome_event(p, n, 1.0), 0, "bytes that are not an event");
     // filled by the session leaf (uE2G9V): a lost run worker is answered with a recovery job
     assert!(run_lost() > 0, "a frame holding the recovery job");

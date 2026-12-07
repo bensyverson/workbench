@@ -3,14 +3,22 @@
 
 use wb_abi::Event;
 use wb_abi::schema::event;
-use wb_core::chrome::package_pane::{Ask, PackagePane, PackageView, TestLine};
+use wb_core::chrome::package_pane::{Ask, PackagePane, PackageView, Preset, TestLine};
 
 fn view() -> PackageView {
     PackageView {
         actions: Vec::new(),
         presets: vec![
-            ("optics".into(), "one.bench".into()),
-            ("optics".into(), "two.bench".into()),
+            Preset {
+                label: "optics".into(),
+                pkg: 1,
+                path: "one.bench".into(),
+            },
+            Preset {
+                label: "optics".into(),
+                pkg: 1,
+                path: "two.bench".into(),
+            },
         ],
         tests: vec![
             TestLine {
@@ -73,11 +81,12 @@ fn presets_and_tests_are_drawn_and_nothing_is_drawn_with_no_package() {
 fn a_press_on_a_preset_asks_to_open_that_file_and_nothing_else_does() {
     let mut p = PackagePane::new();
     p.draw(view());
-    let node = p.preset_node("optics", "two.bench").expect("a button");
+    let node = p.preset_node("optics", 1, "two.bench").expect("a button");
     assert_eq!(
         p.ask(&press(node)),
         Some(Ask::Open {
             label: "optics".into(),
+            pkg: 1,
             path: "two.bench".into()
         })
     );

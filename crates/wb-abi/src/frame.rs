@@ -214,9 +214,11 @@ pub enum Request {
     Report {
         bytes: Vec<u8>,
     },
-    /// Open file `path` of package `label`.
+    /// Open file `path` of package number `pkg` (1 for the first of the open workbench), whose label is `label`: two packages
+    /// may share a label.
     Open {
         label: String,
+        pkg: u32,
         path: String,
     },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
@@ -401,10 +403,10 @@ impl Frame {
                     let (a, b) = blob.put(bytes);
                     [s::request::REPORT, a, b, 0, 0, 0, 0]
                 }
-                Request::Open { label, path } => {
+                Request::Open { label, pkg, path } => {
                     let (a, b) = blob.put(label.as_bytes());
                     let (c, d) = blob.put(path.as_bytes());
-                    [s::request::OPEN, a, b, c, d, 0, 0]
+                    [s::request::OPEN, a, b, c, d, *pkg, 0]
                 }
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
@@ -642,6 +644,7 @@ impl Frame {
                 },
                 s::request::OPEN => Request::Open {
                     label: text(c[1], c[2])?,
+                    pkg: c[5],
                     path: text(c[3], c[4])?,
                 },
                 s::request::GPU_PROGRAM => Request::GpuProgram {

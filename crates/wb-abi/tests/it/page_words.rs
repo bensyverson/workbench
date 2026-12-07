@@ -18,7 +18,7 @@ fn round_trip(requests: Vec<Request>) -> Frame {
 
 #[test]
 fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
-    assert_eq!(schema::VERSION, 14);
+    assert_eq!(schema::VERSION, 15);
     assert_eq!(stride::REQUEST, 7);
     assert_eq!(span_kind::MARK, 9);
     let kinds: Vec<(&str, u32)> = request::ALL.to_vec();
@@ -91,6 +91,7 @@ fn every_page_request_round_trips() {
         Request::Report { bytes: vec![7; 20] },
         Request::Open {
             label: "pkg".into(),
+            pkg: 2,
             path: "dir/a.bench".into(),
         },
         Request::Download {

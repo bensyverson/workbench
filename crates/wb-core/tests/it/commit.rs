@@ -54,14 +54,25 @@ fn a_commit_against_text_that_changed_is_refused() {
     let mut s = opened();
     let old = hash_of(DOC);
     s.edit(7, 7, &units("\n"), 1.0).unwrap();
-    assert!(s.commit(30, 1, &units("2"), old, 0, 2.0).is_none());
+    let f = s
+        .commit(30, 1, &units("2"), old, 0, 2.0)
+        .expect("a frame that lists the refusal");
+    assert!(f.edit.is_none(), "nothing is written");
     assert_eq!(text_of(&s), "bench 1\n\nfn one() -> int { return 1 }\n");
+    let listed = s
+        .diagnostics()
+        .into_iter()
+        .filter(|e| e.code == wb_core::TIMELINE_DROPPED)
+        .count();
+    assert_eq!(listed, 1, "the refusal is listed as H012, not silent");
 }
 
 #[test]
 fn a_commit_outside_the_text_is_refused_not_a_panic() {
     let mut s = opened();
-    assert!(s.commit(9999, 1, &units("2"), hash_of(DOC), 0, 2.0).is_none());
+    let f = s.commit(9999, 1, &units("2"), hash_of(DOC), 0, 2.0);
+    assert!(f.is_none_or(|f| f.edit.is_none()));
+    assert_eq!(text_of(&s), DOC);
 }
 
 #[test]

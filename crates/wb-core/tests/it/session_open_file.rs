@@ -42,7 +42,7 @@ fn an_example_opens_alone_as_the_program_with_a_new_history() {
     s.edit(7, 7, &hi, 1.0).expect("an edit");
     assert!(s.texts().history().depths().0 > 0);
     let f = s
-        .open_file("lang", "ex.bench", 2.0)
+        .open_file("lang", 1, "ex.bench", 2.0)
         .expect("the example is in the package");
     assert!(String::from_utf16_lossy(&f.window.text).contains("fn main()"));
     assert_eq!(s.texts().get(0).unwrap().path, "ex.bench", "the example is the Program");
@@ -56,7 +56,7 @@ fn an_example_opens_alone_as_the_program_with_a_new_history() {
 #[test]
 fn a_file_the_package_lacks_opens_nothing() {
     let mut s = opened();
-    assert!(s.open_file("lang", "nope.bench", 1.0).is_none());
-    assert!(s.open_file("other", "ex.bench", 1.0).is_none());
+    assert!(s.open_file("lang", 1, "nope.bench", 1.0).is_none());
+    assert!(s.open_file("other", 1, "ex.bench", 1.0).is_none());
     assert_eq!(s.texts().get(0).unwrap().path, "main.bench");
 }

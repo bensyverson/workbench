@@ -718,8 +718,8 @@ impl SessionRun {
         self.packages.markup()
     }
 
-    pub fn package_preset_node(&self, label: &str, path: &str) -> Option<u32> {
-        self.packages.preset_node(label, path)
+    pub fn package_preset_node(&self, label: &str, pkg: u32, path: &str) -> Option<u32> {
+        self.packages.preset_node(label, pkg, path)
     }
 
     /// What an edit taken in place drew and the page has not had: every answer to the page starts with it.

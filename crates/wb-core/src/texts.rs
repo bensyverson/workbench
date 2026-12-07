@@ -425,6 +425,7 @@ impl Texts {
             .filter(|t| t.role == Role::Module)
             .filter_map(|t| {
                 Some(wb_abi::RunFile {
+                    pkg: t.pkg as u32,
                     path: format!("{}/{}", t.package.as_deref()?, t.path),
                     text: t.model.text.clone(),
                 })

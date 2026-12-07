@@ -66,14 +66,14 @@ pub extern "C" fn run_slots(bytes: *const u8, len: usize) -> i32 {
     })
 }
 
-/// The run worker asked to open file `path` (UTF-8) of package `label` (UTF-8).
+/// The run worker asked to open file `path` (UTF-8) of package number `pkg` (1 for the first), named `label` (UTF-8).
 #[unsafe(no_mangle)]
-pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8, path_len: usize) -> i32 {
+pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8, path_len: usize, pkg: u32) -> i32 {
     let label = String::from_utf8_lossy(crate::bytes(label, label_len)).into_owned();
     let path = String::from_utf8_lossy(crate::bytes(path, path_len)).into_owned();
     crate::with(|s| {
         s.session
-            .open_file(&label, &path, 0.0)
+            .open_file(&label, pkg as usize, &path, 0.0)
             .map_or(0, |f| crate::answer(s, f))
     })
 }

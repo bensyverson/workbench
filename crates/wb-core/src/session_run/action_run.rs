@@ -120,7 +120,12 @@ impl ActionRun {
             Gives::Edits(e) => match live.action_commit(&e) {
                 Ok(c) => {
                     self.commit = Some(c);
-                    format!("edited {} place{}", e.len(), if e.len() == 1 { "" } else { "s" })
+                    // the editor core decides whether the text still fits: its H012 is the verdict, not this line
+                    format!(
+                        "sent {} edit{} to the editor; any refusal is listed there as H012",
+                        e.len(),
+                        if e.len() == 1 { "" } else { "s" }
+                    )
                 }
                 Err(refused) => format!("nothing written: {}", refused.join("; ")),
             },

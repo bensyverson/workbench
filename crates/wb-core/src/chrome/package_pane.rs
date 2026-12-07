@@ -14,6 +14,7 @@ pub const SLOT: u32 = 5;
 
 /// The attributes that say what a button opens.
 const OPEN_LABEL: &str = "data-wb-open-package";
+const OPEN_PKG: &str = "data-wb-open-package-number";
 const OPEN_PATH: &str = "data-wb-open-path";
 const RUN_ACTION: &str = "data-wb-run-action";
 const CANCEL_ACTION: &str = "data-wb-cancel-action";
@@ -32,11 +33,19 @@ pub struct TestLine {
 /// What the pane shows.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PackageView {
-    /// Each example as (package label, path).
-    pub presets: Vec<(String, String)>,
+    pub presets: Vec<Preset>,
     pub tests: Vec<TestLine>,
     /// The actions of the Program's `ui` blocks.
     pub actions: Vec<ActionLine>,
+}
+
+/// An example a person can open alone as the Program.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Preset {
+    pub label: String,
+    /// The package's number in the open workbench: two packages may share a label.
+    pub pkg: u32,
+    pub path: String,
 }
 
 /// One button of the Actions section.
@@ -52,8 +61,8 @@ pub struct ActionLine {
 /// What an event on the pane asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
-    /// Open file `path` of package `label` alone as the Program.
-    Open { label: String, path: String },
+    /// Open file `path` of package number `pkg` (named `label`) alone as the Program.
+    Open { label: String, pkg: u32, path: String },
     /// Run action number `0` of the list.
     Run(usize),
     /// Stop the running action number `0`.
@@ -112,6 +121,7 @@ impl PackagePane {
         }
         Some(Ask::Open {
             label: n.attrs.get(OPEN_LABEL)?.clone(),
+            pkg: n.attrs.get(OPEN_PKG)?.parse().ok()?,
             path: n.attrs.get(OPEN_PATH)?.clone(),
         })
     }
@@ -128,16 +138,18 @@ impl PackagePane {
         find(self.view.dom()?, key, &i.to_string())
     }
 
-    /// The node id of the button that opens `path` of `label`, as drawn now.
-    pub fn preset_node(&self, label: &str, path: &str) -> Option<u32> {
-        fn find(n: &DomNode, label: &str, path: &str) -> Option<u32> {
-            if n.attrs.get(OPEN_LABEL).is_some_and(|l| l == label) && n.attrs.get(OPEN_PATH).is_some_and(|p| p == path)
+    /// The node id of the button that opens `path` of package number `pkg` (named `label`), as drawn now.
+    pub fn preset_node(&self, label: &str, pkg: u32, path: &str) -> Option<u32> {
+        fn find(n: &DomNode, label: &str, pkg: &str, path: &str) -> Option<u32> {
+            if n.attrs.get(OPEN_LABEL).is_some_and(|l| l == label)
+                && n.attrs.get(OPEN_PKG).is_some_and(|k| k == pkg)
+                && n.attrs.get(OPEN_PATH).is_some_and(|p| p == path)
             {
                 return Some(n.id);
             }
-            n.kids.iter().find_map(|k| find(k, label, path))
+            n.kids.iter().find_map(|k| find(k, label, pkg, path))
         }
-        find(self.view.dom()?, label, path)
+        find(self.view.dom()?, label, &pkg.to_string(), path)
     }
 
     /// The tree as markup, for a test to read.
@@ -164,11 +176,12 @@ fn section(s: &PackageView) -> DomNode {
         let buttons = s
             .presets
             .iter()
-            .map(|(label, path)| {
+            .map(|Preset { label, pkg, path }| {
                 let mut b = DomNode::element("button", false)
                     .with_attr("type", "button")
                     .with_attr("title", &format!("Open {path} of {label} alone as the Program"))
                     .with_attr(OPEN_LABEL, label)
+                    .with_attr(OPEN_PKG, &pkg.to_string())
                     .with_attr(OPEN_PATH, path)
                     .with_kids(vec![text(path)]);
                 b.listens = vec![event::ACTIVATE];

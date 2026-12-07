@@ -33,6 +33,8 @@ pub struct Row {
 #[derive(Clone, Debug)]
 pub struct PackageTests {
     label: String,
+    /// The package's number in the open workbench (see `Text::pkg`); 0 when the files did not say.
+    pkg: u32,
     files: Vec<(String, String)>,
     rows: Vec<Row>,
     next: usize,
@@ -72,6 +74,7 @@ impl PackageTests {
             .collect();
         Some(PackageTests {
             label: label.to_owned(),
+            pkg: 0,
             files: modules
                 .into_iter()
                 .chain(files.iter().filter(|(p, _)| rows.iter().any(|r| &r.path == p)).cloned())
@@ -83,6 +86,17 @@ impl PackageTests {
 
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    /// The package's number in the open workbench: two packages may share a label.
+    pub fn pkg(&self) -> u32 {
+        self.pkg
+    }
+
+    /// This plan for package number `pkg`.
+    pub fn for_pkg(mut self, pkg: u32) -> PackageTests {
+        self.pkg = pkg;
+        self
     }
 
     pub fn rows(&self) -> &[Row] {

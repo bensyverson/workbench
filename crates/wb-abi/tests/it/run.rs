@@ -21,10 +21,12 @@ fn busy_job() -> RunJob {
         kind: schema::job_kind::RECOVER,
         files: vec![
             RunFile {
+                pkg: 0,
                 path: "dir/a.bench".into(),
                 text: "bench 1\n".into(),
             },
             RunFile {
+                pkg: 0,
                 path: "b.bench".into(),
                 text: String::new(),
             },

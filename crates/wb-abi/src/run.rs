@@ -45,6 +45,9 @@ pub struct RunJob {
 /// A package file of a step: its path and its text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunFile {
+    /// The file's package number in the open workbench (1 for the first; 0 when not told): two packages may share a label,
+    /// which is the path's first segment.
+    pub pkg: u32,
     pub path: String,
     pub text: String,
 }
@@ -133,6 +136,7 @@ impl RunJob {
         w.word(self.kind);
         w.word(self.files.len() as u32);
         for f in &self.files {
+            w.word(f.pkg);
             w.str(&f.path);
             w.str(&f.text);
         }
@@ -155,10 +159,11 @@ impl RunJob {
         if kind > job_kind::RECOVER_THEN_TEXT {
             return Err(RunDecodeError::Corrupt("job kind"));
         }
-        let n = r.count(8)?;
+        let n = r.count(12)?;
         let mut files = Vec::with_capacity(n);
         for _ in 0..n {
             files.push(RunFile {
+                pkg: r.word()?,
                 path: r.str()?,
                 text: r.str()?,
             });

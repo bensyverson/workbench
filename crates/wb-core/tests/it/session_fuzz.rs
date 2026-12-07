@@ -97,6 +97,7 @@ fn drive(seed: u64, steps: usize) -> BTreeSet<String> {
                 };
                 if r.below(6) == 0 {
                     job.files = vec![RunFile {
+                        pkg: 0,
                         path: "pkg/a.bench".into(),
                         text: r.below(3).to_string(),
                     }];

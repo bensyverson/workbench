@@ -103,6 +103,7 @@ fn messages() -> Vec<Case> {
                 moves: 0,
                 kind: 2,
                 files: vec![RunFile {
+                    pkg: 0,
                     path: "p".into(),
                     text: "x".into(),
                 }],

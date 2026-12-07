@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 14;
+pub const VERSION: u32 = 15;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -141,7 +141,7 @@ table! {
         SLOTS = 15,
         /// A call left work: the page calls `live_continue` in a later task, inside the run worker.
         MORE = 16,
-        /// Open a file of a package: `a`/`b` its label, `c`/`d` its path. Forwarded to the editor core's `open_file`.
+        /// Open a file of a package: `a`/`b` its label, `c`/`d` its path, `e` the package's number in the open workbench (1 for the first; two packages may share a label). Forwarded to the editor core's `open_file`.
         OPEN = 17,
         /// Keep a GPU program (version 9): `a`/`b` the GLSL text, `c`/`d` an encoded `GpuTable`, `e` the program's id.
         GPU_PROGRAM = 18,

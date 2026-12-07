@@ -179,6 +179,7 @@ fn new_package_code_always_takes_a_new_run() {
     play(&mut s, 60);
     let mut j = job(2, "synth.bench", SYNTH);
     j.files = vec![RunFile {
+        pkg: 0,
         path: "pkg/a.bench".into(),
         text: "bench 1\n".into(),
     }];

@@ -147,3 +147,31 @@ fn edits_are_refused_when_the_text_moved_while_the_action_ran_and_every_refusal_
     assert!(s.take_action_commit().is_none());
     assert!(s.package_markup().contains("H013"), "{}", s.package_markup());
 }
+
+#[test]
+fn an_actions_edits_the_editor_refuses_are_listed_as_h012_and_the_line_does_not_claim_success() {
+    let mut s = opened();
+    push(&mut s, 1);
+    work_out(&mut s);
+    let line = s.package_markup();
+    assert!(!line.contains("edited"), "{line}");
+    assert!(line.contains("H012"), "the line points at the editor's verdict: {line}");
+    let c = s.take_action_commit().expect("the run worker sends it");
+    // the editor's text moved (typing not yet settled) after the run's text was taken
+    let mut editor = wb_core::Session::new();
+    editor.init();
+    let units: Vec<u16> = lens_with_actions().encode_utf16().collect();
+    editor.load("lens.bench", &units, 0.0);
+    editor.edit(0, 0, &[u16::from(b'\n')], 1.0).unwrap();
+    let f = editor
+        .commit(c.start as usize, c.del as usize, &c.text, c.base_hash, 0, 2.0)
+        .expect("a frame that lists the refusal");
+    assert!(f.edit.is_none(), "nothing is written");
+    assert_eq!(editor.text_units().len(), units.len() + 1);
+    let listed = editor
+        .diagnostics()
+        .into_iter()
+        .filter(|e| e.code == wb_core::TIMELINE_DROPPED)
+        .count();
+    assert_eq!(listed, 1, "the user sees the refusal");
+}

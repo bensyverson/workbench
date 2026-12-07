@@ -2,7 +2,7 @@
 //! Presets and Tests, and what goes to the editor core (the tests slot, an Open).
 
 use super::action_run::ActionRun;
-use crate::chrome::package_pane::{Ask, PackagePane, PackageView, TestLine};
+use crate::chrome::package_pane::{Ask, PackagePane, PackageView, Preset, TestLine};
 use crate::package_tests::{Kind, PackageTests};
 use wb_abi::{Event, Patch, Request, RunDiag, RunFile};
 
@@ -10,7 +10,7 @@ use wb_abi::{Event, Patch, Request, RunDiag, RunFile};
 pub(super) struct Packages {
     pane: PackagePane,
     /// Each package's files as the last job gave them, and its tests.
-    seen: Vec<(String, Vec<RunFile>)>,
+    seen: Vec<((String, u32), Vec<RunFile>)>,
     tests: Vec<PackageTests>,
     /// The failures the editor core was last sent.
     sent: Vec<RunDiag>,
@@ -27,30 +27,38 @@ impl Packages {
     /// Takes the package files of a job: a package whose files are what they were keeps its results, any other is planned
     /// again (a change of version drops the old results), and one that is gone is forgotten.
     pub(super) fn plan(&mut self, files: &[RunFile]) {
-        let mut labels: Vec<&str> = Vec::new();
+        // a package is its label and its number: two packages may share a label
+        let mut labels: Vec<(&str, u32)> = Vec::new();
         for f in files {
             if let Some(l) = label_of(f)
-                && !labels.contains(&l)
+                && !labels.contains(&(l, f.pkg))
             {
-                labels.push(l);
+                labels.push((l, f.pkg));
             }
         }
         let mut seen = Vec::new();
         let mut tests = Vec::new();
-        for label in labels {
-            let mine: Vec<RunFile> = files.iter().filter(|f| label_of(f) == Some(label)).cloned().collect();
-            let kept = self.seen.iter().position(|(l, old)| l == label && *old == mine);
-            match kept.and_then(|_| self.tests.iter().find(|t| t.label() == label)) {
+        for (label, pkg) in labels {
+            let mine: Vec<RunFile> = files
+                .iter()
+                .filter(|f| label_of(f) == Some(label) && f.pkg == pkg)
+                .cloned()
+                .collect();
+            let kept = self
+                .seen
+                .iter()
+                .position(|((l, k), old)| l == label && *k == pkg && *old == mine);
+            match kept.and_then(|_| self.tests.iter().find(|t| t.label() == label && t.pkg() == pkg)) {
                 Some(t) => tests.push(t.clone()),
                 None => {
                     let texts: Vec<(String, String)> = mine
                         .iter()
                         .map(|f| (f.path[label.len() + 1..].to_owned(), f.text.clone()))
                         .collect();
-                    tests.extend(PackageTests::plan(label, &texts));
+                    tests.extend(PackageTests::plan(label, &texts).map(|t| t.for_pkg(pkg)));
                 }
             }
-            seen.push((label.to_owned(), mine));
+            seen.push(((label.to_owned(), pkg), mine));
         }
         self.seen = seen;
         self.tests = tests;
@@ -74,8 +82,11 @@ impl Packages {
             ..PackageView::default()
         };
         for t in &self.tests {
-            v.presets
-                .extend(t.presets().into_iter().map(|p| (t.label().to_owned(), p)));
+            v.presets.extend(t.presets().into_iter().map(|p| Preset {
+                label: t.label().to_owned(),
+                pkg: t.pkg(),
+                path: p,
+            }));
             v.tests.extend(t.rows().iter().map(|r| TestLine {
                 label: t.label().to_owned(),
                 path: r.path.clone(),
@@ -100,8 +111,8 @@ impl Packages {
         self.pane.markup()
     }
 
-    pub(super) fn preset_node(&self, label: &str, path: &str) -> Option<u32> {
-        self.pane.preset_node(label, path)
+    pub(super) fn preset_node(&self, label: &str, pkg: u32, path: &str) -> Option<u32> {
+        self.pane.preset_node(label, pkg, path)
     }
 
     /// An event on a node the pane made: a press on a Preset asks the editor core to open the example.
@@ -110,7 +121,7 @@ impl Packages {
             return false;
         }
         match self.pane.ask(ev) {
-            Some(Ask::Open { label, path }) => self.asks.push(Request::Open { label, path }),
+            Some(Ask::Open { label, pkg, path }) => self.asks.push(Request::Open { label, pkg, path }),
             Some(Ask::Run(i)) => self.act.press(i),
             Some(Ask::Cancel(i)) => self.act.cancel(i),
             None => {}

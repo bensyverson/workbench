@@ -105,7 +105,7 @@ export function relayFromRun(f, r, to) {
           to.reopened();
         }
       }));
-    case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d)]); return true;
+    case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d), r.e]); return true;
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));
     case REQUEST.GPU_DRAW: return carry(f, r.e, r.f, (b) => to.gpu.draw(r.a, r.b, r.c, r.d, b));

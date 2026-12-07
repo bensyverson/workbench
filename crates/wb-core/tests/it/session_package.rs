@@ -17,6 +17,7 @@ fn job_with(n: u32, files: &[(String, String)]) -> RunJob {
         files: files
             .iter()
             .map(|(p, t)| RunFile {
+                pkg: 1,
                 path: format!("lang/{p}"),
                 text: t.clone(),
             })
@@ -80,17 +81,41 @@ fn a_preset_opens_its_example_alone_through_an_open_request() {
     let mut s = SessionRun::new();
     s.take(&job_with(1, &fixture(GOOD_EXAMPLE, BAD_MODULE)), None);
     finish(&mut s);
-    let node = s.package_preset_node("lang", "ex.bench").expect("a preset button");
+    let node = s.package_preset_node("lang", 1, "ex.bench").expect("a preset button");
     assert!(s.pane_event(&press(node)).is_some(), "the pane heard it");
     let asks = s.take_routing();
     assert!(
         asks.iter()
-            .any(|r| matches!(r, Request::Open { label, path } if label == "lang" && path == "ex.bench")),
+            .any(|r| matches!(r, Request::Open { label, pkg: 1, path } if label == "lang" && path == "ex.bench")),
         "{asks:?}"
     );
     assert!(
         !s.take_routing().iter().any(|r| matches!(r, Request::Open { .. })),
         "asked once"
+    );
+}
+
+#[test]
+fn two_packages_with_one_label_each_have_their_own_presets_and_tests() {
+    let mut s = SessionRun::new();
+    let mut job = job_with(1, &fixture(GOOD_EXAMPLE, GOOD_EXAMPLE));
+    let second: Vec<RunFile> = job.files.iter().map(|f| RunFile { pkg: 2, ..f.clone() }).collect();
+    job.files.extend(second);
+    s.take(&job, None);
+    finish(&mut s);
+    // each package is planned alone: an example and a refusal each, not four cases of one merged package
+    let m = s.package_markup();
+    assert_eq!(m.matches("example ex.bench").count(), 2, "{m}");
+    let node = s
+        .package_preset_node("lang", 2, "ex.bench")
+        .expect("the second package's button");
+    assert_ne!(Some(node), s.package_preset_node("lang", 1, "ex.bench"));
+    assert!(s.pane_event(&press(node)).is_some());
+    let asks = s.take_routing();
+    assert!(
+        asks.iter()
+            .any(|r| matches!(r, Request::Open { label, pkg: 2, path } if label == "lang" && path == "ex.bench")),
+        "{asks:?}"
     );
 }
 

@@ -125,7 +125,7 @@ test("a Grip's release carries the timeline's move count, and one made before a 
   assert.ok(kept.hasEdit, "the text was not touched, so the true release still applies");
 });
 
-test("a commit for text that has changed since the drag began is refused", async () => {
+test("a commit for text that has changed since the drag began is refused, and the answer is a frame (the core lists it as H012), not silence", async () => {
   const { editor, runner, send } = await opened();
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
   send(runner, "liveevent", down(handle, 400, 500));
@@ -133,7 +133,9 @@ test("a commit for text that has changed since the drag began is refused", async
   send(runner, "liveframe", 1016);
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   send(editor, "edit", 0, 0, "\n", 900);
-  assert.equal(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000), -2);
+  const answer = send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000);
+  assert.notEqual(answer, -2, "the refusal is a frame that lists it, not nothing");
+  assert.equal(readFrame(answer).hasEdit, false, "nothing is written");
 });
 
 test("a cancel for a handle the view no longer holds takes the preview back, and nothing is committed", async () => {

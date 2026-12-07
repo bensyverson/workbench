@@ -76,7 +76,7 @@ test("the step, the log, the slots and the file the run worker names go to the e
     [REQUEST.STEP, { a: 5, b: 2 }],
     [REQUEST.LOG, { a: Uint8Array.of(1, 2, 3, 4) }],
     [REQUEST.SLOTS, { a: Uint8Array.of(9, 9) }],
-    [REQUEST.OPEN, { a: "pkg", c: "dir/b.bench" }],
+    [REQUEST.OPEN, { a: "pkg", c: "dir/b.bench", e: 2 }],
   ]) {
     const { f, r } = request(kind, args);
     assert.equal(relayFromRun(f, r, to), true);
@@ -85,7 +85,7 @@ test("the step, the log, the slots and the file the run worker names go to the e
     ["core", "atstep", 5, 2],
     ["core", "logtail", Uint8Array.of(1, 2, 3, 4)],
     ["core", "runslots", Uint8Array.of(9, 9)],
-    ["core", "openfile", "pkg", "dir/b.bench"],
+    ["core", "openfile", "pkg", "dir/b.bench", 2],
   ]);
 });
 

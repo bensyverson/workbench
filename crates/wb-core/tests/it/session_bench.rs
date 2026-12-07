@@ -17,6 +17,7 @@ const TALLY: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/surv
 
 fn file(path: &str, text: &str) -> RunFile {
     RunFile {
+        pkg: 0,
         path: path.into(),
         text: text.into(),
     }

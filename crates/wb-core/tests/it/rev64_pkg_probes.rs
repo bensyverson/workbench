@@ -104,10 +104,7 @@ fn download_name_has_no_path_from_a_label() {
 }
 
 #[test]
-#[ignore = "red probe for shared-label packages: open_file names a package by label only"]
-fn red_probe_a_preset_of_the_second_package_with_a_shared_label_opens_that_package() {
-    let mut s = Session::new().with_remote_runs();
-    s.init();
+fn a_preset_of_the_second_package_with_a_shared_label_opens_that_package() {
     let pk = |tag: &str| PackageDoc {
         label: "lang".into(),
         files: vec![
@@ -115,18 +112,32 @@ fn red_probe_a_preset_of_the_second_package_with_a_shared_label_opens_that_packa
             doc("ex.bench", &format!("bench 1\n// {tag}\n")),
         ],
     };
-    s.load_texts(
-        Open {
-            program: Some(("main.bench".into(), "bench 1\n".into())),
-            packages: vec![pk("FIRST"), pk("SECOND")],
-        },
-        0.0,
-    );
-    // the picker numbers them `lang` and `lang (2)`; the Open request carries only the label, so only the first opens
-    let f = s.open_file("lang", "ex.bench", 1.0).unwrap();
+    let opened = || {
+        let mut s = Session::new().with_remote_runs();
+        s.init();
+        s.load_texts(
+            Open {
+                program: Some(("main.bench".into(), "bench 1\n".into())),
+                packages: vec![pk("FIRST"), pk("SECOND")],
+            },
+            0.0,
+        );
+        s
+    };
+    // the picker numbers them `lang` and `lang (2)`; the Open request names a package by its number
+    let f = opened().open_file("lang", 2, "ex.bench", 1.0).unwrap();
     let t = String::from_utf16_lossy(&f.window.text);
-    assert!(t.contains("FIRST"));
-    assert!(t.contains("SECOND"), "no request can name the second package: {t}");
+    assert!(
+        t.contains("SECOND") && !t.contains("FIRST"),
+        "the second package opens: {t}"
+    );
+    let f = opened().open_file("lang", 1, "ex.bench", 1.0).unwrap();
+    let t = String::from_utf16_lossy(&f.window.text);
+    assert!(t.contains("FIRST") && !t.contains("SECOND"), "{t}");
+    assert!(
+        opened().open_file("other", 2, "ex.bench", 1.0).is_none(),
+        "the label must match the number"
+    );
 }
 
 // ---- an action's edits and a timeline move ----
