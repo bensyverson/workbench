@@ -92,7 +92,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .wb-views .wb-view { width: 100%; aspect-ratio: 2 / 1; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
 
 /* The generated controls view: one form for each Control, drawn by the core as plain markup; buttons and triggers are held, not clicked. */
-.wb-views .wb-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+.wb-views .wb-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
+/* a held button keeps its pointer: no pan or zoom takes it, while the form around it still scrolls */
+.wb-controls button { touch-action: none; }
 .wb-controls > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .wb-controls > div > span:first-child { min-width: 7em; color: var(--muted); }
 

@@ -33,7 +33,7 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// `web/test/dom-views.test.mjs` encodes the same boxes with `encodeSeen` and compares with this file.
+/// `web/test/dom-seen.test.mjs` encodes the same boxes with `encodeSeen` and compares with this file.
 #[test]
 fn the_bytes_of_a_seen_are_the_ones_the_page_writes() {
     let mut bytes = Vec::new();

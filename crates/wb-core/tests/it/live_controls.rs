@@ -243,3 +243,22 @@ fn a_button_pressed_and_released_on_the_controls_view_leaves_the_run_released() 
     let back = live.choose(picker(&shown), event::CHANGE, index_of(&live, "readout") as u32);
     assert!(has_text(&back, "fire false"), "{back:?}");
 }
+
+#[test]
+fn a_bind_slider_given_a_value_past_its_range_never_writes_one_past_the_param_range() {
+    for given in ["99", "-99", "4", "-2", "4.0001", "nan", "inf"] {
+        let mut live = open();
+        let (drawn, _) = tuned(&mut live);
+        let range = node_with(&drawn, "type", "range");
+        live.event(&ev(range, event::INPUT, given));
+        live.tick();
+        let text = live.in_force();
+        let n: f64 = text
+            .split(".n(")
+            .nth(1)
+            .and_then(|t| t.split(')').next())
+            .and_then(|t| t.trim().parse().ok())
+            .unwrap_or_else(|| panic!("no n in {text}"));
+        assert!((-2.0..=4.0).contains(&n), "{given} wrote {n}");
+    }
+}

@@ -183,3 +183,25 @@ test("a release the page says is outside what it sees of the view cancels; the s
   assert.ok((await drag("liveevent", (h) => [up(h)])).hasEdit, "inside the 1000 pixel marked box");
   assert.ok((await drag("liveeventseen", (h) => [up(h), seen])).hasEdit === false, "outside the 800 the page sees");
 });
+
+// A release's Seen comes from the page: bytes that are short, not finite or backwards must be read as an event alone or
+// judged, never panic the core (a wasm panic restarts it).
+test("a release with a short, empty, non-finite or backwards Seen is answered, and the core goes on", async () => {
+  const good = encodeSeen({ view: { left: 0, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
+  const nan = encodeSeen({ view: { left: NaN, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
+  const backwards = encodeSeen({ view: { left: 800, top: 1000, right: 0, bottom: 0 }, overflow: { left: 5, top: 5, right: 1, bottom: 1 }, area: { left: 9, top: 9, right: -9, bottom: -9 } });
+  const inf = encodeSeen({ view: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, overflow: { left: 0, top: 0, right: 1, bottom: 1 }, area: null });
+  const flagged = good.slice(); // area flag set over zeros
+  flagged[0] = 1;
+  const odd = [new Uint8Array(0), good.slice(0, 3), good.slice(0, good.length - 1), nan, backwards, inf, flagged, new Uint8Array(good.length + 7).fill(0xff)];
+  for (const [i, seen] of odd.entries()) {
+    const { runner, send } = await opened();
+    const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+    send(runner, "liveevent", down(handle, 400, 500));
+    send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
+    send(runner, "livetick");
+    const up = readFrame(send(runner, "liveeventseen", at(EVENT.POINTER_UP, handle, 900, 500), seen));
+    assert.ok(up, `case ${i} is answered`);
+    assert.ok(readFrame(send(runner, "livetick")), `case ${i}: the core goes on`);
+  }
+});
