@@ -1196,3 +1196,73 @@ mod review_probes {
         assert!(k.release().is_empty(), "the pad button went up while the person typed");
     }
 }
+
+/// Probes of rev58e's review of 945c2453, kept as the red tests of the findings they confirm.
+mod review58e {
+    use super::*;
+
+    #[test]
+    #[ignore = "to file"]
+    fn red_probe_a_second_press_by_one_pointer_lets_the_first_trigger_go() {
+        let c = checked();
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        let shown = |_: &str, _: Option<&str>| None;
+        let node = controls_view(&cs, &shown);
+        let value = value_of(&cs, &shown);
+        let options = options_of(&cs, &shown);
+        let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
+        view.render(
+            &node,
+            None,
+            &Options {
+                value_of: Some(&value),
+                options_of: Some(&options),
+            },
+        )
+        .unwrap();
+        let at = |text: &str| {
+            target_of(&view, |n| {
+                n.tag() == Some("button")
+                    && n.kids
+                        .iter()
+                        .any(|k| matches!(&k.kind, wb_ui::dom::Kind::Text(t) if t == text))
+            })
+        };
+        let mut held = Held::new();
+        let mut send = |id: u32, kind: u32| {
+            let mut e = ev(id, kind, "");
+            e.pointer = 1;
+            held.route(&cs, &view, &e)
+        };
+        let sent: Vec<String> = [
+            send(at("60"), event::POINTER_DOWN),
+            send(at("61"), event::POINTER_DOWN),
+            send(at("61"), event::POINTER_UP),
+        ]
+        .into_iter()
+        .flatten()
+        .filter_map(|r| match r {
+            Routed::Control { record, .. } => Some(record.json()),
+            _ => None,
+        })
+        .collect();
+        assert!(
+            sent.iter()
+                .any(|j| j.contains(r#""index":60"#) && j.contains(r#""on":false"#)),
+            "note 60 went on and was never turned off: {sent:?}"
+        );
+    }
+
+    #[test]
+    fn a_commit_from_a_person_ends_the_device_gesture_it_overtook() {
+        let c = checked();
+        let mut pl = player(&c);
+        pl.device("gap", &num(1.0), 1000.0).unwrap();
+        pl.play("gap", &num(3.0), Phase::Commit).unwrap();
+        assert!(
+            pl.settle(9999.0).is_empty(),
+            "the person's commit is the last word; the stale device record must not be committed over it"
+        );
+    }
+}

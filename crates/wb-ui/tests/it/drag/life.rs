@@ -384,3 +384,26 @@ fn records_the_dragger_sends_are_judged_and_delivered_through_the_player_as_any_
         ]
     );
 }
+
+#[test]
+fn ids_under_the_pointer_the_view_does_not_hold_are_no_target_and_never_panic() {
+    let mut r = Rig::new("cards", None);
+    r.start(0.0);
+    r.go(50.0, 0.0);
+    for under in [vec![u32::MAX, 0, 1, 2], vec![u32::MAX; 4096], Vec::new()] {
+        let p = Pointer {
+            px: [60.0, 0.0],
+            frame: Some([60.0, 0.0]),
+            under,
+        };
+        r.dragger.moved(p);
+        r.frame();
+    }
+    let p = Pointer {
+        px: [70.0, 0.0],
+        frame: Some([70.0, 0.0]),
+        under: vec![u32::MAX, 7_777_777],
+    };
+    r.with_scene(|d, sc| assert!(d.release(sc, p).is_empty(), "no target: nothing is committed"));
+    assert!(r.sent.is_empty());
+}

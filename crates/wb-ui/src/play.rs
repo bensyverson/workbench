@@ -146,6 +146,8 @@ impl<S: Seams> Player<S> {
             }
             Phase::Commit => {
                 self.waiting.remove(&to);
+                // a commit is the last word on the target: a device gesture it overtook must not settle over it
+                self.gestures.remove(name);
                 match self.seams.commit(&to, lit) {
                     Ok(()) => played.written = true,
                     Err(p) => played.disabled = Some(p),
