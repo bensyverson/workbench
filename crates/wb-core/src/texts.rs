@@ -427,6 +427,11 @@ impl Texts {
         }
     }
 
+    /// Ends the open typing group: the next edit starts a step of its own.
+    pub fn close_history(&mut self) {
+        self.history.close();
+    }
+
     pub fn history(&self) -> &History {
         &self.history
     }

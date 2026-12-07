@@ -295,14 +295,16 @@ impl Session {
     /// The run worker moved the run to a moment held at history step `step`, after `moves` timeline moves (`STEP`): the history
     /// moves there without making a step or a job, and the text, `canUndo` and `canRedo` are that moment's. Typing not yet sent
     /// and a job still out are dropped, listed as H012 (the run holds that text). `None`, with nothing moved, for a step the
-    /// history no longer holds (another workbench was opened) or a move older than the last heard.
+    /// history no longer holds (another workbench was opened): the count and base still follow, a move older than the last heard is `None`.
     pub fn at_step(&mut self, step: u32, moves: u32, now: f64) -> Option<Frame> {
         if moves < self.moves {
             return None;
         }
+        let now = if now > 0.0 { now } else { self.clock };
         let was = self.texts.shown();
         let before = self.text_units();
-        let moved = self.texts.at_step(step, now)?;
+        // a step the history lacks moves no text, but the run is there: the count and the base follow it, or every later job is stale
+        let moved = self.texts.at_step(step, now).unwrap_or_default();
         self.moves = moves;
         self.sent_step = step;
         let waiting = self.settle_due.take().is_some();
@@ -399,14 +401,15 @@ impl Session {
         if kind == event::CLICK && self.dock.click(node) {
             // the dock changed
         } else if let Some(key) = self.panes.key_at(node) {
+            let composing = self.texts.model().composing;
             match (key.as_str(), kind) {
-                // the buttons do what the keys do: the same calls
-                ("undo", event::CLICK) => {
+                // the buttons do what the keys do: the same calls, and none while the IME owns the text
+                ("undo", event::CLICK) if !composing => {
                     if let Some(f) = self.undo(now) {
                         return f;
                     }
                 }
-                ("redo", event::CLICK) => {
+                ("redo", event::CLICK) if !composing => {
                     if let Some(f) = self.redo(now) {
                         return f;
                     }
@@ -541,6 +544,8 @@ impl Session {
         if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
             self.chosen = functions.first().cloned();
         }
+        // a step the run holds keeps its id: typing after this job starts a group of its own
+        self.texts.close_history();
         let step = self.texts.step().map_or(0, |s| s.id);
         let mut job = RunJob {
             job: 0,
@@ -788,7 +793,10 @@ impl Session {
         };
         if self.shown.bar.as_ref() != Some(&bar) {
             self.nodes.patches.extend(self.panes.show_bar(&bar));
-            self.shown.bar = Some(bar);
+            // a refused tree is tried again at the next frame, not taken as shown
+            if !self.panes.take_refused() {
+                self.shown.bar = Some(bar);
+            }
         }
         let run = RunState {
             functions,
@@ -797,7 +805,10 @@ impl Session {
         };
         if self.shown.run.as_ref() != Some(&run) {
             self.nodes.patches.extend(self.panes.show_run(&run));
-            self.shown.run = Some(run);
+            // a refused tree is tried again at the next frame, not taken as shown
+            if !self.panes.take_refused() {
+                self.shown.run = Some(run);
+            }
         }
         let list = self.diag.list();
         if self.shown.list.as_ref() != Some(&list) {
@@ -806,12 +817,17 @@ impl Session {
                 self.shown.count = list.len();
                 self.dock.retitle(page::panes_with(list.len(), &self.views));
             }
-            self.shown.list = Some(list);
+            if !self.panes.take_refused() {
+                self.shown.list = Some(list);
+            }
         }
         let status = self.status();
         if self.shown.status.as_ref() != Some(&status) {
             self.nodes.patches.extend(self.panes.show_status(&status));
-            self.shown.status = Some(status);
+            // a refused tree is tried again at the next frame, not taken as shown
+            if !self.panes.take_refused() {
+                self.shown.status = Some(status);
+            }
         }
     }
 

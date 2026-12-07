@@ -104,7 +104,7 @@ test("each word the page core added has a call on a core, and the real core answ
   none("stored", 2, STORE_STATUS.MISSING, new Uint8Array(0));
   none("saved", 1, SAVE_OUTCOME.REFUSED, "declined");
   none("mark", "a.bench", 3, 9, 0xdead_beef);
-  none("atstep", 5, 2);
+  assert.notEqual(core.run("atstep", [5, 2]).buf, 0, "a move is followed even to a step the history lacks");
   none("logtail", Uint8Array.of(1, 2, 3, 4));
   assert.equal(core.run("runslots", [Uint8Array.of(1, 2, 3, 4)]).buf, -3, "bytes that are not slots are refused");
   none("openfile", "pkg", "dir/a.bench");

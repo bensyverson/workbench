@@ -306,11 +306,20 @@ fn an_edit_that_the_run_cannot_take_in_place_keeps_the_later_history() {
 }
 
 #[test]
-fn a_step_naming_a_step_the_editor_no_longer_holds_is_ignored() {
+fn a_step_naming_a_step_the_editor_no_longer_holds_moves_nothing_but_the_count() {
     let mut rig = two_edits();
     let text = rig.text();
-    assert!(rig.s.at_step(9999, 5, rig.now).is_none());
-    assert_eq!(rig.text(), text);
+    assert!(rig.s.at_step(9999, 5, rig.now).is_some());
+    assert_eq!(rig.text(), text, "no text moved");
+    rig.now += 2000.0;
+    let at = rig.text().find("ratio: f64 = 4.0").expect("ratio");
+    rig.s.edit(at, at, &units(" "), rig.now).expect("typed");
+    let job = rig.job_due().expect("a job");
+    assert_eq!(
+        (job.moves, job.base_step),
+        (5, 9999),
+        "later jobs follow the run, not behind it"
+    );
 }
 
 #[test]
@@ -449,4 +458,65 @@ fn a_recovery_and_a_new_file_take_no_stale_check() {
     );
     j.kind = job_kind::RECOVER;
     assert_ne!(rig.r.take(&j, None).taken, Taken::Stale);
+}
+
+// Review rev63a: a step id sent to the run is stable, and a STEP never leaves the move count behind.
+
+#[test]
+fn a_step_sent_to_the_run_keeps_its_id_when_typing_goes_on_so_a_scrub_back_finds_it() {
+    let mut rig = Rig::open("synth.bench", SYNTH);
+    rig.play(60);
+    let at = rig.text().find("ratio: f64 = 2.0").expect("ratio") + "ratio: f64 = 2.0".len();
+    rig.now += 2000.0;
+    rig.s.edit(at, at, &units("5"), rig.now).expect("typed");
+    assert_eq!(rig.settle(), Some(Taken::InPlace));
+    rig.play(60);
+    rig.now += 100.0;
+    rig.s.edit(at + 1, at + 1, &units("6"), rig.now).expect("typed");
+    assert_eq!(rig.settle(), Some(Taken::InPlace));
+    rig.play(60);
+    assert_eq!(
+        rig.s.texts().history().depths().0,
+        2,
+        "a settled step is closed: the next typing is a group of its own"
+    );
+    rig.r.seek(1.5);
+    let (step, moves) = rig.r.take_step().expect("the run announces the move");
+    assert!(
+        rig.s.at_step(step, moves, rig.now).is_some(),
+        "the editor core follows the run to step {step}"
+    );
+    rig.now += 2000.0;
+    rig.s.edit(at, at, &units("7"), rig.now).expect("typed");
+    let job = rig.job_due().expect("a job");
+    assert_ne!(
+        rig.r.take(&job, None).taken,
+        Taken::Stale,
+        "a later job is taken, not stale for good"
+    );
+}
+
+#[test]
+fn a_move_heard_through_an_export_with_no_clock_keeps_the_last_time_heard() {
+    let mut rig = two_edits();
+    rig.r.seek(1.5);
+    let (step, moves) = rig.r.take_step().expect("a move");
+    rig.s.at_step(step, moves, 0.0).expect("followed");
+    assert!(
+        rig.s.texts().model().last_edit > 0.0,
+        "the history's replay is framed at the last time heard"
+    );
+}
+
+#[test]
+fn the_undo_and_redo_buttons_refuse_while_a_composition_is_open_as_the_keys_do() {
+    let mut rig = two_edits();
+    let text = rig.text();
+    let undo = rig.s.pane_node("undo").expect("the Undo button");
+    rig.s.compose(true, rig.now);
+    rig.s.event(undo, wb_abi::schema::event::CLICK, 0, rig.now);
+    assert_eq!(rig.text(), text);
+    rig.s.compose(false, rig.now);
+    rig.s.event(undo, wb_abi::schema::event::CLICK, 0, rig.now);
+    assert_ne!(rig.text(), text, "once the composition ends the button works");
 }

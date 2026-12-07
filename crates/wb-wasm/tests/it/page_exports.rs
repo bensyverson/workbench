@@ -24,7 +24,11 @@ fn the_editor_cores_page_exports_answer_nothing_yet() {
     assert_eq!(stored(1, wb_abi::schema::store_status::FOUND, p, n), 0);
     assert_eq!(saved(1, wb_abi::schema::save_outcome::SAVED, p, n), 0);
     assert_eq!(mark(p, n, 3, 9, 0xabcd), 0);
-    assert_eq!(at_step(5, 2), 0);
+    assert_ne!(
+        at_step(5, 2),
+        0,
+        "a move is followed even to a step the history lacks: the count and base keep up with the run"
+    );
     assert_eq!(log_tail(p, n), 0);
     assert_eq!(run_slots(p, n), BAD_RUN_MESSAGE, "bytes that are not slots are refused");
     assert_eq!(open_file(p, n, p, n), 0);

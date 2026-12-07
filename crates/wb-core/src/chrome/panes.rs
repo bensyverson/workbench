@@ -183,6 +183,8 @@ pub struct Panes {
     diagnostics: View,
     status: View,
     run: View,
+    /// The last `show_*` was refused: its tree did not fit the view's range, so the page still shows the pane's old state.
+    refused: bool,
 }
 
 impl Default for Panes {
@@ -193,30 +195,38 @@ impl Default for Panes {
             diagnostics: over(page::DIAG_HOST, DIAGNOSTICS),
             status: over(page::STATUS_TEXT, STATUS),
             run: over(page::RUN_HOST, RUN),
+            refused: false,
         }
     }
 }
 
-fn shown(v: &mut View, dom: DomNode) -> Vec<Patch> {
-    // a tree too big for the range shows nothing new; the panes are bounded by MAX_ROWS and the result's own cuts
-    v.show(dom).unwrap_or_default()
+/// A tree too big for the range shows nothing new, and says so in `refused`, so the caller does not take the state as shown.
+fn shown(v: &mut View, dom: DomNode, refused: &mut bool) -> Vec<Patch> {
+    let made = v.show(dom);
+    *refused = made.is_err();
+    made.unwrap_or_default()
 }
 
 impl Panes {
+    /// Whether the last `show_*` was refused as too big (read once): its state must be tried again, not recorded.
+    pub fn take_refused(&mut self) -> bool {
+        std::mem::take(&mut self.refused)
+    }
+
     pub fn show_bar(&mut self, s: &BarState) -> Vec<Patch> {
-        shown(&mut self.bar, editor_bar(s))
+        shown(&mut self.bar, editor_bar(s), &mut self.refused)
     }
 
     pub fn show_diagnostics(&mut self, list: &[Entry]) -> Vec<Patch> {
-        shown(&mut self.diagnostics, diagnostics(list))
+        shown(&mut self.diagnostics, diagnostics(list), &mut self.refused)
     }
 
     pub fn show_status(&mut self, text: &str) -> Vec<Patch> {
-        shown(&mut self.status, status_text(text))
+        shown(&mut self.status, status_text(text), &mut self.refused)
     }
 
     pub fn show_run(&mut self, s: &RunState) -> Vec<Patch> {
-        shown(&mut self.run, run_pane(s))
+        shown(&mut self.run, run_pane(s), &mut self.refused)
     }
 
     /// The id of the node keyed `key` the page holds, in whichever pane has one (a test's, or a caller's, handle on a button).
