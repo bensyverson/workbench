@@ -65,9 +65,10 @@ impl Walker<'_> {
                 for e in entries {
                     match e {
                         UiEntry::Fn(f) | UiEntry::Frame(f) => self.block(f.body),
-                        UiEntry::Preview { f, width, height } => {
-                            self.expr(*width);
-                            self.expr(*height);
+                        UiEntry::Preview { f, old_args } => {
+                            for e in old_args {
+                                self.expr(*e);
+                            }
                             self.block(f.body);
                         }
                         UiEntry::Control { value, .. } => self.expr(*value),

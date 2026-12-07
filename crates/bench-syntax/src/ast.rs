@@ -639,9 +639,10 @@ pub enum UiEntry {
     Fn(FnDecl),
     /// `frame <F>(st, p) -> Extent { … }`: the head's name is the frame's (`[ui.frame]`).
     Frame(FnDecl),
-    /// `preview <sample>(<width>, <height>) -> (<State>, <B>) { … }`: `f` has no parameters
-    /// (`[ui.preview]`).
-    Preview { f: FnDecl, width: ExprId, height: ExprId },
+    /// `preview <sample>() -> (<State>, <B>) { … }`: `f` has no parameters (`[ui.preview]`). `old_args` is
+    /// what the parentheses held: empty in the form that is allowed; the checker refuses the retired
+    /// `(<width>, <height>)` form with a tip, so the parser keeps the arguments to point at.
+    Preview { f: FnDecl, old_args: Vec<ExprId> },
     /// `control <input> = <expression>`: a kind written `.<kind>(<key>: <value>, …)` (`[control.decl]`).
     Control { head: Head, value: ExprId },
     /// A word the block has no entry for: the checker refuses it with the nearest entry word.

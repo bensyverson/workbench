@@ -22,6 +22,7 @@ mod wb_file;
 mod wb_play;
 mod wb_play_rows;
 mod wb_show;
+mod wb_views;
 
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
 

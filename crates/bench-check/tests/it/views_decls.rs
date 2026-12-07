@@ -189,14 +189,21 @@ bad!(
 ok!(
     ui_preview_ok,
     "ui.preview",
-    &ui("  preview wide(640, 480) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n")
+    &ui("  preview wide() -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n")
 );
 bad!(
     ui_preview_size_bad,
     "ui.preview",
     codes::UI_BLOCK,
-    &ui("  preview wide(0, 480) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n"),
-    "whole number"
+    &ui("  preview wide(640, 480) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n"),
+    "no size"
+);
+bad!(
+    ui_preview_one_arg_bad,
+    "ui.preview",
+    codes::UI_BLOCK,
+    &ui("  preview wide(640) -> (State, Lens) { return (State(chosen: 0, level: 0.5), Lens().title(\"a\")) }\n"),
+    "no size"
 );
 
 // ---- [render.receives] the state, the Program and View ----

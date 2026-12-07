@@ -64,7 +64,7 @@ pub ui Cfg {
     ])
   }
 
-  preview roomy(420, 260) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
-  preview narrow(110, 70) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
-  preview tight(170, 110) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
+  preview few() -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
+  preview empty() -> (Pick, Cfg) { return (Pick(node: 0), Cfg().size(1.0)) }
+  preview most() -> (Pick, Cfg) { return (Pick(node: 900), Cfg().size(1.0)) }
 }

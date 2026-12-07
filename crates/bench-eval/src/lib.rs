@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod build;
+mod build_count;
 mod call;
 mod chain;
 mod eval;
@@ -23,6 +24,7 @@ pub use bench_rt::{
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
 pub use bench_rt::{fmt, value};
 pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
+pub use build_count::builds_on_this_thread;
 pub use ui::{ControlDecl, UiItem};
 pub use writeback::{Literal, WriteRefusal, Written};
 
@@ -285,6 +287,7 @@ impl<'a> Program<'a> {
         if !checked.ok() {
             return Err(RunError::NotChecked);
         }
+        build_count::note_build();
         let mut p = Program {
             m: Machine::new(checked, budget),
             declared,

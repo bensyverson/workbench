@@ -270,8 +270,8 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     control: None,
                 });
             }
-            UiEntry::Preview { f, width, height } => {
-                check_preview(src, sema, d, f, *width, *height, root_ty, state_ty);
+            UiEntry::Preview { f, old_args } => {
+                check_preview(src, sema, d, f, old_args, root_ty, state_ty);
                 infos.push(UiEntryInfo {
                     name,
                     kind: UiEntryKind::Preview,
@@ -532,28 +532,24 @@ fn check_preview(
     sema: &mut Sema,
     d: DeclRef,
     f: &FnDecl,
-    width: ExprId,
-    height: ExprId,
+    old_args: &[ExprId],
     root_ty: TyId,
     state_ty: Option<TyId>,
 ) {
     let file = d.file;
     let ast = &src.files[file.0 as usize].parsed.ast;
-    crate::decls::with_cx(src, sema, d, crate::cx::Ctx::Const, |cx| {
-        cx.expr_as(width, INT);
-        cx.expr_as(height, INT);
-    });
-    for (what, e) in [("width", width), ("height", height)] {
-        let ok = matches!(&ast[e].kind, ExprKind::Int { value, .. } if *value >= 1.0);
-        if !ok {
-            sema.err(
-                file,
-                codes::UI_BLOCK,
-                ast[e].span,
-                format!("A preview's {what} is a whole number of pixels, 1 or more."),
-                "Write `preview <sample>(<width>, <height>) -> (<State>, <B>) { ... }` with numbers.",
-            );
-        }
+    if let (Some(first), Some(last)) = (old_args.first(), old_args.last()) {
+        let span = wb_base::Span {
+            start: ast[*first].span.start,
+            end: ast[*last].span.end,
+        };
+        sema.err(
+            file,
+            codes::UI_BLOCK,
+            span,
+            "A preview has no size: it is a situation (a state and a Program), and a cell size belongs to the view being laid out.".to_string(),
+            "Write `preview <sample>() -> (<State>, <B>) { ... }` and give a size with `wb preview --size <w>x<h>` (VIEWS.md `[ui.preview]`).",
+        );
     }
     let sig = resolve_fn_sig(src, sema, file, f);
     sema.current_hook = Some("ui");

@@ -1,13 +1,15 @@
 //! `wb check`: a workbench file's composition check. The file is checked, built (every part), and
 //! each workbench composed by `wb-workbench`; this prints its findings as `wb bench check` does.
 
+use crate::bench::diagnostic_rows;
 use crate::bench::{diagnostics_json, plural};
 use crate::bench_build::problem_json;
 use crate::help;
 use crate::wb_args::{Verb, parse};
 use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load};
+use crate::wb_views::render_findings;
 use crate::{Exit, Host, Output};
-use wb_base::{Value, canonical};
+use wb_base::{Severity, Value, canonical};
 use wb_run::Composed;
 
 /// One line saying what a composed workbench holds.
@@ -63,6 +65,23 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             }));
         }
         if let Some(r) = &composition.record {
+            // What the checker could not know of each part's views (`[render.check]`), under the view's own file.
+            let views = render_findings(c, r);
+            rows.push_str(&diagnostic_rows(c, host, &loaded.text, &views));
+            let warns = views
+                .iter()
+                .filter(|d| d.diagnostic.severity == Severity::Warning)
+                .count();
+            errors += views.len() - warns;
+            warnings += warns;
+            if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &views) {
+                diagnostics.extend(ds.into_iter().map(|mut d| {
+                    if let Value::Object(o) = &mut d {
+                        o.insert("workbench".to_string(), Value::string(name.clone()));
+                    }
+                    d
+                }));
+            }
             lines.push_str(&format!("checked {file}: workbench {name}: {}\n", summary(r)));
         }
     }

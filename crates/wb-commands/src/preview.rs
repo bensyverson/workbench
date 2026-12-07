@@ -1,5 +1,6 @@
-//! `wb preview`: one panel or view of a Bench file's `ui` block laid out on each of its previews, with no browser. A
-//! panel prints what does not fit, each with a fix, and with `--png` its picture; a view prints its nodes and gestures.
+//! `wb preview`: a panel or view of a Bench file's `ui` block (every one, with no view named) laid out on each of its
+//! previews, with no browser. A panel prints what does not fit, each with a fix, and with `--png` its picture; a view
+//! prints its nodes and gestures. A preview is a situation, so a panel's cell is `--size`, else the default cell.
 
 use crate::bench::{findings_text, internal_output, trap_output};
 use crate::help;
@@ -10,36 +11,27 @@ use bench_check::{Checked, UiEntryKind};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Budget, Outcome, Program, RunError, UiItem};
 use bench_rt::Val;
-use bench_syntax::ast::{Decl, ExprKind, UiEntry};
 use std::collections::HashSet;
 use wb_base::{Value, canonical};
-use wb_panel::{Picture, inspect, picture, report};
+use wb_panel::{DEFAULT_CELL, Picture, inspect, picture, report};
 use wb_ui::measure::{Measurer, PANEL_FACE};
 use wb_ui::panel_read::{BoxReader, PanelOptions};
 
-/// The sizes of a preview written as literals: `preview <name>(<width>, <height>)`.
-fn sample_size(c: &Checked, item: &UiItem) -> Option<(f64, f64)> {
-    let file = c.file(item.block.file);
-    let Decl::Ui { entries, .. } = file.parsed.file.decls.get(item.block.index as usize)? else {
-        return None;
-    };
-    let Some(UiEntry::Preview { width, height, .. }) = entries.get(item.entry.index as usize) else {
-        return None;
-    };
-    let side = |e: bench_syntax::ast::ExprId| match file.parsed.ast[e].kind {
-        ExprKind::Int { value, .. } => Some(value),
-        _ => None,
-    };
-    Some((side(*width)?, side(*height)?))
-}
-
 /// One state laid out: its rows, whether it is clean, and its pictures.
 struct Shown {
+    view: String,
     name: String,
     header: String,
     lines: Vec<String>,
     clean: bool,
     pictures: Vec<Picture>,
+}
+
+/// The command that would run this again.
+fn again(a: &Args) -> String {
+    format!("{} {}", a.target, a.view.unwrap_or_default())
+        .trim_end()
+        .to_string()
 }
 
 fn names(items: &[UiItem], kinds: &[UiEntryKind]) -> String {
@@ -73,9 +65,16 @@ fn sample(program: &mut Program, name: &str) -> Result<(Val, Val), String> {
     }
 }
 
-/// The names of each picture of each state: `file` alone when there is one picture, else `file` with the state (where
-/// several are previewed) and the tab (past the first) before `.png`, then `-2` and up where two would share a name.
+/// The names of each picture of each state: `file` alone when there is one picture, else `file` with the view and the
+/// sample (where several are laid out) and the tab (past the first) before `.png`, then `-2` and up where two would share a name.
 fn pictures_named(states: &[Shown], file: &str) -> Vec<Vec<String>> {
+    let many = |same: &dyn Fn(&Shown) -> &str| {
+        let mut all: Vec<&str> = states.iter().map(same).collect();
+        all.sort_unstable();
+        all.dedup();
+        all.len() > 1
+    };
+    let (several_views, several_samples) = (many(&|s| &s.view), many(&|s| &s.name));
     let total: usize = states.iter().map(|s| s.pictures.len()).sum();
     let stem = match file.len().checked_sub(4).filter(|&n| file.is_char_boundary(n)) {
         Some(n) if file[n..].eq_ignore_ascii_case(".png") => &file[..n],
@@ -92,7 +91,10 @@ fn pictures_named(states: &[Shown], file: &str) -> Vec<Vec<String>> {
                         return file.to_string();
                     }
                     let mut parts = vec![stem.to_string()];
-                    if states.len() > 1 {
+                    if several_views {
+                        parts.push(s.view.clone());
+                    }
+                    if several_samples {
                         parts.push(s.name.clone());
                     }
                     if !p.suffix.is_empty() {
@@ -163,8 +165,9 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
             return Output::fail(
                 Exit::Target,
                 format!(
-                    "cannot read `{}`: {e}. Check the path, then run `wb preview {} {}` again.\n",
-                    a.target, a.target, a.view
+                    "cannot read `{}`: {e}. Check the path, then run `wb preview {}` again.\n",
+                    a.target,
+                    again(&a)
                 ),
             );
         }
@@ -186,22 +189,32 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let items = program.ui_items();
     let shows = [UiEntryKind::View, UiEntryKind::Panel];
-    let Some(item) = items
-        .iter()
-        .find(|i| shows.contains(&i.entry.kind) && i.entry.name == a.view)
-    else {
-        return Output::usage(format!(
-            "`{}`'s `ui` block has no view or panel `{}`. Its views and panels: {}.\nGive one of them; `wb show` lists a workbench's.\n",
-            a.target,
-            a.view,
-            names(&items, &shows)
-        ));
+    let all: Vec<&UiItem> = items.iter().filter(|i| shows.contains(&i.entry.kind)).collect();
+    let item_views: Vec<&UiItem> = match a.view {
+        None => all,
+        Some(view) => {
+            let one: Vec<&UiItem> = all.iter().copied().filter(|i| i.entry.name == view).collect();
+            if one.is_empty() {
+                return Output::usage(format!(
+                    "`{}`'s `ui` block has no view or panel `{view}`. Its views and panels: {}.\nGive one of them, or leave the view out to lay out every one; `wb show` lists a workbench's.\n",
+                    a.target,
+                    names(&items, &shows)
+                ));
+            }
+            one
+        }
     };
+    if item_views.is_empty() {
+        return Output::usage(format!(
+            "`{}`'s `ui` block has no view or panel to preview.\nAdd one (VIEWS.md `[ui.view]`, `[ui.panel]`).\n",
+            a.target
+        ));
+    }
     let previews: Vec<&UiItem> = items.iter().filter(|i| i.entry.kind == UiEntryKind::Preview).collect();
     if previews.is_empty() {
         return Output::usage(format!(
-            "`{}` has no previews, so `{}` has no sample state to be laid out on.\nAdd one to the `ui` block: `preview <sample>(<width>, <height>) -> (<State>, <B>) {{ return (<state>, <B>()) }}` (VIEWS.md `[ui.preview]`).\n",
-            a.target, a.view
+            "`{}` has no previews, so its views have no sample state to be laid out on.\nAdd one to the `ui` block: `preview <sample>() -> (<State>, <B>) {{ return (<state>, <B>()) }}` (VIEWS.md `[ui.preview]`).\n",
+            a.target
         ));
     }
     let chosen: Vec<&UiItem> = match a.state {
@@ -219,11 +232,13 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
         }
     };
     let mut states = Vec::new();
-    for preview in chosen {
-        match lay(&c, &mut program, &items, item, preview, &a) {
-            Ok(s) => states.push(s),
-            Err(Stop::Said(why)) => return Output::fail(Exit::No, format!("{why}\n")),
-            Err(Stop::Run(e)) => return run_failed(&c, host, &text, e),
+    for item in item_views {
+        for preview in &chosen {
+            match lay(&c, &mut program, &items, item, preview, &a) {
+                Ok(s) => states.push(s),
+                Err(Stop::Said(why)) => return Output::fail(Exit::No, format!("{why}\n")),
+                Err(Stop::Run(e)) => return run_failed(&c, host, &text, e),
+            }
         }
     }
     let names = match a.png {
@@ -236,8 +251,8 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
                 return Output::fail(
                     Exit::Target,
                     format!(
-                        "cannot write `{path}`: {e}. Check that its folder exists, then run `wb preview {} {}` again.\n",
-                        a.target, a.view
+                        "cannot write `{path}`: {e}. Check that its folder exists, then run `wb preview {}` again.\n",
+                        again(&a)
                     ),
                 );
             }
@@ -281,6 +296,7 @@ fn json(a: &Args, states: &[Shown], names: &[Vec<String>], clean: bool) -> Strin
             ])
         });
         Value::object([
+            ("view", Value::string(s.view.clone())),
             ("name", Value::string(s.name.clone())),
             ("header", Value::string(s.header.clone())),
             ("clean", Value::Bool(s.clean)),
@@ -291,7 +307,7 @@ fn json(a: &Args, states: &[Shown], names: &[Vec<String>], clean: bool) -> Strin
     canonical(&Value::object([
         ("ok", Value::Bool(clean)),
         ("target", Value::string(a.target)),
-        ("view", Value::string(a.view)),
+        ("view", a.view.map_or(Value::Null, Value::string)),
         ("states", Value::Array(shown.collect())),
     ])) + "\n"
 }
@@ -311,7 +327,8 @@ fn lay(
     preview: &UiItem,
     a: &Args,
 ) -> Result<Shown, Stop> {
-    let (w, h) = a.size.or_else(|| sample_size(c, preview)).unwrap_or((360.0, 240.0));
+    let (w, h) = a.size.unwrap_or(DEFAULT_CELL);
+    let view_name = item.entry.name.as_str();
     let name = preview.entry.name.clone();
     let failed = Stop::Said;
     let (st, p) = sample(program, &name).map_err(failed)?;
@@ -355,15 +372,16 @@ fn lay(
         extent = Some(v);
     }
     let view = json_to_val(c, view_ty, &Value::object(fields)).map_err(failed)?;
-    let val = match program.call_ui(item.entry.kind, a.view, vec![st, p, view]) {
+    let val = match program.call_ui(item.entry.kind, view_name, vec![st, p, view]) {
         Ok(Outcome::Value(v)) => v,
-        Ok(Outcome::Failed(v)) => return Err(failed(format!("`{}` failed: {}", a.view, v.show()))),
+        Ok(Outcome::Failed(v)) => return Err(failed(format!("`{view_name}` failed: {}", v.show()))),
         Err(e) => return Err(Stop::Run(e)),
     };
     if item.entry.kind == UiEntryKind::View {
         let r = render(c, &val, extent.as_ref()).map_err(failed)?;
         return Ok(Shown {
-            header: format!("{} · state {name}", a.view),
+            header: format!("{view_name} · state {name}"),
+            view: view_name.to_string(),
             name,
             lines: r.lines,
             clean: r.clean,
@@ -372,7 +390,7 @@ fn lay(
     }
     let read = BoxReader::new(c)
         .read(&val, &PanelOptions::default())
-        .map_err(|e| failed(format!("`{}` returned no Box: {e:?}", a.view)))?;
+        .map_err(|e| failed(format!("`{view_name}` returned no Box: {e:?}")))?;
     let measurer = Measurer::monospace();
     let inspected = inspect(&read.node, w, h, &measurer.probe(PANEL_FACE))
         .map_err(|e| failed(format!("the cell {w}x{h} is not a size: {e}")))?;
@@ -383,7 +401,8 @@ fn lay(
         Vec::new()
     };
     Ok(Shown {
-        header: format!("{} · state {name} · {w}x{h}", a.view),
+        header: format!("{view_name} · state {name} · {w}x{h}"),
+        view: view_name.to_string(),
         name,
         lines,
         clean,

@@ -189,21 +189,21 @@ impl Fmt<'_> {
             UiEntry::Control { head, value } => {
                 concat(vec![text(format!("control {} = ", head.name)), self.expr(*value)])
             }
-            UiEntry::Preview { f, width, height } => {
+            UiEntry::Preview { f, old_args } => {
                 let mut tail = String::new();
                 if let Some(r) = f.ret {
                     tail.push_str(&format!(" -> {}", self.ty(r)));
                 }
                 tail.push(' ');
-                concat(vec![
-                    text(format!("preview {}(", f.head.name)),
-                    self.expr(*width),
-                    text(", ".to_string()),
-                    self.expr(*height),
-                    text(")".to_string()),
-                    text(tail),
-                    self.body(f.body),
-                ])
+                let mut parts = vec![text(format!("preview {}(", f.head.name))];
+                for (i, e) in old_args.iter().enumerate() {
+                    if i > 0 {
+                        parts.push(text(", ".to_string()));
+                    }
+                    parts.push(self.expr(*e));
+                }
+                parts.push(text(")".to_string()));
+                concat(vec![concat(parts), text(tail), self.body(f.body)])
             }
             UiEntry::Unknown { word, .. } => text(word.clone()),
         }

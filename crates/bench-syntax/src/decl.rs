@@ -556,12 +556,13 @@ impl Parser<'_> {
             self.next();
             let name = self.expect_ident("a preview's name")?.text.to_string();
             self.expect_p("(")?;
-            let (mut width, mut height) = (None, None);
+            let mut old_args = Vec::new();
             self.within(false, false, |p| {
-                width = Some(p.parse_expr()?);
-                p.expect_p(",")?;
-                height = Some(p.parse_expr()?);
-                if p.is_p(",") {
+                while !p.is_p(")") {
+                    old_args.push(p.parse_expr()?);
+                    if !p.is_p(",") {
+                        break;
+                    }
                     p.next();
                 }
                 Ok(())
@@ -574,9 +575,6 @@ impl Parser<'_> {
             }
             let body = self.parse_block()?;
             let head = prefix.head(self, name);
-            let (Some(width), Some(height)) = (width, height) else {
-                return self.unexpected("the sample's width and height", None);
-            };
             return Ok(UiEntry::Preview {
                 f: FnDecl {
                     head,
@@ -586,8 +584,7 @@ impl Parser<'_> {
                     fails: None,
                     body,
                 },
-                width,
-                height,
+                old_args,
             });
         }
         // Anything else is the checker's to refuse, with the nearest entry word: skip its tokens

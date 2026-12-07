@@ -21,7 +21,7 @@ const BLOCK: &str = "pub ui B {
   /// Pick a row
   control choose = .record
   control level = .number(step: 0.5, look: .knob)
-  preview wide(640, 480) -> (S, B) { return (S(), B()) }
+  preview wide() -> (S, B) { return (S(), B()) }
 }";
 
 #[test]
@@ -64,7 +64,7 @@ fn ui_is_still_an_ordinary_name() {
 fn a_broken_entry_is_a_parse_finding() {
     let p = parse("bench 1\nui B {\n  control = .record\n}\n");
     assert!(!p.ok());
-    let p = parse("bench 1\nui B {\n  preview a(1) -> (S, B) { return (S(), B()) }\n}\n");
+    let p = parse("bench 1\nui B {\n  preview a -> (S, B) { return (S(), B()) }\n}\n");
     assert!(!p.ok());
 }
 
@@ -81,7 +81,7 @@ fn the_formatter_prints_the_block_and_is_idempotent() {
     );
     assert!(once.contains("  frame F(st: S, p: B) -> Extent {"), "{once}");
     assert!(once.contains("  control choose = .record\n"), "{once}");
-    assert!(once.contains("  preview wide(640, 480) -> (S, B) {"), "{once}");
+    assert!(once.contains("  preview wide() -> (S, B) {"), "{once}");
     let q = parse(&once);
     assert!(q.ok(), "{:?}", q.diagnostics);
 }

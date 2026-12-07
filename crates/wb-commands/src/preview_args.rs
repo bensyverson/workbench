@@ -1,13 +1,14 @@
-//! The command line of `wb preview`: `<target> <view>` and its flags.
+//! The command line of `wb preview`: `<target> [<view>]` and its flags.
 
 use crate::Output;
 
-pub(crate) const USAGE: &str = "usage: wb preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>] [--json]\nSee `wb preview --help`.\n";
+pub(crate) const USAGE: &str = "usage: wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--json]\nSee `wb preview --help`.\n";
 
 /// What a `wb preview` line asks.
 pub(crate) struct Args<'a> {
     pub(crate) target: &'a str,
-    pub(crate) view: &'a str,
+    /// The one view or panel to lay out; none lays out every one.
+    pub(crate) view: Option<&'a str>,
     pub(crate) state: Option<&'a str>,
     /// The cell, in whole pixels, from 1 to 4000 a side.
     pub(crate) size: Option<(f64, f64)>,
@@ -62,11 +63,15 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
             w => words.push(w),
         }
     }
-    let [target, view] = words.as_slice() else {
-        return Err(bad(format!(
-            "preview takes a target and a view; {} were given.",
-            words.len()
-        )));
+    let (target, view) = match words.as_slice() {
+        [target] => (target, None),
+        [target, view] => (target, Some(*view)),
+        _ => {
+            return Err(bad(format!(
+                "preview takes a target and, if you want one, a view; {} words were given.",
+                words.len()
+            )));
+        }
     };
     let size = match size_text {
         None => None,

@@ -1,0 +1,9 @@
+bench 1
+use "workbench" { Workbench }
+use "fm" { Fm }
+
+let voice = Fm().ratio(2.0)
+
+pub let synth = Workbench()
+  .part(voice)
+  .show(.row(items: [(1, voice)]))

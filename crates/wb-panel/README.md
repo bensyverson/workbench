@@ -21,6 +21,7 @@ Widths come through a trait the caller supplies: `Measure { width, unmeasured, b
 |---|---|
 | `ui::{row, col, grid, grid_row, tabs, text, button, slider, meter, space}` | the builders. Props are a `Value` (JSON), so a wrong prop is a G code on its node, never a refusal; a child is a `Child` (`Node`, `Null`, `Undefined`, or `Other(value)` for what is not a node). `text_value` and `button_value` take the string as a value too, for G001 |
 | `pieces::{heading, badge, field, empty, list, table}` | the kit's pieces, with `Content`, `Column` and `Row` for what `field` and `table` hold |
+| `DEFAULT_CELL` | 360x240, the cell a panel is laid out in when a tool is given no size (a preview is a situation with no size, S7DSZO): `wb preview` and the render check read it. It is the size scripts/wb's `--size` defaulted to; no kit/panel file names one |
 | `solve(node, w, h, &measure)` | `Solved`: every box's place, each text's lines, and the tree's structural mistakes. `Err(CellError)` for a cell whose sides are not numbers from 0 to 1,000,000 |
 | `inspect(node, w, h, &measure)` | `Inspected`: `solve`'s answer and the `problems`, each with a fix |
 | `report(&inspected)` | `(lines, clean)`: the tree, the errors, the problems. No heading |

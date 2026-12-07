@@ -10,12 +10,12 @@ bench-check = { path = "../bench-check" }
 bench-math = { path = "../bench-math" }
 bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
+bench-eval = { path = "../bench-eval" }
 wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-panel = { path = "../wb-panel" }
 
 [dev-dependencies]
-bench-eval = { path = "../bench-eval" }
 wb-run = { path = "../wb-run" }
 
 [lints]

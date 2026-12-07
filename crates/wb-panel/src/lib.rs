@@ -26,6 +26,10 @@ mod tree;
 pub mod ui;
 mod values;
 
+/// The cell, in pixels, a panel is laid out in when no size is given: a preview is a situation with no size of its own.
+/// The one size every tool reads (`wb preview`, the render check), as scripts/wb's `--size` default was.
+pub const DEFAULT_CELL: (f64, f64) = (360.0, 240.0);
+
 pub use canvas::{Ink, PALETTE, SCALE};
 pub use layout::{BAR, BUTTON_HEIGHT, BUTTON_PAD, SCROLLBAR, TAB_HEIGHT, TAB_PAD};
 pub use measure::{LINE, Measure, Monospace, SIZE, graphemes, text_width, truncate, wrap};

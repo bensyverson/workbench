@@ -34,5 +34,7 @@ pub mod play;
 pub mod press;
 pub mod read;
 pub mod release;
+pub mod render_check;
+pub mod send_judge;
 pub mod table;
 pub mod view;

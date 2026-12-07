@@ -13,6 +13,7 @@ mod common;
 mod ports_common;
 mod budget;
 mod budgets;
+mod build_count;
 mod coverage;
 mod deep;
 mod engine;

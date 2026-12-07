@@ -1,0 +1,79 @@
+bench 1
+use "view" { Node, Box, View, DragPhase, el, text, bind, col, label, slider, drag, over }
+
+// An FM voice's package for the render check's CLI tests: its views break one code each, so `wb check` has each
+// code to report. Neither a game nor a shader.
+
+export record Tweak { ratio: f64 in 0...1000 }
+record Move { note: int in 0...9, to: int?, stage: DragPhase = .preview }
+record Nudge { note: int in 0...9, to: int in 0...5?, stage: DragPhase = .preview }
+record Voice { notes: [int], tick: int }
+
+export builder Fm {
+  ratio: [f64],
+}
+
+pub language Fm {
+  fn clock(p: Fm) -> Clock {
+    return .frame
+  }
+  fn init(p: Fm) -> Voice {
+    return Voice(notes: [], tick: 0)
+  }
+  fn step(st: inout Voice, p: Fm, tweak: [Tweak max 4], move: [Move max 4], nudge: [Nudge max 4]) {
+    st.tick += 1
+  }
+  fn text(st: Voice, p: Fm) -> String {
+    return "voice {st.tick}"
+  }
+}
+
+pub ui Fm {
+  control tweak = .record
+  control move = .record
+  control nudge = .record
+
+  /// A dial whose range is its target's: a thousand values, and none of them is built to check it.
+  fn dial(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .range, min: 0.0, max: 1000.0, step: 1.0, on: bind(p.ratio[0])), [])])
+  }
+
+  /// An attribute no div takes.
+  fn stray(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(min: 1.0), [text("x")])
+  }
+
+  fn twins(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.span, .(key: "a"), []), el(.span, .(key: "a"), [])])
+  }
+
+  /// Traps while no note has sounded.
+  fn heard(st: Voice, p: Fm, v: View) -> Node {
+    return text("{st.notes[0]}")
+  }
+
+  /// A drag that needs a target no `over` gives.
+  fn lost(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.span, .(drag: drag(move, Move(note: 1))), [])])
+  }
+
+  /// Targets 3 and 7: 7 is outside the record's range.
+  fn wide(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.span, .(drag: drag(nudge, Nudge(note: 1))), []),
+      el(.div, .(over: over(3)), []),
+      el(.div, .(over: over(7)), []),
+    ])
+  }
+
+  /// A scrolling box with no height: it never scrolls (G005).
+  fn loose(st: Voice, p: Fm, v: View) -> Box {
+    return col(.(scroll: true), [label("ratio", .(bold: true))])
+  }
+
+  fn panel(st: Voice, p: Fm, v: View) -> Box {
+    return col(.(pad: 2.0), [label("ratio", .(bold: true)), slider(.(on: bind(p.ratio[0])))])
+  }
+
+  preview quiet() -> (Voice, Fm) { return (Voice(notes: [60], tick: 0), Fm().ratio(2.0)) }
+}

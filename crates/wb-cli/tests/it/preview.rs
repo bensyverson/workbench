@@ -52,7 +52,7 @@ fn setup(test: &str) -> PathBuf {
 }
 
 const NARROW_REPORT: &str = "\
-readout · state narrow · 110x70
+readout · state few · 110x70
 col 0,0 110x63 gap=3 pad=4
   text 4,4 102x15 \"picked 3 of t…\" bold
   meter 4,22 102x15 tone=warn min=0 max=8 value=3
@@ -69,7 +69,18 @@ problems:
 #[test]
 fn a_panel_that_does_not_fit_prints_each_problem_with_its_fix_and_exits_1() {
     let dir = setup("report");
-    let o = wb(&dir, &["preview", "tally.bench", "readout", "--state", "narrow"]);
+    let o = wb(
+        &dir,
+        &[
+            "preview",
+            "tally.bench",
+            "readout",
+            "--state",
+            "few",
+            "--size",
+            "110x70",
+        ],
+    );
     assert_eq!(out(&o), NARROW_REPORT, "{}", err(&o));
     assert_eq!(code(&o), 1);
 }
@@ -84,7 +95,9 @@ fn its_picture_matches_the_reviewed_golden() {
             "tally.bench",
             "readout",
             "--state",
-            "narrow",
+            "few",
+            "--size",
+            "110x70",
             "--png",
             "narrow.png",
         ],
@@ -108,14 +121,17 @@ fn its_picture_matches_the_reviewed_golden() {
 #[test]
 fn a_panel_that_fits_says_so_and_exits_0() {
     let dir = setup("fits");
-    let o = wb(&dir, &["preview", "tally.bench", "tally", "--state", "roomy"]);
-    assert!(out(&o).starts_with("tally · state roomy · 420x260\n"), "{}", out(&o));
+    let o = wb(
+        &dir,
+        &["preview", "tally.bench", "tally", "--state", "few", "--size", "420x260"],
+    );
+    assert!(out(&o).starts_with("tally · state few · 420x260\n"), "{}", out(&o));
     assert!(out(&o).ends_with("problems: none\n"), "{}", out(&o));
     assert_eq!(code(&o), 0, "{}", err(&o));
 }
 
 #[test]
-fn size_replaces_the_samples_cell() {
+fn a_sample_has_no_size_so_the_default_cell_is_used_until_size_names_one() {
     let dir = setup("size");
     let o = wb(
         &dir,
@@ -124,50 +140,106 @@ fn size_replaces_the_samples_cell() {
             "tally.bench",
             "readout",
             "--state",
-            "narrow",
+            "few",
             "--size",
             "300x70",
         ],
     );
-    assert!(out(&o).starts_with("readout · state narrow · 300x70\n"), "{}", out(&o));
+    assert!(out(&o).starts_with("readout · state few · 300x70\n"), "{}", out(&o));
     assert!(out(&o).ends_with("problems: none\n"), "{}", out(&o));
     assert_eq!(code(&o), 0);
+    let o = wb(&dir, &["preview", "tally.bench", "readout", "--state", "few"]);
+    assert!(out(&o).starts_with("readout · state few · 360x240\n"), "{}", out(&o));
 }
 
 #[test]
 fn every_state_is_laid_out_and_each_scrolling_box_and_tab_gets_a_named_picture() {
     let dir = setup("states");
-    let o = wb(&dir, &["preview", "tally.bench", "tally", "--png", "shot.png"]);
+    let o = wb(
+        &dir,
+        &[
+            "preview",
+            "tally.bench",
+            "tally",
+            "--size",
+            "170x110",
+            "--png",
+            "shot.png",
+        ],
+    );
     let text = out(&o);
     for head in [
-        "tally · state roomy · 420x260",
-        "tally · state narrow · 110x70",
-        "tally · state tight · 170x110",
+        "tally · state few · 170x110",
+        "tally · state empty · 170x110",
+        "tally · state most · 170x110",
     ] {
         assert!(text.contains(head), "{text}");
     }
-    assert_eq!(code(&o), 1, "the tight state has problems");
+    assert_eq!(code(&o), 1, "a cell this small has problems");
     for file in [
-        "shot-roomy.png",
-        "shot-roomy-tab2.png",
-        "shot-tight.png",
-        "shot-tight-tab2.png",
+        "shot-few.png",
+        "shot-few-tab2.png",
+        "shot-most.png",
+        "shot-most-tab2.png",
     ] {
         assert!(dir.join(file).exists(), "{file}: {text}");
         assert!(text.contains(&format!("picture   {file}")), "{text}");
     }
+    assert!(text.contains("picture   shot-few.png  (problems 1, 2, 3, 4)"), "{text}");
+}
+
+#[test]
+fn no_view_lays_every_view_on_every_sample_and_names_each_picture_by_both() {
+    let dir = setup("every");
+    let o = wb(
+        &dir,
+        &["preview", "tally.bench", "--size", "170x110", "--png", "all.png"],
+    );
+    let text = out(&o);
+    for view in ["tally", "readout"] {
+        for state in ["few", "empty", "most"] {
+            let head = format!("{view} · state {state} · 170x110\n");
+            assert!(text.contains(&head), "{head}{text}");
+        }
+    }
+    for state in ["few", "empty", "most"] {
+        assert!(text.contains(&format!("dot · state {state}\n")), "{text}");
+    }
+    assert!(text.contains("picture   all-tally-few.png"), "{text}");
+    assert!(dir.join("all-readout-empty.png").exists(), "{text}");
+    assert_eq!(code(&o), 1);
+    let o = wb(&dir, &["preview", "tally.bench", "--json", "--state", "empty"]);
+    let json = out(&o);
     assert!(
-        text.contains("picture   shot-tight.png  (problems 1, 2, 3, 4)"),
-        "{text}"
+        json.contains("\"view\":null") && json.contains("\"view\":\"dot\""),
+        "{json}"
+    );
+}
+
+#[test]
+fn a_sample_with_a_size_is_refused_by_the_checker_with_a_tip() {
+    let dir = setup("oldsize");
+    let text = std::fs::read_to_string(dir.join("tally.bench")).expect("read");
+    std::fs::write(
+        dir.join("old.bench"),
+        text.replace("preview few()", "preview few(420, 260)"),
+    )
+    .expect("write");
+    let o = wb(&dir, &["preview", "old.bench", "readout"]);
+    assert_eq!(code(&o), 4);
+    assert!(
+        out(&o).contains("A preview has no size") && out(&o).contains("wb preview --size"),
+        "{}",
+        out(&o)
     );
 }
 
 #[test]
 fn a_render_view_prints_its_nodes_as_markup_and_lists_its_gestures() {
     let dir = setup("view");
-    let o = wb(&dir, &["preview", "tally.bench", "dot", "--state", "roomy"]);
+    let o = wb(&dir, &["preview", "tally.bench", "dot", "--state", "few"]);
     let text = out(&o);
-    assert!(text.starts_with("dot · state roomy\n"), "{text}");
+    assert!(text.starts_with("dot · state few\n"), "{text}");
     assert!(text.contains("<circle"), "{text}");
     assert!(text.contains("<svg"), "{text}");
     assert!(text.contains("gestures:\n  svg/circle[0]  on send "), "{text}");
@@ -179,12 +251,21 @@ fn json_is_one_document_with_the_rows() {
     let dir = setup("json");
     let o = wb(
         &dir,
-        &["preview", "tally.bench", "readout", "--state", "narrow", "--json"],
+        &[
+            "preview",
+            "tally.bench",
+            "readout",
+            "--state",
+            "few",
+            "--size",
+            "110x70",
+            "--json",
+        ],
     );
     let text = out(&o);
     assert!(text.starts_with("{\"ok\":false,"), "{text}");
     assert!(
-        text.contains("\"clean\":false") && text.contains("\"name\":\"narrow\""),
+        text.contains("\"clean\":false") && text.contains("\"name\":\"few\""),
         "{text}"
     );
     assert_eq!(text.lines().count(), 1);
@@ -204,7 +285,7 @@ fn a_view_or_state_there_is_not_is_exit_2_and_lists_those_there_are() {
     let o = wb(&dir, &["preview", "tally.bench", "tally", "--state", "wide"]);
     assert_eq!(code(&o), 2);
     assert!(
-        err(&o).contains("no preview state `wide`") && err(&o).contains("roomy, narrow, tight"),
+        err(&o).contains("no preview state `wide`") && err(&o).contains("few, empty, most"),
         "{}",
         err(&o)
     );
@@ -222,7 +303,7 @@ fn a_file_with_no_previews_says_how_to_declare_one() {
     let o = wb(&dir, &["preview", "bare.bench", "readout"]);
     assert_eq!(code(&o), 2);
     assert!(
-        err(&o).contains("has no previews") && err(&o).contains("preview <sample>(<width>, <height>)"),
+        err(&o).contains("has no previews") && err(&o).contains("preview <sample>() -> (<State>, <B>)"),
         "{}",
         err(&o)
     );
@@ -231,10 +312,10 @@ fn a_file_with_no_previews_says_how_to_declare_one() {
 #[test]
 fn bad_invocations_are_usage_errors_that_say_what_to_write() {
     let dir = setup("usage");
-    let o = wb(&dir, &["preview", "tally.bench"]);
+    let o = wb(&dir, &["preview", "tally.bench", "readout", "extra"]);
     assert_eq!(code(&o), 2);
     assert!(
-        err(&o).contains("takes a target and a view") && err(&o).contains("usage: wb preview"),
+        err(&o).contains("takes a target and, if you want one, a view") && err(&o).contains("usage: wb preview"),
         "{}",
         err(&o)
     );
@@ -285,7 +366,7 @@ fn a_picture_that_cannot_be_written_is_exit_4_naming_the_path() {
             "tally.bench",
             "readout",
             "--state",
-            "narrow",
+            "few",
             "--png",
             "nowhere/a.png",
         ],
@@ -305,7 +386,7 @@ fn help_has_no_preconditions_and_a_bare_preview_is_the_help() {
         let o = wb(&dir, args);
         assert_eq!(code(&o), 0, "{args:?}");
         assert!(
-            out(&o).starts_with("wb preview <target> <view>") && out(&o).contains("example\n  wb preview"),
+            out(&o).starts_with("wb preview <target> [<view>]") && out(&o).contains("example\n  wb preview"),
             "{}",
             out(&o)
         );

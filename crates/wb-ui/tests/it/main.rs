@@ -16,6 +16,7 @@ mod lower;
 mod measure;
 mod panel;
 mod read;
+mod render_check;
 mod review_diff;
 mod table;
 mod view;

@@ -15,7 +15,7 @@ Commands
 Start here
   wb bench check <file.bench>      does it check?
   wb check <workbench.bench>       does the workbench compose?
-  wb preview <file.bench> <view>   does a panel fit its sample states?
+  wb preview <file.bench> [<view>]   does a panel fit its sample situations?
 ";
 
 pub(crate) const WB_CHECK_HELP: &str = "\
@@ -38,31 +38,33 @@ example
 ";
 
 pub(crate) const PREVIEW_HELP: &str = "\
-wb preview <target> <view> [--state <name>] [--size <w>x<h>] [--png <file>] [--json]
+wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--json]
 
-Lays out one panel or view of a Bench file's `ui` block on its sample states, with no browser. Read verb: it changes
-nothing but the picture files you ask for. <target> is a Bench file with a `ui` block (checked first; the packages
-it `use`s are found as `wb bench check` finds them); <view> is the name of one of its panels or views. A sample
-state is a `preview <sample>(<width>, <height>) -> (<State>, <B>) { return (<state>, <B>().<step>(...)) }` entry of
-the same block; every one is laid out, or the one `--state` names. A file with no previews cannot be previewed.
-A panel prints, per state, `<view> · state <name> · <w>x<h>`, its boxes as `<type> <x>,<y> <w>x<h>` with their text
+Lays out a panel or view of a Bench file's `ui` block on its sample situations, with no browser; with no <view>, every
+panel and view on every sample. Read verb: it changes nothing but the picture files you ask for. <target> is a Bench
+file with a `ui` block (checked first; the packages it `use`s are found as `wb bench check` finds them); <view> is the
+name of one of its panels or views. A sample is a `preview <sample>() -> (<State>, <B>) { return (<state>, <B>().<step>(...)) }`
+entry of the same block: a state and a Program, with no view and no size; every one is used, or the one `--state` names.
+A file with no previews cannot be previewed.
+A panel prints, per sample, `<view> · state <name> · <w>x<h>`, its boxes as `<type> <x>,<y> <w>x<h>` with their text
 and props, its mistakes (G codes) and its problems (overflow, clipped, empty, squeezed, unmeasured), each with its
 path and a fix that was tried on a copy and works. Text widths are the monospace bound, never narrower than a real
 face, so a panel that fits here fits in the page. A view prints its nodes as markup, its gestures, and what the
 render check finds (W007, G008).
 --state <name>   only this sample
---size <w>x<h>   the cell in whole pixels, 1 to 4000 a side (default: the sample's own)
---png <file>     write the picture of each panel state: the cell as first seen, then each scrolling box that holds
+--size <w>x<h>   a panel's cell in whole pixels, 1 to 4000 a side (default: 360x240, the default cell of wb-panel)
+--png <file>     write the picture of each panel sample: the cell as first seen, then each scrolling box that holds
                  more than it shows, problems outlined and numbered as the text numbers them (at most 32 pictures a
-                 state; the tabs past that are named). One picture is <file>; else <file> with -<state> (where
-                 several states) and -tab<n> before .png. Files there are replaced. It shows where things are, not
-                 how the page looks
---json           {\"ok\", \"target\", \"view\", \"states\": [{name, header, clean, lines, pictures}]}
-Exit 0 every state fits, 1 a problem or mistake remains, 2 usage (the message lists the views or states there are),
+                 sample; the tabs past that are named). One picture is <file>; else <file> with -<view> (where
+                 several views), -<state> (where several samples) and -tab<n> before .png. Files there are replaced.
+                 It shows where things are, not how the page looks
+--json           {\"ok\", \"target\", \"view\" (null for every view), \"states\": [{view, name, header, clean, lines, pictures}]}
+Exit 0 every sample fits, 1 a problem or mistake remains, 2 usage (the message lists the views or samples there are),
 4 the target cannot be read, does not check, or a picture cannot be written, 5 wb itself failed.
 
 example
   wb preview survey.bench tally --state tight --png tally.png
+  wb preview survey.bench --size 170x110
 ";
 
 pub(crate) const WB_SHOW_HELP: &str = "\
