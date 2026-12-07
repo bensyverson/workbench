@@ -245,6 +245,7 @@ impl Inner<'_> {
         self.findings = findings;
         self.slot_refused = slot_refused;
         self.late.clear();
+        self.panel_found.clear();
         self.late_told = true;
         // A canvas holds the last picture drawn on it, and a surface the edit refuses (or whose program changes) must
         // not leave it showing: a view with canvases is started afresh in its box, so its canvases are new and stay

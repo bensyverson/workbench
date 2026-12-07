@@ -19,7 +19,7 @@ use crate::panel_read::{PanelGesture, Read};
 use crate::view::{TooBig, View};
 use std::collections::HashMap;
 use wb_abi::Patch;
-use wb_panel::{Diagnostic, Node, SolvedBox, solve};
+use wb_panel::{Diagnostic, Node, Problem, SolvedBox, inspect};
 
 /// How many times a panel waits for widths before it draws with the bound for those still missing.
 pub const MAX_ROUNDS: usize = 12;
@@ -62,6 +62,8 @@ struct Held {
 
 struct Shown {
     root: SolvedBox,
+    /// What the solver found wrong with this solve (an overflow, a clipped text), at the cell it was solved in.
+    problems: Vec<Problem>,
 }
 
 pub struct Panel {
@@ -89,6 +91,16 @@ impl Panel {
             rounds: 0,
             pressed: None,
         }
+    }
+
+    /// The problems of the panel as last solved at its element's real size; none when it is not drawn.
+    pub fn problems(&self) -> &[Problem] {
+        self.shown.as_ref().map_or(&[], |s| &s.problems)
+    }
+
+    /// The cell the panel was last solved in.
+    pub fn cell(&self) -> Option<(f64, f64)> {
+        self.held.as_ref().map(|h| h.cell)
     }
 
     /// The tree the page holds.
@@ -132,10 +144,10 @@ impl Panel {
             return Outcome::Idle;
         }
         let probe = m.probe(PANEL_FACE);
-        let solved = solve(&held.node, width, height, &probe);
+        let inspected = inspect(&held.node, width, height, &probe);
         let missed = probe.missed();
-        let solved = match solved {
-            Ok(s) => s,
+        let inspected = match inspected {
+            Ok(i) => i,
             Err(e) => {
                 return self.failed(vec![Diagnostic {
                     code: "G003".into(),
@@ -150,11 +162,14 @@ impl Panel {
             m.want(PANEL_FACE, missed);
             return Outcome::Waiting;
         }
-        if !solved.diagnostics.is_empty() {
-            return self.failed(solved.diagnostics);
+        if !inspected.solved.diagnostics.is_empty() {
+            return self.failed(inspected.solved.diagnostics);
         }
         self.gestures = held.gestures.clone();
-        self.shown = Some(Shown { root: solved.root });
+        self.shown = Some(Shown {
+            root: inspected.solved.root,
+            problems: inspected.problems,
+        });
         self.redraw()
     }
 

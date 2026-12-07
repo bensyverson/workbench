@@ -18,6 +18,7 @@ mod debug;
 mod device_gesture;
 mod gpu_findings;
 pub(crate) mod key_play;
+mod panel_findings;
 
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
@@ -72,10 +73,18 @@ pub const CODES: &[wb_base::Code] = &[
         severity: Severity::Warning,
         title: "The Program declares more views than the page holds panes for: the views past the limit have none",
     },
+    wb_base::Code {
+        code: PANEL_PROBLEM,
+        severity: Severity::Warning,
+        title: "A panel has a problem (overflow, clipped, squeezed, empty, unmeasured) when solved at the size its pane really has; it goes when the pane or the text changes it away",
+    },
 ];
 
 /// The page's code for views past `page::MAX_VIEWS`, which get no pane.
 pub const TOO_MANY_VIEWS: &str = "WB004";
+
+/// The page's code for a problem the panel solver finds at the size its pane really has (an overflow, a clipped text).
+pub const PANEL_PROBLEM: &str = "WB007";
 
 /// The page's code for a surface that is not drawn for a reason the `gpu` slot check (R codes) does not give.
 pub const WB_SURFACE: &str = "WB002";
@@ -186,6 +195,8 @@ struct Inner<'a> {
     /// `SLOTS` until `late_told`. An edit taken in place clears it, and the next report clears the slot.
     late: Vec<RunDiag>,
     late_told: bool,
+    /// The findings each panel's problems are now (view index to findings, `WB007`): they are among `findings` and `late`.
+    panel_found: BTreeMap<usize, Vec<RunDiag>>,
     /// The canvases each program was drawn to, to find the lambda of a program the page could not build.
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
     /// Moves a clocked run by the page's display frames; pause, resume and step are its.
@@ -545,6 +556,7 @@ impl<'a> Inner<'a> {
             findings,
             slot_refused,
             late: Vec::new(),
+            panel_found: BTreeMap::new(),
             late_told: true,
             program_nodes: BTreeMap::new(),
             driver: Driver::new(),
@@ -770,6 +782,10 @@ impl<'a> Inner<'a> {
 
     /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.
     fn panel_patches(&mut self, outcome: PanelOutcome, host: u32) -> Vec<Patch> {
+        // a solve that came to something (not one waiting for widths, nor one with no size) says what it found
+        if !matches!(outcome, PanelOutcome::Idle | PanelOutcome::Waiting) {
+            self.panel_solved();
+        }
         match outcome {
             PanelOutcome::Idle | PanelOutcome::Waiting => Vec::new(),
             PanelOutcome::Drawn(patches) => patches,

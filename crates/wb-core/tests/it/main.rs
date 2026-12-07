@@ -22,6 +22,7 @@ mod live_devices;
 mod live_gpu;
 mod live_keys;
 mod live_panel;
+mod live_panel_findings;
 mod live_review;
 mod live_seen;
 mod package_pane;
