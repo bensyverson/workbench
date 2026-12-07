@@ -185,6 +185,11 @@ pub fn parity_passes(src: &str, b: Budget, pipeline: &[bench_lir::pass::Pass]) -
             let t = tree(&c, "main", Vec::new(), budget);
             let mut e = LirEngine::from_lowered(&p, Rc::new(lir.clone())).with_checked(&c);
             let r = Engine::execute(&mut e, "main", Vec::new(), budget);
+            if let Some(live) = e.live_blocks().filter(|n| *n != 0) {
+                return Err(format!(
+                    "at budget {budget:?}\n  {live} block(s) live after the result was read out"
+                ));
+            }
             if !agree_n(&t, &r) {
                 return Err(format!(
                     "at budget {budget:?}\n  tree {}\n  lir  {}",

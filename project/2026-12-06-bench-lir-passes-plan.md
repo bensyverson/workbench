@@ -120,6 +120,33 @@ Each with the profile figure that decides it, and what would un-park it.
 - **The map index's rebuild rehashing its keys** (`map_index_8` 2.0 to 2.3%; 13 rebuilds over 800 statements, each hashing every `MemoKey` again although each slot keeps its hash). A runtime change, not a pass; to the spike.
 - **The stage 2 legs' hooks.** Not profiled: compiled hooks need the resident sessions (`efz4L8`, open), so `wb-run` cannot run a leg's `step` compiled; on the LIR engine the legs run only as the scripted few-step parity checks of `tests/it/lir_packages.rs`, which are not workloads. The langplay leg's work is `runParse`, which the PEG workload times. Slice 2's measurement leaf (`measure` under `hgMskr`) times hooks per step once they compile; it is the place to rerun `lir-counts`'s questions for them.
 
+## inline-rc: the leaf result
+
+*2026-12-06, leaf `wN6DSr` (rc58).* The pass is `crates/bench-lir/src/inline_rc.rs`, first in `pass::default_pipeline()` (`[inline-rc, reuse-locals]`). The parity harness (`tests/lir_common`, `parity_passes`) now also asserts no block is live after each result is read, for the lowering and after every pass; a test-only `never-frees` variant (inline-rc with its `rt_drop` call at count 1 removed) passes every value and count check and is rejected naming itself (`a_wrong_inline_rc_that_never_frees_at_count_one_is_rejected_by_name`). bench-wasm's optics fixture moved with the pipeline and was re-blessed (`BLESS_GOLDEN=1 cargo test -p bench-wasm --test it optics_module`); `EMITTER_VERSION` is unchanged (the cache key hashes the IR, and nothing persists a cache).
+
+Counts, PEG at 400 statements (`target/lir-counts/release/lir-counts /tmp/rc58/peg-base.bench pegWork @/tmp/rc58/args-400.json --per 400`, an unchanged tool; "before" is the same build with the pass left out of the pipeline), a statement:
+
+| | before | after |
+|---|---:|---:|
+| `dup` in generated code / `rt_dup` called | 1,802.5 / 1,802.5 | 0 / 0 |
+| `drop` in generated code / `rt_drop` called | 2,809.3 / 2,809.3 | 0 / 250.1 |
+| `rt_release` | 3,056.3 | 497.0 |
+| `unique` / `rt_unique_*` called | 244.5 | 0 |
+| `rt_free` | 360.4 | 360.4 |
+
+`rt_drop` runs 250 times and frees the blocks that walk their children (`rt_free` 360 in all, children included), so "about as often as blocks are freed" holds in the sense that each call frees one. FM `voice` (`--per 4410`): `rt_unique_1` and `_2` 21 calls to 0. Results equal before and after.
+
+Speed, the interp-speed wasm runner built twice (the pass in and out of the pipeline), `RUNNER=<wasm> node scripts/lir-counts/time-exp.mjs <file> <fn> <small> <large> <units small> <units large> --samples 7` (time-variant.mjs plus a runner knob), PEG `peg-base.bench pegWork` 20 and 400 statements, FM `voice` 0.01 and 2 s at 44.1 kHz, four interleaved rounds, `uptime` 18:58, load averages 6.8 11.2 16.7 at the start and 6.6 11.1 16.6 at the end:
+
+| | before (4 rounds) | median | after (4 rounds) | median | ratio |
+|---|---|---:|---|---:|---:|
+| PEG, µs a statement | 25.0, 25.1, 24.1, 24.9 | 24.95 | 15.3, 16.3, 17.5, 15.2 | 15.8 | 0.63 |
+| FM, ns a sample | 103.0, 95.2, 102.3, 100.0 | 101.2 | 79.5, 82.6, 82.8, 80.5 | 81.5 | 0.81 |
+
+The sizing run had 0.68 to 0.69 for PEG and 0.82 for FM; the pass lands at 0.63 and 0.81 (V8 only; WebKit not measured). Size, `target/peg-profile/release/peg-counters /tmp/rc58 base 400` (`pass::size`, then the encoded module): statements 5,224 to 8,218 (+57%), locals before `reuse-locals` 3,349 to 3,421, widest frame after it 67 to 70 locals, module 46,974 to 66,235 bytes bare (+19,261, +41%), 48,340 to 67,601 with the name section. The pass takes 97 microseconds, `reuse-locals` 494 (447 before).
+
+Open questions, my calls: (1) **inline every site**: the call is the cost the pass removes, and a shared out-of-line path keeps it; the module grows 41%, which is a compile-time and first-run cost not measured here (if it matters, inline only `Dup` and `Unique` and leave `Drop` a call, or inline in hot functions; no figure says which). (2) **Keep `Dup`, `Drop` and `Unique` as the lowering's vocabulary** and expand them only here: a later pass that reasons about counts (the borrow leaf is a lowering change and does not need it) runs before this one. The prelude's own functions are not expanded.
+
 ## The leaves
 
 Imported 2026-12-06 under `ft80ld` (session 58): `wN6DSr` (inline-rc), `MbfPxK` (borrow), `zLuoKO` (next). After that the tracker is the plan.

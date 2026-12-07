@@ -83,10 +83,12 @@ fn a_checked_run_that_passes_every_check_is_ok() {
 }
 
 #[test]
-fn the_default_pipeline_starts_with_reusing_locals() {
+fn the_default_pipeline_inlines_the_counts_before_reusing_locals() {
     let d = pass::default_pipeline();
-    assert_eq!(d[0].name, "reuse-locals");
-    assert_eq!(d[0].name, pass::REUSE_LOCALS.name);
+    let names: Vec<_> = d.iter().map(|p| p.name).collect();
+    assert_eq!(names, ["inline-rc", "reuse-locals"]);
+    assert_eq!(d[0].name, pass::INLINE_RC.name);
+    assert_eq!(d[1].name, pass::REUSE_LOCALS.name);
 }
 
 #[test]
@@ -252,4 +254,65 @@ fn lowering_with_no_passes_has_more_locals_than_the_default() {
     // And the engine the product uses runs the default.
     let e = LirEngine::new(&ir, &["main"]).unwrap();
     assert_eq!(*e.lir(), def);
+}
+
+const RC_SRC: &str =
+    "fn main() -> int { var m = [[1, 2], [3]]\nlet r = m[1]\nm[1].push(4)\nreturn r.count * 10 + m[1].count }";
+
+const RC_B: Budget = Budget {
+    steps: 100_000,
+    depth: 60,
+    cells: 100_000,
+};
+
+/// inline-rc, then removes its call of `rt_drop` at count 1: nothing frees a block whose last count
+/// goes, so values stay right and only the live-block count shows it.
+const NEVER_FREES: Pass = Pass {
+    name: "never-frees",
+    run: |p| {
+        (pass::INLINE_RC.run)(p);
+        let Some(drop) = p.runtime.as_ref().map(|r| r.drop) else {
+            return;
+        };
+        for f in p.funcs.iter_mut().filter(|f| !f.name.starts_with("rt_")) {
+            for b in &mut f.blocks {
+                b.retain(|s| !matches!(s, Stmt::Call { callee: Callee::Func(c), .. } if *c == drop));
+            }
+        }
+    },
+};
+
+#[test]
+fn inline_rc_leaves_no_heap_statement_outside_the_runtime() {
+    let c = checked(RC_SRC);
+    let ir = lowered(&c, "main").unwrap();
+    let mut p = lower_with(&ir, &["main"], bench_lir::region::DATA_BASE, &[]).unwrap();
+    let heap_stmts = |p: &Program| {
+        p.funcs
+            .iter()
+            .filter(|f| !f.name.starts_with("rt_"))
+            .flat_map(|f| f.blocks.iter().flatten())
+            .filter(|s| matches!(s, Stmt::Dup(_) | Stmt::Drop { .. } | Stmt::Unique { .. }))
+            .count()
+    };
+    assert!(heap_stmts(&p) > 0);
+    (pass::INLINE_RC.run)(&mut p);
+    assert_eq!(heap_stmts(&p), 0);
+    assert!(bench_lir::verify::verify(&p).is_empty());
+}
+
+#[test]
+fn inline_rc_is_accepted_with_no_block_left_live() {
+    let r = parity_passes(RC_SRC, RC_B, &[pass::INLINE_RC]);
+    assert!(r.is_ok(), "{r:?}");
+    let r = parity_passes(RC_SRC, RC_B, &pass::default_pipeline());
+    assert!(r.is_ok(), "{r:?}");
+}
+
+#[test]
+fn a_wrong_inline_rc_that_never_frees_at_count_one_is_rejected_by_name() {
+    let r = parity_passes(RC_SRC, RC_B, &[NEVER_FREES, pass::REUSE_LOCALS]);
+    let f = r.expect_err("the parity check must fail");
+    assert_eq!(f.pass, "never-frees");
+    assert!(f.detail.contains("live"), "{}", f.detail);
 }

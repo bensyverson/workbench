@@ -18,6 +18,12 @@ pub struct Pass {
     pub run: fn(&mut Program),
 }
 
+/// Writes the fast paths of `Dup`, `Drop` and `Unique` in place ([`crate::inline_rc`]).
+pub const INLINE_RC: Pass = Pass {
+    name: "inline-rc",
+    run: crate::inline_rc::inline_rc,
+};
+
 /// Gives locals with disjoint live ranges one slot ([`crate::reuse_locals`]).
 pub const REUSE_LOCALS: Pass = Pass {
     name: "reuse-locals",
@@ -26,7 +32,7 @@ pub const REUSE_LOCALS: Pass = Pass {
 
 /// The passes every lowering runs, in order.
 pub fn default_pipeline() -> Vec<Pass> {
-    vec![REUSE_LOCALS]
+    vec![INLINE_RC, REUSE_LOCALS]
 }
 
 /// Runs the passes in order.
