@@ -178,6 +178,8 @@ impl History {
         let id = self.issued.wrapping_add(1).max(1);
         let g = self.undo.last_mut().filter(|g| g.file == file && g.more.is_empty())?;
         self.issued = id;
+        // A step waiting in redo was made on the text this one replaces, so it goes, as in `record_in`.
+        self.redo.clear();
         if removed.is_empty() && inserted.is_empty() {
             self.undo.pop();
             return Some(0);

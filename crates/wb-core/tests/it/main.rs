@@ -38,6 +38,7 @@ mod rev62d_probes;
 mod rev64_pkg_probes;
 mod rev64b_act_probes;
 mod rev64b_dbg_probes;
+mod rev65al_probes;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;
