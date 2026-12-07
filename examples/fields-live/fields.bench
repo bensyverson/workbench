@@ -1,0 +1,80 @@
+bench 1
+// Fields, as one Bench file (leaf 308PJE): a small per-pixel language. A Program holds one `gpu` pixel
+// function from the panel's unit square to a color, and reads its settings as top-level params, which a
+// GPU takes as uniforms (so a slider drag changes numbers and never recompiles the shader).
+//
+// Its first Program is `swirl`, the Uncommon Math book's uv remap (13-filters/uv-remaps) as kit/dialects/fields
+// writes it in JavaScript (programs/uv-remaps.js). The book's remap works on pixel coordinates in a 150-pixel
+// panel, so `uv` is scaled back to pixels and the numbers are the book's. The lens center is a pair of params
+// (the book moves it with the mouse); its radius is fixed at 0.42 * 150.
+//
+// The `gpu` word on the pixel's type holds the lambda, and every function it calls, to what a GPU can run: no
+// `f64`, no text, no recursion, no `while`, and no operation that can trap (`wb bench check` lists each
+// refusal with its code). The one `f64` it may hold is `f32(<p>.value)` of a top-level param, narrowed when
+// it is uploaded. The `surface` node that shows it in a view is a later leaf's.
+
+pub builder Field {
+  pixel: gpu (vec2f) -> vec4f,
+}
+
+/// What a run holds: nothing yet, since the picture is the Program's and the view is a later leaf's.
+record State { shown: bool }
+
+pub language Field {
+  fn clock(p: Field) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Field) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Field) -> String {
+    return "{p.name}"
+  }
+}
+
+/// x modulo m, never negative (`%` on floats has no GPU form).
+fn pmod(x: f32, m: f32) -> f32 {
+  return x - m * floor(x / m)
+}
+
+/// The source image the remap samples: a 10-pixel grid, every fifth line red, with a grey disc.
+fn grid(q: vec2f) -> vec4f {
+  let gx = pmod(q.x, 10.0)
+  let gy = pmod(q.y, 10.0)
+  let major = (pmod(floor(q.x / 10.0), 5.0) == 0.0 && gx < 1.2) || (pmod(floor(q.y / 10.0), 5.0) == 0.0 && gy < 1.2)
+  if major {
+    return vec4f(0.886, 0.0, 0.102, 1.0)
+  }
+  if gx < 1.0 || gy < 1.0 {
+    return vec4f(0.45, 0.45, 0.45, 1.0)
+  }
+  if length(q - vec2f(75.0, 75.0)) < 20.0 {
+    return vec4f(0.84, 0.84, 0.84, 1.0)
+  }
+  return vec4f(1.0, 1.0, 1.0, 1.0)
+}
+
+/// The lens's radius in pixels.
+let RADIUS: f32 = 63.0
+
+/// Inside the lens a point turns about the center, by more the nearer it is to it.
+fn swirled(uv: vec2f, angle: f32, c: vec2f) -> vec4f {
+  var d = uv * 150.0 - c
+  let dist = length(d)
+  if dist < RADIUS {
+    let pc = (RADIUS - dist) / RADIUS
+    let th = pc * pc * angle
+    let s = sin(th)
+    let co = cos(th)
+    d = vec2f(d.x * co - d.y * s, d.x * s + d.y * co)
+  }
+  return grid(d + c)
+}
+
+let angle = param(2.4, in: -8.0...8.0)
+let cx = param(75.0, in: 0.0...150.0)
+let cy = param(75.0, in: 0.0...150.0)
+
+pub let swirl = Field().pixel((uv) => swirled(uv, f32(angle.value), vec2f(f32(cx.value), f32(cy.value))))

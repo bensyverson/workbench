@@ -474,6 +474,9 @@ impl Cx<'_> {
     /// optional may be used as its plain type.
     fn unify_arg(&mut self, arg: ExprId, p: TyId, t: TyId, s: &mut Subst) -> bool {
         let place = self.apply_quiet(s, p);
+        if self.sema.types.is_gpu_func(place) && matches!(self.kind(t), TyKind::Func { gpu: false, .. }) {
+            self.note_gpu_site(arg);
+        }
         let inner = self.sema.types.optional_inner(place).unwrap_or(place);
         let path_place = matches!(self.kind(inner), TyKind::Path(_));
         // A generic `Path<T>`: the path is read first, and `T` is what it reads as.
@@ -574,9 +577,12 @@ impl Cx<'_> {
             return (t, Fails::No);
         }
         match self.kind(t).clone() {
-            TyKind::Func { params, ret, fails } if fails != Fails::No => {
-                (self.sema.types.func(params, ret, Fails::No), fails)
-            }
+            TyKind::Func {
+                params,
+                ret,
+                fails,
+                gpu,
+            } if fails != Fails::No => (self.sema.types.func_gpu(params, ret, Fails::No, gpu), fails),
             _ => (t, Fails::No),
         }
     }
@@ -614,7 +620,7 @@ impl Cx<'_> {
         passthrough: bool,
     ) -> Out {
         let expected = exp.and_then(|t| match self.kind(t).clone() {
-            TyKind::Func { params, ret, fails } => Some((params, ret, fails)),
+            TyKind::Func { params, ret, fails, .. } => Some((params, ret, fails)),
             _ => None,
         });
         if let Some((ps, _, _)) = &expected
@@ -774,7 +780,7 @@ impl Cx<'_> {
         } else {
             self.expr(args[1].value, Some(fexp))
         };
-        let TyKind::Func { params, ret, fails } = self.kind(lt).clone() else {
+        let TyKind::Func { params, ret, fails, .. } = self.kind(lt).clone() else {
             if lt != ERROR {
                 let shown = self.show(lt);
                 self.err(

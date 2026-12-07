@@ -71,10 +71,12 @@ impl Fmt<'_> {
                 ret,
                 fails,
                 fail_type,
+                gpu,
             } => {
                 let ps: Vec<String> = params.iter().map(|t| self.ty(*t)).collect();
                 let mut s = format!(
-                    "({}) -> {}",
+                    "{}({}) -> {}",
+                    if *gpu { "gpu " } else { "" },
                     ps.join(", "),
                     ret.map_or("()".to_string(), |r| self.ty(r))
                 );

@@ -40,6 +40,7 @@ pub(crate) struct FileSema {
     pub patterns: Vec<Option<PatInfo>>,
     pub stmts: Vec<Option<StmtInfo>>,
     pub narrow_uses: Vec<ExprId>,
+    pub gpu_sites: Vec<crate::checked::GpuSite>,
     pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,
 }
 
@@ -111,6 +112,7 @@ impl Sema {
                 patterns: vec![None; f.parsed.ast.patterns.len()],
                 stmts: vec![None; f.parsed.ast.stmts.len()],
                 narrow_uses: Vec::new(),
+                gpu_sites: Vec::new(),
                 tags: Vec::new(),
             })
             .collect();

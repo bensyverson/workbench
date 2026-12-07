@@ -205,7 +205,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(file, &e, "check"),
     };
-    let c = bench_check::check(file, &text, host);
+    let mut c = bench_check::check(file, &text, host);
+    // The `gpu` slot check runs on a file that checks clean, and joins its findings to the checker's.
+    let gpu = crate::gpu_check::gpu_findings(&c);
+    if !gpu.is_empty() {
+        c.diagnostics.extend(gpu);
+        c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
+    }
     let warnings = c.warnings().count();
     // Warnings are findings only when asked (`--deny-warnings`); errors always are.
     let ok = c.ok() && !(p.deny_warnings && warnings > 0);

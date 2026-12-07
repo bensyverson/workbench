@@ -139,7 +139,7 @@ impl<'a> Lowerer<'a> {
     /// A function type of the checker as an IR signature.
     pub fn fn_sig(&mut self, src: Src, t: bench_check::TyId, subst: &Subst, at: SrcSpan) -> R<FnSig> {
         let c = self.checked(src);
-        let TyKind::Func { params, ret, fails } = c.types.kind(t).clone() else {
+        let TyKind::Func { params, ret, fails, .. } = c.types.kind(t).clone() else {
             return Err(LowerError {
                 internal: true,
                 message: "a function value whose type is not a function type".into(),

@@ -9,12 +9,12 @@
 
 use crate::ir::*;
 use crate::span::SrcSpan;
-use crate::types::{Ty, TypeId};
+use crate::types::{IntTy, Ty, TypeId};
 use std::collections::HashSet;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Need {
-    /// An `f64` value or a vector.
+    /// An `f64` value or a `vec2` to `vec4` (the `f32` vectors do not need it).
     F64,
     /// An unbounded list, `Bytes`, a map, a set, a recursive type or a recursive closure union.
     Heap,
@@ -26,6 +26,10 @@ pub enum Need {
     Recursion,
     /// An operation that can trap.
     Trap,
+    /// A function that fails (`fails`).
+    Fail,
+    /// A `u8`, `u16` or `i16`: widths a GPU has no integer of.
+    SmallInt,
 }
 
 impl Need {
@@ -37,6 +41,8 @@ impl Need {
             Need::Loop => "loop",
             Need::Recursion => "recursion",
             Need::Trap => "trap",
+            Need::Fail => "fail",
+            Need::SmallInt => "small-int",
         }
     }
 }
@@ -88,8 +94,21 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
     for l in &func.locals {
         type_needs(l.ty, l.span, &mut out);
     }
-    for e in &func.exprs {
-        type_needs(e.ty, e.span, &mut out);
+    let narrowed = exempt_f64_reads(p, func);
+    if func.fails.is_some() {
+        let at = func
+            .blocks
+            .get(func.body.index())
+            .and_then(|b| b.first())
+            .and_then(|s| func.stmt(*s))
+            .map(|s| s.span)
+            .unwrap_or(SrcSpan::new(0, 0, 0));
+        add(&mut out, Need::Fail, at, Vec::new());
+    }
+    for (i, e) in func.exprs.iter().enumerate() {
+        if !narrowed.contains(&i) {
+            type_needs(e.ty, e.span, &mut out);
+        }
         match &e.kind {
             ExprKind::Int { op, .. } if int_traps(*op) => add(&mut out, Need::Trap, e.span, Vec::new()),
             ExprKind::Index(..) => add(&mut out, Need::Trap, e.span, Vec::new()),
@@ -140,6 +159,60 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
     out
 }
 
+/// The `f64` expressions that are no `f64` the author wrote, which a GPU may run:
+///
+/// - the `value` of a `Param<f64>` converted to `f32` on the spot (`f32(<p>.value)`), which a GPU
+///   takes narrowed at upload (the one `f64` a `gpu` function may hold);
+/// - `f32(<k>)` of an `f64` literal or constant (`[gpu.f64]`), rounded once;
+/// - the exact `f64` widening of an integer that `f32(<int>)` is lowered through.
+fn exempt_f64_reads(p: &Program, func: &Function) -> HashSet<usize> {
+    let mut out = HashSet::new();
+    for e in &func.exprs {
+        let ExprKind::Convert {
+            kind: ConvKind::Round,
+            a,
+        } = &e.kind
+        else {
+            continue;
+        };
+        let Some(read) = func.expr(*a) else { continue };
+        if !matches!(p.types.get(read.ty), Some(Ty::Float(crate::types::FloatTy::F64))) {
+            continue;
+        }
+        match &read.kind {
+            ExprKind::Field(base, _) => {
+                let is_param = func.expr(*base).is_some_and(|b| {
+                    matches!(
+                        p.types.get(b.ty),
+                        Some(Ty::Record {
+                            kind: crate::types::RecordKind::Param,
+                            ..
+                        })
+                    )
+                });
+                if is_param {
+                    out.insert(a.index());
+                }
+            }
+            // `f32(<k>)` of an `f64` known at build time: a literal, `pi`, a top-level `let`.
+            ExprKind::Lit(_) | ExprKind::Const(_) => {
+                out.insert(a.index());
+            }
+            ExprKind::Convert {
+                kind: ConvKind::Widen,
+                a: from,
+            } if func
+                .expr(*from)
+                .is_some_and(|f| matches!(p.types.get(f.ty), Some(Ty::Int(_)))) =>
+            {
+                out.insert(a.index());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn int_traps(op: IntOp) -> bool {
     matches!(
         op,
@@ -154,7 +227,10 @@ fn type_need(p: &Program, t: TypeId) -> Vec<Need> {
         return out;
     };
     match ty {
-        Ty::Float(crate::types::FloatTy::F64) | Ty::Vec(_) => out.push(Need::F64),
+        Ty::Float(crate::types::FloatTy::F64) => out.push(Need::F64),
+        // `vec2` to `vec4` hold `f64` components; `vec2f` to `vec4f` hold `f32` (`[decide.vectors-f32]`).
+        Ty::Vec(v) if v.of == crate::types::FloatTy::F64 => out.push(Need::F64),
+        Ty::Int(IntTy::U8 | IntTy::U16 | IntTy::I16) => out.push(Need::SmallInt),
         Ty::Str => out.push(Need::Text),
         Ty::Bytes | Ty::Map { .. } | Ty::Set { .. } | Ty::List { max: None, .. } => out.push(Need::Heap),
         _ => {}

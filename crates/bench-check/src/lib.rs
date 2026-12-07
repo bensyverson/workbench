@@ -205,6 +205,7 @@ fn assemble(
             patterns: t.patterns,
             stmts: t.stmts,
             narrow_uses: t.narrow_uses,
+            gpu_sites: t.gpu_sites,
             tags: t.tags,
         })
         .collect();

@@ -321,6 +321,14 @@ pub struct CallInfo {
     pub fails: Fails,
 }
 
+/// A function value that flows into a `gpu` place: the expression (a lambda literal, a function's
+/// name, or another expression the check cannot follow) and the declaration it stands in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GpuSite {
+    pub decl: DeclRef,
+    pub expr: ExprId,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LambdaInfo {
     pub params: Vec<LocalId>,
@@ -530,6 +538,10 @@ pub struct CheckedFile {
     /// Expressions typed `T?` that are used as a `T`: a name, a field path or a map read the
     /// flow pass must prove narrowed at that point (`[absent.narrowing]`).
     pub narrow_uses: Vec<ExprId>,
+    /// Each function value that flows into a `gpu (<P>) -> <R>` place from a plain function type
+    /// (`[decide.gpu]`), in the order the checker met them: the value is checked from the IR's
+    /// needs after lowering (`bench_ir::gpu_slots`), which the checker cannot call.
+    pub gpu_sites: Vec<GpuSite>,
     /// Each tagged type written in the file (`<T> @ <F>`), by the type's syntax node: the tag its
     /// erased type lost (`[frame.erased]`, `[frame.ports]`).
     pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,

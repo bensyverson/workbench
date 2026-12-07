@@ -101,14 +101,19 @@ impl Cx<'_> {
                 let v: Vec<TyId> = items.iter().map(|i| self.apply(s, *i, nested)).collect();
                 self.sema.types.tuple(v)
             }
-            TyKind::Func { params, ret, fails } => {
+            TyKind::Func {
+                params,
+                ret,
+                fails,
+                gpu,
+            } => {
                 let ps: Vec<TyId> = params.iter().map(|i| self.apply(s, *i, nested)).collect();
                 let r = self.apply(s, ret, nested);
                 let f = match fails {
                     Fails::Of(e) => Fails::Of(self.apply(s, e, nested)),
                     f => f,
                 };
-                self.sema.types.func(ps, r, f)
+                self.sema.types.func_gpu(ps, r, f, gpu)
             }
             _ => p,
         }
@@ -198,11 +203,13 @@ impl Cx<'_> {
                     params: pp,
                     ret: pr,
                     fails: pf,
+                    ..
                 },
                 TyKind::Func {
                     params: ap,
                     ret: ar,
                     fails: af,
+                    ..
                 },
             ) => {
                 // A function takes what its type says: its parameters match exactly, its result

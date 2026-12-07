@@ -12,6 +12,7 @@ mod format_probes;
 mod frames;
 mod fuzz;
 mod golden;
+mod gpu_word;
 mod keyword_labels;
 mod modules;
 mod prerelease;

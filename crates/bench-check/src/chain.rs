@@ -559,7 +559,13 @@ impl<'a> Cx<'a> {
     /// `<T>` free: the kind it declares for and its result type
     /// (`ERROR` when the lambda has none). `None` when the value is no such lambda.
     fn lambda_result(&mut self, value: ExprId, item: TyId) -> Option<(DeclRef, TyId)> {
-        let TyKind::Func { params, ret, fails } = self.kind(item).clone() else {
+        let TyKind::Func {
+            params,
+            ret,
+            fails,
+            gpu,
+        } = self.kind(item).clone()
+        else {
             return None;
         };
         // `(<P>) -> <T>?` declares as `(<P>) -> <T>` does: a lambda that may give nothing.
@@ -576,7 +582,7 @@ impl<'a> Cx<'a> {
         } else {
             free
         };
-        let want = self.sema.types.func(params, want_ret, fails);
+        let want = self.sema.types.func_gpu(params, want_ret, fails, gpu);
         let t = self.expr(value, Some(want));
         let mut result = ERROR;
         if let TyKind::Func { ret: r, .. } = self.kind(t).clone()

@@ -16,6 +16,7 @@ mod derived;
 mod expr;
 mod fnval;
 mod fx;
+mod gpu;
 mod hof;
 mod lift;
 mod names;
@@ -33,6 +34,7 @@ use bench_check::ty::{self, TyKind};
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, TyId};
 use bench_syntax::ast::Decl;
 use fx::Fx;
+pub use gpu::GpuSlot;
 use shape::Shape;
 use std::collections::{HashMap, HashSet};
 use wb_base::Span;
@@ -166,7 +168,7 @@ pub fn lower(c: &Checked, entries: &[&str]) -> Result<Program, LowerError> {
 /// internal) once it has used `stack_budget` bytes below this call. A worker thread or a test
 /// with a small stack passes less than its stack; [`STACK_BUDGET`] assumes the host has more.
 pub fn lower_in(c: &Checked, entries: &[&str], stack_budget: usize) -> Result<Program, LowerError> {
-    lower_for(c, entries, stack_budget, None, None)
+    lower_for(c, entries, stack_budget, None, None, None)
 }
 
 /// Lowers the hooks (or functions) `entries` of the Program named `program`, a top-level `pub let`
@@ -181,7 +183,7 @@ pub fn lower_program(c: &Checked, program: &str, entries: &[&str]) -> Result<Pro
             span: SrcSpan::new(0, 0, 0),
         });
     };
-    lower_for(c, entries, STACK_BUDGET, Some(d), None)
+    lower_for(c, entries, STACK_BUDGET, Some(d), None, None)
 }
 
 /// Like [`lower_program`], with the constants `eval` computed: a host that built the program
@@ -203,9 +205,18 @@ pub fn lower_program_with<'a>(
             span: SrcSpan::new(0, 0, 0),
         });
     };
-    let mut prog = lower_for(c, entries, STACK_BUDGET, Some(d), Some(eval))?;
+    let mut prog = lower_for(c, entries, STACK_BUDGET, Some(d), Some(eval), None)?;
     prog.inits.clear();
     Ok(prog)
+}
+
+/// Lowers the file with no entry point but each function value the checker saw flow into a `gpu`
+/// place (`CheckedFile::gpu_sites`): the program, and each site's lifted function. The `gpu` slot
+/// check (`check_gpu_slots`) asks `needs_of` of them. The verifier is the caller's to run.
+pub fn lower_gpu_slots(c: &Checked) -> Result<(Program, Vec<GpuSlot>), LowerError> {
+    let mut slots = Vec::new();
+    let p = lower_for(c, &[], STACK_BUDGET, None, None, Some(&mut slots))?;
+    Ok((p, slots))
 }
 
 fn lower_for<'a>(
@@ -214,6 +225,7 @@ fn lower_for<'a>(
     stack_budget: usize,
     program: Option<DeclRef>,
     given: Option<&'a bench_eval::Program<'a>>,
+    slots: Option<&mut Vec<GpuSlot>>,
 ) -> Result<Program, LowerError> {
     let cores = core_bodies::checked();
     if !cores.ok() {
@@ -312,6 +324,9 @@ fn lower_for<'a>(
         let want = lw.ir_ty(*ty, &Subst::new(), span)?;
         let cid = lw.const_id(d, want, span)?;
         lw.prog.program = Some((lw.decl_name(d).to_string(), cid));
+    }
+    if let Some(out) = slots {
+        *out = lw.lift_gpu_sites();
     }
     loop {
         while let Some(w) = lw.work.pop() {

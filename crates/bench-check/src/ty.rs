@@ -106,6 +106,10 @@ pub enum TyKind {
         params: Vec<TyId>,
         ret: TyId,
         fails: Fails,
+        /// `gpu (<P>) -> <R>`: the slot must lower to the GPU (`[decide.gpu]`). A `gpu` function
+        /// goes where a plain one is wanted, and a plain one into a `gpu` place is checked there
+        /// (`Checked::gpu_sites`); the two are interned apart so a place keeps what it declared.
+        gpu: bool,
     },
     Record(DeclRef),
     Enum(DeclRef),
@@ -268,7 +272,19 @@ impl Types {
         self.intern(TyKind::Tuple(items))
     }
     pub fn func(&mut self, params: Vec<TyId>, ret: TyId, fails: Fails) -> TyId {
-        self.intern(TyKind::Func { params, ret, fails })
+        self.func_gpu(params, ret, fails, false)
+    }
+    pub fn func_gpu(&mut self, params: Vec<TyId>, ret: TyId, fails: Fails, gpu: bool) -> TyId {
+        self.intern(TyKind::Func {
+            params,
+            ret,
+            fails,
+            gpu,
+        })
+    }
+    /// Whether `t` is a `gpu (<P>) -> <R>` function type.
+    pub fn is_gpu_func(&self, t: TyId) -> bool {
+        matches!(self.kind(t), TyKind::Func { gpu: true, .. })
     }
     pub fn fresh_param(&mut self, name: &str) -> TyId {
         let n = self.param_names.len() as u32;
@@ -349,7 +365,7 @@ impl Types {
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
             TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
-            TyKind::Func { params, ret, fails } => {
+            TyKind::Func { params, ret, fails, .. } => {
                 params.iter().any(|p| self.any_param(*p, which))
                     || self.any_param(*ret, which)
                     || matches!(fails, Fails::Of(f) if self.any_param(*f, which))
@@ -383,11 +399,16 @@ impl Types {
                 let items = items.iter().map(|i| self.subst_entry(*i, d, with)).collect();
                 self.tuple(items)
             }
-            TyKind::Func { params, ret, fails } => {
+            TyKind::Func {
+                params,
+                ret,
+                fails,
+                gpu,
+            } => {
                 // A parameter that holds the per-entry `<T>` (a `Bag`) is complete as written:
                 // its `<T>` is its own entries', never this read's (`[typed.per-entry]`).
                 let ret = self.subst_entry(ret, d, with);
-                self.func(params, ret, fails)
+                self.func_gpu(params, ret, fails, gpu)
             }
             _ => t,
         }
@@ -440,14 +461,24 @@ impl Types {
                 format!("({})", parts.join(", "))
             }
             TyKind::Optional(i) => format!("{}?", self.show(*i)),
-            TyKind::Func { params, ret, fails } => {
+            TyKind::Func {
+                params,
+                ret,
+                fails,
+                gpu,
+            } => {
                 let parts: Vec<String> = params.iter().map(|i| self.show(*i)).collect();
                 let tail = match fails {
                     Fails::No => String::new(),
                     Fails::Message => " fails".into(),
                     Fails::Of(e) => format!(" fails {}", self.show(*e)),
                 };
-                format!("({}) -> {}{tail}", parts.join(", "), self.show(*ret))
+                format!(
+                    "{}({}) -> {}{tail}",
+                    if *gpu { "gpu " } else { "" },
+                    parts.join(", "),
+                    self.show(*ret)
+                )
             }
             TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) | TyKind::NameKind(d) => {
                 self.names.get(d).cloned().unwrap_or_else(|| "<type>".into())

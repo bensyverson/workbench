@@ -199,6 +199,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             ret,
             fails,
             fail_type,
+            gpu,
         } => {
             let ps: Vec<TyId> = params
                 .iter()
@@ -222,7 +223,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
             if matches!(sema.types.kind(r), TyKind::Func { .. }) {
                 return func_stored(sema, file, span);
             }
-            sema.types.func(ps, r, f)
+            sema.types.func_gpu(ps, r, f, *gpu)
         }
     }
 }

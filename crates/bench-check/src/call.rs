@@ -467,7 +467,7 @@ impl Cx<'_> {
 
     /// A call whose callee is a value of a function type.
     fn call_function_value(&mut self, ft: TyId, args: &[Arg], span: Span) -> Out {
-        let TyKind::Func { params, ret, fails } = self.kind(ft).clone() else {
+        let TyKind::Func { params, ret, fails, .. } = self.kind(ft).clone() else {
             self.loose_args(args);
             if ft != ERROR && ft != NEVER {
                 let shown = self.show(ft);

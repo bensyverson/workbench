@@ -8,6 +8,7 @@ mod bench_format;
 mod bench_play;
 mod bench_stages;
 mod bundle;
+mod gpu_check;
 mod help;
 mod package_hash;
 mod packages;

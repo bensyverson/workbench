@@ -107,15 +107,20 @@ impl Dump<'_> {
                 ret,
                 fails,
                 fail_type,
-            } => (
-                "FuncType",
-                vec![
+                gpu,
+            } => {
+                let mut props = vec![
                     ("params", self.list(params, |d, x| d.ty(*x))),
                     ("ret", self.opt(*ret, Self::ty)),
                     ("fails", Value::Bool(*fails)),
                     ("failType", self.opt(*fail_type, Self::ty)),
-                ],
-            ),
+                ];
+                // Only a `gpu` type says so, so the goldens of files without the word stay as they were.
+                if *gpu {
+                    props.push(("gpu", Value::Bool(true)));
+                }
+                ("FuncType", props)
+            }
         };
         self.node(name, t.span, props)
     }

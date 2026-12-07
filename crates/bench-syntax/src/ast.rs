@@ -120,6 +120,8 @@ pub enum TypeKind {
         ret: Option<TypeId>,
         fails: bool,
         fail_type: Option<TypeId>,
+        /// `gpu (<P>) -> <R>`: the slot must lower to the GPU (`[decide.gpu]`).
+        gpu: bool,
     },
 }
 

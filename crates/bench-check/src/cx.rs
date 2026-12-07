@@ -88,6 +88,7 @@ pub(crate) struct Snapshot {
     generic_calls: usize,
     locals: usize,
     narrow_uses: usize,
+    gpu_sites: usize,
 }
 
 /// The checker's own limit on nesting, the parser's depth cap: the checker recurses on the
@@ -136,6 +137,7 @@ impl<'a> Cx<'a> {
             generic_calls: self.sema.generic_calls.len(),
             locals: self.locals.len(),
             narrow_uses: self.sema.files[self.file.0 as usize].narrow_uses.len(),
+            gpu_sites: self.sema.files[self.file.0 as usize].gpu_sites.len(),
         }
     }
 
@@ -148,6 +150,7 @@ impl<'a> Cx<'a> {
         self.sema.files[self.file.0 as usize]
             .narrow_uses
             .truncate(snap.narrow_uses);
+        self.sema.files[self.file.0 as usize].gpu_sites.truncate(snap.gpu_sites);
     }
 
     pub fn ast(&self) -> &'a Ast {
@@ -317,11 +320,13 @@ impl<'a> Cx<'a> {
                     params: p1,
                     ret: r1,
                     fails: f1,
+                    ..
                 },
                 TyKind::Func {
                     params: p2,
                     ret: r2,
                     fails: f2,
+                    ..
                 },
             ) => p1 == p2 && r1 == r2 && (*f1 == Fails::No || f1 == f2),
             _ => false,
@@ -379,6 +384,9 @@ impl<'a> Cx<'a> {
     /// narrowable `T?` used as a `T` is accepted and noted for the flow pass. Reports
     /// a mismatch and gives `false` otherwise.
     pub fn coerce(&mut self, e: ExprId, from: TyId, to: TyId) -> bool {
+        if self.sema.types.is_gpu_func(to) && matches!(self.kind(from), TyKind::Func { gpu: false, .. }) {
+            self.note_gpu_site(e);
+        }
         if self.assignable(from, to) {
             return true;
         }
@@ -468,6 +476,18 @@ impl<'a> Cx<'a> {
             wb_base::Applicability::Suggested,
         );
         true
+    }
+
+    /// A plain function value `e` goes into a `gpu` place: the IR's slot check looks at it.
+    pub(crate) fn note_gpu_site(&mut self, e: ExprId) {
+        let site = crate::checked::GpuSite {
+            decl: self.decl,
+            expr: e,
+        };
+        let v = &mut self.sema.files[self.file.0 as usize].gpu_sites;
+        if !v.contains(&site) {
+            v.push(site);
+        }
     }
 
     pub fn note_narrow(&mut self, e: ExprId) {

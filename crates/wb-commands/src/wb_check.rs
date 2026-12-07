@@ -49,6 +49,15 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &own) {
         diagnostics.extend(ds);
     }
+    // The `gpu` slot check is the file's, not a part's: its findings are listed once, with the file's own.
+    let gpu = crate::gpu_check::gpu_findings(c);
+    if !gpu.is_empty() {
+        rows.push_str(&diagnostic_rows(c, host, &loaded.text, &gpu));
+        errors += gpu.len();
+        if let Value::Array(ds) = diagnostics_json(c, host, &loaded.text, &gpu) {
+            diagnostics.extend(ds);
+        }
+    }
     for (i, (name, composition)) in composed.workbenches.iter().enumerate() {
         // The build's warnings belong to the file: shown once, before the first workbench's rows.
         let (build, own): (&[_], &[_]) = if i == 0 { (&composed.warnings, &own) } else { (&[], &[]) };

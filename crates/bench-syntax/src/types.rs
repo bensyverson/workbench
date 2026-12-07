@@ -187,6 +187,23 @@ impl Parser<'_> {
                 let inner = self.parse_type()?;
                 return Ok(self.ty(start, TypeKind::New(inner)));
             }
+            // `gpu` is a word only before a function type (`[settle.mod-words]`).
+            if t.text == "gpu" && self.is_p_at("(", 1) && !self.peek(1).nl {
+                self.next();
+                let at = self.tok().start;
+                let f = self.parse_paren_type(true)?;
+                if !matches!(self.ast[f].kind, TypeKind::Func { gpu: true, .. }) {
+                    let end = self.last_end;
+                    return self.fail(
+                        UNEXPECTED,
+                        "`gpu` goes before a function type.".into(),
+                        "Write `gpu (<P>) -> <R>`.",
+                        at,
+                        end,
+                    );
+                }
+                return Ok(f);
+            }
             if t.text == "Set" && self.is_p_at("<", 1) {
                 self.next();
                 self.next();
@@ -225,7 +242,7 @@ impl Parser<'_> {
             return self.parse_bracket_type();
         }
         if t.kind == Kind::Punct && t.text == "(" {
-            return self.parse_paren_type();
+            return self.parse_paren_type(false);
         }
         self.unexpected("a type", Some("Write a type such as int, [String] or (int) -> bool."))
     }
@@ -298,7 +315,7 @@ impl Parser<'_> {
     }
 
     /// `(T, U)` is a tuple; `(T) -> R` is a function.
-    fn parse_paren_type(&mut self) -> R<TypeId> {
+    fn parse_paren_type(&mut self, gpu: bool) -> R<TypeId> {
         let start = self.next().start;
         let mut items: Vec<TypeId> = Vec::new();
         self.within(false, false, |p| {
@@ -367,6 +384,7 @@ impl Parser<'_> {
                 ret,
                 fails,
                 fail_type,
+                gpu,
             },
         ))
     }
