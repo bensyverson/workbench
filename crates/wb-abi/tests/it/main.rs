@@ -6,6 +6,7 @@ mod frame;
 mod gpu;
 mod measure;
 mod page_words;
+mod review61a;
 mod review_event;
 mod run;
 mod seen;

@@ -170,6 +170,8 @@ export function makeCore(x) {
       return n * 2;
     },
   };
+  /** Whether a loop of `continueLater` is out. */
+  let looping = false;
   const panicMessage = () => {
     try {
       const n = x.panic_len();
@@ -196,15 +198,23 @@ export function makeCore(x) {
      * @param {(m: any, transfer?: any[]) => void} post
      */
     continueLater(post) {
-      setTimeout(() => {
-        try {
-          const r = this.run("livecontinue", []);
-          if (r.buf instanceof ArrayBuffer) post({ more: true, buf: r.buf, t: r.t }, [r.buf]);
-          if (r.more) this.continueLater(post);
-        } catch (err) {
-          post({ more: true, trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: this.panicMessage() });
-        }
-      }, 0);
+      // one loop at a time: every call that leaves work asks, and a second loop would only post each slice's frame twice
+      if (looping) return;
+      looping = true;
+      const slice = () => {
+        setTimeout(() => {
+          try {
+            const r = this.run("livecontinue", []);
+            if (r.buf instanceof ArrayBuffer) post({ more: true, buf: r.buf, t: r.t }, [r.buf]);
+            if (r.more) slice();
+            else looping = false;
+          } catch (err) {
+            looping = false;
+            post({ more: true, trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: this.panicMessage() });
+          }
+        }, 0);
+      };
+      slice();
     },
     panicMessage,
   };

@@ -1,7 +1,7 @@
 // Carries what one instance said to where it goes. The page reads none of it: a mark, a log tail or a slots message is
 // bytes it hands to the other instance; storage, key tables, downloads and GPU requests are browser facts it carries out.
 // Every branch here is about where a request goes, never about what it means.
-import { MIME, REQUEST } from "./abi.js";
+import { MIME, REQUEST, SAVE_OUTCOME } from "./abi.js";
 import { INSTANCE } from "./dom.js";
 
 /**
@@ -26,10 +26,19 @@ import { INSTANCE } from "./dom.js";
  * @param {(tag: number, outcome: number, code: string) => unknown} back
  */
 function carryDownload(f, r, to, back) {
-  void to.offer(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then((o) => {
-    if (o.message) to.say(o.message);
-    back(r.f, o.outcome, o.code);
-  });
+  const name = f.str(r.a, r.b);
+  // an offer that throws is still an answer: the core waits on the tag
+  void to.offer(name, f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then(
+    (o) => {
+      if (o.message) to.say(o.message);
+      back(r.f, o.outcome, o.code);
+    },
+    (err) => {
+      const code = String((err && err.message) || err || "unavailable");
+      to.say(`${name} was not saved (${code}).`);
+      back(r.f, SAVE_OUTCOME.REFUSED, code);
+    },
+  );
 }
 
 /**

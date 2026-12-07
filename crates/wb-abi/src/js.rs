@@ -275,10 +275,14 @@ export function readGpuTable(bytes) {
   const n = r.count(16);
   /** @type {GpuUniform[]} */
   const out = [];
+  let total = 0;
   for (let i = 0; i < n; i++) {
     const name = r.str(), ty = r.word(), size = r.word(), len = r.word();
     if (ty !== GPU_TYPE.F32 && ty !== GPU_TYPE.I32 && ty !== GPU_TYPE.U32) throw new Error(`malformed uniform table: type ${ty}`);
     if (size < 1 || size > 4) throw new Error(`malformed uniform table: size ${size}`);
+    // a draw's uniform words are addressed in bytes by one u32 of the request record
+    total += size * len;
+    if (total > 0x3fffffff) throw new Error("malformed uniform table: too many words");
     out.push({ name, ty, size, len });
   }
   r.end();

@@ -5,6 +5,9 @@
 use crate::schema::{gpu_answer, gpu_type};
 use crate::wire::{KIND_GPU_ANSWER, KIND_GPU_TABLE, Reader, RunDecodeError, Writer};
 
+/// The most words a draw can carry: its byte length is one `u32` (`GPU_DRAW`'s `f`). `readGpuTable` in `web/abi.js` refuses the same.
+const MAX_WORDS: u64 = (u32::MAX / 4) as u64;
+
 /// One uniform of a program: the page sets it by the generic rule `uniform{size}{f|i|ui}v` with
 /// `len` values of `size` words each, read from the draw's words in table order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,7 +30,7 @@ pub struct GpuTable {
 impl GpuTable {
     /// How many words a draw carries for this table.
     pub fn words(&self) -> usize {
-        self.uniforms.iter().map(|u| (u.size * u.len) as usize).sum()
+        self.uniforms.iter().map(|u| u.size as usize * u.len as usize).sum()
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -46,6 +49,7 @@ impl GpuTable {
         let mut r = Reader::new(bytes, KIND_GPU_TABLE)?;
         let n = r.count(16)?;
         let mut uniforms = Vec::with_capacity(n);
+        let mut total: u64 = 0;
         for _ in 0..n {
             let name = r.str()?;
             let (ty, size, len) = (r.word()?, r.word()?, r.word()?);
@@ -54,6 +58,11 @@ impl GpuTable {
             }
             if !(1..=4).contains(&size) {
                 return Err(RunDecodeError::Corrupt("uniform size"));
+            }
+            // a draw's uniform words are addressed in bytes by one `u32` of the request record
+            total += u64::from(size) * u64::from(len);
+            if total > MAX_WORDS {
+                return Err(RunDecodeError::Corrupt("uniform words"));
             }
             uniforms.push(GpuUniform { name, ty, size, len });
         }
