@@ -105,6 +105,17 @@ pub trait Backend {
         f(n, &bytes);
         Some(())
     }
+    /// A new region for a session: a number that names chunks that outlive every run's
+    /// [`Backend::run_free`] until [`Backend::region_free`], or 0 when the backend keeps none (a
+    /// session is then refused).
+    fn region_open(&mut self) -> u32 {
+        0
+    }
+    /// Sends the chunks `rt_chunk` and [`Backend::run_chunk`] make from now on to region `id`;
+    /// 0 sends them to the run's own list again.
+    fn region_select(&mut self, _id: u32) {}
+    /// Frees every chunk of region `id`.
+    fn region_free(&mut self, _id: u32) {}
 }
 
 /// Why a program ran on the IR interpreter.
@@ -158,21 +169,25 @@ pub struct Ran {
 }
 
 /// A module made for one entry of one program, and what a run of it needs.
-struct Module {
-    first: u32,
+pub(crate) struct Module {
+    pub(crate) first: u32,
     slots: u32,
     state: u32,
-    block: u32,
-    prog: Rc<bench_lir::Program>,
+    pub(crate) block: u32,
+    pub(crate) prog: Rc<bench_lir::Program>,
     heaps: Vec<bench_ir::TypeId>,
     abi: bench_lir::lower::EntryAbi,
     /// The most locals any function of the module has: the widest frame.
-    locals: u32,
+    pub(crate) locals: u32,
     used: u64,
     /// The primitive bridge, when the module imports `rt_prim`.
-    bridge: Option<Rc<Bridge>>,
+    pub(crate) bridge: Option<Rc<Bridge>>,
     /// What the constants' initializers give per budget (see `InitMemo`).
     inits: bench_lir::lower::InitMemo,
+    /// How many entry wrappers the module exports before `rt_alloc` and `rt_drop`.
+    pub(crate) entries: u32,
+    /// The session that holds the module's run block, if one does (`session.rs`).
+    pub(crate) session: Option<u32>,
 }
 
 /// Cache statistics, for tests and the check cdylib.
@@ -185,16 +200,19 @@ pub struct CacheStats {
 
 /// The compiled engine over one backend, with its module cache.
 pub struct Compiler {
-    backend: Box<dyn Backend>,
-    cache: HashMap<String, Module>,
+    pub(crate) backend: Box<dyn Backend>,
+    pub(crate) cache: HashMap<String, Module>,
+    /// Resident sessions by id (`session.rs`).
+    pub(crate) sessions: HashMap<u32, crate::session::Live>,
+    pub(crate) next_session: u32,
     /// Programs that could not be compiled or instantiated, so a rerun does not lower and encode
     /// them again just to fail; cleared when full.
     refused: HashMap<String, Why>,
     strip: Strip,
     tick: u64,
     stats: CacheStats,
-    ceiling: u32,
-    stack: u64,
+    pub(crate) ceiling: u32,
+    pub(crate) stack: u64,
 }
 
 /// The cache key of an entry of a program: the emitter's version and the printed IR with every
@@ -206,16 +224,16 @@ pub fn cache_key(ir: &Program, entry: &str) -> String {
     sha256_hex(format!("{EMITTER_VERSION}\n{entry}\n{printed}").as_bytes())
 }
 
-fn internal() -> RunError {
+pub(crate) fn internal() -> RunError {
     RunError::Internal(Internal {
         file: FileId(0),
         span: Span::new(0, 0),
     })
 }
 
-struct Mem2<'b> {
-    b: &'b mut dyn Backend,
-    alloc: u32,
+pub(crate) struct Mem2<'b> {
+    pub(crate) b: &'b mut dyn Backend,
+    pub(crate) alloc: u32,
 }
 
 impl CodecMem for Mem2<'_> {
@@ -253,6 +271,8 @@ impl Compiler {
         Compiler {
             backend,
             cache: HashMap::new(),
+            sessions: HashMap::new(),
+            next_session: 1,
             refused: HashMap::new(),
             strip: Strip::NONE,
             tick: 0,
@@ -269,7 +289,7 @@ impl Compiler {
     }
 
     /// The cache key of an entry under the current emitter switches.
-    fn key(&self, ir: &Program, entry: &str) -> String {
+    pub(crate) fn key(&self, ir: &Program, entry: &str) -> String {
         let key = cache_key(ir, entry);
         if self.strip == Strip::NONE {
             key
@@ -390,6 +410,11 @@ impl Compiler {
     }
 
     fn ensure(&mut self, key: &str, ir: &Program, entry: &str) -> Result<(), Why> {
+        self.ensure_with(key, ir, &[entry])
+    }
+
+    /// The module of `entries` (all exported, in order), made and cached under `key` if it is not.
+    pub(crate) fn ensure_with(&mut self, key: &str, ir: &Program, entries: &[&str]) -> Result<(), Why> {
         if self.cache.contains_key(key) {
             self.stats.hits += 1;
             return Ok(());
@@ -399,7 +424,7 @@ impl Compiler {
             return Err(why.clone());
         }
         self.stats.misses += 1;
-        let module = self.make(ir, entry).inspect_err(|why| {
+        let module = self.make(ir, entries).inspect_err(|why| {
             // Only a fact about the program is remembered: a refusal for room (eviction frees it) is tried again.
             if matches!(why, Why::Resources(_)) {
                 return;
@@ -410,9 +435,17 @@ impl Compiler {
             self.refused.insert(key.to_string(), why.clone());
         })?;
         while self.cache.len() >= CACHE_SIZE {
-            let oldest = self.cache.iter().min_by_key(|(_, m)| m.used).map(|(k, _)| k.clone());
+            // A module a session holds is not evicted: its run block is the session's.
+            let oldest = self
+                .cache
+                .iter()
+                .filter(|(_, m)| m.session.is_none())
+                .min_by_key(|(_, m)| m.used)
+                .map(|(k, _)| k.clone());
             let Some(m) = oldest.and_then(|k| self.cache.remove(&k)) else {
-                break;
+                self.backend.release(module.first, module.slots);
+                self.backend.state_free(module.state);
+                return Err(Why::Resources("every cached module is held by a session".into()));
             };
             self.backend.release(m.first, m.slots);
             self.backend.state_free(m.state);
@@ -424,10 +457,10 @@ impl Compiler {
 
     /// Lowers, encodes and instantiates. The constants image is the core's to write: the
     /// lowering is told where, a chunk this module owns with the run block ahead of the image.
-    fn make(&mut self, ir: &Program, entry: &str) -> Result<Module, Why> {
+    fn make(&mut self, ir: &Program, entries: &[&str]) -> Result<Module, Why> {
         let not = |n: NotCompiled| Why::NotCompiled(n.to_string());
         // The image's size does not depend on its base, so the first lowering finds it out.
-        let first = lower_at(ir, &[entry], 0).map_err(not)?;
+        let first = lower_at(ir, entries, 0).map_err(not)?;
         let head = align_up(rb::SIZE, 16);
         let state = self
             .backend
@@ -436,7 +469,7 @@ impl Compiler {
         let prog = if first.data.is_empty() {
             first
         } else {
-            match lower_at(ir, &[entry], state + head) {
+            match lower_at(ir, entries, state + head) {
                 Ok(p) => p,
                 Err(e) => {
                     self.backend.state_free(state);
@@ -444,7 +477,7 @@ impl Compiler {
                 }
             }
         };
-        let built = self.build(&prog, ir, entry, state, head);
+        let built = self.build(&prog, ir, entries, state, head);
         if built.is_err() {
             self.backend.state_free(state);
         }
@@ -455,20 +488,26 @@ impl Compiler {
         &mut self,
         prog: &bench_lir::Program,
         ir: &Program,
-        entry: &str,
+        names: &[&str],
         state: u32,
         head: u32,
     ) -> Result<Module, Why> {
         let bad = |what: &str| Why::Instantiate(what.to_string());
+        let entry = names.first().ok_or_else(|| bad("no entry"))?;
         let fid = ir.entries.iter().find(|(n, _)| n == entry).map(|(_, f)| *f);
         let abi = fid
             .and_then(|f| entry_abi(ir, f).ok())
             .ok_or_else(|| bad("no entry signature"))?;
-        let wrapper = prog
-            .find_func(&format!("entry${entry}"))
-            .ok_or_else(|| bad("no entry wrapper"))?;
+        let mut entries: Vec<FuncId> = Vec::new();
+        for name in names {
+            entries.push(
+                prog.find_func(&format!("entry${name}"))
+                    .ok_or_else(|| bad("no entry wrapper"))?,
+            );
+        }
         let rt = prog.runtime.clone().ok_or_else(|| bad("no runtime"))?;
-        let entries: [FuncId; 3] = [wrapper, rt.alloc, rt.drop];
+        let wrappers = entries.len() as u32;
+        entries.extend([rt.alloc, rt.drop]);
         let bytes = encode_named(prog, &entries, self.strip).map_err(|e| Why::Instantiate(format!("encode: {e:?}")))?;
         let mut mem = Mem2 {
             b: self.backend.as_mut(),
@@ -494,6 +533,8 @@ impl Compiler {
             prog: Rc::new(prog.clone()),
             heaps: prog.heaps.iter().map(|h| h.ty).collect(),
             abi,
+            entries: wrappers,
+            session: None,
             locals: widest_frame(prog),
             used: 0,
             inits: Default::default(),
@@ -505,6 +546,7 @@ impl Compiler {
 
 impl Drop for Compiler {
     fn drop(&mut self) {
+        self.close_all_sessions();
         for (_, m) in self.cache.drain() {
             self.backend.release(m.first, m.slots);
             self.backend.state_free(m.state);
@@ -552,7 +594,7 @@ fn interpret_with(
 /// count that keeps the module's bridge alive for good, or a guard that keeps the cell borrowed).
 /// [`Published`] owns the `Rc` and is the one thing that is dropped on every path.
 #[derive(Clone, Copy)]
-struct Context {
+pub(crate) struct Context {
     bridge: *const Bridge,
     alloc: u32,
     block: u32,
@@ -570,13 +612,13 @@ thread_local! {
 /// The bridge's context for one compiled call: published when made, cleared when dropped, which
 /// `run_module` does on every path out of the call, a throw included (the thin layer's `call`
 /// catches it, so control comes back here).
-struct Published {
+pub(crate) struct Published {
     /// Keeps the bridge alive for as long as [`CONTEXT`] points at it.
     _bridge: Option<Rc<Bridge>>,
 }
 
 impl Published {
-    fn new(bridge: Option<Rc<Bridge>>, alloc: u32, block: u32) -> Published {
+    pub(crate) fn new(bridge: Option<Rc<Bridge>>, alloc: u32, block: u32) -> Published {
         let cx = bridge.as_ref().map(|b| Context {
             bridge: Rc::as_ptr(b),
             alloc,
@@ -708,7 +750,7 @@ fn run_module(
         return Some(fail(internal()));
     };
     let res_at = base + res_off;
-    let (wrapper, alloc, drop) = (m.first, m.first + 1, m.first + 2);
+    let (wrapper, alloc, drop) = (m.first, m.first + m.entries, m.first + m.entries + 1);
     if b.store(Mem::I32, base, args.len() as u64).is_none() {
         b.run_free();
         return Some(fail(internal()));

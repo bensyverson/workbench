@@ -96,7 +96,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Some(rec_path) = a.replay {
         let (_, v) = doc.expect("read above");
         return match RunRecord::from_json(&v) {
-            Ok(record) => replay_record(&c, file, &record, a.engine.unwrap_or_default(), a.json),
+            Ok(record) => replay_record(&c, file, &record, a.engine.unwrap_or_default(), a.json, host),
             Err(why) => bad_shape(rec_path, "record", &why),
         };
     }
@@ -129,10 +129,18 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     play(&c, file, &log, &a, host)
 }
 
-fn replay_record(c: &Checked, file: &str, record: &RunRecord, engine: wb_run::EngineKind, json: bool) -> Output {
+fn replay_record(
+    c: &Checked,
+    file: &str,
+    record: &RunRecord,
+    engine: wb_run::EngineKind,
+    json: bool,
+    host: &dyn Host,
+) -> Output {
     let program = &record.log.program;
     let options = RunOptions {
         engine,
+        compiler: host.compiler().map(wb_run::CompilerRef),
         ..RunOptions::default()
     };
     match replay(c, record, options) {
@@ -183,6 +191,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             seed: log.seed,
             budget: Budget::default(),
             engine: a.engine.unwrap_or_default(),
+            compiler: host.compiler().map(wb_run::CompilerRef),
             ..RunOptions::default()
         },
     ) {

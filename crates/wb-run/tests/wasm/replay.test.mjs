@@ -6,15 +6,29 @@
 // Build first: cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { newestSource } from "../../../bench-wasm-check/tests/harness.mjs";
 
 const root = new URL("../../../../", import.meta.url);
 const wasmPath = fileURLToPath(new URL("target/wasm32-unknown-unknown/wasm-dev/examples/wasm_replay.wasm", root));
 const golden = (name) => readFileSync(fileURLToPath(new URL(`crates/wb-run/tests/golden/${name}.txt`, root)), "utf8");
-const skip = existsSync(wasmPath)
-  ? false
-  : "build the wasm first: cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev";
+const BUILD =
+  "cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev && touch target/wasm32-unknown-unknown/wasm-dev/examples/wasm_replay.wasm";
+
+// A missing or stale build is a failure, not a skip: a skipped suite would let the wasm drift from
+// the native record unseen. Stale means older than any source the example is built from.
+let built = 0;
+try {
+  built = statSync(wasmPath).mtimeMs;
+} catch {
+  assert.fail(`${wasmPath} is missing: run ${BUILD}`);
+}
+assert.ok(
+  built >= newestSource(fileURLToPath(root), "wb-run"),
+  `${wasmPath} is older than the Rust sources: run ${BUILD}`,
+);
+const skip = false;
 
 /** Runs the export `name` in a fresh instance and reads the text it answers. */
 function text(name) {

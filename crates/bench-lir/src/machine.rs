@@ -75,6 +75,21 @@ impl<'p> Machine<'p> {
         self
     }
 
+    /// A machine over a region a session keeps between calls (its chunks and run block as the
+    /// last call left them); [`Machine::into_region`] gives it back.
+    pub fn resume(prog: &'p Program, region: Region) -> Machine<'p> {
+        Machine {
+            prog,
+            region,
+            limit: crate::region::DEFAULT_LIMIT,
+            last_enter: None,
+        }
+    }
+
+    pub fn into_region(self) -> Region {
+        self.region
+    }
+
     /// Starts a run: a fresh region (every chunk of the last run freed) with the run block set
     /// for `budget`.
     pub fn begin(&mut self, budget: Budget) {

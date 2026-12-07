@@ -169,3 +169,27 @@ impl Region {
         self.field(rb::COPIES)
     }
 }
+
+/// A session reads its state from a region at rest, with no machine around it.
+impl crate::codec::ReadMem for Region {
+    fn load(&self, mem: Mem, addr: u32) -> Option<u64> {
+        Region::load(self, mem, addr)
+    }
+    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
+        self.bytes(addr, len).map(<[u8]>::to_vec)
+    }
+    fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
+        let n = self.load(Mem::I32, at.checked_add(4)?)? as u32;
+        let bytes = self.bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?;
+        Some((n, bytes.to_vec()))
+    }
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        f(self.bytes(addr, len)?);
+        Some(())
+    }
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        let n = self.load(Mem::I32, at.checked_add(4)?)? as u32;
+        f(n, self.bytes(at.checked_add(items_at)?, n.checked_mul(unit)?)?);
+        Some(())
+    }
+}

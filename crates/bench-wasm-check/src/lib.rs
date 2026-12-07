@@ -10,11 +10,13 @@
 // Natively this crate is empty: the engine's host is the page's wasm.
 #[cfg(not(target_arch = "wasm32"))]
 use {
-    bench_check as _, bench_eval as _, bench_ir as _, bench_rt as _, bench_wasm as _, wb_base as _, wb_commands as _,
-    wb_wasm as _,
+    bench_check as _, bench_eval as _, bench_ir as _, bench_lir as _, bench_rt as _, bench_syntax as _,
+    bench_wasm as _, wb_base as _, wb_commands as _, wb_wasm as _,
 };
 
 #[cfg(target_arch = "wasm32")]
 mod host;
+#[cfg(target_arch = "wasm32")]
+mod session;
 #[cfg(target_arch = "wasm32")]
 pub use host::*;

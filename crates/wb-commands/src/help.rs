@@ -84,8 +84,8 @@ example
   wb show survey.bench --json
 ";
 
-pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]
-wb play <file> --replay <record.json> [--engine tree|ir] [--json]
+pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
+wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
 
 Runs a workbench's parts on one time (`wb-run`'s composed run) and prints what each part does. A read
 verb, unless you pass --record. Checks and composes the file first (as `wb check`); one that does not
@@ -116,7 +116,7 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when the same,
                 exit 1 (N005, with the instant) when not. A part that trapped in the run is named (and listed
                 under "stopped" in --json), still exit 0. Takes no other run flags.
---engine E      what runs each part's hooks: `tree` (bench-eval, the default) or `ir`; the hashes are the same
+--engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir` or `wasm` (compiled, state resident); the hashes are the same
                 (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
                 text, outputs, emitted}]}], instantCount, T, notes, stopped, capped, recorded}, plus fallbacks; with --replay
@@ -272,8 +272,8 @@ example
   wb bench lir optics.bench sag
 ";
 
-pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]
-wb bench play <file> --replay <record.json> [--engine tree|ir] [--json]
+pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
+wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
 prints what it does, so you can see your `init` and `step` work. A read verb, unless you pass --record.
@@ -303,8 +303,9 @@ With no log, pass --program <name> (and --seed N, default 0).
 --record FILE   also write the run's record (log, init hash, one hash per step) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when they
                 are the same, exit 1 (N005, with the instant) when not. Takes no other run flags.
---engine E      what runs the hooks: `tree` (bench-eval, the default) or `ir` (the IR interpreter). A
-                Program the IR does not lower runs on bench-eval, with a note saying why. The hashes
+--engine E      what runs the hooks: `tree` (bench-eval, the default), `ir` (the IR interpreter), `lir` or `wasm`
+                (the hooks compiled, the state kept in a region and hashed there; `wasm` needs a host with a compiler). A
+                Program an engine cannot run falls back (lir or wasm, then ir, then bench-eval), with a note saying why. The hashes
                 are the same on either, so a record made on one replays on the other
 --json          one JSON line: {ok, program, seed, clock, engine: {requested, used, reason}, init,
                 steps: [{T, inputs, hash, text, outputs, emitted}], stepCount, T, stopped, recorded};

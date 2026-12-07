@@ -57,6 +57,8 @@ struct Chunk {
     /// The 16-aligned start inside `mem`.
     skip: usize,
     len: usize,
+    /// The session region the chunk belongs to (`KEEP` only); 0 for the run's and a state's.
+    owner: u32,
 }
 
 impl Chunk {
@@ -67,7 +69,12 @@ impl Chunk {
         v.resize(total, 0);
         let mem = v.into_boxed_slice();
         let skip = (16 - (mem.as_ptr() as usize % 16)) % 16;
-        Some(Chunk { mem, skip, len })
+        Some(Chunk {
+            mem,
+            skip,
+            len,
+            owner: 0,
+        })
     }
     fn addr(&self) -> u32 {
         (self.mem.as_ptr() as usize + self.skip) as u32
@@ -84,6 +91,12 @@ thread_local! {
     static RUN: Chunks = const { Chunks::new() };
     /// A module's state (run block and constants image), until it is evicted.
     static STATE: Chunks = const { Chunks::new() };
+    /// The chunks of session regions: they survive every run's `run_free`, each until its
+    /// region is freed (`Backend::region_free`).
+    static KEEP: Chunks = const { Chunks::new() };
+    /// The region `rt_chunk` and `run_chunk` serve now: 0 is the run's own list.
+    static OWNER: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    static REGIONS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
 fn zero_chunk(list: &'static std::thread::LocalKey<Chunks>, bytes: u32) -> Option<u32> {
@@ -93,10 +106,24 @@ fn zero_chunk(list: &'static std::thread::LocalKey<Chunks>, bytes: u32) -> Optio
     Some(addr)
 }
 
+/// A chunk of the selected region, or of the run's when none is.
+fn region_chunk(bytes: u32) -> Option<u32> {
+    match OWNER.with(std::cell::Cell::get) {
+        0 => zero_chunk(&RUN, bytes),
+        owner => {
+            let mut c = Chunk::new(bytes as usize)?;
+            c.owner = owner;
+            let addr = c.addr();
+            KEEP.with(|l| l.borrow_mut().push(c));
+            Some(addr)
+        }
+    }
+}
+
 /// The module's `rt_chunk(min) -> address` (0 when out of memory).
 #[unsafe(no_mangle)]
 pub extern "C" fn rt_chunk(min: u32) -> u32 {
-    zero_chunk(&RUN, min.max(bench_lir::region::MIN_CHUNK)).unwrap_or(0)
+    region_chunk(min.max(bench_lir::region::MIN_CHUNK)).unwrap_or(0)
 }
 
 /// The module's `rt_prim(prim, site, args, result) -> status`: the primitive bridge (bench-lir's
@@ -165,12 +192,14 @@ impl WasmBackend {
     }
 }
 
+/// The access table's entry packs the list into its top two bits.
+const LIST_SHIFT: u32 = 30;
 /// How many pages (of [`PAGE`] bytes) the access table tells apart, a power of two.
 const PAGES: usize = 256;
 const PAGE: u32 = 4096;
 
 thread_local! {
-    /// Where the chunk of each page of the address space was last found: the list in the top bit,
+    /// Where the chunk of each page of the address space was last found: the list in the top bits,
     /// the chunk's place in it, plus one (0: unknown). An access reads its page's entry and goes
     /// straight to the chunk, with no search; a chunk is 64 KiB or more, so a page it covers stays
     /// the same entry for every access inside it. A stale or shared entry only misses (the page's
@@ -179,17 +208,17 @@ thread_local! {
     static WHERE: [std::cell::Cell<u32>; PAGES] = const { [const { std::cell::Cell::new(0) }; PAGES] };
 }
 
-const LISTS: [&std::thread::LocalKey<Chunks>; 2] = [&RUN, &STATE];
+const LISTS: [&std::thread::LocalKey<Chunks>; 3] = [&RUN, &STATE, &KEEP];
 
 /// The entry of `addr`'s page, as (list, place) when it holds one.
 fn hint(addr: u32) -> (usize, usize, usize) {
     let page = (addr / PAGE) as usize % PAGES;
     let e = WHERE.with(|w| w[page].get());
-    ((e >> 31) as usize, (e & 0x7fff_ffff) as usize, page)
+    ((e >> LIST_SHIFT) as usize, (e & ((1 << LIST_SHIFT) - 1)) as usize, page)
 }
 
 fn remember(page: usize, k: usize, i: usize) {
-    WHERE.with(|w| w[page].set(((k as u32) << 31) | (i as u32 + 1)));
+    WHERE.with(|w| w[page].set(((k as u32) << LIST_SHIFT) | (i as u32 + 1)));
 }
 
 fn find<R>(addr: u32, len: u32, mut f: impl FnMut(&Chunk, std::ops::Range<usize>) -> R) -> Option<R> {
@@ -263,7 +292,19 @@ impl Backend for WasmBackend {
         RUN.with(|l| l.borrow_mut().clear());
     }
     fn run_chunk(&mut self, min: u32) -> Option<u32> {
-        zero_chunk(&RUN, min)
+        region_chunk(min)
+    }
+    fn region_open(&mut self) -> u32 {
+        REGIONS.with(|r| {
+            r.set(r.get() + 1);
+            r.get()
+        })
+    }
+    fn region_select(&mut self, id: u32) {
+        OWNER.with(|o| o.set(id));
+    }
+    fn region_free(&mut self, id: u32) {
+        KEEP.with(|l| l.borrow_mut().retain(|c| c.owner != id));
     }
     fn call_entry(&mut self, slot: u32, args: u32, result: u32) -> Option<i32> {
         // SAFETY: an import of plain integers; the page's `call` runs slot 0 of a module's

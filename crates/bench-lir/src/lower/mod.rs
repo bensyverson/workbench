@@ -44,6 +44,7 @@ mod stmt_loops;
 mod str_fn;
 mod str_prim;
 
+pub(crate) use engine::Host;
 pub use engine::{InitMemo, LirEngine, init_error};
 pub use entry::{EntryAbi, entry_abi};
 #[doc(hidden)]

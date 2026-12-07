@@ -105,7 +105,14 @@ impl<'a> Run<'a> {
         if !differs {
             return Tried::Same;
         }
-        match build_epoch(self.cur.ck, &self.name, self.budget, self.pacing, self.engine, set) {
+        match build_epoch(
+            self.cur.ck,
+            &self.name,
+            self.budget,
+            self.pacing,
+            (self.engine, self.compiler),
+            set,
+        ) {
             Ok(mut f) => {
                 f.epoch.build = self.cur.build.clone();
                 f.epoch.text = self.cur.text.clone();

@@ -7,6 +7,7 @@ mod emit;
 pub mod engine;
 mod module;
 mod opcodes;
+pub mod session;
 
 pub mod leb;
 

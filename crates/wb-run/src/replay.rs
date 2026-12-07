@@ -17,19 +17,23 @@ pub struct Replay<'a> {
 /// and the catch-up cap; `options` the budget, the checkpoint interval and the engine, so a record
 /// made on one engine replays on another. An input the new run refuses is an error, not a
 /// divergence.
-pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, options: RunOptions) -> Result<Replay<'a>, RunError> {
+pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, options: RunOptions<'a>) -> Result<Replay<'a>, RunError> {
     let run = Run::start(ck, &record.log.program, from_record(record, options))?;
     finish(run, record)
 }
 
 /// `replay` for a run that rebuilds from text: starts from `source`'s entry text, and its log's
 /// rebuild inputs rebuild as they did.
-pub fn replay_source<'a>(source: &Source<'a>, record: &RunRecord, options: RunOptions) -> Result<Replay<'a>, RunError> {
+pub fn replay_source<'a>(
+    source: &Source<'a>,
+    record: &RunRecord,
+    options: RunOptions<'a>,
+) -> Result<Replay<'a>, RunError> {
     let run = Run::start_source(source, &record.log.program, from_record(record, options))?;
     finish(run, record)
 }
 
-fn from_record(record: &RunRecord, options: RunOptions) -> RunOptions {
+fn from_record<'a>(record: &RunRecord, options: RunOptions<'a>) -> RunOptions<'a> {
     RunOptions {
         seed: record.log.seed,
         pacing: record.pacing,

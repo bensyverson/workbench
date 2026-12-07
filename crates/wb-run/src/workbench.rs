@@ -149,7 +149,7 @@ impl<'a> WorkbenchRun<'a> {
     /// run) and plans its wires. The record's clock decides the pacing: `.none` plays demand parts
     /// only, `.display` runs headless on the nominal grid. Refused: a part that does not start
     /// (its run's code, the part named), a display-driven run (N022: not built).
-    pub fn start(ck: &'a Checked, composed: &Composed, options: RunOptions) -> Result<WorkbenchRun<'a>, RunError> {
+    pub fn start(ck: &'a Checked, composed: &Composed, options: RunOptions<'a>) -> Result<WorkbenchRun<'a>, RunError> {
         let pacing = match (composed.clock.as_str(), options.pacing) {
             ("none", _) => Pacing::None,
             (_, Pacing::Display) => {

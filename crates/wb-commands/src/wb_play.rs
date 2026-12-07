@@ -147,7 +147,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let c = &loaded.checked;
     if let Some(record) = &record {
-        return replay_record(c, file, rec, record, a.engine.unwrap_or_default(), a.json);
+        return replay_record(c, file, rec, record, a.engine.unwrap_or_default(), a.json, host);
     }
     let log = log.unwrap_or_else(|| RunLog {
         program: name.clone(),
@@ -173,9 +173,11 @@ fn replay_record(
     record: &WorkbenchRecord,
     engine: wb_run::EngineKind,
     json: bool,
+    host: &dyn Host,
 ) -> Output {
     let options = RunOptions {
         engine,
+        compiler: host.compiler().map(wb_run::CompilerRef),
         ..RunOptions::default()
     };
     let name = &record.workbench;
@@ -254,6 +256,7 @@ fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &
     let options = RunOptions {
         seed: log.seed,
         engine: a.engine.unwrap_or_default(),
+        compiler: host.compiler().map(wb_run::CompilerRef),
         ..RunOptions::default()
     };
     let mut run = match WorkbenchRun::start(c, rec, options) {

@@ -64,7 +64,7 @@ impl<'a> Run<'a> {
     /// Starts a run that can rebuild from text: checks `source`'s entry text through its provider,
     /// builds it and runs `init` as `start` does, and keeps the build key so a rebuild with the same
     /// key keeps the Program. Refused as `start` refuses, and N022 when the text does not check.
-    pub fn start_source(source: &Source<'a>, name: &str, options: RunOptions) -> Result<Run<'a>, RunError> {
+    pub fn start_source(source: &Source<'a>, name: &str, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
         let rec = RecordingSources::new(source.provider);
         let ck = check(source.entry_path, source.entry_text, &rec);
         let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
@@ -75,7 +75,14 @@ impl<'a> Run<'a> {
             return Err(failed_check(&ck));
         }
         let ck = source.store.keep(ck);
-        let mut fresh = build_epoch(ck, name, options.budget, options.pacing, options.engine, &[])?;
+        let mut fresh = build_epoch(
+            ck,
+            name,
+            options.budget,
+            options.pacing,
+            (options.engine, options.compiler),
+            &[],
+        )?;
         fresh.epoch.build = Some(build);
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
     }
@@ -207,7 +214,14 @@ impl<'a> Run<'a> {
             return Tried::Failed(Some(build), failed_check(&ck));
         }
         let ck = src.store.keep(ck);
-        match build_epoch(ck, &self.name, self.budget, self.pacing, self.engine, set) {
+        match build_epoch(
+            ck,
+            &self.name,
+            self.budget,
+            self.pacing,
+            (self.engine, self.compiler),
+            set,
+        ) {
             Ok(mut f) => {
                 f.epoch.build = Some(build.clone());
                 f.epoch.text = Some(text.to_string());

@@ -20,6 +20,10 @@ if command -v cargo >/dev/null 2>&1; then
   # when it is missing or older than the Rust sources.
   cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev --quiet
   touch target/wasm32-unknown-unknown/wasm-dev/wb_wasm.wasm
+  # wb-run's replay test (crates/wb-run/tests/wasm/replay.test.mjs) runs this example, failing, not
+  # skipping, when it is missing or stale.
+  cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev --quiet
+  touch target/wasm32-unknown-unknown/wasm-dev/examples/wasm_replay.wasm
 fi
 start=$(date +%s)
 npm test --silent

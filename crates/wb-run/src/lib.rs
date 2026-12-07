@@ -30,7 +30,7 @@ pub use engine::{EngineKind, EngineUse};
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
 pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of};
 pub use replay::{Replay, replay, replay_source};
-pub use run::{Clock, Emitted, Later, Note, Pacing, Run, RunError, RunOptions, clock_of};
+pub use run::{Clock, CompilerRef, Emitted, Later, Note, Pacing, Run, RunError, RunOptions, clock_of};
 pub use seconds::Seconds;
 pub use store::{Source, Store};
 pub use workbench::{

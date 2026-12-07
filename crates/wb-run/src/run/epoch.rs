@@ -70,7 +70,7 @@ pub(super) fn build_epoch<'a>(
     name: &str,
     budget: Budget,
     pacing: Pacing,
-    engine: EngineKind,
+    (engine, compiler): (EngineKind, Option<crate::run::CompilerRef<'a>>),
     set: &[(String, f64)],
 ) -> Result<Fresh<'a>, RunError> {
     let (mut program, mut lang) = stage(ck, name, budget, &[])?;
@@ -107,7 +107,7 @@ pub(super) fn build_epoch<'a>(
     .into_iter()
     .filter_map(|(h, has)| has.then_some(h))
     .collect();
-    let (mut engine, engine_use) = hooks_for(engine, ck, &program, name, &hooks, budget, state_ty);
+    let (mut engine, engine_use) = hooks_for(engine, compiler, ck, &program, name, &hooks, budget, state_ty);
     let clock = if lang.has_clock {
         let v = engine
             .clock(&mut program)

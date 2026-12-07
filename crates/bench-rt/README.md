@@ -64,7 +64,7 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p bench-rt --
 | `tests/it/encodings.rs` | round trips of both encodings over 300 generated values of each of ten types (a recursive union, a recursive map, event records, every scalar, `nan` payloads, `-0`); binary goldens and a pinned state hash (checked against Python's `hashlib`, not this crate); the refusals; a digest of the bytes of 3000 generated values, taken before the encoder read through a trait; a million-deep value on a 256 KiB stack; the JSON error paths and strictness |
 | `tests/it/values.rs` | `==`, SameValueZero and hashing over doubling DAGs: linear time, and a `nan` inside makes a value unequal to itself even through one shared pointer |
 | `tests/it/param_values.rs` | `Val::Param`: `Val` stays 16 bytes; equality, hashing, `show`, JSON and the state hash see the copy; `show_ids` names the param |
-| `tests/common/mod.rs` | the type-directed value generator |
+| `tests/common/mod.rs` | the type-directed value generator (also names, typed-name values, ranged numbers and `vecNf`; bench-lir's session tests and the check cdylib include it by path) |
 
 The primitives are tested through the interpreter that calls them (`bench-eval`'s `tests/`), against the rule ids in LANGUAGE.md.
 

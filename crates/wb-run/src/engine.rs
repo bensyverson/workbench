@@ -17,6 +17,12 @@ pub enum EngineKind {
     Tree,
     /// The IR interpreter over `bench_ir::lower_program_with`.
     Ir,
+    /// The memory LIR on its interpreter: the hooks compiled (as a native test runs them), the
+    /// state resident in a session's region and hashed from the layout.
+    Lir,
+    /// The hooks compiled to wasm by the host's compiler (`RunOptions::compiler`), the state
+    /// resident in the module's memory and hashed there.
+    Wasm,
 }
 
 impl EngineKind {
@@ -24,6 +30,8 @@ impl EngineKind {
         match self {
             EngineKind::Tree => "tree",
             EngineKind::Ir => "ir",
+            EngineKind::Lir => "lir",
+            EngineKind::Wasm => "wasm",
         }
     }
 
@@ -31,6 +39,8 @@ impl EngineKind {
         match text {
             "tree" => Some(EngineKind::Tree),
             "ir" => Some(EngineKind::Ir),
+            "lir" => Some(EngineKind::Lir),
+            "wasm" => Some(EngineKind::Wasm),
             _ => None,
         }
     }
@@ -83,8 +93,10 @@ pub(crate) trait Hooks<'a> {
 
 /// Builds the hooks of the Program `name` on `requested`, falling back along the chain (the IR
 /// interpreter, then bench-eval) with the reason kept. `hooks` are the hooks the language has.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn hooks_for<'a>(
     requested: EngineKind,
+    compiler: Option<crate::run::CompilerRef<'a>>,
     ck: &'a Checked,
     build: &Program<'a>,
     name: &str,
@@ -113,20 +125,58 @@ pub(crate) fn hooks_for<'a>(
         });
         (hooks, used)
     };
-    match requested {
-        EngineKind::Tree => tree(None),
-        EngineKind::Ir => match IrHooks::new(ck, build, name, hooks, budget, state_ty) {
-            Ok(ir) => (
-                Box::new(ir),
-                EngineUse {
+    // The chain: the engine asked for, then the IR interpreter, then bench-eval, each refusal
+    // kept as the reason.
+    let mut reason: Option<String> = None;
+    if requested == EngineKind::Wasm {
+        match compiler {
+            None => reason = Some("the host has no compiler to run the hooks with".to_string()),
+            Some(c) => match WasmHooks::new(c, ck, build, name, hooks, budget, state_ty) {
+                Ok(h) => {
+                    let used = EngineUse {
+                        requested,
+                        used: EngineKind::Wasm,
+                        reason: None,
+                    };
+                    return (Box::new(h), used);
+                }
+                Err(why) => reason = Some(format!("the compiler cannot run it: {why}")),
+            },
+        }
+    }
+    if requested == EngineKind::Lir {
+        match LirHooks::new(ck, build, name, hooks, budget, state_ty) {
+            Ok(h) => {
+                let used = EngineUse {
+                    requested,
+                    used: EngineKind::Lir,
+                    reason: None,
+                };
+                return (Box::new(h), used);
+            }
+            Err(why) => reason = Some(format!("the compiler cannot run it: {why}")),
+        }
+    }
+    if requested != EngineKind::Tree {
+        match IrHooks::new(ck, build, name, hooks, budget, state_ty) {
+            Ok(ir) => {
+                let used = EngineUse {
                     requested,
                     used: EngineKind::Ir,
-                    reason: None,
-                },
-            ),
-            Err(why) => tree(Some(format!("the IR interpreter cannot run it: {why}"))),
-        },
+                    reason,
+                };
+                return (Box::new(ir), used);
+            }
+            Err(why) => {
+                let ir = format!("the IR interpreter cannot run it: {why}");
+                reason = Some(match reason {
+                    Some(r) => format!("{r}; {ir}"),
+                    None => ir,
+                });
+            }
+        }
     }
+    tree(reason)
 }
 
 fn state_hash(ck: &Checked, ty: TyId, state: Option<&Val>) -> Result<[u8; 32], String> {
@@ -328,6 +378,278 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
         let mut it = s.resume(&self.ir, Some(self.ck));
         let done = Engine::set_param(&mut it, id, value);
         self.interp = Some(it.suspend());
+        done
+    }
+
+    fn counts(&self) -> Counts {
+        self.counts
+    }
+}
+
+/// The hooks on the LIR interpreter, state resident: the build's hooks lowered once as entries of
+/// one module, `p` and the state kept in a session's region (`bench_lir::LirSession`), the state
+/// hashed from the layout without a `Val` made, and read out only for a checkpoint or a read. A
+/// trap or a throw discards the session; the run's `recover` then writes a base state into a
+/// session made again (`set_state`) and steps the kept steps over it.
+struct LirHooks<'a> {
+    ck: &'a Checked,
+    state_ty: TyId,
+    ir: std::rc::Rc<bench_ir::Program>,
+    hooks: Vec<String>,
+    session: bench_lir::LirSession,
+    /// The live params set so far, written into a session made again.
+    params: Vec<(ParamId, Val)>,
+    budget: Budget,
+    counts: Counts,
+}
+
+impl<'a> LirHooks<'a> {
+    fn new(
+        ck: &'a Checked,
+        build: &Program<'a>,
+        name: &str,
+        hooks: &[&str],
+        budget: Budget,
+        state_ty: TyId,
+    ) -> Result<LirHooks<'a>, String> {
+        let ir = bench_ir::lower_program_with(ck, name, hooks, build).map_err(|e| e.to_string())?;
+        let found = bench_ir::verify(&ir);
+        if let Some(f) = found.first() {
+            return Err(format!("the lowered program does not verify: {f}"));
+        }
+        let ir = std::rc::Rc::new(ir);
+        let session = bench_lir::LirSession::open(ir.clone(), hooks).map_err(|e| e.to_string())?;
+        Ok(LirHooks {
+            ck,
+            state_ty,
+            ir,
+            hooks: hooks.iter().map(|h| h.to_string()).collect(),
+            session,
+            params: Vec::new(),
+            budget,
+            counts: Counts::default(),
+        })
+    }
+
+    /// Runs `hook`; a discarded session is not an engine error to the run, which restores the
+    /// state and steps again.
+    fn call(&mut self, hook: &str, ports: Vec<Val>) -> Result<bench_lir::session::Done, Fault> {
+        use bench_lir::session::CallError;
+        let called = self.session.call(hook, ports, self.budget, Some(self.ck));
+        self.counts = called.counts;
+        called.result.map_err(|e| match e {
+            CallError::Run(e) => Fault::Run(e),
+            CallError::Threw | CallError::Discarded | CallError::Over(_) => {
+                Fault::Run(EvalError::Internal(bench_rt::Internal {
+                    file: bench_check::FileId(0),
+                    span: wb_base::Span::new(0, 0),
+                }))
+            }
+        })
+    }
+
+    /// A session made again over the same hooks, for a state to be written into after a discard.
+    fn reopen(&mut self) -> bool {
+        let hooks: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
+        let Ok(session) = bench_lir::LirSession::open(self.ir.clone(), &hooks) else {
+            return false;
+        };
+        self.session = session;
+        for (id, v) in &self.params {
+            self.session.set_param(*id, v);
+        }
+        true
+    }
+}
+
+impl<'a> Hooks<'a> for LirHooks<'a> {
+    fn clock(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+        Ok(self.call("clock", Vec::new())?.value)
+    }
+
+    fn init(&mut self, _build: &mut Program<'a>) -> Result<(), Fault> {
+        self.call("init", Vec::new())?;
+        Ok(())
+    }
+
+    fn step(&mut self, _build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+        Ok(self.call("step", ports)?.inouts)
+    }
+
+    fn text(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+        Ok(self.call("text", Vec::new())?.value)
+    }
+
+    fn hash(&self) -> Result<[u8; 32], String> {
+        if self.session.discarded() {
+            return Err("the state was lost by a step that did not finish".to_string());
+        }
+        self.session.hash(self.ck, self.state_ty)
+    }
+
+    fn state(&self) -> Option<Val> {
+        self.session.state()
+    }
+
+    fn set_state(&mut self, state: Val) {
+        if self.session.discarded() && !self.reopen() {
+            return;
+        }
+        self.session.set_state(&state);
+    }
+
+    fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+        let done = self.session.set_param(id, &value);
+        if done {
+            self.params.retain(|(p, _)| *p != id);
+            self.params.push((id, value));
+        }
+        done
+    }
+
+    fn counts(&self) -> Counts {
+        self.counts
+    }
+}
+
+/// The hooks on the page's compiled engine: a session of the host's `Compiler` holds `p` and the
+/// state in the module's memory (bench-wasm's README, "Resident sessions"), and a trap or a throw
+/// discards it, as on the LIR interpreter. The compiler is the host's, shared (a `RefCell`): it is
+/// borrowed for one call at a time, and compiled code reaches it again only through the core's
+/// own exports, which do not borrow it.
+struct WasmHooks<'a> {
+    compiler: &'a std::cell::RefCell<bench_wasm::engine::Compiler>,
+    ck: &'a Checked,
+    state_ty: TyId,
+    ir: std::rc::Rc<bench_ir::Program>,
+    hooks: Vec<String>,
+    depth: u32,
+    id: bench_wasm::session::SessionId,
+    params: Vec<(ParamId, Val)>,
+    budget: Budget,
+    counts: Counts,
+}
+
+impl<'a> WasmHooks<'a> {
+    fn new(
+        compiler: crate::run::CompilerRef<'a>,
+        ck: &'a Checked,
+        build: &Program<'a>,
+        name: &str,
+        hooks: &[&str],
+        budget: Budget,
+        state_ty: TyId,
+    ) -> Result<WasmHooks<'a>, String> {
+        let ir = bench_ir::lower_program_with(ck, name, hooks, build).map_err(|e| e.to_string())?;
+        if let Some(f) = bench_ir::verify(&ir).first() {
+            return Err(format!("the lowered program does not verify: {f}"));
+        }
+        let ir = std::rc::Rc::new(ir);
+        let id = compiler
+            .0
+            .borrow_mut()
+            .session_open(ir.clone(), hooks, budget.depth)
+            .map_err(|why| why.to_string())?;
+        Ok(WasmHooks {
+            compiler: compiler.0,
+            ck,
+            state_ty,
+            ir,
+            hooks: hooks.iter().map(|h| h.to_string()).collect(),
+            depth: budget.depth,
+            id,
+            params: Vec::new(),
+            budget,
+            counts: Counts::default(),
+        })
+    }
+
+    fn call(&mut self, hook: &str, ports: Vec<Val>) -> Result<bench_lir::session::Done, Fault> {
+        use bench_lir::session::CallError;
+        let called = self
+            .compiler
+            .borrow_mut()
+            .session_call(self.id, hook, ports, self.budget, Some(self.ck));
+        self.counts = called.counts;
+        called.result.map_err(|e| match e {
+            CallError::Run(e) => Fault::Run(e),
+            CallError::Threw | CallError::Discarded | CallError::Over(_) => {
+                Fault::Run(EvalError::Internal(bench_rt::Internal {
+                    file: bench_check::FileId(0),
+                    span: wb_base::Span::new(0, 0),
+                }))
+            }
+        })
+    }
+
+    /// A session made again over the same hooks, for a state to be written into after a discard.
+    fn reopen(&mut self) -> bool {
+        let hooks: Vec<&str> = self.hooks.iter().map(String::as_str).collect();
+        let mut k = self.compiler.borrow_mut();
+        k.session_close(self.id);
+        let Ok(id) = k.session_open(self.ir.clone(), &hooks, self.depth) else {
+            return false;
+        };
+        self.id = id;
+        for (p, v) in &self.params {
+            k.session_set_param(id, *p, v);
+        }
+        true
+    }
+}
+
+impl Drop for WasmHooks<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut k) = self.compiler.try_borrow_mut() {
+            k.session_close(self.id);
+        }
+    }
+}
+
+impl<'a> Hooks<'a> for WasmHooks<'a> {
+    fn clock(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+        Ok(self.call("clock", Vec::new())?.value)
+    }
+
+    fn init(&mut self, _build: &mut Program<'a>) -> Result<(), Fault> {
+        self.call("init", Vec::new())?;
+        Ok(())
+    }
+
+    fn step(&mut self, _build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+        Ok(self.call("step", ports)?.inouts)
+    }
+
+    fn text(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+        Ok(self.call("text", Vec::new())?.value)
+    }
+
+    fn hash(&self) -> Result<[u8; 32], String> {
+        let k = self.compiler.borrow();
+        if k.session_discarded(self.id) {
+            return Err("the state was lost by a step that did not finish".to_string());
+        }
+        k.session_hash(self.id, self.ck, self.state_ty)
+    }
+
+    fn state(&self) -> Option<Val> {
+        self.compiler.borrow().session_state(self.id)
+    }
+
+    fn set_state(&mut self, state: Val) {
+        let discarded = self.compiler.borrow().session_discarded(self.id);
+        if discarded && !self.reopen() {
+            return;
+        }
+        self.compiler.borrow_mut().session_set_state(self.id, &state);
+    }
+
+    fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+        let done = self.compiler.borrow_mut().session_set_param(self.id, id, &value);
+        if done {
+            self.params.retain(|(p, _)| *p != id);
+            self.params.push((id, value));
+        }
         done
     }
 

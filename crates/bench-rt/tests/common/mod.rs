@@ -167,6 +167,27 @@ impl Gen<'_> {
                     fields,
                 }))
             }
+            TyKind::VecF(n) => {
+                let mut a = [0.0; 4];
+                for slot in a.iter_mut().take(n as usize) {
+                    *slot = self.float(true);
+                }
+                Val::VecF(n, Rc::new(a))
+            }
+            // A name is its text; a typed-name value is any of the five run-time forms.
+            TyKind::NameKind(_) | TyKind::TypedName(..) => Val::str(self.rng.pick(&["a", "voice", "op_2", "Z"])),
+            TyKind::NameValue(_) | TyKind::Entry(_) => match self.rng.int(0, 4) {
+                0 => Val::Int(self.rng.int(-1000, 1000)),
+                1 => Val::F64(self.float(false)),
+                2 => Val::str(&self.string()),
+                3 => Val::Bool(self.rng.chance(0.5)),
+                _ => Val::Char(*self.rng.pick(&['a', 'é', '漢'])),
+            },
+            // A ranged number is its base's, inside the range.
+            TyKind::Range { base, lo, hi } => match ck.types.kind(base) {
+                TyKind::Int(_) => Val::Int(self.rng.int(f64::from_bits(lo) as i64, f64::from_bits(hi) as i64)),
+                _ => Val::F64(self.rng.between(f64::from_bits(lo), f64::from_bits(hi))),
+            },
             other => panic!("no generator for {other:?}"),
         }
     }

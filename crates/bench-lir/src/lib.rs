@@ -12,17 +12,21 @@ pub mod layout;
 pub mod lir;
 pub mod lower;
 pub mod machine;
+pub mod native_session;
 pub mod ops;
 pub mod pass;
 pub mod prelude;
 pub mod print;
+pub mod reader;
 pub mod region;
 pub mod reuse_locals;
 pub mod run_block;
+pub mod session;
 pub mod verify;
 
 pub use interp::{Imports, LirError, MAX_FRAMES, NoImports, RT_CHUNK, Returned, Run};
 pub use machine::Machine;
+pub use native_session::LirSession;
 pub use prelude::{PreludeError, add_prelude};
 pub use region::Region;
 

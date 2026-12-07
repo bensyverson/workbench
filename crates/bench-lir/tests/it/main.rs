@@ -23,6 +23,9 @@ mod common;
 #[macro_use]
 #[path = "../lir_common/mod.rs"]
 mod lir_common;
+#[macro_use]
+#[path = "../../../bench-rt/tests/common/mod.rs"]
+mod rt_common;
 mod heap;
 mod interp;
 mod layout;
@@ -62,4 +65,5 @@ mod review57c_slice;
 mod review57d_bench;
 mod review57d_fuzz;
 mod run_block;
+mod session;
 mod verify_rules;

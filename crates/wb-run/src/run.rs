@@ -40,8 +40,18 @@ use timeline::{Checkpoint, History};
 /// How the run is set up beside the Program: the seed of its `Rng` (`[decide.rng]`), the
 /// interpreter's budget per hook call, and how far apart in T the run keeps checkpoints for a
 /// rewind (kit/run's `checkpointEvery`; 0 keeps one at every instant).
+/// The page's compiled-code engine, for a run asked to play its hooks compiled (`EngineKind::Wasm`).
+#[derive(Clone, Copy)]
+pub struct CompilerRef<'a>(pub &'a std::cell::RefCell<bench_wasm::engine::Compiler>);
+
+impl std::fmt::Debug for CompilerRef<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Compiler")
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
-pub struct RunOptions {
+pub struct RunOptions<'a> {
     pub seed: u32,
     pub budget: Budget,
     pub checkpoint_every: Seconds,
@@ -52,11 +62,14 @@ pub struct RunOptions {
     /// The engine that runs the hooks (`EngineKind`); a build it cannot run falls back along the
     /// chain, and `run.engine()` says which ran and why.
     pub engine: EngineKind,
+    /// The compiler a run on `EngineKind::Wasm` plays its hooks with; a host that has none leaves
+    /// it out, and the build falls back along the chain with that as the reason.
+    pub compiler: Option<CompilerRef<'a>>,
 }
 
-impl Default for RunOptions {
+impl Default for RunOptions<'_> {
     /// Seed 0, the default budget, a checkpoint every second (kit/run's default).
-    fn default() -> RunOptions {
+    fn default() -> Self {
         RunOptions {
             seed: 0,
             budget: Budget::default(),
@@ -64,6 +77,7 @@ impl Default for RunOptions {
             pacing: Pacing::Nominal,
             catch_up: Seconds::new(1, 15).unwrap_or(Seconds::MILLI),
             engine: EngineKind::Tree,
+            compiler: None,
         }
     }
 }
@@ -135,6 +149,7 @@ pub struct Run<'a> {
     slowdown: Slowdown,
     /// The engine asked for (`RunOptions::engine`); each build says which it runs on.
     engine: EngineKind,
+    compiler: Option<CompilerRef<'a>>,
     /// The `Rng`'s mulberry32 state: one stream per run (`[decide.rng]`).
     rng: u32,
     /// What a state a faulted step lost is restored from.
@@ -209,12 +224,19 @@ impl<'a> Run<'a> {
     /// Program's clock and runs its `init`. Refused: no Program of that name (N009), one that does
     /// not build or has no `init` (N022), a clock that is not one (N006), a trap in `clock` or
     /// `init` (N015). A run started so cannot rebuild from text (N024); see `start_source`.
-    pub fn start(ck: &'a Checked, name: &str, options: RunOptions) -> Result<Run<'a>, RunError> {
-        let fresh = build_epoch(ck, name, options.budget, options.pacing, options.engine, &[])?;
+    pub fn start(ck: &'a Checked, name: &str, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
+        let fresh = build_epoch(
+            ck,
+            name,
+            options.budget,
+            options.pacing,
+            (options.engine, options.compiler),
+            &[],
+        )?;
         Ok(Run::from_fresh(fresh, name, options, None))
     }
 
-    fn from_fresh(fresh: Fresh<'a>, name: &str, options: RunOptions, source: Option<Source<'a>>) -> Run<'a> {
+    fn from_fresh(fresh: Fresh<'a>, name: &str, options: RunOptions<'a>, source: Option<Source<'a>>) -> Run<'a> {
         let n = fresh.epoch.lang.ports.len();
         let mut run = Run {
             cur: fresh.epoch,
@@ -231,6 +253,7 @@ impl<'a> Run<'a> {
             seed: options.seed,
             rng: options.seed,
             engine: options.engine,
+            compiler: options.compiler,
             redo: Redo::default(),
             peak: bench_rt::Counts::default(),
             init_hash: fresh.hash,

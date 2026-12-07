@@ -22,7 +22,7 @@ pub fn replay_workbench<'a>(
     ck: &'a Checked,
     composed: &Composed,
     record: &WorkbenchRecord,
-    options: RunOptions,
+    options: RunOptions<'a>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
     let mut run = WorkbenchRun::start(
         ck,

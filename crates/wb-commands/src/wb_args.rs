@@ -27,7 +27,7 @@ impl Verb {
             Verb::Check => "usage: wb check <file> [--workbench NAME] [--json]\nSee `wb check --help`.\n",
             Verb::Show => "usage: wb show <file> [--workbench NAME] [--json]\nSee `wb show --help`.\n",
             Verb::Play => {
-                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir] [--json]\nSee `wb play --help`.\n"
+                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb play --help`.\n"
             }
         }
     }
@@ -101,7 +101,7 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
                 a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
                     usage(
                         verb,
-                        format!("`--engine {v}`: expected `tree` (bench-eval) or `ir` (the IR interpreter)."),
+                        format!("`--engine {v}`: expected `tree` (bench-eval), `ir` (the IR interpreter) or `lir` (the hooks compiled, on the LIR interpreter) or `wasm` (compiled, where the host has a compiler)."),
                     )
                 })?);
             }

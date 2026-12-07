@@ -33,7 +33,7 @@ pub struct LirEngine<'p> {
 }
 
 /// The LIR engine's imports: bench-math's functions, and the program's primitive bridge.
-struct Host<'b>(Option<&'b Bridge>);
+pub(crate) struct Host<'b>(pub(crate) Option<&'b Bridge>);
 
 impl Imports for Host<'_> {
     fn bridge(&self) -> Option<&Bridge> {
