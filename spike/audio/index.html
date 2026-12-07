@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audio-out spike (pgegYG)</title>
+<meta name="claude:search" content="A test page that checks whether the browser can play synthesized sound through an audio worklet fed by a web worker. Click one button, hear a quiet tone for under a minute, and read a block of measurements: underruns and key-to-sound latency. Plain text on white; also called an audio latency test.">
+<style>
+  body { font: 14px/1.4 -apple-system, system-ui, sans-serif; margin: 16px; max-width: 880px; color: #222; background: #fff; }
+  button { font: inherit; padding: 6px 14px; margin: 0 6px 6px 0; }
+  pre { background: #f3f3f3; padding: 10px; overflow: auto; white-space: pre-wrap; }
+  #verdict { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Audio-out spike</h1>
+<p>Leaf pgegYG. Click <b>Run all</b> (about 50 s, you will hear a quiet tone; turn the volume down). Then paste the result block back.
+Press the A key (or click <b>Key</b>) during a worklet run to measure key-to-sound latency by hand.</p>
+<p>
+  <button id="run">Run all</button>
+  <button id="key">Key (note on, 300 ms)</button>
+  <button id="stop">Stop</button>
+</p>
+<p id="verdict"></p>
+<pre id="out">not started</pre>
+
+<!-- Worklet: a ring buffer fed by blocks that arrive on a port; it asks its source for more when the ring runs low. -->
+<script id="worklet-src" type="text/plain">
+class RingProc extends AudioWorkletProcessor {
+  constructor(opts) {
+    super();
+    const o = opts.processorOptions || {};
+    this.cap = 1 << 15;
+    this.ring = new Float32Array(this.cap);
+    this.r = 0; this.w = 0; this.fill = 0;
+    this.block = o.block || 512;
+    this.target = o.target || 2048;
+    this.outstanding = 0;
+    this.started = false;
+    this.quanta = 0; this.underruns = 0; this.minFill = 1e9; this.blocksIn = 0;
+    this.noteAt = -1; this.firstSound = -1; this.src = null;
+    this.port.onmessage = (e) => this.onMsg(e.data);
+  }
+  onMsg(m) {
+    if (m.type === 'source') { this.src = m.port; this.src.onmessage = (e) => this.onMsg(e.data); return; }
+    if (m.type === 'block') {
+      const b = m.samples; this.outstanding--; this.blocksIn++;
+      for (let i = 0; i < b.length; i++) { this.ring[this.w] = b[i]; this.w = (this.w + 1) & (this.cap - 1); }
+      this.fill += b.length; return;
+    }
+    if (m.type === 'noteStamp') { this.noteAt = currentTime; this.firstSound = -1; return; }
+    if (m.type === 'wasm') {
+      try {
+        const inst = new WebAssembly.Instance(new WebAssembly.Module(m.bytes));
+        this.port.postMessage({ type: 'wasmResult', ok: true, add: inst.exports.add(2, 3) });
+      } catch (err) { this.port.postMessage({ type: 'wasmResult', ok: false, err: String(err) }); }
+      return;
+    }
+    if (m.type === 'report') {
+      this.port.postMessage({ type: 'stats', quanta: this.quanta, underruns: this.underruns,
+        minFill: this.minFill === 1e9 ? 0 : this.minFill, blocksIn: this.blocksIn,
+        noteAt: this.noteAt, firstSound: this.firstSound, sr: sampleRate });
+    }
+  }
+  process(inputs, outputs) {
+    const out = outputs[0][0];
+    this.quanta++;
+    if (!this.started && this.fill >= this.target) this.started = true;
+    if (this.started) {
+      if (this.fill < 128) { this.underruns++; out.fill(0); }
+      else {
+        for (let i = 0; i < 128; i++) { out[i] = this.ring[this.r]; this.r = (this.r + 1) & (this.cap - 1); }
+        this.fill -= 128;
+        if (this.noteAt >= 0 && this.firstSound < 0) {
+          for (let i = 0; i < 128; i++) if (Math.abs(out[i]) > 0.01) { this.firstSound = currentTime + i / sampleRate; break; }
+        }
+      }
+      if (this.fill < this.minFill) this.minFill = this.fill;
+    }
+    while (this.src && this.fill + this.outstanding * this.block <= this.target) {
+      this.outstanding++; this.src.postMessage({ type: 'need' });
+    }
+    for (let c = 1; c < outputs[0].length; c++) outputs[0][c].set(out);
+    return true;
+  }
+}
+registerProcessor('ring', RingProc);
+</script>
+
+<!-- Worker: renders a 2-operator FM voice in blocks on request. Not tied to the audio clock. -->
+<script id="worker-src" type="text/plain">
+let sr = 48000, block = 512, phase = 0, mphase = 0, gate = 0, env = 0, busy = 0, rendered = 0;
+function render() {
+  const s = new Float32Array(block);
+  const f = 440 / sr, mf = 880 / sr;
+  for (let i = 0; i < block; i++) {
+    env += ((gate ? 1 : 0) - env) * (gate ? 0.01 : 0.002);
+    mphase += mf; if (mphase >= 1) mphase -= 1;
+    phase += f + 0.02 * env * Math.sin(2 * Math.PI * mphase); if (phase >= 1) phase -= 1;
+    s[i] = 0.25 * env * Math.sin(2 * Math.PI * phase);
+  }
+  rendered++;
+  let pk = 0; for (let i = 0; i < block; i++) { const a = Math.abs(s[i]); if (a > pk) pk = a; }
+  s.peak = pk;
+  if (busy) { const t = performance.now(); while (performance.now() - t < busy) {} }
+  return s;
+}
+onmessage = (e) => {
+  const m = e.data;
+  if (m.type === 'init') { sr = m.sr; block = m.block; }
+  else if (m.type === 'port') {            // direct: a MessageChannel port handed from main to worker
+    const port = m.port;
+    port.onmessage = (e2) => {
+      if (e2.data.type === 'need') { const s = render(); port.postMessage({ type: 'block', samples: s }, [s.buffer]); }
+    };
+  }
+  else if (m.type === 'gate') gate = m.on ? 1 : 0;
+  else if (m.type === 'busy') busy = m.ms;
+  else if (m.type === 'need') { const s = render(); postMessage({ type: 'block', samples: s, peak: s.peak }, [s.buffer]); }
+};
+</script>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const log = { env: {}, runs: [] };
+let ctx = null, node = null, worker = null, mode = null;
+const BLOCK = 512;
+let TARGET = 2048;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function show() { $('out').textContent = JSON.stringify(log, null, 1); }
+const workletSrc = $('worklet-src').textContent;
+const workerSrc = $('worker-src').textContent;
+// add(i32,i32)->i32, 41 bytes
+const ADD_WASM = new Uint8Array([0,97,115,109,1,0,0,0,1,7,1,96,2,127,127,1,127,3,2,1,0,7,7,1,3,97,100,100,0,0,10,9,1,7,0,32,0,32,1,106,11]);
+const AC = window.AudioContext || window.webkitAudioContext;
+
+function envInfo() {
+  const e = log.env;
+  e.url = location.protocol + '//' + (location.host || '') + location.pathname.slice(-30);
+  e.ua = navigator.userAgent;
+  e.crossOriginIsolated = typeof crossOriginIsolated === 'undefined' ? 'n/a' : crossOriginIsolated;
+  e.SharedArrayBuffer = typeof SharedArrayBuffer;
+  e.AudioContext = typeof AC;
+  e.AudioWorkletNode = typeof AudioWorkletNode;
+  e.Worker = typeof Worker;
+  e.WebAssembly = typeof WebAssembly;
+  e.isSecureContext = window.isSecureContext;
+}
+
+async function tryModule(label, url) {
+  const t = performance.now();
+  const c = new AC({ latencyHint: 'interactive' });
+  try {
+    await c.audioWorklet.addModule(url);
+    new AudioWorkletNode(c, 'ring');
+    log.env['addModule_' + label] = 'ok ' + (performance.now() - t).toFixed(1) + ' ms';
+    try { await c.close(); } catch (_) {}
+    return true;
+  } catch (err) {
+    log.env['addModule_' + label] = 'FAIL ' + (err && err.name) + ': ' + (err && err.message);
+    try { await c.close(); } catch (_) {}
+    return false;
+  }
+}
+
+async function setupContext() {
+  ctx = new AC({ latencyHint: 'interactive' });
+  const t = performance.now();
+  if (ctx.state !== 'running') { try { await ctx.resume(); } catch (_) {} }
+  log.env.ctxState = ctx.state;
+  log.env.sampleRate = ctx.sampleRate;
+  log.env.baseLatencyMs = +(ctx.baseLatency * 1000).toFixed(2);
+  log.env.outputLatencyMs = ctx.outputLatency === undefined ? 'n/a' : +(ctx.outputLatency * 1000).toFixed(2);
+  log.env.resumeMs = +(performance.now() - t).toFixed(1);
+}
+
+function mainThreadJank(ms) { const t = performance.now(); while (performance.now() - t < ms) {} }
+
+async function makeNode(sourceMode, moduleUrl) {
+  await ctx.audioWorklet.addModule(moduleUrl);
+  node = new AudioWorkletNode(ctx, 'ring', { numberOfInputs: 0, outputChannelCount: [2], processorOptions: { block: BLOCK, target: TARGET } });
+  node.connect(ctx.destination);
+  worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+  worker.postMessage({ type: 'init', sr: ctx.sampleRate, block: BLOCK });
+  mode = sourceMode;
+  node.port.onmessage = (e) => {
+    if (e.data.type === 'wasmResult') log.env.wasmInWorklet = e.data.ok ? 'ok add(2,3)=' + e.data.add : 'FAIL ' + e.data.err;
+  };
+  const ch = new MessageChannel();
+  if (sourceMode === 'direct') {
+    worker.postMessage({ type: 'port', port: ch.port1 }, [ch.port1]);
+    node.port.postMessage({ type: 'source', port: ch.port2 }, [ch.port2]);
+  } else {
+    // via main: worklet -> main (need) -> worker -> main (block) -> worklet
+    node.port.postMessage({ type: 'source', port: ch.port2 }, [ch.port2]);
+    ch.port1.onmessage = (e) => { if (e.data.type === 'need') worker.postMessage({ type: 'need' }); };
+    worker.onmessage = (e) => {
+      if (e.data.type === 'block') node.port.postMessage({ type: 'block', samples: e.data.samples }, [e.data.samples.buffer]);
+    };
+    node._relayPort = ch.port1;
+  }
+}
+
+function teardown() {
+  if (node) { try { node.disconnect(); } catch (_) {} node = null; }
+  if (worker) { worker.terminate(); worker = null; }
+}
+
+function getStats() {
+  return new Promise((resolve) => {
+    const prev = node.port.onmessage;
+    node.port.onmessage = (e) => {
+      if (e.data.type === 'stats') { node.port.onmessage = prev; resolve(e.data); } else prev(e);
+    };
+    node.port.postMessage({ type: 'report' });
+  });
+}
+
+async function noteTest() {
+  const pressCT = ctx.currentTime;
+  node.port.postMessage({ type: 'noteStamp' });
+  worker.postMessage({ type: 'gate', on: true });
+  await sleep(600);
+  const s = await getStats();
+  worker.postMessage({ type: 'gate', on: false });
+  return s.firstSound >= 0 ? +((s.firstSound - pressCT) * 1000).toFixed(1) : null;
+}
+
+async function runWorklet(sourceMode, label, moduleUrl, jankMs) {
+  const r = { name: label, source: sourceMode };
+  try {
+    await makeNode(sourceMode, moduleUrl);
+    await sleep(700);
+    const s0 = await getStats();
+    await sleep(1500);
+    const s1 = await getStats();
+    r.quietUnderruns = s1.underruns - s0.underruns;
+    r.quietQuanta = s1.quanta - s0.quanta;
+    r.minFillSamples = s1.minFill;
+    const lats = [];
+    for (let i = 0; i < 3; i++) { lats.push(await noteTest()); await sleep(1200); }
+    r.keyToSoundMs_ctxClock = lats;
+    const j0 = await getStats();
+    mainThreadJank(jankMs);
+    await sleep(1200);
+    const j1 = await getStats();
+    r['underrunsAfter' + jankMs + 'msMainJank'] = j1.underruns - j0.underruns;
+    worker.postMessage({ type: 'busy', ms: 5 });
+    const k0 = await getStats();
+    await sleep(1500);
+    const k1 = await getStats();
+    r.underruns_worker5msPerBlock = k1.underruns - k0.underruns;
+    worker.postMessage({ type: 'busy', ms: 0 });
+    const fin = await getStats();
+    r.totalUnderruns = fin.underruns;
+    r.totalQuanta = fin.quanta;
+    if (sourceMode === 'direct') {
+      node.port.postMessage({ type: 'wasm', bytes: ADD_WASM });
+      await sleep(200);
+    }
+  } catch (err) {
+    r.error = (err && err.name) + ': ' + (err && err.message);
+  }
+  teardown();
+  log.runs.push(r); show();
+}
+
+// Fallback: AudioBufferSourceNode scheduled from the main thread; a worker renders the chunks.
+async function runScheduled(leadMs, chunkMs) {
+  const r = { name: 'AudioBufferSourceNode scheduling', leadMs, chunkMs };
+  try {
+    worker = new Worker(URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' })));
+    const sr = ctx.sampleRate;
+    const chunk = Math.round(sr * chunkMs / 1000);
+    worker.postMessage({ type: 'init', sr, block: chunk });
+    let pressT = -1, firstAt = -1;
+    let next = ctx.currentTime + leadMs / 1000, late = 0, scheduled = 0, gapMax = 0, outstanding = 0;
+    const lead = leadMs / 1000;
+    worker.onmessage = (e) => {
+      if (e.data.type !== 'block') return;
+      outstanding--;
+      const s = e.data.samples;
+      const buf = ctx.createBuffer(1, s.length, sr);
+      buf.copyToChannel(s, 0);
+      const src = ctx.createBufferSource(); src.buffer = buf; src.connect(ctx.destination);
+      if (next < ctx.currentTime) { late++; gapMax = Math.max(gapMax, (ctx.currentTime - next) * 1000); next = ctx.currentTime + 0.005; }
+      if (pressT >= 0 && firstAt < 0 && e.data.peak > 0.01) firstAt = next;
+      src.start(next); next += s.length / sr; scheduled++;
+    };
+    const pump = setInterval(() => {
+      while (next - ctx.currentTime + outstanding * chunkMs / 1000 < lead) { outstanding++; worker.postMessage({ type: 'need' }); }
+    }, 10);
+    const c0 = ctx.currentTime, p0 = performance.now();
+    await sleep(1500);
+    r.ctxClockAdvanceOver1500msPerf = +((ctx.currentTime - c0) * 1000 - (performance.now() - p0)).toFixed(1);
+    r.nextAheadOfCtxMs = +((next - ctx.currentTime) * 1000).toFixed(1);
+    r.quietLateChunks = late;
+    const lats = [];
+    for (let i = 0; i < 3; i++) {
+      firstAt = -1; pressT = ctx.currentTime;
+      worker.postMessage({ type: 'gate', on: true });
+      await sleep(500);
+      lats.push(firstAt < 0 ? null : +((firstAt - pressT) * 1000).toFixed(1)); worker.postMessage({ type: 'gate', on: false }); await sleep(300);
+    }
+    r.keyToSoundMs_ctxClock = lats;
+    const l0 = late;
+    mainThreadJank(100);
+    await sleep(1200);
+    r.lateChunksAfter100msJank = late - l0;
+    r.maxLateMs = +gapMax.toFixed(1);
+    r.scheduled = scheduled;
+    clearInterval(pump);
+  } catch (err) { r.error = (err && err.name) + ': ' + (err && err.message); }
+  teardown();
+  log.runs.push(r); show();
+}
+
+async function runAll() {
+  $('run').disabled = true;
+  log.runs = [];
+  envInfo(); show();
+  try {
+    await setupContext();
+    log.env.ctxStateAfterGesture = ctx.state;
+    show();
+    const blobUrl = URL.createObjectURL(new Blob([workletSrc], { type: 'text/javascript' }));
+    const dataUrl = 'data:text/javascript;base64,' + btoa(workletSrc);
+    await tryModule('blob', blobUrl);
+    await tryModule('data', dataUrl);
+    show();
+    const ok = log.env.addModule_blob.startsWith('ok') ? blobUrl : (log.env.addModule_data.startsWith('ok') ? dataUrl : null);
+    if (ok) {
+      for (const t of [2048, 8192]) {
+        TARGET = t;
+        await runWorklet('direct', 'worker -> worklet MessageChannel, target ' + t, ok, 100);
+        await runWorklet('main', 'worker -> main -> worklet, target ' + t, ok, 100);
+      }
+    } else {
+      log.runs.push({ name: 'worklet', error: 'no module URL form was accepted' });
+    }
+    await runScheduled(60, 20);
+    await runScheduled(150, 50);
+    await runScheduled(250, 125);
+  } catch (err) {
+    log.fatal = (err && err.name) + ': ' + (err && err.message);
+  }
+  log.done = true; show();
+  const e = log.env;
+  $('verdict').textContent = 'worklet via blob: ' + e.addModule_blob + ' | via data: ' + e.addModule_data +
+    ' | SAB: ' + e.SharedArrayBuffer + ' / isolated ' + e.crossOriginIsolated;
+  $('run').disabled = false;
+}
+
+$('run').onclick = runAll;
+$('stop').onclick = teardown;
+async function manualKey() {
+  if (!ctx || !node || !worker) { return; }
+  const lat = await noteTest();
+  log.manualKeys = (log.manualKeys || []).concat([{ mode, ctxClockMs: lat,
+    outputLatencyMs: ctx.outputLatency === undefined ? null : +(ctx.outputLatency * 1000).toFixed(1),
+    baseLatencyMs: +(ctx.baseLatency * 1000).toFixed(1) }]);
+  show();
+}
+$('key').onclick = manualKey;
+addEventListener('keydown', (e) => { if (e.key === 'a' && !e.repeat) manualKey(); });
+envInfo(); show();
+if (location.search.indexOf('auto') >= 0) runAll();
+</script>
+</body>
+</html>
