@@ -1,7 +1,9 @@
 // Self time from a V8 .cpuprofile (node --cpu-prof), grouped by where it runs: the generated module
 // (named by the encoder's name section: `parseExpr#12`; an older module's are `wasm-function[N]`), the primitive bridge (codec, the backend's memory
 // access, the layout recomputed per call, Rust's allocator, bench-rt's primitive), the front end and
-// compiler, and the rest; then the top functions. See README.md.
+// compiler, and the rest; then the top functions. A sample in a bridge group (the allocator, layouts,
+// bench-rt) whose nearest named caller is the front end or the compiler is counted there instead:
+// the compile allocates and lays out too. See README.md.
 //
 //   node scripts/peg-profile/cpuprof-groups.mjs <file.cpuprofile> [top N]
 
@@ -18,13 +20,27 @@ const groups = [
   ["bridge: bench-rt primitive", (f) => /bench_rt/.test(f)],
   ["front end, lowering, encoding", (f) => /bench_syntax|bench_check|bench_ir|bench_wasm|wb_base|wb_commands|sha256/.test(f)],
 ];
+const parent = new Map();
+for (const n of p.nodes) for (const c of n.children ?? []) parent.set(c, n.id);
+const BRIDGE = /^rt_prim$|bench_lir6bridge/;
+const COMPILE = /bench_syntax|bench_check|bench_ir|bench_wasm|bench_lir5lower|bench_lir4pass|bench_lir6prelude/;
+// The nearest caller that is the bridge or the compile, or none.
+const caller = (id) => {
+  for (let cur = parent.get(id); cur !== undefined; cur = parent.get(cur)) {
+    const f = byId.get(cur).callFrame.functionName;
+    if (BRIDGE.test(f)) return "bridge";
+    if (COMPILE.test(f)) return "compile";
+  }
+  return null;
+};
 const group = new Map();
 const fn = new Map();
 const dt = p.timeDeltas;
 for (let i = 0; i < p.samples.length; i++) {
   const frame = byId.get(p.samples[i]).callFrame;
   const f = frame.functionName || "(anonymous)";
-  const g = (groups.find(([, t]) => t(f, frame.url)) ?? ["other (idle, GC, JS)"])[0];
+  let g = (groups.find(([, t]) => t(f, frame.url)) ?? ["other (idle, GC, JS)"])[0];
+  if (g.startsWith("bridge:") && caller(p.samples[i]) === "compile") g = "front end, lowering, encoding";
   group.set(g, (group.get(g) ?? 0) + (dt[i] ?? 0));
   fn.set(f, (fn.get(f) ?? 0) + (dt[i] ?? 0));
 }

@@ -1,0 +1,188 @@
+diff --git a/crates/bench-wasm/src/code.rs b/crates/bench-wasm/src/code.rs
+index 70311bf8..a1b82f52 100644
+--- a/crates/bench-wasm/src/code.rs
++++ b/crates/bench-wasm/src/code.rs
+@@ -24,6 +24,7 @@ pub struct Scratch {
+     pub a: u32,
+     pub b: u32,
+     pub c: u32,
++    pub d: u32,
+ }
+ 
+ pub struct Body<'a> {
+@@ -47,6 +48,7 @@ pub fn function_body(ctx: &Ctx<'_>, func: &Func) -> Result<Vec<u8>, EncodeError>
+         a: n,
+         b: n + 1,
+         c: n + 2,
++        d: n + 3,
+     };
+     let mut body = Body {
+         ctx,
+@@ -56,11 +58,7 @@ pub fn function_body(ctx: &Ctx<'_>, func: &Func) -> Result<Vec<u8>, EncodeError>
+         scratch,
+     };
+     let mut decl: Vec<(u32, u8)> = Vec::new();
+-    let extra: &[ScalarTy] = if func.status {
+-        &[ScalarTy::I64, ScalarTy::I64, ScalarTy::I32]
+-    } else {
+-        &[]
+-    };
++    let extra: &[ScalarTy] = &[ScalarTy::I64, ScalarTy::I64, ScalarTy::I32, ScalarTy::I32];
+     for t in func.locals.iter().skip(func.params as usize).chain(extra) {
+         let t = val_type(*t);
+         match decl.last_mut() {
+@@ -244,8 +242,39 @@ impl Body<'_> {
+         let Some(stmts) = self.func.block(id) else {
+             return malformed(format!("{}: no block b{}", self.func.name, id.0));
+         };
++        let exp = crate::EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed);
++        let mut zero: std::collections::HashSet<LocalId> = std::collections::HashSet::new();
+         for s in stmts {
++            if exp & 2 != 0 {
++                match s {
++                    Stmt::Drop { value: Operand::Local(l), .. } if zero.contains(l) => continue,
++                    Stmt::Drop { value: Operand::Const(Const::I32(0)), .. } => continue,
++                    _ => {}
++                }
++            }
+             self.stmt(s)?;
++            match s {
++                Stmt::Set { dst, op: Op::Move(Operand::Const(Const::I32(0))) } => {
++                    zero.insert(*dst);
++                }
++                Stmt::Set { dst, op: Op::Move(Operand::Local(m)) } => {
++                    if zero.contains(m) {
++                        zero.insert(*dst);
++                    } else {
++                        zero.remove(dst);
++                    }
++                }
++                Stmt::Set { dst, .. } | Stmt::Alloc { dst, .. } | Stmt::Unique { dst, .. } => {
++                    zero.remove(dst);
++                }
++                Stmt::Call { dsts, .. } => {
++                    for d in dsts {
++                        zero.remove(d);
++                    }
++                }
++                Stmt::Block { .. } | Stmt::Loop { .. } | Stmt::If { .. } => zero.clear(),
++                _ => {}
++            }
+         }
+         Ok(())
+     }
+@@ -453,6 +482,58 @@ impl Body<'_> {
+                 self.call_func(rt.alloc)?;
+                 self.set(*dst)?;
+             }
++            Stmt::Dup(_) | Stmt::Drop { .. } if crate::EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed) & 1 != 0 => {}
++            Stmt::Dup(v) if crate::EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed) & 4 != 0 => {
++                let (p, c) = (self.scratch.c, self.scratch.d);
++                self.operand(v)?;
++                self.local_set(p);
++                self.local_get(p);
++                self.if_unlabeled(|b| {
++                    b.local_get(p);
++                    b.mem_at(0x28, Mem::I32, 0);
++                    b.local_set(c);
++                    b.local_get(c);
++                    b.if_unlabeled(|b| {
++                        b.local_get(p);
++                        b.local_get(c);
++                        b.i32_const(1);
++                        b.op(I32_ADD);
++                        b.mem_at(0x36, Mem::I32, 0);
++                        Ok(())
++                    })
++                })?;
++            }
++            Stmt::Drop { value, heap } if crate::EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed) & 4 != 0 => {
++                let rt = self.runtime()?;
++                let (p, c, h) = (self.scratch.c, self.scratch.d, heap.0 as i32);
++                self.operand(value)?;
++                self.local_set(p);
++                self.local_get(p);
++                self.if_unlabeled(|b| {
++                    b.local_get(p);
++                    b.mem_at(0x28, Mem::I32, 0);
++                    b.local_set(c);
++                    b.local_get(c);
++                    b.i32_const(1);
++                    b.op(I32_GT_U);
++                    b.if_unlabeled(|b| {
++                        b.local_get(p);
++                        b.local_get(c);
++                        b.i32_const(1);
++                        b.op(I32_SUB);
++                        b.mem_at(0x36, Mem::I32, 0);
++                        Ok(())
++                    })?;
++                    b.local_get(c);
++                    b.i32_const(1);
++                    b.op(I32_EQ);
++                    b.if_unlabeled(|b| {
++                        b.local_get(p);
++                        b.i32_const(h);
++                        b.call_func(rt.drop)
++                    })
++                })?;
++            }
+             Stmt::Dup(v) => {
+                 let rt = self.runtime()?;
+                 self.operand(v)?;
+@@ -464,6 +545,30 @@ impl Body<'_> {
+                 self.i32_const(heap.0 as i32);
+                 self.call_func(rt.drop)?;
+             }
++            Stmt::Unique { dst, value, heap } if crate::EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed) & 8 != 0 => {
++                let rt = self.runtime()?;
++                let Some(u) = rt.unique.get(heap.0 as usize) else {
++                    return malformed(format!("no heap h{}", heap.0));
++                };
++                let p = self.scratch.c;
++                self.operand(value)?;
++                self.local_set(p);
++                self.local_get(p);
++                self.mem_at(0x28, Mem::I32, 0);
++                self.i32_const(1);
++                self.op(I32_EQ);
++                self.op(IF);
++                self.op(VOID);
++                self.labels.push(None);
++                self.local_get(p);
++                self.set(*dst)?;
++                self.op(ELSE);
++                self.local_get(p);
++                self.call_func(*u)?;
++                self.set(*dst)?;
++                self.labels.pop();
++                self.op(END);
++            }
+             Stmt::Unique { dst, value, heap } => {
+                 let rt = self.runtime()?;
+                 let Some(u) = rt.unique.get(heap.0 as usize) else {
+diff --git a/crates/bench-wasm/src/lib.rs b/crates/bench-wasm/src/lib.rs
+index f1e9e678..e968d0d9 100644
+--- a/crates/bench-wasm/src/lib.rs
++++ b/crates/bench-wasm/src/lib.rs
+@@ -3,6 +3,8 @@
+ //! [the design](../../../project/2026-12-05-bench-wasm-design.md), sections 1, 3 and 5.
+ 
+ mod code;
++/// EXPERIMENT (FqoENH, never committed).
++pub static EXPERIMENT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
+ mod emit;
+ pub mod engine;
+ mod module;
+diff --git a/scripts/interp-speed/wasm-runner/lib.rs b/scripts/interp-speed/wasm-runner/lib.rs
+index 70eb239d..65f26545 100644
+--- a/scripts/interp-speed/wasm-runner/lib.rs
++++ b/scripts/interp-speed/wasm-runner/lib.rs
+@@ -79,6 +79,7 @@ pub extern "C" fn set_strip(bits: u32) {
+         checks: bits & 1 != 0,
+         charges: bits & 2 != 0,
+     };
++    bench_wasm::EXPERIMENT.store(bits >> 2, core::sync::atomic::Ordering::Relaxed);
+     COMPILER.with(|c| c.borrow_mut().set_strip(strip));
+ }
+ 
