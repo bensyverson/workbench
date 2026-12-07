@@ -100,7 +100,10 @@ test("the license text is hashed like any listed file: edited K006, gone K004", 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const EXAMPLES = readdirSync(join(ROOT, "examples"), { recursive: true, encoding: "utf8" })
   // gallery/ holds blind trial legs as their agents left them: unlicensed, and hash-listed, so not edited to fit
-  .filter((p) => p.endsWith("wb-package.json") && !p.startsWith("gallery")).map((p) => join(ROOT, "examples", dirname(p))).sort();
+  .filter((p) => p.endsWith("wb-package.json") && !p.startsWith("gallery"))
+  // only the JS kit's manifests name an `entry`; a Bench package's (crates/wb-package) does not
+  .filter((p) => "entry" in JSON.parse(readFileSync(join(ROOT, "examples", p), "utf8")))
+  .map((p) => join(ROOT, "examples", dirname(p))).sort();
 
 test("every example package declares MIT and holds the kit's LICENSE, read as the page reads it and as a bundle", async () => {
   assert.ok(EXAMPLES.length >= 10, `${EXAMPLES.length} packages`);
