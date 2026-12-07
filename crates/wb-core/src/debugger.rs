@@ -172,7 +172,11 @@ impl Debugger {
             .as_ref()
             .is_some_and(|t| t.total == trace.total && t.funcs == trace.funcs && t.end == trace.end);
         if !same || !trace.holds(at) {
-            return self.set_trace(trace, files);
+            // the window may begin after step 0, so "the first step" is the first one it holds
+            let first = trace.first;
+            self.set_trace(trace, files);
+            self.at = first;
+            return;
         }
         self.trace = Some(trace);
         self.files = files;
