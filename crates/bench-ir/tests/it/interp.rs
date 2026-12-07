@@ -182,6 +182,31 @@ fn the_trace_hook_reports_each_node_with_the_locals_it_touched() {
     );
 }
 
+struct Values(Vec<(NodeRef, Option<String>)>);
+
+impl Tracer for Values {
+    fn node(&mut self, ev: &Event<'_>) {
+        self.0.push((ev.node, ev.value.map(Val::show)));
+    }
+}
+
+#[test]
+fn an_event_carries_the_value_an_expression_computed_and_a_return_gave() {
+    let c = checked("fn main() -> int {\n  let a = 2\n  return a * 5\n}");
+    let p = lowered(&c, "main").expect("lowers");
+    let mut it = Interp::with_tracer(&p, Values(Vec::new())).expect("builds");
+    it.execute("main", Vec::new(), Budget::default());
+    let log = it.into_tracer().0;
+    let is_expr = |e: &&(NodeRef, Option<String>)| matches!(e.0, NodeRef::Expr(..));
+    let exprs: Vec<&str> = log.iter().filter(is_expr).filter_map(|e| e.1.as_deref()).collect();
+    assert_eq!(exprs, ["2", "2", "5", "10"]);
+    assert_eq!(log.iter().filter(is_expr).count(), 4, "every expression has a value");
+    // a return reports the value it gave; a `let` reports none (its local is in `touched`)
+    let stmts: Vec<_> = log.iter().filter(|e| matches!(e.0, NodeRef::Stmt(..))).collect();
+    assert_eq!(stmts[0].1, None);
+    assert_eq!(stmts[1].1.as_deref(), Some("10"));
+}
+
 #[test]
 fn without_a_tracer_the_hook_is_compiled_out() {
     const { assert!(!NoTrace::ENABLED) };

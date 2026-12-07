@@ -29,7 +29,7 @@ impl<T: Tracer> Interp<'_, T> {
 
     fn event(&mut self, s: StmtId, st: &Stmt, touched: &[LocalId]) {
         if T::ENABLED {
-            self.trace(NodeRef::Stmt(s), st.span, touched);
+            self.trace(NodeRef::Stmt(s), st.span, touched, None);
         }
     }
 
@@ -176,7 +176,9 @@ impl<T: Tracer> Interp<'_, T> {
                 let st = self.stmt_of(f, s)?;
                 self.here = st.span;
                 let v = self.pop()?;
-                self.event(s, st, &[]);
+                if T::ENABLED {
+                    self.trace(NodeRef::Stmt(s), st.span, &[], Some(&v));
+                }
                 self.exit_frame(Ok(v))?;
             }
             Task::FailFin(s) => {

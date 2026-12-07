@@ -23,6 +23,9 @@ pub struct Event<'a> {
     pub node: NodeRef,
     pub span: SrcSpan,
     pub touched: &'a [(LocalId, Val)],
+    /// What an expression computed, or the value a `return` gave; none for other statements (their effect is in
+    /// `touched`).
+    pub value: Option<&'a Val>,
 }
 
 pub trait Tracer {
@@ -44,7 +47,7 @@ impl Tracer for NoTrace {
 
 impl<T: Tracer> Interp<'_, T> {
     /// Reports `node` with the current values of `locals`.
-    pub(super) fn trace(&mut self, node: NodeRef, span: SrcSpan, locals: &[LocalId]) {
+    pub(super) fn trace(&mut self, node: NodeRef, span: SrcSpan, locals: &[LocalId], value: Option<&Val>) {
         if !T::ENABLED || (matches!(node, NodeRef::Expr(_)) && !T::EXPRS) {
             return;
         }
@@ -59,6 +62,7 @@ impl<T: Tracer> Interp<'_, T> {
             node,
             span,
             touched: &touched,
+            value,
         });
     }
 }

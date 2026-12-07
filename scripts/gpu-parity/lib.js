@@ -54,6 +54,40 @@ export function caseArgs(c) {
 }
 
 /**
+ * The line of `cli.js pixel`: `<file.bench> --grid <n> --pixel <i>,<j> [--set <p>=<v>,...]...` as a case (the shader to draw) and
+ * the pixel to trace. Every other check (the pixel inside the grid, the sets) is `wb gpu`'s.
+ * @param {string[]} args
+ * @returns {{ case: Case, pixel: string }}
+ */
+export function parsePixel(args) {
+  /** @type {string[]} */
+  const words = [];
+  /** @type {string[]} */
+  const sets = [];
+  /** @type {string | undefined} */
+  let grid;
+  /** @type {string | undefined} */
+  let pixel;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    const value = () => {
+      const v = args[++i];
+      if (v === undefined || v.startsWith("--")) throw new Error(`${a} needs a value`);
+      return v;
+    };
+    if (a === "--grid") grid = value();
+    else if (a === "--pixel") pixel = value();
+    else if (a === "--set") sets.push(value());
+    else if (a.startsWith("--")) throw new Error(`${a} is not a flag of \`pixel\``);
+    else words.push(a);
+  }
+  if (words.length !== 1) throw new Error("`pixel` takes one .bench file");
+  if (grid === undefined) throw new Error("`pixel` needs --grid <n>|<w>x<h>");
+  if (pixel === undefined) throw new Error("`pixel` needs --pixel <i>,<j>");
+  return { case: { name: "pixel", file: words[0], grid, sets }, pixel };
+}
+
+/**
  * What `wb gpu --json` says of a case.
  * @param {string} wb
  * @param {Case} c
@@ -216,13 +250,14 @@ export function readbackBytes(sets) {
  * @param {string} wb
  * @param {Case} c
  * @param {Buffer} bytes
+ * @param {string[]} [more] flags for the verb besides the readback (`--pixel <i>,<j>` reports one pixel's trace beside the GPU's value)
  * @returns {{ ok: boolean, status: number, text: string }}
  */
-export function compareReadback(wb, c, bytes) {
+export function compareReadback(wb, c, bytes, more = []) {
   const dir = mkdtempSync(join(tmpdir(), "gpu-parity-"));
   const file = join(dir, `${c.name}.bin`);
   writeFileSync(file, bytes);
-  const r = runWb(wb, [...caseArgs(c), "--readback", file]);
+  const r = runWb(wb, [...caseArgs(c), ...more, "--readback", file]);
   return { ok: r.status === 0, status: r.status, text: r.status === 0 || r.status === 1 ? r.stdout : r.stderr || r.stdout };
 }
 

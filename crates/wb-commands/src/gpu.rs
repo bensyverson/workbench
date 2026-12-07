@@ -21,12 +21,12 @@ use wb_ui::surface::{Shader, Surfaces};
 use wb_ui::view::View;
 
 /// One param set built: the shader as the page is sent it, and what the interpreter needs of the canvas.
-struct Built {
-    shader: Shader,
-    frame: [f64; 4],
-    program: String,
-    view: String,
-    label: String,
+pub(crate) struct Built {
+    pub(crate) shader: Shader,
+    pub(crate) frame: [f64; 4],
+    pub(crate) program: String,
+    pub(crate) view: String,
+    pub(crate) label: String,
 }
 
 fn failed(exit: Exit, why: impl Into<String>) -> Output {
@@ -326,6 +326,9 @@ pub(crate) fn gpu_verb(args: &[&str], host: &dyn Host) -> Output {
                 ),
             );
         }
+    }
+    if let Some(at) = a.pixel {
+        return crate::gpu_pixel::pixel(&a, &built, &texts, at, host);
     }
     let mut froms = Froms::default();
     let mut sets = Vec::new();

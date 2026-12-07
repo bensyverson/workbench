@@ -13,12 +13,16 @@ pub mod lir;
 pub mod lower;
 pub mod names;
 pub mod refuse;
+pub mod trace;
 pub mod verify;
 
 pub use glsl::{FRAME, Glsl, LineOrigin, OUTPUT, RESOLUTION, emit, emit_framed};
 pub use lir::*;
 pub use lower::{Entry, Failure, MAX_UNIFORMS, lower};
 pub use refuse::{Code, NotLowered};
+pub use trace::{
+    MAX_STEPS, PixelTrace, Step, color_of, pixel_at, pixel_input, pixel_val, trace_pixel, trace_pixel_capped,
+};
 pub use verify::{Finding, Rule, verify};
 
 /// Lowers and emits in one call.

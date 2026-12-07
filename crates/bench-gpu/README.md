@@ -75,6 +75,19 @@ R001 to R006 keep kit/lir's numbers where its meaning carries over; R007 and up 
 | R007 | an operation that can trap (integer `+ - * / % ** abs`, `-x`, `int(<x>)`, a vector index), with nothing proving it cannot |
 | R008 | more than `MAX_UNIFORMS` uniforms |
 
+## The pixel debugger's seam (leaf `cFDXXb`; the page's pane is the wb-core page leaf's)
+
+The CPU form of a pixel is the IR interpreter's trace, the reference `compare` holds the GLSL to, not the test-only GPU-LIR interpreter (decision 11). `bench_gpu::trace` (re-exported at the crate root) is the call; it needs only what a `wb_ui::surface::Shader` already holds:
+
+| Call | Does |
+|---|---|
+| `trace_pixel(prog, entry, captured, &input) -> Result<PixelTrace, String>` | runs the lifted function `entry.func` on `bench_ir::interp::Interp::with_tracer` with the shader's `captured()` values and one pixel's input (`Shader::program()`, `entry()`, `captured()`). `PixelTrace { steps, truncated, result }`: each `Step { func, node: NodeRef::Expr or Stmt, span: SrcSpan, locals: [(name, Val)], value: Option<Val> }` in run order (an expression's `value` is what it computed, a `return`'s what it gave, other statements show their local in `locals`); only the author's functions and lifted lambdas are steps (a core library body has no source of its own); `span.file` and `range` index the file table the program was built from (the page's own text for file 0). A different parameter count than `captured.len() + 1` is refused by function name. `trace_pixel_capped(.., cap)` keeps at most `cap` steps (`MAX_STEPS` = 20,000 by default) and sets `truncated`; `result` is the whole run's either way |
+| `pixel_input(frame, size, i, j) -> [f32; 2]`, `pixel_val(input) -> Val` | the input of pixel `(i, j)`, `j` from the bottom: the shader's own `wb_frame.xy + gl_FragCoord.xy / wb_resolution * wb_frame.zw` in f32 (`frame` is `Canvas::frame`). The reference and the trace both call it, so they cannot drift |
+| `color_of(&Val) -> Option<[f32; 4]>` | a trace's `result` as RGBA (a vec3f gets alpha 1) |
+| `pixel_at(floats, size, i, j) -> Option<[f32; 4]>` | the GPU's value of the pixel out of a readback: `RGBA32F`, rows from the bottom, as `GPU_READ` answers (`web/gpu.js` `read` reads the whole framebuffer; there is no sub-rect read, so the page reads the node's grid and picks the pixel; None outside the grid or past a short read) |
+
+The debugger shows `trace_pixel`'s steps beside `pixel_at` of the node's read and holds them to the figure the way `wb gpu --pixel` does (`Figure` per component, alpha exactly 1). The page reaches the shader's program and captures through the `Shader` its `Surfaces` built; nothing in this crate runs on a GPU. The pass-through that `wb gpu` names for a color's `return` is a sibling use of the same tracer (`wb-commands/src/gpu_reference.rs`).
+
 ## Integration notes (for the `word`, `surface` and `parity` leaves)
 
 - **The `gpu` word's entry point.** `lower` takes a lifted function and its capture count; the lifted function of a lambda in a `gpu` slot is found by the `word` leaf's side table (`bench_ir::needs_of` runs on the same function first). Call `lower` with `captures` = the lambda's lifted capture parameters.

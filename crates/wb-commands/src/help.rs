@@ -71,7 +71,7 @@ example
 #[cfg(feature = "gpu")]
 pub(crate) const GPU_HELP: &str = "\
 wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]...
-       [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--json]
+       [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]
 
 The GPU parity check's half that needs no GPU. For a surface of a Bench file's view (the first Program's first view's first
 surface, unless named) drawn on a grid of pixels, prints the GLSL with its line map, the uniform table and the words a draw
@@ -93,6 +93,12 @@ without one it is refused.
 --tolerance <x>       another figure than the kit's, with --reason
 --reason <text>       why this case cannot meet the kit's figure
 --pixels              print every reference pixel, not five samples
+--pixel <i>,<j>       the pixel debugger's CPU form: instead of the report, one pixel's steps on the IR interpreter (each
+                      expression and statement of the surface's function and the author's helpers it calls, with its Bench
+                      line and column, its value and the locals it touched) ending on the color. With `--readback` (a grid per
+                      set, or one pixel's four floats per set) it adds the GPU's value of that pixel and holds it to the
+                      figure (exit 1 outside); without one it says the GPU value was not read.
+                      `node scripts/gpu-parity/cli.js pixel` draws and reads it in a browser (sleepy)
 --json                the shader (glsl, lineMap, table as hex), the figure and each set's words and reference floats; with
                       --readback {ok, worst, alphaMisses, text}
 Exit 0 within the figure (or no readback to compare), 1 outside it or a surface the GPU refused, 2 usage, 4 the file or readback

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, outsideFigure, pageHtml, plain, readbackBytes } from "../lib.js";
+import { caseArgs, outsideFigure, pageHtml, parsePixel, plain, readbackBytes } from "../lib.js";
 
 test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
   assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
@@ -57,4 +57,13 @@ test("a fault is planted once, in the one place it names", () => {
   assert.ok(f);
   assert.equal(f.plant("float th = (pc * pc) * angle;"), "float th = (pc * pc) + angle;");
   assert.throws(() => f.plant("(pc * pc) * angle (pc * pc) * angle"), /2 times/);
+});
+
+test("the pixel command's line becomes a case and a pixel, and refuses what wb gpu --pixel needs and lacks", () => {
+  const got = parsePixel(["examples/fields-live/fields.bench", "--grid", "150", "--pixel", "30,40", "--set", "angle=2.4", "--set", "angle=-5.5"]);
+  assert.deepEqual(got, { case: { name: "pixel", file: "examples/fields-live/fields.bench", grid: "150", sets: ["angle=2.4", "angle=-5.5"] }, pixel: "30,40" });
+  assert.deepEqual(caseArgs(got.case).slice(0, 4), ["gpu", "examples/fields-live/fields.bench", "--grid", "150"]);
+  assert.throws(() => parsePixel(["f.bench", "--grid", "8"]), /--pixel/);
+  assert.throws(() => parsePixel(["--grid", "8", "--pixel", "1,1"]), /file/);
+  assert.throws(() => parsePixel(["f.bench", "--pixel", "1,1"]), /--grid/);
 });

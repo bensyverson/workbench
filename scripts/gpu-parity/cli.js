@@ -4,12 +4,14 @@
 
 import { fileURLToPath } from "node:url";
 import { CASES, FAULTS } from "./cases.js";
-import { compareReadback, draw, findSleepy, findWb, jobOf, outsideFigure, probe, readbackBytes, rendererLine, runCases, shaderOf } from "./lib.js";
+import { caseArgs, compareReadback, draw, findSleepy, findWb, jobOf, outsideFigure, parsePixel, probe, readbackBytes, rendererLine, runCases, runWb, shaderOf } from "./lib.js";
 
 const USAGE = `gpu-parity: the browser parity check for Bench's GLSL, the GPU against the IR interpreter.
 
   check    [--json]   swirl at 150 and 74 pixels over its param sets: GLSL within the kit's figure of the interpreter
   faults   [--json]   planted faults in the emitted GLSL (operator, constant, swizzle, rounding, ...): which the figure catches
+  pixel <file.bench> --grid <n> --pixel <i>,<j> [--set <p>=<v>,...]...
+                      one pixel: the interpreter's steps with their Bench spans beside the GPU's value (wb gpu --pixel)
   renderer            what WebGL reports for the page's context (vendor, renderer, float readback)
 
 The figure is the kit's 1e-3 per color component with alpha exactly 1 (crates/bench-gpu/src/compare.rs); a case may override it
@@ -100,6 +102,44 @@ function faults(args) {
   return bad ? 1 : 0;
 }
 
+/**
+ * The pixel debugger from Node: `wb gpu --pixel` for the interpreter's steps, with the GPU's value of that pixel read through sleepy
+ * when it can run (the page reads the whole grid, as GPU_READ does; the verb picks the pixel out). Without sleepy the trace is
+ * printed and the verb says the GPU value was not read.
+ * @param {string[]} args
+ * @returns {number}
+ */
+function pixel(args) {
+  let parsed;
+  try {
+    parsed = parsePixel(args);
+  } catch (e) {
+    console.error(`${/** @type {Error} */ (e).message}\n\n${USAGE}`);
+    return 2;
+  }
+  const wb = findWb();
+  const more = ["--pixel", parsed.pixel];
+  const p = probe();
+  if (!p.ok) {
+    const r = runWb(wb, [...caseArgs(parsed.case), ...more]);
+    process.stdout.write(r.status === 0 ? r.stdout : "");
+    if (r.status !== 0) console.error(r.stderr || r.stdout);
+    console.error(`GPU value not read: ${p.why}`);
+    return r.status === 0 ? 0 : 2;
+  }
+  const shader = shaderOf(wb, parsed.case);
+  const drawn = draw(p.sleepy, [jobOf(shader)]);
+  const d = drawn.jobs[0];
+  if (d.error) {
+    console.error(`the GPU did not draw ${parsed.case.file}: ${d.error}`);
+    return 1;
+  }
+  const r = compareReadback(wb, parsed.case, readbackBytes(d.sets), more);
+  console.log(rendererLine(p.renderer));
+  process.stdout.write(r.text);
+  return r.status === 0 ? 0 : r.status === 1 ? 1 : 2;
+}
+
 /** @returns {number} */
 function renderer() {
   const sleepy = findSleepy();
@@ -127,6 +167,8 @@ export function main(argv) {
       return check(rest);
     case "faults":
       return faults(rest);
+    case "pixel":
+      return pixel(rest);
     case "renderer":
       return renderer();
     default:

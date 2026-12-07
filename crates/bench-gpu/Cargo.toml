@@ -7,12 +7,12 @@ version.workspace = true
 
 [dependencies]
 bench-ir = { path = "../bench-ir" }
+bench-rt = { path = "../bench-rt" }
 
 [dev-dependencies]
 bench-check = { path = "../bench-check" }
 bench-eval = { path = "../bench-eval" }
 bench-math = { path = "../bench-math" }
-bench-rt = { path = "../bench-rt" }
 wb-base = { path = "../wb-base" }
 
 [lints]

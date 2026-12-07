@@ -4,6 +4,7 @@
 use crate::common::*;
 use crate::lir_interp::V;
 use bench_gpu::*;
+use bench_rt::Val;
 
 /// Swirl's source with its three params' build-time values filled in.
 pub fn swirl_src(angle: &str, cx: &str, cy: &str) -> String {
@@ -137,4 +138,98 @@ fn the_swirl_actually_moves_pixels() {
         }
     }
     assert!(colors.len() >= 4, "{} colors", colors.len());
+}
+
+fn uv(i: u32, j: u32, n: u32) -> Val {
+    let [u, v] = pixel_input([0.0, 0.0, 1.0, 1.0], (n, n), i, j);
+    Val::VecF(2, std::rc::Rc::new([f64::from(u), f64::from(v), 0.0, 0.0]))
+}
+
+#[test]
+fn a_traced_pixel_ends_on_the_reference_color_and_names_the_bench_spans_it_ran() {
+    let b = built(PARAM_SETS[0]);
+    let f = b.lambda();
+    let e = Entry { func: f, captures: 0 };
+    // pixel (30, 40) of 150 is inside the lens, so the swirl branch and `grid` both run
+    let input = uv(30, 40, 150);
+    let t = trace_pixel(&b.prog, e, &[], &input).expect("traces");
+    let reference = b.ir_run(f, vec![input]);
+    assert_eq!(t.result.show(), reference.show());
+    let last = t.steps.last().expect("steps");
+    assert_eq!(
+        last.value.as_ref().map(Val::show),
+        Some(reference.show()),
+        "the last step is the lambda's return"
+    );
+    assert_eq!(last.func, b.prog.funcs[f.index()].name);
+    assert!(
+        t.steps.iter().any(|s| s.func == "grid"),
+        "the helper's steps are in the trace"
+    );
+    assert!(!t.truncated);
+    // every step names source text, and a statement that sets a local names it with its value
+    assert!(t.steps.iter().all(|s| !b.at(s.span).is_empty()));
+    let th = t
+        .steps
+        .iter()
+        .find(|s| s.locals.iter().any(|(n, _)| n == "th"))
+        .expect("`let th` is a step");
+    assert!(b.at(th.span).contains("pc * pc"), "{}", b.at(th.span));
+}
+
+#[test]
+fn a_trace_that_runs_past_the_cap_is_cut_and_says_so() {
+    let b = built(PARAM_SETS[0]);
+    let e = Entry {
+        func: b.lambda(),
+        captures: 0,
+    };
+    let t = trace_pixel_capped(&b.prog, e, &[], &uv(30, 40, 150), 10).expect("traces");
+    assert_eq!(t.steps.len(), 10);
+    assert!(t.truncated);
+    assert!(
+        t.result.show() == b.ir_run(b.lambda(), vec![uv(30, 40, 150)]).show(),
+        "the result is the run's, not the cut's"
+    );
+}
+
+#[test]
+fn a_function_that_is_not_a_pixel_function_is_refused_by_name() {
+    let b = built(PARAM_SETS[0]);
+    let e = Entry {
+        func: b.func("pmod"),
+        captures: 0,
+    };
+    let err = trace_pixel(&b.prog, e, &[], &uv(1, 1, 8)).expect_err("pmod takes two floats");
+    assert!(err.contains("pmod"), "{err}");
+}
+
+#[test]
+fn a_color_is_read_from_a_vec_and_a_pixel_from_a_readback_by_row_from_the_bottom() {
+    let c = pixel_val([0.5, 0.5]);
+    assert_eq!(color_of(&c), None, "a vec2 is no color");
+    let rgb = Val::VecF(3, std::rc::Rc::new([0.1, 0.2, 0.3, 0.0]));
+    assert_eq!(
+        color_of(&rgb),
+        Some([0.1f32, 0.2, 0.3, 1.0]),
+        "alpha is 1 when the color has three"
+    );
+    let rgba = Val::VecF(4, std::rc::Rc::new([0.1, 0.2, 0.3, 0.4]));
+    assert_eq!(color_of(&rgba), Some([0.1f32, 0.2, 0.3, 0.4]));
+    // a 3x2 grid: pixel (i, j) is floats 4 * (j * 3 + i)
+    let grid: Vec<f32> = (0..24).map(|x| x as f32).collect();
+    assert_eq!(pixel_at(&grid, (3, 2), 2, 1), Some([20.0, 21.0, 22.0, 23.0]));
+    assert_eq!(pixel_at(&grid, (3, 2), 3, 0), None, "outside the grid");
+    assert_eq!(
+        pixel_at(&grid[..8], (3, 2), 2, 1),
+        None,
+        "a readback too short for the grid"
+    );
+}
+
+#[test]
+fn the_pixel_input_is_the_centers_in_the_frame_as_the_shader_computes_it() {
+    // wb_uv = wb_frame.xy + gl_FragCoord.xy / wb_resolution * wb_frame.zw, in f32; row j counts from the bottom
+    assert_eq!(pixel_input([0.0, 0.0, 1.0, 1.0], (4, 2), 0, 0), [0.125, 0.25]);
+    assert_eq!(pixel_input([10.0, 20.0, 4.0, 2.0], (4, 2), 3, 1), [13.5, 21.5]);
 }

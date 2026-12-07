@@ -14,7 +14,9 @@ The pieces, each in the layer that owns its decision ([the bench-gpu plan](../..
 node scripts/gpu-parity/cli.js check      # swirl at 150 and 74 px over three param sets (about 5 s)
 node scripts/gpu-parity/cli.js faults     # planted faults in the emitted GLSL: which the figure catches (about 10 s)
 node scripts/gpu-parity/cli.js renderer   # what WebGL reports: vendor, renderer, float readback
+node scripts/gpu-parity/cli.js pixel examples/fields-live/fields.bench --grid 150 --pixel 60,70 --set angle=2.4   # the pixel debugger: the interpreter's steps and the GPU's value of one pixel
 wb gpu examples/fields-live/fields.bench --grid 150 --set angle=2.4,cx=75,cy=75   # the shader and reference, no GPU
+wb gpu examples/fields-live/fields.bench --grid 150 --pixel 60,70 --set angle=2.4  # the same trace without the GPU half (`GPU value not read`)
 ```
 
 `--json` gives `check` and `faults` as one JSON line. Exit codes: 0 all as expected, 1 a case is outside the figure (or a fault went unexplained), 2 usage or no usable `sleepy`. `wb` is built with `cargo build -p wb-cli` (or named by `$WB`).

@@ -2,6 +2,7 @@
 //! `return` each color came from.
 
 use bench_gpu::compare::ColorFrom;
+use bench_gpu::{pixel_input, pixel_val};
 use bench_ir::interp::{Event, Interp, NodeRef, Tracer};
 use bench_ir::{ExprKind, FuncId, Program, SrcSpan, StmtKind};
 use bench_rt::{Budget, Engine, Outcome, Val};
@@ -95,17 +96,13 @@ pub(crate) fn reference(
         },
     )
     .map_err(|e| format!("the IR interpreter could not start: {e:?}"))?;
-    let frame: [f32; 4] = frame.map(|x| x as f32);
     let (w, h) = (size.0 as usize, size.1 as usize);
     let mut colors = Vec::with_capacity(w * h);
     let mut from = Vec::with_capacity(w * h);
     for y in 0..h {
         for x in 0..w {
-            // the shader's own arithmetic: wb_frame.xy + gl_FragCoord.xy / wb_resolution * wb_frame.zw, in f32
-            let u = frame[0] + (x as f32 + 0.5) / size.0 as f32 * frame[2];
-            let v = frame[1] + (y as f32 + 0.5) / size.1 as f32 * frame[3];
             let mut args: Vec<Val> = shader.captured().to_vec();
-            args.push(Val::VecF(2, Rc::new([f64::from(u), f64::from(v), 0.0, 0.0])));
+            args.push(pixel_val(pixel_input(frame, size, x as u32, y as u32)));
             log.borrow_mut().clear();
             let done = it.execute(ENTRY, args, Budget::default());
             let color = match &done.result {

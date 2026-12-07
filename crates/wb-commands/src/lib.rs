@@ -14,6 +14,8 @@ mod gpu;
 mod gpu_args;
 mod gpu_check;
 #[cfg(feature = "gpu")]
+mod gpu_pixel;
+#[cfg(feature = "gpu")]
 mod gpu_reference;
 mod help;
 mod package_hash;

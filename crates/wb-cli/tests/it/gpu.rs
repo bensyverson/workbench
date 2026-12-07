@@ -351,3 +351,167 @@ fn the_wb_primer_lists_the_verb() {
     let o = wb(&dir, &[]);
     assert!(out(&o).contains("wb gpu"), "{}", out(&o));
 }
+
+// ---- --pixel: the pixel debugger's CPU form ----
+
+#[test]
+fn a_pixel_prints_the_interpreters_steps_with_their_spans_and_ends_on_the_reference_color() {
+    let dir = setup("pixel");
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "150", "--pixel", "0,0"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let t = out(&o);
+    assert!(t.contains("pixel (0, 0) of 150x150, set as written"), "{t}");
+    // swirl at (0, 0) is outside the lens and on a major grid line: `grid` returns the red
+    assert!(t.contains("fields.bench:"), "steps carry their Bench spans: {t}");
+    assert!(t.contains("return vec4f(0.886, 0.0, 0.102, 1.0)"), "{t}");
+    assert!(t.contains("color 0.886 0 0.102 1 (the last step's value)"), "{t}");
+    assert!(t.contains("GPU value not read"), "{t}");
+    assert!(t.contains("--readback"), "says how to give it: {t}");
+    // the whole GLSL dump is not printed in this mode
+    assert!(!t.contains("#version 300 es"), "{t}");
+}
+
+#[test]
+fn a_pixels_last_step_value_is_the_reference_pixel_of_the_same_run() {
+    let dir = setup("pixel-ref");
+    let v = json(&dir, "24", &["--set", "angle=2.4"]);
+    let all = reference(&v, 0);
+    // (7, 9) is inside the lens, where the swirl moves the pixel
+    let at = 4 * (9 * 24 + 7);
+    let o = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "24",
+            "--set",
+            "angle=2.4",
+            "--pixel",
+            "7,9",
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let want: Vec<String> = all[at..at + 4].iter().map(f32::to_string).collect();
+    assert!(
+        out(&o).contains(&format!("color {} (the last step's value)", want.join(" "))),
+        "{want:?} in {}",
+        out(&o)
+    );
+    assert!(out(&o).contains("set angle=2.4"), "{}", out(&o));
+}
+
+#[test]
+fn a_readback_adds_the_gpu_value_of_the_pixel_and_holds_it_to_the_figure() {
+    let dir = setup("pixel-gpu");
+    let v = json(&dir, "12", &[]);
+    let mut grid = reference(&v, 0);
+    let f = write_floats(&dir, "grid.bin", &grid);
+    let ok = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--pixel",
+            "3,4",
+            "--readback",
+            &f,
+        ],
+    );
+    assert_eq!(code(&ok), 0, "{}{}", out(&ok), err(&ok));
+    assert!(out(&ok).contains("GPU value "), "{}", out(&ok));
+    assert!(out(&ok).contains("within the figure"), "{}", out(&ok));
+    assert!(!out(&ok).contains("not read"), "{}", out(&ok));
+    // one pixel's four floats are a readback too
+    let at = 4 * (4 * 12 + 3);
+    let one = write_floats(&dir, "one.bin", &grid[at..at + 4]);
+    let ok1 = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--pixel",
+            "3,4",
+            "--readback",
+            &one,
+        ],
+    );
+    assert_eq!(code(&ok1), 0, "{}{}", out(&ok1), err(&ok1));
+    assert!(out(&ok1).contains("within the figure"), "{}", out(&ok1));
+    // a GPU that disagrees on this pixel is outside it, and the verb says by how much
+    grid[at + 1] += 0.01;
+    let bad = write_floats(&dir, "bad.bin", &grid);
+    let no = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--pixel",
+            "3,4",
+            "--readback",
+            &bad,
+        ],
+    );
+    assert_eq!(code(&no), 1, "{}{}", out(&no), err(&no));
+    assert!(out(&no).contains("OUTSIDE the figure"), "{}", out(&no));
+    assert!(out(&no).contains("worst difference 0.0099"), "{}", out(&no));
+    // a miss elsewhere in the grid is not this pixel's
+    let mut other = reference(&v, 0);
+    other[0] += 0.5;
+    let far = write_floats(&dir, "far.bin", &other);
+    let fine = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--pixel",
+            "3,4",
+            "--readback",
+            &far,
+        ],
+    );
+    assert_eq!(code(&fine), 0, "{}{}", out(&fine), err(&fine));
+}
+
+#[test]
+fn a_pixel_refusal_says_what_to_do_next() {
+    let dir = setup("pixel-refuse");
+    for (arg, why) in [("5", "`--pixel 5` is not `<i>,<j>`"), ("a,1", "is not `<i>,<j>`")] {
+        let o = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--pixel", arg]);
+        assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+        assert!(err(&o).contains(why), "{}", err(&o));
+    }
+    let outside = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--pixel", "8,0"]);
+    assert_eq!(code(&outside), 2);
+    assert!(err(&outside).contains("outside the 8x8 grid"), "{}", err(&outside));
+    std::fs::write(dir.join("odd.bin"), [0u8; 20]).unwrap();
+    let odd = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "8",
+            "--pixel",
+            "1,1",
+            "--readback",
+            "odd.bin",
+        ],
+    );
+    assert_eq!(code(&odd), 4, "{}{}", out(&odd), err(&odd));
+    assert!(err(&odd).contains("5 floats"), "{}", err(&odd));
+    let both = wb(
+        &dir,
+        &["gpu", "fields.bench", "--grid", "8", "--pixel", "1,1", "--json"],
+    );
+    assert_eq!(code(&both), 2, "{}{}", out(&both), err(&both));
+    assert!(err(&both).contains("--pixel"), "{}", err(&both));
+}

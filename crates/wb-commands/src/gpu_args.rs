@@ -3,7 +3,7 @@
 use crate::Output;
 use bench_gpu::compare::Figure;
 
-pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--json]\nSee `wb gpu --help`.\n";
+pub(crate) const USAGE: &str = "usage: wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]... [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--pixel <i>,<j>] [--json]\nSee `wb gpu --help`.\n";
 
 /// The most a side of the grid may be.
 const MOST: u32 = 4096;
@@ -22,6 +22,8 @@ pub(crate) struct Args<'a> {
     pub(crate) readback: Option<&'a str>,
     pub(crate) figure: Figure,
     pub(crate) pixels: bool,
+    /// One pixel to trace (column, row from the bottom), instead of the whole report.
+    pub(crate) pixel: Option<(u32, u32)>,
     pub(crate) json: bool,
 }
 
@@ -70,6 +72,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
     let (mut program, mut view, mut readback, mut reason) = (None, None, None, None);
     let (mut surface, mut grid_text, mut tolerance) = (0usize, None, None::<&str>);
     let (mut sets, mut pixels, mut json) = (Vec::new(), false, false);
+    let mut pixel_text = None::<&str>;
     let mut it = args.iter().copied().peekable();
     while let Some(a) = it.next() {
         let mut value = |name: &str, what: &str| match it.peek() {
@@ -79,6 +82,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         match a {
             "--json" => json = true,
             "--pixels" => pixels = true,
+            "--pixel" => pixel_text = Some(value("--pixel", "a pixel, `<i>,<j>` (column, row from the bottom)")?),
             "--program" => program = Some(value("--program", "a Program's name")?),
             "--view" => view = Some(value("--view", "a view's name")?),
             "--surface" => {
@@ -129,6 +133,35 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
             Figure::overridden(x, why.unwrap_or("")).map_err(|e| bad(format!("`--tolerance {t}`: {e}.")))?
         }
     };
+    let pixel = match pixel_text {
+        None => None,
+        Some(t) => {
+            let at = t
+                .split_once(',')
+                .and_then(|(i, j)| Some((i.parse::<u32>().ok()?, j.parse::<u32>().ok()?)))
+                .ok_or_else(|| {
+                    bad(format!(
+                        "`--pixel {t}` is not `<i>,<j>`: a column and a row from the bottom, whole numbers."
+                    ))
+                })?;
+            if at.0 >= grid.0 || at.1 >= grid.1 {
+                return Err(bad(format!(
+                    "`--pixel {t}` is outside the {}x{} grid: columns run 0 to {}, rows 0 to {}.",
+                    grid.0,
+                    grid.1,
+                    grid.0 - 1,
+                    grid.1 - 1
+                )));
+            }
+            if json || pixels {
+                return Err(bad(
+                    "`--pixel` prints one pixel's trace as text; it does not combine with `--json` or `--pixels`."
+                        .to_string(),
+                ));
+            }
+            Some(at)
+        }
+    };
     if sets.is_empty() {
         sets.push(Vec::new());
     }
@@ -142,6 +175,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         readback,
         figure,
         pixels,
+        pixel,
         json,
     }))
 }

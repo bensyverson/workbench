@@ -26,10 +26,10 @@ impl<T: Tracer> Interp<'_, T> {
 
     /// Pushes the value of a finished expression.
     fn done(&mut self, e: ExprId, ex: &Expr, v: Val, touched: &[LocalId]) {
-        self.vals.push(v);
         if T::ENABLED {
-            self.trace(NodeRef::Expr(e), ex.span, touched);
+            self.trace(NodeRef::Expr(e), ex.span, touched, Some(&v));
         }
+        self.vals.push(v);
     }
 
     pub(super) fn pop_n(&mut self, n: usize) -> R<Vec<Val>> {
