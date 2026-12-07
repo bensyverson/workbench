@@ -2,6 +2,7 @@
 //! table, frame landing and the diff from one tree to the next as DOM patches by node id. See the
 //! crate README.
 
+pub mod check_drag;
 pub mod control_input;
 pub mod controls;
 pub mod controls_hold;
@@ -11,6 +12,9 @@ pub mod controls_view;
 pub mod devices;
 pub mod diff;
 pub mod dom;
+pub mod drag;
+pub mod drag_schema;
+pub mod dragger;
 pub mod events;
 pub mod findings;
 pub mod grip_desk;

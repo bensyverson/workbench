@@ -12,6 +12,9 @@ pub struct Gestures {
     pub on: Option<Gesture>,
     pub drag: Option<Val>,
     pub over: Option<Val>,
+    /// Where a drag's point starts: the element's `from`, else its `at` (`[drag.point]`). Neither draws
+    /// anything here; `land` places an `at` element on its own.
+    pub start: Option<[f64; 2]>,
 }
 
 /// An element, or text.

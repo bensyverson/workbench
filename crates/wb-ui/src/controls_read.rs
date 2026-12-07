@@ -216,7 +216,8 @@ impl Record {
     }
 }
 
-fn field_of(ck: &Checked, v: &Val) -> Option<Field> {
+/// The field a Bench value is, for a record: `None` for one a record's fields do not hold.
+pub(crate) fn field_of(ck: &Checked, v: &Val) -> Option<Field> {
     Some(match v {
         Val::F64(x) => Field::Num(*x),
         Val::Int(i) => Field::Int(*i),

@@ -7,6 +7,7 @@ mod common;
 mod controls;
 mod controls_forms;
 mod diff;
+mod drag;
 mod golden;
 mod grips;
 mod land;

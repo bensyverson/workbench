@@ -1,7 +1,7 @@
 //! An event the page forwards from a view's node, as flat words the page writes and the core reads
 //! (`web/abi.js`'s `encodeEvent` is the writer, generated from `schema::event_words`).
 //!
-//! Layout: `schema::event_words::WORDS` little-endian `u32`s, then the value's UTF-8 bytes padded to a
+//! Layout: `schema::event_words::WORDS` little-endian `u32`s, then `UNDER_LEN` node ids (one word each), then the value's UTF-8 bytes padded to a
 //! whole word. The four floats are `f32` bits.
 
 use crate::schema::event_words as w;
@@ -26,6 +26,9 @@ pub struct Event {
     pub box_h: f32,
     /// A native control's value as text (`INPUT`, `CHANGE_VALUE`); empty for the rest.
     pub value: String,
+    /// The node ids painted under the pointer, top first, as the browser's `elementsFromPoint` lists
+    /// them (a browser fact only the page knows); empty for an event that has none or when unknown.
+    pub under: Vec<u32>,
 }
 
 /// Why bytes are not an event.
@@ -50,7 +53,8 @@ impl Event {
         head[w::BOX_W as usize] = self.box_w.to_bits();
         head[w::BOX_H as usize] = self.box_h.to_bits();
         head[w::VALUE_LEN as usize] = self.value.len() as u32;
-        for word in head {
+        head[w::UNDER_LEN as usize] = self.under.len() as u32;
+        for word in head.iter().chain(&self.under) {
             out.extend_from_slice(&word.to_le_bytes());
         }
         out.extend_from_slice(self.value.as_bytes());
@@ -66,14 +70,20 @@ impl Event {
             u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]])
         };
         let len = word(w::VALUE_LEN) as usize;
-        let end = head_len.checked_add(len).ok_or(EventDecodeError::Short)?;
-        let padded = head_len
+        let ids_end = (word(w::UNDER_LEN) as usize)
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(head_len))
+            .ok_or(EventDecodeError::Short)?;
+        let ids = bytes.get(head_len..ids_end).ok_or(EventDecodeError::Short)?;
+        let under = ids.as_chunks::<4>().0.iter().map(|c| u32::from_le_bytes(*c)).collect();
+        let end = ids_end.checked_add(len).ok_or(EventDecodeError::Short)?;
+        let padded = ids_end
             .checked_add(len.div_ceil(4) * 4)
             .ok_or(EventDecodeError::Short)?;
         if bytes.len() < padded {
             return Err(EventDecodeError::Short);
         }
-        let value = std::str::from_utf8(&bytes[head_len..end]).map_err(|_| EventDecodeError::Utf8)?;
+        let value = std::str::from_utf8(&bytes[ids_end..end]).map_err(|_| EventDecodeError::Utf8)?;
         Ok(Event {
             node: word(w::NODE),
             target: word(w::TARGET),
@@ -85,6 +95,7 @@ impl Event {
             box_w: f32::from_bits(word(w::BOX_W)),
             box_h: f32::from_bits(word(w::BOX_H)),
             value: value.to_owned(),
+            under,
         })
     }
 }

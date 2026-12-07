@@ -40,7 +40,8 @@ function decodeEvent(bytes) {
   return {
     node: w[EVENT_WORDS.NODE], target: w[EVENT_WORDS.TARGET], kind: w[EVENT_WORDS.KIND], mods: w[EVENT_WORDS.MODS],
     pointer: w[EVENT_WORDS.POINTER], x: f[EVENT_WORDS.X], y: f[EVENT_WORDS.Y], boxW: f[EVENT_WORDS.BOX_W], boxH: f[EVENT_WORDS.BOX_H],
-    value: new TextDecoder().decode(bytes.subarray(EVENT_WORDS.WORDS * 4, EVENT_WORDS.WORDS * 4 + len)),
+    under: [...w.subarray(EVENT_WORDS.WORDS, EVENT_WORDS.WORDS + w[EVENT_WORDS.UNDER_LEN])],
+    value: new TextDecoder().decode(bytes.subarray((EVENT_WORDS.WORDS + w[EVENT_WORDS.UNDER_LEN]) * 4, (EVENT_WORDS.WORDS + w[EVENT_WORDS.UNDER_LEN]) * 4 + len)),
   };
 }
 
@@ -58,7 +59,7 @@ const O = OP;
 test("the argument counts are one per opcode, and the new opcodes are in them", () => {
   assert.equal(PATCH_ARGS.length, Object.keys(OP).length);
   assert.ok(OP.CREATE_BEFORE && OP.TEXT_NODE && OP.MOVE && OP.REMOVE_ATTR && OP.PROP && OP.MARK_BOX);
-  assert.equal(VERSION, 6);
+  assert.equal(VERSION, 7);
 });
 
 test("the Rust diff's frames rebuild the same DOM, state after state", () => {
@@ -175,7 +176,7 @@ test("a pointer event is forwarded with its node, its target, its modifiers and 
   circle.dispatch("pointerup", { pointerId: 3, clientX: 131.5, clientY: 61, ctrlKey: true, metaKey: true });
   circle.dispatch("pointercancel", { pointerId: 3, clientX: 0, clientY: 0 });
   assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_MOVE, EVENT.POINTER_UP, EVENT.POINTER_CANCEL]);
-  assert.deepEqual(views[0], { node: A + 1, target: A + 2, kind: EVENT.POINTER_DOWN, mods: MODS.ALT | MODS.SHIFT, pointer: 3, x: 30, y: 20, boxW: 640, boxH: 360, value: "" });
+  assert.deepEqual(views[0], { node: A + 1, target: A + 2, kind: EVENT.POINTER_DOWN, mods: MODS.ALT | MODS.SHIFT, pointer: 3, x: 30, y: 20, boxW: 640, boxH: 360, value: "", under: [] });
   assert.equal(views[1].x, 31.5);
   assert.equal(views[2].mods, MODS.CTRL | MODS.META);
 });
@@ -376,4 +377,28 @@ test("visibleOf: the box less what clipping ancestors and the window cut off, an
   styles.delete(root);
   assert.deepEqual(dom.visibleOf(A).area, { left: -100, top: -50, right: 900, bottom: 450 }, "the marked cell, less the window");
   assert.equal(dom.visibleOf(999), null);
+});
+
+test("a pointer event's `under` lists the core's elements painted under the pointer, top first, once each", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([
+    [O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A],
+    [O.CREATE, A + 1, A, 1, "g"], [O.CREATE, A + 2, A + 1, 1, "circle"],
+    [O.LISTEN, A + 1, EVENT.POINTER_DOWN], [O.LISTEN, A + 1, EVENT.POINTER_MOVE],
+    [O.LISTEN, A + 1, EVENT.POINTER_UP], [O.LISTEN, A + 1, EVENT.POINTER_CANCEL],
+  ]));
+  const svg = root.childNodes[0];
+  svg.box = { left: 0, top: 0, width: 100, height: 100 };
+  const g = svg.childNodes[0], circle = g.childNodes[0];
+  const stranger = { parentNode: null };
+  const asked = [];
+  circle.ownerDocument = { elementsFromPoint: (x, y) => { asked.push([x, y]); return [circle, circle, g, stranger, svg]; } };
+  circle.dispatch("pointerdown", { pointerId: 1, clientX: 10, clientY: 20 });
+  circle.dispatch("pointermove", { pointerId: 1, clientX: 11, clientY: 21 });
+  circle.dispatch("pointerup", { pointerId: 1, clientX: 12, clientY: 22 });
+  circle.dispatch("pointercancel", { pointerId: 1, clientX: 0, clientY: 0 });
+  const ids = [A + 2, A + 1, A];
+  assert.deepEqual(views.map((v) => v.under), [ids, ids, ids, []], "a lost pointer asks nothing");
+  assert.deepEqual(views.map((v) => v.value), ["", "", "", ""]);
+  assert.deepEqual(asked, [[10, 20], [11, 21], [12, 22]]);
 });

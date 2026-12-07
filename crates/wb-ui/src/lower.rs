@@ -80,6 +80,7 @@ impl<'a> Lowering<'a> {
         d.src = self.next_src;
         let mut css: Vec<(String, String)> = Vec::new();
         let mut gestures = Gestures::default();
+        let (mut from, mut at) = (None, None);
         for (id, v) in e.attrs.iter() {
             let a = id.info();
             match a.dom {
@@ -88,6 +89,8 @@ impl<'a> Lowering<'a> {
                     Value::Gesture(g) => gestures.on = Some(g.clone()),
                     Value::Opaque(val) if a.name == "drag" => gestures.drag = Some(val.clone()),
                     Value::Opaque(val) => gestures.over = Some(val.clone()),
+                    Value::Vec2(p) if a.name == "from" => from = Some(*p),
+                    Value::Vec2(p) if a.name == "at" => at = Some(*p),
                     _ => {}
                 },
                 Dom::Presence => {
@@ -121,6 +124,7 @@ impl<'a> Lowering<'a> {
             }
             d.attrs.insert("style".into(), style);
         }
+        gestures.start = from.or(at);
         if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
             d.listens = listens_of(e, &gestures);
             d.gestures = Some(gestures);

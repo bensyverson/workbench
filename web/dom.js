@@ -18,6 +18,9 @@ const BOOLEAN_PROPS = new Set(["checked", "selected", "disabled", "open", "indet
 /** The properties a person's own change wins over: the control they are in keeps them (a browser fact). */
 const THEIRS = new Set(["value", "checked"]);
 
+/** The pointer events a record drag follows: they carry what is under the pointer. */
+const DRAGGED = /** @type {Set<number>} */ (new Set([EVENT.POINTER_DOWN, EVENT.POINTER_MOVE, EVENT.POINTER_UP]));
+
 /** The DOM event each pointer kind is, and the kinds that carry an element's value. */
 const POINTER_EVENTS = /** @type {Map<number, string>} */ (new Map([
   [EVENT.POINTER_DOWN, "pointerdown"],
@@ -103,6 +106,25 @@ export function createDom(root, hooks) {
     return el;
   };
 
+  /**
+   * The ids of the core's elements painted at the pointer, top first (the browser's `elementsFromPoint`, a
+   * browser fact the core cannot know): the `under` list of a pointer event, which a record drag reads to
+   * find the target under the pointer.
+   * @param {any} ev
+   * @returns {number[]}
+   */
+  const underPointer = (ev) => {
+    const doc = ev.target?.ownerDocument ?? globalThis.document;
+    if (typeof doc?.elementsFromPoint !== "function") return [];
+    /** @type {number[]} */
+    const out = [];
+    for (const el of doc.elementsFromPoint(ev.clientX ?? 0, ev.clientY ?? 0)) {
+      const id = ids.get(el);
+      if (id !== undefined && out[out.length - 1] !== id) out.push(id);
+    }
+    return out;
+  };
+
   /** @param {any} ev */
   const modsOf = (ev) => (ev.shiftKey ? MODS.SHIFT : 0) | (ev.altKey ? MODS.ALT : 0) | (ev.ctrlKey ? MODS.CTRL : 0) | (ev.metaKey ? MODS.META : 0);
 
@@ -143,7 +165,7 @@ export function createDom(root, hooks) {
     const done = sent.get(ev) ?? sent.set(ev, new Set()).get(ev);
     if (done?.has(kind)) return;
     done?.add(kind);
-    const out = { node, target: idOf(ev.target ?? el), kind, mods: modsOf(ev), pointer: ev.pointerId ?? 0, value: what.value };
+    const out = { node, target: idOf(ev.target ?? el), kind, mods: modsOf(ev), pointer: ev.pointerId ?? 0, value: what.value, under: DRAGGED.has(kind) ? underPointer(ev) : [] };
     if (what.point) {
       const r = boxOf(el).getBoundingClientRect();
       Object.assign(out, { x: (ev.clientX ?? 0) - r.left, y: (ev.clientY ?? 0) - r.top, boxW: r.width, boxH: r.height });

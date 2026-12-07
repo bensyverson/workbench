@@ -115,6 +115,7 @@ fn ev(node: u32, pointer_kind: u32, value: &str) -> Event {
         box_w: 0.0,
         box_h: 0.0,
         value: value.into(),
+        under: Vec::new(),
     }
 }
 

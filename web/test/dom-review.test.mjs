@@ -54,7 +54,7 @@ test("a checked attribute is not written into a checkbox the person is in", () =
 });
 
 test("encodeEvent writes the bytes the core's Event::decode is tested against", () => {
-  const bytes = encodeEvent({ node: 12, target: 15, kind: EVENT.INPUT, mods: MODS.ALT | MODS.SHIFT, pointer: 3, x: 12.5, y: -4.25, boxW: 640, boxH: 360, value: "café 0.5" });
+  const bytes = encodeEvent({ node: 12, target: 15, kind: EVENT.INPUT, mods: MODS.ALT | MODS.SHIFT, pointer: 3, x: 12.5, y: -4.25, boxW: 640, boxH: 360, value: "café 0.5", under: [7, 3, 3] });
   const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   assert.equal(hex, readFileSync(new URL("./fixtures/event-bytes.hex", import.meta.url), "utf8").trim());
   // a value with a lone surrogate is written as the replacement character, never as invalid UTF-8

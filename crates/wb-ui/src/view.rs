@@ -150,6 +150,28 @@ impl View {
         Some(n)
     }
 
+    /// The nodes at and around `target` up to the view's own root, nearest first, each a node the kit
+    /// made for a lifted element standing for the element it holds (`[land.at]`). Empty for a node the
+    /// view does not hold (the host, the chrome, an id that is gone): what is outside is no part of it.
+    pub fn chain(&self, target: u32) -> Vec<&DomNode> {
+        let mut out = Vec::new();
+        let mut at = target;
+        while at != self.host {
+            let Some(n) = self.node(at) else { return Vec::new() };
+            out.push(
+                n.holds
+                    .and_then(|s| self.by_src.get(&s))
+                    .and_then(|id| self.node(*id))
+                    .unwrap_or(n),
+            );
+            match self.place.get(&at) {
+                Some((p, _)) => at = *p,
+                None => return Vec::new(),
+            }
+        }
+        out
+    }
+
     /// The gestures an event on `target` is subject to, nearest first: the node itself if it holds any,
     /// then each node above it that does. A node the kit made to hold a lifted element in what held it
     /// stands for that element (`[land.at]`), so a label inside a handle is the handle's.

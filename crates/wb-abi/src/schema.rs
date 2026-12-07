@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -183,8 +183,11 @@ table! {
         BOX_W = 7,
         BOX_H = 8,
         VALUE_LEN = 9,
-        /// Words before the value.
-        WORDS = 10,
+        /// How many node ids follow the head, one word each, before the value's bytes: the elements
+        /// of the page the core made, painted under the pointer, top first (a pointer event's; 0 for the rest).
+        UNDER_LEN = 10,
+        /// Words before the ids.
+        WORDS = 11,
     }
 }
 

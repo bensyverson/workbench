@@ -15,6 +15,7 @@ fn pointer() -> Event {
         box_w: 640.0,
         box_h: 360.0,
         value: String::new(),
+        under: Vec::new(),
     }
 }
 
@@ -29,6 +30,7 @@ fn the_bytes_of_an_event_are_the_ones_the_page_writes() {
     let mut e = pointer();
     e.kind = event::INPUT;
     e.value = "caf\u{e9} 0.5".into();
+    e.under = vec![7, 3, 3];
     let mut bytes = Vec::new();
     e.encode(&mut bytes);
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../web/test/fixtures/event-bytes.hex");

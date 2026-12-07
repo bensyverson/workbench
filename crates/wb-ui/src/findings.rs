@@ -15,6 +15,11 @@ pub struct Finding {
 }
 
 impl Finding {
+    /// A code the table of VIEW-CODES.md calls a warning (W013); every other is an error.
+    pub fn is_warning(&self) -> bool {
+        self.code == "W013"
+    }
+
     pub fn w007(message: impl Into<String>, fix: impl Into<String>) -> Finding {
         Finding {
             code: "W007",

@@ -17,7 +17,7 @@ fn round_trip(patches: Vec<Patch>) -> Vec<Patch> {
 
 #[test]
 fn the_version_moved_and_every_opcode_has_an_argument_count() {
-    assert_eq!(schema::VERSION, 6);
+    assert_eq!(schema::VERSION, 7);
     assert_eq!(schema::PATCH_ARGS.len(), op::ALL.len());
     for (i, (name, v)) in op::ALL.iter().enumerate() {
         assert_eq!(*v as usize, i + 1, "opcodes are 1.. in table order: {name}");
@@ -118,6 +118,7 @@ fn pointer() -> Event {
         box_w: 640.0,
         box_h: 360.0,
         value: String::new(),
+        under: Vec::new(),
     }
 }
 
@@ -131,7 +132,33 @@ fn an_event_round_trips_with_its_point_box_and_value() {
     e.kind = event::INPUT;
     e.value = "caf\u{e9} 0.5".into();
     e.encode(&mut bytes);
-    assert_eq!(Event::decode(&bytes), Ok(e));
+    assert_eq!(Event::decode(&bytes), Ok(e.clone()));
+    e.kind = event::POINTER_MOVE;
+    e.value = String::new();
+    e.under = vec![31, 12, 7, 7, 0];
+    e.encode(&mut bytes);
+    assert_eq!(
+        Event::decode(&bytes),
+        Ok(e.clone()),
+        "the ids under the pointer, top first, repeats kept"
+    );
+    e.value = "x".into();
+    e.encode(&mut bytes);
+    assert_eq!(Event::decode(&bytes), Ok(e), "with a value too");
+}
+
+#[test]
+fn a_list_of_ids_that_runs_past_the_bytes_is_refused() {
+    let mut e = pointer();
+    e.under = vec![1, 2, 3];
+    let mut bytes = Vec::new();
+    e.encode(&mut bytes);
+    let at = schema::event_words::UNDER_LEN as usize * 4;
+    bytes[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(Event::decode(&bytes).is_err());
+    e.encode(&mut bytes);
+    bytes.truncate(bytes.len() - 4);
+    assert!(Event::decode(&bytes).is_err());
 }
 
 #[test]

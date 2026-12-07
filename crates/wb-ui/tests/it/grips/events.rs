@@ -91,6 +91,7 @@ fn abi(kind: u32, m: u32) -> Event {
         box_w: 200.0,
         box_h: 100.0,
         value: String::new(),
+        under: Vec::new(),
     }
 }
 

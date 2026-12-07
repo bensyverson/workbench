@@ -95,6 +95,7 @@ export function codeText(word) {
  * @property {number} [boxW] that box's size
  * @property {number} [boxH]
  * @property {string} [value] a native control's value as text
+ * @property {number[]} [under] the ids of the core's nodes painted under the pointer, top first
  */
 
 /**
@@ -103,7 +104,9 @@ export function codeText(word) {
  */
 export function encodeEvent(e) {
   const value = e.value ? new TextEncoder().encode(e.value) : new Uint8Array(0);
-  const buf = new ArrayBuffer(EVENT_WORDS.WORDS * 4 + Math.ceil(value.length / 4) * 4);
+  const under = e.under ?? [];
+  const head = (EVENT_WORDS.WORDS + under.length) * 4;
+  const buf = new ArrayBuffer(head + Math.ceil(value.length / 4) * 4);
   const w = new Uint32Array(buf);
   const f = new Float32Array(buf);
   w[EVENT_WORDS.NODE] = e.node;
@@ -116,7 +119,9 @@ export function encodeEvent(e) {
   f[EVENT_WORDS.BOX_W] = e.boxW ?? 0;
   f[EVENT_WORDS.BOX_H] = e.boxH ?? 0;
   w[EVENT_WORDS.VALUE_LEN] = value.length;
-  new Uint8Array(buf, EVENT_WORDS.WORDS * 4).set(value);
+  w[EVENT_WORDS.UNDER_LEN] = under.length;
+  under.forEach((id, i) => { w[EVENT_WORDS.WORDS + i] = id; });
+  new Uint8Array(buf, head).set(value);
   return new Uint8Array(buf);
 }
 
