@@ -400,3 +400,11 @@ kit/define's `each: (record) => [{ key, … }]` made one instance of a Control p
 ## 2026-12-06: the Run pane's sections and Diagnostics as Bench panels (page chrome fork A3)
 
 What: draw part of the Rust page's chrome (the Run pane's sections, Diagnostics) as Bench panels from a kit package, while the frame (dock, editor, key routing, status) stays Rust. Why parked: Ben ruled A1 (chrome in Rust, delivery decisions 2026-12-06) so the first page slices need no new view features and keep the editor core free of programs. Un-park when the panes are stable and the view vocabulary can draw them, as a dogfood of panels on real chrome ([the page core plan](2026-12-07-page-core-plan.md), fork A).
+
+## 2026-12-07: logged package tests in Bench (kit/page's H006 to H008)
+
+What: a Bench package declares a test as a log of inputs with expectations about the run (kit/page's logged tests, `openTest` paused at the failing instant). Why parked: wb-package carried only `examples` and `refusals`, and a run expectation needs a Bench design of its own. The page's Tests row checks examples and refusals ([the page core design](2026-12-07-page-core-design.md), question 11). Un-park when a package needs a test of run behavior, not only of checking.
+
+## 2026-12-07: recovering a run from a state snapshot instead of a replay from the start
+
+What: the editor core keeps a recent checkpoint's state (bench-rt's canonical bytes) beside the run's log, so that a fresh run worker restores it and replays only the log after it. Why parked: recovery is the path for a bug (a watchdog or a panic), and a replay costs what the run cost. Ten minutes of a synth at 8 blocks a second replays in under 0.2 s natively, and at 375 blocks a second in 2.3 to 7.7 s (`cargo run --release -p wb-run --example replay_cost`; [the page core design](2026-12-07-page-core-design.md), question 2). Un-park when a recovery replay measured in the page passes about 2 s for a workbench people use.
