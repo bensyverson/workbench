@@ -7,9 +7,13 @@
 
 use bench_check::{PackageNote, SourceProvider};
 use bench_rt::Budget;
-use bench_syntax::{ast::Decl, parse};
+use bench_syntax::{
+    ast::Decl,
+    lexer::{Kind, lex},
+    parse,
+};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wb_base::{Value, canonical, sha256_hex, sha256_sri};
 
 /// The key's format. A change to what the build reads or how it is hashed bumps it, so no key from
@@ -348,9 +352,9 @@ fn label_package(label: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The packages `package` reaches: itself and, transitively, what its files `use`.
-fn reached(reads: &Reads, package: &str) -> std::collections::BTreeSet<String> {
-    let mut deps = std::collections::BTreeSet::from([package.to_string()]);
+/// The packages `seeds` reach: themselves and, transitively, what their files `use`.
+fn reached(reads: &Reads, seeds: BTreeSet<String>) -> BTreeSet<String> {
+    let mut deps = seeds;
     loop {
         let mut more = Vec::new();
         for (label, text) in &reads.texts {
@@ -371,6 +375,93 @@ fn reached(reads: &Reads, package: &str) -> std::collections::BTreeSet<String> {
             return deps;
         }
     }
+}
+
+/// The identifiers of `text`, by the lexer: comments and string text are no names, and the
+/// expressions inside a string's `{...}` are read too.
+fn words(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    collect_words(text, 0, text.len(), &mut out);
+    out
+}
+
+fn collect_words<'a>(src: &'a str, start: usize, end: usize, out: &mut Vec<&'a str>) {
+    for t in lex(src, start, end).tokens {
+        match t.kind {
+            Kind::Ident => out.push(t.text),
+            Kind::Str => {
+                for p in t.parts.iter().flat_map(|p| p.iter()).filter(|p| p.is_expr) {
+                    collect_words(src, p.start, p.end, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The packages a part's builder chain takes names from, through the entry's own text. A part is the
+/// entry's declaration named `program`; its chain is that declaration and, transitively, every
+/// declaration of the entry or of an entry-local file whose name it mentions. Each name a reached
+/// declaration mentions that a `use` of its file imports from a package puts the package in the set.
+/// A whole-package `use` (no names) is taken whenever a declaration of its file is reached. `None`
+/// when no declaration is named `program`: the caller then keys on every read.
+fn chain_packages(reads: &Reads, entry_text: &str, program: &str) -> Option<BTreeSet<String>> {
+    let mut files: Vec<&str> = vec![entry_text];
+    for (label, text) in &reads.texts {
+        if label.starts_with("file ") {
+            files.push(text.as_str());
+        }
+    }
+    // declaration name to (file index, declaration text); a name declared twice keeps every one
+    let mut decls: BTreeMap<String, Vec<(usize, &str)>> = BTreeMap::new();
+    // per file: the package each imported name (alias, else name) comes from, and the whole-package uses
+    let mut imports: Vec<BTreeMap<String, String>> = Vec::new();
+    let mut whole: Vec<Vec<String>> = Vec::new();
+    for (i, text) in files.iter().enumerate() {
+        let parsed = parse(text);
+        let mut named = BTreeMap::new();
+        let mut all = Vec::new();
+        for u in parsed.file.uses.iter().filter(|u| !u.is_file) {
+            match &u.names {
+                Some(names) => {
+                    for n in names {
+                        named.insert(n.alias.clone().unwrap_or_else(|| n.name.clone()), u.path.clone());
+                    }
+                }
+                None => all.push(u.path.clone()),
+            }
+        }
+        imports.push(named);
+        whole.push(all);
+        let ds = &parsed.file.decls;
+        let starts: Vec<usize> = ds.iter().map(|d| d.head().span.start.min(text.len())).collect();
+        for (k, d) in ds.iter().enumerate() {
+            let end = starts.get(k + 1).copied().unwrap_or(text.len()).max(starts[k]);
+            let slice = trim_leading_comments(&text[starts[k]..end]);
+            decls.entry(d.head().name.clone()).or_default().push((i, slice));
+        }
+    }
+    decls.get(program)?;
+    let mut seen: BTreeSet<&str> = BTreeSet::from([program]);
+    let mut todo = vec![program];
+    let mut out = BTreeSet::new();
+    let mut whole_taken = BTreeSet::new();
+    while let Some(name) = todo.pop() {
+        for &(file, slice) in decls.get(name).into_iter().flatten() {
+            if whole_taken.insert(file) {
+                out.extend(whole[file].iter().cloned());
+            }
+            for w in words(slice) {
+                if let Some(p) = imports[file].get(w) {
+                    out.insert(p.clone());
+                }
+                if decls.contains_key(w) && seen.insert(w) {
+                    todo.push(w);
+                }
+            }
+        }
+    }
+    Some(out)
 }
 
 /// `text` without its `ui` blocks: a build's Programs never read them, so an edit of a view or a
@@ -397,19 +488,27 @@ fn without_ui(text: &str) -> String {
     out
 }
 
-/// What a build of one composed part keys on: the reads of the package it is of and the packages that
-/// reaches (all of the entry's own files), with the `ui` blocks of the package files taken out, and
-/// the content keys of those packages. A scope that no read names (a label that is not a `use` name)
-/// keys on everything, so an edit is never missed.
+/// What a build of one composed part keys on: all of the entry's own files, and the reads of the
+/// packages it depends on, with the `ui` blocks of the package files taken out, and the content keys
+/// of those packages. It depends on its own package and what that `use`s, and on every package whose
+/// imported names the part's builder chain mentions (`chain_packages`), with what those `use`. An edit
+/// of any other package is not an edit of the part. A scope that no read names, or a `program` the
+/// entry does not declare, keys on everything.
 pub(crate) fn scope_of(
     reads: Reads,
     packages: &BTreeMap<String, String>,
     scope: Option<&str>,
+    entry_text: &str,
+    program: &str,
 ) -> (Reads, BTreeMap<String, String>) {
     let Some(package) = scope.filter(|p| reads.fingerprints.keys().any(|l| label_package(l) == Some(p))) else {
         return (reads, packages.clone());
     };
-    let deps = reached(&reads, package);
+    let Some(mut seeds) = chain_packages(&reads, entry_text, program) else {
+        return (reads, packages.clone());
+    };
+    seeds.insert(package.to_string());
+    let deps = reached(&reads, seeds);
     let mut out = Reads::default();
     for (label, fp) in reads.fingerprints {
         match label_package(&label) {

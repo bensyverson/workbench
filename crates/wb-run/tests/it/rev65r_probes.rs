@@ -26,7 +26,6 @@ fn sources(k: &str) -> MemorySources {
 /// The entry takes a constant from a package no part is of: an edit of that package changes the part's
 /// Program, so the part must be built again.
 #[test]
-#[ignore = "red probe: scope_of drops a package the entry reads a constant from (no part is of it), so the part keeps a stale build"]
 fn an_edit_of_a_package_the_entry_reads_a_constant_from_rebuilds_the_part_that_uses_it() {
     let base: &'static MemorySources = Box::leak(Box::new(sources("3.0")));
     let v2: &'static MemorySources = Box::leak(Box::new(sources("0.5")));
@@ -45,6 +44,139 @@ fn an_edit_of_a_package_the_entry_reads_a_constant_from_rebuilds_the_part_that_u
     if taken == Ok(Taken::InPlace) {
         assert_eq!(run.part("a").expect("a part").revision(), 2, "the part is stale");
     }
+}
+
+const CHAIN_ENTRY: &str = "bench 1
+use \"workbench\" { Workbench }
+use \"relay\" { Relay }
+use \"relay2\" { Relay2 }
+use \"consts\" { K }
+let gain = param(1.0, in: 0.0...100.0)
+let a = Relay().gain(gain).rate(1.0)
+let b = Relay2().gain(gain).rate(K)
+pub let w = Workbench()
+  .part(a)
+  .part(b)
+  .show(a)
+";
+
+fn chain_sources(k: &str) -> MemorySources {
+    pair_sources("").with_package("consts", &CONSTS.replace("3.0", k))
+}
+
+/// Starts `entry` on the consts at 3.0, edits them to 0.5 and rebuilds.
+fn edit_consts(entry: &str) -> (WorkbenchRun<'static>, Taken) {
+    let base: &'static MemorySources = Box::leak(Box::new(chain_sources("3.0")));
+    let v2: &'static MemorySources = Box::leak(Box::new(chain_sources("0.5")));
+    let f = fixture(base, entry, "w");
+    let mut run = WorkbenchRun::start_source(
+        &Source::new(base, "main.bench", Box::leak(entry.to_string().into_boxed_str())),
+        &f.composed,
+        RunOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    run.add_version("v2", v2);
+    run.run_until(s(3, 1));
+    let composed = fixture(v2, entry, "w").composed;
+    let taken = run.rebuild_now_in("v2", entry, &composed).expect("takes it");
+    (run, taken)
+}
+
+fn revisions(run: &WorkbenchRun, names: &[&str]) -> Vec<u32> {
+    names.iter().map(|n| run.part(n).expect("part").revision()).collect()
+}
+
+/// A constant the entry hands to part b from a package that is no part's: b reloads, a does not.
+#[test]
+fn a_constant_read_in_part_bs_chain_reloads_b_alone() {
+    let (run, taken) = edit_consts(CHAIN_ENTRY);
+    assert_eq!(taken, Taken::InPlace);
+    assert_eq!(revisions(&run, &["a", "b"]), vec![1, 2]);
+}
+
+/// The imported name is in the entry but no part's chain reaches it: no part reloads.
+#[test]
+fn an_edit_of_a_package_no_chain_references_reloads_no_part() {
+    let entry = CHAIN_ENTRY
+        .replace("rate(K)", "rate(1.0)")
+        .replace("pub let w", "let spare: f64 = K\npub let w");
+    let (run, taken) = edit_consts(&entry);
+    assert_eq!(taken, Taken::InPlace);
+    assert_eq!(revisions(&run, &["a", "b"]), vec![1, 1]);
+}
+
+/// The constant is reached through an entry-local let and a function the let calls.
+#[test]
+fn a_constant_reached_through_a_let_and_a_function_is_followed() {
+    let entry = CHAIN_ENTRY.replace("rate(K)", "rate(rated)").replace(
+        "let a =",
+        "fn scaled(x: f64) -> f64 { return x * K }\nlet rated: f64 = scaled(2.0)\nlet a =",
+    );
+    let (run, taken) = edit_consts(&entry);
+    assert_eq!(taken, Taken::InPlace);
+    assert_eq!(revisions(&run, &["a", "b"]), vec![1, 2]);
+}
+
+/// Part a takes a constant from part b's package: a edit of that package reloads a as well as b.
+#[test]
+fn a_constant_read_from_another_parts_package_reloads_the_part_that_reads_it() {
+    let sources = |k: &str| {
+        let relay2 = RELAY.replace("Relay", "Relay2");
+        MemorySources::new()
+            .with_package("relay", RELAY)
+            .with_package("relay2", &format!("{relay2}\nexport let K3: f64 = {k}\n"))
+    };
+    let entry = PAIR
+        .replace("use \"relay2\" { Relay2 }", "use \"relay2\" { Relay2, K3 }")
+        .replace("Relay().gain(gain).rate(1.0)", "Relay().gain(gain).rate(K3)");
+    let base: &'static MemorySources = Box::leak(Box::new(sources("3.0")));
+    let v2: &'static MemorySources = Box::leak(Box::new(sources("0.5")));
+    let entry: &'static str = Box::leak(entry.into_boxed_str());
+    let f = fixture(base, entry, "w");
+    let mut run = WorkbenchRun::start_source(
+        &Source::new(base, "main.bench", entry),
+        &f.composed,
+        RunOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("{e:?}"));
+    run.add_version("v2", v2);
+    run.run_until(s(3, 1));
+    let composed = fixture(v2, entry, "w").composed;
+    assert_eq!(
+        run.rebuild_now_in("v2", entry, &composed).expect("takes it"),
+        Taken::InPlace
+    );
+    assert_eq!(revisions(&run, &["a", "b"]), vec![2, 2]);
+}
+
+const PICK: &str = "fn pick(s: String, x: f64) -> f64 { return x }\nlet a =";
+
+/// A `//` inside a string is no comment: the constant after it is still in the chain.
+#[test]
+fn a_slash_slash_in_a_string_does_not_hide_the_constant_after_it() {
+    let entry = CHAIN_ENTRY
+        .replace(
+            "Relay2().gain(gain).rate(K)",
+            "Relay2().gain(gain).rate(pick(\"http://x\", K))",
+        )
+        .replace("let a =", PICK);
+    let (run, taken) = edit_consts(&entry);
+    assert_eq!(taken, Taken::InPlace);
+    assert_eq!(revisions(&run, &["a", "b"]), vec![1, 2]);
+}
+
+/// A constant named inside a string's interpolation is read by the chain.
+#[test]
+fn a_constant_in_a_strings_interpolation_is_followed() {
+    let entry = CHAIN_ENTRY
+        .replace(
+            "Relay2().gain(gain).rate(K)",
+            "Relay2().gain(gain).rate(pick(\"k={K}\", 1.0))",
+        )
+        .replace("let a =", PICK);
+    let (run, taken) = edit_consts(&entry);
+    assert_eq!(taken, Taken::InPlace);
+    assert_eq!(revisions(&run, &["a", "b"]), vec![1, 2]);
 }
 
 fn pair_sources(edit: &str) -> MemorySources {

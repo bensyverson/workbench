@@ -72,7 +72,13 @@ impl<'a> Run<'a> {
         let ck = check(source.entry_path, source.entry_text, &rec);
         let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
         spec.budget = options.budget;
-        let (reads, packages) = scope_of(rec.reads(), &source.packages, source.scope.as_deref());
+        let (reads, packages) = scope_of(
+            rec.reads(),
+            &source.packages,
+            source.scope.as_deref(),
+            source.entry_text,
+            name,
+        );
         spec.packages = packages;
         let build = Build::new(&spec, &reads);
         if !ck.ok() {
@@ -265,7 +271,7 @@ impl<'a> Run<'a> {
         let ck = check(src.entry_path, text, &rec);
         let mut spec = BuildSpec::new(&self.name, src.entry_path, text);
         spec.budget = self.budget;
-        let (reads, packages) = scope_of(rec.reads(), &src.packages, src.scope.as_deref());
+        let (reads, packages) = scope_of(rec.reads(), &src.packages, src.scope.as_deref(), text, &self.name);
         spec.packages = packages;
         let build = Build::new(&spec, &reads);
         if self.cur.build.as_ref().is_some_and(|b| b.key == build.key) {
