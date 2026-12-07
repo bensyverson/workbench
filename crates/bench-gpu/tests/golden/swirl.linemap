@@ -1,0 +1,59 @@
+ 1 | #version 300 es  <- -
+ 2 | precision highp float;  <- -
+ 3 | precision highp int;  <- -
+ 4 |   <- -
+ 5 | uniform float u_cx;  <- -
+ 6 | uniform float u_cy;  <- -
+ 7 | uniform float u_angle;  <- -
+ 8 | uniform vec2 wb_resolution;  <- -
+ 9 | out vec4 wb_color;  <- -
+10 |   <- -
+11 | float pmod(float x, float n) {  <- pmod 0:132..138
+12 |   return x - (n * floor(x / n));  <- pmod 0:157..184
+13 | }  <- pmod 0:132..138
+14 |   <- -
+15 | vec4 grid(vec2 q) {  <- grid 0:196..204
+16 |   float gx = pmod(q.x, 10.0);  <- grid 0:219..243
+17 |   float gy = pmod(q.y, 10.0);  <- grid 0:246..270
+18 |   bool c = pmod(floor(q.x / 10.0), 5.0) == 0.0;  <- grid 0:286..333
+19 |   bool c_ = c ? (gx < 1.2) : false;  <- grid 0:285..387
+20 |   bool r;  <- grid 0:285..387
+21 |   if (c_) {  <- grid 0:285..387
+22 |     r = true;  <- grid 0:285..387
+23 |   } else {  <- grid 0:285..387
+24 |     bool c_1 = pmod(floor(q.y / 10.0), 5.0) == 0.0;  <- grid 0:339..386
+25 |     r = c_1 ? (gy < 1.2) : false;  <- grid 0:285..387
+26 |   }  <- grid 0:285..387
+27 |   bool major = r;  <- grid 0:273..387
+28 |   if (major) {  <- grid 0:390..439
+29 |     return vec4(0.886, 0.0, 0.102, 1.0);  <- grid 0:401..437
+30 |   }  <- grid 0:390..439
+31 |   bool c_2 = gx < 1.0;  <- grid 0:445..465
+32 |   if (c_2 ? true : (gy < 1.0)) {  <- grid 0:442..505
+33 |     return vec4(0.45, 0.45, 0.45, 1.0);  <- grid 0:468..503
+34 |   }  <- grid 0:442..505
+35 |   if (length(q - vec2(75.0, 75.0)) < 20.0) {  <- grid 0:508..587
+36 |     return vec4(0.84, 0.84, 0.84, 1.0);  <- grid 0:550..585
+37 |   }  <- grid 0:508..587
+38 |   return vec4(1.0, 1.0, 1.0, 1.0);  <- grid 0:590..622
+39 | }  <- grid 0:196..204
+40 |   <- -
+41 | vec4 lambda_0_710(vec2 uv) {  <- lambda λ@0:710 0:710..1065
+42 |   float r = 63.0;  <- lambda λ@0:710 0:724..741
+43 |   vec2 c = vec2(u_cx, u_cy);  <- lambda λ@0:710 0:746..789
+44 |   vec2 d = (uv * 150.0) - c;  <- lambda λ@0:710 0:794..816
+45 |   float dist = length(d);  <- lambda λ@0:710 0:821..841
+46 |   if (dist < r) {  <- lambda λ@0:710 0:846..1038
+47 |     float pc = (r - dist) / r;  <- lambda λ@0:710 0:866..889
+48 |     float th = (pc * pc) * u_angle;  <- lambda λ@0:710 0:896..931
+49 |     float s = sin(th);  <- lambda λ@0:710 0:938..953
+50 |     float co = cos(th);  <- lambda λ@0:710 0:960..976
+51 |     d = vec2((d.x * co) - (d.y * s), (d.x * s) + (d.y * co));  <- lambda λ@0:710 0:983..1032
+52 |   }  <- lambda λ@0:710 0:846..1038
+53 |   return grid(d + c);  <- lambda λ@0:710 0:1043..1061
+54 | }  <- lambda λ@0:710 0:710..1065
+55 |   <- -
+56 | void main() {  <- -
+57 |   vec2 wb_uv = gl_FragCoord.xy / wb_resolution;  <- -
+58 |   wb_color = lambda_0_710(wb_uv);  <- -
+59 | }  <- -

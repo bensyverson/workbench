@@ -1,0 +1,72 @@
+ 1 | #version 300 es  <- -
+ 2 | precision highp float;  <- -
+ 3 | precision highp int;  <- -
+ 4 |   <- -
+ 5 | uniform vec2 wb_resolution;  <- -
+ 6 | out vec4 wb_color;  <- -
+ 7 |   <- -
+ 8 | float wb_pow(float x, float y) {  <- prelude wb_pow
+ 9 |   if (y == 0.0) { return 1.0; }  <- prelude wb_pow
+10 |   if (x == 0.0) { return y > 0.0 ? 0.0 : (y < 0.0 ? uintBitsToFloat(0x7f800000u) : y); }  <- prelude wb_pow
+11 |   if (x < 0.0) {  <- prelude wb_pow
+12 |     if (y != floor(y)) { return uintBitsToFloat(0x7fc00000u); }  <- prelude wb_pow
+13 |     float m = pow(-x, y);  <- prelude wb_pow
+14 |     return mod(y, 2.0) == 1.0 ? -m : m;  <- prelude wb_pow
+15 |   }  <- prelude wb_pow
+16 |   return pow(x, y);  <- prelude wb_pow
+17 | }  <- prelude wb_pow
+18 |   <- -
+19 | float wb_sqrt(float x) {  <- prelude wb_sqrt
+20 |   return x < 0.0 ? uintBitsToFloat(0x7fc00000u) : sqrt(x);  <- prelude wb_sqrt
+21 | }  <- prelude wb_sqrt
+22 |   <- -
+23 | float wb_log(float x) {  <- prelude wb_log
+24 |   if (x < 0.0) { return uintBitsToFloat(0x7fc00000u); }  <- prelude wb_log
+25 |   if (x == 0.0) { return -uintBitsToFloat(0x7f800000u); }  <- prelude wb_log
+26 |   return log(x);  <- prelude wb_log
+27 | }  <- prelude wb_log
+28 |   <- -
+29 | float wb_atan2(float y, float x) {  <- prelude wb_atan2
+30 |   return (x == 0.0 && y == 0.0) ? 0.0 : atan(y, x);  <- prelude wb_atan2
+31 | }  <- prelude wb_atan2
+32 |   <- -
+33 | float wb_round_half_up(float x) {  <- prelude wb_round_half_up
+34 |   float r = floor(x);  <- prelude wb_round_half_up
+35 |   return x - r >= 0.5 ? r + 1.0 : r;  <- prelude wb_round_half_up
+36 | }  <- prelude wb_round_half_up
+37 |   <- -
+38 | float wb_round_half_away(float x) {  <- prelude wb_round_half_away
+39 |   float a = abs(x);  <- prelude wb_round_half_away
+40 |   float r = floor(a);  <- prelude wb_round_half_away
+41 |   float m = a - r >= 0.5 ? r + 1.0 : r;  <- prelude wb_round_half_away
+42 |   return x < 0.0 ? -m : m;  <- prelude wb_round_half_away
+43 | }  <- prelude wb_round_half_away
+44 |   <- -
+45 | vec3 wb_normalize(vec3 v) {  <- prelude wb_normalize
+46 |   return v / length(v);  <- prelude wb_normalize
+47 | }  <- prelude wb_normalize
+48 |   <- -
+49 | vec3 wb_mix(vec3 a, vec3 b, float t) {  <- prelude wb_mix
+50 |   return a + (b - a) * t;  <- prelude wb_mix
+51 | }  <- prelude wb_mix
+52 |   <- -
+53 | int u32_to_int() {  <- u32_to_int 0:510..519
+54 |   return 31;  <- u32_to_int 0:510..519
+55 | }  <- u32_to_int 0:510..519
+56 |   <- -
+57 | float guards(float x, float y, int i, uint u, vec3 v) {  <- guards 0:18..24
+58 |   float a = ((wb_pow(x, y) + wb_sqrt(x)) + wb_log(y)) + wb_atan2(x, y);  <- guards 0:71..121
+59 |   float b = (((wb_round_half_up(x) + wb_round_half_away(y)) + roundEven(x)) + length(vec2(x, y))) + length(vec3(x, y, 1.0));  <- guards 0:124..217
+60 |   float c = (((length(wb_normalize(v)) + dot(wb_mix(v, v, 0.5), v)) + 3.1415927) + (uintBitsToFloat(0x7f800000u) * 0.0)) + uintBitsToFloat(0x7fc00000u);  <- guards 0:220..311
+61 |   float d = (float((i << (u32_to_int() & 31)) + (i >> (3 & 31))) + float(u << (i & 31))) + float((-2147483647 - 1));  <- guards 0:314..391
+62 |   return (((((((a + b) + c) + d) + 0.1) + 1e-7) + 123456790.0) + (-0.0)) + 1e20;  <- guards 0:394..482
+63 | }  <- guards 0:18..24
+64 |   <- -
+65 | vec4 p(vec2 uv) {  <- p 0:527..536
+66 |   return vec4(guards(1.0, 2.0, 3, 4u, vec3(1.0, 2.0, 3.0)), 0.0, 0.0, 1.0);  <- p 0:549..622
+67 | }  <- p 0:527..536
+68 |   <- -
+69 | void main() {  <- -
+70 |   vec2 wb_uv = gl_FragCoord.xy / wb_resolution;  <- -
+71 |   wb_color = p(wb_uv);  <- -
+72 | }  <- -

@@ -1,0 +1,278 @@
+//! Each R code the crate emits: a program that earns it, with the code and the span it points at,
+//! and the near miss that must still lower.
+
+use crate::common::*;
+use bench_gpu::*;
+use bench_ir::{ExprKind, FuncBuilder, IntTy, ParamMode, SrcSpan, StmtKind as Sk, TypeId, Value};
+
+/// Wraps `body` in `fn p(uv: vec2f) -> vec4f` with `extra` declared before it.
+fn shader(extra: &str, body: &str) -> String {
+    format!("{extra}\nfn p(uv: vec2f) -> vec4f {{\n{body}\n}}\n")
+}
+
+fn refusals(extra: &str, body: &str) -> (Built, Vec<NotLowered>) {
+    let b = build(&shader(extra, body), &["p"]);
+    let r = b.refusals(b.entry("p", 0));
+    (b, r)
+}
+
+fn has(b: &Built, r: &[NotLowered], code: Code, text: &str) {
+    assert!(
+        r.iter().any(|n| n.code == code && b.at(n.span) == text),
+        "want {code} at `{text}`, got {:?}",
+        r.iter().map(|n| (n.code, b.at(n.span))).collect::<Vec<_>>()
+    );
+}
+
+fn lowers(extra: &str, body: &str) -> Module {
+    let b = build(&shader(extra, body), &["p"]);
+    b.module(b.entry("p", 0))
+}
+
+const COLOR: &str = "return vec4f(uv.x, uv.y, 0.0, 1.0)";
+
+#[test]
+fn r001_an_f64_the_shader_depends_on() {
+    let (b, r) = refusals("", "let t = 1.5 * 2.0\nreturn vec4f(f32(t), 0.0, 0.0, 1.0)");
+    has(&b, &r, Code::R001, "1.5 * 2.0");
+    // The narrowed forms still lower: a literal, and a widened f32.
+    lowers("", "let t: f32 = f32(1.5)\nreturn vec4f(t, f32(f64(uv.x)), 0.0, 1.0)");
+}
+
+#[test]
+fn r001_an_f64_vector() {
+    let (b, r) = refusals("", "let v = vec2(1.0, 2.0)\nreturn vec4f(f32(v.x), 0.0, 0.0, 1.0)");
+    assert!(r.iter().any(|n| n.code == Code::R001), "{r:?}");
+    let _ = b;
+}
+
+#[test]
+fn r001_a_param_read_without_its_narrowing() {
+    let (b, r) = refusals(
+        "let gain = param(0.5, in: 0.0...1.0)",
+        "let g = gain.value\nreturn vec4f(f32(g), 0.0, 0.0, 1.0)",
+    );
+    has(&b, &r, Code::R001, "gain.value");
+    // Narrowed on the spot it lowers, and is a uniform of the table.
+    let m = lowers(
+        "let gain = param(0.5, in: 0.0...1.0)",
+        "return vec4f(f32(gain.value), 0.0, 0.0, 1.0)",
+    );
+    assert_eq!(m.uniforms.len(), 1);
+    assert_eq!(m.uniforms[0].leaf, "gain");
+}
+
+#[test]
+fn r002_a_while_loop() {
+    let (b, r) = refusals(
+        "",
+        "var n: f32 = 0.0\nwhile n < 3.0 { n += 1.0 }\nreturn vec4f(n, 0.0, 0.0, 1.0)",
+    );
+    assert!(
+        r.iter()
+            .any(|n| n.code == Code::R002 && b.at(n.span).starts_with("while n < 3.0")),
+        "{r:?}"
+    );
+    // The counted loop still lowers.
+    lowers(
+        "",
+        "var n: f32 = 0.0\nfor i in 0 ..< 3 { n += f32(i) }\nreturn vec4f(n, 0.0, 0.0, 1.0)",
+    );
+}
+
+#[test]
+fn r002_a_string_a_list_and_an_optional() {
+    for body in [
+        "let s = \"a\"\nreturn vec4f(0.0, 0.0, 0.0, 1.0)",
+        "let xs: [f32] = [1.0]\nreturn vec4f(xs[0], 0.0, 0.0, 1.0)",
+        "let o: f32? = none\nreturn vec4f(0.0, 0.0, 0.0, 1.0)",
+    ] {
+        let (_, r) = refusals("", body);
+        assert!(r.iter().any(|n| n.code == Code::R002), "{body}: {r:?}");
+    }
+}
+
+#[test]
+fn r002_a_pixel_input_or_result_of_the_wrong_shape() {
+    let b = build(
+        "fn p(x: f32) -> vec4f { return vec4f(x, 0.0, 0.0, 1.0) }\nfn q(uv: vec2f) -> f32 { return uv.x }",
+        &["p", "q"],
+    );
+    for name in ["p", "q"] {
+        let r = b.refusals(b.entry(name, 0));
+        assert!(r.iter().all(|n| n.code == Code::R002), "{name}: {r:?}");
+        assert_eq!(r.len(), 1);
+    }
+    // A vec3f color is a shader too.
+    let b = build("fn p(uv: vec2f) -> vec3f { return vec3f(uv.x, uv.y, 0.0) }", &["p"]);
+    let (_, glsl) = compile(&b.prog, b.entry("p", 0)).expect("lowers");
+    assert!(
+        glsl.source.contains("wb_color = vec4(p(wb_uv), 1.0);"),
+        "{}",
+        glsl.source
+    );
+}
+
+#[test]
+fn r003_a_core_function_with_no_gpu_form() {
+    let (b, r) = refusals("", "let s = trim(\"a\")\nreturn vec4f(0.0, 0.0, 0.0, 1.0)");
+    assert!(
+        r.iter().any(|n| n.code == Code::R003 && b.at(n.span).contains("trim")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn r004_recursion() {
+    let (b, r) = refusals(
+        "fn down(x: f32) -> f32 { if x < 0.0 { return 0.0 }\nreturn down(x - 1.0) }",
+        "return vec4f(down(uv.x), 0.0, 0.0, 1.0)",
+    );
+    has(&b, &r, Code::R004, "down(x - 1.0)");
+    assert_eq!(r[0].via.len(), 1, "the chain names `down`");
+    assert_eq!(b.prog.funcs[r[0].via[0].index()].name, "down");
+}
+
+#[test]
+fn r006_a_float_remainder() {
+    let (b, r) = refusals("", "let k = uv.x % 0.25\nreturn vec4f(k, 0.0, 0.0, 1.0)");
+    has(&b, &r, Code::R006, "uv.x % 0.25");
+    // A floored remainder written out lowers (swirl's pmod).
+    lowers(
+        "",
+        "let k = uv.x - 0.25 * floor(uv.x / 0.25)\nreturn vec4f(k, 0.0, 0.0, 1.0)",
+    );
+}
+
+#[test]
+fn r007_an_operation_that_can_trap_names_its_way_out() {
+    let cases: [(&str, &str, &str); 6] = [
+        (
+            "let n: int = 3\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "n + 1",
+            "+%",
+        ),
+        (
+            "let n: int = 3\nlet m = n * 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "n * 2",
+            "*%",
+        ),
+        (
+            "let n: int = 3\nlet m = n / 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "n / 2",
+            "divides by zero",
+        ),
+        (
+            "let n = int(uv.x)\nreturn vec4f(f32(n), 0.0, 0.0, 1.0)",
+            "int(uv.x)",
+            "can trap",
+        ),
+        ("let k = uv[0]\nreturn vec4f(k, 0.0, 0.0, 1.0)", "uv[0]", "component"),
+        (
+            "let n: int = -3\nlet m = abs(n)\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "abs(n)",
+            "can trap",
+        ),
+    ];
+    for (body, text, hint) in cases {
+        let (b, r) = refusals("", body);
+        has(&b, &r, Code::R007, text);
+        let n = r.iter().find(|n| n.code == Code::R007 && b.at(n.span) == text).unwrap();
+        assert!(n.message.contains(hint), "{}", n.message);
+    }
+    // The wrapping forms lower.
+    lowers(
+        "",
+        "let n: int = 3\nlet m = (n +% 1) *% 2 -% 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+    );
+}
+
+#[test]
+fn r007_in_a_helper_names_the_via_chain() {
+    let (b, r) = refusals(
+        "fn bump(n: int) -> int { return n + 1 }\nfn deep(n: int) -> int { return bump(n) }",
+        "return vec4f(f32(deep(2)), 0.0, 0.0, 1.0)",
+    );
+    let n = r.iter().find(|n| n.code == Code::R007).expect("R007");
+    assert_eq!(b.at(n.span), "n + 1");
+    let via: Vec<&str> = n.via.iter().map(|f| b.prog.funcs[f.index()].name.as_str()).collect();
+    assert_eq!(via, ["deep", "bump"]);
+}
+
+#[test]
+fn r008_more_uniforms_than_a_fragment_shader_is_promised() {
+    let mut p = bench_ir::Program {
+        files: vec!["t.bench".into()],
+        ..bench_ir::Program::default()
+    };
+    let f32_: TypeId = p.types.float(bench_ir::FloatTy::F32);
+    let v2 = p.types.vec(2, bench_ir::FloatTy::F32);
+    let v4 = p.types.vec(4, bench_ir::FloatTy::F32);
+    let span = SrcSpan::new(0, 0, 1);
+    let build_entry = |captures: usize| {
+        let mut b = FuncBuilder::new("wide", v4, span);
+        for i in 0..captures {
+            b.param(&format!("k{i}"), f32_, ParamMode::Value);
+        }
+        b.param("uv", v2, ParamMode::Value);
+        let lits: Vec<_> = (0..4).map(|_| b.expr(f32_, ExprKind::Lit(Value::F32(0.5)))).collect();
+        let color = b.expr(v4, ExprKind::MakeVec(lits));
+        let ret = b.stmt(Sk::Return(Some(color)));
+        b.body(vec![ret]);
+        b.finish()
+    };
+    p.funcs.push(build_entry(MAX_UNIFORMS + 1));
+    let over = lower(
+        &p,
+        Entry {
+            func: bench_ir::FuncId(0),
+            captures: MAX_UNIFORMS + 1,
+        },
+    );
+    let Err(Failure::Refused(r)) = over else {
+        panic!("{over:?}")
+    };
+    assert_eq!(r.len(), 1);
+    assert_eq!(r[0].code, Code::R008);
+    assert!(r[0].message.contains("225"), "{}", r[0].message);
+    // The limit itself lowers.
+    p.funcs[0] = build_entry(MAX_UNIFORMS);
+    let ok = lower(
+        &p,
+        Entry {
+            func: bench_ir::FuncId(0),
+            captures: MAX_UNIFORMS,
+        },
+    )
+    .expect("lowers");
+    assert_eq!(ok.uniforms.len(), MAX_UNIFORMS);
+    let _ = IntTy::I32;
+}
+
+#[test]
+fn r009_an_integer_width_the_gpu_does_not_hold() {
+    let (b, r) = refusals("", "let b: u8 = 3\nreturn vec4f(f32(b), 0.0, 0.0, 1.0)");
+    assert!(r.iter().any(|n| n.code == Code::R002), "{r:?}");
+    let _ = b;
+    // u32 and i32 are held.
+    lowers(
+        "",
+        "let a: u32 = 3\nlet b: int = 4\nreturn vec4f(f32(a), f32(b), 0.0, 1.0)",
+    );
+}
+
+#[test]
+fn every_refusal_is_reported_not_only_the_first() {
+    let (_, r) = refusals(
+        "",
+        "let a = uv.x % 2.0\nlet n: int = 1\nlet m = n + 1\nreturn vec4f(a, f32(m), 0.0, 1.0)",
+    );
+    let codes: Vec<Code> = r.iter().map(|n| n.code).collect();
+    assert!(codes.contains(&Code::R006) && codes.contains(&Code::R007), "{codes:?}");
+}
+
+#[test]
+fn a_clean_shader_lowers_whole() {
+    let m = lowers("", COLOR);
+    assert!(verify(&m).is_empty());
+}

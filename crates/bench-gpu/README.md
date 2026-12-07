@@ -1,0 +1,94 @@
+# bench-gpu: the GPU path
+
+A `gpu` function (a lifted lambda and what it calls) becomes a verified **GPU LIR**, then the text of a GLSL ES 3.00 fragment shader with a line map and a uniform table. The GPU does not share bench-lir's memory LIR: a shader has no heap, no traps, no budgets and no `f64` ([the bench-wasm design](../../project/2026-12-05-bench-wasm-design.md), section 2). The plan is [the bench-gpu plan](../../project/2026-12-07-bench-gpu-plan.md) (decisions 1, 3, 7, 8, 12); kit/lir and kit/emit/glsl are the JS reference, ported by decision, not by code. This crate holds the LIR's data, the **lowering** from Bench IR, the **verifier** and the **GLSL emitter**. No I/O, no crate beyond the workspace's, builds for `wasm32-unknown-unknown` (the pre-commit hook's `cargo build --workspace --lib` wasm build already covers it). There is no serialized form.
+
+```rust
+use bench_gpu::*;
+
+// `prog` is a bench_ir::Program; `lambda` is a lifted lambda's FuncId whose first `n` parameters
+// are its captures and whose last is the pixel's vec2f.
+let (module, glsl) = compile(&prog, Entry { func: lambda, captures: n })?;
+print!("{}", glsl.source);          // #version 300 es ...
+print!("{}", glsl.show_line_map()); // each line -> function and Bench span, prelude, or scaffold
+for u in &glsl.uniforms { /* u.name, u.ty, u.offset, u.source */ }
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `lower(&bench_ir::Program, Entry) -> Result<Module, Failure>` | lowers the entry (a lifted function, its first `captures` parameters uniforms, the rest the pixel's input: exactly one `vec2f`; it returns a `vec4f` or a `vec3f`) and every function it calls, callee first, then verifies. `Failure::Refused(Vec<NotLowered>)` is the author's to fix, all refusals found, not only the first; `Failure::KitBug(Vec<Finding>)` is a LIR invariant the lowering broke |
+| `emit(&Module) -> Glsl`, `compile` | the shader text, one `LineOrigin` per line (`Source { func, span }`, `Prelude(name)`, `Scaffold`), and the uniform table; `Glsl::show_line_map`, `Glsl::origin(line)` (a driver's error log names a line) |
+| `verify(&Module) -> Vec<Finding>` | the verifier, run on every lowering; `Rule::Y001`..`Y010` |
+| `Module { uniforms, funcs }`, `Func`, `Var`, `Stmt`, `StmtKind`, `Expr`, `ExprKind`, `GType`, `Builtin`, `UnOp`, `BinOp` | the LIR (below) |
+| `Uniform { name, leaf, ty, count, offset, source }`, `UniformSource::{Capture(i), Param(ConstId)}` | one row of the uniform table: the GLSL name (`u_<leaf>`), the Bench name, its type, elements (1 until a list can be captured), the word offset into the flat array the host uploads (32-bit words: `f32` bits, `i32`/`u32` bits, a bool as 0 or 1; `Module::words`), and where the value comes from |
+| `NotLowered { code, span, message, via }`, `Code` | a refusal: `R001`..`R008`, the Bench span, a message with the way out, and the callee chain nearest the entry first |
+| `names::{safe_name, identifier_problem}` | legal, unique GLSL identifiers |
+| `MAX_UNIFORMS` | 224, the fragment uniform `vec4` slots GLSL ES 3.00 promises (each uniform counts as one) |
+
+## The LIR
+
+Structured, typed **expression trees** (not three-address: GLSL compilers do their own SSA, and readable GLSL keeps the line map near the author's lines). Types: `f32`, `i32`, `u32`, `bool`, `vec2f` to `vec4f`. Statements: `Let` (with no value, set before it is read), `Set` (a variable or one vector component), `If`, `For var in start ..< end` over an `i32` or `u32`, `Break`, `Continue`, `Return`. Expressions: literals, variables, uniforms, `Unary`, `Binary`, lazy `Select`, `Convert` (`i32` or `u32` to `f32`), `Call(Builtin, ..)`, `Helper(index, ..)`, `Vector`, `Swizzle`. Every node keeps its Bench `SrcSpan`.
+
+**A node means what Bench means, not what GLSL means.** A shift count is masked to 31 (`[decide.shift]`), `pow` is Bench's `pow`, every float operation rounds to `f32`, `mix` is `a + (b - a) * t` with each operation rounded. Where GLSL leaves undefined what Bench defines, the emitter spells the node as a guarded function it writes (`wb_pow`, `wb_sqrt`, `wb_log`, `wb_atan2`, `wb_round_half_up`, `wb_round_half_away`, `wb_mix`, `wb_normalize`, and `& 31` on a shift count); the LIR carries no GLSL idiom, so a WGSL emitter can read it.
+
+## Lowering
+
+- **A capture is a uniform.** The entry's leading `captures` parameters become uniforms named for the parameter. A top-level `Param` read is a uniform too: `f32(<p>.value)` of a `Param<f64>` (the one `f64` a `gpu` function may hold, rounded at upload) and `<p>.value` of a `Param<int>` (an `i32`), named for the param's `let`, in the order they are first read. Any other `f64` is R001.
+- **Math.** `abs floor ceil trunc sqrt exp log sin cos tan sign roundHalfUp roundHalfAway roundHalfEven atan2 pow hypot min max mix dot length normalize cross`; the driver's `sin`, `exp` and the rest are held to the kit's tolerance by the browser parity script, not to Bench's bits. An int `f32(<i>)` is one `Convert`.
+- **Integers.** `+% -% *%`, `& | ^ ~`, `<< >>` and `min`/`max` on `i32` and `u32`; a trapping operation is refused (R007) with the wrapping spelling named. Slice 1 admits none by proof (the `proof` leaf adds the loop-bounded index, a constant divisor and floor-then-clamp).
+- **`for`.** Only `for <i> in <a> ..< <b>` (Bench's ranges are `int`); `break` and `continue` leave the innermost loop only. The bound is evaluated once: the emitter hoists a bound that is not a literal or a uniform into `for (int i = a, wb_end1 = b; ...)`.
+- **Names.** Variables and functions are made legal and unique (`float` becomes `float_`, `u_k` becomes `x_u_k`); `u_`, `wb_` and `gl_` are the emitter's.
+- **Records, tuples, enums, unions, optionals, lists, `match`, strings, maps, `u8`, `u16`, `i16`** are refused (R002): the `aggregates` and `proof` leaves.
+- **The pixel convention** is the emitter's `main`: `vec2 wb_uv = gl_FragCoord.xy / wb_resolution;`, the unit square, y up, sampled at the pixel center (GL's own, fields' and kit/harness's). The `spec` leaf may choose another (the surface's frame); that is a different `main`, never a different LIR. `wb_resolution` (a `vec2` uniform, not in the table) is the host's to set. A `vec3f` result is written with alpha 1.
+
+## Invariants (the verifier)
+
+Run on every lowering; a finding is a kit bug, never the author's. Letter **Y**: every other letter has a family in `crates/`, `kit/`, `scripts/` or `project/` (W is VIEWS', R is lowering's), and Y had none (`grep -rhoE '\b[A-Z][0-9]{3}\b'`, 2026-12-06).
+
+| Code | Guards |
+|---|---|
+| Y001 | a node's type disagrees with its operands or kind; an operator or builtin takes types it does not; a return of the wrong type; a loop whose counter and bounds are not one `i32` or `u32` |
+| Y002 | a vector of a size outside 2 to 4; a component index past the vector |
+| Y003 | a variable, uniform or helper that does not exist; a helper called with the wrong number of arguments |
+| Y004 | a `let` or store whose value has another type than what it binds; a store to a loop's counter |
+| Y005 | `break` or `continue` outside a loop |
+| Y006 | a helper called before it is listed (callee first), or a function that calls itself |
+| Y007 | an identifier not legal in GLSL ES 3.00 (keyword, built-in, `__`, an emitter prefix) or taken twice |
+| Y008 | a span that ends before it starts |
+| Y009 | a function that can reach its end without returning |
+| Y010 | a variable read outside the block that binds it, or bound at two sites |
+
+## Refusal codes
+
+R001 to R006 keep kit/lir's numbers where its meaning carries over; R007 and up are new. A refusal carries the Bench span and, for a cause in a helper, the callee chain.
+
+| Code | Means |
+|---|---|
+| R001 | an `f64` the shader depends on (a computed `f64`, an `f64` vector, a param's `value` read without `f32(...)`) |
+| R002 | a value, type or statement with no form on the GPU (a string, list, record, optional, `while`, `loop`, `match`, `inout`, a `break` out of an outer loop, a pixel input or result of the wrong shape, a `u8`, `u16` or `i16`) |
+| R003 | a core function with no GLSL form (`trim`, `show`, ...) |
+| R004 | recursion, or a call of a function the program does not hold |
+| R005 | retired: kit/lir's "a uniform the program does not declare"; captures are the uniforms now, so nothing emits it. The number stays taken |
+| R006 | a float `%`: GLSL's `mod` floors and Bench truncates; write `x - n * floor(x / n)` |
+| R007 | an operation that can trap (integer `+ - * / % ** abs`, `-x`, `int(<x>)`, a vector index), with nothing proving it cannot |
+| R008 | more than `MAX_UNIFORMS` uniforms |
+
+## Integration notes (for the `word`, `surface` and `parity` leaves)
+
+- **The `gpu` word's entry point.** `lower` takes a lifted function and its capture count; the lifted function of a lambda in a `gpu` slot is found by the `word` leaf's side table (`bench_ir::needs_of` runs on the same function first). Call `lower` with `captures` = the lambda's lifted capture parameters.
+- **Filling uniforms.** For each `Uniform`: `Capture(i)` takes the `i`th captured value; `Param(c)` takes `value` of the top-level param held by constant `c` (`Program::params`), an `f64` rounded to `f32`, or an `int`. Write 32-bit words at `offset` (`GType::words`). `leaf` names it for a debugger.
+- **A compile or link log** maps back through `Glsl::origin(line)`; since the LIR is verified it is a kit bug.
+- **Size.** bench-gpu is not yet linked into `wb-wasm` (the `surface` leaf links it and measures `crates/wb-wasm/SIZE`).
+
+## Tests
+
+`cargo test -p bench-gpu` (one binary, `tests/it/main.rs`): the swirl pixel lambda lowered, verified and emitted against `tests/golden/` (text and line map) and held to the IR interpreter on a 16 by 16 grid over three param sets; generated scalar `int`, `u32` and `f32` programs (480 functions, a fixed seed); named programs for integers, floats, vectors and control flow; the guarded spellings' formulas against bench-math; a hand-built broken module per verifier code; a program that earns each R code. **The test-only GPU-LIR interpreter** (`tests/it/lir_interp.rs`) gives each node Bench's meaning (rounding to `f32` at each operation, the same bench-math) and is held bit for bit to `bench_ir::interp` (any NaN equals any NaN), so the wasm carries none of it. `BLESS=1 cargo test -p bench-gpu` rewrites the goldens; read the diff.
+
+## Traps
+
+- **A golden differs after you edited the Bench text above a lambda** → spans and a lambda's name (`lambda_0_710`) hold its source offset; read the diff, then `BLESS=1 cargo test -p bench-gpu`. (confirmed 2026-12-06)
+- **The emitted GLSL has never met a compiler here** → no validator is installed and zero crates; the goldens pin the text and the browser parity script (the `parity` leaf) is the first real compile. (confirmed 2026-12-06)
+- **A uniform's table order is not the author's parameter order** → a top-level param is added when first read, a capture at its parameter index; use `leaf` and `source`, never position. (confirmed 2026-12-06)
+- **A guard differs from Bench on a signed zero** → `wb_pow(-0.0, <odd negative>)` gives `+inf`, and GLSL cannot see `-0.0` to do better; NaN is best effort too (no reliable `isnan` in ES 3.00). (confirmed 2026-12-06)
+- **`for <i> in <a> ..< <u32>` does not check** → Bench's ranges are `int`, so a `u32` counter exists in the LIR and verifier but no Bench source reaches it yet. (confirmed 2026-12-06)

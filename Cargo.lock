@@ -22,6 +22,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-gpu"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-ir",
+ "bench-math",
+ "bench-rt",
+]
+
+[[package]]
 name = "bench-ir"
 version = "0.1.0"
 dependencies = [

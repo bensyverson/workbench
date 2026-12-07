@@ -1,0 +1,13 @@
+//! One integration-test binary for the crate: each file beside this one is a module. To add a test
+//! file, put it here and add `mod <name>;` below.
+
+mod common;
+mod emit;
+mod generated;
+mod guards;
+mod lir_interp;
+mod names;
+mod refusals;
+mod scalar;
+mod swirl;
+mod verifier;

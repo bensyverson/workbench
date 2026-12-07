@@ -23,6 +23,7 @@ members = [
     "crates/wb-cli",
     "crates/wb-wasm",
     "crates/bench-wasm-check",
+    "crates/bench-gpu",
 ]
 
 [workspace.package]

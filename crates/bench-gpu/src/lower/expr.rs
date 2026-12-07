@@ -1,0 +1,472 @@
+//! Expressions: Bench IR to LIR trees. Each returns `None` after reporting why it could not; a
+//! parent never reports a second time for what a child already did.
+
+use super::Lowering;
+use crate::lir::*;
+use crate::refuse::Code;
+use bench_ir::{
+    CmpOp, ConstId, ConvKind, ExprId, ExprKind as Ik, FloatOp, FloatTy, IntOp, IntTy, Place, SrcSpan, Step, Ty, Value,
+    VecOp,
+};
+
+impl<'p> Lowering<'p> {
+    fn mk(&self, ty: GType, span: SrcSpan, kind: ExprKind) -> Expr {
+        Expr { ty, span, kind }
+    }
+
+    pub(super) fn expr(&mut self, id: ExprId) -> Option<Expr> {
+        let f = self.cur.f?;
+        let Some(e) = f.expr(id) else {
+            let span = SrcSpan::new(0, 0, 0);
+            self.refuse(Code::R004, span, "it names an expression the program does not have");
+            return None;
+        };
+        let span = e.span;
+        match &e.kind {
+            Ik::Lit(v) => {
+                let ty = self.gty(e.ty, span)?;
+                self.literal(v, ty, span)
+            }
+            Ik::Const(c) => self.constant(*c, e.ty, span),
+            Ik::Local(l) => self.local(*l, span),
+            Ik::Read(place) => self.read(place, span),
+            Ik::Int { op, ity, a, b } => self.int_op(*op, *ity, *a, *b, span),
+            Ik::Float { op, fty, a, b } => self.float_op(*op, *fty, *a, *b, span),
+            Ik::Vector { op, vty, args } => self.vector_op(*op, *vty, args, span),
+            Ik::Cmp { op, a, b } | Ik::CmpNum { op, a, b } => self.compare(cmp_op(*op), *a, *b, span),
+            Ik::Eq(a, b) => self.compare(BinOp::Eq, *a, *b, span),
+            Ik::Ne(a, b) => self.compare(BinOp::Ne, *a, *b, span),
+            Ik::And(a, b) => self.binary(BinOp::And, GType::Bool, *a, *b, span),
+            Ik::Or(a, b) => self.binary(BinOp::Or, GType::Bool, *a, *b, span),
+            Ik::Not(a) => {
+                let a = self.expr(*a)?;
+                Some(self.mk(GType::Bool, span, ExprKind::Unary(UnOp::Not, Box::new(a))))
+            }
+            Ik::Select { cond, a, b } => {
+                let (c, a, b) = (self.expr(*cond), self.expr(*a), self.expr(*b));
+                let (c, a, b) = (c?, a?, b?);
+                Some(self.mk(a.ty, span, ExprKind::Select(Box::new(c), Box::new(a), Box::new(b))))
+            }
+            Ik::Convert { kind, a } => self.convert(*kind, e.ty, *a, span),
+            Ik::MakeVec(items) => {
+                let ty = self.gty(e.ty, span)?;
+                let items: Vec<Option<Expr>> = items.iter().map(|i| self.expr(*i)).collect();
+                let items = items.into_iter().collect::<Option<Vec<_>>>()?;
+                Some(self.mk(ty, span, ExprKind::Vector(items)))
+            }
+            Ik::Comp(a, i) => {
+                let a = self.expr(*a)?;
+                Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(a), *i as u8)))
+            }
+            Ik::Index(..) => {
+                self.refuse(
+                    Code::R007,
+                    span,
+                    "an index can trap (out of range), and the GPU cannot trap: read a component with `.x`, `.y` ... or index a list inside a loop that bounds it",
+                );
+                None
+            }
+            Ik::Call { func, args } => self.call(*func, args, span),
+            Ik::Prim { op, args } => self.prim(&op.0, args, e.ty, span),
+            Ik::KeyMissing { .. } | Ik::MakeMap(_) | Ik::MakeSet(_) => {
+                self.no_form(span, "a map or a set");
+                None
+            }
+            Ik::MakeList(_) | Ik::Retype(_) => {
+                self.no_form(span, "a list");
+                None
+            }
+            Ik::Wrap(_) | Ik::None | Ik::IsNone(_) | Ik::Unwrap(_) => {
+                self.no_form(span, "an optional");
+                None
+            }
+            Ik::Field(p, i) => self.param_value(*p, *i, span, false),
+            Ik::Make { .. } | Ik::MakeTuple(_) | Ik::Item(..) => {
+                self.no_form(span, "a record or tuple");
+                None
+            }
+            Ik::MakeCase { .. } | Ik::Member(_) | Ik::IsCase(..) => {
+                self.no_form(span, "a union or enum");
+                None
+            }
+        }
+    }
+
+    fn local(&mut self, l: bench_ir::LocalId, span: SrcSpan) -> Option<Expr> {
+        if let Some(u) = self.cur.captures.get(&l).copied() {
+            return Some(self.uniform_ref(u, span));
+        }
+        let v = self.var_of(l, span)?;
+        let ty = self.cur.vars[v.0 as usize].ty;
+        Some(self.mk(ty, span, ExprKind::Var(v)))
+    }
+
+    fn uniform_ref(&self, u: UniformId, span: SrcSpan) -> Expr {
+        let ty = self.uniforms[u.0 as usize].ty;
+        self.mk(ty, span, ExprKind::Uniform(u))
+    }
+
+    fn read(&mut self, place: &Place, span: SrcSpan) -> Option<Expr> {
+        let base = self.local(place.local, span)?;
+        match place.path.as_slice() {
+            [] => Some(base),
+            [Step::Comp(i)] => Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(base), *i as u8))),
+            _ => {
+                self.no_form(span, "a read through a record, list or map");
+                None
+            }
+        }
+    }
+
+    fn literal(&mut self, v: &Value, ty: GType, span: SrcSpan) -> Option<Expr> {
+        let kind = match (ty, v) {
+            (GType::F32, Value::F32(x)) => ExprKind::F32(*x),
+            (GType::I32, Value::Int(i)) => ExprKind::I32(*i as i32),
+            (GType::U32, Value::Int(i)) => ExprKind::U32(*i as u32),
+            (GType::Bool, Value::Bool(b)) => ExprKind::Bool(*b),
+            (GType::Vec(n), Value::Vec(cs)) if cs.len() == n as usize => {
+                let items = cs
+                    .iter()
+                    .map(|c| self.mk(GType::F32, span, ExprKind::F32(*c as f32)))
+                    .collect();
+                ExprKind::Vector(items)
+            }
+            _ => {
+                self.no_form(span, "this literal");
+                return None;
+            }
+        };
+        Some(self.mk(ty, span, kind))
+    }
+
+    /// A top-level constant: a scalar or vector is inlined as its value; the top-level `Param` is
+    /// read through `Field` only (see [`Lowering::param_value`]).
+    fn constant(&mut self, c: ConstId, ty: bench_ir::TypeId, span: SrcSpan) -> Option<Expr> {
+        let g = self.gty(ty, span)?;
+        let value = self.prog.consts.get(c.index()).and_then(|k| k.value.clone());
+        match value {
+            Some(v) => self.literal(&v, g, span),
+            None => {
+                self.no_form(span, "a constant that has no value");
+                None
+            }
+        }
+    }
+
+    /// `<param>.value` where `<param>` is a top-level param constant: an `int` one is an `i32`
+    /// uniform; an `f64` one is only allowed under `f32(...)`, so it is refused here.
+    fn param_value(&mut self, a: ExprId, field: u32, span: SrcSpan, narrowed: bool) -> Option<Expr> {
+        let f = self.cur.f?;
+        let konst = match f.expr(a).map(|x| &x.kind) {
+            Some(Ik::Const(c)) if field == 0 && self.prog.params.iter().any(|p| p.konst == *c) => *c,
+            _ => {
+                self.no_form(span, "a record or tuple field");
+                return None;
+            }
+        };
+        let field_ty = f.expr(a).and_then(|x| match self.prog.types.get(x.ty) {
+            Some(Ty::Record { .. }) => self.field_type(x.ty, field),
+            _ => None,
+        });
+        match field_ty.and_then(|t| self.prog.types.get(t)) {
+            Some(Ty::Float(FloatTy::F64)) if narrowed => {
+                let u = self.param_uniform(konst, GType::F32);
+                Some(self.uniform_ref(u, span))
+            }
+            Some(Ty::Float(FloatTy::F64)) => {
+                self.refuse(
+                    Code::R001,
+                    span,
+                    "it reads a param's f64 value without narrowing it; write `f32(<param>.value)`, which is rounded when the uniform is uploaded",
+                );
+                None
+            }
+            Some(Ty::Int(IntTy::I32)) => {
+                let u = self.param_uniform(konst, GType::I32);
+                Some(self.uniform_ref(u, span))
+            }
+            _ => {
+                self.no_form(span, "this param");
+                None
+            }
+        }
+    }
+
+    fn field_type(&self, record: bench_ir::TypeId, field: u32) -> Option<bench_ir::TypeId> {
+        match self.prog.types.get(record)? {
+            Ty::Record { fields, .. } => fields.get(field as usize).map(|f| f.ty),
+            _ => None,
+        }
+    }
+
+    fn int_op(&mut self, op: IntOp, ity: IntTy, a: ExprId, b: Option<ExprId>, span: SrcSpan) -> Option<Expr> {
+        let ty = match ity {
+            IntTy::I32 => GType::I32,
+            IntTy::U32 => GType::U32,
+            t => {
+                self.refuse(
+                    Code::R002,
+                    span,
+                    format!("it computes in {}, and the GPU holds only i32 and u32", t.name()),
+                );
+                return None;
+            }
+        };
+        let t = ity.name();
+        let trap = |this: &mut Self, what: &str, fix: &str| {
+            this.refuse(
+                Code::R007,
+                span,
+                format!("`{what}` on {t} can trap, and the GPU cannot trap; {fix}"),
+            );
+            None
+        };
+        let bin = match op {
+            IntOp::AddW => BinOp::AddW,
+            IntOp::SubW => BinOp::SubW,
+            IntOp::MulW => BinOp::MulW,
+            IntOp::And => BinOp::BitAnd,
+            IntOp::Or => BinOp::BitOr,
+            IntOp::Xor => BinOp::BitXor,
+            IntOp::Shl => BinOp::Shl,
+            IntOp::Shr => BinOp::Shr,
+            IntOp::Not => {
+                let a = self.expr(a)?;
+                return Some(self.mk(ty, span, ExprKind::Unary(UnOp::BitNot, Box::new(a))));
+            }
+            IntOp::Add => return trap(self, "+", "use `+%`, which wraps"),
+            IntOp::Sub => return trap(self, "-", "use `-%`, which wraps"),
+            IntOp::Mul => return trap(self, "*", "use `*%`, which wraps"),
+            IntOp::Neg => return trap(self, "-x", "use `0 -% x`, which wraps"),
+            IntOp::Div => return trap(self, "/", "it divides by zero when the divisor is 0"),
+            IntOp::Rem => return trap(self, "%", "it divides by zero when the divisor is 0"),
+            IntOp::Pow => return trap(self, "**", "it overflows or has a negative exponent"),
+            IntOp::Abs => return trap(self, "abs", "the most negative value has no absolute value"),
+            IntOp::AddS | IntOp::SubS => {
+                self.no_form(span, "a saturating operation");
+                return None;
+            }
+        };
+        let Some(b) = b else {
+            self.no_form(span, "this integer operation");
+            return None;
+        };
+        let (x, y) = (self.expr(a), self.expr(b));
+        Some(self.mk(ty, span, ExprKind::Binary(bin, Box::new(x?), Box::new(y?))))
+    }
+
+    fn float_op(&mut self, op: FloatOp, fty: FloatTy, a: ExprId, b: Option<ExprId>, span: SrcSpan) -> Option<Expr> {
+        if fty == FloatTy::F64 {
+            self.refuse(
+                Code::R001,
+                span,
+                "it computes in f64, so its meaning depends on f64 precision and a GPU has none; compute in f32",
+            );
+            return None;
+        }
+        let bin = match op {
+            FloatOp::Add => BinOp::Add,
+            FloatOp::Sub => BinOp::Sub,
+            FloatOp::Mul => BinOp::Mul,
+            FloatOp::Div => BinOp::Div,
+            FloatOp::Neg => {
+                let a = self.expr(a)?;
+                return Some(self.mk(GType::F32, span, ExprKind::Unary(UnOp::Neg, Box::new(a))));
+            }
+            FloatOp::Rem => {
+                self.refuse(
+                    Code::R006,
+                    span,
+                    "it uses % on f32, and GLSL cannot reproduce Bench's truncating remainder (its mod floors); write x - n * floor(x / n) for a floored one",
+                );
+                return None;
+            }
+        };
+        let Some(b) = b else {
+            self.no_form(span, "this float operation");
+            return None;
+        };
+        self.binary_of(bin, GType::F32, a, b, span)
+    }
+
+    fn vector_op(&mut self, op: VecOp, vty: bench_ir::VecTy, args: &[ExprId], span: SrcSpan) -> Option<Expr> {
+        if vty.of == FloatTy::F64 {
+            self.refuse(
+                Code::R001,
+                span,
+                "it computes on a vector of f64; use vec2f, vec3f or vec4f",
+            );
+            return None;
+        }
+        let lowered: Vec<Option<Expr>> = args.iter().map(|a| self.expr(*a)).collect();
+        let lowered = lowered.into_iter().collect::<Option<Vec<_>>>()?;
+        let vt = GType::Vec(vty.n);
+        let mk = |this: &Self, ty, kind| Some(this.mk(ty, span, kind));
+        let mut it = lowered.into_iter();
+        let (a, b, c) = (it.next(), it.next(), it.next());
+        match (op, a, b, c) {
+            (VecOp::Add, Some(a), Some(b), _) => mk(self, vt, ExprKind::Binary(BinOp::Add, Box::new(a), Box::new(b))),
+            (VecOp::Sub, Some(a), Some(b), _) => mk(self, vt, ExprKind::Binary(BinOp::Sub, Box::new(a), Box::new(b))),
+            (VecOp::Mul | VecOp::ScaleMul, Some(a), Some(b), _) => {
+                mk(self, vt, ExprKind::Binary(BinOp::Mul, Box::new(a), Box::new(b)))
+            }
+            (VecOp::Div | VecOp::ScaleDiv, Some(a), Some(b), _) => {
+                mk(self, vt, ExprKind::Binary(BinOp::Div, Box::new(a), Box::new(b)))
+            }
+            (VecOp::Neg, Some(a), _, _) => mk(self, vt, ExprKind::Unary(UnOp::Neg, Box::new(a))),
+            (VecOp::Dot, Some(a), Some(b), _) => mk(self, GType::F32, ExprKind::Call(Builtin::Dot, vec![a, b])),
+            (VecOp::Length, Some(a), _, _) => mk(self, GType::F32, ExprKind::Call(Builtin::Length, vec![a])),
+            (VecOp::Normalize, Some(a), _, _) => mk(self, vt, ExprKind::Call(Builtin::Normalize, vec![a])),
+            (VecOp::Mix, Some(a), Some(b), Some(t)) => mk(self, vt, ExprKind::Call(Builtin::Mix, vec![a, b, t])),
+            (VecOp::Cross, Some(a), Some(b), _) => mk(self, vt, ExprKind::Call(Builtin::Cross, vec![a, b])),
+            _ => {
+                self.no_form(span, "this vector operation");
+                None
+            }
+        }
+    }
+
+    fn binary(&mut self, op: BinOp, ty: GType, a: ExprId, b: ExprId, span: SrcSpan) -> Option<Expr> {
+        self.binary_of(op, ty, a, b, span)
+    }
+
+    fn binary_of(&mut self, op: BinOp, ty: GType, a: ExprId, b: ExprId, span: SrcSpan) -> Option<Expr> {
+        let (x, y) = (self.expr(a), self.expr(b));
+        Some(self.mk(ty, span, ExprKind::Binary(op, Box::new(x?), Box::new(y?))))
+    }
+
+    fn compare(&mut self, op: BinOp, a: ExprId, b: ExprId, span: SrcSpan) -> Option<Expr> {
+        let (x, y) = (self.expr(a), self.expr(b));
+        let (x, y) = (x?, y?);
+        if x.ty != y.ty {
+            self.no_form(span, &format!("a comparison of {} with {}", x.ty.show(), y.ty.show()));
+            return None;
+        }
+        Some(self.mk(GType::Bool, span, ExprKind::Binary(op, Box::new(x), Box::new(y))))
+    }
+
+    fn convert(&mut self, kind: ConvKind, to: bench_ir::TypeId, a: ExprId, span: SrcSpan) -> Option<Expr> {
+        let f = self.cur.f?;
+        match kind {
+            ConvKind::Checked => {
+                let shown = self.prog.types.show(to);
+                self.refuse(
+                    Code::R007,
+                    span,
+                    format!("`{shown}(<x>)` can trap (not whole or out of range), and the GPU cannot trap; it needs a proof it cannot, which is not built yet"),
+                );
+                None
+            }
+            ConvKind::Round => self.narrow(a, span),
+            ConvKind::Widen | ConvKind::ExactFloat => {
+                // Reached outside an f32(...): the value is an f64, or an int of a narrower type.
+                if matches!(self.prog.types.get(to), Some(Ty::Float(FloatTy::F64))) {
+                    self.refuse(
+                        Code::R001,
+                        span,
+                        "it widens to f64, so its meaning depends on f64 precision and a GPU has none; compute in f32",
+                    );
+                    return None;
+                }
+                let inner = self.expr(a)?;
+                let want = self.gty(to, span)?;
+                if inner.ty != want {
+                    let _ = f;
+                    self.no_form(span, "this conversion");
+                    return None;
+                }
+                Some(inner)
+            }
+        }
+    }
+
+    /// `f32(<x>)` of an `f64`: the one place an `f64` may appear. It takes a literal (rounded
+    /// here), a top-level param's `value` (rounded at upload), or the widening of an `f32` or of
+    /// an `i32` or `u32` (which makes an `f64` first only because Bench's `f32(<int>)` is written
+    /// that way).
+    fn narrow(&mut self, a: ExprId, span: SrcSpan) -> Option<Expr> {
+        let f = self.cur.f?;
+        let inner = f.expr(a)?;
+        match &inner.kind {
+            Ik::Lit(Value::F64(v)) => {
+                let x = *v as f32;
+                if !x.is_finite() && v.is_finite() {
+                    self.refuse(Code::R001, inner.span, "this literal is out of the range of an f32");
+                    return None;
+                }
+                Some(self.mk(GType::F32, span, ExprKind::F32(x)))
+            }
+            Ik::Field(p, i) => self.param_value(*p, *i, span, true),
+            Ik::Convert {
+                kind: ConvKind::Widen | ConvKind::ExactFloat,
+                a: x,
+            } => {
+                let src = self.expr(*x)?;
+                match src.ty {
+                    GType::F32 => Some(src),
+                    GType::I32 | GType::U32 => Some(self.mk(GType::F32, span, ExprKind::Convert(Box::new(src)))),
+                    _ => {
+                        self.no_form(span, "this conversion");
+                        None
+                    }
+                }
+            }
+            _ => {
+                self.refuse(
+                    Code::R001,
+                    inner.span,
+                    "it narrows an f64 computed here with f32(...); only a literal, a param's value or a widened f32 or integer may be narrowed, since a computed f64's meaning is its precision",
+                );
+                None
+            }
+        }
+    }
+
+    fn call(&mut self, func: bench_ir::FuncId, args: &[bench_ir::Arg], span: SrcSpan) -> Option<Expr> {
+        if self.prog.funcs.get(func.index()).is_none() {
+            self.refuse(Code::R004, span, "it calls a function that is not in the program");
+            return None;
+        }
+        let name = self.prog.funcs[func.index()].name.clone();
+        if self.stack.contains(&func) {
+            self.refuse(
+                Code::R004,
+                span,
+                format!("it calls {name} from within {name}'s own calls, and a shader has no recursion"),
+            );
+            return None;
+        }
+        let mut lowered = Vec::new();
+        let mut ok = true;
+        for a in args {
+            match a {
+                bench_ir::Arg::Value(e) => match self.expr(*e) {
+                    Some(x) => lowered.push(x),
+                    None => ok = false,
+                },
+                bench_ir::Arg::Place(_) => {
+                    self.no_form(span, "an `inout` argument");
+                    ok = false;
+                }
+            }
+        }
+        let idx = self.function(func, None);
+        let idx = idx?;
+        if !ok {
+            return None;
+        }
+        let ty = self.funcs[idx].ret;
+        Some(self.mk(ty, span, ExprKind::Helper(idx, lowered)))
+    }
+}
+
+fn cmp_op(op: CmpOp) -> BinOp {
+    match op {
+        CmpOp::Eq => BinOp::Eq,
+        CmpOp::Ne => BinOp::Ne,
+        CmpOp::Lt => BinOp::Lt,
+        CmpOp::Le => BinOp::Le,
+        CmpOp::Gt => BinOp::Gt,
+        CmpOp::Ge => BinOp::Ge,
+    }
+}

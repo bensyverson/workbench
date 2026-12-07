@@ -1,0 +1,345 @@
+//! Lowering from Bench IR: one lifted lambda (captures first) and the functions it calls become a
+//! verified [`Module`]. A capture is a uniform; the remaining parameter is the pixel's input.
+//! Whatever the GPU cannot take is a [`NotLowered`] with a code and the Bench span.
+
+mod expr;
+mod prim;
+mod stmt;
+
+use crate::lir::*;
+use crate::names::safe_name;
+use crate::refuse::{Code, NotLowered};
+use crate::verify::{Finding, verify};
+use bench_ir::{FloatTy, FuncId, Function, IntTy, LocalId, ParamMode, SrcSpan, Ty, TypeId};
+use std::collections::{HashMap, HashSet};
+
+/// The most uniforms a fragment shader is promised: GLSL ES 3.00 guarantees 224 `vec4` slots, and
+/// each uniform is counted as one slot (a scalar may share one, so this is the safe side).
+pub const MAX_UNIFORMS: usize = 224;
+
+/// What to lower: a lifted function and how many of its leading parameters are captures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entry {
+    pub func: FuncId,
+    pub captures: usize,
+}
+
+/// Why lowering gave no module.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Failure {
+    /// The program uses something the GPU cannot take: the author's to fix.
+    Refused(Vec<NotLowered>),
+    /// The module lowering made breaks a LIR invariant: a kit bug, never the author's.
+    KitBug(Vec<Finding>),
+}
+
+/// Lowers `entry` and everything it calls. Every refusal found is reported, not only the first.
+pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> {
+    let mut lw = Lowering {
+        prog,
+        refused: Vec::new(),
+        stack: Vec::new(),
+        done: HashMap::new(),
+        funcs: Vec::new(),
+        uniforms: Vec::new(),
+        param_uniforms: HashMap::new(),
+        offset: 0,
+        cur: Fcx::default(),
+    };
+    let ok = lw.entry(entry);
+    if lw.uniforms.len() > MAX_UNIFORMS {
+        let span = lw.funcs.last().map_or(SrcSpan::new(0, 0, 0), |f| f.span);
+        lw.refused.push(NotLowered {
+            code: Code::R008,
+            span,
+            message: format!(
+                "it holds {} uniforms (captures and params it reads), and a fragment shader is promised {MAX_UNIFORMS}",
+                lw.uniforms.len()
+            ),
+            via: Vec::new(),
+        });
+    }
+    if !lw.refused.is_empty() || ok.is_none() {
+        lw.refused.dedup();
+        return Err(Failure::Refused(lw.refused));
+    }
+    let mut module = Module {
+        uniforms: lw.uniforms,
+        funcs: lw.funcs,
+    };
+    assign_names(&mut module);
+    let found = verify(&module);
+    if found.is_empty() {
+        Ok(module)
+    } else {
+        Err(Failure::KitBug(found))
+    }
+}
+
+/// One function's state while its body lowers.
+#[derive(Default)]
+struct Fcx<'p> {
+    f: Option<&'p Function>,
+    vars: Vec<Var>,
+    map: HashMap<LocalId, VarId>,
+    captures: HashMap<LocalId, UniformId>,
+    loops: Vec<bench_ir::Label>,
+}
+
+struct Lowering<'p> {
+    prog: &'p bench_ir::Program,
+    refused: Vec<NotLowered>,
+    /// The call chain being lowered, entry first.
+    stack: Vec<FuncId>,
+    done: HashMap<FuncId, usize>,
+    funcs: Vec<Func>,
+    uniforms: Vec<Uniform>,
+    param_uniforms: HashMap<bench_ir::ConstId, UniformId>,
+    offset: u32,
+    cur: Fcx<'p>,
+}
+
+impl<'p> Lowering<'p> {
+    fn refuse(&mut self, code: Code, span: SrcSpan, message: impl Into<String>) {
+        let via = self.stack.iter().skip(1).copied().collect();
+        self.refused.push(NotLowered {
+            code,
+            span,
+            message: message.into(),
+            via,
+        });
+    }
+
+    fn no_form(&mut self, span: SrcSpan, what: &str) {
+        self.refuse(Code::R002, span, format!("{what} has no form on the GPU"));
+    }
+
+    /// The GPU type of an IR type, or the refusal at `span`.
+    fn gty(&mut self, ty: TypeId, span: SrcSpan) -> Option<GType> {
+        match self.prog.types.get(ty) {
+            Some(Ty::Float(FloatTy::F32)) => Some(GType::F32),
+            Some(Ty::Float(FloatTy::F64)) => {
+                self.refuse(
+                    Code::R001,
+                    span,
+                    "it holds an f64, so its meaning depends on f64 precision and a GPU has none; compute in f32",
+                );
+                None
+            }
+            Some(Ty::Int(IntTy::I32)) => Some(GType::I32),
+            Some(Ty::Int(IntTy::U32)) => Some(GType::U32),
+            Some(Ty::Int(t)) => {
+                self.refuse(
+                    Code::R002,
+                    span,
+                    format!(
+                        "it holds a {}, and the GPU holds only i32 and u32 (widen it first)",
+                        t.name()
+                    ),
+                );
+                None
+            }
+            Some(Ty::Bool) => Some(GType::Bool),
+            Some(Ty::Vec(v)) if v.of == FloatTy::F32 => Some(GType::Vec(v.n)),
+            Some(Ty::Vec(_)) => {
+                self.refuse(Code::R001, span, "it holds a vector of f64; use vec2f, vec3f or vec4f");
+                None
+            }
+            _ => {
+                let shown = self.prog.types.show(ty);
+                self.no_form(span, &format!("a value of type {shown}"));
+                None
+            }
+        }
+    }
+
+    /// The entry function and, as they are reached, its callees.
+    fn entry(&mut self, entry: Entry) -> Option<usize> {
+        let f = self.prog.funcs.get(entry.func.index())?;
+        if entry.captures > f.params.len() {
+            self.refuse(
+                Code::R002,
+                func_span(f),
+                format!(
+                    "it takes {} parameters and {} captures were named",
+                    f.params.len(),
+                    entry.captures
+                ),
+            );
+            return None;
+        }
+        let idx = self.function(entry.func, Some(entry.captures))?;
+        // The pixel's input is one vec2f and the color a vec4f or vec3f.
+        let lowered = &self.funcs[idx];
+        let span = lowered.span;
+        let params_ok = lowered.params == 1 && lowered.vars[0].ty == GType::Vec(2);
+        let ret_ok = matches!(lowered.ret, GType::Vec(3) | GType::Vec(4));
+        if !params_ok {
+            self.refuse(
+                Code::R002,
+                span,
+                "the pixel input must be exactly one vec2f after the captures (the position)",
+            );
+            return None;
+        }
+        if !ret_ok {
+            self.refuse(Code::R002, span, "a shader's result must be a vec4f or a vec3f color");
+            return None;
+        }
+        Some(idx)
+    }
+
+    /// Lowers `fid` (once) and gives its index in `funcs`. `entry_captures` is `Some` for the entry:
+    /// its leading parameters are uniforms.
+    fn function(&mut self, fid: FuncId, entry_captures: Option<usize>) -> Option<usize> {
+        if let Some(i) = self.done.get(&fid) {
+            return Some(*i);
+        }
+        let f: &'p Function = self.prog.funcs.get(fid.index())?;
+        self.stack.push(fid);
+        let outer = std::mem::replace(
+            &mut self.cur,
+            Fcx {
+                f: Some(f),
+                ..Fcx::default()
+            },
+        );
+        let span = func_span(f);
+        let mut ok = true;
+        let mut params = 0;
+        for (i, p) in f.params.iter().enumerate() {
+            let Some(local) = f.local(p.local) else {
+                ok = false;
+                continue;
+            };
+            if p.mode == ParamMode::Inout {
+                self.no_form(local.span, "an `inout` parameter");
+                ok = false;
+                continue;
+            }
+            let Some(ty) = self.gty(local.ty, local.span) else {
+                ok = false;
+                continue;
+            };
+            if entry_captures.is_some_and(|c| i < c) {
+                let id = self.capture_uniform(&local.name, ty, i);
+                self.cur.captures.insert(p.local, id);
+            } else {
+                let v = VarId(self.cur.vars.len() as u32);
+                self.cur.vars.push(Var {
+                    name: local.name.clone(),
+                    ty,
+                });
+                self.cur.map.insert(p.local, v);
+                params += 1;
+            }
+        }
+        let ret = self.gty(f.result, span);
+        let body = self.block(f.body);
+        let cur = std::mem::replace(&mut self.cur, outer);
+        self.stack.pop();
+        let (ret, body) = (ret?, body);
+        if !ok {
+            return None;
+        }
+        let idx = self.funcs.len();
+        self.funcs.push(Func {
+            name: f.name.clone(),
+            source: f.name.clone(),
+            span,
+            vars: cur.vars,
+            params,
+            ret,
+            body,
+        });
+        self.done.insert(fid, idx);
+        Some(idx)
+    }
+
+    fn capture_uniform(&mut self, leaf: &str, ty: GType, index: usize) -> UniformId {
+        self.add_uniform(leaf, ty, UniformSource::Capture(index))
+    }
+
+    fn add_uniform(&mut self, leaf: &str, ty: GType, source: UniformSource) -> UniformId {
+        let id = UniformId(self.uniforms.len() as u32);
+        self.uniforms.push(Uniform {
+            name: leaf.to_string(),
+            leaf: leaf.to_string(),
+            ty,
+            count: 1,
+            offset: self.offset,
+            source,
+        });
+        self.offset += ty.words();
+        id
+    }
+
+    /// The uniform for a top-level param's `value`, made on first read.
+    fn param_uniform(&mut self, konst: bench_ir::ConstId, ty: GType) -> UniformId {
+        if let Some(id) = self.param_uniforms.get(&konst) {
+            return *id;
+        }
+        let leaf = self
+            .prog
+            .consts
+            .get(konst.index())
+            .map_or("param", |c| c.name.as_str())
+            .to_string();
+        let id = self.add_uniform(&leaf, ty, UniformSource::Param(konst));
+        self.param_uniforms.insert(konst, id);
+        id
+    }
+
+    fn var_of(&mut self, local: LocalId, span: SrcSpan) -> Option<VarId> {
+        if let Some(v) = self.cur.map.get(&local) {
+            return Some(*v);
+        }
+        let l = self.cur.f?.local(local)?;
+        let (name, lty) = (l.name.clone(), l.ty);
+        let ty = self.gty(lty, span)?;
+        let v = VarId(self.cur.vars.len() as u32);
+        self.cur.vars.push(Var { name, ty });
+        self.cur.map.insert(local, v);
+        Some(v)
+    }
+}
+
+/// A function's place: its first parameter's, else its first statement's.
+fn func_span(f: &Function) -> SrcSpan {
+    f.params
+        .first()
+        .and_then(|p| f.local(p.local))
+        .map(|l| l.span)
+        .or_else(|| {
+            f.block(f.body)
+                .and_then(|b| b.first())
+                .and_then(|s| f.stmt(*s))
+                .map(|s| s.span)
+        })
+        .unwrap_or(SrcSpan::new(0, 0, 0))
+}
+
+/// Gives every uniform, function and variable its legal, unique name. Uniforms are `u_<leaf>`;
+/// functions and variables avoid GLSL's words, each other and the emitter's prefixes.
+fn assign_names(m: &mut Module) {
+    let mut taken: HashSet<String> = HashSet::new();
+    for u in &mut m.uniforms {
+        let mut local = HashSet::new();
+        let base = safe_name(&u.leaf, &mut local);
+        let mut name = format!("u_{base}");
+        while taken.contains(&name) {
+            name.push('_');
+        }
+        taken.insert(name.clone());
+        u.name = name;
+    }
+    for f in &mut m.funcs {
+        f.name = safe_name(&f.source, &mut taken);
+    }
+    for f in &mut m.funcs {
+        let mut scope = taken.clone();
+        for v in &mut f.vars {
+            v.name = safe_name(&v.name, &mut scope);
+        }
+    }
+}

@@ -1,0 +1,358 @@
+//! The test-only GPU-LIR interpreter: it gives each node Bench's meaning, rounding to `f32` at each
+//! operation and calling the same bench-math as the IR interpreter, so a lowering is held to
+//! `bench_ir::interp` bit for bit. It lives with the tests, so the wasm carries none of it.
+
+use bench_gpu::*;
+use bench_math as m;
+
+#[derive(Clone, Debug)]
+pub enum V {
+    F(f32),
+    I(i32),
+    U(u32),
+    B(bool),
+    Vec(Vec<f32>),
+}
+
+impl V {
+    /// Bit-for-bit equality: floats by bits (any NaN equals any NaN).
+    pub fn same(&self, other: &V) -> bool {
+        let f = |a: f32, b: f32| (a.is_nan() && b.is_nan()) || a.to_bits() == b.to_bits();
+        match (self, other) {
+            (V::F(a), V::F(b)) => f(*a, *b),
+            (V::I(a), V::I(b)) => a == b,
+            (V::U(a), V::U(b)) => a == b,
+            (V::B(a), V::B(b)) => a == b,
+            (V::Vec(a), V::Vec(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| f(*x, *y)),
+            _ => false,
+        }
+    }
+    fn f(&self) -> f32 {
+        match self {
+            V::F(x) => *x,
+            other => panic!("not an f32: {other:?}"),
+        }
+    }
+    fn b(&self) -> bool {
+        match self {
+            V::B(x) => *x,
+            other => panic!("not a bool: {other:?}"),
+        }
+    }
+    fn v(&self) -> &[f32] {
+        match self {
+            V::Vec(x) => x,
+            other => panic!("not a vector: {other:?}"),
+        }
+    }
+}
+
+enum Flow {
+    Next,
+    Break,
+    Continue,
+    Return(V),
+}
+
+pub struct LirInterp<'m> {
+    pub module: &'m Module,
+    pub uniforms: Vec<V>,
+}
+
+struct Frame {
+    vars: Vec<Option<V>>,
+}
+
+fn r(x: f64) -> f32 {
+    x as f32
+}
+
+impl LirInterp<'_> {
+    pub fn run(&self, func: usize, args: Vec<V>) -> V {
+        let f = &self.module.funcs[func];
+        let mut frame = Frame {
+            vars: vec![None; f.vars.len()],
+        };
+        for (i, a) in args.into_iter().enumerate() {
+            frame.vars[i] = Some(a);
+        }
+        match self.block(f, &mut frame, &f.body) {
+            Flow::Return(v) => v,
+            _ => panic!("`{}` ended without returning", f.name),
+        }
+    }
+
+    fn block(&self, f: &Func, fr: &mut Frame, stmts: &[Stmt]) -> Flow {
+        for s in stmts {
+            match self.stmt(f, fr, s) {
+                Flow::Next => {}
+                other => return other,
+            }
+        }
+        Flow::Next
+    }
+
+    fn stmt(&self, f: &Func, fr: &mut Frame, s: &Stmt) -> Flow {
+        match &s.kind {
+            StmtKind::Let(v, value) => {
+                let x = value.as_ref().map(|e| self.eval(f, fr, e));
+                fr.vars[v.0 as usize] = x;
+            }
+            StmtKind::Set { var, comp, value } => {
+                let x = self.eval(f, fr, value);
+                match comp {
+                    None => fr.vars[var.0 as usize] = Some(x),
+                    Some(i) => {
+                        let Some(V::Vec(cs)) = fr.vars[var.0 as usize].as_mut() else {
+                            panic!("a component store to a non-vector")
+                        };
+                        cs[*i as usize] = x.f();
+                    }
+                }
+            }
+            StmtKind::If { cond, then, els } => {
+                let c = self.eval(f, fr, cond).b();
+                return self.block(f, fr, if c { then } else { els });
+            }
+            StmtKind::For { var, start, end, body } => {
+                let (a, b) = (self.eval(f, fr, start), self.eval(f, fr, end));
+                match (a, b) {
+                    (V::I(a), V::I(b)) => {
+                        let mut i = a;
+                        while i < b {
+                            fr.vars[var.0 as usize] = Some(V::I(i));
+                            match self.block(f, fr, body) {
+                                Flow::Break => break,
+                                Flow::Return(v) => return Flow::Return(v),
+                                _ => {}
+                            }
+                            i += 1;
+                        }
+                    }
+                    (V::U(a), V::U(b)) => {
+                        let mut i = a;
+                        while i < b {
+                            fr.vars[var.0 as usize] = Some(V::U(i));
+                            match self.block(f, fr, body) {
+                                Flow::Break => break,
+                                Flow::Return(v) => return Flow::Return(v),
+                                _ => {}
+                            }
+                            i += 1;
+                        }
+                    }
+                    other => panic!("a loop over {other:?}"),
+                }
+            }
+            StmtKind::Break => return Flow::Break,
+            StmtKind::Continue => return Flow::Continue,
+            StmtKind::Return(e) => return Flow::Return(self.eval(f, fr, e)),
+        }
+        Flow::Next
+    }
+
+    fn eval(&self, f: &Func, fr: &mut Frame, e: &Expr) -> V {
+        match &e.kind {
+            ExprKind::F32(x) => V::F(*x),
+            ExprKind::I32(x) => V::I(*x),
+            ExprKind::U32(x) => V::U(*x),
+            ExprKind::Bool(x) => V::B(*x),
+            ExprKind::Var(v) => fr.vars[v.0 as usize]
+                .clone()
+                .unwrap_or_else(|| panic!("`{}` read before it was set", f.vars[v.0 as usize].name)),
+            ExprKind::Uniform(u) => self.uniforms[u.0 as usize].clone(),
+            ExprKind::Unary(op, a) => {
+                let a = self.eval(f, fr, a);
+                match (op, a) {
+                    (UnOp::Neg, V::F(x)) => V::F(-x),
+                    (UnOp::Neg, V::Vec(c)) => V::Vec(c.iter().map(|x| -x).collect()),
+                    (UnOp::Not, V::B(x)) => V::B(!x),
+                    (UnOp::BitNot, V::I(x)) => V::I(!x),
+                    (UnOp::BitNot, V::U(x)) => V::U(!x),
+                    other => panic!("{other:?}"),
+                }
+            }
+            ExprKind::Binary(BinOp::And, a, b) => V::B(self.eval(f, fr, a).b() && self.eval(f, fr, b).b()),
+            ExprKind::Binary(BinOp::Or, a, b) => V::B(self.eval(f, fr, a).b() || self.eval(f, fr, b).b()),
+            ExprKind::Binary(op, a, b) => {
+                let (a, b) = (self.eval(f, fr, a), self.eval(f, fr, b));
+                binary(*op, a, b)
+            }
+            ExprKind::Select(c, a, b) => {
+                if self.eval(f, fr, c).b() {
+                    self.eval(f, fr, a)
+                } else {
+                    self.eval(f, fr, b)
+                }
+            }
+            ExprKind::Convert(a) => match self.eval(f, fr, a) {
+                V::I(x) => V::F(x as f32),
+                V::U(x) => V::F(x as f32),
+                other => panic!("{other:?}"),
+            },
+            ExprKind::Call(b, args) => {
+                let vs: Vec<V> = args.iter().map(|a| self.eval(f, fr, a)).collect();
+                builtin(*b, &vs)
+            }
+            ExprKind::Helper(i, args) => {
+                let vs: Vec<V> = args.iter().map(|a| self.eval(f, fr, a)).collect();
+                self.run(*i, vs)
+            }
+            ExprKind::Vector(items) => V::Vec(items.iter().map(|a| self.eval(f, fr, a).f()).collect()),
+            ExprKind::Swizzle(a, i) => V::F(self.eval(f, fr, a).v()[*i as usize]),
+        }
+    }
+}
+
+fn binary(op: BinOp, a: V, b: V) -> V {
+    use BinOp::*;
+    match (op, &a, &b) {
+        (Add | Sub | Mul | Div, V::F(x), V::F(y)) => V::F(r(farith(op, *x as f64, *y as f64))),
+        (Add | Sub | Mul | Div, V::Vec(x), V::Vec(y)) => V::Vec(
+            x.iter()
+                .zip(y)
+                .map(|(p, q)| r(farith(op, *p as f64, *q as f64)))
+                .collect(),
+        ),
+        (Mul | Div, V::Vec(x), V::F(t)) => V::Vec(x.iter().map(|p| r(farith(op, *p as f64, *t as f64))).collect()),
+        (AddW, V::I(x), V::I(y)) => V::I(x.wrapping_add(*y)),
+        (SubW, V::I(x), V::I(y)) => V::I(x.wrapping_sub(*y)),
+        (MulW, V::I(x), V::I(y)) => V::I(x.wrapping_mul(*y)),
+        (AddW, V::U(x), V::U(y)) => V::U(x.wrapping_add(*y)),
+        (SubW, V::U(x), V::U(y)) => V::U(x.wrapping_sub(*y)),
+        (MulW, V::U(x), V::U(y)) => V::U(x.wrapping_mul(*y)),
+        (BitAnd, V::I(x), V::I(y)) => V::I(x & y),
+        (BitOr, V::I(x), V::I(y)) => V::I(x | y),
+        (BitXor, V::I(x), V::I(y)) => V::I(x ^ y),
+        (BitAnd, V::U(x), V::U(y)) => V::U(x & y),
+        (BitOr, V::U(x), V::U(y)) => V::U(x | y),
+        (BitXor, V::U(x), V::U(y)) => V::U(x ^ y),
+        (Shl, V::I(x), V::I(c)) => V::I(((*x as u32) << (*c & 31)) as i32),
+        (Shr, V::I(x), V::I(c)) => V::I(x >> (*c & 31)),
+        (Shl, V::U(x), V::I(c)) => V::U(x << (*c & 31)),
+        (Shr, V::U(x), V::I(c)) => V::U(x >> (*c & 31)),
+        (Lt | Le | Gt | Ge, ..) => V::B(order(op, &a, &b)),
+        (Eq, ..) => V::B(equal(&a, &b)),
+        (Ne, ..) => V::B(!equal(&a, &b)),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn farith(op: BinOp, x: f64, y: f64) -> f64 {
+    match op {
+        BinOp::Add => x + y,
+        BinOp::Sub => x - y,
+        BinOp::Mul => x * y,
+        _ => x / y,
+    }
+}
+
+fn order(op: BinOp, a: &V, b: &V) -> bool {
+    use std::cmp::Ordering::*;
+    let o = match (a, b) {
+        (V::F(x), V::F(y)) => x.partial_cmp(y),
+        (V::I(x), V::I(y)) => Some(x.cmp(y)),
+        (V::U(x), V::U(y)) => Some(x.cmp(y)),
+        other => panic!("{other:?}"),
+    };
+    matches!(
+        (op, o),
+        (BinOp::Lt, Some(Less))
+            | (BinOp::Gt, Some(Greater))
+            | (BinOp::Le, Some(Less | Equal))
+            | (BinOp::Ge, Some(Greater | Equal))
+    )
+}
+
+fn equal(a: &V, b: &V) -> bool {
+    match (a, b) {
+        (V::F(x), V::F(y)) => x == y,
+        (V::I(x), V::I(y)) => x == y,
+        (V::U(x), V::U(y)) => x == y,
+        (V::B(x), V::B(y)) => x == y,
+        (V::Vec(x), V::Vec(y)) => x == y,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn f1(a: &[V], g: fn(f64) -> f64) -> V {
+    V::F(r(g(a[0].f() as f64)))
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    (1..a.len()).fold(r(a[0] as f64 * b[0] as f64), |acc, i| {
+        r(acc as f64 + r(a[i] as f64 * b[i] as f64) as f64)
+    })
+}
+
+fn builtin(b: Builtin, a: &[V]) -> V {
+    match b {
+        Builtin::Abs => f1(a, m::abs),
+        Builtin::Floor => f1(a, m::floor),
+        Builtin::Ceil => f1(a, m::ceil),
+        Builtin::Trunc => f1(a, m::trunc),
+        Builtin::Sqrt => f1(a, m::sqrt),
+        Builtin::Exp => f1(a, m::exp),
+        Builtin::Log => f1(a, m::log),
+        Builtin::Sin => f1(a, m::sin),
+        Builtin::Cos => f1(a, m::cos),
+        Builtin::Tan => f1(a, m::tan),
+        Builtin::Sign => f1(a, m::sign),
+        Builtin::RoundHalfUp => f1(a, m::round_half_up),
+        Builtin::RoundHalfAway => f1(a, m::round_half_away),
+        Builtin::RoundHalfEven => f1(a, m::round_half_even),
+        Builtin::Atan2 => V::F(r(m::atan2(a[0].f() as f64, a[1].f() as f64))),
+        Builtin::Pow => V::F(r(m::pow(a[0].f() as f64, a[1].f() as f64))),
+        Builtin::Hypot => {
+            let (x, y) = (a[0].f() as f64, a[1].f() as f64);
+            V::F(r(match a.get(2) {
+                Some(z) => m::hypot3(x, y, z.f() as f64),
+                None => m::hypot(x, y),
+            }))
+        }
+        Builtin::Min | Builtin::Max => {
+            let min = b == Builtin::Min;
+            match (&a[0], &a[1]) {
+                (V::F(x), V::F(y)) => {
+                    let (x, y) = (*x as f64, *y as f64);
+                    V::F(r(if min { m::min(x, y) } else { m::max(x, y) }))
+                }
+                (V::I(x), V::I(y)) => V::I(if min { *x.min(y) } else { *x.max(y) }),
+                (V::U(x), V::U(y)) => V::U(if min { *x.min(y) } else { *x.max(y) }),
+                other => panic!("{other:?}"),
+            }
+        }
+        Builtin::Mix => {
+            let t = a[2].f() as f64;
+            match (&a[0], &a[1]) {
+                (V::F(x), V::F(y)) => {
+                    let (x, y) = (*x as f64, *y as f64);
+                    V::F(r(x + r(r(y - x) as f64 * t) as f64))
+                }
+                (V::Vec(x), V::Vec(y)) => V::Vec(
+                    x.iter()
+                        .zip(y)
+                        .map(|(p, q)| r(*p as f64 + r(r(*q as f64 - *p as f64) as f64 * t) as f64))
+                        .collect(),
+                ),
+                other => panic!("{other:?}"),
+            }
+        }
+        Builtin::Dot => V::F(dot(a[0].v(), a[1].v())),
+        Builtin::Length => V::F(r(m::sqrt(dot(a[0].v(), a[0].v()) as f64))),
+        Builtin::Normalize => {
+            let v = a[0].v();
+            let len = r(m::sqrt(dot(v, v) as f64)) as f64;
+            V::Vec(v.iter().map(|x| r(*x as f64 / len)).collect())
+        }
+        Builtin::Cross => {
+            let (x, y) = (a[0].v(), a[1].v());
+            let p = |p: f32, q: f32| r(p as f64 * q as f64) as f64;
+            V::Vec(vec![
+                r(p(x[1], y[2]) - p(x[2], y[1])),
+                r(p(x[2], y[0]) - p(x[0], y[2])),
+                r(p(x[0], y[1]) - p(x[1], y[0])),
+            ])
+        }
+    }
+}

@@ -1,0 +1,17 @@
+[package]
+name = "bench-gpu"
+description = "The GPU path: a GPU LIR of expression trees, lowering from Bench IR, a verifier and a GLSL ES 3.00 emitter with a line map."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-ir = { path = "../bench-ir" }
+
+[dev-dependencies]
+bench-check = { path = "../bench-check" }
+bench-math = { path = "../bench-math" }
+bench-rt = { path = "../bench-rt" }
+
+[lints]
+workspace = true
