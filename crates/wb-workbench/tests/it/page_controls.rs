@@ -169,3 +169,18 @@ fn s112_an_input_a_page_wire_and_a_part_wire_both_feed() {
         "plain",
     );
 }
+
+/// A Control plays records of the input it is declared for (`Level`); an input of another record (`Other`) refuses them.
+#[test]
+fn a_page_wire_into_an_input_of_another_record_type_is_refused() {
+    let pads2 = PADS
+        .replace("plain: [Level max 4]", "plain: [Other max 4]")
+        .replace("record Level", "record Other { k: int }\nrecord Level");
+    let s = MemorySources::new()
+        .with_package("pads", &pads2)
+        .with_package("fields", FIELDS);
+    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"pads\" { Pads }\nuse \"fields\" { Fields }\n\
+         let p = Pads().gain(param(0.5, in: 0.0...1.0))\npub let w = Workbench()\n  .part(p)\n  .wire(from: page.out.nudge, to: p.in.plain)\n  .show(p)\n";
+    let c = compose_in(&s, text, "w");
+    refused(&c, "S202", "plain");
+}

@@ -53,6 +53,7 @@ function sinks() {
     },
     offer: async (name, bytes, type) => { log.push(["offer", name, [...bytes], type]); return { outcome: SAVE_OUTCOME.REFUSED, code: "declined", message: `${name} was not saved` }; },
     say: (m) => log.push(["say", m]),
+    reopened: () => log.push(["reopened"]),
     gpu: {
       program: (...a) => log.push(["gpu.program", ...a.map((x) => (x instanceof Uint8Array ? [...x] : x))]),
       draw: (...a) => log.push(["gpu.draw", ...a.map((x) => (x instanceof Uint8Array ? [...x] : x))]),
@@ -94,7 +95,7 @@ test("a report the run worker owes the editor core goes to its report call, and 
   const { f, r } = request(REQUEST.REPORT, { a: Uint8Array.of(4, 5, 6) });
   assert.equal(relayFromRun(f, r, to), true);
   await new Promise((res) => setTimeout(res, 0));
-  assert.deepEqual(to.log, [["core", "report", Uint8Array.of(4, 5, 6)], ["live", "liveshow", 0]]);
+  assert.deepEqual(to.log, [["core", "report", Uint8Array.of(4, 5, 6)], ["live", "liveshow", 0], ["reopened"]]);
   // a report the core dropped as stale paints nothing, so no views are asked for
   const quiet = sinks();
   quiet.core = (op, args) => { quiet.log.push(["core", op, ...args]); return Promise.resolve({}); };

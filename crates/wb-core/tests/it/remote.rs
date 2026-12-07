@@ -245,6 +245,43 @@ fn a_text_settled_while_a_recovery_is_out_is_sent_as_a_recovery_with_the_kept_lo
 }
 
 #[test]
+fn a_recovery_whose_report_was_dropped_stale_does_not_keep_later_texts_recoveries() {
+    let mut s = opened(DOC);
+    job_of(&s.tick(300.0).unwrap()).unwrap();
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![entry("a")],
+    });
+    let lost = job_of(&s.run_lost(500.0).unwrap()).unwrap();
+    // an edit drops the recovery's report as stale; the run did recover
+    s.edit(0, 0, &units("\n"), 510.0).unwrap();
+    let report = RunReport {
+        job: lost.job,
+        ..run_job(&lost, None)
+    };
+    assert!(s.apply_report(&report.encode()).unwrap().is_none());
+    let next = job_of(&s.tick(900.0).unwrap()).expect("a job");
+    assert_eq!(next.kind, wb_abi::schema::job_kind::TEXT);
+    assert!(next.log.entries.is_empty());
+}
+
+#[test]
+fn a_recovery_that_failed_does_not_keep_later_texts_recoveries() {
+    let mut s = opened(DOC);
+    job_of(&s.tick(300.0).unwrap()).unwrap();
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![entry("a")],
+    });
+    let lost = job_of(&s.run_lost(500.0).unwrap()).unwrap();
+    assert!(s.run_failed(lost.job, "the run stopped").is_some());
+    s.edit(0, 0, &units("\n"), 510.0).unwrap();
+    let next = job_of(&s.tick(900.0).unwrap()).expect("a job");
+    assert_eq!(next.kind, wb_abi::schema::job_kind::TEXT);
+    assert!(next.log.entries.is_empty());
+}
+
+#[test]
 fn a_text_settled_with_no_recovery_out_is_a_plain_job() {
     let mut s = opened(DOC);
     job_of(&s.tick(300.0).unwrap()).unwrap();

@@ -73,8 +73,8 @@ pub struct Session {
     job: u32,
     /// The run request the host has not answered; an edit clears it, so its report is dropped.
     running: Option<u32>,
-    /// A recovery job was sent and no report has been heard since: the next settled text goes with the kept log.
-    recovering: bool,
+    /// The recovery job sent and not yet answered, failed or dropped as stale: the next settled text goes with the kept log.
+    recovering: Option<u32>,
     /// The history step of the last settled text sent: the next job is made on it.
     sent_step: u32,
     /// How many timeline moves the run worker told of (`at_step`): a job carries it, and one made before a move is stale.
@@ -121,7 +121,7 @@ impl Session {
             remote: false,
             job: 0,
             running: None,
-            recovering: false,
+            recovering: None,
             sent_step: 0,
             moves: 0,
             dropped: Vec::new(),
@@ -612,7 +612,7 @@ impl Session {
         // A recovery asked for and not yet answered may have been replaced at the runner by this very job, which would open
         // a new run and cut the kept log. So the text goes with the log: a worker with no run recovers it and takes the
         // text after the replay; one that has the run takes the text as any other.
-        if self.recovering && self.remote {
+        if self.recovering.is_some() && self.remote {
             job.kind = wb_abi::schema::job_kind::RECOVER_THEN_TEXT;
             job.log = wb_abi::LogTail {
                 cut_to: 0,
@@ -709,7 +709,7 @@ impl Session {
         self.job += 1;
         job.job = self.job;
         self.running = Some(self.job);
-        self.recovering = true;
+        self.recovering = Some(job.job);
         self.requests.push(Request::Run {
             job: job.job,
             bytes: job.encode(),
@@ -754,6 +754,10 @@ impl Session {
     pub fn apply_report(&mut self, bytes: &[u8]) -> Result<Option<Frame>, RunDecodeError> {
         let report = RunReport::decode(bytes)?;
         if self.running != Some(report.job) {
+            // the recovery's own report, dropped as stale: the run did recover, whatever the editor did since
+            if self.recovering == Some(report.job) && report.refusal != wb_abi::schema::refusal::DEFERRED {
+                self.recovering = None;
+            }
             return Ok(None);
         }
         if report.refusal == wb_abi::schema::refusal::DEFERRED {
@@ -761,7 +765,7 @@ impl Session {
             return Ok(None);
         }
         self.running = None;
-        self.recovering = false;
+        self.recovering = None;
         if report.refusal == wb_abi::schema::refusal::STALE_TIMELINE {
             // the run refused the job as made before a move of the timeline: nothing of it is in force
             self.drop_note("the run had moved to another moment before the text reached it");
@@ -780,6 +784,9 @@ impl Session {
 
     /// The run worker died before it answered job `job`: shown as a stop, if that job is current.
     pub fn run_failed(&mut self, job: u32, message: &str) -> Option<Frame> {
+        if self.recovering == Some(job) {
+            self.recovering = None;
+        }
         if self.running != Some(job) {
             return None;
         }

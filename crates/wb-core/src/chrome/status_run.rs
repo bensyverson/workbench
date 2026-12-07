@@ -8,7 +8,7 @@ use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN};
 use wb_ui::dom::DomNode;
 use wb_ui::view::View;
 
-/// The run worker's range slot for this half (2 is the Timeline pane, 3 the Debugger).
+/// The run worker's range slot for this half (2 is the Timeline pane, 7 the Debugger).
 pub const SLOT: u32 = 4;
 
 /// What the run's half of the status line says.

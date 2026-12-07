@@ -13,6 +13,7 @@ import { INSTANCE } from "./dom.js";
  * @property {{ get: (key: string) => { status: number, bytes: Uint8Array }, set: (key: string, bytes: Uint8Array) => boolean }} storage
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
  * @property {(text: string) => void} say a short message over the page
+ * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
  */
 
@@ -91,7 +92,10 @@ export function relayFromRun(f, r, to) {
     case REQUEST.REPORT:
       // the answer to a job that waited for a recovery's replay: shown as any report is, and a run it painted gets its views
       return carry(f, r.a, r.b, (b) => void Promise.resolve(to.core("report", [b])).then((shown) => {
-        if (shown && /** @type {any} */ (shown).frame) void to.live("liveshow", [0]);
+        if (shown && /** @type {any} */ (shown).frame) {
+          void to.live("liveshow", [0]);
+          to.reopened();
+        }
       }));
     case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d)]); return true;
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));

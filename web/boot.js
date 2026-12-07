@@ -196,6 +196,7 @@ const relayTo = {
   storage,
   offer,
   say: (/** @type {string} */ text) => say(text),
+  reopened: () => deviceFeed.reopened(),
   gpu,
 };
 

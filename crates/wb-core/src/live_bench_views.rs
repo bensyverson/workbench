@@ -9,7 +9,7 @@ use crate::nodes::Nodes;
 use bench_check::UiEntryKind;
 use std::collections::BTreeMap;
 use wb_abi::{Event, Patch};
-use wb_run::{Composed, Input, Seconds, WorkbenchRun};
+use wb_run::{Composed, Input, RunError, Seconds, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
 use wb_ui::controls_hold::Held;
@@ -175,6 +175,8 @@ pub(crate) struct PartControls {
     ui: View,
     /// Each Control's name on the page, and the inputs (`<part>.<input>`) its records play.
     targets: BTreeMap<String, Vec<String>>,
+    /// The first play of the last event the run refused (or that made no value to play): the pane says it (`LiveBench::settle`).
+    pub refused: Option<RunError>,
 }
 
 impl PartControls {
@@ -237,6 +239,7 @@ impl PartControls {
             shown: BTreeMap::new(),
             ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
             targets,
+            refused: None,
         })
     }
 
@@ -290,16 +293,30 @@ impl PartControls {
                 let _ = self.player.play(&control, &record, phase);
             }
         }
+        self.refused = None;
         for (control, record) in std::mem::take(&mut self.player.seams.sent) {
-            let Ok(value) = wb_base::parse(&record.json()) else {
-                continue;
+            let value = match wb_base::parse(&record.json()) {
+                Ok(v) => v,
+                Err(e) => {
+                    self.refused.get_or_insert(RunError {
+                        code: wb_run::codes::N012,
+                        message: format!("the Control `{control}` played a value the run cannot read: {e:?}"),
+                        t: None,
+                    });
+                    continue;
+                }
             };
             let now = run.t();
             let t = now.plus(Seconds::MILLI).unwrap_or(now);
             // every input of one record is logged at the same instant, which then runs once
             let mut logged = false;
             for input in self.targets.get(&control).into_iter().flatten() {
-                logged |= run.input(Input::event(t, input, value.clone())).is_ok();
+                match run.input(Input::event(t, input, value.clone())) {
+                    Ok(()) => logged = true,
+                    Err(e) => {
+                        self.refused.get_or_insert(e);
+                    }
+                }
             }
             if logged {
                 run.run_until(t);

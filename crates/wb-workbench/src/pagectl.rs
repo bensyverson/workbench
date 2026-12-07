@@ -4,7 +4,9 @@
 //! another wire both feed).
 
 use crate::cx::Cx;
-use crate::value::Sink;
+use crate::ends::resolve_in;
+use crate::fit::fit;
+use crate::value::{Handle, Sink};
 use std::collections::BTreeSet;
 use wb_run::composed::PageControlRec;
 
@@ -14,6 +16,9 @@ pub struct PageCtl {
     pub controls: Vec<PageControlRec>,
     pub hidden: Vec<String>,
 }
+
+/// One input a page wire plays: its `<part>.<input>`, its handle and the wire's site.
+type Target = (String, Handle, crate::value::Site);
 
 pub fn check(cx: &mut Cx) -> PageCtl {
     let wb = cx.wb;
@@ -27,7 +32,7 @@ pub fn check(cx: &mut Cx) -> PageCtl {
     }
     let mut page_fed: BTreeSet<String> = BTreeSet::new();
     // the shared Controls, in the order their first wire is written: name, then each target and the wire's site
-    let mut groups: Vec<(String, Vec<(String, crate::value::Site)>)> = Vec::new();
+    let mut groups: Vec<(String, Vec<Target>)> = Vec::new();
     for w in &wb.page_wires {
         let h = match &w.to {
             Sink::Port(h) => h,
@@ -53,8 +58,8 @@ pub fn check(cx: &mut Cx) -> PageCtl {
         }
         page_fed.insert(key.clone());
         match groups.iter_mut().find(|(n, _)| *n == w.control) {
-            Some((_, ts)) => ts.push((key, w.site)),
-            None => groups.push((w.control.clone(), vec![(key, w.site)])),
+            Some((_, ts)) => ts.push((key, h.clone(), w.site)),
+            None => groups.push((w.control.clone(), vec![(key, h.clone(), w.site)])),
         }
     }
     let declares = |cx: &Cx, part: &str, control: &str| -> Option<String> {
@@ -65,7 +70,7 @@ pub fn check(cx: &mut Cx) -> PageCtl {
             .map(|(_, text)| text.clone())
     };
     for (control, targets) in groups {
-        let site = targets[0].1;
+        let site = targets[0].2;
         // the parts the Control plays that declare it, in `.part` order
         let playing: Vec<&str> = cx
             .parts
@@ -73,7 +78,7 @@ pub fn check(cx: &mut Cx) -> PageCtl {
             .filter(|p| {
                 targets
                     .iter()
-                    .any(|(t, _)| t.split('.').next() == Some(p.name.as_str()))
+                    .any(|(t, _, _)| t.split('.').next() == Some(p.name.as_str()))
             })
             .map(|p| p.name.as_str())
             .filter(|p| declares(cx, p, &control).is_some())
@@ -111,11 +116,38 @@ pub fn check(cx: &mut Cx) -> PageCtl {
             );
             continue;
         }
+        // a Control plays the records of the input it is declared for (the owner's input of its name): every other input
+        // it plays takes what a wire from that input would
+        let mut fits = true;
+        let own = Handle {
+            part: owner.clone(),
+            port: control.clone(),
+            name: None,
+            field: None,
+            ..targets[0].1.clone()
+        };
+        if let Some(from) = resolve_in(&cx.parts, &own) {
+            for (_, h, wsite) in &targets {
+                let Some(to) = resolve_in(&cx.parts, h) else { continue };
+                for m in fit(cx.ck, &from, &to, &[], &[]) {
+                    fits = false;
+                    cx.error(
+                        *wsite,
+                        m.code,
+                        format!("`page.out.{control}` into `{}`: {}", to.text, m.message),
+                        "play an input of the record type the Control is declared for",
+                    );
+                }
+            }
+        }
+        if !fits {
+            continue;
+        }
         out.controls.push(PageControlRec {
             name: control.clone(),
             control,
             owner,
-            targets: targets.into_iter().map(|(t, _)| t).collect(),
+            targets: targets.into_iter().map(|(t, _, _)| t).collect(),
         });
     }
     for (h, site) in &wb.hides {

@@ -725,7 +725,10 @@ impl<'a> Inner<'a> {
     /// An event on the parts' Controls form: what it plays goes into the run.
     fn controls_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
         let ck = self.cache.checked();
-        let mut patches = self.part_controls.as_mut()?.event(&ck, &mut self.run, ev)?;
+        let pc = self.part_controls.as_mut()?;
+        let mut patches = pc.event(&ck, &mut self.run, ev)?;
+        let refused = pc.refused.take();
+        self.settle(refused);
         patches.extend(self.redraw());
         Some(patches)
     }
