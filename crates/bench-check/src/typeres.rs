@@ -34,6 +34,73 @@ fn builtin(name: &str) -> Option<TyId> {
     })
 }
 
+/// The edit that imports `name` from `target` into `file`: into the braces of a `use` of it, else a
+/// new `use` line after the first one that reaches it.
+pub(crate) fn import_edits(src: &Sources, file: FileId, target: FileId, name: &str) -> Vec<wb_base::Edit> {
+    let f = &src.files[file.0 as usize];
+    let Some((u, _)) = f
+        .parsed
+        .file
+        .uses
+        .iter()
+        .zip(&f.uses)
+        .find(|(_, t)| **t == Some(target))
+    else {
+        return Vec::new();
+    };
+    let insert = |at: usize, text: String| {
+        vec![wb_base::Edit {
+            range: wb_base::Span::new(at, at),
+            text,
+        }]
+    };
+    match u.names.as_deref().and_then(<[_]>::last) {
+        Some(last) => insert(last.span.end, format!(", {name}")),
+        None if u.names.is_none() => insert(u.span.end, format!("\nuse \"{}\" {{ {name} }}", u.path)),
+        None => Vec::new(),
+    }
+}
+
+const BUILTIN_NAMES: [&str; 17] = [
+    "int", "u8", "u16", "i16", "u32", "f64", "f32", "bool", "String", "Char", "Bytes", "vec2", "vec3", "vec4", "vec2f",
+    "vec3f", "vec4f",
+];
+
+/// A tip and fix for a type name nothing declares: the built-in spelled with other capitals, else a
+/// type a file this one uses exports without this file importing it.
+fn unknown_type_help(
+    src: &Sources,
+    file: FileId,
+    name: &str,
+    span: wb_base::Span,
+) -> Option<(String, Vec<wb_base::Edit>)> {
+    if let Some(best) = BUILTIN_NAMES.iter().find(|b| b.eq_ignore_ascii_case(name)) {
+        return Some((
+            format!("The built-in type is spelled `{best}`."),
+            vec![wb_base::Edit {
+                range: span,
+                text: (*best).to_string(),
+            }],
+        ));
+    }
+    let scope = &src.scopes[file.0 as usize];
+    for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
+        for &f in files {
+            let Some(d) = crate::scope::exported(&src.files, &src.scopes, file, f, name) else {
+                continue;
+            };
+            if !crate::scope::is_type_decl(decl_of(src, d)) {
+                continue;
+            }
+            return Some((
+                format!("`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`."),
+                import_edits(src, file, f, name),
+            ));
+        }
+    }
+    None
+}
+
 /// Resolves a type written in `file`. Problems become diagnostics and the type `Error`.
 pub(crate) fn resolve_type(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParams, t: TypeId) -> TyId {
     resolve_type_in(src, sema, file, tparams, t, false)
@@ -382,17 +449,38 @@ fn resolve_named(
             handle_type(sema, name).unwrap_or(ERROR)
         }
         Lookup::None => {
-            sema.err(
-                file,
-                codes::UNKNOWN_TYPE,
-                span,
-                format!("There is no type `{name}`."),
-                if matches!(name, "point1" | "point2" | "point3") {
-                    "A point is written only with its frame: `point2 @ <F>` (`[frame.tag]`)."
+            let message = format!("There is no type `{name}`.");
+            if matches!(name, "point1" | "point2" | "point3") {
+                sema.err(
+                    file,
+                    codes::UNKNOWN_TYPE,
+                    span,
+                    message,
+                    "A point is written only with its frame: `point2 @ <F>` (`[frame.tag]`).",
+                );
+            } else if let Some((tip, edits)) = unknown_type_help(src, file, name, span) {
+                if edits.is_empty() {
+                    sema.err(file, codes::UNKNOWN_TYPE, span, message, &tip);
                 } else {
-                    "Declare it with `record`, `enum`, `union` or `type`, or import it."
-                },
-            );
+                    sema.err_edits(
+                        file,
+                        codes::UNKNOWN_TYPE,
+                        span,
+                        message,
+                        &tip,
+                        edits,
+                        wb_base::Applicability::Suggested,
+                    );
+                }
+            } else {
+                sema.err(
+                    file,
+                    codes::UNKNOWN_TYPE,
+                    span,
+                    message,
+                    "Declare it with `record`, `enum`, `union` or `type`, or import it.",
+                );
+            }
             ERROR
         }
     }

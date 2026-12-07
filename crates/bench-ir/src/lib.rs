@@ -17,7 +17,7 @@ pub use build::FuncBuilder;
 pub use gpu::{SlotFinding, check_gpu_slots};
 pub use ir::*;
 pub use lower::{GpuSlot, LowerError, lower, lower_gpu_slots, lower_in, lower_program, lower_program_with};
-pub use needs::{Need, NeedAt, needs_of, refused};
+pub use needs::{Need, NeedAt, needs_of, needs_with_all_traps, refused};
 pub use print::{PrintOptions, print_program, print_program_with};
 pub use span::SrcSpan;
 pub use types::*;

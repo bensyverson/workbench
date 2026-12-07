@@ -447,28 +447,7 @@ impl Cx<'_> {
     /// The edit that imports `name` from `target`: into the braces of a `use` of it, else a new `use` line
     /// after the first one that reaches it.
     fn import_edits(&self, target: FileId, name: &str) -> Vec<wb_base::Edit> {
-        let file = &self.src.files[self.file.0 as usize];
-        let Some((u, _)) = file
-            .parsed
-            .file
-            .uses
-            .iter()
-            .zip(&file.uses)
-            .find(|(_, t)| **t == Some(target))
-        else {
-            return Vec::new();
-        };
-        let insert = |at: usize, text: String| {
-            vec![wb_base::Edit {
-                range: wb_base::Span::new(at, at),
-                text,
-            }]
-        };
-        match u.names.as_deref().and_then(<[_]>::last) {
-            Some(last) => insert(last.span.end, format!(", {name}")),
-            None if u.names.is_none() => insert(u.span.end, format!("\nuse \"{}\" {{ {name} }}", u.path)),
-            None => Vec::new(),
-        }
+        crate::typeres::import_edits(self.src, self.file, target, name)
     }
 
     pub fn const_ty(&mut self, d: DeclRef) -> TyId {

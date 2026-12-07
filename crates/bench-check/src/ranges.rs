@@ -136,12 +136,27 @@ impl Cx<'_> {
         }
         if value.is_nan() || value < lo || value > hi {
             let shown = self.show(place);
-            self.err(
-                span,
-                codes::LITERAL_RANGE,
-                format!("`{raw}` is outside `{shown}`."),
-                "Write a value inside the range; a literal out of range is refused, never a trap.",
-            );
+            let message = format!("`{raw}` is outside `{shown}`.");
+            let tip = "Write a value inside the range; a literal out of range is refused, never a trap.";
+            if value.is_nan() {
+                self.err(span, codes::LITERAL_RANGE, message, tip);
+            } else {
+                // The nearest value the range holds.
+                let near = if value < lo { lo } else { hi };
+                let text = if base == INT || near.fract() != 0.0 {
+                    format!("{near}")
+                } else {
+                    format!("{near:.1}")
+                };
+                self.err_edits(
+                    span,
+                    codes::LITERAL_RANGE,
+                    message,
+                    &format!("{tip} The nearest is `{text}`."),
+                    vec![wb_base::Edit { range: span, text }],
+                    wb_base::Applicability::Suggested,
+                );
+            }
         }
         self.note_range(e, place);
         Some(base)

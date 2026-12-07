@@ -77,6 +77,16 @@ impl Parser<'_> {
                 height = p.link(height, 0, start)?;
                 t = p.ty(start, TypeKind::Ranged { base: t, lo, hi });
             }
+            if p.is_kw("in") && !p.tok().nl && p.is_f32(t) {
+                let at = p.tok().clone();
+                return p.fail(
+                    UNEXPECTED,
+                    "`f32 in <lo>...<hi>`, a ranged `f32`, is drafted and not built.".into(),
+                    "Only `f64 in <lo>...<hi>` and `int in <lo>...<hi>` are types so far (`[range.type]` in MODULES.md); write the `f32` with no range.",
+                    at.start,
+                    at.end,
+                );
+            }
             // `T??` is two optionals; the checker refuses a nested one. Each `?` is a link of a
             // chain, so it counts toward the depth cap.
             while (p.is_p("?") || p.is_p("??")) && !p.tok().nl {
@@ -151,6 +161,10 @@ impl Parser<'_> {
     /// `f64` or `int`, the types a range may follow (`[range.type]`).
     fn is_range_base(&self, t: TypeId) -> bool {
         matches!(&self.ast[t].kind, TypeKind::Named { name, qualifier: None } if name == "f64" || name == "int")
+    }
+
+    fn is_f32(&self, t: TypeId) -> bool {
+        matches!(&self.ast[t].kind, TypeKind::Named { name, qualifier: None } if name == "f32")
     }
 
     /// True when a type could start at the current token.

@@ -99,6 +99,14 @@ struct Lowering<'p> {
     cur: Fcx<'p>,
 }
 
+/// How the author writes an integer type: the IR's `i32` is Bench's `int`.
+pub(crate) fn source_int(t: IntTy) -> &'static str {
+    match t {
+        IntTy::I32 => "int",
+        other => other.name(),
+    }
+}
+
 impl<'p> Lowering<'p> {
     fn refuse(&mut self, code: Code, span: SrcSpan, message: impl Into<String>) {
         let via = self.stack.iter().skip(1).copied().collect();
@@ -133,8 +141,8 @@ impl<'p> Lowering<'p> {
                     Code::R002,
                     span,
                     format!(
-                        "it holds a {}, and the GPU holds only i32 and u32 (widen it first)",
-                        t.name()
+                        "it holds a {}, and the GPU holds only int and u32 (widen it first)",
+                        source_int(*t)
                     ),
                 );
                 None

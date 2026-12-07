@@ -62,9 +62,19 @@ pub struct NeedAt {
 
 /// The needs of `f`, summed through everything it calls, one entry per need (the first cause).
 pub fn needs_of(p: &Program, f: FuncId) -> Vec<NeedAt> {
+    summed(p, f, false)
+}
+
+/// Like [`needs_of`], but every operation that can trap is its own entry (the `gpu` slot check lists
+/// each, so one run shows them all); any other need still has its first cause alone.
+pub fn needs_with_all_traps(p: &Program, f: FuncId) -> Vec<NeedAt> {
+    summed(p, f, true)
+}
+
+fn summed(p: &Program, f: FuncId, all_traps: bool) -> Vec<NeedAt> {
     let mut memo: Vec<Option<Vec<NeedAt>>> = vec![None; p.funcs.len()];
     let mut stack = Vec::new();
-    let mut out = go(p, f, &mut memo, &mut stack);
+    let mut out = go(p, f, &mut memo, &mut stack, all_traps);
     out.sort_by_key(|n| n.need);
     out
 }
@@ -74,13 +84,24 @@ pub fn refused(needs: &[NeedAt], granted: &[Need]) -> Vec<NeedAt> {
     needs.iter().filter(|n| !granted.contains(&n.need)).cloned().collect()
 }
 
-fn add(out: &mut Vec<NeedAt>, need: Need, span: SrcSpan, via: Vec<FuncId>) {
-    if !out.iter().any(|n| n.need == need) {
+fn add(out: &mut Vec<NeedAt>, need: Need, span: SrcSpan, via: Vec<FuncId>, all_traps: bool) {
+    let held = if all_traps && need == Need::Trap {
+        out.iter().any(|n| n.need == need && n.span == span)
+    } else {
+        out.iter().any(|n| n.need == need)
+    };
+    if !held {
         out.push(NeedAt { need, span, via });
     }
 }
 
-fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut Vec<FuncId>) -> Vec<NeedAt> {
+fn go(
+    p: &Program,
+    f: FuncId,
+    memo: &mut Vec<Option<Vec<NeedAt>>>,
+    stack: &mut Vec<FuncId>,
+    all_traps: bool,
+) -> Vec<NeedAt> {
     if let Some(Some(done)) = memo.get(f.index()) {
         return done.clone();
     }
@@ -91,7 +112,7 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
     let mut out: Vec<NeedAt> = Vec::new();
     let type_needs = |t: TypeId, span: SrcSpan, out: &mut Vec<NeedAt>| {
         for n in type_need(p, t) {
-            add(out, n, span, Vec::new());
+            add(out, n, span, Vec::new(), all_traps);
         }
     };
     for l in &func.locals {
@@ -106,15 +127,15 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
             .and_then(|s| func.stmt(*s))
             .map(|s| s.span)
             .unwrap_or(SrcSpan::new(0, 0, 0));
-        add(&mut out, Need::Fail, at, Vec::new());
+        add(&mut out, Need::Fail, at, Vec::new(), all_traps);
     }
     for (i, e) in func.exprs.iter().enumerate() {
         if !narrowed.contains(&i) {
             type_needs(e.ty, e.span, &mut out);
         }
         match &e.kind {
-            ExprKind::Int { op, .. } if int_traps(*op) => add(&mut out, Need::Trap, e.span, Vec::new()),
-            ExprKind::Float { op: FloatOp::Rem, .. } => add(&mut out, Need::FloatRem, e.span, Vec::new()),
+            ExprKind::Int { op, .. } if int_traps(*op) => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
+            ExprKind::Float { op: FloatOp::Rem, .. } => add(&mut out, Need::FloatRem, e.span, Vec::new(), all_traps),
             // The core `abs` of an integer traps on the least value, as the operator form does.
             ExprKind::Prim { op, args }
                 if op.0 == "abs"
@@ -123,13 +144,13 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
                         .and_then(|a| func.expr(*a))
                         .is_some_and(|a| matches!(p.types.get(a.ty), Some(Ty::Int(_)))) =>
             {
-                add(&mut out, Need::Trap, e.span, Vec::new())
+                add(&mut out, Need::Trap, e.span, Vec::new(), all_traps)
             }
-            ExprKind::Index(..) => add(&mut out, Need::Trap, e.span, Vec::new()),
+            ExprKind::Index(..) => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
             ExprKind::Convert {
                 kind: ConvKind::Checked,
                 ..
-            } => add(&mut out, Need::Trap, e.span, Vec::new()),
+            } => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
             ExprKind::Call { func: callee, .. } => {
                 let inner = if stack.contains(callee) {
                     vec![NeedAt {
@@ -138,7 +159,7 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
                         via: Vec::new(),
                     }]
                 } else {
-                    go(p, *callee, memo, stack)
+                    go(p, *callee, memo, stack, all_traps)
                 };
                 for n in inner {
                     let mut via = vec![*callee];
@@ -149,7 +170,7 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
                     } else {
                         n.span
                     };
-                    add(&mut out, n.need, span, via);
+                    add(&mut out, n.need, span, via, all_traps);
                 }
             }
             _ => {}
@@ -157,13 +178,13 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
     }
     for s in &func.stmts {
         match &s.kind {
-            StmtKind::While { .. } | StmtKind::Loop { .. } => add(&mut out, Need::Loop, s.span, Vec::new()),
+            StmtKind::While { .. } | StmtKind::Loop { .. } => add(&mut out, Need::Loop, s.span, Vec::new(), all_traps),
             StmtKind::Change { op, .. } if !matches!(op, ChangeOp::Truncate | ChangeOp::Next) => {
-                add(&mut out, Need::Trap, s.span, Vec::new())
+                add(&mut out, Need::Trap, s.span, Vec::new(), all_traps)
             }
             // A store through a list index traps when the index is out of range.
             StmtKind::Set(place, _) if place.path.iter().any(|st| matches!(st, Step::Index(_))) => {
-                add(&mut out, Need::Trap, s.span, Vec::new())
+                add(&mut out, Need::Trap, s.span, Vec::new(), all_traps)
             }
             _ => {}
         }

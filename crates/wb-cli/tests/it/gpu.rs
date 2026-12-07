@@ -307,6 +307,52 @@ fn refusals_name_what_to_do_next() {
 }
 
 #[test]
+fn a_surface_the_gpu_refused_points_at_a_line_and_column_and_shows_the_source() {
+    let dir = setup("refusal-place");
+    let text = std::fs::read_to_string(dir.join("fields.bench")).unwrap();
+    let bad = text.replace("let dist = length(d)", "let dist = length(d) + f32(int(uv.x) + 1)");
+    assert_ne!(text, bad, "the fixture changed: the test must change with it");
+    let line = bad.lines().position(|l| l.contains("int(uv.x) + 1")).unwrap() + 1;
+    std::fs::write(dir.join("fields.bench"), bad).unwrap();
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "8"]);
+    let e = err(&o);
+    assert_eq!(code(&o), 1, "{}{e}", out(&o));
+    assert!(e.contains("R007"), "{e}");
+    assert!(e.contains(&format!("fields.bench:{line}:")), "{e}");
+    assert!(!e.contains("@0:"), "no byte range: {e}");
+    assert!(e.contains("`int(uv.x) + 1`"), "{e}");
+    assert!(e.contains(" on int "), "the source's name for the type: {e}");
+}
+
+#[test]
+fn a_refused_set_says_what_its_code_means_and_what_to_write() {
+    let dir = setup("set-words");
+    let unknown = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", "nosuch=1"]);
+    assert_eq!(code(&unknown), 2, "{}", err(&unknown));
+    let e = err(&unknown);
+    assert!(e.contains("H011"), "{e}");
+    assert!(e.contains("matches no param"), "{e}");
+    assert!(e.contains("<program>.<field>.value"), "{e}");
+    assert!(!e.contains("NoPlace"), "the code's word is the kit's, not Rust's: {e}");
+
+    let range = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", "angle=100"]);
+    assert!(err(&range).contains("outside its `in:` range"), "{}", err(&range));
+
+    // A param whose literal is arithmetic is not one place to write.
+    let text = std::fs::read_to_string(dir.join("fields.bench")).unwrap();
+    let computed = text.replace(".angle(param(2.4,", ".angle(param(1.2 + 1.2,");
+    assert_ne!(text, computed, "the fixture changed: the test must change with it");
+    std::fs::write(dir.join("fields.bench"), computed).unwrap();
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", "angle=2"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    let e = err(&o);
+    assert!(e.contains("H011"), "{e}");
+    assert!(e.contains("is not a literal"), "{e}");
+    assert!(e.contains("param(<number>"), "{e}");
+    assert!(!e.contains("Computed"), "{e}");
+}
+
+#[test]
 fn a_param_named_twice_in_one_set_is_refused_not_resolved_by_order() {
     let dir = setup("set-twice");
     for set in ["angle=2,angle=3", "angle=2,swirl.angle.value=3"] {

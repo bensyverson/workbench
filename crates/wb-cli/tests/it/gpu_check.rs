@@ -60,6 +60,26 @@ fn a_swirl_that_uses_an_f64_and_a_trapping_conversion_is_listed_with_its_codes()
     assert!(j.contains("\"R001\"") && j.contains("\"R007\""), "{j}");
 }
 
+#[test]
+fn every_trapping_operation_is_listed_in_one_run() {
+    let d = dir("fields-traps");
+    let text = fields().replace(
+        "let dist = length(d)",
+        "let dist = length(d) + f32(int(uv.x) + 1) + f32(int(uv.y) * 2)",
+    );
+    std::fs::write(d.join("fields.bench"), text).expect("write");
+    let text = out(&wb(&d, &["bench", "check", "fields.bench"]));
+    let traps = text.lines().filter(|l| l.contains(" R007 ")).count();
+    assert!(
+        traps >= 4,
+        "two conversions and two operations, one finding each: {text}"
+    );
+    assert!(
+        text.contains("[gpu.whole]"),
+        "a conversion's tip names the way out: {text}"
+    );
+}
+
 /// `voice.bench` beside `packages/fm/`, with `extra` appended to the workbench file.
 fn workbench(test: &str, extra: &str) -> PathBuf {
     let d = dir(test);

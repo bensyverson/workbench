@@ -31,7 +31,7 @@
 | H004 | kept | a frame threw: the run's, not a view's |
 | H005 | retired | a JavaScript Program file made no Program: a Bench Program is a checked `pub let` |
 | H006 to H008 | kept | a package test's expectation, error or failure to run: package tests, not views |
-| H011 | kept | a target that cannot be written: a path whose argument is computed or whose call is reached twice; its gestures are disabled (`[path.literal]`, `[grip.disabled]`) |
+| H011 | kept | a target that cannot be written: a path whose argument is computed or whose call is reached twice; its gestures are disabled (`[path.literal]`, `[grip.disabled]`); `wb gpu --set` says which of these it was, and what to write |
 | H012 | kept | a write-back that cannot apply: the text changed, or the edit does not build (leaf `paths`) |
 | H013 | kept | an action that trapped, gave a file with a bad name, or gave two edits to one place (VIEWS.md, "Actions (draft)": `[action.edits]`, `[action.failures]`) |
 | H014 | kept | a device adapter absent or refused (`[control.devices]`) |

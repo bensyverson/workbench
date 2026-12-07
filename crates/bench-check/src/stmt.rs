@@ -475,6 +475,32 @@ impl Cx<'_> {
         }
     }
 
+    /// How to name the value `e` whose type was refused: `` `audio` `` or "this value", and
+    /// ` (`Mono`, A002 above)` when the refused type is written on the same line as its local.
+    fn unknown_type_of(&self, e: ExprId) -> (String, String) {
+        let ExprKind::Ident(name) = &self.ast()[e].kind else {
+            return ("This value".to_string(), String::new());
+        };
+        let shown = format!("`{name}`");
+        let Some(Res::Local(id)) = self.info(e).map(|i| i.res.clone()) else {
+            return (shown, String::new());
+        };
+        let from = self.locals[id.0 as usize].span.start;
+        let text = &self.src.files[self.file.0 as usize].text;
+        let found = self
+            .sema
+            .diags
+            .iter()
+            .filter(|d| d.file == self.file && d.diagnostic.code == codes::UNKNOWN_TYPE)
+            .filter(|d| d.diagnostic.range.start >= from && !text[from..d.diagnostic.range.start].contains('\n'))
+            .min_by_key(|d| d.diagnostic.range.start)
+            .and_then(|d| d.diagnostic.message.split('`').nth(1).map(str::to_string));
+        match found {
+            Some(ty) => (shown, format!(" (`{ty}`, A002 above)")),
+            None => (shown, String::new()),
+        }
+    }
+
     /// Whether `e` is a place that may change; reports why not.
     pub(crate) fn require_place(&mut self, e: ExprId, span: Span, what: &str) -> bool {
         let ast = self.ast();
@@ -531,12 +557,23 @@ impl Cx<'_> {
             ExprKind::Member {
                 object,
                 optional: false,
-                ..
+                name: member,
             } => {
                 let ok_res = matches!(
                     self.info(e).map(|i| &i.res),
                     Some(Res::Field(_) | Res::TupleItem(_) | Res::VecComponent(_)) | None
                 );
+                if !ok_res && self.info(*object).is_some_and(|o| o.ty == ERROR) {
+                    // The cause is the object's type, refused already: say so, not a rule about members.
+                    let (what_is, cause) = self.unknown_type_of(*object);
+                    self.err(
+                        span,
+                        codes::NOT_ASSIGNABLE,
+                        format!("{what_is} has an unknown type, so `{member}` cannot be checked{cause}."),
+                        "Fix the unknown type first; this finding follows from it.",
+                    );
+                    return false;
+                }
                 if !ok_res {
                     self.err(
                         span,

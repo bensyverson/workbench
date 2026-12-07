@@ -77,8 +77,9 @@ fn set_texts(a: &Args, text: &str, host: &dyn Host) -> Result<Vec<String>, Outpu
                     failed(
                         Exit::Usage,
                         format!(
-                            "cannot set `{param}` to {value}: {} ({r:?}). `--set` writes the literal in the file's `param(...)`, so it needs one, within its `in:` range.\n",
-                            r.code()
+                            "cannot set `{param}` to {value}: {}, {}. `--set` writes the literal in the file's `param(...)`, so it needs one, within its `in:` range.\n",
+                            r.code(),
+                            r.meaning()
                         ),
                     )
                 })?;

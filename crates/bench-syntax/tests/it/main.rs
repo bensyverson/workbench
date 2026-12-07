@@ -14,6 +14,7 @@ mod fuzz;
 mod golden;
 mod gpu_word;
 mod keyword_labels;
+mod messages;
 mod modules;
 mod prerelease;
 mod rev49mod_probes;

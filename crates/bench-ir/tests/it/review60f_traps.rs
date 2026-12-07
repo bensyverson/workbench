@@ -38,6 +38,53 @@ fn red_probe_a_saturating_add_is_refused_by_the_slot_check_too() {
     assert!(!check_gpu_slots(&c).is_empty());
 }
 
+/// Every trapping operation is its own R007 finding, in the lambda and in what it calls, so one run
+/// shows all of them (a need keeps only its first cause, so the check used to list one).
+#[test]
+fn each_trapping_operation_of_a_gpu_function_is_its_own_finding() {
+    let full = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
+        fn bump(n: int) -> int { return n + 1 }\n\
+        fn twice(n: int) -> int { return n * 2 }\n\
+        pub let p = Shader().pixel((uv) => vec4f(f32(bump(3)), f32(twice(4)), f32(int(uv.x)), 1.0))\n";
+    let c = bench_check::check_source(full);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let f = check_gpu_slots(&c);
+    let traps: Vec<_> = f.iter().filter(|s| s.code == "R007").collect();
+    assert_eq!(traps.len(), 3, "{f:#?}");
+    let at = |s: &bench_ir::SlotFinding| full[s.span.range.start..s.span.range.end].to_string();
+    let mut shown: Vec<String> = traps.iter().map(|s| at(s)).collect();
+    shown.sort();
+    assert_eq!(shown, ["int(uv.x)", "n * 2", "n + 1"]);
+    // Other needs stay one finding each: an f64 read many times is one R001.
+    let many = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
+        pub let p = Shader().pixel((uv) => vec4f(f32(f64(uv.x)), f32(f64(uv.y)), f32(f64(uv.x) * 2.0), 1.0))\n";
+    let c = bench_check::check_source(many);
+    let f = check_gpu_slots(&c);
+    assert_eq!(f.iter().filter(|s| s.code == "R001").count(), 1, "{f:#?}");
+}
+
+/// A conversion's R007 tip names the three steps to a whole number and the page that shows them, where
+/// an arithmetic one's names the wrapping operators.
+#[test]
+fn a_trapping_conversion_tip_names_floor_clamp_convert() {
+    let full = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
+        pub let p = Shader().pixel((uv) => { let n: int = 3\nreturn vec4f(f32(int(uv.x)), f32(n + 1), 0.0, 1.0) })\n";
+    let c = bench_check::check_source(full);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let f = check_gpu_slots(&c);
+    let at = |s: &bench_ir::SlotFinding| full[s.span.range.start..s.span.range.end].to_string();
+    let conv = f.iter().find(|s| at(s) == "int(uv.x)").expect("the conversion");
+    for word in ["floor", "clamped", "[gpu.whole]"] {
+        assert!(conv.tip.contains(word), "{word}: {}", conv.tip);
+    }
+    let add = f.iter().find(|s| at(s) == "n + 1").expect("the addition");
+    assert!(
+        add.tip.contains("+%") && !add.tip.contains("[gpu.whole]"),
+        "{}",
+        add.tip
+    );
+}
+
 /// Float `%` has no GPU form (R006): the slot check says so, as `wb check` is to list it.
 #[test]
 fn a_float_remainder_is_refused_r006() {

@@ -12,7 +12,7 @@
 
 use crate::ir::Program;
 use crate::lower::{GpuSlot, lower_gpu_slots};
-use crate::needs::{Need, needs_of};
+use crate::needs::{Need, needs_with_all_traps};
 use crate::span::SrcSpan;
 use bench_check::Checked;
 
@@ -110,7 +110,7 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
         }];
     };
     let mut out = Vec::new();
-    for n in needs_of(p, func) {
+    for n in needs_with_all_traps(p, func) {
         let core = n.span.file == c.core_file || (n.span.range.start == 0 && n.span.range.end == 0);
         let span = if core { slot.span } else { n.span };
         let text = c
@@ -125,6 +125,13 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
             .map(|f| p.funcs.get(f.index()).map_or_else(String::new, |f| f.name.clone()))
             .collect();
         let (code, what, tip) = describe(n.need);
+        // A conversion to an integer traps when the float is not whole or out of range: its way out is
+        // the three steps to a whole number, not the wrapping operators.
+        let is_conversion = n.need == Need::Trap
+            && ["int(", "u32(", "u8(", "u16(", "i16("]
+                .iter()
+                .any(|p| text.starts_with(p));
+        let tip = if is_conversion { CONVERSION_TIP } else { tip };
         let through = if via.is_empty() {
             String::new()
         } else {
@@ -147,6 +154,8 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
     }
     out
 }
+
+const CONVERSION_TIP: &str = "A GPU cannot trap, and `int(<x>)` or `u32(<x>)` traps when `<x>` is not whole or out of range: take a float to a whole number in three steps, `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in MODULES.md).";
 
 /// A need's code, what it names in a sentence, and the way out.
 fn describe(n: Need) -> (&'static str, &'static str, &'static str) {

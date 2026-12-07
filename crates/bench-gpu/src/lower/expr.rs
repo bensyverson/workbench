@@ -1,7 +1,7 @@
 //! Expressions: Bench IR to LIR trees. Each returns `None` after reporting why it could not; a
 //! parent never reports a second time for what a child already did.
 
-use super::Lowering;
+use super::{Lowering, source_int};
 use crate::lir::*;
 use crate::refuse::Code;
 use bench_ir::{
@@ -207,12 +207,12 @@ impl<'p> Lowering<'p> {
                 self.refuse(
                     Code::R002,
                     span,
-                    format!("it computes in {}, and the GPU holds only i32 and u32", t.name()),
+                    format!("it computes in {}, and the GPU holds only int and u32", source_int(t)),
                 );
                 return None;
             }
         };
-        let t = ity.name();
+        let t = source_int(ity);
         let trap = |this: &mut Self, what: &str, fix: &str| {
             this.refuse(
                 Code::R007,
@@ -349,11 +349,16 @@ impl<'p> Lowering<'p> {
         let f = self.cur.f?;
         match kind {
             ConvKind::Checked => {
-                let shown = self.prog.types.show(to);
+                let shown = match self.prog.types.get(to) {
+                    Some(Ty::Int(t)) => source_int(*t).to_string(),
+                    _ => self.prog.types.show(to),
+                };
                 self.refuse(
                     Code::R007,
                     span,
-                    format!("`{shown}(<x>)` can trap (not whole or out of range), and the GPU cannot trap; it needs a proof it cannot, which is not built yet"),
+                    format!(
+                        "`{shown}(<x>)` can trap (not whole or out of range), and the GPU cannot trap; take a float to a whole number in three steps: `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in MODULES.md; the proof that lets `{shown}(<x>)` stand alone is not built yet)"
+                    ),
                 );
                 None
             }

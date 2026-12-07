@@ -168,11 +168,27 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
     let state_ty = info.hooks.iter().find(|h| h.name == "init").map(|h| h.sig.ret);
     // Every entry needs the kit's `view` package, to type its nodes, Extent and Controls.
     if kit_decl(src, "Node").is_none() && !entries.is_empty() {
-        bad(
-            sema,
+        let f = &src.files[file.0 as usize];
+        // After the file's last `use`, else after the edition line.
+        let at = f
+            .parsed
+            .file
+            .uses
+            .iter()
+            .map(|u| u.span.end)
+            .max()
+            .unwrap_or_else(|| f.text.find('\n').unwrap_or(f.text.len()));
+        sema.err_edits(
+            file,
+            codes::UI_BLOCK,
             head.span,
             "A `ui` block needs the kit's `view` package.".to_string(),
-            "Write `use \"view\" { Node, View, el, text }` at the top of the file.",
+            "Write `use \"view\"` at the top of the file; the block's nodes are then `view.Node`, `view.el`, or name what you use: `use \"view\" { Node, el }`.",
+            vec![wb_base::Edit {
+                range: wb_base::Span::new(at, at),
+                text: "\nuse \"view\"".to_string(),
+            }],
+            wb_base::Applicability::Suggested,
         );
         return;
     }
@@ -191,12 +207,23 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
             UiEntry::Preview { f, .. } => (f.head.name.clone(), "preview", f.head.span),
             UiEntry::Control { head: h, .. } => (h.name.clone(), "control", h.span),
             UiEntry::Unknown { word, span } => {
-                bad(
-                    sema,
-                    *span,
-                    format!("`{word}` is no entry of a `ui` block."),
-                    &nearest_tip(word, &entry_words()),
-                );
+                if UI_DRAFTED_WORDS.contains(&word.as_str()) {
+                    bad(
+                        sema,
+                        *span,
+                        format!(
+                            "`{word}` is drafted in VIEWS.md and not built: this entry was skipped and its body was not checked."
+                        ),
+                        "Delete it until actions are built; a green check says nothing about it. `Gives`, `Step`, `Edit` and `edit` are drafted too.",
+                    );
+                } else {
+                    bad(
+                        sema,
+                        *span,
+                        format!("`{word}` is no entry of a `ui` block."),
+                        &nearest_tip(word, &entry_words()),
+                    );
+                }
                 continue;
             }
         };

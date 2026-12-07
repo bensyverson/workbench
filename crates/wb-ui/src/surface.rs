@@ -25,6 +25,37 @@ use std::rc::Rc;
 use wb_abi::schema::gpu_type;
 use wb_abi::{GpuTable, GpuUniform, Request};
 
+/// A refusal as its author reads it: the code, `file:line:column`, the source it points at, the
+/// functions it came through, then the words.
+fn show_refusal(ck: &Checked, program: &bench_ir::Program, n: &bench_gpu::NotLowered) -> String {
+    let Some(file) = ck.files.get(n.span.file.0 as usize) else {
+        return n.to_string();
+    };
+    let at = n.span.range.start.min(file.text.len());
+    let head = file.text.get(..at).unwrap_or("");
+    let (line, col) = (
+        head.matches('\n').count() + 1,
+        head.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1,
+    );
+    let seen = file.text.get(n.span.range.start..n.span.range.end).unwrap_or("");
+    let shown = if seen.is_empty() || seen.chars().count() > 60 || seen.contains('\n') {
+        String::new()
+    } else {
+        format!(" (`{seen}`)")
+    };
+    let through: Vec<&str> = n
+        .via
+        .iter()
+        .filter_map(|f| program.funcs.get(f.index()).map(|f| f.name.as_str()))
+        .collect();
+    let through = if through.is_empty() {
+        String::new()
+    } else {
+        format!(", through `{}`", through.join("` > `"))
+    };
+    format!("{} {}:{line}:{col}{shown}{through}: {}", n.code, file.path, n.message)
+}
+
 /// A surface the GPU refused, or one whose uniforms cannot be made: it draws nothing until its text is fixed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Refusal {
@@ -334,7 +365,11 @@ impl Surfaces {
         let (module, glsl) = match bench_gpu::compile_framed(&lowered.program, entry) {
             Ok(x) => x,
             Err(Failure::Refused(rs)) => {
-                return Err(rs.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "));
+                return Err(rs
+                    .iter()
+                    .map(|n| show_refusal(ck, &lowered.program, n))
+                    .collect::<Vec<_>>()
+                    .join("; "));
             }
             Err(Failure::KitBug(fs)) => return Err(format!("a bug in the GPU lowering: {fs:?}")),
         };

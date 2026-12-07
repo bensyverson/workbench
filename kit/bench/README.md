@@ -26,7 +26,7 @@ Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are i
 
 | Code | Meaning | Fixit |
 |---|---|---|
-| E001 | Unexpected token; the message says what was expected | |
+| E001 | Unexpected token; the message says what was expected. Three have their own words: `f32 in <lo>...<hi>` (a ranged `f32` is drafted and not built, `[range.type]`), an arm `=> return <v>` (an arm that returns is a block, `=> { return <v> }`), and a builder field on a new line with no comma before it | |
 | E002 | Unterminated string, Char literal or `{` interpolation | |
 | E003 | Unexpected character, bad escape, or a lone `}` in a string | |
 | E004 | Malformed number (underscore, suffix, `0x` with no digits) | |

@@ -345,6 +345,21 @@ impl Parser<'_> {
             );
         }
         self.expect_p("=>")?;
+        if self.is_kw("return") {
+            let t = self.tok().clone();
+            let tip = if is_expr {
+                "An arm of a match expression is a value; `return` the whole match, or use a match statement with `=> { return <value> }`."
+            } else {
+                "An arm that returns is a block: write `=> { return <value> }`."
+            };
+            return self.fail(
+                UNEXPECTED,
+                "An arm that is a `return` needs a block.".into(),
+                tip,
+                t.start,
+                t.end,
+            );
+        }
         if self.is_p("{") {
             if is_expr {
                 let t = self.tok().clone();

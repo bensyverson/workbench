@@ -334,10 +334,8 @@ impl Cx<'_> {
         } else {
             self.operands(l, r, place, false)
         };
-        if lt == ERROR || rt == ERROR {
-            return Out::plain(if lt == ERROR { rt } else { lt });
-        }
-        if lt == NEVER || rt == NEVER {
+        // An operand already refused makes the result unknown, so what uses it is not refused again.
+        if lt == ERROR || rt == ERROR || lt == NEVER || rt == NEVER {
             return Out::plain(ERROR);
         }
         let out = self.arith_type(op, lt, rt, span);

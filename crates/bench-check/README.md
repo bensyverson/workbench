@@ -115,6 +115,9 @@ A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **
 | `A049` add `try` | safe | the function already fails with that type; the value is used as written |
 | parser: remove `;`, add the `bench 1` line | safe | |
 | `A034` write a literal constant's type (`let <x>: String = "<s>"`; `int`, `f64`, `bool` likewise) | safe | a literal has one type; no edit for any other value |
+| `A002` spell a built-in type with its own capitals (`Int` to `int`, `string` to `String`); import a type a used package exports (the same edit as `A001`) | suggested | the name may have meant another type |
+| `A009` write the nearest value the range holds in place of a literal outside it | suggested | the author may have meant the range to change instead |
+| `A084` insert `use "view"` after the file's last `use` (or its edition line) when a `ui` block finds no `view` package | suggested | the file may import the package under a path this check cannot see |
 | `A033` add `()` to a function used as a property | suggested | another member may have been meant |
 | `A012` write a value's label (`derive(revenue, make: (r) => ...)`) | suggested | the first field no label and no earlier value takes is the likeliest, not the only one |
 | `A001` import a name another file exports (into that `use`'s braces, or a new `use` line after one without braces) | suggested | the name may be a typo of another that file lacks |
@@ -128,19 +131,19 @@ A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **
 
 ## Codes
 
-Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Thirteen carry machine-applicable edits, all in the table above (and the parser's two, `E` codes) (`[decide.fix-its]`; `tests/it/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks), among them a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) a failing call without a mark (`A049`, add `try`), a literal constant with no type (`A034`, write it), a `Param<int>` slider `let` read where a `Param<f64>` goes (`A007`, float literals) and a non-`pub` Program `let` whose chain declares names (`A065`, add `pub`). `try (<call>)` is accepted: the parentheses are peeled to find the call.
+Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CODES` holds each with a title; every refusal has a message, and a tip where a fix is obvious. Sixteen carry machine-applicable edits, all in the table above (and the parser's two, `E` codes) (`[decide.fix-its]`; `tests/it/fixits.rs` applies each to the source, checks again and asserts the code is gone and the program checks), among them a missing or stray `&` (`A013`), a property called with parentheses (`A018`), a `try` on a call that cannot fail (`A014`, remove `try`), a function used as a property (`A033`, add `()`: only a core function that takes nothing more), an `inout` default (`A045`, remove it), an expression statement that is no call (`A046`, remove its line; no edit when it holds a call, whose effects the removal would drop) a failing call without a mark (`A049`, add `try`), a literal constant with no type (`A034`, write it), a `Param<int>` slider `let` read where a `Param<f64>` goes (`A007`, float literals) and a non-`pub` Program `let` whose chain declares names (`A065`, add `pub`). `try (<call>)` is accepted: the parentheses are peeled to find the call.
 
 | Code | Meaning |
 |---|---|
 | A001 | a name that is not in scope (the tip names a qualifier that exports it) |
-| A002 | an undeclared type name |
+| A002 | an undeclared type name (the tip offers the built-in spelled with other capitals, or says a used package exports it, with the import as the edit) |
 | A003 | two declarations of one name in a file (types, functions, constants share one namespace) |
 | A004 | a name two of your sources give, used without saying which |
-| A005 | a `use` of a file, package or name that is missing, or private |
+| A005 | a `use` of a file, package or name that is missing, or private (`Gives`, `Step`, `Edit` and `edit` of `view` say they are drafted in VIEWS.md and not built) |
 | A006 | files that import each other in a cycle |
 | A007 | a value of one type where another is expected (the tip says so when the value is a bare name of a local that shadows a core name, `[call.local-shadows]`: it names the local's line and `core.<name>`) |
 | A008 | two number types in one operation |
-| A009 | a literal that does not fit the type its place needs |
+| A009 | a literal that does not fit the type its place needs (outside a range: the nearest in-range literal is the edit) |
 | A010 | no function of that name takes this first argument |
 | A011 | the wrong number of arguments |
 | A012 | a missing, repeated or unknown label (records, union cases, `with`; a function takes none) |
@@ -157,7 +160,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A023 | a duplicate arm, or an arm after `_` |
 | A024 | a generic call whose arguments do not settle its types, or a lambda parameter they leave untyped |
 | A025 | an operation on a type parameter that only allows moving and `==` |
-| A026 | assignment to something that is not a `var` place, or a changing call (`push`, ...) in a `?.` chain (`[decide.optional-chain-change]`) |
+| A026 | assignment to something that is not a `var` place (a member of a value whose type was refused names that type and its A002, not a computed property), or a changing call (`push`, ...) in a `?.` chain (`[decide.optional-chain-change]`) |
 | A027 | `for` over a set, a string or a non-collection |
 | A028 | a list `max` that is not a literal or constant, or a longer list in a shorter place |
 | A029 | an integer `**` with a negative literal exponent |
@@ -165,7 +168,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A031 | a constant that depends on itself or calls a failing function |
 | A032 | a generic or overloaded function used by name without a place, or a function stored or returned |
 | A033 | a field, member or case the type does not have |
-| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type) |
+| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type; the tip for a lambda also gives `let <f>: gpu (vec2f) -> vec4f = ...` where `surface` is in scope. Nothing follows an unknown lambda parameter: arithmetic on it and a core call of it are unknown too) |
 | A035 | `?.` or `??` on a value that is not optional |
 | A036 | an operator on a type it does not take |
 | A037 | a pattern that does not fit what is matched |
@@ -206,9 +209,9 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A079 | a `language`, `builder`, `name`, `frame`, `file` or `export` in a workbench file (`[wb.several]`) |
 | A080 | a write through a param's `.value` (`c.speed.value = 5`, `+=` too): the value is the host's; the tip says to read it into a local (`[param.id]`) |
 | A081 | an event input with `max 0`, which could never queue an event (`[port.events]`) |
-| A082 | a `Path<T>` place given what is no key path: a computed value, a local that is not a builder value, a read through a union item, a tuple or a kit record, a whole param (`[path.roots]`, `[path.param]`) |
+| A082 | a `Path<T>` place given what is no key path (a `Path<T>` parameter or local is one already and passes on, `[path.each]`): a computed value, a local that is not a builder value, a read through a union item, a tuple or a kit record, a whole param (`[path.roots]`, `[path.param]`) |
 | A083 | a `Path<T>` kept in a top-level `let` or a Program's state (`[path.value]`) |
-| A084 | the `ui` block or one of its entries is wrong: not `pub`, a second block, no `language` for its root builder, a word that is no entry (with the nearest), a view that is not `fn (st, p, v: View) -> Node` or `Box`, a panel with a frame, a view in a frame with no `frame <F>` entry, a frame entry that is a unit or not 2-D, a preview that names a size, which it no longer has (`preview <sample>()`: a cell size is `wb preview --size`; the parser keeps the old arguments so this finding can point at them) (`[ui.block]`, `[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[ui.preview]`; kit/view's W002, W008, W011) |
+| A084 | the `ui` block or one of its entries is wrong: not `pub`, a second block, no `language` for its root builder, a word that is no entry (with the nearest; `action` says it is drafted and its body was not checked), no `view` package (the tip offers a bare `use "view"` and the edit), a view that is not `fn (st, p, v: View) -> Node` or `Box`, a panel with a frame, a view in a frame with no `frame <F>` entry, a frame entry that is a unit or not 2-D, a preview that names a size, which it no longer has (`preview <sample>()`: a cell size is `wb preview --size`; the parser keeps the old arguments so this finding can point at them) (`[ui.block]`, `[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[ui.preview]`; kit/view's W002, W008, W011) |
 | A085 | a `control` that plays no Event input of `step`, with the nearest input (`[control.decl]`, `[ui.names]`; N013) |
 | A086 | a `control` whose kind does not fit its input's record (`.number` plays `{ value: f64 in <lo>...<hi> }` or `{ value: int in <lo>...<hi> }`), `.buttons` keys that do not number its fields, or `.triggers` with an unranged or wider-than-0...1 velocity or more keys than `count` (`[control.kinds]`, `[control.record]`) |
 | B003 | a handle name the part lacks, or a handle of a workbench: a port, case, declared name, field or frame, with the nearest and the list (`[wb.handle-miss]`) |

@@ -48,6 +48,27 @@ impl WriteRefusal {
     }
 }
 
+impl WriteRefusal {
+    /// What the refusal means to a person who gave a value to a param, and what to write.
+    pub fn meaning(self) -> &'static str {
+        match self {
+            WriteRefusal::NoPlace => {
+                "the name matches no param of this Program; write the param's field name (`angle`), or `<program>.<field>.value`"
+            }
+            WriteRefusal::Computed => {
+                "the param's first argument in the file is not a literal (arithmetic, a name, or a value passed down through a `let` or a builder field), and a write needs one; write `param(<number>, in: <lo>...<hi>)` where the Program is built"
+            }
+            WriteRefusal::Several => {
+                "the call that makes it is reached more than once (a loop or a helper), so one literal would be several places"
+            }
+            WriteRefusal::NotFinite => "the value is not a finite number",
+            WriteRefusal::Changed => "the text is no longer the one the Program was built from",
+            WriteRefusal::NotWhole => "the param is whole and the value has a fraction",
+            WriteRefusal::OutOfRange => "the value is outside its `in:` range, or its type's width",
+        }
+    }
+}
+
 /// The edit that writes a value, and the file it applies to.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Written {

@@ -188,6 +188,33 @@ fn r007_an_operation_that_can_trap_names_its_way_out() {
 }
 
 #[test]
+fn r007_says_int_where_the_source_says_int_and_names_the_way_to_a_whole_number() {
+    let (b, r) = refusals("", "let n = int(uv.x)\nreturn vec4f(f32(n), 0.0, 0.0, 1.0)");
+    let n = r
+        .iter()
+        .find(|n| n.code == Code::R007 && b.at(n.span) == "int(uv.x)")
+        .expect("R007 at the conversion");
+    assert!(n.message.contains("`int(<x>)`"), "{}", n.message);
+    assert!(!n.message.contains("i32"), "{}", n.message);
+    for word in ["floor", "clamp", "[gpu.whole]"] {
+        assert!(n.message.contains(word), "{word}: {}", n.message);
+    }
+    let (b, r) = refusals("", "let n: int = 3\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)");
+    let n = r
+        .iter()
+        .find(|n| n.code == Code::R007 && b.at(n.span) == "n + 1")
+        .expect("R007");
+    assert!(n.message.contains(" on int "), "{}", n.message);
+    // A u32 conversion keeps its own spelling.
+    let (b, r) = refusals("", "let n = u32(uv.x)\nreturn vec4f(f32(n), 0.0, 0.0, 1.0)");
+    let n = r
+        .iter()
+        .find(|n| n.code == Code::R007 && b.at(n.span) == "u32(uv.x)")
+        .expect("R007");
+    assert!(n.message.contains("`u32(<x>)`"), "{}", n.message);
+}
+
+#[test]
 fn r007_in_a_helper_names_the_via_chain() {
     let (b, r) = refusals(
         "fn bump(n: int) -> int { return n + 1 }\nfn deep(n: int) -> int { return bump(n) }",

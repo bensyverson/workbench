@@ -633,6 +633,10 @@ pub enum Decl {
 /// The words a `ui` block's entries start with (`fn` is a keyword).
 pub const UI_ENTRY_WORDS: [&str; 4] = ["fn", "frame", "control", "preview"];
 
+/// Words of entries drafted and not built (VIEWS.md, "Actions (draft)"): the parser skips such an
+/// entry's tokens as it does an unknown one's, and the checker says it is drafted.
+pub const UI_DRAFTED_WORDS: [&str; 1] = ["action"];
+
 /// One entry of a `ui` block (`[ui.block]`). Its functions are checked as the `language` block's
 /// hooks are: they share the block's locals.
 #[derive(Clone, Debug, PartialEq)]

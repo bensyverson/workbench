@@ -270,6 +270,10 @@ pub(crate) fn resolve_uses(files: &[SourceFile], scopes: &mut [FileScope], diags
                                 format!("`{}` is private to `{}`.", n.name, u.path),
                                 "Mark it `pub` in that file to export it.",
                             ),
+                            (false, true) if u.path == "view" && DRAFTED_VIEW_NAMES.contains(&n.name.as_str()) => (
+                                format!("`{}` has no `{}`.", u.path, n.name),
+                                "`Gives`, `Step`, `Edit` and `edit` are drafted in VIEWS.md (\"Actions (draft)\") and not built; delete the import.",
+                            ),
                             (false, true) => (
                                 format!("`{}` has no `{}`.", u.path, n.name),
                                 "Check the spelling; a package shares only what it marks `export`.",
@@ -289,6 +293,9 @@ pub(crate) fn resolve_uses(files: &[SourceFile], scopes: &mut [FileScope], diags
         }
     }
 }
+
+/// Names VIEWS.md drafts for the `view` package's actions and the package does not export yet.
+const DRAFTED_VIEW_NAMES: [&str; 4] = ["Gives", "Step", "Edit", "edit"];
 
 /// Whether a declaration is a type (record, enum, union or alias).
 pub(crate) fn is_type_decl(d: &Decl) -> bool {

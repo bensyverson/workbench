@@ -2,6 +2,18 @@
 //! (`[call.args]`, `[gen.inference]`, `[decide.inference]`, `[decide.failing-lambdas]`), and
 //! lambdas (`[fn.lambda]`).
 
+/// The tip for a lambda parameter whose type nothing settles: the `let`'s own form, and the
+/// surface shader's when the `view` package, which has `surface`, is loaded.
+fn needs_type_tip(src: &crate::source::Sources) -> String {
+    let mut tip = "In a local `let`, write the lambda's types: `let <f> = (<a>: <T>) -> <R> => <expr>`.".to_string();
+    if crate::modui::kit_decl(src, "surface").is_some() {
+        tip.push_str(
+            " For a surface's shader, write the type on the `let`: `let <f>: gpu (vec2f) -> vec4f = (<a>) => <expr>`.",
+        );
+    }
+    tip
+}
+
 use crate::checked::*;
 use crate::codes;
 use crate::cx::{Cx, FnCtx};
@@ -481,7 +493,14 @@ impl Cx<'_> {
         let path_place = matches!(self.kind(inner), TyKind::Path(_));
         // A generic `Path<T>`: the path is read first, and `T` is what it reads as.
         if path_place && self.sema.types.has_param(place) {
-            let Some(have) = self.generic_path(arg) else {
+            // A path already in hand (a parameter or local typed `Path<T>`) is passed on as it is
+            // (`[path.each]`, `[path.value]`).
+            let have = if matches!(self.kind(t), TyKind::Path(_)) {
+                Some(t)
+            } else {
+                self.generic_path(arg)
+            };
+            let Some(have) = have else {
                 s.mismatched = true;
                 return false;
             };
@@ -662,7 +681,7 @@ impl Cx<'_> {
                         p.span,
                         codes::NEEDS_TYPE,
                         format!("The type of `{}` is unknown here.", p.name),
-                        "In a local `let`, write the lambda's types: `let <f> = (<a>: <T>) -> <R> => <expr>`.",
+                        &needs_type_tip(self.src),
                     );
                     ERROR
                 }

@@ -389,7 +389,7 @@ impl Parser<'_> {
         self.next();
         let name = self.expect_ident("a builder name")?.text.to_string();
         self.expect_p("{")?;
-        let fields = self.list("}", |p| p.parse_field())?;
+        let fields = self.list_with("}", true, |p| p.parse_field())?;
         Ok(Decl::Builder {
             head: prefix.head(self, name),
             fields,
@@ -597,7 +597,8 @@ impl Parser<'_> {
         let mut depth = 0i32;
         while self.tok().kind != Kind::Eof {
             let u = self.tok().clone();
-            let starts = (u.kind == Kind::Kw || u.kind == Kind::Ident) && UI_ENTRY_WORDS.contains(&u.text);
+            let starts = (u.kind == Kind::Kw || u.kind == Kind::Ident)
+                && (UI_ENTRY_WORDS.contains(&u.text) || UI_DRAFTED_WORDS.contains(&u.text));
             if depth == 0 && u.nl && (starts || (u.kind == Kind::Punct && u.text == "}")) {
                 break;
             }
@@ -769,7 +770,13 @@ impl Parser<'_> {
     }
 
     /// Items up to the closing `}` or `)`, separated by commas.
-    fn list<T>(&mut self, close: &str, mut item: impl FnMut(&mut Self) -> R<T>) -> R<Vec<T>> {
+    fn list<T>(&mut self, close: &str, item: impl FnMut(&mut Self) -> R<T>) -> R<Vec<T>> {
+        self.list_with(close, false, item)
+    }
+
+    /// A comma-separated list up to `close`. `comma_hint`: an item on the next line with no comma
+    /// before it says commas separate items, even across lines (a builder's fields).
+    fn list_with<T>(&mut self, close: &str, comma_hint: bool, mut item: impl FnMut(&mut Self) -> R<T>) -> R<Vec<T>> {
         let mut out = Vec::new();
         self.within(false, false, |p| {
             while !p.is_p(close) {
@@ -782,6 +789,15 @@ impl Parser<'_> {
             }
             Ok(())
         })?;
+        let t = self.tok().clone();
+        if comma_hint && t.nl && t.kind == Kind::Ident && !self.is_p(close) {
+            return self.unexpected(
+                &format!("`{close}`"),
+                Some(&format!(
+                    "Fields are separated by commas, even on separate lines: write `,` after the field before, or `{close}` to end the list."
+                )),
+            );
+        }
         self.expect_p(close)?;
         Ok(out)
     }

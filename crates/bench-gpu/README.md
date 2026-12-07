@@ -72,7 +72,7 @@ R001 to R006 keep kit/lir's numbers where its meaning carries over; R007 and up 
 | R004 | recursion, or a call of a function the program does not hold |
 | R005 | retired: kit/lir's "a uniform the program does not declare"; captures are the uniforms now, so nothing emits it. The number stays taken |
 | R006 | a float `%`: GLSL's `mod` floors and Bench truncates; write `x - n * floor(x / n)` |
-| R007 | an operation that can trap (integer `+ - * / % ** abs`, `-x`, `int(<x>)`, a vector index), with nothing proving it cannot |
+| R007 | an operation that can trap (integer `+ - * / % ** abs`, `-x`, `int(<x>)`, a vector index), with nothing proving it cannot; the message spells the type as the source does (`int`, not `i32`), and a conversion's names floor, `.clamped()`, convert and `[gpu.whole]` |
 | R008 | more than `MAX_UNIFORMS` uniforms |
 
 ## The pixel debugger's seam (leaf `cFDXXb`; the page's pane is the wb-core page leaf's)

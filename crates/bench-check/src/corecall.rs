@@ -87,6 +87,15 @@ impl Cx<'_> {
                     (t, Some(j))
                 }
             };
+            // An argument already refused picks no overload: the first would give its own type.
+            if sel_ty == ERROR {
+                for (j, a) in args.iter().enumerate() {
+                    if pre[j].is_none() {
+                        self.expr(a.value, None);
+                    }
+                }
+                return Out::plain(ERROR);
+            }
             let pos = sel_idx.map_or(0, |j| j + usize::from(recv.is_some()));
             let mut found = None;
             for &d in &fits {
