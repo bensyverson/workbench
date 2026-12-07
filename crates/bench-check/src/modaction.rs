@@ -99,6 +99,25 @@ pub(crate) fn check_action_sig(
             "Write `w: inout <Work>`.",
         );
     }
+    // `[action.slices]`: the first call gets `<Work>()`, so every field of the work record has a default
+    if step
+        && let TyKind::Record(d) = sema.types.kind(sig.params[2].ty)
+        && let Some(DeclInfo::Record { fields }) = sema.info(*d)
+        && let Some(bare) = fields.iter().find(|fl| fl.default.is_none())
+    {
+        let msg = format!(
+            "`{name}`'s work record `{}` has no default for `{}`, and the first slice starts from `{}()`.",
+            sema.types.show(sig.params[2].ty),
+            bare.name,
+            sema.types.show(sig.params[2].ty)
+        );
+        bad(
+            sema,
+            f.params[2].span,
+            msg,
+            &format!("Give `{}` a default: `{}: <type> = <value>`.", bare.name, bare.name),
+        );
+    }
     if sig.fails != Fails::No {
         bad(
             sema,

@@ -2,7 +2,23 @@
 //! not positions: the case and field names come from the checked program, as `wb_ui::read` does for nodes.
 
 use bench_check::{Checked, DeclInfo, FieldSig};
-use bench_rt::{Rec, Val};
+use bench_rt::{Budget, Rec, Val};
+
+/// The budget of one slice of a `Step` action (VIEWS.md `[action.slices]`): the run worker plays nothing while it runs, so a
+/// slice is a small piece of work, a tenth of what a run's hook is given.
+pub const SLICE_BUDGET: Budget = Budget {
+    steps: 1_000_000,
+    depth: 372,
+    cells: 1_000_000,
+};
+
+/// The budget of a one-call `Gives` action: the whole file or edit list in one call, and no Cancel short of the page's
+/// watchdog, so it is held to less than a run's hook (10 million steps) and more than one slice.
+pub const GIVES_BUDGET: Budget = Budget {
+    steps: 4_000_000,
+    depth: 372,
+    cells: 4_000_000,
+};
 
 /// One edit an action asks for: the address of a place in the Program and the value as it prints.
 #[derive(Clone, Debug, PartialEq)]

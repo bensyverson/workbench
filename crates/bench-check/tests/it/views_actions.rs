@@ -76,6 +76,24 @@ bad!(
     "inout"
 );
 bad!(
+    action_work_field_without_default_bad,
+    "action.slices",
+    codes::UI_BLOCK,
+    &ui("  action nope(st: State, p: Lens, w: inout Bare) -> Step { return .finished(gives: .nothing(why: \"x\")) }\n")
+        .replacen("pub builder", "record Bare { n: int, ok: int = 1 }\npub builder", 1),
+    "`n`"
+);
+ok!(
+    action_work_with_nested_defaults_ok,
+    "action.slices",
+    &ui("  action nested(st: State, p: Lens, w: inout Outer) -> Step { return .finished(gives: .nothing(why: \"x\")) }\n")
+        .replacen(
+            "pub builder",
+            "record Inner { k: int = 5 }\nrecord Outer { inner: Inner = Inner(), n: int? = none }\npub builder",
+            1
+        )
+);
+bad!(
     action_written_twice_bad,
     "action.decl",
     codes::UI_BLOCK,

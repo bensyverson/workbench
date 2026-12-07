@@ -5,8 +5,8 @@
 
 use crate::{Outcome, Program, RunError, with_stack};
 use bench_check::{DeclRef, FileId, TyId, UiEntryInfo, UiEntryKind};
-use bench_rt::Flow;
 use bench_rt::value::Val;
+use bench_rt::{Budget, Flow};
 use bench_syntax::ast::{Decl, UiEntry};
 use wb_base::Span;
 
@@ -75,13 +75,19 @@ impl Program<'_> {
     /// Calls the view, panel, frame extent or preview `name` of the `ui` block with `args`
     /// (`(st, p, v)` for a view or panel, `(st, p)` for an extent, none for a preview).
     pub fn call_ui(&mut self, kind: UiEntryKind, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
-        self.call_ui_with_inouts(kind, name, args).map(|(out, _)| out)
+        let budget = self.budget;
+        self.call_ui_with_inouts(kind, name, args, budget).map(|(out, _)| out)
     }
 
-    /// Calls the action `name` with `(st, p)`, or `(st, p, w)` for a sliced one: what it gave, and the work record as the
-    /// slice left it (`None` for an action with no `inout` work).
-    pub fn call_action(&mut self, name: &str, args: Vec<Val>) -> Result<(Outcome, Option<Val>), RunError> {
-        self.call_ui_with_inouts(UiEntryKind::Action, name, args)
+    /// Calls the action `name` with `(st, p)`, or `(st, p, w)` for a sliced one, under `budget` (each call starts its counts
+    /// over): what it gave, and the work record as the slice left it (`None` for an action with no `inout` work).
+    pub fn call_action(
+        &mut self,
+        name: &str,
+        args: Vec<Val>,
+        budget: Budget,
+    ) -> Result<(Outcome, Option<Val>), RunError> {
+        self.call_ui_with_inouts(UiEntryKind::Action, name, args, budget)
             .map(|(out, mut inouts)| (out, inouts.pop().map(|(_, w)| w)))
     }
 
@@ -90,6 +96,7 @@ impl Program<'_> {
         kind: UiEntryKind,
         name: &str,
         args: Vec<Val>,
+        budget: Budget,
     ) -> Result<(Outcome, Vec<(usize, Val)>), RunError> {
         let Some(item) = self.ui_items().into_iter().find(|i| {
             i.entry.name == name
@@ -102,7 +109,6 @@ impl Program<'_> {
         }) else {
             return Err(RunError::NoSuchFunction(name.to_string()));
         };
-        let budget = self.budget;
         let bytes = self.stack_bytes();
         let r = with_stack(bytes, || {
             self.m.reset(budget);

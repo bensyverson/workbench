@@ -251,8 +251,15 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
             generated: true,
         });
     }
-    // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one with neither has nothing to show
-    if views.is_empty() {
+    // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one of actions alone opens with no
+    // pane, for its Actions section; one with none of these has nothing to show
+    if views.is_empty()
+        && !built
+            .program
+            .ui_items()
+            .iter()
+            .any(|i| i.entry.kind == UiEntryKind::Action)
+    {
         return None;
     }
     if views.len() > crate::page::MAX_VIEWS {
@@ -564,7 +571,7 @@ impl<'a> Inner<'a> {
     /// Every view's box in its pane's host, each drawn afresh; `first` is drawn first (the patches' order, and the view an
     /// event that names no node is handled for).
     fn show_all(&mut self, first: usize) -> Vec<Patch> {
-        let first = first.min(self.views.len() - 1);
+        let first = first.min(self.views.len().saturating_sub(1));
         self.cancel_drag();
         self.drop_previews();
         self.measurer.abandon();
@@ -615,11 +622,13 @@ impl<'a> Inner<'a> {
     }
 
     fn is_controls(&self) -> bool {
-        self.views[self.chosen].generated
+        self.views.get(self.chosen).is_some_and(|v| v.generated)
     }
 
     fn is_panel(&self) -> bool {
-        self.views[self.chosen].kind == UiEntryKind::Panel
+        self.views
+            .get(self.chosen)
+            .is_some_and(|v| v.kind == UiEntryKind::Panel)
     }
 
     /// The box of the chosen entry, in its pane's host `parent`: a view's is a box its frame is stretched to fill, a panel's
@@ -668,7 +677,9 @@ impl<'a> Inner<'a> {
     /// Renders the chosen entry on the state in force.
     fn render(&mut self) -> Vec<Patch> {
         let base = self.in_force();
-        let name = self.views[self.chosen].name.clone();
+        let Some(name) = self.views.get(self.chosen).map(|v| v.name.clone()) else {
+            return Vec::new();
+        };
         let part = self.part.clone();
         let host_id = self.host_node;
         if host_id == 0 {
@@ -966,7 +977,7 @@ impl<'a> Inner<'a> {
     /// The frame extent the chosen view was last drawn in, which the desk holds a pointer's frame by.
     fn extent(&mut self) -> Option<wb_ui::node::Extent> {
         let base = self.in_force();
-        let name = self.views[self.chosen].name.clone();
+        let name = self.views.get(self.chosen).map(|v| v.name.clone())?;
         let part = self.part.clone();
         let owned = self.owned;
         self.cache.on(&self.run, &owned.provider, &owned.name, &base).ok()?;

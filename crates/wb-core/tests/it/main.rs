@@ -13,6 +13,8 @@ mod gpu_findings;
 mod kit_core_invariants;
 mod live;
 mod live_actions;
+mod live_actions_gaps;
+mod live_actions_peg;
 mod live_audio;
 mod live_audio_fm;
 mod live_controls;

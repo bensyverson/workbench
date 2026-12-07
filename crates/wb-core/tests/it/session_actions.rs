@@ -102,6 +102,56 @@ fn an_actions_file_is_saved_and_zipped_when_the_extension_is_refused() {
 }
 
 #[test]
+fn edits_that_leave_a_text_that_does_not_build_send_no_commit_and_the_line_says_why() {
+    let actions = "
+  /// Too big
+  action big(st: State, p: Lens) -> Gives {
+    return .edits(changes: [edit(p.surface[0].radius, 300.0)])
+  }
+";
+    let text = crate::live_actions_gaps::with_check(&crate::live_actions_gaps::lens_with("", actions));
+    let mut s = SessionRun::new();
+    s.take(&job(1, &text), None);
+    s.pane_patches();
+    push(&mut s, 0);
+    work_out(&mut s);
+    s.pane_patches();
+    assert!(s.take_action_commit().is_none(), "nothing was sent");
+    let m = s.package_markup();
+    assert!(m.contains("nothing written") && m.contains("does not build"), "{m}");
+}
+
+#[test]
+fn the_type_an_action_names_reaches_the_download() {
+    let actions = |kind: &str| {
+        format!(
+            "
+  /// Page
+  action page(st: State, p: Lens) -> Gives {{
+    return .text(name: \"lens.out\", type: \"{kind}\", text: \"x\")
+  }}
+"
+        )
+    };
+    let mime_of = |kind: &str| {
+        let mut s = SessionRun::new();
+        s.take(&job(1, &crate::live_actions_gaps::lens_with("", &actions(kind))), None);
+        s.pane_patches();
+        push(&mut s, 0);
+        work_out(&mut s);
+        let d = downloads(&mut s);
+        assert_eq!(d.len(), 1, "{d:?}");
+        d[0].1
+    };
+    assert_eq!(mime_of("text/html"), wb_abi::schema::mime::HTML);
+    assert_eq!(mime_of("text/csv; charset=utf-8"), wb_abi::schema::mime::TEXT);
+    assert_eq!(mime_of("application/json"), wb_abi::schema::mime::TEXT);
+    assert_eq!(mime_of("image/svg+xml"), wb_abi::schema::mime::TEXT);
+    assert_eq!(mime_of("application/zip"), wb_abi::schema::mime::ZIP);
+    assert_eq!(mime_of("image/png"), wb_abi::schema::mime::BINARY);
+}
+
+#[test]
 fn a_sliced_actions_edits_are_one_commit_and_cancel_writes_nothing() {
     let mut s = opened();
     push(&mut s, 1);

@@ -10,6 +10,19 @@ use bench_eval::Val;
 use wb_abi::Request;
 use wb_abi::schema::mime;
 
+/// The download class the page can carry for the media type an action names (`wb_abi::schema::mime` is a closed table, so a
+/// type outside it, `text/csv` for one, goes as its class: plain text, or bytes). Parameters (`; charset=…`) are ignored.
+fn media_class(kind: &str) -> u32 {
+    let base = kind.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match base.as_str() {
+        "text/html" | "application/xhtml+xml" => mime::HTML,
+        "application/zip" => mime::ZIP,
+        t if t.starts_with("text/") || t.ends_with("+xml") || t.ends_with("+json") => mime::TEXT,
+        "application/json" | "application/xml" | "application/javascript" => mime::TEXT,
+        _ => mime::BINARY,
+    }
+}
+
 struct Running {
     index: usize,
     work: Option<Val>,
@@ -136,12 +149,7 @@ impl ActionRun {
         if name.is_empty() || name.contains(['/', '\\']) {
             return format!("H013 the file name {name:?} is empty or has a slash");
         }
-        let class = if kind.starts_with("text/") {
-            mime::TEXT
-        } else {
-            mime::BINARY
-        };
-        let ask = self.downloads.offer(name, class, bytes);
+        let ask = self.downloads.offer(name, media_class(kind), bytes);
         if let Request::Download { tag, .. } = &ask {
             self.saves.push((*tag, i));
         }

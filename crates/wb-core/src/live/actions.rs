@@ -3,11 +3,12 @@
 //! editor core applies (all or none, each refusal listed).
 
 use super::{Commit, Inner, Live, commit_of};
-use crate::actions::{Edit, Step, read_gives, read_step};
-use bench_check::UiEntryKind;
+use crate::actions::{Edit, GIVES_BUDGET, SLICE_BUDGET, Step, read_gives, read_step};
+use bench_check::{UiEntryKind, check};
 use bench_eval::json::json_to_val;
-use bench_eval::{Outcome, Val};
-use wb_base::{Literal, Value};
+use bench_eval::{BuildError, Level, Outcome, Program, RunError, Val};
+use bench_rt::Budget;
+use wb_base::{Literal, Severity, Value};
 use wb_ui::grips::{GripHost, apply_edits};
 
 /// One action of the Program's `ui` blocks.
@@ -57,12 +58,20 @@ impl Inner<'_> {
             if let Some(w) = item.entry.sig.as_ref().and_then(|s| s.params.get(2)) {
                 args.push(match work {
                     Some(w) => w,
-                    None => json_to_val(&ck, w.ty, &Value::object(Vec::<(&str, Value)>::new()))?,
+                    None => json_to_val(&ck, w.ty, &Value::object(Vec::<(&str, Value)>::new())).map_err(|e| {
+                        format!("`{name}`'s work record must give every field a default ([action.slices]): {e}")
+                    })?,
                 });
             }
-            let (out, next) = p
-                .call_action(name, args)
-                .map_err(|e| format!("`{name}` stopped: {e:?}"))?;
+            let budget = if item.entry.sig.as_ref().is_some_and(|s| s.params.len() == 3) {
+                SLICE_BUDGET
+            } else {
+                GIVES_BUDGET
+            };
+            let (out, next) = p.call_action(name, args, budget).map_err(|e| match e {
+                RunError::Trap(t) => format!("H013 `{name}` trapped, {}: {}", t.kind.code(), t.kind.message()),
+                e => format!("`{name}` stopped: {e:?}"),
+            })?;
             let Outcome::Value(v) = out else {
                 return Err(format!("`{name}` failed"));
             };
@@ -111,7 +120,33 @@ impl Inner<'_> {
             return Err(refused);
         }
         let text = apply_edits(&base, &written);
+        self.builds(&text)?;
         Ok(commit_of(&base, &text))
+    }
+
+    /// Whether the edited text checks and builds, as the editor core will judge it: else one line per finding, so the
+    /// edits are refused before the commit is sent (VIEWS.md `[action.edits]`).
+    fn builds(&self, text: &str) -> Result<(), Vec<String>> {
+        const WHY: &str = "H012 the edited text does not build";
+        let ck = check(&self.owned.name, text, &self.owned.provider);
+        if !ck.ok() {
+            let lines = ck
+                .diagnostics
+                .iter()
+                .filter(|d| d.diagnostic.severity == Severity::Error)
+                .map(|d| format!("{WHY}: {} {}", d.diagnostic.code, d.diagnostic.message))
+                .collect();
+            return Err(lines);
+        }
+        match Program::build(&ck, Budget::default()) {
+            Ok(_) => Ok(()),
+            Err(BuildError::Problems(ps)) => Err(ps
+                .iter()
+                .filter(|p| p.level == Level::Error)
+                .map(|p| format!("{WHY}: {} {}", p.code, p.message))
+                .collect()),
+            Err(BuildError::Run(e)) => Err(vec![format!("{WHY}: {e:?}")]),
+        }
     }
 }
 
