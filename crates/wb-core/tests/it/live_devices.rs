@@ -129,3 +129,36 @@ fn the_page_is_asked_to_listen_only_to_the_devices_a_control_takes() {
         "no Control takes a device: the page asks for no MIDI"
     );
 }
+
+const PAD: &str = r#"bench 1
+use "view" { Node, View, el, text }
+
+record Pads { hold: bool }
+record State { v: f64 }
+pub builder Dev { n: f64 in 0...1 = 0.5 }
+pub language Dev {
+  fn clock(p: Dev) -> Clock { return .demand }
+  fn init(p: Dev) -> State { return State(v: 0.0) }
+  fn step(st: inout State, p: Dev, pads: [Pads max 4]) {
+    for l in pads { st.v = if l.hold { 1.0 } else { 0.0 } }
+  }
+}
+pub let dev = Dev().n(0.5)
+
+pub ui Dev {
+  control pads = .buttons(keys: [[.keyH]], gamepad: [0])
+  /// Readout
+  /// The hold.
+  fn readout(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text("hold {st.v:.1}")]) }
+}
+"#;
+
+/// The page's `rawPad` sends the buttons as JSON booleans (`web/devices.js`), so the core must read those.
+#[test]
+fn a_gamepad_button_the_page_reports_as_a_json_boolean_is_played() {
+    let mut live = Live::open("dev.bench", PAD).expect("opens").expect("views");
+    live.show(0);
+    live.event(&gesture());
+    let reply = live.event(&device(event::GAMEPAD, r#"{"t": 10, "buttons": [true], "axes": []}"#));
+    assert!(shows(&reply.patches, "hold 1.0"), "{:?}", reply.patches);
+}

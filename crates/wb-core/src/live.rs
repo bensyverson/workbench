@@ -609,7 +609,8 @@ impl<'a> Inner<'a> {
         if matches!(flushed, Flushed::Previewed) {
             reply.patches = self.render();
         }
-        reply.wake = self.desk.is_dragging();
+        // not an assignment: an open device gesture (`settle_devices`) keeps the frames going too
+        reply.wake |= self.desk.is_dragging();
         reply
     }
 

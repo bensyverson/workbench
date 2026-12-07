@@ -210,9 +210,21 @@ pub(super) fn declares_device(c: &Control) -> bool {
         }
 }
 
+/// The numbers of a JSON array, an element that is none read as 0 so the others keep their indices.
 fn numbers(v: Option<&wb_base::Value>) -> Vec<f64> {
     v.and_then(wb_base::Value::as_array)
-        .map(|a| a.iter().filter_map(wb_base::Value::as_f64).collect())
+        .map(|a| a.iter().map(|n| n.as_f64().unwrap_or(0.0)).collect())
+        .unwrap_or_default()
+}
+
+/// A pad's buttons: the page sends JSON booleans (`web/devices.js`'s `rawPad`); a number is down when not 0.
+fn pressed(v: Option<&wb_base::Value>) -> Vec<bool> {
+    v.and_then(wb_base::Value::as_array)
+        .map(|a| {
+            a.iter()
+                .map(|b| matches!(b, wb_base::Value::Bool(true)) || b.as_f64().is_some_and(|n| n != 0.0))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -240,7 +252,7 @@ impl Inner<'_> {
             }
         } else if ev.kind == event::GAMEPAD {
             let pad = Pad {
-                buttons: numbers(v.get("buttons")).into_iter().map(|n| n != 0.0).collect(),
+                buttons: pressed(v.get("buttons")),
                 axes: numbers(v.get("axes")),
             };
             for c in &self.controls {
