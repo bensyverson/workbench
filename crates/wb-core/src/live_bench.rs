@@ -991,6 +991,11 @@ impl<'a> Inner<'a> {
     /// and the composed run rebuilt on it (a preview); the release makes the one edit for the editor core, against the
     /// text the gesture began on. A param whose literal cannot be written plays into the run, as a wire's would.
     fn slide(&mut self, k: usize, v: f64, release: bool) {
+        // one gesture holds the text at a time: a Grip's preview is taken back, so the slider's edit is described
+        // against the text the editor holds
+        if self.desk.is_dragging() {
+            self.cancel_drag();
+        }
         if self.drag.as_ref().is_some_and(|d| d.slider != k) {
             self.finish_drag();
         }

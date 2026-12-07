@@ -9,7 +9,7 @@ use bench_ir::{
 };
 
 /// The way out named in an integer division's or remainder's refusal.
-const DIV_FIX: &str = "it divides by zero when the divisor is 0; divide by a nonzero literal (of a `u32`, or an `int` known to be 0 or more), or test the divisor first and branch";
+const DIV_FIX: &str = "it divides by zero when the divisor is 0; divide by a nonzero literal (of a `u32`, or an `int` known to be 0 or more); a test of the divisor before it is not read";
 
 impl<'p> Lowering<'p> {
     pub(super) fn mk(&self, ty: GType, span: SrcSpan, kind: ExprKind) -> Expr {

@@ -111,6 +111,62 @@ fn the_same_problem_at_another_narrow_width_is_one_finding_not_two() {
 }
 
 #[test]
+#[ignore = "red probe for WB007 telling the page on every pixel of a drag (the message names the width)"]
+fn red_probe_a_drag_through_narrow_widths_tells_the_page_once() {
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    live.take_late_findings();
+    let mut told = 0;
+    let start = std::time::Instant::now();
+    for w in (200..260).rev() {
+        size(&mut live, f64::from(w));
+        if live.take_late_findings().is_some() {
+            told += 1;
+        }
+    }
+    eprintln!("60 resizes took {:?}", start.elapsed());
+    assert_eq!(told, 1, "the same overflow, told {told} times over a 60 px drag");
+}
+
+#[test]
+#[ignore = "red probe for a hidden pane (0x0) keeping its WB007 finding; by design the page's last draw stays too, so SUSPECTED only"]
+fn red_probe_a_pane_hidden_to_no_size_keeps_its_finding() {
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    assert_eq!(problems(&live).len(), 1);
+    live.resize(0.0, 0.0);
+    assert!(problems(&live).is_empty(), "{:?}", problems(&live));
+}
+
+#[test]
+fn another_view_being_shown_keeps_the_panels_finding_while_its_pane_stands() {
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    let other = live
+        .views()
+        .iter()
+        .position(|v| v.name != "prescription")
+        .expect("another view");
+    live.show(other);
+    live.resize(300.0, 300.0);
+    assert_eq!(problems(&live).len(), 1, "{:?}", problems(&live));
+}
+
+#[test]
+fn an_edit_that_still_overflows_keeps_reporting_it_without_a_new_resize() {
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    assert_eq!(problems(&live).len(), 1);
+    let edited = row_text().replace("gap: 16.0", "gap: 15.0");
+    assert_ne!(edited, row_text());
+    live.retext(&edited).expect("an edit the run takes");
+    while let Some(request) = live.take_request() {
+        live.measured(&answer_of(&request)).expect("a readable answer");
+    }
+    assert_eq!(problems(&live).len(), 1, "{:?}", problems(&live));
+}
+
+#[test]
 fn a_text_that_no_longer_overflows_clears_it() {
     let mut live = shown(&row_text());
     size(&mut live, 260.0);

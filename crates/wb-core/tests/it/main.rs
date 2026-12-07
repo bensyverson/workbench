@@ -39,6 +39,8 @@ mod rev64_pkg_probes;
 mod rev64b_act_probes;
 mod rev64b_dbg_probes;
 mod review64_probes;
+mod review_bench_probes;
+mod review_control_to_probes;
 mod session;
 mod session_actions;
 mod session_bench;

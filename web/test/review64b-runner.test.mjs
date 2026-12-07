@@ -1,0 +1,85 @@
+// rev64b-run's probes of the slice watch (c7697eb2's web/runner.js `armSlices`).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createRunner } from "../runner.js";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+/** @type {any[]} */
+let started = [];
+
+function installFakeWorker() {
+  started = [];
+  globalThis.Worker = class {
+    constructor() {
+      this.dead = false;
+      this.posted = [];
+      started.push(this);
+    }
+    reply(m) { if (!this.dead && this.onmessage) this.onmessage({ data: m }); }
+    postMessage(m) {
+      this.posted.push(m);
+      queueMicrotask(() => { if (!this.dead && m.op === "boot") this.reply({ id: m.id, ready: true }); });
+    }
+    terminate() { this.dead = true; }
+  };
+  globalThis.URL.createObjectURL = () => "blob:x";
+}
+
+async function armed(watchdogMs, hooks = {}) {
+  installFakeWorker();
+  const seen = { lost: 0 };
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs, onLost: () => { seen.lost++; }, ...hooks });
+  runner.spawn();
+  await runner.ready();
+  started[0].reply({ id: 0, more: true, buf: Uint8Array.of(1).buffer, again: true });
+  return { runner, seen, w: started[0] };
+}
+
+test("a reset ends the slice watch", async () => {
+  const { runner, seen } = await armed(30);
+  runner.reset();
+  await sleep(80);
+  assert.equal(seen.lost, 0);
+  runner.stop();
+});
+
+test("a trap in a slice ends the watch (no second loss for the same worker)", async () => {
+  const { runner, seen, w } = await armed(30);
+  w.reply({ id: 0, more: true, trap: "boom", panic: "" });
+  await sleep(80);
+  assert.equal(seen.lost, 0, "the trap replaced the worker; the watch must not also fire");
+  runner.stop();
+});
+
+test("a slice message with no frame and no more owed ends the watch", async () => {
+  const { runner, seen, w } = await armed(30);
+  w.reply({ id: 0, more: true, again: false });
+  await sleep(80);
+  assert.equal(seen.lost, 0);
+  runner.stop();
+});
+
+test("the worker the watch fired for is replaced once, and the new worker is not watched", async () => {
+  const { runner, seen } = await armed(30);
+  await sleep(80);
+  assert.equal(seen.lost, 1);
+  assert.equal(started.length, 2);
+  await sleep(80);
+  assert.equal(seen.lost, 1, "no timer is left to fire again");
+  runner.stop();
+});
+
+test.skip("red_probe_a_healthy_long_call_while_a_slice_is_owed_is_not_lost", async () => {
+  // red probe for: the slice timer is armed by the last message and not moved by a call posted after it, so a call
+  // that is healthy by its own watch (answers inside watchdogMs) but runs past the slice timer replaces the worker. The
+  // worker is busy with the call, so the owed slice cannot come: the wait for it should not run while the call does.
+  const { runner, seen, w } = await armed(60);
+  await sleep(30);
+  const asked = runner.call("liveaction", []);
+  const id = w.posted.at(-1).id;
+  await sleep(40); // 70 ms after the slice watch was armed, 40 ms into the call (its own watch: 60)
+  w.reply({ id, buf: Uint8Array.of(1).buffer });
+  await asked;
+  assert.equal(seen.lost, 0, "a call that answered in time cost the worker");
+  runner.stop();
+});

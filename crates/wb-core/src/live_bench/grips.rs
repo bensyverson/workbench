@@ -225,6 +225,10 @@ impl<'a> Inner<'a> {
             .map(|(_, m)| m);
         let extent = self.layers[at.0][at.1].extent();
         let viewport = self.seen.take().map(|s| viewport_of(&s));
+        if pe.phase == Phase::Down {
+            // a slider's drag in flight ends first: the Grip's edit is described against the text that commit leaves
+            self.finish_drag();
+        }
         let outcome = {
             let mut p = parts!(self);
             let mut host = p.host();

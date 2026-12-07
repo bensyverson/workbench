@@ -143,7 +143,17 @@ impl<'p> Lowering<'p> {
                 let body = self.block(*body);
                 self.cur.loops.pop();
                 let (Some(src), Some(item)) = (src, item) else { return };
-                let list = self.once(src, "list", span, out);
+                // the source is read once, when the loop begins: a variable the body stores to is copied first
+                let list = if root_var(&src).is_some_and(|v| sets_var(&body, v)) {
+                    let v = self.fresh("list", src.ty);
+                    out.push(Stmt {
+                        span,
+                        kind: StmtKind::Let(v, Some(src)),
+                    });
+                    self.var_expr(v, span)
+                } else {
+                    self.once(src, "list", span, out)
+                };
                 let (Some(count), Some(items)) = (self.list_field(&list, 0, span), self.list_field(&list, 1, span))
                 else {
                     self.no_form(span, "a loop over this value");
@@ -345,4 +355,23 @@ impl<'p> Lowering<'p> {
         }
         out.extend(tail);
     }
+}
+
+/// The variable a variable, or a field of one, reads.
+fn root_var(e: &Expr) -> Option<VarId> {
+    match &e.kind {
+        ExprKind::Var(v) => Some(*v),
+        ExprKind::Field(a, _) => root_var(a),
+        _ => None,
+    }
+}
+
+/// Whether any statement of `body`, at any depth, stores to `v` (or a field of it).
+fn sets_var(body: &[Stmt], v: VarId) -> bool {
+    body.iter().any(|s| match &s.kind {
+        StmtKind::Set { var, .. } => *var == v,
+        StmtKind::If { then, els, .. } => sets_var(then, v) || sets_var(els, v),
+        StmtKind::For { body, .. } => sets_var(body, v),
+        _ => false,
+    })
 }

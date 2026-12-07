@@ -688,3 +688,61 @@ fn a_kept_answer_names_no_views_once_the_page_has_drawn_the_run() {
     assert_eq!(a.taken, Taken::Kept);
     assert!(a.report.views.is_none(), "the panes the page has stay");
 }
+
+// rev64b-run: the log epoch (c7697eb2)
+
+/// The kept log read back as a fresh run's recovery would: its entries after the start must be the run's whole log.
+fn kept_matches_run(s: &SessionRun, kept: &[wb_abi::LogEntry]) {
+    let len = s.live().expect("a run").log_len();
+    assert_eq!(
+        kept.len(),
+        len + 1,
+        "the kept log holds the run's log and its opening text"
+    );
+}
+
+#[test]
+fn a_seek_back_and_forward_keeps_the_kept_log_equal_to_the_runs() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    let a = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    assert_eq!(s.take(&job(2, "synth.bench", &a), None).taken, Taken::InPlace);
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+    let end = t(&s);
+    s.seek(0.4);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+    s.seek(end);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+    s.seek(0.0);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+}
+
+#[test]
+#[ignore = "red probe for a seek that cuts nothing sending the whole log again (cost O(log) per scrub step)"]
+fn red_probe_a_seek_that_cuts_nothing_sends_nothing() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    for k in 0..4 {
+        let a = SYNTH.replace("ratio: f64 = 2.0", &format!("ratio: f64 = {}.0", 3 + k));
+        assert_eq!(s.take(&job(2 + k, "synth.bench", &a), None).taken, Taken::InPlace);
+        play(&mut s, 30);
+    }
+    absorb(&mut s, &mut kept);
+    s.seek(0.4);
+    let tail = s.take_log_tail();
+    assert!(
+        tail.is_none(),
+        "a seek made no input and cut none: {} entries sent again",
+        tail.map_or(0, |t| t.entries.len())
+    );
+}

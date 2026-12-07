@@ -78,7 +78,7 @@ fn agree_with(b: &Built, name: &str, scenes: &[&str]) -> (Module, Glsl) {
     (m, glsl)
 }
 
-fn agree(src: &str, name: &str) -> (Built, Module, Glsl) {
+pub(crate) fn agree(src: &str, name: &str) -> (Built, Module, Glsl) {
     let b = build(src, &[name]);
     let (m, g) = agree_with(&b, name, &[]);
     (b, m, g)
@@ -291,7 +291,7 @@ fn p(uv: vec2f) -> vec4f {
 
 // ---- bounded lists ----
 
-const DISCS: &str = "record Disc { c: vec2f, r: f32, on: bool }
+pub(crate) const DISCS: &str = "record Disc { c: vec2f, r: f32, on: bool }
 fn scene() -> [Disc max 16] {
   return [
     Disc(c: vec2f(0.2, 0.3), r: 0.2, on: true),
