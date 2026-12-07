@@ -5,10 +5,12 @@
 //! region kept apart from every run's chunks (`Backend::region_open`), and the bridge's context
 //! published for the length of each call.
 //!
-//! A module serves one session at a time (its run block holds the session's allocator), so a second
-//! session on the same program is refused (`Why::Resources`) until the first is closed or
-//! discarded. The module is cached under the same kind of key as any other, with the hooks'
-//! names in place of the entry's.
+//! A module's run block holds one session's allocator state at a time, so each session keeps its
+//! own copy of the block's bytes (`Live::image`) and the compiler swaps them when a different
+//! session of the module is used (`bring_in`): under a hundred bytes, and only when sessions of
+//! one module interleave (a rebuild's trial beside the build in force, a parked build a rewind
+//! brings back). Everything else a session owns is in its own region. The module is cached under
+//! the same kind of key as any other, with the hooks' names in place of the entry's.
 
 use crate::engine::{Backend, Compiler, Published, Why, fits_stack};
 use bench_check::{Checked, TyId};
@@ -32,6 +34,9 @@ pub(crate) struct Live {
     res: Resident,
     /// The deepest depth budget a call may carry: the one the session was opened for.
     max_depth: u32,
+    /// The session's run block while another session of the module has the block: the counters,
+    /// the allocator's bump pointer and free lists, the live count.
+    image: Vec<u8>,
 }
 
 /// The core's memory and table as a session's host: one module's wrappers and `rt_alloc`/`rt_drop`.
@@ -136,7 +141,7 @@ impl Compiler {
     /// Opens a session on the hooks of `ir` (a program lowered for a Program), lowered as entries
     /// of one module, for calls under a depth budget of at most `depth`. Refused with the reason
     /// the program must run another way: a form the lowering does not compile, a depth budget over
-    /// the compiled ceiling or stack, a module another session holds, or no room.
+    /// the compiled ceiling or stack, or no room.
     pub fn session_open(&mut self, ir: Rc<Program>, hooks: &[&str], depth: u32) -> Result<SessionId, Why> {
         if depth > self.ceiling {
             return Err(Why::Depth {
@@ -147,6 +152,7 @@ impl Compiler {
         let label = format!("session:{}", hooks.join(","));
         let key = self.key(&ir, &label);
         self.ensure_with(&key, &ir, hooks)?;
+        self.park_current(&key);
         let m = self
             .cache
             .get_mut(&key)
@@ -157,9 +163,6 @@ impl Compiler {
                 locals: m.locals,
                 stack: self.stack,
             });
-        }
-        if m.session.is_some() {
-            return Err(Why::Resources("another session holds the module".into()));
         }
         let p = bench_ir::interp::Interp::new(&ir)
             .ok()
@@ -209,6 +212,7 @@ impl Compiler {
                 region,
                 res,
                 max_depth: depth,
+                image: Vec::new(),
             },
         );
         Ok(SessionId(id))
@@ -229,6 +233,12 @@ impl Compiler {
             result: Err(e),
             counts: Default::default(),
         };
+        if !self.sessions.get(&id.0).is_none_or(|l| l.res.discarded()) && !self.bring_in(id.0) {
+            return gone(CallError::Run(RunError::Internal(bench_rt::Internal {
+                file: bench_check::FileId(0),
+                span: wb_base::Span::new(0, 0),
+            })));
+        }
         let Some(live) = self.sessions.get_mut(&id.0) else {
             return gone(CallError::Discarded);
         };
@@ -272,6 +282,9 @@ impl Compiler {
 
     /// Puts `state` in force (a checkpoint restored).
     pub fn session_set_state(&mut self, id: SessionId, state: &Val) -> bool {
+        if !self.sessions.get(&id.0).is_none_or(|l| l.res.discarded()) && !self.bring_in(id.0) {
+            return false;
+        }
         let Some(live) = self.sessions.get_mut(&id.0) else {
             return false;
         };
@@ -286,8 +299,17 @@ impl Compiler {
             block: m.block,
             bridge: m.bridge.clone(),
         };
+        let was_discarded = live.res.discarded();
         let done = live.res.set_state(&mut host, state);
         self.backend.region_select(0);
+        if live.res.discarded() && !was_discarded {
+            // A write that failed discarded the session: the region goes, and the block is free.
+            self.backend.region_free(live.region);
+            let key = live.key.clone();
+            if let Some(m) = self.cache.get_mut(&key).filter(|m| m.session == Some(id.0)) {
+                m.session = None;
+            }
+        }
         done
     }
 
@@ -306,13 +328,20 @@ impl Compiler {
     }
 
     /// Value blocks live in the session's region (the homes' blocks, between calls).
-    pub fn session_live_blocks(&self, id: SessionId) -> Option<u32> {
+    pub fn session_live_blocks(&mut self, id: SessionId) -> Option<u32> {
+        // The count is in the run block, which another session of the module may have.
+        if !self.sessions.get(&id.0)?.res.discarded() && !self.bring_in(id.0) {
+            return None;
+        }
         let live = self.sessions.get(&id.0)?;
         Some(live.res.live_blocks(&ReadBack(self.backend.as_ref())))
     }
 
     /// Copies a change made over the session's calls (copy-on-write's counter).
-    pub fn session_copies(&self, id: SessionId) -> Option<u32> {
+    pub fn session_copies(&mut self, id: SessionId) -> Option<u32> {
+        if !self.sessions.get(&id.0)?.res.discarded() && !self.bring_in(id.0) {
+            return None;
+        }
         let live = self.sessions.get(&id.0)?;
         Some(live.res.copies(&ReadBack(self.backend.as_ref())))
     }
@@ -334,6 +363,52 @@ impl Compiler {
         if let Some(m) = self.cache.get_mut(&live.key).filter(|m| m.session == Some(id.0)) {
             m.session = None;
         }
+    }
+
+    /// How many sessions are open (closed ones are gone; a discarded one stays until closed).
+    pub fn open_sessions(&self) -> usize {
+        self.sessions.len()
+    }
+
+    /// Whether a session that can still be called uses the module cached under `key`.
+    pub(crate) fn module_in_use(&self, key: &str) -> bool {
+        self.sessions.values().any(|l| l.key == key && !l.res.discarded())
+    }
+
+    /// Saves the run block of the module's current session (if any) into that session's image and
+    /// leaves none current, so the block may be written.
+    fn park_current(&mut self, key: &str) {
+        let Some(m) = self.cache.get_mut(key) else {
+            return;
+        };
+        let (block, current) = (m.block, m.session.take());
+        let Some(cur) = current else {
+            return;
+        };
+        if let Some(bytes) = self.backend.read_bytes(block, rb::SIZE)
+            && let Some(l) = self.sessions.get_mut(&cur)
+        {
+            l.image = bytes;
+        }
+    }
+
+    /// Makes `id`'s run block the module's: the current session's bytes are saved, `id`'s written.
+    fn bring_in(&mut self, id: u32) -> bool {
+        let Some(key) = self.sessions.get(&id).map(|l| l.key.clone()) else {
+            return false;
+        };
+        if self.cache.get(&key).is_some_and(|m| m.session == Some(id)) {
+            return true;
+        }
+        self.park_current(&key);
+        let (Some(live), Some(m)) = (self.sessions.get(&id), self.cache.get_mut(&key)) else {
+            return false;
+        };
+        if live.image.len() != rb::SIZE as usize || self.backend.write_bytes(m.block, &live.image).is_none() {
+            return false;
+        }
+        m.session = Some(id);
+        true
     }
 
     pub(crate) fn close_all_sessions(&mut self) {

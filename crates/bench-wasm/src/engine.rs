@@ -186,7 +186,7 @@ pub(crate) struct Module {
     inits: bench_lir::lower::InitMemo,
     /// How many entry wrappers the module exports before `rt_alloc` and `rt_drop`.
     pub(crate) entries: u32,
-    /// The session that holds the module's run block, if one does (`session.rs`).
+    /// The session whose run block bytes are in the module's block now, if any (`session.rs`).
     pub(crate) session: Option<u32>,
 }
 
@@ -435,11 +435,11 @@ impl Compiler {
             self.refused.insert(key.to_string(), why.clone());
         })?;
         while self.cache.len() >= CACHE_SIZE {
-            // A module a session holds is not evicted: its run block is the session's.
+            // A module a session uses is not evicted: its run block is the session's.
             let oldest = self
                 .cache
                 .iter()
-                .filter(|(_, m)| m.session.is_none())
+                .filter(|(k, _)| !self.module_in_use(k))
                 .min_by_key(|(_, m)| m.used)
                 .map(|(k, _)| k.clone());
             let Some(m) = oldest.and_then(|k| self.cache.remove(&k)) else {

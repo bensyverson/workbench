@@ -92,7 +92,7 @@ test("generated states of every kind hash alike from the module's memory, and re
   assert.match(got, /^ok steps=30 /, got);
 });
 
-test("the seeded scenario's state (its step draws from the Rng, which is not compiled yet) hashes alike through its other hooks", () => {
+test("the seeded scenario's state type hashes alike through its clock, init and text hooks (its step runs in run_parity.test.mjs)", () => {
   const core = load();
   const text = readFileSync(`${root}crates/wb-run/tests/seeded/mod.rs`, "utf8");
   const src = text.match(/pub const SOURCE: &str = r#"([\s\S]*?)"#;/)?.[1];
@@ -126,8 +126,22 @@ test("the stage 2 legs' states hash alike from the module's memory: init, text, 
   }
 });
 
-test("a discarded session's id, called or closed again, does not release the module a newer session holds", () => {
+test("a discarded session's id, called or closed again, does not disturb a newer session on the module", () => {
   const core = load();
   const got = askSession(core, { src: SRC, steps: 5, cells: 0, stale: 1 });
-  assert.equal(got, "stale b=true third_refused=true");
+  assert.equal(got, "stale b=true b_runs=true third=true");
+});
+
+test("two sessions of one module run side by side: each keeps its own allocator state and hashes as bench-eval's own state does", () => {
+  const core = load();
+  const got = askSession(core, { src: SRC, twin: 1, rounds: 40 });
+  assert.match(got, /^ok live=\d+,\d+$/, got);
+  // Both held a state's blocks, and B stepped twice as often as A.
+  assert.doesNotMatch(got, /live=0,|,0$/, got);
+});
+
+test("a checkpoint that cannot be written is refused and discards the session; a new session runs", () => {
+  const core = load();
+  const got = askSession(core, { src: SRC, steps: 3, bad_state: 1 });
+  assert.equal(got, "bad_state refused=true discarded=true next=true sessions=0");
 });

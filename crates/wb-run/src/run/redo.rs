@@ -96,7 +96,9 @@ impl<'a> Run<'a> {
         let Some(base) = self.redo.base.clone() else {
             return Err(internal("no base state is kept".to_string()));
         };
-        self.cur.engine.set_state(base);
+        if !self.cur.engine.set_state(base) {
+            return Err(internal("the engine could not write the base state back".to_string()));
+        }
         let steps = std::mem::take(&mut self.redo.steps);
         let mut done = Ok(());
         for again in &steps {

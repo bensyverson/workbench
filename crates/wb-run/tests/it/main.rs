@@ -12,6 +12,9 @@ mod seeded;
 #[path = "../common/mod.rs"]
 mod common;
 #[macro_use]
+#[path = "../parity/mod.rs"]
+mod parity;
+#[macro_use]
 #[path = "../composed/mod.rs"]
 mod composed;
 mod build_keys;

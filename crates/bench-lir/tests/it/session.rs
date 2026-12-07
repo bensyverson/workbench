@@ -321,9 +321,9 @@ fn counters_start_over_each_call_and_a_checkpoint_restores() {
     }
 }
 
-/// wb-run's seeded scenario (`tests/seeded/mod.rs`): its `step` draws from the `Rng`, a call the
-/// lowering does not compile yet, so its hooks `init` and `text` open a session and its state
-/// type is held to the Val reader through generated states.
+/// wb-run's seeded scenario (`tests/seeded/mod.rs`): its state type is held to the Val reader
+/// through generated states, with `clock`, `init` and `text` opened (its `step`, which draws from
+/// the `Rng`, runs in wb-run's `engines.rs`).
 #[test]
 fn the_seeded_scenarios_state_hashes_alike() {
     let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../wb-run/tests/seeded/mod.rs");
@@ -343,5 +343,40 @@ fn the_seeded_scenarios_state_hashes_alike() {
         let v = Gen::new(rig.ck, seed).value(ty, 0);
         assert!(sess.set_state(&v));
         same(rig.ck, ty, &sess, &v, &format!("seeded seed {seed}"));
+    }
+}
+
+/// A checkpoint that cannot be written (a value of the wrong shape, standing for a region out of
+/// room) may have written blocks before it failed, and there is no telling which of them are whole:
+/// the session is discarded, its region freed with them, instead of leaking them beside the old
+/// state (leaf `PbAbwX`). A new session on the same program then runs.
+#[test]
+fn a_failed_checkpoint_write_discards_the_session_instead_of_leaking_blocks() {
+    let rig = rig();
+    let hooks = hooks_of(&rig);
+    let (ty, b) = (step_ty(&rig), Budget::default());
+    for seed in 0..10 {
+        let mut sess = open(&rig, &hooks);
+        assert!(sess.call("init", vec![], b, Some(rig.ck)).result.is_ok());
+        let v = Gen::new(rig.ck, seed).value(ty, 0);
+        let Val::Record(rec) = &v else {
+            panic!("the state is a record")
+        };
+        // The last field is the wrong shape, so the fields before it have been written when the
+        // write fails.
+        let mut bad = (**rec).clone();
+        *bad.fields.last_mut().expect("fields") = Val::Unit;
+        assert!(
+            !sess.set_state(&Val::Record(Rc::new(bad))),
+            "seed {seed}: a bad state is refused"
+        );
+        assert!(
+            sess.discarded(),
+            "seed {seed}: the partial write is let go with the region"
+        );
+        assert!(sess.state().is_none() && sess.hash(rig.ck, ty).is_err(), "seed {seed}");
+        let mut next = open(&rig, &hooks);
+        assert!(next.call("init", vec![], b, Some(rig.ck)).result.is_ok());
+        assert!(next.set_state(&v), "seed {seed}: a good state still writes");
     }
 }

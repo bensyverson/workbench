@@ -115,7 +115,23 @@ pub unsafe extern "C" fn check_session(ptr: *const u8, len: usize) -> usize {
     // SAFETY: the test wrote `len` bytes at `ptr` (from `check_alloc`) before calling.
     let text = unsafe { std::slice::from_raw_parts(ptr, len) };
     answer(match std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) {
+        Some(req) if req.get("twin").is_some() => crate::session::twin_case(&req),
         Some(req) => crate::session::session_case(&req),
+        None => "DIFF the request is not JSON".to_string(),
+    })
+}
+
+/// wb-run's parity bar on a scripted run (`run_parity.rs`): the answer is `ok stopped=<n>`, the
+/// seeded text or `DIFF ...`.
+///
+/// # Safety
+/// `ptr` and `len` must be a request written into memory from `check_alloc`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn check_parity(ptr: *const u8, len: usize) -> usize {
+    // SAFETY: the test wrote `len` bytes at `ptr` (from `check_alloc`) before calling.
+    let text = unsafe { std::slice::from_raw_parts(ptr, len) };
+    answer(match std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) {
+        Some(req) => crate::run_parity::parity_case(&req),
         None => "DIFF the request is not JSON".to_string(),
     })
 }

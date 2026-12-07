@@ -8,13 +8,14 @@
 
 use crate::common;
 use crate::leg_files;
+use crate::parity;
 use crate::seeded;
 
 use bench_check::Checked;
 use bench_rt::Budget;
 use common::{checked, json, s};
 use leg_files::checked_leg;
-use wb_run::{EngineKind, Input, Later, Run, RunError, RunOptions, hex, replay};
+use wb_run::{EngineKind, Input, Later, Run, RunError, RunOptions, hex};
 
 const ENGINES: [EngineKind; 3] = [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir];
 
@@ -22,41 +23,45 @@ const ENGINES: [EngineKind; 3] = [EngineKind::Tree, EngineKind::Ir, EngineKind::
 const OTHERS: [EngineKind; 2] = [EngineKind::Ir, EngineKind::Lir];
 
 #[test]
-fn the_seeded_scenario_gives_the_golden_text_on_the_tree_and_the_ir() {
+fn the_seeded_scenario_gives_the_golden_text_on_the_tree_the_ir_and_the_lir_engine() {
     let golden = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/seeded.txt")).unwrap();
-    for engine in [EngineKind::Tree, EngineKind::Ir] {
-        assert_eq!(seeded::run_text_on(engine), golden, "{engine:?}");
+    for engine in ENGINES {
+        assert_eq!(seeded::run_text_on(engine, None), golden, "{engine:?}");
     }
 }
 
-/// The seeded scenario's `step` draws from the `Rng` (`rng.next()`), a call the lowering does not
-/// compile yet ("change next", bench-lir's README, "Refusals"): asked for on the compiled hooks it
-/// runs on the IR interpreter and says why (the golden text itself is held on the IR above). When
-/// `next` is lowered, put the compiled engine in `the_seeded_scenario_gives_the_golden_text_on_the_tree_and_the_ir`
-/// and drop this test (leaf `4t2h3R`'s criterion `GoR` waits for it).
+/// Every seed's draws are the tree's on the compiled hooks: the `Rng`'s state carries from step
+/// to step through the session (a state with its high bit set included).
 #[test]
-fn the_seeded_scenario_falls_back_from_the_compiled_hooks_with_the_reason() {
-    let ck: &'static Checked = Box::leak(Box::new(bench_check::check(
-        "main.bench",
-        seeded::SOURCE,
-        &bench_check::MemorySources::new(),
-    )));
-    let run = Run::start(
-        ck,
-        "walker",
-        RunOptions {
-            seed: 2026,
-            engine: EngineKind::Lir,
-            ..RunOptions::default()
-        },
-    )
-    .unwrap();
-    let used = run.engine().clone();
-    assert_eq!((used.requested, used.used), (EngineKind::Lir, EngineKind::Ir));
-    assert!(
-        used.reason.unwrap_or_default().contains("next"),
-        "the reason names the form"
-    );
+fn the_seeded_scenarios_draws_agree_on_every_seed() {
+    for seed in [0u32, 1, 2026, 0x7fff_ffff, 0x8000_0000, 0xffff_ffff, 123_456_789] {
+        let ck: &'static Checked = Box::leak(Box::new(bench_check::check(
+            "main.bench",
+            seeded::SOURCE,
+            &bench_check::MemorySources::new(),
+        )));
+        let hashes = |engine: EngineKind| {
+            let mut run = Run::start(
+                ck,
+                "walker",
+                RunOptions {
+                    seed,
+                    engine,
+                    ..RunOptions::default()
+                },
+            )
+            .unwrap();
+            assert_eq!(run.engine().used, engine, "seed {seed}: {:?}", run.engine().reason);
+            let _ = run.run_until(s(2, 1));
+            run.hashes()
+                .iter()
+                .map(|h| (h.t.text(), hex(&h.hash)))
+                .collect::<Vec<_>>()
+        };
+        let want = hashes(EngineKind::Tree);
+        assert!(!want.is_empty());
+        assert_eq!(hashes(EngineKind::Lir), want, "seed {seed}");
+    }
 }
 
 fn options(engine: EngineKind, budget: Budget) -> RunOptions<'static> {
@@ -69,141 +74,79 @@ fn options(engine: EngineKind, budget: Budget) -> RunOptions<'static> {
 
 /// Everything a run's record and its reads give, one line each.
 fn record_lines(run: &mut Run) -> Vec<String> {
-    let mut out = vec![format!("init {}", hex(&run.init_hash()))];
-    for h in run.rebuild_inits() {
-        out.push(format!("rebuild init {}", hex(h)));
-    }
-    for h in run.hashes() {
-        out.push(format!("step {} {} {:?}", h.t.text(), hex(&h.hash), h.inputs));
-    }
-    for e in run.emitted() {
-        out.push(format!("emitted {} {} {:?}", e.t.text(), e.port, e.record));
-    }
-    out.push(format!("stopped {:?}", run.stopped()));
-    out.push(format!("notes {:?}", run.notes()));
-    out.push(format!("state {}", wb_base::canonical(&run.state_json())));
-    out.push(format!("text {:?}", run.text()));
-    out
+    parity::record_lines(run)
 }
 
-/// A script's run on `engine` under `budget`: the start's refusal, or the record's lines and
-/// what the last `run_until` gave.
+/// A script's run on `engine` under `budget` (the native host: no compiler), the start's refusal
+/// or the record's lines and the run; a run that fell back from `engine` fails the test.
 fn scripted(
     ck: &'static Checked,
-    program: &str,
+    program: &'static str,
     inputs: &[Input],
     until: (i64, i64),
     engine: EngineKind,
     budget: Budget,
 ) -> Result<(Vec<String>, Run<'static>), RunError> {
-    let mut run = Run::start(ck, program, options(engine, budget))?;
-    assert_eq!(run.engine().used, engine, "{program}: {:?}", run.engine().reason);
-    for i in inputs {
-        run.input(i.clone()).unwrap();
-    }
-    let ran = run.run_until(s(until.0, until.1));
-    let mut lines = record_lines(&mut run);
-    lines.push(format!("ran {ran:?}"));
-    Ok((lines, run))
+    let script = parity::Script {
+        program,
+        inputs: inputs.to_vec(),
+        until,
+    };
+    parity::scripted(NATIVE, ck, &script, engine, budget).unwrap_or_else(|e| panic!("{e}"))
 }
 
-fn lines_of(r: &Result<(Vec<String>, Run<'static>), RunError>) -> Result<Vec<String>, RunError> {
-    match r {
-        Ok((l, _)) => Ok(l.clone()),
-        Err(e) => Err(e.clone()),
-    }
-}
+/// The native host: the tree held against the IR interpreter and the LIR engine.
+const NATIVE: parity::Host = parity::Host {
+    others: &OTHERS,
+    compiler: None,
+};
 
-/// The script on every engine at the default budget, then with each of steps, depth and cells
-/// one short of the most a step used; gives how many cut runs stopped in a step.
-fn same_on_both(ck: &'static Checked, program: &str, inputs: &[Input], until: (i64, i64)) -> usize {
-    let full = scripted(ck, program, inputs, until, EngineKind::Tree, Budget::default()).unwrap();
-    for other in OTHERS {
-        let got = scripted(ck, program, inputs, until, other, Budget::default());
-        assert_eq!(
-            Ok(full.0.clone()),
-            lines_of(&got),
-            "{program}: default budget on {other:?}"
-        );
-        let record = full.1.record();
-        let rp = replay(ck, &record, options(other, Budget::default())).unwrap();
-        assert!(
-            rp.diverged.is_none(),
-            "{program}: the tree's record on {other:?}: {:?}",
-            rp.diverged
-        );
-    }
-    let peak = full.1.peak();
-    let d = Budget::default();
-    // A count no step used (a step that allocates nothing) has nothing to cut.
-    let cuts = [
-        (peak.steps > 0).then(|| Budget {
-            steps: peak.steps - 1,
-            ..d
-        }),
-        (peak.depth > 0).then(|| Budget {
-            depth: peak.depth - 1,
-            ..d
-        }),
-        (peak.cells > 0).then(|| Budget {
-            cells: peak.cells - 1,
-            ..d
-        }),
-    ];
-    let mut stopped = 0;
-    for b in cuts.into_iter().flatten() {
-        let tree = scripted(ck, program, inputs, until, EngineKind::Tree, b);
-        for other in OTHERS {
-            let got = scripted(ck, program, inputs, until, other, b);
-            assert_eq!(lines_of(&tree), lines_of(&got), "{program}: cut to {b:?} on {other:?}");
-        }
-        if let Ok((_, run)) = &tree {
-            assert!(
-                run.stopped().is_some(),
-                "{program}: {b:?} is one short of a step, which traps"
-            );
-            stopped += 1;
-        }
-    }
-    stopped
+/// The script held on every engine, at the default budget and with each budget cut one short.
+fn same_on_both(ck: &'static Checked, script: &parity::Script) -> usize {
+    parity::same_on_all(NATIVE, ck, script).unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn ev(t: (i64, i64), case: &str, value: &str) -> Input {
-    Input::event(s(t.0, t.1), case, json(value))
+    parity::ev(t, case, value)
 }
 
 #[test]
-fn the_playground_legs_give_the_same_record_on_both_engines() {
+fn the_playground_legs_give_the_same_record_on_every_engine() {
     let mut stopped = 0;
     for (leg, program) in [("langplay-sonnet", "lisp"), ("langplay-haiku", "playground")] {
-        let mut inputs = vec![
-            ev((1, 2), "pick", r#"{"language": "logic", "example": 2}"#),
-            ev((1, 1), "select", r#"{"node": 1}"#),
-            ev((3, 2), "depth", r#"{"levels": 3}"#),
-            ev((2, 1), "grammar", r#"{"text": "x <- 'y'"}"#),
-        ];
-        for k in 1..=10 {
-            inputs.push(ev((5, 2), "source", &format!(r#"{{"text": "(+ {k} 1)"}}"#)));
-        }
-        stopped += same_on_both(checked_leg(leg, "playground.bench"), program, &inputs, (3, 1));
+        stopped += same_on_both(checked_leg(leg, "playground.bench"), &parity::playground(program));
     }
     assert!(stopped >= 2, "the cuts stopped {stopped} runs in a step");
 }
 
 #[test]
-fn the_data_legs_give_the_same_record_on_both_engines() {
+fn the_data_legs_give_the_same_record_on_every_engine() {
     let mut stopped = 0;
     for leg in ["data-sonnet", "data-haiku"] {
-        let inputs = vec![
-            Input::param(s(1, 2), "minUnits", json("120")),
-            ev((1, 1), "pick", r#"{"table": "big", "row": 4}"#),
-            Input::param(s(3, 2), "minUnits", json("10")),
-            ev((2, 1), "pick", r#"{"table": "monthly", "row": 3}"#),
-            ev((2, 1), "pick", r#"{"table": "monthly", "row": 1}"#),
-        ];
-        stopped += same_on_both(checked_leg(leg, "sales.bench"), "sales", &inputs, (3, 1));
+        stopped += same_on_both(checked_leg(leg, "sales.bench"), &parity::data());
     }
     assert!(stopped >= 2, "the cuts stopped {stopped} runs in a step");
+}
+
+/// The seeded scenario, with its `Rng` draws, held on every engine at each cut budget.
+#[test]
+fn the_seeded_scenario_gives_the_same_record_on_every_engine() {
+    let ck: &'static Checked = Box::leak(Box::new(bench_check::check(
+        "main.bench",
+        seeded::SOURCE,
+        &bench_check::MemorySources::new(),
+    )));
+    let stopped = same_on_both(ck, &parity::seeded());
+    assert!(stopped >= 1, "the cuts stopped {stopped} runs in a step");
+}
+
+/// The FM-shaped fixtures give one record on every engine, at the default budget and with each
+/// budget cut one short; the compiled engine ran them (`scripted` fails on a fallback).
+#[test]
+fn the_fm_shaped_programs_give_the_same_record_on_every_engine() {
+    let a = same_on_both(checked(parity::FM_VOICES), &parity::fm_voices());
+    let b = same_on_both(checked(parity::FM_SYNTH), &parity::fm_synth());
+    assert!(a + b >= 2, "the cuts stopped {a} + {b} runs in a step");
 }
 
 /// A ticking Program whose step traps when a `boom` record arrives, after many steps.
@@ -271,6 +214,44 @@ pub let b = B()
     assert_eq!(run.text().unwrap(), "1");
     let tree = Run::start(checked(src), "b", RunOptions::default()).unwrap();
     assert_eq!(tree.engine().reason, None);
+}
+
+/// A build the compiler refuses (`==` on a `Param`, which would compare reference slots) runs on
+/// the IR interpreter and the run says why; the record is the tree's.
+#[test]
+fn a_build_the_compiler_refuses_runs_on_the_ir_with_the_reason() {
+    let src = r#"
+pub builder B { }
+record Cfg { speed: Param<f64> }
+record State { out same: bool = false }
+let boost = param(1.0, in: 0.0...10.0)
+let cfg: Cfg = Cfg(speed: boost)
+pub language B {
+  fn init(p: B) -> State { return State(same: cfg.speed == boost) }
+  fn text(st: State, p: B) -> String { return "{st.same}" }
+}
+pub let b = B()
+"#;
+    {
+        let engine = EngineKind::Lir;
+        let mut run = Run::start(checked(src), "b", options(engine, Budget::default())).unwrap();
+        let used = run.engine().clone();
+        assert_eq!((used.requested, used.used), (engine, EngineKind::Ir), "{engine:?}");
+        let why = used.reason.unwrap_or_default();
+        assert!(why.contains("Param"), "{why}");
+        let mut tree = Run::start(checked(src), "b", RunOptions::default()).unwrap();
+        assert_eq!(run.text().unwrap(), tree.text().unwrap());
+        assert_eq!(hex(&run.init_hash()), hex(&tree.init_hash()));
+    }
+}
+
+/// A rebuild to a new text of the same program stays on the engine asked for (natively on the LIR
+/// engine; the compiled engine's own run is in `bench-wasm-check/tests/run_parity.test.mjs`).
+#[test]
+fn a_rebuild_of_an_unchanged_program_stays_on_the_engine() {
+    for engine in [EngineKind::Ir, EngineKind::Lir] {
+        assert_eq!(parity::rebuild_of_an_unchanged_program(NATIVE, engine), Ok(2));
+    }
 }
 
 /// A param read live by a hook, held in a constant's field, and read by a constant (which
@@ -368,82 +349,4 @@ fn a_rewind_and_a_rebuild_after_a_trapped_step_agree_on_every_engine() {
     for r in &records[1..] {
         assert_eq!(&records[0], r);
     }
-}
-
-/// An FM-shaped Program: a demand-clock voice manager taking key events (a list of voices, bounded,
-/// notes held and released).
-const FM_VOICES: &str = r#"
-union Key { down(note: int, vel: f64), up(note: int) }
-record Voice { note: int, phase: f64, env: f64, held: bool }
-pub builder Mgr { }
-record Voices { out active: int = 0, voices: [Voice] = [Voice](), age: int = 0 }
-pub language Mgr {
-  fn clock(p: Mgr) -> Clock { return .demand }
-  fn init(p: Mgr) -> Voices { return Voices() }
-  fn step(st: inout Voices, p: Mgr, keys: [Key max 8]) {
-    st.age += 1
-    for k in keys {
-      match k {
-        .down(note, vel) => {
-          if st.voices.count < 8 {
-            st.voices.push(Voice(note: note, phase: 0.0, env: vel, held: true))
-          }
-        }
-        .up(note) => {
-          var i = 0
-          while i < st.voices.count {
-            if st.voices[i].note == note { st.voices[i].held = false }
-            i += 1
-          }
-        }
-      }
-    }
-    st.active = st.voices.count
-  }
-  fn text(st: Voices, p: Mgr) -> String { return "{st.active} voices after {st.age}" }
-}
-pub let mgr = Mgr()
-"#;
-
-/// An FM-shaped tick Program: each step renders a block of samples through a two-operator chain
-/// (a modulator into a carrier) into its state.
-const FM_SYNTH: &str = r#"
-pub builder Synth { ratio: f64 = 2.0, index: f64 = 1.5 }
-record State { out n: int = 0, phase: f64 = 0.0, block: [f64] = [f64](), peak: f64 = 0.0 }
-pub language Synth {
-  fn clock(p: Synth) -> Clock { return .tick(seconds: 0.125) }
-  fn init(p: Synth) -> State { return State() }
-  fn step(st: inout State, p: Synth, t: Time) {
-    var out = [f64]()
-    var ph = st.phase
-    for _ in 0..<16 {
-      let mod = sin(ph * p.ratio) * p.index
-      let s = sin(ph + mod)
-      out.push(s)
-      if s > st.peak { st.peak = s }
-      ph += 0.05
-    }
-    st.phase = ph
-    st.block = out
-    st.n += 1
-  }
-  fn text(st: State, p: Synth) -> String { return "block {st.n} peak {st.peak:.4}" }
-}
-pub let synth = Synth()
-"#;
-
-/// The FM-shaped fixtures give one record on every engine, at the default budget and with each
-/// budget cut one short; the compiled engine ran them (`scripted` asserts no fallback).
-#[test]
-fn the_fm_shaped_programs_give_the_same_record_on_every_engine() {
-    let voices = vec![
-        ev((1, 4), "down", r#"{"note": 60, "vel": 0.8}"#),
-        ev((1, 2), "down", r#"{"note": 64, "vel": 0.5}"#),
-        ev((1, 2), "up", r#"{"note": 60}"#),
-        ev((1, 1), "down", r#"{"note": 67, "vel": 1.0}"#),
-        ev((3, 2), "up", r#"{"note": 64}"#),
-    ];
-    let a = same_on_both(checked(FM_VOICES), "mgr", &voices, (2, 1));
-    let b = same_on_both(checked(FM_SYNTH), "synth", &[], (3, 1));
-    assert!(a + b >= 2, "the cuts stopped {a} + {b} runs in a step");
 }

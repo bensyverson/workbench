@@ -73,14 +73,22 @@ test("--engine wasm plays the hooks compiled and gives the tree walker's record"
 
 test("a Program the compiler refuses plays on the IR interpreter and says why", () => {
   const core = load();
-  // `next()` on the Rng is not compiled yet (bench-lir README, "Refusals").
-  const src = SRC.replace("fn step(st: inout State, p: B, t: Time) {", "fn step(st: inout State, p: B, t: Time, rng: inout Rng) {\n    let r = rng.next()\n    st.n += int(r * 0.0)");
+  // `==` on a `Param` is not compiled (bench-lir README, "Refusals").
+  const src = SRC.replace('return "n {st.n} gain {st.held.value}"', 'return "n {st.n} gain {st.held.value} {st.held == boost}"');
   const tree = play(core, "tree", src);
   const wasm = play(core, "wasm", src);
   assert.equal(wasm.code, 0, wasm.stderr);
   const [a, b] = [record(tree), record(wasm)];
   assert.equal(b.engine.used, "ir");
   assert.match(b.engine.reason, /compiler cannot run it/);
+  assert.deepEqual(b.rest, a.rest);
+});
+
+test("a step that draws from the Rng plays compiled with the tree walker's record", () => {
+  const core = load();
+  const src = SRC.replace("fn step(st: inout State, p: B, t: Time) {", "fn step(st: inout State, p: B, t: Time, rng: inout Rng) {\n    let r = rng.next()\n    st.n += int(r * 3.0)");
+  const [a, b] = [record(play(core, "tree", src)), record(play(core, "wasm", src))];
+  assert.equal(b.engine.used, "wasm", JSON.stringify(b.engine));
   assert.deepEqual(b.rest, a.rest);
 });
 

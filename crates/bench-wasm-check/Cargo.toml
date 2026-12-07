@@ -19,6 +19,7 @@ bench-syntax = { path = "../bench-syntax" }
 bench-wasm = { path = "../bench-wasm" }
 wb-base = { path = "../wb-base" }
 wb-commands = { path = "../wb-commands" }
+wb-run = { path = "../wb-run" }
 wb-wasm = { path = "../wb-wasm" }
 
 [lints]

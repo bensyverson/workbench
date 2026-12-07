@@ -35,8 +35,8 @@ impl<'a> Hooks<'a> for FailingHash<'a> {
     fn state(&self) -> Option<Val> {
         self.inner.as_ref().and_then(|i| i.state())
     }
-    fn set_state(&mut self, state: Val) {
-        self.inner().set_state(state);
+    fn set_state(&mut self, state: Val) -> bool {
+        self.inner().set_state(state)
     }
     fn set_param(&mut self, build: &mut bench_eval::Program<'a>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
@@ -76,4 +76,62 @@ fn a_state_hash_that_fails_after_a_step_stops_the_run() {
     assert_eq!(run.next_instant(), None, "a stopped run has no instant due");
     assert_eq!(run.hashes().len(), 2, "0 and 1/4 hashed; 1/2 did not");
     assert_eq!(run.record().stopped, Some(half));
+}
+
+/// The engine in force, with `set_state` refusing (a checkpoint write that fails: a region out of
+/// room, which no well-typed run reaches from its source).
+struct FailingRestore<'a> {
+    inner: Option<Box<dyn Hooks<'a> + 'a>>,
+}
+
+impl<'a> FailingRestore<'a> {
+    fn inner(&mut self) -> &mut Box<dyn Hooks<'a> + 'a> {
+        self.inner.as_mut().expect("an engine to wrap")
+    }
+}
+
+impl<'a> Hooks<'a> for FailingRestore<'a> {
+    fn clock(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+        self.inner().clock(build)
+    }
+    fn init(&mut self, build: &mut bench_eval::Program<'a>) -> Result<(), Fault> {
+        self.inner().init(build)
+    }
+    fn step(&mut self, build: &mut bench_eval::Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+        self.inner().step(build, ports)
+    }
+    fn text(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+        self.inner().text(build)
+    }
+    fn hash(&self) -> Result<[u8; 32], String> {
+        self.inner.as_ref().map_or(Err("no engine".to_string()), |i| i.hash())
+    }
+    fn state(&self) -> Option<Val> {
+        self.inner.as_ref().and_then(|i| i.state())
+    }
+    fn set_state(&mut self, _state: Val) -> bool {
+        false
+    }
+    fn set_param(&mut self, build: &mut bench_eval::Program<'a>, id: ParamId, value: Val) -> bool {
+        self.inner().set_param(build, id, value)
+    }
+    fn counts(&self) -> Counts {
+        self.inner.as_ref().map_or(Counts::default(), |i| i.counts())
+    }
+}
+
+/// A checkpoint the engine cannot write back stops a rewind with N004 and says so, instead of
+/// going on from the state it had (leaf `PbAbwX`).
+#[test]
+fn a_checkpoint_that_cannot_be_restored_fails_the_rewind() {
+    let ck = check("main.bench", TICKS, &MemorySources::new());
+    assert!(ck.ok());
+    let mut run = Run::start(&ck, "b", RunOptions::default()).expect("starts");
+    let at = |n, d| Seconds::new(n, d).expect("seconds");
+    run.run_until(at(2, 1)).expect("runs");
+    let inner = std::mem::replace(&mut run.cur.engine, Box::new(FailingRestore { inner: None }));
+    run.cur.engine = Box::new(FailingRestore { inner: Some(inner) });
+    let e = run.rewind(at(1, 1), Later::Drop).expect_err("the restore fails");
+    assert_eq!(e.code, N004, "{e:?}");
+    assert!(e.message.contains("checkpoint"), "{}", e.message);
 }

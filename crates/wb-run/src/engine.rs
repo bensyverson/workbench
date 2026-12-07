@@ -83,8 +83,9 @@ pub(crate) trait Hooks<'a> {
     /// The state as a value: what `state()`, `text()`, JSON and checkpoints read. `None` only
     /// after a step that faulted and lost it.
     fn state(&self) -> Option<Val>;
-    /// Puts `state` in force (a checkpoint restored, a lost state recovered).
-    fn set_state(&mut self, state: Val);
+    /// Puts `state` in force (a checkpoint restored, a lost state recovered). False when the engine
+    /// could not write it (it then holds no state, as after a fault).
+    fn set_state(&mut self, state: Val) -> bool;
     /// Sets a top-level param's live value for every later call (`Engine::set_param`).
     fn set_param(&mut self, build: &mut Program<'a>, id: ParamId, value: Val) -> bool;
     /// What the last hook call counted.
@@ -259,8 +260,9 @@ impl<'a> Hooks<'a> for TreeHooks<'a> {
         self.state.clone()
     }
 
-    fn set_state(&mut self, state: Val) {
+    fn set_state(&mut self, state: Val) -> bool {
         self.state = Some(state);
+        true
     }
 
     fn set_param(&mut self, build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
@@ -367,8 +369,9 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
         self.state.clone()
     }
 
-    fn set_state(&mut self, state: Val) {
+    fn set_state(&mut self, state: Val) -> bool {
         self.state = Some(state);
+        true
     }
 
     fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
@@ -491,11 +494,11 @@ impl<'a> Hooks<'a> for LirHooks<'a> {
         self.session.state()
     }
 
-    fn set_state(&mut self, state: Val) {
+    fn set_state(&mut self, state: Val) -> bool {
         if self.session.discarded() && !self.reopen() {
-            return;
+            return false;
         }
-        self.session.set_state(&state);
+        self.session.set_state(&state)
     }
 
     fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
@@ -545,11 +548,12 @@ impl<'a> WasmHooks<'a> {
             return Err(format!("the lowered program does not verify: {f}"));
         }
         let ir = std::rc::Rc::new(ir);
-        let id = compiler
-            .0
-            .borrow_mut()
-            .session_open(ir.clone(), hooks, budget.depth)
-            .map_err(|why| why.to_string())?;
+        let id = {
+            let mut k = compiler.0.borrow_mut();
+            close_deferred(compiler.0, &mut k);
+            k.session_open(ir.clone(), hooks, budget.depth)
+                .map_err(|why| why.to_string())?
+        };
         Ok(WasmHooks {
             compiler: compiler.0,
             ck,
@@ -598,10 +602,38 @@ impl<'a> WasmHooks<'a> {
     }
 }
 
+thread_local! {
+    /// Sessions whose hooks dropped while the host held their compiler borrowed (a panic unwinding
+    /// through a host call): the compiler's address and the session, closed at its next use.
+    static DEFERRED_CLOSES: std::cell::RefCell<Vec<(usize, bench_wasm::session::SessionId)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Closes the sessions a drop could not, now that `k` (the compiler at `at`) is borrowed.
+fn close_deferred(at: &std::cell::RefCell<bench_wasm::engine::Compiler>, k: &mut bench_wasm::engine::Compiler) {
+    let key = std::ptr::from_ref(at) as usize;
+    let mine: Vec<_> = DEFERRED_CLOSES.with(|d| {
+        let mut d = d.borrow_mut();
+        let (mine, rest) = d.drain(..).partition(|(c, _)| *c == key);
+        *d = rest;
+        mine
+    });
+    for (_, id) in mine {
+        k.session_close(id);
+    }
+}
+
 impl Drop for WasmHooks<'_> {
     fn drop(&mut self) {
-        if let Ok(mut k) = self.compiler.try_borrow_mut() {
-            k.session_close(self.id);
+        match self.compiler.try_borrow_mut() {
+            Ok(mut k) => {
+                k.session_close(self.id);
+                close_deferred(self.compiler, &mut k);
+            }
+            Err(_) => {
+                let key = std::ptr::from_ref(self.compiler) as usize;
+                DEFERRED_CLOSES.with(|d| d.borrow_mut().push((key, self.id)));
+            }
         }
     }
 }
@@ -636,12 +668,12 @@ impl<'a> Hooks<'a> for WasmHooks<'a> {
         self.compiler.borrow().session_state(self.id)
     }
 
-    fn set_state(&mut self, state: Val) {
+    fn set_state(&mut self, state: Val) -> bool {
         let discarded = self.compiler.borrow().session_discarded(self.id);
         if discarded && !self.reopen() {
-            return;
+            return false;
         }
-        self.compiler.borrow_mut().session_set_state(self.id, &state);
+        self.compiler.borrow_mut().session_set_state(self.id, &state)
     }
 
     fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {

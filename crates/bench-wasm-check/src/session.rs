@@ -137,12 +137,18 @@ pub fn session_case(req: &Value) -> String {
                     }
                     let discarded = k.session_discarded(id);
                     if num(req, "stale", 0.0) > 0.0 {
-                        // A discarded session's id must not release the module a newer session holds.
+                        // A discarded session's id, called or closed again, must not disturb a newer
+                        // session on the module: it still runs, and a third opens beside it.
                         let b = open(&mut k);
                         let _ = k.session_call(id, "step", vec![time(n)], Budget::default(), Some(&c));
                         k.session_close(id);
+                        let runs = b.as_ref().is_ok_and(|b| {
+                            let init = k.session_call(*b, "init", vec![], Budget::default(), Some(&c));
+                            let step = k.session_call(*b, "step", vec![time(0)], Budget::default(), Some(&c));
+                            init.result.is_ok() && step.result.is_ok()
+                        });
                         let third = open(&mut k);
-                        return format!("stale b={} third_refused={}", b.is_ok(), third.is_err());
+                        return format!("stale b={} b_runs={runs} third={}", b.is_ok(), third.is_ok());
                     }
                     let after = k.session_call(id, "step", vec![time(n)], Budget::default(), Some(&c));
                     let refused = matches!(after.result, Err(bench_lir::session::CallError::Discarded));
@@ -205,6 +211,26 @@ pub fn session_case(req: &Value) -> String {
         if text_want.as_deref().ok() != text_got.as_deref().ok() {
             return format!("DIFF text: {text_want:?} vs {text_got:?}");
         }
+        if num(req, "bad_state", 0.0) > 0.0 {
+            // A checkpoint that cannot be written (the wrong shape) is refused and discards the
+            // session, whose region goes with whatever the write made; a new session runs.
+            let refused = !k.session_set_state(id, &Val::Unit);
+            let discarded = k.session_discarded(id);
+            k.session_close(id);
+            let next = open(&mut k).is_ok_and(|n| {
+                let ok = k
+                    .session_call(n, "init", vec![], Budget::default(), Some(&c))
+                    .result
+                    .is_ok()
+                    && k.session_set_state(n, &st);
+                k.session_close(n);
+                ok
+            });
+            return format!(
+                "bad_state refused={refused} discarded={discarded} next={next} sessions={}",
+                k.open_sessions()
+            );
+        }
         let first = live.get(10).copied().unwrap_or(0);
         let steady = live.iter().skip(10).all(|n| *n == first);
         let hash = k.session_hash(id, &c, state_ty).map(hex).unwrap_or_default();
@@ -215,7 +241,7 @@ pub fn session_case(req: &Value) -> String {
 
 /// The request's Program, checked: one `src`, or an `entry` among `files`, with `data` files and
 /// `packages` (each a map of file names to text).
-fn checked(req: &Value) -> Result<bench_check::Checked, String> {
+pub(crate) fn checked(req: &Value) -> Result<bench_check::Checked, String> {
     let text = |v: Option<&Value>| v.and_then(Value::as_str).map(str::to_string);
     if let Some(src) = text(req.get("src")) {
         return Ok(bench_check::check_source(&src));
@@ -253,4 +279,98 @@ fn object(v: Option<&Value>) -> Vec<(String, &Value)> {
         Some(Value::Object(o)) => o.iter().map(|(k, v)| (k.clone(), v)).collect(),
         _ => Vec::new(),
     }
+}
+
+/// Two sessions of one module stepped alternately (A once, B twice a round), each held to its own
+/// bench-eval state: a module's run block is a session's, so each must keep its own allocator
+/// state and live count across the other's calls. Gives `ok live=<a>,<b>` or `DIFF ...`.
+pub fn twin_case(req: &Value) -> String {
+    let rounds = num(req, "rounds", 30.0) as u32;
+    let c = match checked(req) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    if !c.ok() {
+        return format!("DIFF the source does not check: {:?}", c.diagnostics);
+    }
+    let Ok(built) = bench_eval::Program::build(&c, Budget::default()) else {
+        return "DIFF bench-eval cannot build the Program".into();
+    };
+    let mut tree = built.program;
+    let name = tree.programs().remove(0);
+    let hooks = ["clock", "init", "step", "text"];
+    let ir = match bench_ir::lower_program_with(&c, &name, &hooks, &tree) {
+        Ok(ir) => Rc::new(ir),
+        Err(e) => return format!("DIFF the IR does not lower: {e}"),
+    };
+    let sig = |i: usize| {
+        c.languages
+            .iter()
+            .find_map(|l| l.hooks.iter().find(|h| h.name == "step"))
+            .and_then(|h| h.sig.params.get(i).map(|p| p.ty))
+    };
+    let (Some(state_ty), Some(time_ty)) = (sig(0), sig(2)) else {
+        return "DIFF the step is not (state, p, Time)".into();
+    };
+    let TyKind::Record(time_decl) = c.types.kind(time_ty).clone() else {
+        return "DIFF Time is not a record".into();
+    };
+    let time = |n: u32| {
+        Val::Record(Rc::new(bench_rt::value::Rec {
+            decl: time_decl,
+            index: 0,
+            fields: vec![Val::F64(f64::from(n) * 0.25), Val::F64(0.25)],
+        }))
+    };
+    let p = tree.program_value(&name).cloned().unwrap_or(Val::Unit);
+    COMPILER.with(|k| {
+        let mut k = k.borrow_mut();
+        let (a, b) = match (
+            k.session_open(ir.clone(), &hooks, Budget::default().depth),
+            k.session_open(ir.clone(), &hooks, Budget::default().depth),
+        ) {
+            (Ok(a), Ok(b)) => (a, b),
+            (Err(e), _) | (_, Err(e)) => return format!("DIFF a second session did not open: {e}"),
+        };
+        let mut states = Vec::new();
+        for id in [a, b] {
+            let Ok(init) = tree.hook("init", vec![p.clone()]) else {
+                return "DIFF bench-eval's init failed".into();
+            };
+            let Outcome::Value(st) = init.outcome else {
+                return "DIFF bench-eval's init did not give a value".into();
+            };
+            if let Err(e) = k.session_call(id, "init", vec![], Budget::default(), Some(&c)).result {
+                return format!("DIFF init: {e:?}");
+            }
+            states.push(st);
+        }
+        let mut n = [0u32; 2];
+        for round in 0..rounds {
+            // A steps once, B twice: their states and live counts differ, so a shared run block would show.
+            for (who, id) in [(0usize, a), (1, b), (1, b)] {
+                let want = tree.hook("step", vec![states[who].clone(), p.clone(), time(n[who])]);
+                let got = k.session_call(id, "step", vec![time(n[who])], Budget::default(), Some(&c));
+                let (Ok(w), Ok(_)) = (want, got.result) else {
+                    return format!("DIFF round {round}: session {who} did not step");
+                };
+                states[who] = w.inouts.into_iter().next().unwrap_or(Val::Unit);
+                n[who] += 1;
+                let (x, y) = (state_hash(&c, state_ty, &states[who]), k.session_hash(id, &c, state_ty));
+                if x != y {
+                    return format!("DIFF round {round}: session {who} hash {x:?} vs {y:?}");
+                }
+            }
+        }
+        let live = (k.session_live_blocks(a), k.session_live_blocks(b));
+        // Closing one leaves the other running.
+        k.session_close(a);
+        let want = tree.hook("step", vec![states[1].clone(), p.clone(), time(n[1])]);
+        let got = k.session_call(b, "step", vec![time(n[1])], Budget::default(), Some(&c));
+        if want.is_err() || got.result.is_err() {
+            return "DIFF the second session did not step after the first closed".into();
+        }
+        k.session_close(b);
+        format!("ok live={},{}", live.0.unwrap_or(0), live.1.unwrap_or(0))
+    })
 }

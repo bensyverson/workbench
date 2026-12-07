@@ -38,6 +38,7 @@ mod memo;
 mod own;
 mod param;
 mod place;
+mod rng;
 mod shape;
 mod slice;
 mod stmt;

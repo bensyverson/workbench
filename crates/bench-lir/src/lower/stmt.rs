@@ -86,6 +86,7 @@ impl Fx<'_, '_> {
                 (ChangeOp::RemoveFirst | ChangeOp::RemoveLast, d) => {
                     self.list_change(*op, place, args, *d, span)?;
                 }
+                (ChangeOp::Next, d) => self.rng_next(place, *d, span)?,
                 _ => return self.err(format!("change {}", op.name()), span),
             },
             StmtKind::Eval(e) => {

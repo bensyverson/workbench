@@ -3,6 +3,7 @@
 //! keeping rewind holds out of the log and plays again as the run moves forward.
 
 use super::{Logged, Run, RunError};
+use crate::codes::N004;
 use crate::seconds::Seconds;
 use bench_rt::Val;
 use std::collections::VecDeque;
@@ -121,12 +122,12 @@ impl<'a> Run<'a> {
         self.parked.retain(|e| self.checkpoints.iter().any(|c| c.epoch == e.id));
     }
 
-    fn restore(&mut self, i: usize) {
+    fn restore(&mut self, i: usize) -> Result<(), RunError> {
         self.checkpoints.truncate(i + 1);
         self.switch_to(self.checkpoints[i].epoch);
         self.prune_parked();
         let cp = &self.checkpoints[i];
-        self.cur.engine.set_state(cp.state.clone());
+        let written = self.cur.engine.set_state(cp.state.clone());
         self.rng = cp.rng;
         self.queues = cp.queues.clone();
         self.values = cp.values.clone();
@@ -162,6 +163,18 @@ impl<'a> Run<'a> {
             }
         }
         self.rebase();
+        if written {
+            return Ok(());
+        }
+        // The engine holds no state now (a compiled session is discarded when a write fails), so
+        // nothing may step on: the run stops here, as at any state it cannot go on from.
+        let err = RunError {
+            code: N004,
+            message: "a checkpoint could not be restored: the engine could not write its state back".to_string(),
+            t: self.checkpoints[i].at,
+        };
+        self.stopped = Some(err.clone());
+        Err(err)
     }
 
     /// The instant each checkpoint stands at, in order; `None` for the one at the start.
@@ -192,7 +205,7 @@ impl<'a> Run<'a> {
             .iter()
             .rposition(|c| c.at.is_none_or(|at| at <= t))
             .unwrap_or(0);
-        self.restore(i);
+        self.restore(i)?;
         // A keeping rewind with nothing to go back over leaves what waits ahead in the log.
         if end.is_some() || later == Later::Drop {
             let tail = self.take_after(t);

@@ -276,12 +276,16 @@ impl Resident {
     }
 
     /// Puts `state` in the home (a checkpoint restored): the old state's blocks are let go of
-    /// once the new one is written. False, nothing changed, when it could not be written.
+    /// once the new one is written. False when it could not be written (a region out of room, a
+    /// value that is not the state's type), and then the session is discarded: the write may have
+    /// made blocks before it failed, and there is no telling which are whole, so the region goes
+    /// with them rather than leaking them beside the old state.
     pub fn set_state<H: ResidentHost>(&mut self, h: &mut H, state: &Val) -> bool {
         if self.discarded {
             return false;
         }
         if codec(&self.ir).write(h, self.state_ty, state, self.spare).is_none() {
+            self.discard(h);
             return false;
         }
         self.release_state(h);

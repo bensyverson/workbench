@@ -5,7 +5,7 @@
 //! the replay gives the same hashes natively and in wasm.
 
 use bench_check::{MemorySources, check};
-use wb_run::{EngineKind, Input, Run, RunOptions, Seconds, hex, replay};
+use wb_run::{CompilerRef, EngineKind, Input, Run, RunOptions, Seconds, hex, replay};
 
 pub const SOURCE: &str = r#"bench 1
 union Kick { push(force: f64), stop }
@@ -54,16 +54,29 @@ fn json(text: &str) -> wb_base::Value {
     wb_base::parse(text).unwrap_or(wb_base::Value::Null)
 }
 
+/// The scenario's inputs: pushes, a value input, a param and a stop.
+pub fn inputs() -> Vec<Input> {
+    vec![
+        Input::event(s(1, 3), "push", json(r#"{"force": 1.5}"#)),
+        Input::event(s(1, 3), "push", json(r#"{"force": -0.25}"#)),
+        Input::event(s(1, 3), "push", json(r#"{"force": 0.75}"#)),
+        Input::value(s(1, 1), "wind", json("0.2")),
+        Input::param(s(2, 1), "friction", json("0.9")),
+        Input::event(s(5, 2), "stop", json("null")),
+        Input::event(s(3, 1), "push", json(r#"{"force": 2}"#)),
+    ]
+}
+
 /// The scenario's text on bench-eval.
 #[allow(dead_code)]
 pub fn run_text() -> String {
-    run_text_on(EngineKind::Tree)
+    run_text_on(EngineKind::Tree, None)
 }
 
 /// The scenario's text: one line per instant, `<T> <hash>`, then the text hook, then the
 /// replay's verdict, with the run and the replay on `engine`. Any failure is a line saying so,
 /// a build that fell back to another engine included.
-pub fn run_text_on(engine: EngineKind) -> String {
+pub fn run_text_on(engine: EngineKind, compiler: Option<CompilerRef<'_>>) -> String {
     let ck = check("main.bench", SOURCE, &MemorySources::new());
     if !ck.ok() {
         return format!("does not check: {:?}\n", ck.codes());
@@ -74,6 +87,7 @@ pub fn run_text_on(engine: EngineKind) -> String {
         RunOptions {
             seed: 2026,
             engine,
+            compiler,
             ..RunOptions::default()
         },
     ) {
@@ -87,15 +101,7 @@ pub fn run_text_on(engine: EngineKind) -> String {
             run.engine().reason
         );
     }
-    let inputs = [
-        Input::event(s(1, 3), "push", json(r#"{"force": 1.5}"#)),
-        Input::event(s(1, 3), "push", json(r#"{"force": -0.25}"#)),
-        Input::event(s(1, 3), "push", json(r#"{"force": 0.75}"#)),
-        Input::value(s(1, 1), "wind", json("0.2")),
-        Input::param(s(2, 1), "friction", json("0.9")),
-        Input::event(s(5, 2), "stop", json("null")),
-        Input::event(s(3, 1), "push", json(r#"{"force": 2}"#)),
-    ];
+    let inputs = inputs();
     for i in inputs {
         if let Err(e) = run.input(i) {
             return format!("input refused: {e:?}\n");
@@ -121,6 +127,7 @@ pub fn run_text_on(engine: EngineKind) -> String {
             &r,
             RunOptions {
                 engine,
+                compiler,
                 ..RunOptions::default()
             },
         ) {
