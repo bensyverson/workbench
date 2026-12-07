@@ -101,3 +101,40 @@ fn a_control_with_to_previews_the_literal_and_commits_one_edit_to_it() {
         "{back:?}"
     );
 }
+
+fn range_value(patches: &[Patch]) -> String {
+    patches
+        .iter()
+        .find_map(|p| match p {
+            Patch::Prop { name, value, .. } if name == "value" => Some(value.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no value shown: {patches:?}"))
+}
+
+#[test]
+fn a_control_with_to_first_shows_the_targets_literal() {
+    let mut live = open();
+    let shown = live.show(index_of(&live, "controls"));
+    assert_eq!(range_value(&shown), "1", "the literal is .n(1.0)");
+}
+
+#[test]
+fn a_control_with_to_follows_the_literal_after_a_commit_and_an_undo() {
+    let mut live = open();
+    let shown = live.show(index_of(&live, "controls"));
+    let range = range_node(&shown);
+    live.event(&ev(range, event::INPUT, "2.5"));
+    live.tick();
+    let r = live.event(&ev(range, event::CHANGE_VALUE, "2.5"));
+    assert!(r.commit.is_some());
+    assert_eq!(range_value(&live.show(index_of(&live, "controls"))), "2.5");
+    // the editor's undo: the text before, taken in place
+    live.retext(SOURCE).expect("taken in place");
+    let back = live.show(index_of(&live, "controls"));
+    assert_eq!(
+        range_value(&back),
+        "1",
+        "the Control shows the restored literal: {back:?}"
+    );
+}

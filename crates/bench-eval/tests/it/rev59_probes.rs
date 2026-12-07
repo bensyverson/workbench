@@ -40,7 +40,7 @@ fn write_full(program: &str, address: &str, value: Literal) -> Result<(String, b
 }
 
 fn must_check(program: &str, address: &str, value: Literal) {
-    let r = write_full(program, address, value);
+    let r = write_full(program, address, value.clone());
     assert!(matches!(&r, Ok((_, true))), "{value:?}: {r:?}");
 }
 
@@ -99,7 +99,7 @@ fn a_value_outside_a_declared_range_or_a_narrower_int_is_refused_and_one_inside_
     must_check(&g, "a.gap", Literal::F64(5.0));
     must_check(&g, "a.gap", Literal::Int(0));
     for v in [Literal::F64(5.5), Literal::F64(-0.5), Literal::Int(6)] {
-        let r = write_full(&g, "a.gap", v);
+        let r = write_full(&g, "a.gap", v.clone());
         assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "{v:?}: {r:?}");
     }
     let c = format!("{BASE}.small(3)\n");

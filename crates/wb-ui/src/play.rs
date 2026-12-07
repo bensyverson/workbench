@@ -47,7 +47,7 @@ pub enum PlayError {
     NoControl(String),
     /// N012: outside the declaration; nothing was logged.
     Refused(Refusal),
-    /// A record for a Control with a target holds no number to write.
+    /// A record for a Control with a target holds no value to write.
     NoValue(String),
 }
 
@@ -122,7 +122,7 @@ impl<S: Seams> Player<S> {
         let literal = match &to {
             Some(_) => Some(literal_of(c, record).ok_or_else(|| {
                 PlayError::NoValue(format!(
-                    "the Control '{name}' writes its record's value back, and its record holds no number"
+                    "the Control '{name}' writes its record's value back, and its record holds no value of the target's type"
                 ))
             })?),
             None => None,
@@ -208,9 +208,18 @@ impl<S: Seams> Player<S> {
     }
 }
 
-/// The literal a record writes to its target: a number rounded to the Control's step and held inside its
-/// range, of the target's own kind (`int` for an `int in` value, else `f64`).
+/// The literal a record writes to its target, of the target's own type: a number rounded to the Control's step and
+/// held inside its range (`int` for an `int in` value, else `f64`), or the record's bool, text, member, vector or
+/// points as they are (the judge has held them to the type).
 pub fn literal_of(c: &Control, record: &Record) -> Option<Literal> {
+    match record.get("value")? {
+        Field::Bool(b) => return Some(Literal::Bool(*b)),
+        Field::Str(s) => return Some(Literal::Str(s.clone())),
+        Field::Member(m) => return Some(Literal::Member(m.clone())),
+        Field::Vec(v) => return Some(Literal::Vec(v.clone())),
+        Field::Points(p) => return Some(Literal::Points(p.clone())),
+        Field::Num(_) | Field::Int(_) => {}
+    }
     let v = record.get("value")?.as_f64()?;
     let (mut lo, mut hi) = c.value_range().unzip();
     if let Some(i) = record.get("key").and_then(|k| match k {

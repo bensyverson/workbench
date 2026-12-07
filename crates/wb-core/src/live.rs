@@ -762,9 +762,19 @@ impl<'a> Inner<'a> {
 
     /// The generated controls view: a form for each Control, drawn from its declaration, showing the last value played.
     fn render_controls(&mut self, host_id: u32) -> Vec<Patch> {
+        // a Control with `to:` shows the literal its target holds now, which a preview, a commit and an undo each move
+        let base = self.in_force();
+        let controls = self.controls.clone();
+        let targets = self.host().target_fields(&base, &controls);
         let rendered = {
             let shown_map = &self.shown;
-            let shown = |c: &str, k: Option<&str>| shown_map.get(&(c.to_owned(), k.map(str::to_owned))).cloned();
+            let shown = |c: &str, k: Option<&str>| {
+                targets
+                    .get(c)
+                    .filter(|_| k.is_none())
+                    .or_else(|| shown_map.get(&(c.to_owned(), k.map(str::to_owned))))
+                    .cloned()
+            };
             let node = controls_view(&self.controls, &shown);
             let value = value_of(&self.controls, &shown);
             let options = options_of(&self.controls, &shown);

@@ -6,9 +6,10 @@
 //! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
 //! allocation it frees when it drops, as `Live` does.
 
+mod control_to;
 mod grips;
 
-use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT, commit_of};
+use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};
 use crate::live_bench_layer::LayerPane;
 use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
@@ -27,7 +28,6 @@ use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
 use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
 use wb_ui::grip_desk::GripDesk;
-use wb_ui::grips::apply_edits;
 use wb_ui::measure::Measurer;
 
 /// One view of a view cell or a stack: what `LayerPane` is made from.
@@ -188,9 +188,17 @@ struct Inner<'a> {
     refused: BTreeMap<String, String>,
 }
 
-/// A slider gesture whose literal is written into the text in force, and the text it began on.
+/// What a gesture moves, for the one gesture the page holds at a time.
+#[derive(Clone, Debug, PartialEq)]
+enum DragBy {
+    Slider(usize),
+    /// A part's Control with `to:`, by the address it writes.
+    Control(String),
+}
+
+/// A slider's or a Control's gesture whose literal is written into the text in force, and the text it began on.
 struct Drag {
-    slider: usize,
+    by: DragBy,
     base: String,
 }
 
@@ -723,6 +731,7 @@ impl<'a> Inner<'a> {
             }
         }
         let mut out = self.nodes.take();
+        self.set_part_targets();
         if let Some(pc) = &mut self.part_controls {
             out.extend(pc.draw().unwrap_or_default());
         }
@@ -925,6 +934,11 @@ impl<'a> Inner<'a> {
     fn redraw(&mut self) -> Vec<Patch> {
         self.refresh_sliders();
         let mut out = self.draw_layers();
+        if self.set_part_targets()
+            && let Some(pc) = &mut self.part_controls
+        {
+            out.extend(pc.draw().unwrap_or_default());
+        }
         for k in 0..self.following.len() {
             let text = match self.following[k].1 {
                 Follows::Pane(slot) => self.pane_text(slot),
@@ -945,6 +959,8 @@ impl<'a> Inner<'a> {
         let pc = self.part_controls.as_mut()?;
         let mut patches = pc.event(&ck, &mut self.run, ev)?;
         let refused = pc.refused.take();
+        let writes = pc.take_writes();
+        self.apply_writes(writes);
         self.settle(refused);
         patches.extend(self.redraw());
         Some(patches)
@@ -957,7 +973,10 @@ impl<'a> Inner<'a> {
             self.part_controls.as_mut()?.unlock();
             return Some(Vec::new());
         }
-        let mut patches = self.part_controls.as_mut()?.key_event(&mut self.run, ev)?;
+        let pc = self.part_controls.as_mut()?;
+        let mut patches = pc.key_event(&mut self.run, ev)?;
+        let writes = pc.take_writes();
+        self.apply_writes(writes);
         patches.extend(self.redraw());
         Some(patches)
     }
@@ -996,7 +1015,7 @@ impl<'a> Inner<'a> {
         if self.desk.is_dragging() {
             self.cancel_drag();
         }
-        if self.drag.as_ref().is_some_and(|d| d.slider != k) {
+        if self.drag.as_ref().is_some_and(|d| d.by != DragBy::Slider(k)) {
             self.finish_drag();
         }
         let name = self.sliders[k].name.clone();
@@ -1023,43 +1042,17 @@ impl<'a> Inner<'a> {
         self.settle(err);
     }
 
-    /// Ends the drag: its preview, if the text in force differs from the one it began on, is the commit.
-    fn finish_drag(&mut self) {
-        if let Some(d) = self.drag.take()
-            && d.base != self.text
-        {
-            self.commit = Some(commit_of(&d.base, &self.text));
-        }
-    }
-
     /// Writes `v` at the slider's literal in the text its drag began on (or the text in force, for a new drag) and puts
     /// the result in force. Why not, when it cannot be.
     fn preview(&mut self, k: usize, v: f64) -> Result<(), String> {
         let name = self.sliders[k].name.clone();
-        let base = match &self.drag {
-            Some(d) => d.base.clone(),
-            None => self.text.clone(),
-        };
         let literal = if self.sliders[k].int {
             Literal::Int(v as i64)
         } else {
             Literal::F64(v)
         };
-        let owned: &Owned = self.owned;
-        self.cache.on_text(owned.provider(), &owned.name, &base)?;
-        let written = self
-            .cache
-            .write_slider(&base, &name, literal)
-            .map_err(|r| format!("{} {}", r.code, r.message))?;
-        // the entry file's top-level `let` is the only slider the page has, so its literal is in the entry file
-        if written.file != FileId(0) {
-            return Err(format!("H012 `{name}`'s literal is not in the workbench file"));
-        }
-        let text = apply_edits(&base, &[written.edit]);
-        if text != self.text {
-            self.take_text(&text)?;
-        }
-        self.drag = Some(Drag { slider: k, base });
-        Ok(())
+        self.put(DragBy::Slider(k), &name, |cache, base| {
+            cache.write_slider(base, &name, literal.clone())
+        })
     }
 }

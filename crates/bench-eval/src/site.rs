@@ -181,3 +181,25 @@ impl<'a> Machine<'a> {
         Ok(Val::List(Rc::new(out)))
     }
 }
+
+impl<'a> Machine<'a> {
+    /// The calls (file and span) that wrote a list field of a builder value, one per item, in order; empty when `v` is
+    /// no builder value or the field has none (`Program::write_back` of a whole list).
+    pub(crate) fn step_sites(&self, v: &Val, field: usize) -> Vec<(bench_check::FileId, wb_base::Span)> {
+        let (Some(n), Val::Record(r)) = (self.builder_fields(v), v) else {
+            return Vec::new();
+        };
+        let Some(Val::Tuple(sites)) = r.fields.get(n + 2) else {
+            return Vec::new();
+        };
+        let Some(Val::List(ss)) = sites.get(field) else {
+            return Vec::new();
+        };
+        ss.iter()
+            .filter_map(|s| match s {
+                Val::Int(id) => usize::try_from(*id).ok().and_then(|i| self.sites.get(i)).copied(),
+                _ => None,
+            })
+            .collect()
+    }
+}

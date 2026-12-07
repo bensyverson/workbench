@@ -8,7 +8,7 @@ use bench_check::{UiEntryKind, check};
 use bench_eval::json::json_to_val;
 use bench_eval::{BuildError, Level, Outcome, Program, RunError, Val};
 use bench_rt::Budget;
-use wb_base::{Literal, Severity, Value};
+use wb_base::{Severity, Value};
 use wb_ui::grips::{GripHost, apply_edits};
 
 /// One action of the Program's `ui` blocks.
@@ -97,19 +97,15 @@ impl Inner<'_> {
                 continue;
             }
             seen.push(&e.target);
-            let literal = match e.value.parse::<i64>() {
-                Ok(i) => Literal::Int(i),
+            let (x, whole) = match e.value.parse::<i64>() {
+                Ok(i) => (i as f64, true),
                 Err(_) => match e.value.parse::<f64>() {
-                    Ok(x) => Literal::F64(x),
+                    Ok(x) => (x, false),
                     Err(_) => {
                         refused.push(format!("H012 {}: {:?} is not a number", e.target, e.value));
                         continue;
                     }
                 },
-            };
-            let (x, whole) = match literal {
-                Literal::Int(i) => (i as f64, true),
-                Literal::F64(x) => (x, false),
             };
             match self.host().write(&base, &e.target, x, whole) {
                 Ok(edit) => written.push(edit),

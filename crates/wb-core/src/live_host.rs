@@ -8,6 +8,7 @@
 
 use bench_check::{Checked, FileId, MemorySources, check};
 use bench_eval::{Budget, CheckedRef, HeldProgram, Literal, Program, Val, WriteRefusal, Written};
+use std::collections::BTreeMap;
 use wb_base::Edit;
 use wb_run::Run;
 use wb_ui::grip_math::Bounds;
@@ -169,19 +170,35 @@ impl RunHost<'_, '_> {
             .on(self.run, self.provider, self.name, base)
             .map_err(|message| Refusal { code: "H012", message })
     }
-}
 
-impl GripHost for RunHost<'_, '_> {
-    fn in_force(&self) -> String {
-        self.run.edited().unwrap_or(self.original).to_owned()
+    /// What the Programs of `base` hold at the targets of `controls` that have one, by Control name: the value each shows
+    /// (`[control.record]`: its first value is the target's). A target that cannot be read shows nothing.
+    pub(crate) fn target_fields(
+        &mut self,
+        base: &str,
+        controls: &[wb_ui::controls::Control],
+    ) -> BTreeMap<String, wb_ui::controls::Field> {
+        let mut out = BTreeMap::new();
+        if controls.iter().all(|c| c.to.is_none()) || self.on(base).is_err() {
+            return out;
+        }
+        self.cache.with(|ck, program| {
+            for c in controls {
+                if let Some(f) =
+                    c.to.as_deref()
+                        .and_then(|to| program.value_at(to))
+                        .and_then(|v| wb_ui::controls_read::field_of(ck, &v))
+                {
+                    out.insert(c.name.clone(), f);
+                }
+            }
+        });
+        out
     }
 
-    fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal> {
-        let literal = if whole {
-            Literal::Int(value as i64)
-        } else {
-            Literal::F64(value)
-        };
+    /// The edit that writes `literal` of any type at `address` of `base`: a Grip's number and a Control's value of its own
+    /// type take this one path.
+    pub(crate) fn write_literal(&mut self, base: &str, address: &str, literal: Literal) -> Result<Edit, Refusal> {
         self.on(base)?;
         let w = self.cache.write_at(base, address, literal)?;
         // the host's edits apply to the entry text alone: a literal in another file is not the text the Program was
@@ -196,6 +213,21 @@ impl GripHost for RunHost<'_, '_> {
             });
         }
         Ok(w.edit)
+    }
+}
+
+impl GripHost for RunHost<'_, '_> {
+    fn in_force(&self) -> String {
+        self.run.edited().unwrap_or(self.original).to_owned()
+    }
+
+    fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal> {
+        let literal = if whole {
+            Literal::Int(value as i64)
+        } else {
+            Literal::F64(value)
+        };
+        self.write_literal(base, address, literal)
     }
 
     fn bounds(&mut self, base: &str, address: &str) -> Bounds {

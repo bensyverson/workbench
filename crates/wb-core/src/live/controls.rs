@@ -66,13 +66,6 @@ fn literal_of(f: &Field) -> Option<Literal> {
     }
 }
 
-fn parts(l: Literal) -> (f64, bool) {
-    match l {
-        Literal::Int(i) => (i as f64, true),
-        Literal::F64(x) => (x, false),
-    }
-}
-
 impl Inner<'_> {
     /// An event on a node of the shown entry that may play a Control: routed by wb-ui, then played.
     pub(super) fn play_event(&mut self, ev: &wb_abi::Event) -> Reply {
@@ -104,13 +97,11 @@ impl Inner<'_> {
         for r in routed {
             match r {
                 Routed::Control { control, record, phase } => {
-                    self.probe(
-                        self.controls
-                            .iter()
-                            .find(|c| c.name == control)
-                            .and_then(|c| c.target_of(&record))
-                            .map(str::to_owned),
-                    );
+                    let target = self.controls.iter().find(|c| c.name == control).and_then(|c| {
+                        let to = c.target_of(&record)?;
+                        Some((to.to_owned(), wb_ui::play::literal_of(c, &record)?))
+                    });
+                    self.probe(target);
                     if let Some(f) = record.get("value") {
                         let key = match record.get("key") {
                             Some(Field::Str(k)) => Some(k.clone()),
@@ -125,7 +116,7 @@ impl Inner<'_> {
                     let Some(lit) = literal_of(&value) else {
                         continue;
                     };
-                    self.probe(Some(address.clone()));
+                    self.probe(Some((address.clone(), lit.clone())));
                     if !self.player.seams.problems.contains_key(&address) {
                         self.player.seams.ops.push(match phase {
                             Phase::Preview => Op::Preview {
@@ -176,10 +167,10 @@ impl Inner<'_> {
     }
 
     /// Whether the target can be written now: the recorder answers the player from it.
-    fn probe(&mut self, to: Option<String>) {
-        let Some(to) = to else { return };
+    fn probe(&mut self, target: Option<(String, Literal)>) {
+        let Some((to, literal)) = target else { return };
         let base = self.in_force();
-        let problem = self.host().write(&base, &to, 0.0, false).err();
+        let problem = self.host().write_literal(&base, &to, literal).err();
         match problem {
             Some(r) => {
                 self.player.seams.problems.insert(
@@ -252,9 +243,8 @@ impl Inner<'_> {
     }
 
     fn written_from(&mut self, base: &str, to: &str, value: Literal) -> Option<String> {
-        let (x, whole) = parts(value);
         let mut host: RunHost<'_, '_> = self.host();
-        let edit = host.write(base, to, x, whole).ok()?;
+        let edit = host.write_literal(base, to, value).ok()?;
         let text = apply_edits(base, &[edit]);
         host.rebuild(&text).ok()?;
         Some(text)
@@ -330,13 +320,11 @@ impl Inner<'_> {
         }
         let mut reply = Reply::default();
         for (name, record) in made {
-            let to = self
-                .controls
-                .iter()
-                .find(|c| c.name == name)
-                .and_then(|c| c.target_of(&record))
-                .map(str::to_owned);
-            self.probe(to);
+            let target = self.controls.iter().find(|c| c.name == name).and_then(|c| {
+                let to = c.target_of(&record)?;
+                Some((to.to_owned(), wb_ui::play::literal_of(c, &record)?))
+            });
+            self.probe(target);
             let _ = self.player.device(&name, &record, at);
         }
         self.previewing = true;

@@ -48,7 +48,6 @@ fn ev(node: u32, kind: u32, value: &str) -> Event {
 
 /// A choice, text or toggle Control with `to:` passes the checker; its change must write the literal or say why not.
 #[test]
-#[ignore = "red probe for non-number to: targets write nothing"]
 fn red_probe_non_number_to_targets_play() {
     let mut live = Live::open("dev.bench", SOURCE).expect("opens").expect("has views");
     let at = live

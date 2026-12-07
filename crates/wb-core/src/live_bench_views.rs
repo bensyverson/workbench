@@ -6,6 +6,7 @@ use crate::live_host::Cache;
 use bench_check::UiEntryKind;
 use std::collections::BTreeMap;
 use wb_abi::{Event, Patch};
+use wb_base::Literal;
 use wb_run::{Composed, Input, RunError, Seconds, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
@@ -14,13 +15,21 @@ use wb_ui::controls_view::{controls_view, options_of, value_of};
 use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::lower::Options;
 use wb_ui::play::{Phase, Player, Seams, WriteProblem};
-use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
-/// The records a Controls' player decided to log; a workbench Control writes no text yet, so every target is refused.
+/// What the Controls' player decided: the records to log, and the writes of the Controls with a target, in order.
 #[derive(Default)]
 struct Deliveries {
     sent: Vec<(String, Record)>,
+    writes: Vec<Write>,
+}
+
+/// A write a Control with `to:` made: a preview of a part's literal, or the commit that ends its gesture.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Write {
+    pub to: String,
+    pub literal: Literal,
+    pub release: bool,
 }
 
 impl Seams for Deliveries {
@@ -28,20 +37,27 @@ impl Seams for Deliveries {
         self.sent.push((control.to_owned(), record.clone()));
     }
 
-    fn write_problem(&mut self, to: &str) -> Option<WriteProblem> {
-        Some(WriteProblem {
-            code: "H012".to_owned(),
-            message: format!("`{to}`: a workbench's Control does not write the text yet"),
-        })
+    // whether a target can be written is the page's to say, when it writes (`Inner::write_to`): the player is told every
+    // target can, and a write the text refuses is reported there
+    fn write_problem(&mut self, _to: &str) -> Option<WriteProblem> {
+        None
     }
 
-    fn preview(&mut self, _to: &str, _value: wb_base::Literal) {}
+    fn preview(&mut self, to: &str, value: Literal) {
+        self.writes.push(Write {
+            to: to.to_owned(),
+            literal: value,
+            release: false,
+        });
+    }
 
-    fn commit(&mut self, to: &str, _value: wb_base::Literal) -> Result<(), WriteProblem> {
-        Err(WriteProblem {
-            code: "H012".to_owned(),
-            message: format!("`{to}`: a workbench's Control does not write the text yet"),
-        })
+    fn commit(&mut self, to: &str, value: Literal) -> Result<(), WriteProblem> {
+        self.writes.push(Write {
+            to: to.to_owned(),
+            literal: value,
+            release: true,
+        });
+        Ok(())
     }
 }
 
@@ -57,6 +73,8 @@ pub(crate) struct PartControls {
     pub refused: Option<RunError>,
     /// The Controls' keys, by the page's names: which code plays what, and which are held.
     keys: KeyState<'static>,
+    /// What each Control with `to:` shows: the literal its target holds in the text in force.
+    target_now: BTreeMap<String, Field>,
 }
 
 impl PartControls {
@@ -78,6 +96,7 @@ impl PartControls {
             ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
             targets,
             refused: None,
+            target_now: BTreeMap::new(),
         })
     }
 
@@ -92,7 +111,6 @@ impl PartControls {
                 .any(|c| c.targets.iter().any(|t| *t == format!("{part}.{control}")))
         };
         cache.with(|ck, program| {
-            let declared = program_controls(ck, program).unwrap_or_default();
             for part in composed.parts.iter().map(|p| p.name.as_str()) {
                 let Some(lang) = wb_run::language_of(ck, program, part) else {
                     continue;
@@ -107,10 +125,17 @@ impl PartControls {
                     })
                     .map(|i| i.entry.name.clone())
                     .collect();
-                for c in declared.iter().filter(|c| own.contains(&c.name)) {
+                // a Control's `to:` is read over the part's own Program, which a second part of one builder is not the first of
+                let declared: Vec<Control> = own
+                    .iter()
+                    .filter_map(|n| Control::read(ck, &program.control_decl_for(n, part).ok()??))
+                    .collect();
+                for c in &declared {
                     let key = format!("{part}.{}", c.name);
                     if !composed.hidden.contains(&key) && !shared(part, &c.name) {
-                        targets.insert(key.clone(), vec![key.clone()]);
+                        // a Control with a target plays no input: its record is written to the text
+                        let plays = if c.to.is_some() { Vec::new() } else { vec![key.clone()] };
+                        targets.insert(key.clone(), plays);
                         all.push(Control { name: key, ..c.clone() });
                     }
                     // a Control the page shares is declared by its owner, once, where the owner declares it
@@ -119,7 +144,8 @@ impl PartControls {
                         .iter()
                         .filter(|p| p.owner == part && p.control == c.name)
                     {
-                        targets.insert(pc.name.clone(), pc.targets.clone());
+                        let plays = if c.to.is_some() { Vec::new() } else { pc.targets.clone() };
+                        targets.insert(pc.name.clone(), plays);
                         all.push(Control {
                             name: pc.name.clone(),
                             ..c.clone()
@@ -135,7 +161,14 @@ impl PartControls {
     pub fn draw(&mut self) -> Result<Vec<Patch>, String> {
         let controls = self.player.controls().to_vec();
         let shown_map = &self.shown;
-        let shown = |c: &str, k: Option<&str>| shown_map.get(&(c.to_owned(), k.map(str::to_owned))).cloned();
+        let target_now = &self.target_now;
+        let shown = |c: &str, k: Option<&str>| {
+            target_now
+                .get(c)
+                .filter(|_| k.is_none())
+                .or_else(|| shown_map.get(&(c.to_owned(), k.map(str::to_owned))))
+                .cloned()
+        };
         let node = controls_view(&controls, &shown);
         let value = value_of(&controls, &shown);
         let options = options_of(&controls, &shown);
@@ -187,6 +220,8 @@ impl PartControls {
                 let _ = self.player.play(&control, &record, phase);
             }
         }
+        // a preview does not wait for a frame here: the page writes it as it comes, as a slider's is
+        self.player.flush();
         self.refused = None;
         for (control, record) in std::mem::take(&mut self.player.seams.sent) {
             let value = match wb_base::parse(&record.json()) {
@@ -217,6 +252,21 @@ impl PartControls {
             }
         }
         self.draw().unwrap_or_default()
+    }
+
+    /// The Controls the form plays.
+    pub fn controls(&self) -> &[Control] {
+        self.player.controls()
+    }
+
+    /// Sets what the Controls with `to:` show; whether it changed.
+    pub fn set_targets(&mut self, now: BTreeMap<String, Field>) -> bool {
+        std::mem::replace(&mut self.target_now, now.clone()) != now
+    }
+
+    /// The writes the Controls with `to:` made since the last call, in order: the page puts each in the text.
+    pub fn take_writes(&mut self) -> Vec<Write> {
+        std::mem::take(&mut self.player.seams.writes)
     }
 
     /// The codes the Controls take, for the page to match a key against.

@@ -35,6 +35,8 @@ pub enum WriteRefusal {
     /// field's `in`, a param's `in:`), or an `int` past 2^53 into a float place, which would change
     /// (H012). Nothing is written or clamped: the caller applies the bounds first.
     OutOfRange,
+    /// A value of another type than the place's: a text into a number, a `vec3` into a `vec2` (H012).
+    WrongType,
 }
 
 impl WriteRefusal {
@@ -42,9 +44,11 @@ impl WriteRefusal {
     pub fn code(self) -> &'static str {
         match self {
             WriteRefusal::NoPlace | WriteRefusal::Computed | WriteRefusal::Several => "H011",
-            WriteRefusal::NotFinite | WriteRefusal::Changed | WriteRefusal::NotWhole | WriteRefusal::OutOfRange => {
-                "H012"
-            }
+            WriteRefusal::NotFinite
+            | WriteRefusal::Changed
+            | WriteRefusal::NotWhole
+            | WriteRefusal::OutOfRange
+            | WriteRefusal::WrongType => "H012",
         }
     }
 }
@@ -66,6 +70,7 @@ impl WriteRefusal {
             WriteRefusal::Changed => "the text is no longer the one the Program was built from",
             WriteRefusal::NotWhole => "the param is whole and the value has a fraction",
             WriteRefusal::OutOfRange => "the value is outside its `in:` range, or its type's width",
+            WriteRefusal::WrongType => "the value is not of the type the place holds",
         }
     }
 }
@@ -157,6 +162,8 @@ pub(crate) struct Place {
     pub at: Val,
     /// The checker's type of the place, when the address's fields reach one.
     pub ty: Option<TyId>,
+    /// The calls that wrote a list field, one per item, when the address is that field itself.
+    pub steps: Vec<(FileId, Span)>,
 }
 
 impl<'a> Program<'a> {
@@ -168,7 +175,7 @@ impl<'a> Program<'a> {
         let (projs, map_value, ty) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
         let walked = self
             .m
-            .site_walk(None, root, &projs)
+            .site_walk(None, root.clone(), &projs)
             .map_err(|_| WriteRefusal::NoPlace)?;
         let (site, used, at) = walked.ok_or(WriteRefusal::NoPlace)?;
         // A param is reached through its `.value`, which the walk does not go into.
@@ -189,6 +196,10 @@ impl<'a> Program<'a> {
             .and_then(|i| self.m.sites.get(i))
             .copied()
             .ok_or(WriteRefusal::NoPlace)?;
+        let steps = match projs.as_slice() {
+            [Proj::Field(f)] => self.m.step_sites(&root, *f),
+            _ => Vec::new(),
+        };
         Ok(Place {
             file,
             span,
@@ -196,11 +207,22 @@ impl<'a> Program<'a> {
             map_value,
             at,
             ty,
+            steps,
         })
     }
 }
 
 impl<'a> Program<'a> {
+    /// The value the Program holds at `address` (a path value's string): what a Control with `to:` shows first, and
+    /// after each edit. `None` when the address names no place of a built Program.
+    pub fn value_at(&mut self, address: &str) -> Option<Val> {
+        let at = self.place(address).ok()?.at;
+        match &at {
+            Val::Param(_, r) => r.fields.first().cloned(),
+            _ => Some(at),
+        }
+    }
+
     /// The text edit that writes `value` into the Program's text at the place `address` names
     /// (a path value's string, `<program>.<field>[<i>].<field>`, or `….<param>.value`).
     /// `text_of` gives a file's current text: a write applies only to the text the Program was
@@ -275,6 +297,7 @@ impl<'a> Program<'a> {
             map_value: false,
             at,
             ty: None,
+            steps: Vec::new(),
         };
         self.write_place(place, range, value, text_of)
     }
@@ -294,10 +317,34 @@ impl<'a> Program<'a> {
             map_value,
             at,
             ty,
+            steps,
         } = place;
         let checked = self.m.ck.file(file);
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
             return Err(WriteRefusal::Changed);
+        }
+        let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &checked.text[t.start..t.end] == s;
+        if let Literal::Points(ps) = &value {
+            let (range, text) = self.points_literal(&checked.text, file, &steps, &at, ty, ps, &is)?;
+            return Ok(Written {
+                file,
+                edit: Edit { range, text },
+            });
+        }
+        if !matches!(value, Literal::F64(_) | Literal::Int(_)) {
+            let arg = argument(&checked.parsed.tokens, &checked.text, span, param, map_value)
+                .ok_or(WriteRefusal::Computed)?;
+            let (range, text) = self.other_literal(&checked.text, &arg, &at, ty, &value, &is)?;
+            return Ok(Written {
+                file,
+                edit: Edit { range, text },
+            });
+        }
+        if matches!(
+            &at,
+            Val::Bool(_) | Val::Str(_) | Val::Enum(..) | Val::Vec(..) | Val::VecF(..) | Val::List(_)
+        ) {
+            return Err(WriteRefusal::WrongType);
         }
         let (range, num_at) = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
             .ok_or(WriteRefusal::Computed)?;
@@ -320,7 +367,7 @@ impl<'a> Program<'a> {
         if float_place && matches!(value, Literal::Int(i) if i.unsigned_abs() > 1 << 53) {
             return Err(WriteRefusal::OutOfRange);
         }
-        let digits = match (value, float_place) {
+        let digits = match (value.clone(), float_place) {
             (Literal::F64(v), true) => number_text(v),
             (Literal::Int(i), true) => number_text(i as f64),
             (Literal::Int(i), false) => i.to_string(),
@@ -331,10 +378,12 @@ impl<'a> Program<'a> {
                 }
                 (v as i64).to_string()
             }
+            _ => unreachable!("the number path holds a number"),
         };
         let number = match value {
             Literal::F64(v) => v,
             Literal::Int(i) => i as f64,
+            _ => unreachable!("the number path holds a number"),
         };
         let (lo, hi) = self.holds(ty, param_range);
         if number < lo || number > hi {
@@ -351,6 +400,148 @@ impl<'a> Program<'a> {
             file,
             edit: Edit { range, text },
         })
+    }
+
+    /// The edit for a whole list of points: the field's calls (`.<field>(vec2(…))`, one per point, written together)
+    /// replaced by one call per new point. Refused as `Computed` when a call is no `vec2` literal or the calls are not
+    /// side by side, because the text between them is not ours to move.
+    #[allow(clippy::too_many_arguments)]
+    fn points_literal(
+        &self,
+        text: &str,
+        file: FileId,
+        steps: &[(FileId, Span)],
+        at: &Val,
+        ty: Option<TyId>,
+        ps: &[[f64; 2]],
+        is: &dyn Fn(&SourceToken, &str) -> bool,
+    ) -> Result<(Span, String), WriteRefusal> {
+        if ps.iter().flatten().any(|x| !x.is_finite()) {
+            return Err(WriteRefusal::NotFinite);
+        }
+        let types = &self.m.ck.types;
+        let vec2_items = ty.is_some_and(|t| matches!(types.kind(types.decay(t)), TyKind::Vec(2)));
+        if !(vec2_items && matches!(at, Val::List(_))) {
+            return Err(WriteRefusal::WrongType);
+        }
+        let tokens = &self.m.ck.file(file).parsed.tokens;
+        let mut spans: Vec<Span> = Vec::new();
+        for (f, sp) in steps {
+            if *f != file {
+                return Err(WriteRefusal::Computed);
+            }
+            spans.push(*sp);
+        }
+        let (Some(first), Some(last)) = (spans.first().copied(), spans.last().copied()) else {
+            return Err(WriteRefusal::Computed);
+        };
+        // `.<field>(<vec2 literal>)` each, and nothing but whitespace between one and the next
+        let mut call = "";
+        for (i, sp) in spans.iter().enumerate() {
+            let arg = argument(tokens, text, *sp, false, false).ok_or(WriteRefusal::Computed)?;
+            vec_text(text, &arg, 2, &[0.0, 0.0], is)?;
+            let step = &text[sp.start..sp.end];
+            let name = &step[..step.find('(').ok_or(WriteRefusal::Computed)?];
+            if i == 0 {
+                call = name;
+            } else if name != call || !text[spans[i - 1].end..sp.start].trim().is_empty() {
+                return Err(WriteRefusal::Computed);
+            }
+        }
+        let calls: Vec<String> = ps
+            .iter()
+            .map(|p| format!("{call}(vec2({}, {}))", number_text(p[0]), number_text(p[1])))
+            .collect();
+        Ok((Span::new(first.start, last.end), calls.concat()))
+    }
+
+    /// The edit for a value that is no number: the whole argument the place's step holds, replaced by the literal of the
+    /// value's own type, when the argument is a literal of that type (`true`, `"text"`, `.member`, `vec2(1.0, 2.0)`, a
+    /// list of them) and the value is one the place holds.
+    fn other_literal(
+        &self,
+        text: &str,
+        arg: &[&SourceToken],
+        at: &Val,
+        ty: Option<TyId>,
+        value: &Literal,
+        is: &dyn Fn(&SourceToken, &str) -> bool,
+    ) -> Result<(Span, String), WriteRefusal> {
+        let (Some(first), Some(last)) = (arg.first(), arg.last()) else {
+            return Err(WriteRefusal::Computed);
+        };
+        let range = Span::new(first.start, last.end);
+        let word = |t: &SourceToken| &text[t.start..t.end];
+        let types = &self.m.ck.types;
+        let place = ty.map(|t| {
+            let mut t = types.decay(t);
+            while let TyKind::Optional(i) = types.kind(t) {
+                t = types.decay(*i);
+            }
+            t
+        });
+        let out = match value {
+            Literal::Bool(b) => {
+                if !matches!(at, Val::Bool(_)) {
+                    return Err(WriteRefusal::WrongType);
+                }
+                match arg {
+                    [t] if matches!(word(t), "true" | "false") => b.to_string(),
+                    _ => return Err(WriteRefusal::Computed),
+                }
+            }
+            Literal::Str(s) => {
+                let named = place.is_some_and(|t| matches!(types.kind(t), TyKind::NameKind(_) | TyKind::TypedName(..)));
+                if !matches!(at, Val::Str(_)) {
+                    return Err(WriteRefusal::WrongType);
+                }
+                match arg {
+                    [t] if t.kind == TokenKind::Str && !named => {
+                        if interpolates(word(t)) {
+                            return Err(WriteRefusal::Computed);
+                        }
+                        quoted(s)?
+                    }
+                    [t] if t.kind == TokenKind::Ident && named => {
+                        let ident = !s.is_empty()
+                            && !s.starts_with(|c: char| c.is_ascii_digit())
+                            && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+                        if !ident {
+                            return Err(WriteRefusal::OutOfRange);
+                        }
+                        s.clone()
+                    }
+                    _ => return Err(WriteRefusal::Computed),
+                }
+            }
+            Literal::Member(m) => {
+                let Val::Enum(d, _) = at else {
+                    return Err(WriteRefusal::WrongType);
+                };
+                let Some(DeclInfo::Enum { members }) = self.m.ck.decl(*d) else {
+                    return Err(WriteRefusal::WrongType);
+                };
+                if !members.contains(m) {
+                    return Err(WriteRefusal::OutOfRange);
+                }
+                match arg {
+                    [dot, name] if is(dot, ".") && name.kind == TokenKind::Ident => format!(".{m}"),
+                    _ => return Err(WriteRefusal::Computed),
+                }
+            }
+            Literal::Vec(c) => {
+                if c.iter().any(|x| !x.is_finite()) {
+                    return Err(WriteRefusal::NotFinite);
+                }
+                if !matches!(at, Val::Vec(n, _) | Val::VecF(n, _) if *n as usize == c.len()) {
+                    return Err(WriteRefusal::WrongType);
+                }
+                vec_text(text, arg, c.len(), c, is)?
+            }
+            Literal::Points(_) => unreachable!("a list of points takes its own path"),
+            Literal::F64(_) | Literal::Int(_) => unreachable!("a number takes the number path"),
+        };
+        Ok((range, out))
     }
 
     /// What a place of type `ty` holds: its integer type's width and its declared `in` range, and a
@@ -430,20 +621,92 @@ fn record_of(ck: &bench_check::Checked, t: TyId) -> Option<DeclRef> {
     }
 }
 
+/// `<ctor>(<number>, …)` with `n` number literals as the whole of `arg`, rewritten with `c`'s components.
+fn vec_text(
+    text: &str,
+    arg: &[&SourceToken],
+    n: usize,
+    c: &[f64],
+    is: &dyn Fn(&SourceToken, &str) -> bool,
+) -> Result<String, WriteRefusal> {
+    let [ctor, open, inner @ .., close] = arg else {
+        return Err(WriteRefusal::Computed);
+    };
+    let name = &text[ctor.start..ctor.end];
+    let ctor_ok = ctor.kind == TokenKind::Ident && matches!(name, "vec2" | "vec3" | "vec2f" | "vec3f");
+    if !(ctor_ok && is(open, "(") && is(close, ")")) {
+        return Err(WriteRefusal::Computed);
+    }
+    let held = split_args(inner, is);
+    if held.len() != n || held.iter().any(|a| number_of(a, is).is_none()) {
+        return Err(WriteRefusal::Computed);
+    }
+    let parts: Vec<String> = c.iter().map(|x| number_text(*x)).collect();
+    Ok(format!("{name}({})", parts.join(", ")))
+}
+
+/// Whether a text literal's source has an interpolation (a `{` not escaped).
+fn interpolates(token: &str) -> bool {
+    let mut chars = token.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '{' => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// A text literal for `s`, escaped as the lexer reads it back; a control character it has no escape for is refused.
+fn quoted(s: &str) -> Result<String, WriteRefusal> {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '{' => out.push_str("\\{"),
+            '}' => out.push_str("\\}"),
+            c if (c as u32) < 0x20 => return Err(WriteRefusal::OutOfRange),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    Ok(out)
+}
+
 /// Where the number literal is, in the text a site spans: a whole step (`.<field>(<value>)`,
 /// `.<field>(<name>, <value>)` for a map) or one argument (`<label>: <value>`). A param's literal
 /// is the first argument of its `param(...)`. `None` when the argument is no literal. Also where the
 /// number itself starts, after a minus.
 fn literal_span(tokens: &[SourceToken], text: &str, site: Span, param: bool, map_value: bool) -> Option<(Span, usize)> {
+    let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &text[t.start..t.end] == s;
+    number_of(&argument(tokens, text, site, param, map_value)?, &is)
+}
+
+/// The tokens of the argument a site holds: what [`literal_span`] reads a number from, and what another type's
+/// literal replaces.
+fn argument<'t>(
+    tokens: &'t [SourceToken],
+    text: &str,
+    site: Span,
+    param: bool,
+    map_value: bool,
+) -> Option<Vec<&'t SourceToken>> {
     let from = tokens.partition_point(|t| t.start < site.start);
-    let ts: Vec<&SourceToken> = tokens[from..]
+    let ts: Vec<&'t SourceToken> = tokens[from..]
         .iter()
         .take_while(|t| t.end <= site.end)
         .filter(|t| !matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
         .collect();
     let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &text[t.start..t.end] == s;
     // The arguments of the call a step's text is, each as its tokens.
-    let mut arg: Vec<&SourceToken> =
+    let mut arg: Vec<&'t SourceToken> =
         if ts.len() >= 3 && is(ts[0], ".") && ts[1].kind == TokenKind::Ident && is(ts[2], "(") {
             let inner = &ts[3..ts.len().checked_sub(1)?];
             let args = split_args(inner, &is);
@@ -473,7 +736,7 @@ fn literal_span(tokens: &[SourceToken], text: &str, site: Span, param: bool, map
         let inner = &arg[2..];
         arg = split_args(inner, &is).into_iter().next()?;
     }
-    number_of(&arg, &is)
+    Some(arg)
 }
 
 /// The tokens of each top-level, comma-separated argument.

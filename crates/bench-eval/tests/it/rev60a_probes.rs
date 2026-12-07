@@ -50,11 +50,11 @@ fn probe_param_int_edges() {
         Literal::F64(10.0),
         Literal::F64(-0.0),
     ] {
-        let r = write_full(&t, "a.pi.value", v);
+        let r = write_full(&t, "a.pi.value", v.clone());
         assert!(matches!(&r, Ok((_, true))), "{v:?}: {r:?}");
     }
     for v in [Literal::Int(11), Literal::Int(-1), Literal::F64(10.5)] {
-        let r = write_full(&t, "a.pi.value", v);
+        let r = write_full(&t, "a.pi.value", v.clone());
         assert!(r.is_err(), "{v:?}: {r:?}");
     }
 }
@@ -68,11 +68,11 @@ fn probe_param_float_edges() {
         Literal::Int(1),
         Literal::F64(-0.0),
     ] {
-        let r = write_full(&t, "a.pct.value", v);
+        let r = write_full(&t, "a.pct.value", v.clone());
         assert!(matches!(&r, Ok((_, true))), "{v:?}: {r:?}");
     }
     for v in [Literal::F64(1.0000001), Literal::Int(2), Literal::F64(-0.1)] {
-        let r = write_full(&t, "a.pct.value", v);
+        let r = write_full(&t, "a.pct.value", v.clone());
         assert!(r.is_err(), "{v:?}: {r:?}");
     }
 }
