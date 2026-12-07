@@ -131,3 +131,104 @@ fn bundle_takes_a_package_folder_its_manifest_and_every_file_it_lists() {
     ]);
     assert_eq!(code(&missing), 4, "{}", err(&missing));
 }
+
+/// A package folder `packages/lang/` under `root`, holding `pi`.
+fn lang_package(root: &Path) {
+    let dir = root.join("packages").join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("lang.bench"),
+        "bench 1\nexport fn pi() -> f64 { return 3.0 }\n",
+    )
+    .expect("write");
+    let manifest = r#"{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"], "files": {"lang.bench": "sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g="}}"#;
+    std::fs::write(dir.join("wb-package.json"), manifest).expect("write");
+}
+
+fn fresh(name: &str) -> std::path::PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("wb-bundle-found")
+        .join(name);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("mkdir");
+    root
+}
+
+fn bundle(main: &Path, wasm: &str, page: &Path) -> Output {
+    wb(&[
+        "bundle",
+        main.to_str().expect("path"),
+        "--wasm",
+        wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ])
+}
+
+/// A workbench file's packages are found as `wb check` finds them (`packages/<name>/` beside the file or in a folder
+/// above), so a bundle with no `--package` carries them (leaf 6pMpyq: the page said A005 for a lone file).
+#[test]
+fn bundle_finds_the_packages_a_file_uses_beside_it_and_above_it() {
+    let wasm = scratch("core-found.wasm", &[0, 97, 115, 109]);
+    for (name, entry_dir) in [("beside", ""), ("above", "apps/deep")] {
+        let root = fresh(name);
+        lang_package(&root);
+        let folder = root.join(entry_dir);
+        std::fs::create_dir_all(&folder).expect("mkdir");
+        let main = folder.join("w.bench");
+        std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+        let page = root.join("page.html");
+        let o = bundle(&main, &wasm, &page);
+        assert_eq!(code(&o), 0, "{name}: {}{}", out(&o), err(&o));
+        let html = std::fs::read_to_string(&page).expect("page written");
+        assert!(
+            html.contains(r#""name":"lang.bench""#),
+            "{name}: the package is in the page"
+        );
+        assert!(html.contains(r#""package":"lang""#), "{name}");
+    }
+}
+
+#[test]
+fn bundle_finds_the_packages_of_the_repos_own_workbench_files() {
+    let wasm = scratch("core-repo.wasm", &[0, 97, 115, 109]);
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/workbench-page");
+    for (file, package) in [("camera/camera.bench", "scene"), ("survey/survey.bench", "tally")] {
+        let page = Path::new(&scratch(&format!("repo-{package}.html"), b"")).to_path_buf();
+        let o = bundle(&repo.join(file), &wasm, &page);
+        assert_eq!(code(&o), 0, "{file}: {}{}", out(&o), err(&o));
+        let html = std::fs::read_to_string(&page).expect("page written");
+        assert!(
+            html.contains(&format!(r#""package":"{package}""#)),
+            "{file}: {package} is in the page"
+        );
+    }
+}
+
+#[test]
+fn bundle_refuses_a_package_it_cannot_find_and_says_where_it_looked() {
+    let wasm = scratch("core-lost.wasm", &[0, 97, 115, 109]);
+    let root = fresh("lost");
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 4, "{}{}", out(&o), err(&o));
+    let e = err(&o);
+    assert!(
+        e.contains("lang") && e.contains("packages/lang") && e.contains("--package"),
+        "{e}"
+    );
+    assert!(!page.exists(), "nothing is written");
+}
+
+#[test]
+fn bundle_needs_no_folder_for_the_kits_own_packages() {
+    let wasm = scratch("core-kit.wasm", &[0, 97, 115, 109]);
+    let root = fresh("kit");
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse \"view\" { el }\nuse \"units\" { mm }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}

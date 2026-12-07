@@ -15,9 +15,9 @@ use wb_ui::controls::Control;
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::{GripDrag, bound_value, slider_state};
+use wb_ui::grips::{GripDrag, bound_range, bound_value, slider_state};
 use wb_ui::land::land;
-use wb_ui::lower::Options;
+use wb_ui::lower::{InputRange, Options};
 use wb_ui::node::{Element, Extent, Node, Value as NodeValue};
 use wb_ui::panel_read::{BoxReader, PanelOptions, Read as PanelRead};
 use wb_ui::read::Reader;
@@ -148,8 +148,21 @@ pub(crate) fn show(
             let value = bound_value(&mut **cell.borrow_mut(), &address)?;
             Some(js_f64(value))
         };
+        // a number or range input takes the target's range where the element names none (`[gesture.range]`)
+        let range = |e: &Element| -> Option<InputRange> {
+            let Some(NodeValue::Gesture(g)) = e.attrs.get("on") else {
+                return None;
+            };
+            let numeric = matches!(
+                e.attrs.get("kind"),
+                Some(NodeValue::Member(k)) if k == "range" || k == "number"
+            );
+            let address = bind_target(ck, g).filter(|_| numeric)?;
+            Some(bound_range(&mut **cell.borrow_mut(), &address))
+        };
         let opts = Options {
             value_of: Some(&value),
+            range_of: Some(&range),
             ..Options::default()
         };
         land(&drawn.node, drawn.extent.as_ref(), &opts)

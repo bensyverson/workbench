@@ -213,6 +213,7 @@ fn drawn(cs: &[Control]) -> View {
         &Options {
             value_of: Some(&value),
             options_of: Some(&options),
+            ..Options::default()
         },
     )
     .unwrap();

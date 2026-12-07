@@ -876,6 +876,7 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     let opts = Options {
         value_of: Some(&value),
         options_of: Some(&options),
+        ..Options::default()
     };
     view.render(&node, None, &opts).unwrap();
     let markup = view.dom().unwrap().markup();
@@ -1245,6 +1246,7 @@ mod review58e {
             &Options {
                 value_of: Some(&value),
                 options_of: Some(&options),
+                ..Options::default()
             },
         )
         .unwrap();

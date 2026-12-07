@@ -16,6 +16,18 @@ pub const FACE_MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 /// What the page shows in a native control now, from an element (`Options::value_of`).
 pub type ValueOf<'a> = &'a dyn Fn(&Element) -> Option<String>;
 
+/// The range a native input bound to a target holds when its element names none (`[gesture.range]`): each end the
+/// target has, and `step` 1 for an `int` target.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct InputRange {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub step: Option<f64>,
+}
+
+/// What a bound input's range is, from its element (`Options::range_of`).
+pub type RangeOf<'a> = &'a dyn Fn(&Element) -> Option<InputRange>;
+
 /// One option of a native `select` the kit fills (`[gesture.options]`): the `option` element is the
 /// kit's, never a node a view writes.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,6 +49,8 @@ pub struct Options<'a> {
     /// The value a native control shows now, which the view does not write (`[gesture.bind]`): the
     /// leaf that knows a target's value supplies it, and it becomes the `value` property.
     pub value_of: Option<ValueOf<'a>>,
+    /// The `min`, `max` and `step` a bound input takes from its target where the element writes none (`[gesture.range]`).
+    pub range_of: Option<RangeOf<'a>>,
 }
 
 /// Lowers nodes, numbering the elements it makes in document order from 1 (`DomNode::src`).
@@ -206,6 +220,15 @@ impl<'a> Lowering<'a> {
         if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
             d.listens = listens_of(e, &gestures);
             d.gestures = Some(gestures);
+        }
+        if let Some(range) = self.opts.range_of.and_then(|f| f(e)) {
+            for (name, v) in [("min", range.min), ("max", range.max), ("step", range.step)] {
+                if let Some(v) = v
+                    && !d.attrs.contains_key(name)
+                {
+                    d.attrs.insert(name.to_owned(), js_f64(v));
+                }
+            }
         }
         if let Some(value) = self.opts.value_of.and_then(|f| f(e)) {
             d.props.insert("value".into(), value);

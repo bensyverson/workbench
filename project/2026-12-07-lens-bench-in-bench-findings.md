@@ -91,6 +91,18 @@ optics are a port of the JS reference's `optics/*.js` (geometry, paraxial, trace
 12. **`examples/workbench-page/camera/packages/scene`'s manifest hash is stale** (K006 on `scene.bench`); the copy here
     is rehashed.
 
+> **Correction, leaf `6pMpyq` (agent lenschk65, 2026-12-07).** Gaps 4, 6, 7, 10, 11 and 12 are closed at the source:
+> 4 was the spec's wording (`[lines.pub]`, `[pkg.export]` now say "through `use`": explicit imports are the language's rule,
+> `[lines.imports]`); 6: a bound input with no `min`/`max` takes the target's range, in the page (`lower::InputRange`)
+> and in W009 (`check_bind`); 7: the view package's `badge` set a `tone` a label refuses and now sets the tone's ink as
+> its `color`; 10: the A064 tip for a required step never called names the call to add; 11: `wb bundle` finds
+> `packages/<name>/` beside the first file or above it (and refuses with where it looked); 12: every manifest under
+> `examples/` and `kit/bench/packages/` is held current by `crates/wb-package/tests/it/examples_current.rs`
+> (three were stale: the camera's `lensbench` and `scene`, the survey's `site`). Gap 3 did not reproduce: a record in
+> another module that a port carries is tagged without A077 (tests pinned in `modules_frames.rs`); what A077 still
+> refuses, correctly by `[frame.tag-where]`, is a record only a builder field holds. Left in `examples/lens-bench`:
+> `readouts.bench`'s colored label (could now be `badge`) and the tagged aliases in `lens.bench`.
+
 ## What Bench made easy
 
 The JS optics ported almost line for line (records, `vec3` arithmetic, an enum for a trace's fate, `fails`-free

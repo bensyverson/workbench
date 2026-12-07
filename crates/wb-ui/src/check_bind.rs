@@ -30,17 +30,20 @@ fn number(node: &DomNode, attr: &str) -> Option<f64> {
 
 /// The least and greatest value a person can leave a bound input at, as a browser models it
 /// (kit/view's `inputStates`): a range runs from its `min` to its last step before `max`, a number input has no
-/// limit where it names none. `None` for an input that sends no number.
-fn held_range(node: &DomNode) -> Option<(f64, f64)> {
+/// limit where it names none. An end the element leaves out is the target's (`[gesture.range]`: the page fills it
+/// in), and a range with none at either is a browser's 0 to 100. `None` for an input that sends no number.
+fn held_range(node: &DomNode, target: &Bounds) -> Option<(f64, f64)> {
     let ty = node.attrs.get("type").map(String::as_str);
     if input_sends(node.tag()?, ty) != Sends::Number {
         return None;
     }
-    let (min, max) = (number(node, "min"), number(node, "max"));
+    let min = number(node, "min").or(target.min);
+    let max = number(node, "max").or(target.max);
     if ty.is_some_and(|t| t.eq_ignore_ascii_case("range")) {
         let lo = min.unwrap_or(RANGE_MIN);
         let hi = max.unwrap_or(RANGE_MAX).max(lo);
-        let step = number(node, "step").filter(|s| *s > 0.0).unwrap_or(RANGE_STEP);
+        let own_step = number(node, "step").filter(|s| *s > 0.0);
+        let step = own_step.or(target.whole.then_some(1.0)).unwrap_or(RANGE_STEP);
         // float noise on either side of a whole count of steps is not a step more or less, and no value passes `max`
         let steps = ((hi - lo) / step + 1e-9).floor();
         Some((lo, (lo + steps * step).min(hi)))
@@ -66,26 +69,26 @@ fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, out: 
     if node.holds.is_none()
         && let Some(g) = node.gestures.as_ref().and_then(|g| g.on.as_ref())
         && let Some(address) = bind_target(ck, g)
-        && let Some((lo, hi)) = held_range(node)
     {
         let mut target = target_bounds(ck, own, &address);
         if let Ok(Some((a, b))) = program.param_range(&address) {
             target = target.within(a, b);
         }
-        let below = target.min.is_some_and(|m| lo < m);
-        let above = target.max.is_some_and(|m| hi > m);
-        if below || above {
-            out.push(Finding {
-                code: "W009",
-                message: format!(
-                    "an input bound to `{address}` can send {}...{}, outside the target's range {}, which the host refuses",
-                    show(lo),
-                    show(hi),
-                    range_text(&target)
-                ),
-                fix: "give the input a `min` and a `max` inside the target's range (a range input with none is 0 to 100)"
-                    .into(),
-            });
+        if let Some((lo, hi)) = held_range(node, &target) {
+            let below = target.min.is_some_and(|m| lo < m);
+            let above = target.max.is_some_and(|m| hi > m);
+            if below || above {
+                out.push(Finding {
+                    code: "W009",
+                    message: format!(
+                        "an input bound to `{address}` can send {}...{}, outside the target's range {}, which the host refuses",
+                        show(lo),
+                        show(hi),
+                        range_text(&target)
+                    ),
+                    fix: "narrow the input's `min` and `max` to the target's range, or leave them out to take it".into(),
+                });
+            }
         }
     }
     for k in &node.kids {

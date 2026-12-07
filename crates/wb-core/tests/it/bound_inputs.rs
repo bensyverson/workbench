@@ -27,8 +27,36 @@ pub ui Dev {
       el(.input, .(kind: .number, min: 0.0, max: 10.0, on: bind(p.open)), []),
     ])
   }
+  /// Bare
+  /// Inputs that write no range: the target's is theirs.
+  fn bare(st: State, p: Dev, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, on: bind(p.ranged)), []),
+      el(.input, .(kind: .number, min: 2.0, on: bind(p.ranged)), []),
+    ])
+  }
 }
 "#;
+
+fn attrs(patches: &[Patch], name: &str) -> Vec<String> {
+    patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Attr { name: n, value, .. } if n == name => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_input_bound_to_a_ranged_target_takes_its_range_from_the_type_when_it_writes_none() {
+    let mut live = Live::open("dev.bench", SOURCE).expect("opens").expect("has views");
+    let at = live.views().iter().position(|v| v.name == "bare").expect("the view");
+    let shown = live.show(at);
+    // `show` also lays the other view's inputs, which write their own range; the `bare` view's two come first
+    assert_eq!(attrs(&shown, "min")[..2], ["0", "2"], "{shown:?}");
+    assert_eq!(attrs(&shown, "max")[..2], ["10", "10"], "{shown:?}");
+}
 
 fn values(patches: &[Patch]) -> Vec<String> {
     patches

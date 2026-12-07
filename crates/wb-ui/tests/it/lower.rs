@@ -208,6 +208,40 @@ fn a_shown_value_comes_from_the_caller_as_a_property() {
     assert_eq!(d.props.get("value").map(String::as_str), Some("hello"));
 }
 
+#[test]
+fn a_bound_inputs_range_comes_from_the_caller_unless_the_element_names_it() {
+    use wb_ui::lower::InputRange;
+    let ranged = |e: &wb_ui::node::Element| {
+        (e.tag.name() == "input").then_some(InputRange {
+            min: Some(0.0),
+            max: Some(10.0),
+            step: Some(1.0),
+        })
+    };
+    let opts = Options {
+        range_of: Some(&ranged),
+        ..Options::default()
+    };
+    let bare = lower(&Node::el("input", vec![("kind", member("range"))], vec![]), &opts);
+    let get = |d: &DomNode, k: &str| d.attrs.get(k).cloned();
+    assert_eq!(
+        (get(&bare, "min"), get(&bare, "max"), get(&bare, "step")),
+        (Some("0".into()), Some("10".into()), Some("1".into()))
+    );
+    let own = Node::el(
+        "input",
+        vec![("kind", member("range")), ("min", Value::Num(2.0))],
+        vec![],
+    );
+    let own = lower(&own, &opts);
+    assert_eq!(
+        (get(&own, "min"), get(&own, "max")),
+        (Some("2".into()), Some("10".into()))
+    );
+    let div = lower(&Node::el("div", vec![], vec![]), &opts);
+    assert_eq!(get(&div, "min"), None);
+}
+
 /// Gestures made by a real run, so each case is the package's own.
 const GESTURES: &str = r#"bench 1
 use "view" { Node, el, grip, send, set, bind, play, drag, over }

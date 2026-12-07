@@ -10,6 +10,7 @@
 
 use crate::grip_math::{Bounds, Drag, GripValue, Kind, grip_value};
 use crate::grip_target::GripMove;
+use crate::lower::InputRange;
 use crate::panel_read::SliderState;
 use wb_base::Edit;
 
@@ -115,6 +116,18 @@ pub fn bound_value(host: &mut dyn GripHost, address: &str) -> Option<f64> {
     let base = host.in_force();
     let bounds = host.bounds(&base, address);
     probe_literal(host, &base, address, &bounds).ok()
+}
+
+/// The range a native input bound to `address` takes where its element writes none (`[gesture.range]`): the target's
+/// bounds as the Grip host gives them (the type's range, a param's `in:`), and `step` 1 for an `int` target.
+pub fn bound_range(host: &mut dyn GripHost, address: &str) -> InputRange {
+    let base = host.in_force();
+    let bounds = host.bounds(&base, address);
+    InputRange {
+        min: bounds.min,
+        max: bounds.max,
+        step: bounds.whole.then_some(1.0),
+    }
 }
 
 /// What a panel's `bind` slider shows of the target at `address`: the bounds the Grip host gives (the type's range,

@@ -221,6 +221,15 @@ bad_files!(
     "use \"lib.bench\"\nfn f() { lib.hidden() }",
     &[("lib.bench", "fn hidden() {}")]
 );
+// A package's files share `pub` names through `use` only: the file that imports one name does not get its
+// neighbor's (leaf 6pMpyq; the spec said "share" and a reader took it to mean ambient).
+bad_files!(
+    pub_names_are_shared_only_through_use_bad,
+    "lines.pub",
+    codes::UNKNOWN_NAME,
+    "use \"lib.bench\" { other }\nfn f() { helper() }",
+    &[("lib.bench", "pub fn helper() {}\npub fn other() {}")]
+);
 bad_files!(
     pub_imports_not_reexported_bad,
     "lines.pub",

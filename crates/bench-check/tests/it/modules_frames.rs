@@ -175,6 +175,49 @@ ok!(
     "frame.tag-where",
     "use \"units\" { mm }\nframe Map: 2\ntype Len = f64 @ mm\nrecord Inner { at: point2 @ Map }\nrecord Outer { inner: Inner, w: Len }\nunion Ev { hit(at: point2 @ Map), miss }\nrecord St { out depth: f64 @ mm = 0.0, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B, o: [Outer max 2], ev: [Ev max 4], sent: inout [Inner max 2]) { st.n += 1 }\n}\n"
 );
+// A record another module declares is carried by a port the same: its fields' tags stand where the record is
+// written (leaf 6pMpyq; Lens Bench's `Camera`, which lens65 had to tag through aliases).
+ok_files!(
+    frame_tag_where_other_module_ok,
+    "frame.tag-where",
+    "use \"cam.bench\" { Cam, Ping, Tap, Pose, Shot }\nrecord St { out cam: Cam, out shot: Shot, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(cam: Cam(focal: 1.0, ahead: 0.0), shot: Shot.miss, n: 0) }\nfn step(st: inout St, p: B, ping: [Ping max 2], tap: [Tap max 2], pose: [Pose max 2]) { st.n += 1 }\n}\n",
+    &[(
+        "cam.bench",
+        "use \"units\" { mm }\nframe ahead: 1\npub record Cam { focal: f64 @ mm, ahead: point1 @ ahead }\npub record Ping { at: point1 @ ahead }\npub record Tap { inner: Pose }\npub record Pose { width: f64 @ mm }\npub union Shot { hit(at: point1 @ ahead), miss }"
+    )]
+);
+// The port is in a module the entry imports, and the record in a third.
+ok_files!(
+    frame_tag_where_third_module_ok,
+    "frame.tag-where",
+    "use \"lang.bench\" { B }\npub let b = B().t(1)\n",
+    &[
+        (
+            "lang.bench",
+            "use \"cam.bench\" { Cam }\nrecord St { out cam: Cam, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(cam: Cam(focal: 1.0), n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n"
+        ),
+        ("cam.bench", "use \"units\" { mm }\npub record Cam { focal: f64 @ mm }"),
+    ]
+);
+// A builder field is Program data, not a port (`[port.params]`): a record only a builder holds is one no port
+// carries, in any module.
+bad_files!(
+    frame_tag_where_builder_record_bad,
+    "frame.tag-where",
+    codes::FRAME,
+    "use \"cam.bench\" { Surface }\nrecord St { n: int }\npub builder B { surface: [Surface max 4] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n",
+    &[(
+        "cam.bench",
+        "use \"units\" { mm }\npub record Surface { radius: f64 @ mm }"
+    )]
+);
+bad_files!(
+    frame_tag_where_other_module_uncarried_bad,
+    "frame.tag-where",
+    codes::FRAME,
+    "use \"cam.bench\" { Cam }\nrecord St { out n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n",
+    &[("cam.bench", "use \"units\" { mm }\npub record Cam { focal: f64 @ mm }")]
+);
 bad!(
     frame_tag_where_local_bad,
     "frame.tag-where",

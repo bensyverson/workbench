@@ -783,6 +783,7 @@ impl<'a> Inner<'a> {
             let opts = Options {
                 value_of: Some(&value),
                 options_of: Some(&options),
+                ..Options::default()
             };
             self.view.render(&node, None, &opts)
         };

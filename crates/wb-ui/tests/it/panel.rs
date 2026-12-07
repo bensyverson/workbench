@@ -20,7 +20,7 @@ const HOST: u32 = 7;
 const CELL: (f64, f64) = (260.0, 180.0);
 
 const SOURCE: &str = r#"bench 1
-use "view" { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind, play }
+use "view" { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, badge, table, send, bind, play }
 
 record Pick { node: int in 0...1000 }
 record Level { value: f64 in 0...8 = 2.0 }
@@ -82,6 +82,7 @@ fn played() -> Box {
 }
 fn bad_props() -> Box { return col(.(), [label("x", .(gap: 4.0))]) }
 fn tidy() -> Box { return col(.(pad: 4.0), [label("plain", .())]) }
+fn badged() -> Box { return col(.(pad: 4.0), [badge("ok", .good), badge("stale", .warn)]) }
 "#;
 
 /// The browser's widths in the tests: narrower than the bound, 5.5 px a character.
@@ -562,6 +563,15 @@ fn holders_find_a_row_for_an_event_on_its_cell_as_a_render_views_do() {
     let holders = r.panel.view().holders(cell);
     assert_eq!(holders.len(), 1);
     assert_eq!(holders[0].gestures.on.as_ref().map(|g| g.kind), Some(GestureKind::Send));
+}
+
+#[test]
+fn the_views_badge_piece_draws_in_a_panel() {
+    let mut r = Rig::new();
+    r.show("badged");
+    let dom = r.panel.view().dom().expect("shown");
+    with_text(dom, "ok");
+    with_text(dom, "stale");
 }
 
 #[test]

@@ -100,6 +100,12 @@ pub trait Host: SourceProvider {
     fn read_folder(&self, _dir: &str) -> Result<wb_package::Files, String> {
         Err("this host holds no folders".to_string())
     }
+    /// The folder `use "<name>"` finds from the entry file `read_entry` last read (`packages/<name>/` in its folder or
+    /// the first folder above it that has one), for the verbs that carry packages along (`wb bundle`). A host that
+    /// searches no folders says none.
+    fn package_dir(&self, _name: &str) -> Option<String> {
+        None
+    }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
     /// The host's compiled-code engine, when it can instantiate wasm (the page's core and the wasm

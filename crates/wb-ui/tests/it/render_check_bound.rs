@@ -25,6 +25,14 @@ pub ui Fm {
       el(.input, .(kind: .number, on: bind(p.free[0])), []),
     ])
   }
+  /// Bare inputs on a param's range, and a bare one on a target with no range (a browser's 0 to 100).
+  fn filled(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, on: bind(p.drive[0].value)), []),
+      el(.input, .(kind: .number, on: bind(p.drive[0].value)), []),
+      el(.input, .(kind: .range, on: bind(p.free[0])), []),
+    ])
+  }
   /// Too high for the type's range.
   fn high(st: Voice, p: Fm, v: View) -> Node {
     return el(.div, .(), [el(.input, .(kind: .range, min: 0.0, max: 20.0, on: bind(p.level[0])), [])])
@@ -37,11 +45,11 @@ pub ui Fm {
   fn hot(st: Voice, p: Fm, v: View) -> Node {
     return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, max: 9.0, on: bind(p.drive[0].value)), [])])
   }
-  /// A range input with no min and max is 0 to 100 in a browser.
+  /// An input that names no `min` or `max` takes its target's (`[gesture.range]`): the type's, a param's.
   fn bare(st: Voice, p: Fm, v: View) -> Node {
     return el(.div, .(), [el(.input, .(kind: .range, on: bind(p.level[0])), [])])
   }
-  /// A number input with no max can send any number.
+  /// An end the input names is its own; the end it leaves out is the target's.
   fn open(st: Voice, p: Fm, v: View) -> Node {
     return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, on: bind(p.level[0])), [])])
   }
@@ -80,7 +88,10 @@ fn codes(found: &[Found], view: &str) -> Vec<&'static str> {
 fn a_bound_input_outside_its_targets_range_is_a_w009_and_inside_it_is_none() {
     let (found, _) = run();
     assert!(codes(&found, "inside").is_empty(), "{found:#?}");
-    for view in ["high", "low", "hot", "bare", "open"] {
+    for view in ["bare", "open", "filled"] {
+        assert!(codes(&found, view).is_empty(), "{view}: {found:#?}");
+    }
+    for view in ["high", "low", "hot"] {
         assert_eq!(codes(&found, view), vec!["W009"], "{view}: {found:#?}");
     }
 }

@@ -330,9 +330,13 @@ export fn heading(title: String, note: String) -> Box {
   return row(.(gap: 8.0, align: .center), kids)
 }
 
-/// A word in a tone.
+/// A word in a tone: a label takes no `tone`, so the tone's ink is its color.
 export fn badge(word: String, tone: Tone) -> Box {
-  return label(word, .(tone: tone, bold: true))
+  var ink: Ink = .accent
+  if tone == .good { ink = .good }
+  if tone == .warn { ink = .warn }
+  if tone == .bad { ink = .bad }
+  return label(word, .(color: ink, bold: true))
 }
 
 /// A label and its value, on one row.

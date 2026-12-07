@@ -71,7 +71,9 @@ impl DiskPackages {
         }
     }
 
-    fn search(&self, name: &str) -> Found {
+    /// The `packages/<name>/` folder `use "<name>"` finds, searched from the entry file's folder upward, and every
+    /// folder the search looked in.
+    fn find_dir(&self, name: &str) -> (Option<PathBuf>, Vec<String>) {
         let mut searched = Vec::new();
         let start = self
             .entry_dir
@@ -84,14 +86,27 @@ impl DiskPackages {
                 searched.push(dir.display().to_string());
                 let candidate = dir.join("packages").join(name);
                 if candidate.is_dir() {
-                    return load(name, &candidate);
+                    return (Some(candidate), searched);
                 }
             }
         }
-        Found::Report(PackageReport::NotFound {
-            name: name.to_string(),
-            searched,
-        })
+        (None, searched)
+    }
+
+    /// The folder `use "<name>"` finds, by the search `get` makes: for a command that carries the package's files
+    /// along (`wb bundle`).
+    pub fn dir_of(&self, name: &str) -> Option<PathBuf> {
+        self.find_dir(name).0
+    }
+
+    fn search(&self, name: &str) -> Found {
+        match self.find_dir(name) {
+            (Some(dir), _) => load(name, &dir),
+            (None, searched) => Found::Report(PackageReport::NotFound {
+                name: name.to_string(),
+                searched,
+            }),
+        }
     }
 }
 

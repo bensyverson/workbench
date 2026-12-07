@@ -1,6 +1,7 @@
 //! `wb bundle`: the single-file page.
 
 use crate::{Exit, Host, Output};
+use std::collections::HashSet;
 use std::path::Path;
 use wb_bundle::{Doc, build};
 
@@ -13,6 +14,10 @@ The first file is the one the page opens. Writes only --out.
 
 --package <folder>  a package the first file uses: its wb-package.json and every file it lists,
                     opened beside the Program (a workbench file's parts). Repeat for each.
+                    A package a file uses and no --package names is found as `wb check` finds it:
+                    `packages/<name>/` in the first file's folder or the first folder above it with
+                    one; the kit's own (view, units, workbench, shade) need none. One that is not
+                    found is refused, with where it looked.
 
 The core is built with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`;
 the file is target/wasm32-unknown-unknown/release/wb_wasm.wasm.
@@ -80,6 +85,9 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             Err(o) => return o,
         }
     }
+    if let Err(o) = carry_found_packages(&files, &texts, &mut package_files, host) {
+        return o;
+    }
     let mut docs: Vec<Doc> = texts
         .iter()
         .map(|(name, text)| Doc {
@@ -107,6 +115,56 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
+}
+
+/// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:
+/// found as `wb check` finds it (`packages/<name>/` in the first file's folder or the first folder above it with
+/// one) and carried along, or refused with where it looked. A page opened on a lone file would otherwise say A005.
+fn carry_found_packages(
+    files: &[&str],
+    texts: &[(String, String)],
+    package_files: &mut Vec<(String, String, String)>,
+    host: &dyn Host,
+) -> Result<(), Output> {
+    let Some(first) = files.first() else {
+        return Ok(());
+    };
+    // the search starts at the folder of the file the page opens, which the host remembers as the last it read
+    let _ = host.read_entry(first);
+    let mut carried: HashSet<String> = package_files.iter().map(|(label, _, _)| label.clone()).collect();
+    let mut pending: Vec<(String, String)> = texts.to_vec();
+    pending.extend(
+        package_files
+            .iter()
+            .filter(|(_, name, _)| name.ends_with(".bench"))
+            .map(|(_, name, text)| (name.clone(), text.clone())),
+    );
+    while let Some((from, text)) = pending.pop() {
+        for u in &bench_syntax::parse(&text).file.uses {
+            if u.is_file || bench_check::is_builtin_package(&u.path) || carried.contains(&u.path) {
+                continue;
+            }
+            let Some(dir) = host.package_dir(&u.path) else {
+                return Err(Output::fail(
+                    Exit::Target,
+                    format!(
+                        "`{from}` uses the package `{name}`, and no `packages/{name}/` folder is in the folder of `{first}` or above it. Make the folder, or name it with `--package <folder>`.\n",
+                        name = u.path
+                    ),
+                ));
+            };
+            let mut found = package_docs(&dir, host)?;
+            carried.insert(u.path.clone());
+            pending.extend(
+                found
+                    .iter()
+                    .filter(|(_, name, _)| name.ends_with(".bench"))
+                    .map(|(_, name, text)| (name.clone(), text.clone())),
+            );
+            package_files.append(&mut found);
+        }
+    }
+    Ok(())
 }
 
 /// The last path component, as the page names the document.

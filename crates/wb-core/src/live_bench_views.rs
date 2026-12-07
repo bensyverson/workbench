@@ -175,6 +175,7 @@ impl PartControls {
         let opts = Options {
             value_of: Some(&value),
             options_of: Some(&options),
+            ..Options::default()
         };
         self.ui
             .render(&node, None, &opts)

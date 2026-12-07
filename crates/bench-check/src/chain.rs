@@ -293,11 +293,18 @@ impl<'a> Cx<'a> {
                 },
             };
             if let Some(p) = problem {
+                let missing = n == 0 && sig.required && matches!(sig.form, StepForm::Once | StepForm::Lambda);
+                let tip = if missing {
+                    self.missing_step_tip(sig)
+                } else {
+                    "A required step is called once; a list or map step is held to the `min` and `max` of its brackets."
+                        .to_string()
+                };
                 self.err(
                     span,
                     codes::BUILDER_COUNT,
                     format!("The step `{}` of `{what}` {p}.", sig.name),
-                    "A required step is called once; a list or map step is held to the `min` and `max` of its brackets.",
+                    &tip,
                 );
             }
         }
@@ -307,6 +314,20 @@ impl<'a> Cx<'a> {
             self.finish_names();
         }
         ty
+    }
+
+    /// What a required step that was never called needs: the call to add, written with the field's type, and for a
+    /// param how to bound it.
+    fn missing_step_tip(&self, sig: &StepSig) -> String {
+        let shown = sig.item.map(|t| self.show(t));
+        match shown.as_deref() {
+            Some(s) if s.starts_with("Param") => format!(
+                "Add `.{0}(param(<value>, in: <lo>...<hi>))` to the chain: `{0}` is a `{s}`, a number with the range a Grip or slider moves it in.",
+                sig.name
+            ),
+            Some(s) => format!("Add `.{}(<{s}>)` to the chain, once.", sig.name),
+            None => format!("Add `.{}(<value>)` to the chain, once.", sig.name),
+        }
     }
 
     /// The type of every name the chain's steps declare with a type their field fixes, noted before the

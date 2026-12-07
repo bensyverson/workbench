@@ -46,6 +46,7 @@ pub mod ty;
 mod typeres;
 pub mod visit;
 
+pub use builtin::is_builtin as is_builtin_package;
 pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};

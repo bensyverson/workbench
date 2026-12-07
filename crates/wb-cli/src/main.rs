@@ -96,6 +96,9 @@ impl Host for DiskHost {
         self.packages.set_entry(path);
         std::fs::read_to_string(Path::new(path)).map_err(|e| e.to_string())
     }
+    fn package_dir(&self, name: &str) -> Option<String> {
+        self.packages.dir_of(name).map(|d| d.display().to_string())
+    }
     fn read_folder(&self, dir: &str) -> Result<wb_package::Files, String> {
         let mut files = wb_package::Files::new();
         disk_packages::read_folder(Path::new(dir), "", &mut files).map_err(|(path, why)| format!("`{path}`: {why}"))?;

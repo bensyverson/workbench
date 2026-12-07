@@ -4,6 +4,7 @@
 
 mod bundle;
 mod check;
+mod examples_current;
 mod golden;
 mod hash;
 mod manifest;

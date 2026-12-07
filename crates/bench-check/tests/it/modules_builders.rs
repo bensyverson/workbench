@@ -51,6 +51,35 @@ bad!(
     program!(".title(\"a\").title(\"b\").curve((x) => x).voice(Tap().at(1))")
 );
 
+// A step never called says which one and how to call it: a param by its value, a plain field by its type
+// (leaf 6pMpyq: the generic tip left Lens Bench's author to find the field's name and form).
+#[test]
+fn a_required_step_never_called_names_it_and_how_to_call_it() {
+    let source = "bench 1\nbuilder Lens { sensor: Param<f64>, title: String, curve: (f64) -> f64 }\npub let a = Lens().title(\"x\").curve((x) => x)\n";
+    let c = check_source(source);
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::BUILDER_COUNT)
+        .unwrap_or_else(|| panic!("{}", describe(&c)));
+    assert!(d.diagnostic.message.contains("`sensor`"), "{}", d.diagnostic.message);
+    assert!(
+        d.diagnostic.tip.contains(".sensor(param(<value>, in: <lo>...<hi>))"),
+        "{}",
+        d.diagnostic.tip
+    );
+    assert!(d.diagnostic.tip.contains("param("), "{}", d.diagnostic.tip);
+    let plain = "bench 1\nbuilder Lens { sensor: Param<f64>, title: String }\npub let a = Lens().sensor(param(1.0, in: 0.0...2.0))\n";
+    let c = check_source(plain);
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::BUILDER_COUNT)
+        .unwrap_or_else(|| panic!("{}", describe(&c)));
+    assert!(d.diagnostic.tip.contains(".title(<String>)"), "{}", d.diagnostic.tip);
+    assert!(!d.diagnostic.tip.contains("param("), "{}", d.diagnostic.tip);
+}
+
 // ---- [builder.optional] at most once ----
 ok!(
     builder_optional_ok,
