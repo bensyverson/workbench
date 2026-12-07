@@ -62,6 +62,8 @@ optics are a port of the JS reference's `optics/*.js` (geometry, paraxial, trace
 
 ## Gaps left, with the workaround used
 
+> **Corrected 2026-12-07 (leaf `cpyrDm`, agent lensctl65): gaps 1, 8 and 9 are fixed.** A bound input and a `set` write a text or an enum member as the target's own literal (`wb_ui::control_input::literal_for`, `RunHost::literal_of_field`), on a workbench page and a single Program's; Lens Bench's prescription opens the catalog under each element's glass and a click writes the name ([shot](2026-12-07-lensctl65-1-glass-pick.png)); the Controls' picks are played again into a part whose state a rebuild derived anew (`LiveBench::replay_picks`); a choice's radios are one group with readable labels. The tests are `crates/wb-core/tests/it/lens_controls_gaps.rs`. The entries below are as first written.
+
 1. **Only numbers can be written into the text** by a Grip, a bound input, a `set` or an action's edit
    (`bench-eval/src/writeback.rs`, `Literal::{F64, Int}`; the known red probe
    `review_control_to_probes.rs`). A glass (a string) cannot be picked from the catalog. Workaround: type it. The

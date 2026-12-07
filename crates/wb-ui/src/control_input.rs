@@ -13,6 +13,7 @@ use bench_check::{Checked, DeclInfo};
 use bench_rt::Val;
 use wb_abi::Event;
 use wb_abi::schema::event;
+use wb_base::Literal;
 
 /// What an event on a view's node sends.
 #[derive(Clone, Debug, PartialEq)]
@@ -98,6 +99,25 @@ pub fn fit(c: &Control, f: Field) -> Field {
         },
         (_, f) => f,
     }
+}
+
+/// The literal a value a view sent (`bind`, `set`) writes to a place that holds `place` now: a text is the target's own
+/// type when that is a member, a number or a bool (a `set`'s value reaches here as the text it prints as), else a text.
+/// `None` for a number that is not finite or a text the place's type cannot read.
+pub fn literal_for(place: Option<&Field>, sent: &Field) -> Option<Literal> {
+    Some(match (sent, place) {
+        (Field::Int(i), _) => Literal::Int(*i),
+        (Field::Num(n), _) => Literal::F64(n.is_finite().then_some(*n)?),
+        (Field::Bool(b), _) => Literal::Bool(*b),
+        (Field::Member(m), _) => Literal::Member(m.clone()),
+        (Field::Vec(v), _) => Literal::Vec(v.clone()),
+        (Field::Points(p), _) => Literal::Points(p.clone()),
+        (Field::Str(s), Some(Field::Member(_))) => Literal::Member(s.strip_prefix('.').unwrap_or(s).to_owned()),
+        (Field::Str(s), Some(Field::Num(_))) => Literal::F64(s.trim().parse().ok().filter(|n: &f64| n.is_finite())?),
+        (Field::Str(s), Some(Field::Int(_))) => Literal::Int(s.trim().parse().ok()?),
+        (Field::Str(s), Some(Field::Bool(_))) => Literal::Bool(s.trim().parse().ok()?),
+        (Field::Str(s), _) => Literal::Str(s.clone()),
+    })
 }
 
 fn hex_color(s: &str) -> Option<Vec<f64>> {
@@ -203,10 +223,12 @@ pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Res
         ("set", None | Some(Phase::Commit)) => {
             let address =
                 text_of(val_field(&fields, "target")).ok_or_else(|| bad("its target is no address".into()))?;
+            // the gesture keeps the value as the view wrote it (a text, a number, a member, a vector): the target's type
+            // judges it when it is written
             let value = match val_field(&fields, "value") {
-                Some(Val::F64(x)) => Field::Num(*x),
-                Some(Val::Int(i)) => Field::Int(*i),
-                Some(other) => return Err(bad(format!("its value is {}", other.show()))),
+                Some(v) => {
+                    crate::controls_read::field_of(ck, v).ok_or_else(|| bad(format!("its value is {}", v.show())))?
+                }
                 None => return Err(bad("it has no value".into())),
             };
             Ok(Some(Routed::Target {

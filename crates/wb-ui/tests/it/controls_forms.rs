@@ -141,7 +141,8 @@ fn a_choice_is_a_select_with_one_option_for_each_member_and_the_shown_one_select
     assert_eq!(selects.len(), 2, "the choice and the pick");
     let markup = view.dom().unwrap().markup();
     assert!(
-        markup.contains(r#"<option value="crown">crown</option><option value="flint">flint</option><option value="fluorite">fluorite</option>"#),
+        // the text is the member's readable form (VIEWS.md `[gesture.options]`); the value stays the member's name
+        markup.contains(r#"<option value="crown">Crown</option><option value="flint">Flint</option><option value="fluorite">Fluorite</option>"#),
         "{markup}"
     );
     let selected = all(&view, &|n| {

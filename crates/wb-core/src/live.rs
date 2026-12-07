@@ -889,6 +889,11 @@ impl<'a> Inner<'a> {
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
             return self.play_event(ev);
         }
+        if ev.kind == event::ACTIVATE
+            && let Some(reply) = self.set_click(ev)
+        {
+            return reply;
+        }
         let Some(pe) = PointerEvent::from_abi(ev) else {
             return Reply::default();
         };

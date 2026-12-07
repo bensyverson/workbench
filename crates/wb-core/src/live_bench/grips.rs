@@ -13,9 +13,9 @@ use bench_check::MemorySources;
 use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
+use wb_base::Literal;
 use wb_run::{Composed, Taken, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
-use wb_ui::controls::Field;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{Outcome, grip_at};
 use wb_ui::grip_target::read_move;
@@ -219,8 +219,10 @@ impl<'a> Inner<'a> {
                 _ => Vec::new(),
             });
         }
-        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
-            return Some(self.bind_event(at, ev));
+        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE)
+            && let Some(patches) = self.bind_event(at, ev)
+        {
+            return Some(patches);
         }
         let pe = PointerEvent::from_abi(ev)?;
         let ck = self.cache.checked();
@@ -262,25 +264,22 @@ impl<'a> Inner<'a> {
         Some(self.redraw())
     }
 
-    /// A native input of a view bound to a target (`on: bind(<target>)`, VIEWS.md `[gesture.bind]`): the value it is left
-    /// at is written as the target's literal, put in force and committed as one edit of the workbench file, as a
-    /// Grip's release is. Typing (an `INPUT` before the change) writes nothing, since each keystroke would rebuild the
-    /// parts; a value the text cannot take (out of range, a computed argument) is dropped and the view drawn again.
-    fn bind_event(&mut self, at: (usize, usize), ev: &Event) -> Vec<Patch> {
-        if ev.kind != event::CHANGE_VALUE {
-            return Vec::new();
+    /// A native input of a view bound to a target (`on: bind(<target>)`, VIEWS.md `[gesture.bind]`) or a click on a `set`
+    /// (`[gesture.set]`): the value it is left at is written as the target's literal, of the target's own type (a number,
+    /// a bool, a text, a member), put in force and committed as one edit of the workbench file, as a Grip's release is.
+    /// Typing (an `INPUT` before the change) writes nothing, since each keystroke would rebuild the parts; a value the
+    /// text cannot take (out of range, a computed argument) is dropped and the view drawn again. `None` for an event that
+    /// is no target's (a click on anything but a `set`).
+    fn bind_event(&mut self, at: (usize, usize), ev: &Event) -> Option<Vec<Patch>> {
+        if ev.kind == event::INPUT {
+            return Some(Vec::new());
         }
         let routed = {
             let ck = self.cache.checked();
             route(&ck, self.layers[at.0][at.1].view(), &[], ev)
         };
         let Ok(Some(Routed::Target { address, value, .. })) = routed else {
-            return Vec::new();
-        };
-        let x = match value {
-            Field::Num(x) => x,
-            Field::Int(i) => i as f64,
-            _ => return Vec::new(),
+            return (ev.kind != event::ACTIVATE).then(Vec::new);
         };
         // a Grip's or a slider's drag in flight ends first: the edit is described against the text the editor holds
         if self.desk.is_dragging() {
@@ -291,8 +290,16 @@ impl<'a> Inner<'a> {
         let written = {
             let mut p = parts!(self);
             let mut host = p.host();
-            let whole = host.bounds(&base, &address).whole;
-            match host.write(&base, &address, x, whole) {
+            let edit = match host.literal_of_field(&base, &address, &value) {
+                Some(Literal::F64(x)) => {
+                    let whole = host.bounds(&base, &address).whole;
+                    host.write(&base, &address, x, whole)
+                }
+                Some(Literal::Int(i)) => host.write(&base, &address, i as f64, true),
+                Some(other) => host.write_literal(&base, &address, other),
+                None => return Some(self.redraw()),
+            };
+            match edit {
                 Ok(edit) => {
                     let text = apply_edits(&base, &[edit]);
                     host.rebuild(&text).ok().map(|()| text)
@@ -306,6 +313,6 @@ impl<'a> Inner<'a> {
             self.commit = Some(commit_of(&base, &text));
             self.refresh_sliders_of_text();
         }
-        self.redraw()
+        Some(self.redraw())
     }
 }

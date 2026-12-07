@@ -26,7 +26,7 @@ use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
-use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
+use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun};
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::measure::Measurer;
 
@@ -186,6 +186,8 @@ struct Inner<'a> {
     commit: Option<Commit>,
     /// Why a slider's last write was refused, by slider.
     refused: BTreeMap<String, String>,
+    /// How many builds of each part `replay_picks` has judged.
+    built: BTreeMap<String, usize>,
 }
 
 /// What a gesture moves, for the one gesture the page holds at a time.
@@ -666,6 +668,11 @@ impl<'a> Inner<'a> {
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
         let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
+        let built = run
+            .part_names()
+            .iter()
+            .filter_map(|n| Some((n.clone(), run.part(n)?.build_events().len())))
+            .collect();
         Ok(Some(Inner {
             owned,
             slider_attrs: Vec::new(),
@@ -696,6 +703,7 @@ impl<'a> Inner<'a> {
             drag: None,
             commit: None,
             refused: BTreeMap::new(),
+            built,
         }))
     }
 
@@ -933,7 +941,35 @@ impl<'a> Inner<'a> {
         }
     }
 
+    /// A rebuild of a part with a demand clock derives its state again from `init` (wb-run's README, "a rebuild": an edit
+    /// must show), which forgets what the Controls' last records set while the form still shows them. A Control's value is
+    /// an input, not state, so each is played again into the rebuilt run, once for each text put in force
+    /// (`[gesture.play]`: the form shows what the run holds, and it holds the pick).
+    fn replay_picks(&mut self) {
+        let mut reset: Vec<String> = Vec::new();
+        for name in self.run.part_names() {
+            let Some(part) = self.run.part(name) else { continue };
+            let events = part.build_events();
+            let seen = self.built.entry(name.clone()).or_insert(0);
+            // a part whose state a rebuild kept still holds its picks
+            if events
+                .get(*seen..)
+                .is_some_and(|fresh| fresh.iter().any(|e| e.state == Some(StateFate::Init)))
+            {
+                reset.push(name.clone());
+            }
+            *seen = events.len();
+        }
+        if reset.is_empty() {
+            return;
+        }
+        if let Some(pc) = &mut self.part_controls {
+            pc.replay(&mut self.run, &reset);
+        }
+    }
+
     fn redraw(&mut self) -> Vec<Patch> {
+        self.replay_picks();
         self.refresh_sliders();
         let mut out = self.draw_layers();
         if self.set_part_targets()

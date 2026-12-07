@@ -11,13 +11,13 @@ use std::cell::RefCell;
 use wb_abi::Patch;
 use wb_base::Value;
 use wb_ui::control_input::bind_target;
-use wb_ui::controls::Control;
+use wb_ui::controls::{Control, Field};
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::{GripDrag, bound_range, bound_value, slider_state};
+use wb_ui::grips::{GripDrag, GripHost, bound_range, bound_value, slider_state};
 use wb_ui::land::land;
-use wb_ui::lower::{InputRange, Options};
+use wb_ui::lower::{InputRange, OptionSpec, Options};
 use wb_ui::node::{Element, Extent, Node, Value as NodeValue};
 use wb_ui::panel_read::{BoxReader, PanelOptions, Read as PanelRead};
 use wb_ui::read::Reader;
@@ -145,8 +145,43 @@ pub(crate) fn show(
                 return None;
             };
             let address = bind_target(ck, g)?;
-            let value = bound_value(&mut **cell.borrow_mut(), &address)?;
-            Some(js_f64(value))
+            let mut host = cell.borrow_mut();
+            if let Some(n) = bound_value(&mut **host, &address) {
+                return Some(js_f64(n));
+            }
+            // a `select` shows its choice by the option it marks, not by a value
+            if e.tag.name() == "select" {
+                return None;
+            }
+            let base = host.in_force();
+            match host.field_at(&base, &address)? {
+                Field::Str(s) | Field::Member(s) => Some(s),
+                _ => None,
+            }
+        };
+        // a `select` bound to an enum target lists its members, the one in force selected (`[gesture.options]`)
+        let options = |e: &Element| -> Option<Vec<OptionSpec>> {
+            if e.tag.name() != "select" {
+                return None;
+            }
+            let Some(NodeValue::Gesture(g)) = e.attrs.get("on") else {
+                return None;
+            };
+            let address = bind_target(ck, g)?;
+            let mut host = cell.borrow_mut();
+            let base = host.in_force();
+            let members = host.members_at(&base, &address)?;
+            let now = host.field_at(&base, &address);
+            Some(
+                members
+                    .into_iter()
+                    .map(|m| OptionSpec {
+                        selected: matches!(&now, Some(Field::Member(n)) if *n == m),
+                        text: wb_ui::controls_multi::readable(&m),
+                        value: m,
+                    })
+                    .collect(),
+            )
         };
         // a number or range input takes the target's range where the element names none (`[gesture.range]`)
         let range = |e: &Element| -> Option<InputRange> {
@@ -162,8 +197,8 @@ pub(crate) fn show(
         };
         let opts = Options {
             value_of: Some(&value),
+            options_of: Some(&options),
             range_of: Some(&range),
-            ..Options::default()
         };
         land(&drawn.node, drawn.extent.as_ref(), &opts)
     };

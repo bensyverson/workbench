@@ -58,14 +58,6 @@ impl Seams for Recorder {
     }
 }
 
-fn literal_of(f: &Field) -> Option<Literal> {
-    match f {
-        Field::Int(i) => Some(Literal::Int(*i)),
-        Field::Num(n) if n.is_finite() => Some(Literal::F64(*n)),
-        _ => None,
-    }
-}
-
 impl Inner<'_> {
     /// An event on a node of the shown entry that may play a Control: routed by wb-ui, then played.
     pub(super) fn play_event(&mut self, ev: &wb_abi::Event) -> Reply {
@@ -76,6 +68,16 @@ impl Inner<'_> {
             _ => return Reply::default(),
         };
         self.play_routed(vec![routed])
+    }
+
+    /// A click on an element of the shown view that is a `set(<target>, <value>)` (`[gesture.set]`): the value is written
+    /// to the target as a commit. `None` for a click on anything else (a Grip's press, a `send`), which the pointer path
+    /// has.
+    pub(super) fn set_click(&mut self, ev: &wb_abi::Event) -> Option<Reply> {
+        let Ok(Some(r @ Routed::Target { .. })) = route(&self.cache.checked(), &self.view, &self.controls, ev) else {
+            return None;
+        };
+        Some(self.play_routed(vec![r]))
     }
 
     /// A pointer event on the generated controls view: a form's input or change plays its Control, and a button or
@@ -113,7 +115,9 @@ impl Inner<'_> {
                     self.previewing |= phase == Phase::Preview;
                 }
                 Routed::Target { address, value, phase } => {
-                    let Some(lit) = literal_of(&value) else {
+                    // the place's own type reads what a view sent: a text may be a member or a number
+                    let base = self.in_force();
+                    let Some(lit) = self.host().literal_of_field(&base, &address, &value) else {
                         continue;
                     };
                     self.probe(Some((address.clone(), lit.clone())));

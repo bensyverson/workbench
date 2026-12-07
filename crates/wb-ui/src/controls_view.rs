@@ -167,7 +167,7 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                     if matches!(shown, Some(Field::Member(m)) if m == o) {
                         a.push(("checked", Value::Bool(true)));
                     }
-                    Node::el("label", vec![], vec![input("radio", a), text(o)])
+                    Node::el("label", vec![], vec![input("radio", a), text(&multi::readable(o))])
                 })
                 .collect()
         }

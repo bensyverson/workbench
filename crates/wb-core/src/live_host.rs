@@ -196,6 +196,38 @@ impl RunHost<'_, '_> {
         out
     }
 
+    /// What `base` holds at `address`, as a Control's field shows it; `None` when it names no place or a kind of value no
+    /// field is.
+    pub(crate) fn field_at(&mut self, base: &str, address: &str) -> Option<wb_ui::controls::Field> {
+        self.on(base).ok()?;
+        self.cache
+            .with(|ck, p| p.value_at(address).and_then(|v| wb_ui::controls_read::field_of(ck, &v)))
+    }
+
+    /// The members of the enum the place at `address` holds a member of (a `select`'s options); `None` for any other place.
+    pub(crate) fn members_at(&mut self, base: &str, address: &str) -> Option<Vec<String>> {
+        self.on(base).ok()?;
+        self.cache.with(|ck, p| match p.value_at(address)? {
+            Val::Enum(d, _) => match ck.decl(d)? {
+                bench_check::DeclInfo::Enum { members } => Some(members.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+    }
+
+    /// The literal a value a view sent writes at `address` of `base`, of the place's own type
+    /// (`wb_ui::control_input::literal_for`).
+    pub(crate) fn literal_of_field(
+        &mut self,
+        base: &str,
+        address: &str,
+        sent: &wb_ui::controls::Field,
+    ) -> Option<Literal> {
+        let place = self.field_at(base, address);
+        wb_ui::control_input::literal_for(place.as_ref(), sent)
+    }
+
     /// The edit that writes `literal` of any type at `address` of `base`: a Grip's number and a Control's value of its own
     /// type take this one path.
     pub(crate) fn write_literal(&mut self, base: &str, address: &str, literal: Literal) -> Result<Edit, Refusal> {

@@ -225,34 +225,71 @@ impl PartControls {
         self.player.flush();
         self.refused = None;
         for (control, record) in std::mem::take(&mut self.player.seams.sent) {
-            let value = match wb_base::parse(&record.json()) {
-                Ok(v) => v,
-                Err(e) => {
-                    self.refused.get_or_insert(RunError {
-                        code: wb_run::codes::N012,
-                        message: format!("the Control `{control}` played a value the run cannot read: {e:?}"),
-                        t: None,
-                    });
-                    continue;
-                }
-            };
-            let now = run.t();
-            let t = now.plus(Seconds::MILLI).unwrap_or(now);
-            // every input of one record is logged at the same instant, which then runs once
-            let mut logged = false;
-            for input in self.targets.get(&control).into_iter().flatten() {
-                match run.input(Input::event(t, input, value.clone())) {
-                    Ok(()) => logged = true,
-                    Err(e) => {
-                        self.refused.get_or_insert(e);
-                    }
-                }
-            }
-            if logged {
-                run.run_until(t);
-            }
+            self.log(run, &control, &record);
         }
         self.draw().unwrap_or_default()
+    }
+
+    /// Logs the record as an input of each port the Control plays, a millisecond on, and runs the instant it makes.
+    fn log(&mut self, run: &mut WorkbenchRun<'_>, control: &str, record: &Record) {
+        let value = match wb_base::parse(&record.json()) {
+            Ok(v) => v,
+            Err(e) => {
+                self.refused.get_or_insert(RunError {
+                    code: wb_run::codes::N012,
+                    message: format!("the Control `{control}` played a value the run cannot read: {e:?}"),
+                    t: None,
+                });
+                return;
+            }
+        };
+        let now = run.t();
+        let t = now.plus(Seconds::MILLI).unwrap_or(now);
+        // every input of one record is logged at the same instant, which then runs once
+        let mut logged = false;
+        for input in self.targets.get(control).into_iter().flatten() {
+            match run.input(Input::event(t, input, value.clone())) {
+                Ok(()) => logged = true,
+                Err(e) => {
+                    self.refused.get_or_insert(e);
+                }
+            }
+        }
+        if logged {
+            run.run_until(t);
+        }
+    }
+
+    /// Plays the last value of each Control that plays into one of `parts` again into `run`, which a rebuild derived those
+    /// parts' state anew for: the form keeps showing what a person picked, and now the run holds it too
+    /// (`LiveBench::replay_picks`).
+    pub fn replay(&mut self, run: &mut WorkbenchRun<'_>, parts: &[String]) {
+        for ((control, key), value) in self.shown.clone() {
+            // a pick is a `last` input: each record of an event input counts, so it is no value to hold, and is not played
+            // again
+            let holds = |input: &String| {
+                parts.iter().any(|p| {
+                    input
+                        .strip_prefix(p.as_str())
+                        .and_then(|r| r.strip_prefix('.'))
+                        .is_some_and(|port| {
+                            run.part(p).is_some_and(|r| {
+                                r.ports()
+                                    .iter()
+                                    .any(|q| q.name == port && matches!(q.kind, wb_run::PortKind::EventLast { .. }))
+                            })
+                        })
+                })
+            };
+            if !self.targets.get(&control).is_some_and(|t| t.iter().any(holds)) {
+                continue;
+            }
+            let mut record = Record::new().with("value", value);
+            if let Some(k) = key {
+                record.set("key", Field::Str(k));
+            }
+            self.log(run, &control, &record);
+        }
     }
 
     /// The Controls the form plays.

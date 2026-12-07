@@ -170,6 +170,28 @@ pub(crate) fn menu(cx: &Cx) -> Vec<Node> {
     vec![Node::el("select", vec![cx.on(GestureKind::Play, "value")], vec![])]
 }
 
+/// A member's name as a person reads it: words split where a capital starts (and at `_`), the first capitalized, the
+/// rest lower case (`microFourThirds` is "Micro four thirds"). The name stays what is played and written.
+pub fn readable(member: &str) -> String {
+    let mut out = String::new();
+    for c in member.chars() {
+        if c == '_' {
+            out.push(' ');
+        } else if c.is_uppercase() {
+            if !out.is_empty() && !out.ends_with(' ') {
+                out.push(' ');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    let mut cs = out.chars();
+    cs.next()
+        .map(|f| f.to_uppercase().chain(cs).collect())
+        .unwrap_or_default()
+}
+
 /// The options of the `select` of a choice or a pick, one for each member or row; `shown` selects one.
 pub(crate) fn options(c: &Control, shown: Option<&Field>) -> Option<Vec<OptionSpec>> {
     match &c.kind {
@@ -182,7 +204,7 @@ pub(crate) fn options(c: &Control, shown: Option<&Field>) -> Option<Vec<OptionSp
                     .iter()
                     .map(|m| OptionSpec {
                         value: m.clone(),
-                        text: m.clone(),
+                        text: readable(m),
                         selected: matches!(shown, Some(Field::Member(s)) if s == m),
                     })
                     .collect(),

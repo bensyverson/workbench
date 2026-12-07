@@ -65,17 +65,15 @@ pub fn readoutsPanel(st: Solved, p: LensBench) -> Box {
   var kids = [heading("Readouts", "mm and degrees, d line")]
   if st.setup.ok {
     kids = kids + [
-      line("EFL", mm(r.efl)),
-      line("BFL", mm(r.bfl)),
-      line("total track", mm(r.ttl)),
+      line("EFL / BFL / track", "{r.efl:.2} / {r.bfl:.2} / {r.ttl:.2} mm"),
       line("entrance pupil", "{r.epd:.2} mm across"),
       line("f-number", fnumberText(r)),
       line("working f-number", "f/{r.fEff:.2} at {distanceText(r)}"),
-      line("field of view", "{deg(r.fovD)} diagonal, {deg(r.fovH)} horizontal, {deg(r.fovV)} vertical"),
+      line("field of view", "{deg(r.fovD)} diagonal ({deg(r.fovH)} × {deg(r.fovV)})"),
       line("magnification", if r.objDist == 0 { "0 (object at infinity)" } else { "{r.mag:.4}×" }),
       line("vignetting", vignettingText(r)),
-      line("axial color", "{r.axial * 1000:.1} µm (F focus minus C focus)"),
-      line("image plane", "{r.imgZ:.2} mm from the first vertex"),
+      line("axial color", "{r.axial * 1000:.1} µm (F minus C focus)"),
+      line("image plane", "{r.imgZ:.2} mm behind vertex 1"),
     ]
   } else {
     kids.push(line("total track", mm(r.ttl)))
@@ -86,7 +84,7 @@ pub fn readoutsPanel(st: Solved, p: LensBench) -> Box {
     kids.push(heading("Problems", "{st.notes.count}"))
     kids = kids + st.notes.map(noteRow)
   }
-  return col(.(gap: 4.0, pad: 8.0), kids)
+  return col(.(gap: 2.0, pad: 8.0), kids)
 }
 
 /// The surfaces (1-based) that name glass `g`, as text.
@@ -123,7 +121,7 @@ pub fn catalogPanel(st: Solved, p: LensBench) -> Box {
     ("kind", .fill(weight: 1.0)),
   ]
   return col(.(gap: 6.0, pad: 8.0), [
-    heading("Glass catalog", "{GLASSES.count} glasses; write a name or code as a surface's glass"),
+    heading("Glass catalog", "{GLASSES.count} glasses; pick a surface's glass in the prescription"),
     table(columns, GLASSES.map((g) => glassRow(p, g)), "no glasses"),
   ])
 }

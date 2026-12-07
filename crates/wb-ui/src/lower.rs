@@ -216,6 +216,14 @@ impl<'a> Lowering<'a> {
             }
             d.attrs.insert("style".into(), style);
         }
+        // the radios of one Control (and instance) are one group, so the browser keeps one of them checked
+        if e.tag.name() == "input"
+            && matches!(e.attrs.get("kind"), Some(Value::Member(k)) if k == "radio")
+            && let Some(g) = gestures.on.as_ref().and_then(crate::controls_view::read_generated)
+        {
+            let key = g.key.map(|k| format!("[{k}]")).unwrap_or_default();
+            d.attrs.insert("name".into(), format!("wb-{}{key}", g.control));
+        }
         gestures.start = from.or(at);
         if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
             d.listens = listens_of(e, &gestures);

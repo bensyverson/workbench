@@ -1,11 +1,12 @@
 bench 1
 // The prescription table: one row per surface, as a patent prints it. Radius, thickness and semi-diameter are number
 // inputs bound to the Program's literals, so a typed number is written into the text; the glass shows its catalog nd
-// and vd (a glass is a name, and a bound input writes only numbers: type it in the text, the Catalog view lists them).
-use "view" { Node, el, text, bind }
+// and vd, and opens the catalog as a list to pick another from (a click writes the glass's name into the surface's
+// `glass:`). A surface that names no glass (air) has no literal to write, so it shows "air" alone.
+use "view" { Node, el, text, bind, set }
 use "lens.bench" { LensBench }
 use "design.bench" { Surface }
-use "glass.bench" { glassNamed, AIR }
+use "glass.bench" { Glass, GLASSES, glassNamed, AIR }
 use "solve.bench" { Solved }
 
 fn cell(word: String) -> Node {
@@ -24,7 +25,27 @@ fn glassText(s: Surface) -> String {
   if g == none {
     return "{s.glass} (not in the catalog)"
   }
+  return glassLine(g)
+}
+
+/// One catalog glass as the list shows it: its name, nd and vd.
+fn glassLine(g: Glass) -> String {
   return "{g.name}  nd {g.nd:.4}  vd {g.vd:.1}"
+}
+
+/// A catalog row of surface `i`'s list: a click writes the glass's name, and the row of the glass in force is bold.
+fn glassRow(p: LensBench, i: int, s: Surface, g: Glass) -> Node {
+  let now = if g.name == s.glass || g.code == s.glass { "font-weight: bold; " } else { "" }
+  return el(.div, .(style: "{now}white-space: pre; cursor: pointer; padding: 1px 6px", on: set(p.surface[i].glass, g.name)), [text(glassLine(g))])
+}
+
+/// The glass cell: the glass in force, which opens the catalog to pick another; air is a word.
+fn glassCell(p: LensBench, i: int, s: Surface) -> Node {
+  if s.glass == AIR {
+    return cell("air")
+  }
+  let list = el(.div, .(style: "max-height: 14em; overflow: auto; border: 1px solid #ccc; background: #fff"), GLASSES.map((g) => glassRow(p, i, s, g)))
+  return el(.td, .(), [el(.details, .(), [el(.summary, .(style: "cursor: pointer; white-space: pre"), [text(glassText(s))]), list])])
 }
 
 fn number(n: Node) -> Node {
@@ -42,7 +63,7 @@ fn surfaceRow(p: LensBench, i: int, s: Surface) -> Node {
     cells.push(number(el(.input, .(kind: .number, step: 0.01, min: 0.0, max: 500.0, style: input, on: bind(p.surface[i].t)), [])))
   }
   cells.push(number(el(.input, .(kind: .number, step: 0.1, style: input, on: bind(p.surface[i].semi)), [])))
-  cells.push(cell(glassText(s)))
+  cells.push(glassCell(p, i, s))
   return el(.tr, .(), cells)
 }
 

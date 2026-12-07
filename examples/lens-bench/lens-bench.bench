@@ -52,14 +52,14 @@ pub let lensBench = Workbench()
   .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
   .clock(.none)
   .show(.row(items: [
-    (3, .column(items: [
+    (5, .column(items: [
       (3, design.view.crossSection),
       (2, design.view.prescription),
     ])),
-    (2, .column(items: [
-      (3, design.view.readouts),
-      (1, design.view.focusPlane),
-      (2, .tabs(items: [design.view.catalog, stage.view.floor])),
-      (1, .controls),
+    (4, .column(items: [
+      (5, design.view.readouts),
+      (2, design.view.focusPlane),
+      (3, .tabs(items: [design.view.catalog, stage.view.floor])),
+      (2, .controls),
     ])),
   ]))
