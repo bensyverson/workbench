@@ -57,7 +57,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## In flight
 
-- **dock61's worktree** `.claude/worktrees/agent-ae135d8de284c3517` is still locked by the harness: its agent waits on two hung `npm test` processes it could not kill (pids 12338 and 15150; the harness refused it `kill`). Its work is fully integrated in 1ee1c77f. Ben: `! kill 12338 15150`, then `git worktree remove --force .claude/worktrees/agent-ae135d8de284c3517 && git branch -D worktree-agent-ae135d8de284c3517`.
+Nothing. No worktree is left (dock61's, held by two hung `npm test` processes, was removed once they exited and the agent finished).
 
 ## Open
 
