@@ -125,3 +125,9 @@ test("the stage 2 legs' states hash alike from the module's memory: init, text, 
     assert.match(got, /^ok steps=0 /, `${name}: ${got}`);
   }
 });
+
+test("a discarded session's id, called or closed again, does not release the module a newer session holds", () => {
+  const core = load();
+  const got = askSession(core, { src: SRC, steps: 5, cells: 0, stale: 1 });
+  assert.equal(got, "stale b=true third_refused=true");
+});

@@ -257,7 +257,7 @@ impl Compiler {
         if live.res.discarded() {
             self.backend.region_free(live.region);
             let key = live.key.clone();
-            if let Some(m) = self.cache.get_mut(&key) {
+            if let Some(m) = self.cache.get_mut(&key).filter(|m| m.session == Some(id.0)) {
                 m.session = None;
             }
         }
@@ -330,7 +330,8 @@ impl Compiler {
         if !live.res.discarded() {
             self.backend.region_free(live.region);
         }
-        if let Some(m) = self.cache.get_mut(&live.key) {
+        // Only the holder lets go: a discarded session's id may outlive a newer one on the module.
+        if let Some(m) = self.cache.get_mut(&live.key).filter(|m| m.session == Some(id.0)) {
             m.session = None;
         }
     }

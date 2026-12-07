@@ -136,6 +136,14 @@ pub fn session_case(req: &Value) -> String {
                         return format!("DIFF trap at step {n}: {a} vs {b}");
                     }
                     let discarded = k.session_discarded(id);
+                    if num(req, "stale", 0.0) > 0.0 {
+                        // A discarded session's id must not release the module a newer session holds.
+                        let b = open(&mut k);
+                        let _ = k.session_call(id, "step", vec![time(n)], Budget::default(), Some(&c));
+                        k.session_close(id);
+                        let third = open(&mut k);
+                        return format!("stale b={} third_refused={}", b.is_ok(), third.is_err());
+                    }
                     let after = k.session_call(id, "step", vec![time(n)], Budget::default(), Some(&c));
                     let refused = matches!(after.result, Err(bench_lir::session::CallError::Discarded));
                     let again = match open(&mut k) {
