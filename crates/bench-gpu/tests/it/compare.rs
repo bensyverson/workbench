@@ -168,8 +168,59 @@ fn an_overridden_figure_loosens_the_colors_but_never_the_alpha() {
 fn a_readback_of_the_wrong_length_is_refused_with_both_lengths() {
     let r = reference();
     let err = compare(&r, &[0.0; 7], &glsl(), &Figure::kit()).unwrap_err();
-    assert_eq!(err, ShapeError { want: 32, got: 7 });
+    assert_eq!(
+        err,
+        ShapeError {
+            want: 32,
+            got: 7,
+            set: None
+        }
+    );
     assert!(err.to_string().contains("32") && err.to_string().contains('7'));
+}
+
+#[test]
+fn a_reference_set_short_of_its_grid_is_refused_not_compared_in_part() {
+    let mut r = reference();
+    r.sets[1].pixels.truncate(3);
+    r.sets[1].from.truncate(3);
+    // the readback has the full length, so only the reference's own shape can show the unchecked pixel
+    let got = vec![0.5; 32];
+    let err = compare(&r, &got, &glsl(), &Figure::kit()).unwrap_err();
+    assert_eq!(err.set, Some(1));
+    assert!(err.to_string().contains("set 1"), "{err}");
+}
+
+#[test]
+fn a_reference_set_past_its_grid_is_refused_not_a_panic() {
+    let mut r = reference();
+    r.sets[0].pixels.push([0.0; 4]);
+    let err = compare(&r, &[0.0; 32], &glsl(), &Figure::kit()).unwrap_err();
+    assert_eq!(err.set, Some(0));
+}
+
+#[test]
+fn a_comparison_of_nothing_is_not_a_pass() {
+    let none = Reference {
+        width: 2,
+        height: 2,
+        sets: Vec::new(),
+        froms: Vec::new(),
+    };
+    let rep = compare(&none, &[], &glsl(), &Figure::kit()).unwrap();
+    assert!(!rep.ok());
+    assert!(rep.show(&|_| None).contains("FAIL"));
+    let flat = Reference {
+        width: 0,
+        height: 3,
+        sets: vec![RefSet {
+            label: "x".to_string(),
+            pixels: Vec::new(),
+            from: Vec::new(),
+        }],
+        froms: Vec::new(),
+    };
+    assert!(!compare(&flat, &[], &glsl(), &Figure::kit()).unwrap().ok());
 }
 
 #[test]

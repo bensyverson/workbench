@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { compareReadback, draw, findWb, jobOf, probe, readbackBytes, rendererLine, runCases, shaderOf } from "../lib.js";
+import { compareReadback, draw, findWb, jobOf, outsideFigure, probe, readbackBytes, rendererLine, runCases, shaderOf } from "../lib.js";
 
 const p = probe();
 const skip = p.ok ? false : `GPU parity skipped: ${p.why}`;
@@ -29,7 +29,7 @@ test("every planted fault is caught, except the ones with a recorded reason, and
   const drawn = draw(p.sleepy, planted.map((x) => jobOf(shader, x.glsl)));
   const outcome = planted.map((x, i) => {
     const d = drawn.jobs[i];
-    return { id: x.id, error: d.error, ok: d.error ? false : compareReadback(wb, c, readbackBytes(d.sets)).ok };
+    return { id: x.id, error: d.error, ok: d.error ? false : !outsideFigure(compareReadback(wb, c, readbackBytes(d.sets))) };
   });
   assert.deepEqual(outcome.filter((o) => o.error).map((o) => `${o.id}: ${o.error}`), [], "every planted shader compiled");
   assert.equal(outcome[0].ok, true, "the unplanted shader is within the figure");

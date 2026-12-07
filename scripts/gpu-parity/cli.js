@@ -4,7 +4,7 @@
 
 import { fileURLToPath } from "node:url";
 import { CASES, FAULTS } from "./cases.js";
-import { compareReadback, draw, findSleepy, findWb, jobOf, probe, readbackBytes, rendererLine, runCases, shaderOf } from "./lib.js";
+import { compareReadback, draw, findSleepy, findWb, jobOf, outsideFigure, probe, readbackBytes, rendererLine, runCases, shaderOf } from "./lib.js";
 
 const USAGE = `gpu-parity: the browser parity check for Bench's GLSL, the GPU against the IR interpreter.
 
@@ -70,7 +70,7 @@ function faults(args) {
     const fault = FAULTS.find((f) => f.id === x.id);
     if (d.error) return { id: x.id, kind: fault?.kind ?? "control", error: d.error, caught: false, escapes: fault?.escapes, text: "" };
     const r = compareReadback(wb, c, readbackBytes(d.sets));
-    return { id: x.id, kind: fault?.kind ?? "control", error: null, caught: !r.ok, escapes: fault?.escapes, text: r.text };
+    return { id: x.id, kind: fault?.kind ?? "control", error: null, caught: outsideFigure(r), escapes: fault?.escapes, text: r.text };
   });
   const [control, ...rest] = rows;
   const unexplained = rest.filter((r) => !r.caught && !r.escapes && !r.error);

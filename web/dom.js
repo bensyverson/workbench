@@ -277,7 +277,10 @@ export function createDom(root, hooks) {
     if (!node) return null;
     const el = boxOf(/** @type {Element} */ (node));
     const doc = /** @type {any} */ (el.ownerDocument ?? globalThis.document);
-    const w = doc?.documentElement?.clientWidth, h = doc?.documentElement?.clientHeight;
+    // the window's inner size counts a classic scrollbar, which is inside the page; the client size stops short of it
+    const win = doc?.defaultView;
+    const w = win?.innerWidth > 0 ? win.innerWidth : doc?.documentElement?.clientWidth;
+    const h = win?.innerHeight > 0 ? win.innerHeight : doc?.documentElement?.clientHeight;
     if (!(w > 0 && h > 0)) return null;
     const origin = el.getBoundingClientRect();
     return { left: -origin.left, top: -origin.top, right: w - origin.left, bottom: h - origin.top };

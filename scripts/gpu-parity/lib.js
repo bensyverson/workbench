@@ -227,6 +227,18 @@ export function compareReadback(wb, c, bytes) {
 }
 
 /**
+ * Whether a comparison found the readback outside the figure. Only `wb gpu`'s own verdict (exit 1) says so: a comparison that
+ * could not be made (a readback of the wrong size, a file that does not check) is no evidence of a fault, so it throws.
+ * @param {{ ok: boolean, status: number, text: string }} r
+ * @returns {boolean}
+ */
+export function outsideFigure(r) {
+  if (r.status === 0) return false;
+  if (r.status === 1) return true;
+  throw new Error(`wb gpu did not compare (exit ${r.status}): ${r.text.slice(0, 400)}`);
+}
+
+/**
  * A shader's job for the page.
  * @param {Shader} s
  * @param {string} [glsl] the text to draw instead of the shader's own (a planted fault)

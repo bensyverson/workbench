@@ -307,6 +307,30 @@ fn refusals_name_what_to_do_next() {
 }
 
 #[test]
+fn a_param_named_twice_in_one_set_is_refused_not_resolved_by_order() {
+    let dir = setup("set-twice");
+    for set in ["angle=2,angle=3", "angle=2,swirl.angle.value=3"] {
+        let o = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", set]);
+        assert_eq!(code(&o), 2, "{set}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("twice"), "{set}: {}", err(&o));
+    }
+    let two_sets = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "8",
+            "--set",
+            "angle=2",
+            "--set",
+            "angle=3",
+        ],
+    );
+    assert_eq!(code(&two_sets), 0, "{}", err(&two_sets));
+}
+
+#[test]
 fn a_file_with_no_surface_says_so() {
     let dir = setup("nosurface");
     let text = std::fs::read_to_string(dir.join("fields.bench")).unwrap();

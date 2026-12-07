@@ -90,3 +90,16 @@ test("a document that reports no size sends no viewport, and the release is stil
   assert.equal(sent.length, 1);
   assert.equal(sent[0].seen, undefined);
 });
+
+test("a classic scrollbar is inside the page: the viewport is the window's inner size, which counts it", () => {
+  const { doc, root, dom, sent } = rig();
+  // the document's client area stops short of a 15-pixel scrollbar; the window's inner size does not
+  doc.documentElement = { clientWidth: 985, clientHeight: 500 };
+  doc.defaultView = { innerWidth: 1000, innerHeight: 500, getComputedStyle: () => ({ overflowX: "visible", overflowY: "visible" }) };
+  dom.apply(frame([...HANDLE, [OP.LISTEN, A + 1, EVENT.POINTER_UP]]));
+  const svg = root.childNodes[0];
+  svg.box = { left: 100, top: 50, width: 300, height: 200 };
+  svg.childNodes[0].dispatch("pointerup", { pointerId: 1, clientX: 990, clientY: 80 });
+  const w = new Float32Array(sent[0].seen.buffer, sent[0].seen.byteOffset, SEEN_WORDS.WORDS);
+  assert.deepEqual([...w.subarray(SEEN_WORDS.VIEWPORT, SEEN_WORDS.VIEWPORT + 4)], [-100, -50, 900, 450]);
+});

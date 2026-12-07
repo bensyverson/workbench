@@ -1,7 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, pageHtml, plain, readbackBytes } from "../lib.js";
+import { caseArgs, outsideFigure, pageHtml, plain, readbackBytes } from "../lib.js";
+
+test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
+  assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
+  assert.equal(outsideFigure({ ok: true, status: 0, text: "" }), false);
+  for (const status of [2, 4, 5]) assert.throws(() => outsideFigure({ ok: false, status, text: "bad" }), /did not compare/);
+});
 
 test("plain drops imports and `export`, so a module loads as script from file://", () => {
   const text = `import { a } from "./abi.js";\nexport const x = 1;\nexport function f() {}\nconst y = "import z from 'q'";\n`;

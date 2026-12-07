@@ -107,20 +107,30 @@ pub struct Reference {
     pub froms: Vec<ColorFrom>,
 }
 
-/// A readback whose length is not the reference's.
+/// A readback whose length is not the reference's, or a reference set that does not fill its grid (so some pixel
+/// would go unchecked or past the readback).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeError {
     pub want: usize,
     pub got: usize,
+    /// The reference set that is the wrong size; `None` when it is the readback.
+    pub set: Option<usize>,
 }
 
 impl fmt::Display for ShapeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "the readback holds {} floats, but the reference's sets and grid need {} (RGBA32F per pixel, every set in order)",
-            self.got, self.want
-        )
+        match self.set {
+            None => write!(
+                f,
+                "the readback holds {} floats, but the reference's sets and grid need {} (RGBA32F per pixel, every set in order)",
+                self.got, self.want
+            ),
+            Some(s) => write!(
+                f,
+                "the reference's set {s} holds {} pixels, but its grid needs {}",
+                self.got, self.want
+            ),
+        }
     }
 }
 
@@ -167,7 +177,7 @@ pub struct Report {
     pub width: u32,
     pub height: u32,
     pub sets: Vec<SetReport>,
-    /// The color component with the largest difference over every set; `None` for an empty grid.
+    /// The color component with the largest difference over every set; `None` when no pixel was compared, which is not a pass.
     pub worst: Option<Worst>,
     /// The first pixel whose alpha was not exactly 1.
     pub alpha: Option<Worst>,
@@ -176,7 +186,8 @@ pub struct Report {
 impl Report {
     /// Every color within the figure and every alpha exactly 1.
     pub fn ok(&self) -> bool {
-        self.alpha.is_none() && self.worst.as_ref().is_none_or(|w| w.diff <= self.figure.tolerance)
+        // no worst means no pixel was compared (an empty grid or no set), which agrees with nothing
+        self.alpha.is_none() && self.worst.as_ref().is_some_and(|w| w.diff <= self.figure.tolerance)
     }
 
     /// The report as text. `files` gives a file's name and text by its id, to point into the Bench text; a file it does
@@ -297,11 +308,25 @@ fn miss(want: f32, got: f32) -> f32 {
 /// Holds `readback` (RGBA32F per pixel, every set of `reference` in order) to `reference` by `figure`.
 pub fn compare(reference: &Reference, readback: &[f32], glsl: &Glsl, figure: &Figure) -> Result<Report, ShapeError> {
     let per_set = reference.width as usize * reference.height as usize * 4;
+    let pixels = reference.width as usize * reference.height as usize;
+    if let Some((i, s)) = reference
+        .sets
+        .iter()
+        .enumerate()
+        .find(|(_, s)| s.pixels.len() != pixels)
+    {
+        return Err(ShapeError {
+            want: pixels,
+            got: s.pixels.len(),
+            set: Some(i),
+        });
+    }
     let want = per_set * reference.sets.len();
     if readback.len() != want {
         return Err(ShapeError {
             want,
             got: readback.len(),
+            set: None,
         });
     }
     let miss_at = |set: usize, i: usize, component: usize, diff: f32| {

@@ -84,6 +84,12 @@ fn set_texts(a: &Args, text: &str, host: &dyn Host) -> Result<Vec<String>, Outpu
                         ),
                     )
                 })?;
+            // two names for one literal (`angle` and `swirl.angle.value`) would leave the last written to the first's say
+            if edits.iter().any(|e: &wb_base::Edit| e.range == w.edit.range) {
+                return Err(Output::usage(format!(
+                    "`--set` names the literal of `{param}` twice in one set; give each param once, or use another `--set` for another value.\n"
+                )));
+            }
             edits.push(w.edit);
         }
         written.push(edits);
