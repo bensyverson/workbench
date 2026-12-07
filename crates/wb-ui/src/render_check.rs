@@ -54,7 +54,8 @@ pub struct RenderCheck {
     renders: usize,
 }
 
-fn trap_finding(e: RunError) -> Finding {
+/// The W001 a trap or a run error is.
+pub fn trap_finding(e: RunError) -> Finding {
     let message = match e {
         RunError::Trap(t) => format!("trap {}: {}", t.kind.code(), t.kind.message()),
         RunError::Internal(_) => "the interpreter does not run this form (a kit bug)".to_string(),
@@ -139,7 +140,7 @@ impl RenderCheck {
 }
 
 /// Where a finding about `item` is placed: the view's name in its block's file.
-fn place(ck: &Checked, item: &UiItem) -> (FileId, Span) {
+pub fn place(ck: &Checked, item: &UiItem) -> (FileId, Span) {
     let file = ck.file(item.block.file);
     let span = match file.parsed.file.decls.get(item.block.index as usize) {
         Some(bench_syntax::ast::Decl::Ui { entries, .. }) => match entries.get(item.entry.index as usize) {

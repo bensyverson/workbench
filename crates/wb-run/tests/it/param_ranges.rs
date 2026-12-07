@@ -33,9 +33,11 @@ fn each_form_of_an_in_range_reads_as_the_one_reading_of_it_does() {
     assert_eq!(said("constant"), Some(Some((0.0, 120.0))), "a constant bound");
     assert_eq!(said("both"), Some(Some((3.0, 120.0))), "two constant bounds");
     assert_eq!(said("held"), Some(Some((2.0, 9.0))), "a parenthesized literal bound");
+    // (reviewed 2026-12-06: this once pinned `Some(None)`, a param with no range, so write-back wrote any value
+    // past the `in:` the text declares)
     assert_eq!(
         said("negated_constant"),
-        Some(None),
-        "a negated constant is no range the reading takes, so the param has none"
+        Some(Some((-120.0, 200.0))),
+        "a negated constant bound"
     );
 }

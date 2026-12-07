@@ -63,37 +63,39 @@ impl Program<'_> {
         let ExprKind::Bounds { lo, hi } = &ast[arg.value].kind else {
             return None;
         };
-        let number = |e: ExprId| -> Option<f64> {
-            let literal = |e: ExprId| match &ast[e].kind {
-                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
-                _ => None,
-            };
-            match &ast[e].kind {
-                ExprKind::Unary {
-                    op: UnaryOp::Neg,
-                    operand,
-                } => literal(*operand).map(|x| -x),
-                ExprKind::Paren(x) => literal(*x),
-                ExprKind::Ident(n) => {
-                    let index = ck
-                        .file(file)
-                        .parsed
-                        .file
-                        .decls
-                        .iter()
-                        .position(|d| matches!(d, Decl::Const { head, .. } if &head.name == n))?;
-                    match self.constant_value(DeclRef {
-                        file,
-                        index: index as u32,
-                    })? {
-                        Val::Int(i) => Some(*i as f64),
-                        Val::F64(x) => Some(*x),
-                        _ => None,
-                    }
+        Some((self.bound_value(file, *lo)?, self.bound_value(file, *hi)?))
+    }
+
+    /// One end of an `in:` range: a number literal or a top-level constant of the file, negated or in
+    /// parentheses.
+    fn bound_value(&self, file: FileId, e: ExprId) -> Option<f64> {
+        let ck = self.m.ck;
+        let ast = &ck.file(file).parsed.ast;
+        match &ast[e].kind {
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+            ExprKind::Unary {
+                op: UnaryOp::Neg,
+                operand,
+            } => self.bound_value(file, *operand).map(|x| -x),
+            ExprKind::Paren(x) => self.bound_value(file, *x),
+            ExprKind::Ident(n) => {
+                let index = ck
+                    .file(file)
+                    .parsed
+                    .file
+                    .decls
+                    .iter()
+                    .position(|d| matches!(d, Decl::Const { head, .. } if &head.name == n))?;
+                match self.constant_value(DeclRef {
+                    file,
+                    index: index as u32,
+                })? {
+                    Val::Int(i) => Some(*i as f64),
+                    Val::F64(x) => Some(*x),
+                    _ => None,
                 }
-                _ => literal(e),
             }
-        };
-        Some((number(*lo)?, number(*hi)?))
+            _ => None,
+        }
     }
 }

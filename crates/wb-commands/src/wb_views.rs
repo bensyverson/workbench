@@ -9,7 +9,7 @@ use bench_rt::Val;
 use wb_base::{Applicability, Diagnostic, Severity, sha256};
 use wb_run::{Composed, Run, RunOptions, language_of};
 pub use wb_ui::render_check::RenderCheck;
-use wb_ui::render_check::Situation;
+use wb_ui::render_check::{Situation, place, trap_finding};
 
 /// The instants of a run the check looks at after `init`: four display frames (migration plan, question 15).
 const INSTANTS: usize = 4;
@@ -26,11 +26,19 @@ pub fn text_hash(c: &Checked) -> [u8; 32] {
 
 /// A part's situations: its state at `init` and after each of its first instants, then each `preview` that is of
 /// its language.
-fn situations(c: &Checked, program: &mut Program, part: &str, root: bench_check::DeclRef) -> Vec<Situation> {
+/// A `preview` that does not run is no situation, and is said so: a view it would have been checked on is not
+/// clean for it.
+fn situations(
+    c: &Checked,
+    program: &mut Program,
+    part: &str,
+    root: bench_check::DeclRef,
+) -> (Vec<Situation>, Vec<FileDiagnostic>) {
     let Some(p) = program.program_value(part).cloned() else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let mut out = Vec::new();
+    let mut skipped = Vec::new();
     if let Ok(mut run) = Run::start(c, part, RunOptions::default()) {
         out.push(Situation {
             name: "init".into(),
@@ -53,18 +61,36 @@ fn situations(c: &Checked, program: &mut Program, part: &str, root: bench_check:
         if item.entry.kind != UiEntryKind::Preview || !of_language {
             continue;
         }
-        if let Ok(Outcome::Value(Val::Tuple(ref t))) =
-            program.call_ui(UiEntryKind::Preview, &item.entry.name, Vec::new())
-            && let [state, sample] = t.as_slice()
-        {
-            out.push(Situation {
+        let said = |message: String| {
+            let (file, range) = place(c, &item);
+            FileDiagnostic {
+                file,
+                diagnostic: Diagnostic {
+                    code: "W001".to_string(),
+                    severity: Severity::Error,
+                    message: format!(
+                        "preview `{}` of part `{part}` {message}: no view was checked on it",
+                        item.entry.name
+                    ),
+                    tip: "a preview is a situation a view is checked on: make it return its state and Program".into(),
+                    range,
+                    edits: Vec::new(),
+                    applicability: Applicability::Safe,
+                },
+            }
+        };
+        match program.call_ui(UiEntryKind::Preview, &item.entry.name, Vec::new()) {
+            Ok(Outcome::Value(Val::Tuple(ref t))) if t.len() == 2 => out.push(Situation {
                 name: format!("preview {}", item.entry.name),
-                state: state.clone(),
-                program: sample.clone(),
-            });
+                state: t[0].clone(),
+                program: t[1].clone(),
+            }),
+            Ok(Outcome::Value(_)) => skipped.push(said("does not return a state and a Program".into())),
+            Ok(Outcome::Failed(v)) => skipped.push(said(format!("failed ({})", v.show()))),
+            Err(e) => skipped.push(said(format!("stopped ({})", trap_finding(e).message))),
         }
     }
-    out
+    (out, skipped)
 }
 
 /// The findings of the render check over every part of a composed workbench.
@@ -98,7 +124,7 @@ pub fn part_findings(
     if !c.uis.iter().any(|u| u.root == root) {
         return Vec::new();
     }
-    let s = situations(c, program, part, root);
+    let (s, skipped) = situations(c, program, part, root);
     // One finding that a view makes on several states is listed once, with the first state and how many more.
     let mut grouped: Vec<(wb_ui::render_check::Found, usize)> = Vec::new();
     for f in check.check(c, program, text, root, &s, None) {
@@ -110,7 +136,7 @@ pub fn part_findings(
             None => grouped.push((f, 0)),
         }
     }
-    let mut out = Vec::new();
+    let mut out = skipped;
     for (f, more) in grouped {
         let on = match more {
             0 => f.situation.clone(),

@@ -41,7 +41,9 @@ fn held_range(node: &DomNode) -> Option<(f64, f64)> {
         let lo = min.unwrap_or(RANGE_MIN);
         let hi = max.unwrap_or(RANGE_MAX).max(lo);
         let step = number(node, "step").filter(|s| *s > 0.0).unwrap_or(RANGE_STEP);
-        Some((lo, lo + ((hi - lo) / step).floor() * step))
+        // float noise on either side of a whole count of steps is not a step more or less, and no value passes `max`
+        let steps = ((hi - lo) / step + 1e-9).floor();
+        Some((lo, (lo + steps * step).min(hi)))
     } else {
         Some((min.unwrap_or(f64::NEG_INFINITY), max.unwrap_or(f64::INFINITY)))
     }

@@ -18,6 +18,7 @@ mod panel;
 mod read;
 mod render_check;
 mod render_check_bound;
+mod rev60a_probes;
 mod review_diff;
 mod table;
 mod view;
