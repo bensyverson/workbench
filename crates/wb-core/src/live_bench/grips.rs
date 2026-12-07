@@ -209,15 +209,7 @@ impl<'a> Inner<'a> {
             .or_else(|| self.layer_at(ev.node))
             .or_else(|| self.desk.is_dragging().then_some(self.drag_layer).flatten())?;
         if self.layers[at.0][at.1].is_panel() {
-            let layer = &mut self.layers[at.0][at.1];
-            return Some(match ev.kind {
-                event::POINTER_DOWN => {
-                    layer.down(ev.target);
-                    Vec::new()
-                }
-                event::ACTIVATE => layer.click(ev.target),
-                _ => Vec::new(),
-            });
+            return Some(self.panel_event(at, ev));
         }
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE)
             && let Some(patches) = self.bind_event(at, ev)

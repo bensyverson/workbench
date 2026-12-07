@@ -1,7 +1,7 @@
 bench 1
 // The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
 // is a function in its own module and one entry here (README.md, "Adding a view").
-use "view" { Node, Box, View, Extent, col, row, label, heading }
+use "view" { Node, Box, View, Extent, col, row, label, heading, slider, play }
 use "lens.bench" { LensBench, State }
 use "section.bench" { sectionExtent, sectionNodes }
 use "readouts.bench" { readoutsPanel, catalogPanel }
@@ -22,7 +22,8 @@ pub ui LensBench {
   control waves = .choice(look: .tabs)
 
   /// Image plane
-  /// How far the image plane sits past the paraxial focus, in mm.
+  /// How far the image plane sits past the paraxial focus, in mm. The Focus panel holds the same slider, which reads the
+  /// state, so it follows the Best focus button as this form does not.
   control focus = .number(step: 0.01)
 
   /// Best focus
@@ -54,13 +55,14 @@ pub ui LensBench {
 
   /// Focus
   /// Where the image plane sits past the paraxial focus, and where the best focus is: the offset that gives the least
-  /// RMS spot over the three field points together, with each field's RMS spot in micrometers now and at the best. The
-  /// slider and the Best focus button are Controls (a panel's own send and play are not routed in a workbench yet).
+  /// RMS spot over the three field points together, with each field's RMS spot in micrometers now and at the best. Its
+  /// slider plays the `focus` Control and shows the state's offset.
   fn focusPlane(st: State, p: LensBench, v: View) -> Box {
     let r = focusReport(st.solved.setup, waveList(st.controls.bands))
     return col(.(gap: 4.0, pad: 8.0), [
       heading("Focus", "mm past the paraxial focus"),
       row(.(gap: 8.0), [label("image plane", .(color: .dim, width: .px(n: 100.0))), label("{r.now:.3} mm", .())]),
+      slider(.(on: play(focus, st.controls.focus))),
       row(.(gap: 8.0), [label("best focus", .(color: .dim, width: .px(n: 100.0))), label("{r.best:.3} mm", .())]),
       row(.(gap: 8.0), [label("RMS spot, µm", .(color: .dim, width: .px(n: 100.0))), label(rmsText(r), .(wrap: true, width: .fill(weight: 1.0)))]),
     ])

@@ -7,12 +7,14 @@
 use crate::live_host::RunHost;
 use crate::live_render::{draw, draw_panel, show};
 use crate::nodes::Nodes;
-use bench_check::UiEntryKind;
+use bench_check::{Checked, UiEntryKind};
 use bench_eval::Val;
 use wb_abi::Patch;
+use wb_ui::control_input::{Routed, route};
+use wb_ui::controls::Control;
 use wb_ui::measure::Measurer;
 use wb_ui::node::Extent;
-use wb_ui::panel::{Outcome as PanelOutcome, Panel};
+use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
 use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
@@ -27,6 +29,8 @@ pub(crate) struct LayerPane {
     panel: Option<Panel>,
     /// The size the page reported for a panel's box.
     cell: (f64, f64),
+    /// The Controls the part's Program declares, as the panel was last drawn: what its gestures name.
+    controls: Vec<Control>,
     /// The first node id of the layer's range.
     first: u32,
     /// The layer's box in its pane.
@@ -56,6 +60,7 @@ impl LayerPane {
             ui: View::new(host, first, span),
             panel: panel.then(|| Panel::new(host, first, span)),
             cell: (0.0, 0.0),
+            controls: Vec::new(),
             first,
             host,
             extent: None,
@@ -115,13 +120,17 @@ impl LayerPane {
         }
     }
 
-    /// A click on the panel: a tab's choice is the page's own, the rest of a panel's gestures are the Controls' (not made
-    /// in a workbench's page yet).
-    pub fn click(&mut self, target: u32) -> Vec<Patch> {
-        match self.panel.as_mut().map(|p| p.click(target, true)) {
-            Some(wb_ui::panel::Click::Tab(patches)) => patches,
-            _ => Vec::new(),
-        }
+    /// A click on the panel: a tab's choice is the page's own (its patches); a box with a gesture is for the page to play
+    /// (`route`).
+    pub fn click(&mut self, target: u32) -> Click {
+        self.panel.as_mut().map_or(Click::Nothing, |p| p.click(target, true))
+    }
+
+    /// What an event on the panel's node sends: a click on a box with `send`, a slider or field with `play`, as the single
+    /// Program's page routes them (`wb_ui::control_input`), over the Controls the part's Program declares.
+    pub fn route(&self, ck: &Checked, ev: &wb_abi::Event) -> Option<Routed> {
+        let panel = self.panel.as_ref()?;
+        route(ck, panel.view(), &self.controls, ev).ok().flatten()
     }
 
     /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.
@@ -183,6 +192,7 @@ impl LayerPane {
         if self.panel.is_some() {
             let controls = host.cache.with(program_controls).unwrap_or_default();
             let read = draw_panel(host, &self.view, state, &pv, &controls)?;
+            self.controls = controls;
             let cell = self.cell;
             let outcome = self.panel.as_mut().map(|p| p.render(read, cell, m));
             return Ok(outcome.map_or_else(Vec::new, |o| self.panel_patches(o, nodes)));

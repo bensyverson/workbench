@@ -75,6 +75,10 @@ pub(crate) struct PartControls {
     keys: KeyState<'static>,
     /// What each Control with `to:` shows: the literal its target holds in the text in force.
     target_now: BTreeMap<String, Field>,
+    /// The page's name of each shared Control, by the `<part>.<input>` it plays.
+    shared: BTreeMap<String, String>,
+    /// Whether the page draws the form: a player made only for the parts' panels draws nothing and takes no key.
+    form: bool,
 }
 
 impl PartControls {
@@ -88,7 +92,34 @@ impl PartControls {
             return None;
         }
         let keys = KeyState::owned(all.clone(), declared_key_map(&all));
-        Some(PartControls {
+        Some(Self::made(all, targets, keys, composed, (host, first), true))
+    }
+
+    /// The parts' Controls as a player with no form, for the panels that play them where the page draws none (or one that
+    /// leaves a record Control out). `None` when no part has a Control.
+    pub fn for_panels(cache: &Cache<'_>, composed: &Composed) -> Option<PartControls> {
+        let (all, targets) = Self::declared(cache, composed);
+        if all.is_empty() {
+            return None;
+        }
+        let keys = KeyState::owned(all.clone(), BTreeMap::new());
+        Some(Self::made(all, targets, keys, composed, (0, 0), false))
+    }
+
+    fn made(
+        all: Vec<Control>,
+        targets: BTreeMap<String, Vec<String>>,
+        keys: KeyState<'static>,
+        composed: &Composed,
+        (host, first): (u32, u32),
+        form: bool,
+    ) -> PartControls {
+        let shared = composed
+            .page_controls
+            .iter()
+            .flat_map(|c| c.targets.iter().map(|t| (t.clone(), c.name.clone())))
+            .collect();
+        PartControls {
             keys,
             player: Player::new(all, Deliveries::default()),
             held: Held::new(),
@@ -97,7 +128,34 @@ impl PartControls {
             targets,
             refused: None,
             target_now: BTreeMap::new(),
-        })
+            shared,
+            form,
+        }
+    }
+
+    /// The page's name of `control` of `part`: the shared Control that plays it, or the part's own `<part>.<control>`;
+    /// none when the page leaves it out (`.hide`).
+    fn page_name(&self, part: &str, control: &str) -> Option<String> {
+        let key = format!("{part}.{control}");
+        let name = self.shared.get(&key).cloned().unwrap_or(key);
+        self.player.controls().iter().any(|c| c.name == name).then_some(name)
+    }
+
+    /// What a part's panel routed (a record for one of the part's Controls, by the name the part's `ui` block gives it),
+    /// played as the form's would: into the run, or the text for a Control with `to:`. The patches that redraw the form.
+    pub fn play_in(&mut self, part: &str, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>) -> Vec<Patch> {
+        let routed = routed
+            .into_iter()
+            .filter_map(|r| match r {
+                Routed::Control { control, record, phase } => Some(Routed::Control {
+                    control: self.page_name(part, &control)?,
+                    record,
+                    phase,
+                }),
+                Routed::Target { .. } => None,
+            })
+            .collect();
+        self.play(run, routed)
     }
 
     /// The Controls the page shows for the parts, as the packages' `ui` blocks declare them, and whom each plays into.
@@ -159,6 +217,9 @@ impl PartControls {
 
     /// The form, drawn on the last value played of each Control.
     pub fn draw(&mut self) -> Result<Vec<Patch>, String> {
+        if !self.form {
+            return Ok(Vec::new());
+        }
         let controls = self.player.controls().to_vec();
         let shown_map = &self.shown;
         let target_now = &self.target_now;

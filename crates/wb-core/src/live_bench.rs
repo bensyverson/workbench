@@ -8,6 +8,7 @@
 
 mod control_to;
 mod grips;
+mod panel_play;
 
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};
 use crate::live_bench_layer::LayerPane;
@@ -739,6 +740,10 @@ impl<'a> Inner<'a> {
                     self.following.push((pre, Follows::Pane(slot), String::new()));
                 }
             }
+        }
+        // a panel plays the part's Controls even where the page draws no form of them
+        if self.part_controls.is_none() && self.layers.iter().flatten().any(LayerPane::is_panel) {
+            self.part_controls = PartControls::for_panels(&self.cache, &self.composed);
         }
         let mut out = self.nodes.take();
         self.set_part_targets();

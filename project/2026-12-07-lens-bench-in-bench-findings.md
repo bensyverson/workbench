@@ -135,9 +135,23 @@ Gaps, with the workaround:
     of a panel's gestures are the Controls', not made in a workbench's page yet"). A Focus panel with a slider and a
     "Best focus" button would have been the natural place. Workaround: both are Controls in the `ui` block (`focus` a
     `.number`, `bestFocus` a `.buttons()`), drawn by the `.controls` cell; the panel only reads. Lensctl65's area.
+
+    > **Fixed (leaf TzgWv5, panel65):** a part's panel plays into that part's run as the form does (`live_bench/panel_play.rs`,
+    > `PartControls::play_in`, which names the Control `<part>.<control>` or the shared Control's page name). A click on a
+    > `send` box and a slider's `play` work; a `bind` or `set` target in a panel is still not played on the workbench page,
+    > and a Control the file `.hide`s cannot be played by its panel. A page with no `.controls` cell, or only record
+    > Controls, gets a player with no form and no keys. The Focus panel now holds the `focus` slider
+    > (`play(focus, st.controls.focus)`); tests `crates/wb-core/tests/it/panel_gestures.rs`.
 14. **A Control's form does not follow the state**: after the Best focus press the focus slider still shows its last sent
     value (0) while the image plane is at 0.220 (`data-focus-slider` read back in the page). `play(<input>, <state>)`
     is how a view says it, and a panel cannot (13). Workaround: the Focus panel shows the real offset.
+
+    > **Ruled (panel65, VIEWS.md silent):** `[gesture.play]` says a played native control shows `<value>`, "which the view reads
+    > from the state", so a panel's slider shows the run's value; `[control.record]` gives a Control only its first value, so
+    > the generated form shows the last value played. Both stay. A slider that should follow the state is a `play` in a
+    > panel or a view, which is where Lens Bench's now is (the form's `focus` slider still reads the last value played, and
+    > the Best focus button leaves it behind; the page file could `.hide` it, which then needs the hidden Control played by
+    > its panel, not built).
 15. **A `.buttons()` Control's record is "true while held"**, so a "do it once" button is two records (down, up); the step
     reads `[BestFocusHeld max 4]` and acts on `best: true`. A `.triggers` or a `.record` with a click would say it better
     (a `.record` is not drawn by the Controls form).

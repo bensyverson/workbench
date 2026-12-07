@@ -40,6 +40,7 @@ mod live_review;
 mod live_seen;
 mod package_pane;
 mod package_tests;
+mod panel_gestures;
 mod panes;
 mod remote;
 mod rev61c_probes;
