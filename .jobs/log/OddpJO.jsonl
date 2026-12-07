@@ -8001,3 +8001,21 @@
 {"v":1,"rep":"OddpJO","seq":8001,"ts":1796676136085,"actor":"claude","type":"created","task":"ezmMgT","data":{"short_id":"ezmMgT","parent_id":"tq0SrZ","title":"R008 counts uniform slots per leaf: misses the host uniforms, over-refuses packed structs","description":"rev64b-gpu: R008 (lower/mod.rs:59, lir.rs slots_of) counts a slot per leaf: it ignores the host uniforms (wb_resolution, the frame row when framed), so a shader at exactly 224 slots is over the real limit by 1 to 2 vec4, and it over-refuses packed small structs (about 75 Discs of vec2f, f32, bool fit in far fewer rows). Not reproduced on a GPU. Fix: reserve the host uniforms; count rows as GLSL ES packs them.","sort_key":"V00086"}}
 {"v":1,"rep":"OddpJO","seq":8002,"ts":1796676136108,"actor":"claude","type":"found_in_set","task":"ezmMgT","data":{"task_id":"ezmMgT","source_id":"Afl3jB"}}
 {"v":1,"rep":"OddpJO","seq":8003,"ts":1796676142174,"actor":"claude","type":"criterion_state","task":"KaGZWY","data":{"label":"A request through a stand-in sample edits a Bench workbench, is undone, and each kit/agent invariant that still applies has a test","state":"passed","prior":"pending","short_id":"aNG"}}
+{"v":1,"rep":"OddpJO","seq":8004,"ts":1796676235664,"actor":"claude","type":"labeled","task":"MOlxZV","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8005,"ts":1796676235665,"actor":"claude","type":"labeled","task":"69ZyzT","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8006,"ts":1796676235666,"actor":"claude","type":"labeled","task":"izI8Al","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8007,"ts":1796676235667,"actor":"claude","type":"labeled","task":"l8sRSm","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8008,"ts":1796676235668,"actor":"claude","type":"labeled","task":"QLLsVA","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8009,"ts":1796676235669,"actor":"claude","type":"labeled","task":"vcEIkQ","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8010,"ts":1796676235670,"actor":"claude","type":"labeled","task":"gRrenS","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8011,"ts":1796676235671,"actor":"claude","type":"labeled","task":"P8lnWi","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8012,"ts":1796676235672,"actor":"claude","type":"labeled","task":"xEFuZr","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8013,"ts":1796676235673,"actor":"claude","type":"labeled","task":"6lrRmc","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8014,"ts":1796676235674,"actor":"claude","type":"labeled","task":"KPULUy","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8015,"ts":1796676235675,"actor":"claude","type":"labeled","task":"Afl3jB","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8016,"ts":1796676235676,"actor":"claude","type":"labeled","task":"MrCyKn","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8017,"ts":1796676235677,"actor":"claude","type":"labeled","task":"IZUU6t","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8018,"ts":1796676235678,"actor":"claude","type":"labeled","task":"Gwm3FC","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8019,"ts":1796676235679,"actor":"claude","type":"labeled","task":"Ypfg21","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8020,"ts":1796676235680,"actor":"claude","type":"labeled","task":"7Ct9HI","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8021,"ts":1796676479532,"actor":"claude","type":"noted","task":"Osq4lu","data":{"text":"Session 64 closed: 22 commits e9341392..64932086 plus the handoff; nothing in flight. Next: project/2026-12-07-handoff-session-64.md."}}
