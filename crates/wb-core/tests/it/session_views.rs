@@ -287,6 +287,11 @@ fn a_workbench_files_page_tree_is_the_default_arrangement_of_its_panes() {
         .collect();
     let want = page::workbench_layout(&tree, &ids);
     let got: Vec<Vec<u32>> = s.dock().layout().tiles().iter().map(|t| t.views.clone()).collect();
-    let want: Vec<Vec<u32>> = want.tiles().iter().map(|t| t.views.clone()).collect();
+    // the page has no `sample` here, so the Ask pane the tree would place is not one of its panes
+    let want: Vec<Vec<u32>> = want
+        .tiles()
+        .iter()
+        .map(|t| t.views.iter().copied().filter(|&p| p != page::PANE_ASK).collect())
+        .collect();
     assert_eq!(got, want);
 }

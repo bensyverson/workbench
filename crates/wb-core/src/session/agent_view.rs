@@ -1,11 +1,11 @@
 //! The Ask view: a box for the person's words, Ask, Stop and Undo, and the request as it stands (each step the agent took, its
-//! answer, what to tell the person). A function of `wb_agent::State` to a `DomNode` tree, shown through a view over the Run
-//! pane's Ask host so a frame carries only what changed.
+//! answer, what to tell the person). A function of `wb_agent::State` to a `DomNode` tree, shown through a view over the Ask
+//! pane's host so a frame carries only what changed.
 
 use crate::chrome::tree::Tree;
 use crate::page;
 use wb_abi::Patch;
-use wb_abi::schema::event;
+use wb_abi::schema::{clear_mark, enter_mark, event, scroll_mark};
 use wb_agent::{Phase, State};
 use wb_ui::dom::DomNode;
 use wb_ui::view::View;
@@ -37,12 +37,18 @@ fn button(t: &mut Tree, parent: usize, key: &str, label: &str, off: bool) {
     n.listens = vec![event::CLICK];
 }
 
-/// The view for `state`; `boxed` is the text the box is told to hold (it changes only when the box is cleared).
-pub fn ask_tree(state: &State, boxed: &str) -> DomNode {
+/// The view for `state`; `sent` counts the requests begun: the box is emptied each time it changes (`clear_mark`).
+pub fn ask_tree(state: &State, sent: u32) -> DomNode {
     let mut t = Tree::new("div", &[("class", "wb-ask")]);
     if !state.shown {
         return t.finish();
     }
+    // the transcript above, the box and its bar pinned under it; the page keeps the transcript's end in view as it grows
+    let log = t.el(
+        0,
+        "div",
+        &[("class", "wb-ask-log"), (scroll_mark::ATTR, scroll_mark::END)],
+    );
     let area = t.el(
         0,
         "textarea",
@@ -50,13 +56,14 @@ pub fn ask_tree(state: &State, boxed: &str) -> DomNode {
             ("rows", "2"),
             ("placeholder", "Ask for a change"),
             ("aria-label", "Ask for a change"),
+            (enter_mark::ATTR, enter_mark::SUBMIT),
         ],
     );
     {
         let n = t.node(area);
         n.key = Some("ask_words".into());
         n.listens = vec![event::INPUT];
-        n.props.insert("value".into(), boxed.to_owned());
+        n.attrs.insert(clear_mark::ATTR.into(), sent.to_string());
         if !state.can_ask {
             n.attrs.insert("disabled".into(), String::new());
         }
@@ -78,24 +85,24 @@ pub fn ask_tree(state: &State, boxed: &str) -> DomNode {
             };
             button(&mut t, bar, "ask_undo", label, !r.can_undo);
         }
-        t.el_text(0, "p", &[("class", "wb-ask-words")], &r.words);
+        t.el_text(log, "p", &[("class", "wb-ask-words")], &r.words);
         for s in r.steps.iter().rev().take(MAX_STEPS).rev() {
             let class = if s.error { "wb-ask-step error" } else { "wb-ask-step" };
-            let step = t.el(0, "div", &[("class", class)]);
+            let step = t.el(log, "div", &[("class", class)]);
             t.el_text(step, "pre", &[("class", "wb-ask-code")], &clipped(&s.code));
             t.el_text(step, "pre", &[("class", "wb-ask-result")], &clipped(&s.result));
         }
         if !r.answer.is_empty() {
-            t.el_text(0, "p", &[("class", "wb-ask-answer")], &r.answer);
+            t.el_text(log, "p", &[("class", "wb-ask-answer")], &r.answer);
         }
         if let Some(n) = &r.notice {
-            t.el_text(0, "p", &[("class", "wb-ask-notice")], n);
+            t.el_text(log, "p", &[("class", "wb-ask-notice")], n);
         }
         if let Some(why) = &r.undo_why {
-            t.el_text(0, "p", &[("class", "wb-ask-notice")], &format!("Not undone: {why}"));
+            t.el_text(log, "p", &[("class", "wb-ask-notice")], &format!("Not undone: {why}"));
         }
         if r.phase == Phase::Stopped {
-            t.el_text(0, "p", &[("class", "wb-ask-notice")], "Stopped.");
+            t.el_text(log, "p", &[("class", "wb-ask-notice")], "Stopped.");
         }
     }
     t.finish()
@@ -104,13 +111,13 @@ pub fn ask_tree(state: &State, boxed: &str) -> DomNode {
 /// The Ask view over its host.
 pub struct AskView {
     view: View,
-    shown: Option<(State, String)>,
+    shown: Option<(State, u32)>,
 }
 
 impl Default for AskView {
     fn default() -> AskView {
         AskView {
-            view: View::new(page::RUN_ASK, PANE * RANGE, RANGE),
+            view: View::new(page::ASK_HOST, PANE * RANGE, RANGE),
             shown: None,
         }
     }
@@ -118,13 +125,13 @@ impl Default for AskView {
 
 impl AskView {
     /// The patches that bring the page to `state`, none when it already shows it.
-    pub fn show(&mut self, state: &State, boxed: &str) -> Vec<Patch> {
-        let now = (state.clone(), boxed.to_owned());
+    pub fn show(&mut self, state: &State, sent: u32) -> Vec<Patch> {
+        let now = (state.clone(), sent);
         if self.shown.as_ref() == Some(&now) {
             return Vec::new();
         }
         // a tree too big for the range is tried again at the next frame
-        match self.view.show(ask_tree(state, boxed)) {
+        match self.view.show(ask_tree(state, sent)) {
             Ok(patches) => {
                 self.shown = Some(now);
                 patches

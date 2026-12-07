@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -25,6 +25,12 @@ const SEPARATOR_BIG_STEP = 5;
 
 /** The keys a range control takes for itself (a browser fact). */
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+/** The `keyCode` a browser gives the key that an IME composition is handling. */
+const IME_KEY_CODE = 229;
+
+/** How near its end (in pixels) a scrolled box counts as at its end: layout rounds. */
+const SCROLL_SLACK = 2;
 
 /** The keys that press a focused button (a browser fact). */
 const PRESS_KEYS = new Set(["Space", "Enter"]);
@@ -78,6 +84,8 @@ export function createDom(root, hooks) {
   let hearing = false;
   /** Controls between their first `input` and their `change`: a range being dragged is not focused in every browser. @type {Set<Element>} */
   const live = new Set();
+  /** The boxes marked to keep their end in view (`SCROLL_MARK`). */
+  const scrollers = new Set();
   /** What a patch would have written into a control the person is in, to write when they leave it. @type {Map<Element, Map<string, string>>} */
   const held = new Map();
   /** The kinds each event has already been forwarded as, so the nearest listener sends it and the ones around it do not. @type {WeakMap<object, Set<number>>} */
@@ -106,6 +114,7 @@ export function createDom(root, hooks) {
     }
     if (boxes.delete(/** @type {Element} */ (el))) observer?.unobserve(/** @type {Element} */ (el));
     live.delete(/** @type {Element} */ (el));
+    scrollers.delete(/** @type {Element} */ (el));
     held.delete(/** @type {Element} */ (el));
   };
 
@@ -403,13 +412,28 @@ export function createDom(root, hooks) {
   };
 
   /**
+   * Return in a box marked `ENTER_MARK.SUBMIT` (one the core made) sends the box's value as an `ACTIVATE` on its node and stops
+   * the line break. Shift, Alt, Ctrl or Cmd with it, and a Return that belongs to an IME composition, are the browser's.
+   * @param {any} ev
+   */
+  const onSubmitKey = (ev) => {
+    const el = ev.target;
+    if (el?.getAttribute?.(ENTER_MARK.ATTR) !== ENTER_MARK.SUBMIT || !ids.has(el)) return false;
+    if (ev.code !== "Enter" && ev.code !== "NumpadEnter") return false;
+    if (ev.shiftKey || ev.altKey || ev.ctrlKey || ev.metaKey || ev.isComposing || ev.keyCode === IME_KEY_CODE) return false;
+    ev.preventDefault?.();
+    forward(el, /** @type {number} */ (ids.get(el)), EVENT.ACTIVATE, ev, { value: valueOf(el) });
+    return true;
+  };
+
+  /**
    * Routes a key to the instance whose table has it (the editor core's first), and stops the browser's own action for it. A
    * key a typing control, an `own` mark or a slider keeps is left alone. A key-up always goes to the run worker, so it can
    * release what its key-down held, wherever the focus went.
    * @param {any} ev
    */
   const onKeyDown = (ev) => {
-    if (!ev || typeof ev.code !== "string" || onSeparatorKey(ev) || keyIsOwn(ev.target, ev)) return;
+    if (!ev || typeof ev.code !== "string" || onSeparatorKey(ev) || onSubmitKey(ev) || keyIsOwn(ev.target, ev)) return;
     const mods = modsOf(ev);
     for (const instance of [INSTANCE.CORE, INSTANCE.RUN]) {
       const entry = tables[instance].findIndex((e) => keyMatches(e, ev, mods));
@@ -447,6 +471,9 @@ export function createDom(root, hooks) {
   function apply(f) {
     const p = f.patches;
     const s = f.str;
+    // a box marked to keep its end in view is pinned again after the patches if it was at its end before them
+    const pinned = new Set();
+    for (const el of scrollers) if (el.scrollTop + el.clientHeight >= el.scrollHeight - SCROLL_SLACK) pinned.add(el);
     for (let i = 0; i < p.length; ) {
       const op = p[i];
       const a = p.subarray(i + 1, i + 1 + PATCH_ARGS[op - 1]);
@@ -478,13 +505,29 @@ export function createDom(root, hooks) {
         case OP.ATTR: {
           const el = /** @type {Element} */ (need(a[0]));
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
+          const was = name === CLEAR_MARK.ATTR ? el.getAttribute(name) : null;
           el.setAttribute(name, value);
+          // a changed clear mark empties the box, though a person is in it: the core says its words were taken
+          if (name === CLEAR_MARK.ATTR && was !== null && was !== value) {
+            /** @type {any} */ (el).value = "";
+            held.delete(el);
+          }
           if (LIVE_PROPS.has(name)) setProp(el, name, name === "value" ? value : "true");
+          if (name === SCROLL_MARK.ATTR) {
+            if (value === SCROLL_MARK.END) {
+              scrollers.add(el);
+              pinned.add(el);
+            } else scrollers.delete(el);
+          }
           break;
         }
-        case OP.REMOVE_ATTR:
-          /** @type {Element} */ (need(a[0])).removeAttribute(s(a[1], a[2]));
+        case OP.REMOVE_ATTR: {
+          const el = /** @type {Element} */ (need(a[0]));
+          const name = s(a[1], a[2]);
+          el.removeAttribute(name);
+          if (name === SCROLL_MARK.ATTR) scrollers.delete(el);
           break;
+        }
         case OP.PROP: {
           const el = /** @type {Element} */ (need(a[0]));
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
@@ -533,6 +576,7 @@ export function createDom(root, hooks) {
           throw new Error(`unknown patch opcode ${op}`);
       }
     }
+    for (const el of pinned) if (scrollers.has(el)) el.scrollTop = el.scrollHeight;
   }
 
   /** Forgets every node but the root, for a restarted core. */
@@ -542,6 +586,7 @@ export function createDom(root, hooks) {
     draggable.clear();
     captured.clear();
     live.clear();
+    scrollers.clear();
     held.clear();
     tables[INSTANCE.CORE] = [];
     root.textContent = "";

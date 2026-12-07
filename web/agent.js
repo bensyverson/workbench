@@ -9,7 +9,7 @@
  */
 
 /**
- * @param {{ core: (op: string, args: any[]) => Promise<any>, claude?: () => any }} deps  `core` calls an op on the editor core; `claude` gives the host object
+ * @param {{ core: (op: string, args: any[]) => Promise<any>, claude?: () => any, log?: () => ((line: string) => void) | undefined }} deps  `core` calls an op on the editor core; `claude` gives the host object; `log` gives the Events panel's line writer while the panel is on (what the host sends `sample`'s callers, for a person to read: no behavior hangs on it)
  */
 export function createAgent(deps) {
   /** @type {Map<number, AbortController>} */
@@ -47,7 +47,9 @@ export function createAgent(deps) {
     const controller = new AbortController();
     aborts.set(id, controller);
     let said = "";
+    const note = (/** @type {string} */ line) => deps.log?.()?.(`sample ${id} ${line}`);
     try {
+      note(`start prompt=${prompt.length}`);
       const described = JSON.parse(toolJson);
       const tool = {
         ...described,
@@ -59,11 +61,17 @@ export function createAgent(deps) {
       const result = await sample(prompt, {
         tools: [tool],
         signal: controller.signal,
-        onText: (/** @type {{ text: string }} */ u) => { said = u.text; void deps.core("agenttext", [id, u.text]); },
+        onText: (/** @type {{ text: string }} */ u) => {
+          note(typeof u?.text === "string" ? `text length=${u.text.length} delta=${u.text.length - said.length}` : `text of an unexpected shape: ${typeof u} ${u && typeof u === "object" ? Object.keys(u).join(",") : ""}`);
+          said = u.text;
+          void deps.core("agenttext", [id, u.text]);
+        },
       });
+      note(`end text=${String(result?.text ?? "").length} truncated=${result?.truncated ? 1 : 0}`);
       await deps.core("agentdone", [id, String(result?.text ?? ""), result?.truncated ? 1 : 0]);
     } catch (e) {
       const err = /** @type {{ code?: unknown, reason?: unknown, text?: unknown }} */ (e ?? {});
+      note(`failed code=${String(err.code ?? "")} text=${typeof err.text === "string" ? err.text.length : said.length}`);
       const text = typeof err.text === "string" ? err.text : said;
       await deps.core("agentfailed", [id, typeof err.code === "string" ? err.code : "", typeof err.reason === "string" ? err.reason : "", text]);
     } finally {

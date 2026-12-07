@@ -60,6 +60,10 @@ pub struct Dock {
     /// What the page held under the key, kept so that panes that arrive later (a view the Program declares) find their saved
     /// places; dropped once the person arranges anything.
     pub(super) stored_raw: Option<Vec<u8>>,
+    /// Panes that join the tile of another when the arrangement has not seen them: `(pane, the pane whose tile it joins)`.
+    pub(super) tabbed: Vec<(PaneId, PaneId)>,
+    /// The pane a pane new to the arrangement opens beside (`set_panes_placing`).
+    pub(super) beside: PaneId,
     /// The tag of the storage read out, if any, and whether the person has changed the layout since the question.
     pub(super) asked: Option<u32>,
     pub(super) tags: u32,
@@ -88,6 +92,8 @@ impl Dock {
             placed: BTreeMap::new(),
             key: None,
             stored_raw: None,
+            tabbed: Vec::new(),
+            beside: 0,
             asked: None,
             tags: 0,
             touched: false,
@@ -114,19 +120,28 @@ impl Dock {
 
     /// As `set_panes`, for a list that changes while the page runs, with `default` the arrangement for the new list. A layout
     /// still at the default (or the saved one, which is read again against the new list) takes it whole; one a person made
-    /// keeps its places, drops the panes that are gone, and opens each pane it has never heard of beside `beside`: the
-    /// first splits that pane's tile to the right and the rest join it as tabs.
-    pub fn set_panes_placing(&mut self, panes: Vec<Pane>, default: Layout, beside: PaneId) {
+    /// keeps its places, drops the panes that are gone, and opens each pane it has never heard of: one named in `tabbed` as a
+    /// tab in the tile of the pane it names, any other beside `beside` (the first splits that pane's tile to the right and the
+    /// rest join it as tabs). A saved arrangement that predates a pane places it the same way.
+    pub fn set_panes_placing(
+        &mut self,
+        panes: Vec<Pane>,
+        default: Layout,
+        beside: PaneId,
+        tabbed: &[(PaneId, PaneId)],
+    ) {
         let at_default = !self.touched && self.layout == self.default.clone().normalize(&self.known());
         self.hold(panes);
+        self.tabbed = tabbed.to_vec();
         let known = self.known();
         self.default = default.normalize(&known);
         self.menu = None;
         self.dirty = true;
+        self.beside = beside;
         if !self.touched
             && let Some(raw) = self.stored_raw.clone()
         {
-            self.layout = Layout::deserialize(&raw, &known, &self.default);
+            self.layout = self.read_stored(&raw);
             return;
         }
         if at_default {
@@ -134,17 +149,44 @@ impl Dock {
             return;
         }
         let kept: Vec<PaneId> = known.iter().copied().filter(|&p| self.layout.knows(p)).collect();
-        let mut layout = std::mem::take(&mut self.layout).normalize(&kept);
-        let mut home: Option<u32> = None;
-        for fresh in known.iter().copied().filter(|p| !kept.contains(p)) {
-            layout = match (home, layout.tile_of(beside).map(|t| t.id)) {
-                (Some(tile), _) => layout.move_view(fresh, tile, None, &known),
-                (None, Some(tile)) => layout.split_with(fresh, tile, Side::Right, &known),
-                (None, None) => layout.move_view(fresh, 1, None, &known),
-            };
-            home = home.or_else(|| layout.tile_of(fresh).map(|t| t.id));
+        let layout = std::mem::take(&mut self.layout).normalize(&kept);
+        let fresh: Vec<PaneId> = known.iter().copied().filter(|p| !kept.contains(p)).collect();
+        self.layout = self.place_fresh(layout, &fresh);
+    }
+
+    /// A stored arrangement read against the panes now: the panes it names keep their places, the ones it has never heard
+    /// of are placed as `place_fresh` says.
+    pub(super) fn read_stored(&self, raw: &[u8]) -> Layout {
+        let known = self.known();
+        let seen: Vec<PaneId> = known
+            .iter()
+            .copied()
+            .filter(|&p| super::dock_store::mentions(raw, p))
+            .collect();
+        if seen.is_empty() || seen.len() == known.len() {
+            return Layout::deserialize(raw, &known, &self.default);
         }
-        self.layout = layout.normalize(&known);
+        let fresh: Vec<PaneId> = known.iter().copied().filter(|p| !seen.contains(p)).collect();
+        self.place_fresh(Layout::deserialize(raw, &seen, &self.default), &fresh)
+    }
+
+    fn place_fresh(&self, mut layout: Layout, fresh: &[PaneId]) -> Layout {
+        let known = self.known();
+        let mut home: Option<u32> = None;
+        for &p in fresh {
+            let tab_of = self.tabbed.iter().find(|(t, _)| *t == p).map(|(_, with)| *with);
+            let tile = tab_of.and_then(|w| layout.tile_of(w).map(|t| t.id));
+            layout = match (tile, home, layout.tile_of(self.beside).map(|t| t.id)) {
+                (Some(t), _, _) => layout.move_view(p, t, None, &known),
+                (None, Some(t), _) => layout.move_view(p, t, None, &known),
+                (None, None, Some(t)) => layout.split_with(p, t, Side::Right, &known),
+                (None, None, None) => layout.move_view(p, 1, None, &known),
+            };
+            if tile.is_none() {
+                home = home.or_else(|| layout.tile_of(p).map(|t| t.id));
+            }
+        }
+        layout.normalize(&known)
     }
 
     /// Changes the tabs' titles (a count in one), for the same panes: the layout, the menu and a gesture are untouched.
@@ -214,7 +256,7 @@ impl Dock {
             return false;
         }
         self.stored_raw = Some(bytes.to_vec());
-        let layout = Layout::deserialize(bytes, &self.known(), &self.default);
+        let layout = self.read_stored(bytes);
         let changed = layout != self.layout;
         self.layout = layout;
         self.dirty |= changed;

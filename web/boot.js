@@ -206,7 +206,7 @@ const audio = createAudio({
 });
 
 /** The in-page agent's calls of `sample` (web/agent.js): the core says when, and what each call and the end came to. */
-const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /** @type {any} */ (globalThis).claude });
+const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /** @type {any} */ (globalThis).claude, log: () => (eventLog ? eventLog.add : undefined) });
 
 /** Where the relay sends what one instance said to the other (web/relay.js). */
 const relayTo = {

@@ -329,6 +329,31 @@ strings! {
     }
 }
 
+strings! {
+    /// The attribute that makes Return in a text box submit it (Shift+Return stays a line break), and its value. The page sends the
+    /// box's value as an `ACTIVATE` on the node.
+    enter_mark {
+        ATTR = "data-wb-enter",
+        SUBMIT = "submit",
+    }
+}
+
+strings! {
+    /// The attribute whose change empties a text box, even one a person is in (the core changes its value each time the box's
+    /// words were taken, as the box's own `value` is not written under a person's typing). Its first value empties nothing.
+    clear_mark {
+        ATTR = "data-wb-clear",
+    }
+}
+
+strings! {
+    /// The attribute that keeps a scrolling box at its end as its content grows, unless the person scrolled up, and its value.
+    scroll_mark {
+        ATTR = "data-wb-scroll",
+        END = "end",
+    }
+}
+
 table! {
     /// Modifier keys held during an event, as bits of `Event::mods`.
     mods {

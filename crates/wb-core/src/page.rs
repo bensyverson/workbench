@@ -29,8 +29,8 @@ pub const RUN_HOST: u32 = 11;
 pub const RUN_BODY: u32 = 24;
 /// The run worker draws the package half (Presets, Tests, Actions) here, inside `RUN_HOST`, after the body (`chrome::package_pane`).
 pub const RUN_EXTRA: u32 = 25;
-/// The editor core draws the Ask view (the in-page agent's) here, inside `RUN_HOST`, after the package half.
-pub const RUN_ASK: u32 = 26;
+/// The Ask pane's host: the editor core draws the in-page agent's view in it (`session/agent_view.rs`).
+pub const ASK_HOST: u32 = 26;
 /// The Diagnostics pane's host: the slots' one list.
 pub const DIAG_HOST: u32 = 18;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
@@ -44,6 +44,8 @@ pub const PANE_EDITOR: PaneId = 1;
 pub const PANE_RUN: PaneId = 3;
 pub const PANE_DIAGNOSTICS: PaneId = 4;
 pub const PANE_TIMELINE: PaneId = 5;
+/// The Ask pane (the in-page agent's): in the page's panes only while the page has `sample`.
+pub const PANE_ASK: PaneId = 6;
 /// The Debugger pane: closed until a person opens it from the Views menu, so no default arrangement changes.
 pub const PANE_DEBUGGER: PaneId = crate::debugger::PANE_ID;
 
@@ -111,6 +113,23 @@ pub fn panes(findings: usize) -> Vec<Pane> {
     .collect()
 }
 
+/// `all` with the Ask pane after the Timeline's.
+pub fn with_ask(mut all: Vec<Pane>) -> Vec<Pane> {
+    let at = all
+        .iter()
+        .position(|p| p.id == PANE_TIMELINE)
+        .map_or(all.len(), |i| i + 1);
+    all.insert(
+        at,
+        Pane {
+            id: PANE_ASK,
+            title: "Ask".to_owned(),
+            host: ASK_HOST,
+        },
+    );
+    all
+}
+
 /// The panes of a page that shows the views named `views`, each with the pane id it was given: the fixed panes, then one
 /// per view, titled by its declared name.
 pub fn panes_with(findings: usize, views: &[(PaneId, String)]) -> Vec<Pane> {
@@ -132,7 +151,7 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
         7,
         Dir::Row,
         vec![
-            Node::tile(3, &[PANE_RUN, PANE_TIMELINE]),
+            Node::tile(3, &[PANE_RUN, PANE_TIMELINE, PANE_ASK]),
             Node::tile(4, &[PANE_DIAGNOSTICS]),
         ],
         &[0.5, 0.5],
@@ -147,7 +166,7 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
                     6,
                     Dir::Col,
                     vec![
-                        Node::tile(3, &[PANE_RUN, PANE_TIMELINE]),
+                        Node::tile(3, &[PANE_RUN, PANE_TIMELINE, PANE_ASK]),
                         Node::tile(4, &[PANE_DIAGNOSTICS]),
                     ],
                     &[0.5, 0.5],
@@ -190,7 +209,7 @@ pub fn workbench_layout(tree: &PageCell, views: &[(PaneId, String)]) -> Layout {
         _ => views.iter().find(|(_, n)| n == name).map(|(id, _)| *id),
     };
     let placed = panes_in(tree, &pane_of);
-    let rest: Vec<PaneId> = [PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_DIAGNOSTICS]
+    let rest: Vec<PaneId> = [PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_ASK, PANE_DIAGNOSTICS]
         .into_iter()
         .filter(|p| !placed.contains(p))
         .collect();
@@ -292,8 +311,8 @@ pub fn chrome(n: &mut Nodes) {
     n.put(RUN_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(RUN_BODY, RUN_HOST, "div", &[("class", "wb-run-body")]);
     n.put(RUN_EXTRA, RUN_HOST, "div", &[("class", "wb-run-extra")]);
-    n.put(RUN_ASK, RUN_HOST, "div", &[("class", "wb-run-ask")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
+    n.put(ASK_HOST, STASH, "div", &[("class", "wb-pane wb-ask-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(DEBUGGER_HOST, STASH, "div", &[("class", "wb-pane wb-debugger-pane")]);
 }

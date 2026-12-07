@@ -23,9 +23,9 @@ const GUIDE: &str = concat!(
 pub struct Agent {
     pub requests: wb_agent::Requests,
     view: AskView,
-    /// What the person has typed in the box, and what the box was last told to hold.
+    /// What the person has typed in the box, and how many requests it has sent (each empties the box).
     draft: String,
-    boxed: String,
+    sent: u32,
     writes: Writes,
 }
 
@@ -58,7 +58,11 @@ fn package_texts(texts: &Texts) -> Vec<PackageText> {
 impl Session {
     /// `sample` resolved and takes tools (`true`), or is not there (`false`): the Ask view appears, or goes.
     pub fn agent_enable(&mut self, on: bool, now: f64) -> Frame {
+        let was = self.agent.requests.enabled();
         self.agent.requests.set_enabled(on);
+        if was != on {
+            self.place_panes();
+        }
         self.frame(now, None)
     }
 
@@ -72,7 +76,7 @@ impl Session {
         let open = self.texts.entry().is_some_and(|e| e.read_only.is_none());
         self.agent.requests.set_file_open(open);
         let state = self.agent.requests.state();
-        let patches = self.agent.view.show(&state, &self.agent.boxed);
+        let patches = self.agent.view.show(&state, self.agent.sent);
         self.nodes.patches.extend(patches);
     }
 
@@ -92,7 +96,7 @@ impl Session {
         };
         self.agent.writes = Writes::default();
         self.agent.draft.clear();
-        self.agent.boxed.clear();
+        self.agent.sent += 1;
         let prompt = self
             .texts
             .entry()
@@ -242,12 +246,26 @@ impl Session {
         })
     }
 
-    /// An input in the Ask view's box: the words so far. `None` when the event is not for it.
+    /// An input in the Ask view's box (the words so far), or Return in it (`ACTIVATE` with the words: they are asked, as the
+    /// Ask button asks them, when it is enabled). `None` when the event is not for the box.
     pub(super) fn agent_input(&mut self, ev: &Event, now: f64) -> Option<Frame> {
-        if ev.kind != event::INPUT || self.agent.view.key_at(ev.node).as_deref() != Some("ask_words") {
+        if self.agent.view.key_at(ev.node).as_deref() != Some("ask_words") {
             return None;
         }
-        self.agent.draft.clone_from(&ev.value);
-        Some(self.frame(now, None))
+        match ev.kind {
+            event::INPUT => {
+                self.agent.draft.clone_from(&ev.value);
+                Some(self.frame(now, None))
+            }
+            event::ACTIVATE => {
+                self.agent.draft.clone_from(&ev.value);
+                if !self.agent.requests.state().can_ask {
+                    return Some(self.frame(now, None));
+                }
+                let words = self.agent.draft.clone();
+                Some(self.agent_ask(&words, now))
+            }
+            _ => None,
+        }
     }
 }

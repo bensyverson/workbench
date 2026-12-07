@@ -75,6 +75,29 @@ fn read_node(v: &Value, depth: usize) -> Option<Node> {
     }
 }
 
+/// Whether a stored layout (as `serialize` wrote it) names `pane`: in a tile, or among the closed.
+pub fn mentions(text: &[u8], pane: PaneId) -> bool {
+    fn walk(v: &Value, pane: PaneId) -> bool {
+        let has = |key: &str| {
+            v.get(key)
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().filter_map(self::pane).any(|p| p == pane))
+        };
+        has("views")
+            || v.get("kids")
+                .and_then(Value::as_array)
+                .is_some_and(|k| k.iter().any(|k| walk(k, pane)))
+    }
+    let Some(data) = std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) else {
+        return false;
+    };
+    let closed = data
+        .get("closed")
+        .and_then(Value::as_array)
+        .is_some_and(|a| a.iter().filter_map(self::pane).any(|p| p == pane));
+    closed || data.get("root").is_some_and(|r| walk(r, pane))
+}
+
 impl Layout {
     pub fn serialize(&self) -> String {
         canonical(&Value::object([

@@ -99,6 +99,11 @@ impl Requests {
         self.enabled = on;
     }
 
+    /// Whether `sample` takes tools.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
     /// A workbench file is open, which a preset is not.
     pub fn set_file_open(&mut self, open: bool) {
         self.file_open = open;

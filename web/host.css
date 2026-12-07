@@ -222,10 +222,15 @@ h2.wb-section-title { margin: 0 0 6px; }
 .debugger-value { color: var(--num); }
 .debugger-by-line { margin: 4px 0 0; font-size: 12px; }
 
-/* The Ask view (wb-core, the in-page agent): a box and its buttons over the request as it stands. */
-.wb-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; }
-.wb-ask textarea { font: inherit; width: 100%; box-sizing: border-box; resize: vertical; }
-.wb-ask-bar { display: flex; gap: 6px; }
+/* The Ask pane (wb-core, the in-page agent): a chat. The transcript takes the height and scrolls (the page keeps its end in view,
+   `data-wb-scroll`); the box and its bar are pinned under it. */
+.wb-ask-pane { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.wb-ask-pane[hidden] { display: none; }
+.wb-ask { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.wb-ask-log { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.wb-ask-log > * { flex: none; }
+.wb-ask textarea { font: inherit; width: 100%; box-sizing: border-box; resize: vertical; flex: none; }
+.wb-ask-bar { display: flex; gap: 6px; flex: none; }
 .wb-ask-bar button { font: inherit; padding: 2px 10px; }
 .wb-ask p { margin: 0; }
 .wb-ask-words { color: var(--muted); }

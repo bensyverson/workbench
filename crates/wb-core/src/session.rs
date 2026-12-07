@@ -62,6 +62,8 @@ pub struct Session {
     panes: Panes,
     /// The views the Program declares, as the dock's panes have them.
     views: Vec<(u32, String)>,
+    /// The page tree the views were last placed by, to place the panes again when the Ask pane comes or goes.
+    view_tree: Option<wb_abi::PageCell>,
     /// What the chosen function came to; `None` before the first report.
     outcome: Option<Outcome>,
     chosen: Option<String>,
@@ -121,6 +123,7 @@ impl Session {
             shown: Shown::default(),
             panes: Panes::default(),
             views: Vec::new(),
+            view_tree: None,
             outcome: None,
             chosen: None,
             settle_due: None,
@@ -791,14 +794,25 @@ impl Session {
                 .put(host, page::STASH, "div", &[("class", "wb-pane wb-view-pane")]);
             self.view_hosts += 1;
         }
-        let ids: Vec<u32> = views.iter().map(|(id, _)| *id).collect();
-        let default = match tree {
-            Some(t) => page::workbench_layout(t, &views),
+        self.views = views;
+        self.view_tree = tree.cloned();
+        self.place_panes();
+    }
+
+    /// Hands the dock the page's panes (the fixed ones, the Ask pane while the page has `sample`, the views) and their
+    /// default arrangement.
+    pub(super) fn place_panes(&mut self) {
+        let ids: Vec<u32> = self.views.iter().map(|(id, _)| *id).collect();
+        let default = match &self.view_tree {
+            Some(t) => page::workbench_layout(t, &self.views),
             None => page::default_layout(&ids),
         };
+        let mut panes = page::panes_with(self.shown.count, &self.views);
+        if self.agent.requests.enabled() {
+            panes = page::with_ask(panes);
+        }
         self.dock
-            .set_panes_placing(page::panes_with(self.shown.count, &views), default, page::PANE_EDITOR);
-        self.views = views;
+            .set_panes_placing(panes, default, page::PANE_EDITOR, &[(page::PANE_ASK, page::PANE_RUN)]);
     }
 
     /// A tail of the run worker's log (`LOG`, forwarded by the page): the kept log is cut to `cut_to`, then the entries
@@ -1044,7 +1058,11 @@ impl Session {
             self.nodes.patches.extend(self.panes.show_diagnostics(&list));
             if list.len() != self.shown.count {
                 self.shown.count = list.len();
-                self.dock.retitle(page::panes_with(list.len(), &self.views));
+                let mut panes = page::panes_with(list.len(), &self.views);
+                if self.agent.requests.enabled() {
+                    panes = page::with_ask(panes);
+                }
+                self.dock.retitle(panes);
             }
             if !self.panes.take_refused() {
                 self.shown.list = Some(list);

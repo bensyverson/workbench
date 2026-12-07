@@ -2,7 +2,7 @@
 
 use wb_abi::PageCell;
 use wb_core::chrome::dock_model::{Dir, Layout, Node, PaneId};
-use wb_core::page::{PANE_DIAGNOSTICS, PANE_EDITOR, PANE_RUN, PANE_TIMELINE, view_pane_id, workbench_layout};
+use wb_core::page::{PANE_ASK, PANE_DIAGNOSTICS, PANE_EDITOR, PANE_RUN, PANE_TIMELINE, view_pane_id, workbench_layout};
 
 fn pane(name: &str) -> PageCell {
     PageCell::Pane(name.into())
@@ -46,7 +46,7 @@ fn the_designed_cameras_tree_places_its_parts_and_controls_beside_the_editor() {
     assert_eq!(
         tiles,
         vec![
-            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_DIAGNOSTICS],
+            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_ASK, PANE_DIAGNOSTICS],
             vec![v[0].0],
             vec![v[1].0],
             vec![v[2].0],
@@ -80,7 +80,7 @@ fn a_tree_that_places_the_editor_and_findings_keeps_them_where_it_says() {
     assert_eq!(
         tiles,
         vec![
-            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE],
+            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_ASK],
             vec![PANE_DIAGNOSTICS],
             vec![v[0].0, v[2].0, v[1].0],
         ]
@@ -96,7 +96,7 @@ fn a_cell_naming_no_pane_is_left_out_and_a_lone_cell_is_one_tile() {
     assert_eq!(
         tiles,
         vec![
-            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_DIAGNOSTICS],
+            vec![PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_ASK, PANE_DIAGNOSTICS],
             vec![v[0].0]
         ]
     );

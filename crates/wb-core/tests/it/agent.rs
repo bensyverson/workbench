@@ -237,6 +237,141 @@ fn the_ask_view_is_drawn_and_its_buttons_work() {
     assert!(s.pane_node("ask_stop").is_some());
 }
 
+fn activate(node: u32, value: &str) -> wb_abi::Event {
+    wb_abi::Event {
+        node,
+        target: node,
+        kind: wb_abi::schema::event::ACTIVATE,
+        mods: 0,
+        pointer: 0,
+        x: 0.0,
+        y: 0.0,
+        box_w: 0.0,
+        box_h: 0.0,
+        value: value.into(),
+        under: Vec::new(),
+    }
+}
+
+/// The text a frame's patches write.
+fn written(f: &wb_abi::Frame) -> Vec<String> {
+    f.patches
+        .iter()
+        .filter_map(|p| match p {
+            wb_abi::Patch::Text { text, .. } | wb_abi::Patch::TextNode { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether a frame patches the attribute `name` to `value` onto some node.
+fn sets_attr(f: &wb_abi::Frame, name: &str, value: &str) -> bool {
+    f.patches
+        .iter()
+        .any(|p| matches!(p, wb_abi::Patch::Attr { name: n, value: v, .. } if n == name && v == value))
+}
+
+#[test]
+fn the_box_carries_the_submit_mark_and_an_activate_with_words_asks() {
+    let mut s = Session::new();
+    s.init();
+    s.load("a.bench", &units(DOC), 0.0);
+    let shown = s.agent_enable(true, 0.0);
+    assert!(sets_attr(&shown, "data-wb-enter", "submit"), "the box carries the mark");
+    assert!(
+        sets_attr(&shown, "data-wb-scroll", "end"),
+        "the transcript is kept at its end"
+    );
+    let words = s.pane_node("ask_words").expect("the box");
+    let f = s.chrome_event(&activate(words, "make it three"), 1.0).expect("a frame");
+    let (_, prompt, _) = sample_of(&f);
+    assert!(prompt.contains("make it three"));
+    assert!(s.pane_node("ask_stop").is_some(), "a request runs");
+    // while one runs the box does nothing
+    let again = s.chrome_event(&activate(words, "and again"), 2.0);
+    assert!(again.is_none_or(|f| !f.requests.iter().any(|r| matches!(r, Request::Sample { .. }))));
+    assert!(s.agent_state().request.unwrap().words.contains("three"));
+}
+
+#[test]
+fn a_request_empties_the_box_by_changing_its_clear_mark() {
+    let mut s = Session::new();
+    s.init();
+    s.load("a.bench", &units(DOC), 0.0);
+    let shown = s.agent_enable(true, 0.0);
+    assert!(
+        sets_attr(&shown, "data-wb-clear", "0"),
+        "the first value empties nothing"
+    );
+    let words = s.pane_node("ask_words").expect("the box");
+    // by Return
+    let f = s.chrome_event(&activate(words, "one"), 1.0).expect("a frame");
+    assert!(sets_attr(&f, "data-wb-clear", "1"));
+    let (id, _, _) = sample_of(&f);
+    s.agent_done(
+        id,
+        wb_agent::Done::Answered {
+            text: "ok".into(),
+            truncated: false,
+        },
+        2.0,
+    );
+    // by the button
+    let mut typed = activate(words, "two");
+    typed.kind = wb_abi::schema::event::INPUT;
+    s.chrome_event(&typed, 2.5);
+    let ask = s.pane_node("ask").unwrap();
+    let f = s.event(ask, wb_abi::schema::event::CLICK, 0, 3.0);
+    assert!(sets_attr(&f, "data-wb-clear", "2"));
+}
+
+#[test]
+fn each_update_of_the_answer_patches_the_shown_answer() {
+    let mut s = opened();
+    let f = s.agent_ask("hi", 1.0);
+    let (id, _, _) = sample_of(&f);
+    let a = s.agent_text(id, "Hel", 2.0);
+    assert!(written(&a).iter().any(|t| t == "Hel"), "{:?}", written(&a));
+    let b = s.agent_text(id, "Hello", 3.0);
+    assert!(written(&b).iter().any(|t| t == "Hello"), "{:?}", written(&b));
+}
+
+#[test]
+fn the_ask_pane_is_in_the_dock_beside_run_only_while_the_page_has_sample() {
+    let mut s = Session::new();
+    s.init();
+    s.load("a.bench", &units(DOC), 0.0);
+    assert!(
+        !s.dock().layout().open_views().contains(&wb_core::page::PANE_ASK),
+        "no sample, no pane"
+    );
+    assert!(s.dock().panes().iter().all(|p| p.id != wb_core::page::PANE_ASK));
+    s.agent_enable(true, 0.0);
+    let ask = s
+        .dock()
+        .panes()
+        .iter()
+        .find(|p| p.id == wb_core::page::PANE_ASK)
+        .expect("a pane");
+    assert_eq!((ask.title.as_str(), ask.host), ("Ask", wb_core::page::ASK_HOST));
+    let l = s.dock().layout();
+    let tile = |p| l.tile_of(p).map(|t| t.id);
+    assert!(tile(wb_core::page::PANE_ASK).is_some());
+    assert_eq!(
+        tile(wb_core::page::PANE_ASK),
+        tile(wb_core::page::PANE_RUN),
+        "beside Run"
+    );
+    s.agent_enable(false, 0.0);
+    assert!(
+        s.dock()
+            .layout()
+            .open_views()
+            .iter()
+            .all(|&p| p != wb_core::page::PANE_ASK)
+    );
+}
+
 const CAMERA: &str = include_str!("../../../bench-check/tests/fixtures/workbench/camera/camera.bench");
 const LENSBENCH: &str =
     include_str!("../../../../scripts/bench-wb-dogfood/kits/camera/packages/lensbench/lensbench.bench");
@@ -307,4 +442,45 @@ fn a_request_through_a_stand_in_sample_edits_a_bench_workbench_and_is_undone() {
     s.agent_undo(7.0);
     assert_eq!(text_of(&s), CAMERA);
     assert!(s.agent_state().request.unwrap().undone);
+}
+
+#[test]
+fn a_stored_arrangement_made_before_the_ask_pane_still_opens_and_gains_it_beside_run() {
+    use wb_abi::schema::store_status;
+    use wb_core::page::{PANE_ASK, PANE_DEBUGGER, PANE_DIAGNOSTICS, PANE_EDITOR, PANE_RUN, PANE_TIMELINE};
+    let mut s = Session::new();
+    let f = s.init();
+    let tag = f
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::StorageGet { tag, .. } => Some(*tag),
+            _ => None,
+        })
+        .expect("a read");
+    // a person's arrangement from before the pane: the Timeline closed, Run kept in the findings' tile
+    let known = [PANE_EDITOR, PANE_RUN, PANE_DIAGNOSTICS, PANE_TIMELINE, PANE_DEBUGGER];
+    let saved = s
+        .dock()
+        .layout()
+        .close_view(PANE_TIMELINE, &known)
+        .move_view(
+            PANE_RUN,
+            s.dock().layout().tile_of(PANE_DIAGNOSTICS).expect("tile").id,
+            None,
+            &known,
+        )
+        .serialize();
+    s.stored(tag, store_status::FOUND, saved.as_bytes(), 0.0)
+        .expect("a frame");
+    s.agent_enable(true, 0.0);
+    let l = s.dock().layout();
+    let tile = |p| l.tile_of(p).map(|t| t.id);
+    assert!(tile(PANE_ASK).is_some(), "the new pane is placed");
+    assert_eq!(tile(PANE_ASK), tile(PANE_RUN), "beside Run, wherever the person put it");
+    assert_ne!(tile(PANE_ASK), tile(PANE_EDITOR));
+    assert!(
+        !l.open_views().contains(&PANE_TIMELINE),
+        "the person's closed pane stays closed"
+    );
 }

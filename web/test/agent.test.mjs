@@ -88,3 +88,38 @@ test("a fresh core is told again, and only after sample resolved", async () => {
   await agent.reenable();
   assert.deepEqual(a.calls, [["agentenable", 1], ["agentenable", 1]]);
 });
+
+test("each update of the answer reaches the core as the whole answer so far, before sample ends", async () => {
+  const a = core();
+  const sample = async (prompt, options) => {
+    options.onText({ text: "Hel" });
+    await new Promise((r) => setTimeout(r, 0));
+    options.onText({ text: "Hello" });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(a.calls.slice(1), [["agenttext", 5, "Hel"], ["agenttext", 5, "Hello"]], "both told while sample still runs");
+    return { text: "Hello there", truncated: false };
+  };
+  const agent = createAgent({ core: a.core, claude: claudeWith(sample) });
+  await agent.probe();
+  await agent.ask(5, "p", TOOL);
+  assert.deepEqual(a.calls.at(-1), ["agentdone", 5, "Hello there", 0]);
+});
+
+test("while the Events panel is on, each call of sample and each update of its text is logged, and nothing else changes", async () => {
+  const a = core();
+  const lines = [];
+  const sample = async (prompt, options) => {
+    options.onText({ text: "Hel" });
+    options.onText({ text: "Hello" });
+    options.onText("odd");
+    return { text: "Hello", truncated: false };
+  };
+  const agent = createAgent({ core: a.core, claude: claudeWith(sample), log: () => (l) => lines.push(l) });
+  await agent.probe();
+  await agent.ask(7, "prompt", TOOL);
+  assert.deepEqual(lines.slice(0, 4), ["sample 7 start prompt=6", "sample 7 text length=3 delta=3", "sample 7 text length=5 delta=2", "sample 7 text of an unexpected shape: string "]);
+  assert.equal(lines.at(-1), "sample 7 end text=5 truncated=0");
+  const quiet = core();
+  await createAgent({ core: quiet.core, claude: claudeWith(sample), log: () => undefined }).ask(8, "p", TOOL);
+  assert.ok(quiet.calls.every((c) => c[0] !== "log"), "with the panel off nothing is logged");
+});
