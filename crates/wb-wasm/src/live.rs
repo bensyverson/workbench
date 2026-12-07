@@ -31,6 +31,9 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
     if let Some(tail) = s.take_log_tail() {
         out.push(Request::Log { bytes: tail.encode() });
     }
+    if let Some(report) = s.take_report() {
+        out.push(Request::Report { bytes: report.encode() });
+    }
     if s.has_more() {
         out.push(Request::More);
     }

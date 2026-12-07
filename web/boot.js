@@ -10,6 +10,7 @@ import { relayFromCore, relayFromRun } from "./relay.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
+import { createCap } from "./cap.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -131,6 +132,11 @@ const RESTART_CAP = 2;
 const RESTART_WINDOW_MS = 10000;
 /** @type {number[]} */
 let restarts = [];
+/** The run worker's watchdog losses are at least `WATCHDOG_MS` apart, so the cap above could never trip on them: a
+ * deterministic hang is recovered this many times in this many milliseconds, then left. */
+const LOST_CAP = 3;
+const LOST_WINDOW_MS = 60000;
+const losses = createCap(LOST_CAP, LOST_WINDOW_MS);
 let stopped = false;
 
 /** A short message over the page, for what the core cannot know (a host that declined a save). @param {string} text */
@@ -288,18 +294,17 @@ async function sendFrame(wallMs) {
   if (w !== undefined && frames.on) void sendFrame(w);
 }
 
-/** The run worker was replaced by its watchdog: the editor core answers with a recovery job, which counts toward the restart cap. */
+/** The run worker was replaced by its watchdog: the editor core answers with a recovery job, unless the run was lost
+ * `LOST_CAP` times in `LOST_WINDOW_MS`. */
 async function runLost() {
-  const t = now();
-  restarts = restarts.filter((r) => t - r < RESTART_WINDOW_MS);
-  if (restarts.length >= RESTART_CAP) {
-    say("The run stopped answering again and was not recovered.");
-    return;
-  }
-  restarts.push(t);
+  // the worker that told the page its key table, its lock and its frames is gone, recovered or not
   frames.on = false;
   forgetRun();
   gpu.reset();
+  if (!losses.admit(now())) {
+    say("The run stopped answering again and was not recovered.");
+    return;
+  }
   say("The run stopped answering; it is being recovered.");
   await send("runlost", []);
 }

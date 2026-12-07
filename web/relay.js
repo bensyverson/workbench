@@ -88,6 +88,11 @@ export function relayFromRun(f, r, to) {
     case REQUEST.STEP: void to.core("atstep", [r.a, r.b]); return true;
     case REQUEST.LOG: return carry(f, r.a, r.b, (b) => void to.core("logtail", [b]));
     case REQUEST.SLOTS: return carry(f, r.a, r.b, (b) => void to.core("runslots", [b]));
+    case REQUEST.REPORT:
+      // the answer to a job that waited for a recovery's replay: shown as any report is, and a run it painted gets its views
+      return carry(f, r.a, r.b, (b) => void Promise.resolve(to.core("report", [b])).then((shown) => {
+        if (shown && /** @type {any} */ (shown).frame) void to.live("liveshow", [0]);
+      }));
     case REQUEST.OPEN: void to.core("openfile", [f.str(r.a, r.b), f.str(r.c, r.d)]); return true;
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.RUN, b));
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));

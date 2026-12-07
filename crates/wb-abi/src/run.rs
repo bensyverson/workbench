@@ -152,7 +152,7 @@ impl RunJob {
         let function = r.str()?;
         let text = r.str()?;
         let (step, base_step, moves, kind) = (r.word()?, r.word()?, r.word()?, r.word()?);
-        if kind > job_kind::RECOVER {
+        if kind > job_kind::RECOVER_THEN_TEXT {
             return Err(RunDecodeError::Corrupt("job kind"));
         }
         let n = r.count(8)?;
@@ -229,7 +229,7 @@ impl RunReport {
             _ => return Err(RunDecodeError::Corrupt("outcome")),
         };
         let (step, refusal_word) = (r.word()?, r.word()?);
-        if refusal_word > refusal::STALE_TIMELINE {
+        if refusal_word > refusal::DEFERRED {
             return Err(RunDecodeError::Corrupt("refusal"));
         }
         let has = match r.word()? {

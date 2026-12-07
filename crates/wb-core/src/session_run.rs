@@ -30,6 +30,9 @@ pub const SLICE: usize = 64;
 /// The run worker's code for a settled text that started a new run: the timeline restarted.
 pub const RESTARTED: &str = "WB003";
 
+/// The run worker's code for a recovered run that plays the text its log ends on, not the text the editor holds.
+pub const EARLIER_TEXT: &str = "WB005";
+
 /// Every code the session gives, for the registry.
 pub const CODES: &[wb_base::Code] = &[wb_base::Code {
     code: RESTARTED,
@@ -57,6 +60,9 @@ pub enum Taken {
     /// The job was made before a move of the timeline the editor core had not heard of: nothing of it is in force, and the
     /// report says so (`refusal::STALE_TIMELINE`).
     Stale,
+    /// The job arrived while a recovery was replaying: its report is answered after one slice, and the run takes the text
+    /// when the replay ends.
+    Deferred,
 }
 
 /// A job's answer: the report for the editor core, and what the session did.
@@ -91,6 +97,15 @@ pub struct SessionRun {
     /// What a recovery has still to replay, and the text in force at its front.
     replay: VecDeque<LogEntry>,
     replay_text: String,
+    /// The job that arrived during a recovery's replay: the run takes it when the replay ends.
+    waiting: Option<(RunJob, RunReport)>,
+    /// The report of the job that waited, made when the replay ended: the page's frame carries it (`take_report`).
+    report_out: Option<RunReport>,
+    /// A recovery's report said the run is on an earlier text than the editor's: it claims no step.
+    earlier: bool,
+    /// The run's log length when the recovery opened it, and how many entries of the kept log were replayed since.
+    replay_base: usize,
+    replayed: usize,
     /// The key table and lock the page was last told of (`take_routing`); the table's bytes are empty until the first.
     keys_told: Vec<u8>,
     locked_told: bool,
@@ -136,6 +151,16 @@ impl SessionRun {
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
+        // A text settled while a recovery was out reaches a worker that already has the run (the recovery got there
+        // first): it is a text like any other.
+        if job.kind == job_kind::RECOVER_THEN_TEXT && (self.live.is_some() || self.bench.is_some()) {
+            let plain = RunJob {
+                kind: job_kind::TEXT,
+                log: wb_abi::LogTail::default(),
+                ..job.clone()
+            };
+            return self.take(&plain, compiler);
+        }
         // A write made before the timeline moved (a scrub, a seek, a Resume that played to another text) is not in force
         // and never is: the editor core lists it, and the `STEP` that follows puts its text where the run is.
         if self.live.is_some()
@@ -154,22 +179,77 @@ impl SessionRun {
                 taken: Taken::Stale,
             };
         }
+        self.take_checked(job, compiler)
+    }
+
+    /// `take` for a job known to be in force (not stale).
+    fn take_checked(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
         self.prune();
-        let mut report = run_job(job, compiler);
+        let report = run_job(job, compiler);
         let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
-        // a job between a recovery's slices finds the run whole: the rest of the replay runs first
-        while self.has_more() && job.kind != job_kind::RECOVER {
-            self.continue_work();
+        let recovery = job.kind == job_kind::RECOVER || job.kind == job_kind::RECOVER_THEN_TEXT;
+        // A job between a recovery's slices does one slice (a job never waits on a call longer than a slice) and, if the
+        // replay is not over, waits for the rest: the latest waiting job wins, as at the runner. Its report is made now
+        // and sent when the replay ends.
+        if self.has_more() && !recovery {
+            let drawn = self.continue_work();
+            self.pending = drawn;
+            if self.has_more() && clean {
+                self.waiting = Some((job.clone(), report));
+                self.editor_step = job.step;
+                return self.deferred(job.job);
+            }
         }
+        let answer = self.apply(job, report);
+        // a log that cannot be recovered does not keep the editor's text from running
+        if job.kind == job_kind::RECOVER_THEN_TEXT && answer.taken == Taken::NoRun {
+            let plain = RunJob {
+                kind: job_kind::TEXT,
+                log: wb_abi::LogTail::default(),
+                ..job.clone()
+            };
+            return self.take_checked(&plain, compiler);
+        }
+        // a recovery that is to take a text after its replay: answered when the replay ends (at once, if there is none)
+        if answer.taken == Taken::Recovered
+            && let Some((text_job, text_report)) = self.waiting.take()
+        {
+            if self.has_more() {
+                self.waiting = Some((text_job, text_report));
+                return self.deferred(job.job);
+            }
+            return self.apply(&text_job, text_report);
+        }
+        answer
+    }
+
+    /// The answer to a job that waits for a recovery's replay: still out, its report comes later (`take_report`).
+    fn deferred(&self, job: u32) -> Answer {
+        let report = RunReport {
+            job,
+            step: self.step,
+            refusal: refusal::DEFERRED,
+            ..RunReport::default()
+        };
+        Answer {
+            report,
+            taken: Taken::Deferred,
+        }
+    }
+
+    /// Takes a job whose report (`run_job`) is made: the run takes its text, or a recovery opens.
+    fn apply(&mut self, job: &RunJob, mut report: RunReport) -> Answer {
+        let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
+        let recovery = job.kind == job_kind::RECOVER || job.kind == job_kind::RECOVER_THEN_TEXT;
         // another file is not an edit of this run's text: its run ends, whether or not the new file builds
-        if (self.live.is_some() || self.bench.is_some()) && job.kind != job_kind::RECOVER && job.name != self.name {
+        if (self.live.is_some() || self.bench.is_some()) && !recovery && job.name != self.name {
             self.live = None;
             self.bench = None;
             self.pending.clear();
             self.files.clear();
             self.fresh = false;
         }
-        let taken = if job.kind == job_kind::RECOVER {
+        let taken = if recovery {
             self.recover(job, &mut report)
         } else if !clean {
             Taken::Kept
@@ -236,7 +316,12 @@ impl SessionRun {
         if let Some(b) = &self.bench {
             report.diags.extend(b.findings().iter().cloned());
         }
-        report.step = self.step;
+        // a run on an earlier text than the editor's is at no step the editor core knows
+        report.step = if taken == Taken::Recovered && std::mem::take(&mut self.earlier) {
+            0
+        } else {
+            self.step
+        };
         // The views are the page's panes: a run names its own; a text that builds and holds none says so; a text that
         // does not build, or whose run did not open, says nothing, so the panes the page has stay.
         let open_failed = report
@@ -244,7 +329,8 @@ impl SessionRun {
             .iter()
             .any(|d| d.code == OPEN_FAILED && d.start == 0 && d.end == 0);
         report.views = match (&self.live, &self.bench, taken) {
-            (_, _, Taken::Kept) => None,
+            // a kept run the page has not drawn yet (the report of its start was dropped as stale) is named again
+            (_, _, Taken::Kept) if !self.fresh => None,
             (Some(l), _, _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
             (None, Some(b), _) => Some(b.views().to_vec()),
             (None, None, _) if open_failed => None,
@@ -319,6 +405,7 @@ impl SessionRun {
                 self.live = None;
                 self.bench = None;
                 self.pending.clear();
+                self.fresh = false;
                 Taken::NoRun
             }
             Err(message) => {
@@ -340,6 +427,7 @@ impl SessionRun {
         self.name = name.to_owned();
         self.log_sent = None;
         self.replay.clear();
+        self.waiting = None;
     }
 
     fn replace(&mut self, live: Live, name: &str) {
@@ -352,6 +440,7 @@ impl SessionRun {
         self.name = name.to_owned();
         self.log_sent = None;
         self.replay.clear();
+        self.waiting = None;
     }
 
     /// A fresh worker's recovery job (design61, question 2): a run on the text the kept log opened on, its other entries
@@ -370,6 +459,27 @@ impl SessionRun {
                 self.replace(live, &name);
                 // the editor core holds this log: only what follows it is sent
                 self.log_sent = Some(0);
+                self.replay_base = self.live.as_ref().map_or(0, Live::log_len);
+                self.replayed = 0;
+                // The run plays the text the log ends on: the job the watchdog lost is not in it, and replaying that text
+                // would hang again. Say so rather than claim the editor's text.
+                if log::last_text(&entries, &text) != job.text {
+                    if job.kind == job_kind::RECOVER_THEN_TEXT {
+                        // a text the editor settled after the loss: untried, so it is taken when the replay ends
+                        let text_job = RunJob {
+                            kind: job_kind::TEXT,
+                            log: wb_abi::LogTail::default(),
+                            ..job.clone()
+                        };
+                        self.waiting = Some((text_job, report.clone()));
+                    } else {
+                        self.earlier = true;
+                        report.diags.push(note(
+                            EARLIER_TEXT,
+                            "The run was recovered on an earlier text than the editor's: the text the run stopped answering on is not played again. Edit the text to run the current one.".into(),
+                        ));
+                    }
+                }
                 self.replay = entries;
                 self.replay_text = text;
                 Taken::Recovered
@@ -392,6 +502,25 @@ impl SessionRun {
     /// One slice of a recovery's replay (`SLICE` entries), and the patches that draw where it got to. An entry that does
     /// not read, or that the run refuses, ends the replay there.
     pub fn continue_work(&mut self) -> Vec<Patch> {
+        let mut out = self.replay_slice();
+        // The job that waited for the replay is taken now. It was answered "deferred" when it came, so its own report goes
+        // to the editor core now (`take_report`); a new run's views are drawn when the core has them (`show`).
+        if !self.has_more()
+            && let Some((job, report)) = self.waiting.take()
+        {
+            self.report_out = Some(self.apply(&job, report).report);
+            out.extend(self.take_pending());
+        }
+        out
+    }
+
+    /// The report of the job that waited for a recovery's replay, once it ended and the run took the job: the page hands it
+    /// to the editor core (`Request::Report`) as it does any report.
+    pub fn take_report(&mut self) -> Option<RunReport> {
+        self.report_out.take()
+    }
+
+    fn replay_slice(&mut self) -> Vec<Patch> {
         let mut out = self.take_pending();
         let Some(live) = &mut self.live else {
             self.replay.clear();
@@ -415,7 +544,10 @@ impl SessionRun {
         }
         self.replay_text = text.clone();
         self.log_text = text;
-        self.log_sent = Some(live.log_len());
+        // The run's log is the editor core's while it holds exactly what was replayed; an input made between slices put
+        // another entry in it, so the whole log is sent again when the replay ends.
+        self.replayed += inputs.len();
+        self.log_sent = (live.log_len() == self.replay_base + self.replayed).then(|| live.log_len());
         out.extend(live.redraw());
         out
     }
@@ -424,6 +556,10 @@ impl SessionRun {
     /// to nothing and starts with the text it opened on; a log that shrank (a rewind) is sent again whole. `None` when
     /// nothing is new.
     pub fn take_log_tail(&mut self) -> Option<LogTail> {
+        // the editor core holds a log the replay has not reached the end of: a tail now would cut it to the replayed prefix
+        if self.has_more() {
+            return None;
+        }
         let live = self.live.as_ref()?;
         let len = live.log_len();
         let (cut_to, from, mut entries) = match self.log_sent {

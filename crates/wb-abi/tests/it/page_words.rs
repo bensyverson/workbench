@@ -37,6 +37,7 @@ fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
         ("GPU_DRAW", 19),
         ("GPU_READ", 20),
         ("LOCKED", 21),
+        ("REPORT", 22),
     ] {
         assert!(kinds.contains(&(name, n)), "{name} = {n}");
     }
@@ -87,6 +88,7 @@ fn every_page_request_round_trips() {
         Request::Log { bytes: vec![9; 12] },
         Request::Slots { bytes: vec![8; 8] },
         Request::More,
+        Request::Report { bytes: vec![7; 20] },
         Request::Open {
             label: "pkg".into(),
             path: "dir/a.bench".into(),
@@ -98,7 +100,7 @@ fn every_page_request_round_trips() {
             tag: 77,
         },
     ]);
-    assert_eq!(f.requests.len(), 14);
+    assert_eq!(f.requests.len(), 15);
 }
 
 #[test]

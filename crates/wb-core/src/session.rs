@@ -73,6 +73,8 @@ pub struct Session {
     job: u32,
     /// The run request the host has not answered; an edit clears it, so its report is dropped.
     running: Option<u32>,
+    /// A recovery job was sent and no report has been heard since: the next settled text goes with the kept log.
+    recovering: bool,
     /// The history step of the last settled text sent: the next job is made on it.
     sent_step: u32,
     /// How many timeline moves the run worker told of (`at_step`): a job carries it, and one made before a move is stale.
@@ -117,6 +119,7 @@ impl Session {
             remote: false,
             job: 0,
             running: None,
+            recovering: false,
             sent_step: 0,
             moves: 0,
             dropped: Vec::new(),
@@ -558,6 +561,16 @@ impl Session {
             files: self.texts.run_files(),
             ..RunJob::default()
         };
+        // A recovery asked for and not yet answered may have been replaced at the runner by this very job, which would open
+        // a new run and cut the kept log. So the text goes with the log: a worker with no run recovers it and takes the
+        // text after the replay; one that has the run takes the text as any other.
+        if self.recovering && self.remote {
+            job.kind = wb_abi::schema::job_kind::RECOVER_THEN_TEXT;
+            job.log = wb_abi::LogTail {
+                cut_to: 0,
+                entries: self.run_log.clone(),
+            };
+        }
         self.sent_step = step;
         self.dropped.clear();
         if self.remote {
@@ -648,6 +661,7 @@ impl Session {
         self.job += 1;
         job.job = self.job;
         self.running = Some(self.job);
+        self.recovering = true;
         self.requests.push(Request::Run {
             job: job.job,
             bytes: job.encode(),
@@ -694,7 +708,12 @@ impl Session {
         if self.running != Some(report.job) {
             return Ok(None);
         }
+        if report.refusal == wb_abi::schema::refusal::DEFERRED {
+            // the job waits for a recovery's replay: it is still out, and its own report comes later
+            return Ok(None);
+        }
         self.running = None;
+        self.recovering = false;
         if report.refusal == wb_abi::schema::refusal::STALE_TIMELINE {
             // the run refused the job as made before a move of the timeline: nothing of it is in force
             self.drop_note("the run had moved to another moment before the text reached it");

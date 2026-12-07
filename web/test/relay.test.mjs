@@ -88,6 +88,21 @@ test("the step, the log, the slots and the file the run worker names go to the e
   ]);
 });
 
+test("a report the run worker owes the editor core goes to its report call, and the views of a run it painted are asked for", async () => {
+  const to = sinks();
+  to.core = (op, args) => { to.log.push(["core", op, ...args]); return Promise.resolve({ frame: {} }); };
+  const { f, r } = request(REQUEST.REPORT, { a: Uint8Array.of(4, 5, 6) });
+  assert.equal(relayFromRun(f, r, to), true);
+  await new Promise((res) => setTimeout(res, 0));
+  assert.deepEqual(to.log, [["core", "report", Uint8Array.of(4, 5, 6)], ["live", "liveshow", 0]]);
+  // a report the core dropped as stale paints nothing, so no views are asked for
+  const quiet = sinks();
+  quiet.core = (op, args) => { quiet.log.push(["core", op, ...args]); return Promise.resolve({}); };
+  assert.equal(relayFromRun(f, r, quiet), true);
+  await new Promise((res) => setTimeout(res, 0));
+  assert.deepEqual(quiet.log, [["core", "report", Uint8Array.of(4, 5, 6)]]);
+});
+
 test("a key table is kept for the instance that sent it", () => {
   const to = sinks();
   const run = request(REQUEST.KEYS, { a: Uint8Array.of(1, 2) });

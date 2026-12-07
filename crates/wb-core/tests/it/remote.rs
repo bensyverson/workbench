@@ -215,3 +215,56 @@ fn a_tail_that_does_not_read_or_cuts_past_the_log_changes_nothing() {
     let job = job_of(&s.run_lost(500.0).unwrap()).unwrap();
     assert_eq!(job.log.entries.len(), 1, "a cut past the log's end is refused");
 }
+
+#[test]
+fn a_text_settled_while_a_recovery_is_out_is_sent_as_a_recovery_with_the_kept_log_and_the_new_text() {
+    let mut s = opened(DOC);
+    job_of(&s.tick(300.0).unwrap()).unwrap();
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![entry("a"), entry("b")],
+    });
+    let lost = job_of(&s.run_lost(500.0).unwrap()).unwrap();
+    // the user edits before the recovery is answered: the runner may drop the recovery for this job
+    s.edit(0, 0, &units("\n"), 510.0).unwrap();
+    let next = job_of(&s.tick(900.0).unwrap()).expect("a job");
+    assert_eq!(next.kind, wb_abi::schema::job_kind::RECOVER_THEN_TEXT);
+    assert_eq!(next.log.entries.len(), 2, "the kept log goes again");
+    assert_eq!(next.text, format!("\n{DOC}"));
+    assert_eq!(next.base_step, lost.step, "made on the step the recovery was");
+    // its report is heard, and from then on a text is a plain job
+    let report = RunReport {
+        job: next.job,
+        ..run_job(&next, None)
+    };
+    assert!(s.apply_report(&report.encode()).unwrap().is_some());
+    s.edit(0, 0, &units("\n"), 1000.0).unwrap();
+    let after = job_of(&s.tick(1400.0).unwrap()).unwrap();
+    assert_eq!(after.kind, wb_abi::schema::job_kind::TEXT);
+    assert!(after.log.entries.is_empty());
+}
+
+#[test]
+fn a_text_settled_with_no_recovery_out_is_a_plain_job() {
+    let mut s = opened(DOC);
+    job_of(&s.tick(300.0).unwrap()).unwrap();
+    s.edit(0, 0, &units("\n"), 310.0).unwrap();
+    let next = job_of(&s.tick(700.0).unwrap()).unwrap();
+    assert_eq!(next.kind, wb_abi::schema::job_kind::TEXT);
+}
+
+#[test]
+fn a_deferred_report_leaves_the_job_out_and_its_own_report_is_heard_later() {
+    let mut s = opened(DOC);
+    let job = job_of(&s.tick(300.0).unwrap()).unwrap();
+    let deferred = RunReport {
+        job: job.job,
+        refusal: wb_abi::schema::refusal::DEFERRED,
+        ..RunReport::default()
+    };
+    assert!(s.apply_report(&deferred.encode()).unwrap().is_none());
+    assert!(
+        s.apply_report(&run_job(&job, None).encode()).unwrap().is_some(),
+        "the job is still the one out"
+    );
+}

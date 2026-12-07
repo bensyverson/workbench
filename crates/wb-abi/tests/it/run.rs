@@ -52,6 +52,15 @@ fn a_job_carries_its_step_its_files_its_kind_and_the_log() {
 }
 
 #[test]
+fn a_recovery_that_takes_the_text_after_its_replay_round_trips() {
+    let j = RunJob {
+        kind: schema::job_kind::RECOVER_THEN_TEXT,
+        ..job()
+    };
+    assert_eq!(RunJob::decode(&j.encode()), Ok(j));
+}
+
+#[test]
 fn a_job_of_an_unknown_kind_is_refused() {
     let j = RunJob { kind: 9, ..job() };
     assert_eq!(RunJob::decode(&j.encode()), Err(RunDecodeError::Corrupt("job kind")));
@@ -69,6 +78,12 @@ fn a_report_carries_its_step_and_a_refusal() {
         page: None,
     };
     assert_eq!(RunReport::decode(&r.encode()), Ok(r));
+    let deferred = RunReport {
+        job: 5,
+        refusal: schema::refusal::DEFERRED,
+        ..RunReport::default()
+    };
+    assert_eq!(RunReport::decode(&deferred.encode()), Ok(deferred));
     let bad = RunReport {
         refusal: 9,
         ..RunReport::default()

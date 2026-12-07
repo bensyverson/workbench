@@ -115,3 +115,15 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         value: value(),
     })
 }
+
+/// The text in force after `entries` (a log without its `START`) replay on `start`: only the rebuild entries are read.
+/// An entry that does not read ends the walk where the replay would end.
+pub fn last_text(entries: &std::collections::VecDeque<LogEntry>, start: &str) -> String {
+    let mut text = start.to_owned();
+    for e in entries.iter().filter(|e| e.kind == log_kind::REBUILD) {
+        if input_of(e, &mut text).is_err() {
+            break;
+        }
+    }
+    text
+}

@@ -210,6 +210,10 @@ pub enum Request {
     },
     /// A call left work: the page calls `live_continue` in a later task.
     More,
+    /// An encoded [`crate::RunReport`] for the editor core: the answer to a job that waited for a recovery's replay.
+    Report {
+        bytes: Vec<u8>,
+    },
     /// Open file `path` of package `label`.
     Open {
         label: String,
@@ -379,6 +383,10 @@ impl Frame {
                     [s::request::SLOTS, a, b, 0, 0, 0, 0]
                 }
                 Request::More => [s::request::MORE, 0, 0, 0, 0, 0, 0],
+                Request::Report { bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::REPORT, a, b, 0, 0, 0, 0]
+                }
                 Request::Open { label, path } => {
                     let (a, b) = blob.put(label.as_bytes());
                     let (c, d) = blob.put(path.as_bytes());
@@ -602,6 +610,9 @@ impl Frame {
                     bytes: ranged(c[1], c[2])?.to_vec(),
                 },
                 s::request::MORE => Request::More,
+                s::request::REPORT => Request::Report {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
                 s::request::OPEN => Request::Open {
                     label: text(c[1], c[2])?,
                     path: text(c[3], c[4])?,

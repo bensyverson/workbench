@@ -149,6 +149,8 @@ table! {
         GPU_READ = 20,
         /// The live views wait for the page's first gesture (`a` = 1) or no longer do (`a` = 0), because a Control takes keys or a device (version 11). The page covers the views while locked.
         LOCKED = 21,
+        /// A report the run worker owes the editor core, made after its answer (the job it kept waiting through a recovery's replay): `a`/`b` an encoded `RunReport`. Forwarded to the editor core's `report`, then the page asks for the views of a new run as it does after any report. No `VERSION` bump: additive.
+        REPORT = 22,
     }
 }
 
@@ -252,6 +254,8 @@ table! {
         OPEN = 1,
         /// A replay of the log after the run worker was lost.
         RECOVER = 2,
+        /// A text settled while a recovery was out: the log to replay, and the text the run takes in place when the replay ends (or, on a run already recovered, a text like any other).
+        RECOVER_THEN_TEXT = 3,
     }
 }
 
@@ -261,6 +265,8 @@ table! {
         NONE = 0,
         /// The job's `base_step` or `moves` was not the run's current one.
         STALE_TIMELINE = 1,
+        /// The job waits for a recovery's replay to end: it is still out, and its report comes later (`request::REPORT`).
+        DEFERRED = 2,
     }
 }
 
