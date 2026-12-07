@@ -73,6 +73,7 @@ export class El_ extends Node_ {
     if (v !== "") this.appendChild(new Text_(String(v)));
   }
   getBoundingClientRect() { return this.box; }
+  querySelectorAll() { return []; }
   /** What `input.type` reads: the attribute, as a browser reflects it. */
   get type() { return this.attrs.get("type") ?? ""; }
 }

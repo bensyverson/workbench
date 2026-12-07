@@ -8,7 +8,7 @@ pub mod measure;
 pub mod run;
 pub mod schema;
 
-pub use event::{Event, EventDecodeError};
+pub use event::{Event, EventDecodeError, Seen, SeenDecodeError};
 pub use frame::{
     DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
 };

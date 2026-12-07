@@ -7,3 +7,4 @@ mod golden;
 mod hold;
 mod press_release;
 mod rig;
+mod slider;

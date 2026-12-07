@@ -208,6 +208,28 @@ table! {
 }
 
 table! {
+    /// Word indices of a `Seen` (little-endian words): what the page sees of a view's box at a pointer's release. Three
+    /// boxes follow the flags, each as `f32` left, top, right, bottom in CSS pixels from the marked box's top left.
+    seen_words {
+        FLAGS = 0,
+        /// The view's own box, less what scrolling and clipping elements and the window cut off.
+        VIEW = 1,
+        /// The same for a view with no frame, which is also what it draws outside its box.
+        OVERFLOW = 5,
+        /// The box a host marked as holding the view, cut the same way (valid when `seen_flags::HAS_AREA` is set).
+        AREA = 9,
+        WORDS = 13,
+    }
+}
+
+table! {
+    /// Bits of a `Seen`'s flags word.
+    seen_flags {
+        HAS_AREA = 1,
+    }
+}
+
+table! {
     /// Word indices of the head of a `MeasureJob` or `MeasureAnswer` (little-endian `u32`s); the job's two lengths for each ask, or the answer's `f32` widths, follow.
     measure_words {
         VERSION = 0,

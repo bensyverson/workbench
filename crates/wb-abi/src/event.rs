@@ -99,3 +99,77 @@ impl Event {
         })
     }
 }
+
+/// A box as the page reports it: left, top, right, bottom in CSS pixels from the marked box's top left.
+pub type Rect4 = [f32; 4];
+
+/// What the page sees of a view at a pointer's release (`web/dom.js`'s `visibleOf`): the geometry a release outside is
+/// judged by, a browser fact only the page knows. It travels beside the release's [`Event`] (`live_event_seen`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    /// The view's box, less what clipping and the window cut off.
+    pub view: Rect4,
+    /// The same box for a view with no frame: also what it draws outside its element's box.
+    pub overflow: Rect4,
+    /// The box a host marked as holding the view, if any.
+    pub area: Option<Rect4>,
+}
+
+/// Why bytes are not a [`Seen`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SeenDecodeError {
+    Short,
+    NotFinite,
+}
+
+impl Seen {
+    /// Writes the boxes into `out` (cleared first).
+    pub fn encode(&self, out: &mut Vec<u8>) {
+        use crate::schema::{seen_flags, seen_words as s};
+        out.clear();
+        let mut words = [0u32; s::WORDS as usize];
+        words[s::FLAGS as usize] = if self.area.is_some() { seen_flags::HAS_AREA } else { 0 };
+        let mut put = |at: u32, r: &Rect4| {
+            for (i, v) in r.iter().enumerate() {
+                words[at as usize + i] = v.to_bits();
+            }
+        };
+        put(s::VIEW, &self.view);
+        put(s::OVERFLOW, &self.overflow);
+        if let Some(a) = &self.area {
+            put(s::AREA, a);
+        }
+        for w in words {
+            out.extend_from_slice(&w.to_le_bytes());
+        }
+    }
+
+    /// Reads the boxes back. Fewer bytes than the layout, or a bound that is not finite, is refused.
+    pub fn decode(bytes: &[u8]) -> Result<Seen, SeenDecodeError> {
+        use crate::schema::{seen_flags, seen_words as s};
+        let head = bytes.get(..s::WORDS as usize * 4).ok_or(SeenDecodeError::Short)?;
+        let word = |i: u32| {
+            let at = i as usize * 4;
+            u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]])
+        };
+        let rect = |at: u32| -> Result<Rect4, SeenDecodeError> {
+            let mut r = [0.0f32; 4];
+            for (i, v) in r.iter_mut().enumerate() {
+                *v = f32::from_bits(word(at + i as u32));
+                if !v.is_finite() {
+                    return Err(SeenDecodeError::NotFinite);
+                }
+            }
+            Ok(r)
+        };
+        Ok(Seen {
+            view: rect(s::VIEW)?,
+            overflow: rect(s::OVERFLOW)?,
+            area: if word(s::FLAGS) & seen_flags::HAS_AREA != 0 {
+                Some(rect(s::AREA)?)
+            } else {
+                None
+            },
+        })
+    }
+}

@@ -10,6 +10,7 @@
 
 use crate::grip_math::{Bounds, Drag, GripValue, Kind, grip_value};
 use crate::grip_target::GripMove;
+use crate::panel_read::SliderState;
 use wb_base::Edit;
 
 /// Why a target cannot be written: the kit's code (`H011`: no literal one call reaches; `H012`: the
@@ -94,6 +95,35 @@ fn literal_of(text: &str, edit: &Edit) -> Option<f64> {
     text.get(edit.range.start..edit.range.end)?.trim().parse().ok()
 }
 
+/// The literal the text holds at `address`, found by writing a value the place can hold (as a write refuses one it
+/// cannot) and reading what the edit would replace.
+fn probe_literal(host: &mut dyn GripHost, base: &str, address: &str, bounds: &Bounds) -> Result<f64, Refusal> {
+    let at = 0.0_f64
+        .max(bounds.min.unwrap_or(f64::NEG_INFINITY))
+        .min(bounds.max.unwrap_or(f64::INFINITY));
+    let probe = host.write(base, address, at, bounds.whole)?;
+    literal_of(base, &probe).ok_or_else(|| Refusal {
+        code: "H011",
+        message: format!("the literal at {address} is not a number"),
+    })
+}
+
+/// What a panel's `bind` slider shows of the target at `address`: the bounds the Grip host gives (the type's range,
+/// a param's `in:` range through `Program::param_range`) and the literal the text holds. `None` for a target with no
+/// range at both ends or that cannot be written, which the slider then draws over 0 to 1.
+pub fn slider_state(host: &mut dyn GripHost, address: &str) -> Option<SliderState> {
+    let base = host.in_force();
+    let bounds = host.bounds(&base, address);
+    let (min, max) = (bounds.min?, bounds.max?);
+    let value = probe_literal(host, &base, address, &bounds).ok()?;
+    Some(SliderState {
+        min,
+        max,
+        value,
+        step: bounds.whole.then_some(1.0),
+    })
+}
+
 impl GripDrag {
     /// Takes hold of a Grip at `p0`. The target's value is the literal the text holds (a writable
     /// target is one literal at one call); one that cannot be written is disabled, and cannot be taken.
@@ -103,15 +133,7 @@ impl GripDrag {
         let mut bounds = [Bounds::default(); 2];
         for (i, address) in mv.targets.iter().enumerate() {
             bounds[i] = host.bounds(&base, address);
-            // only to find the literal: a value the place can hold, as a write refuses one it cannot
-            let at = 0.0_f64
-                .max(bounds[i].min.unwrap_or(f64::NEG_INFINITY))
-                .min(bounds[i].max.unwrap_or(f64::INFINITY));
-            let probe = host.write(&base, address, at, bounds[i].whole)?;
-            v0[i] = literal_of(&base, &probe).ok_or_else(|| Refusal {
-                code: "H011",
-                message: format!("the literal at {address} is not a number"),
-            })?;
+            v0[i] = probe_literal(host, &base, address, &bounds[i])?;
         }
         let last = match mv.kind {
             Kind::Translate => GripValue::Point(v0),

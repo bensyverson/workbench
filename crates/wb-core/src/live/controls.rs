@@ -74,42 +74,74 @@ fn parts(l: Literal) -> (f64, bool) {
 }
 
 impl Inner<'_> {
-    /// An event on a panel node that may play a Control: routed by wb-ui, then played.
+    /// An event on a node of the shown entry that may play a Control: routed by wb-ui, then played.
     pub(super) fn play_event(&mut self, ev: &wb_abi::Event) -> Reply {
-        let routed = match route(&self.cache.checked(), self.panel.view(), &self.controls, ev) {
+        let view = if self.is_controls() {
+            &self.view
+        } else {
+            self.panel.view()
+        };
+        let routed = match route(&self.cache.checked(), view, &self.controls, ev) {
             Ok(Some(r)) => r,
             // a payload that is no record is refused by the judge: nothing is sent and the run is unchanged
             _ => return Reply::default(),
         };
-        let mut reply = Reply::default();
-        match routed {
-            Routed::Control { control, record, phase } => {
-                self.probe(
-                    self.controls
-                        .iter()
-                        .find(|c| c.name == control)
-                        .and_then(|c| c.target_of(&record))
-                        .map(str::to_owned),
-                );
-                let _ = self.player.play(&control, &record, phase);
-                self.previewing |= phase == Phase::Preview;
+        self.play_routed(vec![routed])
+    }
+
+    /// A pointer event on the generated controls view: a form's input or change plays its Control, and a button or
+    /// trigger is held (down at the press, up at the release or a lost pointer, whatever node the event names).
+    pub(super) fn controls_event(&mut self, ev: &wb_abi::Event) -> Reply {
+        match ev.kind {
+            event::INPUT | event::CHANGE_VALUE => self.play_event(ev),
+            event::POINTER_DOWN | event::POINTER_UP | event::POINTER_CANCEL => {
+                let routed = self.held.route(&self.controls, &self.view, ev);
+                self.play_routed(routed)
             }
-            Routed::Target { address, value, phase } => {
-                let Some(lit) = literal_of(&value) else {
-                    return reply;
-                };
-                self.probe(Some(address.clone()));
-                if !self.player.seams.problems.contains_key(&address) {
-                    self.player.seams.ops.push(match phase {
-                        Phase::Preview => Op::Preview {
-                            to: address,
-                            value: lit,
-                        },
-                        Phase::Commit => Op::Commit {
-                            to: address,
-                            value: lit,
-                        },
-                    });
+            _ => Reply::default(),
+        }
+    }
+
+    /// Plays what was routed, in order, then applies the run's changes once.
+    fn play_routed(&mut self, routed: Vec<Routed>) -> Reply {
+        let mut reply = Reply::default();
+        for r in routed {
+            match r {
+                Routed::Control { control, record, phase } => {
+                    self.probe(
+                        self.controls
+                            .iter()
+                            .find(|c| c.name == control)
+                            .and_then(|c| c.target_of(&record))
+                            .map(str::to_owned),
+                    );
+                    if let Some(f) = record.get("value") {
+                        let key = match record.get("key") {
+                            Some(Field::Str(k)) => Some(k.clone()),
+                            _ => None,
+                        };
+                        self.shown.insert((control.clone(), key), f.clone());
+                    }
+                    let _ = self.player.play(&control, &record, phase);
+                    self.previewing |= phase == Phase::Preview;
+                }
+                Routed::Target { address, value, phase } => {
+                    let Some(lit) = literal_of(&value) else {
+                        continue;
+                    };
+                    self.probe(Some(address.clone()));
+                    if !self.player.seams.problems.contains_key(&address) {
+                        self.player.seams.ops.push(match phase {
+                            Phase::Preview => Op::Preview {
+                                to: address,
+                                value: lit,
+                            },
+                            Phase::Commit => Op::Commit {
+                                to: address,
+                                value: lit,
+                            },
+                        });
+                    }
                 }
             }
         }
@@ -123,6 +155,28 @@ impl Inner<'_> {
         self.player.flush();
         self.previewing = false;
         self.apply_ops(reply);
+    }
+
+    /// A view change: the Controls' previews are dropped, the text they put in force taken back through the log, so no
+    /// stale preview is applied under the next view and no commit is described against it.
+    pub(super) fn drop_previews(&mut self) {
+        // a button still held goes up first: the view that would have heard its release is going
+        for r in self.held.release_all(&self.controls) {
+            if let Routed::Control { control, record, phase } = r {
+                let _ = self.player.play(&control, &record, phase);
+            }
+        }
+        for op in std::mem::take(&mut self.player.seams.ops) {
+            if let Op::Deliver { control, record } = op {
+                self.deliver(&control, &record);
+            }
+        }
+        self.player.drop_previews();
+        self.player.seams.ops.clear();
+        self.previewing = false;
+        if let Some(base) = self.control_base.take() {
+            let _ = self.host().rebuild(&base);
+        }
     }
 
     /// Whether the target can be written now: the recorder answers the player from it.

@@ -6,13 +6,14 @@ use crate::live_host::RunHost;
 use bench_check::{Checked, TyId, UiEntryKind};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Outcome, Program, UiItem, Val};
+use std::cell::RefCell;
 use wb_abi::Patch;
 use wb_base::Value;
 use wb_ui::controls::Control;
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::GripDrag;
+use wb_ui::grips::{GripDrag, slider_state};
 use wb_ui::land::land;
 use wb_ui::lower::Options;
 use wb_ui::node::{Extent, Node};
@@ -95,21 +96,26 @@ pub(crate) fn draw(
     Ok(Drawn { node, extent })
 }
 
-/// Calls the panel `name` and reads its `Box`, with the Controls its sliders take their ranges from.
+/// Calls the panel `name` and reads its `Box`, with the Controls its sliders take their ranges from and, for a slider
+/// bound to a target, the bounds and literal the Grip host gives (`wb_ui::grips::slider_state`, the one reader).
 pub(crate) fn draw_panel(
-    ck: &Checked,
-    program: &mut Program,
+    host: &mut RunHost<'_, '_>,
     name: &str,
     state: &Val,
     program_value: &Val,
     controls: &[Control],
 ) -> Result<PanelRead, String> {
-    let (val, _) = call_entry(ck, program, UiEntryKind::Panel, name, state, program_value)?;
+    let ck = host.cache.checked();
+    let (val, _) = host
+        .cache
+        .with(|ck, p| call_entry(ck, p, UiEntryKind::Panel, name, state, program_value))?;
+    let host = RefCell::new(host);
+    let target_state = |address: &str| slider_state(&mut **host.borrow_mut(), address);
     let opts = PanelOptions {
         controls,
-        target_of: None,
+        target_of: Some(&target_state),
     };
-    BoxReader::new(ck)
+    BoxReader::new(&ck)
         .read(&val, &opts)
         .map_err(|e| format!("the Box of `{name}` cannot be read: {e:?}"))
 }

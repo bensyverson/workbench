@@ -7,6 +7,8 @@
 //! drops (below, the one `unsafe`).
 
 mod controls;
+#[cfg(test)]
+mod device_gesture;
 
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
@@ -14,22 +16,27 @@ use crate::model::diff;
 use crate::nodes::Nodes;
 use bench_check::{FileId, MemorySources, UiEntryKind};
 use bench_eval::{Budget, Program, find_programs};
+use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
-use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag};
+use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag, Seen};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
 use wb_run::{Run, RunOptions, Source, language_of};
-use wb_ui::controls::Control;
+use wb_ui::controls::{Control, Field, Kind};
+use wb_ui::controls_hold::Held;
+use wb_ui::controls_view::{controls_view, options_of, value_of};
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{Flushed, Released};
+use wb_ui::lower::Options;
 use wb_ui::measure::Measurer;
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
 use wb_ui::play::Player;
+use wb_ui::release::{Rect, Visible};
 use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
@@ -48,6 +55,8 @@ pub const CODES: &[wb_base::Code] = &[wb_base::Code {
 pub const SECTION: u32 = crate::page::VIEWS;
 /// The first id of the section's own nodes (the chooser, the host): above every view's range.
 pub const CHROME_BASE: u32 = VIEW_NODE_BASE + VIEW_NODE_SPAN;
+/// The name of the generated controls view in the chooser (no `ui` block declares one by it).
+pub const GENERATED_NAME: &str = "controls";
 /// Milliseconds between two flushes of a drag: one preview a frame.
 pub const FRAME_MS: u32 = 16;
 
@@ -58,6 +67,8 @@ pub struct ViewInfo {
     pub label: String,
     /// `View`, or `Panel` (a `Box` solved with the page's own text widths).
     pub kind: UiEntryKind,
+    /// The kit's own entry (the generated controls view), which no `ui` block declares.
+    pub generated: bool,
 }
 
 /// A Grip's release, as the one text edit the editor core applies: `del` units at `start` become `text` (UTF-16, as the
@@ -101,6 +112,10 @@ struct Inner<'a> {
     controls: Vec<Control>,
     /// The Controls' player, whose decisions `controls.rs` applies to the run.
     player: Player<controls::Recorder>,
+    /// What the generated controls view shows of each Control (and instance): the last value played.
+    shown: BTreeMap<(String, Option<String>), Field>,
+    /// The buttons and triggers of the generated controls view that a pointer holds.
+    held: Held,
     /// The text a Control's preview began on: its commit is described against it.
     control_base: Option<String>,
     /// A Control's preview waits for the next frame.
@@ -114,6 +129,8 @@ struct Inner<'a> {
     nodes: Nodes,
     section: Option<Section>,
     desk: GripDesk,
+    /// What the page saw of the view at the pointer-up being handled (`Live::event_seen`), used once.
+    seen: Option<Seen>,
     /// The text in force when the drag in flight began: what its edit is described against.
     drag_base: String,
     rebuilds: usize,
@@ -201,6 +218,15 @@ impl Live {
         self.inner.event(ev)
     }
 
+    /// A pointer-up with what the page sees of the view: a release outside it cancels (`[gesture.release]`), as the
+    /// marked box alone would not say for a view that is cut off, or one with no frame that draws past its box.
+    pub fn event_seen(&mut self, ev: &Event, seen: &Seen) -> Reply {
+        self.inner.seen = Some(*seen);
+        let reply = self.inner.event(ev);
+        self.inner.seen = None;
+        reply
+    }
+
     /// The widths the page measured, in answer to the request `take_request` gave: the patches that draw the panel
     /// once every string it waits for is in (none for an answer that is stale or leaves it waiting).
     pub fn measured(&mut self, bytes: &[u8]) -> Result<Vec<Patch>, MeasureDecodeError> {
@@ -274,6 +300,7 @@ impl<'a> Inner<'a> {
                 name: i.entry.name,
                 label: i.label,
                 kind: i.entry.kind,
+                generated: false,
             })
             .collect();
         if views.is_empty() {
@@ -281,6 +308,16 @@ impl<'a> Inner<'a> {
         }
         let findings = findings_of(ck, &mut built.program, &part);
         let controls = program_controls(ck, &mut built.program).unwrap_or_default();
+        let mut views = views;
+        // the kit's own form of the Controls, when one has a form to draw (a record Control has none)
+        if controls.iter().any(|c| !matches!(c.kind, Kind::Record)) {
+            views.push(ViewInfo {
+                name: GENERATED_NAME.to_owned(),
+                label: "Controls".to_owned(),
+                kind: UiEntryKind::View,
+                generated: true,
+            });
+        }
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
         let run = Run::start_source(&source, &part, RunOptions::default())
             .map_err(|e| format!("{} {}", e.code, e.message))?;
@@ -296,6 +333,8 @@ impl<'a> Inner<'a> {
             measurer: Measurer::new(),
             cell: DEFAULT_CELL,
             player: Player::new(controls.clone(), controls::Recorder::default()),
+            shown: BTreeMap::new(),
+            held: Held::new(),
             control_base: None,
             previewing: false,
             unlocked: !controls.iter().any(controls::declares_device),
@@ -305,6 +344,7 @@ impl<'a> Inner<'a> {
             nodes: Nodes::new(CHROME_BASE),
             section: None,
             desk: GripDesk::new(),
+            seen: None,
             drag_base: String::new(),
             rebuilds: 0,
             findings,
@@ -330,6 +370,7 @@ impl<'a> Inner<'a> {
     fn show_section(&mut self, index: usize) -> Vec<Patch> {
         self.chosen = index.min(self.views.len() - 1);
         self.cancel_drag();
+        self.drop_previews();
         let mut out = vec![Patch::Clear { id: SECTION }];
         self.nodes.take();
         let bar = self.nodes.el(SECTION, "div", &[("class", "wb-views-bar")]);
@@ -356,6 +397,10 @@ impl<'a> Inner<'a> {
         out
     }
 
+    fn is_controls(&self) -> bool {
+        self.views[self.chosen].generated
+    }
+
     fn is_panel(&self) -> bool {
         self.views[self.chosen].kind == UiEntryKind::Panel
     }
@@ -367,6 +412,8 @@ impl<'a> Inner<'a> {
             let host = self.nodes.el(SECTION, "div", &[("class", "wb-panel")]);
             self.nodes.mark_box(host);
             host
+        } else if self.is_controls() {
+            self.nodes.el(SECTION, "div", &[("class", "wb-controls")])
         } else {
             self.nodes
                 .el(SECTION, "div", &[("class", "wb-view"), ("data-wb-area", "")])
@@ -379,6 +426,7 @@ impl<'a> Inner<'a> {
         self.panel = Panel::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
         self.cell = (0.0, 0.0);
         self.measurer.abandon();
+        self.held = Held::new();
     }
 
     /// Renders the chosen entry on the state in force.
@@ -398,11 +446,12 @@ impl<'a> Inner<'a> {
         let Some(pv) = self.cache.with(|_, p| p.program_value(&part).cloned()) else {
             return self.stopped(host_id, "the Program is gone");
         };
+        if self.is_controls() {
+            return self.render_controls(host_id);
+        }
         if self.is_panel() {
-            let read = match self
-                .cache
-                .with(|ck, p| draw_panel(ck, p, &name, &state, &pv, &self.controls))
-            {
+            let controls = self.controls.clone();
+            let read = match draw_panel(&mut self.host(), &name, &state, &pv, &controls) {
                 Ok(r) => r,
                 Err(e) => return self.stopped(host_id, &e),
             };
@@ -422,6 +471,29 @@ impl<'a> Inner<'a> {
         match shown {
             Ok((patches, _findings)) => patches,
             Err(e) => self.stopped(host_id, &e),
+        }
+    }
+
+    /// The generated controls view: a form for each Control, drawn from its declaration, showing the last value played.
+    fn render_controls(&mut self, host_id: u32) -> Vec<Patch> {
+        let rendered = {
+            let shown_map = &self.shown;
+            let shown = |c: &str, k: Option<&str>| shown_map.get(&(c.to_owned(), k.map(str::to_owned))).cloned();
+            let node = controls_view(&self.controls, &shown);
+            let value = value_of(&self.controls, &shown);
+            let options = options_of(&self.controls, &shown);
+            let opts = Options {
+                value_of: Some(&value),
+                options_of: Some(&options),
+            };
+            self.view.render(&node, None, &opts)
+        };
+        match rendered {
+            Ok(r) => r.patches,
+            Err(t) => {
+                let message = format!("the controls make {} nodes, more than a view may hold", t.nodes);
+                self.stopped(host_id, &message)
+            }
         }
     }
 
@@ -463,6 +535,7 @@ impl<'a> Inner<'a> {
         }
         self.chosen = (value as usize).min(self.views.len() - 1);
         self.cancel_drag();
+        self.drop_previews();
         // a new host, so a view's nodes and a panel's never share one
         let old = self.section.as_ref().map_or(0, |s| s.host);
         self.nodes.take();
@@ -506,6 +579,9 @@ impl<'a> Inner<'a> {
                 ..Reply::default()
             };
         }
+        if self.is_controls() {
+            return self.controls_event(ev);
+        }
         if self.is_panel() {
             return self.panel_event(ev);
         }
@@ -518,6 +594,9 @@ impl<'a> Inner<'a> {
             .flatten()
             .map(|(_, m)| m);
         let extent = self.extent();
+        // a view with no frame is also what it draws outside its box; a framed one is its box alone
+        let framed = extent.as_ref().is_some_and(wb_ui::node::Extent::is_box);
+        let visible = self.seen.take().map(|s| visible_of(&s, framed));
         let mut host = RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
@@ -526,7 +605,9 @@ impl<'a> Inner<'a> {
             original: &self.owned.text,
             rebuilds: &mut self.rebuilds,
         };
-        let outcome = self.desk.pointer(&mut host, &pe, grip.as_ref(), extent, None);
+        let outcome = self
+            .desk
+            .pointer(&mut host, &pe, grip.as_ref(), extent, visible.as_ref());
         let mut reply = Reply::default();
         // only a press that took hold sets the base: another pointer's press, which the desk ignores, must not replace
         // the base of the drag in flight (its preview is in force by then). A press writes nothing, and a press of the
@@ -621,6 +702,20 @@ impl<'a> Inner<'a> {
         let state = self.run.state();
         let pv = self.cache.with(|_, p| p.program_value(&part).cloned())?;
         self.cache.with(|ck, p| draw(ck, p, &name, &state, &pv)).ok()?.extent
+    }
+}
+
+/// What a release is judged against: the view's own box for a framed view, what it draws for one with no frame.
+fn visible_of(s: &Seen, framed: bool) -> Visible {
+    let rect = |r: [f32; 4]| Rect {
+        left: f64::from(r[0]),
+        top: f64::from(r[1]),
+        right: f64::from(r[2]),
+        bottom: f64::from(r[3]),
+    };
+    Visible {
+        view: rect(if framed { s.view } else { s.overflow }),
+        area: s.area.map(rect),
     }
 }
 

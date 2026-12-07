@@ -40,6 +40,16 @@ impl Held {
         !self.pointers.is_empty()
     }
 
+    /// Lets go of everything held, one record per pointer in pointer order: for a view that goes while a pointer is
+    /// down, whose release would never reach it.
+    pub fn release_all(&mut self, controls: &[Control]) -> Vec<Routed> {
+        let mut sent = Vec::new();
+        while let Some((_, press)) = self.pointers.pop_first() {
+            sent.extend(self.record(controls, &press, false));
+        }
+        sent
+    }
+
     /// Hears a pointer event. A press on a held button of the generated view sends its record down; a
     /// release, a cancel or a lost capture of a pointer that holds one sends it up (whatever node the
     /// event names). A new press by a pointer that still holds one lets the old go first: its release,

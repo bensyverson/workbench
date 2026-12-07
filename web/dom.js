@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { EVENT, MODS, OP, PATCH_ARGS, ROOT_NODE, encodeEvent } from "./abi.js";
+import { EVENT, MODS, OP, PATCH_ARGS, ROOT_NODE, encodeEvent, encodeSeen } from "./abi.js";
 
 /** Marks an element a host holds a view in: a drag released anywhere in the nearest one is inside the view (kit/view's AREA_ATTR). */
 export const AREA_ATTR = "data-wb-area";
@@ -31,8 +31,8 @@ const POINTER_EVENTS = /** @type {Map<number, string>} */ (new Map([
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array) => void }} hooks
- *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read.
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void }} hooks
+ *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is what the page sees of the view (`encodeSeen`), which the core judges a release outside by.
  */
 export function createDom(root, hooks) {
   /** @type {Map<number, Node>} */
@@ -170,7 +170,17 @@ export function createDom(root, hooks) {
       const r = boxOf(el).getBoundingClientRect();
       Object.assign(out, { x: (ev.clientX ?? 0) - r.left, y: (ev.clientY ?? 0) - r.top, boxW: r.width, boxH: r.height });
     }
-    hooks.view?.(encodeEvent(out));
+    hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined);
+  };
+
+  /** What the page sees of the box node `node` reports in, for the core to judge a release outside by (`wb_abi::Seen`). @param {number} node @returns {Uint8Array | undefined} */
+  const seenAt = (node) => {
+    try {
+      const framed = visibleOf(node), unframed = visibleOf(node, true);
+      return framed && unframed ? encodeSeen({ view: framed.view, overflow: unframed.view, area: framed.area }) : undefined;
+    } catch {
+      return undefined; // a release is never lost for want of geometry: the core then judges it by the marked box alone
+    }
   };
 
   /** Watches a marked box's size and reports it as it changes. @param {Element} el */

@@ -100,6 +100,12 @@ impl<S: Seams> Player<S> {
     /// delivered if the Control has an input; then, for a Control with a target, a preview waits for
     /// `flush` and a commit writes once.
     pub fn play(&mut self, name: &str, record: &Record, phase: Phase) -> Result<Played, PlayError> {
+        self.play_with(name, record, phase, true)
+    }
+
+    /// [`Player::play`], delivering the record to the Control's input only when `deliver` (a device gesture's end
+    /// writes its last record, which was delivered when it arrived).
+    fn play_with(&mut self, name: &str, record: &Record, phase: Phase, deliver: bool) -> Result<Played, PlayError> {
         let Some(c) = self.control(name) else {
             let names: Vec<&str> = self.controls.iter().map(|c| c.name.as_str()).collect();
             return Err(PlayError::NoControl(format!(
@@ -123,7 +129,7 @@ impl<S: Seams> Player<S> {
         };
         let input = c.input;
         let mut played = Played::default();
-        if input {
+        if input && deliver {
             self.seams.deliver(name, record, phase);
             played.delivered = true;
         }
@@ -176,7 +182,8 @@ impl<S: Seams> Player<S> {
         idle.into_iter()
             .filter_map(|n| {
                 let (record, _) = self.gestures.remove(&n)?;
-                let played = self.play(&n, &record, Phase::Commit);
+                // every record of the gesture was logged as it arrived, `device`'s previews: the end only writes
+                let played = self.play_with(&n, &record, Phase::Commit, false);
                 Some((n, played))
             })
             .collect()

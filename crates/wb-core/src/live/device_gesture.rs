@@ -1,0 +1,124 @@
+//! A device gesture through `Live`, end to end: a knob's messages preview, the device going idle ends it with one commit,
+//! and each record is logged once. In the crate because a Control declaration has no `to:` yet (VIEWS.md, "What does not
+//! check yet"), so a Control that targets a place is made here by setting `to` on the Control `Live` read.
+
+use super::*;
+use wb_abi::schema::event;
+use wb_ui::play::Player;
+
+const SOURCE: &str = r#"bench 1
+use "view" { Node, View, el, text }
+
+record Level { value: f64 in 0...4 = 1.0 }
+record State { v: f64, n: int }
+pub builder Dev { n: f64 in 0...4 = 1.0 }
+pub language Dev {
+  fn clock(p: Dev) -> Clock { return .demand }
+  fn init(p: Dev) -> State { return State(v: 0.0, n: 0) }
+  fn step(st: inout State, p: Dev, level: [Level max 4]) {
+    for l in level {
+      st.v = l.value
+      st.n += 1
+    }
+  }
+}
+pub let dev = Dev().n(1.0)
+
+pub ui Dev {
+  control level = .number(step: 0.25, midi: .(cc: 74))
+  /// Readout
+  /// The records the run took.
+  fn readout(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text("records {st.n} level {st.v:.2}")]) }
+}
+"#;
+
+fn device(kind: u32, json: &str) -> wb_abi::Event {
+    wb_abi::Event {
+        node: 0,
+        target: 0,
+        kind,
+        mods: 0,
+        pointer: 0,
+        x: 0.0,
+        y: 0.0,
+        box_w: 0.0,
+        box_h: 0.0,
+        value: json.to_owned(),
+        under: vec![],
+    }
+}
+
+/// A control change on controller 74 at `v` of 127, stamped `t` ms of device time.
+fn cc(v: u8, t: u32) -> wb_abi::Event {
+    device(event::MIDI, &format!(r#"{{"t": {t}, "bytes": [176, 74, {v}]}}"#))
+}
+
+/// A `Live` whose Control `level` targets the Program's `n`.
+fn open() -> Live {
+    let mut live = Live::open("dev.bench", SOURCE).expect("opens").expect("views");
+    let inner = &mut *live.inner;
+    inner.controls = inner.controls.iter().map(|c| c.clone().with_to("dev.n")).collect();
+    inner.player = Player::new(inner.controls.clone(), controls::Recorder::default());
+    live.show(0);
+    live.event(&device(event::GESTURE, ""));
+    live
+}
+
+#[test]
+fn a_device_gesture_opens_keeps_the_frames_going_and_ends_idle_with_one_commit_and_each_record_logged_once() {
+    let mut live = open();
+    let base = live.in_force();
+    let first = live.event(&cc(32, 10));
+    assert!(first.wake, "a gesture is open: the page keeps its frames going");
+    live.event(&cc(64, 50));
+    live.event(&cc(127, 90));
+    // the frames between its messages commit nothing, and keep asking for more (not only while previewing)
+    let mut commits = Vec::new();
+    let mut frames = 0;
+    loop {
+        let r = live.tick();
+        frames += 1;
+        assert!(frames < 100, "the gesture never ended");
+        if let Some(c) = r.commit {
+            commits.push(c);
+        }
+        if !r.wake {
+            break;
+        }
+    }
+    assert_eq!(commits.len(), 1, "one commit, however many messages");
+    assert!(
+        frames >= 300 / FRAME_MS as usize,
+        "not before the device has been idle for 300 ms: {frames}"
+    );
+    assert_ne!(live.in_force(), base);
+    assert!(
+        live.in_force().contains(".n(4.0)"),
+        "the last message, 127 of 127, is the whole range: {}",
+        live.in_force()
+    );
+    assert!(!live.tick().wake, "and no frames are asked for after it");
+    // each of the three messages reached the run's log once: the end logged none again (a rebuild starts the state afresh,
+    // so the log, not the state, is what holds the records)
+    let logged = live
+        .inner
+        .run
+        .log()
+        .inputs
+        .iter()
+        .filter(|i| i.kind == wb_run::InputKind::Event && i.name == "level")
+        .count();
+    assert_eq!(logged, 3);
+}
+
+#[test]
+fn a_gesture_that_is_open_keeps_the_frames_going_even_when_nothing_is_previewing() {
+    let mut live = open();
+    live.event(&cc(32, 10));
+    live.tick(); // the preview of the first message
+    let idle = live.tick();
+    assert!(
+        idle.wake,
+        "the open gesture, not a preview, is what keeps the page ticking until it ends"
+    );
+}

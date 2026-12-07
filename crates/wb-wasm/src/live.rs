@@ -99,6 +99,25 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
     say(|l| frame_of(Vec::new(), Some(l.event(&ev))))
 }
 
+/// A pointer-up and what the page sees of the view (an encoded `wb_abi::Event` and `wb_abi::Seen`): a release outside what
+/// is seen cancels. Bytes that are not a `Seen` are taken as an event alone.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8, seen_len: usize) -> i32 {
+    let Ok(ev) = Event::decode(bytes(event, len)) else {
+        return 0;
+    };
+    let seen = wb_abi::Seen::decode(bytes(seen, seen_len)).ok();
+    say(|l| {
+        frame_of(
+            Vec::new(),
+            Some(match &seen {
+                Some(s) => l.event_seen(&ev, s),
+                None => l.event(&ev),
+            }),
+        )
+    })
+}
+
 /// A frame passed: a drag's preview.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_tick() -> i32 {

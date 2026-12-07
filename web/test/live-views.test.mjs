@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { instantiateCore } from "./wasm.mjs";
-import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, encodeEvent, readFrame } from "../abi.js";
+import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, encodeEvent, encodeSeen, readFrame } from "../abi.js";
 import { requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
 import { createMeasure } from "../measure.js";
@@ -167,4 +167,19 @@ test("the chooser offers a panel, which draws once the page has measured its str
   }
   assert.ok(drawn, "the panel draws");
   assert.match(new TextDecoder().decode(drawn.blob), /a is 20\.0/);
+});
+
+test("a release the page says is outside what it sees of the view cancels; the same release judged by the marked box commits", async () => {
+  const seen = encodeSeen({ view: { left: 0, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
+  const drag = async (op, release) => {
+    const { runner, send } = await opened();
+    const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+    send(runner, "liveevent", down(handle, 400, 500));
+    send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
+    send(runner, "livetick");
+    return readFrame(send(runner, op, ...release(handle)));
+  };
+  const up = (handle) => at(EVENT.POINTER_UP, handle, 900, 500);
+  assert.ok((await drag("liveevent", (h) => [up(h)])).hasEdit, "inside the 1000 pixel marked box");
+  assert.ok((await drag("liveeventseen", (h) => [up(h), seen])).hasEdit === false, "outside the 800 the page sees");
 });

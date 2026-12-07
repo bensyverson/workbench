@@ -144,7 +144,7 @@ const dom = createDom(root, {
     if (node >= VIEW_NODE_BASE) void live("livechoose", [node, kind, value]);
     else void send("event", [node, kind, value, now()]);
   },
-  view: (bytes) => { void live("liveevent", [bytes]); },
+  view: (bytes, seen) => { void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes])); },
   mountEditor: (_id, el) => {
     editor = createEditor(el, {
       edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,

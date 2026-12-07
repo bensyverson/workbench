@@ -613,6 +613,36 @@ fn a_device_on_a_control_with_a_target_previews_and_commits_once_300_ms_after_it
 }
 
 #[test]
+fn a_device_gesture_logs_each_of_its_records_once_and_its_end_logs_none_again() {
+    let c = checked();
+    let mut pl = player(&c);
+    pl.device("gap", &num(1.0), 1000.0).unwrap();
+    pl.device("gap", &num(2.1), 1100.0).unwrap();
+    pl.device("gap", &num(2.3), 1250.0).unwrap();
+    assert_eq!(
+        pl.seams.delivered.len(),
+        3,
+        "a record is logged as it arrives, as a preview"
+    );
+    let done = pl.settle(1550.0);
+    assert!(done[0].1.as_ref().unwrap().written, "the end writes the last value");
+    assert!(
+        !done[0].1.as_ref().unwrap().delivered,
+        "its record was logged when it arrived"
+    );
+    assert_eq!(
+        pl.seams.delivered.len(),
+        3,
+        "the commit logs the last record again if it delivers"
+    );
+    assert_eq!(pl.seams.edits.len(), 1);
+    // a person's own commit still logs its record
+    let before = pl.seams.delivered.len();
+    pl.play("gap", &num(3.0), Phase::Commit).unwrap();
+    assert_eq!(pl.seams.delivered.len(), before + 1);
+}
+
+#[test]
 fn a_device_gesture_is_dropped_with_the_previews_when_the_run_moves_and_a_bad_record_starts_none() {
     let c = checked();
     let mut pl = player(&c);

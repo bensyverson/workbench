@@ -80,6 +80,12 @@ export function makeCore(x) {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
+    // a pointer-up with what the page sees of the view (`encodeSeen`): a release outside it cancels
+    liveeventseen: (/** @type {Uint8Array} */ ev, /** @type {Uint8Array} */ seen) => {
+      const [p, n] = putBytes(ev);
+      const [q, m] = putBytes(seen);
+      try { return x.live_event_seen(p, n, q, m); } finally { free(p, n); free(q, m); }
+    },
     livetick: () => x.live_tick(),
     // the page's widths for the strings a panel asked it to measure (a `MEASURE` request's answer)
     livemeasured: (/** @type {Uint8Array} */ answer) => {

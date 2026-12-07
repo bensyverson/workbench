@@ -6,4 +6,5 @@ mod frame;
 mod measure;
 mod review_event;
 mod run;
+mod seen;
 mod view_ops;
