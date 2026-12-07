@@ -61,9 +61,12 @@ test("found by the verifier: reduce's initial value keeps its effects on the sta
   assert.ok(r.kernel.effects.includes("rng"));
 });
 
-test("npm test and npm run test:prerelease preload the module that turns the switch on", () => {
+test("npm test, npm run test:kit and npm run test:prerelease preload the module that turns the switch on", () => {
   const pkg = JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8"));
-  for (const script of ["test", "test:prerelease"]) assert.match(pkg.scripts[script], /^node --import \.\/kit\/test\/verify-lowering\.js --test\b/, script);
+  for (const script of ["test", "test:kit"]) assert.match(pkg.scripts[script], /^node --import \.\/kit\/test\/verify-lowering\.js --test\b/, script);
+  // the prerelease run is the kit's suite, then the prerelease files with the same preload, then Rust's ignored tests
+  assert.match(pkg.scripts["test:prerelease"], /^npm run test:kit\b/);
+  assert.match(pkg.scripts["test:prerelease"], /node --import \.\/kit\/test\/verify-lowering\.js --test "\*\*\/prerelease\//);
   assert.match(readFileSync(new URL("../../test/verify-lowering.js", import.meta.url), "utf8"), /^switches\.verify = true;$/m);
 });
 

@@ -1,6 +1,6 @@
 # suite-times
 
-Where the JS fast suite's time goes. Runs `npm test`'s file set with node's junit reporter and prints the total (tests, files, sum of test times) and the slowest test files (the sum of their tests' own times) and the slowest single tests.
+Where the JS fast suite's time goes. Runs `npm test`'s file set (its patterns, read from package.json; the kit's own tests are `npm run test:kit`) with node's junit reporter and prints the total (tests, files, sum of test times) and the slowest test files (the sum of their tests' own times) and the slowest single tests.
 
 ```
 node scripts/suite-times/suite-times.js [--top 25]

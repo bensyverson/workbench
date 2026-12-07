@@ -12,8 +12,9 @@
   },
   "scripts": {
     "serve": "node scripts/serve/serve.js",
-    "test": "node --import ./kit/test/verify-lowering.js --test",
-    "test:prerelease": "node --import ./kit/test/verify-lowering.js --test \"**/prerelease/*.prerelease.js\"; js=$?; cargo test --workspace --no-fail-fast -- --ignored --skip red_probe_; rs=$?; exit $((js | rs))",
+    "test": "node --import ./kit/test/verify-lowering.js --test \"{web,scripts,crates,test}/**/*.test.{cjs,mjs,js}\" \"{web,scripts,crates,test}/**/*-test.{cjs,mjs,js}\" \"{web,scripts,crates,test}/**/*_test.{cjs,mjs,js}\" \"{web,scripts,crates,test}/**/test-*.{cjs,mjs,js}\" \"{web,scripts,crates,test}/**/test.{cjs,mjs,js}\" \"{web,scripts,crates,test}/**/test/**/*.{cjs,mjs,js}\"",
+    "test:kit": "node --import ./kit/test/verify-lowering.js --test \"kit/**/*.test.{cjs,mjs,js}\" \"kit/**/*-test.{cjs,mjs,js}\" \"kit/**/*_test.{cjs,mjs,js}\" \"kit/**/test-*.{cjs,mjs,js}\" \"kit/**/test.{cjs,mjs,js}\" \"kit/**/test/**/*.{cjs,mjs,js}\"",
+    "test:prerelease": "npm run test:kit --silent; kit=$?; node --import ./kit/test/verify-lowering.js --test \"**/prerelease/*.prerelease.js\"; js=$?; cargo test --workspace --no-fail-fast -- --ignored --skip red_probe_; rs=$?; exit $((kit | js | rs))",
     "typecheck": "tsc --noEmit",
     "inventory": "node scripts/dmg-oracle/inventory.js",
     "prepare": "git config core.hooksPath .githooks"

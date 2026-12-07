@@ -11,6 +11,7 @@ Requires Node 26 or newer. There is no build step and no runtime dependency.
 ```sh
 npm install      # dev tools (TypeScript, Node types) and the pre-commit hook
 npm test         # fast suite, about 15 seconds
+npm run test:kit # the retiring JavaScript kit's tests (the prerelease suite runs them)
 npm run typecheck
 npm run test:prerelease   # slow suites; run before a release
 ```
