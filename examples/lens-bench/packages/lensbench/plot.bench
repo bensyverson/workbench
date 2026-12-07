@@ -1,0 +1,210 @@
+bench 1
+// Plot drawing every chart view of the package shares: a labeled plot area (grid, ticks, a title and a titled, unit-
+// labeled axis each way), a polyline per series, dots, a key. Ported from the JS reference's plot.js. A plot is drawn
+// on a canvas of CANVAS_W by CANVAS_H pixel units in the frame `plot` (ui.bench), so a plot's own numbers are
+// canvas units and its text is pixels; the page stretches the canvas to its pane.
+use "view" { Node, Color, Extent, Anchor, el, text }
+
+/// The canvas every plot is laid out on, in the frame `plot`'s units: about the size of the pane a plot gets, so its
+/// text (always pixels) and its geometry (stretched to the pane) keep their proportions.
+pub let CANVAS_W: f64 = 640.0
+pub let CANVAS_H: f64 = 360.0
+
+/// Where plot areas start from the canvas's top and how tall they are, and where a key and a note below sit.
+pub let AREA_TOP: f64 = 74.0
+pub let AREA_H: f64 = 190.0
+pub let KEY_Y: f64 = 322.0
+pub let NOTE_Y: f64 = 342.0
+
+/// The extent of the frame `plot`: the canvas, y running down as the plots' own layout does.
+pub fn plotExtent() -> Extent {
+  return Extent(min: vec2(0.0, 0.0), max: vec2(CANVAS_W, CANVAS_H), y: .down)
+}
+
+/// The names of the three wavelengths, as a key shows them.
+pub let WAVE_LABELS: [String] = ["F 486 nm", "d 588 nm", "C 656 nm"]
+
+/// The tangential and the sagittal curves' colors (field curvature), and the diffraction limit's.
+pub let TANGENTIAL: Color = Color.rgb(r: 0.82, g: 0.41, b: 0.12)
+pub let SAGITTAL: Color = Color.rgb(r: 0.48, g: 0.25, b: 0.72)
+
+let GRID: Color = Color.rgb(r: 0.89, g: 0.89, b: 0.89)
+let AXIS_ZERO: Color = Color.rgb(r: 0.6, g: 0.6, b: 0.6)
+
+/// A plot area: where it sits on the canvas (`left`, `top`, `width`, `height`) and the data it maps from, `x0` to `x1`
+/// across and `y0` to `y1` up.
+pub record Area { left: f64, top: f64, width: f64, height: f64, x0: f64, x1: f64, y0: f64, y1: f64 }
+
+fn spanOf(lo: f64, hi: f64) -> f64 {
+  return if hi - lo == 0 { 1.0 } else { hi - lo }
+}
+
+/// The canvas point of a data point.
+pub fn at(a: Area, p: vec2) -> vec2 {
+  return vec2(a.left + (p.x - a.x0) / spanOf(a.x0, a.x1) * a.width, a.top + a.height - (p.y - a.y0) / spanOf(a.y0, a.y1) * a.height)
+}
+
+/// Round tick values covering `lo` to `hi`, about `count` of them, and the step between.
+pub record Ticks { at: [f64], step: f64 }
+
+pub fn ticks(lo: f64, hi: f64, count: int) -> Ticks {
+  let raw = spanOf(lo, hi) / f64(count)
+  let mag = pow(10.0, floor(log(raw) / log(10.0)))
+  var step = 10 * mag
+  for m in [5.0, 2.0, 1.0] {
+    if m * mag >= raw {
+      step = m * mag
+    }
+  }
+  let first = ceil(lo / step - 1e-9)
+  let n = max(int(floor((hi - first * step) / step + 1e-9)) + 1, 0)
+  return Ticks(at: List(n, (i) => {
+    let v = (first + f64(i)) * step
+    return if abs(v) < step * 1e-9 { 0.0 } else { v }
+  }), step: step)
+}
+
+/// A tick's number, with the decimals its step needs.
+pub fn tickText(v: f64, step: f64) -> String {
+  if step >= 0.9999 {
+    return "{v:.0}"
+  }
+  if step >= 0.0999 {
+    return "{v:.1}"
+  }
+  if step >= 0.00999 {
+    return "{v:.2}"
+  }
+  if step >= 0.000999 {
+    return "{v:.3}"
+  }
+  return "{v:.4}"
+}
+
+/// The range of `values` (those that are numbers), widened by `pad` of its span at each end, and holding `include`;
+/// never of zero span.
+pub fn rangeOf(values: [f64], include: [f64], pad: f64) -> vec2 {
+  var lo = inf
+  var hi = -inf
+  for v in values + include {
+    if v.isFinite {
+      lo = min(lo, v)
+      hi = max(hi, v)
+    }
+  }
+  if lo > hi {
+    return vec2(-1.0, 1.0)
+  }
+  if hi - lo < 1e-9 {
+    lo -= 0.5
+    hi += 0.5
+  }
+  let p = (hi - lo) * pad
+  return vec2(lo - p, hi + p)
+}
+
+/// Text at canvas point `p`, `dy` pixels below it.
+pub fn words(p: vec2, dy: f64, s: String, size: f64, anchor: Anchor, fill: Color) -> Node {
+  return el(.text, .(at: p, dy: dy, fontSize: size, anchor: anchor, fill: fill), [text(s)])
+}
+
+/// Bold text, as a title.
+fn bold(p: vec2, dy: f64, s: String, size: f64) -> Node {
+  return el(.text, .(at: p, dy: dy, fontSize: size, anchor: .middle, weight: .bold, fill: .ink(of: .ink)), [text(s)])
+}
+
+/// Text turned to read upward, as a y axis's title.
+fn upward(p: vec2, s: String) -> Node {
+  return el(.text, .(at: p, fontSize: 11.0, anchor: .middle, fill: .ink(of: .ink), transform: [.rotate(degrees: -90.0)]), [text(s)])
+}
+
+/// A straight line between two canvas points.
+pub fn rule(p: vec2, q: vec2, color: Color, width: f64) -> Node {
+  return el(.line, .(x1: p.x, y1: p.y, x2: q.x, y2: q.y, stroke: color, strokeWidth: width), [])
+}
+
+/// The plot area `a`: grid and tick labels, the zero lines when `zero` and the data crosses them, the frame, and the
+/// title and the two axes' titles (each with its unit).
+pub fn axes(a: Area, xlabel: String, ylabel: String, title: String, zero: bool) -> [Node] {
+  var out: [Node] = []
+  let bottom = a.top + a.height
+  let tx = ticks(a.x0, a.x1, 5)
+  for v in tx.at {
+    let x = at(a, vec2(v, a.y0)).x
+    out.push(rule(vec2(x, a.top), vec2(x, bottom), GRID, 1.0))
+    out.push(words(vec2(x, bottom), 14.0, tickText(v, tx.step), 11.0, .middle, .ink(of: .dim)))
+  }
+  let ty = ticks(a.y0, a.y1, 4)
+  for v in ty.at {
+    let y = at(a, vec2(a.x0, v)).y
+    out.push(rule(vec2(a.left, y), vec2(a.left + a.width, y), GRID, 1.0))
+    out.push(words(vec2(a.left - 6.0, y), 4.0, tickText(v, ty.step), 11.0, .end, .ink(of: .dim)))
+  }
+  if zero && a.y0 < 0 && a.y1 > 0 {
+    let y = at(a, vec2(a.x0, 0.0)).y
+    out.push(rule(vec2(a.left, y), vec2(a.left + a.width, y), AXIS_ZERO, 1.0))
+  }
+  if zero && a.x0 < 0 && a.x1 > 0 {
+    let x = at(a, vec2(0.0, a.y0)).x
+    out.push(rule(vec2(x, a.top), vec2(x, bottom), AXIS_ZERO, 1.0))
+  }
+  out.push(el(.rect, .(x: a.left, y: a.top, width: a.width, height: a.height, fill: .noPaint, stroke: .ink(of: .ink), strokeWidth: 1.0), []))
+  out.push(bold(vec2(a.left + a.width / 2, a.top), -8.0, title, 13.0))
+  out.push(words(vec2(a.left + a.width / 2, bottom), 30.0, xlabel, 11.0, .middle, .ink(of: .ink)))
+  out.push(upward(vec2(a.left - 42.0, a.top + a.height / 2), ylabel))
+  return out
+}
+
+/// A polyline through data points in plot area `a`: dashed when `dash` is not empty; nothing for fewer than two.
+pub fn curve(a: Area, pts: [vec2], color: Color, width: f64, dash: [f64]) -> Node {
+  let shown = pts.map((p) => at(a, p))
+  if shown.count < 2 {
+    return el(.g, .(), [])
+  }
+  if dash.count == 0 {
+    return el(.polyline, .(points: shown, fill: .noPaint, stroke: color, strokeWidth: width), [])
+  }
+  return el(.polyline, .(points: shown, fill: .noPaint, stroke: color, strokeWidth: width, dash: dash), [])
+}
+
+/// A dot at a data point, `r` pixels across.
+pub fn dot(a: Area, p: vec2, color: Color, r: f64) -> Node {
+  return el(.circle, .(at: at(a, p), r: r, fill: color, opacity: 0.75), [])
+}
+
+/// One entry of a key: the series' color, its name and its dashes (none for a solid line).
+pub record Key { color: Color, name: String, dash: [f64] = [] }
+
+/// A key: a swatch and a name for each series, in a row from (x, y). A series drawn dashed is shown dashed.
+pub fn legend(items: [Key], x: f64, y: f64) -> [Node] {
+  var out: [Node] = []
+  var left = x
+  for item in items {
+    if item.dash.count == 0 {
+      out.push(el(.line, .(x1: left, y1: y, x2: left + 22.0, y2: y, stroke: item.color, strokeWidth: 3.0), []))
+    } else {
+      out.push(el(.line, .(x1: left, y1: y, x2: left + 22.0, y2: y, stroke: item.color, strokeWidth: 3.0, dash: item.dash), []))
+    }
+    out.push(words(vec2(left + 28.0, y), 4.0, item.name, 11.0, .start, .ink(of: .ink)))
+    left += 44.0 + f64(item.name.chars.count) * 6.0
+  }
+  return out
+}
+
+/// What a plot says when there is nothing to plot.
+pub fn nothing(why: String) -> Node {
+  return el(.svg, .(), [words(vec2(CANVAS_W / 2, CANVAS_H / 2), 0.0, why, 14.0, .middle, .ink(of: .dim))])
+}
+
+/// A plot's drawing: the canvas's one `svg`.
+pub fn canvas(kids: [Node]) -> Node {
+  return el(.svg, .(), kids)
+}
+
+/// The plot's heading and, below it, a line of what it is for (the field point, the range).
+pub fn heading(title: String, sub: String) -> [Node] {
+  return [
+    bold(vec2(CANVAS_W / 2, 0.0), 18.0, title, 14.0),
+    words(vec2(CANVAS_W / 2, 0.0), 34.0, sub, 11.0, .middle, .ink(of: .dim)),
+  ]
+}

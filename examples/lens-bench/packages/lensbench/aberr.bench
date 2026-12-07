@@ -1,0 +1,203 @@
+bench 1
+// What the plots show, as numbers: transverse ray fans, spot statistics, the geometric MTF, longitudinal spherical
+// aberration, field curvature and distortion. The drawing modules read `Plots` (kept in `Solved`); nothing here draws.
+// Ported from the JS reference's optics/fans.js and spots.js. Units: mm, but spot sizes in micrometers, as the plots
+// label them; every list indexed by wavelength is [F, d, C].
+use "optics.bench" { aimedRay, atPlane, FIELDS, LAMBDA_D_MM, WAVE_D }
+use "setup.bench" { Setup, Spot, SpotField, fieldCfg, fieldDegrees, chiefAt, spotField }
+
+/// Rays across the pupil in a fan, samples along the longitudinal spherical aberration curve, field points along the
+/// field curvature curve and frequencies along an MTF curve (one more than the intervals).
+pub let FAN_POINTS: int = 21
+pub let LSA_STEPS: int = 11
+pub let CURV_STEPS: int = 6
+pub let MTF_STEPS: int = 41
+/// Rings of the hexagonal pupil grid a spot diagram is made of: 37 rays. (The JS reference uses 61, 41 fan rays, 21 and
+/// 11 steps: a solve runs on every Grip move, and the plots were a third of it.)
+pub let SPOT_RINGS: int = 3
+/// The pupil fraction a neighbor of the chief ray is offset by, to find a focus.
+let DP: f64 = 0.05
+
+/// One curve of a plot: the wavelength it is for (index into [F, d, C]) and its points.
+pub record Curve { wave: int, pts: [vec2] }
+
+/// One field point's spot diagram: where it is (fraction of the half-diagonal, degrees and mm off axis), the rays'
+/// landings (mm, relative to the d chief ray), their RMS and largest radius about their centroid in micrometers, and
+/// the share of the beam that is not vignetted.
+pub record FieldSpots { frac: f64, deg: f64, h: f64, pts: [Spot], rms: f64, geo: f64, vign: f64 }
+
+/// One MTF curve: the field point (index into FIELDS), whether it is the sagittal one (else tangential), and the
+/// modulation at each frequency from 0 to `nuMax`, as the geometric spread times the diffraction limit.
+pub record MtfCurve { field: int, sagittal: bool, v: [f64] }
+
+/// One field point of the field curvature and distortion curves: the field fraction, the image height (mm), the
+/// tangential and sagittal focus from the d paraxial focus (mm), the distortion (percent) and whether it traced.
+pub record CurvPoint { f: f64, h: f64, t: f64, s: f64, dist: f64, ok: bool }
+
+/// Everything the plots show. `field` is the ray fans' field point (index into FIELDS); `airy` the Airy disk's radius
+/// in micrometers; `nuMax` the MTF's top frequency (lp/mm).
+pub record Plots {
+  field: int = 0,
+  fanT: [Curve] = [],
+  fanS: [Curve] = [],
+  spots: [FieldSpots] = [],
+  airy: f64 = 0.0,
+  mtf: [MtfCurve] = [],
+  diffraction: [f64] = [],
+  nuMax: f64 = 100.0,
+  lsa: [Curve] = [],
+  curv: [CurvPoint] = [],
+}
+
+/// Transverse aberration across the pupil for field fraction `f` and wavelength `w`: (pupil height mm, landing minus
+/// the d chief ray's mm), along y (tangential) or x (sagittal). A ray that is lost or blocked leaves a gap.
+pub fn fan(s: Setup, f: f64, w: int, sagittal: bool) -> [vec2] {
+  let ref = chiefAt(s, f)
+  if ref == none {
+    return []
+  }
+  let cfg = fieldCfg(s, f)
+  var out: [vec2] = []
+  for k in 0 ..< FAN_POINTS {
+    let p = -1 + 2 * f64(k) / f64(FAN_POINTS - 1)
+    let r = if sagittal { aimedRay(s.sys, w, cfg, p, 0) } else { aimedRay(s.sys, w, cfg, 0, p) }
+    if r != none && r.fate == .through {
+      let at = atPlane(r.ray, s.zImg)
+      out.push(vec2(p * s.sys.rs, if sagittal { at.x - ref.x } else { at.y - ref.y }))
+    }
+  }
+  return out
+}
+
+/// Longitudinal spherical aberration for wavelength `w`: for each pupil height, (where the on-axis ray crosses the axis
+/// minus the d paraxial focus, mm; the height, mm).
+pub fn lsa(s: Setup, w: int) -> [vec2] {
+  let cfg = fieldCfg(s, 0.0)
+  var out: [vec2] = []
+  for k in 0 ..< LSA_STEPS {
+    let h = max(f64(k) / f64(LSA_STEPS - 1), 0.02)
+    let r = aimedRay(s.sys, w, cfg, 0, h)
+    if r != none && r.fate == .through && abs(r.ray.d.y) >= 1e-12 {
+      let crossing = r.ray.p.z - r.ray.p.y / r.ray.d.y * r.ray.d.z
+      out.push(vec2(crossing - s.fo.imgZ[WAVE_D], h * s.sys.rs))
+    }
+  }
+  return out
+}
+
+/// Per field point from the center to the corner: image height, tangential and sagittal focus (from the d paraxial
+/// focus) and distortion in percent, from the chief ray and its four neighbors in the pupil.
+pub fn curvature(s: Setup) -> [CurvPoint] {
+  var out: [CurvPoint] = []
+  for k in 0 ..< CURV_STEPS {
+    let f = f64(k) / f64(CURV_STEPS - 1)
+    let cfg = fieldCfg(s, f)
+    let c = aimedRay(s.sys, WAVE_D, cfg, 0, 0)
+    let up = aimedRay(s.sys, WAVE_D, cfg, 0, DP)
+    let dn = aimedRay(s.sys, WAVE_D, cfg, 0, -DP)
+    let sg = aimedRay(s.sys, WAVE_D, cfg, DP, 0)
+    if c != none && up != none && dn != none && sg != none &&
+      c.fate == .through && up.fate == .through && dn.fate == .through && sg.fate == .through {
+      let mc = c.ray.d.y / c.ray.d.z
+      let mu = up.ray.d.y / up.ray.d.z
+      let md = dn.ray.d.y / dn.ray.d.z
+      let fu = if abs(mc - mu) < 1e-12 { nan } else { (up.ray.p.y - c.ray.p.y - mu * up.ray.p.z + mc * c.ray.p.z) / (mc - mu) }
+      let fd = if abs(mc - md) < 1e-12 { nan } else { (dn.ray.p.y - c.ray.p.y - md * dn.ray.p.z + mc * c.ray.p.z) / (mc - md) }
+      let zt = (fu + fd) / 2
+      let zs = sg.ray.p.z - sg.ray.p.x / (sg.ray.d.x / sg.ray.d.z)
+      let h = abs(atPlane(c.ray, s.zImg).y)
+      let ideal = f * s.half
+      let bad = !zt.isFinite || !zs.isFinite
+      out.push(CurvPoint(
+        f: f,
+        h: h,
+        t: if bad { 0.0 } else { zt - s.fo.imgZ[WAVE_D] },
+        s: if bad { 0.0 } else { zs - s.fo.imgZ[WAVE_D] },
+        dist: if ideal == 0 { 0.0 } else { (h - ideal) / ideal * 100 },
+        ok: !bad,
+      ))
+    } else {
+      out.push(CurvPoint(f: f, h: 0.0, t: 0.0, s: 0.0, dist: 0.0, ok: false))
+    }
+  }
+  return out
+}
+
+/// RMS and largest radius, in micrometers, of spot landings about their own centroid.
+pub fn spotStats(pts: [Spot]) -> vec2 {
+  if pts.count == 0 {
+    return vec2(0.0, 0.0)
+  }
+  var cx = 0.0
+  var cy = 0.0
+  for p in pts {
+    cx += p.x
+    cy += p.y
+  }
+  cx = cx / f64(pts.count)
+  cy = cy / f64(pts.count)
+  var sum = 0.0
+  var geo = 0.0
+  for p in pts {
+    let d2 = (p.x - cx) * (p.x - cx) + (p.y - cy) * (p.y - cy)
+    sum += d2
+    geo = max(geo, d2)
+  }
+  return vec2(1000 * sqrt(sum / f64(pts.count)), 1000 * sqrt(geo))
+}
+
+/// Diffraction-limited MTF of a circular pupil at spatial frequency `nu` (lp/mm) and working f-number `n`, d line.
+pub fn diffractionMtf(nu: f64, n: f64) -> f64 {
+  let x = nu * LAMBDA_D_MM * n
+  if x >= 1 {
+    return 0.0
+  }
+  let root = sqrt(1 - x * x)
+  return (2 / pi) * (atan2(root, x) - x * root)
+}
+
+/// The geometric MTF of landings' offsets `e` (mm, along one direction) at `MTF_STEPS` frequencies from 0 to `nuMax`,
+/// times the diffraction limit at working f-number `nEff`: an estimate, not a wave-optics MTF.
+pub fn mtfCurve(e: [f64], nuMax: f64, nEff: f64) -> [f64] {
+  return List(MTF_STEPS, (k) => {
+    let nu = nuMax * f64(k) / f64(MTF_STEPS - 1)
+    var c = 0.0
+    var sn = 0.0
+    for v in e {
+      c += cos(2 * pi * nu * v)
+      sn += sin(2 * pi * nu * v)
+    }
+    return if e.count == 0 { 0.0 } else { hypot(c, sn) / f64(e.count) * diffractionMtf(nu, nEff) }
+  })
+}
+
+/// One field point's spot diagram and its statistics.
+fn fieldSpots(s: Setup, f: f64, sf: SpotField) -> FieldSpots {
+  let size = spotStats(sf.pts)
+  return FieldSpots(frac: f, deg: fieldDegrees(s, f * s.half), h: f * s.half, pts: sf.pts, rms: size.x, geo: size.y, vign: sf.vign)
+}
+
+/// The plots' numbers for waves `waves`, ray fans at field index `field` and MTF to `nuMax` lp/mm.
+pub fn plots(s: Setup, waves: [int], field: int, nuMax: f64) -> Plots {
+  let fan0 = FIELDS[field]
+  var spots: [FieldSpots] = []
+  var mtf: [MtfCurve] = []
+  for (fi, f) in FIELDS.indexed() {
+    let one = fieldSpots(s, f, spotField(s, f, waves, SPOT_RINGS))
+    spots.push(one)
+    mtf.push(MtfCurve(field: fi, sagittal: false, v: mtfCurve(one.pts.map((p) => p.y), nuMax, s.fEff)))
+    mtf.push(MtfCurve(field: fi, sagittal: true, v: mtfCurve(one.pts.map((p) => p.x), nuMax, s.fEff)))
+  }
+  return Plots(
+    field: field,
+    fanT: waves.map((w) => Curve(wave: w, pts: fan(s, fan0, w, false))),
+    fanS: waves.map((w) => Curve(wave: w, pts: fan(s, fan0, w, true))),
+    spots: spots,
+    airy: 1.22 * LAMBDA_D_MM * 1000 * s.fEff,
+    mtf: mtf,
+    diffraction: List(MTF_STEPS, (k) => diffractionMtf(nuMax * f64(k) / f64(MTF_STEPS - 1), s.fEff)),
+    nuMax: nuMax,
+    lsa: waves.map((w) => Curve(wave: w, pts: lsa(s, w))),
+    curv: curvature(s),
+  )
+}

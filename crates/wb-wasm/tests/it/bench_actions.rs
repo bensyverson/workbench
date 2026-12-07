@@ -30,6 +30,12 @@ fn a_workbench_files_actions_are_drawn_when_the_page_shows_its_views() {
         "readouts.bench",
         "prescription.bench",
         "export.bench",
+        "aberr.bench",
+        "plot.bench",
+        "fanplot.bench",
+        "spotplot.bench",
+        "mtfplot.bench",
+        "aberrplot.bench",
         "ui.bench",
     ];
     let mut files: Vec<RunFile> = modules

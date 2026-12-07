@@ -1,0 +1,48 @@
+bench 1
+// The ray fan view: for the field point a person picked, how far each ray of the pupil lands from the chief ray, in the
+// tangential plane and across it, one curve per traced wavelength.
+use "view" { Node }
+use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, AREA_H, KEY_Y, axes, curve, legend, heading, nothing, canvas, rangeOf }
+use "section.bench" { waveColor }
+use "aberr.bench" { Curve }
+use "solve.bench" { Solved }
+
+/// A curve's points in micrometers of error against mm of pupil height.
+fn micrometers(c: Curve) -> [vec2] {
+  return c.pts.map((p) => vec2(p.x, p.y * 1000))
+}
+
+/// One panel: the error of every wavelength's rays against pupil height.
+fn panel(left: f64, title: String, curves: [Curve], x: vec2, y: vec2) -> [Node] {
+  let a = Area(left: left, top: AREA_TOP, width: 245.0, height: AREA_H, x0: x.x, x1: x.y, y0: y.x, y1: y.y)
+  var out = axes(a, "pupil height (mm)", "image-plane error (µm)", title, true)
+  for c in curves {
+    out.push(curve(a, micrometers(c), waveColor(c.wave), 2.0, []))
+  }
+  return out
+}
+
+/// The ray fans' drawing.
+pub fn fanNodes(st: Solved) -> Node {
+  if !st.setup.ok {
+    return nothing("No ray fans: the lens forms no image (see the readouts)")
+  }
+  let pl = st.plots
+  var errors: [f64] = []
+  var reach = 1.0
+  for c in pl.fanT + pl.fanS {
+    for p in c.pts {
+      errors.push(p.y * 1000)
+      reach = max(reach, abs(p.x))
+    }
+  }
+  let y = rangeOf(errors, [-10.0, 10.0], 0.08)
+  let x = vec2(-reach * 1.05, reach * 1.05)
+  let at = pl.spots[pl.field]
+  let sub = "field {at.frac:.1} of the sensor (image height {at.h:.1} mm, {at.deg:.1}°); pick the field point in the controls"
+  var kids = heading("Ray fans: where each ray lands, relative to the chief ray", sub)
+  kids = kids + panel(62.0, "Tangential (in the drawing's plane)", pl.fanT, x, y)
+  kids = kids + panel(372.0, "Sagittal (across it)", pl.fanS, x, y)
+  kids = kids + legend(pl.fanT.map((c) => Key(color: waveColor(c.wave), name: WAVE_LABELS[c.wave])), 62.0, KEY_Y)
+  return canvas(kids)
+}

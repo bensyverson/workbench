@@ -11,9 +11,17 @@ use "readouts.bench" { readoutsPanel, catalogPanel }
 use "prescription.bench" { prescriptionTable }
 use "setup.bench" { waveList }
 use "focus.bench" { focusReport, rmsText }
+use "plot.bench" { plotExtent }
+use "fanplot.bench" { fanNodes }
+use "spotplot.bench" { spotNodes }
+use "mtfplot.bench" { mtfNodes }
+use "aberrplot.bench" { aberrationNodes }
 
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
 frame section: 2
+
+/// The canvas the plots are drawn on: 640 by 360 units, y running down.
+frame plot: 2
 
 pub ui LensBench {
   /// Sensor format
@@ -32,6 +40,17 @@ pub ui LensBench {
   /// Best focus
   /// Moves the image plane to where the spots over the whole field are smallest.
   control bestFocus = .buttons()
+  /// Ray fan field point
+  /// The field point the ray fans show: on the axis, 0.7 of the way to the corner, or the corner.
+  control fanField = .choice(look: .tabs)
+
+  /// MTF range (lp/mm)
+  /// The top of the MTF plot's spatial-frequency axis, in line pairs per mm.
+  control mtfMax = .number(curve: .log, step: 5.0)
+
+  frame plot(st: State, p: LensBench) -> Extent {
+    return plotExtent()
+  }
 
   /// Priorities
   /// What the optimizer works toward, most important first: the spot's size, holding the focal length, compactness.
@@ -116,5 +135,29 @@ pub ui LensBench {
     }
     let moved = w.radii.indexed().filter((e) => e.1 != p.surface[e.0].radius)
     return .finished(gives: .edits(changes: moved.map((e) => edit(p.surface[e.0].radius, e.1.clamped()))))
+  }
+
+  /// Ray fans
+  /// Where each ray of the pupil lands, relative to the chief ray, for the field point chosen: tangential and sagittal, a curve for each wavelength traced.
+  fn fans(st: State, p: LensBench, v: View) -> Node @ plot {
+    return fanNodes(st.solved)
+  }
+
+  /// Spot diagrams
+  /// Where a grid of rays across the pupil lands at three field points, with the RMS and largest radius of each and the Airy disk for scale.
+  fn spots(st: State, p: LensBench, v: View) -> Node @ plot {
+    return spotNodes(st.solved)
+  }
+
+  /// MTF
+  /// Contrast against spatial frequency for three field points, tangential and sagittal, against the diffraction limit.
+  fn mtf(st: State, p: LensBench, v: View) -> Node @ plot {
+    return mtfNodes(st.solved)
+  }
+
+  /// Aberrations
+  /// Longitudinal spherical aberration against pupil height, field curvature and distortion against image height.
+  fn aberr(st: State, p: LensBench, v: View) -> Node @ plot {
+    return aberrationNodes(st.solved)
   }
 }

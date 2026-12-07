@@ -31,6 +31,8 @@ the file that declares its builder). Lower first:
 | `problems.bench` | what can be wrong, said where | `Problem` (the check's cases: `noStop`, `manyStops`, `curvedStop`, `missingThickness`, `tooFewSurfaces`, `tooManySurfaces`, `lastIntoGlass`, `unknownGlass`, `edgeUnreachable`, `surfacesCross`), `problemsOf(surfaces, sites)`, `reportOf(problem)`; `Geometry`, `geometryOf`; `Note { surface, message, bad }`, `designNotes(surfaces)` |
 | `optimize.bench` | **the optimizer**, one slice at a time: ranked priorities, the merit (RMS spot at best focus, focal-length drift, image distance), a pattern search over the radii | `Weights`, `weightsOf(Priority)`, `rmsBest([SpotField])`, `Context`, `Base`, `baseOf`, `meritOf`, `OptWork`, `begin`, `advance`, `progressOf` |
 | `solve.bench` | the solve: setup, readouts, the cross-section's rays, notes | `Readouts` (EFL, BFL, track, pupil, f-numbers, FOV, magnification, vignetting, axial color, …), `RayPath`, `Solved { controls, setup, readouts, rays, notes }`, `FAN_RAYS`, `solve(Design, Controls) -> Solved`, `rayPaths(setup, waves, count)` |
+| `aberr.bench` | **the plots' numbers**: ray fans, spot statistics, geometric MTF, longitudinal spherical aberration, field curvature, distortion | `FAN_POINTS`, `LSA_STEPS`, `CURV_STEPS`, `MTF_STEPS`, `SPOT_RINGS`; `Curve`, `FieldSpots`, `MtfCurve`, `CurvPoint`, `Plots`; `fan(s, f, w, sagittal)`, `lsa(s, w)`, `curvature(s)`, `spotStats(pts)`, `diffractionMtf(nu, n)`, `mtfCurve(e, nuMax, nEff)`, `plots(s, waves, field, nuMax) -> Plots` |
+| `solve.bench` | the solve: setup, readouts, the cross-section's rays, notes | `Readouts` (EFL, BFL, track, pupil, f-numbers, FOV, magnification, vignetting, axial color, …), `RayPath`, `Solved { controls, setup, readouts, rays, notes, plots }`, `FAN_RAYS`, `solve(Design, Controls) -> Solved`, `rayPaths(setup, waves, count)` |
 | `focus.bench` | the best focus: where the image plane gives the least RMS spot over the field (a closed form, as the JS reference) | `FOCUS_RINGS`, `bestShift([[Spot]]) -> f64`, `rmsAfter([Spot], shift) -> f64` (µm), `FocusReport { now, best, rmsNow, rmsBest }`, `focusReport(Setup, waves)`, `rmsText` |
 | `lens.bench` | **the language**: builder, ports, state, hooks | `LensBench`, `Camera`, `FocusAt` (export); `State { out camera, controls, focusAt, askedAt, solved }`, `design(p) -> Design` |
 | `section.bench` | the cross-section view, with its Grip handles (a radius, a semi-diameter and a gap each; one edit of the workbench file on release) | `sectionExtent(solved, p)`, `sectionNodes(solved, p, extent)`, `fitted`, `fieldColor`, `waveColor` |
@@ -38,13 +40,17 @@ the file that declares its builder). Lower first:
 | `prescription.bench` | the prescription table (number inputs bound to the text) | `prescriptionTable(solved, p)` |
 | `export.bench` | the prescription as files: a CSV and a Zemax-style `.zmx` | `prescriptionCsv(solved, p)`, `prescriptionZmx(solved, p)` |
 | `ui.bench` | **the `ui` block**: Controls (`format`, `waves`, `priority`), the `section` frame, one line per view, the actions (`exportCsv`, `exportZmx`, `optimize`) | (nothing to import) |
+| `plot.bench` | **shared plot drawing**: a labeled plot area (grid, ticks, title, a titled and unit-labeled axis each way), a polyline per series, dots, a key; the canvas the `plot` frame is | `CANVAS_W/H`, `AREA_TOP/H`, `KEY_Y`, `NOTE_Y`, `plotExtent()`, `Area`, `at(area, p)`, `ticks`, `tickText`, `rangeOf`, `axes`, `curve`, `dot`, `Key`, `legend`, `words`, `heading`, `nothing`, `canvas` |
+| `fanplot.bench`, `spotplot.bench`, `mtfplot.bench`, `aberrplot.bench` | the plot views, each `(solved) -> Node` on the `plot` canvas | `fanNodes`, `spotNodes`, `mtfNodes`, `aberrationNodes` |
+| `ui.bench` | **the `ui` block**: Controls (`format`, `waves`, `fanField`, `mtfMax`), the `section` and `plot` frames, one line per view | (nothing to import) |
 
 `examples/` holds the five starting designs (the Run pane's presets) and `refusals/` the five mistakes the manifest
 lists with their codes.
 
 ## Adding a module or a view
 
-The modules still to come (`plots`) plug in the same way:
+New modules plug in the same way (the plots, the handles and the optimizer did; `aberr.bench`
+and `plot.bench` are examples):
 
 1. **Optics a view needs** go in your own module and read `Setup` (`st.solved.setup`): `aimedRay`, `spotField`,
    `fieldCfg`, `chiefAt` and `pupilGrid` are what a ray fan, spot diagram, MTF, longitudinal aberration or field
@@ -53,6 +59,8 @@ The modules still to come (`plots`) plug in the same way:
    Control's record in `design.bench` and the input as a `step` parameter; the focus offset already lives in
    `Controls.focus` (the image plane is `focus` mm past the paraxial focus): set it in `step`, before `resolved`.
    A result computed from the design alone can be computed in the view, or added to `Solved` and filled in `solve`.
+   The plots' picks (`Controls.field`, `Controls.mtfMax`) are two `step` inputs (`fanField`, `mtfMax`) kept in
+   `Controls`, and their numbers are in `Solved.plots`, so a plot's values can be tested without drawing it.
 3. **A view** is a function in your module, `(st: Solved, p: LensBench, …) -> Node` (or `-> Box` for a panel), and one
    entry in `ui.bench`'s block: `fn <view>(st: State, p: LensBench, v: View) -> Node @ <frame> { return <yours>(st.solved, p, …) }`
    with a `frame <name>(st, p) -> Extent` beside it when it draws in frame units, and a `///` title line.
@@ -70,6 +78,9 @@ Rehash the manifest after editing any file (the page and `wb` refuse a stale has
 
 ## Traps
 
+- **A plot's text crowds or its panes look squashed in the page** → a plot is drawn on a `CANVAS_W` by `CANVAS_H` canvas (the `plot` frame) the pane stretches while text stays pixels; keep that canvas near a pane's size. (confirmed 2026-12-07)
+- **A multi-line condition fails with E001 `Unexpected &&`** → end each line with the operator (`a &&` newline `b`), never start a line with it. (confirmed 2026-12-07)
+- **`[]` in a tuple or `map` result fails with A024/A034** → give the list a record with a typed field (`Key { dash: [f64] = [] }`) instead of a tuple. (confirmed 2026-12-07)
 - **`use "lensbench"` refuses the package with K004 or K006 after an edit** → rehash: `wb package hash examples/lens-bench/packages/lensbench`. (confirmed 2026-12-07)
 - **A `send` or `play` in a panel (`-> Box`) does nothing on a workbench's page** → make the input a Control (`ui.bench`'s `focus`, `bestFocus`: the page's `.controls` cell draws them) and let the panel read the state. (confirmed 2026-12-07)
 - **A field `f64 in 0...5000 = nan` is refused (A056: the default is out of range)** → keep `Surface.t` unranged; a gap dragged below 0 is flagged by the `surfacesCross` note, not stopped. (confirmed 2026-12-07)

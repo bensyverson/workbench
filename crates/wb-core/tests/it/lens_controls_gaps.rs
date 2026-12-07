@@ -288,7 +288,11 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_lens_bench() {
     let mut b = lens_bench();
     let shown = b.show();
     let rs = radios(&shown);
-    assert_eq!(rs.len(), 8, "six formats and two sets of wavelengths");
+    assert_eq!(
+        rs.len(),
+        11,
+        "six formats, two sets of wavelengths and three fan field points"
+    );
     let apsc = rs[2].0;
     let picked = b.event(&ev(event::CHANGE_VALUE, apsc, "true"));
     let diag = |ps: &[Patch]| {
@@ -353,10 +357,15 @@ fn each_choice_control_is_one_radio_group() {
         "the formats share one group: {names:?}"
     );
     assert!(
-        names[6..].iter().all(|n| *n == names[6]),
+        names[6..8].iter().all(|n| *n == names[6]),
         "the wavelengths share one: {names:?}"
     );
+    assert!(
+        names[8..].iter().all(|n| *n == names[8]),
+        "the fan field points share one: {names:?}"
+    );
     assert_ne!(names[0], names[6], "two Controls, two groups");
+    assert_ne!(names[6], names[8], "three Controls, three groups");
     let cam = camera().show();
     let rs = radios(&cam);
     assert_eq!(rs.len(), 2);

@@ -217,3 +217,23 @@ Gaps, in order of cost:
 8. **No `no change improves` test**: a second run from the first run's result still improves (the steps start at
    3 percent again), so the "at a local optimum" message has no cheap case; the "no focus to hold" message is tested
    on a diverging lens.
+## Plots
+
+*Leaf `MUvknd`, agent lensplot65. COMPLETE.md items 12 to 17 as Bench modules over the package: `aberr.bench` (numbers), `plot.bench` (shared drawing), `fanplot`, `spotplot`, `mtfplot`, `aberrplot` (views). Evidence: `cargo test -p wb-core --test it lens_bench` (8 new tests in `crates/wb-core/tests/it/lens_bench_plots.rs`, against `lens_bench_plots_golden.json`, which `node scripts/lens-bench-golden/plots.mjs` prints from the JS reference) and the shots `project/2026-12-07-lensplot65-*.png` (release wasm, `wb bundle` as in the header above, sleepy at 1600x1500).*
+
+Shapes the plots took. A pick (field point, MTF range) is a `step` input kept in `Controls`; every plot's numbers are in `Solved.plots`, filled by `solve`, so the tests read them as JSON with full precision. A plot is drawn on a 640 by 360 canvas in one `plot` frame; its text is pixels and its geometry stretches to the pane.
+
+Gaps found, with the workaround:
+
+1. **A workbench pane's tab shows the view's declared name** (`design.view.crossSection`, 187 px), not its label (`Cross-section`), and the tab strip scrolls when it overflows, its scrollbar drawn over the labels. Five tabs in the 620 px cell lost the last one (shot while building; the "Views" menu button took the click). Workaround: two tab groups (cross-section and prescription; fans, spots, MTF, aberr) and short view names (`fans`, `aberr`). The right fix is the label as the title (a wb-core `page.rs` change, `panes_with`, that moves every pane title test: not made here).
+2. **A multi-line condition cannot start a line with `&&`** (E001 "Unexpected `&&`; expected `{`"): the operator ends the line. A trap in the package README.
+3. **`[]` as a tuple member or in a `map` result needs a type** (A024, A034): a list of tuples with an empty-list member does not check. Workaround: a record with a typed field (`Key { dash: [f64] = [] }`).
+4. **There is no `acos`, `asin` or `log10`** in Bench's math (`[num.math-fns]`). Workaround: `atan2(sqrt(1 - x * x), x)` for the diffraction limit's `acos`, `log(x) / log(10)` for the tick step.
+5. **The pane gives a framed view a box the canvas is fitted to, but a frame cannot see the box** (`frame <F>(st, p)` has no size): text stays pixels while geometry scales, so a canvas far from the pane's size crowds its labels (the first, 900 by 440, did at 0.66 of its size). Workaround: a canvas near the usual pane (640 by 360) and a `Trap`. A `v.size` in `View`, or a frame that said "size to the box", would remove the guess; a circle in a framed view is also stretched with the pane (the Airy disk is a polyline, so it stretches the same way as the spots).
+6. **A rotated label keeps its `transform`** on a lifted (`at`) text, though `[land.at]` says a lifted element keeps nothing of its own: the y-axis titles rotate (shots). Worth a line in VIEWS.md.
+7. **`wb bundle`'s page needs several seconds after `sleepy open`** before the run is checked ("checking..."); `--wait-for 'js:...'` cannot read `document.body` in sleepy's isolated world, so the shots sleep 8 s.
+8. **The fixture's `play` assumed `step` has exactly two picks** (`port(4)` for the focus request); it now takes each input by name (`play_picks`), so other agents' new `step` inputs need no edit there.
+
+Not measured: the cost of a solve. Plots add about 900 aimed rays per solve (3 fields of 61 rays per wavelength, two fans of 41 per wavelength, 21 per wavelength for spherical aberration, 44 for field curvature) to the 160 the section and vignetting already trace, and `solve` does them whether or not a plot is shown (a dragged Grip re-solves each move). If a drag lags, move the plots to a lazier path (compute in the view of the pane that shows) or cut `FAN_POINTS`/`SPOT_RINGS`.
+
+Green on first run: the eight plot tests passed once the module compiled (the math was written before them), so the numbers' tests are claims about the port, not red/green; the render test (every plot placed and its axes titled in unit-labeled text) was red first (no views).

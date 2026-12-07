@@ -52,9 +52,11 @@ pub let lensBench = Workbench()
   .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
   .clock(.none)
   .show(.row(items: [
-    (5, .column(items: [
-      (3, design.view.crossSection),
-      (2, design.view.prescription),
+    (3, .column(items: [
+      // two tab groups, each a big cell: the drawing (or the table to type into) above the plots, so a change to
+      // the lens is seen in both. Five tabs in one group overflow its strip, and the last tab is lost.
+      (1, .tabs(items: [design.view.crossSection, design.view.prescription])),
+      (1, .tabs(items: [design.view.fans, design.view.spots, design.view.mtf, design.view.aberr])),
     ])),
     (4, .column(items: [
       (5, design.view.readouts),

@@ -20,6 +20,7 @@ pub(crate) const MODULES: &[(&str, &str)] = pkg![
     "setup.bench",
     "problems.bench",
     "optimize.bench",
+    "aberr.bench",
     "solve.bench",
     "focus.bench",
     "lens.bench",
@@ -27,6 +28,11 @@ pub(crate) const MODULES: &[(&str, &str)] = pkg![
     "readouts.bench",
     "prescription.bench",
     "export.bench",
+    "plot.bench",
+    "fanplot.bench",
+    "spotplot.bench",
+    "mtfplot.bench",
+    "aberrplot.bench",
     "ui.bench",
 ];
 
@@ -120,15 +126,11 @@ pub(crate) fn play_with(text: &str, program: &str, picks: &[(&str, &str)]) -> Pl
         other => panic!("init gave {other:?}"),
     };
     let init = val_to_json(&ck, state_ty, &st).expect("json");
-    let port = |i: usize, json: &str| {
-        let j = wb_base::json::parse(json).expect("json");
-        prog.json_to_val(program, step_sig.params[i].ty, &j)
-            .expect("a port value")
-    };
     let mut args = vec![st, p];
-    for (i, param) in step_sig.params.iter().enumerate().skip(2) {
+    for param in step_sig.params.iter().skip(2) {
         let json = picks.iter().find(|(n, _)| *n == param.name).map_or("[]", |(_, j)| *j);
-        args.push(port(i, json));
+        let j = wb_base::json::parse(json).expect("json");
+        args.push(prog.json_to_val(program, param.ty, &j).expect("a port value"));
     }
     let run = prog.hook("step", args).expect("step runs");
     let stepped = val_to_json(&ck, state_ty, &run.inouts[0]).expect("json");

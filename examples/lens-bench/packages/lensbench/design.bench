@@ -35,10 +35,14 @@ export record FocusPick { value: f64 in -5...5 = 0.0 }
 
 /// The "best focus" button, true while held: the press sends the image plane to where the spots over the field are smallest.
 export record BestFocusHeld { best: bool = false }
+/// Which field point the ray fans show: on the axis, 0.7 of the way to the corner, or the corner.
+export enum Field { axis, mid, corner }
 
-/// What a person set on the page, which the Program does not say: the format, the wavelengths, the image plane's
-/// distance past the paraxial focus (mm; the focus Controls set it), and the object distance in force (mm).
-pub record Controls { format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0 }
+/// The field point a person picked for the ray fans.
+export record FieldPick { value: Field = .axis }
+
+/// The top of the MTF plot's frequency range, in line pairs per mm, as a person set it.
+export record MtfMaxPick { value: f64 in 20.0...400.0 = 100.0 }
 
 /// What the optimizer works toward, ranked most important first: the spot's size, holding the focal length (exactly,
 /// unless it is ranked last), and compactness (a short lens, first vertex to image).
@@ -53,3 +57,12 @@ export enum Priority {
 
 /// The ranking a person picked.
 export record PriorityPick { value: Priority = .spotFocalCompact }
+
+/// What a person set on the page, which the Program does not say: the format, the wavelengths, the image plane's
+/// distance past the paraxial focus (mm; the focus Controls set it), the object distance in force (mm), the ray
+/// fans' field point and the MTF's frequency range (lp/mm).
+pub record Controls {
+  format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0,
+  field: Field = .axis,
+  mtfMax: f64 = 100.0,
+}

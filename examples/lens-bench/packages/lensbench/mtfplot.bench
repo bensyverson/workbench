@@ -1,0 +1,39 @@
+bench 1
+// The MTF view: contrast against spatial frequency for each field point, tangential (solid) and sagittal (dotted), and
+// the diffraction limit (dashed gray). The frequency range is the person's choice (the `mtfMax` Control).
+use "view" { Node, Color }
+use "plot.bench" { Area, Key, AREA_TOP, AREA_H, CANVAS_W, KEY_Y, NOTE_Y, axes, curve, legend, heading, nothing, canvas, words }
+use "section.bench" { fieldColor }
+use "aberr.bench" { MtfCurve }
+use "solve.bench" { Solved }
+
+let LIMIT: Color = Color.rgb(r: 0.6, g: 0.6, b: 0.6)
+
+/// A curve's points: frequency (lp/mm) against modulation.
+fn along(v: [f64], nuMax: f64) -> [vec2] {
+  return v.indexed().map((e) => vec2(nuMax * f64(e.0) / f64(v.count - 1), e.1))
+}
+
+/// The MTF's drawing.
+pub fn mtfNodes(st: Solved) -> Node {
+  if !st.setup.ok {
+    return nothing("No MTF: the lens forms no image (see the readouts)")
+  }
+  let pl = st.plots
+  let a = Area(left: 70.0, top: AREA_TOP, width: 540.0, height: AREA_H, x0: 0.0, x1: pl.nuMax, y0: 0.0, y1: 1.0)
+  var kids = heading("MTF: geometric spread times the diffraction limit", "frequency range 0 to {pl.nuMax:.0} lp/mm; set it with the MTF range control")
+  kids = kids + axes(a, "spatial frequency (line pairs per mm)", "modulation (contrast, 0 to 1)", "MTF by field point", false)
+  kids.push(curve(a, along(pl.diffraction, pl.nuMax), LIMIT, 2.0, [6.0, 4.0]))
+  for c in pl.mtf {
+    kids.push(curve(a, along(c.v, pl.nuMax), fieldColor(c.field), 2.0, if c.sagittal { [2.0, 3.0] } else { [] }))
+  }
+  var key: [Key] = []
+  for (fi, f) in pl.spots.indexed() {
+    key.push(Key(color: fieldColor(fi), name: "field {f.frac:.1}"))
+  }
+  key.push(Key(color: LIMIT, name: "diffraction limit", dash: [6.0, 4.0]))
+  kids = kids + legend(key, 70.0, KEY_Y)
+  kids.push(words(vec2(70.0, NOTE_Y), 0.0, "solid: tangential, dotted: sagittal. An estimate (geometric spread), not wave optics.", 10.0, .start, .ink(of: .dim)))
+  kids.push(words(vec2(70.0, NOTE_Y), 12.0, "Image plane {st.setup.focus:.3} mm from the paraxial focus; the limit is a circular pupil at f/{st.readouts.fEff:.2}, 588 nm.", 10.0, .start, .ink(of: .dim)))
+  return canvas(kids)
+}
