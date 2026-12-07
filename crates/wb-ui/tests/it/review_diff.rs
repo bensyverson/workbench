@@ -291,7 +291,7 @@ fn an_extent_that_runs_backward_or_overflows_is_no_frame_and_writes_no_negative_
 /// with no finding. SUSPECTED design gap, filed with the review.
 #[test]
 #[ignore = "red probe: 58T7Gs"]
-fn an_at_inside_a_lifted_element_is_a_finding() {
+fn red_probe_an_at_inside_a_lifted_element_is_a_finding() {
     use wb_ui::land::land;
     use wb_ui::lower::Options;
     use wb_ui::node::{Extent, Node, Value};
@@ -315,7 +315,7 @@ fn an_at_inside_a_lifted_element_is_a_finding() {
 /// keeps being reported in a box the view no longer names. Filed with the review.
 #[test]
 #[ignore = "red probe: S4d5jm"]
-fn a_box_the_next_tree_does_not_mark_is_unmarked() {
+fn red_probe_a_box_the_next_tree_does_not_mark_is_unmarked() {
     let mut view = View::new(HOST, VIEW_NODE_BASE, 100);
     let mut page = Page::new(HOST);
     let mut a = DomNode::element("svg", true);
