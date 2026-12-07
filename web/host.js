@@ -58,10 +58,6 @@ export function makeCore(x) {
   };
   const calls = {
     init: () => x.init(),
-    load: (/** @type {string} */ name, /** @type {string} */ text, /** @type {number} */ t) =>
-      withUnits(name, (np, nn) => withUnits(text, (tp, tn) => x.load(np, nn, tp, tn, t))),
-    /** A single-file page's documents, the Program and its packages (`wb bundle --package`), as their JSON list. */
-    loadDocs: (/** @type {string} */ json, /** @type {number} */ t) => withUnits(json, (p, n) => x.load_docs(p, n, t)),
     // a set of several texts as `encodeOpen` writes it (the core's `wb_abi::Open`)
     loadTexts: (/** @type {Uint8Array} */ open, /** @type {number} */ t) => {
       const [p, n] = putBytes(open);

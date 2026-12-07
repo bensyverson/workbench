@@ -169,30 +169,43 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Whether `rebuild_now(text)` would be refused, with nothing moved: the checks and the build it
+    /// would make, tried now (the build is kept for the `rebuild_now` that follows, which then cannot
+    /// refuse on the text). The error is the one `rebuild_now` would return.
+    pub fn prepare_rebuild(&self, text: &str) -> Result<(), RunError> {
+        let input = Input::rebuild(self.rebuild_stamp(), text);
+        self.check_input(&input)?;
+        let tried = self.tried(text);
+        let fault = match &tried {
+            Tried::Failed(_, e) => Some(e.clone()),
+            _ => None,
+        };
+        self.remember(Some(text), tried);
+        fault.map_or(Ok(()), Err)
+    }
+
     /// An edit at once: puts `text` in force at the next stamp the run can take (its T, or a
     /// millisecond past the last instant when one ran there), dropping the later history. All or
     /// none: when it would fail the error comes back and the run, its log and its history are as
-    /// before.
+    /// before. A host that must change things only for an edit that will land calls `prepare_rebuild` first.
     pub fn rebuild_now(&mut self, text: &str) -> Result<(), RunError> {
-        let stamp = match self.last_instant {
-            Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
-            _ => self.t,
-        };
-        let input = Input::rebuild(stamp, text);
-        self.check_input(&input)?;
-        let tried = self.tried(text);
-        if let Tried::Failed(_, e) = &tried {
-            let e = e.clone();
-            self.remember(Some(text), tried);
-            return Err(e);
-        }
-        self.remember(Some(text), tried);
+        self.prepare_rebuild(text)?;
+        let stamp = self.rebuild_stamp();
         self.drop_later();
-        self.log_entry(Logged { input });
+        self.log_entry(Logged {
+            input: Input::rebuild(stamp, text),
+        });
         let jumps = self.jumps;
         let ran = self.run_until(stamp);
         self.jumps = jumps;
         ran
+    }
+
+    fn rebuild_stamp(&self) -> Seconds {
+        match self.last_instant {
+            Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
+            _ => self.t,
+        }
     }
 
     fn set_list(&self) -> Vec<(String, f64)> {

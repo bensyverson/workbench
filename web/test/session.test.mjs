@@ -3,6 +3,7 @@
 // and driven by display frames; when the page's watchdog replaces the worker, the editor core's recovery job replays the
 // log it kept on a fresh instance, in slices.
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -44,7 +45,7 @@ async function opened() {
   const editor = makeCore((await instantiateCore()).instance.exports);
   const runner = makeCore((await instantiateCore()).instance.exports);
   send(editor, "init");
-  send(editor, "load", "synth.bench", DOC, 0);
+  send(editor, "loadTexts", ...docArgs("synth.bench", DOC, 0));
   const report = send(runner, "runjob", runOf(readFrame(send(editor, "tick", 400))));
   assert.ok(readFrame(send(editor, "report", report)), "the report is current");
   const shown = readFrame(send(runner, "liveshow", 0));

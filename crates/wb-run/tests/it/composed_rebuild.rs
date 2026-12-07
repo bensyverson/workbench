@@ -191,6 +191,36 @@ fn an_edit_a_part_cannot_build_changes_nothing_in_any_part() {
 }
 
 #[test]
+fn preparing_a_rebuild_answers_as_rebuild_now_would_and_moves_nothing() {
+    let mut run = camera_run(RunOptions::default());
+    run.run_until(s(1, 1));
+    let log = run.log().len();
+    let edit = camera_edit(50);
+    let broken = format!("{}\nlet = oops", edit.text);
+    let e = run.prepare_rebuild(&broken, &edit.composed).expect_err("refused");
+    assert_eq!(e.code, "N022", "{e:?}");
+    let other = CAMERA.replace(".clock(.none)", ".clock(.display)");
+    let composed = fixture(&camera_sources(), &other, "camera").composed;
+    assert!(matches!(
+        run.prepare_rebuild(&other, &composed).expect("answers"),
+        Taken::NewRun(_)
+    ));
+    assert_eq!(
+        run.prepare_rebuild(&edit.text, &edit.composed).expect("ok"),
+        Taken::InPlace
+    );
+    assert_eq!(run.log().len(), log, "nothing was logged");
+    assert_eq!(run.edited(), None);
+    assert_eq!(run.part("design").expect("a part").revision(), 1);
+    // the text it prepared is then taken, as a rebuild_now with no preparation
+    assert_eq!(
+        run.rebuild_now(&edit.text, &edit.composed).expect("takes"),
+        Taken::InPlace
+    );
+    assert_eq!(run.part("design").expect("a part").revision(), 2);
+}
+
+#[test]
 fn a_run_without_a_source_cannot_rebuild() {
     let f = camera();
     let mut run = WorkbenchRun::start(&f.ck, &f.composed, RunOptions::default()).expect("starts");

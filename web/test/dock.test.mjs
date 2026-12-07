@@ -3,6 +3,7 @@
 // storage leaves the dock's arrangement for the visit. The dock itself is the core's (crates/wb-core/tests/it/dock.rs);
 // here it runs in the built wasm over the fake DOM.
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { EVENT, EVENT_WORDS, MODS, OP, REQUEST, STORE_STATUS, VIEW_NODE_BASE, encodeEvent, readFrame } from "../abi.js";
 import { createDom, requestsOf } from "../dom.js";
@@ -215,7 +216,7 @@ test("two programs keep separate arrangements across a reload: the key names the
   // visit 1: first.bench, Run dragged into another tile
   const a = await visit(area);
   a.call("init", []);
-  a.call("load", ["first.bench", "bench 1\n", 0]);
+  a.call("loadTexts", docArgs("first.bench", "bench 1\n", 0));
   const run = withClass(a.dom, "wb-tab").find((id) => a.dom.nodeOf(id).textContent === "Run");
   a.send(EVENT.POINTER_DOWN, run, 100);
   a.send(EVENT.POINTER_MOVE, run, 120, [run]);
@@ -229,11 +230,11 @@ test("two programs keep separate arrangements across a reload: the key names the
   // visit 2: another program gets the default
   const b = await visit(area);
   b.call("init", []);
-  b.call("load", ["synth.bench", "bench 1\n", 0]);
+  b.call("loadTexts", docArgs("synth.bench", "bench 1\n", 0));
   assert.equal(tilesOf(b.dom), 3, "synth.bench has never been arranged");
   // visit 3: first.bench again finds its own
   const c = await visit(area);
   c.call("init", []);
-  c.call("load", ["first.bench", "bench 1\n", 0]);
+  c.call("loadTexts", docArgs("first.bench", "bench 1\n", 0));
   assert.equal(tilesOf(c.dom), 3, "first.bench keeps its arrangement across the reload");
 });

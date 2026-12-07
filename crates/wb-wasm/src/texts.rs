@@ -36,17 +36,3 @@ pub extern "C" fn show_text(index: u32, now: f64) -> i32 {
             .map_or(code::NOTHING, |f| answer(s, f))
     })
 }
-
-/// Opens a single-file page's documents (`wb bundle`'s `wb-docs` list, its JSON as UTF-16 units): the Program and the
-/// packages it uses (`wb_core::texts::open_from_docs`). Answers a frame, or [`BAD_TEXTS`] when the list does not read.
-#[unsafe(no_mangle)]
-pub extern "C" fn load_docs(json: *const u16, len: usize, now: f64) -> i32 {
-    let text = String::from_utf16_lossy(crate::units(json, len));
-    let Some(open) = wb_core::texts::open_from_docs(&text) else {
-        return BAD_TEXTS;
-    };
-    with(|s| {
-        let f = s.session.load_texts(open, now);
-        answer(s, f)
-    })
-}

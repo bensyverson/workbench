@@ -3,6 +3,7 @@
 // stands in (node has none): it runs the page's own driver over the real wasm, in this thread,
 // and can hold a job's answer to play a long run.
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore } from "./wasm.mjs";
 import { createHost, makeCore } from "../host.js";
@@ -56,7 +57,7 @@ async function aJob() {
   const { readFrame } = await import("../abi.js");
   const { requestsOf } = await import("../dom.js");
   core.run("init", []);
-  core.run("load", ["a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0]);
+  core.run("loadTexts", docArgs("a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0));
   const f = readFrame(core.run("tick", [400]).buf);
   const r = requestsOf(f).find((q) => q.kind === 4);
   return { job: r.c, bytes: f.blob.slice(r.a, r.a + r.b) };
@@ -166,7 +167,7 @@ test("the inline fallback: with no Worker at all the host runs the job on the on
   const host = createHost(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), { onPanic: (m) => assert.fail(m) });
   await host.start();
   await host.call("init", []);
-  await host.call("load", ["a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0]);
+  await host.call("loadTexts", docArgs("a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0));
   const settled = (await host.call("tick", [400])).frame;
   const req = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
   assert.ok(req, "the settle asks for a run");

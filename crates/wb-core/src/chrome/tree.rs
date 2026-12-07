@@ -46,10 +46,15 @@ impl Tree {
     /// The finished tree: each node's children are the nodes made under it, in order.
     pub fn finish(mut self) -> DomNode {
         while self.nodes.len() > 1 {
-            let (parent, n) = self.nodes.pop().expect("more than the root");
-            self.nodes[parent].1.kids.insert(0, n);
+            let (parent, mut n) = self.nodes.pop().expect("more than the root");
+            // nodes come off last first, so a parent's kids gather reversed; all of a node's kids are
+            // popped before it is, so it is turned round as it is placed
+            n.kids.reverse();
+            self.nodes[parent].1.kids.push(n);
         }
-        self.nodes.pop().expect("the root").1
+        let mut root = self.nodes.pop().expect("the root").1;
+        root.kids.reverse();
+        root
     }
 }
 

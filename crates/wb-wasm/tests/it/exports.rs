@@ -25,14 +25,18 @@ fn frame(len: i32) -> Frame {
 
 fn open(doc: &str) -> Frame {
     frame(init());
-    let (n, nl) = put("a.bench");
-    let (t, tl) = put(doc);
-    let f = frame(load(n.cast(), nl, t.cast(), tl, 0.0));
-    // SAFETY: both pairs came from `alloc` above.
-    unsafe {
-        dealloc(n, nl * 2);
-        dealloc(t, tl * 2);
+    // opened through `load_texts`, as the page opens every file
+    let bytes = wb_core::texts::Open {
+        program: Some(("a.bench".into(), doc.into())),
+        packages: vec![],
     }
+    .encode();
+    let p = alloc(bytes.len());
+    // SAFETY: `alloc` returned room for `bytes.len()` bytes.
+    unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len()) };
+    let f = frame(load_texts(p, bytes.len(), 0.0));
+    // SAFETY: the pair came from `alloc` above.
+    unsafe { dealloc(p, bytes.len()) };
     f
 }
 

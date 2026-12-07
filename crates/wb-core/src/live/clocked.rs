@@ -221,6 +221,10 @@ impl Inner<'_> {
         if controls != self.controls {
             return Err("its Controls are not the ones the run plays".into());
         }
+        // the run's own refusal comes before anything moves: a refused edit leaves a drag and its previews alone
+        self.run
+            .prepare_rebuild(text)
+            .map_err(|e| format!("{} {}", e.code, e.message))?;
         // what a drag or a Control previews is described against the text it began on, which this replaces
         self.cancel_drag();
         self.drop_previews();

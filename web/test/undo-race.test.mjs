@@ -3,6 +3,7 @@
 // healed it); now input is refused while a step is in flight, and the idle check compares a
 // hash of the content, so any divergence heals. Runs the real core for the hash parity.
 import { test, mock } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore } from "./wasm.mjs";
 import { hashUnits, readFrame } from "../abi.js";
@@ -53,7 +54,7 @@ function editorOver(call, gate = Promise.resolve()) {
 
 test("typing while an undo is in flight is refused, so the box cannot diverge from the core", async () => {
   const { call, text } = await coreOf();
-  call("load", "a.bench", "ab", 0);
+  call("loadTexts", ...docArgs("a.bench", "ab", 0));
   call("edit", 2, 2, "c", 1);
   let release;
   const gate = new Promise((r) => { release = r; });
@@ -75,7 +76,7 @@ test("typing while an undo is in flight is refused, so the box cannot diverge fr
 
 test("a redo in flight refuses input too, and a refused undo (nothing to undo) releases it", async () => {
   const { call } = await coreOf();
-  call("load", "a.bench", "ab", 0);
+  call("loadTexts", ...docArgs("a.bench", "ab", 0));
   const { ed, fire } = editorOver(call);
   ed.setText("ab");
   fire("keydown", { key: "z", metaKey: true }); // nothing to undo: the core answers with a code, not a frame
@@ -91,7 +92,7 @@ test("a redo in flight refuses input too, and a refused undo (nothing to undo) r
 
 test("an idle box with the core's length but other content is healed (verify compares a hash)", async () => {
   const { call, text } = await coreOf();
-  const f = call("load", "a.bench", "abc", 0).frame;
+  const f = call("loadTexts", ...docArgs("a.bench", "abc", 0)).frame;
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const { ed, ta, fire } = editorOver(call);
@@ -113,7 +114,7 @@ test("an idle box with the core's length but other content is healed (verify com
 test("the page's hash of a text is the core's hash, astral characters included", async () => {
   const { call } = await coreOf();
   for (const t of ["", "a", "bench 1\n", "ab\u{1F600}\nx", "héllo\n".repeat(50)]) {
-    const f = call("load", "a.bench", t, 0).frame;
+    const f = call("loadTexts", ...docArgs("a.bench", t, 0)).frame;
     assert.equal(f.textHash, hashUnits(t), JSON.stringify(t));
   }
   assert.equal(hashUnits("ab\u{1F600}\nx"), 0x4352dda5);

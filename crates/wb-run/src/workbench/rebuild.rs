@@ -21,6 +21,12 @@ pub enum Taken {
     NewRun(String),
 }
 
+/// What `prepare` found a rebuild to be.
+enum Prepared {
+    NewRun(String),
+    Plan(Rc<Plan>),
+}
+
 impl<'a> WorkbenchRun<'a> {
     /// An edit at once: puts `text`, whose record the host composed as `composed`, in force at the
     /// next stamp the run can take (its T, or a millisecond past the last instant when one ran
@@ -29,10 +35,7 @@ impl<'a> WorkbenchRun<'a> {
     /// its history are as before. A composition that changed is `Taken::NewRun`, also with nothing
     /// moved.
     pub fn rebuild_now(&mut self, text: &str, composed: &Composed) -> Result<Taken, RunError> {
-        let stamp = match self.last_instant {
-            Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
-            _ => self.t,
-        };
+        let stamp = self.rebuild_stamp();
         let taken = self.take(stamp, text, composed, true)?;
         if taken == Taken::InPlace {
             let jumps = self.jumps;
@@ -48,9 +51,38 @@ impl<'a> WorkbenchRun<'a> {
         self.take(stamp, text, composed, false)
     }
 
+    /// Whether `rebuild_now(text, composed)` would take the text in place, with nothing moved: the
+    /// composition kept, and every part able to build it (tried now; a part's run keeps the build for
+    /// the rebuild that follows). Returns what `rebuild_now` would, or its error.
+    pub fn prepare_rebuild(&self, text: &str, composed: &Composed) -> Result<Taken, RunError> {
+        let stamp = self.rebuild_stamp();
+        Ok(match self.prepare(stamp, text, composed)? {
+            Prepared::NewRun(why) => Taken::NewRun(why),
+            Prepared::Plan(_) => Taken::InPlace,
+        })
+    }
+
+    fn rebuild_stamp(&self) -> Seconds {
+        match self.last_instant {
+            Some(last) if last >= self.t => last.plus(Seconds::MILLI).unwrap_or(last),
+            _ => self.t,
+        }
+    }
+
     fn take(&mut self, stamp: Seconds, text: &str, composed: &Composed, drop_later: bool) -> Result<Taken, RunError> {
+        match self.prepare(stamp, text, composed)? {
+            Prepared::NewRun(why) => Ok(Taken::NewRun(why)),
+            Prepared::Plan(plan) => {
+                self.commit(stamp, text, plan, drop_later);
+                Ok(Taken::InPlace)
+            }
+        }
+    }
+
+    /// Everything that can refuse a rebuild, with nothing moved.
+    fn prepare(&self, stamp: Seconds, text: &str, composed: &Composed) -> Result<Prepared, RunError> {
         if let Some(why) = self.plan.changed_by(composed) {
-            return Ok(Taken::NewRun(why));
+            return Ok(Prepared::NewRun(why));
         }
         let input = Input::rebuild(stamp, text);
         if let Some(last) = self.last_instant
@@ -76,6 +108,12 @@ impl<'a> WorkbenchRun<'a> {
                 });
             }
         }
+        Ok(Prepared::Plan(plan))
+    }
+
+    /// Puts a prepared rebuild in force: it cannot refuse.
+    fn commit(&mut self, stamp: Seconds, text: &str, plan: Rc<Plan>, drop_later: bool) {
+        let input = Input::rebuild(stamp, text);
         if drop_later {
             self.drop_later();
         }
@@ -83,7 +121,6 @@ impl<'a> WorkbenchRun<'a> {
         self.plans.push(plan);
         self.log_push(input.clone());
         self.forward(&input);
-        Ok(Taken::InPlace)
     }
 
     /// The text of the last rebuild in force; `None` before any (or after a rewind to before it).

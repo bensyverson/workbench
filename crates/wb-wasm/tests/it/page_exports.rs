@@ -43,13 +43,7 @@ fn mark_paints_the_range_a_step_named_when_the_hash_is_the_texts_and_ignores_it_
     frame_at(wb_wasm::init());
     let text = "bench 1\nfn f() -> int { return 1 }\n";
     let units: Vec<u16> = text.encode_utf16().collect();
-    let (name, text_p) = (alloc(2), alloc(units.len() * 2));
-    // SAFETY: both buffers came from `alloc` with room for what is written.
-    unsafe {
-        std::ptr::copy_nonoverlapping([u16::from(b'a')].as_ptr(), name.cast::<u16>(), 1);
-        std::ptr::copy_nonoverlapping(units.as_ptr(), text_p.cast::<u16>(), units.len());
-    }
-    frame_at(wb_wasm::load(name.cast(), 1, text_p.cast(), units.len(), 0.0));
+    frame_at(load_doc("a", text));
     let (file, n) = put_bytes(b"a");
     let hash = wb_abi::text_hash(units.iter().copied());
     let at = text.find("return 1").expect("in the text") as u32;
@@ -90,6 +84,17 @@ fn key_down(code: &str, held: u32, entry: u32) -> Vec<u8> {
     out
 }
 
+/// Opens `text` as the one document `name`, through `load_texts` as the page does.
+fn load_doc(name: &str, text: &str) -> i32 {
+    let bytes = wb_core::texts::Open {
+        program: Some((name.into(), text.into())),
+        packages: vec![],
+    }
+    .encode();
+    let (p, n) = put_bytes(&bytes);
+    wb_wasm::load_texts(p, n, 0.0)
+}
+
 fn frame_at(len: i32) -> wb_abi::Frame {
     assert!(len > 0, "a frame, got {len}");
     // SAFETY: the export just wrote `len` bytes at `frame_ptr()`.
@@ -102,18 +107,7 @@ fn chrome_event_undoes_and_redoes_on_a_matched_key_and_answers_with_the_edit_ste
     use wb_abi::schema::mods;
     let first = frame_at(wb_wasm::init());
     assert!(first.requests.iter().any(|r| matches!(r, wb_abi::Request::Keys { .. })));
-    let units: Vec<u16> = "bench 1
-"
-    .encode_utf16()
-    .collect();
-    let (name, name_len) = (alloc(2), 1);
-    let (text, text_len) = (alloc(units.len() * 2), units.len());
-    // SAFETY: both buffers came from `alloc` with room for what is written.
-    unsafe {
-        std::ptr::copy_nonoverlapping([u16::from(b'a')].as_ptr(), name.cast::<u16>(), 1);
-        std::ptr::copy_nonoverlapping(units.as_ptr(), text.cast::<u16>(), text_len);
-    }
-    frame_at(wb_wasm::load(name.cast(), name_len, text.cast(), text_len, 0.0));
+    frame_at(load_doc("a", "bench 1\n"));
     let (x, xl) = (alloc(2), 1);
     // SAFETY: as above.
     unsafe { std::ptr::copy_nonoverlapping([u16::from(b'x')].as_ptr(), x.cast::<u16>(), 1) };

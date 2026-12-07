@@ -5,6 +5,7 @@
 // arrives after it, with keyCode 229. Every input event in a composition has isComposing true.
 // No browser and no IME here: the page code over a fake box, and the real core.
 import { test, mock } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore } from "./wasm.mjs";
 import { FLAGS, readFrame } from "../abi.js";
@@ -25,7 +26,7 @@ async function page(start = "a") {
   };
   const text = () => new TextDecoder("utf-16le").decode(new Uint8Array(call("text").raw));
   call("init");
-  let last = call("load", "a.bench", start, 0).frame;
+  let last = call("loadTexts", ...docArgs("a.bench", start, 0)).frame;
   const host = new El("div");
   let ed;
   const answered = async (op, ...args) => {

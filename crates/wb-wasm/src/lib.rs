@@ -8,7 +8,7 @@ mod live;
 pub use live::{live_event, live_show};
 pub mod page;
 mod texts;
-pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_docs, load_texts, show_text};
+pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_texts, show_text};
 
 use std::cell::RefCell;
 use wb_core::Session;
@@ -131,16 +131,6 @@ pub extern "C" fn panic_ptr() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn panic_len() -> usize {
     PANIC.with(|p| p.borrow().len())
-}
-
-/// Opens a document: its name and its text, each as UTF-16 units.
-#[unsafe(no_mangle)]
-pub extern "C" fn load(name: *const u16, name_len: usize, text: *const u16, text_len: usize, now: f64) -> i32 {
-    let name = String::from_utf16_lossy(units(name, name_len));
-    with(|s| {
-        let f = s.session.load(&name, units(text, text_len), now);
-        answer(s, f)
-    })
 }
 
 #[unsafe(no_mangle)]

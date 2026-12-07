@@ -357,3 +357,35 @@ fn the_render_check_finds_a_text_with_no_place_in_a_framed_view() {
     let f = live.findings().iter().find(|d| d.code == "W007").expect("one");
     assert!((f.start as usize) < bad.len() && f.start < f.end);
 }
+
+#[test]
+fn an_edit_the_run_refuses_leaves_a_drag_in_flight_and_its_preview_alone() {
+    let mut live = open();
+    let handle = handles(&live.show(0))[0];
+    let base = live.in_force();
+    live.event(&pointer(event::POINTER_DOWN, handle, [400.0, 500.0]));
+    live.event(&pointer(event::POINTER_MOVE, handle, [600.0, 500.0]));
+    live.tick();
+    let previewed = live.in_force();
+    assert_ne!(previewed, base);
+    // it checks and offers the same views, but its `init` traps, so the run's rebuild refuses it
+    let trapping = previewed.replacen(
+        "    return traced(p)\n",
+        "    let nothing: [f64] = []\n    let boom = nothing[3]\n    return traced(p)\n",
+        1,
+    );
+    assert_ne!(trapping, previewed);
+    let why = live.retext(&trapping).expect_err("the run refuses it");
+    assert!(
+        why.contains("N0"),
+        "the run's own refusal, not a check of the views: {why}"
+    );
+    assert_eq!(
+        live.in_force(),
+        previewed,
+        "nothing moved: the preview is still in force"
+    );
+    assert!(live.wants_frames(), "the drag is still in flight");
+    let up = live.event(&pointer(event::POINTER_UP, handle, [600.0, 500.0]));
+    assert!(up.commit.is_some(), "the drag still commits at its release");
+}

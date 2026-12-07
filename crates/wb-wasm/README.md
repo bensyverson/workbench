@@ -9,9 +9,8 @@ The one wasm the page loads. It exports raw functions (no bindgen, no crates) ov
 | `frame_version()` | the frame layout version this build writes (`wb_abi::schema::VERSION`); `web/test/wasm.mjs` compares it with `abi.js` | version |
 | `alloc(bytes)`, `dealloc(ptr, bytes)`, `frame_ptr()` | memory for the page to write into; where the last answer is | pointer |
 | `init()` | the chrome's frame; installs the panic hook | frame length |
-| `load(name, nameUnits, text, textUnits, now)` | opens a document (clears the undo history) | frame |
 | `edit(start, end, text, units, now)` | an edit in UTF-16 units, in the shown text | frame, or -1 (not on character boundaries), or -6 (`REFUSED_TEXT`: the text is read only, or the edit would put a NUL in a package file or leave it over 200,000 bytes) |
-| `load_texts(buffer, bytes, now)`, `show_text(index, now)` | open a workbench of several texts through one buffer (wb-core's `texts::Open::encode` layout; replaces the open one and clears its history) and show text `index` of it (0 is the Program when one is open); both in `src/texts.rs` | frame, or -5 (`BAD_TEXTS`: the buffer is cut or not a workbench), or -2 (no such text) |
+| `load_texts(buffer, bytes, now)`, `show_text(index, now)` | open a document or a workbench of several texts through one buffer, the only way a page opens a file (wb-core's `texts::Open::encode` layout; replaces the open one and clears its history) and show text `index` of it (0 is the Program when one is open); both in `src/texts.rs` | frame, or -5 (`BAD_TEXTS`: the buffer is cut or not a workbench), or -2 (no such text) |
 | `replace_text(text, units, caret, now)` | the box's whole text; the core finds the one range that changed | frame |
 | `undo(now)`, `redo(now)` | history | frame, or -2 (nothing to do) |
 | `compose(on, now)`, `set_window(lo, hi)`, `tick(now)`, `event(node, kind, value, now)` | an IME composition; the visible lines; time; a click or change by node id | frame (`tick`: 0 when nothing was due) |

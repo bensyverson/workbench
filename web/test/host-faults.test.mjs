@@ -1,5 +1,6 @@
 // Review probes for the page slice (rev48-page). Each test is a finding's reproduction.
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore, readWasm } from "./wasm.mjs";
 import { createHost } from "../host.js";
@@ -16,7 +17,7 @@ test("a truncated frame is refused, not decoded into an empty one", async () => 
   const { instance } = await instantiateCore();
   const core = makeCore(instance.exports);
   core.run("init", []);
-  const buf = core.run("load", ["a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0]).buf;
+  const buf = core.run("loadTexts", docArgs("a.bench", "bench 1\nfn one() -> int { return 1 }\n", 0)).buf;
   const whole = readFrame(buf);
   assert.ok(whole.windowText.length > 0 && whole.spans.length > 0);
   for (const cut of [4, 40, 400, 1200]) {

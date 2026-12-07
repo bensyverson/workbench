@@ -1,6 +1,7 @@
 // The boundary: the built wasm, the page's own driver and decoder, and the DOM patcher over a
 // minimal fake DOM. Skips when the wasm has not been built (see crates/wb-wasm/README.md).
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { instantiateCore } from "./wasm.mjs";
 import { EVENT, FLAGS, HEADER, OP, readFrame, REQUEST } from "../abi.js";
@@ -65,7 +66,7 @@ test("load, settle and choose: the result reaches the DOM and the window has the
   const events = [];
   const dom = createDom(root, { event: (...a) => events.push(a), mountEditor() {} });
   dom.apply(call("init").frame);
-  const opened = call("load", "a.bench", DOC, 0).frame;
+  const opened = call("loadTexts", ...docArgs("a.bench", DOC, 0)).frame;
   dom.apply(opened);
   assert.equal(opened.windowText, DOC);
   assert.equal(opened.diags.length, 0);
@@ -98,7 +99,7 @@ test("load, settle and choose: the result reaches the DOM and the window has the
 test("an edit is a flat call: the frame stays small however large the document is", async () => {
   const { call } = await boot();
   const big = "bench 1\n" + "let a = 1\n".repeat(20000);
-  call("load", "big.bench", big, 0);
+  call("loadTexts", ...docArgs("big.bench", big, 0));
   call("window", 100, 140);
   const f = call("edit", 5000, 5000, "x", 10).frame;
   assert.equal(f.textLen, big.length + 1);
@@ -110,13 +111,13 @@ test("an edit is a flat call: the frame stays small however large the document i
 test("a failing edit range is refused with -1; undo of nothing is -2; the history clears on load", async () => {
   const { call } = await boot();
   call("init");
-  call("load", "a.bench", "bench 1\n// \u{1F600}\n", 0);
+  call("loadTexts", ...docArgs("a.bench", "bench 1\n// \u{1F600}\n", 0));
   assert.equal(call("edit", 12, 12, "x", 1).code, -1);
   assert.equal(call("undo", 2).code, -2);
   call("edit", 8, 8, "y", 3);
   assert.ok(call("undo", 4).frame.hasEdit);
   call("edit", 8, 8, "y", 5);
-  call("load", "b.bench", "bench 1\n", 6);
+  call("loadTexts", ...docArgs("b.bench", "bench 1\n", 6));
   assert.equal(call("undo", 7).code, -2, "an old step must not edit the new document");
 });
 
@@ -127,7 +128,7 @@ test("a panic traps, leaves its message readable, and a fresh instance carries o
   assert.match(core.panicMessage(), /crash_for_test/);
   const second = await boot();
   second.call("init");
-  const f = second.call("load", "a.bench", DOC, 0).frame;
+  const f = second.call("loadTexts", ...docArgs("a.bench", DOC, 0)).frame;
   assert.equal(f.windowText, DOC);
   const n = second.call("notice", core.panicMessage()).frame;
   assert.match(n.panic, /crash_for_test/);
@@ -137,7 +138,7 @@ test("the text check returns the core's text as UTF-16", async () => {
   const { call } = await boot();
   call("init");
   const text = "bench 1\n// \u{1F600} héllo\n";
-  call("load", "a.bench", text, 0);
+  call("loadTexts", ...docArgs("a.bench", text, 0));
   const r = call("text");
   assert.equal(new TextDecoder("utf-16le").decode(r.raw), text);
 });
@@ -187,7 +188,7 @@ test("the settled run is compiled code on the run worker's instance: the page's 
   const dom = createDom(root, { event() {}, mountEditor() {} });
   const send = (op, ...args) => readFrame(core.run(op, args).buf);
   dom.apply(send("init"));
-  dom.apply(send("load", "a.bench", DOC, 0));
+  dom.apply(send("loadTexts", ...docArgs("a.bench", DOC, 0)));
   const settled = send("tick", 400);
   dom.apply(settled);
   const job = runRequest(settled);
@@ -209,7 +210,7 @@ test("a report for text an edit has since changed is dropped, and the edit stops
   const run = makeCore(runner.instance.exports);
   const send = (op, ...args) => core.run(op, args);
   send("init");
-  send("load", "a.bench", DOC, 0);
+  send("loadTexts", ...docArgs("a.bench", DOC, 0));
   const job = runRequest(readFrame(send("tick", 400).buf));
   const edited = readFrame(send("edit", 0, 0, "\n", 410).buf);
   assert.ok(!requestsOf(edited).some((r) => r.kind === REQUEST.RUN || r.kind === 5), "an edit asks nothing of the run worker");

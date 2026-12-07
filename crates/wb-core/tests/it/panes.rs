@@ -54,6 +54,29 @@ fn the_bar_patches_only_the_button_whose_state_changed() {
 }
 
 #[test]
+fn a_pane_tree_past_the_views_range_is_refused_and_tried_again() {
+    let mut p = Panes::default();
+    p.show_bar(&bar());
+    // two nodes a file (the option and its text): more than the pane's range of ids holds
+    let huge = BarState {
+        files: (0..600_000).map(|i| format!("f{i}")).collect(),
+        ..bar()
+    };
+    assert!(p.show_bar(&huge).is_empty(), "nothing is shown of a tree too big");
+    assert!(p.take_refused(), "the refusal is said");
+    assert!(!p.take_refused(), "and read once");
+    // the page still holds the bar it had, so the same state shown again is tried afresh, and a small one lands
+    assert!(p.show_bar(&huge).is_empty());
+    assert!(p.take_refused(), "tried again, refused again");
+    let ps = p.show_bar(&BarState {
+        can_undo: true,
+        ..bar()
+    });
+    assert!(!ps.is_empty(), "a state that fits is shown after a refusal");
+    assert!(!p.take_refused());
+}
+
+#[test]
 fn the_list_patches_the_row_that_changed_and_a_new_row_alone() {
     let mut p = Panes::default();
     let three = vec![entry("E001", "one"), entry("E002", "two"), entry("E003", "three")];

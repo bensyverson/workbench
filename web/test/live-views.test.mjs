@@ -3,6 +3,7 @@
 // the run worker's instance; its frames carry the view's patches, a Grip's drag asks for display frames (`FRAMES`), and the release is one
 // edit the editor core applies as a step of its own.
 import { test } from "node:test";
+import { docArgs } from "./docArgs.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,7 +29,7 @@ async function opened(text = DOC) {
   const runner = makeCore((await instantiateCore()).instance.exports);
   const send = (core, op, ...args) => core.run(op, args).buf;
   send(editor, "init");
-  send(editor, "load", "strip.bench", text, 0);
+  send(editor, "loadTexts", ...docArgs("strip.bench", text, 0));
   const settled = readFrame(send(editor, "tick", 400));
   const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
   const report = send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b));
