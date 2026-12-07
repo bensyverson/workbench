@@ -169,6 +169,7 @@ name = "wb-ui"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-math",
  "bench-rt",
  "bench-syntax",

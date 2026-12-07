@@ -1,0 +1,220 @@
+diff --git a/crates/bench-lir/src/lib.rs b/crates/bench-lir/src/lib.rs
+index eb9447db..37b2a33a 100644
+--- a/crates/bench-lir/src/lib.rs
++++ b/crates/bench-lir/src/lib.rs
+@@ -4,6 +4,24 @@
+ //! verifier, a deterministic printer and an interpreter that reports bench-rt's `Trap` and
+ //! `Counts`. See the README.
+ 
++/// EXPERIMENT (YndkFZ, never committed): 1 index checks out, 2 uniqueness tests out (both in
++/// bench-wasm's encoder), 4 int comparisons in i32, 8 int add/sub/mul in i32 unchecked, 16 int
++/// add/sub in i32 with a sign-bit overflow check (in the lowering).
++pub static EXPERIMENT: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
++/// EXPERIMENT: encoder matches, index checks in the low 16 bits and uniqueness tests above.
++pub static HITS: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(0);
++pub fn exp(bit: u32) -> bool {
++    #[cfg(not(target_arch = "wasm32"))]
++    {
++        static ENV: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
++        let e = *ENV.get_or_init(|| std::env::var("WB_EXP").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
++        if e & bit != 0 {
++            return true;
++        }
++    }
++    EXPERIMENT.load(core::sync::atomic::Ordering::Relaxed) & bit != 0
++}
++
+ pub mod bridge;
+ pub mod codec;
+ pub mod inline_rc;
+diff --git a/crates/bench-lir/src/lower/arith.rs b/crates/bench-lir/src/lower/arith.rs
+index 1f53220d..57b7c564 100644
+--- a/crates/bench-lir/src/lower/arith.rs
++++ b/crates/bench-lir/src/lower/arith.rs
+@@ -97,6 +97,21 @@ impl Fx<'_, '_> {
+                     IntOp::Sub => BinKind::Sub,
+                     _ => BinKind::Mul,
+                 };
++                if ity == IntTy::I32 && crate::exp(8) {
++                    return Ok(self.bin(k, I32, a, b));
++                }
++                if ity == IntTy::I32 && crate::exp(16) && k != BinKind::Mul {
++                    let r = self.bin(k, I32, a.clone(), b.clone());
++                    let (p, q) = if k == BinKind::Add {
++                        (self.bin(BinKind::Xor, I32, a, r.clone()), self.bin(BinKind::Xor, I32, b, r.clone()))
++                    } else {
++                        (self.bin(BinKind::Xor, I32, a.clone(), b), self.bin(BinKind::Xor, I32, a, r.clone()))
++                    };
++                    let m = self.bin(BinKind::And, I32, p, q);
++                    let bad = self.bin(BinKind::LtS, I32, m, c32(0));
++                    self.trap_if(bad, TrapKind::Overflow, span);
++                    return Ok(r);
++                }
+                 let (x, y) = (self.ext(a, sg), self.ext(b, sg));
+                 let r = self.bin(k, I64, x, y);
+                 self.range(r, ity, TrapKind::Overflow, span);
+diff --git a/crates/bench-lir/src/lower/expr.rs b/crates/bench-lir/src/lower/expr.rs
+index d482f18d..67690ed9 100644
+--- a/crates/bench-lir/src/lower/expr.rs
++++ b/crates/bench-lir/src/lower/expr.rs
+@@ -194,8 +194,20 @@ impl Fx<'_, '_> {
+                 CmpOp::Ne => self.cmp(BinKind::Ne, t, a, b),
+             };
+         }
++        if crate::exp(4) && matches!(types.get(ta), Some(Ty::Int(_))) && matches!(types.get(tb), Some(Ty::Int(_))) && signed(ta) == signed(tb) {
++            let s = signed(ta);
++            let k = match op {
++                CmpOp::Eq => BinKind::Eq,
++                CmpOp::Ne => BinKind::Ne,
++                CmpOp::Lt => if s { BinKind::LtS } else { BinKind::LtU },
++                CmpOp::Le => if s { BinKind::LeS } else { BinKind::LeU },
++                CmpOp::Gt => if s { BinKind::GtS } else { BinKind::GtU },
++                CmpOp::Ge => if s { BinKind::GeS } else { BinKind::GeU },
++            };
++            return self.cmp(k, ScalarTy::I32, a, b);
++        }
+         // Integers and characters: both sides extended to 64 bits by their own signedness.
+-        let (a, b) = (self.ext(a, signed(ta)), self.ext(b, signed(tb)));
++        let (a, b) =(self.ext(a, signed(ta)), self.ext(b, signed(tb)));
+         let k = match op {
+             CmpOp::Eq => BinKind::Eq,
+             CmpOp::Ne => BinKind::Ne,
+diff --git a/crates/bench-wasm/src/code.rs b/crates/bench-wasm/src/code.rs
+index 70311bf8..527815ed 100644
+--- a/crates/bench-wasm/src/code.rs
++++ b/crates/bench-wasm/src/code.rs
+@@ -244,12 +244,74 @@ impl Body<'_> {
+         let Some(stmts) = self.func.block(id) else {
+             return malformed(format!("{}: no block b{}", self.func.name, id.0));
+         };
+-        for s in stmts {
+-            self.stmt(s)?;
++        let mut i = 0;
++        while i < stmts.len() {
++            if bench_lir::exp(1) {
++                if let Some(n) = index_check(&stmts[i..]) {
++                    #[cfg(not(target_arch = "wasm32"))]
++                    eprintln!("EXP {}: index check out ({n})", self.func.name);
++                    bench_lir::HITS.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
++                    i += n;
++                    continue;
++                }
++            }
++            if bench_lir::exp(2) {
++                if let Some((d, x)) = self.unique_test(&stmts[i..]) {
++                    self.leaf(&Stmt::Set { dst: d, op: Op::Move(x) })?;
++                    #[cfg(not(target_arch = "wasm32"))]
++                    eprintln!("EXP {}: unique test out", self.func.name);
++                    bench_lir::HITS.fetch_add(1 << 16, core::sync::atomic::Ordering::Relaxed);
++                    i += 3;
++                    continue;
++                }
++            }
++            if bench_lir::exp(32) {
++                if let Some((d, x)) = self.unique_test(&stmts[i..]) {
++                    // The test kept, the copy's call replaced by a trap.
++                    self.operand(&x)?;
++                    self.mem_at(0x28, Mem::I32, 0);
++                    self.i32_const(1);
++                    self.op(0x47); // i32.ne
++                    self.if_unlabeled(|b| {
++                        b.op(UNREACHABLE);
++                        Ok(())
++                    })?;
++                    self.leaf(&Stmt::Set { dst: d, op: Op::Move(x) })?;
++                    bench_lir::HITS.fetch_add(1 << 16, core::sync::atomic::Ordering::Relaxed);
++                    i += 3;
++                    continue;
++                }
++            }
++            self.stmt(&stmts[i])?;
++            i += 1;
+         }
+         Ok(())
+     }
+ 
++    /// EXPERIMENT (YndkFZ): `t = load.i32 x +0; c = i32.eq t, 1; if c { d = x } else { d = call rt_unique(x) }`.
++    fn unique_test(&self, s: &[Stmt]) -> Option<(LocalId, Operand)> {
++        let [
++            Stmt::Set { dst: t, op: Op::Load { mem: Mem::I32, addr: x, offset: 0 } },
++            Stmt::Set { dst: c, op: Op::Bin(bench_lir::BinKind::Eq, ScalarTy::I32, Operand::Local(t2), Operand::Const(Const::I32(1))) },
++            Stmt::If { cond: Operand::Local(c2), then, els: Some(e) },
++            ..
++        ] = s
++        else {
++            return None;
++        };
++        if t != t2 || c != c2 {
++            return None;
++        }
++        let rt = self.ctx.prog.runtime.as_ref()?;
++        let [Stmt::Set { dst: d, op: Op::Move(x2) }] = self.func.block(*then)?.as_slice() else {
++            return None;
++        };
++        let [Stmt::Call { dsts, callee: Callee::Func(u), args }] = self.func.block(*e)?.as_slice() else {
++            return None;
++        };
++        (x2 == x && dsts.as_slice() == [*d] && args.as_slice() == [x.clone()] && rt.unique.contains(u)).then(|| (*d, x.clone()))
++    }
++
+     fn mem_at(&mut self, opcode: u8, mem: Mem, offset: u32) {
+         self.memarg(opcode, align_log2(mem), offset);
+     }
+@@ -484,3 +546,21 @@ impl Body<'_> {
+         }
+     }
+ }
++
++/// EXPERIMENT (YndkFZ): the statements of one index check, `t = load.i32 xs +4; c = i32.geu i, t;
++/// trap_if c index`, or a bare `trap_if _ index`: how many to skip.
++fn index_check(s: &[Stmt]) -> Option<usize> {
++    use bench_rt::TrapKind;
++    if let [
++        Stmt::Set { dst: t, op: Op::Load { mem: Mem::I32, offset: 4, .. } },
++        Stmt::Set { dst: c, op: Op::Bin(bench_lir::BinKind::GeU, ScalarTy::I32, _, Operand::Local(t2)) },
++        Stmt::TrapIf { cond: Operand::Local(c2), kind: TrapKind::Index, .. },
++        ..
++    ] = s
++    {
++        if t == t2 && c == c2 {
++            return Some(3);
++        }
++    }
++    matches!(s.first(), Some(Stmt::TrapIf { kind: TrapKind::Index, .. })).then_some(1)
++}
+diff --git a/crates/bench-wasm/src/lib.rs b/crates/bench-wasm/src/lib.rs
+index 189a963d..7c53df2b 100644
+--- a/crates/bench-wasm/src/lib.rs
++++ b/crates/bench-wasm/src/lib.rs
+@@ -3,6 +3,8 @@
+ //! [the design](../../../project/2026-12-05-bench-wasm-design.md), sections 1, 3 and 5.
+ 
+ mod code;
++/// EXPERIMENT (YndkFZ, never committed).
++pub use bench_lir::{EXPERIMENT, HITS};
+ mod emit;
+ pub mod engine;
+ mod module;
+diff --git a/scripts/interp-speed/wasm-runner/lib.rs b/scripts/interp-speed/wasm-runner/lib.rs
+index 70eb239d..47c68730 100644
+--- a/scripts/interp-speed/wasm-runner/lib.rs
++++ b/scripts/interp-speed/wasm-runner/lib.rs
+@@ -73,12 +73,18 @@ pub extern "C" fn run(ptr: *const u8, len: usize) -> i64 {
+ /// Leaves checked arithmetic (bit 0) and/or the budget's charges (bit 1) out of the modules `--engine wasm`
+ /// makes from now on: the measurement of what they cost (`bench_wasm::Strip`). A stripped module
+ /// does not trap, so only a program that does not trap may run under it.
++#[unsafe(no_mangle)]
++pub extern "C" fn exp_hits() -> u32 {
++    bench_wasm::HITS.load(core::sync::atomic::Ordering::Relaxed)
++}
++
+ #[unsafe(no_mangle)]
+ pub extern "C" fn set_strip(bits: u32) {
+     let strip = bench_wasm::Strip {
+         checks: bits & 1 != 0,
+         charges: bits & 2 != 0,
+     };
++    bench_wasm::EXPERIMENT.store(bits >> 2, core::sync::atomic::Ordering::Relaxed);
+     COMPILER.with(|c| c.borrow_mut().set_strip(strip));
+ }
+ 
