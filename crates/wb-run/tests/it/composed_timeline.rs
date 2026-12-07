@@ -222,8 +222,13 @@ fn run_of(world: &World, options: RunOptions<'static>) -> WorkbenchRun<'static> 
 }
 
 /// What the scripts did, so a property that passes by doing nothing is caught.
-static TAKEN: AtomicUsize = AtomicUsize::new(0);
-static REWOUND_OVER_AN_EDIT: AtomicUsize = AtomicUsize::new(0);
+static TAKEN: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+static REWOUND_OVER_AN_EDIT: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
+
+/// The counters are per world (camera 0, survey 1): the two tests run in parallel and each must show its own.
+fn slot(world: &World) -> usize {
+    usize::from(world.workbench != "camera")
+}
 
 fn play(world: &World, run: &mut WorkbenchRun<'static>, ops: &[Op]) {
     for op in ops {
@@ -235,14 +240,14 @@ fn play(world: &World, run: &mut WorkbenchRun<'static>, ops: &[Op]) {
             Op::Edit(k) => {
                 let e = &world.texts[*k];
                 if run.rebuild_now(&e.text, &e.composed) == Ok(Taken::InPlace) {
-                    TAKEN.fetch_add(1, Ordering::Relaxed);
+                    TAKEN[slot(world)].fetch_add(1, Ordering::Relaxed);
                 }
             }
             Op::Back(t, later) => {
                 let edited = run.edited().map(str::to_string);
                 run.rewind(*t, *later);
                 if run.edited().map(str::to_string) != edited {
-                    REWOUND_OVER_AN_EDIT.fetch_add(1, Ordering::Relaxed);
+                    REWOUND_OVER_AN_EDIT[slot(world)].fetch_add(1, Ordering::Relaxed);
                 }
             }
         }
@@ -324,7 +329,7 @@ fn seeded_chunked_runs_rewinds_and_edits_of_the_camera_replay() {
     for seed in 0..12 {
         rewinds_and_edits_replay(&world, seed, 8);
     }
-    assert_scripts_did_something();
+    assert_scripts_did_something(&world);
 }
 
 #[test]
@@ -333,14 +338,13 @@ fn seeded_chunked_runs_rewinds_and_edits_of_the_survey_replay() {
     for seed in 0..12 {
         rewinds_and_edits_replay(&world, seed, 8);
     }
-    assert_scripts_did_something();
+    assert_scripts_did_something(&world);
 }
 
-fn assert_scripts_did_something() {
-    // The counters are shared by the two tests, so each only needs its own seeds to have added.
-    assert!(TAKEN.load(Ordering::Relaxed) >= 5, "few edits were taken");
+fn assert_scripts_did_something(world: &World) {
+    assert!(TAKEN[slot(world)].load(Ordering::Relaxed) >= 5, "few edits were taken");
     assert!(
-        REWOUND_OVER_AN_EDIT.load(Ordering::Relaxed) >= 1,
+        REWOUND_OVER_AN_EDIT[slot(world)].load(Ordering::Relaxed) >= 1,
         "no rewind went back over an edit"
     );
 }

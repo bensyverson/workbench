@@ -10,7 +10,7 @@
 - **The timeline holds the Program** ([design](2026-12-02-timeline-holds-the-program-design.md)). A clock-`none` workbench has no timeline, scrubber or checkpoints, and undo is its history (Ben, 2026-12-04).
 - **Fork A is A1** (Ben, 2026-12-06): the chrome is Rust building wb-ui `DomNode` trees per pane, diffed by wb-ui's `Diff`. A3 is parked in the backlog.
 - **Fork B is B1** (Ben, 2026-12-06): live text everywhere. The settle is the Apply. A text that does not build changes nothing. A history step is a typing group, and a timeline entry is each settled text that builds.
-- **Size:** one wasm module. The first slice projects the total, and it goes back to Ben past about 2.2 MB gzipped.
+- **Size:** one wasm module. The first slice projects the total, and Ben hears about it past about 2.2 MB gzipped: a point to report, not a hard line (Ben, 2026-12-07).
 
 ## The shape in one paragraph
 

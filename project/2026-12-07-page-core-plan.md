@@ -47,7 +47,7 @@ Two are forks for Ben (marked). The design leaf (`design`) settles the rest and 
 
 ### Fork A (Ben): is the chrome Rust, or Bench views?
 
-> **Ruled 2026-12-06 (Ben, session 60): A1.** The chrome is Rust building wb-ui node trees; A3 is parked in `project/backlog.md`. Core size: one module; the first slice projects the total and it returns to Ben past about 2.2 MB gzipped.
+> **Ruled 2026-12-06 (Ben, session 60): A1.** The chrome is Rust building wb-ui node trees; A3 is parked in `project/backlog.md`. Core size: one module; the first slice projects the total and Ben hears about it past about 2.2 MB gzipped, a point to report, not a hard line (Ben, 2026-12-07).
 
 The migration plan put the chrome in Rust and named Bench views as the later dogfood. Stage 3 has landed: views, panels, Controls and Grips run in the page. AGENTS.md asks for "the kit's own UI language wherever it can serve".
 
