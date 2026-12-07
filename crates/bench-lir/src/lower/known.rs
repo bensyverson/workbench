@@ -83,7 +83,12 @@ impl Fx<'_, '_> {
             }
         };
         match &st.kind {
-            StmtKind::Let(l, e) => !kn.names(*l) && !self.mutates(*e),
+            // Another entry's key test ends the window, so that the next default: change's own
+            // window starts there (one through this entry, a nested map's, stays in).
+            StmtKind::Let(l, e) => {
+                let foreign = matches!(&f.expr(*e).map(|x| &x.kind), Some(ExprKind::KeyMissing { place, .. }) if !kn.through(place));
+                !foreign && !kn.names(*l) && !self.mutates(*e)
+            }
             StmtKind::Declare(l) => !kn.names(*l),
             StmtKind::Set(p, e) => place_ok(p) && !self.mutates(*e),
             StmtKind::Change { place, args, dst, .. } => {
