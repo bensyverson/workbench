@@ -27,6 +27,7 @@ mod modules_ranges;
 mod name_text;
 mod numbers;
 mod out_path;
+mod param_range;
 mod param_refs;
 mod ports;
 mod rev48_probes;

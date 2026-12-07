@@ -42,31 +42,45 @@ impl Held {
 
     /// Hears a pointer event. A press on a held button of the generated view sends its record down; a
     /// release, a cancel or a lost capture of a pointer that holds one sends it up (whatever node the
-    /// event names). `None` when the event is neither, or sends nothing (the button is held by another
-    /// pointer too, as `hold()` skips a state that did not change).
-    pub fn route(&mut self, controls: &[Control], view: &View, ev: &Event) -> Option<Routed> {
+    /// event names). A new press by a pointer that still holds one lets the old go first: its release,
+    /// then the new press, in that order. Empty when the event is neither, or sends nothing (the
+    /// button is held by another pointer too, as `hold()` skips a state that did not change).
+    pub fn route(&mut self, controls: &[Control], view: &View, ev: &Event) -> Vec<Routed> {
         match ev.kind {
             event::POINTER_DOWN => {
-                let holder = view.holders(ev.target).into_iter().find(|h| h.gestures.on.is_some())?;
-                let g = holder.gestures.on.as_ref().filter(|g| g.kind == GestureKind::Hold)?;
-                let Generated { control, role, key, .. } = read_generated(g)?;
-                controls.iter().find(|c| c.name == control)?;
-                let press = Press { control, key, role };
-                // a new press by a pointer that holds one says the last was let go
-                let before = self.pointers.insert(ev.pointer, press.clone());
-                // (one event sends one record: when the old press was another Control's or a trigger, its
-                // release is not sent; the same buttons Control's record holds both states)
+                let Some(press) = self.press_at(controls, view, ev.target) else {
+                    return Vec::new();
+                };
+                let before = self.pointers.remove(&ev.pointer);
+                let mut sent = Vec::new();
                 match before {
-                    Some(old) if old == press => None,
-                    _ => self.record(controls, &press, true),
+                    // the same button pressed again: nothing changed
+                    Some(old) if old == press => {
+                        self.pointers.insert(ev.pointer, old);
+                        return sent;
+                    }
+                    Some(old) => sent.extend(self.record(controls, &old, false)),
+                    None => {}
                 }
+                self.pointers.insert(ev.pointer, press.clone());
+                sent.extend(self.record(controls, &press, true));
+                sent
             }
-            event::POINTER_UP | event::POINTER_CANCEL => {
-                let press = self.pointers.remove(&ev.pointer)?;
-                self.record(controls, &press, false)
-            }
-            _ => None,
+            event::POINTER_UP | event::POINTER_CANCEL => match self.pointers.remove(&ev.pointer) {
+                Some(press) => self.record(controls, &press, false).into_iter().collect(),
+                None => Vec::new(),
+            },
+            _ => Vec::new(),
         }
+    }
+
+    /// The press a pointer-down on `target` makes, when it lands on a held button or trigger.
+    fn press_at(&self, controls: &[Control], view: &View, target: u32) -> Option<Press> {
+        let holder = view.holders(target).into_iter().find(|h| h.gestures.on.is_some())?;
+        let g = holder.gestures.on.as_ref().filter(|g| g.kind == GestureKind::Hold)?;
+        let Generated { control, role, key, .. } = read_generated(g)?;
+        controls.iter().find(|c| c.name == control)?;
+        Some(Press { control, key, role })
     }
 
     /// Whether any pointer holds `role` of the Control (and instance).

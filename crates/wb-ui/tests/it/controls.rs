@@ -487,10 +487,6 @@ impl<'a> Host<'a> {
     }
     fn written(&mut self, to: &str, lit: Literal) -> Result<(String, String), WriteProblem> {
         let text = self.text.clone();
-        let lit = match lit {
-            Literal::F64(x) => EvalLiteral::F64(x),
-            Literal::Int(i) => EvalLiteral::Int(i),
-        };
         let w = self
             .program
             .write_back(to, lit, &|f: FileId| (f == FileId(0)).then(|| text.clone()))
@@ -897,7 +893,9 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     let at_pointer = |held: &mut Held, id: u32, kind, pointer: u32| {
         let mut e = ev(id, kind, "");
         e.pointer = pointer;
-        held.route(&cs, &view, &e)
+        let mut sent = held.route(&cs, &view, &e);
+        assert!(sent.len() <= 1, "one record at most here: {sent:?}");
+        sent.pop()
     };
     assert_eq!(
         go(at("button", "latch"), event::ACTIVATE, ""),
@@ -1202,8 +1200,7 @@ mod review58e {
     use super::*;
 
     #[test]
-    #[ignore = "to file"]
-    fn red_probe_a_second_press_by_one_pointer_lets_the_first_trigger_go() {
+    fn a_second_press_by_one_pointer_lets_the_first_trigger_go() {
         let c = checked();
         let mut p = built(&c);
         let cs = controls(&c, &mut p);
@@ -1265,4 +1262,12 @@ mod review58e {
             "the person's commit is the last word; the stale device record must not be committed over it"
         );
     }
+}
+
+/// B7rkXy: the player and the write-back share one Literal, so the host passes it through unconverted.
+#[test]
+fn the_players_literal_is_the_write_backs_literal() {
+    let from_play: EvalLiteral = Literal::Int(3);
+    let back: Literal = EvalLiteral::F64(1.5);
+    assert_eq!((from_play, back), (EvalLiteral::Int(3), Literal::F64(1.5)));
 }

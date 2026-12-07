@@ -11,6 +11,7 @@ mod common;
 mod advice;
 mod calls;
 mod cascade;
+mod control_int;
 mod corpus;
 mod coverage;
 mod coverage_modules;

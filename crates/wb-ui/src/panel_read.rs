@@ -7,6 +7,7 @@
 //! so each gesture's place in [`Read::gestures`] is its `send`'s name (`g0`, `g1`, …): the drawing finds the
 //! gesture again from the solved box's props, and no path has to be counted.
 
+use crate::controls::Control;
 use crate::node::{Gesture, GestureKind};
 use bench_check::{Checked, DeclInfo, DeclRef, FieldSig};
 use bench_rt::{Rec, Val};
@@ -25,8 +26,9 @@ pub enum PanelReadError {
     TooDeep,
 }
 
-/// What a bound slider shows: its target's range and value now, which the panel does not write
-/// (`[gesture.range]`). The leaf that knows a target supplies it, as `Options::value_of` is for a view.
+/// What a slider shows: a range, a step and a value now. A slider the panel binds to a Control
+/// (`play(<input>, <value>)`) reads it from the Control's declaration, as a native range input does
+/// in a render view (`[gesture.range]`); one bound to a target (`bind(<target>)`) from [`TargetOf`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SliderState {
     pub min: f64,
@@ -35,14 +37,19 @@ pub struct SliderState {
     pub step: Option<f64>,
 }
 
-/// The state of a slider from its gesture.
-pub type SliderOf<'a> = &'a dyn Fn(&Gesture) -> Option<SliderState>;
+/// The state of the slider bound to the target at an address (a path value's string), read by the
+/// host from the Program: the target's type range, or a param's `in:` range
+/// (`bench_eval::Program::param_range`), and the value it holds now.
+pub type TargetOf<'a> = &'a dyn Fn(&str) -> Option<SliderState>;
 
 /// What a caller adds to reading a panel.
 #[derive(Default)]
 pub struct PanelOptions<'a> {
-    /// A bound slider's range and value. Without it a slider runs from 0 to 1 and shows 0.
-    pub slider_of: Option<SliderOf<'a>>,
+    /// The declared Controls, which a `play` slider takes its range, step and value from. Without one
+    /// a slider runs from 0 to 1 and shows 0.
+    pub controls: &'a [Control],
+    /// What a `bind` slider shows, by its target's address.
+    pub target_of: Option<TargetOf<'a>>,
 }
 
 /// A box's gesture, with the one thing a slider's identity needs of it: where it sends to (a `bind`'s target, a
@@ -218,7 +225,7 @@ impl Walk<'_, '_> {
             "slider" => {
                 let (mut props, gesture) = self.props(props_val, Slot::Slider)?;
                 let state = gesture
-                    .and_then(|i| self.opts.slider_of.and_then(|f| f(&self.gestures[i].gesture)))
+                    .and_then(|i| self.slider_state(&self.gestures[i]))
                     .unwrap_or(SliderState {
                         min: 0.0,
                         max: 1.0,
@@ -383,6 +390,39 @@ impl Walk<'_, '_> {
             out.push(("send".to_owned(), send));
         }
         Ok((Value::object(out), gesture))
+    }
+
+    /// What a slider shows, from where its gesture sends: a Control's declaration, or a target's.
+    fn slider_state(&self, g: &PanelGesture) -> Option<SliderState> {
+        match g.gesture.kind {
+            GestureKind::Play => {
+                let c = self.opts.controls.iter().find(|c| c.name == g.target)?;
+                let (min, max) = c.value_range().filter(|(lo, hi)| lo.is_finite() && hi.is_finite())?;
+                let shows = match &g.gesture.val {
+                    Val::Case(rec) => {
+                        let (_, sigs) = self.r.case(rec)?;
+                        match field(&rec.fields, sigs, "shows") {
+                            Some(Val::Str(t)) => t.trim().parse::<f64>().ok(),
+                            Some(Val::F64(x)) => Some(*x),
+                            Some(Val::Int(i)) => Some(*i as f64),
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                let value = shows
+                    .or_else(|| c.first_value().and_then(|f| f.as_f64()))
+                    .unwrap_or(min);
+                Some(SliderState {
+                    min,
+                    max,
+                    value,
+                    step: c.step(),
+                })
+            }
+            GestureKind::Bind => self.opts.target_of.and_then(|f| f(&g.target)),
+            _ => None,
+        }
     }
 
     fn gesture(&mut self, v: &Val) -> Result<usize, PanelReadError> {

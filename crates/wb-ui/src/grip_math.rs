@@ -39,6 +39,15 @@ pub struct Bounds {
     pub whole: bool,
 }
 
+impl Bounds {
+    /// These bounds narrowed to `lo...hi` (a param's `in:` range laid over what the types say).
+    pub fn within(mut self, lo: f64, hi: f64) -> Bounds {
+        self.min = Some(self.min.map_or(lo, |m| m.max(lo)));
+        self.max = Some(self.max.map_or(hi, |m| m.min(hi)));
+        self
+    }
+}
+
 /// A drag at a pointer position.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drag {

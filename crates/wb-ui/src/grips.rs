@@ -9,7 +9,7 @@
 //! drag began on. The records in force are told apart by the text in force, which a rebuild changes.
 
 use crate::grip_math::{Bounds, Drag, GripValue, Kind, grip_value};
-use crate::grip_target::{GripMove, param_range};
+use crate::grip_target::GripMove;
 use wb_base::Edit;
 
 /// Why a target cannot be written: the kit's code (`H011`: no literal one call reaches; `H012`: the
@@ -28,7 +28,8 @@ pub trait GripHost {
     /// The edit that writes `value` at `address` into `base`, the text the addresses were built from
     /// (paths' write-back), or why it cannot. `whole`: an integer literal.
     fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal>;
-    /// The target's own range.
+    /// The target's own range: the checker's type for a field, and for a param the `in:` range of its
+    /// `param(…)` call (`bench_eval::Program::param_range`), never read from the text.
     fn bounds(&mut self, base: &str, address: &str) -> Bounds;
     /// Puts `text` in force, through the run's log (a rebuild input), all or none: the message when
     /// the text does not build.
@@ -103,12 +104,6 @@ impl GripDrag {
         for (i, address) in mv.targets.iter().enumerate() {
             bounds[i] = host.bounds(&base, address);
             let probe = host.write(&base, address, 0.0, bounds[i].whole)?;
-            if address.ends_with(".value")
-                && let Some((lo, hi)) = param_range(&base, probe.range.start..probe.range.end)
-            {
-                bounds[i].min = Some(bounds[i].min.map_or(lo, |m| m.max(lo)));
-                bounds[i].max = Some(bounds[i].max.map_or(hi, |m| m.min(hi)));
-            }
             v0[i] = literal_of(&base, &probe).ok_or_else(|| Refusal {
                 code: "H011",
                 message: format!("the literal at {address} is not a number"),

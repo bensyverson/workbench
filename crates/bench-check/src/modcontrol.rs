@@ -96,13 +96,17 @@ pub(crate) fn check_control(
             }
         }
         "number" => {
-            let ranged =
-                field.is_some_and(|t| matches!(sema.types.kind(t), TyKind::Range { base, .. } if *base == F64));
+            let ranged = field.is_some_and(|t| {
+                matches!(sema.types.kind(t), TyKind::Range { base, .. }
+                    if *base == F64 || matches!(sema.types.kind(*base), TyKind::Int(_)))
+            });
             if !(one("value") && ranged) {
                 bad(
                     sema,
-                    format!("`.number` plays `{{ value: f64 in <lo>...<hi> }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: f64 in <lo>...<hi> = <first> }`: the range is the slider's.",
+                    format!(
+                        "`.number` plays `{{ value: f64 in <lo>...<hi> }}` or `{{ value: int in <lo>...<hi> }}`, and `{shown}` is not that."
+                    ),
+                    "Declare `record <Rec> { value: f64 in <lo>...<hi> = <first> }` (or `int in`, for a whole-number knob): the range is the slider's.",
                 );
             }
         }

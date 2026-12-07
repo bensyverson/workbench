@@ -6,6 +6,7 @@ pub mod base64;
 pub mod diag;
 pub mod json;
 mod json_read;
+mod literal;
 pub mod omap;
 pub mod rng;
 pub mod sha256;
@@ -13,6 +14,7 @@ pub mod span;
 
 pub use diag::{Applicability, Code, Diagnostic, Edit, Registry, RegistryError, Severity};
 pub use json::{ParseError, Value, canonical, parse};
+pub use literal::Literal;
 pub use omap::OrderedMap;
 pub use rng::Rng;
 pub use sha256::{Sha256, sha256, sha256_hex, sha256_sri};

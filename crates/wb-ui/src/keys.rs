@@ -246,13 +246,13 @@ impl<'a> KeyState<'a> {
                 self.values.insert(n, Field::Bool(v));
                 value(Field::Bool(v))
             }
-            Kind::Number { step, .. } if down => {
+            Kind::Number { .. } if down => {
                 let (lo, hi) = c.value_range().unwrap_or((f64::NEG_INFINITY, f64::INFINITY));
-                let step = step.unwrap_or((hi - lo) / 100.0);
+                let step = c.step().unwrap_or((hi - lo) / 100.0);
                 let now = self.values.get(&n).and_then(Field::as_f64).unwrap_or(0.0);
                 let v = (now + if t == KeyTarget::Up { step } else { -step }).max(lo).min(hi);
                 let f = if matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. })) {
-                    Field::Int(v as i64)
+                    Field::Int(v.round() as i64)
                 } else {
                     Field::Num(v)
                 };

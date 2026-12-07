@@ -145,7 +145,8 @@ fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
 
 /// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
 /// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer; none for a number with no
-/// range, and for a place the checker's types do not reach (a param's `.value`).
+/// range, and for a place the checker's types do not reach (a param's `.value`: its range is the
+/// run's, `Program::param_range`, which the host merges with [`Bounds::within`]).
 pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
     let Some(segs) = segments(address) else {
         return Bounds::default();
@@ -181,20 +182,4 @@ pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
             ..Bounds::default()
         },
     }
-}
-
-/// The `in: <lo>...<hi>` bounds written after the value literal at `literal` in a `param(<value>, in: …)`
-/// call, when both are number literals. A param's range is written in the text beside its value
-/// (`[settle.param-call]`: `in:` is required) and nowhere in the checker's types, which see `Param<f64>`.
-pub fn param_range(text: &str, literal: std::ops::Range<usize>) -> Option<(f64, f64)> {
-    let rest = text.get(literal.end..)?.trim_start();
-    let rest = rest
-        .strip_prefix(',')?
-        .trim_start()
-        .strip_prefix("in")?
-        .trim_start()
-        .strip_prefix(':')?;
-    let (lo, hi) = rest.split_once("...")?;
-    let hi = hi.split([')', ',']).next()?;
-    Some((lo.trim().parse().ok()?, hi.trim().parse().ok()?))
 }

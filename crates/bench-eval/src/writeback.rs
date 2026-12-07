@@ -11,12 +11,7 @@ use bench_syntax::lexer::{SourceToken, TokenKind};
 use std::rc::Rc;
 use wb_base::{Edit, Span};
 
-/// A value to write: the target's type says which.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Literal {
-    F64(f64),
-    Int(i64),
-}
+pub use wb_base::Literal;
 
 /// Why a value cannot be written, with the kit's code (`kit/page`'s H011 and H012).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,22 +119,20 @@ fn number_text(v: f64) -> String {
     if s.contains('.') { s } else { format!("{s}.0") }
 }
 
+/// Where an address lands in the text: the site's file and span, whether the place is a param's
+/// `.value`, whether it is a map's value, and the value the Program holds there.
+pub(crate) struct Place {
+    pub file: FileId,
+    pub span: Span,
+    pub param: bool,
+    pub map_value: bool,
+    pub at: Val,
+}
+
 impl<'a> Program<'a> {
-    /// The text edit that writes `value` into the Program's text at the place `address` names
-    /// (a path value's string, `<program>.<field>[<i>].<field>`, or `….<param>.value`).
-    /// `text_of` gives a file's current text: a write applies only to the text the Program was
-    /// built from.
-    pub fn write_back(
-        &mut self,
-        address: &str,
-        value: Literal,
-        text_of: &dyn Fn(FileId) -> Option<String>,
-    ) -> Result<Written, WriteRefusal> {
-        if let Literal::F64(v) = value
-            && !v.is_finite()
-        {
-            return Err(WriteRefusal::NotFinite);
-        }
+    /// The place `address` names (`WriteRefusal::NoPlace` when it names none), several-call
+    /// sites included: `Several` is the writer's to refuse.
+    pub(crate) fn place(&mut self, address: &str) -> Result<Place, WriteRefusal> {
         let (program, segs) = parse_address(address).ok_or(WriteRefusal::NoPlace)?;
         let root = self.program_value(program).cloned().ok_or(WriteRefusal::NoPlace)?;
         let (projs, map_value) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
@@ -166,6 +159,39 @@ impl<'a> Program<'a> {
             .and_then(|i| self.m.sites.get(i))
             .copied()
             .ok_or(WriteRefusal::NoPlace)?;
+        Ok(Place {
+            file,
+            span,
+            param,
+            map_value,
+            at,
+        })
+    }
+}
+
+impl<'a> Program<'a> {
+    /// The text edit that writes `value` into the Program's text at the place `address` names
+    /// (a path value's string, `<program>.<field>[<i>].<field>`, or `….<param>.value`).
+    /// `text_of` gives a file's current text: a write applies only to the text the Program was
+    /// built from.
+    pub fn write_back(
+        &mut self,
+        address: &str,
+        value: Literal,
+        text_of: &dyn Fn(FileId) -> Option<String>,
+    ) -> Result<Written, WriteRefusal> {
+        if let Literal::F64(v) = value
+            && !v.is_finite()
+        {
+            return Err(WriteRefusal::NotFinite);
+        }
+        let Place {
+            file,
+            span,
+            param,
+            map_value,
+            at,
+        } = self.place(address)?;
         if self.m.sites.iter().filter(|s| **s == (file, span)).count() > 1 {
             return Err(WriteRefusal::Several);
         }

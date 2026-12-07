@@ -210,7 +210,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A083 | a `Path<T>` kept in a top-level `let` or a Program's state (`[path.value]`) |
 | A084 | the `ui` block or one of its entries is wrong: not `pub`, a second block, no `language` for its root builder, a word that is no entry (with the nearest), a view that is not `fn (st, p, v: View) -> Node` or `Box`, a panel with a frame, a view in a frame with no `frame <F>` entry, a frame entry that is a unit or not 2-D, a preview with no size (`[ui.block]`, `[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[ui.preview]`; kit/view's W002, W008, W011) |
 | A085 | a `control` that plays no Event input of `step`, with the nearest input (`[control.decl]`, `[ui.names]`; N013) |
-| A086 | a `control` whose kind does not fit its input's record, `.buttons` keys that do not number its fields, or `.triggers` with an unranged or wider-than-0...1 velocity or more keys than `count` (`[control.kinds]`, `[control.record]`) |
+| A086 | a `control` whose kind does not fit its input's record (`.number` plays `{ value: f64 in <lo>...<hi> }` or `{ value: int in <lo>...<hi> }`), `.buttons` keys that do not number its fields, or `.triggers` with an unranged or wider-than-0...1 velocity or more keys than `count` (`[control.kinds]`, `[control.record]`) |
 | B003 | a handle name the part lacks, or a handle of a workbench: a port, case, declared name, field or frame, with the nearest and the list (`[wb.handle-miss]`) |
 | B004 | a value that is no part where `.part(...)` takes one (`[wb.part]`) |
 | B020 | a Program `let` of a workbench file no `.part(...)` takes (`[wb.every-part]`) |

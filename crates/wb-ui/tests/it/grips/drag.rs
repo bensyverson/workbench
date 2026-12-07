@@ -410,14 +410,13 @@ fn a_param_target_is_held_to_its_in_range() {
 }
 
 #[test]
-fn param_range_reads_the_in_argument_after_the_value() {
-    use wb_ui::grip_target::param_range;
-    assert_eq!(param_range(".speed(param(2.0, in: 0...10))", 13..16), Some((0.0, 10.0)));
-    assert_eq!(param_range("param(1.5,in:-2.5 ... 3.0e0)", 6..9), Some((-2.5, 3.0)));
-    assert_eq!(param_range("param(1.5)", 6..9), None);
-    assert_eq!(
-        param_range("param(1.5, in: lo...hi)", 6..9),
-        None,
-        "a bound that is no literal"
-    );
+fn a_param_target_has_the_run_s_range_whatever_the_text_beside_it_says() {
+    use wb_ui::grips::GripHost;
+    let mut rig = Rig::new();
+    let mut host = rig.host();
+    let b = host.bounds(TEXT, "lens.speed.value");
+    assert_eq!((b.min, b.max, b.whole), (Some(0.0), Some(10.0), false));
+    // a plain field keeps the checker's type range, with none of a param's
+    let b = host.bounds(TEXT, "lens.gap");
+    assert_eq!((b.min, b.max), (Some(0.0), Some(5.0)));
 }

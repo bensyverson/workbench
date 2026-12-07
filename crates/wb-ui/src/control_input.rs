@@ -89,7 +89,7 @@ pub fn input_value(el: &DomNode, text: &str) -> Field {
 pub fn fit(c: &Control, f: Field) -> Field {
     let Some(decl) = c.schema.field("value") else { return f };
     match (&decl.ty, f) {
-        (FieldTy::Int { .. }, Field::Num(n)) if n.fract() == 0.0 => Field::Int(n as i64),
+        (FieldTy::Int { .. }, Field::Num(n)) if n.is_finite() => Field::Int(n.round() as i64),
         (FieldTy::F64 { .. }, Field::Int(i)) => Field::Num(i as f64),
         (FieldTy::Member(_), Field::Str(s)) => Field::Member(s),
         (FieldTy::Vec(3), Field::Str(s)) => match hex_color(&s) {

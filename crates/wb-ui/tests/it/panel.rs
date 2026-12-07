@@ -8,6 +8,7 @@ use bench_check::Checked;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_abi::{MeasureAnswer, MeasureJob, Patch, Request};
 use wb_panel::{Measure, SolvedBox, solve};
+use wb_ui::controls::Control;
 use wb_ui::dom::DomNode;
 use wb_ui::measure::{Measurer, PANEL_FACE};
 use wb_ui::node::GestureKind;
@@ -19,17 +20,21 @@ const HOST: u32 = 7;
 const CELL: (f64, f64) = (260.0, 180.0);
 
 const SOURCE: &str = r#"bench 1
-use "view" { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind }
+use "view" { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind, play }
 
 record Pick { node: int in 0...1000 }
+record Level { value: f64 in 0...8 = 2.0 }
+record Voices { value: int in 1...16 = 4 }
 pub builder Cfg { size: [f64] }
 pub language Cfg {
   fn init(p: Cfg) -> Pick { return Pick(node: 0) }
-  fn step(st: inout Pick, p: Cfg, pick: [Pick max 4]) {}
+  fn step(st: inout Pick, p: Cfg, pick: [Pick max 4], level: [Level max 4], voices: [Voices max 4]) {}
 }
 pub ui Cfg {
   /// pick
   control pick = .record
+  control level = .number(step: 0.5)
+  control voices = .number()
 }
 pub let cfg = Cfg().size(1.0)
 
@@ -72,6 +77,9 @@ fn items_b() -> [Finding] {
 fn state_a() -> Box { return tally(cfg, items_a()) }
 fn state_b() -> Box { return tally(cfg, items_b()) }
 fn state_c() -> Box { return tally(cfg, [Finding(code: "X", text: "only one", at: 99)]) }
+fn played() -> Box {
+  return col(.(pad: 4.0), [slider(.(on: play(level, 3.5))), slider(.(on: play(voices, 6)))])
+}
 fn bad_props() -> Box { return col(.(), [label("x", .(gap: 4.0))]) }
 fn tidy() -> Box { return col(.(pad: 4.0), [label("plain", .())]) }
 "#;
@@ -98,9 +106,10 @@ struct Rig {
     m: Measurer,
     /// Every ask the panel made, in order.
     asks: Vec<MeasureJob>,
+    controls: Vec<Control>,
 }
 
-fn slider_state(_: &wb_ui::node::Gesture) -> Option<SliderState> {
+fn target_state(_: &str) -> Option<SliderState> {
     Some(SliderState {
         min: 0.0,
         max: 10.0,
@@ -117,12 +126,14 @@ impl Rig {
             page: Page::new(HOST),
             m: Measurer::new(),
             asks: Vec::new(),
+            controls: Vec::new(),
         }
     }
 
     fn read(&self, f: &str) -> Read {
         let opts = PanelOptions {
-            slider_of: Some(&slider_state),
+            controls: &self.controls,
+            target_of: Some(&target_state),
         };
         BoxReader::new(&self.ck)
             .read(&common::run(&self.ck, f), &opts)
@@ -632,4 +643,59 @@ fn a_click_while_a_new_state_waits_sends_the_gesture_of_what_the_page_shows() {
         panic!("a press")
     };
     assert!(g.val.show().contains("{0}"), "sent {} for the row of N00", g.val.show());
+}
+
+/// A slider played by a Control takes its range, step and value from the Control's declaration, as a
+/// native range input does in a render view (iItdV9): nothing is supplied by the host but the
+/// declared Controls.
+#[test]
+fn a_played_slider_reads_its_range_step_and_value_from_its_control() {
+    let ck = common::checked(SOURCE);
+    let mut p = bench_eval::Program::build(&ck, bench_eval::Budget::default())
+        .unwrap()
+        .program;
+    let names = ["level", "voices"];
+    let controls: Vec<Control> = names
+        .iter()
+        .map(|n| {
+            let d = p.control_decl(n).unwrap().unwrap();
+            Control::read(&ck, n, &d.item.label, &d.kind, d.record).unwrap()
+        })
+        .collect();
+    let opts = PanelOptions {
+        controls: &controls,
+        target_of: None,
+    };
+    let read = BoxReader::new(&ck)
+        .read(&common::run(&ck, "played"), &opts)
+        .expect("reads");
+    let mut m = Measurer::monospace();
+    let mut panel = Panel::new(HOST, VIEW_NODE_BASE, 100_000);
+    assert!(matches!(panel.render(read, CELL, &mut m), Outcome::Drawn(_)));
+    let mut inputs = Vec::new();
+    fn walk<'a>(n: &'a DomNode, out: &mut Vec<&'a DomNode>) {
+        if n.tag() == Some("input") {
+            out.push(n);
+        }
+        n.kids.iter().for_each(|k| walk(k, out));
+    }
+    walk(panel.view().dom().expect("shown"), &mut inputs);
+    let shown: Vec<_> = inputs
+        .iter()
+        .map(|i| {
+            let a = |k: &str| i.attrs.get(k).cloned().unwrap_or_default();
+            (
+                a("min"),
+                a("max"),
+                a("step"),
+                i.props.get("value").cloned().unwrap_or_default(),
+            )
+        })
+        .collect();
+    let s = |a: &str, b: &str, c: &str, d: &str| (a.to_owned(), b.to_owned(), c.to_owned(), d.to_owned());
+    assert_eq!(
+        shown,
+        vec![s("0", "8", "0.5", "3.5"), s("1", "16", "1", "6")],
+        "an f64 Control's declared step, and an int Control's whole one, each with the value it shows"
+    );
 }

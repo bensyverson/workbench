@@ -248,7 +248,11 @@ impl GripHost for RunHost<'_> {
             Some(bench_eval::Val::Record(r)) => r.decl,
             _ => return Bounds::default(),
         };
-        target_bounds(self.cache.ck, decl, address)
+        let own = target_bounds(self.cache.ck, decl, address);
+        match self.on(base).param_range(address) {
+            Ok(Some((lo, hi))) => own.within(lo, hi),
+            _ => own,
+        }
     }
 
     fn rebuild(&mut self, text: &str) -> Result<(), String> {

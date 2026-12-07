@@ -440,6 +440,18 @@ impl Control {
         self.schema.field("value").and_then(|f| f.ty.range())
     }
 
+    /// A number Control's step as it plays: the declared one, and for an `int` value a whole number,
+    /// 1 when none is declared or one is below 1 (`[control.kinds]`); `None` for no step on an `f64`.
+    pub fn step(&self) -> Option<f64> {
+        let Kind::Number { step, .. } = &self.kind else {
+            return None;
+        };
+        match self.schema.field("value").map(|f| &f.ty) {
+            Some(FieldTy::Int { .. }) => Some(step.map_or(1.0, |s| s.round().max(1.0))),
+            _ => *step,
+        }
+    }
+
     /// What the Control shows before any record: its `first` (the host's), else its record's declared
     /// default for `value` when that is a literal (`[control.record]`), else the least of its range (0
     /// when there is none), false, the first option or the empty text.

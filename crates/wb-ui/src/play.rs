@@ -3,7 +3,7 @@
 //! by a rebuild and written back as one text edit at the commit (`[path.literal]`). The run, the
 //! log and the text are the host's, behind [`Seams`]; this holds the decisions.
 
-use crate::controls::{Control, Field, FieldTy, Kind, Record, Refusal};
+use crate::controls::{Control, Field, FieldTy, Record, Refusal};
 use crate::grip_math::round_number;
 use std::collections::BTreeMap;
 
@@ -19,13 +19,7 @@ pub enum Phase {
 /// hand sends a message every few ms; a pause past this is the hand letting go.
 pub const GESTURE_IDLE_MS: f64 = 300.0;
 
-/// The value a target's literal gets, of the kind of the target's own type: an `f64` place takes a
-/// float and an `int` place a whole number (write-back trusts the variant it is given).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Literal {
-    F64(f64),
-    Int(i64),
-}
+pub use wb_base::Literal;
 
 /// Why a target cannot be written (H011) or a value cannot apply (H012).
 #[derive(Clone, Debug, PartialEq)]
@@ -220,11 +214,7 @@ pub fn literal_of(c: &Control, record: &Record) -> Option<Literal> {
         hi = i.max.or(hi);
     }
     let finite = |x: Option<f64>| x.filter(|n| n.is_finite());
-    let step = match &c.kind {
-        Kind::Number { step, .. } => *step,
-        _ => None,
-    };
-    let x = round_number(v, step, finite(lo), finite(hi));
+    let x = round_number(v, c.step(), finite(lo), finite(hi));
     Some(match c.schema.field("value").map(|f| &f.ty) {
         Some(FieldTy::Int { .. }) => Literal::Int(x.round() as i64),
         _ => Literal::F64(x),

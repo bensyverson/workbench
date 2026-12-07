@@ -88,8 +88,8 @@ fn num_attrs(c: &Control, extra: &mut Vec<(&'static str, Value)>) {
             extra.push(("max", Value::Num(hi)));
         }
     }
-    if let Kind::Number { step: Some(s), .. } = &c.kind {
-        extra.push(("step", Value::Num(*s)));
+    if let Some(s) = c.step() {
+        extra.push(("step", Value::Num(s)));
     }
 }
 
