@@ -2,7 +2,7 @@
 //! cases of kit/view's own tests, over node ids and the boxes the page reports.
 
 use wb_ui::press::{Passes, Presses};
-use wb_ui::release::{Rect, Visible, released_outside};
+use wb_ui::release::{Rect, released_off_page};
 
 const A: u32 = 1;
 const B: u32 = 2;
@@ -122,57 +122,30 @@ fn the_words_of_a_bound_checkbox_s_label_send_nothing() {
     assert_eq!(p.click(Some(A), Some("one"), 0, Some(BOX), None), None);
 }
 
-fn visible(area: Option<Rect>) -> Visible {
-    Visible {
-        view: Rect {
-            left: 0.0,
-            top: 0.0,
-            right: 200.0,
-            bottom: 100.0,
-        },
-        area,
+fn page() -> Rect {
+    Rect {
+        left: -100.0,
+        top: -50.0,
+        right: 900.0,
+        bottom: 600.0,
     }
 }
 
 #[test]
-fn a_release_past_an_edge_of_the_view_is_outside_and_one_in_it_is_not() {
-    let v = visible(None);
-    let from = [100.0, 50.0];
-    assert!(!released_outside(&v, from, [150.0, 90.0]));
-    assert!(released_outside(&v, from, [200.0, 50.0]), "the right edge is outside");
-    assert!(released_outside(&v, from, [100.0, -1.0]));
-    assert!(released_outside(&v, from, [-5.0, 50.0]));
-    assert!(released_outside(&v, from, [100.0, 100.0]), "the bottom edge is outside");
+fn a_release_is_off_the_page_only_past_an_edge_of_its_viewport() {
+    let v = page();
+    assert!(!released_off_page(Some(&v), [150.0, 90.0]), "in the view");
+    assert!(
+        !released_off_page(Some(&v), [800.0, 500.0]),
+        "in the page and far outside any view"
+    );
+    assert!(released_off_page(Some(&v), [900.0, 50.0]), "the right edge is off");
+    assert!(released_off_page(Some(&v), [100.0, -51.0]));
+    assert!(released_off_page(Some(&v), [-101.0, 50.0]));
+    assert!(released_off_page(Some(&v), [100.0, 600.0]), "the bottom edge is off");
 }
 
 #[test]
-fn a_release_in_the_area_a_host_marked_is_inside() {
-    let area = Rect {
-        left: -50.0,
-        top: -50.0,
-        right: 400.0,
-        bottom: 300.0,
-    };
-    let v = visible(Some(area));
-    assert!(
-        !released_outside(&v, [100.0, 50.0], [350.0, 250.0]),
-        "in the whole stack"
-    );
-    assert!(released_outside(&v, [100.0, 50.0], [400.0, 250.0]), "past the stack");
-}
-
-#[test]
-fn a_release_within_a_click_s_travel_is_never_outside() {
-    let v = visible(None);
-    let at = [-3.0, 50.0];
-    assert!(
-        !released_outside(&v, at, [-1.0, 51.0]),
-        "a handle that overhangs its view still clicks"
-    );
-    assert!(released_outside(&v, at, [-10.0, 50.0]));
-    assert!(!released_outside(&v, [-3.0, 50.0], [-3.0, 52.9]));
-    assert!(
-        released_outside(&v, [-3.0, 50.0], [-3.0, 53.0]),
-        "three pixels is a drag"
-    );
+fn a_release_the_page_reports_no_viewport_for_is_never_off_the_page() {
+    assert!(!released_off_page(None, [1.0e9, -1.0e9]));
 }

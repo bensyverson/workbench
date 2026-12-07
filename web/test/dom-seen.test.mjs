@@ -1,9 +1,9 @@
-// What the page sees of a view at a release (`visibleOf`) travels with the release's pointer-up, so the core can decide a
-// release outside cancels (crates/wb-abi `Seen`): the bytes, and the call that carries them.
+// The page's viewport at a release travels with the release's pointer-up, so the core can decide a
+// release off the page cancels (crates/wb-abi `Seen`): the bytes, and the call that carries them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EVENT, OP, SEEN_FLAGS, SEEN_WORDS, VIEW_NODE_BASE, encodeSeen } from "../abi.js";
+import { EVENT, OP, SEEN_WORDS, VIEW_NODE_BASE, encodeSeen } from "../abi.js";
 import { createDom } from "../dom.js";
 import { installViewDom } from "./view-dom.mjs";
 
@@ -35,11 +35,10 @@ function frame(ops) {
 const box = (left, top, right, bottom) => ({ left, top, right, bottom });
 
 test("encodeSeen writes the bytes the core's Seen::decode is tested against", () => {
-  const bytes = encodeSeen({ view: box(0, -2.5, 300, 200), overflow: box(-20, -10, 450, 200), area: box(-100, -50, 900, 450) });
+  const bytes = encodeSeen({ viewport: box(-100, -50.5, 900, 450) });
   const hex = [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
   assert.equal(hex, readFileSync(new URL("./fixtures/seen-bytes.hex", import.meta.url), "utf8").trim());
-  const none = new Uint32Array(encodeSeen({ view: box(0, 0, 1, 1), overflow: box(0, 0, 1, 1), area: null }).buffer);
-  assert.equal(none[SEEN_WORDS.FLAGS] & SEEN_FLAGS.HAS_AREA, 0, "no area, no flag");
+  assert.equal(bytes.length, SEEN_WORDS.WORDS * 4);
 });
 
 function rig() {
@@ -49,12 +48,12 @@ function rig() {
   doc.defaultView = { getComputedStyle: () => ({ overflowX: "visible", overflowY: "visible" }) };
   const sent = [];
   const dom = createDom(root, { event() {}, mountEditor() {}, view: (bytes, seen) => sent.push({ bytes, seen }) });
-  return { root, dom, sent };
+  return { doc, root, dom, sent };
 }
 
 const HANDLE = [[OP.CREATE, A, 0, 1, "svg"], [OP.MARK_BOX, A], [OP.CREATE, A + 1, A, 1, "circle"]];
 
-test("a pointer-up carries what the page sees of the view with it; the rest of a gesture carries none", () => {
+test("a pointer-up carries the page's viewport in the box's own space; the rest of a gesture carries none", () => {
   const { root, dom, sent } = rig();
   dom.apply(frame([...HANDLE, [OP.LISTEN, A + 1, EVENT.POINTER_DOWN], [OP.LISTEN, A + 1, EVENT.POINTER_UP]]));
   const svg = root.childNodes[0];
@@ -66,6 +65,28 @@ test("a pointer-up carries what the page sees of the view with it; the rest of a
   assert.equal(sent.length, 2);
   assert.equal(sent[0].seen, undefined, "a press has nothing to judge");
   const w = new Float32Array(sent[1].seen.buffer, sent[1].seen.byteOffset, SEEN_WORDS.WORDS);
-  assert.deepEqual([...w.subarray(SEEN_WORDS.VIEW, SEEN_WORDS.VIEW + 4)], [0, 0, 300, 200], "the view's box, from the box's own corner");
-  assert.deepEqual([...w.subarray(SEEN_WORDS.OVERFLOW, SEEN_WORDS.OVERFLOW + 4)], [0, 0, 300, 200]);
+  assert.deepEqual([...w.subarray(SEEN_WORDS.VIEWPORT, SEEN_WORDS.VIEWPORT + 4)], [-100, -50, 900, 450], "the document's visible area (1000 by 500), from the box's corner");
+});
+
+test("the viewport is the page's whole visible area: neither clipping elements around the view nor a host's marked area cut it", () => {
+  const { doc, root, dom, sent } = rig();
+  dom.apply(frame([...HANDLE, [OP.LISTEN, A + 1, EVENT.POINTER_UP]]));
+  const svg = root.childNodes[0];
+  svg.box = { left: 100, top: 50, width: 300, height: 200 };
+  root.box = { left: 0, top: 0, width: 350, height: 150 };
+  root.setAttribute("data-wb-area", "");
+  doc.defaultView = { getComputedStyle: () => ({ overflowX: "hidden", overflowY: "hidden" }) };
+  const handle = svg.childNodes[0];
+  handle.dispatch("pointerup", { pointerId: 1, clientX: 900, clientY: 80 });
+  const w = new Float32Array(sent[0].seen.buffer, sent[0].seen.byteOffset, SEEN_WORDS.WORDS);
+  assert.deepEqual([...w], [-100, -50, 900, 450]);
+});
+
+test("a document that reports no size sends no viewport, and the release is still sent", () => {
+  const { doc, root, dom, sent } = rig();
+  doc.documentElement = {};
+  dom.apply(frame([...HANDLE, [OP.LISTEN, A + 1, EVENT.POINTER_UP]]));
+  root.childNodes[0].childNodes[0].dispatch("pointerup", { pointerId: 1, clientX: 5, clientY: 5 });
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].seen, undefined);
 });

@@ -2,6 +2,7 @@
 
 pub mod diagnostics;
 pub mod history;
+pub mod keys;
 pub mod live;
 mod live_host;
 mod live_render;

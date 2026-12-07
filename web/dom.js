@@ -2,8 +2,6 @@
 // listen on. It knows nothing about what the nodes mean.
 import { EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, STRIDE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
-/** Marks an element a host holds a view in: a drag released anywhere in the nearest one is inside the view (kit/view's AREA_ATTR). */
-export const AREA_ATTR = "data-wb-area";
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
 
@@ -42,7 +40,7 @@ const POINTER_EVENTS = /** @type {Map<number, string>} */ (new Map([
  * @param {HTMLElement} root the element node id 0 names
  * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
- *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is what the page sees of the view (`encodeSeen`), which the core judges a release outside by.
+ *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by.
  */
 export function createDom(root, hooks) {
   /** @type {Map<number, Node>} */
@@ -199,14 +197,10 @@ export function createDom(root, hooks) {
     hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined);
   };
 
-  /** What the page sees of the box node `node` reports in, for the core to judge a release outside by (`wb_abi::Seen`). @param {number} node @returns {Uint8Array | undefined} */
+  /** The page's viewport in the space of the box node `node` reports in, for the core to judge a release off the page by (`wb_abi::Seen`). @param {number} node @returns {Uint8Array | undefined} */
   const seenAt = (node) => {
-    try {
-      const framed = visibleOf(node), unframed = visibleOf(node, true);
-      return framed && unframed ? encodeSeen({ view: framed.view, overflow: unframed.view, area: framed.area }) : undefined;
-    } catch {
-      return undefined; // a release is never lost for want of geometry: the core then judges it by the marked box alone
-    }
+    const viewport = viewportOf(node);
+    return viewport ? encodeSeen({ viewport }) : undefined;
   };
 
   /** Watches a marked box's size and reports it as it changes. @param {Element} el */
@@ -251,51 +245,22 @@ export function createDom(root, hooks) {
   };
 
   /**
-   * What shows of the box node `id` reports pointer events in, and of the area a host marked as holding it, as boxes in the
-   * pointer's own space (pixels from the box's top left): each less what the scrolling and clipping elements around it and
-   * the window cut off (kit/view's release.js). The core decides whether a release is outside from these.
+   * The page's viewport as a box in the pointer's own space (pixels from the top left of the box node `id` reports pointer
+   * events in): the document's visible area, the artifact's frame when embedded. A release is off the page when it lands
+   * outside it (`[gesture.release]`). Null when the node is gone or the document reports no size, and the release is then
+   * the core's to commit.
    * @param {number} id
-   * @param {boolean} [overflow] a view with no frame: what it draws outside its element's box is part of it (scroll size, floats, positioned content)
-   * @returns {{ view: Box, area: Box | null } | null}
+   * @returns {Box | null}
    */
-  const visibleOf = (id, overflow = false) => {
+  const viewportOf = (id) => {
     const node = nodes.get(id);
     if (!node) return null;
     const el = boxOf(/** @type {Element} */ (node));
     const doc = /** @type {any} */ (el.ownerDocument ?? globalThis.document);
-    const style = (/** @type {Element} */ e) => (doc?.defaultView ?? globalThis).getComputedStyle?.(e) ?? {};
+    const w = doc?.documentElement?.clientWidth, h = doc?.documentElement?.clientHeight;
+    if (!(w > 0 && h > 0)) return null;
     const origin = el.getBoundingClientRect();
-    /** @param {Box} b @param {Element | null} from @returns {Box} */
-    const shown = (b, from) => {
-      let { left, top, right, bottom } = b;
-      for (let at = from; at && at !== doc?.body && at !== doc?.documentElement; at = at.parentElement) {
-        const st = style(at);
-        const x = st.overflowX !== undefined && st.overflowX !== "visible", y = st.overflowY !== undefined && st.overflowY !== "visible";
-        if (!x && !y) continue;
-        const c = at.getBoundingClientRect();
-        if (x) { left = Math.max(left, c.left); right = Math.min(right, c.left + c.width); }
-        if (y) { top = Math.max(top, c.top); bottom = Math.min(bottom, c.top + c.height); }
-      }
-      const w = doc?.documentElement?.clientWidth ?? Infinity, h = doc?.documentElement?.clientHeight ?? Infinity;
-      return { left: Math.max(left, 0) - origin.left, top: Math.max(top, 0) - origin.top, right: Math.min(right, w) - origin.left, bottom: Math.min(bottom, h) - origin.top };
-    };
-    const rect = (/** @type {Element} */ e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }; };
-    let own = rect(el);
-    if (overflow) {
-      const he = /** @type {HTMLElement} */ (el), r = el.getBoundingClientRect();
-      // scroll sizes are layout pixels and the box is as drawn, so their ratio holds under a CSS scale
-      if (he.offsetWidth > 0) own = { ...own, right: own.left + r.width * Math.max(1, he.scrollWidth / he.offsetWidth) };
-      if (he.offsetHeight > 0) own = { ...own, bottom: own.top + r.height * Math.max(1, he.scrollHeight / he.offsetHeight) };
-      for (const k of el.querySelectorAll("*")) {
-        const c = rect(k);
-        if (c.right <= c.left || c.bottom <= c.top) continue;
-        own = { left: Math.min(own.left, c.left), top: Math.min(own.top, c.top), right: Math.max(own.right, c.right), bottom: Math.max(own.bottom, c.bottom) };
-      }
-    }
-    /** @type {Element | null} */
-    let area = el.parentElement;
-    while (area && !area.hasAttribute?.(AREA_ATTR)) area = area.parentElement;
-    return { view: shown(own, el.parentElement), area: area ? shown(rect(area), area.parentElement) : null };
+    return { left: -origin.left, top: -origin.top, right: w - origin.left, bottom: h - origin.top };
   };
 
   /** @param {number} id @param {number} kind */
@@ -514,7 +479,7 @@ export function createDom(root, hooks) {
     ids.set(root, ROOT_NODE);
   }
 
-  return { apply, reset, setKeys, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, visibleOf };
+  return { apply, reset, setKeys, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
 }
 
 /**

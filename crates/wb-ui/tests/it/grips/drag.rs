@@ -8,6 +8,15 @@ use wb_ui::events::Phase::{Cancel, Down, Move, Up};
 use wb_ui::grip_desk::{GripDesk, Outcome, mark_disabled};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{Flushed, GripDrag, Released};
+use wb_ui::release::Rect;
+
+/// The page's viewport in the pointer's space: far wider than the fixture's box.
+const PAGE: Rect = Rect {
+    left: -100.0,
+    top: -100.0,
+    right: BOX[0] + 500.0,
+    bottom: BOX[1] + 500.0,
+};
 
 const R0: &str = "lens.surface[0].radius";
 
@@ -76,7 +85,7 @@ fn previews_by_rebuilds_at_most_once_a_frame_and_commits_one_edit() {
 
 #[test]
 fn a_cancel_puts_the_text_back_through_the_log_and_the_replay_matches() {
-    for how in ["a release outside the view", "a lost pointer"] {
+    for how in ["a release off the page", "a lost pointer"] {
         let mut rig = Rig::new();
         let key = rig.run.build_key().cloned();
         let mut desk = GripDesk::new();
@@ -87,10 +96,10 @@ fn a_cancel_puts_the_text_back_through_the_log_and_the_replay_matches() {
         let out = if how == "a lost pointer" {
             go(&mut rig, &mut desk, node, Cancel, [55.0, 0.0], false)
         } else {
-            // up in the pixels past the box's right edge
-            let ev = event(node, Up, [BOX[0] + 40.0, 200.0], false);
+            // up in the pixels past the page's right edge
+            let ev = event(node, Up, [PAGE.right + 40.0, 200.0], false);
             let ext = Some(rig.extent);
-            desk.pointer(&mut rig.host(), &ev, None, ext, None)
+            desk.pointer(&mut rig.host(), &ev, None, ext, Some(&PAGE))
         };
         assert_eq!(out, Outcome::Cancelled, "{how}");
         assert_eq!(rig.text(), TEXT, "{how}: the text the drag began on is in force");
@@ -106,6 +115,33 @@ fn a_cancel_puts_the_text_back_through_the_log_and_the_replay_matches() {
         );
         replays(&rig);
     }
+}
+
+#[test]
+fn a_release_outside_the_view_but_inside_the_page_commits() {
+    let mut rig = Rig::new();
+    let mut desk = GripDesk::new();
+    let (node, _) = press(&mut rig, &mut desk, R0, [40.0, 0.0]);
+    go(&mut rig, &mut desk, node, Move, [55.0, 0.0], false);
+    // up in the pixels past the box's right edge, still inside the page
+    let ev = event(node, Up, [BOX[0] + 40.0, 200.0], false);
+    let ext = Some(rig.extent);
+    let out = desk.pointer(&mut rig.host(), &ev, None, ext, Some(&PAGE));
+    assert!(matches!(out, Outcome::Released(Released::Committed { .. })), "{out:?}");
+    assert!(!desk.is_dragging());
+    replays(&rig);
+}
+
+#[test]
+fn a_release_the_page_gave_no_viewport_for_commits_wherever_it_is() {
+    let mut rig = Rig::new();
+    let mut desk = GripDesk::new();
+    let (node, _) = press(&mut rig, &mut desk, R0, [40.0, 0.0]);
+    go(&mut rig, &mut desk, node, Move, [55.0, 0.0], false);
+    let ev = event(node, Up, [BOX[0] + 4000.0, 200.0], false);
+    let ext = Some(rig.extent);
+    let out = desk.pointer(&mut rig.host(), &ev, None, ext, None);
+    assert!(matches!(out, Outcome::Released(Released::Committed { .. })), "{out:?}");
 }
 
 #[test]

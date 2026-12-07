@@ -1,5 +1,5 @@
-//! A release outside what the page sees of the view cancels, as kit/page does (leaf p8UBsO): the page sends `Seen` with the
-//! pointer-up, and the core judges the release by it instead of by the marked box alone.
+//! A release off the page cancels (Ben, 2026-12-07): the page sends its viewport (`Seen`) with the pointer-up, and the core
+//! judges the release by it. A release anywhere in the page commits, whatever view it is outside.
 
 use wb_abi::schema::event;
 use wb_abi::{Event, Patch, Seen};
@@ -33,12 +33,10 @@ fn first_handle(patches: &[Patch]) -> u32 {
         .expect("a handle")
 }
 
-/// What the page sees: 800 of the 1000 pixels the marked box is, the rest cut off by a scrolling cell.
-fn seen_800() -> Seen {
+/// What the page reports: a viewport 800 pixels wide, the box being 1000.
+fn page_800() -> Seen {
     Seen {
-        view: [0.0, 0.0, 800.0, 1000.0],
-        overflow: [0.0, 0.0, 1000.0, 1000.0],
-        area: None,
+        viewport: [0.0, 0.0, 800.0, 1000.0],
     }
 }
 
@@ -59,34 +57,37 @@ fn drag(release_at: f32, seen: Option<&Seen>) -> (wb_core::live::Reply, String, 
 }
 
 #[test]
-fn a_release_inside_what_the_page_sees_commits() {
-    let (reply, _, _) = drag(700.0, Some(&seen_800()));
+fn a_release_inside_the_page_commits() {
+    let (reply, _, _) = drag(700.0, Some(&page_800()));
     assert!(reply.commit.is_some());
 }
 
 #[test]
-fn a_release_in_the_part_of_the_box_the_page_cannot_see_cancels_and_takes_the_preview_back() {
-    let (reply, in_force, base) = drag(900.0, Some(&seen_800()));
+fn a_release_outside_the_view_and_inside_the_page_commits() {
+    // the view is the box the event names: 1000 pixels. A release at -50 is left of it, inside a page that reaches -100.
+    let wide = Seen {
+        viewport: [-100.0, 0.0, 2000.0, 1000.0],
+    };
+    let (reply, _, _) = drag(-50.0, Some(&wide));
+    assert!(reply.commit.is_some());
+    let (reply, _, _) = drag(1500.0, Some(&wide));
+    assert!(reply.commit.is_some(), "past the box's right edge, inside the page");
+}
+
+#[test]
+fn a_release_off_the_page_cancels_and_takes_the_preview_back() {
+    let (reply, in_force, base) = drag(900.0, Some(&page_800()));
     assert!(
         reply.commit.is_none(),
-        "900 is inside the 1000 pixel box and outside the 800 seen"
+        "900 is inside the 1000 pixel box and off the 800 pixel page"
     );
     assert_eq!(in_force, base);
 }
 
 #[test]
-fn an_event_with_nothing_seen_is_judged_by_the_marked_box_as_before() {
+fn an_event_with_no_viewport_commits_wherever_it_is() {
     let (reply, _, _) = drag(900.0, None);
     assert!(reply.commit.is_some());
-}
-
-#[test]
-fn a_framed_view_is_judged_by_its_own_box_not_the_overflow_one() {
-    let wide = Seen {
-        view: [0.0, 0.0, 800.0, 1000.0],
-        overflow: [0.0, 0.0, 5000.0, 5000.0],
-        area: None,
-    };
-    let (reply, _, _) = drag(900.0, Some(&wide));
-    assert!(reply.commit.is_none(), "the lens's view has a frame");
+    let (reply, _, _) = drag(5000.0, None);
+    assert!(reply.commit.is_some());
 }

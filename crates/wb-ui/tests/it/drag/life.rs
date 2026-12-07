@@ -9,7 +9,7 @@ use wb_ui::drag::{DRAG_SLOP, DragSpec};
 use wb_ui::dragger::{Dragger, Pointer, Scene, Sent};
 use wb_ui::node::Extent;
 use wb_ui::play::{Literal, Phase, Player, Seams, WriteProblem};
-use wb_ui::release::{Rect, Visible, released_outside};
+use wb_ui::release::{Rect, released_off_page};
 use wb_ui::view::View;
 
 struct Rig {
@@ -236,22 +236,19 @@ fn escape_a_lost_pointer_a_scrub_or_a_new_text_drops_the_drag_and_sends_cancel_a
 }
 
 #[test]
-fn a_release_outside_the_view_cancels_by_the_one_release_rule() {
+fn a_release_off_the_page_cancels_by_the_one_release_rule() {
     let mut r = Rig::new("cards", None);
     r.start(0.0);
     r.go(50.0, 0.0);
     r.frame();
     r.go(900.0, 0.0);
-    let visible = Visible {
-        view: Rect {
-            left: 0.0,
-            top: 0.0,
-            right: 200.0,
-            bottom: 100.0,
-        },
-        area: None,
+    let page = Rect {
+        left: 0.0,
+        top: 0.0,
+        right: 800.0,
+        bottom: 600.0,
     };
-    assert!(released_outside(&visible, [0.0, 0.0], [900.0, 0.0]));
+    assert!(released_off_page(Some(&page), [900.0, 0.0]));
     r.cancel();
     assert_eq!(
         r.records().last().unwrap(),

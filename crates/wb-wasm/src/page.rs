@@ -55,11 +55,16 @@ pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8,
     0
 }
 
-/// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer on a dock).
+/// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer on a dock), and the page's
+/// clock. A key the editor core's table matched is Undo or Redo (`wb_core::keys`): the answer is the frame with the edit
+/// step, as `undo` and `redo` answer. 0 when there is nothing to paint: bytes that are not an event, an event this core
+/// does not take yet, or nothing to undo or redo.
 #[unsafe(no_mangle)]
-pub extern "C" fn chrome_event(bytes: *const u8, len: usize) -> i32 {
-    let _ = (bytes, len);
-    0
+pub extern "C" fn chrome_event(bytes: *const u8, len: usize, now: f64) -> i32 {
+    let Ok(ev) = wb_abi::Event::decode(crate::bytes(bytes, len)) else {
+        return 0;
+    };
+    crate::with(|s| s.session.key(&ev, now).map_or(0, |f| crate::answer(s, f)))
 }
 
 /// The run worker was lost (it hung and the page replaced it): the core answers with a recovery job.

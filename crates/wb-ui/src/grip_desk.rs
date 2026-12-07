@@ -9,7 +9,7 @@ use crate::grip_target::GripMove;
 use crate::grips::{Flushed, GripDrag, GripHost, Refusal, Released};
 use crate::hold::ExtentHold;
 use crate::node::{Extent, Gesture, GestureKind};
-use crate::release::{Visible, released_outside};
+use crate::release::{Rect, released_off_page};
 use crate::view::View;
 
 /// What a pointer event did to the Grips.
@@ -25,15 +25,13 @@ pub enum Outcome {
     Moved,
     /// A release in the view: the drag's commit (or nothing, or a refusal).
     Released(Released),
-    /// A release outside the view, or a lost pointer: the preview was taken back through the log.
+    /// A release off the page, or a lost pointer: the preview was taken back through the log.
     Cancelled,
 }
 
 struct Active {
     drag: GripDrag,
     pointer: u32,
-    /// The press, in the box's pixels, for the release-outside rule.
-    from: [f64; 2],
 }
 
 /// The Grips of one view.
@@ -59,15 +57,15 @@ impl GripDesk {
     }
 
     /// Hears a pointer event. `grip` is the move of the Grip the event's target is subject to (from
-    /// `grip_at`), `extent` the view's extent now, `visible` what the page reports of the view's box
-    /// (when it reports none, the box the event names is all there is).
+    /// `grip_at`), `extent` the view's extent now, `viewport` the page's visible area at a release
+    /// (when it reports none, a release commits wherever it is).
     pub fn pointer(
         &mut self,
         host: &mut dyn GripHost,
         ev: &PointerEvent,
         grip: Option<&GripMove>,
         extent: Option<Extent>,
-        visible: Option<&Visible>,
+        viewport: Option<&Rect>,
     ) -> Outcome {
         match ev.phase {
             Phase::Down => {
@@ -91,7 +89,6 @@ impl GripDesk {
                         self.active = Some(Active {
                             drag,
                             pointer: ev.pointer,
-                            from: ev.at,
                         });
                         Outcome::Pressed
                     }
@@ -116,16 +113,7 @@ impl GripDesk {
                 let mut a = self.active.take().expect("point found it");
                 self.hold.release();
                 a.drag.move_to(point, ev.alt);
-                let own = Visible {
-                    view: crate::release::Rect {
-                        left: 0.0,
-                        top: 0.0,
-                        right: ev.size[0],
-                        bottom: ev.size[1],
-                    },
-                    area: None,
-                };
-                if released_outside(visible.unwrap_or(&own), a.from, ev.at) {
+                if released_off_page(viewport, ev.at) {
                     a.drag.cancel(host);
                     return Outcome::Cancelled;
                 }

@@ -187,7 +187,7 @@ impl Dragger {
         Self::cancelled(&d)
     }
 
-    /// A release outside the view, Escape, a lost pointer, a scrub, a new text or any other rebuild of
+    /// A release off the page, Escape, a lost pointer, a scrub, a new text or any other rebuild of
     /// the run under the drag: a cancel follows every preview, once.
     pub fn cancel(&mut self) -> Vec<Sent> {
         match self.held.take() {

@@ -55,7 +55,10 @@ fn init_builds_the_chrome_with_an_editor_and_listeners() {
         })
         .collect();
     assert_eq!(listens, vec![event::CHANGE, event::CLICK]);
-    assert!(f.requests.is_empty(), "nothing is pending before a document");
+    assert!(
+        f.requests.iter().all(|r| matches!(r, Request::Keys { .. })),
+        "nothing is pending before a document but the key table"
+    );
 }
 
 #[test]

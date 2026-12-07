@@ -169,8 +169,8 @@ test("the chooser offers a panel, which draws once the page has measured its str
   assert.match(new TextDecoder().decode(drawn.blob), /a is 20\.0/);
 });
 
-test("a release the page says is outside what it sees of the view cancels; the same release judged by the marked box commits", async () => {
-  const seen = encodeSeen({ view: { left: 0, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
+test("a release the page says is off the page cancels; the same release with no viewport, or inside it, commits", async () => {
+  const page = (right) => encodeSeen({ viewport: { left: 0, top: 0, right, bottom: 1000 } });
   const drag = async (op, release) => {
     const { runner, send } = await opened();
     const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
@@ -180,20 +180,17 @@ test("a release the page says is outside what it sees of the view cancels; the s
     return readFrame(send(runner, op, ...release(handle)));
   };
   const up = (handle) => at(EVENT.POINTER_UP, handle, 900, 500);
-  assert.ok((await drag("liveevent", (h) => [up(h)])).hasEdit, "inside the 1000 pixel marked box");
-  assert.ok((await drag("liveeventseen", (h) => [up(h), seen])).hasEdit === false, "outside the 800 the page sees");
+  assert.ok((await drag("liveevent", (h) => [up(h)])).hasEdit, "no viewport reported");
+  assert.ok((await drag("liveeventseen", (h) => [up(h), page(1000)])).hasEdit, "inside the 1000 pixel page");
+  assert.ok((await drag("liveeventseen", (h) => [up(h), page(800)])).hasEdit === false, "off the 800 pixel page");
 });
 
 // A release's Seen comes from the page: bytes that are short, not finite or backwards must be read as an event alone or
 // judged, never panic the core (a wasm panic restarts it).
 test("a release with a short, empty, non-finite or backwards Seen is answered, and the core goes on", async () => {
-  const good = encodeSeen({ view: { left: 0, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
-  const nan = encodeSeen({ view: { left: NaN, top: 0, right: 800, bottom: 1000 }, overflow: { left: 0, top: 0, right: 1000, bottom: 1000 }, area: null });
-  const backwards = encodeSeen({ view: { left: 800, top: 1000, right: 0, bottom: 0 }, overflow: { left: 5, top: 5, right: 1, bottom: 1 }, area: { left: 9, top: 9, right: -9, bottom: -9 } });
-  const inf = encodeSeen({ view: { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity }, overflow: { left: 0, top: 0, right: 1, bottom: 1 }, area: null });
-  const flagged = good.slice(); // area flag set over zeros
-  flagged[0] = 1;
-  const odd = [new Uint8Array(0), good.slice(0, 3), good.slice(0, good.length - 1), nan, backwards, inf, flagged, new Uint8Array(good.length + 7).fill(0xff)];
+  const box = (l, t, r, b) => encodeSeen({ viewport: { left: l, top: t, right: r, bottom: b } });
+  const good = box(0, 0, 800, 1000);
+  const odd = [new Uint8Array(0), good.slice(0, 3), good.slice(0, good.length - 1), box(NaN, 0, 800, 1000), box(800, 1000, 0, 0), box(-Infinity, -Infinity, Infinity, Infinity), new Uint8Array(good.length + 7).fill(0xff)];
   for (const [i, seen] of odd.entries()) {
     const { runner, send } = await opened();
     const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];

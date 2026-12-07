@@ -1,22 +1,19 @@
-//! What the page sees of a view at a release (`Seen`): its codec, and the bytes the page's writer makes.
+//! The page's viewport at a release (`Seen`): its codec, and the bytes the page's writer makes.
 
 use wb_abi::{Seen, SeenDecodeError};
 
 fn seen() -> Seen {
     Seen {
-        view: [0.0, -2.5, 300.0, 200.0],
-        overflow: [-20.0, -10.0, 450.0, 200.0],
-        area: Some([-100.0, -50.0, 900.0, 450.0]),
+        viewport: [-100.0, -50.5, 900.0, 450.0],
     }
 }
 
 #[test]
-fn a_seen_reads_back_as_written_with_or_without_an_area() {
-    for s in [seen(), Seen { area: None, ..seen() }] {
-        let mut bytes = Vec::new();
-        s.encode(&mut bytes);
-        assert_eq!(Seen::decode(&bytes), Ok(s));
-    }
+fn a_seen_reads_back_as_written() {
+    let mut bytes = Vec::new();
+    seen().encode(&mut bytes);
+    assert_eq!(bytes.len(), 16, "one box");
+    assert_eq!(Seen::decode(&bytes), Ok(seen()));
 }
 
 #[test]
@@ -25,7 +22,7 @@ fn bytes_that_are_short_or_not_finite_are_refused() {
     seen().encode(&mut bytes);
     assert_eq!(Seen::decode(&bytes[..bytes.len() - 4]), Err(SeenDecodeError::Short));
     let mut bad = bytes.clone();
-    bad[4..8].copy_from_slice(&f32::NAN.to_le_bytes());
+    bad[0..4].copy_from_slice(&f32::NAN.to_le_bytes());
     assert_eq!(Seen::decode(&bad), Err(SeenDecodeError::NotFinite));
 }
 

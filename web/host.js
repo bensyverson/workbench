@@ -104,7 +104,7 @@ export function makeCore(x) {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
-    // a pointer-up with what the page sees of the view (`encodeSeen`): a release outside it cancels
+    // a pointer-up with the page's viewport (`encodeSeen`): a release off the page cancels
     liveeventseen: (/** @type {Uint8Array} */ ev, /** @type {Uint8Array} */ seen) => {
       const [p, n] = putBytes(ev);
       const [q, m] = putBytes(seen);
@@ -156,9 +156,9 @@ export function makeCore(x) {
       const [q, m] = putBytes(new TextEncoder().encode(path));
       try { return x.open_file(p, n, q, m); } finally { free(p, n); free(q, m); }
     },
-    chromeevent: (/** @type {Uint8Array} */ bytes) => {
+    chromeevent: (/** @type {Uint8Array} */ bytes, /** @type {number} */ t) => {
       const [p, n] = putBytes(bytes);
-      try { return x.chrome_event(p, n); } finally { free(p, n); }
+      try { return x.chrome_event(p, n, t); } finally { free(p, n); }
     },
     runlost: () => x.run_lost(),
     commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ t) =>

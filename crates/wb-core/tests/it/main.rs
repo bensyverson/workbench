@@ -13,6 +13,7 @@ mod live_review;
 mod live_seen;
 mod remote;
 mod session;
+mod session_keys;
 mod session_texts;
 mod texts;
 mod texts_review;

@@ -3,6 +3,7 @@
 
 use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
 use crate::history::StepInfo;
+use crate::keys;
 use crate::model::{Finding, Model, Step, finding_at, from_utf16};
 use crate::nodes::Nodes;
 use crate::page;
@@ -92,9 +93,12 @@ impl Session {
         self
     }
 
-    /// The page's first frame: the chrome, with no document.
+    /// The page's first frame: the chrome, with no document, and the core's key table.
     pub fn init(&mut self) -> Frame {
         page::chrome(&mut self.nodes);
+        self.requests.push(Request::Keys {
+            bytes: keys::table().encode(),
+        });
         self.frame(0.0, None)
     }
 
@@ -196,6 +200,19 @@ impl Session {
         let moved = self.texts.redo(now)?;
         self.edited(now);
         Some(self.frame(now, moved.step.map(edit_step)))
+    }
+
+    /// A key the page matched against the core's table (`keys::table`): Undo or Redo, as the editor's own keys ask.
+    /// `None` when it is not one, when a composition is open (the IME owns the text, as for the editor's keys) or
+    /// when there is nothing to undo or redo. The frame carries the edit step the editor applies.
+    pub fn key(&mut self, ev: &wb_abi::Event, now: f64) -> Option<Frame> {
+        if self.texts.model().composing {
+            return None;
+        }
+        match keys::history_key(ev)? {
+            keys::HistoryKey::Undo => self.undo(now),
+            keys::HistoryKey::Redo => self.redo(now),
+        }
     }
 
     pub fn compose(&mut self, on: bool, now: f64) -> Frame {

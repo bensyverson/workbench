@@ -18,8 +18,7 @@ export const MIME = Object.freeze({ HTML: 0, TEXT: 1 });
 export const EVENT = Object.freeze({ CLICK: 1, CHANGE: 2, POINTER_DOWN: 3, POINTER_MOVE: 4, POINTER_UP: 5, POINTER_CANCEL: 6, INPUT: 7, CHANGE_VALUE: 8, RESIZE: 9, ACTIVATE: 10, GAMEPAD: 11, MIDI: 12, GESTURE: 13, KEY_DOWN: 14, KEY_UP: 15, BLUR: 16 });
 export const MODS = Object.freeze({ SHIFT: 1, ALT: 2, CTRL: 4, META: 8 });
 export const EVENT_WORDS = Object.freeze({ NODE: 0, TARGET: 1, KIND: 2, MODS: 3, POINTER: 4, X: 5, Y: 6, BOX_W: 7, BOX_H: 8, VALUE_LEN: 9, UNDER_LEN: 10, WORDS: 11 });
-export const SEEN_WORDS = Object.freeze({ FLAGS: 0, VIEW: 1, OVERFLOW: 5, AREA: 9, WORDS: 13 });
-export const SEEN_FLAGS = Object.freeze({ HAS_AREA: 1 });
+export const SEEN_WORDS = Object.freeze({ VIEWPORT: 0, WORDS: 4 });
 export const MEASURE_KIND = Object.freeze({ ASK: 1, ANSWER: 2 });
 export const MEASURE_WORDS = Object.freeze({ VERSION: 0, KIND: 1, JOB: 2, COUNT: 3, WORDS: 4 });
 export const OP = Object.freeze({ CREATE: 1, ATTR: 2, TEXT: 3, CLEAR: 4, REMOVE: 5, LISTEN: 6, EDITOR: 7, CREATE_BEFORE: 8, TEXT_NODE: 9, MOVE: 10, REMOVE_ATTR: 11, PROP: 12, MARK_BOX: 13, UNMARK_BOX: 14 });
@@ -139,20 +138,18 @@ export function encodeEvent(e) {
  */
 
 /**
- * What the page sees of a view at a release: the core's `wb_abi::Seen`, as words.
- * @param {{ view: Box, overflow: Box, area: Box | null }} s
+ * The page's viewport at a release: the core's `wb_abi::Seen`, as words.
+ * @param {{ viewport: Box }} s
  * @returns {Uint8Array}
  */
 export function encodeSeen(s) {
   const buf = new ArrayBuffer(SEEN_WORDS.WORDS * 4);
-  const w = new Uint32Array(buf);
   const f = new Float32Array(buf);
-  /** @param {number} at @param {Box} b */
-  const put = (at, b) => { f[at] = b.left; f[at + 1] = b.top; f[at + 2] = b.right; f[at + 3] = b.bottom; };
-  w[SEEN_WORDS.FLAGS] = s.area ? SEEN_FLAGS.HAS_AREA : 0;
-  put(SEEN_WORDS.VIEW, s.view);
-  put(SEEN_WORDS.OVERFLOW, s.overflow);
-  if (s.area) put(SEEN_WORDS.AREA, s.area);
+  const b = s.viewport;
+  f[SEEN_WORDS.VIEWPORT] = b.left;
+  f[SEEN_WORDS.VIEWPORT + 1] = b.top;
+  f[SEEN_WORDS.VIEWPORT + 2] = b.right;
+  f[SEEN_WORDS.VIEWPORT + 3] = b.bottom;
   return new Uint8Array(buf);
 }
 

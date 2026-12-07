@@ -148,7 +148,7 @@ const dom = createDom(root, {
   },
   view: (bytes, seen) => { void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes])); },
   // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)
-  key: (instance, bytes) => { void (instance === INSTANCE.CORE ? send("chromeevent", [bytes]) : live("liveevent", [bytes])); },
+  key: (instance, bytes) => { void (instance === INSTANCE.CORE ? send("chromeevent", [bytes, now()]) : live("liveevent", [bytes])); },
   mountEditor: (_id, el) => {
     editor = createEditor(el, {
       edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,

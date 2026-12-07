@@ -28,8 +28,65 @@ fn the_editor_cores_page_exports_answer_nothing_yet() {
     assert_eq!(log_tail(p, n), 0);
     assert_eq!(run_slots(p, n), 0);
     assert_eq!(open_file(p, n, p, n), 0);
-    assert_eq!(chrome_event(p, n), 0);
+    assert_eq!(chrome_event(p, n, 1.0), 0, "bytes that are not an event");
     assert_eq!(run_lost(), 0);
+}
+
+fn key_down(code: &str, held: u32) -> Vec<u8> {
+    let mut out = Vec::new();
+    wb_abi::Event {
+        node: 0,
+        target: 0,
+        kind: wb_abi::schema::event::KEY_DOWN,
+        mods: held,
+        pointer: 0,
+        x: 0.0,
+        y: 0.0,
+        box_w: 0.0,
+        box_h: 0.0,
+        value: code.to_owned(),
+        under: vec![],
+    }
+    .encode(&mut out);
+    out
+}
+
+fn frame_at(len: i32) -> wb_abi::Frame {
+    assert!(len > 0, "a frame, got {len}");
+    // SAFETY: the export just wrote `len` bytes at `frame_ptr()`.
+    let bytes = unsafe { std::slice::from_raw_parts(wb_wasm::frame_ptr(), len as usize) };
+    wb_abi::Frame::decode(bytes).expect("a well-formed frame")
+}
+
+#[test]
+fn chrome_event_undoes_and_redoes_on_a_matched_key_and_answers_with_the_edit_step() {
+    use wb_abi::schema::mods;
+    let first = frame_at(wb_wasm::init());
+    assert!(first.requests.iter().any(|r| matches!(r, wb_abi::Request::Keys { .. })));
+    let units: Vec<u16> = "bench 1
+"
+    .encode_utf16()
+    .collect();
+    let (name, name_len) = (alloc(2), 1);
+    let (text, text_len) = (alloc(units.len() * 2), units.len());
+    // SAFETY: both buffers came from `alloc` with room for what is written.
+    unsafe {
+        std::ptr::copy_nonoverlapping([u16::from(b'a')].as_ptr(), name.cast::<u16>(), 1);
+        std::ptr::copy_nonoverlapping(units.as_ptr(), text.cast::<u16>(), text_len);
+    }
+    frame_at(wb_wasm::load(name.cast(), name_len, text.cast(), text_len, 0.0));
+    let (x, xl) = (alloc(2), 1);
+    // SAFETY: as above.
+    unsafe { std::ptr::copy_nonoverlapping([u16::from(b'x')].as_ptr(), x.cast::<u16>(), 1) };
+    frame_at(wb_wasm::edit(8, 8, x.cast(), xl, 1.0));
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META));
+    let undone = frame_at(chrome_event(p, n, 2.0));
+    assert_eq!(undone.edit.expect("the step").del, 1);
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT));
+    let redone = frame_at(chrome_event(p, n, 3.0));
+    assert_eq!(redone.redo_depth, 0);
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT));
+    assert_eq!(chrome_event(p, n, 4.0), 0, "nothing left to redo");
 }
 
 #[test]

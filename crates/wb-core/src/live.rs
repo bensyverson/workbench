@@ -36,7 +36,7 @@ use wb_ui::lower::Options;
 use wb_ui::measure::Measurer;
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
 use wb_ui::play::Player;
-use wb_ui::release::{Rect, Visible};
+use wb_ui::release::Rect;
 use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
@@ -129,7 +129,7 @@ struct Inner<'a> {
     nodes: Nodes,
     section: Option<Section>,
     desk: GripDesk,
-    /// What the page saw of the view at the pointer-up being handled (`Live::event_seen`), used once.
+    /// The page's viewport at the pointer-up being handled (`Live::event_seen`), used once.
     seen: Option<Seen>,
     /// The text in force when the drag in flight began: what its edit is described against.
     drag_base: String,
@@ -218,8 +218,8 @@ impl Live {
         self.inner.event(ev)
     }
 
-    /// A pointer-up with what the page sees of the view: a release outside it cancels (`[gesture.release]`), as the
-    /// marked box alone would not say for a view that is cut off, or one with no frame that draws past its box.
+    /// A pointer-up with the page's viewport: a release off the page cancels (`[gesture.release]`); one anywhere in it
+    /// commits, outside the view or not.
     pub fn event_seen(&mut self, ev: &Event, seen: &Seen) -> Reply {
         self.inner.seen = Some(*seen);
         let reply = self.inner.event(ev);
@@ -415,8 +415,7 @@ impl<'a> Inner<'a> {
         } else if self.is_controls() {
             self.nodes.el(SECTION, "div", &[("class", "wb-controls")])
         } else {
-            self.nodes
-                .el(SECTION, "div", &[("class", "wb-view"), ("data-wb-area", "")])
+            self.nodes.el(SECTION, "div", &[("class", "wb-view")])
         }
     }
 
@@ -594,9 +593,7 @@ impl<'a> Inner<'a> {
             .flatten()
             .map(|(_, m)| m);
         let extent = self.extent();
-        // a view with no frame is also what it draws outside its box; a framed one is its box alone
-        let framed = extent.as_ref().is_some_and(wb_ui::node::Extent::is_box);
-        let visible = self.seen.take().map(|s| visible_of(&s, framed));
+        let viewport = self.seen.take().map(|s| viewport_of(&s));
         let mut host = RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
@@ -607,7 +604,7 @@ impl<'a> Inner<'a> {
         };
         let outcome = self
             .desk
-            .pointer(&mut host, &pe, grip.as_ref(), extent, visible.as_ref());
+            .pointer(&mut host, &pe, grip.as_ref(), extent, viewport.as_ref());
         let mut reply = Reply::default();
         // only a press that took hold sets the base: another pointer's press, which the desk ignores, must not replace
         // the base of the drag in flight (its preview is in force by then). A press writes nothing, and a press of the
@@ -705,17 +702,14 @@ impl<'a> Inner<'a> {
     }
 }
 
-/// What a release is judged against: the view's own box for a framed view, what it draws for one with no frame.
-fn visible_of(s: &Seen, framed: bool) -> Visible {
-    let rect = |r: [f32; 4]| Rect {
-        left: f64::from(r[0]),
-        top: f64::from(r[1]),
-        right: f64::from(r[2]),
-        bottom: f64::from(r[3]),
-    };
-    Visible {
-        view: rect(if framed { s.view } else { s.overflow }),
-        area: s.area.map(rect),
+/// What a release is judged against: the page's viewport.
+fn viewport_of(s: &Seen) -> Rect {
+    let [left, top, right, bottom] = s.viewport.map(f64::from);
+    Rect {
+        left,
+        top,
+        right,
+        bottom,
     }
 }
 
