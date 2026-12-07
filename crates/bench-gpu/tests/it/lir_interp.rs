@@ -12,6 +12,8 @@ pub enum V {
     U(u32),
     B(bool),
     Vec(Vec<f32>),
+    /// A struct's fields, or an array's elements.
+    Agg(Vec<V>),
 }
 
 impl V {
@@ -24,6 +26,7 @@ impl V {
             (V::U(a), V::U(b)) => a == b,
             (V::B(a), V::B(b)) => a == b,
             (V::Vec(a), V::Vec(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| f(*x, *y)),
+            (V::Agg(a), V::Agg(b)) => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.same(y)),
             _ => false,
         }
     }
@@ -98,12 +101,30 @@ impl LirInterp<'_> {
                 let x = value.as_ref().map(|e| self.eval(f, fr, e));
                 fr.vars[v.0 as usize] = x;
             }
-            StmtKind::Set { var, comp, value } => {
+            StmtKind::Set {
+                var,
+                fields,
+                comp,
+                value,
+            } => {
                 let x = self.eval(f, fr, value);
+                if fields.is_empty() && comp.is_none() {
+                    fr.vars[var.0 as usize] = Some(x);
+                    return Flow::Next;
+                }
+                let mut slot = fr.vars[var.0 as usize]
+                    .as_mut()
+                    .expect("a store into a variable not yet set");
+                for i in fields {
+                    let V::Agg(fs) = slot else {
+                        panic!("a field store to a non-struct")
+                    };
+                    slot = &mut fs[*i as usize];
+                }
                 match comp {
-                    None => fr.vars[var.0 as usize] = Some(x),
+                    None => *slot = x,
                     Some(i) => {
-                        let Some(V::Vec(cs)) = fr.vars[var.0 as usize].as_mut() else {
+                        let V::Vec(cs) = slot else {
                             panic!("a component store to a non-vector")
                         };
                         cs[*i as usize] = x.f();
@@ -209,6 +230,41 @@ impl LirInterp<'_> {
             }
             ExprKind::Vector(items) => V::Vec(items.iter().map(|a| self.eval(f, fr, a).f()).collect()),
             ExprKind::Swizzle(a, i) => V::F(self.eval(f, fr, a).v()[*i as usize]),
+            ExprKind::Field(a, i) => match self.eval(f, fr, a) {
+                V::Agg(mut fs) => fs.swap_remove(*i as usize),
+                other => panic!("a field of {other:?}"),
+            },
+            ExprKind::Index(a, i) => match (self.eval(f, fr, a), self.eval(f, fr, i)) {
+                (V::Agg(mut xs), V::I(i)) => {
+                    assert!(
+                        (0..xs.len() as i32).contains(&i),
+                        "an array index {i} outside 0..{}",
+                        xs.len()
+                    );
+                    xs.swap_remove(i as usize)
+                }
+                other => panic!("an index {other:?}"),
+            },
+            ExprKind::MakeStruct(items) | ExprKind::MakeArray(items) => {
+                V::Agg(items.iter().map(|a| self.eval(f, fr, a)).collect())
+            }
+            ExprKind::Zero => zero(self.module, e.ty),
+        }
+    }
+}
+
+/// The zero of a type, as the emitter's `Zero` is.
+pub fn zero(m: &Module, ty: GType) -> V {
+    match ty {
+        GType::F32 => V::F(0.0),
+        GType::I32 => V::I(0),
+        GType::U32 => V::U(0),
+        GType::Bool => V::B(false),
+        GType::Vec(n) => V::Vec(vec![0.0; n as usize]),
+        GType::Struct(s) => V::Agg(m.structs[s.0 as usize].fields.iter().map(|f| zero(m, f.ty)).collect()),
+        GType::Array(a) => {
+            let d = m.arrays[a.0 as usize];
+            V::Agg((0..d.len).map(|_| zero(m, d.elem)).collect())
         }
     }
 }

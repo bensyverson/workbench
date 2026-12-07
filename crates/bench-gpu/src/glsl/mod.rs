@@ -10,7 +10,7 @@ mod text;
 use crate::lir::*;
 use bench_ir::SrcSpan;
 use prelude::Preludes;
-use text::{Printer, glsl_type};
+use text::{Printer, declare, type_name};
 
 /// The emitter's own names: the shader's resolution, the frame of a framed shader and its output.
 pub const RESOLUTION: &str = "wb_resolution";
@@ -88,8 +88,15 @@ fn emit_with(m: &Module, framed: bool) -> Glsl {
     out.scaffold("precision highp float;");
     out.scaffold("precision highp int;");
     out.scaffold("");
+    for s in &m.structs {
+        out.scaffold(&format!("struct {} {{", s.name));
+        for f in &s.fields {
+            out.scaffold(&format!("  {};", declare(m, f.ty, &f.name)));
+        }
+        out.scaffold("};");
+    }
     for u in &m.uniforms {
-        out.scaffold(&format!("uniform {} {};", glsl_type(u.ty), u.name));
+        out.scaffold(&format!("uniform {} {};", type_name(m, u.ty), u.name));
     }
     out.scaffold(&format!("uniform vec2 {RESOLUTION};"));
     if framed {
@@ -164,10 +171,7 @@ struct Fn<'a> {
 }
 
 fn function(m: &Module, f: &Func, preludes: &mut Preludes, out: &mut Lines) {
-    let params: Vec<String> = f.vars[..f.params]
-        .iter()
-        .map(|p| format!("{} {}", glsl_type(p.ty), p.name))
-        .collect();
+    let params: Vec<String> = f.vars[..f.params].iter().map(|p| declare(m, p.ty, &p.name)).collect();
     let mut cx = Fn {
         m,
         f,
@@ -176,7 +180,7 @@ fn function(m: &Module, f: &Func, preludes: &mut Preludes, out: &mut Lines) {
         ends: 0,
     };
     cx.line(
-        format!("{} {}({}) {{", glsl_type(f.ret), f.name, params.join(", ")),
+        format!("{} {}({}) {{", type_name(m, f.ret), f.name, params.join(", ")),
         f.span,
     );
     cx.block(&f.body, 1);
@@ -213,15 +217,29 @@ impl Fn<'_> {
             let span = s.span;
             match &s.kind {
                 StmtKind::Let(v, value) => {
-                    let (ty, name) = (glsl_type(self.var(*v).ty), self.var(*v).name.clone());
+                    let (ty, name) = (type_name(self.m, self.var(*v).ty), self.var(*v).name.clone());
                     let text = match value {
                         Some(e) => format!("{pad}{ty} {name} = {};", self.top(e)),
                         None => format!("{pad}{ty} {name};"),
                     };
                     self.line(text, span);
                 }
-                StmtKind::Set { var, comp, value } => {
-                    let name = self.var(*var).name.clone();
+                StmtKind::Set {
+                    var,
+                    fields,
+                    comp,
+                    value,
+                } => {
+                    let mut name = self.var(*var).name.clone();
+                    let mut ty = self.var(*var).ty;
+                    for i in fields {
+                        if let GType::Struct(s) = ty
+                            && let Some(f) = self.m.structs.get(s.0 as usize).and_then(|d| d.fields.get(*i as usize))
+                        {
+                            name = format!("{name}.{}", f.name);
+                            ty = f.ty;
+                        }
+                    }
                     let place = match comp {
                         Some(i) => format!("{name}.{}", ['x', 'y', 'z', 'w'][*i as usize % 4]),
                         None => name,
@@ -240,7 +258,7 @@ impl Fn<'_> {
                     self.line(format!("{pad}}}"), span);
                 }
                 StmtKind::For { var, start, end, body } => {
-                    let (ty, name) = (glsl_type(self.var(*var).ty), self.var(*var).name.clone());
+                    let (ty, name) = (type_name(self.m, self.var(*var).ty), self.var(*var).name.clone());
                     let start_text = self.top(start);
                     let end_text = self.top(end);
                     // `end` is evaluated once: only a literal or a uniform may stand in the test.

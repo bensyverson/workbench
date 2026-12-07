@@ -2,6 +2,7 @@
 //! verified [`Module`]. A capture is a uniform; the remaining parameter is the pixel's input.
 //! Whatever the GPU cannot take is a [`NotLowered`] with a code and the Bench span.
 
+mod agg;
 mod expr;
 mod prim;
 mod stmt;
@@ -13,8 +14,8 @@ use crate::verify::{Finding, verify};
 use bench_ir::{FloatTy, FuncId, Function, IntTy, LocalId, ParamMode, SrcSpan, Ty, TypeId};
 use std::collections::{HashMap, HashSet};
 
-/// The most uniforms a fragment shader is promised: GLSL ES 3.00 guarantees 224 `vec4` slots, and
-/// each uniform is counted as one slot (a scalar may share one, so this is the safe side).
+/// The most uniform slots a fragment shader is promised: GLSL ES 3.00 guarantees 224 `vec4` slots, and each scalar,
+/// vector or element of a struct or array is counted as one slot (a few scalars may share one, so this is the safe side).
 pub const MAX_UNIFORMS: usize = 224;
 
 /// What to lower: a lifted function and how many of its leading parameters are captures.
@@ -44,17 +45,31 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
         uniforms: Vec::new(),
         param_uniforms: HashMap::new(),
         offset: 0,
+        types: Module {
+            uniforms: Vec::new(),
+            structs: Vec::new(),
+            arrays: Vec::new(),
+            funcs: Vec::new(),
+        },
+        tymap: HashMap::new(),
+        building: Vec::new(),
         cur: Fcx::default(),
     };
     let ok = lw.entry(entry);
-    if lw.uniforms.len() > MAX_UNIFORMS {
+    let slots: u64 = lw.uniforms.iter().map(|u| lw.types.slots_of(u.ty)).sum();
+    if slots > MAX_UNIFORMS as u64 {
         let span = lw.funcs.last().map_or(SrcSpan::new(0, 0, 0), |f| f.span);
+        let biggest = lw
+            .uniforms
+            .iter()
+            .max_by_key(|u| lw.types.slots_of(u.ty))
+            .map(|u| format!(" (the largest is `{}`, {} of them)", u.leaf, lw.types.slots_of(u.ty)))
+            .unwrap_or_default();
         lw.refused.push(NotLowered {
             code: Code::R008,
             span,
             message: format!(
-                "it holds {} uniforms (captures and params it reads), and a fragment shader is promised {MAX_UNIFORMS}",
-                lw.uniforms.len()
+                "its captures and params hold {slots} uniform slots, one for each number, vector, record field and list item, and a fragment shader is promised {MAX_UNIFORMS}{biggest}; hold fewer, or a smaller `max`"
             ),
             via: Vec::new(),
         });
@@ -65,6 +80,8 @@ pub fn lower(prog: &bench_ir::Program, entry: Entry) -> Result<Module, Failure> 
     }
     let mut module = Module {
         uniforms: lw.uniforms,
+        structs: lw.types.structs,
+        arrays: lw.types.arrays,
         funcs: lw.funcs,
     };
     assign_names(&mut module);
@@ -98,6 +115,12 @@ struct Lowering<'p> {
     uniforms: Vec<Uniform>,
     param_uniforms: HashMap<bench_ir::ConstId, UniformId>,
     offset: u32,
+    /// The structs and arrays made so far (a module with no uniforms or functions yet).
+    types: Module,
+    /// An IR aggregate type's GPU type, once made.
+    tymap: HashMap<TypeId, GType>,
+    /// The aggregate types being made: one met again holds itself.
+    building: Vec<TypeId>,
     cur: Fcx<'p>,
 }
 
@@ -155,6 +178,15 @@ impl<'p> Lowering<'p> {
                 self.refuse(Code::R001, span, "it holds a vector of f64; use vec2f, vec3f or vec4f");
                 None
             }
+            Some(Ty::Enum { .. }) => Some(GType::I32),
+            Some(
+                Ty::Record { .. }
+                | Ty::Tuple(_)
+                | Ty::Opt(_)
+                | Ty::List { .. }
+                | Ty::Union { .. }
+                | Ty::Closures { .. },
+            ) => self.agg_ty(ty, span),
             _ => {
                 let shown = self.prog.types.show(ty);
                 self.no_form(span, &format!("a value of type {shown}"));
@@ -281,7 +313,7 @@ impl<'p> Lowering<'p> {
             offset: self.offset,
             source,
         });
-        self.offset += ty.words();
+        self.offset += self.types.words_of(ty);
         id
     }
 
@@ -343,6 +375,13 @@ fn assign_names(m: &mut Module) {
         }
         taken.insert(name.clone());
         u.name = name;
+    }
+    for s in &mut m.structs {
+        s.name = safe_name(&s.name, &mut taken);
+        let mut fields = HashSet::new();
+        for f in &mut s.fields {
+            f.name = safe_name(&f.name, &mut fields);
+        }
     }
     for f in &mut m.funcs {
         f.name = safe_name(&f.source, &mut taken);

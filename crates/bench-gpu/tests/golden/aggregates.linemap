@@ -1,0 +1,76 @@
+ 1 | #version 300 es  <- -
+ 2 | precision highp float;  <- -
+ 3 | precision highp int;  <- -
+ 4 |   <- -
+ 5 | struct Disc {  <- -
+ 6 |   vec2 c;  <- -
+ 7 |   float r;  <- -
+ 8 |   bool on;  <- -
+ 9 | };  <- -
+10 | struct List_of_Disc_max_4 {  <- -
+11 |   int count;  <- -
+12 |   Disc items[4];  <- -
+13 | };  <- -
+14 | struct Optional_f32 {  <- -
+15 |   bool some;  <- -
+16 |   float value;  <- -
+17 | };  <- -
+18 | struct Mark {  <- -
+19 |   int tag;  <- -
+20 |   float ring_w;  <- -
+21 | };  <- -
+22 | uniform List_of_Disc_max_4 u_ds;  <- -
+23 | uniform Optional_f32 u_gain;  <- -
+24 | uniform vec2 wb_resolution;  <- -
+25 | out vec4 wb_color;  <- -
+26 |   <- -
+27 | Mark mark(Disc d, int m) {  <- mark 0:125..132
+28 |   if (m == 1) {  <- mark 0:155..193
+29 |     return Mark(1, 0.0);  <- mark 0:175..191
+30 |   }  <- mark 0:155..193
+31 |   if (d.r > 0.2) {  <- mark 0:196..243
+32 |     return Mark(0, d.r * 0.5);  <- mark 0:211..241
+33 |   }  <- mark 0:196..243
+34 |   return Mark(2, 0.0);  <- mark 0:246..263
+35 | }  <- mark 0:125..132
+36 |   <- -
+37 | float weight(Mark k) {  <- weight 0:276..283
+38 |   float r;  <- weight 0:303..369
+39 |   Mark m = k;  <- weight 0:309..310
+40 |   if (m.tag == 0) {  <- weight 0:303..369
+41 |     float w = m.ring_w;  <- weight 0:323..324
+42 |     r = w;  <- weight 0:317..330
+43 |   } else {  <- weight 0:303..369
+44 |     if (m.tag == 1) {  <- weight 0:303..369
+45 |       r = 1.0;  <- weight 0:335..347
+46 |     } else {  <- weight 0:303..369
+47 |       r = 0.0;  <- weight 0:352..365
+48 |     }  <- weight 0:303..369
+49 |   }  <- weight 0:303..369
+50 |   return r;  <- weight 0:296..369
+51 | }  <- weight 0:276..283
+52 |   <- -
+53 | vec4 view(vec2 uv) {  <- view 0:380..396
+54 |   float acc = 0.0;  <- view 0:434..452
+55 |   for (int i = 0, wb_end1 = u_ds.count; i < wb_end1; i++) {  <- view 0:455..566
+56 |     Disc d = u_ds.items[i];  <- view 0:455..566
+57 |     if (!d.on) {  <- view 0:473..494
+58 |       continue;  <- view 0:484..492
+59 |     }  <- view 0:473..494
+60 |     if (length(uv - d.c) < d.r) {  <- view 0:499..562
+61 |       float v = weight(mark(d, 0));  <- view 0:527..560
+62 |       acc = acc + v;  <- view 0:527..560
+63 |     }  <- view 0:499..562
+64 |   }  <- view 0:455..566
+65 |   for (int i_ = 0, wb_end2 = u_ds.count; i_ < wb_end2; i_++) {  <- view 0:569..620
+66 |     acc = acc + (u_ds.items[i_].r * 0.0625);  <- view 0:595..618
+67 |   }  <- view 0:569..620
+68 |   float t = acc;  <- view 0:643..654
+69 |   Optional_f32 t_ = u_gain;  <- view 0:643..647
+70 |   return vec4(t * ((!t_.some) ? 1.0 : t_.value), float(u_ds.count), 0.0, 1.0);  <- view 0:623..681
+71 | }  <- view 0:380..396
+72 |   <- -
+73 | void main() {  <- -
+74 |   vec2 wb_uv = gl_FragCoord.xy / wb_resolution;  <- -
+75 |   wb_color = view(wb_uv);  <- -
+76 | }  <- -

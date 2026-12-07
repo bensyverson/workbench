@@ -15,10 +15,15 @@ const SWIRL_SETS = ["angle=2.4,cx=75,cy=75", "angle=-5.5,cx=40,cy=110", "angle=0
 // leaf's path to the GPU. Unlike swirl it has no hard edges, so its worst difference is the driver's rounding itself.
 const NOISE = "kit/bench/examples/noise-gpu.bench";
 const NOISE_SETS = ["scale=6", "scale=23.7", "scale=1"];
+// A captured `[Optic max 16]` (a list of records, a uniform struct with an array) looped over for every pixel: the shape
+// of Lens Bench's per-pixel view. Continuous, so it measures the figure.
+const LENS = "kit/bench/examples/lens-gpu.bench";
+const LENS_SETS = ["power=0.02", "power=0.045", "power=0.005"];
 
 /** @type {Case[]} */
 export const CASES = [
   { name: "noise-64", file: NOISE, grid: "64", sets: NOISE_SETS },
+  { name: "lens-64", file: LENS, grid: "64", sets: LENS_SETS },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
   // last: the planted faults run over the last case (swirl at 74)
   { name: "swirl-74", file: SWIRL, grid: "74", sets: SWIRL_SETS },

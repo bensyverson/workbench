@@ -40,4 +40,5 @@ pub mod render_check;
 pub mod send_judge;
 pub mod surface;
 pub mod table;
+mod uniform_words;
 pub mod view;

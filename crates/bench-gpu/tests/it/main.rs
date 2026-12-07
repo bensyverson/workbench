@@ -1,6 +1,7 @@
 //! One integration-test binary for the crate: each file beside this one is a module. To add a test
 //! file, put it here and add `mod <name>;` below.
 
+mod aggregates;
 mod common;
 mod compare;
 mod emit;

@@ -1,5 +1,7 @@
-//! The GPU LIR: structured, typed expression trees over `f32`, `i32`, `u32`, `bool` and `vec2f` to
-//! `vec4f`. No memory, no heap, no traps and no `f64`. Every node keeps its Bench span.
+//! The GPU LIR: structured, typed expression trees over `f32`, `i32`, `u32`, `bool`, `vec2f` to
+//! `vec4f`, and the structs and fixed arrays built from them (a record, a tuple, an optional, a
+//! union and a bounded list are each a struct; an enum is an `i32`). No memory, no heap, no traps
+//! and no `f64`. Every node keeps its Bench span.
 //!
 //! The meaning of each node is Bench's, not GLSL's (a shift count is masked to the width, `pow`
 //! of a negative base is Bench's `pow`, a float operation rounds to `f32`). A backend that spells a
@@ -17,10 +19,22 @@ pub enum GType {
     Bool,
     /// A vector of 2 to 4 `f32`.
     Vec(u8),
+    /// An entry of [`Module::structs`].
+    Struct(StructId),
+    /// An entry of [`Module::arrays`]. Only a struct's field has one: a list's items.
+    Array(ArrayId),
 }
 
+/// An index into [`Module::structs`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct StructId(pub u32);
+
+/// An index into [`Module::arrays`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ArrayId(pub u32);
+
 impl GType {
-    /// The Bench name (`f32`, `vec3f`).
+    /// The Bench name (`f32`, `vec3f`); an aggregate is named by [`Module::show`], which knows its definition.
     pub fn show(self) -> String {
         match self {
             GType::F32 => "f32".into(),
@@ -28,7 +42,13 @@ impl GType {
             GType::U32 => "u32".into(),
             GType::Bool => "bool".into(),
             GType::Vec(n) => format!("vec{n}f"),
+            GType::Struct(s) => format!("struct#{}", s.0),
+            GType::Array(a) => format!("array#{}", a.0),
         }
+    }
+    /// A struct or an array.
+    pub fn is_aggregate(self) -> bool {
+        matches!(self, GType::Struct(_) | GType::Array(_))
     }
     pub fn is_int(self) -> bool {
         matches!(self, GType::I32 | GType::U32)
@@ -36,13 +56,46 @@ impl GType {
     pub fn is_vec(self) -> bool {
         matches!(self, GType::Vec(_))
     }
-    /// Words a value of the type takes in the uniform table (one 32-bit word per scalar).
-    pub fn words(self) -> u32 {
-        match self {
-            GType::Vec(n) => n as u32,
-            _ => 1,
-        }
-    }
+}
+
+/// What a struct stands for in Bench, which a host needs to fill a uniform of it from a value.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StructKind {
+    /// A record: its fields in declaration order.
+    Record,
+    /// A tuple: its items in order.
+    Tuple,
+    /// An optional: `some` (a bool), then the payload (the payload's zero when none).
+    Optional,
+    /// A union or closure union: the `tag` (an `i32`), then every case's fields in order. `cases[k]` lists, for
+    /// case `k`, the index into [`StructDef::fields`] of each of its fields.
+    Union { cases: Vec<Vec<usize>> },
+    /// A bounded list: its `count` (an `i32`), then its `items` (an array of the max). Items past the count are zeros.
+    List,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructDef {
+    /// The legal identifier the backend declares it by.
+    pub name: String,
+    /// The Bench type it came from (`Surface`, `[Surface max 16]`), for messages.
+    pub source: String,
+    pub kind: StructKind,
+    pub fields: Vec<StructField>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructField {
+    /// A legal identifier, unique within its struct.
+    pub name: String,
+    pub ty: GType,
+}
+
+/// A fixed array: `len` elements of `elem`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArrayDef {
+    pub elem: GType,
+    pub len: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -271,6 +324,17 @@ pub enum ExprKind {
     Vector(Vec<Expr>),
     /// One component (`0..n`) of a vector.
     Swizzle(Box<Expr>, u8),
+    /// The field `index` of a struct.
+    Field(Box<Expr>, u32),
+    /// Element `index` of an array. The lowering shows the index is inside the array (a loop bounded by the list's
+    /// count); the GPU cannot trap, so nothing here checks it.
+    Index(Box<Expr>, Box<Expr>),
+    /// A struct from its fields, in order.
+    MakeStruct(Vec<Expr>),
+    /// An array from all of its elements.
+    MakeArray(Vec<Expr>),
+    /// The zero of any type: `0`, `0.0`, `false`, a vector, struct or array of zeros.
+    Zero,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -283,9 +347,11 @@ pub struct Stmt {
 pub enum StmtKind {
     /// Binds the variable for the rest of its block; with no value, it is set before it is read.
     Let(VarId, Option<Expr>),
-    /// A whole variable, or one component of a vector one.
+    /// A whole variable; or a field of a struct one (`fields`, the struct field indices from the variable inward); or one
+    /// component (`comp`) of a vector variable or vector field.
     Set {
         var: VarId,
+        fields: Vec<u32>,
         comp: Option<u8>,
         value: Expr,
     },
@@ -359,7 +425,21 @@ pub struct Uniform {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Module {
     pub uniforms: Vec<Uniform>,
+    /// Every struct the shader uses, a struct listed after the structs its fields hold.
+    pub structs: Vec<StructDef>,
+    pub arrays: Vec<ArrayDef>,
     pub funcs: Vec<Func>,
+}
+
+/// One scalar or vector of a uniform, which the host sets by its own name.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Leaf {
+    /// The GLSL name: `u_scene`, `u_scene.count`, `u_scene.items[3].c`.
+    pub name: String,
+    /// `f32`, `i32`, `u32`, `bool` or a vector.
+    pub ty: GType,
+    /// Where its words start in the flat array the host uploads.
+    pub offset: u32,
 }
 
 impl Module {
@@ -369,6 +449,97 @@ impl Module {
     }
     /// The words one upload carries.
     pub fn words(&self) -> u32 {
-        self.uniforms.iter().map(|u| u.ty.words() * u.count).sum()
+        self.uniforms.iter().map(|u| self.words_of(u.ty) * u.count).sum()
+    }
+
+    /// The 32-bit words a value of `ty` takes in the uniform words: one per scalar, an array's elements one after another,
+    /// a struct's fields in order, an array in a struct in full (items past a list's count are zeros).
+    pub fn words_of(&self, ty: GType) -> u32 {
+        match ty {
+            GType::Vec(n) => n as u32,
+            GType::Struct(s) => self
+                .structs
+                .get(s.0 as usize)
+                .map_or(0, |d| d.fields.iter().map(|f| self.words_of(f.ty)).sum()),
+            GType::Array(a) => self
+                .arrays
+                .get(a.0 as usize)
+                .map_or(0, |d| d.len * self.words_of(d.elem)),
+            _ => 1,
+        }
+    }
+
+    /// The `vec4` slots a uniform of `ty` is counted as against `MAX_UNIFORMS`: one per scalar or vector, however
+    /// small (GLSL ES 3.00 packs a few scalars into a slot but not an array's elements, so this is the safe side).
+    pub fn slots_of(&self, ty: GType) -> u64 {
+        match ty {
+            GType::Struct(s) => self
+                .structs
+                .get(s.0 as usize)
+                .map_or(0, |d| d.fields.iter().map(|f| self.slots_of(f.ty)).sum()),
+            GType::Array(a) => self
+                .arrays
+                .get(a.0 as usize)
+                .map_or(0, |d| u64::from(d.len) * self.slots_of(d.elem)),
+            _ => 1,
+        }
+    }
+
+    /// The Bench name of a type (`f32`, `Surface`, `[Surface max 16]`).
+    pub fn show(&self, ty: GType) -> String {
+        match ty {
+            GType::Struct(s) => self
+                .structs
+                .get(s.0 as usize)
+                .map_or_else(|| ty.show(), |d| d.source.clone()),
+            GType::Array(a) => match self.arrays.get(a.0 as usize) {
+                Some(d) => format!("[{}; {}]", self.show(d.elem), d.len),
+                None => ty.show(),
+            },
+            _ => ty.show(),
+        }
+    }
+
+    /// The scalars and vectors of `u`, each with the name the host sets it by and its word offset, in the order of
+    /// the words: a struct's fields in order, an array's elements in order.
+    pub fn leaves(&self, u: &Uniform) -> Vec<Leaf> {
+        let mut out = Vec::new();
+        let mut at = u.offset;
+        for i in 0..u.count {
+            let name = if u.count == 1 {
+                u.name.clone()
+            } else {
+                format!("{}[{i}]", u.name)
+            };
+            self.walk(&name, u.ty, &mut at, &mut out);
+        }
+        out
+    }
+
+    fn walk(&self, name: &str, ty: GType, at: &mut u32, out: &mut Vec<Leaf>) {
+        match ty {
+            GType::Struct(s) => {
+                if let Some(d) = self.structs.get(s.0 as usize) {
+                    for f in &d.fields {
+                        self.walk(&format!("{name}.{}", f.name), f.ty, at, out);
+                    }
+                }
+            }
+            GType::Array(a) => {
+                if let Some(d) = self.arrays.get(a.0 as usize) {
+                    for i in 0..d.len {
+                        self.walk(&format!("{name}[{i}]"), d.elem, at, out);
+                    }
+                }
+            }
+            _ => {
+                out.push(Leaf {
+                    name: name.to_string(),
+                    ty,
+                    offset: *at,
+                });
+                *at += self.words_of(ty);
+            }
+        }
     }
 }

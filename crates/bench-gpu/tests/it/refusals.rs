@@ -81,11 +81,12 @@ fn r002_a_while_loop() {
 }
 
 #[test]
-fn r002_a_string_a_list_and_an_optional() {
+fn r002_a_string_an_unbounded_list_and_a_map() {
+    // (A record, an optional and a list with a `max` have a form now: tests/it/aggregates.rs.)
     for body in [
         "let s = \"a\"\nreturn vec4f(0.0, 0.0, 0.0, 1.0)",
         "let xs: [f32] = [1.0]\nreturn vec4f(xs[0], 0.0, 0.0, 1.0)",
-        "let o: f32? = none\nreturn vec4f(0.0, 0.0, 0.0, 1.0)",
+        "let m: [String: f32] = [String: f32]()\nreturn vec4f(0.0, 0.0, 0.0, 1.0)",
     ] {
         let (_, r) = refusals("", body);
         assert!(r.iter().any(|n| n.code == Code::R002), "{body}: {r:?}");

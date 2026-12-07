@@ -222,18 +222,8 @@ fn label(set: &[(&str, f64)]) -> String {
 /// The uniforms of one set as rows: name, type, source and the values its words hold.
 fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
     let mut rows = Vec::new();
-    for u in &b.shader.module().uniforms {
-        let at = u.offset as usize;
-        let n = (u.ty.words() * u.count) as usize;
-        let shown: Vec<String> = words[at..at + n]
-            .iter()
-            .map(|w| match u.ty {
-                GType::F32 | GType::Vec(_) => canonical(&Value::Number(f64::from(f32::from_bits(*w)))),
-                GType::I32 => (*w as i32).to_string(),
-                GType::U32 => w.to_string(),
-                GType::Bool => (*w != 0).to_string(),
-            })
-            .collect();
+    let module = b.shader.module();
+    for u in &module.uniforms {
         let source = match u.source {
             UniformSource::Capture(i) => format!("capture {i}"),
             UniformSource::Param(c) => format!(
@@ -245,14 +235,28 @@ fn uniform_rows(b: &Built, words: &[u32]) -> Vec<String> {
                     .map_or("?", |k| k.name.as_str())
             ),
         };
-        rows.push(format!(
-            "  {} {} words {}..{}  {source}  = {}",
-            u.name,
-            u.ty.show(),
-            at,
-            at + n,
-            shown.join(" ")
-        ));
+        // a record or list capture is one row for each number it holds (`u_scene.items[3].c`)
+        for leaf in module.leaves(u) {
+            let at = leaf.offset as usize;
+            let n = module.words_of(leaf.ty) as usize;
+            let shown: Vec<String> = words[at..at + n]
+                .iter()
+                .map(|w| match leaf.ty {
+                    GType::I32 => (*w as i32).to_string(),
+                    GType::U32 => w.to_string(),
+                    GType::Bool => (*w != 0).to_string(),
+                    _ => canonical(&Value::Number(f64::from(f32::from_bits(*w)))),
+                })
+                .collect();
+            rows.push(format!(
+                "  {} {} words {}..{}  {source}  = {}",
+                leaf.name,
+                leaf.ty.show(),
+                at,
+                at + n,
+                shown.join(" ")
+            ));
+        }
     }
     let tail = &words[b.shader.module().words() as usize..];
     let shown = |ws: &[u32]| {

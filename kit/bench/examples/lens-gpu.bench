@@ -1,0 +1,88 @@
+bench 1
+// A per-pixel picture for the GPU parity check (scripts/gpu-parity) that captures a bounded list of records: a stack of
+// lens surfaces as a `[Optic max 16]` uniform, looped over for every pixel (the shape of Lens Bench's view). The picture
+// is continuous, so the check measures the figure itself, not a tie.
+
+use "view" { Node, View, Extent, el, text, surface }
+
+pub builder Stack {
+  /// How strongly the front surface bends light.
+  power: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Stack {
+  fn clock(p: Stack) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Stack) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Stack) -> String {
+    return "{p.name}"
+  }
+}
+
+/// What the shader needs of one surface, in `f32`: its power, the gap behind it and the index of the glass behind it.
+record Optic { power: f32, gap: f32, n: f32 }
+
+/// Where on the chart (mm) the ray from image point `pt` through aperture point `a` comes from.
+fn seen(optics: [Optic max 16], a: vec2f, pt: vec2f, bfl: f32) -> vec2f {
+  var ra: f32 = 1.0
+  var rb: f32 = 0.0
+  var rc: f32 = 0.0
+  var rd: f32 = 1.0
+  var last: f32 = 1.0
+  for o in optics {
+    let c2 = rc - o.power * ra
+    let d2 = rd - o.power * rb
+    let g = o.gap / o.n
+    ra = ra + g * c2
+    rb = rb + g * d2
+    rc = c2
+    rd = d2
+    last = o.n
+  }
+  let g = bfl / last
+  ra = ra + g * rc
+  rb = rb + g * rd
+  let slope = (pt - a * ra) / rb
+  return a - slope * 1000.0
+}
+
+fn render(optics: [Optic max 16], uv: vec2f) -> vec4f {
+  let pt = (uv - vec2f(0.5, 0.5)) * 8.0
+  var total = vec2f(0.0, 0.0)
+  total = total + seen(optics, vec2f(3.0, 0.0), pt, 40.0)
+  total = total + seen(optics, vec2f(-3.0, 0.0), pt, 40.0)
+  var shown: f32 = 0.0
+  for i in 0 ..< optics.count { shown += optics[i].power * 10.0 }
+  return vec4f(0.5 + total.x * 0.0004, 0.5 + total.y * 0.0004, 0.5 + shown, 1.0)
+}
+
+pub let stack = Stack()
+  .power(param(0.02, in: 0.0...0.05))
+
+frame picture: 2
+
+pub ui Stack {
+  frame picture(st: State, p: Stack) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Lens
+  /// A stack of surfaces seen per pixel.
+  fn show(st: State, p: Stack, v: View) -> Node @ picture {
+    let k = f32(p.power.value)
+    let optics: [Optic max 16] = [
+      Optic(power: k, gap: 5.0, n: 1.5),
+      Optic(power: -k * 0.75, gap: 2.0, n: 1.0),
+      Optic(power: k * 0.5, gap: 3.0, n: 1.6),
+    ]
+    return el(.svg, .(), [
+      surface((uv) => render(optics, uv), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+    ])
+  }
+}

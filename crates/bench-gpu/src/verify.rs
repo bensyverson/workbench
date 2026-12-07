@@ -20,17 +20,18 @@ pub enum Rule {
     Y001,
     /// A vector of a size outside 2 to 4, or a component index past the vector's size.
     Y002,
-    /// A variable, uniform or helper that does not exist, or a helper called with the wrong number
-    /// of arguments.
+    /// A variable, uniform, helper, struct, array or field that does not exist, a helper called with the wrong number
+    /// of arguments, or a bare array where only a struct's field may hold one.
     Y003,
     /// A `let`, store or loop whose value has another type than what it binds, or a store to a
     /// loop's counter.
     Y004,
     /// A `break` or `continue` outside a loop.
     Y005,
-    /// A helper called before it is listed, or a function that calls itself.
+    /// A helper called before it is listed, a function that calls itself, or a struct that holds one listed after it
+    /// (so none holds itself).
     Y006,
-    /// An identifier that is not legal in the target, or taken twice in its scope.
+    /// An identifier (a struct's or field's too) that is not legal in the target, or taken twice in its scope.
     Y007,
     /// A span whose end is before its start.
     Y008,
@@ -84,9 +85,13 @@ pub fn verify(m: &Module) -> Vec<Finding> {
     for u in &m.uniforms {
         name_check(&u.name, &mut taken, &mut out, None, "uniform");
     }
+    for s in &m.structs {
+        name_check(&s.name, &mut taken, &mut out, None, "struct");
+    }
     for f in &m.funcs {
         name_check(&f.name, &mut taken, &mut out, None, "function");
     }
+    check_types(m, &mut out);
     for (i, f) in m.funcs.iter().enumerate() {
         Checker {
             m,
@@ -100,6 +105,107 @@ pub fn verify(m: &Module) -> Vec<Finding> {
         .run();
     }
     out
+}
+
+/// The module's struct and array definitions: every type a definition, uniform, variable or result names exists; a
+/// struct is listed after the structs and arrays its fields hold (so none holds itself); field names are legal and
+/// unique within their struct.
+fn check_types(m: &Module, out: &mut Vec<Finding>) {
+    let mut problem = |rule: Rule, func: Option<usize>, message: String| {
+        out.push(Finding {
+            rule,
+            func,
+            message,
+            span: None,
+        });
+    };
+    let exists = |t: GType| match t {
+        GType::Struct(s) => (s.0 as usize) < m.structs.len(),
+        GType::Array(a) => (a.0 as usize) < m.arrays.len(),
+        _ => true,
+    };
+    for (i, s) in m.structs.iter().enumerate() {
+        let mut names: HashSet<&str> = HashSet::new();
+        for f in &s.fields {
+            if let Some(why) = identifier_problem(&f.name) {
+                problem(
+                    Rule::Y007,
+                    None,
+                    format!("the field name `{}` of `{}` {why}", f.name, s.name),
+                );
+            }
+            if !names.insert(f.name.as_str()) {
+                problem(
+                    Rule::Y007,
+                    None,
+                    format!("the field name `{}` is taken twice in `{}`", f.name, s.name),
+                );
+            }
+            if !exists(f.ty) {
+                problem(
+                    Rule::Y003,
+                    None,
+                    format!("field `{}` of `{}` has a type that does not exist", f.name, s.name),
+                );
+            } else if let GType::Struct(t) = f.ty
+                && t.0 as usize >= i
+            {
+                problem(
+                    Rule::Y006,
+                    None,
+                    format!(
+                        "`{}` holds `{}`, which is not listed before it",
+                        s.name, m.structs[t.0 as usize].name
+                    ),
+                );
+            } else if let GType::Array(a) = f.ty
+                && let GType::Struct(t) = m.arrays[a.0 as usize].elem
+                && t.0 as usize >= i
+            {
+                problem(
+                    Rule::Y006,
+                    None,
+                    format!(
+                        "`{}` holds `{}`, which is not listed before it",
+                        s.name, m.structs[t.0 as usize].name
+                    ),
+                );
+            }
+        }
+    }
+    for (i, a) in m.arrays.iter().enumerate() {
+        if !exists(a.elem) || matches!(a.elem, GType::Array(_)) {
+            problem(
+                Rule::Y003,
+                None,
+                format!("array {i} holds an element type that does not exist or is an array"),
+            );
+        }
+        if a.len == 0 {
+            problem(Rule::Y003, None, format!("array {i} has no elements"));
+        }
+    }
+    for u in &m.uniforms {
+        if !exists(u.ty) || matches!(u.ty, GType::Array(_)) {
+            problem(
+                Rule::Y003,
+                None,
+                format!("uniform `{}` has a type that does not exist or is a bare array", u.name),
+            );
+        }
+    }
+    for (fi, f) in m.funcs.iter().enumerate() {
+        if !exists(f.ret)
+            || matches!(f.ret, GType::Array(_))
+            || f.vars.iter().any(|v| !exists(v.ty) || matches!(v.ty, GType::Array(_)))
+        {
+            problem(
+                Rule::Y003,
+                Some(fi),
+                format!("`{}` names a type that does not exist, or holds a bare array", f.name),
+            );
+        }
+    }
 }
 
 fn name_check<'a>(
@@ -213,6 +319,26 @@ impl Checker<'_> {
         }
     }
 
+    /// The type of field `i` of struct type `t`; a struct that has no such field is Y003, a non-struct Y001.
+    fn field_ty(&mut self, t: GType, i: u32, span: SrcSpan) -> Option<GType> {
+        let GType::Struct(id) = t else {
+            self.report(Rule::Y001, format!("a field of a {}", self.m.show(t)), Some(span));
+            return None;
+        };
+        let def = self.m.structs.get(id.0 as usize);
+        match def.and_then(|d| d.fields.get(i as usize)) {
+            Some(f) => Some(f.ty),
+            None => {
+                self.report(
+                    Rule::Y003,
+                    format!("field {i} of {} does not exist", self.m.show(t)),
+                    Some(span),
+                );
+                None
+            }
+        }
+    }
+
     fn bind(&mut self, v: VarId, scope: &mut Scope, span: SrcSpan) {
         if !self.bound.insert(v.0) {
             self.report(
@@ -245,7 +371,12 @@ impl Checker<'_> {
                 }
                 self.bind(*v, scope, s.span);
             }
-            StmtKind::Set { var, comp, value } => {
+            StmtKind::Set {
+                var,
+                fields,
+                comp,
+                value,
+            } => {
                 self.expr(value, scope);
                 if self.counters.contains(var) {
                     self.report(Rule::Y004, "a store changes a loop's counter".into(), Some(s.span));
@@ -257,7 +388,15 @@ impl Checker<'_> {
                         Some(s.span),
                     );
                 }
-                let Some(vt) = self.var_ty(*var, s.span) else { return };
+                let Some(mut vt) = self.var_ty(*var, s.span) else {
+                    return;
+                };
+                for i in fields {
+                    match self.field_ty(vt, *i, s.span) {
+                        Some(t) => vt = t,
+                        None => return,
+                    }
+                }
                 let want = match (comp, vt) {
                     (None, t) => t,
                     (Some(i), GType::Vec(n)) => {
@@ -267,14 +406,18 @@ impl Checker<'_> {
                         GType::F32
                     }
                     (Some(_), t) => {
-                        self.report(Rule::Y002, format!("a component store to a {}", t.show()), Some(s.span));
+                        self.report(
+                            Rule::Y002,
+                            format!("a component store to a {}", self.m.show(t)),
+                            Some(s.span),
+                        );
                         return;
                     }
                 };
                 if want != value.ty {
                     self.report(
                         Rule::Y004,
-                        format!("a store of {} to a {}", value.ty.show(), want.show()),
+                        format!("a store of {} to a {}", self.m.show(value.ty), self.m.show(want)),
                         Some(s.span),
                     );
                 }
@@ -463,6 +606,60 @@ impl Checker<'_> {
                     _ => false,
                 }
             }
+            Field(a, i) => {
+                self.expr(a, scope);
+                match self.field_ty(a.ty, *i, e.span) {
+                    Some(t) => t == e.ty,
+                    None => true,
+                }
+            }
+            Index(a, i) => {
+                self.expr(a, scope);
+                self.expr(i, scope);
+                match a.ty {
+                    GType::Array(id) => match self.m.arrays.get(id.0 as usize) {
+                        Some(d) => i.ty == GType::I32 && d.elem == e.ty,
+                        None => {
+                            self.report(Rule::Y003, format!("array {} does not exist", id.0), Some(e.span));
+                            true
+                        }
+                    },
+                    _ => false,
+                }
+            }
+            MakeStruct(items) => {
+                for a in items {
+                    self.expr(a, scope);
+                }
+                match e.ty {
+                    GType::Struct(id) => match self.m.structs.get(id.0 as usize) {
+                        Some(d) => {
+                            d.fields.len() == items.len() && d.fields.iter().zip(items).all(|(f, a)| f.ty == a.ty)
+                        }
+                        None => {
+                            self.report(Rule::Y003, format!("struct {} does not exist", id.0), Some(e.span));
+                            true
+                        }
+                    },
+                    _ => false,
+                }
+            }
+            MakeArray(items) => {
+                for a in items {
+                    self.expr(a, scope);
+                }
+                match e.ty {
+                    GType::Array(id) => match self.m.arrays.get(id.0 as usize) {
+                        Some(d) => d.len as usize == items.len() && items.iter().all(|a| a.ty == d.elem),
+                        None => {
+                            self.report(Rule::Y003, format!("array {} does not exist", id.0), Some(e.span));
+                            true
+                        }
+                    },
+                    _ => false,
+                }
+            }
+            Zero => true,
         };
         if let Vector(_) = e.kind
             && let GType::Vec(n) = e.ty
@@ -499,7 +696,7 @@ pub fn binary_type(op: BinOp, a: GType, b: GType) -> Option<GType> {
         DivI | RemI | AddW | SubW | MulW | BitAnd | BitOr | BitXor => (a == b && a.is_int()).then_some(a),
         And | Or => (a == Bool && b == Bool).then_some(Bool),
         Lt | Le | Gt | Ge => (a == b && matches!(a, F32 | I32 | U32)).then_some(Bool),
-        Eq | Ne => (a == b).then_some(Bool),
+        Eq | Ne => (a == b && !a.is_aggregate()).then_some(Bool),
         Shl | Shr => (a.is_int() && b == I32).then_some(a),
     }
 }

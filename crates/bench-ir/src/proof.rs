@@ -10,7 +10,9 @@
 //!   negative operand is not Bench's);
 //! - `int(<x>)` and `u32(<x>)` of a float that is whole and inside the target type, as floor, ceil, trunc or a round
 //!   of a clamped value gives;
-//! - a vector's `<v>[<k>]` with `<k>` a literal in range.
+//! - a vector's `<v>[<k>]` with `<k>` a literal in range;
+//! - a list's `<xs>[<i>]` with `<i>` the counter of `for <i> in <a> ..< <xs>.count`, `<a>` 0 or more and `<xs>`, `<i>`
+//!   never stored to or rebound.
 
 use crate::ir::*;
 use crate::types::{FloatTy, IntTy, Ty};
@@ -309,6 +311,69 @@ impl<'a> Analysis<'a> {
         }
     }
 
+    /// The local `e` reads whole, when it is one.
+    fn local_of(&self, e: ExprId) -> Option<LocalId> {
+        match &self.f.expr(e)?.kind {
+            ExprKind::Local(l) => Some(*l),
+            ExprKind::Read(pl) if pl.path.is_empty() => Some(pl.local),
+            _ => None,
+        }
+    }
+
+    /// How many places bind `l` (a parameter, a `let`, a loop counter or binding, a `match` binder, a `try`'s names, a
+    /// change's `dst`): a local with one is never rebound while a loop that reads it runs.
+    fn binding_sites(&self, l: LocalId) -> usize {
+        let mut n = self.f.params.iter().filter(|p| p.local == l).count();
+        for s in &self.f.stmts {
+            n += match &s.kind {
+                StmtKind::Let(x, _) | StmtKind::Declare(x) => usize::from(*x == l),
+                StmtKind::ForRange { counter, .. } => usize::from(*counter == l),
+                StmtKind::ForEach { binding, .. } => usize::from(*binding == l),
+                StmtKind::Switch { arms, .. } => arms.iter().map(|a| a.binds.iter().filter(|b| **b == l).count()).sum(),
+                StmtKind::TryCall { ok, err, .. } => usize::from(*ok == Some(l)) + usize::from(*err == l),
+                StmtKind::Change { dst, .. } => usize::from(*dst == Some(l)),
+                _ => 0,
+            };
+        }
+        n
+    }
+
+    /// Whether `l` is stored to, changed or handed on as an `inout` place anywhere in the function.
+    fn assigned(&self, l: LocalId) -> bool {
+        let stmt = self.f.stmts.iter().any(|s| match &s.kind {
+            StmtKind::Set(pl, _) => pl.local == l,
+            StmtKind::Change { place, .. } => place.local == l,
+            _ => false,
+        });
+        stmt || self.f.exprs.iter().any(|e| match &e.kind {
+            ExprKind::Call { args, .. } => args.iter().any(|a| matches!(a, Arg::Place(pl) if pl.local == l)),
+            _ => false,
+        })
+    }
+
+    /// `<xs>[<i>]` of a list is in range when `<i>` is the counter of `for <i> in <a> ..< <xs>.count` with `<a>` known to
+    /// be 0 or more, and neither `<xs>` nor `<i>` is stored to or rebound anywhere in the function. The count is read once,
+    /// before the loop, and the list cannot change under it, so the counter stays below the count. (A bound of the list's
+    /// `max` alone is not enough: the list may hold fewer items than its max, and Bench traps past the count.)
+    fn list_index_in_range(&self, list: ExprId, index: ExprId) -> bool {
+        let (Some(l), Some(c)) = (self.local_of(list), self.local_of(index)) else {
+            return false;
+        };
+        let Some(Some((start, end))) = self.counters.get(c.index()) else {
+            return false;
+        };
+        if !self.iv(*start, 0).is_some_and(|s| s.lo >= 0.0) {
+            return false;
+        }
+        let counts_l = match self.f.expr(*end).map(|x| &x.kind) {
+            Some(ExprKind::Prim { op, args }) => {
+                op.0 == "count" && args.len() == 1 && self.local_of(args[0]) == Some(l)
+            }
+            _ => false,
+        };
+        counts_l && self.binding_sites(l) <= 1 && self.binding_sites(c) == 1 && !self.assigned(l) && !self.assigned(c)
+    }
+
     /// Whether `e`, which may trap, cannot.
     fn trap_is_proven(&self, e: ExprId) -> bool {
         let Some(x) = self.f.expr(e) else { return false };
@@ -334,13 +399,11 @@ impl<'a> Analysis<'a> {
                     None => false,
                 }
             }
-            ExprKind::Index(v, i) => {
-                let n = match self.ty(*v) {
-                    Some(Ty::Vec(vt)) => vt.n as i64,
-                    _ => return false,
-                };
-                self.lit_int(*i).is_some_and(|k| (0..n).contains(&k))
-            }
+            ExprKind::Index(v, i) => match self.ty(*v) {
+                Some(Ty::Vec(vt)) => self.lit_int(*i).is_some_and(|k| (0..vt.n as i64).contains(&k)),
+                Some(Ty::List { .. }) => self.list_index_in_range(*v, *i),
+                _ => false,
+            },
             _ => false,
         }
     }

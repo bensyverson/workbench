@@ -5,6 +5,7 @@
 use super::prelude::Preludes;
 use crate::lir::*;
 
+/// A scalar's or vector's GLSL type. An aggregate is named by [`type_name`], which knows the module.
 pub fn glsl_type(t: GType) -> String {
     match t {
         GType::F32 => "float".into(),
@@ -12,6 +13,54 @@ pub fn glsl_type(t: GType) -> String {
         GType::U32 => "uint".into(),
         GType::Bool => "bool".into(),
         GType::Vec(n) => format!("vec{n}"),
+        GType::Struct(_) | GType::Array(_) => "?".into(),
+    }
+}
+
+/// Any type's GLSL name: a struct is its declared name, an array is its element's (an array is only a field, declared
+/// with [`declare`], or built with its constructor).
+pub fn type_name(m: &Module, t: GType) -> String {
+    match t {
+        GType::Struct(s) => m.structs.get(s.0 as usize).map_or("?".into(), |d| d.name.clone()),
+        GType::Array(a) => m.arrays.get(a.0 as usize).map_or("?".into(), |d| type_name(m, d.elem)),
+        _ => glsl_type(t),
+    }
+}
+
+/// `<type> <name>`, with an array's length after the name.
+pub fn declare(m: &Module, t: GType, name: &str) -> String {
+    match t {
+        GType::Array(a) => format!(
+            "{} {name}[{}]",
+            type_name(m, t),
+            m.arrays.get(a.0 as usize).map_or(0, |d| d.len)
+        ),
+        _ => format!("{} {name}", type_name(m, t)),
+    }
+}
+
+/// The zero of a type as an expression.
+pub fn zero(m: &Module, t: GType) -> String {
+    match t {
+        GType::F32 => "0.0".into(),
+        GType::I32 => "0".into(),
+        GType::U32 => "0u".into(),
+        GType::Bool => "false".into(),
+        GType::Vec(n) => format!("vec{n}({})", vec!["0.0"; n as usize].join(", ")),
+        GType::Struct(s) => match m.structs.get(s.0 as usize) {
+            Some(d) => {
+                let fields: Vec<String> = d.fields.iter().map(|f| zero(m, f.ty)).collect();
+                format!("{}({})", d.name, fields.join(", "))
+            }
+            None => "?".into(),
+        },
+        GType::Array(a) => match m.arrays.get(a.0 as usize) {
+            Some(d) => {
+                let items = vec![zero(m, d.elem); d.len as usize];
+                format!("{}[{}]({})", type_name(m, d.elem), d.len, items.join(", "))
+            }
+            None => "?".into(),
+        },
     }
 }
 
@@ -112,6 +161,28 @@ impl Printer<'_> {
                 format!("{}({})", glsl_type(e.ty), items.join(", "))
             }
             ExprKind::Swizzle(a, i) => format!("{}.{}", self.expr(a), swizzle_name(*i)),
+            ExprKind::Field(a, i) => {
+                let name = match a.ty {
+                    GType::Struct(s) => self
+                        .m
+                        .structs
+                        .get(s.0 as usize)
+                        .and_then(|d| d.fields.get(*i as usize))
+                        .map_or("?".to_string(), |f| f.name.clone()),
+                    _ => "?".to_string(),
+                };
+                format!("{}.{name}", self.expr(a))
+            }
+            ExprKind::Index(a, i) => format!("{}[{}]", self.expr(a), self.top(i)),
+            ExprKind::MakeStruct(items) => {
+                let items: Vec<String> = items.iter().map(|a| self.top(a)).collect();
+                format!("{}({})", type_name(self.m, e.ty), items.join(", "))
+            }
+            ExprKind::MakeArray(items) => {
+                let items: Vec<String> = items.iter().map(|a| self.top(a)).collect();
+                format!("{}[{}]({})", type_name(self.m, e.ty), items.len(), items.join(", "))
+            }
+            ExprKind::Zero => zero(self.m, e.ty),
         }
     }
 

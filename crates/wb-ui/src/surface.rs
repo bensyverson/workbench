@@ -384,20 +384,8 @@ impl Surfaces {
             }
             Err(Failure::KitBug(fs)) => return Err(format!("a bug in the GPU lowering: {fs:?}")),
         };
-        let mut uniforms: Vec<GpuUniform> = module
-            .uniforms
-            .iter()
-            .map(|u| GpuUniform {
-                name: u.name.clone(),
-                ty: match u.ty {
-                    GType::F32 | GType::Vec(_) => gpu_type::F32,
-                    GType::I32 | GType::Bool => gpu_type::I32,
-                    GType::U32 => gpu_type::U32,
-                },
-                size: u.ty.words(),
-                len: u.count,
-            })
-            .collect();
+        // a record or list capture is one GLSL struct; the page sets it by its leaves (`u_scene.items[3].c`)
+        let mut uniforms: Vec<GpuUniform> = crate::uniform_words::table_rows(&module);
         uniforms.push(host_row(bench_gpu::RESOLUTION, 2));
         uniforms.push(host_row(bench_gpu::FRAME, 4));
         let mut fixed = Vec::new();
@@ -448,25 +436,8 @@ fn param_words(u: &Uniform, v: Option<&Value>) -> Result<Vec<u32>, String> {
 }
 
 /// One captured value as its uniform's words.
-fn capture_words(u: &Uniform, v: &Val) -> Result<Vec<u32>, String> {
-    let bad = || {
-        format!(
-            "the captured `{}` ({}) cannot be uploaded as {}",
-            u.leaf,
-            v.show(),
-            u.ty.show()
-        )
-    };
-    Ok(match (u.ty, v) {
-        (GType::F32, Val::F64(x)) => vec![(*x as f32).to_bits()],
-        (GType::I32, Val::Int(i)) => vec![*i as i32 as u32],
-        (GType::U32, Val::Int(i)) => vec![*i as u32],
-        (GType::Bool, Val::Bool(b)) => vec![u32::from(*b)],
-        (GType::Vec(n), Val::VecF(m, a) | Val::Vec(m, a)) if n == *m => {
-            a[..n as usize].iter().map(|x| (*x as f32).to_bits()).collect()
-        }
-        _ => return Err(bad()),
-    })
+fn capture_words(m: &bench_gpu::Module, u: &Uniform, v: &Val) -> Result<Vec<u32>, String> {
+    crate::uniform_words::words(m, u.ty, v).map_err(|e| format!("the captured `{}`: {e}", u.leaf))
 }
 
 /// The words of a draw: the module's uniforms, then the resolution and the frame.
@@ -485,7 +456,7 @@ fn words_of(k: &Compiled, canvas: &Canvas, size: (u32, u32)) -> Result<Vec<u32>,
                 .captured
                 .get(i)
                 .ok_or_else(|| format!("the capture {i} of the shader is missing"))?;
-            let w = capture_words(u, &captured[*at].1)?;
+            let w = capture_words(&k.module, u, &captured[*at].1)?;
             words[u.offset as usize..u.offset as usize + w.len()].copy_from_slice(&w);
         }
     }

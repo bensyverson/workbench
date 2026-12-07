@@ -7,6 +7,10 @@ use bench_ir::{ExprId, SrcSpan, TypeId};
 
 impl<'p> Lowering<'p> {
     pub(super) fn prim(&mut self, name: &str, args: &[ExprId], ty: TypeId, span: SrcSpan) -> Option<Expr> {
+        if name == "count" && args.len() == 1 && self.is_list_expr(args[0]) {
+            let list = self.expr(args[0])?;
+            return self.list_count(list, span);
+        }
         let Some(builtin) = Builtin::from_name(name) else {
             self.refuse(
                 Code::R003,

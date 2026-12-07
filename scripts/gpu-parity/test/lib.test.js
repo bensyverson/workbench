@@ -39,7 +39,7 @@ test("a case's arguments name its file, grid and each param set, and its overrid
 });
 
 test("the recorded cases are noise at 64 and swirl at 150 and 74 pixels (swirl last) with the kit's figure (no override)", () => {
-  assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [["noise-64", "64"], ["swirl-150", "150"], ["swirl-74", "74"]]);
+  assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [["noise-64", "64"], ["lens-64", "64"], ["swirl-150", "150"], ["swirl-74", "74"]]);
   assert.ok(CASES.every((c) => c.figure === undefined && c.sets.length === 3));
 });
 

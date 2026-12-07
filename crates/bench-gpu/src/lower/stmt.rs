@@ -1,9 +1,10 @@
 //! Statements: Bench IR blocks to LIR statement lists.
 
 use super::Lowering;
+use super::agg::is_simple;
 use crate::lir::*;
 use crate::refuse::Code;
-use bench_ir::{BlockId, IntTy, Step, StmtId, StmtKind as Sk, Ty};
+use bench_ir::{Arm, BlockId, IntTy, Pat, SrcSpan, Step, StmtId, StmtKind as Sk, Ty};
 
 impl<'p> Lowering<'p> {
     pub(super) fn block(&mut self, b: BlockId) -> Vec<Stmt> {
@@ -11,49 +12,100 @@ impl<'p> Lowering<'p> {
         let ids: Vec<StmtId> = f.block(b).cloned().unwrap_or_default();
         let mut out = Vec::new();
         for id in ids {
-            if let Some(s) = self.stmt(id) {
-                out.push(s);
-            }
+            self.stmt(id, &mut out);
         }
         out
     }
 
-    fn stmt(&mut self, id: StmtId) -> Option<Stmt> {
-        let f = self.cur.f?;
-        let s = f.stmt(id)?;
+    /// A fresh local the lowering makes (a loop counter, a `match`'s subject).
+    fn fresh(&mut self, name: &str, ty: GType) -> VarId {
+        let v = VarId(self.cur.vars.len() as u32);
+        self.cur.vars.push(Var {
+            name: name.to_string(),
+            ty,
+        });
+        v
+    }
+
+    fn var_expr(&self, v: VarId, span: SrcSpan) -> Expr {
+        Expr {
+            ty: self.cur.vars[v.0 as usize].ty,
+            span,
+            kind: ExprKind::Var(v),
+        }
+    }
+
+    /// `e` as something that may be written again: itself when it is a variable or a uniform, else a new local bound to it
+    /// in `out`.
+    fn once(&mut self, e: Expr, name: &str, span: SrcSpan, out: &mut Vec<Stmt>) -> Expr {
+        if is_simple(&e) {
+            return e;
+        }
+        let v = self.fresh(name, e.ty);
+        out.push(Stmt {
+            span,
+            kind: StmtKind::Let(v, Some(e)),
+        });
+        self.var_expr(v, span)
+    }
+
+    fn stmt(&mut self, id: StmtId, out: &mut Vec<Stmt>) {
+        let Some(f) = self.cur.f else { return };
+        let Some(s) = f.stmt(id) else { return };
         let span = s.span;
         let kind = match &s.kind {
             Sk::Let(l, e) => {
                 let value = self.expr(*e);
                 let v = self.var_of(*l, span);
-                StmtKind::Let(v?, Some(value?))
+                match (v, value) {
+                    (Some(v), Some(value)) => StmtKind::Let(v, Some(value)),
+                    _ => return,
+                }
             }
-            Sk::Declare(l) => StmtKind::Let(self.var_of(*l, span)?, None),
+            Sk::Declare(l) => match self.var_of(*l, span) {
+                Some(v) => StmtKind::Let(v, None),
+                None => return,
+            },
             Sk::Set(place, e) => {
                 let value = self.expr(*e);
-                let comp = match place.path.as_slice() {
-                    [] => None,
-                    [Step::Comp(i)] => Some(*i as u8),
-                    _ => {
-                        self.no_form(span, "a store through a record, list or map");
-                        return None;
+                let mut fields = Vec::new();
+                let mut comp = None;
+                for (n, step) in place.path.iter().enumerate() {
+                    match step {
+                        Step::Field(i) | Step::Item(i) if comp.is_none() => fields.push(*i),
+                        Step::Unwrap if comp.is_none() => fields.push(1),
+                        Step::Comp(i) if comp.is_none() && n + 1 == place.path.len() => comp = Some(*i as u8),
+                        _ => {
+                            self.no_form(
+                                span,
+                                "a store into a list item, a map entry or a vector inside a vector",
+                            );
+                            return;
+                        }
                     }
-                };
+                }
                 if self.cur.captures.contains_key(&place.local) {
                     self.no_form(span, "a store to a captured value");
-                    return None;
+                    return;
                 }
                 let var = self.var_of(place.local, span);
-                StmtKind::Set {
-                    var: var?,
-                    comp,
-                    value: value?,
+                match (var, value) {
+                    (Some(var), Some(value)) => StmtKind::Set {
+                        var,
+                        fields,
+                        comp,
+                        value,
+                    },
+                    _ => return,
                 }
             }
             Sk::If { cond, then, els } => {
                 let c = self.expr(*cond);
                 let (then, els) = (self.block(*then), self.block(*els));
-                StmtKind::If { cond: c?, then, els }
+                match c {
+                    Some(cond) => StmtKind::If { cond, then, els },
+                    None => return,
+                }
             }
             Sk::ForRange {
                 label,
@@ -69,22 +121,63 @@ impl<'p> Lowering<'p> {
                 let var = self.var_of(*counter, span);
                 if !ok_ty && var.is_some() {
                     self.no_form(span, "a loop counter that is not an i32 or u32");
-                    return None;
+                    return;
                 }
                 self.cur.loops.push(*label);
                 let body = self.block(*body);
                 self.cur.loops.pop();
+                match (var, st, en) {
+                    (Some(var), Some(start), Some(end)) => StmtKind::For { var, start, end, body },
+                    _ => return,
+                }
+            }
+            Sk::ForEach {
+                label,
+                binding,
+                source,
+                body,
+            } => {
+                let src = self.expr(*source);
+                let item = self.var_of(*binding, span);
+                self.cur.loops.push(*label);
+                let body = self.block(*body);
+                self.cur.loops.pop();
+                let (Some(src), Some(item)) = (src, item) else { return };
+                let list = self.once(src, "list", span, out);
+                let (Some(count), Some(items)) = (self.list_field(&list, 0, span), self.list_field(&list, 1, span))
+                else {
+                    self.no_form(span, "a loop over this value");
+                    return;
+                };
+                let counter = self.fresh("i", GType::I32);
+                let at = self.var_expr(counter, span);
+                let GType::Array(a) = items.ty else { return };
+                let elem = self.types.arrays[a.0 as usize].elem;
+                let read = Expr {
+                    ty: elem,
+                    span,
+                    kind: ExprKind::Index(Box::new(items), Box::new(at)),
+                };
+                let mut inner = vec![Stmt {
+                    span,
+                    kind: StmtKind::Let(item, Some(read)),
+                }];
+                inner.extend(body);
                 StmtKind::For {
-                    var: var?,
-                    start: st?,
-                    end: en?,
-                    body,
+                    var: counter,
+                    start: Expr {
+                        ty: GType::I32,
+                        span,
+                        kind: ExprKind::I32(0),
+                    },
+                    end: count,
+                    body: inner,
                 }
             }
             Sk::Break(l) | Sk::Continue(l) => {
                 if self.cur.loops.last() != Some(l) {
                     self.no_form(span, "a `break` or `continue` that leaves more than the innermost loop");
-                    return None;
+                    return;
                 }
                 if matches!(s.kind, Sk::Break(_)) {
                     StmtKind::Break
@@ -92,10 +185,13 @@ impl<'p> Lowering<'p> {
                     StmtKind::Continue
                 }
             }
-            Sk::Return(Some(e)) => StmtKind::Return(self.expr(*e)?),
+            Sk::Return(Some(e)) => match self.expr(*e) {
+                Some(e) => StmtKind::Return(e),
+                None => return,
+            },
             Sk::Return(None) => {
                 self.no_form(span, "a `return` with no value");
-                return None;
+                return;
             }
             Sk::While { .. } | Sk::Loop { .. } => {
                 self.refuse(
@@ -103,25 +199,150 @@ impl<'p> Lowering<'p> {
                     span,
                     "a `while` or `loop` has no form on the GPU, which has counted loops only; use `for <i> in <a> ..< <b>`",
                 );
-                return None;
+                return;
             }
-            Sk::ForEach { .. } => {
-                self.no_form(span, "a loop over a list");
-                return None;
-            }
-            Sk::Switch { .. } => {
-                self.no_form(span, "a `match`");
-                return None;
+            Sk::Switch { on, arms, default } => {
+                self.switch(*on, arms, *default, span, out);
+                return;
             }
             Sk::Change { .. } | Sk::Eval(_) => {
                 self.no_form(span, "a statement that changes a list or runs a call for its effect");
-                return None;
+                return;
             }
             Sk::Fail(_) | Sk::TryCall { .. } => {
                 self.no_form(span, "failure");
-                return None;
+                return;
             }
         };
-        Some(Stmt { span, kind })
+        out.push(Stmt { span, kind });
+    }
+
+    /// `<list>.count` (field 0) or `<list>.items` (field 1) of a list value; `None` for any other type.
+    fn list_field(&mut self, list: &Expr, index: usize, span: SrcSpan) -> Option<Expr> {
+        let GType::Struct(s) = list.ty else { return None };
+        let def = self.types.structs.get(s.0 as usize)?;
+        if def.kind != StructKind::List {
+            return None;
+        }
+        let ty = def.fields.get(index)?.ty;
+        Some(Expr {
+            ty,
+            span,
+            kind: ExprKind::Field(Box::new(list.clone()), index as u32),
+        })
+    }
+
+    /// A `match` as a chain of `if`s over its subject's tag or value: arms in order, consecutive arms that share a body
+    /// as one test with `||`, the last arm (or the default) as the final `else`.
+    fn switch(
+        &mut self,
+        on: bench_ir::ExprId,
+        arms: &[Arm],
+        default: Option<BlockId>,
+        span: SrcSpan,
+        out: &mut Vec<Stmt>,
+    ) {
+        let Some(subject) = self.expr(on) else { return };
+        let subject = self.once(subject, "subject", span, out);
+        let Some(tag) = self.tag_of(subject.clone(), span) else {
+            return;
+        };
+        // Group consecutive arms with one body (`.a, .b => ...`), which must lower once.
+        let mut groups: Vec<Vec<&Arm>> = Vec::new();
+        for arm in arms {
+            match groups.last_mut() {
+                Some(g) if g[0].body == arm.body => g.push(arm),
+                _ => groups.push(vec![arm]),
+            }
+        }
+        let mut chain: Vec<(Option<Expr>, Vec<Stmt>)> = Vec::new();
+        let mut ok = true;
+        for g in &groups {
+            let mut cond: Option<Expr> = None;
+            for arm in g {
+                let want = match &arm.pat {
+                    Pat::Tag(k) => Expr {
+                        ty: GType::I32,
+                        span,
+                        kind: ExprKind::I32(*k as i32),
+                    },
+                    Pat::Int(n) if tag.ty == GType::U32 => Expr {
+                        ty: GType::U32,
+                        span,
+                        kind: ExprKind::U32(*n as u32),
+                    },
+                    Pat::Int(n) => Expr {
+                        ty: GType::I32,
+                        span,
+                        kind: ExprKind::I32(*n as i32),
+                    },
+                    Pat::Char(_) | Pat::Str(_) => {
+                        self.no_form(span, "a `match` on a Char or a string");
+                        ok = false;
+                        continue;
+                    }
+                };
+                if want.ty != tag.ty {
+                    self.no_form(span, "a `match` on this value");
+                    ok = false;
+                    continue;
+                }
+                let test = Expr {
+                    ty: GType::Bool,
+                    span,
+                    kind: ExprKind::Binary(BinOp::Eq, Box::new(tag.clone()), Box::new(want)),
+                };
+                cond = Some(match cond {
+                    None => test,
+                    Some(c) => Expr {
+                        ty: GType::Bool,
+                        span,
+                        kind: ExprKind::Binary(BinOp::Or, Box::new(c), Box::new(test)),
+                    },
+                });
+            }
+            // The case's fields, read where the arm's binders are used.
+            let mut stmts = Vec::new();
+            if let (Some(first), Pat::Tag(k)) = (g.first(), &g[0].pat) {
+                for (j, bind) in first.binds.iter().enumerate() {
+                    let at = self.cur.f.and_then(|f| f.local(*bind)).map_or(span, |l| l.span);
+                    let var = self.var_of(*bind, at);
+                    let read = self.case_field(&subject, *k, j, at);
+                    match (var, read) {
+                        (Some(var), Some(read)) => stmts.push(Stmt {
+                            span: at,
+                            kind: StmtKind::Let(var, Some(read)),
+                        }),
+                        _ => ok = false,
+                    }
+                }
+            }
+            stmts.extend(self.block(g[0].body));
+            chain.push((cond, stmts));
+        }
+        let default_block = default.map(|b| self.block(b));
+        if !ok {
+            return;
+        }
+        // Build from the last test outward; with no default, the last arm is the `else` (a `match` covers every case).
+        let mut tail: Vec<Stmt> = match default_block {
+            Some(d) => d,
+            None => match chain.pop() {
+                Some((_, stmts)) => stmts,
+                None => Vec::new(),
+            },
+        };
+        for (cond, stmts) in chain.into_iter().rev() {
+            let Some(cond) = cond else { continue };
+            tail = vec![Stmt {
+                span,
+                kind: StmtKind::If {
+                    cond,
+                    then: stmts,
+                    els: tail,
+                },
+            }];
+        }
+        out.extend(tail);
     }
 }

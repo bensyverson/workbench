@@ -5,15 +5,14 @@ use super::{Lowering, source_int};
 use crate::lir::*;
 use crate::refuse::Code;
 use bench_ir::{
-    CmpOp, ConstId, ConvKind, ExprId, ExprKind as Ik, FloatOp, FloatTy, IntOp, IntTy, Place, SrcSpan, Step, Ty, Value,
-    VecOp,
+    CmpOp, ConstId, ConvKind, ExprId, ExprKind as Ik, FloatOp, FloatTy, IntOp, IntTy, Place, SrcSpan, Ty, Value, VecOp,
 };
 
 /// The way out named in an integer division's or remainder's refusal.
 const DIV_FIX: &str = "it divides by zero when the divisor is 0; divide by a nonzero literal (of a `u32`, or an `int` known to be 0 or more), or test the divisor first and branch";
 
 impl<'p> Lowering<'p> {
-    fn mk(&self, ty: GType, span: SrcSpan, kind: ExprKind) -> Expr {
+    pub(super) fn mk(&self, ty: GType, span: SrcSpan, kind: ExprKind) -> Expr {
         Expr { ty, span, kind }
     }
 
@@ -27,10 +26,7 @@ impl<'p> Lowering<'p> {
         let span = e.span;
         let proven = self.cur.proven.expr(id);
         match &e.kind {
-            Ik::Lit(v) => {
-                let ty = self.gty(e.ty, span)?;
-                self.literal(v, ty, span)
-            }
+            Ik::Lit(v) => self.value_expr(v, e.ty, span),
             Ik::Const(c) => self.constant(*c, e.ty, span),
             Ik::Local(l) => self.local(*l, span),
             Ik::Read(place) => self.read(place, span),
@@ -63,6 +59,7 @@ impl<'p> Lowering<'p> {
                 let a = self.expr(*a)?;
                 Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(a), *i as u8)))
             }
+            Ik::Index(v, i) if self.is_list_expr(*v) => self.list_index(*v, *i, proven, span),
             Ik::Index(v, i) if proven => {
                 let k = match f.expr(*i).map(|x| &x.kind) {
                     Some(Ik::Lit(Value::Int(k))) => *k as u8,
@@ -92,23 +89,21 @@ impl<'p> Lowering<'p> {
                 self.no_form(span, "a map or a set");
                 None
             }
-            Ik::MakeList(_) | Ik::Retype(_) => {
-                self.no_form(span, "a list");
-                None
+            Ik::MakeList(items) => self.make_list(e.ty, items, span),
+            Ik::Retype(a) => self.retype(e.ty, *a, span),
+            Ik::Wrap(a) => self.wrap(e.ty, *a, span),
+            Ik::None => self.none(e.ty, span),
+            Ik::IsNone(a) => self.is_none(*a, span),
+            Ik::Unwrap(a) => self.unwrap(*a, span),
+            Ik::Field(p, i) if self.is_param_const(*p) => self.param_value(*p, *i, span, false),
+            Ik::Field(a, i) | Ik::Item(a, i) => self.field_of(*a, *i, span),
+            Ik::Make { fields } | Ik::MakeTuple(fields) => self.make_struct(e.ty, fields, span),
+            Ik::MakeCase { case, fields } => self.make_case(e.ty, *case, fields, span),
+            Ik::Member(i) => {
+                self.gty(e.ty, span)?;
+                Some(self.mk(GType::I32, span, ExprKind::I32(*i as i32)))
             }
-            Ik::Wrap(_) | Ik::None | Ik::IsNone(_) | Ik::Unwrap(_) => {
-                self.no_form(span, "an optional");
-                None
-            }
-            Ik::Field(p, i) => self.param_value(*p, *i, span, false),
-            Ik::Make { .. } | Ik::MakeTuple(_) | Ik::Item(..) => {
-                self.no_form(span, "a record or tuple");
-                None
-            }
-            Ik::MakeCase { .. } | Ik::Member(_) | Ik::IsCase(..) => {
-                self.no_form(span, "a union or enum");
-                None
-            }
+            Ik::IsCase(a, i) => self.is_case(*a, *i, span),
         }
     }
 
@@ -144,7 +139,7 @@ impl<'p> Lowering<'p> {
         Some(self.mk(g, span, ExprKind::Select(Box::new(ge), Box::new(upper), Box::new(lo))))
     }
 
-    fn local(&mut self, l: bench_ir::LocalId, span: SrcSpan) -> Option<Expr> {
+    pub(super) fn local(&mut self, l: bench_ir::LocalId, span: SrcSpan) -> Option<Expr> {
         if let Some(u) = self.cur.captures.get(&l).copied() {
             return Some(self.uniform_ref(u, span));
         }
@@ -159,18 +154,10 @@ impl<'p> Lowering<'p> {
     }
 
     fn read(&mut self, place: &Place, span: SrcSpan) -> Option<Expr> {
-        let base = self.local(place.local, span)?;
-        match place.path.as_slice() {
-            [] => Some(base),
-            [Step::Comp(i)] => Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(base), *i as u8))),
-            _ => {
-                self.no_form(span, "a read through a record, list or map");
-                None
-            }
-        }
+        self.read_path(place, span)
     }
 
-    fn literal(&mut self, v: &Value, ty: GType, span: SrcSpan) -> Option<Expr> {
+    pub(super) fn literal(&mut self, v: &Value, ty: GType, span: SrcSpan) -> Option<Expr> {
         let kind = match (ty, v) {
             (GType::F32, Value::F32(x)) => ExprKind::F32(*x),
             (GType::I32, Value::Int(i)) => ExprKind::I32(*i as i32),
@@ -194,10 +181,9 @@ impl<'p> Lowering<'p> {
     /// A top-level constant: a scalar or vector is inlined as its value; the top-level `Param` is
     /// read through `Field` only (see [`Lowering::param_value`]).
     fn constant(&mut self, c: ConstId, ty: bench_ir::TypeId, span: SrcSpan) -> Option<Expr> {
-        let g = self.gty(ty, span)?;
         let value = self.prog.consts.get(c.index()).and_then(|k| k.value.clone());
         match value {
-            Some(v) => self.literal(&v, g, span),
+            Some(v) => self.value_expr(&v, ty, span),
             None => {
                 self.no_form(span, "a constant that has no value");
                 None
@@ -207,6 +193,14 @@ impl<'p> Lowering<'p> {
 
     /// `<param>.value` where `<param>` is a top-level param constant: an `int` one is an `i32`
     /// uniform; an `f64` one is only allowed under `f32(...)`, so it is refused here.
+    /// Whether `a` is the constant of a top-level param (whose `value` is a uniform).
+    fn is_param_const(&self, a: ExprId) -> bool {
+        match self.cur.f.and_then(|f| f.expr(a)).map(|x| &x.kind) {
+            Some(Ik::Const(c)) => self.prog.params.iter().any(|p| p.konst == *c),
+            _ => false,
+        }
+    }
+
     fn param_value(&mut self, a: ExprId, field: u32, span: SrcSpan, narrowed: bool) -> Option<Expr> {
         let f = self.cur.f?;
         let konst = match f.expr(a).map(|x| &x.kind) {
@@ -445,6 +439,16 @@ impl<'p> Lowering<'p> {
     fn compare(&mut self, op: BinOp, a: ExprId, b: ExprId, span: SrcSpan) -> Option<Expr> {
         let (x, y) = (self.expr(a), self.expr(b));
         let (x, y) = (x?, y?);
+        if x.ty.is_aggregate() {
+            self.no_form(
+                span,
+                &format!(
+                    "a comparison of {} (compare its fields one by one; only numbers, booleans, vectors and enums compare)",
+                    self.types.show(x.ty)
+                ),
+            );
+            return None;
+        }
         if x.ty != y.ty {
             self.no_form(span, &format!("a comparison of {} with {}", x.ty.show(), y.ty.show()));
             return None;
@@ -545,7 +549,7 @@ impl<'p> Lowering<'p> {
                     }
                 }
             }
-            Ik::Field(p, i) => self.param_value(*p, *i, span, true),
+            Ik::Field(p, i) if self.is_param_const(*p) => self.param_value(*p, *i, span, true),
             Ik::Convert {
                 kind: ConvKind::Widen | ConvKind::ExactFloat,
                 a: x,
