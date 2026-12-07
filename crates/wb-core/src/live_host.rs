@@ -7,7 +7,7 @@
 //! that previews a new text every frame keeps a bounded number of them (issue `AwBTjS`).
 
 use bench_check::{Checked, FileId, MemorySources, check};
-use bench_eval::{Budget, CheckedRef, HeldProgram, Literal, Program, Val};
+use bench_eval::{Budget, CheckedRef, HeldProgram, Literal, Program, Val, WriteRefusal, Written};
 use wb_base::Edit;
 use wb_run::Run;
 use wb_ui::grip_math::Bounds;
@@ -63,6 +63,52 @@ impl<'a> Cache<'a> {
         Ok(())
     }
 
+    /// Moves the cache to `text`, checked here (a composed run holds no single `Run` whose build could be shared).
+    pub fn on_text(&mut self, provider: &MemorySources, name: &str, text: &str) -> Result<(), String> {
+        if let Some(at) = self.slots.iter().position(|s| s.text == text) {
+            let slot = self.slots.remove(at);
+            self.slots.insert(0, slot);
+            return Ok(());
+        }
+        self.slots
+            .insert(0, Cache::build(check(name, text, provider).into(), text)?);
+        self.slots.truncate(SLOTS);
+        Ok(())
+    }
+
+    /// The edit that writes `literal` at `address` of the text it is on, which is `base` (a write applies to the text the
+    /// Program was built from, the entry file's; another file of the build is the edit's file, for the caller to judge).
+    /// The one write path of a Grip, a Control with a target and a workbench's slider.
+    pub fn write_at(&self, base: &str, address: &str, literal: Literal) -> Result<Written, Refusal> {
+        self.write_with(base, address, |p, text_of| p.write_back(address, literal, text_of))
+    }
+
+    /// The edit that writes `literal` as the `param(...)` of the entry file's top-level `let <slider>`.
+    pub fn write_slider(&self, base: &str, slider: &str, literal: Literal) -> Result<Written, Refusal> {
+        self.write_with(base, slider, |p, text_of| p.write_param_let(slider, literal, text_of))
+    }
+
+    fn write_with(
+        &self,
+        base: &str,
+        what: &str,
+        write: impl FnOnce(&mut Program<'_>, &dyn Fn(FileId) -> Option<String>) -> Result<Written, WriteRefusal>,
+    ) -> Result<Written, Refusal> {
+        self.with(|ck, p| {
+            write(p, &|f: FileId| {
+                Some(if f == FileId(0) {
+                    base.to_owned()
+                } else {
+                    ck.file(f).text.clone()
+                })
+            })
+        })
+        .map_err(|r| Refusal {
+            code: r.code(),
+            message: format!("{what}: {r:?}"),
+        })
+    }
+
     /// The checked text it is on.
     pub fn checked(&self) -> CheckedRef<'a> {
         self.slots[0].program.checked().clone()
@@ -105,15 +151,16 @@ impl GripHost for RunHost<'_, '_> {
         } else {
             Literal::F64(value)
         };
-        let owned = base.to_owned();
         self.on(base)?;
-        let w = self
-            .cache
-            .with(|_, p| p.write_back(address, literal, &|f: FileId| (f == FileId(0)).then(|| owned.clone())))
-            .map_err(|r| Refusal {
-                code: r.code(),
-                message: format!("{address}: {r:?}"),
-            })?;
+        let w = self.cache.write_at(base, address, literal)?;
+        // the host's edits apply to the entry text alone: a literal in another file is not the text the Program was
+        // built from, as far as this write goes
+        if w.file != FileId(0) {
+            return Err(Refusal {
+                code: "H012",
+                message: format!("{address}: {:?}", bench_eval::WriteRefusal::Changed),
+            });
+        }
         Ok(w.edit)
     }
 

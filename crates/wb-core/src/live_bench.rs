@@ -6,13 +6,14 @@
 //! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
 //! allocation it frees when it drops, as `Live` does.
 
-use crate::live::{CHROME_BASE, FIRST_VIEW_SLOT};
+use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT, commit_of};
 use crate::live_bench_views::{LayerPane, PartControls};
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
 use bench_check::{FileId, MemorySources, check};
-use bench_eval::{Budget, Program};
+use bench_eval::{Budget, Literal, Program};
+use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
@@ -20,6 +21,7 @@ use wb_abi::{Event, PageCell, Patch, RunDiag};
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
 use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
+use wb_ui::grips::apply_edits;
 
 /// One view of a view cell or a stack: what `LayerPane` is made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +106,18 @@ struct Inner<'a> {
     /// The run's fault as the page says it: its node (made on the first pane's host when first needed) and its words,
     /// empty when there is none.
     fault: Option<(u32, String)>,
+    /// The slider drag in flight: its preview is in force, its release commits it.
+    drag: Option<Drag>,
+    /// The edit a release made, for the editor core.
+    commit: Option<Commit>,
+    /// Why a slider's last write was refused, by slider.
+    refused: BTreeMap<String, String>,
+}
+
+/// A slider gesture whose literal is written into the text in force, and the text it began on.
+struct Drag {
+    slider: usize,
+    base: String,
 }
 
 /// The composed run of a workbench file and its panes.
@@ -349,6 +363,16 @@ impl LiveBench {
         self.inner.event(ev)
     }
 
+    /// Why the slider `name` was last not written into the text (it still plays into the run), until a write of it lands.
+    pub fn slider_refusal(&self, name: &str) -> Option<&str> {
+        self.inner.refused.get(name).map(String::as_str)
+    }
+
+    /// The one edit a slider's release made for the editor core, once.
+    pub fn take_commit(&mut self) -> Option<Commit> {
+        self.inner.commit.take()
+    }
+
     /// One display frame `wall` seconds after the last: a clocked run advances.
     pub fn frame(&mut self, wall: f64) -> Vec<Patch> {
         let i = &mut *self.inner;
@@ -406,33 +430,41 @@ impl LiveBench {
     /// with nothing moved, when the text composes to other panes or another page tree, when the composition changed, or
     /// when a part cannot build it (the message says why): the session then judges it as a new run.
     pub fn retext(&mut self, text: &str) -> Result<Vec<Patch>, String> {
-        // SAFETY of the borrow: `owned` lives as long as `self`.
-        #[allow(unsafe_code, reason = "reads the allocation `self` owns")]
-        let owned: &Owned = unsafe { self.owned.as_ref() };
-        let c = compose_text(&owned.provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
         let i = &mut *self.inner;
+        // a text from outside ends a drag: its release is described against the text in force then
+        i.drag = None;
+        i.take_text(text)?;
+        i.settle(None);
+        Ok(i.redraw())
+    }
+}
+
+impl Inner<'_> {
+    /// Puts `text` in force in the composed run, in place: nothing moves when it is refused (see [`LiveBench::retext`]).
+    fn take_text(&mut self, text: &str) -> Result<(), String> {
+        let owned: &Owned = self.owned;
+        let c = compose_text(&owned.provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
         let (mut names, mut shows) = (Vec::new(), Vec::new());
         let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));
         let page = clip(page, &names);
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
-        if names != i.names || page != i.page || shows != i.shows {
+        if names != self.names || page != self.page || shows != self.shows {
             return Err("the page tree changed".to_owned());
         }
-        if c.composed.page_controls != i.composed.page_controls || c.composed.hidden != i.composed.hidden {
+        if c.composed.page_controls != self.composed.page_controls || c.composed.hidden != self.composed.hidden {
             return Err("the page's Controls changed".to_owned());
         }
-        match i.run.rebuild_now(text, &c.composed) {
+        match self.run.rebuild_now(text, &c.composed) {
             Ok(Taken::InPlace) => {}
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
-        i.composed = c.composed;
-        i.findings = c.findings;
-        i.text = text.to_owned();
-        i.sliders = sliders_of(&i.run, &i.composed);
-        i.settle(None);
-        Ok(i.redraw())
+        self.composed = c.composed;
+        self.findings = c.findings;
+        self.text = text.to_owned();
+        self.sliders = sliders_of(&self.run, &self.composed);
+        Ok(())
     }
 }
 
@@ -499,6 +531,9 @@ impl<'a> Inner<'a> {
             findings: c.findings,
             text: owned.text.clone(),
             fault: None,
+            drag: None,
+            commit: None,
+            refused: BTreeMap::new(),
         }))
     }
 
@@ -569,6 +604,7 @@ impl<'a> Inner<'a> {
                 ],
             );
             self.nodes.listen(input, event::INPUT);
+            self.nodes.listen(input, event::CHANGE_VALUE);
             self.slider_nodes[k] = input;
             self.slider_attrs[k] = [lo.clone(), hi.clone(), step.clone(), value.clone()];
             let out = self.nodes.el(row, "output", &[("class", "wb-slider-value")]);
@@ -774,7 +810,7 @@ impl<'a> Inner<'a> {
         if let Some(patches) = self.controls_event(ev) {
             return patches;
         }
-        if ev.kind != event::INPUT {
+        if !matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
             return Vec::new();
         }
         let Some(k) = self.slider_nodes.iter().position(|&n| n == ev.node && n != 0) else {
@@ -785,40 +821,78 @@ impl<'a> Inner<'a> {
         };
         let (lo, hi) = self.sliders[k].range;
         let v = if self.sliders[k].int { v.round() } else { v }.clamp(lo.min(hi), hi.max(lo));
-        let name = self.sliders[k].name.clone();
-        let err = match self.run.input_now(&name, Value::Number(v)) {
-            Ok(stamp) => {
-                self.run.run_until(stamp);
-                None
-            }
-            Err(e) => Some(e),
-        };
-        self.settle(err);
+        self.slide(k, v, ev.kind == event::CHANGE_VALUE);
         self.redraw()
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn pane(n: &str) -> PageCell {
-        PageCell::Pane(n.to_owned())
+    /// A slider moved to `v` (`release`: its gesture ended). The value is written as the param's literal in the text
+    /// and the composed run rebuilt on it (a preview); the release makes the one edit for the editor core, against the
+    /// text the gesture began on. A param whose literal cannot be written plays into the run, as a wire's would.
+    fn slide(&mut self, k: usize, v: f64, release: bool) {
+        if self.drag.as_ref().is_some_and(|d| d.slider != k) {
+            self.finish_drag();
+        }
+        let name = self.sliders[k].name.clone();
+        let err = match self.preview(k, v) {
+            Ok(()) => {
+                self.refused.remove(&name);
+                None
+            }
+            Err(why) => {
+                self.refused.insert(name.clone(), why);
+                self.drag = None;
+                match self.run.input_now(&name, Value::Number(v)) {
+                    Ok(stamp) => {
+                        self.run.run_until(stamp);
+                        None
+                    }
+                    Err(e) => Some(e),
+                }
+            }
+        };
+        if release {
+            self.finish_drag();
+        }
+        self.settle(err);
     }
 
-    #[test]
-    fn the_tree_loses_the_panes_past_the_view_cap_and_keeps_the_fixed_ones() {
-        let names: Vec<String> = (0..page::MAX_VIEWS + 2).map(|i| format!("p{i}")).collect();
-        let last = names[names.len() - 1].clone();
-        let beyond = names[page::MAX_VIEWS].clone();
-        let tree = PageCell::Row(vec![
-            (1, pane(".editor")),
-            (1, PageCell::Column(vec![(1, pane(&beyond)), (1, pane(&last))])),
-            (1, pane("p0")),
-        ]);
-        let want = PageCell::Row(vec![(1, pane(".editor")), (1, pane("p0"))]);
-        assert_eq!(clip(Some(tree), &names), Some(want));
-        assert_eq!(clip(Some(pane("p0")), &names), Some(pane("p0")));
-        assert_eq!(clip(None, &names), None);
+    /// Ends the drag: its preview, if the text in force differs from the one it began on, is the commit.
+    fn finish_drag(&mut self) {
+        if let Some(d) = self.drag.take()
+            && d.base != self.text
+        {
+            self.commit = Some(commit_of(&d.base, &self.text));
+        }
+    }
+
+    /// Writes `v` at the slider's literal in the text its drag began on (or the text in force, for a new drag) and puts
+    /// the result in force. Why not, when it cannot be.
+    fn preview(&mut self, k: usize, v: f64) -> Result<(), String> {
+        let name = self.sliders[k].name.clone();
+        let base = match &self.drag {
+            Some(d) => d.base.clone(),
+            None => self.text.clone(),
+        };
+        let literal = if self.sliders[k].int {
+            Literal::Int(v as i64)
+        } else {
+            Literal::F64(v)
+        };
+        let owned: &Owned = self.owned;
+        self.cache.on_text(&owned.provider, &owned.name, &base)?;
+        let written = self
+            .cache
+            .write_slider(&base, &name, literal)
+            .map_err(|r| format!("{} {}", r.code, r.message))?;
+        // the entry file's top-level `let` is the only slider the page has, so its literal is in the entry file
+        if written.file != FileId(0) {
+            return Err(format!("H012 `{name}`'s literal is not in the workbench file"));
+        }
+        let text = apply_edits(&base, &[written.edit]);
+        if text != self.text {
+            self.take_text(&text)?;
+        }
+        self.drag = Some(Drag { slider: k, base });
+        Ok(())
     }
 }

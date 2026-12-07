@@ -7,6 +7,7 @@ use crate::Program;
 use crate::site::Proj;
 use bench_check::{DeclInfo, DeclRef, FileId, StepForm, TyId, TyKind};
 use bench_rt::value::Val;
+use bench_syntax::ast::Decl;
 use bench_syntax::lexer::{SourceToken, TokenKind};
 use std::rc::Rc;
 use wb_base::{Edit, Span};
@@ -215,6 +216,77 @@ impl<'a> Program<'a> {
         {
             return Err(WriteRefusal::NotFinite);
         }
+        let place = self.place(address)?;
+        if self.m.sites.iter().filter(|s| **s == (place.file, place.span)).count() > 1 {
+            return Err(WriteRefusal::Several);
+        }
+        let range = if place.param {
+            self.param_range(address).ok().flatten()
+        } else {
+            None
+        };
+        self.write_place(place, range, value, text_of)
+    }
+
+    /// The text edit that writes `value` as the first argument of the `param(...)` the entry file's top-level
+    /// `let <name> = param(...)` makes: the slider a workbench file names by its `let`, wherever its parts read it.
+    /// Refused as `write_back` is (`Computed` when that argument is no literal).
+    pub fn write_param_let(
+        &mut self,
+        name: &str,
+        value: Literal,
+        text_of: &dyn Fn(FileId) -> Option<String>,
+    ) -> Result<Written, WriteRefusal> {
+        if let Literal::F64(v) = value
+            && !v.is_finite()
+        {
+            return Err(WriteRefusal::NotFinite);
+        }
+        let file = FileId(0);
+        let ck = self.m.ck;
+        let (index, call) = ck
+            .file(file)
+            .parsed
+            .file
+            .decls
+            .iter()
+            .enumerate()
+            .find_map(|(i, d)| match d {
+                Decl::Const { head, value, .. } if head.name == name => Some((i, *value)),
+                _ => None,
+            })
+            .ok_or(WriteRefusal::NoPlace)?;
+        let at = self
+            .m
+            .param_refs
+            .get(&DeclRef {
+                file,
+                index: index as u32,
+            })
+            .cloned()
+            .filter(|v| matches!(v, Val::Param(..)))
+            .ok_or(WriteRefusal::NoPlace)?;
+        let span = ck.file(file).parsed.ast[call].span;
+        let range = self.param_call_bounds(file, call);
+        let place = Place {
+            file,
+            span,
+            param: true,
+            map_value: false,
+            at,
+            ty: None,
+        };
+        self.write_place(place, range, value, text_of)
+    }
+
+    /// The edit for `value` at a place found: the literal's token, the place's own type rules and its range.
+    fn write_place(
+        &mut self,
+        place: Place,
+        param_range: Option<(f64, f64)>,
+        value: Literal,
+        text_of: &dyn Fn(FileId) -> Option<String>,
+    ) -> Result<Written, WriteRefusal> {
         let Place {
             file,
             span,
@@ -222,10 +294,7 @@ impl<'a> Program<'a> {
             map_value,
             at,
             ty,
-        } = self.place(address)?;
-        if self.m.sites.iter().filter(|s| **s == (file, span)).count() > 1 {
-            return Err(WriteRefusal::Several);
-        }
+        } = place;
         let checked = self.m.ck.file(file);
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
             return Err(WriteRefusal::Changed);
@@ -266,11 +335,6 @@ impl<'a> Program<'a> {
         let number = match value {
             Literal::F64(v) => v,
             Literal::Int(i) => i as f64,
-        };
-        let param_range = if param {
-            self.param_range(address).ok().flatten()
-        } else {
-            None
         };
         let (lo, hi) = self.holds(ty, param_range);
         if number < lo || number > hi {

@@ -953,7 +953,12 @@ impl SessionRun {
     /// first). `None` when the session holds no workbench.
     pub fn bench_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
         let mut out = std::mem::take(&mut self.pending);
-        out.extend(self.bench.as_mut()?.event(ev));
+        let bench = self.bench.as_mut()?;
+        out.extend(bench.event(ev));
+        // a slider's release is an edit for the editor core, which the frame carries as an action's does
+        if let Some(c) = bench.take_commit() {
+            self.packages.act.commit = Some(c);
+        }
         Some(out)
     }
 }

@@ -278,6 +278,7 @@ fn bench_event(ev: &Event) -> Option<i32> {
         let mut s = s.borrow_mut();
         let patches = s.bench_event(ev)?;
         let mut f = frame_of(patches, None);
+        attach_commit(&mut s, &mut f);
         f.requests.extend(session_requests(&mut s));
         Some(f)
     })?;

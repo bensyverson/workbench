@@ -251,3 +251,36 @@ bad!(path_param_by_name_bad, "path.param", {
     let r = write(program, "a.speed.value", Literal::F64(1.5));
     assert!(matches!(r, Err(WriteRefusal::Computed)), "{r:?}");
 });
+
+// ---- a top-level `let` that holds a param is written by its name (a workbench file's slider) ----
+fn write_let(program_text: &str, name: &str, value: Literal) -> Result<String, WriteRefusal> {
+    let c = checked(program_text);
+    let mut p = built(&c);
+    let text = text_of(program_text);
+    let w = p.write_param_let(name, value, &|f: FileId| (f == FileId(0)).then(|| text.clone()))?;
+    let mut out = text.clone();
+    out.replace_range(w.edit.range.start..w.edit.range.end, &w.edit.text);
+    Ok(out.strip_prefix(&format!("bench 1\n{LENS}")).unwrap().to_string())
+}
+
+const HELD: &str = "let s = param(1.0, in: 0...2)\npub let a = Lens().title(\"a\").speed(s)\n";
+
+ok!(path_param_let_written_by_name_ok, "path.param", {
+    let out = write_let(HELD, "s", Literal::F64(1.5)).unwrap();
+    assert_eq!(out, HELD.replace("param(1.0,", "param(1.5,"));
+});
+bad!(path_param_let_out_of_its_range_bad, "path.param", {
+    let r = write_let(HELD, "s", Literal::F64(3.0));
+    assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "{r:?}");
+});
+bad!(path_param_let_names_no_param_bad, "path.param", {
+    let r = write_let(HELD, "a", Literal::F64(1.5));
+    assert!(matches!(r, Err(WriteRefusal::NoPlace)), "{r:?}");
+    let r = write_let(HELD, "nothing", Literal::F64(1.5));
+    assert!(matches!(r, Err(WriteRefusal::NoPlace)), "{r:?}");
+});
+bad!(path_param_let_with_a_computed_argument_bad, "path.param", {
+    let program = "let s = param(0.5 + 0.5, in: 0...2)\npub let a = Lens().title(\"a\").speed(s)\n";
+    let r = write_let(program, "s", Literal::F64(1.5));
+    assert!(matches!(r, Err(WriteRefusal::Computed)), "{r:?}");
+});

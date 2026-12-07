@@ -988,7 +988,7 @@ fn viewport_of(s: &Seen) -> Rect {
 }
 
 /// The one edit that turns `base` into `text`, in the editor's UTF-16 units.
-fn commit_of(base: &str, text: &str) -> Commit {
+pub(crate) fn commit_of(base: &str, text: &str) -> Commit {
     let (start, old_end, new_end) = diff(base, text, 0);
     let units = |s: &str| s.encode_utf16().count() as u32;
     Commit {

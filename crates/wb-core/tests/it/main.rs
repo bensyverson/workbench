@@ -34,6 +34,7 @@ mod review64_probes;
 mod session;
 mod session_actions;
 mod session_bench;
+mod session_bench_commit;
 mod session_debugger;
 mod session_dock;
 mod session_downloads;
