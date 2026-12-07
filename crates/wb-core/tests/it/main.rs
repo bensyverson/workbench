@@ -10,6 +10,7 @@ mod dock_model;
 mod downloads;
 mod frame_cost;
 mod gpu_findings;
+mod kit_core_invariants;
 mod live;
 mod live_actions;
 mod live_audio;
