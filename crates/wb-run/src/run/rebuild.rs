@@ -5,7 +5,7 @@
 
 use super::epoch::{Fresh, build_epoch};
 use super::{Logged, Run, RunError, RunOptions, nominal_frame, refuse};
-use crate::build_event::{Boundary, BuildEvent, EventNote};
+use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
 use crate::build_key::{Build, BuildSpec, RecordingSources, Revision};
 use crate::codes::*;
 use crate::log::{Input, InputKind};
@@ -336,9 +336,9 @@ impl<'a> Run<'a> {
                 );
             }
             Tried::Fresh(Some(b), f) => {
-                let ev = event(&b, true, Vec::new());
+                let mut ev = event(&b, true, Vec::new());
+                ev.state = Some(self.install(*f, t, true));
                 self.build_events.push(ev);
-                self.install(*f, t);
             }
         }
     }
@@ -346,7 +346,17 @@ impl<'a> Run<'a> {
     /// Puts a build in force at the instant `t`: init has run on it (the state is its), the waiting
     /// records and value inputs are carried over by name (one that no longer reads is dropped and
     /// noted), a run that stopped is running again, and a new clock's grid starts at `t`.
-    pub(super) fn install(&mut self, fresh: Fresh<'a>, t: Seconds) {
+    ///
+    /// With `keep` (an edit taken in place) the old state goes into the new build when the state
+    /// record's type is the same, and init's state is dropped; else `init`'s state stands. The
+    /// mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
+    /// otherwise diverges.
+    pub(super) fn install(&mut self, mut fresh: Fresh<'a>, t: Seconds, keep: bool) -> StateFate {
+        let fate = if keep {
+            fresh.keep_state_of(&self.cur)
+        } else {
+            StateFate::Init
+        };
         let Fresh {
             mut epoch,
             misfit,
@@ -475,13 +485,18 @@ impl<'a> Run<'a> {
         // A build no checkpoint stands on cannot be rewound to: a forward run of build-time param
         // moves would otherwise keep one Program per move.
         self.prune_parked();
-        self.read = values.clone();
+        // A new state has read none of the held values: a demand Program steps to read them.
+        self.read = match fate {
+            StateFate::Kept => values.clone(),
+            StateFate::Init => vec![None; n],
+        };
         self.queues = queues;
         self.values = values;
         self.dropped = dropped;
         self.params_changed = false;
         self.stopped = None;
         self.rebase();
+        fate
     }
 
     /// Brings the epoch `id` into force from the parked ones.

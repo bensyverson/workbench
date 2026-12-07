@@ -67,7 +67,7 @@ impl<'a> Run<'a> {
                     self.build_events.push(ev);
                 }
                 self.set_params = next;
-                self.install(*f, t);
+                self.install(*f, t, false);
             }
         }
     }

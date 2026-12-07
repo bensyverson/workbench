@@ -3,6 +3,7 @@
 //! older one back (the run keeps the others parked until no checkpoint stands in them).
 
 use super::{Clock, Pacing, RunError, clock_of, fault_error, hash_error, refuse};
+use crate::build_event::StateFate;
 use crate::build_key::Build;
 use crate::codes::*;
 use crate::engine::{EngineKind, EngineUse, Hooks, hooks_for};
@@ -54,6 +55,51 @@ pub(super) struct Fresh<'a> {
     pub epoch: Epoch<'a>,
     pub hash: [u8; 32],
     pub misfit: Vec<(String, String)>,
+}
+
+/// The hash of a state record's type: sha256 of its schema, the version-independent description the
+/// binary form carries (names, field order and types, nested records, ranges and list bounds; not
+/// field defaults, hooks or the text of the build). `None` for a type with no binary encoding.
+fn state_type_hash(ck: &Checked, ty: TyId) -> Option<[u8; 32]> {
+    bench_rt::binary::schema(ck, ty).ok().map(|s| wb_base::sha256(&s))
+}
+
+impl Fresh<'_> {
+    /// Puts the state of `old`, the build in force, into this build when the two state records have
+    /// the same type hash and the Program is clocked (a tick or frame Program's state is what it
+    /// accumulated; a demand Program's is what `init` and its inputs made of the build, which an
+    /// edit must show): the new build then steps it. Otherwise (or when the state cannot cross)
+    /// `init`'s state stays. Moves the state through its binary form, which each engine reads and
+    /// writes alike, and checks that the hash survived.
+    pub(super) fn keep_state_of(&mut self, old: &Epoch<'_>) -> StateFate {
+        if old.clock == Clock::Demand || self.epoch.clock == Clock::Demand {
+            return StateFate::Init;
+        }
+        let mut wrote = false;
+        let kept = (|| {
+            let state = old.engine.state()?;
+            let same = state_type_hash(&old.ck, old.state_ty)? == state_type_hash(&self.epoch.ck, self.epoch.state_ty)?;
+            if !same {
+                return None;
+            }
+            let was = old.engine.hash().ok()?;
+            let bytes = bench_rt::binary::encode(&old.ck, old.state_ty, &state).ok()?;
+            let carried = bench_rt::binary::decode(&self.epoch.ck, self.epoch.state_ty, &bytes).ok()?;
+            wrote = true;
+            (self.epoch.engine.set_state(carried) && self.epoch.engine.hash().ok()? == was).then_some(was)
+        })();
+        if let Some(was) = kept {
+            self.hash = was;
+            return StateFate::Kept;
+        }
+        // A write that did not take leaves the engine with another state, or none: `init` makes one.
+        if wrote {
+            let ep = &mut self.epoch;
+            let _ = ep.program.with(|p| ep.engine.init(p));
+            self.hash = ep.engine.hash().unwrap_or(self.hash);
+        }
+        StateFate::Init
+    }
 }
 
 /// A param's value does not fit it: its `in:` range, or a whole number for `Param<int>`.

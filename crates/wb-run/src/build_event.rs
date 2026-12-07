@@ -72,6 +72,15 @@ pub struct Boundary {
     pub before: Seconds,
 }
 
+/// What a rebuild that landed did with the Program's state (Ben's ruling of 2026-12-07, option B).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StateFate {
+    /// `init` ran on the new build, at the rebuild's stamp.
+    Init,
+    /// The state record's type hash is the same, so the old state went into the new build.
+    Kept,
+}
+
 /// One rebuild of a Program. `after` is `None` when the build failed: the previous revision keeps
 /// running, the key is unchanged and `diagnostics` say why.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -94,6 +103,9 @@ pub struct BuildEvent {
     pub diagnostics: Vec<String>,
     /// The position in the run log's inputs of the input that applied the rebuild, when one did.
     pub input: Option<usize>,
+    /// What the rebuild did with the state; `None` when it put no build in force (it failed, or the
+    /// key did not change).
+    pub state: Option<StateFate>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -192,6 +204,7 @@ impl BuildEvent {
             consumers: note.consumers,
             diagnostics: note.diagnostics,
             input: note.input,
+            state: None,
         }
     }
 }

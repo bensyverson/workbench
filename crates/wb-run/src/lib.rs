@@ -18,7 +18,7 @@ mod seconds;
 mod source;
 mod workbench;
 
-pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, causes};
+pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, StateFate, causes};
 pub use build_key::{
     Build, BuildKey, BuildSpec, KEY_FORMAT, Reads, RecordingSources, Revision, kit_version, next_revision,
 };
