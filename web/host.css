@@ -239,3 +239,15 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-ask-step.error { border-color: #b3261e; }
 .wb-ask-code, .wb-ask-result { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .wb-ask-result { color: var(--muted); }
+/* the Ask transcript's reply, from the core's markdown reader (crates/wb-core/src/markdown.rs) */
+.wb-md { display: flex; flex-direction: column; gap: 6px; }
+.wb-md p, .wb-md h4, .wb-md ul, .wb-md ol { margin: 0; }
+.wb-md > * { flex: none; }
+.wb-md h4 { font-size: 13px; }
+.wb-md ul, .wb-md ol { padding-left: 20px; }
+.wb-md code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: var(--line); border-radius: 3px; padding: 0 3px; }
+.wb-md pre { margin: 0; flex: none; padding: 4px 6px; overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; }
+.wb-md pre code { background: none; padding: 0; white-space: pre; }
+.wb-md table { border-collapse: collapse; display: block; overflow-x: auto; }
+.wb-md th, .wb-md td { border: 1px solid var(--line); padding: 2px 6px; text-align: left; }
+.wb-md th { font-weight: 600; }

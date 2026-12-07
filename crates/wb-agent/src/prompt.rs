@@ -1,6 +1,8 @@
 //! The one prompt the in-page agent is sent: a pure function of strings. It names no package's vocabulary: angle brackets
 //! stand for whatever the workbench declares, and the packages come as the data they are.
 
+use crate::file_kind::FileKind;
+
 /// `sample`'s cap on the text of one call.
 pub const MAX_PROMPT_BYTES: usize = 256 * 1024;
 
@@ -22,6 +24,8 @@ pub struct PromptInput<'a> {
     pub diagnostics: &'a [String],
     /// The person's words.
     pub request: &'a str,
+    /// Which kind of file is open: what the reading verbs mean for it.
+    pub kind: &'a FileKind,
 }
 
 const INSTRUCTIONS: &str = r#"# Your task
@@ -30,7 +34,7 @@ A person has a workbench running on a page and asks you for a change. The workbe
 
 ## Your one tool
 
-`wb` takes `{ code }`. The code is a Bench snippet: the body of a function that returns a String. The functions below are in scope and nothing else is: they are the workbench's own commands, the same ones its command line has. The answer is the String you return. A finding or a trap in your code comes back with its line. A long answer is cut, so return the part you need. Each call is a function of its own: no variable lives on into the next.
+`wb` takes `{ code }`. The code is a Bench snippet: the body of a function that returns a String. The functions below are in scope and nothing else is: they are the workbench's own commands, the same ones its command line has. The answer is the String you return. The open file's records and functions (and its constants) are in scope in your code as well (when the file builds), so call them directly with Bench values: `<function>(<record>(<field>: <value>))`. Your code cannot change the file: only `apply`, `edit` and `editAll` write. In a Bench string `{` starts an interpolation: write `\{` and `\}` for a literal brace. A finding or a trap in your code comes back with its line. A long answer is cut, so return the part you need. Each call is a function of its own: no variable lives on into the next.
 
 A bare command line is accepted for one command: `check`, `play 4`, `edit "<find>" "<replace>"`.
 
@@ -48,13 +52,12 @@ return check()
 - `show()`: what the file in force is made of: its parts, their ports, wires, params and edges.
 - `build()`: builds every Program of the file in force and lists the problems.
 - `play(until)`: plays a fresh copy of the file in force headless and says what happened at the last instant. `until` is how long, in the workbench's time, as text (`"4"`); leave it out for the default. The person's own run is not touched, and nothing the person did in it is in the copy. No input is played, so what a part does when the person presses, drags or types cannot be seen this way.
-- `run(function, args)`: calls one function of the file in force and gives its value as JSON. `args` is a JSON array as text, `"[]"` by default.
 
 ### Changing
 
 - `edit(find, replace)`: replaces one piece of the file. `find` must occur exactly once, spaces and line breaks included; it is replaced by `replace` as written. Prefer this.
 - `editAll([[find, replace], [find, replace]])`: the same for several pieces, as one write. The pairs are applied in order, each `find` occurring exactly once in the text the pairs before it left. It is all or none: when a pair fails, the answer names it and nothing changes. Use it for changes that belong together.
-- `apply(text)`: `text` is the whole new file, from its first line to its last.
+- `apply(text)`: `text` is the whole new file, from its first line to its last. It is refused when the file has changed since you last read it (the person may be typing): call `source()` again, or use `edit`.
 
 Each answers a String that starts with what happened. The text is built first: a text that does not build changes nothing, and the answer lists the findings. Correct them and try again. A text that is taken is in force at once; `check()` then says whether the workbench composes. Edits that only build together must be one write: one `editAll`, or one `apply`.
 
@@ -114,6 +117,7 @@ pub fn build_prompt(input: &PromptInput) -> Result<String, String> {
         }
     }
     parts.push("# Now".into());
+    parts.push(input.kind.describe());
     parts.push("## The file in force".into());
     parts.push(fenced(input.text, ""));
     parts.push("## What is listed as wrong now".into());

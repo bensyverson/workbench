@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod failure;
+mod file_kind;
 mod ledger;
 mod prompt;
 mod requests;
@@ -9,6 +10,7 @@ mod snippet;
 mod tool;
 
 pub use failure::{Failure, FailureAct, GONE, SAMPLE_FAILURES, failure_of};
+pub use file_kind::{Document, FileKind, ProgramInfo};
 pub use ledger::Ledger;
 pub use prompt::{MAX_PROMPT_BYTES, PackageText, PromptInput, build_prompt};
 pub use requests::{Done, Finished, Phase, RequestView, Requests, State, Step};

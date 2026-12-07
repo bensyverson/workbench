@@ -157,8 +157,9 @@ fn reading_verbs_answer_rows_from_the_same_commands_the_cli_has() {
     assert_eq!(src, DOC);
     let (_, built) = s.agent_tool(id, "return build()", 2.0);
     assert!(built.contains("built a.bench"), "{built}");
-    let (_, ran) = s.agent_tool(id, "return run(\"one\")", 2.0);
-    assert_eq!(ran.trim(), "1", "{ran}");
+    // run() is retired: a function of the file is called directly, with Bench values
+    let (_, ran) = s.agent_tool(id, "return \"{one()}\"", 2.0);
+    assert_eq!(ran, "1", "{ran}");
     let (_, rep) = s.agent_tool(id, "return report()", 2.0);
     assert!(rep.contains("a.bench"), "{rep}");
 }
@@ -504,7 +505,6 @@ fn a_stop_the_host_answers_with_an_error_of_no_known_code_is_still_a_stop() {
 }
 
 #[test]
-#[ignore = "review finding: apply() of text read before the person typed overwrites the typing; to file, needs a decision"]
 fn an_apply_of_text_read_before_the_person_typed_keeps_what_they_typed() {
     let mut s = opened();
     let (id, _, _) = sample_of(&s.agent_ask("go", 1.0));

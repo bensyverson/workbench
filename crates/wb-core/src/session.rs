@@ -2,6 +2,7 @@
 //! Each call answers with one [`Frame`] of everything it changed.
 
 mod agent;
+mod agent_kind;
 mod agent_view;
 mod agent_world;
 

@@ -3,6 +3,8 @@
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
 mod agent;
+mod agent_program;
+mod ask_markdown;
 mod bench_grips;
 mod commit;
 mod debugger;

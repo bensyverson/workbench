@@ -1,6 +1,6 @@
 //! The one prompt: a pure function of strings, within the sample cap, naming no package's vocabulary.
 
-use wb_agent::{MAX_PROMPT_BYTES, PackageText, PromptInput, VERBS, build_prompt, host_decls};
+use wb_agent::{FileKind, MAX_PROMPT_BYTES, PackageText, ProgramInfo, PromptInput, VERBS, build_prompt, host_decls};
 
 fn input<'a>(packages: &'a [PackageText], text: &'a str, request: &'a str) -> PromptInput<'a> {
     PromptInput {
@@ -9,7 +9,39 @@ fn input<'a>(packages: &'a [PackageText], text: &'a str, request: &'a str) -> Pr
         text,
         diagnostics: &[],
         request,
+        kind: &FileKind::Workbench,
     }
+}
+
+#[test]
+fn the_prompt_says_which_kind_of_file_is_open() {
+    let one = vec![ProgramInfo {
+        name: "main".into(),
+        views: vec![],
+    }];
+    let kinds = [FileKind::Programs(one), FileKind::Library(vec![]), FileKind::Workbench];
+    let said: Vec<String> = kinds
+        .iter()
+        .map(|kind| {
+            build_prompt(&PromptInput {
+                kind,
+                ..input(&[], "t", "go")
+            })
+            .unwrap()
+        })
+        .collect();
+    assert!(said[0].contains("single-Program file"), "{}", said[0]);
+    assert!(said[0].contains("`main`"), "it names the Program");
+    assert!(said[1].contains("no Program and no workbench"));
+    assert!(said[2].contains("a workbench file"));
+    assert!(!said[2].contains("single-Program file"));
+}
+
+#[test]
+fn the_prompt_says_the_files_records_and_functions_are_in_scope_and_names_no_run_verb() {
+    let p = build_prompt(&input(&[], "t", "go")).unwrap();
+    assert!(p.contains("records and functions"), "{p}");
+    assert!(!p.contains("`run(function"), "run() is retired");
 }
 
 #[test]

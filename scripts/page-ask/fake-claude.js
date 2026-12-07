@@ -44,12 +44,18 @@
     if (words.includes("break")) {
       await call("return apply(source() + \"\\nthis does not parse(\")");
       await say("That text did not build, so I changed nothing.");
+    } else if (prompt.includes("single-Program file")) {
+      // a file that is one Program: the verbs and a direct call of the file's own functions, then a reply in markdown
+      await call("return check()");
+      await call("return play(\"1\")");
+      await call("let fo = firstOrder(buildSystem(lens))\nreturn \"efl {fo.efl:.1} mm\"");
+      await say("Checked it and played it. What I found:\n\n| Quantity | Value |\n|---|---:|\n| Focal length | `92.8 mm` |\n| Back focus | `88.9 mm` |\n\n- the file builds\n- **nothing changed** yet\n\n```\nfocal 92.8 mm\n```");
     } else {
       await call("return source()");
       // the one change this script knows how to make, by what the prompt holds
       const lens = prompt.slice(prompt.lastIndexOf("## The file in force")).includes("param(2.0, in: 0.7...22.0)");
       await call(lens ? "return edit(\"param(2.0, in: 0.7...22.0)\", \"param(1.4, in: 0.7...22.0)\")" : "return edit(\"gain: int = 1\", \"gain: int = 2\")");
-      await call(lens ? "check" : "return run(\"one\")");
+      await call(lens ? "check" : "return \"{one()}\"");
       await say(lens ? "I opened the lens to f/1.4 and checked that the workbench still composes." : "I made the gain 2 and ran `one`, which now gives 2.");
     }
     return { text: said, truncated: false };

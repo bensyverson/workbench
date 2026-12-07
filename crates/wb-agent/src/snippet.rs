@@ -2,12 +2,16 @@
 //! by bench-check with the verbs as core signatures and run by bench-eval, which answers a call of one by asking the
 //! [`World`]; nothing else is in scope, so the code has no page privileges. A bare command line is shorthand.
 
+use crate::file_kind::{Document, FileKind};
 use crate::shorthand::command_to_snippet;
 use bench_check::{MemorySources, check_with_core};
 use bench_eval::{Budget, HostCalls, Outcome, Program, RunError, Val};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wb_base::OffsetMap;
+
+/// The most Programs or functions one `play()` runs.
+const MAX_PLAYED: usize = 4;
 
 /// The verbs: name and Bench parameter list. Every one answers a `String`.
 pub const VERBS: &[(&str, &str)] = &[
@@ -17,7 +21,6 @@ pub const VERBS: &[(&str, &str)] = &[
     ("show", ""),
     ("build", ""),
     ("play", "until: String = \"\""),
-    ("run", "function: String, args: String = \"[]\""),
     ("apply", "text: String"),
     ("edit", "find: String, replace: String"),
     ("editAll", "pairs: [[String]]"),
@@ -48,6 +51,18 @@ pub trait World {
     fn cli(&mut self, verb: &[&str], rest: &[String]) -> CliAnswer;
     /// Whether `text` would be taken: `Err` is the findings that refuse it. Changes nothing.
     fn try_text(&mut self, text: &str) -> Result<String, String>;
+    /// The kind of file in force; a workbench file unless it builds and holds none.
+    fn kind(&mut self) -> FileKind {
+        FileKind::Workbench
+    }
+    /// The file in force as a snippet sees it, when it builds: its records and functions are then in the snippet's scope.
+    fn document(&mut self) -> Option<Document> {
+        None
+    }
+    /// Whether the text moved since the agent last read it (`source()`, or the prompt): a whole-text `apply` is then refused.
+    fn moved(&mut self) -> bool {
+        false
+    }
     /// Puts `text` in force. `Err` says why not (the text moved, the request is over); nothing then changed.
     fn write(&mut self, text: &str) -> Result<String, String>;
 }
@@ -63,6 +78,75 @@ impl Verbs<'_> {
             a.text
         } else {
             format!("{}\n(exit {})", a.text.trim_end(), a.exit)
+        }
+    }
+
+    fn kind(&self) -> FileKind {
+        self.world.borrow_mut().kind()
+    }
+
+    fn name(&self) -> String {
+        self.world
+            .borrow_mut()
+            .document()
+            .map_or_else(|| "this file".to_owned(), |d| d.name)
+    }
+
+    /// `check()`: a workbench file's composition; any other file's findings, and whether it builds.
+    fn check(&self) -> String {
+        if self.kind() == FileKind::Workbench {
+            return self.cli(&["check"], &[]);
+        }
+        let a = self.world.borrow_mut().cli(&["bench", "check"], &[]);
+        if a.exit != 0 {
+            return format!("{}\n(exit {})", a.text.trim_end(), a.exit);
+        }
+        format!("{}{}", a.text, self.cli(&["bench", "build"], &[]))
+    }
+
+    fn show(&self) -> String {
+        let kind = self.kind();
+        if kind == FileKind::Workbench {
+            return self.cli(&["show"], &[]);
+        }
+        let head = kind.show_head(&self.name());
+        format!("{head}{}", self.world.borrow_mut().report())
+    }
+
+    fn play(&self, until: &str) -> String {
+        let mut time: Vec<String> = Vec::new();
+        if !until.is_empty() {
+            time.push("--until".into());
+            time.push(until.to_owned());
+        }
+        // the last instant only: a run prints a block per step
+        time.push("--last".into());
+        match self.kind() {
+            FileKind::Workbench => self.cli(&["play"], &time),
+            FileKind::Programs(ps) => {
+                let many = ps.len() > 1;
+                let mut out = String::new();
+                for p in ps.iter().take(MAX_PLAYED) {
+                    let mut rest = vec!["--program".to_owned(), p.name.clone()];
+                    rest.extend(time.iter().cloned());
+                    if many {
+                        out.push_str(&format!("== {}\n", p.name));
+                    }
+                    out.push_str(&self.cli(&["bench", "play"], &rest));
+                }
+                out
+            }
+            FileKind::Library(fns) if fns.is_empty() => {
+                "this file has no Program to play and no function without parameters. Call its functions in your code, with their own values.".into()
+            }
+            FileKind::Library(fns) => {
+                let mut out = String::new();
+                for f in fns.iter().take(MAX_PLAYED) {
+                    out.push_str(&format!("== {f}()\n"));
+                    out.push_str(&self.cli(&["bench", "run"], std::slice::from_ref(f)));
+                }
+                out
+            }
         }
     }
 
@@ -123,25 +207,17 @@ impl HostCalls for Verbs<'_> {
         let out = match name {
             "source" => self.world.borrow_mut().source(),
             "report" => self.world.borrow_mut().report(),
-            "check" => self.cli(&["check"], &[]),
-            "show" => self.cli(&["show"], &[]),
+            "check" => self.check(),
+            "show" => self.show(),
             "build" => self.cli(&["bench", "build"], &[]),
-            "play" => {
-                let until = string(args, 0);
-                // the last instant only: a run prints a block per step
-                let rest: Vec<String> = if until.is_empty() {
-                    vec!["--last".into()]
+            "play" => self.play(&string(args, 0)),
+            "apply" => {
+                if self.world.borrow_mut().moved() {
+                    "changed nothing: the text has changed since you read it (the person may have typed). Call `source()` again and apply on that, or use `edit` or `editAll`, which read the text again themselves.".to_owned()
                 } else {
-                    vec!["--until".into(), until, "--last".into()]
-                };
-                self.cli(&["play"], &rest)
+                    self.put(&string(args, 0))
+                }
             }
-            "run" => {
-                let given = string(args, 1);
-                let json = if given.is_empty() { "[]".to_string() } else { given };
-                self.cli(&["bench", "run"], &[string(args, 0), json])
-            }
-            "apply" => self.put(&string(args, 0)),
             "edit" => self.edits(&[(string(args, 0), string(args, 1))]),
             "editAll" => {
                 let mut pairs = Vec::new();
@@ -171,9 +247,50 @@ pub struct Call {
     pub error: bool,
 }
 
-/// The lines the file has before the snippet's first.
-const HEADER_LINES: u32 = 2;
-const WRAP_HEAD: &str = "bench 1\npub fn main() -> String {\n";
+/// The name the snippet's function has in the file it is checked in.
+const SNIPPET_FN: &str = "wb_agent_snippet";
+
+/// The snippet made into a file, and how to read a finding or a trap in it back as a line of the snippet.
+struct Wrapped {
+    file: String,
+    /// The lines before the snippet's first.
+    head_lines: u32,
+    /// Bytes of the file before the snippet's function: a finding before it is the document's.
+    code_at: usize,
+}
+
+impl Wrapped {
+    /// The snippet alone: the body of a function in an empty file.
+    fn alone(code: &str) -> Wrapped {
+        let head = "bench 1\n";
+        Wrapped::around(head, code)
+    }
+
+    /// The snippet after the open document, so the document's records, constants and functions are in its scope.
+    fn after(doc: &str, code: &str) -> Wrapped {
+        let mut head = doc.to_owned();
+        if !head.ends_with('\n') {
+            head.push('\n');
+        }
+        head.push_str("\n// the code the agent ran\n");
+        Wrapped::around(&head, code)
+    }
+
+    fn around(head: &str, code: &str) -> Wrapped {
+        let head = format!("{head}pub fn {SNIPPET_FN}() -> String {{\n");
+        Wrapped {
+            head_lines: head.matches('\n').count() as u32,
+            code_at: head.len(),
+            file: format!("{head}{code}\n}}\n"),
+        }
+    }
+
+    fn line(&self, offset: usize) -> u32 {
+        let map = OffsetMap::new(&self.file);
+        map.position(offset)
+            .map_or(1, |p| p.line.saturating_sub(self.head_lines).max(1))
+    }
+}
 
 fn refused(rows: String) -> Call {
     Call {
@@ -182,31 +299,66 @@ fn refused(rows: String) -> Call {
     }
 }
 
+fn finding_rows(w: &Wrapped, ck: &bench_check::Checked, only_snippet: bool) -> Vec<String> {
+    let mut rows = Vec::new();
+    for d in ck.diagnostics.iter().filter(|d| d.file.0 == 0) {
+        let g = &d.diagnostic;
+        if only_snippet && g.range.start < w.code_at {
+            continue;
+        }
+        rows.push(format!(
+            "line {} of your code, column {}: {} {}",
+            w.line(g.range.start),
+            OffsetMap::new(&w.file)
+                .position(g.range.start)
+                .map_or(1, |p| p.column + 1),
+            g.code,
+            g.message
+        ));
+        if !g.tip.is_empty() {
+            rows.push(format!("  tip: {}", g.tip));
+        }
+    }
+    rows
+}
+
 /// The input of one tool call: a snippet, or a bare command line, run against `world`.
+///
+/// The snippet sees the open document's top-level records, constants and functions when the document builds, so it calls
+/// them with Bench values directly. It still cannot change the document: only `apply`, `edit` and `editAll` write.
 pub fn run_input(input: &str, world: &mut dyn World) -> Call {
     let snippet = command_to_snippet(input);
     let code = snippet.as_deref().unwrap_or(input);
-    let file = format!("{WRAP_HEAD}{code}\n}}\n");
-    let ck = check_with_core("snippet.bench", &file, &MemorySources::new(), &host_decls());
-    if !ck.ok() {
-        let map = OffsetMap::new(&file);
-        let mut rows = Vec::new();
-        for d in ck.diagnostics.iter().filter(|d| d.file.0 == 0) {
-            let g = &d.diagnostic;
-            let at = map.position(g.range.start).map_or(String::new(), |p| {
-                format!(
-                    "line {} of your code, column {}: ",
-                    p.line.saturating_sub(HEADER_LINES).max(1),
-                    p.column + 1
-                )
-            });
-            rows.push(format!("{at}{} {}", g.code, g.message));
-            if !g.tip.is_empty() {
-                rows.push(format!("  tip: {}", g.tip));
-            }
+    let doc = world.document();
+    let mut broken = false;
+    let mut chosen: Option<(Wrapped, bench_check::Checked)> = None;
+    if let Some(d) = &doc {
+        let w = Wrapped::after(&d.text, code);
+        let ck = check_with_core(&d.name, &w.file, &d.sources, &host_decls());
+        let own = ck.diagnostics.iter().any(|x| {
+            x.file.0 == 0 && x.diagnostic.severity == wb_base::Severity::Error && x.diagnostic.range.start < w.code_at
+        });
+        if own {
+            broken = true;
+        } else {
+            chosen = Some((w, ck));
         }
+    }
+    let (w, ck) = chosen.unwrap_or_else(|| {
+        let w = Wrapped::alone(code);
+        let ck = check_with_core("snippet.bench", &w.file, &MemorySources::new(), &host_decls());
+        (w, ck)
+    });
+    if !ck.ok() {
+        let mut rows = finding_rows(&w, &ck, true);
         rows.push("the code did not run".to_string());
         rows.push("The code is the body of a function that must `return` a String.".to_string());
+        if broken {
+            rows.push(
+                "The open file does not build, so its records and functions are not in scope here; `check()` lists why."
+                    .to_string(),
+            );
+        }
         return refused(rows.join("\n"));
     }
     let mut program = match Program::new(&ck, Budget::default()) {
@@ -216,17 +368,18 @@ pub fn run_input(input: &str, world: &mut dyn World) -> Call {
     program.set_host(Rc::new(Verbs {
         world: RefCell::new(world),
     }));
-    match program.call("main", Vec::new()) {
+    match program.call(SNIPPET_FN, Vec::new()) {
         Ok(Outcome::Value(Val::Str(ref s))) => Call {
             result: crate::tool::cut(s),
             error: false,
         },
         Ok(other) => refused(format!("the code returned {other:?}, not a String")),
         Err(RunError::Trap(t)) => {
-            let map = OffsetMap::new(&file);
-            let at = map.position(t.span.start).map_or(String::new(), |p| {
-                format!(" at line {} of your code", p.line.saturating_sub(HEADER_LINES).max(1))
-            });
+            let at = if t.span.start >= w.code_at {
+                format!(" at line {} of your code", w.line(t.span.start))
+            } else {
+                " in the open file's own code".to_owned()
+            };
             refused(format!(
                 "the code was stopped by a `{}` trap{at}. A call is cut off at a budget of steps, depth and cells.",
                 t.kind.code()

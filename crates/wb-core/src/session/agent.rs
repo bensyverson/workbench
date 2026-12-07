@@ -3,9 +3,11 @@
 //! in, and answers the page's calls with frames. The page runs `claude.use("sample")`: it is told by a `Sample` request and
 //! answers with `agent_text`, `agent_tool`, `agent_done` and `agent_failed`.
 
+use super::agent_kind::file_kind;
 use super::agent_view::AskView;
 use super::agent_world::{SessionWorld, Writes, plan};
 use super::{Session, net_edit};
+use crate::sources::sources_of;
 use crate::texts::{Role, Texts};
 use wb_abi::schema::event;
 use wb_abi::{Event, Frame, Request};
@@ -95,8 +97,14 @@ impl Session {
             return self.frame(now, None);
         };
         self.agent.writes = Writes::default();
+        self.agent.writes.read = self.texts.entry().map(|e| (e.path.clone(), e.model.text.clone()));
         self.agent.draft.clear();
         self.agent.sent += 1;
+        let kind = self
+            .texts
+            .entry()
+            .map(|e| file_kind(&e.path, &e.model.text, &sources_of(&self.texts.run_files())))
+            .unwrap_or_default();
         let prompt = self
             .texts
             .entry()
@@ -115,6 +123,7 @@ impl Session {
                     text: &text,
                     diagnostics: &diagnostics,
                     request: words,
+                    kind: &kind,
                 })
             });
         match prompt {

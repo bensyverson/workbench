@@ -15,6 +15,7 @@ mod live_bench_views;
 mod live_host;
 mod live_render;
 pub mod mark;
+pub mod markdown;
 pub mod model;
 pub mod nodes;
 pub mod package_tests;

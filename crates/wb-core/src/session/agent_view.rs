@@ -93,7 +93,8 @@ pub fn ask_tree(state: &State, sent: u32) -> DomNode {
             t.el_text(step, "pre", &[("class", "wb-ask-result")], &clipped(&s.result));
         }
         if !r.answer.is_empty() {
-            t.el_text(log, "p", &[("class", "wb-ask-answer")], &r.answer);
+            let answer = t.el(log, "div", &[("class", "wb-ask-answer")]);
+            crate::markdown::render_into(&mut t, answer, &r.answer);
         }
         if let Some(n) = &r.notice {
             t.el_text(log, "p", &[("class", "wb-ask-notice")], n);

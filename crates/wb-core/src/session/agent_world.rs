@@ -1,6 +1,7 @@
 //! The workbench the agent's verbs act on: the session's open Program and packages, read and run through the same `wb`
 //! commands the command line has, and written through the editor core's history.
 
+use super::agent_kind::file_kind;
 use crate::diagnostics::Diagnostics;
 use crate::run::OpenDoc;
 use crate::sources::sources_of;
@@ -8,7 +9,7 @@ use crate::texts::{AgentWrite, Refused, Texts};
 use bench_check::{MemorySources, check};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use wb_agent::{CliAnswer, Ledger, Requests, World};
+use wb_agent::{CliAnswer, Document, FileKind, Ledger, Requests, World};
 use wb_base::{OffsetMap, Severity};
 use wb_commands::{Exit, run_cli};
 
@@ -16,6 +17,9 @@ use wb_commands::{Exit, run_cli};
 #[derive(Default)]
 pub struct Writes {
     pub base: Option<String>,
+    /// The file and text the agent last read (the prompt, or `source()`) or wrote: `apply` is refused once they differ from
+    /// what is in force, because the person typed in between and a whole text would overwrite it.
+    pub read: Option<(String, String)>,
 }
 
 /// One tool call's view of the session.
@@ -70,7 +74,27 @@ impl SessionWorld<'_> {
 
 impl World for SessionWorld<'_> {
     fn source(&mut self) -> String {
-        self.entry().1
+        let (name, text) = self.entry();
+        self.writes.read = Some((name, text.clone()));
+        text
+    }
+
+    fn kind(&mut self) -> FileKind {
+        let (name, text) = self.entry();
+        file_kind(&name, &text, &self.sources())
+    }
+
+    fn document(&mut self) -> Option<Document> {
+        let (name, text) = self.entry();
+        Some(Document {
+            name,
+            text,
+            sources: self.sources(),
+        })
+    }
+
+    fn moved(&mut self) -> bool {
+        self.writes.read.as_ref().is_some_and(|r| *r != self.entry())
     }
 
     fn report(&mut self) -> String {
@@ -142,7 +166,11 @@ impl World for SessionWorld<'_> {
             .and_then(|l| l.last())
             .zip(self.writes.base.as_deref().map(str::to_owned));
         let fold = fold.as_ref().map(|(id, base)| (*id, base.as_str()));
-        match self.texts.agent_write(text, fold, self.now) {
+        let wrote = self.texts.agent_write(text, fold, self.now);
+        if wrote.is_ok() {
+            self.writes.read = Some(self.entry());
+        }
+        match wrote {
             Ok(AgentWrite::Same) => Ok("ok: the text was already that; nothing changed.".into()),
             Ok(AgentWrite::Step(id, base)) => {
                 self.writes.base = Some(base);
