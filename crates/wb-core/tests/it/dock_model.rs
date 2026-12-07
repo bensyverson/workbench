@@ -424,7 +424,7 @@ fn garbage_falls_back_to_the_default() {
 #[test]
 fn a_stored_layout_nested_past_any_sane_depth_is_not_one_a_person_drew() {
     let mut text = String::from(r#"{"t":"tile","id":1,"views":[1],"active":1}"#);
-    for i in 0..40 {
+    for i in 0..60 {
         text = format!(
             r#"{{"t":"split","id":{},"dir":"{}","kids":[{text}],"sizes":[1]}}"#,
             100 + i,

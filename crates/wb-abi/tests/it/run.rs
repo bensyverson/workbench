@@ -65,6 +65,7 @@ fn a_report_carries_its_step_and_a_refusal() {
         outcome: RunOutcome::Idle(String::new()),
         step: 8,
         refusal: schema::refusal::STALE_TIMELINE,
+        views: None,
     };
     assert_eq!(RunReport::decode(&r.encode()), Ok(r));
     let bad = RunReport {
@@ -170,6 +171,33 @@ fn bytes_after_the_message_and_words_out_of_range_are_refused() {
     assert!(RunJob::decode(&flag).is_err(), "a flag of 2");
     // And what must still work: the exact encodings.
     assert!(RunJob::decode(&job().encode()).is_ok());
+}
+
+#[test]
+fn a_report_carries_the_views_the_run_worker_opened_and_tells_none_from_an_empty_list() {
+    // `None`: the run worker did not look (the text does not check), so the editor core keeps the panes it has;
+    // `Some(empty)`: it looked and the file declares no view.
+    for views in [
+        None,
+        Some(vec![]),
+        Some(vec!["cross-section".to_owned(), "controls".to_owned()]),
+    ] {
+        let r = RunReport {
+            job: 3,
+            views,
+            ..RunReport::default()
+        };
+        assert_eq!(RunReport::decode(&r.encode()), Ok(r));
+    }
+}
+
+#[test]
+fn a_views_flag_that_is_neither_none_nor_some_is_refused() {
+    let mut bytes = RunReport::default().encode();
+    // views are the report's last field: the flag, then the count
+    let n = bytes.len();
+    bytes[n - 8..n - 4].copy_from_slice(&7u32.to_le_bytes());
+    assert!(RunReport::decode(&bytes).is_err());
 }
 
 #[test]

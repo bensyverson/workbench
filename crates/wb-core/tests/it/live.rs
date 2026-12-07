@@ -91,7 +91,7 @@ fn a_file_that_does_not_check_is_refused_with_the_reason() {
 #[test]
 fn the_chosen_view_is_drawn_with_a_handle_for_each_surface_and_gap() {
     let mut live = open();
-    let patches = live.show(0);
+    let patches = of_view(&live.show(0), 0);
     // three surfaces: a radius and a clear aperture each, and the two gaps between them
     assert_eq!(handles(&patches).len(), 3 + 3 + 2);
     let drawn = |tag: &str| {
@@ -102,18 +102,17 @@ fn the_chosen_view_is_drawn_with_a_handle_for_each_surface_and_gap() {
     };
     assert!(drawn("polyline") >= 3 + 9, "three surfaces and the traced rays");
     assert!(
-        patches
+        !patches
             .iter()
-            .any(|p| matches!(p, Patch::Create { tag, .. } if tag == "select"))
+            .any(|p| matches!(p, Patch::Create { tag, .. } if tag == "select")),
+        "no chooser: every view has a pane of its own"
     );
 }
 
 #[test]
 fn the_other_view_is_the_spot_diagram_with_no_handles() {
     let mut live = open();
-    live.show(0);
-    let picker = live_picker(&mut live);
-    let patches = live.choose(picker, event::CHANGE, 1);
+    let patches = of_view(&live.show(1), 1);
     assert!(handles(&patches).is_empty());
     let dots = patches
         .iter()
@@ -127,9 +126,7 @@ fn each_field_points_spot_is_drawn_large_enough_to_see_its_shape() {
     // A spot is microns across while the field points land millimeters apart: drawn on one
     // shared millimeter scale, each field's rays collapse onto one dot.
     let mut live = open();
-    live.show(0);
-    let picker = live_picker(&mut live);
-    let patches = live.choose(picker, event::CHANGE, 1);
+    let patches = of_view(&live.show(1), 1);
     // A dot is drawn at its point (`at:`) in a layer placed by percent of the view: layer > g > circle.
     let attr = |id: u32, name: &str| {
         patches.iter().find_map(|p| match p {
@@ -166,18 +163,63 @@ fn each_field_points_spot_is_drawn_large_enough_to_see_its_shape() {
 }
 
 /// The chooser's id: the one node the section listens for a change on.
-fn live_picker(live: &mut Live) -> u32 {
-    handles_of_change(&live.show(0))
-}
-
-fn handles_of_change(patches: &[Patch]) -> u32 {
+/// The patches of view `i`: the ones that make or change a node in its id range (every view is drawn at once).
+pub fn of_view(patches: &[Patch], i: usize) -> Vec<Patch> {
+    let lo =
+        wb_abi::schema::VIEW_NODE_BASE + (wb_core::live::FIRST_VIEW_SLOT + i as u32) * wb_abi::schema::VIEW_NODE_SPAN;
+    let mine = |id: u32| (lo..lo + wb_abi::schema::VIEW_NODE_SPAN).contains(&id);
     patches
         .iter()
-        .find_map(|p| match p {
-            Patch::Listen { id, event: e } if *e == event::CHANGE => Some(*id),
-            _ => None,
+        .filter(|p| match p {
+            Patch::Create { id, .. }
+            | Patch::Attr { id, .. }
+            | Patch::Text { id, .. }
+            | Patch::Listen { id, .. }
+            | Patch::CreateBefore { id, .. }
+            | Patch::TextNode { id, .. }
+            | Patch::Prop { id, .. } => mine(*id),
+            _ => false,
         })
-        .expect("a chooser")
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn every_view_is_drawn_at_once_each_in_the_pane_host_of_its_own_and_an_id_range_of_its_own() {
+    let mut live = open();
+    let shown = live.show(0);
+    let n = live.views().len();
+    assert_eq!(n, 3);
+    for i in 0..n {
+        let host = wb_core::page::view_host(i);
+        assert!(
+            shown.contains(&Patch::Clear { id: host }),
+            "view {i}'s host is cleared first"
+        );
+        // a panel draws once the page has told it its size
+        if live.views()[i].kind != bench_check::UiEntryKind::Panel {
+            assert!(!of_view(&shown, i).is_empty(), "view {i} drew");
+        }
+        // its box is made in its host, and everything else of it hangs from that box
+        let boxes = shown
+            .iter()
+            .filter(|p| matches!(p, Patch::Create { parent, .. } if *parent == host))
+            .count();
+        assert_eq!(boxes, 1, "one box in host {host}");
+    }
+}
+
+#[test]
+fn a_drag_in_one_view_redraws_the_others_that_show_what_it_changed() {
+    let mut live = open();
+    let shown = live.show(0);
+    let handle = handles(&of_view(&shown, 0))[0];
+    live.event(&pointer(event::POINTER_DOWN, handle, [400.0, 500.0]));
+    live.event(&pointer(event::POINTER_MOVE, handle, [500.0, 500.0]));
+    let tick = live.tick();
+    // the spot diagram, drawn in its own pane, follows the surface being dragged in the cross-section's
+    assert!(!of_view(&tick.patches, 0).is_empty(), "the dragged view redraws");
+    assert!(!of_view(&tick.patches, 1).is_empty(), "the spots change with it");
 }
 
 #[test]

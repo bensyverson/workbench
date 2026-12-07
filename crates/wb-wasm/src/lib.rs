@@ -265,10 +265,12 @@ pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
         .diags
         .iter()
         .all(|d| d.severity != wb_abi::schema::severity::ERROR);
+    let mut open_failed = false;
     let opened = if clean {
         match wb_core::live::Live::open(&job.name, &job.text) {
             Ok(live) => live,
             Err(message) => {
+                open_failed = true;
                 report.diags.push(wb_abi::RunDiag {
                     start: 0,
                     end: 0,
@@ -286,6 +288,13 @@ pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
     if let Some(l) = &opened {
         report.diags.extend(l.findings().iter().cloned());
     }
+    // The views are the page's panes: a file that checked and declares none says so; one that did not check, or whose views
+    // did not open, says nothing, so the panes it had stay.
+    report.views = match (&opened, clean && !open_failed) {
+        (Some(l), _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
+        (None, true) => Some(Vec::new()),
+        (None, false) => None,
+    };
     live::keep(opened);
     with(|s| {
         s.out = report.encode();

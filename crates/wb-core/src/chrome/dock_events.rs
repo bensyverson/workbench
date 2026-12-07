@@ -156,7 +156,11 @@ impl Dock {
             return false;
         }
         let was_drag = matches!(self.gesture, Gesture::Drag { .. });
+        let was_gutter = matches!(self.gesture, Gesture::Gutter { .. });
         self.end_gesture();
+        if was_gutter {
+            self.save();
+        }
         self.dirty |= was_drag;
         was_drag
     }

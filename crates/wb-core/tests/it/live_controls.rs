@@ -62,16 +62,6 @@ fn index_of(live: &Live, name: &str) -> usize {
     live.views().iter().position(|v| v.name == name).expect(name)
 }
 
-fn picker(patches: &[Patch]) -> u32 {
-    patches
-        .iter()
-        .find_map(|p| match p {
-            Patch::Listen { id, event: e } if *e == event::CHANGE => Some(*id),
-            _ => None,
-        })
-        .expect("the chooser")
-}
-
 /// The node of the first element made with `attr` set to `value`.
 fn node_with(patches: &[Patch], attr: &str, value: &str) -> u32 {
     patches
@@ -136,7 +126,7 @@ fn a_slider_of_the_controls_view_previews_then_commits_and_the_run_takes_each_re
     assert!(r.commit.is_none(), "a Control with no target writes no text");
     live.event(&ev(range, event::CHANGE_VALUE, "6"));
     // the readout shows the run took it
-    let back = live.choose(picker(&shown), event::CHANGE, index_of(&live, "readout") as u32);
+    let back = live.show(index_of(&live, "readout"));
     assert!(has_text(&back, "level 6.0"), "{back:?}");
 }
 
@@ -146,14 +136,18 @@ fn a_checkbox_of_the_controls_view_plays_its_toggle() {
     let shown = live.show(index_of(&live, "controls"));
     let check = node_with(&shown, "type", "checkbox");
     live.event(&ev(check, event::CHANGE_VALUE, "true"));
-    let back = live.choose(picker(&shown), event::CHANGE, index_of(&live, "readout") as u32);
+    let back = live.show(index_of(&live, "readout"));
     assert!(has_text(&back, "muted true"), "{back:?}");
 }
 
+/// The panel's slider among everything every view drew (the generated controls view has a slider too).
+fn bind_slider(live: &Live, drawn: &[Patch]) -> u32 {
+    node_with(&crate::live::of_view(drawn, index_of(live, "tune")), "type", "range")
+}
+
 /// What the page draws for the panel once it has sized and measured (the slider has no text to measure).
-fn tuned(live: &mut Live) -> (Vec<Patch>, u32) {
+fn tuned(live: &mut Live) -> Vec<Patch> {
     let mut out = live.show(index_of(live, "tune"));
-    let chooser = picker(&out);
     out.extend(live.resize(300.0, 100.0));
     while let Some(wb_abi::Request::Measure { bytes, .. }) = live.take_request() {
         let job = wb_abi::MeasureJob::decode(&bytes).expect("a job");
@@ -163,14 +157,14 @@ fn tuned(live: &mut Live) -> (Vec<Patch>, u32) {
         };
         out.extend(live.measured(&answer.encode()).expect("readable"));
     }
-    (out, chooser)
+    out
 }
 
 #[test]
 fn a_bind_slider_takes_its_range_and_value_from_its_target() {
     let mut live = open();
-    let (drawn, _) = tuned(&mut live);
-    let range = node_with(&drawn, "type", "range");
+    let drawn = tuned(&mut live);
+    let range = bind_slider(&live, &drawn);
     let attr = |name: &str| {
         drawn.iter().rev().find_map(|p| match p {
             Patch::Attr { id, name: n, value } if *id == range && n == name => Some(value.clone()),
@@ -189,13 +183,13 @@ fn a_bind_slider_takes_its_range_and_value_from_its_target() {
 #[test]
 fn a_view_change_takes_a_bind_preview_back_through_the_log() {
     let mut live = open();
-    let (drawn, chooser) = tuned(&mut live);
-    let range = node_with(&drawn, "type", "range");
+    let drawn = tuned(&mut live);
+    let range = bind_slider(&live, &drawn);
     let before = live.in_force();
     live.event(&ev(range, event::INPUT, "3.5"));
     assert_ne!(live.in_force(), before, "the preview is in force");
     // the person picks another entry before the commit
-    let back = live.choose(chooser, event::CHANGE, index_of(&live, "readout") as u32);
+    let back = live.show(index_of(&live, "readout"));
     assert_eq!(
         live.in_force(),
         before,
@@ -226,7 +220,7 @@ fn a_button_held_when_the_view_changes_is_let_go_first_so_the_run_is_not_left_pr
     let fire = button(&shown, "fire");
     live.event(&ev(fire, event::POINTER_DOWN, ""));
     // the pointer is still down when the person picks another entry: its release will never reach the view
-    let back = live.choose(picker(&shown), event::CHANGE, index_of(&live, "readout") as u32);
+    let back = live.show(index_of(&live, "readout"));
     assert!(
         has_text(&back, "fire false"),
         "the press was released with the view: {back:?}"
@@ -240,7 +234,7 @@ fn a_button_pressed_and_released_on_the_controls_view_leaves_the_run_released() 
     let fire = button(&shown, "fire");
     live.event(&ev(fire, event::POINTER_DOWN, ""));
     live.event(&ev(fire, event::POINTER_UP, ""));
-    let back = live.choose(picker(&shown), event::CHANGE, index_of(&live, "readout") as u32);
+    let back = live.show(index_of(&live, "readout"));
     assert!(has_text(&back, "fire false"), "{back:?}");
 }
 
@@ -248,8 +242,8 @@ fn a_button_pressed_and_released_on_the_controls_view_leaves_the_run_released() 
 fn a_bind_slider_given_a_value_past_its_range_never_writes_one_past_the_param_range() {
     for given in ["99", "-99", "4", "-2", "4.0001", "nan", "inf"] {
         let mut live = open();
-        let (drawn, _) = tuned(&mut live);
-        let range = node_with(&drawn, "type", "range");
+        let drawn = tuned(&mut live);
+        let range = bind_slider(&live, &drawn);
         live.event(&ev(range, event::INPUT, given));
         live.tick();
         let text = live.in_force();

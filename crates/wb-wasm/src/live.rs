@@ -73,8 +73,9 @@ pub extern "C" fn live_views() -> i32 {
     LIVE.with(|l| l.borrow().as_ref().map_or(0, |l| l.views().len() as i32))
 }
 
-/// Makes the views section and shows view `index`. When the last job holds no views (or none opened), the answer clears
-/// the section: the page must not keep the last file's views, whose handles would do nothing.
+/// Draws every view of the last job in its pane's host, `index` first (the page passes 0). When the last job holds no
+/// views (or none opened) there is nothing to draw and the answer is empty: the editor core, told the list by the report,
+/// has dropped their panes.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_show(index: u32) -> i32 {
     let shown = LIVE.with(|l| {
@@ -85,21 +86,8 @@ pub extern "C" fn live_show(index: u32) -> i32 {
             f
         })
     });
-    let frame = shown.unwrap_or_else(|| {
-        frame_of(
-            vec![Patch::Clear {
-                id: wb_core::live::SECTION,
-            }],
-            None,
-        )
-    });
+    let frame = shown.unwrap_or_default();
     with(|s| answer(s, frame))
-}
-
-/// The chooser changed (a chrome event on a node the live made).
-#[unsafe(no_mangle)]
-pub extern "C" fn live_choose(node: u32, kind: u32, value: u32) -> i32 {
-    say(|l| frame_of(l.choose(node, kind, value), None))
 }
 
 /// An encoded `wb_abi::Event` from a node a view made.

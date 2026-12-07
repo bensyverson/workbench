@@ -66,7 +66,7 @@ fn drawn(live: &mut Live) -> (Vec<Patch>, usize) {
 }
 
 #[test]
-fn the_chooser_offers_the_panel_after_the_views() {
+fn the_panel_is_listed_after_the_views() {
     let live = open();
     let kinds: Vec<(&str, UiEntryKind)> = live.views().iter().map(|v| (v.name.as_str(), v.kind)).collect();
     assert_eq!(
@@ -116,14 +116,10 @@ fn a_view_asks_nothing() {
 }
 
 #[test]
-fn choosing_another_entry_takes_the_panel_off() {
+fn showing_the_views_again_draws_the_view_beside_the_panel_and_asks_for_nothing() {
     let mut live = open();
     let (_, _) = drawn(&mut live);
-    let picker = live.show(0).iter().find_map(|p| match p {
-        Patch::Listen { id, event: e } if *e == event::CHANGE => Some(*id),
-        _ => None,
-    });
-    let patches = live.choose(picker.expect("chooser"), event::CHANGE, 0);
+    let patches = live.show(0);
     assert!(
         patches
             .iter()

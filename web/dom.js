@@ -363,6 +363,8 @@ export function createDom(root, hooks) {
   const onSeparatorKey = (ev) => {
     const el = ev.target;
     if (el?.getAttribute?.("role") !== "separator" || el.getAttribute("tabindex") === null) return false;
+    // Ctrl, Cmd and Alt with an arrow are the browser's and the key table's, not a step of the gutter
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return false;
     const now = Number.parseFloat(el.getAttribute("aria-valuenow") ?? "");
     if (!Number.isFinite(now)) return false;
     const min = Number.parseFloat(el.getAttribute("aria-valuemin") ?? "0") || 0;

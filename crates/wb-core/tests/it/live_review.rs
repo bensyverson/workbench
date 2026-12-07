@@ -57,23 +57,16 @@ fn a_second_pointers_press_mid_drag_does_not_change_what_the_commit_is_described
 }
 
 #[test]
-fn choosing_a_view_mid_drag_takes_the_preview_back() {
+fn showing_the_views_again_mid_drag_takes_the_preview_back() {
     let mut live = open();
     let patches = live.show(0);
     let hs = handles(&patches);
-    let picker = patches
-        .iter()
-        .find_map(|p| match p {
-            Patch::Listen { id, event: e } if *e == event::CHANGE => Some(*id),
-            _ => None,
-        })
-        .expect("a chooser");
     let base = live.in_force();
     live.event(&pointer(event::POINTER_DOWN, hs[0], [400.0, 500.0], 1));
     live.event(&pointer(event::POINTER_MOVE, hs[0], [600.0, 500.0], 1));
     live.tick();
     assert_ne!(live.in_force(), base);
-    live.choose(picker, event::CHANGE, 1);
+    live.show(1);
     assert_eq!(
         live.in_force(),
         base,

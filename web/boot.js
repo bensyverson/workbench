@@ -141,10 +141,10 @@ function say(text) {
 }
 
 const dom = createDom(root, {
-  // a node the run worker's live views made (an id from the view range up) is the live views'; every other is the chrome's
+  // a click or change on a node the chrome made is the editor core's; a node the run worker's live views made (an id from the
+  // view range up) is heard through `view` below, never here
   event: (node, kind, value) => {
-    if (node >= VIEW_NODE_BASE) void live("livechoose", [node, kind, value]);
-    else void send("event", [node, kind, value, now()]);
+    if (node < VIEW_NODE_BASE) void send("event", [node, kind, value, now()]);
   },
   // an event from a node the chrome made (a dock's tab, gutter or box) is the editor core's, as encoded bytes; every other is a live view's
   view: (bytes, seen, node) => {

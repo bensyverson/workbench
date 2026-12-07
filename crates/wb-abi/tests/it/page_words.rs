@@ -18,7 +18,7 @@ fn round_trip(requests: Vec<Request>) -> Frame {
 
 #[test]
 fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
-    assert_eq!(schema::VERSION, 9);
+    assert_eq!(schema::VERSION, 10);
     assert_eq!(stride::REQUEST, 7);
     assert_eq!(span_kind::MARK, 9);
     let kinds: Vec<(&str, u32)> = request::ALL.to_vec();

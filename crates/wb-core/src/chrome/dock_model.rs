@@ -17,8 +17,11 @@ pub const MIN_FRACTION: f64 = 0.06;
 /// What `serialize` writes, and the only version `deserialize` reads.
 pub const VERSION: u32 = 1;
 
+/// Node ids start over from the layout's own largest below this; a stored id at or above it is renumbered.
+const ID_LIMIT: u32 = 1 << 31;
+
 /// A layout nested deeper than this is not one a person drew.
-pub const MAX_DEPTH: usize = 24;
+pub const MAX_DEPTH: usize = 48;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dir {
@@ -97,10 +100,13 @@ impl Node {
         }
     }
 
+    /// The largest node id the layout can keep: an id from `ID_LIMIT` up (a stored number no person's layout reaches) does
+    /// not count, so `max_id() + 1` never overflows, and `unique_ids` gives such a node a new one.
     fn max_id(&self) -> u32 {
+        let ok = |id: u32| if id < ID_LIMIT { id } else { 0 };
         match self {
-            Node::Tile(t) => t.id,
-            Node::Split(s) => s.kids.iter().map(Node::max_id).fold(s.id, u32::max),
+            Node::Tile(t) => ok(t.id),
+            Node::Split(s) => s.kids.iter().map(Node::max_id).fold(ok(s.id), u32::max),
         }
     }
 
@@ -146,6 +152,11 @@ impl Layout {
     /// Every open pane, in reading order.
     pub fn open_views(&self) -> Vec<PaneId> {
         self.tiles().iter().flat_map(|t| t.views.iter().copied()).collect()
+    }
+
+    /// Whether the layout has the pane, open or closed by a person.
+    pub fn knows(&self, view: PaneId) -> bool {
+        self.closed.contains(&view) || self.tile_of(view).is_some()
     }
 
     /// Every known pane, in `known`'s order, and whether it is open.
@@ -370,19 +381,36 @@ fn fix(n: Node, known: &[PaneId], placed: &mut HashSet<PaneId>, depth: usize) ->
             match kids.len() {
                 0 => None,
                 1 => kids.pop(),
-                _ => {
-                    let total: f64 = sizes.iter().sum();
-                    let total = if total == 0.0 { 1.0 } else { total };
-                    Some(Node::Split(Split {
-                        id: s.id,
-                        dir: s.dir,
-                        kids,
-                        sizes: sizes.into_iter().map(|x| x / total).collect(),
-                    }))
-                }
+                _ => Some(Node::Split(Split {
+                    id: s.id,
+                    dir: s.dir,
+                    sizes: shares(sizes),
+                    kids,
+                })),
             }
         }
     }
+}
+
+/// Shares that sum to one, none under `MIN_FRACTION`: a total that is not a finite positive number (huge stored shares sum
+/// to infinity) gives equal shares, and a share under the floor is raised to it.
+fn shares(sizes: Vec<f64>) -> Vec<f64> {
+    let n = sizes.len() as f64;
+    let total: f64 = sizes.iter().sum();
+    let mut out: Vec<f64> = if total.is_finite() && total > 0.0 {
+        sizes.iter().map(|x| x / total).collect()
+    } else {
+        vec![1.0 / n; sizes.len()]
+    };
+    if out.iter().any(|x| *x < MIN_FRACTION) {
+        // raise the small ones to the floor and take the difference from the rest, in proportion
+        let floor = MIN_FRACTION.min(1.0 / n);
+        let small: f64 = out.iter().filter(|x| **x < floor).map(|_| floor).sum();
+        let big: f64 = out.iter().filter(|x| **x >= floor).sum();
+        let scale = if big > 0.0 { (1.0 - small) / big } else { 1.0 };
+        out = out.iter().map(|&x| if x < floor { floor } else { x * scale }).collect();
+    }
+    out
 }
 
 /// Gives a repeated node id a new one, parents before kids.
@@ -391,7 +419,7 @@ fn unique_ids(n: &mut Node, seen: &mut HashSet<u32>, next: &mut u32) {
         Node::Tile(t) => &mut t.id,
         Node::Split(s) => &mut s.id,
     };
-    while !seen.insert(*id) {
+    while *id >= ID_LIMIT || !seen.insert(*id) {
         *id = *next;
         *next += 1;
     }

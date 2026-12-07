@@ -119,6 +119,7 @@ fn messages() -> Vec<Case> {
                 outcome: RunOutcome::Idle("ok".into()),
                 step: 3,
                 refusal: 0,
+                views: None,
             }
             .encode(),
             |b| RunReport::decode(b).is_ok(),

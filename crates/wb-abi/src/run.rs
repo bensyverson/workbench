@@ -86,6 +86,9 @@ pub struct RunReport {
     pub step: u32,
     /// A `schema::refusal`: why this answers no run.
     pub refusal: u32,
+    /// The views the Program declares, by name, as the run worker opened them (version 10): each is a pane of the page.
+    /// `None` when it did not look (the text does not check or the views would not open): the panes stay as they are.
+    pub views: Option<Vec<String>>,
 }
 
 pub(crate) fn write_diag(w: &mut Writer, d: &RunDiag) {
@@ -191,6 +194,12 @@ impl RunReport {
         w.str(text);
         w.word(self.step);
         w.word(self.refusal);
+        w.word(u32::from(self.views.is_some()));
+        let views = self.views.as_deref().unwrap_or(&[]);
+        w.word(views.len() as u32);
+        for v in views {
+            w.str(v);
+        }
         w.0
     }
 
@@ -215,6 +224,19 @@ impl RunReport {
         if refusal_word > refusal::STALE_TIMELINE {
             return Err(RunDecodeError::Corrupt("refusal"));
         }
+        let has = match r.word()? {
+            0 => false,
+            1 => true,
+            _ => return Err(RunDecodeError::Corrupt("views flag")),
+        };
+        let n = r.count(4)?;
+        let mut names = Vec::with_capacity(n);
+        for _ in 0..n {
+            names.push(r.str()?);
+        }
+        if !has && !names.is_empty() {
+            return Err(RunDecodeError::Corrupt("views"));
+        }
         r.end()?;
         Ok(RunReport {
             job,
@@ -222,6 +244,7 @@ impl RunReport {
             outcome,
             step,
             refusal: refusal_word,
+            views: has.then_some(names),
         })
     }
 }

@@ -63,10 +63,16 @@ pub const CODES: &[wb_base::Code] = &[
 /// The page's code for a surface that is not drawn for a reason the `gpu` slot check (R codes) does not give.
 pub const WB_SURFACE: &str = "WB002";
 
-/// The page's own node the views section is made in (`page::VIEWS`).
-pub const SECTION: u32 = crate::page::VIEWS;
-/// The first id of the section's own nodes (the chooser, the host): above every view's range.
+/// The first id of the live's own nodes (each view's box in its pane's host): above every view's range.
 pub const CHROME_BASE: u32 = VIEW_NODE_BASE + VIEW_NODE_SPAN;
+/// The first range slot a view takes (`VIEW_NODE_BASE + slot * VIEW_NODE_SPAN`): view `i` draws in slot `FIRST_VIEW_SLOT + i`,
+/// so a node id says which view it belongs to. The slots below are the page core's (the design's question 6).
+pub const FIRST_VIEW_SLOT: u32 = 8;
+
+/// The first node id of view `i`'s range.
+fn range_of(i: usize) -> u32 {
+    VIEW_NODE_BASE + (FIRST_VIEW_SLOT + i as u32) * VIEW_NODE_SPAN
+}
 /// The name of the generated controls view in the chooser (no `ui` block declares one by it).
 pub const GENERATED_NAME: &str = "controls";
 /// Milliseconds between two flushes of a drag: one preview a frame.
@@ -114,7 +120,10 @@ struct Inner<'a> {
     cache: Cache<'a>,
     part: String,
     views: Vec<ViewInfo>,
+    /// The view whose state is in `view`, `panel`, `cell` and `host_node` (the others' are `parked`): the one an event is
+    /// being handled for, or the one being drawn.
     chosen: usize,
+    parked: Vec<Option<Parked>>,
     view: View,
     /// The chosen entry when it is a panel (otherwise it holds nothing), the widths the page measured, the size of its
     /// host, and the Controls its sliders read their ranges from.
@@ -143,7 +152,8 @@ struct Inner<'a> {
     surfaces: Surfaces,
     canvas_sizes: BTreeMap<u32, (u32, u32)>,
     gpu: Vec<Request>,
-    section: Option<Section>,
+    /// The box of the view in `view`, made in its pane's host.
+    host_node: u32,
     desk: GripDesk,
     /// The page's viewport at the pointer-up being handled (`Live::event_seen`), used once.
     seen: Option<Seen>,
@@ -157,10 +167,12 @@ struct Inner<'a> {
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
 }
 
-/// The nodes of the views section the live made: the chooser and the host of the chosen entry.
-struct Section {
-    picker: u32,
-    host: u32,
+/// What a view keeps while another is the one being handled (see `Inner::select`).
+struct Parked {
+    view: View,
+    panel: Panel,
+    cell: (f64, f64),
+    host_node: u32,
 }
 
 /// The live views of one settled file.
@@ -230,14 +242,11 @@ impl Live {
         self.inner.gpu_answered(answer);
     }
 
-    /// Makes the views section (the chooser and the view's host) and shows view `index`.
-    pub fn show(&mut self, index: usize) -> Vec<Patch> {
-        self.inner.show_section(index)
-    }
-
-    /// The chooser changed: shows view `index`, taking the one before off.
-    pub fn choose(&mut self, node: u32, kind: u32, value: u32) -> Vec<Patch> {
-        self.inner.choose(node, kind, value)
+    /// Draws every view in its pane's host (`page::view_host(i)` for view `i`, which the editor core made when the report
+    /// named the views), afresh. `first` is the view whose patches come first and which an event naming no view is
+    /// handled for.
+    pub fn show(&mut self, first: usize) -> Vec<Patch> {
+        self.inner.show_all(first)
     }
 
     /// An event of the page on a node a view made.
@@ -354,6 +363,8 @@ impl<'a> Inner<'a> {
                 generated: true,
             });
         }
+        views.truncate(crate::page::MAX_VIEWS);
+        let count = views.len();
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
         let run = Run::start_source(&source, &part, RunOptions::default())
             .map_err(|e| format!("{} {}", e.code, e.message))?;
@@ -364,8 +375,18 @@ impl<'a> Inner<'a> {
             part,
             views,
             chosen: 0,
-            view: View::new(0, VIEW_NODE_BASE, VIEW_NODE_SPAN),
-            panel: Panel::new(0, VIEW_NODE_BASE, VIEW_NODE_SPAN),
+            parked: (0..count)
+                .map(|i| {
+                    (i > 0).then(|| Parked {
+                        view: View::new(0, range_of(i), VIEW_NODE_SPAN),
+                        panel: Panel::new(0, range_of(i), VIEW_NODE_SPAN),
+                        cell: DEFAULT_CELL,
+                        host_node: 0,
+                    })
+                })
+                .collect(),
+            view: View::new(0, range_of(0), VIEW_NODE_SPAN),
+            panel: Panel::new(0, range_of(0), VIEW_NODE_SPAN),
             measurer: Measurer::new(),
             cell: DEFAULT_CELL,
             player: Player::new(controls.clone(), controls::Recorder::default()),
@@ -381,7 +402,7 @@ impl<'a> Inner<'a> {
             surfaces: Surfaces::new(),
             canvas_sizes: BTreeMap::new(),
             gpu: Vec::new(),
-            section: None,
+            host_node: 0,
             desk: GripDesk::new(),
             seen: None,
             drag_base: String::new(),
@@ -407,35 +428,57 @@ impl<'a> Inner<'a> {
         }
     }
 
-    /// The section's nodes, then the chosen view.
-    fn show_section(&mut self, index: usize) -> Vec<Patch> {
-        self.chosen = index.min(self.views.len() - 1);
+    /// Every view's box in its pane's host, each drawn afresh; `first` is drawn first (the patches' order, and the view an
+    /// event that names no node is handled for).
+    fn show_all(&mut self, first: usize) -> Vec<Patch> {
+        let first = first.min(self.views.len() - 1);
         self.cancel_drag();
         self.drop_previews();
-        let mut out = vec![Patch::Clear { id: SECTION }];
+        self.measurer.abandon();
         self.nodes.take();
-        let bar = self.nodes.el(SECTION, "div", &[("class", "wb-views-bar")]);
-        self.nodes.el_text(bar, "label", &[("for", "wb-view-picker")], "View");
-        let picker = self.nodes.el(
-            bar,
-            "select",
-            &[("id", "wb-view-picker"), ("aria-label", "View to show")],
-        );
-        for (i, v) in self.views.iter().enumerate() {
-            let value = i.to_string();
-            let mut attrs = vec![("value", value.as_str())];
-            if i == self.chosen {
-                attrs.push(("selected", ""));
-            }
-            self.nodes.el_text(picker, "option", &attrs, &v.label);
+        let mut out = Vec::new();
+        for i in 0..self.views.len() {
+            self.select(i);
+            out.push(Patch::Clear {
+                id: crate::page::view_host(i),
+            });
+            let host = self.make_host(crate::page::view_host(i));
+            self.enter(host);
         }
-        self.nodes.listen(picker, event::CHANGE);
-        let host = self.make_host();
-        self.section = Some(Section { picker, host });
-        self.enter(host);
         out.extend(self.nodes.take());
-        out.extend(self.render());
+        self.select(first);
+        out.extend(self.render_all(first));
         out
+    }
+
+    /// Makes view `i` the one the fields hold, parking the one they held.
+    fn select(&mut self, i: usize) {
+        if i == self.chosen {
+            return;
+        }
+        let Some(next) = self.parked[i].take() else { return };
+        let out = Parked {
+            view: std::mem::replace(&mut self.view, next.view),
+            panel: std::mem::replace(&mut self.panel, next.panel),
+            cell: std::mem::replace(&mut self.cell, next.cell),
+            host_node: std::mem::replace(&mut self.host_node, next.host_node),
+        };
+        self.parked[self.chosen] = Some(out);
+        self.chosen = i;
+    }
+
+    /// The view an event on `node` belongs to: by the range its id is in, or a view's box (a panel's size is reported on it).
+    fn view_of(&self, node: u32) -> Option<usize> {
+        let boxed = |i: usize| match i == self.chosen {
+            true => self.host_node,
+            false => self.parked[i].as_ref().map_or(0, |p| p.host_node),
+        };
+        if let Some(i) = (0..self.views.len()).find(|&i| boxed(i) == node && node != 0) {
+            return Some(i);
+        }
+        let slot = node.checked_sub(VIEW_NODE_BASE)? / VIEW_NODE_SPAN;
+        let i = slot.checked_sub(FIRST_VIEW_SLOT)? as usize;
+        (i < self.views.len()).then_some(i)
     }
 
     fn is_controls(&self) -> bool {
@@ -446,30 +489,47 @@ impl<'a> Inner<'a> {
         self.views[self.chosen].kind == UiEntryKind::Panel
     }
 
-    /// The host element of the chosen entry: a view's is a box its frame is stretched to fill, a panel's a box the page
-    /// reports the size of (the panel is solved for it).
-    fn make_host(&mut self) -> u32 {
+    /// The box of the chosen entry, in its pane's host `parent`: a view's is a box its frame is stretched to fill, a panel's
+    /// a box the page reports the size of (the panel is solved for it).
+    fn make_host(&mut self, parent: u32) -> u32 {
         if self.is_panel() {
-            let host = self.nodes.el(SECTION, "div", &[("class", "wb-panel")]);
+            let host = self.nodes.el(parent, "div", &[("class", "wb-panel")]);
             self.nodes.mark_box(host);
             host
         } else if self.is_controls() {
-            self.nodes.el(SECTION, "div", &[("class", "wb-controls")])
+            self.nodes.el(parent, "div", &[("class", "wb-controls")])
         } else {
-            self.nodes.el(SECTION, "div", &[("class", "wb-view")])
+            self.nodes.el(parent, "div", &[("class", "wb-view")])
         }
     }
 
     /// Starts the chosen entry afresh in `host`: nothing of the last is held, and a panel waits for its size.
     fn enter(&mut self, host: u32) {
-        self.view = View::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
-        self.panel = Panel::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
+        let range = range_of(self.chosen);
+        self.host_node = host;
+        self.view = View::new(host, range, VIEW_NODE_SPAN);
+        self.panel = Panel::new(host, range, VIEW_NODE_SPAN);
         self.cell = (0.0, 0.0);
-        self.measurer.abandon();
-        self.held = Held::new();
-        // the canvases of the last host are gone with it
+        if self.is_controls() {
+            self.held = Held::new();
+        }
+        // the canvases of the last box are gone with it
         self.surfaces.forget_draws();
-        self.canvas_sizes.clear();
+        self.canvas_sizes
+            .retain(|id, _| !(range..range + VIEW_NODE_SPAN).contains(id));
+    }
+
+    /// Renders every view on the state in force, `first` first, and leaves the one that was chosen chosen.
+    fn render_all(&mut self, first: usize) -> Vec<Patch> {
+        let keep = self.chosen;
+        let mut out = Vec::new();
+        let order = std::iter::once(first).chain((0..self.views.len()).filter(|&i| i != first));
+        for i in order.collect::<Vec<_>>() {
+            self.select(i);
+            out.extend(self.render());
+        }
+        self.select(keep);
+        out
     }
 
     /// Renders the chosen entry on the state in force.
@@ -477,9 +537,10 @@ impl<'a> Inner<'a> {
         let base = self.in_force();
         let name = self.views[self.chosen].name.clone();
         let part = self.part.clone();
-        let Some(host_id) = self.section.as_ref().map(|s| s.host) else {
+        let host_id = self.host_node;
+        if host_id == 0 {
             return Vec::new();
-        };
+        }
         let owned = self.owned;
         if let Err(e) = self.cache.on(&self.run, &owned.provider, &owned.name, &base) {
             return self.stopped(host_id, &e);
@@ -505,7 +566,10 @@ impl<'a> Inner<'a> {
             Ok(d) => d,
             Err(e) => return self.stopped(host_id, &e),
         };
-        let mut view = std::mem::replace(&mut self.view, View::new(host_id, VIEW_NODE_BASE, VIEW_NODE_SPAN));
+        let mut view = std::mem::replace(
+            &mut self.view,
+            View::new(host_id, range_of(self.chosen), VIEW_NODE_SPAN),
+        );
         let shown = {
             let mut host = self.host();
             show(&mut view, &ck, &mut host, &drawn)
@@ -591,27 +655,6 @@ impl<'a> Inner<'a> {
         out
     }
 
-    fn choose(&mut self, node: u32, kind: u32, value: u32) -> Vec<Patch> {
-        if self.section.as_ref().is_none_or(|s| s.picker != node) || kind != event::CHANGE {
-            return Vec::new();
-        }
-        self.chosen = (value as usize).min(self.views.len() - 1);
-        self.cancel_drag();
-        self.drop_previews();
-        // a new host, so a view's nodes and a panel's never share one
-        let old = self.section.as_ref().map_or(0, |s| s.host);
-        self.nodes.take();
-        let host = self.make_host();
-        if let Some(s) = &mut self.section {
-            s.host = host;
-        }
-        self.enter(host);
-        let mut out = vec![Patch::Remove { id: old }];
-        out.extend(self.nodes.take());
-        out.extend(self.render());
-        out
-    }
-
     /// Takes back the preview of a drag in flight, through the log, before the view it was made in goes.
     fn cancel_drag(&mut self) {
         let mut host = RunHost {
@@ -629,9 +672,19 @@ impl<'a> Inner<'a> {
         if matches!(ev.kind, event::GAMEPAD | event::MIDI | event::GESTURE) {
             return self.device_event(ev);
         }
+        // the view the node belongs to is the one the event is for; a pointer that holds a drag, whose release names a node
+        // no view knows, stays with the view that began it
+        let named = if ev.target >= VIEW_NODE_BASE {
+            ev.target
+        } else {
+            ev.node
+        };
+        if let Some(i) = self.view_of(named).or_else(|| self.view_of(ev.node)) {
+            self.select(i);
+        }
         if ev.kind == event::RESIZE {
-            let host = self.section.as_ref().map(|s| s.host);
-            let patches = if self.is_panel() && host == Some(ev.node) {
+            let host = self.host_node;
+            let patches = if self.is_panel() && host == ev.node {
                 self.resize(f64::from(ev.box_w), f64::from(ev.box_h))
             } else {
                 if self.view.canvases().iter().any(|c| c.id == ev.node) {
@@ -687,9 +740,11 @@ impl<'a> Inner<'a> {
         match outcome {
             Outcome::Released(Released::Committed { text, .. }) => {
                 reply.commit = Some(commit_of(&self.drag_base, &text));
-                reply.patches = self.render();
+                reply.patches = self.render_all(self.chosen);
             }
-            Outcome::Released(Released::Refused(_)) | Outcome::Cancelled => reply.patches = self.render(),
+            Outcome::Released(Released::Refused(_)) | Outcome::Cancelled => {
+                reply.patches = self.render_all(self.chosen)
+            }
             _ => {}
         }
         reply.wake = self.desk.is_dragging();
@@ -719,7 +774,7 @@ impl<'a> Inner<'a> {
             return Vec::new();
         }
         self.cell = (width, height);
-        let host = self.section.as_ref().map_or(0, |s| s.host);
+        let host = self.host_node;
         let outcome = self.panel.resize(self.cell, &mut self.measurer);
         self.panel_patches(outcome, host)
     }
@@ -728,12 +783,22 @@ impl<'a> Inner<'a> {
     /// strings it waits for): `Panel::settle` counts every round that still misses, so settling on a stale answer
     /// would burn a panel's rounds.
     fn measured(&mut self, bytes: &[u8]) -> Result<Vec<Patch>, MeasureDecodeError> {
-        if !self.measurer.answer(bytes)? || !self.is_panel() {
+        if !self.measurer.answer(bytes)? {
             return Ok(Vec::new());
         }
-        let host = self.section.as_ref().map_or(0, |s| s.host);
-        let outcome = self.panel.settle(&mut self.measurer);
-        Ok(self.panel_patches(outcome, host))
+        // every panel that waited for widths is solved again
+        let keep = self.chosen;
+        let mut out = Vec::new();
+        for i in 0..self.views.len() {
+            self.select(i);
+            if self.is_panel() {
+                let host = self.host_node;
+                let outcome = self.panel.settle(&mut self.measurer);
+                out.extend(self.panel_patches(outcome, host));
+            }
+        }
+        self.select(keep);
+        Ok(out)
     }
 
     fn tick(&mut self) -> Reply {
@@ -754,7 +819,7 @@ impl<'a> Inner<'a> {
             self.settle_devices(&mut reply);
         }
         if matches!(flushed, Flushed::Previewed) {
-            reply.patches = self.render();
+            reply.patches = self.render_all(self.chosen);
         }
         // not an assignment: an open device gesture (`settle_devices`) keeps the frames going too
         reply.wake |= self.desk.is_dragging();

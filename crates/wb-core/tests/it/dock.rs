@@ -592,6 +592,19 @@ fn a_gutter_follows_the_pointer_within_its_split_and_is_written_once_when_let_go
 }
 
 #[test]
+fn a_gutter_drag_that_is_cancelled_keeps_where_it_got_to_and_writes_it_once() {
+    // rev62a: the cancel ended the gesture and left the layout changed but unsaved
+    let mut r = Rig::new();
+    r.dock.take_requests();
+    let g = "Gutter { split: 3, i: 0 }";
+    r.send(event::POINTER_DOWN, g, 500.0, 10.0, &[g]);
+    r.send(event::POINTER_MOVE, g, 300.0, 10.0, &[g]);
+    assert!(r.writes().is_empty());
+    r.send(event::POINTER_CANCEL, g, 300.0, 10.0, &[]);
+    assert_eq!(r.writes().len(), 1, "what is shown is what is kept");
+}
+
+#[test]
 fn a_column_gutter_reads_the_pointer_down_the_split() {
     let mut r = Rig::new();
     r.drag_tab("Tab { tile: 2, pane: 3 }", &[&zone(1, "bottom")]);

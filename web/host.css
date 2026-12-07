@@ -140,14 +140,13 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-view svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
 .wb-view .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }
 
-/* The live views section (the run worker makes its nodes): a chooser over a 2 : 1 box the view's frame is stretched to fill. */
-.wb-views:empty { display: none; }
-.wb-views-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
-.wb-views-bar select { font: inherit; padding: 2px 6px; }
-.wb-views .wb-view { width: 100%; aspect-ratio: 2 / 1; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* A view's pane (the core makes its host, the run worker fills it): a 2 : 1 box the view's frame is stretched to fill, or the panel or
+   the generated form, scrolling when the pane is smaller. */
+.wb-view-pane { display: flex; flex-direction: column; gap: 8px; height: 100%; overflow: auto; }
+.wb-view-pane .wb-view { width: 100%; aspect-ratio: 2 / 1; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
 
 /* The generated controls view: one form for each Control, drawn by the core as plain markup; buttons and triggers are held, not clicked. */
-.wb-views .wb-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
+.wb-view-pane .wb-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
 /* a held button keeps its pointer: no pan or zoom takes it, while the form around it still scrolls */
 .wb-controls button { touch-action: none; }
 .wb-controls > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -168,7 +167,7 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-panel button { border: 0; background: none; font: inherit; color: inherit; border-radius: 0; text-align: left; }
 .wb-panel button:disabled { cursor: default; }
 .wb-panel input[type="range"] { min-width: 0; }
-/* The panel's host in the views section is a fixed height; the panel is solved for the size the page reports. */
-.wb-views .wb-panel { height: 340px; border: 1px solid var(--line); border-radius: 4px; }
+/* A panel fills its pane (at least a usable height); it is solved for the size the page reports. */
+.wb-view-pane .wb-panel { flex: 1 1 auto; height: auto; min-height: 160px; border: 1px solid var(--line); border-radius: 4px; }
 /* A control or Grip the text cannot drive is drawn dimmed and does nothing. */
 [wb-disabled] { opacity: 0.35; cursor: not-allowed; }

@@ -11,7 +11,7 @@
 
 use super::dock_draw::{Anchor, Drop, Role};
 use super::dock_events::Gesture;
-use super::dock_model::{Layout, PaneId};
+use super::dock_model::{Layout, PaneId, Side};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use wb_abi::Request;
 use wb_abi::schema::store_status;
@@ -57,6 +57,9 @@ pub struct Dock {
     /// Where each pane host is, by host node id.
     pub(super) placed: BTreeMap<u32, Placed>,
     pub(super) key: Option<String>,
+    /// What the page held under the key, kept so that panes that arrive later (a view the Program declares) find their saved
+    /// places; dropped once the person arranges anything.
+    pub(super) stored_raw: Option<Vec<u8>>,
     /// The tag of the storage read out, if any, and whether the person has changed the layout since the question.
     pub(super) asked: Option<u32>,
     pub(super) tags: u32,
@@ -84,6 +87,7 @@ impl Dock {
             bodies: HashSet::new(),
             placed: BTreeMap::new(),
             key: None,
+            stored_raw: None,
             asked: None,
             tags: 0,
             touched: false,
@@ -100,6 +104,50 @@ impl Dock {
     /// The panes there are now, in the Views menu's order. A pane not in the list is dropped from the layout, one new to it
     /// opens in the first tile, and a pane the person closed stays closed. A new pane's host waits in the stash.
     pub fn set_panes(&mut self, panes: Vec<Pane>) {
+        self.hold(panes);
+        let known = self.known();
+        self.layout = std::mem::take(&mut self.layout).normalize(&known);
+        self.default = std::mem::take(&mut self.default).normalize(&known);
+        self.menu = None;
+        self.dirty = true;
+    }
+
+    /// As `set_panes`, for a list that changes while the page runs, with `default` the arrangement for the new list. A layout
+    /// still at the default (or the saved one, which is read again against the new list) takes it whole; one a person made
+    /// keeps its places, drops the panes that are gone, and opens each pane it has never heard of beside `beside`: the
+    /// first splits that pane's tile to the right and the rest join it as tabs.
+    pub fn set_panes_placing(&mut self, panes: Vec<Pane>, default: Layout, beside: PaneId) {
+        let at_default = !self.touched && self.layout == self.default.clone().normalize(&self.known());
+        self.hold(panes);
+        let known = self.known();
+        self.default = default.normalize(&known);
+        self.menu = None;
+        self.dirty = true;
+        if !self.touched
+            && let Some(raw) = self.stored_raw.clone()
+        {
+            self.layout = Layout::deserialize(&raw, &known, &self.default);
+            return;
+        }
+        if at_default {
+            self.layout = self.default.clone();
+            return;
+        }
+        let kept: Vec<PaneId> = known.iter().copied().filter(|&p| self.layout.knows(p)).collect();
+        let mut layout = std::mem::take(&mut self.layout).normalize(&kept);
+        let mut home: Option<u32> = None;
+        for fresh in known.iter().copied().filter(|p| !kept.contains(p)) {
+            layout = match (home, layout.tile_of(beside).map(|t| t.id)) {
+                (Some(tile), _) => layout.move_view(fresh, tile, None, &known),
+                (None, Some(tile)) => layout.split_with(fresh, tile, Side::Right, &known),
+                (None, None) => layout.move_view(fresh, 1, None, &known),
+            };
+            home = home.or_else(|| layout.tile_of(fresh).map(|t| t.id));
+        }
+        self.layout = layout.normalize(&known);
+    }
+
+    fn hold(&mut self, panes: Vec<Pane>) {
         for p in &panes {
             self.placed.entry(p.host).or_insert(Placed {
                 parent: self.place.stash,
@@ -107,11 +155,21 @@ impl Dock {
             });
         }
         self.panes = panes;
-        let known = self.known();
-        self.layout = std::mem::take(&mut self.layout).normalize(&known);
-        self.default = std::mem::take(&mut self.default).normalize(&known);
-        self.menu = None;
-        self.dirty = true;
+    }
+
+    /// The panes, in the Views menu's order.
+    pub fn panes(&self) -> &[Pane] {
+        &self.panes
+    }
+
+    /// The key the arrangement is kept under.
+    pub fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+
+    /// The tag of the storage read the page has not answered.
+    pub fn pending_read(&self) -> Option<u32> {
+        self.asked
     }
 
     /// The arrangement is kept under `key` from now on: the layout goes back to the default, and the page is asked for what
@@ -120,6 +178,7 @@ impl Dock {
         self.tags += 1;
         self.asked = Some(self.tags);
         self.key = Some(key.to_owned());
+        self.stored_raw = None;
         self.touched = false;
         self.saved = true;
         self.layout = self.default.clone().normalize(&self.known());
@@ -140,6 +199,7 @@ impl Dock {
         if self.touched || status != store_status::FOUND {
             return false;
         }
+        self.stored_raw = Some(bytes.to_vec());
         let layout = Layout::deserialize(bytes, &self.known(), &self.default);
         let changed = layout != self.layout;
         self.layout = layout;
@@ -176,6 +236,7 @@ impl Dock {
         }
         self.layout = layout;
         self.touched = true;
+        self.stored_raw = None;
         self.saved = false;
         self.dirty = true;
         if !matches!(self.gesture, Gesture::Gutter { .. }) {

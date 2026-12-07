@@ -166,6 +166,42 @@ fn views_that_cannot_open_show_the_pages_own_code_in_the_report() {
 }
 
 #[test]
+fn the_report_names_the_views_the_file_declares_and_says_so_when_it_has_none_or_does_not_check() {
+    let strip = include_str!("../../../../web/test/fixtures/strip.bench");
+    let views = |text: &str| {
+        let job = wb_abi::RunJob {
+            job: 1,
+            name: "a.bench".into(),
+            function: None,
+            text: text.into(),
+            ..wb_abi::RunJob::default()
+        };
+        let (p, n) = put_bytes(&job.encode());
+        wb_abi::RunReport::decode(&answer_bytes(run_job(p, n)))
+            .expect("a report")
+            .views
+    };
+    let named = views(strip).expect("the file was looked at");
+    assert!(!named.is_empty(), "the strip declares views: {named:?}");
+    assert_eq!(
+        views("bench 1\nfn one() -> int { return 1 }\n"),
+        Some(vec![]),
+        "no view is an empty list"
+    );
+    assert_eq!(
+        views("bench 1\nfn n( {"),
+        None,
+        "a text that does not check keeps the panes as they are"
+    );
+    let bad = strip.replace("return .demand", "return .tick(seconds: 0.0)");
+    assert_eq!(
+        views(&bad),
+        None,
+        "views that would not open keep the panes as they are"
+    );
+}
+
+#[test]
 fn a_report_nothing_waits_for_is_dropped_and_garbage_is_refused() {
     open("bench 1\nfn one() -> int { return 1 }\n");
     let report = wb_abi::RunReport {

@@ -101,8 +101,8 @@ fn stored_applies_the_saved_arrangement_the_dock_asked_for_and_a_wrong_tag_or_ga
             _ => None,
         })
         .expect("the dock reads its arrangement at init");
-    let known = [1, 2, 3, 4];
-    let saved = wb_core::page::default_layout()
+    let known = [1, 3, 4];
+    let saved = wb_core::page::default_layout(&[])
         .close_view(wb_core::page::PANE_RUN, &known)
         .serialize();
     let (p, n) = put_bytes(saved.as_bytes());

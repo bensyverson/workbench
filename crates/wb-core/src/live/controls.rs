@@ -215,7 +215,7 @@ impl Inner<'_> {
                 }
             }
         }
-        reply.patches = self.render();
+        reply.patches = self.render_all(self.chosen);
     }
 
     /// Logs the record as an input of the Control's port, a millisecond on, and runs the instant it makes.

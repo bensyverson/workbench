@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 9;
+pub const VERSION: u32 = 10;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.

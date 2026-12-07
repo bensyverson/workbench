@@ -40,6 +40,10 @@ pub struct Session {
     nodes: Nodes,
     /// The page's arrangement of panes: the frame it draws and the hosts it places.
     dock: Dock,
+    /// How many view hosts the page holds: a view's host is made once and kept (a closed pane's waits in the stash).
+    view_hosts: usize,
+    /// The last time a call gave: a call that has none of its own (a storage answer) is framed at this.
+    clock: f64,
     shown: Shown,
     chosen: Option<String>,
     settle_due: Option<f64>,
@@ -75,7 +79,9 @@ impl Session {
             texts: Texts::default(),
             diag: Diagnostics::default(),
             nodes: Nodes::new(0),
-            dock: Dock::new(page::DOCK_PLACE, page::default_layout()),
+            dock: Dock::new(page::DOCK_PLACE, page::default_layout(&[])),
+            view_hosts: 0,
+            clock: 0.0,
             shown: Shown::default(),
             chosen: None,
             settle_due: None,
@@ -117,6 +123,11 @@ impl Session {
     /// The Program is shown first. Tests, halts and the run's findings of the old one go with it.
     pub fn load_texts(&mut self, open: Open, now: f64) -> Frame {
         self.texts.replace(open);
+        // each workbench keeps its own arrangement: the key names the Program's file
+        let key = page::dock_key(self.texts.entry().map_or(DEFAULT_NAME, |e| e.path.as_str()));
+        if self.dock.key() != Some(key.as_str()) {
+            self.dock.use_key(&key);
+        }
         self.diag.open_another();
         self.chosen = None;
         self.edited(now);
@@ -382,8 +393,34 @@ impl Session {
         }
     }
 
+    /// The views the Program declares are the panes after the fixed ones: each keeps the id its name gives, opens beside the
+    /// editor when new, and is dropped when it leaves the text. The place a workbench file's own placement will give
+    /// (leaf 4jWnye) is `page::default_layout`.
+    fn set_views(&mut self, names: &[String]) {
+        let mut views: Vec<(u32, String)> = Vec::new();
+        for name in names.iter().take(page::MAX_VIEWS) {
+            let mut id = page::view_pane_id(name);
+            while views.iter().any(|(v, _)| *v == id) {
+                id += 1;
+            }
+            views.push((id, name.clone()));
+        }
+        while self.view_hosts < views.len() {
+            let host = page::view_host(self.view_hosts);
+            self.nodes
+                .put(host, page::STASH, "div", &[("class", "wb-pane wb-view-pane")]);
+            self.view_hosts += 1;
+        }
+        let ids: Vec<u32> = views.iter().map(|(id, _)| *id).collect();
+        self.dock
+            .set_panes_placing(page::panes_with(&views), page::default_layout(&ids), page::PANE_EDITOR);
+    }
+
     /// Shows a report: the checker's findings mapped onto the text, and the result.
     fn accept(&mut self, report: &RunReport) {
+        if let Some(views) = &report.views {
+            self.set_views(views);
+        }
         self.checked = Some(
             report
                 .diags
@@ -547,6 +584,9 @@ impl Session {
 
     /// Builds the frame for what the call changed. `now` schedules the timer a pending settle needs.
     fn frame(&mut self, now: f64, edit: Option<EditStep>) -> Frame {
+        // the exports with no time of their own pass 0.0: the settle's timer is still due at the last time heard
+        let now = if now > 0.0 { now } else { self.clock };
+        self.clock = now;
         self.write_load_slot();
         self.sync_chrome();
         let (window, spans) = self.window();

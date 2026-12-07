@@ -90,6 +90,12 @@ test("a separator does not take the other axis's arrows, a key with no position,
   assert.deepEqual([...noValue.sent, ...other.sent], []);
 });
 
+test("a separator leaves Ctrl, Cmd and Alt with an arrow to the browser and the key table", () => {
+  const { sent, press } = separatorRig(vertical);
+  for (const mod of ["ctrlKey", "metaKey", "altKey"]) assert.ok(!press({ code: "ArrowRight", [mod]: true }).prevented, mod);
+  assert.equal(sent.length, 0);
+});
+
 test("a position at the end stays there", () => {
   const { sent, press } = separatorRig({ ...vertical, "aria-valuenow": "100" });
   press({ code: "ArrowRight" });
@@ -142,7 +148,7 @@ test("a refused storage leaves the arrangement for the visit: the dock still mov
   const readsBefore = touched;
   // A tab dragged onto the middle of another tile's body: the dock decides it from the nodes under the pointer.
   const tabs = withClass(dom, "wb-tab");
-  assert.equal(tabs.length, 4, "the four panes' tabs");
+  assert.equal(tabs.length, 3, "the three fixed panes' tabs: the views have panes once a run names them");
   const run = tabs.find((id) => dom.nodeOf(id).textContent === "Run");
   const send = (kind, node, x, under = []) => {
     const f = call("chromeevent", [encodeEvent({ node, target: node, kind, pointer: 1, x, y: 10, boxW: 1000, boxH: 600, under }), 1]);
@@ -159,7 +165,7 @@ test("a refused storage leaves the arrangement for the visit: the dock still mov
   // the dock took the change, though nothing could keep it: its tabs show it
   assert.equal(touched, readsBefore, "a refused page does not touch storage again");
   const tilesNow = withClass(dom, "wb-tile").length;
-  assert.equal(tilesNow, 3, "Run joined another tile and its own tile was dropped");
+  assert.equal(tilesNow, 2, "Run joined another tile and its own tile was dropped");
 });
 
 test("a saved arrangement the page found is applied, and a missing one leaves the default", async () => {
@@ -174,5 +180,60 @@ test("a saved arrangement the page found is applied, and a missing one leaves th
   assert.ok(ask, "the dock asks for its arrangement");
   const missing = core.run("stored", [ask.f, STORE_STATUS.MISSING, new Uint8Array(0)]);
   assert.equal(missing.buf, 0, "nothing to paint");
-  assert.equal(withClass(dom, "wb-tile").length, 4);
+  assert.equal(withClass(dom, "wb-tile").length, 3);
+});
+
+/** A page over one real core and an in-memory localStorage that outlives the core: a reload is a new core and dom over the same area. */
+function visit(area) {
+  return (async () => {
+    const { doc, root } = installViewDom();
+    doc.defaultView = { addEventListener() {} };
+    const { instance } = await instantiateCore();
+    const core = makeCore(instance.exports);
+    const dom = createDom(root, { event() {}, mountEditor() {}, view: () => {} });
+    const storage = createStorage({ localStorage: area });
+    const keys = [];
+    const sinks = { core: (op, args) => { const r = core.run(op, args); if (r.buf instanceof ArrayBuffer) carry(readFrame(r.buf)); }, storage, keys() {}, offer: async () => ({}), say() {}, live() {}, gpu: {} };
+    function carry(f) {
+      dom.apply(f);
+      for (const r of requestsOf(f)) {
+        if (r.kind === REQUEST.STORAGE_GET) keys.push(["get", f.str(r.a, r.b)]);
+        if (r.kind === REQUEST.STORAGE_SET) keys.push(["set", f.str(r.a, r.b)]);
+        relayFromCore(f, r, sinks);
+      }
+    }
+    const call = (op, args) => { const r = core.run(op, args); const f = r.buf instanceof ArrayBuffer ? readFrame(r.buf) : null; if (f) carry(f); return f; };
+    const send = (kind, node, x, under = []) => call("chromeevent", [encodeEvent({ node, target: node, kind, pointer: 1, x, y: 10, boxW: 1000, boxH: 600, under }), 1]);
+    return { call, send, dom, keys };
+  })();
+}
+
+test("two programs keep separate arrangements across a reload: the key names the Program's file", async () => {
+  const store = new Map();
+  const area = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => { store.set(k, v); } };
+  const tilesOf = (dom) => withClass(dom, "wb-tile").length;
+  // visit 1: first.bench, Run dragged into another tile
+  const a = await visit(area);
+  a.call("init", []);
+  a.call("load", ["first.bench", "bench 1\n", 0]);
+  const run = withClass(a.dom, "wb-tab").find((id) => a.dom.nodeOf(id).textContent === "Run");
+  a.send(EVENT.POINTER_DOWN, run, 100);
+  a.send(EVENT.POINTER_MOVE, run, 120, [run]);
+  const center = withClass(a.dom, "wb-zone").find((id) => a.dom.nodeOf(id).getAttribute("class").includes("center"));
+  a.send(EVENT.POINTER_MOVE, run, 140, [center]);
+  a.send(EVENT.POINTER_UP, run, 140, [center]);
+  assert.equal(tilesOf(a.dom), 2);
+  const wrote = a.keys.filter(([k]) => k === "set").map(([, key]) => key);
+  assert.equal(wrote.length, 1);
+  assert.ok(wrote[0].includes("first.bench"), wrote[0]);
+  // visit 2: another program gets the default
+  const b = await visit(area);
+  b.call("init", []);
+  b.call("load", ["synth.bench", "bench 1\n", 0]);
+  assert.equal(tilesOf(b.dom), 3, "synth.bench has never been arranged");
+  // visit 3: first.bench again finds its own
+  const c = await visit(area);
+  c.call("init", []);
+  c.call("load", ["first.bench", "bench 1\n", 0]);
+  assert.equal(tilesOf(c.dom), 2, "first.bench keeps its arrangement across the reload");
 });

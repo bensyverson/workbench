@@ -123,23 +123,16 @@ fn a_gesture_that_is_open_keeps_the_frames_going_even_when_nothing_is_previewing
     );
 }
 
-fn range_node(live: &mut Live) -> (u32, u32) {
+/// The slider of the generated controls view (every view is drawn; the controls are the second).
+fn range_node(live: &mut Live) -> u32 {
     let shown = live.show(1);
-    let chooser = shown
-        .iter()
-        .find_map(|p| match p {
-            wb_abi::Patch::Listen { id, event: e } if *e == event::CHANGE => Some(*id),
-            _ => None,
-        })
-        .expect("chooser");
-    let range = shown
+    shown
         .iter()
         .find_map(|p| match p {
             wb_abi::Patch::Attr { id, name, value } if name == "type" && value == "range" => Some(*id),
             _ => None,
         })
-        .expect("a range");
-    (chooser, range)
+        .expect("a range")
 }
 
 fn ev(node: u32, kind: u32, value: &str) -> wb_abi::Event {
@@ -163,11 +156,11 @@ fn a_control_preview_on_the_controls_view_is_taken_back_by_a_view_change_and_not
     let mut live = open();
     assert_eq!(live.views()[1].name, "controls");
     let base = live.in_force();
-    let (chooser, range) = range_node(&mut live);
+    let range = range_node(&mut live);
     live.event(&ev(range, event::INPUT, "3"));
     live.tick();
     assert_ne!(live.in_force(), base, "the preview is in force");
-    live.choose(chooser, event::CHANGE, 0);
+    live.show(0);
     assert_eq!(live.in_force(), base);
     let r = live.tick();
     assert!(r.commit.is_none());
@@ -178,14 +171,14 @@ fn a_control_preview_on_the_controls_view_is_taken_back_by_a_view_change_and_not
 fn a_committed_control_survives_a_view_change() {
     let mut live = open();
     let base = live.in_force();
-    let (chooser, range) = range_node(&mut live);
+    let range = range_node(&mut live);
     live.event(&ev(range, event::INPUT, "3"));
     live.tick();
     let r = live.event(&ev(range, event::CHANGE_VALUE, "3"));
     assert!(r.commit.is_some());
     let committed = live.in_force();
     assert_ne!(committed, base);
-    live.choose(chooser, event::CHANGE, 0);
+    live.show(0);
     assert_eq!(live.in_force(), committed, "a commit is not lost to the view change");
 }
 
@@ -193,10 +186,10 @@ fn a_committed_control_survives_a_view_change() {
 fn a_device_gesture_open_at_a_view_change_ends_with_no_write() {
     let mut live = open();
     let base = live.in_force();
-    let (chooser, _) = range_node(&mut live);
+    range_node(&mut live);
     live.event(&cc(64, 10));
     live.tick();
-    live.choose(chooser, event::CHANGE, 0);
+    live.show(0);
     assert_eq!(live.in_force(), base);
     let mut frames = 0;
     loop {

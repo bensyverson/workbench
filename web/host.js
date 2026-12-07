@@ -96,10 +96,9 @@ export function makeCore(x) {
       const [p, n] = putBytes(new TextEncoder().encode(message));
       try { return x.run_failed(job, p, n); } finally { free(p, n); }
     },
-    // The run worker's live views (the instance that ran the job): shown, chosen, an event on a node a view made, a frame
-    // passing; and the editor core's side of a Grip's release, one edit it applies as a step of its own.
+    // The run worker's live views (the instance that ran the job): every view drawn in its pane's host, an event on a node a
+    // view made, a frame passing; and the editor core's side of a Grip's release, one edit it applies as a step of its own.
     liveshow: (/** @type {number} */ index) => x.live_show(index),
-    livechoose: (/** @type {number} */ node, /** @type {number} */ kind, /** @type {number} */ value) => x.live_choose(node, kind, value),
     liveevent: (/** @type {Uint8Array} */ ev) => {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }

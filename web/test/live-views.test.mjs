@@ -39,13 +39,13 @@ async function opened(text = DOC) {
 const at = (kind, node, x, y, pointer = 1) => encodeEvent({ node, target: node, kind, pointer, x, y, boxW: 1000, boxH: 1000 });
 const down = (node, x, y) => at(EVENT.POINTER_DOWN, node, x, y);
 
-test("a settled job that holds views opens them on the run worker: a chooser and a view of handles, ids above the chrome's", async () => {
+test("a settled job that holds views opens them on the run worker: every view drawn at once, ids above the chrome's, no chooser", async () => {
   const { runner, send } = await opened();
   const f = readFrame(send(runner, "liveshow", 0));
   const handles = listeners(f, EVENT.POINTER_DOWN);
   assert.equal(handles.length, 3);
   assert.ok(handles.every((id) => id >= VIEW_NODE_BASE), "the view's nodes are in the live range, apart from the editor core's");
-  assert.equal(listeners(f, EVENT.CHANGE).length, 1, "the chooser");
+  assert.equal(listeners(f, EVENT.CHANGE).length, 0, "no chooser: each view has a pane of its own");
 });
 
 test("a file with no views opens none", async () => {
@@ -53,20 +53,24 @@ test("a file with no views opens none", async () => {
   assert.equal(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length, 0);
 });
 
-test("a settled job with no views clears the section the last one made, so no dead handles stay on the page", async () => {
+test("a text that stops checking leaves the views' panes and draws nothing; the report is what names them", async () => {
   const { editor, runner, send } = await opened();
   assert.ok(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length > 0);
-  // the text now holds a syntax error: its report has errors, so no views open on the worker
+  // the text now holds a syntax error: its report has errors, so no views open on the worker and the report names none
   send(editor, "edit", 0, 0, "fn (", 2000);
   const settled = readFrame(send(editor, "tick", 4000));
   const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
   const report = send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b));
   assert.ok(readFrame(send(editor, "report", report)));
   const shown = send(runner, "liveshow", 0);
-  assert.ok(shown instanceof ArrayBuffer, "the page is told the views are gone");
-  const f = readFrame(shown);
-  assert.equal(f.patches[0], OP.CLEAR);
-  assert.equal(f.patches[1], 16, "the views section (wb-core page::VIEWS)");
+  assert.ok(shown instanceof ArrayBuffer);
+  assert.equal(readFrame(shown).patches.length, 0, "nothing to draw, and no host to clear: the panes are the editor core's");
+});
+
+test("the report that opens the views gives each a pane: a tab titled by its declared name and a host of its own", async () => {
+  const { shown } = await opened();
+  const text = new TextDecoder().decode(shown.blob);
+  for (const name of ["strip", "plain", "readout"]) assert.ok(text.includes(name), `a pane named ${name}`);
 });
 
 test("a drag asks for a frame, and the release is one edit the editor core applies as one undo step", async () => {
@@ -147,11 +151,9 @@ function markedBox(frame) {
   return null;
 }
 
-test("the chooser offers a panel, which draws once the page has measured its strings", async () => {
+test("a panel among the views draws once the page has measured its strings", async () => {
   const { runner, send } = await opened();
-  const shown = readFrame(send(runner, "liveshow", 0));
-  const picker = listeners(shown, EVENT.CHANGE)[0];
-  const panel = readFrame(send(runner, "livechoose", picker, EVENT.CHANGE, 2));
+  const panel = readFrame(send(runner, "liveshow", 0));
   const host = markedBox(panel);
   assert.ok(host !== null && host >= VIEW_NODE_BASE - 0, "the panel's host is a box the page reports the size of");
   assert.equal(requestBytes(panel, REQUEST.MEASURE), null, "no size, no ask");
