@@ -67,6 +67,7 @@ fn el(n: &Node) -> &wb_ui::node::Element {
     match n {
         Node::El(e) => e,
         Node::Text(t) => panic!("text {t}"),
+        Node::Surface(_) => panic!("a surface"),
     }
 }
 

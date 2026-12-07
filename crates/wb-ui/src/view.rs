@@ -3,7 +3,7 @@
 //! tree last shown; what crosses to the page is patches by node id.
 
 use crate::diff::{Diff, Ids, count};
-use crate::dom::{DomNode, Gestures};
+use crate::dom::{Canvas, DomNode, Gestures};
 use crate::findings::{Finding, duplicate_keys};
 use crate::land::land;
 use crate::lower::Options;
@@ -32,8 +32,16 @@ pub struct Holder<'a> {
     pub gestures: &'a Gestures,
 }
 
+/// A canvas the view holds: the id the page knows it by, and what the GPU draws into it.
+pub struct CanvasAt<'a> {
+    pub id: u32,
+    pub canvas: &'a Canvas,
+}
+
 pub struct View {
     host: u32,
+    /// How many times the ids started over (`reset`): a canvas id kept across one may name another element.
+    generation: u32,
     base: u32,
     span: u32,
     ids: Ids,
@@ -48,6 +56,7 @@ impl View {
     pub fn new(host: u32, first: u32, span: u32) -> View {
         View {
             host,
+            generation: 0,
             base: first,
             span,
             ids: Ids {
@@ -106,6 +115,7 @@ impl View {
 
     /// Empties the host and forgets the tree; the next render starts its ids again.
     pub fn reset(&mut self) -> Vec<Patch> {
+        self.generation += 1;
         self.shown = None;
         self.place.clear();
         self.by_src.clear();
@@ -130,6 +140,28 @@ impl View {
                 stack.push((k, n.id, i));
             }
         }
+    }
+
+    /// How many times the view emptied its host and started its ids again.
+    pub fn generation(&self) -> u32 {
+        self.generation
+    }
+
+    /// The canvases of the tree the page holds, in document order.
+    pub fn canvases(&self) -> Vec<CanvasAt<'_>> {
+        fn walk<'a>(n: &'a DomNode, out: &mut Vec<CanvasAt<'a>>) {
+            if let Some(canvas) = &n.canvas {
+                out.push(CanvasAt { id: n.id, canvas });
+            }
+            for k in &n.kids {
+                walk(k, out);
+            }
+        }
+        let mut out = Vec::new();
+        if let Some(root) = &self.shown {
+            walk(root, &mut out);
+        }
+        out
     }
 
     /// The node with this id.

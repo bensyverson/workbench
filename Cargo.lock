@@ -209,6 +209,8 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-gpu",
+ "bench-ir",
  "bench-math",
  "bench-rt",
  "bench-syntax",

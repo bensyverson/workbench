@@ -6,9 +6,11 @@ use crate::live_host::RunHost;
 use bench_check::{Checked, TyId, UiEntryKind};
 use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Outcome, Program, UiItem, Val};
+use bench_rt::fmt::js_f64;
 use std::cell::RefCell;
 use wb_abi::Patch;
 use wb_base::Value;
+use wb_ui::control_input::bind_target;
 use wb_ui::controls::Control;
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
@@ -16,7 +18,7 @@ use wb_ui::grip_target::read_move;
 use wb_ui::grips::{GripDrag, slider_state};
 use wb_ui::land::land;
 use wb_ui::lower::Options;
-use wb_ui::node::{Extent, Node};
+use wb_ui::node::{Element, Extent, Node, Value as NodeValue};
 use wb_ui::panel_read::{BoxReader, PanelOptions, Read as PanelRead};
 use wb_ui::read::Reader;
 use wb_ui::view::View;
@@ -135,7 +137,23 @@ pub(crate) fn show(
     host: &mut RunHost<'_, '_>,
     drawn: &Drawn,
 ) -> Result<(Vec<Patch>, Vec<Finding>), String> {
-    let landed = land(&drawn.node, drawn.extent.as_ref(), &Options::default());
+    // a native input a view binds to a target shows the target's value now, which the view does not write
+    let landed = {
+        let cell = RefCell::new(&mut *host);
+        let value = |e: &Element| -> Option<String> {
+            let Some(NodeValue::Gesture(g)) = e.attrs.get("on") else {
+                return None;
+            };
+            let address = bind_target(ck, g)?;
+            let state = slider_state(&mut **cell.borrow_mut(), &address)?;
+            Some(js_f64(state.value))
+        };
+        let opts = Options {
+            value_of: Some(&value),
+            ..Options::default()
+        };
+        land(&drawn.node, drawn.extent.as_ref(), &opts)
+    };
     let mut findings = landed.findings;
     findings.extend(duplicate_keys(&drawn.node));
     let mut dom = landed.dom;

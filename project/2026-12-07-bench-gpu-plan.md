@@ -102,6 +102,8 @@ The needs check then accepts that one form: its `f64` need is dropped when the `
 
 The `surface` node is not an author's canvas: the tag table still refuses `canvas` (`[node.tags]`).
 
+> **Built 2026-12-07 (leaf `mgp1Vd`), with these departures.** Option (c) is built as a second `main` of the same shader (`emit_framed`: `wb_frame` beside `wb_resolution`, both appended to the table by the host). The node's function is `gpu (vec2f) -> vec4f` (the draft says `vec3f`; fields' pixel is `vec4f`, and a `Node` case has one type: the `spec` leaf chooses). Resolution is device pixels: `web/dom.js` reports a marked `canvas`'s size in device pixels (`devicePixelContentBoxSize`, else CSS size times the ratio), so the `RESIZE` carries the grid and the wire is unchanged. A surface in a framed view is lifted into a pixel layer (above the geometry, not in its sibling order) and takes no gestures yet. The shader is found by the lambda's file and expression among `lower_gpu_slots`'s slots, so a lambda passed from a Program's builder field (`surface(p.pixel, ...)`) is found the same way; fields' view uses a view lambda over `f32` locals instead, because a slider's `bind` target must be `p.<field>.value` (`A082` refuses a top-level param), so the three params became builder fields. `A032` is relaxed for the `view` package's `Node` only.
+
 ### 6. A GPU job and its readback across the ABI
 
 | Option | For | Against |

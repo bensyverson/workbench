@@ -37,6 +37,18 @@ const POINTER_EVENTS = /** @type {Map<number, string>} */ (new Map([
 ]));
 
 /**
+ * A resize entry's content box in device pixels: the browser's own measure, else the CSS size times the page's ratio.
+ * @param {ResizeObserverEntry} e
+ * @returns {[number, number]}
+ */
+const deviceSize = (e) => {
+  const box = e.devicePixelContentBoxSize?.[0];
+  if (box) return [box.inlineSize, box.blockSize];
+  const ratio = globalThis.devicePixelRatio || 1;
+  return [Math.round(e.contentRect.width * ratio), Math.round(e.contentRect.height * ratio)];
+};
+
+/**
  * @param {HTMLElement} root the element node id 0 names
  * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
@@ -209,7 +221,11 @@ export function createDom(root, hooks) {
     observer ??= new ResizeObserver((entries) => {
       for (const e of entries) {
         const id = ids.get(e.target);
-        if (id !== undefined) hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW: e.contentRect.width, boxH: e.contentRect.height }));
+        if (id === undefined) continue;
+        // a canvas is drawn on a grid of device pixels, so that is the size it reports (the core draws that many)
+        const device = String(e.target?.localName ?? "") === "canvas";
+        const [boxW, boxH] = device ? deviceSize(e) : [e.contentRect.width, e.contentRect.height];
+        hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW, boxH }));
       }
     });
     observer.observe(el);

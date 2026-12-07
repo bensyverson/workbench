@@ -1,7 +1,8 @@
 //! A verified [`Module`] as the text of a GLSL ES 3.00 fragment shader, a line map (every line says
 //! where it came from) and the uniform table. The generated `main` fills the pixel input with
-//! `gl_FragCoord.xy / wb_resolution` (the unit square, y up, sampled at the pixel center) and
-//! writes the color to `wb_color`.
+//! `gl_FragCoord.xy / wb_resolution` (the unit square, y up, sampled at the pixel center), or, for
+//! [`emit_framed`], with that point mapped into a frame the host gives (`wb_frame`), and writes the
+//! color to `wb_color`.
 
 mod prelude;
 mod text;
@@ -11,8 +12,10 @@ use bench_ir::SrcSpan;
 use prelude::Preludes;
 use text::{Printer, glsl_type};
 
-/// The emitter's own names: the shader's resolution and its output.
+/// The emitter's own names: the shader's resolution, the frame of a framed shader and its output.
 pub const RESOLUTION: &str = "wb_resolution";
+/// `vec4(x0, y0, dx, dy)`: the pixel at `p` of `wb_resolution` shows the point `(x0, y0) + p / wb_resolution * (dx, dy)`.
+pub const FRAME: &str = "wb_frame";
 pub const OUTPUT: &str = "wb_color";
 
 /// Where one line of the shader came from.
@@ -62,8 +65,18 @@ impl Glsl {
     }
 }
 
-/// Emits `m`, which must have passed [`crate::verify`].
+/// Emits `m`, which must have passed [`crate::verify`]: the pixel's input is the unit square, y up.
 pub fn emit(m: &Module) -> Glsl {
+    emit_with(m, false)
+}
+
+/// Emits `m` with the pixel's input in a frame the host sets (`wb_frame`, a `vec4` beside `wb_resolution`, neither in the
+/// uniform table): a surface's own units (VIEWS.md `[gpu.pixel]`). The same functions as [`emit`], another `main`.
+pub fn emit_framed(m: &Module) -> Glsl {
+    emit_with(m, true)
+}
+
+fn emit_with(m: &Module, framed: bool) -> Glsl {
     let mut body = Lines::default();
     let mut preludes = Preludes::default();
     for f in &m.funcs {
@@ -79,6 +92,9 @@ pub fn emit(m: &Module) -> Glsl {
         out.scaffold(&format!("uniform {} {};", glsl_type(u.ty), u.name));
     }
     out.scaffold(&format!("uniform vec2 {RESOLUTION};"));
+    if framed {
+        out.scaffold(&format!("uniform vec4 {FRAME};"));
+    }
     out.scaffold(&format!("out vec4 {OUTPUT};"));
     for (name, block) in preludes.blocks() {
         out.blank();
@@ -89,7 +105,11 @@ pub fn emit(m: &Module) -> Glsl {
     out.append(body);
     out.blank();
     out.scaffold("void main() {");
-    out.scaffold(&format!("  vec2 wb_uv = gl_FragCoord.xy / {RESOLUTION};"));
+    out.scaffold(&if framed {
+        format!("  vec2 wb_uv = {FRAME}.xy + gl_FragCoord.xy / {RESOLUTION} * {FRAME}.zw;")
+    } else {
+        format!("  vec2 wb_uv = gl_FragCoord.xy / {RESOLUTION};")
+    });
     if let Some(e) = m.entry() {
         let call = format!("{}(wb_uv)", e.name);
         let value = if e.ret == GType::Vec(3) {

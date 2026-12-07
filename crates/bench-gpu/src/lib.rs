@@ -14,7 +14,7 @@ pub mod names;
 pub mod refuse;
 pub mod verify;
 
-pub use glsl::{Glsl, LineOrigin, emit};
+pub use glsl::{FRAME, Glsl, LineOrigin, OUTPUT, RESOLUTION, emit, emit_framed};
 pub use lir::*;
 pub use lower::{Entry, Failure, MAX_UNIFORMS, lower};
 pub use refuse::{Code, NotLowered};
@@ -24,5 +24,12 @@ pub use verify::{Finding, Rule, verify};
 pub fn compile(prog: &bench_ir::Program, entry: Entry) -> Result<(Module, Glsl), Failure> {
     let module = lower(prog, entry)?;
     let glsl = emit(&module);
+    Ok((module, glsl))
+}
+
+/// Lowers and emits with the pixel's input in a frame ([`emit_framed`]).
+pub fn compile_framed(prog: &bench_ir::Program, entry: Entry) -> Result<(Module, Glsl), Failure> {
+    let module = lower(prog, entry)?;
+    let glsl = emit_framed(&module);
     Ok((module, glsl))
 }

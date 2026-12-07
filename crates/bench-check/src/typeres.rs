@@ -243,7 +243,9 @@ fn holds_in(src: &Sources, sema: &mut Sema, t: TyId, seen: &mut Vec<DeclRef>) ->
         TyKind::Map(_, v) => holds_in(src, sema, v, seen),
         TyKind::Tuple(items) => items.into_iter().any(|i| holds_in(src, sema, i, seen)),
         TyKind::Union(u) => {
-            if seen.contains(&u) {
+            // The view package's `Node` is the one union that may hold a function (its `surface` case's `gpu`
+            // function), so a view may build, return and pass it as it does any node.
+            if seen.contains(&u) || crate::modui::kit_decl(src, "Node") == Some(u) {
                 return false;
             }
             seen.push(u);

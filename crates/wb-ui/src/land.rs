@@ -86,6 +86,7 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
                     match root {
                         Node::El(r) => format!("`.{}`", r.tag.name()),
                         Node::Text(_) => "text".to_owned(),
+                        Node::Surface(_) => "a surface".to_owned(),
                     }
                 ),
                 "return `el(.svg, .(), [<geometry in frame units>, <labels and handles with at:>])`",
@@ -152,6 +153,10 @@ impl Ctx<'_, '_> {
     fn geometry(&mut self, kids: &[Node], around: &mut Vec<Holder>) -> Vec<DomNode> {
         let mut out = Vec::new();
         for k in kids {
+            if let Node::Surface(s) = k {
+                self.lift_surface(s);
+                continue;
+            }
             let Node::El(e) = k else {
                 out.push(self.lw.node(k));
                 continue;
@@ -182,6 +187,30 @@ impl Ctx<'_, '_> {
             out.push(shell);
         }
         out
+    }
+
+    /// A surface in the geometry: its canvas in a `foreignObject` of a pixel layer, sized as the rectangle is of the box
+    /// (the rectangle is frame units; none given is the whole frame). The layer comes after the geometry, so it draws
+    /// above it (a stacking order among siblings is not kept).
+    fn lift_surface(&mut self, s: &crate::node::Surface) {
+        let e = self.extent;
+        let (w, h) = (e.max[0] - e.min[0], e.max[1] - e.min[1]);
+        let crate::lower::Placed { mut canvas, rect } = self.lw.surface(s, e.y_up);
+        let [rx, ry, rw, rh] = rect.unwrap_or([e.min[0], e.min[1], w, h]);
+        let x = (rx - e.min[0]) / w * 100.0;
+        let y = if e.y_up {
+            (e.max[1] - (ry + rh)) / h * 100.0
+        } else {
+            (ry - e.min[1]) / h * 100.0
+        };
+        let mut o = DomNode::element("foreignObject", true)
+            .with_attr("x", &format!("{}%", num(x)))
+            .with_attr("y", &format!("{}%", num(y)))
+            .with_attr("width", &format!("{}%", num(rw / w * 100.0)))
+            .with_attr("height", &format!("{}%", num(rh / h * 100.0)));
+        o.key = canvas.key.take();
+        o.kids = vec![canvas];
+        self.lifted.push(layer("at").with_kids(vec![o]));
     }
 
     /// Puts a lowered element in its own pixel layer, held by what held it.

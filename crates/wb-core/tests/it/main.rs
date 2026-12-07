@@ -8,6 +8,7 @@ mod frame_cost;
 mod live;
 mod live_controls;
 mod live_devices;
+mod live_gpu;
 mod live_panel;
 mod live_review;
 mod live_seen;

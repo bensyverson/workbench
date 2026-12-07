@@ -2,8 +2,8 @@
 //! the CSS ones gathered into one `style`, colors and enums spelled as CSS and SVG spell them, and the
 //! event kinds each node's gestures ask the page to forward.
 
-use crate::dom::{DomNode, Gestures};
-use crate::node::{Color, Element, GestureKind, Node, Transform, Value};
+use crate::dom::{Canvas, DomNode, Gestures};
+use crate::node::{Color, Element, GestureKind, Node, Surface, Transform, Value};
 use crate::table::{AttrTy, Dom, Ns};
 use bench_rt::fmt::js_f64;
 use wb_abi::schema::event;
@@ -43,6 +43,14 @@ pub struct Options<'a> {
 pub struct Lowering<'a> {
     next_src: u32,
     opts: &'a Options<'a>,
+    /// Lowering the children of an SVG element (not of a `foreignObject`): a surface there is a `foreignObject`.
+    in_svg: bool,
+}
+
+/// A surface's canvas, and the rectangle it was given (`x`, `y`, `width`, `height`, in the units of the place it is in).
+pub struct Placed {
+    pub canvas: DomNode,
+    pub rect: Option<[f64; 4]>,
 }
 
 /// A tree lowered as it is, with no frame: the page's HTML or SVG as written.
@@ -52,15 +60,23 @@ pub fn lower(n: &Node, opts: &Options) -> DomNode {
 
 impl<'a> Lowering<'a> {
     pub fn new(opts: &'a Options<'a>) -> Lowering<'a> {
-        Lowering { next_src: 0, opts }
+        Lowering {
+            next_src: 0,
+            opts,
+            in_svg: false,
+        }
     }
 
     pub fn node(&mut self, n: &Node) -> DomNode {
         match n {
             Node::Text(t) => DomNode::text(t),
+            Node::Surface(s) => self.unframed_surface(s),
             Node::El(e) => {
                 let mut d = self.shell(e);
+                let outer = self.in_svg;
+                self.in_svg = e.tag.info().ns == Ns::Svg && e.tag.name() != "foreignObject";
                 d.kids = e.kids.iter().map(|k| self.node(k)).collect();
+                self.in_svg = outer;
                 if e.kids.is_empty()
                     && let Some(options) = self.opts.options_of.and_then(|f| f(e))
                 {
@@ -68,6 +84,68 @@ impl<'a> Lowering<'a> {
                 }
                 d
             }
+        }
+    }
+
+    /// A surface's `<canvas>`, marked so the page reports its size, with the frame its pixels stand for: the rectangle
+    /// when it has one (`y_up` says which way the units run), else the unit square, y up (GL's own).
+    pub fn surface(&mut self, s: &Surface, y_up: bool) -> Placed {
+        self.next_src += 1;
+        let num = |name: &str| match s.attrs.get(name) {
+            Some(Value::Num(x)) => Some(*x),
+            _ => None,
+        };
+        let rect = match (num("x"), num("y"), num("width"), num("height")) {
+            (Some(x), Some(y), Some(w), Some(h)) => Some([x, y, w, h]),
+            _ => None,
+        };
+        let frame = match rect {
+            Some([x, y, w, h]) if y_up => [x, y, w, h],
+            Some([x, y, w, h]) => [x, y + h, w, -h],
+            None => [0.0, 0.0, 1.0, 1.0],
+        };
+        let mut canvas = DomNode::element("canvas", false);
+        canvas.src = self.next_src;
+        canvas.mark_box = true;
+        canvas.canvas = Some(Canvas {
+            shader: s.shader.clone(),
+            frame,
+        });
+        canvas
+            .attrs
+            .insert("style".into(), "display:block;width:100%;height:100%".into());
+        if let Some(Value::Str(t)) = s.attrs.get("title") {
+            canvas.attrs.insert("title".into(), t.clone());
+        }
+        if let Some(Value::Str(k)) = s.attrs.get("key") {
+            canvas.key = Some(k.clone());
+        }
+        Placed { canvas, rect }
+    }
+
+    /// A surface in a view with no frame: its rectangle is CSS pixels, y down, in an `.svg` (a `foreignObject`) and its
+    /// size in a block of HTML.
+    fn unframed_surface(&mut self, s: &Surface) -> DomNode {
+        let Placed { mut canvas, rect } = self.surface(s, false);
+        if self.in_svg {
+            let mut o = DomNode::element("foreignObject", true);
+            o.key = canvas.key.take();
+            let [x, y, w, h] = rect.map_or(["0".into(), "0".into(), "100%".into(), "100%".into()], |r| {
+                r.map(js_f64)
+            });
+            for (k, v) in [("x", x), ("y", y), ("width", w), ("height", h)] {
+                o.attrs.insert(k.into(), v);
+            }
+            o.kids = vec![canvas];
+            o
+        } else {
+            if let Some([_, _, w, h]) = rect {
+                canvas.attrs.insert(
+                    "style".into(),
+                    format!("display:block;width:{}px;height:{}px", js_f64(w), js_f64(h)),
+                );
+            }
+            canvas
         }
     }
 

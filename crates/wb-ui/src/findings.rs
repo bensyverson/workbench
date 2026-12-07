@@ -46,7 +46,35 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
             }
         }
     });
+    visit_surfaces(n, &mut |s| {
+        let rect = ["x", "y", "width", "height"];
+        let given = rect.iter().filter(|a| s.attrs.get(a).is_some()).count();
+        if given != 0 && given != 4 {
+            out.push(Finding::w007(
+                "a surface's rectangle is `x`, `y`, `width` and `height` together",
+                "write all four, or none for the whole frame",
+            ));
+        }
+        for (id, _) in s.attrs.iter() {
+            let name = id.info().name;
+            if !rect.contains(&name) && name != "key" && name != "title" {
+                out.push(Finding::w007(
+                    format!("`{name}` is not an attribute of a surface"),
+                    "a surface takes `x`, `y`, `width`, `height`, `key` and `title`; draw anything else in the shader, or over it with a sibling",
+                ));
+            }
+        }
+    });
     out
+}
+
+/// Every surface of the tree, parents first.
+pub fn visit_surfaces(n: &Node, f: &mut dyn FnMut(&crate::node::Surface)) {
+    match n {
+        Node::Surface(s) => f(s),
+        Node::El(e) => e.kids.iter().for_each(|k| visit_surfaces(k, f)),
+        Node::Text(_) => {}
+    }
 }
 
 /// Two siblings with one `key` (`[node.key]`, G008's meaning).

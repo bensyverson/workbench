@@ -41,12 +41,14 @@ fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
     f
 }
 
-/// Runs `f` on the live views and answers its frame, with the request to measure strings a panel made by it (one a frame).
+/// Runs `f` on the live views and answers its frame, with the request to measure strings a panel made by it (one a frame)
+/// and the requests that draw the GPU surfaces it made (after its patches, which made the canvases).
 fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
     let frame = LIVE.with(|l| {
         l.borrow_mut().as_mut().map(|live| {
             let mut frame = f(live);
             frame.requests.extend(live.take_request());
+            frame.requests.extend(live.take_gpu());
             frame
         })
     });
@@ -70,6 +72,7 @@ pub extern "C" fn live_show(index: u32) -> i32 {
         l.borrow_mut().as_mut().map(|l| {
             let mut f = frame_of(l.show(index as usize), None);
             f.requests.extend(l.devices());
+            f.requests.extend(l.take_gpu());
             f
         })
     });

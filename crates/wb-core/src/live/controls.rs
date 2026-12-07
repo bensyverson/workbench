@@ -76,11 +76,7 @@ fn parts(l: Literal) -> (f64, bool) {
 impl Inner<'_> {
     /// An event on a node of the shown entry that may play a Control: routed by wb-ui, then played.
     pub(super) fn play_event(&mut self, ev: &wb_abi::Event) -> Reply {
-        let view = if self.is_controls() {
-            &self.view
-        } else {
-            self.panel.view()
-        };
+        let view = if self.is_panel() { self.panel.view() } else { &self.view };
         let routed = match route(&self.cache.checked(), view, &self.controls, ev) {
             Ok(Some(r)) => r,
             // a payload that is no record is refused by the judge: nothing is sent and the run is unchanged

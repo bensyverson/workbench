@@ -204,11 +204,28 @@ pub struct Element {
     pub kids: Vec<Node>,
 }
 
-/// What a view returns (`[node.surface]`): an element, or text, which is data and never markup.
+/// A GPU surface (`[gpu.surface]`): a `gpu` function the page computes a rectangle of pixels from, and the
+/// attributes that place it. `shader` is the function value as the run made it (`Val::Func`: the lambda and what
+/// it captured), which `surface::Surfaces` turns into a program and its uniform words.
+#[derive(Clone, Debug)]
+pub struct Surface {
+    pub shader: Val,
+    pub attrs: Attrs,
+}
+
+impl PartialEq for Surface {
+    /// The shader by bench-rt's `==` (the same lambda with equal captures), the attributes by their data.
+    fn eq(&self, other: &Surface) -> bool {
+        bench_rt::val_eq(&self.shader, &other.shader) && self.attrs == other.attrs
+    }
+}
+
+/// What a view returns (`[node.surface]`): an element, text, which is data and never markup, or a GPU surface.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
     Text(String),
     El(Element),
+    Surface(Surface),
 }
 
 impl Node {

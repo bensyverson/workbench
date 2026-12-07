@@ -252,6 +252,30 @@ test("a marked box reports its size when it is first measured and each time it c
   }
 });
 
+test("a canvas box reports its size in device pixels, the drawing's own grid, and any other box in CSS pixels", () => {
+  const { root, dom, views } = rig();
+  let observer;
+  globalThis.ResizeObserver = class {
+    constructor(cb) { observer = this; this.cb = cb; }
+    observe() {}
+    unobserve() {}
+  };
+  globalThis.devicePixelRatio = 2;
+  try {
+    dom.apply(frame([[O.CREATE, A, 0, 0, "canvas"], [O.MARK_BOX, A], [O.CREATE, A + 1, 0, 0, "div"], [O.MARK_BOX, A + 1]]));
+    const [canvas, div] = root.childNodes;
+    // a browser that measures the device pixels says so
+    observer.cb([{ target: canvas, contentRect: { width: 300, height: 150 }, devicePixelContentBoxSize: [{ inlineSize: 601, blockSize: 299 }] }]);
+    // one that does not is scaled by the page's ratio
+    observer.cb([{ target: canvas, contentRect: { width: 300.4, height: 150 } }]);
+    observer.cb([{ target: div, contentRect: { width: 300, height: 150 }, devicePixelContentBoxSize: [{ inlineSize: 601, blockSize: 299 }] }]);
+    assert.deepEqual(views.map((v) => [v.node, v.boxW, v.boxH]), [[A, 601, 299], [A, 601, 300], [A + 1, 300, 150]]);
+  } finally {
+    delete globalThis.ResizeObserver;
+    delete globalThis.devicePixelRatio;
+  }
+});
+
 test("an unmarked box is no longer watched, and a point in it is reported in the box above", () => {
   const { root, dom, views } = rig();
   let observer;

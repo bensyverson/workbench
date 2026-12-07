@@ -17,6 +17,15 @@ pub struct Gestures {
     pub start: Option<[f64; 2]>,
 }
 
+/// What a GPU surface's `<canvas>` shows: the shader (the function value the run made) and the frame its pixels
+/// stand for, as `[x0, y0, dx, dy]`: pixel `p` of a `W` by `H` canvas (its center, from the bottom left, as GL counts)
+/// shows the point `(x0, y0) + p / (W, H) * (dx, dy)` (`[gpu.pixel]`).
+#[derive(Clone, Debug)]
+pub struct Canvas {
+    pub shader: Val,
+    pub frame: [f64; 4],
+}
+
 /// An element, or text.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
@@ -49,6 +58,8 @@ pub struct DomNode {
     pub src: u32,
     /// A node the kit made to hold a lifted element in what held it: the `src` whose gestures it stands for (`[land.at]`).
     pub holds: Option<u32>,
+    /// A surface's canvas: what the GPU draws into it (`surface::Surfaces`).
+    pub canvas: Option<Canvas>,
     pub kids: Vec<DomNode>,
 }
 
@@ -68,6 +79,7 @@ impl DomNode {
             gestures: None,
             src: 0,
             holds: None,
+            canvas: None,
             kids: Vec::new(),
         }
     }

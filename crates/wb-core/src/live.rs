@@ -38,6 +38,7 @@ use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
 use wb_ui::play::Player;
 use wb_ui::release::Rect;
 use wb_ui::render_check::program_controls;
+use wb_ui::surface::Surfaces;
 use wb_ui::view::View;
 
 /// The page's own code for a file whose views could not open (the page's host faults are `WB` codes; the run's are
@@ -127,6 +128,10 @@ struct Inner<'a> {
     /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
     clock_ms: f64,
     nodes: Nodes,
+    /// The GPU surfaces of the shown view, the size the page reported for each canvas, and the requests not yet taken.
+    surfaces: Surfaces,
+    canvas_sizes: BTreeMap<u32, (u32, u32)>,
+    gpu: Vec<Request>,
     section: Option<Section>,
     desk: GripDesk,
     /// The page's viewport at the pointer-up being handled (`Live::event_seen`), used once.
@@ -254,6 +259,12 @@ impl Live {
         (gamepad || midi).then_some(Request::Devices { gamepad, midi })
     }
 
+    /// The requests that draw the shown view's GPU surfaces (`GpuProgram`, then `GpuDraw`), once each: the page carries
+    /// them out after the frame's patches, which made the canvases.
+    pub fn take_gpu(&mut self) -> Vec<Request> {
+        std::mem::take(&mut self.inner.gpu)
+    }
+
     /// The one request to measure strings for this frame, if the shown panel wants widths the page has not given.
     pub fn take_request(&mut self) -> Option<Request> {
         self.inner.measurer.request()
@@ -342,6 +353,9 @@ impl<'a> Inner<'a> {
             clock_ms: 0.0,
             controls,
             nodes: Nodes::new(CHROME_BASE),
+            surfaces: Surfaces::new(),
+            canvas_sizes: BTreeMap::new(),
+            gpu: Vec::new(),
             section: None,
             desk: GripDesk::new(),
             seen: None,
@@ -426,6 +440,9 @@ impl<'a> Inner<'a> {
         self.cell = (0.0, 0.0);
         self.measurer.abandon();
         self.held = Held::new();
+        // the canvases of the last host are gone with it
+        self.surfaces.forget_draws();
+        self.canvas_sizes.clear();
     }
 
     /// Renders the chosen entry on the state in force.
@@ -468,9 +485,20 @@ impl<'a> Inner<'a> {
         };
         self.view = view;
         match shown {
-            Ok((patches, _findings)) => patches,
+            Ok((patches, _findings)) => {
+                self.draw_surfaces();
+                patches
+            }
             Err(e) => self.stopped(host_id, &e),
         }
+    }
+
+    /// Asks the page to draw each canvas of the shown view that is sized and whose inputs changed.
+    fn draw_surfaces(&mut self) {
+        let ck = self.cache.checked();
+        let sizes = &self.canvas_sizes;
+        let out = self.surfaces.update(&ck, &self.view, &|id| sizes.get(&id).copied());
+        self.gpu.extend(out.requests);
     }
 
     /// The generated controls view: a form for each Control, drawn from its declaration, showing the last value played.
@@ -571,6 +599,11 @@ impl<'a> Inner<'a> {
             let patches = if self.is_panel() && host == Some(ev.node) {
                 self.resize(f64::from(ev.box_w), f64::from(ev.box_h))
             } else {
+                if self.view.canvases().iter().any(|c| c.id == ev.node) {
+                    self.canvas_sizes
+                        .insert(ev.node, (ev.box_w.round() as u32, ev.box_h.round() as u32));
+                    self.draw_surfaces();
+                }
                 Vec::new()
             };
             return Reply {
@@ -583,6 +616,10 @@ impl<'a> Inner<'a> {
         }
         if self.is_panel() {
             return self.panel_event(ev);
+        }
+        // a native input a view binds to a target plays as a panel's does
+        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
+            return self.play_event(ev);
         }
         let Some(pe) = PointerEvent::from_abi(ev) else {
             return Reply::default();

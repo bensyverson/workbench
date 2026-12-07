@@ -84,16 +84,23 @@ export record Attrs {
   from: vec2? = none, key: String? = none,
 }
 
-/// What a view's function returns ([node.surface]): an element, or text. Text is data, never
+/// What a view's function returns ([node.surface]): an element, text or a GPU surface. Text is data, never
 /// markup, so nothing needs escaping ([node.text]).
 export union Node {
   el(tag: Tag, attrs: Attrs, kids: [Node]),
   text(value: String),
+  surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs),
 }
 
 /// `el(.<tag>, .(<attr>: <value>, …), [<child>, …])`: one element ([node.el]).
 export fn el(tag: Tag, attrs: Attrs, kids: [Node]) -> Node {
   return .el(tag: tag, attrs: attrs, kids: kids)
+}
+
+/// `surface(<shader>, .(x: <x>, y: <y>, width: <w>, height: <h>))`: a rectangle of pixels the GPU computes, one
+/// `<shader>` call per pixel ([gpu.surface], draft). The one node that holds a function.
+export fn surface(shader: gpu (vec2f) -> vec4f, attrs: Attrs) -> Node {
+  return .surface(shader: shader, attrs: attrs)
 }
 
 /// A text node ([node.text]).

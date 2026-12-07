@@ -1,23 +1,30 @@
 bench 1
-// Fields, as one Bench file (leaf 308PJE): a small per-pixel language. A Program holds one `gpu` pixel
-// function from the panel's unit square to a color, and reads its settings as top-level params, which a
-// GPU takes as uniforms (so a slider drag changes numbers and never recompiles the shader).
+// Fields, as one Bench file (leaves 308PJE and mgp1Vd): a small per-pixel language. A Program holds the settings of
+// a picture as params, and its view draws the picture with the GPU: a `surface` whose `gpu` lambda reads the
+// params into `f32` locals, which the GPU takes as uniforms (so a slider drag changes numbers and never recompiles
+// the shader).
 //
 // Its first Program is `swirl`, the Uncommon Math book's uv remap (13-filters/uv-remaps) as kit/dialects/fields
 // writes it in JavaScript (programs/uv-remaps.js). The book's remap works on pixel coordinates in a 150-pixel
 // panel, so `uv` is scaled back to pixels and the numbers are the book's. The lens center is a pair of params
 // (the book moves it with the mouse); its radius is fixed at 0.42 * 150.
 //
-// The `gpu` word on the pixel's type holds the lambda, and every function it calls, to what a GPU can run: no
+// The `gpu` word on the surface's shader holds the lambda, and every function it calls, to what a GPU can run: no
 // `f64`, no text, no recursion, no `while`, and no operation that can trap (`wb bench check` lists each
-// refusal with its code). The one `f64` it may hold is `f32(<p>.value)` of a top-level param, narrowed when
-// it is uploaded. The `surface` node that shows it in a view is a later leaf's.
+// refusal with its code). A lambda reads a param as `f32(<p>.value)` into a local before it, so what it captures
+// is a number.
+
+use "view" { Node, View, Extent, el, text, surface, bind }
 
 pub builder Field {
-  pixel: gpu (vec2f) -> vec4f,
+  /// How far the lens turns its middle, in radians.
+  angle: Param<f64>,
+  /// The lens center, in the book's 150-pixel panel.
+  cx: Param<f64>,
+  cy: Param<f64>,
 }
 
-/// What a run holds: nothing yet, since the picture is the Program's and the view is a later leaf's.
+/// What a run holds: nothing, since the picture is the Program's.
 record State { shown: bool }
 
 pub language Field {
@@ -73,8 +80,41 @@ fn swirled(uv: vec2f, angle: f32, c: vec2f) -> vec4f {
   return grid(d + c)
 }
 
-let angle = param(2.4, in: -8.0...8.0)
-let cx = param(75.0, in: 0.0...150.0)
-let cy = param(75.0, in: 0.0...150.0)
+pub let swirl = Field()
+  .angle(param(2.4, in: -8.0...8.0))
+  .cx(param(75.0, in: 0.0...150.0))
+  .cy(param(75.0, in: 0.0...150.0))
 
-pub let swirl = Field().pixel((uv) => swirled(uv, f32(angle.value), vec2f(f32(cx.value), f32(cy.value))))
+// ---- the view ------------------------------------------------------------------------------------------
+
+/// The picture's frame: the unit square on the right half of the 2 : 1 box, y up, so the shader's input is `uv` from 0 to 1;
+/// the left half holds the sliders (a drawn canvas stays above whatever shares its pixels, so they do not overlap).
+frame picture: 2
+
+/// One slider row: a label and the range input a view binds to a param, in a box of pixels lifted to a point of the frame.
+fn row(label: String, input: Node, at: vec2) -> Node {
+  return el(.foreignObject, .(at: at, width: 220.0, height: 26.0), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;font:12px system-ui"), [
+      el(.span, .(style: "width:44px"), [text(label)]),
+      input,
+    ]),
+  ])
+}
+
+pub ui Field {
+  frame picture(st: State, p: Field) -> Extent {
+    return Extent(min: vec2(-1.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Swirl
+  /// The picture drawn by the GPU over the unit square, with its three params as sliders.
+  fn swirl(st: State, p: Field, v: View) -> Node @ picture {
+    let a = f32(p.angle.value)
+    let c = vec2f(f32(p.cx.value), f32(p.cy.value))
+    return el(.svg, .(), [
+      surface((uv) => swirled(uv, a, c), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+      row("angle", el(.input, .(kind: .range, on: bind(p.angle.value), min: -8.0, max: 8.0, step: 0.1, style: "flex:1"), []), vec2(-0.95, 0.97)),
+      row("x", el(.input, .(kind: .range, on: bind(p.cx.value), min: 0.0, max: 150.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.89)),
+      row("y", el(.input, .(kind: .range, on: bind(p.cy.value), min: 0.0, max: 150.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.81)),
+    ])
+  }
+}
