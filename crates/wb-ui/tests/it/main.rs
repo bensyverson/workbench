@@ -4,6 +4,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod controls;
 mod diff;
 mod golden;
 mod land;

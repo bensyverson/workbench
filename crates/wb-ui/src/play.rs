@@ -1,0 +1,184 @@
+//! Playing Controls: a record a person, a key or a device makes is judged, delivered to the run
+//! (equal to the last one or not, `[gesture.delivered]`) and, for a Control with a target, previewed
+//! by a rebuild and written back as one text edit at the commit (`[path.literal]`). The run, the
+//! log and the text are the host's, behind [`Seams`]; this holds the decisions.
+
+use crate::controls::{Control, Field, FieldTy, Kind, Record, Refusal, round_number};
+use std::collections::BTreeMap;
+
+/// Whether a record is in flight or final.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Preview,
+    Commit,
+}
+
+/// The value a target's literal gets, of the kind of the target's own type: an `f64` place takes a
+/// float and an `int` place a whole number (write-back trusts the variant it is given).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Literal {
+    F64(f64),
+    Int(i64),
+}
+
+/// Why a target cannot be written (H011) or a value cannot apply (H012).
+#[derive(Clone, Debug, PartialEq)]
+pub struct WriteProblem {
+    pub code: String,
+    pub message: String,
+}
+
+/// What the host does with what the player decides.
+pub trait Seams {
+    /// Logs a record for a Control's Event input: each one, equal to the last or not.
+    fn deliver(&mut self, control: &str, record: &Record, phase: Phase);
+    /// Why `to` cannot be written, or `None` (the text is the host's).
+    fn write_problem(&mut self, to: &str) -> Option<WriteProblem>;
+    /// A preview of a target's value: a rebuild with the literal replaced, logged.
+    fn preview(&mut self, to: &str, value: Literal);
+    /// The write of a commit: one text edit, one undo step.
+    fn commit(&mut self, to: &str, value: Literal) -> Result<(), WriteProblem>;
+}
+
+/// Why a record was not played.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlayError {
+    /// The page has no Control by this name; the text lists the ones it has.
+    NoControl(String),
+    /// N012: outside the declaration; nothing was logged.
+    Refused(Refusal),
+    /// A record for a Control with a target holds no number to write.
+    NoValue(String),
+}
+
+impl From<Refusal> for PlayError {
+    fn from(r: Refusal) -> PlayError {
+        PlayError::Refused(r)
+    }
+}
+
+/// What playing one record did.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Played {
+    /// The record reached the Control's Event input.
+    pub delivered: bool,
+    /// The commit wrote its target.
+    pub written: bool,
+    /// The target cannot be written: the record still played and nothing was written.
+    pub disabled: Option<WriteProblem>,
+}
+
+/// The Controls of a page and the seams they play through.
+pub struct Player<S: Seams> {
+    controls: Vec<Control>,
+    pub seams: S,
+    /// Previews waiting for the next frame, the latest of each target.
+    waiting: BTreeMap<String, Literal>,
+}
+
+impl<S: Seams> Player<S> {
+    pub fn new(controls: Vec<Control>, seams: S) -> Player<S> {
+        Player {
+            controls,
+            seams,
+            waiting: BTreeMap::new(),
+        }
+    }
+
+    pub fn controls(&self) -> &[Control] {
+        &self.controls
+    }
+
+    pub fn control(&self, name: &str) -> Option<&Control> {
+        self.controls.iter().find(|c| c.name == name)
+    }
+
+    /// Plays a Control's record. Judged first (N012 and nothing logged, nothing previewed); then
+    /// delivered if the Control has an input; then, for a Control with a target, a preview waits for
+    /// `flush` and a commit writes once.
+    pub fn play(&mut self, name: &str, record: &Record, phase: Phase) -> Result<Played, PlayError> {
+        let Some(c) = self.control(name) else {
+            let names: Vec<&str> = self.controls.iter().map(|c| c.name.as_str()).collect();
+            return Err(PlayError::NoControl(format!(
+                "the page has no Control '{name}': its Controls are {}",
+                if names.is_empty() {
+                    "none".into()
+                } else {
+                    names.join(", ")
+                }
+            )));
+        };
+        c.judge(record)?;
+        let to = c.target_of(record).map(str::to_owned);
+        let literal = match &to {
+            Some(_) => Some(literal_of(c, record).ok_or_else(|| {
+                PlayError::NoValue(format!(
+                    "the Control '{name}' writes its record's value back, and its record holds no number"
+                ))
+            })?),
+            None => None,
+        };
+        let input = c.input;
+        let mut played = Played::default();
+        if input {
+            self.seams.deliver(name, record, phase);
+            played.delivered = true;
+        }
+        let (Some(to), Some(lit)) = (to, literal) else {
+            return Ok(played);
+        };
+        if let Some(p) = self.seams.write_problem(&to) {
+            played.disabled = Some(p);
+            return Ok(played);
+        }
+        match phase {
+            Phase::Preview => {
+                self.waiting.insert(to, lit);
+            }
+            Phase::Commit => {
+                self.waiting.remove(&to);
+                match self.seams.commit(&to, lit) {
+                    Ok(()) => played.written = true,
+                    Err(p) => played.disabled = Some(p),
+                }
+            }
+        }
+        Ok(played)
+    }
+
+    /// Previews what the Controls left waiting: the page calls it once a frame.
+    pub fn flush(&mut self) {
+        for (to, lit) in std::mem::take(&mut self.waiting) {
+            self.seams.preview(&to, lit);
+        }
+    }
+
+    /// Forgets the previews waiting, logging nothing: the run moved under them.
+    pub fn drop_previews(&mut self) {
+        self.waiting.clear();
+    }
+}
+
+/// The literal a record writes to its target: a number rounded to the Control's step and held inside its
+/// range, of the target's own kind (`int` for an `int in` value, else `f64`).
+pub fn literal_of(c: &Control, record: &Record) -> Option<Literal> {
+    let v = record.get("value")?.as_f64()?;
+    let (mut lo, mut hi) = c.value_range().unzip();
+    if let Some(i) = record.get("key").and_then(|k| match k {
+        Field::Str(s) => c.instance(s),
+        _ => None,
+    }) {
+        lo = i.min.or(lo);
+        hi = i.max.or(hi);
+    }
+    let finite = |x: Option<f64>| x.filter(|n| n.is_finite());
+    let step = match &c.kind {
+        Kind::Number { step, .. } => *step,
+        _ => None,
+    };
+    let x = round_number(v, step, finite(lo), finite(hi));
+    Some(match c.schema.field("value").map(|f| &f.ty) {
+        Some(FieldTy::Int { .. }) => Literal::Int(x.round() as i64),
+        _ => Literal::F64(x),
+    })
+}

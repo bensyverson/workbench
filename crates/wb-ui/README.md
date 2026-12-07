@@ -25,6 +25,13 @@ let who = view.holders(event.target);                         // the gestures an
 | `dom::{DomNode, Kind, Gestures}` | what the page holds, with the gestures kept in the core. `DomNode::markup()` writes it as sorted-attribute markup, which the tests and the golden frames compare |
 | `diff::Diff` | the diff: children matched by `key`, else by their place among the keyless; the unmatched old ones removed; the new list walked from its end so the longest run that kept its order stays and every other node is moved (`MOVE`) or made (`CREATE_BEFORE`) before the one after it. A matched node keeps its id; a listener is added, never taken off |
 | `view::View::{new, render, show, reset, dom, node, holders}` | a view in the page: its host node, the range of ids it makes (`VIEW_NODE_BASE`, `VIEW_NODE_SPAN`), the tree last shown. A render that could outgrow the range clears the host and starts again from the first id; a tree bigger than the whole range is `TooBig`. `holders(target)` is the nodes whose gestures an event on `target` is subject to |
+| `controls::{Control, Kind, Record, Field, Schema, Refusal, Instance}` | the closed list of Control kinds (kit/API.md's Controls table) and `Control::judge`: a record outside its declaration is refused (N012), never clamped. `to` and keyed instances are host data (`with_to`, `with_instances`) until the checker declares them |
+| `controls_read` | a declared kind and a gesture's record read from Bench values; a payload that is no well-typed record (a hand-built `Gesture.send`, Ee8oso) is N012 |
+| `control_input::route` | a view's click, `input` or `change` on a bound element to a Control's record and phase |
+| `controls_view` | the generated controls view as nodes, `value_of`, `route_generated` (`vector`, `points` and `pick` not drawn yet) |
+| `keys::{key_map, key_targets, KeyState}` | kit/page's keyMap: held buttons, nudged numbers, moved choices, flipped toggles, the lock, focus and blur |
+| `devices::{gamepad_records, midi_records}` | kit/page/devices.js as pure functions |
+| `play::{Player, Seams, Phase}` | a record judged, delivered (equal to the last or not), previewed once a frame and committed as one edit through the host's `Seams` |
 
 ## What the page does with it
 
@@ -42,6 +49,7 @@ let who = view.holders(event.target);                         // the gestures an
 | `tests/it/diff.rs` | the diff against a page that applies patches as `web/dom.js` does (`tests/common/page.rs`), minimal patches, keyed moves, id ranges, and 400 rounds of random trees, each shown and edited three times |
 | `tests/it/view.rs` | Bench views end to end: a recursive tree and a framed cross-section, two states each |
 | `tests/it/golden.rs` | the committed frames are the diff's output (`cargo run -p wb-ui --example gen_view_frames > web/test/fixtures/view-frames.json`) |
+| `tests/it/controls.rs` | kit/page's controls and devices cases as goldens over a Bench synth fixture; commits, previews, N012 refusals and unwritable targets through a wb-run host |
 
 ## Traps
 

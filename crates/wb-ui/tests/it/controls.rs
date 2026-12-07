@@ -1,0 +1,928 @@
+//! Controls: their kinds read from Bench, the key map and the held state, the device adapters, the
+//! judge (N012, never clamped), playing a Control with a target (one text edit at the commit, a rebuild
+//! at a preview), a view's clicks and bound inputs, and the generated controls view. Goldens are the
+//! cases of kit/page's `controls.test.js` (35, 41), `devices.test.js` (43a, 43b) and
+//! `control-range.test.js`, over a synth that is not a founding example.
+
+use crate::common::page::Page;
+use bench_check::{Checked, FileId, UiEntryKind, check_source};
+use bench_eval::{Budget, Literal as EvalLiteral, Outcome, Program, Val};
+use wb_abi::Event;
+use wb_abi::schema::{VIEW_NODE_BASE, event};
+use wb_run::{Input, Seconds};
+use wb_ui::control_input::{Routed, route};
+use wb_ui::controls::{Control, Field, Instance, Kind, Record};
+use wb_ui::controls_view::{controls_view, value_of};
+use wb_ui::devices::{Pad, gamepad_records, midi_records};
+use wb_ui::keys::{KeyState, Pressed, key_map, key_targets};
+use wb_ui::lower::Options;
+use wb_ui::play::{Literal, Phase, PlayError, Player, Seams, WriteProblem};
+use wb_ui::read::Reader;
+use wb_ui::view::View;
+
+const SOURCE: &str = "bench 1
+use \"view\" { Node, View, el, text, send, play, Gesture }
+record Pads { hold: bool, latch: bool }
+record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
+record Tempo { value: f64 in 40...240 = 120.0 }
+enum Wave { sine, saw, square }
+record WaveRec { value: Wave = .sine }
+record Mute { value: bool = false }
+record Word { value: String = \"\" }
+record Gap { value: f64 in 0...5 = 1.0 }
+record Count { value: int in 0...16 = 3 }
+record Cutoff { value: f64 in 0.1...1.7 = 1.0 }
+record Pick { node: int in 0...9 }
+record Hue { value: vec3 = vec3(0.5, 0.5, 0.5) }
+record St { n: int }
+pub builder Synth { title: String, gap: f64 in 0...5 = 1.0, count: int in 0...16 = 3 }
+pub language Synth {
+  fn init(p: Synth) -> St { return St(n: 0) }
+  fn step(st: inout St, p: Synth, pads: [Pads max 4], notes: [Notes max 64], tempo: [Tempo max 4], wave: [WaveRec max 4], mute: [Mute max 4], word: [Word max 4], gap: [Gap max 4], count: [Count max 4], cutoff: [Cutoff max 4], pick: [Pick max 4], hue: [Hue max 4]) {}
+  fn text(st: St, p: Synth) -> String { return p.title }
+}
+pub ui Synth {
+  /// Pads
+  control pads = .buttons(keys: [[.keyH, .space], [.keyL]], gamepad: [0, 1])
+  control notes = .triggers(count: 4, first: 60, keys: [.keyA, .keyS, .keyD, .keyF], midi: .(channel: 1))
+  /// Tempo
+  control tempo = .number(step: 50.0, keys: .(down: [.minus], up: [.equal]))
+  control wave = .choice(keys: .(prev: [.bracketLeft], next: [.bracketRight]))
+  control mute = .toggle(keys: [.keyM])
+  control word = .text(max: 3)
+  control gap = .number(step: 0.25)
+  control count = .record
+  control cutoff = .number(curve: .log, axis: 2, midi: .(cc: 74))
+  control pick = .record
+  control hue = .color()
+  fn forms(st: St, p: Synth, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, on: play(tempo, 120.0)), []),
+      el(.span, .(on: send(pick, Pick(node: 3))), [text(\"three\")]),
+      el(.span, .(on: Gesture.send(control: \"pick\", record: \"junk\")), [text(\"junk\")]),
+      el(.span, .(on: Gesture.send(control: \"nobody\", record: \"junk\")), [text(\"nobody\")]),
+    ])
+  }
+}
+pub let a = Synth().title(\"s\").gap(1.5).count(3)
+";
+
+fn checked() -> Checked {
+    let c = check_source(SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    c
+}
+
+fn built(c: &Checked) -> Program<'_> {
+    Program::build(c, Budget::default())
+        .unwrap_or_else(|e| panic!("{e:?}"))
+        .program
+}
+
+/// Every declared Control, in source order.
+fn controls(c: &Checked, p: &mut Program) -> Vec<Control> {
+    let names: Vec<String> = p
+        .ui_items()
+        .iter()
+        .filter(|i| i.entry.kind == UiEntryKind::Control)
+        .map(|i| i.entry.name.clone())
+        .collect();
+    names
+        .iter()
+        .map(|n| {
+            let d = p.control_decl(n).unwrap().unwrap();
+            Control::read(c, n, &d.item.label, &d.kind, d.record).unwrap_or_else(|| panic!("{n} reads"))
+        })
+        .collect()
+}
+
+fn get<'a>(cs: &'a [Control], n: &str) -> &'a Control {
+    cs.iter().find(|c| c.name == n).unwrap()
+}
+
+#[test]
+fn every_kind_reads_from_the_declaration_with_its_range_from_the_record_type() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    assert_eq!(
+        cs.iter().map(|c| c.kind.name()).collect::<Vec<_>>(),
+        vec![
+            "buttons", "triggers", "number", "choice", "toggle", "text", "number", "record", "number", "record",
+            "color"
+        ]
+    );
+    assert_eq!(get(&cs, "pads").label, "Pads");
+    assert_eq!(get(&cs, "tempo").value_range(), Some((40.0, 240.0)));
+    let Kind::Buttons { buttons, keys, gamepad } = &get(&cs, "pads").kind else {
+        panic!()
+    };
+    assert_eq!(buttons, &["hold", "latch"]);
+    assert_eq!(
+        keys,
+        &vec![vec!["KeyH".to_owned(), "Space".into()], vec!["KeyL".to_owned()]]
+    );
+    assert_eq!(gamepad, &[0, 1]);
+    assert_eq!(
+        get(&cs, "tempo").first_value(),
+        Some(Field::Num(40.0)),
+        "a first value is the host's: the range's start without one"
+    );
+}
+
+fn json(r: &Record) -> String {
+    r.json()
+}
+
+fn keyed(cs: &[Control], over: &[(&str, &str)]) -> std::collections::BTreeMap<String, wb_ui::keys::Hit> {
+    key_map(cs, over).unwrap()
+}
+
+/// kit/page's test 35, in the order it plays the keys.
+#[test]
+fn keys_from_declarations_buttons_repeats_triggers_a_number_a_choice_a_toggle_and_an_override() {
+    let c = checked();
+    let mut p = built(&c);
+    let mut cs = controls(&c, &mut p);
+    // the host gives what each Control showed first, as the state does
+    cs[2] = cs[2].clone().with_first(Field::Num(120.0));
+    let map = keyed(&cs, &[]);
+    let mut k = KeyState::new(&cs, map);
+    assert!(k.locked());
+    assert_eq!(
+        k.press("KeyH", true),
+        Pressed::Unmapped,
+        "the page is locked until one gesture"
+    );
+    k.unlock();
+    let mut sent: Vec<(String, String)> = Vec::new();
+    let mut go = |k: &mut KeyState, code: &str, down: bool| match k.press(code, down) {
+        Pressed::Record { control, record } => sent.push((cs[control].name.clone(), json(&record))),
+        Pressed::Unmapped => sent.push(("unmapped".into(), code.into())),
+        Pressed::Nothing => {}
+    };
+    go(&mut k, "KeyH", true);
+    go(&mut k, "Space", true); // a second code of a held button sends nothing
+    go(&mut k, "KeyH", true); // a repeat sends nothing
+    go(&mut k, "KeyH", false); // still held by Space
+    go(&mut k, "Space", false);
+    go(&mut k, "KeyS", true);
+    go(&mut k, "KeyS", false);
+    for _ in 0..3 {
+        go(&mut k, "Equal", true);
+    }
+    go(&mut k, "Minus", true);
+    go(&mut k, "BracketLeft", true);
+    go(&mut k, "BracketRight", true);
+    go(&mut k, "KeyM", true);
+    go(&mut k, "KeyM", false);
+    go(&mut k, "KeyM", true);
+    let want = [
+        ("pads", r#"{"hold":true,"latch":false}"#),
+        ("pads", r#"{"hold":false,"latch":false}"#),
+        ("notes", r#"{"index":61,"on":true,"velocity":1}"#),
+        ("notes", r#"{"index":61,"on":false,"velocity":1}"#),
+        ("tempo", r#"{"value":170}"#),
+        ("tempo", r#"{"value":220}"#),
+        ("tempo", r#"{"value":240}"#),
+        ("tempo", r#"{"value":190}"#),
+        ("wave", r#"{"value":"sine"}"#),
+        ("wave", r#"{"value":"saw"}"#),
+        ("mute", r#"{"value":true}"#),
+        ("mute", r#"{"value":false}"#),
+    ];
+    // the choice starts on its first option, so the first `prev` stays on sine
+    assert_eq!(
+        sent,
+        want.iter()
+            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
+            .collect::<Vec<_>>()
+    );
+    // a code no Control binds, and a focused text Control takes every key
+    assert_eq!(k.press("KeyU", true), Pressed::Unmapped);
+    assert_eq!(k.press("KeyZ", true), Pressed::Unmapped);
+    let word = cs.iter().position(|c| c.name == "word").unwrap();
+    k.focus(Some(word));
+    assert_eq!(
+        k.press("KeyL", true),
+        Pressed::Unmapped,
+        "a focused text Control takes every key"
+    );
+    k.focus(None);
+    assert!(matches!(k.press("KeyL", true), Pressed::Record { .. }));
+}
+
+#[test]
+fn a_host_override_replaces_a_targets_codes_and_one_naming_no_target_is_refused() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let mut k = KeyState::new(&cs, keyed(&cs, &[("KeyQ", "pads.hold")]));
+    k.unlock();
+    assert_eq!(
+        k.press("KeyH", true),
+        Pressed::Unmapped,
+        "the override replaced hold's codes"
+    );
+    assert!(matches!(k.press("KeyQ", true), Pressed::Record { .. }));
+    let err = key_map(&cs, &[("KeyQ", "pads.push")]).unwrap_err();
+    assert!(err.0.contains("pads.push"), "{}", err.0);
+    let t = key_targets(&cs);
+    assert!(
+        t.contains(&"pads.hold".to_owned()) && t.contains(&"notes[3]".to_owned()) && t.contains(&"tempo.up".to_owned())
+    );
+    assert!(t.contains(&"wave.next".to_owned()) && t.contains(&"mute".to_owned()));
+}
+
+#[test]
+fn a_blur_releases_held_buttons_and_turns_held_triggers_off() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let mut k = KeyState::new(&cs, keyed(&cs, &[]));
+    k.unlock();
+    for code in ["KeyH", "KeyA", "KeyD"] {
+        k.press(code, true);
+    }
+    let out: Vec<(String, String)> = k
+        .release()
+        .iter()
+        .map(|(n, r)| (cs[*n].name.clone(), json(r)))
+        .collect();
+    assert_eq!(
+        out,
+        vec![
+            ("pads".to_owned(), r#"{"hold":false,"latch":false}"#.to_owned()),
+            ("notes".to_owned(), r#"{"index":60,"on":false,"velocity":1}"#.to_owned()),
+            ("notes".to_owned(), r#"{"index":62,"on":false,"velocity":1}"#.to_owned()),
+        ]
+    );
+    assert!(k.release().is_empty(), "nothing held, nothing sent");
+}
+
+fn pad(pressed: &[bool], axes: &[f64]) -> Pad {
+    Pad {
+        buttons: pressed.to_vec(),
+        axes: axes.to_vec(),
+    }
+}
+
+/// kit/page's test 43a.
+#[test]
+fn a_gamepads_buttons_and_an_axis_make_records_only_when_they_change() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let pads = get(&cs, "pads");
+    let r = gamepad_records(pads, &pad(&[true, false], &[]), None);
+    assert_eq!(
+        r.iter().map(json).collect::<Vec<_>>(),
+        vec![r#"{"hold":true,"latch":false}"#]
+    );
+    assert!(
+        gamepad_records(pads, &pad(&[true, false], &[]), Some(&pad(&[true, false], &[]))).is_empty(),
+        "no change, no record"
+    );
+    let cutoff = get(&cs, "cutoff");
+    let lo = gamepad_records(cutoff, &pad(&[], &[0.0, 0.0, -1.0]), None);
+    assert_eq!(lo[0].get("value"), Some(&Field::Num(0.1)));
+    let hi = gamepad_records(cutoff, &pad(&[], &[0.0, 0.0, 1.0]), None);
+    assert_eq!(
+        hi[0].get("value"),
+        Some(&Field::Num(1.7)),
+        "a log knob's top is its max, not an ulp over"
+    );
+    cutoff.judge(&hi[0]).unwrap();
+}
+
+/// kit/page's test 43b and `control-range`'s device case.
+#[test]
+fn midi_notes_and_a_cc_scaled_by_the_curve_with_a_channel_filter() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let notes = get(&cs, "notes");
+    let one = |bytes: &[u8]| midi_records(notes, bytes).iter().map(json).collect::<Vec<_>>();
+    assert_eq!(
+        one(&[0x90, 60, 127]),
+        vec![r#"{"index":60,"on":true,"velocity":1}"#],
+        "channel 1 is status 0x90"
+    );
+    assert_eq!(
+        one(&[0x80, 60, 64]),
+        vec![format!(r#"{{"index":60,"on":false,"velocity":{}}}"#, 64.0 / 127.0)]
+    );
+    assert_eq!(
+        one(&[0x90, 60, 0]),
+        vec![r#"{"index":60,"on":false,"velocity":0}"#],
+        "a note on with velocity 0 is off"
+    );
+    assert!(one(&[0x91, 60, 100]).is_empty(), "another channel");
+    assert!(one(&[0x90, 30, 100]).is_empty(), "below first");
+    assert!(one(&[0x90, 64, 100]).is_empty(), "past the last trigger");
+    let cutoff = get(&cs, "cutoff");
+    assert_eq!(
+        midi_records(cutoff, &[0xb1, 74, 127])[0].get("value"),
+        Some(&Field::Num(1.7))
+    );
+    assert_eq!(
+        midi_records(cutoff, &[0xb1, 74, 0])[0].get("value"),
+        Some(&Field::Num(0.1))
+    );
+    assert!(midi_records(cutoff, &[0xb1, 75, 127]).is_empty(), "another CC");
+    for v in 0..=127u8 {
+        let r = &midi_records(cutoff, &[0xb0, 74, v])[0];
+        cutoff.judge(r).unwrap_or_else(|e| panic!("cc {v}: {e:?}"));
+    }
+    let Some(Field::Num(mid)) = midi_records(cutoff, &[0xb0, 74, 64])[0].get("value").cloned() else {
+        panic!()
+    };
+    assert!(
+        (mid - (0.1f64 * 1.7).sqrt()).abs() < 0.01,
+        "log: near the geometric mean, {mid}"
+    );
+}
+
+#[test]
+fn a_record_outside_its_declaration_is_refused_with_n012_never_clamped() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let tempo = get(&cs, "tempo");
+    let v = |x: f64| Record::new().with("value", Field::Num(x));
+    assert!(
+        tempo.judge(&v(240.0)).is_ok() && tempo.judge(&v(40.0)).is_ok(),
+        "the ends are inside"
+    );
+    let hi = tempo.judge(&v(240.5)).unwrap_err();
+    assert_eq!(hi.code, "N012");
+    assert!(
+        hi.message.contains("above the maximum 240") && hi.message.contains("not logged"),
+        "{}",
+        hi.message
+    );
+    assert!(
+        tempo
+            .judge(&v(39.0))
+            .unwrap_err()
+            .message
+            .contains("below the minimum 40")
+    );
+    assert!(tempo.judge(&v(f64::NAN)).is_err());
+    let word = get(&cs, "word");
+    let w = |s: &str| Record::new().with("value", Field::Str(s.into()));
+    assert!(word.judge(&w("a😀é")).is_ok(), "three code points fit max 3");
+    assert!(word.judge(&w("abcd")).unwrap_err().message.contains("4 characters"));
+    assert!(
+        tempo
+            .judge(
+                &Record::new()
+                    .with("value", Field::Num(50.0))
+                    .with("zz", Field::Num(1.0))
+            )
+            .unwrap_err()
+            .message
+            .contains("zz")
+    );
+    assert!(
+        tempo
+            .judge(&Record::new().with("value", Field::Str("x".into())))
+            .is_err(),
+        "a wrong type"
+    );
+    assert!(
+        get(&cs, "pads")
+            .judge(&Record::new().with("hold", Field::Bool(true)))
+            .unwrap_err()
+            .message
+            .contains("latch"),
+        "a missing field with no default"
+    );
+    assert!(
+        get(&cs, "wave")
+            .judge(&Record::new().with("value", Field::Member("noise".into())))
+            .is_err()
+    );
+    assert!(
+        get(&cs, "hue")
+            .judge(&Record::new().with("value", Field::Vec(vec![0.0, 1.5, 0.0])))
+            .is_err(),
+        "a color channel past 1"
+    );
+    assert!(
+        get(&cs, "notes")
+            .judge(
+                &Record::new()
+                    .with("index", Field::Int(200))
+                    .with("on", Field::Bool(true))
+                    .with("velocity", Field::Num(1.0))
+            )
+            .is_err()
+    );
+    assert!(
+        get(&cs, "count")
+            .judge(&Record::new().with("value", Field::Num(2.5)))
+            .is_err(),
+        "an int takes whole numbers"
+    );
+}
+
+#[test]
+fn a_keyed_controls_instance_has_its_own_range_and_an_unknown_key_is_refused() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let ratio = get(&cs, "gap").clone().with_instances(vec![
+        Instance {
+            key: "a".into(),
+            to: Some("a.gap".into()),
+            ..Instance::default()
+        },
+        Instance {
+            key: "b".into(),
+            max: Some(10.0),
+            ..Instance::default()
+        },
+    ]);
+    let r = |k: &str, x: f64| {
+        Record::new()
+            .with("key", Field::Str(k.into()))
+            .with("value", Field::Num(x))
+    };
+    assert!(ratio.judge(&r("a", 5.0)).is_ok());
+    assert!(ratio.judge(&r("a", 6.0)).unwrap_err().message.contains("gap [a]"));
+    assert!(ratio.judge(&r("b", 9.0)).is_ok(), "instance b's own wider max");
+    assert!(
+        ratio
+            .judge(&r("c", 1.0))
+            .unwrap_err()
+            .message
+            .contains("no instance 'c'")
+    );
+    assert!(
+        ratio.judge(&Record::new().with("value", Field::Num(1.0))).is_err(),
+        "a keyed record names its instance"
+    );
+}
+
+/// The page's seams over a built Program: the log, previews as rebuilds of the whole text and commits as one edit.
+struct Host<'a> {
+    program: Program<'a>,
+    text: String,
+    delivered: Vec<(String, String, Phase)>,
+    rebuilds: Vec<Input>,
+    edits: Vec<String>,
+}
+
+impl<'a> Host<'a> {
+    fn new(c: &'a Checked) -> Host<'a> {
+        Host {
+            program: built(c),
+            text: SOURCE.to_owned(),
+            delivered: vec![],
+            rebuilds: vec![],
+            edits: vec![],
+        }
+    }
+    fn written(&mut self, to: &str, lit: Literal) -> Result<(String, String), WriteProblem> {
+        let text = self.text.clone();
+        let lit = match lit {
+            Literal::F64(x) => EvalLiteral::F64(x),
+            Literal::Int(i) => EvalLiteral::Int(i),
+        };
+        let w = self
+            .program
+            .write_back(to, lit, &|f: FileId| (f == FileId(0)).then(|| text.clone()))
+            .map_err(|e| WriteProblem {
+                code: e.code().into(),
+                message: format!("{e:?}"),
+            })?;
+        let mut out = text.clone();
+        out.replace_range(w.edit.range.start..w.edit.range.end, &w.edit.text);
+        Ok((out, w.edit.text))
+    }
+}
+
+impl Seams for Host<'_> {
+    fn deliver(&mut self, control: &str, record: &Record, phase: Phase) {
+        self.delivered.push((control.to_owned(), record.json(), phase));
+    }
+    fn write_problem(&mut self, to: &str) -> Option<WriteProblem> {
+        self.written(to, Literal::F64(0.0)).err()
+    }
+    fn preview(&mut self, to: &str, value: Literal) {
+        let (text, _) = self.written(to, value).expect("a preview of a writable target");
+        self.rebuilds.push(Input::rebuild(Seconds::ZERO, &text));
+    }
+    fn commit(&mut self, to: &str, value: Literal) -> Result<(), WriteProblem> {
+        let (text, edit) = self.written(to, value)?;
+        self.text = text;
+        self.edits.push(edit);
+        Ok(())
+    }
+}
+
+fn player(c: &Checked) -> Player<Host<'_>> {
+    let mut p = built(c);
+    let mut cs = controls(c, &mut p);
+    for x in &mut cs {
+        match x.name.as_str() {
+            "gap" => *x = x.clone().with_to("a.gap"),
+            // the checker's `.number` takes only an f64 value, so an int number Control is built here, as a target gives it
+            "count" => {
+                x.kind = Kind::Number {
+                    step: None,
+                    curve: Default::default(),
+                    look: Default::default(),
+                    down: vec![],
+                    up: vec![],
+                    axis: None,
+                    midi: None,
+                };
+                *x = x.clone().with_to("a.count");
+            }
+            _ => {}
+        }
+    }
+    Player::new(cs, Host::new(c))
+}
+
+fn num(x: f64) -> Record {
+    Record::new().with("value", Field::Num(x))
+}
+
+#[test]
+fn a_control_with_a_target_commits_one_text_edit_and_previews_by_a_rebuild() {
+    let c = checked();
+    let mut pl = player(&c);
+    let r = pl.play("gap", &num(2.1), Phase::Preview).unwrap();
+    assert!(r.delivered && !r.written);
+    pl.play("gap", &num(2.3), Phase::Preview).unwrap();
+    assert!(pl.seams.rebuilds.is_empty(), "a preview waits for the frame");
+    pl.flush();
+    assert_eq!(pl.seams.rebuilds.len(), 1, "the latest of a target's previews, once");
+    let wb_run::InputKind::Rebuild = pl.seams.rebuilds[0].kind else {
+        panic!()
+    };
+    assert!(
+        pl.seams.rebuilds[0].value.as_str().unwrap().contains(".gap(2.25)"),
+        "rounded to its step of 0.25"
+    );
+    pl.play("gap", &num(2.3), Phase::Preview).unwrap();
+    let r = pl.play("gap", &num(2.3), Phase::Commit).unwrap();
+    assert!(r.written);
+    assert_eq!(pl.seams.edits, vec!["2.25".to_owned()], "one edit");
+    pl.flush();
+    assert_eq!(
+        pl.seams.rebuilds.len(),
+        1,
+        "the commit took the waiting preview with it"
+    );
+    assert!(pl.seams.text.contains(".gap(2.25)"));
+    // every record sent is delivered, equal to the last or not, previews as commits do
+    assert_eq!(pl.seams.delivered.len(), 4);
+    assert_eq!(
+        pl.seams.delivered[2],
+        pl.seams.delivered[3].clone().tap_phase(Phase::Preview),
+        "the same record again is delivered again"
+    );
+}
+
+trait TapPhase {
+    fn tap_phase(self, p: Phase) -> Self;
+}
+impl TapPhase for (String, String, Phase) {
+    fn tap_phase(mut self, p: Phase) -> Self {
+        self.2 = p;
+        self
+    }
+}
+
+#[test]
+fn a_record_outside_the_range_is_refused_with_n012_and_nothing_is_logged_previewed_or_written() {
+    let c = checked();
+    let mut pl = player(&c);
+    for phase in [Phase::Preview, Phase::Commit] {
+        let Err(PlayError::Refused(r)) = pl.play("gap", &num(6.0), phase) else {
+            panic!()
+        };
+        assert_eq!(r.code, "N012");
+    }
+    pl.flush();
+    assert!(pl.seams.delivered.is_empty() && pl.seams.rebuilds.is_empty() && pl.seams.edits.is_empty());
+    assert_eq!(pl.seams.text, SOURCE, "the text is unchanged");
+    assert!(
+        pl.play("gap", &num(5.0), Phase::Commit).unwrap().written,
+        "the end still commits"
+    );
+    assert!(matches!(
+        pl.play("nobody", &num(1.0), Phase::Commit),
+        Err(PlayError::NoControl(_))
+    ));
+}
+
+/// n7uMsB: write-back trusts the Literal it is given, so an int target must get an int.
+#[test]
+fn an_int_target_is_written_as_a_whole_number_never_8_0() {
+    let c = checked();
+    let mut pl = player(&c);
+    let rec = Record::new().with("value", Field::Int(8));
+    assert!(pl.play("count", &rec, Phase::Commit).unwrap().written);
+    assert!(
+        pl.seams.text.contains(".count(8)") && !pl.seams.text.contains(".count(8.0)"),
+        "{}",
+        pl.seams.text
+    );
+    // a float sent to an int Control is refused before it can be written as one
+    let mut fresh = player(&c);
+    assert!(
+        fresh.play("count", &num(7.0), Phase::Commit).unwrap().written,
+        "a whole float is the same number"
+    );
+    assert!(fresh.seams.text.contains(".count(7)") && !fresh.seams.text.contains(".count(7.0)"));
+    assert!(pl.play("count", &num(7.5), Phase::Commit).is_err());
+}
+
+#[test]
+fn a_target_that_cannot_be_written_still_plays_and_writes_nothing() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs: Vec<Control> = controls(&c, &mut p)
+        .into_iter()
+        .map(|x| if x.name == "gap" { x.with_to("a.nowhere") } else { x })
+        .collect();
+    let mut pl = Player::new(cs, Host::new(&c));
+    let r = pl.play("gap", &num(1.0), Phase::Commit).unwrap();
+    assert!(r.delivered && !r.written);
+    assert_eq!(r.disabled.unwrap().code, "H011");
+    assert!(pl.seams.edits.is_empty());
+}
+
+#[test]
+fn a_tempo_with_no_target_is_delivered_each_time_equal_to_the_last_or_not() {
+    let c = checked();
+    let mut pl = player(&c);
+    for _ in 0..3 {
+        pl.play("tempo", &num(90.0), Phase::Commit).unwrap();
+    }
+    assert_eq!(pl.seams.delivered.len(), 3);
+    assert!(pl.seams.delivered.iter().all(|d| d.1 == r#"{"value":90}"#));
+}
+
+const HOST: u32 = 7;
+
+fn shown_view(c: &Checked) -> View {
+    let mut p = built(c);
+    let st = match p.call("init_state", vec![]) {
+        Ok(Outcome::Value(v)) => v,
+        _ => Val::Unit,
+    };
+    let _ = st;
+    let node = {
+        let Ok(Outcome::Value(s)) = p.call("make_st", vec![]) else {
+            panic!("make_st")
+        };
+        let a = p.program_value("a").cloned().unwrap();
+        let v = {
+            let Ok(Outcome::Value(v)) = p.call("make_view", vec![]) else {
+                panic!("make_view")
+            };
+            v
+        };
+        let Ok(Outcome::Value(n)) = p.call_ui(UiEntryKind::View, "forms", vec![s, a, v]) else {
+            panic!("forms")
+        };
+        Reader::new(c).node(&n).unwrap()
+    };
+    let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
+    view.render(&node, None, &Options::default()).unwrap();
+    view
+}
+
+fn target_of(view: &View, pick: impl Fn(&wb_ui::dom::DomNode) -> bool) -> u32 {
+    fn walk(n: &wb_ui::dom::DomNode, pick: &dyn Fn(&wb_ui::dom::DomNode) -> bool) -> Option<u32> {
+        if pick(n) {
+            return Some(n.id);
+        }
+        n.kids.iter().find_map(|k| walk(k, pick))
+    }
+    walk(view.dom().unwrap(), &pick).expect("a node")
+}
+
+fn ev(node: u32, kind: u32, value: &str) -> Event {
+    Event {
+        node,
+        target: node,
+        kind,
+        mods: 0,
+        pointer: 0,
+        x: 0.0,
+        y: 0.0,
+        box_w: 0.0,
+        box_h: 0.0,
+        value: value.into(),
+    }
+}
+
+#[test]
+fn a_views_click_and_bound_input_become_the_controls_record_and_a_bad_payload_is_refused() {
+    let src = SOURCE.replace("pub let a =", "fn make_st() -> St { return St(n: 1) }\nfn make_view() -> View { return View(time: 0.0, paused: false, live: true, extent: none) }\npub let a =");
+    let c = check_source(&src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let view = shown_view(&c);
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let text_has = |s: &'static str| {
+        move |n: &wb_ui::dom::DomNode| {
+            n.kids
+                .iter()
+                .any(|k| matches!(&k.kind, wb_ui::dom::Kind::Text(t) if t == s))
+        }
+    };
+    // a click sends the record it was written with, once, as a commit
+    let three = target_of(&view, text_has("three"));
+    let r = route(&c, &view, &cs, &ev(three, event::ACTIVATE, "")).unwrap();
+    assert_eq!(
+        r,
+        Some(Routed::Control {
+            control: "pick".into(),
+            record: Record::new().with("node", Field::Int(3)),
+            phase: Phase::Commit
+        })
+    );
+    // a bound range previews on input and commits at change, as a record holding its value
+    let range = target_of(&view, |n| n.tag() == Some("input"));
+    let r = route(&c, &view, &cs, &ev(range, event::INPUT, "75")).unwrap();
+    assert_eq!(
+        r,
+        Some(Routed::Control {
+            control: "tempo".into(),
+            record: num(75.0),
+            phase: Phase::Preview
+        })
+    );
+    let r = route(&c, &view, &cs, &ev(range, event::CHANGE_VALUE, "75")).unwrap();
+    assert_eq!(
+        r,
+        Some(Routed::Control {
+            control: "tempo".into(),
+            record: num(75.0),
+            phase: Phase::Commit
+        })
+    );
+    // a payload that is no record, and a Control the page lacks, are refused with N012, not trusted
+    let junk = target_of(&view, text_has("junk"));
+    assert_eq!(
+        route(&c, &view, &cs, &ev(junk, event::ACTIVATE, "")).unwrap_err().code,
+        "N012"
+    );
+    let nobody = target_of(&view, text_has("nobody"));
+    assert_eq!(
+        route(&c, &view, &cs, &ev(nobody, event::ACTIVATE, ""))
+            .unwrap_err()
+            .code,
+        "N012"
+    );
+    // the value then goes through the judge, never clamped: 500 is refused where a range input would have held it
+    let mut pl = Player::new(cs.clone(), Host::new(&c));
+    let Some(Routed::Control { control, record, phase }) =
+        route(&c, &view, &cs, &ev(range, event::CHANGE_VALUE, "500")).unwrap()
+    else {
+        panic!()
+    };
+    assert!(matches!(pl.play(&control, &record, phase), Err(PlayError::Refused(_))));
+}
+
+#[test]
+fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_its_events() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs = controls(&c, &mut p);
+    let shown = |_: &str, _: Option<&str>| None;
+    let node = controls_view(&cs, &shown);
+    let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
+    let value = value_of(&cs, &shown);
+    let opts = Options { value_of: Some(&value) };
+    view.render(&node, None, &opts).unwrap();
+    let markup = view.dom().unwrap().markup();
+    assert!(
+        markup.contains("<button>hold</button>") && markup.contains("<button>latch</button>"),
+        "{markup}"
+    );
+    assert!(
+        markup.contains("<button>63</button>"),
+        "the last of four triggers from 60: {markup}"
+    );
+    assert!(
+        markup.contains("type=\"range\"") && markup.contains("type=\"checkbox\"") && markup.contains("type=\"color\""),
+        "{markup}"
+    );
+    assert!(
+        markup.contains("sine") && markup.contains("square"),
+        "a choice lists its options: {markup}"
+    );
+    assert!(markup.contains("maxlength=\"3\""), "a text takes its max: {markup}");
+    assert!(!markup.contains(">pick<"), "a record Control is not drawn");
+    let mut page = Page::new(HOST);
+    let r = View::new(HOST, VIEW_NODE_BASE, 100_000)
+        .render(&node, None, &opts)
+        .unwrap();
+    page.apply(&r.patches);
+    let ck = checked();
+    let at = |tag: &str, text: &str| {
+        target_of(&view, |n| {
+            n.tag() == Some(tag)
+                && n.kids
+                    .iter()
+                    .any(|k| matches!(&k.kind, wb_ui::dom::Kind::Text(t) if t == text))
+        })
+    };
+    // a click on a button sends one record with that button true
+    let go = |id: u32, kind, v: &str| route(&ck, &view, &cs, &ev(id, kind, v)).unwrap();
+    let rec = |p: &Record| p.json();
+    let Some(Routed::Control { record, phase, control }) = go(at("button", "latch"), event::ACTIVATE, "") else {
+        panic!()
+    };
+    assert_eq!(
+        (control.as_str(), rec(&record), phase),
+        ("pads", r#"{"hold":false,"latch":true}"#.to_owned(), Phase::Commit)
+    );
+    let Some(Routed::Control { record, .. }) = go(at("button", "62"), event::ACTIVATE, "") else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"index":62,"on":true,"velocity":1}"#);
+    // the same button clicked again sends the same record again
+    let Some(Routed::Control { record: again, .. }) = go(at("button", "62"), event::ACTIVATE, "") else {
+        panic!()
+    };
+    assert_eq!(rec(&again), rec(&record));
+    // a range previews at input and commits at change; a checkbox sends a bool
+    let range = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("range"));
+    let Some(Routed::Control { phase, .. }) = go(range, event::INPUT, "100") else {
+        panic!()
+    };
+    assert_eq!(phase, Phase::Preview);
+    let check = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("checkbox"));
+    let Some(Routed::Control { record, control, .. }) = go(check, event::CHANGE_VALUE, "true") else {
+        panic!()
+    };
+    assert_eq!(
+        (control.as_str(), rec(&record)),
+        ("mute", r#"{"value":true}"#.to_owned())
+    );
+    // a choice sends its member; the color input sends channels from its hex
+    let radio = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("radio"));
+    let Some(Routed::Control { record, .. }) = go(radio, event::CHANGE_VALUE, "true") else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"value":"sine"}"#);
+    let color = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("color"));
+    let Some(Routed::Control { record, .. }) = go(color, event::CHANGE_VALUE, "#ff0000") else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"value":[1,0,0]}"#);
+}
+
+#[test]
+fn a_keyed_controls_generated_form_is_one_for_each_instance_and_sends_its_key() {
+    let c = checked();
+    let mut p = built(&c);
+    let cs: Vec<Control> = controls(&c, &mut p)
+        .into_iter()
+        .filter(|x| x.name == "gap")
+        .map(|x| {
+            x.with_instances(vec![
+                Instance {
+                    key: "a".into(),
+                    ..Instance::default()
+                },
+                Instance {
+                    key: "b".into(),
+                    ..Instance::default()
+                },
+            ])
+        })
+        .collect();
+    let shown = |_: &str, k: Option<&str>| (k == Some("b")).then_some(Field::Num(2.0));
+    let node = controls_view(&cs, &shown);
+    let value = value_of(&cs, &shown);
+    let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
+    view.render(&node, None, &Options { value_of: Some(&value) }).unwrap();
+    let markup = view.dom().unwrap().markup();
+    assert!(markup.contains("gap [a]") && markup.contains("gap [b]"), "{markup}");
+    let mut seen = Vec::new();
+    fn walk(n: &wb_ui::dom::DomNode, out: &mut Vec<(u32, Option<String>)>) {
+        if n.tag() == Some("input") {
+            out.push((n.id, n.props.get("value").cloned()));
+        }
+        n.kids.iter().for_each(|k| walk(k, out));
+    }
+    walk(view.dom().unwrap(), &mut seen);
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[1].1.as_deref(), Some("2"), "an instance shows its own value");
+    let Some(Routed::Control { record, .. }) = route(&c, &view, &cs, &ev(seen[1].0, event::INPUT, "1.5")).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(record.json(), r#"{"value":1.5,"key":"b"}"#);
+}

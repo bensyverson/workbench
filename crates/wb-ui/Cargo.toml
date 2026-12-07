@@ -12,6 +12,7 @@ wb-abi = { path = "../wb-abi" }
 
 [dev-dependencies]
 bench-eval = { path = "../bench-eval" }
+wb-run = { path = "../wb-run" }
 
 [lints]
 workspace = true

@@ -185,6 +185,7 @@ dependencies = [
  "bench-eval",
  "bench-rt",
  "wb-abi",
+ "wb-run",
 ]
 
 [[package]]
