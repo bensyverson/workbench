@@ -30,6 +30,10 @@ pub enum WriteRefusal {
     Changed,
     /// A float with a fraction (or past `i64`) written into an `int` place (H012).
     NotWhole,
+    /// A value the place cannot hold: past its integer type's width, outside its declared range (a
+    /// field's `in`, a param's `in:`), or an `int` past 2^53 into a float place, which would change
+    /// (H012). Nothing is written or clamped: the caller applies the bounds first.
+    OutOfRange,
 }
 
 impl WriteRefusal {
@@ -37,7 +41,9 @@ impl WriteRefusal {
     pub fn code(self) -> &'static str {
         match self {
             WriteRefusal::NoPlace | WriteRefusal::Computed | WriteRefusal::Several => "H011",
-            WriteRefusal::NotFinite | WriteRefusal::Changed | WriteRefusal::NotWhole => "H012",
+            WriteRefusal::NotFinite | WriteRefusal::Changed | WriteRefusal::NotWhole | WriteRefusal::OutOfRange => {
+                "H012"
+            }
         }
     }
 }
@@ -127,6 +133,8 @@ pub(crate) struct Place {
     pub param: bool,
     pub map_value: bool,
     pub at: Val,
+    /// The checker's type of the place, when the address's fields reach one.
+    pub ty: Option<TyId>,
 }
 
 impl<'a> Program<'a> {
@@ -135,7 +143,7 @@ impl<'a> Program<'a> {
     pub(crate) fn place(&mut self, address: &str) -> Result<Place, WriteRefusal> {
         let (program, segs) = parse_address(address).ok_or(WriteRefusal::NoPlace)?;
         let root = self.program_value(program).cloned().ok_or(WriteRefusal::NoPlace)?;
-        let (projs, map_value) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
+        let (projs, map_value, ty) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
         let walked = self
             .m
             .site_walk(None, root, &projs)
@@ -165,6 +173,7 @@ impl<'a> Program<'a> {
             param,
             map_value,
             at,
+            ty,
         })
     }
 }
@@ -191,6 +200,7 @@ impl<'a> Program<'a> {
             param,
             map_value,
             at,
+            ty,
         } = self.place(address)?;
         if self.m.sites.iter().filter(|s| **s == (file, span)).count() > 1 {
             return Err(WriteRefusal::Several);
@@ -217,6 +227,9 @@ impl<'a> Program<'a> {
                 .find(|t| t.start == num_at)
                 .is_some_and(|t| t.kind == TokenKind::Float),
         };
+        if float_place && matches!(value, Literal::Int(i) if i.unsigned_abs() > 1 << 53) {
+            return Err(WriteRefusal::OutOfRange);
+        }
         let digits = match (value, float_place) {
             (Literal::F64(v), true) => number_text(v),
             (Literal::Int(i), true) => number_text(i as f64),
@@ -229,6 +242,19 @@ impl<'a> Program<'a> {
                 (v as i64).to_string()
             }
         };
+        let number = match value {
+            Literal::F64(v) => v,
+            Literal::Int(i) => i as f64,
+        };
+        let param_range = if param {
+            self.param_range(address).ok().flatten()
+        } else {
+            None
+        };
+        let (lo, hi) = self.holds(ty, param_range);
+        if number < lo || number > hi {
+            return Err(WriteRefusal::OutOfRange);
+        }
         // A minus and its number may have a comment between them: the comment stays.
         let gap = &checked.text[range.start..num_at];
         let gap = gap.strip_prefix('-').filter(|g| !g.trim().is_empty()).unwrap_or("");
@@ -242,16 +268,41 @@ impl<'a> Program<'a> {
         })
     }
 
+    /// What a place of type `ty` holds: its integer type's width and its declared `in` range, and a
+    /// param's `in:` range, intersected. Infinite ends for a float with none, or a type not known.
+    fn holds(&self, ty: Option<TyId>, param_range: Option<(f64, f64)>) -> (f64, f64) {
+        let types = &self.m.ck.types;
+        let (mut lo, mut hi) = (f64::NEG_INFINITY, f64::INFINITY);
+        if let Some(mut t) = ty {
+            while let TyKind::Optional(inner) = types.kind(t) {
+                t = *inner;
+            }
+            if let Some((_, l, h)) = types.range_of(t) {
+                (lo, hi) = (l, h);
+            }
+            if let Some(i) = types.int_ty(types.decay(t)) {
+                lo = lo.max(i.min());
+                hi = hi.min(i.max());
+            }
+        }
+        if let Some((l, h)) = param_range {
+            lo = lo.max(l);
+            hi = hi.min(h);
+        }
+        (lo, hi)
+    }
+
     /// An address's segments as the site walk's projections: a field by its position in its
     /// builder or record, an index as the key it names (a whole number is a list position, any
     /// other text a map's name), and whether the last is a key of a map step, whose call is
     /// `.<field>(<name>, <value>)`. `None` when a field is not one the type has.
-    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<(Vec<Proj>, bool)> {
+    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<(Vec<Proj>, bool, Option<TyId>)> {
         let ck = self.m.ck;
         let Val::Record(r) = root else { return None };
         let mut decl: Option<DeclRef> = Some(r.decl);
         let mut out = Vec::new();
         let mut in_map = false;
+        let mut ty = None;
         for seg in segs {
             match seg {
                 Seg::Field(name) => {
@@ -261,10 +312,12 @@ impl<'a> Program<'a> {
                         let i = steps.iter().position(|s| &s.name == name)?;
                         in_map = steps[i].form == StepForm::Map;
                         out.push(Proj::Field(i));
+                        ty = steps[i].item;
                         decl = steps[i].item.and_then(|t| record_of(ck, t));
                     } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
                         let i = fields.iter().position(|f| &f.name == name)?;
                         out.push(Proj::Field(i));
+                        ty = Some(fields[i].ty);
                         decl = record_of(ck, fields[i].ty);
                     } else {
                         return None;
@@ -278,7 +331,7 @@ impl<'a> Program<'a> {
             }
         }
         let keyed = matches!(segs.last(), Some(Seg::Key(_) | Seg::Name(_)));
-        Some((out, in_map && keyed))
+        Some((out, in_map && keyed, ty))
     }
 }
 

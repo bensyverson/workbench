@@ -10,6 +10,8 @@ pub builder Lens {
   title: String,
   gap: f64 in 0...5 = 1.0,
   count: int = 2,
+  small: u8 = 1,
+  wide: u32 = 1,
   speed: Param<f64>,
   xs: [f64],
   ns: [int],
@@ -72,7 +74,6 @@ fn what_is_written_still_checks() {
 /// An int place holds what `int` holds; a whole float past that is no int, and writing it leaves text
 /// that does not check.
 #[test]
-#[ignore = "CH9uEh: rev59 NotWhole bounds the whole float by i64, but `int` is 32 bits (the place's width is not in Val::Int)"]
 fn a_whole_float_past_int_is_not_written_into_an_int_place() {
     let t = format!("{BASE}.count(3)\n");
     for v in [3.0e9, 9.0e18, -9_223_372_036_854_775_808.0, 4_294_967_296.0] {
@@ -81,14 +82,49 @@ fn a_whole_float_past_int_is_not_written_into_an_int_place() {
             !matches!(&r, Ok((_, false))),
             "{v}: wrote text that does not check: {r:?}"
         );
+        assert_eq!(r.unwrap_err().code(), "H012");
     }
+    // the same for an Int, and for what a range or a narrower int type holds
+    let r = write_full(&t, "a.count", Literal::Int(3_000_000_000));
+    assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "{r:?}");
+    must_check(&t, "a.count", Literal::Int(2_147_483_647));
+    must_check(&t, "a.count", Literal::Int(-2_147_483_648));
+    let r = write_full(&t, "a.count", Literal::Int(2_147_483_648));
+    assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "{r:?}");
 }
 
 #[test]
-#[ignore = "mBUyxP: rev59 an Int past 2^53 written into a float place rounds silently to the nearest f64"]
+fn a_value_outside_a_declared_range_or_a_narrower_int_is_refused_and_one_inside_is_written() {
+    let g = format!("{BASE}.gap(1.5)\n");
+    must_check(&g, "a.gap", Literal::F64(5.0));
+    must_check(&g, "a.gap", Literal::Int(0));
+    for v in [Literal::F64(5.5), Literal::F64(-0.5), Literal::Int(6)] {
+        let r = write_full(&g, "a.gap", v);
+        assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "{v:?}: {r:?}");
+    }
+    let c = format!("{BASE}.small(3)\n");
+    must_check(&c, "a.small", Literal::Int(255));
+    let r = write_full(&c, "a.small", Literal::Int(256));
+    assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "u8 holds 255: {r:?}");
+    let big = format!("{BASE}.wide(3)\n");
+    must_check(&big, "a.wide", Literal::Int(4_000_000_000));
+    let r = write_full(&big, "a.wide", Literal::Int(4_294_967_296));
+    assert!(
+        matches!(r, Err(WriteRefusal::OutOfRange)),
+        "u32 holds up to 4294967295: {r:?}"
+    );
+    let p = "pub let a = Lens().title(\"a\").speed(param(1.0, in: 0...2))\n";
+    must_check(p, "a.speed.value", Literal::F64(2.0));
+    let r = write_full(p, "a.speed.value", Literal::F64(2.5));
+    assert!(matches!(r, Err(WriteRefusal::OutOfRange)), "a param's in: range: {r:?}");
+}
+
+#[test]
 fn an_int_past_two_to_the_53_into_a_float_place_does_not_change_value_silently() {
     let t = format!("{BASE}.xs(1.5)\n");
     let r = write_full(&t, "a.xs[0]", Literal::Int(9_007_199_254_740_993));
-    eprintln!("{r:?}");
-    assert!(matches!(&r, Ok((s, _)) if !s.contains("9007199254740992.0")), "{r:?}");
+    assert!(matches!(&r, Err(WriteRefusal::OutOfRange)), "{r:?}");
+    assert_eq!(r.unwrap_err().code(), "H012");
+    // 2^53 itself is exact
+    must_check(&t, "a.xs[0]", Literal::Int(9_007_199_254_740_992));
 }

@@ -188,8 +188,8 @@ ok!(path_literal_map_and_int_ok, "path.literal", {
     assert_eq!(out, ONE.replace("count(3)", "count(8)"));
 });
 ok!(path_literal_float_noise_ok, "path.literal", {
-    let out = write(ONE, "a.gap", Literal::F64(29.400000000000006)).unwrap();
-    assert!(out.contains(".gap(29.4)"), "{out}");
+    let out = write(ONE, "a.gap", Literal::F64(2.9400000000000004)).unwrap();
+    assert!(out.contains(".gap(2.94)"), "{out}");
     let out = write(ONE, "a.gap", Literal::F64(0.1 + 0.2)).unwrap();
     assert!(out.contains(".gap(0.3)"), "{out}");
     // A whole number keeps its `.0`, so the field stays a float literal.

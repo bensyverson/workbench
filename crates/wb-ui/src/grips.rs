@@ -103,7 +103,11 @@ impl GripDrag {
         let mut bounds = [Bounds::default(); 2];
         for (i, address) in mv.targets.iter().enumerate() {
             bounds[i] = host.bounds(&base, address);
-            let probe = host.write(&base, address, 0.0, bounds[i].whole)?;
+            // only to find the literal: a value the place can hold, as a write refuses one it cannot
+            let at = 0.0_f64
+                .max(bounds[i].min.unwrap_or(f64::NEG_INFINITY))
+                .min(bounds[i].max.unwrap_or(f64::INFINITY));
+            let probe = host.write(&base, address, at, bounds[i].whole)?;
             v0[i] = literal_of(&base, &probe).ok_or_else(|| Refusal {
                 code: "H011",
                 message: format!("the literal at {address} is not a number"),
