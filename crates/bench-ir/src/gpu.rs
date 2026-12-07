@@ -127,10 +127,7 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
         let (code, what, tip) = describe(n.need);
         // A conversion to an integer traps when the float is not whole or out of range: its way out is
         // the three steps to a whole number, not the wrapping operators.
-        let is_conversion = n.need == Need::Trap
-            && ["int(", "u32(", "u8(", "u16(", "i16("]
-                .iter()
-                .any(|p| text.starts_with(p));
+        let is_conversion = n.need == Need::Trap && is_conversion_call(&text);
         let tip = if is_conversion { CONVERSION_TIP } else { tip };
         let through = if via.is_empty() {
             String::new()
@@ -153,6 +150,32 @@ fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
         });
     }
     out
+}
+
+/// Whether `text` is one call of an integer type's conversion, its parenthesis closing at the end:
+/// `int(<x>)` is, `int(<x>) + 1` is not.
+fn is_conversion_call(text: &str) -> bool {
+    let Some(open) = ["int(", "u32(", "u8(", "u16(", "i16("]
+        .iter()
+        .find(|p| text.starts_with(**p))
+        .map(|p| p.len() - 1)
+    else {
+        return false;
+    };
+    let mut depth = 0usize;
+    for (i, c) in text.char_indices().skip_while(|(i, _)| *i < open) {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return i + 1 == text.len();
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 const CONVERSION_TIP: &str = "A GPU cannot trap, and `int(<x>)` or `u32(<x>)` traps when `<x>` is not whole or out of range: take a float to a whole number in three steps, `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in MODULES.md).";
