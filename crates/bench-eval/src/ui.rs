@@ -4,10 +4,11 @@
 //! it is the `grip(…)` gesture on a handle, which a view's nodes carry.
 
 use crate::{Outcome, Program, RunError, with_stack};
-use bench_check::{DeclRef, FileId, TyId, UiEntryInfo, UiEntryKind};
+use bench_check::{DeclInfo, DeclRef, FileId, TyId, UiEntryInfo, UiEntryKind};
 use bench_rt::value::Val;
 use bench_rt::{Budget, Flow};
 use bench_syntax::ast::{Decl, UiEntry};
+use std::rc::Rc;
 use wb_base::Span;
 
 /// One entry of a `ui` block: what it is, its label and note (`[ui.label]`) and, for a view, the
@@ -29,6 +30,16 @@ pub struct ControlDecl {
     pub item: UiItem,
     pub kind: Val,
     pub record: TyId,
+    /// Where a Control with `to:` writes (`[control.to]`); `None` for one that plays an Event input.
+    pub target: Option<ControlTarget>,
+}
+
+/// The place a Control's `to:` names: the address of a path in one built Program, and the type the
+/// path reads as (its range included), which is what the Control plays.
+#[derive(Clone, Debug)]
+pub struct ControlTarget {
+    pub address: String,
+    pub ty: TyId,
 }
 
 fn split_doc(doc: Option<&str>, name: &str) -> (String, Option<String>) {
@@ -128,8 +139,19 @@ impl Program<'_> {
         r.map_err(|e| self.named(e))
     }
 
-    /// The Control `name` as declared: its kind's value, evaluated now, and its record type.
+    /// The Control `name` as declared: its kind's value, evaluated now, and its record type. A
+    /// Control with `to:` takes the first Program of the block's builder as its `p`.
     pub fn control_decl(&mut self, name: &str) -> Result<Option<ControlDecl>, RunError> {
+        self.control_decl_in(name, None)
+    }
+
+    /// The Control `name` as declared, its `to:` read over the Program `program` (`None` when the
+    /// package has no such Program, or it is of another builder).
+    pub fn control_decl_for(&mut self, name: &str, program: &str) -> Result<Option<ControlDecl>, RunError> {
+        self.control_decl_in(name, Some(program))
+    }
+
+    fn control_decl_in(&mut self, name: &str, program: Option<&str>) -> Result<Option<ControlDecl>, RunError> {
         let Some(item) = self
             .ui_items()
             .into_iter()
@@ -152,7 +174,71 @@ impl Program<'_> {
             return Ok(None);
         };
         let value = *value;
-        let kind = self.default_value(item.block, value)?;
-        Ok(Some(ControlDecl { item, kind, record }))
+        let mut kind = self.default_value(item.block, value)?;
+        let mut target = None;
+        if let Some(ty) = item.entry.target {
+            let Some(address) = self.target_address(&item, &mut kind, program)? else {
+                return Ok(None);
+            };
+            target = Some(ControlTarget { address, ty });
+        }
+        Ok(Some(ControlDecl {
+            item,
+            kind,
+            record,
+            target,
+        }))
+    }
+
+    /// The address a Control's `to:` lambda gives when called with the Program `program` (else the
+    /// first of the block's builder), which also takes the lambda's place in `kind`'s `to` field.
+    fn target_address(
+        &mut self,
+        item: &UiItem,
+        kind: &mut Val,
+        program: Option<&str>,
+    ) -> Result<Option<String>, RunError> {
+        let ck = self.m.ck;
+        let Some(root) = ck.uis.iter().find(|u| u.decl == item.block).map(|u| u.root) else {
+            return Ok(None);
+        };
+        let Val::Case(rec) = kind else { return Ok(None) };
+        let Some(DeclInfo::Union { cases }) = ck.decl(rec.decl) else {
+            return Ok(None);
+        };
+        let Some(at) = cases
+            .get(rec.index as usize)
+            .and_then(|c| c.fields.iter().position(|f| f.name == "to"))
+        else {
+            return Ok(None);
+        };
+        let Some(Val::Func(_)) = rec.fields.get(at) else {
+            return Ok(None);
+        };
+        let names = self.programs();
+        let chosen = names.iter().find(|n| {
+            program.is_none_or(|p| p == n.as_str())
+                && matches!(self.program_value(n), Some(Val::Record(r)) if r.decl == root)
+        });
+        let Some(pv) = chosen.and_then(|n| self.program_value(n)).cloned() else {
+            return Ok(None);
+        };
+        let f = rec.fields[at].clone();
+        let budget = self.budget;
+        let bytes = self.stack_bytes();
+        let r = with_stack(bytes, || {
+            self.m.reset(budget);
+            self.m.set_stack_bytes(bytes);
+            self.m.call_value(&f, vec![pv], (FileId(0), Span::new(0, 0)))
+        });
+        match &r {
+            Ok(Val::Str(address)) => {
+                Rc::make_mut(rec).fields[at] = Val::Str(address.clone());
+                Ok(Some(address.to_string()))
+            }
+            Ok(_) => Ok(None),
+            Err(Flow::Trap(t)) => Err(self.named(RunError::Trap((**t).clone()))),
+            Err(_) => Ok(None),
+        }
     }
 }

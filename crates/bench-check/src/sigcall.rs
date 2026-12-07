@@ -606,7 +606,7 @@ impl Cx<'_> {
         }
     }
 
-    fn lambda_arg(&mut self, e: ExprId, exp: TyId, passthrough: bool) -> TyId {
+    pub(crate) fn lambda_arg(&mut self, e: ExprId, exp: TyId, passthrough: bool) -> TyId {
         let ast = self.ast();
         let ExprKind::Lambda { params, ret, body } = &ast[e].kind else {
             return self.expr(e, Some(exp));

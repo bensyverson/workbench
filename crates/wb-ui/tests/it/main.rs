@@ -7,6 +7,7 @@ mod common;
 mod controls;
 mod controls_forms;
 mod controls_int;
+mod controls_to;
 mod diff;
 mod drag;
 mod golden;

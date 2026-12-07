@@ -652,6 +652,9 @@ pub struct UiEntryInfo {
     pub frame: Option<String>,
     /// A Control's type, `Control<R>`.
     pub control: Option<TyId>,
+    /// The type of a Control's `to:` target, as the path reads (`[control.to]`); such a Control plays
+    /// no Event input, so `control` is `Control<error>` for it.
+    pub target: Option<TyId>,
 }
 
 /// A `language` block, for the build and the run: the hooks live in the block's declaration, and

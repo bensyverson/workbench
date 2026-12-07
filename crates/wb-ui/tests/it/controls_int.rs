@@ -61,7 +61,7 @@ fn controls(c: &Checked) -> Vec<Control> {
         .iter()
         .map(|n| {
             let d = p.control_decl(n).unwrap().unwrap();
-            Control::read(c, n, &d.item.label, &d.kind, d.record).unwrap_or_else(|| panic!("{n} reads"))
+            Control::read(c, &d).unwrap_or_else(|| panic!("{n} reads"))
         })
         .collect()
 }

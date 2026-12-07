@@ -473,6 +473,88 @@ bad!(
     "value: bool"
 );
 
+// ---- [control.to] a Control with `to:` plays a target, written as a lambda over the builder ----
+ok!(
+    control_to_number_ok,
+    "control.to",
+    &ui("  control gapc = .number(to: (p) => p.gap, step: 0.5)\n  control cnt = .number(to: (p) => p.count)\n")
+);
+ok!(
+    control_to_kinds_ok,
+    "control.to",
+    &ui(
+        "  control m = .choice(to: (p) => p.mode)\n  control t = .text(to: (p) => p.title)\n  control r = .number(to: (p) => p.surface[0].radius)\n"
+    )
+);
+ok!(
+    control_to_beside_an_input_ok,
+    "control.to",
+    &ui(&format!("{LEVEL}  control gapc = .number(to: (p) => p.gap)\n"))
+);
+bad!(
+    control_to_two_params_bad,
+    "control.to",
+    codes::CONTROL_TO,
+    &ui("  control gapc = .number(to: (p, q) => p.gap)\n"),
+    "(p) =>"
+);
+bad!(
+    control_to_block_bad,
+    "control.to",
+    codes::CONTROL_TO,
+    &ui("  control gapc = .number(to: (p) => { return p.gap })\n"),
+    "(p) =>"
+);
+bad!(
+    control_to_not_a_lambda_bad,
+    "control.to",
+    codes::CONTROL_TO,
+    &ui("  control gapc = .number(to: 2.0)\n"),
+    "(p) =>"
+);
+bad!(
+    control_to_computed_bad,
+    "control.to",
+    codes::PATH_PLACE,
+    &ui("  control gapc = .number(to: (p) => p.gap + 1.0)\n"),
+    "key path"
+);
+bad!(
+    control_to_not_the_builder_bad,
+    "control.to",
+    codes::PATH_PLACE,
+    &ui("  control gapc = .number(to: (p) => 2.0)\n"),
+    "key path"
+);
+bad!(
+    control_to_type_bad,
+    "control.to",
+    codes::CONTROL_TO_TYPE,
+    &ui("  control gapc = .number(to: (p) => p.title)\n"),
+    "`String`"
+);
+bad!(
+    control_to_choice_of_a_number_bad,
+    "control.to",
+    codes::CONTROL_TO_TYPE,
+    &ui("  control m = .choice(to: (p) => p.gap)\n"),
+    "enum"
+);
+bad!(
+    control_to_toggle_of_a_number_bad,
+    "control.to",
+    codes::CONTROL_TO_TYPE,
+    &ui("  control t = .toggle(to: (p) => p.gap)\n"),
+    "bool"
+);
+bad!(
+    control_to_kind_without_a_value_bad,
+    "control.to",
+    codes::LABEL,
+    &ui("  control keysc = .buttons(to: (p) => p.gap)\n"),
+    "to"
+);
+
 // ---- [drag.record] a drag sends a record Control, checked where written ----
 ok!(
     drag_record_ok,

@@ -1,6 +1,6 @@
 //! A device gesture through `Live`, end to end: a knob's messages preview, the device going idle ends it with one commit,
-//! and each record is logged once. In the crate because a Control declaration has no `to:` yet (VIEWS.md, "What does not
-//! check yet"), so a Control that targets a place is made here by setting `to` on the Control `Live` read.
+//! and each record is logged once. In the crate because the Control here plays an Event input and is given a target by
+//! setting `to` on the Control `Live` read (a Control declared with `to:` is `tests/it/live_control_to.rs`'s).
 
 use super::*;
 use wb_abi::schema::event;

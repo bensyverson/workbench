@@ -239,17 +239,19 @@ export record Midi { cc: int in 0...127, channel: int in 1...16? = none }
 export record Notes { channel: int in 1...16? = none }
 
 /// The Control kinds ([control.kinds]). A Control's record, its range and its first value are its
-/// Event input's record type: the kind adds only how a person plays it.
+/// Event input's record type: the kind adds only how a person plays it. A kind with a `value` takes
+/// `to: (p) => <key path>` ([control.to]): the checker reads the lambda as a path over the `ui`
+/// block's builder, and a built Control holds its address as the text this field says.
 export union ControlKind {
   buttons(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame),
-  toggle(keys: [Key] = [], perFrame: int? = none, latency: Latency = .frame),
-  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, perFrame: int? = none, latency: Latency = .frame),
-  vector(perFrame: int? = none, latency: Latency = .frame),
-  color(perFrame: int? = none, latency: Latency = .frame),
-  choice(look: ChoiceLook = .menu, keys: Cycle? = none, perFrame: int? = none, latency: Latency = .frame),
-  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, perFrame: int? = none, latency: Latency = .frame),
-  pick(perFrame: int? = none, latency: Latency = .frame),
-  points(look: PointsLook = .curve, perFrame: int? = none, latency: Latency = .frame),
+  toggle(keys: [Key] = [], to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  vector(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  color(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  choice(look: ChoiceLook = .menu, keys: Cycle? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  pick(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  points(look: PointsLook = .curve, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none, perFrame: int? = none, latency: Latency = .frame),
   record(perFrame: int? = none, latency: Latency = .frame),
 }

@@ -297,7 +297,7 @@ pub fn program_controls(ck: &Checked, program: &mut Program) -> Option<Vec<Contr
     let mut out = Vec::new();
     for n in names {
         let d = program.control_decl(&n).ok()??;
-        out.push(Control::read(ck, &n, &d.item.label, &d.kind, d.record)?);
+        out.push(Control::read(ck, &d)?);
     }
     Some(out)
 }

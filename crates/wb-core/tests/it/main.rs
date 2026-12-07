@@ -18,6 +18,7 @@ mod live_actions_gaps;
 mod live_actions_peg;
 mod live_audio;
 mod live_audio_fm;
+mod live_control_to;
 mod live_controls;
 mod live_devices;
 mod live_gpu;

@@ -267,6 +267,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: first_param_local(sema, d, before),
                     frame: frame.map(|x| x.0),
                     control: None,
+                    target: None,
                 });
             }
             UiEntry::Frame(f) => {
@@ -285,6 +286,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: first_param_local(sema, d, before),
                     frame: None,
                     control: None,
+                    target: None,
                 });
             }
             UiEntry::Preview { f, old_args } => {
@@ -297,11 +299,12 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: 0,
                     frame: None,
                     control: None,
+                    target: None,
                 });
             }
             UiEntry::Control { head: h, value } => {
                 let ty = controls.iter().find(|(n, _)| *n == h.name).map(|(_, t)| *t);
-                crate::modcontrol::check_control(src, sema, d, h, *value, &inputs);
+                let target = crate::modcontrol::check_control(src, sema, d, h, *value, &inputs, root_ty);
                 infos.push(UiEntryInfo {
                     name,
                     kind: UiEntryKind::Control,
@@ -310,6 +313,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: 0,
                     frame: None,
                     control: ty,
+                    target,
                 });
             }
             UiEntry::Action(f) => {
@@ -327,6 +331,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: first_param_local(sema, d, before),
                     frame: None,
                     control: None,
+                    target: None,
                 });
             }
             UiEntry::Unknown { .. } => {}

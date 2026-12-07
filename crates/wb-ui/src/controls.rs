@@ -223,7 +223,7 @@ impl Schema {
     }
 }
 
-fn field_ty(ck: &Checked, t: TyId) -> FieldTy {
+pub(crate) fn field_ty(ck: &Checked, t: TyId) -> FieldTy {
     let types = &ck.types;
     let (base, lo, hi) = match types.range_of(t) {
         Some((b, lo, hi)) => (types.decay(b), lo, hi),

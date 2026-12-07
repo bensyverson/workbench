@@ -659,7 +659,7 @@ fn a_played_slider_reads_its_range_step_and_value_from_its_control() {
         .iter()
         .map(|n| {
             let d = p.control_decl(n).unwrap().unwrap();
-            Control::read(&ck, n, &d.item.label, &d.kind, d.record).unwrap()
+            Control::read(&ck, &d).unwrap()
         })
         .collect();
     let opts = PanelOptions {

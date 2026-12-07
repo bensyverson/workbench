@@ -31,10 +31,13 @@ pub ui Lens {
   /// Which row
   control choose = .record
   control level = .number(step: 0.25)
+  /// The gap
+  control gapc = .number(to: (p) => p.gap, step: 0.5)
 }
 fn st() -> State { return State(chosen: 3) }
 fn vw() -> View { return View(time: 1.5, paused: false, live: true, extent: none) }
 pub let a = Lens().title(\"hello\").gap(2.0)
+pub let b = Lens().title(\"other\").gap(3.0)
 ";
 
 fn checked() -> Checked {
@@ -151,4 +154,34 @@ ok!(control_decl_read_ok, "control.decl", {
     assert!(d.kind.show().contains("0.25"), "{}", d.kind.show());
     assert_eq!(c.types.show(d.record), "Level");
     assert!(p.control_decl("absent").unwrap().is_none());
+});
+
+// ---- [control.to] a Control with `to:` is evaluated to its target's address ----
+ok!(control_to_decl_ok, "control.to", {
+    let c = checked();
+    let mut p = built(&c);
+    let d = p.control_decl("gapc").unwrap().unwrap();
+    let target = d.target.expect("a Control with `to:` has its target");
+    assert_eq!(target.address, "a.gap", "the first Program of the block's builder");
+    assert!(
+        c.types.show(target.ty).starts_with("f64"),
+        "{}",
+        c.types.show(target.ty)
+    );
+    assert!(
+        d.kind.show().contains("\"a.gap\""),
+        "the kind holds the address: {}",
+        d.kind.show()
+    );
+    assert!(d.kind.show().contains("0.5"), "{}", d.kind.show());
+    assert_eq!(d.item.label, "The gap");
+    let plain = p.control_decl("level").unwrap().unwrap();
+    assert!(plain.target.is_none(), "a Control with an input has no target");
+});
+ok!(control_to_decl_for_a_program_ok, "control.to", {
+    let c = checked();
+    let mut p = built(&c);
+    let d = p.control_decl_for("gapc", "b").unwrap().unwrap();
+    assert_eq!(d.target.expect("target").address, "b.gap");
+    assert!(p.control_decl_for("gapc", "nobody").unwrap().is_none());
 });

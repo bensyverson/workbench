@@ -341,7 +341,7 @@ impl Cx<'_> {
                     "Write the new name first: `.<step>(<name>, <field>: <value>)`.",
                 );
             }
-            if fixed != Some(i) {
+            if fixed != Some(i) && !self.control_target(label, a.value) {
                 self.case_field_value(&fields[i], a.value);
             }
             out.push((i as u32, a.value));

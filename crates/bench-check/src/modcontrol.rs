@@ -1,17 +1,128 @@
 //! A Control entry of the `ui` block (VIEWS.md `[control.decl]`, `[control.kinds]`,
 //! `[control.record]`): `control <input> = .<kind>(<key>: <value>, …)` plays the Event input
-//! `<input>`, and its kind says what record that input must take.
+//! `<input>`, and its kind says what record that input must take. A Control with `to:`
+//! (`[control.to]`) plays a target instead: `to: (p) => p.<field>.value`, a key path over the
+//! block's builder, whose type is the one its kind plays.
 
 use crate::chain::nearest_tip;
 use crate::checked::*;
 use crate::codes;
-use crate::cx::Ctx;
+use crate::cx::{Ctx, Cx};
 use crate::decls::{resolve_decl, with_cx};
 use crate::modui::kit_decl;
 use crate::sema::Sema;
 use crate::source::Sources;
 use crate::ty::*;
 use bench_syntax::ast::*;
+
+/// What a Control's `to:` is being read as while its kind is checked (`[control.to]`).
+#[derive(Clone, Debug)]
+pub(crate) struct ControlTo {
+    /// The `ui` block's builder: the type of the lambda's parameter.
+    pub root: TyId,
+    /// The type of the path the lambda returns, once read.
+    pub read: Option<TyId>,
+    /// Whether a `to:` was written, read or not: the Control plays no Event input then.
+    pub given: bool,
+}
+
+impl Cx<'_> {
+    /// `to: (p) => <path>` of a Control's kind (`[control.to]`): the lambda is checked with `p` the
+    /// block's builder and its body read as a key path, whose type goes to `Sema::control_to`.
+    /// `false` when `label` is not that `to:`, so the ordinary rules judge the field.
+    pub(crate) fn control_target(&mut self, label: &str, e: ExprId) -> bool {
+        if label != "to" {
+            return false;
+        }
+        let Some(ControlTo { root, given: false, .. }) = self.sema.control_to.clone() else {
+            return false;
+        };
+        if let Some(t) = self.sema.control_to.as_mut() {
+            t.given = true;
+        }
+        let ast = self.ast();
+        let span = self.span(e);
+        let shape = |cx: &mut Cx| {
+            cx.err(
+                span,
+                codes::CONTROL_TO,
+                "A Control's `to:` is a lambda of the builder that returns a key path.".to_string(),
+                "Write `to: (p) => p.<field>.value`: one parameter, the path as the body, no block.",
+            );
+        };
+        let ExprKind::Lambda { params, ret, body } = &ast[e].kind else {
+            shape(self);
+            self.expr(e, None);
+            return true;
+        };
+        let body = *body;
+        let plain = params.len() == 1 && ret.is_none() && matches!(body, Body::Expr(_));
+        if !plain {
+            shape(self);
+        }
+        let want = self.sema.types.fresh_param("T");
+        let func = self.sema.types.func(vec![root; params.len()], want, Fails::No);
+        self.lambda_arg(e, func, false);
+        if let (true, Body::Expr(b)) = (plain, body)
+            && let Some(have) = self.generic_path(b)
+            && let Some(ControlTo { read, .. }) = self.sema.control_to.as_mut()
+        {
+            *read = match self.sema.types.kind(have) {
+                TyKind::Path(x) => Some(*x),
+                _ => None,
+            };
+        }
+        true
+    }
+}
+
+/// Whether a Control of `kind` plays a target of type `t`, what it plays and a tip (`[control.to]`).
+fn kind_target(sema: &Sema, kind: &str, t: TyId) -> (bool, &'static str, &'static str) {
+    let k = sema.types.kind(sema.types.decay(t)).clone();
+    match kind {
+        "number" => (
+            matches!(k, TyKind::Float(_) | TyKind::Int(_)),
+            "a number (`f64` or `int`)",
+            "Point `to:` at a number: `(p) => p.<field>.value`.",
+        ),
+        "toggle" => (
+            matches!(k, TyKind::Bool),
+            "a `bool`",
+            "Point `to:` at a `bool` place, or play a number with `.number`.",
+        ),
+        "vector" => (
+            matches!(k, TyKind::Vec(2 | 3)),
+            "a `vec2` or `vec3`",
+            "Point `to:` at a `vec2` or `vec3` place.",
+        ),
+        "color" => (
+            matches!(k, TyKind::Vec(3)),
+            "a `vec3`",
+            "Point `to:` at a `vec3` place.",
+        ),
+        "choice" => (
+            matches!(k, TyKind::Enum(_)),
+            "an enum",
+            "Point `to:` at an enum place: its members are the options.",
+        ),
+        "text" => (
+            matches!(k, TyKind::String),
+            "a `String`",
+            "Point `to:` at a `String` place.",
+        ),
+        "pick" => (
+            matches!(k, TyKind::NameKind(_) | TyKind::TypedName(..)),
+            "a name of a kind",
+            "Point `to:` at a place that holds a name.",
+        ),
+        "points" => (
+            matches!(k, TyKind::List { elem, max: Some(_) } if elem == VEC2),
+            "`[vec2 max <n>]`",
+            "Point `to:` at a `[vec2 max <n>]` place.",
+        ),
+        _ => (true, "", ""),
+    }
+}
 
 pub(crate) fn check_control(
     src: &Sources,
@@ -20,15 +131,38 @@ pub(crate) fn check_control(
     head: &Head,
     value: ExprId,
     inputs: &[(String, TyId)],
-) {
+    root: TyId,
+) -> Option<TyId> {
     let file = d.file;
     let ast = &src.files[file.0 as usize].parsed.ast;
     // [control.decl]: the kind's keys are checked against the kit's `ControlKind`.
+    sema.control_to = Some(ControlTo {
+        root,
+        read: None,
+        given: false,
+    });
     if let Some(kd) = kit_decl(src, "ControlKind") {
         let kind_ty = sema.types.intern(TyKind::Union(kd));
         with_cx(src, sema, d, Ctx::Const, |cx| {
             cx.expr_as(value, kind_ty);
         });
+    }
+    // `[control.to]`: with a target the Control plays it, not an Event input, and its kind must fit the target.
+    if let Some(ControlTo { read, .. }) = sema.control_to.take().filter(|t| t.given) {
+        if let (Some(target), ExprKind::Dot { name: kind, .. }) = (read, &ast[value].kind) {
+            let (fits, plays, tip) = kind_target(sema, kind, target);
+            if !fits {
+                let shown = sema.types.show(sema.types.decay(target));
+                sema.err(
+                    file,
+                    codes::CONTROL_TO_TYPE,
+                    ast[value].span,
+                    format!("`.{kind}` plays {plays}, and the target of `to:` is `{shown}`."),
+                    tip,
+                );
+            }
+        }
+        return read;
     }
     // The input: an Event input of `step`, the nearest named when it is not.
     let Some((_, rec)) = inputs.iter().find(|(n, _)| *n == head.name) else {
@@ -40,19 +174,19 @@ pub(crate) fn check_control(
             format!("`control {}` plays no Event input of `step`.", head.name),
             &nearest_tip(&head.name, &names),
         );
-        return;
+        return None;
     };
     let ExprKind::Dot { name: kind, args } = &ast[value].kind else {
-        return;
+        return None;
     };
     let span = ast[value].span;
     let bad = |sema: &mut Sema, msg: String, tip: &str| sema.err(file, codes::CONTROL, span, msg, tip);
     let TyKind::Record(rd) = sema.types.kind(*rec).clone() else {
-        return;
+        return None;
     };
     resolve_decl(src, sema, rd);
     let Some(DeclInfo::Record { fields }) = sema.info(rd).cloned() else {
-        return;
+        return None;
     };
     let shown = sema.types.show(*rec);
     let one = |name: &str| fields.len() == 1 && fields[0].name == name;
@@ -215,4 +349,5 @@ pub(crate) fn check_control(
         }
         _ => {}
     }
+    None
 }

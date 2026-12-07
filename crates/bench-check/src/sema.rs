@@ -97,6 +97,9 @@ pub(crate) struct Sema {
     pub uis: Vec<UiInfo>,
     /// The Controls each `ui` block declares, with their types (`[ui.names]`), read on demand.
     pub ui_controls: OrderedMap<DeclRef, Vec<(String, crate::ty::TyId)>>,
+    /// While a Control's kind is checked: the root builder its `to:` lambda takes (`[control.to]`),
+    /// taken by the first `to:` and replaced by what it read.
+    pub control_to: Option<crate::modcontrol::ControlTo>,
 }
 
 impl Sema {
@@ -130,6 +133,7 @@ impl Sema {
             languages: Vec::new(),
             uis: Vec::new(),
             ui_controls: OrderedMap::new(),
+            control_to: None,
             data_entry: OrderedMap::new(),
             data_files: OrderedMap::new(),
             data_names: OrderedMap::new(),

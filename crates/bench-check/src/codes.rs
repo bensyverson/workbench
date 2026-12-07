@@ -95,6 +95,10 @@ pub const UI_BLOCK: &str = "A084";
 pub const CONTROL_NAME: &str = "A085";
 /// A `control` whose kind does not fit its input's record (`[control.kinds]`, `[control.record]`).
 pub const CONTROL: &str = "A086";
+/// A Control's `to:` that is not `(p) => <key path>` (`[control.to]`).
+pub const CONTROL_TO: &str = "A087";
+/// A Control's `to:` target whose type is not the kind's value type (`[control.to]`).
+pub const CONTROL_TO_TYPE: &str = "A088";
 /// A handle member the part lacks, or a handle of a Program that is no part (`[wb.handle-miss]`).
 pub const HANDLE_MISS: &str = "B003";
 /// A wrong type where a part goes (`[wb.part]`).
@@ -358,6 +362,14 @@ pub const CODES: &[Code] = &[
     error(
         CONTROL,
         "A `control` whose kind does not fit the record its Event input takes",
+    ),
+    error(
+        CONTROL_TO,
+        "A Control's `to:` that is not a lambda of one parameter whose body is a key path: `(p) => p.<field>.value`",
+    ),
+    error(
+        CONTROL_TO_TYPE,
+        "A Control's `to:` target whose type is not the type its kind plays",
     ),
     error(
         HANDLE_MISS,

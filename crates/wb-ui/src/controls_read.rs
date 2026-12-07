@@ -4,9 +4,11 @@
 //! build a `Gesture.send` whose record is any text.
 
 use crate::controls::{
-    ChoiceLook, Control, Curve, Field, FieldTy, Kind, Midi, N012, NumberLook, PointsLook, Record, Refusal, Schema,
+    ChoiceLook, Control, Curve, Field, FieldDecl, FieldTy, Kind, Midi, N012, NumberLook, PointsLook, Record, Refusal,
+    Schema,
 };
-use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, TyId};
+use bench_check::{Checked, DeclInfo, DeclRef, FieldSig};
+use bench_eval::ControlDecl;
 use bench_rt::{Rec, Val};
 
 /// A `Key` member as `KeyboardEvent.code` spells it: `keyA` is `KeyA`, `arrowUp` is `ArrowUp`.
@@ -171,14 +173,29 @@ impl Kind {
 }
 
 impl Control {
-    /// A Control from a built package's declaration: `kind` is the evaluated `.<kind>(…)`, `record` the
-    /// type of the Event input it plays, `label` the first line of its doc comment.
-    pub fn read(ck: &Checked, name: &str, label: &str, kind: &Val, record: TyId) -> Option<Control> {
-        let schema = Schema::of(ck, record)?;
+    /// A Control from a built package's declaration: its evaluated `.<kind>(…)`, the type of the Event
+    /// input it plays (or, with a `to:`, the target's type: its record is `{ value }` and it writes
+    /// the target's address, `[control.to]`) and the first line of its doc comment.
+    pub fn read(ck: &Checked, d: &ControlDecl) -> Option<Control> {
+        let schema = match &d.target {
+            Some(t) => Schema {
+                fields: vec![FieldDecl {
+                    name: "value".to_owned(),
+                    ty: crate::controls::field_ty(ck, t.ty),
+                    has_default: false,
+                    default: None,
+                }],
+            },
+            None => Schema::of(ck, d.record)?,
+        };
         let names: Vec<String> = schema.fields.iter().map(|f| f.name.clone()).collect();
-        let kind = Kind::read(ck, kind, &names)?;
-        let mut c = Control::new(name, kind, schema);
-        c.label = label.to_owned();
+        let kind = Kind::read(ck, &d.kind, &names)?;
+        let mut c = Control::new(&d.item.entry.name, kind, schema);
+        c.label = d.item.label.clone();
+        if let Some(t) = &d.target {
+            c.to = Some(t.address.clone());
+            c.input = false;
+        }
         Some(c)
     }
 }
