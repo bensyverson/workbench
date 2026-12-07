@@ -32,6 +32,7 @@ mod ports;
 mod rev48_probes;
 mod rev48rt_probes;
 mod rev58a_probes;
+mod rev59_probes;
 mod review47_probes;
 mod review50_bt_probes;
 mod review51_probes;

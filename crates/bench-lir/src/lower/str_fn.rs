@@ -255,11 +255,8 @@ fn units_fill() -> crate::lir::Func {
         b.if_(done, |b| b.emit(Stmt::Return(vec![c(0)])));
         let a = bin(b, BinKind::Add, s, i);
         let b0 = load(b, Mem::I8U, a, 12);
-        let (b1, b2, b3) = (
-            load(b, Mem::I8U, a, 13),
-            load(b, Mem::I8U, a, 14),
-            load(b, Mem::I8U, a, 15),
-        );
+        // The continuation bytes are read only where the lead byte says they exist: a read past the
+        // last byte of the string's block can leave the region.
         // The payload bits of a continuation byte, shifted into place.
         let cont = |b: &mut FuncBuilder, byte: LocalId, shift: i32| {
             let m = bin(b, BinKind::And, byte, c(0x3F));
@@ -282,6 +279,7 @@ fn units_fill() -> crate::lir::Func {
                     |b| {
                         let hi = bin(b, BinKind::And, b0, c(0x1F));
                         let hi = bin(b, BinKind::Shl, hi, c(6));
+                        let b1 = load(b, Mem::I8U, a, 13);
                         let lo = bin(b, BinKind::And, b1, c(0x3F));
                         let v = bin(b, BinKind::Or, hi, lo);
                         b.set(cp, Op::Move(v.into()));
@@ -293,6 +291,7 @@ fn units_fill() -> crate::lir::Func {
                             |b| {
                                 let hi = bin(b, BinKind::And, b0, c(0x0F));
                                 let hi = bin(b, BinKind::Shl, hi, c(12));
+                                let (b1, b2) = (load(b, Mem::I8U, a, 13), load(b, Mem::I8U, a, 14));
                                 let mid = cont(b, b1, 6);
                                 let lo = bin(b, BinKind::And, b2, c(0x3F));
                                 let v = bin(b, BinKind::Or, hi, mid);
@@ -303,6 +302,11 @@ fn units_fill() -> crate::lir::Func {
                             |b| {
                                 let hi = bin(b, BinKind::And, b0, c(0x07));
                                 let hi = bin(b, BinKind::Shl, hi, c(18));
+                                let (b1, b2, b3) = (
+                                    load(b, Mem::I8U, a, 13),
+                                    load(b, Mem::I8U, a, 14),
+                                    load(b, Mem::I8U, a, 15),
+                                );
                                 let m1 = cont(b, b1, 12);
                                 let m2 = cont(b, b2, 6);
                                 let lo = bin(b, BinKind::And, b3, c(0x3F));
