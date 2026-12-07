@@ -129,10 +129,13 @@ dependencies = [
  "bench-rt",
  "bench-syntax",
  "bench-wasm",
+ "wb-abi",
  "wb-base",
  "wb-bundle",
  "wb-package",
+ "wb-panel",
  "wb-run",
+ "wb-ui",
  "wb-workbench",
 ]
 

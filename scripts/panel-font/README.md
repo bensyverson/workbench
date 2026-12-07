@@ -13,3 +13,5 @@ node scripts/panel-font/make-font.js <folder>/10x20.bdf
 ```
 
 `make-font.test.js` checks without the BDF file that `font.js` is what the generator writes from the same glyphs, so a change to the generator's template is made in `font.js` too.
+
+`make-rust-font.js` writes [crates/wb-panel/src/font.rs](../../crates/wb-panel/src/font.rs), the same glyphs for the Rust picture, from `kit/panel/font.js` (no BDF file needed; `--check` exits 1 when the Rust file is stale). Regenerate it after `make-font.js`; `make-font.test.js` fails until you do.

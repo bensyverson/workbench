@@ -3,13 +3,19 @@
 //! crate README.
 
 mod candidates;
+mod canvas;
 pub mod codes;
 mod fixes;
+mod font;
+mod glyphs;
 mod json;
 mod layout;
 mod measure;
 mod node;
+mod paint;
+mod picture;
 pub mod pieces;
+mod png;
 mod problems;
 mod props;
 mod report;
@@ -20,9 +26,12 @@ mod tree;
 pub mod ui;
 mod values;
 
+pub use canvas::{Ink, PALETTE, SCALE};
 pub use layout::{BAR, BUTTON_HEIGHT, BUTTON_PAD, SCROLLBAR, TAB_HEIGHT, TAB_PAD};
 pub use measure::{LINE, Measure, Monospace, SIZE, graphemes, text_width, truncate, wrap};
 pub use node::{Child, Issue, Node, NodeType};
+pub use picture::{PICTURES, Picture, picture};
+pub use png::{Image, png};
 pub use problems::{Axis, ProblemKind};
 pub use props::{COLORS, EDGES, Props};
 pub use report::report;

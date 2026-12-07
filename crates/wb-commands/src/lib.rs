@@ -13,6 +13,9 @@ mod package_hash;
 mod packages;
 mod play_args;
 mod play_print;
+mod preview;
+mod preview_args;
+mod preview_view;
 mod wb_args;
 mod wb_check;
 mod wb_file;
@@ -107,6 +110,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["check", rest @ ..] => wb_check::check_verb(rest, host),
         ["play", rest @ ..] => wb_play::play_verb(rest, host),
         ["show", rest @ ..] => wb_show::show_verb(rest, host),
+        ["preview", rest @ ..] => preview::preview_verb(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
@@ -121,8 +125,11 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
         [other, ..] => Output::usage(format!(
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
-            help::near(other, &["check", "play", "show", "bench", "bundle", "package"])
-                .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
+            help::near(
+                other,
+                &["check", "play", "show", "preview", "bench", "bundle", "package"]
+            )
+            .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),
     }
 }

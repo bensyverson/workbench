@@ -12,6 +12,7 @@ mod kit_packages;
 mod package_hash;
 mod packages;
 mod play;
+mod preview;
 mod review51c_probes;
 mod review52_probes;
 mod review53d_play;

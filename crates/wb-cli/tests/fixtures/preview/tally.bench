@@ -1,0 +1,70 @@
+bench 1
+use "view" { Box, GridRow, Size, View, Node, el, text, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind }
+
+record Pick { node: int in 0...1000 }
+pub builder Cfg { size: [f64] }
+pub language Cfg {
+  fn init(p: Cfg) -> Pick { return Pick(node: 0) }
+  fn step(st: inout Pick, p: Cfg, pick: [Pick max 4]) {}
+}
+pub let cfg = Cfg().size(1.0)
+
+record Finding { code: String, text: String, at: int }
+
+fn rows(items: [Finding]) -> [GridRow] {
+  return items.map((f) => gridRow(.(key: "{f.at}", on: send(pick, Pick(node: f.at.clamped()))), [
+    label(f.code, .(bold: true)),
+    label(f.text, .(wrap: true)),
+  ]))
+}
+
+fn items(count: int) -> [Finding] {
+  var out: [Finding] = []
+  for i in 0 ..< count { out.push(Finding(code: "N0{i}", text: "a value out of range number {i}", at: i)) }
+  return out
+}
+
+pub ui Cfg {
+  /// pick
+  control pick = .record
+
+  /// Survey tally
+  /// The findings of a survey, a count and a way to clear them.
+  fn tally(st: Pick, p: Cfg, v: View) -> Box {
+    return col(.(pad: 8.0, gap: 4.0, height: .fill(weight: 1.0)), [
+      heading("Survey", "{st.node} picked"),
+      tabs(.(height: .fill(weight: 1.0)), [
+        ("open", table([("code", .px(n: 60.0)), ("message", .fill(weight: 1.0))], rows(items(5)), "nothing open")),
+        ("closed", label("none closed", .(color: .dim))),
+      ]),
+      meter(2.0, 0.0, 8.0, .(tone: .good)),
+      row(.(gap: 6.0), [
+        button("clear all findings now", .(on: send(pick, Pick(node: 0)), tone: .bad)),
+        button("off", .(disabled: true)),
+      ]),
+    ])
+  }
+
+  /// Readout
+  fn readout(st: Pick, p: Cfg, v: View) -> Box {
+    return col(.(pad: 4.0, gap: 3.0), [
+      label("picked {st.node} of the findings found", .(bold: true)),
+      meter(3.0, 0.0, 8.0, .(tone: .warn)),
+      row(.(gap: 4.0), [
+        button("clear", .(on: send(pick, Pick(node: 0)), tone: .bad)),
+        button("keep them", .(on: send(pick, Pick(node: 1)))),
+      ]),
+    ])
+  }
+
+  /// A dot on a plane.
+  fn dot(st: Pick, p: Cfg, v: View) -> Node {
+    return el(.svg, .(width: 100.0, height: 100.0), [
+      el(.circle, .(cx: 50.0, cy: 50.0, r: 10.0, on: send(pick, Pick(node: 7))), []),
+    ])
+  }
+
+  preview roomy(420, 260) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
+  preview narrow(110, 70) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
+  preview tight(170, 110) -> (Pick, Cfg) { return (Pick(node: 3), Cfg().size(1.0)) }
+}
