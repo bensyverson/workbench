@@ -58,3 +58,66 @@ pub fn bridgedDyn(s: String, p: String, n: int) -> int {
   }
   return c
 }
+
+// The cost of a call with parseExpr's shape (leaf zLuoKO): a recursive call that passes a record of
+// seven fields (three of them counted) and a list `inout`, a context record and a box, and can fail,
+// against the same recursion with a two-field record. Each makes 2^(depth+1) - 1 calls.
+
+enum Halt { over }
+record WCtx { g: [int], units: [int], n: int }
+record WState { far: int, expected: Set<String>, quiet: int, steps: int, budget: int, memo: [int: int], stats: [String: int] }
+record NState { steps: int, budget: int }
+
+fn wideRec(e: [int], d: int, c: WCtx, st: inout WState, kids: inout [int]) -> int fails Halt {
+  st.steps += 1
+  if st.steps > st.budget {
+    fail(Halt.over)
+  }
+  if d == 0 {
+    return 1
+  }
+  let a = try wideRec(e, d - 1, c, &st, &kids)
+  let b = try wideRec(e, d - 1, c, &st, &kids)
+  return a + b
+}
+
+/// 2^(depth+1) - 1 calls of `wideRec`, which has parseExpr's parameters: 14 flat ones in, 10 out.
+pub fn wideCalls(depth: int) -> int {
+  let c = WCtx(g: [1], units: [2], n: 1)
+  var st = WState(far: -1, expected: Set<String>(), quiet: 0, steps: 0, budget: 1000000000, memo: [int: int](), stats: [String: int]())
+  var kids: [int] = []
+  match wideRec([0], depth, c, &st, &kids) {
+    .ok(v) => {
+      return v + st.steps
+    }
+    .failed(h) => {
+      return -1
+    }
+  }
+}
+
+fn narrowRec(d: int, st: inout NState) -> int fails Halt {
+  st.steps += 1
+  if st.steps > st.budget {
+    fail(Halt.over)
+  }
+  if d == 0 {
+    return 1
+  }
+  let a = try narrowRec(d - 1, &st)
+  let b = try narrowRec(d - 1, &st)
+  return a + b
+}
+
+/// The same recursion as `wideCalls` with a two-field record and nothing else.
+pub fn narrowCalls(depth: int) -> int {
+  var st = NState(steps: 0, budget: 1000000000)
+  match narrowRec(depth, &st) {
+    .ok(v) => {
+      return v + st.steps
+    }
+    .failed(h) => {
+      return -1
+    }
+  }
+}

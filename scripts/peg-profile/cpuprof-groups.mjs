@@ -1,6 +1,6 @@
 // Self time from a V8 .cpuprofile (node --cpu-prof), grouped by where it runs: the generated module
 // (named by the encoder's name section: `parseExpr#12`; an older module's are `wasm-function[N]`), the primitive bridge (codec, the backend's memory
-// access, the layout recomputed per call, Rust's allocator, bench-rt's primitive), the front end and
+// access, the layout recomputed per call, Rust's allocator, bench-rt's primitive), the math imports, the front end and
 // compiler, and the rest; then the top functions. A sample in a bridge group (the allocator, layouts,
 // bench-rt) whose nearest named caller is the front end or the compiler is counted there instead:
 // the compile allocates and lays out too. See README.md.
@@ -18,6 +18,8 @@ const groups = [
   ["bridge: codec and memory access", (f) => /bench_lir5codec|Backend4load|Backend5store|Backend10read_bytes|Backend11write_bytes|^rt_prim$|bench_lir6bridge/.test(f)],
   ["bridge: Rust allocator", (f) => /dlmalloc|rust_realloc|rust_alloc|rust_dealloc|drop_glue|drop_slow/.test(f)],
   ["bridge: bench-rt primitive", (f) => /bench_rt/.test(f)],
+  // The math imports (`sin`, `exp`) run in the core's bench-math, called straight from the module.
+  ["import: bench-math", (f) => /bench_math/.test(f)],
   ["front end, lowering, encoding", (f) => /bench_syntax|bench_check|bench_ir|bench_wasm|wb_base|wb_commands|sha256/.test(f)],
 ];
 const parent = new Map();

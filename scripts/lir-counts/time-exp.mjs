@@ -1,9 +1,11 @@
 // scripts/peg-profile/time-variant.mjs with two knobs, for sizing a pass before it is built: the
 // wasm runner to load (RUNNER, default the interp-speed build) and the experiment bits the runner
 // passes to bench-wasm (EXP, through `set_strip(EXP << 2)`; only a runner built with
-// rc-experiment.patch applied reads them). See README.md.
+// rc-experiment.patch applied reads them), and STRIP, `bench_wasm::Strip`'s bits (1: checked
+// arithmetic, 2: the budget's charges, 3: both; any runner), so a stripped module is timed in a process
+// of its own instead of after the unstripped one, as time.mjs --strip does. See README.md.
 //
-//   [RUNNER=<runner.wasm>] [EXP=<bits>] node scripts/lir-counts/time-exp.mjs <file.bench> <fn> <args small> <args large> <units small> <units large> [--samples N] [--depth N]
+//   [RUNNER=<runner.wasm>] [EXP=<bits>] [STRIP=<0-3>] node scripts/lir-counts/time-exp.mjs <file.bench> <fn> <args small> <args large> <units small> <units large> [--samples N] [--depth N]
 
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,7 +31,7 @@ const WASM =
 const box = {};
 box.x = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), coreImports(() => box.x)).exports;
 const w = box.x;
-if (process.env.EXP) w.set_strip(Number(process.env.EXP) << 2);
+if (process.env.EXP || process.env.STRIP) w.set_strip((Number(process.env.EXP ?? 0) << 2) | Number(process.env.STRIP ?? 0));
 const src = readFileSync(file, "utf8");
 
 function run(args) {
@@ -62,4 +64,4 @@ for (let i = 0; i < SAMPLES; i++) {
 }
 const perUs = ((median(large) - median(small)) * 1e3) / (Number(uL) - Number(uS));
 const shown = perUs >= 1 ? `${perUs.toFixed(1)} us` : `${(perUs * 1e3).toFixed(1)} ns`;
-console.log(`${file.split("/").pop()} ${fn} exp ${process.env.EXP ?? "-"}: ${shown} a unit (small ${median(small).toFixed(1)} ms, large ${median(large).toFixed(1)} ms, ${SAMPLES} samples) -> ${result}`);
+console.log(`${file.split("/").pop()} ${fn} exp ${process.env.EXP ?? "-"}${process.env.STRIP ? ` strip ${process.env.STRIP}` : ""}: ${shown} a unit (small ${median(small).toFixed(1)} ms, large ${median(large).toFixed(1)} ms, ${SAMPLES} samples) -> ${result}`);

@@ -63,6 +63,19 @@ const D = (s) => {
   return rep(s.slice(0, start) + call + s.slice(end), "// The text at a unit index", `${fn}\n// The text at a unit index`);
 };
 
-const variants = { base, A: A(base), B: B(base), C: C(base), D: D(base), AB: B(A(base)), AC: C(A(base)), ABC: C(B(A(base))), ABD: D(B(A(base))) };
+// F: each of the `.ref` arm's three stat updates (`let x = statOf(st.stats, name)` then
+// `st.stats[name] = x.with(f: x.f + 1)`, a find then a slot) is one place change through the entry,
+// `st.stats[name, default: <the statOf fallback>].f += 1`: one slot, so what fusing a read and a
+// write of one key would win. The fallback never runs (every rule has a stat), so the result is equal.
+const F = (s) => {
+  for (const [x, f] of [["before", "calls"], ["seen", "hits"], ["won", "matches"]]) {
+    const re = new RegExp(`( *)let ${x} = statOf\\(st\\.stats, name\\)\\n *st\\.stats\\[name\\] = ${x}\\.with\\(${f}: ${x}\\.${f} \\+ 1\\)\\n`);
+    if (!re.test(s)) throw new Error(`the port no longer holds the ${x} stat update`);
+    s = s.replace(re, (_, ind) => `${ind}st.stats[name, default: Stat(rule: name, line: 0, calls: 0, hits: 0, matches: 0)].${f} += 1\n`);
+  }
+  return s;
+};
+
+const variants = { base, A: A(base), B: B(base), C: C(base), D: D(base), F: F(base), AB: B(A(base)), AC: C(A(base)), ABC: C(B(A(base))), ABD: D(B(A(base))) };
 for (const [k, v] of Object.entries(variants)) writeFileSync(join(out, `peg-${k}.bench`), v);
 console.log(`wrote ${Object.keys(variants).length} variants and 7 argument sizes to ${out}`);

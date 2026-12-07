@@ -42,5 +42,6 @@ node scripts/interp-speed/table-probe/probe.mjs
 ## Traps
 
 - **Absolute times move 20–30% with the machine's load** → compare ratios within one run, and print `uptime` beside a run you record. (confirmed 2026-12-05)
+- **`--strip` shows checks or charges costing 10 to 20%** → its unstripped row runs first, while V8 still tiers the runner up; confirm with `scripts/lir-counts/time-exp.mjs` and `STRIP=<bits>`, one process per setting, interleaved, or with `node --no-liftoff`. (confirmed 2026-12-06)
 - **`time.mjs` fails to instantiate the runner ("import object")** → the runner imports the core's `instantiate` and `release`; `time.mjs` supplies them from `web/compiled.js`, so a custom loader must too. (confirmed 2026-12-06)
 - **`wasm-runner` is its own Cargo workspace** → build it with `--manifest-path` as above; the repository's workspace and gate never build it, so a crate API change can break it unnoticed. (confirmed 2026-12-05)
