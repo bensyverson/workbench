@@ -93,20 +93,20 @@ impl<'a> Run<'a> {
         let wrong = |e: bench_eval::RunError| {
             Tried::Failed(None, refuse(N017, format!("the constants do not build with it: {e:?}")))
         };
-        let trial = match Program::new_with_params(self.cur.ck, self.budget, &overrides) {
+        let trial = match Program::new_with_params(&self.cur.ck, self.budget, &overrides) {
             Ok(p) => p,
             Err(e) => return wrong(e),
         };
         let differs = self.cur.ck.const_order.iter().any(|d| {
             !self.cur.lang.params.iter().any(|p| p.decl == *d)
-                && self.cur.program.constant_value(*d).map(bench_rt::Val::show_ids)
+                && self.cur.constant_value(*d).as_ref().map(bench_rt::Val::show_ids)
                     != trial.constant_value(*d).map(bench_rt::Val::show_ids)
         });
         if !differs {
             return Tried::Same;
         }
         match build_epoch(
-            self.cur.ck,
+            self.cur.ck.clone(),
             &self.name,
             self.budget,
             self.pacing,

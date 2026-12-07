@@ -68,6 +68,49 @@ pub(crate) struct Machine<'a> {
     pub unready: std::cell::Cell<bool>,
 }
 
+/// A machine with its checked program taken off (`held.rs`): every field but `ck`, so a
+/// `HeldProgram` that owns its `Checked` can keep the machine between calls and lend it a borrow
+/// of the `Checked` for each one.
+pub(crate) struct Loose {
+    has_derived: bool,
+    consts: OrderedMap<DeclRef, Val>,
+    param_refs: OrderedMap<DeclRef, Val>,
+    meter: Meter,
+    stack_base: usize,
+    stack_limit: usize,
+    sites: Vec<(FileId, Span)>,
+    item_sites: std::collections::HashMap<i64, Vec<Val>>,
+    building: Option<Rc<String>>,
+    name_types: OrderedMap<(DeclRef, String), Vec<DeclaredType>>,
+    declared_names: OrderedMap<(DeclRef, String), Vec<Rc<String>>>,
+    program: Option<Rc<String>>,
+    files_phase: bool,
+    unready: std::cell::Cell<bool>,
+}
+
+impl Loose {
+    /// The machine again, on `ck` (the `Checked` it was taken off).
+    pub fn attach(self, ck: &Checked) -> Machine<'_> {
+        Machine {
+            ck,
+            has_derived: self.has_derived,
+            consts: self.consts,
+            param_refs: self.param_refs,
+            meter: self.meter,
+            stack_base: self.stack_base,
+            stack_limit: self.stack_limit,
+            sites: self.sites,
+            item_sites: self.item_sites,
+            building: self.building,
+            name_types: self.name_types,
+            declared_names: self.declared_names,
+            program: self.program,
+            files_phase: self.files_phase,
+            unready: self.unready,
+        }
+    }
+}
+
 /// An address on the stack now. Taking a local's address is safe; `black_box` keeps the
 /// compiler from dropping the local.
 #[inline(always)]
@@ -108,6 +151,26 @@ impl<'a> Machine<'a> {
             program: None,
             files_phase: false,
             unready: std::cell::Cell::new(false),
+        }
+    }
+
+    /// Takes the checked program off: what `Loose::attach` puts back.
+    pub fn detach(self) -> Loose {
+        Loose {
+            has_derived: self.has_derived,
+            consts: self.consts,
+            param_refs: self.param_refs,
+            meter: self.meter,
+            stack_base: self.stack_base,
+            stack_limit: self.stack_limit,
+            sites: self.sites,
+            item_sites: self.item_sites,
+            building: self.building,
+            name_types: self.name_types,
+            declared_names: self.declared_names,
+            program: self.program,
+            files_phase: self.files_phase,
+            unready: self.unready,
         }
     }
 

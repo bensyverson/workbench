@@ -90,7 +90,7 @@ impl<'a> Run<'a> {
                 .lang
                 .params
                 .iter()
-                .map(|p| self.cur.program.constant_value(p.decl).cloned())
+                .map(|p| self.cur.constant_value(p.decl))
                 .collect(),
             dropped: self.dropped.clone(),
             last_instant: self.last_instant,

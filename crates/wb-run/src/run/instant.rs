@@ -239,7 +239,7 @@ impl<'a> Run<'a> {
                 PortKind::Value { default } => match (self.values[i].clone(), default) {
                     (Some(v), _) => v,
                     // Evaluated now, so a default that reads a param reads it live (`[param.id]`).
-                    (None, Some(d)) => match self.cur.program.default_value(d.decl, d.expr) {
+                    (None, Some(d)) => match self.cur.program.with(|p| p.default_value(d.decl, d.expr)) {
                         Ok(v) => v,
                         Err(e) => {
                             let e = eval_error(e, Some(t), &format!("the default of the value input `{}`", port.name));
@@ -261,8 +261,8 @@ impl<'a> Run<'a> {
                         return Err(e);
                     }
                 },
-                PortKind::Time => record_of(self.cur.ck, port.ty, vec![Val::F64(t.as_f64()), Val::F64(dt)]),
-                PortKind::Rng => record_of(self.cur.ck, port.ty, vec![Val::Int(i64::from(self.rng))]),
+                PortKind::Time => record_of(&self.cur.ck, port.ty, vec![Val::F64(t.as_f64()), Val::F64(dt)]),
+                PortKind::Rng => record_of(&self.cur.ck, port.ty, vec![Val::Int(i64::from(self.rng))]),
             };
             args.push(arg);
         }
@@ -270,7 +270,7 @@ impl<'a> Run<'a> {
         self.params_changed = false;
         self.rebase_if_due();
         let params = self.live_params();
-        let ran = self.cur.engine.step(&mut self.cur.program, args.clone());
+        let ran = self.cur.program.with(|p| self.cur.engine.step(p, args.clone()));
         let counts = self.cur.engine.counts();
         self.peak.steps = self.peak.steps.max(counts.steps);
         self.peak.depth = self.peak.depth.max(counts.depth);

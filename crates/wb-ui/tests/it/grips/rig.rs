@@ -7,7 +7,7 @@ use bench_check::{Checked, FileId, MemorySources, check};
 use bench_eval::{Budget, Literal, Outcome, Program};
 use wb_abi::schema::VIEW_NODE_BASE;
 use wb_base::Edit;
-use wb_run::{Run, RunOptions, Source, Store};
+use wb_run::{Run, RunOptions, Source};
 use wb_ui::dom::DomNode;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_math::Bounds;
@@ -68,15 +68,15 @@ pub fn px(frame: [f64; 2]) -> [f64; 2] {
 
 /// What a test needs of the checked text, which `Run` and `Program` borrow for the life of the test.
 pub struct Cache {
-    pub store: &'static Store,
     pub provider: &'static MemorySources,
     base: String,
     ck: &'static Checked,
     program: Program<'static>,
 }
 
-fn checked_for(store: &'static Store, provider: &'static MemorySources, text: &str) -> &'static Checked {
-    store.keep(check("main.bench", text, provider))
+/// A test's checked text, leaked for the life of the test.
+fn checked_for(provider: &'static MemorySources, text: &str) -> &'static Checked {
+    Box::leak(Box::new(check("main.bench", text, provider)))
 }
 
 pub struct Rig {
@@ -90,18 +90,16 @@ pub struct Rig {
 
 impl Rig {
     pub fn new() -> Rig {
-        let store: &'static Store = Box::leak(Box::new(Store::new()));
         let provider: &'static MemorySources = Box::leak(Box::new(MemorySources::new()));
         let text: &'static str = Box::leak(TEXT.to_owned().into_boxed_str());
-        let source = Source::new(store, provider, "main.bench", text);
+        let source = Source::new(provider, "main.bench", text);
         let run = Run::start_source(&source, "lens", RunOptions::default()).expect("starts");
-        let ck = checked_for(store, provider, TEXT);
+        let ck = checked_for(provider, TEXT);
         assert!(ck.ok(), "{:?}", ck.codes());
         let program = Program::new(ck, Budget::default()).expect("builds");
         let mut rig = Rig {
             run,
             cache: Cache {
-                store,
                 provider,
                 base: TEXT.to_owned(),
                 ck,
@@ -168,7 +166,6 @@ impl Rig {
     /// The run's source, to replay its log from the text it began on.
     pub fn source(&self) -> Source<'static> {
         Source::new(
-            self.cache.store,
             self.cache.provider,
             "main.bench",
             Box::leak(TEXT.to_owned().into_boxed_str()),
@@ -211,7 +208,7 @@ impl RunHost<'_> {
     /// The checked text and built Program for `base`, kept while the drag's base stays.
     fn on(&mut self, base: &str) -> &mut Program<'static> {
         if self.cache.base != base {
-            let ck = checked_for(self.cache.store, self.cache.provider, base);
+            let ck = checked_for(self.cache.provider, base);
             self.cache.program = Program::new(ck, Budget::default()).expect("builds");
             self.cache.ck = ck;
             self.cache.base = base.to_owned();

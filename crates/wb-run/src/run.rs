@@ -8,7 +8,7 @@ use crate::engine::{EngineKind, Fault};
 use crate::log::{Input, InputKind, StepHash};
 use crate::ports::{ParamInfo, Port, core_record};
 use crate::seconds::Seconds;
-use crate::store::Source;
+use crate::source::Source;
 use bench_check::{Checked, DeclInfo, TyId, TyKind};
 use bench_eval::{Budget, Rec, RunError as EvalError};
 use bench_rt::Val;
@@ -226,7 +226,7 @@ impl<'a> Run<'a> {
     /// `init` (N015). A run started so cannot rebuild from text (N024); see `start_source`.
     pub fn start(ck: &'a Checked, name: &str, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
         let fresh = build_epoch(
-            ck,
+            ck.into(),
             name,
             options.budget,
             options.pacing,

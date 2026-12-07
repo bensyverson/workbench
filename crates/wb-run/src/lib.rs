@@ -15,7 +15,7 @@ mod replay;
 mod run;
 pub mod seam;
 mod seconds;
-mod store;
+mod source;
 mod workbench;
 
 pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, causes};
@@ -32,7 +32,7 @@ pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, langu
 pub use replay::{Replay, replay, replay_source};
 pub use run::{Clock, CompilerRef, Emitted, Later, Note, Pacing, Run, RunError, RunOptions, clock_of};
 pub use seconds::Seconds;
-pub use store::{Source, Store};
+pub use source::Source;
 pub use workbench::{
     InstantHash, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay, WorkbenchRun, replay_workbench,
 };

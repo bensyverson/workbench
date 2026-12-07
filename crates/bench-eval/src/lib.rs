@@ -6,6 +6,7 @@ mod call;
 mod chain;
 mod eval;
 mod files;
+mod held;
 mod interp;
 pub mod json;
 mod nametype;
@@ -25,6 +26,7 @@ pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, va
 pub use bench_rt::{fmt, value};
 pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
 pub use build_count::builds_on_this_thread;
+pub use held::{CheckedRef, HeldProgram};
 pub use ui::{ControlDecl, UiItem};
 pub use writeback::{Literal, WriteRefusal, Written};
 
@@ -133,6 +135,11 @@ pub(crate) fn run_default(ck: &Checked, d: DeclRef, e: bench_syntax::ast::ExprId
 }
 
 impl<'a> Program<'a> {
+    /// The checked program it runs.
+    pub fn checked(&self) -> &'a Checked {
+        self.m.ck
+    }
+
     /// The value of the entry program's constant `d`, as computed once when the program was
     /// built (a constant that traps never gets here: `new` refuses the program). `None` for a
     /// declaration that is not a constant of the checked files, and for the core's constants,

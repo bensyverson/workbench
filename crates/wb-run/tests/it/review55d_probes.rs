@@ -4,7 +4,7 @@
 use crate::common;
 use bench_check::MemorySources;
 use common::{json, s};
-use wb_run::{EngineKind, Input, Later, Run, RunOptions, Seconds, Source, Store, hex, replay};
+use wb_run::{EngineKind, Input, Later, Run, RunOptions, Seconds, Source, hex, replay};
 
 fn text(extra: &str) -> String {
     format!(
@@ -42,14 +42,8 @@ pub let b = B()
 }
 
 fn source(entry: &str) -> Source<'static> {
-    let store = Box::leak(Box::new(Store::new()));
     let provider = Box::leak(Box::new(MemorySources::new()));
-    Source::new(
-        store,
-        provider,
-        "main.bench",
-        Box::leak(entry.to_string().into_boxed_str()),
-    )
+    Source::new(provider, "main.bench", Box::leak(entry.to_string().into_boxed_str()))
 }
 
 fn lines(run: &mut Run) -> Vec<String> {
@@ -161,9 +155,9 @@ fn trap_right_at_a_span_edge_and_a_replay_on_the_other_engine() {
     run.input(Input::param(s(2, 1), "gain", json("6"))).unwrap();
     run.run_until(s(20, 1)).unwrap();
     let rec = run.record();
+    let ck = bench_check::check("main.bench", &text(""), &MemorySources::new());
     let rp = replay(
-        src.store
-            .keep(bench_check::check("main.bench", &text(""), &MemorySources::new())),
+        &ck,
         &rec,
         RunOptions {
             engine: EngineKind::Ir,

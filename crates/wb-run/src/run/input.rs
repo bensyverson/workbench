@@ -30,7 +30,6 @@ impl<'a> Run<'a> {
         if let Some((i, name)) = self.each_address(input, true) {
             let v = self
                 .cur
-                .program
                 .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
                 .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
             return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
@@ -72,7 +71,6 @@ impl<'a> Run<'a> {
         };
         let v = self
             .cur
-            .program
             .json_to_val(&self.name, self.cur.lang.ports[i].item, &j)
             .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
         Ok((i, v))
@@ -83,7 +81,6 @@ impl<'a> Run<'a> {
         if let Some((i, name)) = self.each_address(input, false) {
             let v = self
                 .cur
-                .program
                 .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
                 .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
             return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
@@ -97,7 +94,6 @@ impl<'a> Run<'a> {
             .ok_or_else(|| self.no_input(input, "value"))?;
         let v = self
             .cur
-            .program
             .json_to_val(&self.name, self.cur.lang.ports[i].ty, &input.value)
             .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
         Ok((i, v))
@@ -120,7 +116,7 @@ impl<'a> Run<'a> {
         if let Some(why) = epoch::misfit(param, x) {
             return Err(misfit(why));
         }
-        let Some(Val::Record(old)) = self.cur.program.constant_value(param.decl) else {
+        let Some(Val::Record(old)) = &self.cur.constant_value(param.decl) else {
             return Err(misfit("a value: it holds no param".to_string()));
         };
         let field = if param.int { Val::Int(x as i64) } else { Val::F64(x) };

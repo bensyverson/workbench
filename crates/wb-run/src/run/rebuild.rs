@@ -11,8 +11,9 @@ use crate::codes::*;
 use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
 use crate::seconds::Seconds;
-use crate::store::Source;
+use crate::source::Source;
 use bench_check::{Checked, check};
+use bench_eval::CheckedRef;
 use bench_rt::Val;
 use std::collections::VecDeque;
 use wb_base::Severity;
@@ -74,9 +75,8 @@ impl<'a> Run<'a> {
         if !ck.ok() {
             return Err(failed_check(&ck));
         }
-        let ck = source.store.keep(ck);
         let mut fresh = build_epoch(
-            ck,
+            ck.into(),
             name,
             options.budget,
             options.pacing,
@@ -96,6 +96,22 @@ impl<'a> Run<'a> {
     /// How many builds besides the one in force the run keeps, for a rewind to bring back.
     pub fn parked_builds(&self) -> usize {
         self.parked.len()
+    }
+
+    /// The checked text the build in force is of.
+    pub fn checked(&self) -> &CheckedRef<'a> {
+        &self.cur.ck
+    }
+
+    /// The checked entry text `text`, when a build the run holds (the one in force, or a parked one
+    /// a rewind may bring back) is of it: a host that needs it too shares it instead of checking
+    /// the text again. Only a run that rebuilds from text knows its entry text.
+    pub fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>> {
+        let start = self.source.as_ref()?.entry_text;
+        std::iter::once(&self.cur)
+            .chain(&self.parked)
+            .find(|e| e.text.as_deref().unwrap_or(start) == text)
+            .map(|e| e.ck.clone())
     }
 
     /// The entry text the last rebuild that changed the build put in force; `None` before any.
@@ -213,9 +229,8 @@ impl<'a> Run<'a> {
         if !ck.ok() {
             return Tried::Failed(Some(build), failed_check(&ck));
         }
-        let ck = src.store.keep(ck);
         match build_epoch(
-            ck,
+            ck.into(),
             &self.name,
             self.budget,
             self.pacing,
@@ -360,8 +375,8 @@ impl<'a> Run<'a> {
             };
             let to = &epoch.lang.ports[j];
             let carry = |ty_from, ty_to, v: &bench_rt::Val| {
-                let json = bench_eval::json::val_to_json(self.cur.ck, ty_from, v).ok()?;
-                epoch.program.json_to_val(&self.name, ty_to, &json).ok()
+                let json = bench_eval::json::val_to_json(&self.cur.ck, ty_from, v).ok()?;
+                epoch.json_to_val(&self.name, ty_to, &json).ok()
             };
             dropped[j] = self.dropped[i];
             match (&port.kind, &to.kind) {

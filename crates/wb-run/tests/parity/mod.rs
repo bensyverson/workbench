@@ -324,9 +324,8 @@ pub let b = B()
 /// tree's. Gives the run's revision.
 pub fn rebuild_of_an_unchanged_program(host: Host, engine: EngineKind) -> Result<u32, String> {
     let play = |engine: EngineKind| -> Result<(Vec<String>, u32, EngineKind), String> {
-        let store = Box::leak(Box::new(wb_run::Store::new()));
         let provider = Box::leak(Box::new(bench_check::MemorySources::new()));
-        let source = wb_run::Source::new(store, provider, "main.bench", REBUILDABLE);
+        let source = wb_run::Source::new(provider, "main.bench", REBUILDABLE);
         let mut run = Run::start_source(&source, "b", host.options(engine, Budget::default()))
             .map_err(|e| format!("does not start on {engine:?}: {e:?}"))?;
         let edited = format!("{REBUILDABLE}\n// a comment: another key, the same program\n");

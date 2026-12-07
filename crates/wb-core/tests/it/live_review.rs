@@ -81,31 +81,4 @@ fn choosing_a_view_mid_drag_takes_the_preview_back() {
     );
 }
 
-/// Resident set size in KiB, from `ps`.
-fn rss_kib() -> u64 {
-    let out = std::process::Command::new("ps")
-        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
-        .output()
-        .expect("ps");
-    String::from_utf8_lossy(&out.stdout).trim().parse().expect("a number")
-}
-
-#[test]
-#[ignore = "AwBTjS: every preview frame keeps its checked text and the run's rebuild in the Store until the Live drops (live_host.rs Cache::new, Store::keep); about 2.6 MB a frame, release build"]
-fn red_probe_a_long_drag_does_not_grow_memory_with_every_frame() {
-    let mut live = open();
-    let hs = handles(&live.show(0));
-    live.event(&pointer(event::POINTER_DOWN, hs[0], [400.0, 500.0], 1));
-    for i in 0..20 {
-        live.event(&pointer(event::POINTER_MOVE, hs[0], [400.0 + i as f32, 500.0], 1));
-        live.tick();
-    }
-    let before = rss_kib();
-    for i in 20..220 {
-        live.event(&pointer(event::POINTER_MOVE, hs[0], [400.0 + i as f32 * 0.5, 500.0], 1));
-        live.tick();
-    }
-    let grew = rss_kib().saturating_sub(before);
-    eprintln!("200 frames grew the process by {grew} KiB");
-    assert!(grew < 20_000, "200 frames kept {grew} KiB");
-}
+// The memory probe of a long drag is `tests/live_memory.rs`, in its own binary: it reads the process's resident size.

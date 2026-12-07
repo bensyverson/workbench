@@ -17,16 +17,16 @@ impl<'a> FailingHash<'a> {
 }
 
 impl<'a> Hooks<'a> for FailingHash<'a> {
-    fn clock(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
         self.inner().clock(build)
     }
-    fn init(&mut self, build: &mut bench_eval::Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, build: &mut bench_eval::Program<'_>) -> Result<(), Fault> {
         self.inner().init(build)
     }
-    fn step(&mut self, build: &mut bench_eval::Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, build: &mut bench_eval::Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         self.inner().step(build, ports)
     }
-    fn text(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
         self.inner().text(build)
     }
     fn hash(&self) -> Result<[u8; 32], String> {
@@ -38,7 +38,7 @@ impl<'a> Hooks<'a> for FailingHash<'a> {
     fn set_state(&mut self, state: Val) -> bool {
         self.inner().set_state(state)
     }
-    fn set_param(&mut self, build: &mut bench_eval::Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
     }
     fn counts(&self) -> Counts {
@@ -91,16 +91,16 @@ impl<'a> FailingRestore<'a> {
 }
 
 impl<'a> Hooks<'a> for FailingRestore<'a> {
-    fn clock(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
         self.inner().clock(build)
     }
-    fn init(&mut self, build: &mut bench_eval::Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, build: &mut bench_eval::Program<'_>) -> Result<(), Fault> {
         self.inner().init(build)
     }
-    fn step(&mut self, build: &mut bench_eval::Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, build: &mut bench_eval::Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         self.inner().step(build, ports)
     }
-    fn text(&mut self, build: &mut bench_eval::Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, build: &mut bench_eval::Program<'_>) -> Result<Val, Fault> {
         self.inner().text(build)
     }
     fn hash(&self) -> Result<[u8; 32], String> {
@@ -112,7 +112,7 @@ impl<'a> Hooks<'a> for FailingRestore<'a> {
     fn set_state(&mut self, _state: Val) -> bool {
         false
     }
-    fn set_param(&mut self, build: &mut bench_eval::Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, build: &mut bench_eval::Program<'_>, id: ParamId, value: Val) -> bool {
         self.inner().set_param(build, id, value)
     }
     fn counts(&self) -> Counts {

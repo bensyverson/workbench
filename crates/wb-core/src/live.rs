@@ -21,7 +21,7 @@ use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
-use wb_run::{Run, RunOptions, Source, Store, language_of};
+use wb_run::{Run, RunOptions, Source, language_of};
 use wb_ui::controls::Control;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
@@ -80,7 +80,6 @@ pub struct Reply {
 }
 
 struct Owned {
-    store: Store,
     provider: MemorySources,
     name: String,
     text: String,
@@ -157,7 +156,6 @@ impl Live {
     )]
     pub fn open(name: &str, text: &str) -> Result<Option<Live>, String> {
         let owned = Box::into_raw(Box::new(Owned {
-            store: Store::new(),
             provider: MemorySources::new(),
             name: name.to_owned(),
             text: text.to_owned(),
@@ -248,8 +246,8 @@ impl Live {
 
 impl<'a> Inner<'a> {
     fn new(owned: &'a Owned) -> Result<Option<Inner<'a>>, String> {
-        let cache = Cache::new(&owned.store, &owned.provider, &owned.name, &owned.text)?;
-        let ck = cache.ck;
+        let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
+        let ck = &*cache.checked();
         let Ok(mut built) = Program::build(ck, Budget::default()) else {
             return Ok(None);
         };
@@ -283,7 +281,7 @@ impl<'a> Inner<'a> {
         }
         let findings = findings_of(ck, &mut built.program, &part);
         let controls = program_controls(ck, &mut built.program).unwrap_or_default();
-        let source = Source::new(&owned.store, &owned.provider, &owned.name, &owned.text);
+        let source = Source::new(&owned.provider, &owned.name, &owned.text);
         let run = Run::start_source(&source, &part, RunOptions::default())
             .map_err(|e| format!("{} {}", e.code, e.message))?;
         Ok(Some(Inner {
@@ -321,7 +319,6 @@ impl<'a> Inner<'a> {
         RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
-            store: &self.owned.store,
             provider: &self.owned.provider,
             name: &self.owned.name,
             original: &self.owned.text,
@@ -393,30 +390,33 @@ impl<'a> Inner<'a> {
             return Vec::new();
         };
         let owned = self.owned;
-        if let Err(e) = self.cache.on(&owned.store, &owned.provider, &owned.name, &base) {
+        if let Err(e) = self.cache.on(&self.run, &owned.provider, &owned.name, &base) {
             return self.stopped(host_id, &e);
         }
-        let ck = self.cache.ck;
+        let ck = self.cache.checked();
         let state = self.run.state();
-        let Some(pv) = self.cache.program.program_value(&part).cloned() else {
+        let Some(pv) = self.cache.with(|_, p| p.program_value(&part).cloned()) else {
             return self.stopped(host_id, "the Program is gone");
         };
         if self.is_panel() {
-            let read = match draw_panel(ck, &mut self.cache.program, &name, &state, &pv, &self.controls) {
+            let read = match self
+                .cache
+                .with(|ck, p| draw_panel(ck, p, &name, &state, &pv, &self.controls))
+            {
                 Ok(r) => r,
                 Err(e) => return self.stopped(host_id, &e),
             };
             let outcome = self.panel.render(read, self.cell, &mut self.measurer);
             return self.panel_patches(outcome, host_id);
         }
-        let drawn = match draw(ck, &mut self.cache.program, &name, &state, &pv) {
+        let drawn = match self.cache.with(|ck, p| draw(ck, p, &name, &state, &pv)) {
             Ok(d) => d,
             Err(e) => return self.stopped(host_id, &e),
         };
         let mut view = std::mem::replace(&mut self.view, View::new(host_id, VIEW_NODE_BASE, VIEW_NODE_SPAN));
         let shown = {
             let mut host = self.host();
-            show(&mut view, ck, &mut host, &drawn)
+            show(&mut view, &ck, &mut host, &drawn)
         };
         self.view = view;
         match shown {
@@ -482,7 +482,6 @@ impl<'a> Inner<'a> {
         let mut host = RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
-            store: &self.owned.store,
             provider: &self.owned.provider,
             name: &self.owned.name,
             original: &self.owned.text,
@@ -513,16 +512,15 @@ impl<'a> Inner<'a> {
         let Some(pe) = PointerEvent::from_abi(ev) else {
             return Reply::default();
         };
-        let ck = self.cache.ck;
+        let ck = self.cache.checked();
         let grip = (pe.phase == Phase::Down)
-            .then(|| grip_at(&self.view, pe.target, &|g| read_move(ck, g).ok()))
+            .then(|| grip_at(&self.view, pe.target, &|g| read_move(&ck, g).ok()))
             .flatten()
             .map(|(_, m)| m);
         let extent = self.extent();
         let mut host = RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
-            store: &self.owned.store,
             provider: &self.owned.provider,
             name: &self.owned.name,
             original: &self.owned.text,
@@ -592,7 +590,6 @@ impl<'a> Inner<'a> {
         let mut host = RunHost {
             run: &mut self.run,
             cache: &mut self.cache,
-            store: &self.owned.store,
             provider: &self.owned.provider,
             name: &self.owned.name,
             original: &self.owned.text,
@@ -620,11 +617,10 @@ impl<'a> Inner<'a> {
         let name = self.views[self.chosen].name.clone();
         let part = self.part.clone();
         let owned = self.owned;
-        self.cache.on(&owned.store, &owned.provider, &owned.name, &base).ok()?;
-        let ck = self.cache.ck;
+        self.cache.on(&self.run, &owned.provider, &owned.name, &base).ok()?;
         let state = self.run.state();
-        let pv = self.cache.program.program_value(&part).cloned()?;
-        draw(ck, &mut self.cache.program, &name, &state, &pv).ok()?.extent
+        let pv = self.cache.with(|_, p| p.program_value(&part).cloned())?;
+        self.cache.with(|ck, p| draw(ck, p, &name, &state, &pv)).ok()?.extent
     }
 }
 

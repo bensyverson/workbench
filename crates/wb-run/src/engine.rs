@@ -5,7 +5,7 @@
 //! runs the hooks (constants, a value input's default, the param-rebuild judgment, JSON).
 
 use bench_check::{Checked, DeclRef, TyId};
-use bench_eval::{Budget, Outcome, Program};
+use bench_eval::{Budget, CheckedRef, Outcome, Program};
 use bench_ir::interp::{Interp, Suspended};
 use bench_rt::{Counts, Engine, ParamId, RunError as EvalError, Val};
 
@@ -69,15 +69,15 @@ pub(crate) enum Fault {
 /// bench-eval's program for the build: the tree engine runs on it, the others ignore it.
 pub(crate) trait Hooks<'a> {
     /// `clock(p)`.
-    fn clock(&mut self, build: &mut Program<'a>) -> Result<Val, Fault>;
+    fn clock(&mut self, build: &mut Program<'_>) -> Result<Val, Fault>;
     /// `init(p)`; the engine then holds the state.
-    fn init(&mut self, build: &mut Program<'a>) -> Result<(), Fault>;
+    fn init(&mut self, build: &mut Program<'_>) -> Result<(), Fault>;
     /// `step(state, p, ports...)`: the state becomes the step's, and the other `inout`s' final
     /// values (event outputs, the `Rng`) come back in order. After a fault the state is the one
     /// before the step, or gone (`state()` is `None`): the run then restores it.
-    fn step(&mut self, build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault>;
+    fn step(&mut self, build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault>;
     /// `text(state, p)`.
-    fn text(&mut self, build: &mut Program<'a>) -> Result<Val, Fault>;
+    fn text(&mut self, build: &mut Program<'_>) -> Result<Val, Fault>;
     /// sha256 of the state's canonical binary form (bench-rt's `state_hash`).
     fn hash(&self) -> Result<[u8; 32], String>;
     /// The state as a value: what `state()`, `text()`, JSON and checkpoints read. `None` only
@@ -87,7 +87,7 @@ pub(crate) trait Hooks<'a> {
     /// could not write it (it then holds no state, as after a fault).
     fn set_state(&mut self, state: Val) -> bool;
     /// Sets a top-level param's live value for every later call (`Engine::set_param`).
-    fn set_param(&mut self, build: &mut Program<'a>, id: ParamId, value: Val) -> bool;
+    fn set_param(&mut self, build: &mut Program<'_>, id: ParamId, value: Val) -> bool;
     /// What the last hook call counted.
     fn counts(&self) -> Counts;
 }
@@ -98,8 +98,8 @@ pub(crate) trait Hooks<'a> {
 pub(crate) fn hooks_for<'a>(
     requested: EngineKind,
     compiler: Option<crate::run::CompilerRef<'a>>,
-    ck: &'a Checked,
-    build: &Program<'a>,
+    ck: &CheckedRef<'a>,
+    build: &Program<'_>,
     name: &str,
     hooks: &[&str],
     budget: Budget,
@@ -117,7 +117,7 @@ pub(crate) fn hooks_for<'a>(
             reason,
         };
         let hooks: Box<dyn Hooks<'a> + 'a> = Box::new(TreeHooks {
-            ck,
+            ck: ck.clone(),
             language,
             state_ty,
             p: p.clone(),
@@ -132,7 +132,7 @@ pub(crate) fn hooks_for<'a>(
     if requested == EngineKind::Wasm {
         match compiler {
             None => reason = Some("the host has no compiler to run the hooks with".to_string()),
-            Some(c) => match WasmHooks::new(c, ck, build, name, hooks, budget, state_ty) {
+            Some(c) => match WasmHooks::new(c, ck.clone(), build, name, hooks, budget, state_ty) {
                 Ok(h) => {
                     let used = EngineUse {
                         requested,
@@ -146,7 +146,7 @@ pub(crate) fn hooks_for<'a>(
         }
     }
     if requested == EngineKind::Lir {
-        match LirHooks::new(ck, build, name, hooks, budget, state_ty) {
+        match LirHooks::new(ck.clone(), build, name, hooks, budget, state_ty) {
             Ok(h) => {
                 let used = EngineUse {
                     requested,
@@ -159,7 +159,7 @@ pub(crate) fn hooks_for<'a>(
         }
     }
     if requested != EngineKind::Tree {
-        match IrHooks::new(ck, build, name, hooks, budget, state_ty) {
+        match IrHooks::new(ck.clone(), build, name, hooks, budget, state_ty) {
             Ok(ir) => {
                 let used = EngineUse {
                     requested,
@@ -190,7 +190,7 @@ fn state_hash(ck: &Checked, ty: TyId, state: Option<&Val>) -> Result<[u8; 32], S
 /// bench-eval's hooks, on the build's own program. The run keeps a count on the state through a
 /// step, so a trapped step leaves it as it was (today's behavior, kept as the reference).
 struct TreeHooks<'a> {
-    ck: &'a Checked,
+    ck: CheckedRef<'a>,
     /// The Program's language block: a workbench's files hold several, each with its own hooks.
     language: DeclRef,
     state_ty: TyId,
@@ -200,7 +200,7 @@ struct TreeHooks<'a> {
 }
 
 impl<'a> TreeHooks<'a> {
-    fn call(&mut self, build: &mut Program<'a>, hook: &str, args: Vec<Val>) -> Result<bench_eval::HookRun, Fault> {
+    fn call(&mut self, build: &mut Program<'_>, hook: &str, args: Vec<Val>) -> Result<bench_eval::HookRun, Fault> {
         let r = build.hook_of(self.language, hook, args);
         self.counts = build.counts();
         match r {
@@ -212,7 +212,7 @@ impl<'a> TreeHooks<'a> {
         }
     }
 
-    fn value(&mut self, build: &mut Program<'a>, hook: &str, args: Vec<Val>) -> Result<Val, Fault> {
+    fn value(&mut self, build: &mut Program<'_>, hook: &str, args: Vec<Val>) -> Result<Val, Fault> {
         match self.call(build, hook, args)?.outcome {
             Outcome::Value(v) => Ok(v),
             Outcome::Failed(v) => Err(Fault::Failed(v)),
@@ -225,18 +225,18 @@ impl<'a> TreeHooks<'a> {
 }
 
 impl<'a> Hooks<'a> for TreeHooks<'a> {
-    fn clock(&mut self, build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, build: &mut Program<'_>) -> Result<Val, Fault> {
         let p = self.p.clone();
         self.value(build, "clock", vec![p])
     }
 
-    fn init(&mut self, build: &mut Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, build: &mut Program<'_>) -> Result<(), Fault> {
         let p = self.p.clone();
         self.state = Some(self.value(build, "init", vec![p])?);
         Ok(())
     }
 
-    fn step(&mut self, build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         let mut args = vec![self.with_state(), self.p.clone()];
         args.extend(ports);
         let run = self.call(build, "step", args)?;
@@ -247,13 +247,13 @@ impl<'a> Hooks<'a> for TreeHooks<'a> {
         Ok(inouts.collect())
     }
 
-    fn text(&mut self, build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, build: &mut Program<'_>) -> Result<Val, Fault> {
         let args = vec![self.with_state(), self.p.clone()];
         self.value(build, "text", args)
     }
 
     fn hash(&self) -> Result<[u8; 32], String> {
-        state_hash(self.ck, self.state_ty, self.state.as_ref())
+        state_hash(&self.ck, self.state_ty, self.state.as_ref())
     }
 
     fn state(&self) -> Option<Val> {
@@ -265,7 +265,7 @@ impl<'a> Hooks<'a> for TreeHooks<'a> {
         true
     }
 
-    fn set_param(&mut self, build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, build: &mut Program<'_>, id: ParamId, value: Val) -> bool {
         Engine::set_param(build, id, value)
     }
 
@@ -278,7 +278,7 @@ impl<'a> Hooks<'a> for TreeHooks<'a> {
 /// one interpreter set aside between calls. The state moves into `step` (the engine holds its only
 /// count, so a step changes it in place), so a trapped step loses it and the run restores it.
 struct IrHooks<'a> {
-    ck: &'a Checked,
+    ck: CheckedRef<'a>,
     state_ty: TyId,
     ir: bench_ir::Program,
     interp: Option<Suspended>,
@@ -290,14 +290,14 @@ struct IrHooks<'a> {
 
 impl<'a> IrHooks<'a> {
     fn new(
-        ck: &'a Checked,
-        build: &Program<'a>,
+        ck: CheckedRef<'a>,
+        build: &Program<'_>,
         name: &str,
         hooks: &[&str],
         budget: Budget,
         state_ty: TyId,
     ) -> Result<IrHooks<'a>, String> {
-        let ir = bench_ir::lower_program_with(ck, name, hooks, build).map_err(|e| e.to_string())?;
+        let ir = bench_ir::lower_program_with(&ck, name, hooks, build).map_err(|e| e.to_string())?;
         let found = bench_ir::verify(&ir);
         if let Some(f) = found.first() {
             return Err(format!("the lowered program does not verify: {f}"));
@@ -322,7 +322,7 @@ impl<'a> IrHooks<'a> {
         let Some(s) = self.interp.take() else {
             return Err(Fault::Run(EvalError::NoSuchFunction(hook.to_string())));
         };
-        let mut it = s.resume(&self.ir, Some(self.ck));
+        let mut it = s.resume(&self.ir, Some(&*self.ck));
         let ex = it.execute(hook, args, self.budget);
         let inouts = it.take_inouts().into_iter().map(|(_, v)| v).collect();
         self.interp = Some(it.suspend());
@@ -336,18 +336,18 @@ impl<'a> IrHooks<'a> {
 }
 
 impl<'a> Hooks<'a> for IrHooks<'a> {
-    fn clock(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         let p = self.p.clone();
         Ok(self.call("clock", vec![p])?.0)
     }
 
-    fn init(&mut self, _build: &mut Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, _build: &mut Program<'_>) -> Result<(), Fault> {
         let p = self.p.clone();
         self.state = Some(self.call("init", vec![p])?.0);
         Ok(())
     }
 
-    fn step(&mut self, _build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, _build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         let mut args = vec![self.state.take().unwrap_or(Val::Unit), self.p.clone()];
         args.extend(ports);
         let (_, inouts) = self.call("step", args)?;
@@ -356,13 +356,13 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
         Ok(inouts.collect())
     }
 
-    fn text(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         let args = vec![self.state.clone().unwrap_or(Val::Unit), self.p.clone()];
         Ok(self.call("text", args)?.0)
     }
 
     fn hash(&self) -> Result<[u8; 32], String> {
-        state_hash(self.ck, self.state_ty, self.state.as_ref())
+        state_hash(&self.ck, self.state_ty, self.state.as_ref())
     }
 
     fn state(&self) -> Option<Val> {
@@ -374,11 +374,11 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
         true
     }
 
-    fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, _build: &mut Program<'_>, id: ParamId, value: Val) -> bool {
         let Some(s) = self.interp.take() else {
             return false;
         };
-        let mut it = s.resume(&self.ir, Some(self.ck));
+        let mut it = s.resume(&self.ir, Some(&*self.ck));
         let done = Engine::set_param(&mut it, id, value);
         self.interp = Some(it.suspend());
         done
@@ -395,7 +395,7 @@ impl<'a> Hooks<'a> for IrHooks<'a> {
 /// trap or a throw discards the session; the run's `recover` then writes a base state into a
 /// session made again (`set_state`) and steps the kept steps over it.
 struct LirHooks<'a> {
-    ck: &'a Checked,
+    ck: CheckedRef<'a>,
     state_ty: TyId,
     ir: std::rc::Rc<bench_ir::Program>,
     hooks: Vec<String>,
@@ -408,14 +408,14 @@ struct LirHooks<'a> {
 
 impl<'a> LirHooks<'a> {
     fn new(
-        ck: &'a Checked,
-        build: &Program<'a>,
+        ck: CheckedRef<'a>,
+        build: &Program<'_>,
         name: &str,
         hooks: &[&str],
         budget: Budget,
         state_ty: TyId,
     ) -> Result<LirHooks<'a>, String> {
-        let ir = bench_ir::lower_program_with(ck, name, hooks, build).map_err(|e| e.to_string())?;
+        let ir = bench_ir::lower_program_with(&ck, name, hooks, build).map_err(|e| e.to_string())?;
         let found = bench_ir::verify(&ir);
         if let Some(f) = found.first() {
             return Err(format!("the lowered program does not verify: {f}"));
@@ -438,7 +438,7 @@ impl<'a> LirHooks<'a> {
     /// state and steps again.
     fn call(&mut self, hook: &str, ports: Vec<Val>) -> Result<bench_lir::session::Done, Fault> {
         use bench_lir::session::CallError;
-        let called = self.session.call(hook, ports, self.budget, Some(self.ck));
+        let called = self.session.call(hook, ports, self.budget, Some(&*self.ck));
         self.counts = called.counts;
         called.result.map_err(|e| match e {
             CallError::Run(e) => Fault::Run(e),
@@ -466,20 +466,20 @@ impl<'a> LirHooks<'a> {
 }
 
 impl<'a> Hooks<'a> for LirHooks<'a> {
-    fn clock(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         Ok(self.call("clock", Vec::new())?.value)
     }
 
-    fn init(&mut self, _build: &mut Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, _build: &mut Program<'_>) -> Result<(), Fault> {
         self.call("init", Vec::new())?;
         Ok(())
     }
 
-    fn step(&mut self, _build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, _build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         Ok(self.call("step", ports)?.inouts)
     }
 
-    fn text(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         Ok(self.call("text", Vec::new())?.value)
     }
 
@@ -487,7 +487,7 @@ impl<'a> Hooks<'a> for LirHooks<'a> {
         if self.session.discarded() {
             return Err("the state was lost by a step that did not finish".to_string());
         }
-        self.session.hash(self.ck, self.state_ty)
+        self.session.hash(&self.ck, self.state_ty)
     }
 
     fn state(&self) -> Option<Val> {
@@ -501,7 +501,7 @@ impl<'a> Hooks<'a> for LirHooks<'a> {
         self.session.set_state(&state)
     }
 
-    fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, _build: &mut Program<'_>, id: ParamId, value: Val) -> bool {
         let done = self.session.set_param(id, &value);
         if done {
             self.params.retain(|(p, _)| *p != id);
@@ -522,7 +522,7 @@ impl<'a> Hooks<'a> for LirHooks<'a> {
 /// own exports, which do not borrow it.
 struct WasmHooks<'a> {
     compiler: &'a std::cell::RefCell<bench_wasm::engine::Compiler>,
-    ck: &'a Checked,
+    ck: CheckedRef<'a>,
     state_ty: TyId,
     ir: std::rc::Rc<bench_ir::Program>,
     hooks: Vec<String>,
@@ -536,14 +536,14 @@ struct WasmHooks<'a> {
 impl<'a> WasmHooks<'a> {
     fn new(
         compiler: crate::run::CompilerRef<'a>,
-        ck: &'a Checked,
-        build: &Program<'a>,
+        ck: CheckedRef<'a>,
+        build: &Program<'_>,
         name: &str,
         hooks: &[&str],
         budget: Budget,
         state_ty: TyId,
     ) -> Result<WasmHooks<'a>, String> {
-        let ir = bench_ir::lower_program_with(ck, name, hooks, build).map_err(|e| e.to_string())?;
+        let ir = bench_ir::lower_program_with(&ck, name, hooks, build).map_err(|e| e.to_string())?;
         if let Some(f) = bench_ir::verify(&ir).first() {
             return Err(format!("the lowered program does not verify: {f}"));
         }
@@ -573,7 +573,7 @@ impl<'a> WasmHooks<'a> {
         let called = self
             .compiler
             .borrow_mut()
-            .session_call(self.id, hook, ports, self.budget, Some(self.ck));
+            .session_call(self.id, hook, ports, self.budget, Some(&*self.ck));
         self.counts = called.counts;
         called.result.map_err(|e| match e {
             CallError::Run(e) => Fault::Run(e),
@@ -639,20 +639,20 @@ impl Drop for WasmHooks<'_> {
 }
 
 impl<'a> Hooks<'a> for WasmHooks<'a> {
-    fn clock(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn clock(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         Ok(self.call("clock", Vec::new())?.value)
     }
 
-    fn init(&mut self, _build: &mut Program<'a>) -> Result<(), Fault> {
+    fn init(&mut self, _build: &mut Program<'_>) -> Result<(), Fault> {
         self.call("init", Vec::new())?;
         Ok(())
     }
 
-    fn step(&mut self, _build: &mut Program<'a>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
+    fn step(&mut self, _build: &mut Program<'_>, ports: Vec<Val>) -> Result<Vec<Val>, Fault> {
         Ok(self.call("step", ports)?.inouts)
     }
 
-    fn text(&mut self, _build: &mut Program<'a>) -> Result<Val, Fault> {
+    fn text(&mut self, _build: &mut Program<'_>) -> Result<Val, Fault> {
         Ok(self.call("text", Vec::new())?.value)
     }
 
@@ -661,7 +661,7 @@ impl<'a> Hooks<'a> for WasmHooks<'a> {
         if k.session_discarded(self.id) {
             return Err("the state was lost by a step that did not finish".to_string());
         }
-        k.session_hash(self.id, self.ck, self.state_ty)
+        k.session_hash(self.id, &self.ck, self.state_ty)
     }
 
     fn state(&self) -> Option<Val> {
@@ -676,7 +676,7 @@ impl<'a> Hooks<'a> for WasmHooks<'a> {
         self.compiler.borrow_mut().session_set_state(self.id, &state)
     }
 
-    fn set_param(&mut self, _build: &mut Program<'a>, id: ParamId, value: Val) -> bool {
+    fn set_param(&mut self, _build: &mut Program<'_>, id: ParamId, value: Val) -> bool {
         let done = self.compiler.borrow_mut().session_set_param(self.id, id, &value);
         if done {
             self.params.retain(|(p, _)| *p != id);

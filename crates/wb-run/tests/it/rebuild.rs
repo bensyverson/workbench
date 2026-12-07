@@ -5,7 +5,7 @@
 use crate::common;
 use bench_check::MemorySources;
 use common::{json, s};
-use wb_run::{Input, InputKind, Later, Run, RunOptions, Seconds, Source, Store, replay, replay_source};
+use wb_run::{Input, InputKind, Later, Run, RunOptions, Seconds, Source, replay, replay_source};
 
 /// A Program with a union event input, a param `boost` that build-time code (`base`) reads and one
 /// (`gain`) only a hook reads. `mult` and `range` make the text differ.
@@ -45,14 +45,8 @@ fn t1() -> String {
 }
 
 fn source(entry: &str) -> Source<'static> {
-    let store = Box::leak(Box::new(Store::new()));
     let provider = Box::leak(Box::new(MemorySources::new()));
-    Source::new(
-        store,
-        provider,
-        "main.bench",
-        Box::leak(entry.to_string().into_boxed_str()),
-    )
+    Source::new(provider, "main.bench", Box::leak(entry.to_string().into_boxed_str()))
 }
 
 fn start(src: &Source<'static>, every: Seconds) -> Run<'static> {

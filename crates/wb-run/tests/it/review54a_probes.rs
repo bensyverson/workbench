@@ -3,7 +3,7 @@
 use crate::common;
 use bench_check::MemorySources;
 use common::s;
-use wb_run::{Input, Later, Run, RunOptions, Source, Store, replay_source};
+use wb_run::{Input, Later, Run, RunOptions, Source, replay_source};
 
 fn text(mult: i64) -> String {
     format!(
@@ -31,14 +31,8 @@ pub let b = B()
 }
 
 fn source(entry: &str) -> Source<'static> {
-    let store = Box::leak(Box::new(Store::new()));
     let provider = Box::leak(Box::new(MemorySources::new()));
-    Source::new(
-        store,
-        provider,
-        "main.bench",
-        Box::leak(entry.to_string().into_boxed_str()),
-    )
+    Source::new(provider, "main.bench", Box::leak(entry.to_string().into_boxed_str()))
 }
 
 /// Regression: `takes` caches "same key as the build in force"; a rewind that brings an older build back does

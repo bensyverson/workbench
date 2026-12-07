@@ -8,15 +8,18 @@ use crate::codes::*;
 use crate::engine::{EngineKind, EngineUse, Hooks, hooks_for};
 use crate::ports::{Language, language_of};
 use bench_check::{Checked, DeclRef, TyId};
-use bench_eval::{Budget, BuildError, Program};
+use bench_eval::{Budget, BuildError, CheckedRef, HeldProgram, Program};
 use bench_rt::Val;
 
 pub(super) struct Epoch<'a> {
     pub id: usize,
-    pub ck: &'a Checked,
+    /// The checked text the build is of: borrowed from a run's host, or shared by this epoch's
+    /// program, its hooks and any holder of the same text (the run's host's cache, a candidate), and
+    /// freed with the last of them.
+    pub ck: CheckedRef<'a>,
     /// bench-eval's program: the build-time engine (constants, defaults, params, JSON), and the
     /// tree engine's hooks.
-    pub program: Program<'a>,
+    pub program: HeldProgram<'a>,
     /// The hooks, on the engine in use; it holds the state.
     pub engine: Box<dyn Hooks<'a> + 'a>,
     /// The engine asked for and the one in use.
@@ -30,6 +33,18 @@ pub(super) struct Epoch<'a> {
     pub build: Option<Build>,
     /// The entry text a rebuild input put in force; none before any.
     pub text: Option<String>,
+}
+
+impl Epoch<'_> {
+    /// bench-eval's `json_to_val` on this build.
+    pub fn json_to_val(&self, program: &str, ty: TyId, j: &wb_base::Value) -> Result<Val, String> {
+        self.program.with(|p| p.json_to_val(program, ty, j))
+    }
+
+    /// The value of the constant `d` in this build.
+    pub fn constant_value(&self, d: DeclRef) -> Option<Val> {
+        self.program.with(|p| p.constant_value(d).cloned())
+    }
 }
 
 /// A build with its `init` run: the epoch (its engine holds the state `init` gave), the state's
@@ -66,14 +81,14 @@ pub(super) fn override_of(param: &crate::ports::ParamInfo, x: f64) -> (DeclRef, 
 /// N009 (no such Program), N022 (it does not build or has no `init`), N006 (a clock that is not
 /// one), N015 (a trap in `clock` or `init`).
 pub(super) fn build_epoch<'a>(
-    ck: &'a Checked,
+    ck: CheckedRef<'a>,
     name: &str,
     budget: Budget,
     pacing: Pacing,
     (engine, compiler): (EngineKind, Option<crate::run::CompilerRef<'a>>),
     set: &[(String, f64)],
 ) -> Result<Fresh<'a>, RunError> {
-    let (mut program, mut lang) = stage(ck, name, budget, &[])?;
+    let (mut program, mut lang) = stage(&ck, name, budget, &[])?;
     let mut misfits = Vec::new();
     let mut overrides = Vec::new();
     for (n, x) in set {
@@ -87,9 +102,9 @@ pub(super) fn build_epoch<'a>(
         }
     }
     if !overrides.is_empty() {
-        (program, lang) = stage(ck, name, budget, &overrides)?;
+        (program, lang) = stage(&ck, name, budget, &overrides)?;
     }
-    if program.program_value(name).is_none() {
+    if program.with(|p| p.program_value(name).is_none()) {
         return Err(refuse(N009, format!("no Program `{name}`")));
     }
     let (Some(state_ty), true) = (lang.state_ty, lang.has_init) else {
@@ -107,12 +122,13 @@ pub(super) fn build_epoch<'a>(
     .into_iter()
     .filter_map(|(h, has)| has.then_some(h))
     .collect();
-    let (mut engine, engine_use) = hooks_for(engine, compiler, ck, &program, name, &hooks, budget, state_ty);
+    let (mut engine, engine_use) =
+        program.with(|p| hooks_for(engine, compiler, &ck, p, name, &hooks, budget, state_ty));
     let clock = if lang.has_clock {
-        let v = engine
-            .clock(&mut program)
+        let v = program
+            .with(|p| engine.clock(p))
             .map_err(|f| fault_error(f, None, "`clock`"))?;
-        clock_of(ck, &v)?
+        clock_of(&ck, &v)?
     } else {
         Clock::Demand
     };
@@ -122,7 +138,9 @@ pub(super) fn build_epoch<'a>(
             format!("the Program's clock is {clock:?}, and a run with no clock plays only a `.demand` Program"),
         ));
     }
-    engine.init(&mut program).map_err(|f| fault_error(f, None, "`init`"))?;
+    program
+        .with(|p| engine.init(p))
+        .map_err(|f| fault_error(f, None, "`init`"))?;
     let hash = engine.hash().map_err(|why| hash_error(why, None))?;
     let epoch = Epoch {
         id: 0,
@@ -146,11 +164,20 @@ pub(super) fn build_epoch<'a>(
 
 /// Builds (every `let`, `check`, `describe`) and finds the Program and its language.
 fn stage<'a>(
-    ck: &'a Checked,
+    ck: &CheckedRef<'a>,
     name: &str,
     budget: Budget,
     overrides: &[(DeclRef, Val)],
-) -> Result<(Program<'a>, Language), RunError> {
+) -> Result<(HeldProgram<'a>, Language), RunError> {
+    HeldProgram::hold(ck.clone(), |ck| stage_on(ck, name, budget, overrides))
+}
+
+fn stage_on<'l>(
+    ck: &'l Checked,
+    name: &str,
+    budget: Budget,
+    overrides: &[(DeclRef, Val)],
+) -> Result<(Program<'l>, Language), RunError> {
     let built = Program::build_with_params(ck, budget, overrides).map_err(|e| match e {
         BuildError::Run(e) => {
             let mut r = super::eval_error(e, None, "the build");

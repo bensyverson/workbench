@@ -22,6 +22,7 @@ mod dogfood_legs;
 mod driver;
 mod each_port_log;
 mod engines;
+mod held_texts;
 mod modules_run;
 mod param_fields;
 mod param_ranges;

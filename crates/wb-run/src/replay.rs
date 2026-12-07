@@ -3,7 +3,7 @@
 use crate::codes::N005;
 use crate::log::RunRecord;
 use crate::run::{Run, RunError, RunOptions};
-use crate::store::Source;
+use crate::source::Source;
 use bench_check::Checked;
 
 /// A replay's outcome: `diverged` is the first difference (N005), `None` when every hash agrees.

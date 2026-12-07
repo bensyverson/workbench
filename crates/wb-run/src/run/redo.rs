@@ -62,17 +62,17 @@ impl<'a> Run<'a> {
             .params
             .iter()
             .filter_map(|p| {
-                let id = param_id(self.cur.ck, p.decl)?;
-                Some((id, self.cur.program.constant_value(p.decl)?.clone()))
+                let id = param_id(&self.cur.ck, p.decl)?;
+                Some((id, self.cur.constant_value(p.decl)?))
             })
             .collect()
     }
 
     /// Sets a param live on the build-time program and on the engine in use.
     pub(super) fn set_param_live(&mut self, decl: DeclRef, value: Val) {
-        self.cur.program.set_param(decl, value.clone());
-        if let Some(id) = param_id(self.cur.ck, decl) {
-            self.cur.engine.set_param(&mut self.cur.program, id, value);
+        self.cur.program.with(|p| p.set_param(decl, value.clone()));
+        if let Some(id) = param_id(&self.cur.ck, decl) {
+            self.cur.program.with(|p| self.cur.engine.set_param(p, id, value));
         }
     }
 
@@ -103,9 +103,9 @@ impl<'a> Run<'a> {
         let mut done = Ok(());
         for again in &steps {
             for (id, v) in &again.params {
-                self.cur.engine.set_param(&mut self.cur.program, *id, v.clone());
+                self.cur.program.with(|p| self.cur.engine.set_param(p, *id, v.clone()));
             }
-            if let Err(f) = self.cur.engine.step(&mut self.cur.program, again.ports.clone()) {
+            if let Err(f) = self.cur.program.with(|p| self.cur.engine.step(p, again.ports.clone())) {
                 done = Err(internal(fault_error(f, Some(t), "`step`").message));
                 break;
             }
@@ -122,7 +122,7 @@ impl<'a> Run<'a> {
             }
         }
         for (id, v) in self.live_params() {
-            self.cur.engine.set_param(&mut self.cur.program, id, v);
+            self.cur.program.with(|p| self.cur.engine.set_param(p, id, v));
         }
         self.redo.steps = steps;
         done

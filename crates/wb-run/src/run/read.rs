@@ -19,7 +19,7 @@ impl<'a> Run<'a> {
 
     /// The state as JSON (bench-rt's form).
     pub fn state_json(&self) -> Value {
-        bench_eval::json::val_to_json(self.cur.ck, self.cur.state_ty, &self.state()).unwrap_or(Value::Null)
+        bench_eval::json::val_to_json(&self.cur.ck, self.cur.state_ty, &self.state()).unwrap_or(Value::Null)
     }
 
     /// The engine the build in force runs its hooks on, the one asked for, and why they differ.
@@ -40,8 +40,8 @@ impl<'a> Run<'a> {
         let t = self.t;
         let v = self
             .cur
-            .engine
-            .text(&mut self.cur.program)
+            .program
+            .with(|p| self.cur.engine.text(p))
             .map_err(|f| fault_error(f, Some(t), "`text`"))?;
         Ok(v.as_str().to_string())
     }
@@ -55,7 +55,7 @@ impl<'a> Run<'a> {
             .lang
             .outputs
             .iter()
-            .map(|o| (o.name.clone(), r.field(self.cur.ck, o.index)))
+            .map(|o| (o.name.clone(), r.field(&self.cur.ck, o.index)))
             .collect()
     }
 
@@ -65,7 +65,7 @@ impl<'a> Run<'a> {
         let Val::Record(r) = &self.state() else {
             return None;
         };
-        bench_eval::json::val_to_json(self.cur.ck, o.ty, &r.field(self.cur.ck, o.index)).ok()
+        bench_eval::json::val_to_json(&self.cur.ck, o.ty, &r.field(&self.cur.ck, o.index)).ok()
     }
 
     /// Every record the event outputs sent, with the instant that sent it, in order.
@@ -76,7 +76,7 @@ impl<'a> Run<'a> {
     /// A param's value now.
     pub fn param_value(&self, name: &str) -> Option<Val> {
         let p = self.cur.lang.params.iter().find(|p| p.name == name)?;
-        self.cur.program.constant_value(p.decl).cloned()
+        self.cur.constant_value(p.decl)
     }
 
     /// The records a `last <n>` input dropped (`[port.last]`).
