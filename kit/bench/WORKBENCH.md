@@ -52,7 +52,7 @@ pub let <workbench> = Workbench()
   | `<part>.in.<port>` | `In` | an event input or a value input: a `step` port parameter (`[port.params]`) |
   | `<part>.in.<case>` | `In` | the event input of one case of a union input (`[port.union]`) |
   | `<part>.in.<port>.<name>` | `In` | the input of one declared name, of a port per declared name (`[port.each]`, `[port.each-events]`) |
-  | `<part>.out.<port>` | `Out` | an event output (`[port.event-out]`) or a value output, a state's `out` field (`[port.out]`) |
+  | `<part>.out.<port>` | `Out` | an event output (`[port.event-out]`), a value output, a state's `out` field (`[port.out]`), or (drafted) an audio output, the `inout Mono` or `Stereo` parameter of `step` under its own name (MODULES.md `[audio.output]`), which `.clock(.audio(play: …))` takes (`[wb.audio]`) |
   | `<part>.in.<port>.<field>`, `<part>.out.<port>.<field>` | `Field< <T> >` | a top-level field of the port's record: an Event's record, a record value, or a list's item. `<T>` is the field's type. Of a port per declared name, the name comes first: `<part>.in.<port>.<name>.<field>` |
   | `<part>.frame.<frame>` | `Frame` | a frame the part's language declares (`[frame.decl]`), or a unit its package imports, by name or qualified (`[frame.unit]`), under its bare spelling; whether or not a port is tagged with it |
 

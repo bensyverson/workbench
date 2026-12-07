@@ -1,0 +1,104 @@
+bench 1
+use "view" { Node, View, el, text, surface, bind, Extent }
+use "shade" { fract, pmod }
+
+/// Plane: the plot's data units, from the origin (0, 0); x toward the right, y toward the top.
+frame Plane: 2
+
+/// A plotting language: the function is sin(fx * x) + sin(fy * y + a quarter turn + shift),
+/// drawn as bands of one width, colored along a ramp that starts again.
+pub builder Plot {
+  fx: Param<f64>,
+  fy: Param<f64>,
+  width: Param<f64>,
+  shift: Param<f64>,
+}
+
+record State { drawn: int }
+
+pub language Plot {
+  fn init(p: Plot) -> State {
+    return State(drawn: 0)
+  }
+  fn text(st: State, p: Plot) -> String {
+    return "sin({p.fx.value} x) + sin({p.fy.value} y + pi/2 + {p.shift.value}) in bands of {p.width.value}"
+  }
+}
+
+/// The ramp, cool at 0 to warm at 1.
+fn ramp(t: f32) -> vec3f {
+  let cool = vec3f(0.10, 0.35, 0.90)
+  let mid = vec3f(0.95, 0.90, 0.30)
+  let warm = vec3f(0.90, 0.15, 0.10)
+  if t < 0.5 {
+    return mix(cool, mid, t * 2.0)
+  }
+  return mix(mid, warm, t * 2.0 - 1.0)
+}
+
+/// The two waves at one point; `turn` is the quarter turn plus the shift.
+fn wave(pt: vec2f, kx: f32, ky: f32, turn: f32) -> f32 {
+  return sin(kx * pt.x) + sin(ky * pt.y + turn)
+}
+
+/// The color of one point: the band's ramp color, darkened near a band's edge.
+fn bands(pt: vec2f, kx: f32, ky: f32, turn: f32, w: f32) -> vec4f {
+  let u = wave(pt, kx, ky, turn) / w
+  let k = floor(u)
+  let inside = u - k
+  let nearest = min(inside, 1.0 - inside)
+  let color = ramp(pmod(k, 8.0) / 8.0)
+  if nearest < 0.04 {
+    return vec4f(0.05, 0.05, 0.10, 1.0)
+  }
+  return vec4f(color.x, color.y, color.z, 1.0)
+}
+
+fn lineAt(x1: f64, y1: f64, x2: f64, y2: f64) -> Node {
+  return el(.line, .(x1: x1, y1: y1, x2: x2, y2: y2, stroke: .ink(of: .ink), strokeWidth: 1.0), [])
+}
+
+pub ui Plot {
+  /// The plot
+  fn plot(st: State, p: Plot, v: View) -> Node @ Plane {
+    let kx = f32(p.fx.value)
+    let ky = f32(p.fy.value)
+    let turn = f32(pi) / 2.0 + f32(p.shift.value)
+    let w = f32(p.width.value)
+    var parts: [Node] = [
+      surface((pt) => { return bands(pt, kx, ky, turn, w) }, .(x: -4.0, y: -4.0, width: 8.0, height: 8.0)),
+      lineAt(-4.0, 0.0, 4.0, 0.0),
+      lineAt(0.0, -4.0, 0.0, 4.0),
+    ]
+    for i in -4 ..< 5 {
+      let n = f64(i)
+      parts.push(lineAt(n, -0.08, n, 0.08))
+      parts.push(lineAt(-0.08, n, 0.08, n))
+      parts.push(el(.text, .(at: vec2(n, 0.0), dy: 14.0, fontSize: 10.0, anchor: .middle), [text("{i}")]))
+      if i != 0 {
+        parts.push(el(.text, .(at: vec2(0.0, n), dx: -6.0, dy: 3.0, fontSize: 10.0, anchor: .end), [text("{i}")]))
+      }
+    }
+    return el(.svg, .(), parts)
+  }
+
+  frame Plane(st: State, p: Plot) -> Extent {
+    return Extent(min: vec2(-4.0, -4.0), max: vec2(4.0, 4.0), y: .up)
+  }
+
+  /// The sliders
+  fn sliders(st: State, p: Plot, v: View) -> Node {
+    return el(.div, .(), [
+      el(.label, .(), [text("x frequency"), el(.input, .(kind: .range, on: bind(p.fx.value)), [])]),
+      el(.label, .(), [text("y frequency"), el(.input, .(kind: .range, on: bind(p.fy.value)), [])]),
+      el(.label, .(), [text("band width"), el(.input, .(kind: .range, on: bind(p.width.value)), [])]),
+      el(.label, .(), [text("shift"), el(.input, .(kind: .range, on: bind(p.shift.value)), [])]),
+    ])
+  }
+}
+
+pub let plot = Plot()
+  .fx(param(1.0, in: 0.25...3.0))
+  .fy(param(1.5, in: 0.25...3.0))
+  .width(param(0.4, in: 0.1...1.0))
+  .shift(param(0.0, in: -3.2...3.2))

@@ -1,0 +1,159 @@
+bench 1
+use "view" { Gives, Step } // GUESS: an import list names only what is used; `edit` is not needed here
+use "langplay" { Play, State, Tree }
+
+/// Nodes one slice writes: a few dozen, so a slice stays far inside the hook budget.
+let SLICE_NODES: int = 40
+
+/// A node still to write, and how deep it stands below the node the file starts at.
+record Frame {
+  node: Tree,
+  depth: int,
+}
+
+/// What a sliced export keeps between slices: the nodes still to write (the next one is the last item, so a
+/// slice can stop anywhere in the tree), the lines written, and the counts for progress.
+record Work {
+  todo: [Frame] = [],
+  lines: [String] = [],
+  started: bool = false,
+  total: int = 0,
+  done: int = 0,
+}
+
+/// What one slice decided; an action turns it into a `Step`, a one-call action into a `Gives`.
+union Slice {
+  more(fraction: f64),
+  finished(text: String),
+  nothing(why: String),
+}
+
+/// A source piece on one line: line breaks and tabs written out.
+fn oneLine(piece: String) -> String {
+  return piece.replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+}
+
+/// One line of the file: indent by depth, the node's number, its rule, the characters it covers, the piece.
+fn nodeLine(t: Tree, depth: int, source: String) -> String {
+  let piece = oneLine(source.slice(t.s, t.e))
+  return "{"  ".repeat(depth)}{t.id} {t.rule} {t.s}..<{t.e} \"{piece}\""
+}
+
+/// How many nodes the tree under `root` holds (a walk with a stack, not a recursion, so no depth to trap).
+fn countNodes(root: Tree) -> int {
+  var todo: [Tree] = [root]
+  var n = 0
+  while todo.count > 0 {
+    let t = todo.removeLast()
+    n += 1
+    for k in t.kids {
+      todo.push(k)
+    }
+  }
+  return n
+}
+
+/// The node numbered `id` under `root`, or none.
+fn findNode(root: Tree, id: int) -> Tree? {
+  var todo: [Tree] = [root]
+  while todo.count > 0 {
+    let t = todo.removeLast()
+    if t.id == id {
+      return t
+    }
+    for k in t.kids {
+      todo.push(k)
+    }
+  }
+  return none
+}
+
+/// Starts the work at `root`.
+fn begin(w: inout Work, root: Tree) {
+  w.todo = [Frame(node: root, depth: 0)]
+  w.total = countNodes(root)
+  w.started = true
+}
+
+/// Writes up to `quota` nodes, in reading order: the next node is the last of `todo`, its kids go on after it
+/// in reverse so the first kid comes next.
+fn advance(w: inout Work, source: String, quota: int) {
+  var n = 0
+  while n < quota && w.todo.count > 0 {
+    let f = w.todo.removeLast()
+    w.lines.push(nodeLine(f.node, f.depth, source))
+    for k in f.node.kids.reversed() {
+      w.todo.push(Frame(node: k, depth: f.depth + 1))
+    }
+    w.done += 1
+    n += 1
+  }
+}
+
+/// How far the work has got, 0 to 1.
+fn fractionDone(w: Work) -> f64 {
+  if w.total <= 0 {
+    return 1.0
+  }
+  return f64(w.done) / f64(w.total)
+}
+
+/// The file's text once all lines are written.
+fn fileText(w: Work) -> String {
+  return w.lines.join("\n") + "\n"
+}
+
+/// One slice of the whole-tree export.
+fn wholeSlice(st: State, w: inout Work) -> Slice {
+  if st.tree == none {
+    return .nothing(why: "The source is empty: there is no tree to export.") // STRAIN: the task wants this said beside the button before it is pressed; `.nothing(why:)` is shown only after a press
+  }
+  if !w.started {
+    begin(&w, st.tree)
+  }
+  advance(&w, st.source, SLICE_NODES)
+  if w.todo.count > 0 {
+    return .more(fraction: fractionDone(w))
+  }
+  return .finished(text: fileText(w))
+}
+
+/// The chosen node and everything inside it, in one call.
+fn subtreeResult(st: State) -> Slice {
+  if st.tree == none {
+    return .nothing(why: "The source is empty: there is no tree to export.")
+  }
+  if st.selected < 0 {
+    return .nothing(why: "No node is chosen: pick one in the tree first.")
+  }
+  let chosen = findNode(st.tree, st.selected)
+  if chosen == none {
+    return .nothing(why: "The chosen node, number {st.selected}, is not in the tree.")
+  }
+  var w = Work()
+  begin(&w, chosen)
+  while w.todo.count > 0 {
+    advance(&w, st.source, SLICE_NODES)
+  }
+  return .finished(text: fileText(w))
+}
+
+pub ui Play { // GUESS: a `ui` block for a builder imported from another package is written like the package's own (VIEWS.md only says it is read as the builder's language)
+  /// Parse tree, all nodes: a text file with a line for every node, written in slices
+  action wholeTree(st: State, p: Play, w: inout Work) -> Step {
+    return match wholeSlice(st, &w) {
+      .more(fraction) => .more(progress: fraction.clamped()) // GUESS: `.clamped()` on an f64 gives the f64 in 0...1 that `progress` takes, as for a send
+      .finished(text) => .finished(gives: .text(name: "parse-tree.txt", type: "text/plain", text: text))
+      .nothing(why) => .finished(gives: .nothing(why: why))
+    }
+  }
+
+  /// Chosen node and what is inside it: a text file, in one call
+  action chosenSubtree(st: State, p: Play) -> Gives {
+    return match subtreeResult(st) {
+      .more(fraction) => .nothing(why: "unreachable") // STRAIN: a one-call action never has a slice to continue, yet the shared helper's union has the case; I wanted a result type with only finished and nothing
+      .finished(text) => .text(name: "subtree.txt", type: "text/plain", text: text)
+      .nothing(why) => .nothing(why: why)
+    }
+  }
+}
