@@ -83,9 +83,9 @@ impl CodecMem for Counted<'_, '_> {
     }
 }
 
-const SRC: &str = "bench 1\nfn f(s: String, p: String) -> bool { return s.startsWith(p) }\n";
+const SRC: &str = "bench 1\nfn f(s: String, p: String) -> bool { return s.endsWith(p) }\n";
 
-/// What one run of `calls` bridged `startsWith` calls on `s` and `p` cost: per call, the memory
+/// What one run of `calls` bridged `endsWith` calls on `s` and `p` cost: per call, the memory
 /// accesses and allocations, and the result each call wrote. The args are written inside a chunk
 /// whose range is given to the bridge as its image when `image` is set.
 fn run(s: &str, p: &str, calls: usize, image: bool) -> Vec<(u32, u64, bool)> {
@@ -97,7 +97,7 @@ fn run(s: &str, p: &str, calls: usize, image: bool) -> Vec<(u32, u64, bool)> {
         .prims
         .iter()
         .enumerate()
-        .find(|(_, e)| e.name == "startsWith")
+        .find(|(_, e)| e.name == "endsWith")
         .expect("bridged");
     let mut bridge = Bridge::new(&ir, &lir);
     let mut m = Machine::new(&lir);
@@ -140,7 +140,7 @@ fn run(s: &str, p: &str, calls: usize, image: bool) -> Vec<(u32, u64, bool)> {
 #[test]
 fn a_warm_string_call_allocates_nothing() {
     for (s, p, want) in [
-        ("hello world", "hello", true),
+        ("hello world", "world", true),
         ("hello", "world", false),
         ("", "", true),
     ] {
@@ -148,7 +148,7 @@ fn a_warm_string_call_allocates_nothing() {
         assert!(runs.iter().all(|r| r.2 == want), "{s:?} {p:?}: {runs:?}");
         // The first call fills the pool; every one after reads into what it kept.
         for (n, r) in runs.iter().enumerate().skip(1) {
-            assert_eq!(r.1, 0, "call {n} of {s:?}.startsWith({p:?}) allocated {} times", r.1);
+            assert_eq!(r.1, 0, "call {n} of {s:?}.endsWith({p:?}) allocated {} times", r.1);
         }
     }
 }
@@ -156,14 +156,14 @@ fn a_warm_string_call_allocates_nothing() {
 #[test]
 fn a_string_too_long_to_keep_is_still_read_whole() {
     let long = "z".repeat(10_000);
-    let runs = run(&format!("{long}tail"), &long, 3, false);
+    let runs = run(&format!("tail{long}"), &long, 3, false);
     assert!(runs.iter().all(|r| r.2), "{runs:?}");
 }
 
 #[test]
 fn a_string_in_the_fixed_range_is_read_once() {
-    let plain = run("hello world", "hello", 3, false);
-    let fixed = run("hello world", "hello", 3, true);
+    let plain = run("hello world", "world", 3, false);
+    let fixed = run("hello world", "world", 3, true);
     assert!(fixed.iter().all(|r| r.2) && plain.iter().all(|r| r.2));
     // The first call reads both strings (and remembers them); the next two touch only the args
     // area and the result.

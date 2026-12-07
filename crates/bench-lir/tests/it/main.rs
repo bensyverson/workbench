@@ -42,6 +42,7 @@ mod lower_params;
 mod lower_ports;
 mod lower_seeds;
 mod lower_slice;
+mod lower_strings;
 mod pass_runner;
 mod print;
 mod reuse_locals;

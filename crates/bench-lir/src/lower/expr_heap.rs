@@ -331,6 +331,11 @@ impl Fx<'_, '_> {
         let is_list = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::List { .. } | Ty::Bytes));
         let is_map = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Map { .. }));
         let is_set = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Set { .. }));
+        let is_str = |t: &TypeId| matches!(ir.types.get(*t), Some(Ty::Str));
+        let is_u16_list = |t: &TypeId| {
+            matches!(ir.types.get(*t), Some(Ty::List { elem, max: None })
+                if matches!(ir.types.get(*elem), Some(Ty::Int(bench_ir::IntTy::U16))))
+        };
         match (name, tys.as_slice()) {
             ("get", [ta, _]) if is_map(ta) => return self.map_get(args, &tys, ty, span),
             ("contains", [ta, _]) if is_map(ta) || is_set(ta) => return self.map_contains(args, &tys, span),
@@ -357,6 +362,20 @@ impl Fx<'_, '_> {
                 let b = evs.pop().unwrap_or(Ev::borrowed(Vec::new()));
                 let a = evs.pop().unwrap_or(Ev::borrowed(Vec::new()));
                 return self.add(a, b, (*ta, *tb), ty, span);
+            }
+            ("startsWith", [ta, tb]) if is_str(ta) && is_str(tb) => return self.str_starts_with(args, &tys, span),
+            ("replace", [ta, tb, tc]) if is_str(ta) && is_str(tb) && is_str(tc) => {
+                return self.str_replace(args, &tys, span);
+            }
+            ("units", [ta]) if is_str(ta) && is_u16_list(&ty) => return self.str_units(args[0], *ta, ty, span),
+            ("show", [ta]) => {
+                match ir.types.get(*ta) {
+                    Some(Ty::Int(k)) => return self.int_show(args[0], !matches!(k, bench_ir::IntTy::U32)),
+                    Some(Ty::Char) => return self.char_show(args[0]),
+                    // A string shows as itself.
+                    Some(Ty::Str) => return self.ev(args[0]),
+                    _ => {}
+                }
             }
             ("concat", ts) if !ts.is_empty() && ts.iter().all(|t| matches!(ir.types.get(*t), Some(Ty::Str))) => {
                 return self.concat(args, &tys, span);

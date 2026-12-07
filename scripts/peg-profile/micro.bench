@@ -8,7 +8,7 @@ pub fn bridged(n: int) -> int {
   var c = 0
   var i = 0
   while i < n {
-    if "_ab".startsWith("_") {
+    if "_ab".endsWith("b") {
       c += 1
     }
     i += 1
@@ -51,7 +51,7 @@ pub fn bridgedDyn(s: String, p: String, n: int) -> int {
   var c = 0
   var i = 0
   while i < n {
-    if s.startsWith(p) {
+    if s.endsWith(p) {
       c += 1
     }
     i += 1

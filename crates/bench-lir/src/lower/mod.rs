@@ -41,6 +41,8 @@ mod shape;
 mod slice;
 mod stmt;
 mod stmt_loops;
+mod str_fn;
+mod str_prim;
 
 pub use engine::{InitMemo, LirEngine, init_error};
 pub use entry::{EntryAbi, entry_abi};
@@ -130,6 +132,8 @@ pub(crate) struct Lowerer<'p> {
     strings: HashMap<String, u32>,
     str_eq: Option<lir::FuncId>,
     str_cat: Option<lir::FuncId>,
+    /// The string functions of `str_fn.rs`, written on first use.
+    str_fns: HashMap<str_fn::StrFn, lir::FuncId>,
     /// The bridge's import, once a primitive is bridged.
     bridge_import: Option<ImportId>,
     /// The primitive table's entries by name and types, and each entry's args and result areas.
@@ -174,6 +178,7 @@ impl<'p> Lowerer<'p> {
             strings: HashMap::new(),
             str_eq: None,
             str_cat: None,
+            str_fns: HashMap::new(),
             bridge_import: None,
             prim_index: HashMap::new(),
             prim_areas: Vec::new(),

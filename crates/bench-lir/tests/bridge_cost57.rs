@@ -125,8 +125,8 @@ fn call(src: &str, prim: &str, args: &[Val]) -> (u32, u64) {
 #[test]
 fn a_string_call_reads_each_argument_in_a_few_accesses() {
     let (accesses, _) = call(
-        "fn f(s: String, p: String) -> bool { return s.startsWith(p) }",
-        "startsWith",
+        "fn f(s: String, p: String) -> bool { return s.endsWith(p) }",
+        "endsWith",
         &[Val::str("hello world"), Val::str("hello")],
     );
     // The argument area once, each string's block in one read (a default read is two accesses),
@@ -157,8 +157,8 @@ fn a_list_of_plain_items_is_read_in_a_constant_number_of_accesses() {
 #[test]
 fn a_call_allocates_only_what_its_values_need() {
     let (_, allocs) = call(
-        "fn f(s: String, p: String) -> bool { return s.startsWith(p) }",
-        "startsWith",
+        "fn f(s: String, p: String) -> bool { return s.endsWith(p) }",
+        "endsWith",
         &[Val::str("hello world"), Val::str("hello")],
     );
     // Two strings (a buffer and an `Rc` each), the argument area's buffer, and slack; the layouts
