@@ -18,6 +18,9 @@ mod parity;
 #[path = "../composed/mod.rs"]
 mod composed;
 mod build_keys;
+mod composed_display;
+mod composed_rebuild;
+mod composed_timeline;
 mod dogfood_legs;
 mod driver;
 mod each_port_log;

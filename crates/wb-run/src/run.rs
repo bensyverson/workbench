@@ -30,7 +30,7 @@ mod tests;
 mod timeline;
 pub use display::Pacing;
 use display::Slowdown;
-pub(crate) use display::min_frame;
+pub(crate) use display::{grid_frames, min_frame};
 use epoch::{Epoch, Fresh, build_epoch};
 pub use rebuild::Note;
 use redo::Redo;
@@ -365,6 +365,13 @@ impl<'a> Run<'a> {
                 _ => Ok((0, Val::Unit)),
             },
         }
+    }
+
+    /// Logs an input a composed run already judged, with no check against the build in force: a
+    /// rewind puts the log back before a rebuild, and an input stamped after it may read only under
+    /// the build it reaches.
+    pub(crate) fn log_forwarded(&mut self, input: Input) {
+        self.log_entry(Logged { input });
     }
 
     /// Appends an accepted input to the log and to what waits, after every input of its stamp.

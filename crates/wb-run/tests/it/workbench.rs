@@ -388,7 +388,7 @@ fn a_param_wire_sets_the_slider_between_instants() {
 // ---- the clock ----
 
 #[test]
-fn a_display_workbench_runs_headless_and_a_display_driven_run_is_not_built() {
+fn a_display_workbench_runs_headless_and_a_display_driven_run_starts() {
     // The survey's clock is `.display`: headless, its ticking parts step on their own grid.
     let f = survey();
     let mut run = start(&f);
@@ -401,6 +401,13 @@ fn a_display_workbench_runs_headless_and_a_display_driven_run_is_not_built() {
         pacing: wb_run::Pacing::Display,
         ..Default::default()
     };
-    let e = WorkbenchRun::start(&f.ck, &f.composed, options).err().expect("refused");
-    assert_eq!(e.code, "N022");
+    // A display-driven run is built (leaf `3lr1aW`; tests/it/composed_display.rs): its ticking parts
+    // keep their grid, and it takes frames.
+    let mut run = WorkbenchRun::start(&f.ck, &f.composed, options).expect("starts");
+    run.run_until(s(1, 10));
+    assert_eq!(run.record().pacing, wb_run::Pacing::Display);
+    assert_eq!(
+        run.hashes().iter().map(|h| h.t).collect::<Vec<_>>().first(),
+        Some(&s(0, 1))
+    );
 }

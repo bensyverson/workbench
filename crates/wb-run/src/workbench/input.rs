@@ -5,7 +5,7 @@ use super::WorkbenchRun;
 use crate::codes::*;
 use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
-use crate::run::{Run, RunError, refuse};
+use crate::run::{Pacing, Run, RunError, refuse};
 
 /// The input of `run` an address names, as its port's name.
 fn port_of(run: &Run, address: &str) -> Option<String> {
@@ -21,31 +21,64 @@ fn port_of(run: &Run, address: &str) -> Option<String> {
 
 impl<'a> WorkbenchRun<'a> {
     /// Logs an outside input: an event or value input addressed `<part>.<input>`
-    /// (`<part>.<input>.<name>` for a port per declared name, `<part>.<case>` for a union's case), or
-    /// a slider by its `let`. Refused, nothing logged: a stamp at or before the last instant run
-    /// (N021); no such part (N009); an input a wire feeds, a slider a wire feeds, no such slider, a
-    /// frame or a rebuild (N011); and whatever the part's own run refuses it for (N011, N012, N008).
+    /// (`<part>.<input>.<name>` for a port per declared name, `<part>.<case>` for a union's case), a
+    /// slider by its `let`, or a frame (a display run's). Refused, nothing logged: a stamp at or
+    /// before the last instant run (N021); no such part (N009); an input a wire feeds, a slider a
+    /// wire feeds, no such slider, a frame in a headless run, a rebuild (it goes in through
+    /// `rebuild_at`) (N011); and whatever the part's own run refuses it for (N011, N012, N008).
     pub fn input(&mut self, input: Input) -> Result<(), RunError> {
         self.refusal_of(&input)?;
-        match input.kind {
-            InputKind::Param => {
-                for r in self.readers(&input.name) {
-                    self.parts[r].input(input.clone())?;
-                }
-            }
-            _ => {
-                let (p, address) = self.address(&input)?;
-                let mut forwarded = input.clone();
-                forwarded.name = address;
-                self.parts[p].input(forwarded)?;
-            }
-        }
-        self.log.push(input);
+        self.log_push(input.clone());
+        self.forward(&input);
         Ok(())
     }
 
+    /// Appends a judged input to the log (a frame also to the frames' stamps).
+    pub(super) fn log_push(&mut self, input: Input) {
+        if input.kind == InputKind::Frame {
+            let at = self.frames.partition_point(|f| *f <= input.t);
+            self.frames.insert(at, input.t);
+        }
+        self.log.push(input);
+    }
+
+    /// Puts a judged input in the logs of the parts it goes to, with no check against the build in
+    /// force: a slider in the parts that read it, a frame in every part, a rebuild in every part
+    /// (and its plan waits for its stamp), the rest in the part and at the address it names.
+    pub(super) fn forward(&mut self, input: &Input) {
+        match input.kind {
+            InputKind::Param => {
+                for r in self.readers(&input.name) {
+                    self.parts[r].log_forwarded(input.clone());
+                }
+            }
+            InputKind::Frame => {
+                for p in &mut self.parts {
+                    p.log_forwarded(input.clone());
+                }
+            }
+            InputKind::Rebuild => {
+                for p in &mut self.parts {
+                    p.log_forwarded(input.clone());
+                }
+                if let Some(plan) = input.value.as_str().and_then(|text| self.plan_of(text)) {
+                    let at = self.switches.partition_point(|(t, _)| *t <= input.t);
+                    self.switches.insert(at, (input.t, plan));
+                }
+            }
+            InputKind::Event | InputKind::Value => {
+                if let Ok((p, address)) = self.address(input) {
+                    let mut forwarded = input.clone();
+                    forwarded.name = address;
+                    self.parts[p].log_forwarded(forwarded);
+                }
+            }
+        }
+    }
+
     fn readers(&self, slider: &str) -> Vec<usize> {
-        self.composed
+        self.plan
+            .composed
             .params
             .iter()
             .find(|p| p.name == slider)
@@ -93,22 +126,27 @@ impl<'a> WorkbenchRun<'a> {
             ));
         }
         match input.kind {
-            InputKind::Frame | InputKind::Rebuild => Err(refuse(
+            InputKind::Frame if self.pacing == Pacing::Display => Ok(()),
+            InputKind::Frame => Err(refuse(
                 N011,
                 format!(
-                    "a workbench run takes no {} input (not built: frames and rebuilds of a composition)",
-                    input.kind.as_str()
+                    "frames are a display run's inputs; this run's pacing is `{}`",
+                    self.pacing.as_str()
                 ),
             )),
+            InputKind::Rebuild => Err(refuse(
+                N011,
+                "a rebuild goes in with its composed record: `rebuild_at` or `rebuild_now`",
+            )),
             InputKind::Param => {
-                if !self.composed.params.iter().any(|p| p.name == input.name) {
-                    let sliders: Vec<&str> = self.composed.params.iter().map(|p| p.name.as_str()).collect();
+                if !self.plan.composed.params.iter().any(|p| p.name == input.name) {
+                    let sliders: Vec<&str> = self.plan.composed.params.iter().map(|p| p.name.as_str()).collect();
                     return Err(refuse(
                         N011,
                         format!("no slider `{}` (the sliders: {})", input.name, sliders.join(", ")),
                     ));
                 }
-                if self.params.iter().any(|p| p.slider == input.name) {
+                if self.plan.params.iter().any(|p| p.slider == input.name) {
                     return Err(refuse(
                         N011,
                         format!("the slider `{}` is fed by a param wire, not the log", input.name),
@@ -127,7 +165,7 @@ impl<'a> WorkbenchRun<'a> {
                 // address is refused. A union port's cases share one queue, so any case is.
                 let per_name = address.contains('.');
                 let port = port_of(&self.parts[p], &address);
-                if let Some(w) = self.wires.iter().find(|w| {
+                if let Some(w) = self.plan.wires.iter().find(|w| {
                     w.to == p
                         && (w.address == address
                             || !per_name && port.is_some() && port_of(&self.parts[p], &w.address) == port)

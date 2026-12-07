@@ -3,7 +3,7 @@
 //! records and changed outputs sent after it steps.
 
 use super::record::InstantHash;
-use super::{Delivery, Overflow, WorkbenchRun, carry};
+use super::{Delivery, Overflow, WorkbenchRun, cap_of, carry};
 use crate::codes::N012;
 use crate::log::{Input, InputKind};
 use crate::run::{Clock, Note};
@@ -14,14 +14,19 @@ impl<'a> WorkbenchRun<'a> {
     pub(super) fn instant(&mut self, t: Seconds) {
         let mut stepped = Vec::new();
         let mut after: Vec<(usize, Delivery)> = Vec::new();
-        for k in 0..self.order.len() {
-            let i = self.order[k];
+        self.switch_plans(t);
+        let order = self.plan.order.clone();
+        for i in order {
             self.flush(i, t);
             let before = self.parts[i].hashes().len();
             if let Err(e) = self.parts[i].run_until(t)
                 && self.stops[i].is_none()
             {
                 self.stops[i] = Some(e);
+            }
+            if self.parts[i].stopped().is_none() {
+                // A rebuild restarts a part that trapped.
+                self.stops[i] = None;
             }
             if let Some(h) = self.parts[i].hashes().get(before) {
                 stepped.push((self.names[i].clone(), h.hash));
@@ -51,13 +56,15 @@ impl<'a> WorkbenchRun<'a> {
         }
         self.last_instant = Some(t);
         self.t = self.t.max(t);
+        self.checkpoint_at(t);
     }
 
     /// Queues `d` for part `to`; a value wire's newer value at the same stamp replaces its older one.
     fn deliver(&mut self, to: usize, d: Delivery) {
+        let plan = self.plan.clone();
         let q = &mut self.pending[to];
         if let Some(w) = d.wire
-            && !self.wires[w].event
+            && !plan.wires[w].event
             && let Some(old) = q.iter_mut().find(|x| x.wire == Some(w) && x.input.t == d.input.t)
         {
             *old = d;
@@ -88,13 +95,14 @@ impl<'a> WorkbenchRun<'a> {
             .partition(|d| d.input.t <= t);
         self.pending[i] = keep;
         let mut drop = vec![false; now.len()];
-        for (w, wire) in self.wires.iter().enumerate() {
+        let plan = self.plan.clone();
+        for (w, wire) in plan.wires.iter().enumerate() {
             let Some(policy) = wire.overflow.filter(|_| wire.to == i) else {
                 continue;
             };
             let mine: Vec<usize> = (0..now.len()).filter(|&k| now[k].wire == Some(w)).collect();
             let queued = self.parts[i].queued(&wire.address);
-            let over = (queued + mine.len()).saturating_sub(wire.cap);
+            let over = (queued + mine.len()).saturating_sub(cap_of(&self.parts[i], &wire.address));
             if over == 0 {
                 continue;
             }
@@ -122,7 +130,7 @@ impl<'a> WorkbenchRun<'a> {
             if let Err(e) = self.parts[i].input(d.input) {
                 let wire = d
                     .wire
-                    .map_or_else(|| "a param wire".to_string(), |w| format!("`{}`", self.wires[w].text));
+                    .map_or_else(|| "a param wire".to_string(), |w| format!("`{}`", plan.wires[w].text));
                 self.notes.push(Note {
                     code: e.code,
                     t: t_in,
@@ -145,32 +153,20 @@ impl<'a> WorkbenchRun<'a> {
             .map(|e| (e.port.clone(), e.record.clone()))
             .collect();
         self.emitted_seen[i] = self.parts[i].emitted().len();
-        for w in 0..self.wires.len() {
-            if self.wires[w].from != i {
+        let plan = self.plan.clone();
+        for (w, wire) in plan.wires.iter().enumerate() {
+            if wire.from != i {
                 continue;
             }
-            if self.wires[w].event {
-                let wire = &self.wires[w];
+            if wire.event {
                 let mine: Vec<&bench_rt::Val> = fresh.iter().filter(|(p, _)| *p == wire.port).map(|(_, r)| r).collect();
-                let Some(item) = wire.item else {
-                    // The check proved the wire's ends, so this is a plan that does not match the run.
-                    if !mine.is_empty() {
-                        self.notes.push(Note {
-                            code: N012,
-                            t,
-                            message: format!(
-                                "`{}`: the producer's output `{}` has no event record type, so {} sent record(s) were not carried",
-                                wire.text,
-                                wire.port,
-                                mine.len()
-                            ),
-                            param: None,
-                        });
-                    }
+                // The check proved the wire's ends: its port is an event output of the producer, so
+                // it has a record type (a port that is none has emitted nothing).
+                let Some(item) = self.item_of(wire.from, &wire.port) else {
                     continue;
                 };
                 for record in mine {
-                    let j = match bench_eval::json::val_to_json(self.ck, item, record) {
+                    let j = match bench_eval::json::val_to_json(self.parts[i].checked(), item, record) {
                         Ok(j) => j,
                         Err(why) => {
                             self.notes.push(Note {
@@ -196,30 +192,30 @@ impl<'a> WorkbenchRun<'a> {
                         self.pending[wire.to].push(d);
                     }
                 }
-            } else if self.wires[w].delay {
+            } else if wire.delay {
                 if let Some(d) = self.changed_value(w, t) {
-                    after.push((self.wires[w].to, d));
+                    after.push((wire.to, d));
                 }
             } else {
                 self.send_value(w, t);
             }
         }
-        for k in 0..self.params.len() {
-            if self.params[k].from != i {
+        for k in 0..plan.params.len() {
+            if plan.params[k].from != i {
                 continue;
             }
-            let Some(x) = self.parts[i].output_json(&self.params[k].port).and_then(|v| v.as_f64()) else {
+            let Some(x) = self.parts[i].output_json(&plan.params[k].port).and_then(|v| v.as_f64()) else {
                 continue;
             };
             if self.param_sent[k] == Some(x) {
                 continue;
             }
             self.param_sent[k] = Some(x);
-            for &r in &self.params[k].readers {
+            for &r in &plan.params[k].readers {
                 after.push((
                     r,
                     Delivery {
-                        input: Input::param(t, &self.params[k].slider, Value::Number(x)),
+                        input: Input::param(t, &plan.params[k].slider, Value::Number(x)),
                         wire: None,
                     },
                 ));
@@ -229,7 +225,8 @@ impl<'a> WorkbenchRun<'a> {
 
     /// The value wire `w`'s producer output, carried, when it differs from what the wire last sent.
     fn changed_value(&mut self, w: usize, t: Seconds) -> Option<Delivery> {
-        let wire = &self.wires[w];
+        let plan = self.plan.clone();
+        let wire = &plan.wires[w];
         let v = self.parts[wire.from].output_json(&wire.port)?;
         let value = carry::carry(&v, &wire.renames, &wire.conversions, &wire.sets);
         if self.last_sent[w].as_ref() == Some(&value) {
@@ -244,7 +241,7 @@ impl<'a> WorkbenchRun<'a> {
 
     pub(super) fn send_value(&mut self, w: usize, t: Seconds) {
         if let Some(d) = self.changed_value(w, t) {
-            let to = self.wires[w].to;
+            let to = self.plan.wires[w].to;
             self.deliver(to, d);
         }
     }

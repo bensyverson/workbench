@@ -46,6 +46,41 @@ pub(crate) fn min_frame() -> Seconds {
     Seconds::new(1, 240).unwrap_or(Seconds::MILLI)
 }
 
+/// The frames a display run logs on its own to reach `target` from where it stands, `now`: the points
+/// of the nominal grid after `from`, the last logged frame at or before `target` (see `log_frames_to`).
+pub(crate) fn grid_frames(now: Seconds, from: Seconds, target: Seconds, catch_up: Seconds) -> Vec<Seconds> {
+    if target <= now {
+        return Vec::new();
+    }
+    let nominal = super::nominal_frame();
+    let mut from = from;
+    let mut k = 1i64;
+    let mut out = Vec::new();
+    if now > from {
+        k = now.minus(from).map_or(0, |d| d.floor_div(nominal)) + 1;
+        let cap = from.plus(catch_up);
+        let grid = from.plus(nominal.times(k).unwrap_or(Seconds::ZERO));
+        if let (Some(cap), Some(grid)) = (cap, grid)
+            && grid > cap
+            && cap > now
+        {
+            if cap > target {
+                return out;
+            }
+            out.push(cap);
+            from = cap;
+            k = 1;
+        }
+    }
+    while let Some(t) = nominal.times(k).and_then(|d| from.plus(d))
+        && t <= target
+    {
+        out.push(t);
+        k += 1;
+    }
+    out
+}
+
 /// A run of capped frames: where it began, where it is and the wall time it took.
 #[derive(Clone, Debug)]
 pub(super) struct Slow {
@@ -158,36 +193,11 @@ impl<'a> Run<'a> {
     /// past the last frame without frames, the grid resumes at its first point after T, but never past
     /// the cap from the last frame: the first frame is the cap when the grid's is past it.
     pub(super) fn log_frames_to(&mut self, target: Seconds) {
-        let now = self.t;
-        if self.pacing != Pacing::Display || target <= now || self.later().is_some() {
+        if self.pacing != Pacing::Display || self.later().is_some() || self.zero {
+            // A workbench part's frames are its composed run's, logged once for all of them.
             return;
         }
-        let nominal = super::nominal_frame();
-        let mut from = self.last_frame_at(target);
-        let mut k = 1i64;
-        let mut out = Vec::new();
-        if now > from {
-            k = now.minus(from).map_or(0, |d| d.floor_div(nominal)) + 1;
-            let cap = from.plus(self.catch_up);
-            let grid = from.plus(nominal.times(k).unwrap_or(Seconds::ZERO));
-            if let (Some(cap), Some(grid)) = (cap, grid)
-                && grid > cap
-                && cap > now
-            {
-                if cap > target {
-                    return;
-                }
-                out.push(cap);
-                from = cap;
-                k = 1;
-            }
-        }
-        while let Some(t) = nominal.times(k).and_then(|d| from.plus(d))
-            && t <= target
-        {
-            out.push(t);
-            k += 1;
-        }
+        let out = grid_frames(self.t, self.last_frame_at(target), target, self.catch_up);
         for t in out {
             self.log_entry(Logged {
                 input: Input::frame(t, None),

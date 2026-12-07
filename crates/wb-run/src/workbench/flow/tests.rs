@@ -1,8 +1,8 @@
-//! A wire that cannot read its producer's records notes them (issue `o6iY94`). Unreachable from
-//! source: the check proves each wire's ends, so the plan is changed after the run starts. The other
-//! way a record is not carried, a value with no JSON form, fails only past JSON's depth, which the
-//! check refuses first (S211; probed 2026-12-06: a record type 256 levels deep runs, 257 is refused),
-//! so that branch has a note and no test.
+//! A wire carries its producer's records. A record with no JSON form fails only past JSON's depth,
+//! which the check refuses first (S211; probed 2026-12-06: a record type 256 levels deep runs, 257 is
+//! refused), so that branch has a note and no test. (A wire whose port has no record type was read off
+//! the plan at the start, and noted; the type is now read off the build in force, which has the port
+//! the check proved, so that branch is gone.)
 
 use super::*;
 use crate::composed::{Composed, PartRec, WireRec};
@@ -83,18 +83,4 @@ fn an_untouched_wire_carries_the_record_and_notes_nothing() {
     let (notes, b) = run_with(|_| {});
     assert!(notes.is_empty(), "{notes:?}");
     assert_eq!(b, r#"{"got":7}"#);
-}
-
-#[test]
-fn an_event_wire_with_no_record_type_notes_the_records_it_cannot_read() {
-    let (notes, b) = run_with(|run| run.wires[0].item = None);
-    assert_eq!(notes.len(), 1, "{notes:?}");
-    assert_eq!(notes[0].code, "N012");
-    assert!(
-        notes[0].message.contains("a.out.sent -> b.in.hits"),
-        "{}",
-        notes[0].message
-    );
-    assert!(notes[0].message.contains("not carried"), "{}", notes[0].message);
-    assert_eq!(b, r#"{"got":0}"#);
 }

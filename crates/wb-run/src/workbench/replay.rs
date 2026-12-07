@@ -1,10 +1,12 @@
 //! Replay of a workbench run: the record's log run again, compared part hash for part hash (N005).
 
-use super::{InstantHash, WorkbenchRecord, WorkbenchRun};
+use super::{InstantHash, Taken, WorkbenchRecord, WorkbenchRun};
 use crate::codes::N005;
 use crate::composed::Composed;
-use crate::run::{RunError, RunOptions};
+use crate::log::InputKind;
+use crate::run::{RunError, RunOptions, refuse};
 use crate::seconds::Seconds;
+use crate::source::Source;
 use bench_check::Checked;
 
 /// A workbench replay's outcome: `diverged` is the first difference (N005), `None` when every hash
@@ -14,28 +16,73 @@ pub struct WorkbenchReplay<'a> {
     pub run: WorkbenchRun<'a>,
 }
 
+/// What a host composes a workbench text with, for a replay across rebuilds: the text checked and
+/// composed again (wb-workbench's `compose`).
+pub type Compose<'c> = &'c dyn Fn(&str) -> Result<Composed, RunError>;
+
 /// Runs `record`'s log again on `composed` and compares each part's `init` hash, every instant's
 /// stamp, the parts that stepped in it and their hashes, and where each part stopped. The record
-/// gives the seed; `options` the budget and the engine, so a record made on one engine replays on
-/// another. An input the new run refuses is an error, not a divergence.
+/// gives the seed and the pacing; `options` the budget and the engine, so a record made on one
+/// engine replays on another. An input the new run refuses is an error, not a divergence. A record
+/// with a rebuild needs `replay_workbench_source`.
 pub fn replay_workbench<'a>(
     ck: &'a Checked,
     composed: &Composed,
     record: &WorkbenchRecord,
     options: RunOptions<'a>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
-    let mut run = WorkbenchRun::start(
-        ck,
-        composed,
-        RunOptions {
-            seed: record.seed,
-            ..options
-        },
-    )?;
-    for i in &record.inputs {
-        run.input(i.clone())?;
+    let run = WorkbenchRun::start(ck, composed, replay_options(record, options))?;
+    finish(run, record, None)
+}
+
+/// As `replay_workbench`, for a run that rebuilds from text: it starts from `source` and `composed`,
+/// and each rebuild in the log is composed again by `compose` from its text.
+pub fn replay_workbench_source<'a>(
+    source: &Source<'a>,
+    composed: &Composed,
+    record: &WorkbenchRecord,
+    options: RunOptions<'a>,
+    compose: Compose<'_>,
+) -> Result<WorkbenchReplay<'a>, RunError> {
+    let run = WorkbenchRun::start_source(source, composed, replay_options(record, options))?;
+    finish(run, record, Some(compose))
+}
+
+fn replay_options<'a>(record: &WorkbenchRecord, options: RunOptions<'a>) -> RunOptions<'a> {
+    RunOptions {
+        seed: record.seed,
+        pacing: record.pacing,
+        ..options
     }
-    run.run_until(record.t);
+}
+
+fn finish<'a>(
+    mut run: WorkbenchRun<'a>,
+    record: &WorkbenchRecord,
+    compose: Option<Compose<'_>>,
+) -> Result<WorkbenchReplay<'a>, RunError> {
+    for i in &record.inputs {
+        match (i.kind, i.value.as_str(), compose) {
+            (InputKind::Rebuild, Some(text), Some(compose)) => {
+                let composed = compose(text)?;
+                match run.rebuild_at(i.t, text, &composed)? {
+                    Taken::InPlace => {}
+                    Taken::NewRun(why) => {
+                        return Err(refuse(
+                            N005,
+                            format!(
+                                "the record's rebuild at {} is not one a run takes in place: {why}",
+                                i.t.text()
+                            ),
+                        ));
+                    }
+                }
+            }
+            _ => run.input(i.clone())?,
+        }
+    }
+    // The record holds every frame the run logged, so the replay logs none of its own.
+    run.run_logged_until(record.t);
     let diverged = compare(&run.record(), record);
     Ok(WorkbenchReplay { diverged, run })
 }

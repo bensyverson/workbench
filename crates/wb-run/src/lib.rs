@@ -25,7 +25,7 @@ pub use build_key::{
 pub use build_why::{format_build, time_text, why};
 pub use codes::CODES;
 pub use composed::{Composed, SetRec};
-pub use driver::Driver;
+pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
 pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of};
@@ -34,5 +34,6 @@ pub use run::{Clock, CompilerRef, Emitted, Later, Note, Pacing, Run, RunError, R
 pub use seconds::Seconds;
 pub use source::Source;
 pub use workbench::{
-    InstantHash, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay, WorkbenchRun, replay_workbench,
+    Compose, InstantHash, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay, WorkbenchRun,
+    replay_workbench, replay_workbench_source,
 };

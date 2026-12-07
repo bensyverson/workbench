@@ -147,17 +147,25 @@ impl<'a> Run<'a> {
     /// and for a rebuild that would be logged and fail (tried now, init and all; the build is kept
     /// for the rebuild that follows).
     pub fn takes(&self, input: &Input) -> bool {
-        if self.refusal(input).is_some() {
-            return false;
+        self.fault_of(input).is_none()
+    }
+
+    /// Why `takes` is false: the refusal, or the error a rebuild would fail with.
+    pub(crate) fn fault_of(&self, input: &Input) -> Option<RunError> {
+        if let Some(e) = self.refusal(input) {
+            return Some(e);
         }
         match (input.kind, input.value.as_str()) {
             (InputKind::Rebuild, Some(text)) => {
                 let tried = self.tried(text);
-                let ok = !matches!(tried, Tried::Failed(..));
+                let fault = match &tried {
+                    Tried::Failed(_, e) => Some(e.clone()),
+                    _ => None,
+                };
                 self.remember(Some(text), tried);
-                ok
+                fault
             }
-            _ => true,
+            _ => None,
         }
     }
 

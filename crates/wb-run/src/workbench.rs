@@ -17,13 +17,18 @@
 //!   (a demand consumer is due at any delivery), so a wire's overflow policy sees what one step takes.
 
 mod carry;
+mod drive;
 mod flow;
 mod input;
+mod plan;
+mod rebuild;
 mod record;
 mod replay;
+mod timeline;
 
+pub use rebuild::Taken;
 pub use record::{InstantHash, WORKBENCH_RECORD_FORMAT, WorkbenchRecord};
-pub use replay::{WorkbenchReplay, replay_workbench};
+pub use replay::{Compose, WorkbenchReplay, replay_workbench, replay_workbench_source};
 
 use crate::codes::*;
 use crate::composed::{Composed, ConvRec, SetRec};
@@ -31,7 +36,11 @@ use crate::log::Input;
 use crate::ports::PortKind;
 use crate::run::{Clock, Note, Pacing, Run, RunError, RunOptions, refuse};
 use crate::seconds::Seconds;
+use crate::source::Source;
 use bench_check::{Checked, TyId};
+use plan::Plan;
+use std::rc::Rc;
+use timeline::{Checkpoint, History};
 use wb_base::Value;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +50,7 @@ enum Overflow {
 }
 
 /// A port wire, read off the record.
+#[derive(Clone)]
 struct WirePlan {
     from: usize,
     port: String,
@@ -50,10 +60,6 @@ struct WirePlan {
     event: bool,
     delay: bool,
     overflow: Option<Overflow>,
-    /// What the consumer input takes a step: the bound an overflow policy keeps.
-    cap: usize,
-    /// The producer's event output record type.
-    item: Option<TyId>,
     renames: Vec<(String, String)>,
     conversions: Vec<ConvRec>,
     sets: Vec<SetRec>,
@@ -61,6 +67,7 @@ struct WirePlan {
 }
 
 /// A param wire: an output into a slider, and the parts that read the slider.
+#[derive(Clone)]
 struct ParamPlan {
     from: usize,
     port: String,
@@ -69,6 +76,7 @@ struct ParamPlan {
 }
 
 /// What waits for its consumer: the input as the consumer's run takes it, and the wire it came on.
+#[derive(Clone)]
 struct Delivery {
     input: Input,
     wire: Option<usize>,
@@ -76,16 +84,25 @@ struct Delivery {
 
 /// A workbench, running.
 pub struct WorkbenchRun<'a> {
-    ck: &'a Checked,
-    composed: Composed,
+    /// The plan in force: the composed record and what a run reads off it. A rebuild in place puts
+    /// another in force at its stamp.
+    plan: Rc<Plan>,
+    /// Every plan a rebuild in the log, the later history or a checkpoint stands on.
+    plans: Vec<Rc<Plan>>,
+    /// Rebuilds logged and not yet in force: their stamp and plan, in stamp order.
+    switches: Vec<(Seconds, Rc<Plan>)>,
     seed: u32,
     pacing: Pacing,
+    catch_up: Seconds,
+    checkpoint_every: Seconds,
     parts: Vec<Run<'a>>,
     names: Vec<String>,
-    order: Vec<usize>,
-    wires: Vec<WirePlan>,
-    params: Vec<ParamPlan>,
     log: Vec<Input>,
+    /// The logged frames' stamps, sorted.
+    frames: Vec<Seconds>,
+    jumps: u64,
+    checkpoints: Vec<Checkpoint>,
+    later: History,
     /// Per part: what the wires deliver to it, in the order sent.
     pending: Vec<Vec<Delivery>>,
     /// Per wire: the last value a value wire sent.
@@ -147,17 +164,33 @@ fn cap_of(run: &Run, address: &str) -> usize {
 impl<'a> WorkbenchRun<'a> {
     /// Starts every part of `composed` (each built from `ck` by its `let`, its clock read, its `init`
     /// run) and plans its wires. The record's clock decides the pacing: `.none` plays demand parts
-    /// only, `.display` runs headless on the nominal grid. Refused: a part that does not start
-    /// (its run's code, the part named), a display-driven run (N022: not built).
+    /// only (T is no time), `.display` runs headless on the nominal grid, or on the display's frames
+    /// when `options.pacing` is `Display` (the `Driver` gives them). Refused: a part that does not
+    /// start (its run's code, the part named). A run started so cannot rebuild from text (N024); see
+    /// `start_source`.
     pub fn start(ck: &'a Checked, composed: &Composed, options: RunOptions<'a>) -> Result<WorkbenchRun<'a>, RunError> {
+        WorkbenchRun::begin(composed, options, |name, opts| Run::start(ck, name, opts))
+    }
+
+    /// Starts a run that can rebuild from text: each part is started from `source`'s entry text (the
+    /// workbench file) through its provider, so each checks the text itself. `composed` is that
+    /// text's record, which the caller checked and composed (wb-workbench's `compose`).
+    pub fn start_source(
+        source: &Source<'a>,
+        composed: &Composed,
+        options: RunOptions<'a>,
+    ) -> Result<WorkbenchRun<'a>, RunError> {
+        WorkbenchRun::begin(composed, options, |name, opts| Run::start_source(source, name, opts))
+    }
+
+    fn begin(
+        composed: &Composed,
+        options: RunOptions<'a>,
+        start_part: impl Fn(&str, RunOptions<'a>) -> Result<Run<'a>, RunError>,
+    ) -> Result<WorkbenchRun<'a>, RunError> {
         let pacing = match (composed.clock.as_str(), options.pacing) {
             ("none", _) => Pacing::None,
-            (_, Pacing::Display) => {
-                return Err(refuse(
-                    N022,
-                    "a workbench run on display frames is not built: run it headless (`Pacing::Nominal`)",
-                ));
-            }
+            (_, Pacing::Display) => Pacing::Display,
             _ => Pacing::Nominal,
         };
         let names: Vec<String> = composed.parts.iter().map(|p| p.name.clone()).collect();
@@ -168,91 +201,34 @@ impl<'a> WorkbenchRun<'a> {
                 pacing,
                 ..options
             };
-            let mut run = Run::start(ck, name, opts).map_err(|e| RunError {
+            let mut run = start_part(name, opts).map_err(|e| RunError {
                 message: format!("part `{name}`: {}", e.message),
                 ..e
             })?;
             run.wake_at_zero();
             parts.push(run);
         }
-        let index = |n: &str| names.iter().position(|x| x == n);
-        let order = composed.order.iter().filter_map(|n| index(n)).collect();
-        let mut wires = Vec::new();
-        for w in &composed.wires {
-            let (Some((from, port)), Some((to, address))) = (handle(&w.from, "out"), handle(&w.to, "in")) else {
-                return Err(refuse(
-                    N022,
-                    format!("the wire `{} -> {}` names no ports", w.from, w.to),
-                ));
-            };
-            let (Some(from), Some(to)) = (index(from), index(to)) else {
-                return Err(refuse(
-                    N022,
-                    format!("the wire `{} -> {}` names no parts", w.from, w.to),
-                ));
-            };
-            let item = parts[from]
-                .ports()
-                .iter()
-                .find(|p| p.name == port && matches!(p.kind, PortKind::EventOut { .. }))
-                .map(|p| p.item);
-            wires.push(WirePlan {
-                from,
-                port: port.to_string(),
-                to,
-                address: address.to_string(),
-                event: w.kind == "event",
-                delay: w.delay,
-                overflow: match w.overflow.as_deref() {
-                    Some("keepLast") => Some(Overflow::KeepLast),
-                    Some("keepFirst") => Some(Overflow::KeepFirst),
-                    _ => None,
-                },
-                cap: cap_of(&parts[to], address),
-                item,
-                renames: w.renames.clone(),
-                conversions: w.conversions.clone(),
-                sets: w.sets.clone(),
-                text: format!("{} -> {}", w.from, w.to),
-            });
-        }
-        let mut params = Vec::new();
-        for w in &composed.param_wires {
-            let Some((from, port)) = handle(&w.from, "out") else {
-                return Err(refuse(
-                    N022,
-                    format!("the param wire from `{}` names no output", w.from),
-                ));
-            };
-            let readers = composed
-                .params
-                .iter()
-                .find(|p| p.name == w.param)
-                .map(|p| p.read_by.iter().filter_map(|n| index(n)).collect())
-                .unwrap_or_default();
-            params.push(ParamPlan {
-                from: index(from).ok_or_else(|| refuse(N022, format!("no part `{from}`")))?,
-                port: port.to_string(),
-                slider: w.param.clone(),
-                readers,
-            });
-        }
+        let plan = Rc::new(Plan::build(composed, None, &names)?);
         let n = parts.len();
         let mut run = WorkbenchRun {
-            ck,
-            composed: composed.clone(),
+            plans: vec![plan.clone()],
+            switches: Vec::new(),
             seed: options.seed,
             pacing,
+            catch_up: options.catch_up,
+            checkpoint_every: options.checkpoint_every,
             init: parts.iter().map(Run::init_hash).collect(),
             parts,
             names,
-            order,
-            last_sent: vec![None; wires.len()],
-            overflowed: vec![0; wires.len()],
-            param_sent: vec![None; params.len()],
-            wires,
-            params,
+            last_sent: vec![None; plan.wires.len()],
+            overflowed: vec![0; plan.wires.len()],
+            param_sent: vec![None; plan.params.len()],
+            plan,
             log: Vec::new(),
+            frames: Vec::new(),
+            jumps: 0,
+            checkpoints: Vec::new(),
+            later: History::default(),
             pending: (0..n).map(|_| Vec::new()).collect(),
             emitted_seen: vec![0; n],
             hashes: Vec::new(),
@@ -263,12 +239,22 @@ impl<'a> WorkbenchRun<'a> {
         };
         // A value wire carries the producer's `init` output from the start: a consumer that steps
         // before its producer at 0 (across a delayed wire) reads it.
-        for w in 0..run.wires.len() {
-            if !run.wires[w].event {
+        for w in 0..run.plan.wires.len() {
+            if !run.plan.wires[w].event {
                 run.send_value(w, Seconds::ZERO);
             }
         }
+        run.checkpoints.push(run.snapshot(None));
         Ok(run)
+    }
+
+    /// The output port `port` of part `from`'s event record type, in the build in force.
+    fn item_of(&self, from: usize, port: &str) -> Option<TyId> {
+        self.parts[from]
+            .ports()
+            .iter()
+            .find(|p| p.name == port && matches!(p.kind, PortKind::EventOut { .. }))
+            .map(|p| p.item)
     }
 
     /// The next instant some part is due at, not run; `None` when none is.
@@ -289,23 +275,49 @@ impl<'a> WorkbenchRun<'a> {
         next
     }
 
-    /// Runs the next instant, however far ahead: its stamp, or `None` when none is due.
+    /// Runs the next instant, however far ahead: its stamp, or `None` when none is due. An input the
+    /// later history holds makes an instant too.
     pub fn step(&mut self) -> Option<Seconds> {
-        let t = self.next_instant()?;
+        let held = self.later.first();
+        let next = match (self.next_instant(), held) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let t = next?;
+        let from = self.t;
+        self.release(t, true);
         self.instant(t);
         self.t = self.t.max(t);
+        self.moved(from);
         Some(t)
     }
 
     /// Runs every instant at or before `t` and stands at `t`. A part that traps stops (its error is
-    /// in `stopped`); the others go on, so this does not fail.
+    /// in `stopped`); the others go on, so this does not fail. However a run is chunked into calls,
+    /// it runs the same instants with the same inputs.
     pub fn run_until(&mut self, t: Seconds) {
+        self.release(t, true);
+        self.log_frames_to(t);
+        self.run_logged_until(t);
+    }
+
+    /// Runs every instant at or before `t` that the log gives, logging no frame of its own: what a
+    /// replay plays, since the record holds the frames the run logged.
+    pub(super) fn run_logged_until(&mut self, t: Seconds) {
+        let from = self.t;
         while let Some(next) = self.next_instant()
             && next <= t
         {
             self.instant(next);
         }
         self.t = self.t.max(t);
+        self.moved(from);
+    }
+
+    pub(super) fn moved(&mut self, from: Seconds) {
+        if self.t != from {
+            self.jumps += 1;
+        }
     }
 
     /// The parts, in the order `.part` lists them.
@@ -385,7 +397,7 @@ impl<'a> WorkbenchRun<'a> {
     /// What a replay compares.
     pub fn record(&self) -> WorkbenchRecord {
         WorkbenchRecord {
-            workbench: self.composed.workbench.clone(),
+            workbench: self.plan.composed.workbench.clone(),
             seed: self.seed,
             pacing: self.pacing,
             inputs: self.log.clone(),

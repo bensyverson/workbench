@@ -177,6 +177,19 @@ impl<'a> Run<'a> {
         Err(err)
     }
 
+    /// Back to the start: the first checkpoint restored and the log emptied, T at 0. A composed run
+    /// puts back what it logged; its part's own history is its to rebuild.
+    pub(crate) fn rewind_to_start(&mut self) -> Result<(), RunError> {
+        let from = self.t;
+        self.drop_later();
+        let ran = self.restore(0);
+        self.log.clear();
+        self.frames.clear();
+        self.pending.clear();
+        self.moved(from);
+        ran
+    }
+
     /// The instant each checkpoint stands at, in order; `None` for the one at the start.
     pub fn checkpoints(&self) -> Vec<Option<Seconds>> {
         self.checkpoints.iter().map(|c| c.at).collect()
