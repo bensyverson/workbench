@@ -1,0 +1,67 @@
+bench 1
+use "voice.bench" { Plan }
+use "phrase.bench" { Sched }
+use "player.bench" { Player, newPlayer, playPhrase, tick, settle }
+
+// A mono RIFF/WAVE written by hand: the phrase played through the same voices the keys use, a slice of frames at a time
+// so the page can show progress and Cancel. The file is what was heard.
+
+/// How many frames one slice renders.
+pub let SLICE_FRAMES: int = 512
+
+/// The action's work: the player, how far it has got and the bytes so far.
+pub record Work {
+  pl: Player = newPlayer(),
+  frame: int = 0,
+  bytes: [u8] = [],
+}
+
+/// The container is the smallest of 8, 16 and 24 bits that holds the patch's bit depth.
+pub fn containerBytes(bits: int) -> int {
+  if bits <= 8 { return 1 }
+  if bits <= 16 { return 2 }
+  return 3
+}
+
+fn le32(x: int) -> [u8] {
+  return [u8(x & 255), u8((x >> 8) & 255), u8((x >> 16) & 255), u8((x >> 24) & 255)]
+}
+
+fn le16(x: int) -> [u8] {
+  return [u8(x & 255), u8((x >> 8) & 255)]
+}
+
+fn tag(s: String) -> [u8] {
+  return s.utf8.map((b) => b)
+}
+
+/// The 44 bytes before the samples: RIFF, the format chunk (PCM, mono) and the data chunk's size.
+pub fn header(rate: int, width: int, frames: int) -> [u8] {
+  let data = frames * width
+  return tag("RIFF") + le32(36 + data) + tag("WAVE") + tag("fmt ") + le32(16) + le16(1) + le16(1) + le32(rate) + le32(rate * width) + le16(width) + le16(width * 8) + tag("data") + le32(data)
+}
+
+/// One sample as its bytes, little-endian (8-bit WAV is unsigned).
+fn encode(sample: f64, width: int) -> [u8] {
+  let top = pow(2.0, f64(width * 8 - 1)) - 1.0
+  let v = int(roundHalfUp(sample * top))
+  if width == 1 { return [u8(v + 128)] }
+  if width == 2 { return le16(v) }
+  return [u8(v & 255), u8((v >> 8) & 255), u8((v >> 16) & 255)]
+}
+
+/// Renders one slice: from the work's frame up to `SLICE_FRAMES` more, of `frames` in all. Returns the fraction done.
+pub fn renderSlice(w: inout Work, plan: Plan, sched: [Sched], frames: int, rate: int, bits: int) -> f64 {
+  let width = containerBytes(bits)
+  if w.frame == 0 {
+    w.bytes = header(rate, width, frames)
+    playPhrase(&w.pl, plan)
+  }
+  let stop = min(frames, w.frame + SLICE_FRAMES)
+  while w.frame < stop {
+    let t = tick(&w.pl, plan, sched)
+    for b in encode(t.out.value, width) { w.bytes.push(b) }
+    w.frame += 1
+  }
+  return f64(w.frame) / f64(max(1, frames))
+}

@@ -1,0 +1,54 @@
+bench 1
+use "pitch.bench" { TAU }
+
+// A radix-2 FFT of a Hann-windowed block (the kit has none). Twiddles are built once, before the run.
+
+pub let FFT_N: int = 1024
+
+let COS_TABLE: [f64] = List(FFT_N / 2, (k) => cos(TAU * f64(k) / f64(FFT_N)))
+let SIN_TABLE: [f64] = List(FFT_N / 2, (k) => sin(TAU * f64(k) / f64(FFT_N)))
+let HANN: [f64] = List(FFT_N, (i) => 0.5 - 0.5 * cos(TAU * f64(i) / f64(FFT_N)))
+
+/// Amplitudes of bins 0 ... FFT_N / 2 of the block `samples` (exactly FFT_N long, oldest first): a full-scale sine on a
+/// bin's center reads 1.
+pub fn spectrum(samples: [f64]) -> [f64] {
+  let n = FFT_N
+  var re: [f64] = List(n, (i) => samples[i] * HANN[i])
+  var im: [f64] = List(n, (i) => 0.0)
+  // bit reversal
+  var j = 0
+  for i in 1 ..< n {
+    var bit = n / 2
+    while (j & bit) != 0 {
+      j = j ^ bit
+      bit = bit / 2
+    }
+    j = j ^ bit
+    if i < j {
+      re.swapAt(i, j)
+    }
+  }
+  var len = 2
+  while len <= n {
+    let half = len / 2
+    let stride = n / len
+    var i = 0
+    while i < n {
+      for k in 0 ..< half {
+        let wr = COS_TABLE[k * stride]
+        let wi = -SIN_TABLE[k * stride]
+        let a = i + k
+        let b = a + half
+        let xr = re[b] * wr - im[b] * wi
+        let xi = re[b] * wi + im[b] * wr
+        re[b] = re[a] - xr
+        im[b] = im[a] - xi
+        re[a] += xr
+        im[a] += xi
+      }
+      i += len
+    }
+    len = len * 2
+  }
+  return List(n / 2 + 1, (k) => 2.0 * sqrt(re[k] * re[k] + im[k] * im[k]) / (f64(n) * 0.5))
+}

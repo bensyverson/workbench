@@ -1,0 +1,72 @@
+bench 1
+use "pitch.bench" { clampTo }
+use "voice.bench" { Plan, Mix, Out, newMix, startNote, releaseNote, releasePhrase, nextSample, liveCount }
+use "phrase.bench" { Sched }
+
+// The voices and the phrase's clock: what plays a note for a key and for the phrase, one sample at a time. The live run
+// and the file action both play through here, so the file is what was heard.
+
+pub record Player {
+  mix: Mix,
+  /// The phrase clock in frames: it runs while the phrase plays and while its notes die away.
+  pt: int,
+  playing: bool,
+  next: int,
+  /// The most recent note to start, for the analyzer's harmonic ruler.
+  lastNote: f64,
+}
+
+/// One sample, and whether a note started at it.
+pub record Tick {
+  out: Out,
+  started: bool,
+}
+
+pub fn newPlayer() -> Player {
+  return Player(mix: newMix(), pt: 0, playing: false, next: 0, lastNote: 60.0)
+}
+
+/// Starts the phrase from its beginning; a phrase still sounding is let go.
+pub fn playPhrase(pl: inout Player, plan: Plan) {
+  releasePhrase(&pl.mix, plan)
+  pl.pt = 0
+  pl.next = 0
+  pl.playing = true
+}
+
+/// Stops the phrase: no more notes start and the sounding ones are let go.
+pub fn stopPhrase(pl: inout Player, plan: Plan) {
+  releasePhrase(&pl.mix, plan)
+  pl.playing = false
+}
+
+/// A key goes down (or a MIDI note on) at `note`, already transposed.
+pub fn keyOn(pl: inout Player, plan: Plan, note: f64, velocity: f64) {
+  startNote(&pl.mix, plan, clampTo(note, 0.0, 127.0), velocity, -1)
+  pl.lastNote = note
+}
+
+pub fn keyOff(pl: inout Player, plan: Plan, note: f64) {
+  releaseNote(&pl.mix, plan, clampTo(note, 0.0, 127.0))
+}
+
+/// The next sample: first every phrase note due at this frame starts, then all voices are mixed.
+pub fn tick(pl: inout Player, plan: Plan, sched: [Sched]) -> Tick {
+  var started = false
+  while pl.playing && pl.next < sched.count && sched[pl.next].start <= pl.pt {
+    let n = sched[pl.next]
+    startNote(&pl.mix, plan, n.note, n.velocity, n.end)
+    pl.lastNote = n.note
+    pl.next += 1
+    started = true
+  }
+  if pl.playing && pl.next >= sched.count { pl.playing = false }
+  let out = nextSample(&pl.mix, plan, pl.pt)
+  pl.pt = pl.pt +| 1
+  return Tick(out: out, started: started)
+}
+
+/// The end of a block: with nothing playing and nothing sounding, the phrase clock starts over.
+pub fn settle(pl: inout Player) {
+  if !pl.playing && liveCount(pl.mix) == 0 { pl.pt = 0 }
+}

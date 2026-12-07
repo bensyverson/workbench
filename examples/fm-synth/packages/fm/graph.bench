@@ -1,0 +1,52 @@
+bench 1
+
+// The operator graph: an edge is (from, to), "from modulates to", over operator indexes. One order serves the checker
+// (a cycle is refused), the sound (modulators first) and the diagram (modulators above what they feed).
+
+/// The indexes 0 ..< `count` in an order where every modulator comes before the operators it feeds, or `none` on a cycle.
+/// Ties keep the order the operators were declared in.
+pub fn order(count: int, edges: [(int, int)]) -> [int]? {
+  var indegree: [int] = List(count, (i) => 0)
+  for e in edges { indegree[e.1] += 1 }
+  var ready: [int] = []
+  for i in 0 ..< count {
+    if indegree[i] == 0 { ready.push(i) }
+  }
+  var out: [int] = []
+  var at = 0
+  while at < ready.count {
+    let n = ready[at]
+    at += 1
+    out.push(n)
+    for e in edges {
+      if e.0 == n {
+        indegree[e.1] -= 1
+        if indegree[e.1] == 0 { ready.push(e.1) }
+      }
+    }
+  }
+  if out.count != count { return none }
+  return out
+}
+
+/// The row each operator is drawn on, 0 at the top: an operator sits one row below the lowest operator that feeds it, and
+/// an operator that feeds nothing sits on the bottom row.
+pub fn layers(count: int, edges: [(int, int)]) -> [int] {
+  let ord = order(count, edges) ?? List(count, (i) => i)
+  var depth: [int] = List(count, (i) => 0)
+  for n in ord {
+    for e in edges {
+      if e.1 == n && e.0 != n {
+        depth[n] = max(depth[n], depth[e.0] + 1)
+      }
+    }
+  }
+  var bottom = 0
+  for d in depth { bottom = max(bottom, d) }
+  var fed: [bool] = List(count, (i) => false)
+  for e in edges { fed[e.0] = true }
+  for i in 0 ..< count {
+    if !fed[i] { depth[i] = bottom }
+  }
+  return depth
+}

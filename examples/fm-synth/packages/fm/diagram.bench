@@ -1,0 +1,124 @@
+bench 1
+use "view" { Node, el }
+use "graph.bench" { layers }
+use "draw.bench" { GROUND, PLATE, DIM, SOFT, GREEN, RED, GOLD, EDGE, label, opColor }
+
+// The Algorithm view: operators as boxes, modulation cables as arrows (the line's width follows the amount), carriers
+// marked with an output bar, feedback as a loop. Drawn from the Program, so it is the patch as written.
+
+/// One operator, as the picture needs it.
+pub record OpView {
+  name: String,
+  ratio: f64,
+  fixed: f64,
+  level: f64,
+  feedback: f64,
+  vel: f64,
+  env: String,
+  heard: bool,
+}
+
+/// One cable: operator indexes, and how much.
+pub record CableView {
+  from: int,
+  to: int,
+  amount: f64,
+}
+
+let BW: f64 = 104.0
+let BH: f64 = 50.0
+let GX: f64 = 28.0
+let GY: f64 = 54.0
+
+fn edgesOf(cables: [CableView]) -> [(int, int)] {
+  return cables.map((c) => (c.from, c.to))
+}
+
+fn rowsOf(count: int, cables: [CableView]) -> [int] {
+  return layers(count, edgesOf(cables))
+}
+
+fn widest(depth: [int]) -> int {
+  var best = 1
+  for d in depth {
+    best = max(best, depth.filter((x) => x == d).count)
+  }
+  return best
+}
+
+/// The picture's size in its own units.
+pub fn diagramSize(ops: [OpView], cables: [CableView]) -> vec2 {
+  let depth = rowsOf(ops.count, cables)
+  var bottom = 0
+  for d in depth { bottom = max(bottom, d) }
+  return vec2(max(320.0, f64(widest(depth)) * (BW + GX) + GX + 50.0), f64(bottom + 1) * (BH + GY) + 30.0)
+}
+
+fn spot(i: int, depth: [int], ops: [OpView], size: vec2) -> vec2 {
+  let row = depth[i]
+  var inRow = 0
+  var place = 0
+  for k in 0 ..< ops.count {
+    if depth[k] == row {
+      if k < i { place += 1 }
+      inRow += 1
+    }
+  }
+  let x = (size.x - 40.0 - f64(inRow) * (BW + GX) + GX) / 2.0 + f64(place) * (BW + GX) + 20.0
+  return vec2(x, 14.0 + f64(row) * (BH + GY))
+}
+
+fn cableNodes(c: CableView, a: vec2, b: vec2) -> [Node] {
+  let on = c.amount > 0.0
+  let x1 = a.x + BW / 2.0
+  let y1 = a.y + BH
+  let x2 = b.x + BW / 2.0
+  let y2 = b.y
+  let mid = (y1 + y2) / 2.0
+  let color = if on { GREEN } else { DIM }
+  let wide = if on { 1.0 + min(5.0, c.amount) } else { 1.5 }
+  let curve = "M{x1:.1} {y1:.1}C{x1:.1} {mid:.1} {x2:.1} {mid:.1} {x2:.1} {y2 - 5.0:.1}"
+  let head = "M{x2 - 5.0:.1} {y2 - 8.0:.1}L{x2:.1} {y2 - 1.0:.1}L{x2 + 5.0:.1} {y2 - 8.0:.1}Z"
+  return [
+    el(.path, .(d: curve, fill: .noPaint, stroke: color, strokeWidth: wide, dash: if on { [] } else { [4.0, 3.0] }), []),
+    el(.path, .(d: head, fill: color), []),
+    label("{c.amount:.2}", (x1 + x2) / 2.0 + 6.0, mid + 3.0, if on { GOLD } else { DIM }, 10.0, .start),
+  ]
+}
+
+fn boxNodes(o: OpView, i: int, at: vec2) -> [Node] {
+  let color = opColor(i)
+  let pitch = if o.fixed > 0.0 { "{o.fixed:.0} Hz" } else { "x{o.ratio:.2}" }
+  let vel = if o.vel > 0.0 { " vel {o.vel:.2}" } else { "" }
+  var kids: [Node] = [
+    el(.rect, .(x: at.x, y: at.y, width: BW, height: BH, rx: 6.0, fill: PLATE, stroke: color, strokeWidth: 2.0), []),
+    label(o.name, at.x + 8.0, at.y + 17.0, color, 13.0, .start),
+    label("{pitch}  lvl {o.level:.2}", at.x + 8.0, at.y + 31.0, SOFT, 10.0, .start),
+    label("env {o.env}{vel}", at.x + 8.0, at.y + 44.0, DIM, 9.0, .start),
+  ]
+  if o.feedback > 0.0 {
+    let loop = "M{at.x + BW:.1} {at.y + 12.0:.1}c26 -12 26 34 0 26"
+    kids.push(el(.path, .(d: loop, fill: .noPaint, stroke: RED, strokeWidth: 1.0 + min(3.0, o.feedback)), []))
+    kids.push(label("fb {o.feedback:.2}", at.x + BW + 14.0, at.y + 6.0, RED, 9.0, .start))
+  }
+  if o.heard {
+    let x = at.x + BW / 2.0
+    kids.push(el(.line, .(x1: x, y1: at.y + BH, x2: x, y2: at.y + BH + 16.0, stroke: GOLD, strokeWidth: 3.0), []))
+    kids.push(label("out", x + 6.0, at.y + BH + 15.0, GOLD, 9.0, .start))
+  }
+  return kids
+}
+
+/// The picture's geometry, to go inside a frame `diagramSize` big.
+pub fn diagramNodes(ops: [OpView], cables: [CableView]) -> [Node] {
+  let size = diagramSize(ops, cables)
+  let depth = rowsOf(ops.count, cables)
+  var kids: [Node] = [el(.rect, .(x: 0.0, y: 0.0, width: size.x, height: size.y, fill: GROUND), [])]
+  for c in cables {
+    kids = kids + cableNodes(c, spot(c.from, depth, ops, size), spot(c.to, depth, ops, size))
+  }
+  for (i, o) in ops.indexed() {
+    kids = kids + boxNodes(o, i, spot(i, depth, ops, size))
+  }
+  return kids
+}

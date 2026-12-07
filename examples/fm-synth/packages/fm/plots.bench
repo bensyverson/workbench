@@ -1,0 +1,130 @@
+bench 1
+use "view" { Node, Anchor, el }
+use "draw.bench" { GROUND, PLATE, EDGE, GRID, DIM, SOFT, GREEN, RED, GOLD, plate, label, rule, trace }
+use "fft.bench" { FFT_N }
+use "pitch.bench" { noteHz, noteName }
+use "scope.bench" { Scope, COLS, SECONDS }
+
+// The Sound view: what the run has played, drawn from the scope the run keeps: the last seconds as columns with a mark
+// where a note started, a few cycles of the latest sound, and its spectrum with the harmonics of the latest note.
+
+/// The frame the Sound view draws in, in its own units (one unit is about a pixel at the page's usual width).
+pub let SOUND_W: f64 = 640.0
+pub let SOUND_H: f64 = 450.0
+
+let X0: f64 = 40.0
+let PW: f64 = 590.0
+let DB_FLOOR: f64 = 90.0
+let FMAX: f64 = 12000.0
+
+fn dbOf(mag: f64) -> f64 {
+  return 20.0 * log(max(mag, 0.000000001)) / 2.302585092994046
+}
+
+/// The level meter's words: the held peak in dBFS and the samples that went past full scale.
+pub fn meterText(peak: f64, clipped: int) -> String {
+  let level = if peak > 0.0 { "{dbOf(peak):.1} dBFS" } else { "-inf dBFS" }
+  if clipped > 0 { return "peak {level}, CLIP {clipped} samples" }
+  return "peak {level}, no clipping"
+}
+
+/// The last SECONDS seconds as one low-to-high line per column, a gold mark under a column where a note started.
+fn history(sc: Scope, y: f64, h: f64) -> [Node] {
+  let mid = y + h / 2.0 - 4.0
+  let half = h / 2.0 - 14.0
+  var d = ""
+  var kids: [Node] = [plate(X0, y, PW, h), label("the last {SECONDS:.0} s", X0 + 4.0, y + 11.0, DIM, 10.0, .start)]
+  for c in 0 ..< COLS {
+    let col = sc.cols[(sc.head + c) % COLS]
+    let x = X0 + f64(c) * PW / f64(COLS)
+    d += "M{x:.1} {mid - f64(col.hi) * half:.1}V{mid - f64(col.lo) * half + 0.5:.1}"
+    if col.hit {
+      kids.push(el(.rect, .(x: x - 1.0, y: y + h - 8.0, width: 3.0, height: 5.0, fill: GOLD), []))
+    }
+  }
+  kids.push(rule(X0, mid, X0 + PW, mid, GRID))
+  kids.push(el(.path, .(d: d, fill: .noPaint, stroke: GREEN, strokeWidth: 1.0), []))
+  return kids
+}
+
+/// Where in the tail a trace of `span` samples starts: the first rising zero crossing, so a held note stands still.
+fn triggerAt(tail: [f32], at: int, span: int) -> int {
+  let room = FFT_N - span
+  for i in 0 ..< room {
+    let a = tail[(at + i) % FFT_N]
+    let b = tail[(at + i + 1) % FFT_N]
+    if a < 0.0 && b >= 0.0 { return i + 1 }
+  }
+  return 0
+}
+
+/// A few cycles of the latest sound: `windowMs` of it, from a rising zero crossing.
+fn zoomed(sc: Scope, rate: f64, windowMs: f64, y: f64, h: f64) -> [Node] {
+  let span = max(16, min(FFT_N - 2, int(roundHalfUp(rate * windowMs / 1000.0))))
+  let start = triggerAt(sc.tail, sc.at, span)
+  let mid = y + h / 2.0
+  let half = h / 2.0 - 8.0
+  let points = min(span, 590)
+  var pts: [vec2] = []
+  for i in 0 ..< points {
+    let s = f64(sc.tail[(sc.at + start + (i * (span - 1)) / max(1, points - 1)) % FFT_N])
+    pts.push(vec2(X0 + f64(i) * PW / f64(max(1, points - 1)), mid - s * half))
+  }
+  return [
+    plate(X0, y, PW, h),
+    label("zoom: {windowMs:.0} ms of the latest sound", X0 + 4.0, y + 11.0, DIM, 10.0, .start),
+    rule(X0, mid, X0 + PW, mid, EDGE),
+    trace(pts, GREEN, 1.0),
+    label("+1", X0 - 4.0, y + 12.0, DIM, 9.0, .end),
+    label("-1", X0 - 4.0, y + h - 2.0, DIM, 9.0, .end),
+  ]
+}
+
+/// The spectrum of the latest sound (dB, 0 dB is full scale) up to the lower of Nyquist and 12 kHz, with a gold tick at
+/// each harmonic of the latest note's pitch so inharmonic partials stand out.
+fn analyzer(sc: Scope, rate: f64, note: f64, y: f64, h: f64) -> [Node] {
+  let fmax = min(rate / 2.0, FMAX)
+  let top = min(sc.spec.count - 1, int(floor(fmax * f64(FFT_N) / rate)))
+  let base = y + h - 6.0
+  let tall = h - 24.0
+  var kids: [Node] = [plate(X0, y, PW, h)]
+  for d in [20, 40, 60, 80] {
+    let gy = base - (DB_FLOOR - f64(d)) / DB_FLOOR * tall
+    kids.push(rule(X0, gy, X0 + PW, gy, GRID))
+    kids.push(label("-{d}", X0 - 4.0, gy + 3.0, DIM, 9.0, .end))
+  }
+  var pts: [vec2] = []
+  for k in 1 ..< top + 1 {
+    let db = max(-DB_FLOOR, dbOf(f64(sc.spec[k])))
+    let x = X0 + (f64(k) * rate / f64(FFT_N)) / fmax * PW
+    pts.push(vec2(x, base - (db + DB_FLOOR) / DB_FLOOR * tall))
+  }
+  kids.push(trace(pts, RED, 1.0))
+  let f0 = noteHz(note)
+  var k = 1
+  while f64(k) * f0 <= fmax && k <= 60 {
+    let x = X0 + f64(k) * f0 / fmax * PW
+    kids.push(rule(x, y + h - 5.0, x, y + h, GOLD))
+    k += 1
+  }
+  let step = if fmax > 6000.0 { 2000.0 } else if fmax > 2500.0 { 1000.0 } else { 500.0 }
+  var hz = 0.0
+  while hz <= fmax {
+    let word = if hz >= 1000.0 { "{hz / 1000.0:.0}k" } else { "{hz:.0}" }
+    kids.push(label(word, X0 + hz / fmax * PW, y + h + 11.0, DIM, 9.0, .middle))
+    hz += step
+  }
+  kids.push(label("ticks: harmonics of {f0:.1} Hz ({noteName(note)})", X0 + PW - 4.0, y + 11.0, GOLD, 10.0, .end))
+  return kids
+}
+
+/// The whole Sound picture.
+pub fn soundNodes(sc: Scope, rate: f64, windowMs: f64, note: f64, voices: String) -> [Node] {
+  var kids: [Node] = [el(.rect, .(x: 0.0, y: 0.0, width: SOUND_W, height: SOUND_H, fill: GROUND), [])]
+  kids = kids + history(sc, 8.0, 100.0)
+  kids.push(label(voices, X0 + PW - 4.0, 19.0, GOLD, 10.0, .end))
+  kids = kids + zoomed(sc, rate, windowMs, 124.0, 90.0)
+  kids = kids + analyzer(sc, rate, note, 240.0, 170.0)
+  kids.push(label(meterText(sc.peak, sc.clipped), X0 + PW, SOUND_H - 8.0, if sc.clipped > 0 { RED } else { SOFT }, 11.0, .end))
+  return kids
+}

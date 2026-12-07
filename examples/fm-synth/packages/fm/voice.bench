@@ -1,0 +1,220 @@
+bench 1
+use "pitch.bench" { TAU, noteHz, opHz }
+use "env.bench" { EnvPlan }
+
+// The sound: operators in modulation order, per-operator envelopes, cables, and voices that steal the oldest. Everything
+// here is a function of a `Plan` (the patch as one block reads it) and the `Mix` (the voices).
+//
+// The voices are flat lists, one slot per voice and one per voice and operator (voice * MAX_OPS + operator), and the
+// envelope is worked out in the one loop: a record per voice and a call per envelope step cost several times as much
+// in this interpreter, and this loop runs a few million times a second. `env.bench`'s `stepEnv` is the same arithmetic
+// for the Envelopes picture; the tests hold the two to each other.
+
+pub let MAX_VOICES: int = 16
+pub let MAX_OPS: int = 8
+
+/// An envelope's stages, as the numbers the loop keeps.
+let ATTACK: int = 0
+let DECAY: int = 1
+let RELEASE: int = 2
+
+/// One cable into an operator: the index (in modulation order) of the operator that feeds it, and how much.
+pub record Feed {
+  from: int,
+  amount: f64,
+}
+
+/// One operator as a block plays it.
+pub record OpPlan {
+  feed: [Feed],
+  feedback: f64,
+  heard: bool,
+  level: f64,
+  vel: f64,
+  ratio: f64,
+  fixed: f64,
+  detune: f64,
+  env: EnvPlan,
+}
+
+/// The patch as one block of samples reads it: operators modulators first, and the master settings.
+pub record Plan {
+  ops: [OpPlan],
+  rate: f64,
+  cap: int,
+  gain: f64,
+  scale: f64,
+}
+
+/// What the mix keeps from sample to sample.
+pub record Mix {
+  /// Per voice: sounding (a released one that has not died away included), let go, the frame a phrase note lets go at (-1
+  /// for a key, which lets go when it comes up), the order it started in, and its note.
+  live: [bool],
+  released: [bool],
+  end: [int],
+  age: [int],
+  note: [f64],
+  /// The voices sounding, oldest first: a sample visits these and not all MAX_VOICES slots.
+  active: [int],
+  /// Per voice and operator: the phase in turns, the last output (the operator's own feedback, and what the operators
+  /// it feeds read), the envelope's level, stage, target and pole (the level moves a `coef` of the way to `tgt` each
+  /// sample), the phase step per sample and the level scaled by velocity.
+  turn: [f64],
+  prev: [f64],
+  level: [f64],
+  stage: [int],
+  tgt: [f64],
+  coef: [f64],
+  step: [f64],
+  amp: [f64],
+  count: int = 0,
+}
+
+/// What one sample reports.
+pub record Out {
+  value: f64,
+  mag: f64,
+}
+
+pub fn newMix() -> Mix {
+  let slots = MAX_VOICES * MAX_OPS
+  return Mix(
+    live: List(MAX_VOICES, (i) => false),
+    released: List(MAX_VOICES, (i) => false),
+    end: List(MAX_VOICES, (i) => -1),
+    age: List(MAX_VOICES, (i) => 0),
+    note: List(MAX_VOICES, (i) => 0.0),
+    active: [],
+    turn: List(slots, (i) => 0.0),
+    prev: List(slots, (i) => 0.0),
+    level: List(slots, (i) => 0.0),
+    stage: List(slots, (i) => ATTACK),
+    tgt: List(slots, (i) => 0.0),
+    coef: List(slots, (i) => 0.0),
+    step: List(slots, (i) => 0.0),
+    amp: List(slots, (i) => 0.0),
+  )
+}
+
+/// How many voices are sounding, a released one that has not died away included.
+pub fn liveCount(m: Mix) -> int {
+  return m.active.count
+}
+
+/// Starts a voice: the next silent slot, or, with `plan.cap` voices already sounding, the oldest one's (no release).
+pub fn startNote(m: inout Mix, plan: Plan, note: f64, velocity: f64, end: int) {
+  var oldest = 0
+  var oldestAge = 2147483647
+  var free = -1
+  var sounding = 0
+  for i in 0 ..< MAX_VOICES {
+    if m.live[i] {
+      sounding += 1
+      if m.age[i] < oldestAge {
+        oldestAge = m.age[i]
+        oldest = i
+      }
+    } else if free < 0 {
+      free = i
+    }
+  }
+  var v = free
+  if sounding >= plan.cap || free < 0 { v = oldest }
+  // a stolen voice starts again at the end of the line
+  if m.live[v] { m.active = m.active.filter((x) => x != v) }
+  m.active.push(v)
+  m.count += 1
+  m.live[v] = true
+  m.released[v] = false
+  m.end[v] = end
+  m.age[v] = m.count
+  m.note[v] = note
+  let hz = noteHz(note)
+  for k in 0 ..< plan.ops.count {
+    let o = plan.ops[k]
+    let j = v * MAX_OPS + k
+    m.turn[j] = 0.0
+    m.prev[j] = 0.0
+    m.level[j] = 0.0
+    m.stage[j] = ATTACK
+    m.tgt[j] = 1.001
+    m.coef[j] = o.env.a
+    m.step[j] = opHz(o.ratio, o.fixed, o.detune, hz) / plan.rate
+    m.amp[j] = o.level * (1.0 - o.vel + o.vel * velocity)
+  }
+}
+
+fn letGo(m: inout Mix, plan: Plan, v: int) {
+  m.released[v] = true
+  for k in 0 ..< plan.ops.count {
+    let j = v * MAX_OPS + k
+    m.stage[j] = RELEASE
+    m.tgt[j] = 0.0
+    m.coef[j] = plan.ops[k].env.r
+  }
+}
+
+/// A key came up: the oldest held voice of that note lets go.
+pub fn releaseNote(m: inout Mix, plan: Plan, note: f64) {
+  for v in 0 ..< MAX_VOICES {
+    if m.live[v] && !m.released[v] && m.end[v] < 0 && m.note[v] == note {
+      letGo(&m, plan, v)
+      return
+    }
+  }
+}
+
+/// Lets every voice of the phrase go (a new play starts over): those with a scheduled end.
+pub fn releasePhrase(m: inout Mix, plan: Plan) {
+  for v in 0 ..< MAX_VOICES {
+    if m.live[v] && !m.released[v] && m.end[v] >= 0 { letGo(&m, plan, v) }
+  }
+}
+
+/// The next sample of every voice together: gain, clamp to full scale (`mag` is the level before it) and bit depth.
+pub fn nextSample(m: inout Mix, plan: Plan, frame: int) -> Out {
+  var mix = 0.0
+  var died = false
+  let count = plan.ops.count
+  for v in m.active {
+    if !m.released[v] && m.end[v] >= 0 && frame >= m.end[v] { letGo(&m, plan, v) }
+    let base = v * MAX_OPS
+    var quiet = true
+    for k in 0 ..< count {
+      let o = plan.ops[k]
+      let j = base + k
+      // the cables: an operator it is fed by comes earlier in the order, so its output is this sample's
+      var md = o.feedback * m.prev[j]
+      for f in o.feed { md += f.amount * m.prev[base + f.from] }
+      // the envelope: one pole toward a target (env.bench says the same in stages). Attack aims a hair above 1 so the
+      // stage ends in finite time; reaching 1 turns it to decay.
+      var lvl = m.level[j]
+      lvl += (m.tgt[j] - lvl) * m.coef[j]
+      if lvl >= 1.0 && m.stage[j] == ATTACK {
+        lvl = 1.0
+        m.stage[j] = DECAY
+        m.tgt[j] = o.env.sustain
+        m.coef[j] = o.env.d
+      }
+      m.level[j] = lvl
+      if lvl >= 0.0005 { quiet = false }
+      let y = lvl * m.amp[j] * sin(TAU * m.turn[j] + md)
+      m.prev[j] = y
+      let t = m.turn[j] + m.step[j]
+      m.turn[j] = t - floor(t)
+      if o.heard { mix += y }
+    }
+    if m.released[v] && quiet {
+      m.live[v] = false
+      died = true
+    }
+  }
+  if died { m.active = m.active.filter((x) => m.live[x]) }
+  var out = plan.gain * mix
+  let mag = abs(out)
+  if mag > 1.0 { out = if out < 0.0 { -1.0 } else { 1.0 } }
+  if plan.scale > 0.0 { out = roundHalfUp(out * plan.scale) / plan.scale }
+  if !out.isFinite { return Out(value: 0.0, mag: 0.0) }
+  return Out(value: out, mag: mag)
+}

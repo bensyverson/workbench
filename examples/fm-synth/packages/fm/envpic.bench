@@ -1,0 +1,117 @@
+bench 1
+use "view" { Node, el }
+use "types.bench" { Note }
+use "env.bench" { envShape }
+use "pitch.bench" { noteName }
+use "phrase.bench" { lengthOf }
+use "draw.bench" { GROUND, PLATE, EDGE, GRID, DIM, GREEN, RED, GOLD, plate, label, rule, trace, opColor }
+
+// Two pictures of time: each operator's envelope over one held note and its release, and the phrase as a piano roll
+// with the run's playhead.
+
+pub let ENV_W: f64 = 640.0
+pub let ENV_H: f64 = 300.0
+pub let ROLL_W: f64 = 640.0
+pub let ROLL_H: f64 = 220.0
+
+/// One operator's envelope, as the picture needs it.
+pub record EnvView {
+  name: String,
+  env: String,
+  attack: f64,
+  decay: f64,
+  sustain: f64,
+  release: f64,
+  level: f64,
+  heard: bool,
+}
+
+let X0: f64 = 40.0
+let PW: f64 = 580.0
+let Y0: f64 = 20.0
+let PH: f64 = 230.0
+let POINTS: int = 240
+
+fn biggest(xs: [f64], floor: f64) -> f64 {
+  var best = floor
+  for x in xs { best = max(best, x) }
+  return best
+}
+
+/// Each operator's envelope scaled by the operator's level, so a modulator's brightness shows, with the key-off moment.
+pub fn envelopeNodes(ops: [EnvView]) -> [Node] {
+  var kids: [Node] = [el(.rect, .(x: 0.0, y: 0.0, width: ENV_W, height: ENV_H, fill: GROUND), [])]
+  if ops.count == 0 { return kids }
+  let hold = min(4.0, biggest(ops.map((o) => 1.3 * (o.attack + o.decay)), 0.5))
+  let tail = min(6.0, biggest(ops.map((o) => 1.1 * o.release), 0.2))
+  let span = hold + tail
+  let top = biggest(ops.map((o) => o.level), 1.0)
+  kids.push(plate(X0, Y0, PW, PH))
+  let keyOff = X0 + hold / span * PW
+  kids.push(rule(keyOff, Y0, keyOff, Y0 + PH, DIM))
+  kids.push(label("key off", keyOff + 4.0, Y0 + 12.0, DIM, 10.0, .start))
+  var v = 0.0
+  while v <= top + 0.000001 {
+    kids.push(label("{v:.0}", X0 - 4.0, Y0 + PH - v / top * PH + 3.0, DIM, 9.0, .end))
+    v += if top > 4.0 { 2.0 } else { 1.0 }
+  }
+  var t = 0.0
+  while t <= span {
+    kids.push(label("{t:.1}s", X0 + t / span * PW, Y0 + PH + 12.0, DIM, 9.0, .middle))
+    t += if span > 4.0 { 1.0 } else { 0.5 }
+  }
+  for (i, o) in ops.indexed() {
+    let shape = envShape(o.attack, o.decay, o.sustain, o.release, hold, tail, POINTS)
+    var pts: [vec2] = []
+    for (k, level) in shape.indexed() {
+      pts.push(vec2(X0 + f64(k) / f64(POINTS) * PW, Y0 + PH - level * o.level / top * PH))
+    }
+    kids.push(el(.polyline, .(points: pts, fill: .noPaint, stroke: opColor(i), strokeWidth: 2.0, dash: if o.heard { [] } else { [6.0, 3.0] }), []))
+    let mod = if o.heard { "" } else { " (mod)" }
+    kids.push(label("{o.name}{mod}: {o.env}", X0 + 8.0 + f64(i % 4) * 140.0, ENV_H - 28.0 + f64(i / 4) * 14.0, opColor(i), 10.0, .start))
+  }
+  return kids
+}
+
+/// The phrase as bars, time across and pitch up, the playhead at `at` seconds (negative: not playing).
+pub fn rollNodes(notes: [Note], transpose: f64, stretch: f64, release: f64, at: f64) -> [Node] {
+  var kids: [Node] = [el(.rect, .(x: 0.0, y: 0.0, width: ROLL_W, height: ROLL_H, fill: GROUND), [])]
+  if notes.count == 0 { return kids }
+  let span = max(0.5, lengthOf(notes, stretch, release))
+  var lo = 127.0
+  var hi = 0.0
+  for n in notes {
+    lo = min(lo, n.note + transpose)
+    hi = max(hi, n.note + transpose)
+  }
+  lo = floor(lo) - 1.0
+  hi = ceil(hi) + 1.0
+  let rows = max(6.0, hi - lo)
+  let room = ROLL_H - 40.0
+  kids.push(plate(X0, 10.0, PW, room))
+  var pitch = ceil(lo)
+  while pitch <= hi {
+    let y = 10.0 + room - (pitch - lo) / rows * room
+    if pitch - floor(pitch / 12.0) * 12.0 == 0.0 {
+      kids.push(rule(X0, y, X0 + PW, y, GRID))
+      kids.push(label(noteName(pitch), X0 - 4.0, y + 3.0, DIM, 9.0, .end))
+    }
+    pitch += 1.0
+  }
+  for n in notes {
+    let x = X0 + n.start * stretch / span * PW
+    let w = max(2.0, n.duration * stretch / span * PW)
+    let y = 10.0 + room - (n.note + transpose - lo) / rows * room
+    kids.push(el(.rect, .(x: x, y: y - 6.0, width: w, height: 7.0, rx: 2.0, fill: GREEN, opacity: (0.45 + 0.55 * n.velocity).clamped()), []))
+  }
+  var t = 0.0
+  while t <= span {
+    kids.push(label("{t:.1}s", X0 + t / span * PW, ROLL_H - 8.0, DIM, 9.0, .middle))
+    t += if span > 8.0 { 2.0 } else if span > 3.0 { 1.0 } else { 0.5 }
+  }
+  if at >= 0.0 {
+    let x = X0 + min(at, span) / span * PW
+    kids.push(rule(x, 10.0, x, 10.0 + room, RED))
+  }
+  return kids
+}

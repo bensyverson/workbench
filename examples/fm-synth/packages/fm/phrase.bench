@@ -1,0 +1,31 @@
+bench 1
+use "types.bench" { Note }
+use "pitch.bench" { clampTo }
+
+// The phrase as it sounds: transposed, stretched in time, and put on the sample grid.
+
+/// One note of the phrase on the sample grid: it starts at frame `start` and lets go at frame `end`.
+pub record Sched {
+  note: f64,
+  velocity: f64,
+  start: int,
+  end: int,
+}
+
+/// The phrase's notes in the order they start (ties keep the order written), at `rate` samples per second.
+pub fn schedule(notes: [Note], transpose: f64, stretch: f64, rate: f64) -> [Sched] {
+  let all = notes.map((n) => {
+    let start = n.start * stretch
+    let begin = int(roundHalfUp(start * rate))
+    let finish = int(roundHalfUp((start + n.duration * stretch) * rate))
+    return Sched(note: clampTo(n.note + transpose, 0.0, 127.0), velocity: n.velocity, start: begin, end: max(begin, finish))
+  })
+  return all.sorted((a, b) => a.start < b.start)
+}
+
+/// Seconds from 0 until the last note has ended and its release has died away, at most 20.
+pub fn lengthOf(notes: [Note], stretch: f64, tail: f64) -> f64 {
+  var end = 0.0
+  for n in notes { end = max(end, (n.start + n.duration) * stretch) }
+  return min(20.0, end + 1.4 * tail + 0.05)
+}

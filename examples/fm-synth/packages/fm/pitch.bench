@@ -1,0 +1,32 @@
+bench 1
+
+// Pitch helpers shared by the sound, the checks and the pictures.
+
+pub let TAU: f64 = 2.0 * pi
+
+let NAMES: [String] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+/// Equal temperament: a MIDI note number to hertz (A4 is 69, 440 Hz).
+pub fn noteHz(note: f64) -> f64 {
+  return 440.0 * pow(2.0, (note - 69.0) / 12.0)
+}
+
+/// The note's name: 60 is C4.
+pub fn noteName(note: f64) -> String {
+  let n = int(roundHalfUp(note))
+  let pitch = ((n % 12) + 12) % 12
+  let octave = int(floor(f64(n) / 12.0)) - 1
+  return "{NAMES[pitch]}{octave}"
+}
+
+/// An operator's frequency for a note of `hz`: a fixed frequency wins, else the ratio times `hz`, detuned in cents.
+pub fn opHz(ratio: f64, fixed: f64, detune: f64, hz: f64) -> f64 {
+  if fixed > 0.0 { return fixed }
+  return ratio * hz * pow(2.0, detune / 1200.0)
+}
+
+/// A value held to a range, and 0 for a value that is not a number.
+pub fn clampTo(x: f64, lo: f64, hi: f64) -> f64 {
+  if !x.isFinite { return lo }
+  return min(max(x, lo), hi)
+}

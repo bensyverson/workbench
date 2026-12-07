@@ -1,0 +1,79 @@
+bench 1
+
+// The FM synth's vocabulary: what a patch says. A Program is a chain of `Fm` calls; every number is a record field with
+// its range, so a slider's ends, a drag's limits and the checker's refusals are one fact.
+
+/// An operator: one sine oscillator of the patch.
+pub name Op
+
+/// An envelope a patch defines once and operators share by name.
+pub name Env
+
+/// An envelope's four stages. A stage's time is how long it takes to cover 99.9% of its distance (60 dB).
+pub record Adsr {
+  attack: f64 in 0...10 = 0.01,
+  decay: f64 in 0...10 = 0.3,
+  sustain: f64 in 0...1 = 0.7,
+  release: f64 in 0...10 = 0.3,
+}
+
+/// One operator: its pitch (a ratio of the note, or a fixed Hz), its level (a modulator's modulation index), feedback,
+/// detune in cents, how much the key's velocity scales the level, and its envelope.
+pub record OpSpec {
+  ratio: f64 in 0...24 = 1.0,
+  level: f64 in 0...8 = 1.0,
+  feedback: f64 in 0...4 = 0.0,
+  detune: f64 in -100...100 = 0.0,
+  fixed: f64 in 0...12000 = 0.0,
+  vel: f64 in 0...1 = 0.5,
+  env: Env,
+}
+
+/// A cable: `from` modulates the phase of `to` by `amount`.
+pub record Cable {
+  from: Op,
+  to: Op,
+  amount: f64 in 0...8 = 1.0,
+}
+
+/// One note of the phrase: a MIDI number (60 is C4), how hard, and when and how long in seconds before the stretch.
+pub record Note {
+  note: f64 in 0...127,
+  velocity: f64 in 0...1 = 0.8,
+  start: f64 in 0...60,
+  duration: f64 in 0...60,
+}
+
+/// The patch's globals. `bits` really quantizes the output; `stretch` scales the phrase's times; `transpose` moves every
+/// note (and so the keys) by half steps.
+pub record Settings {
+  sampleRate: int in 8000...96000 = 44100,
+  voices: int in 1...16 = 6,
+  bits: int in 4...24 = 16,
+  gain: f64 in 0...1 = 0.4,
+  transpose: f64 in -24...24 = 0.0,
+  stretch: f64 in 0.25...4 = 1.0,
+  window: f64 in 1...200 = 20.0,
+}
+
+/// A key or a MIDI note: `index` is the MIDI note number (the keyboard's first note plus its place), `velocity` 0 to 1.
+pub record Key {
+  index: int in 0...127,
+  on: bool,
+  velocity: f64 in 0...1,
+}
+
+/// The phrase's buttons, true while held: play it from the start, stop it, and clear the level meter's peak and clips.
+pub record Transport {
+  play: bool,
+  stop: bool,
+  reset: bool,
+}
+
+/// What `check` finds wrong with a patch.
+pub union Problem {
+  cycle(at: Site),
+  noCarrier,
+  silent,
+  alias(at: Site, op: Op, hz: f64, note: int),
+}

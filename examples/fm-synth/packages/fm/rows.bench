@@ -1,0 +1,45 @@
+bench 1
+use "view" { Box, bind, set, label, button, slider, row, col, heading }
+
+// The rows of the Patch panel: a name, a slider bound to a number in the Program's text, its value, and the buttons that
+// set it to a round value. A slider's ends are its target's type's range, so no number is written here twice.
+
+/// A slider for a number of the Program. `shown` is the value as it should read.
+pub fn knob(name: String, shown: String, target: Path<f64>) -> Box {
+  return row(.(gap: 8.0, align: .center), [
+    label(name, .(width: .px(n: 82.0), color: .dim, maxLines: 1)),
+    slider(.(on: bind(target), width: .fill(weight: 1.0))),
+    label(shown, .(width: .px(n: 64.0), textAlign: .right, maxLines: 1)),
+  ])
+}
+
+/// The same for a whole number.
+pub fn whole(name: String, shown: String, target: Path<int>) -> Box {
+  return row(.(gap: 8.0, align: .center), [
+    label(name, .(width: .px(n: 82.0), color: .dim, maxLines: 1)),
+    slider(.(on: bind(target), width: .fill(weight: 1.0))),
+    label(shown, .(width: .px(n: 64.0), textAlign: .right, maxLines: 1)),
+  ])
+}
+
+/// A row of buttons, each setting the number to its own value; the one that is the value now is lit.
+pub fn presets(name: String, target: Path<f64>, values: [f64], now: f64) -> Box {
+  let buttons = values.map((v) => button("{v}", if v == now { .(on: set(target, v), tone: .accent) } else { .(on: set(target, v)) }))
+  return row(.(gap: 4.0, align: .center), [label(name, .(width: .px(n: 82.0), color: .dim, maxLines: 1))] + buttons)
+}
+
+/// The same for a whole number.
+pub fn presetsWhole(name: String, target: Path<int>, values: [int], now: int) -> Box {
+  let buttons = values.map((v) => button("{v}", if v == now { .(on: set(target, v), tone: .accent) } else { .(on: set(target, v)) }))
+  return row(.(gap: 4.0, align: .center), [label(name, .(width: .px(n: 82.0), color: .dim, maxLines: 1))] + buttons)
+}
+
+/// A line of help under a slider.
+pub fn help(words: String) -> Box {
+  return label(words, .(color: .dim, wrap: true))
+}
+
+/// A page of a tab: a scrolling column with a heading.
+pub fn page(title: String, note: String, rows: [Box]) -> Box {
+  return col(.(gap: 4.0, pad: 6.0, scroll: true, height: .fill(weight: 1.0)), [heading(title, ""), help(note)] + rows)
+}

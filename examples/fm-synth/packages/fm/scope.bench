@@ -1,0 +1,108 @@
+bench 1
+use "fft.bench" { FFT_N, spectrum }
+
+// What the run remembers of its own sound, for the pictures: a rolling waveform (a low and high per column, newest
+// last, with a mark where a note started), the last FFT_N samples, the spectrum of them, and the level meter. Samples
+// themselves are never state beyond that window, so a state hash stays small.
+
+pub let COLS: int = 240
+pub let SECONDS: f64 = 3.0
+
+/// Every how many blocks the spectrum is worked again (an FFT is the dearest thing a block does).
+let SPECTRUM_EVERY: int = 16
+
+pub record Col {
+  lo: f32 = 0.0,
+  hi: f32 = 0.0,
+  hit: bool = false,
+}
+
+pub record Scope {
+  /// A ring of columns of the last SECONDS seconds: `head` is the next to write, so the oldest is at `head`.
+  cols: [Col],
+  head: int = 0,
+  /// The column being filled.
+  lo: f64 = 0.0,
+  hi: f64 = 0.0,
+  filled: int = 0,
+  hit: bool = false,
+  /// The last FFT_N output samples, a ring: `at` is the next to write, so the oldest is at `at`.
+  tail: [f32],
+  at: int = 0,
+  /// The spectrum of the tail (bins 0 ... FFT_N / 2) and how many blocks ago it was worked.
+  spec: [f32],
+  blocks: int = 0,
+  /// The highest level seen since the last reset, before the clamp (1 is full scale), and the samples that went past it.
+  peak: f64 = 0.0,
+  clipped: int = 0,
+}
+
+pub fn newScope() -> Scope {
+  return Scope(
+    cols: List(COLS, (i) => Col()),
+    tail: List(FFT_N, (i) => 0.0),
+    spec: List(FFT_N / 2 + 1, (i) => 0.0),
+  )
+}
+
+/// How many samples one column covers at this rate.
+pub fn colLength(rate: f64) -> int {
+  return max(1, int(roundHalfUp(rate * SECONDS / f64(COLS))))
+}
+
+/// A note started: the column being filled gets a mark.
+pub fn markNote(sc: inout Scope) {
+  sc.hit = true
+}
+
+/// One block of output into the ring and the columns, with the block's loudest level before the clamp (`mag`, 1 is full
+/// scale) and how many of its samples went past it. A column is closed whenever `colLen` samples have filled it.
+pub fn captureBlock(sc: inout Scope, block: [f32], colLen: int, mag: f64, clips: int) {
+  var lo = sc.lo
+  var hi = sc.hi
+  var filled = sc.filled
+  var at = sc.at
+  for x in block {
+    let s = f64(x)
+    sc.tail[at] = x
+    at += 1
+    if at == FFT_N { at = 0 }
+    if filled == 0 {
+      lo = s
+      hi = s
+    } else {
+      if s < lo { lo = s }
+      if s > hi { hi = s }
+    }
+    filled += 1
+    if filled >= colLen {
+      sc.cols[sc.head] = Col(lo: f32(lo), hi: f32(hi), hit: sc.hit)
+      sc.head += 1
+      if sc.head == COLS { sc.head = 0 }
+      filled = 0
+      sc.hit = false
+    }
+  }
+  sc.lo = lo
+  sc.hi = hi
+  sc.filled = filled
+  sc.at = at
+  if mag > sc.peak { sc.peak = mag }
+  sc.clipped += clips
+}
+
+/// The end of a block: every few blocks the spectrum of the tail is worked again.
+pub fn endBlock(sc: inout Scope) {
+  sc.blocks += 1
+  if sc.blocks < SPECTRUM_EVERY { return }
+  sc.blocks = 0
+  let ordered = List(FFT_N, (i) => f64(sc.tail[(sc.at + i) % FFT_N]))
+  let mags = spectrum(ordered)
+  sc.spec = mags.map((m) => f32(m))
+}
+
+/// Clears the meter and the held peak.
+pub fn resetMeter(sc: inout Scope) {
+  sc.peak = 0.0
+  sc.clipped = 0
+}

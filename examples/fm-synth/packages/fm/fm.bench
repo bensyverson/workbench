@@ -1,0 +1,346 @@
+bench 1
+use "view" { Node, Box, View, Extent, Step, el, tabs, label }
+use "rows.bench" { knob, whole, presets, presetsWhole, help, page }
+use "plots.bench" { SOUND_W, SOUND_H, soundNodes }
+use "diagram.bench" { OpView, CableView, diagramSize, diagramNodes }
+use "envpic.bench" { EnvView, ENV_W, ENV_H, ROLL_W, ROLL_H, envelopeNodes, rollNodes }
+use "types.bench" { Op, Env, Adsr, OpSpec, Cable, Note, Settings, Key, Transport, Problem }
+use "pitch.bench" { noteHz, noteName, opHz, clampTo }
+use "graph.bench" { order }
+use "voice.bench" { Plan, OpPlan, Feed, MAX_VOICES, liveCount }
+use "player.bench" { Player, newPlayer, playPhrase, stopPhrase, keyOn, keyOff, tick, settle }
+use "env.bench" { envPlan }
+use "phrase.bench" { Sched, schedule, lengthOf }
+use "wav.bench" { Work, renderSlice }
+use "scope.bench" { Scope, newScope, colLength, markNote, captureBlock, endBlock, resetMeter }
+
+/// The FM synth's patch: settings, envelopes, operators, cables, which operators are heard, and the phrase.
+export builder Fm {
+  settings: Settings,
+  env: [Env: Adsr max 8],
+  op: [Op: OpSpec max 8],
+  mod: [Cable max 16],
+  heard: [Op],
+  phrase: [Note max 32],
+}
+
+/// What the run remembers: the voices and the phrase's clock, and what the pictures need of the sound.
+record State {
+  out level: f64,
+  pl: Player,
+  scope: Scope,
+}
+
+/// The cables as pairs of operator indexes, in the order the patch declares the operators.
+fn edgesOf(p: Fm) -> [(int, int)] {
+  let names = p.op.keys
+  return p.mod.map((c) => (names.indexOf(c.from) ?? 0, names.indexOf(c.to) ?? 0))
+}
+
+/// The patch as one block reads it: operators in modulation order (a cycle, which `check` refuses, falls back to the
+/// order written), the master settings held to safe values.
+fn planOf(p: Fm) -> Plan {
+  let s = p.settings
+  let rate = f64(s.sampleRate)
+  let names = p.op.keys
+  let edges = edgesOf(p)
+  let ord = order(names.count, edges) ?? List(names.count, (i) => i)
+  var ops: [OpPlan] = []
+  for i in ord {
+    let name = names[i]
+    let spec = p.op[name]
+    let adsr = p.env[spec.env]
+    var feed: [Feed] = []
+    for c in p.mod {
+      if c.to == name && c.amount > 0.0 {
+        feed.push(Feed(from: ord.indexOf(names.indexOf(c.from) ?? 0) ?? 0, amount: c.amount))
+      }
+    }
+    ops.push(OpPlan(
+      feed: feed,
+      feedback: spec.feedback,
+      heard: p.heard.contains(name),
+      level: spec.level,
+      vel: spec.vel,
+      ratio: spec.ratio,
+      fixed: spec.fixed,
+      detune: spec.detune,
+      env: envPlan(adsr.attack, adsr.decay, adsr.sustain, adsr.release, rate),
+    ))
+  }
+  let scale = if s.bits >= 24 { 0.0 } else { pow(2.0, f64(s.bits - 1)) - 1.0 }
+  return Plan(ops: ops, rate: rate, cap: min(s.voices, MAX_VOICES), gain: s.gain, scale: scale)
+}
+
+pub language Fm {
+  fn check(p: Fm) -> [Problem] {
+    var found: [Problem] = []
+    if p.heard.count == 0 { found.push(.noCarrier) }
+    let names = p.op.keys
+    let edges = edgesOf(p)
+    if order(names.count, edges) == none {
+      var at = 0
+      for (i, e) in edges.indexed() {
+        if e.0 == e.1 { at = i }
+      }
+      found.push(.cycle(at: site(p.mod[at])))
+    }
+    if p.heard.all((h) => p.op[h].level == 0.0) { found.push(.silent) }
+    let s = p.settings
+    var top = 0.0
+    for n in p.phrase { top = max(top, n.note) }
+    let worst = min(127.0, top + s.transpose)
+    for name in names {
+      let o = p.op[name]
+      let hz = opHz(o.ratio, o.fixed, o.detune, noteHz(worst))
+      if hz > f64(s.sampleRate) / 2.0 {
+        found.push(.alias(at: site(p.op[name]), op: name, hz: hz, note: int(roundHalfUp(worst))))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .cycle(at) => Report(message: "the operators modulate each other in a cycle", tip: "remove a cable so the graph has no loop; use an operator's feedback to modulate itself", at: at)
+      .noCarrier => Report(message: "no operator is heard", tip: "add .heard(<operator>)")
+      .silent => Report(level: .warning, message: "every heard operator has level 0: the patch is silent", tip: "raise a carrier's level")
+      .alias(at, op, hz, note) => Report(level: .warning, message: "operator {op} reaches {hz:.0} Hz on {noteName(f64(note))}, above Nyquist: it will alias", tip: "lower its ratio or the transpose, or raise sampleRate", at: at)
+    }
+  }
+
+  fn clock(p: Fm) -> Clock {
+    return .audio(rate: p.settings.sampleRate, block: 256)
+  }
+
+  fn init(p: Fm) -> State {
+    return State(level: 0.0, pl: newPlayer(), scope: newScope())
+  }
+
+  fn step(st: inout State, p: Fm, keys: [Key max 16], transport: [Transport max 4], audio: inout Mono) {
+    let plan = planOf(p)
+    let colLen = colLength(plan.rate)
+    let transpose = p.settings.transpose
+    for t in transport {
+      if t.play { playPhrase(&st.pl, plan) }
+      if t.stop { stopPhrase(&st.pl, plan) }
+      if t.reset { resetMeter(&st.scope) }
+    }
+    for k in keys {
+      if k.on {
+        keyOn(&st.pl, plan, f64(k.index) + transpose, k.velocity)
+        markNote(&st.scope)
+      } else {
+        keyOff(&st.pl, plan, f64(k.index) + transpose)
+      }
+    }
+    var sched: [Sched] = []
+    if st.pl.playing { sched = schedule(p.phrase, transpose, p.settings.stretch, plan.rate) }
+    var peak = 0.0
+    var mag = 0.0
+    var clips = 0
+    for i in 0 ..< audio.samples.count {
+      let t = tick(&st.pl, plan, sched)
+      if t.started { markNote(&st.scope) }
+      audio.samples[i] = f32(t.out.value)
+      peak = max(peak, abs(t.out.value))
+      mag = max(mag, t.out.mag)
+      if t.out.mag > 1.0 { clips += 1 }
+    }
+    captureBlock(&st.scope, audio.samples, colLen, mag, clips)
+    endBlock(&st.scope)
+    settle(&st.pl)
+    st.level = peak
+  }
+
+  fn text(st: State, p: Fm) -> String {
+    let n = liveCount(st.pl.mix)
+    return "FM {p.name}: {p.op.count} operators, {n} of {p.settings.voices} voices sounding, level {st.level:.2}"
+  }
+}
+
+frame scope: 2
+frame algo: 2
+frame envs: 2
+frame roll: 2
+
+/// The patch's operators as the Algorithm and Envelope pictures read them.
+fn opViews(p: Fm) -> [OpView] {
+  var out: [OpView] = []
+  for (name, o) in p.op {
+    out.push(OpView(name: String(name), ratio: o.ratio, fixed: o.fixed, level: o.level, feedback: o.feedback, vel: o.vel, env: String(o.env), heard: p.heard.contains(name)))
+  }
+  return out
+}
+
+fn cableViews(p: Fm) -> [CableView] {
+  let names = p.op.keys
+  return p.mod.map((c) => CableView(from: names.indexOf(c.from) ?? 0, to: names.indexOf(c.to) ?? 0, amount: c.amount))
+}
+
+fn envViews(p: Fm) -> [EnvView] {
+  var out: [EnvView] = []
+  for (name, o) in p.op {
+    let e = p.env[o.env]
+    out.push(EnvView(name: String(name), env: String(o.env), attack: e.attack, decay: e.decay, sustain: e.sustain, release: e.release, level: o.level, heard: p.heard.contains(name)))
+  }
+  return out
+}
+
+fn longestRelease(p: Fm) -> f64 {
+  var r = 0.0
+  for (name, o) in p.op { r = max(r, p.env[o.env].release) }
+  return r
+}
+
+/// The harmonic ratios a button sets.
+let HARMONICS: [f64] = [0.5, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0]
+
+fn opPage(p: Fm, name: Op, o: OpSpec) -> Box {
+  return page("operator {name}", if p.heard.contains(name) { "heard; envelope {o.env}" } else { "a modulator; envelope {o.env}" }, [
+    knob("ratio", "{o.ratio:.3}", p.op[name].ratio),
+    presets("harmonics", p.op[name].ratio, HARMONICS, o.ratio),
+    help("Frequency as a multiple of the note."),
+    knob("level", "{o.level:.3}", p.op[name].level),
+    help("Output level; for a modulator, the modulation index."),
+    knob("feedback", "{o.feedback:.3}", p.op[name].feedback),
+    help("How much of its own output it modulates itself with: from a sawtooth toward noise."),
+    knob("detune", "{o.detune:.2}", p.op[name].detune),
+    help("Cents off the ratio's pitch; two operators a few cents apart beat."),
+    knob("fixed Hz", "{o.fixed:.0}", p.op[name].fixed),
+    help("A frequency that ignores the note (0 uses the ratio): noisy or metallic partials."),
+    knob("velocity", "{o.vel:.3}", p.op[name].vel),
+    help("How much the key's velocity scales the level."),
+  ])
+}
+
+fn envPage(p: Fm) -> Box {
+  var rows: [Box] = []
+  for (name, e) in p.env {
+    rows = rows + [
+      label("{name}", .(bold: true)),
+      knob("attack", "{e.attack:.3}", p.env[name].attack),
+      knob("decay", "{e.decay:.3}", p.env[name].decay),
+      knob("sustain", "{e.sustain:.3}", p.env[name].sustain),
+      knob("release", "{e.release:.3}", p.env[name].release),
+    ]
+  }
+  return page("envelopes", "a stage's time is the time to cover 99.9% of its distance", rows)
+}
+
+fn cablePage(p: Fm) -> Box {
+  var rows: [Box] = []
+  for (i, c) in p.mod.indexed() {
+    rows = rows + [
+      label("cable {i + 1}: {c.from} modulates {c.to}", .(bold: true)),
+      knob("amount", "{c.amount:.2}", p.mod[i].amount),
+    ]
+  }
+  return page("cables", "A cable feeds one operator's output into another's phase; amount 0 is off. To rewire an end, edit its name in the text: a cycle is refused with the reason.", rows)
+}
+
+fn phrasePage(p: Fm) -> Box {
+  var rows: [Box] = []
+  for (i, n) in p.phrase.indexed() {
+    rows = rows + [
+      label("{i + 1}. {noteName(n.note)}", .(bold: true)),
+      knob("note", "{n.note:.1}", p.phrase[i].note),
+      knob("velocity", "{n.velocity:.2}", p.phrase[i].velocity),
+      knob("start", "{n.start:.2}", p.phrase[i].start),
+      knob("duration", "{n.duration:.2}", p.phrase[i].duration),
+    ]
+  }
+  return page("phrase", "note numbers are MIDI (60 is C4); times are seconds, before the stretch", rows)
+}
+
+fn masterPage(p: Fm) -> Box {
+  let s = p.settings
+  return page("master", "sample rate, bit depth and voices change the sound and the exported file", [
+    whole("sample rate", "{s.sampleRate}", p.settings.sampleRate),
+    presetsWhole("", p.settings.sampleRate, [8000, 11025, 22050, 44100, 48000], s.sampleRate),
+    whole("bit depth", "{s.bits}", p.settings.bits),
+    presetsWhole("", p.settings.bits, [4, 8, 12, 16, 24], s.bits),
+    whole("voices", "{s.voices}", p.settings.voices),
+    knob("gain", "{s.gain:.3}", p.settings.gain),
+    knob("transpose", "{s.transpose:.2}", p.settings.transpose),
+    knob("stretch", "{s.stretch:.3}", p.settings.stretch),
+    knob("window (ms)", "{s.window:.1}", p.settings.window),
+  ])
+}
+
+pub ui Fm {
+  /// Keys
+  /// Z to M and Q to I play two octaves, the black keys on the row above each; a MIDI keyboard plays the same notes.
+  control keys = .triggers(count: 25, first: 48, keys: [.keyZ, .keyS, .keyX, .keyD, .keyC, .keyV, .keyG, .keyB, .keyH, .keyN, .keyJ, .keyM, .keyQ, .digit2, .keyW, .digit3, .keyE, .keyR, .digit5, .keyT, .digit6, .keyY, .digit7, .keyU, .keyI], midi: .())
+
+  /// Phrase
+  /// Space plays the phrase from its start, Backspace stops it, K clears the meter's peak and clip count.
+  control transport = .buttons(keys: [[.space], [.backspace], [.keyK]])
+
+  /// Patch
+  /// Every number of the patch: a slider writes its value back into the Program text, so the text stays the patch.
+  fn patch(st: State, p: Fm, v: View) -> Box {
+    var pages: [(String, Box)] = []
+    for (name, o) in p.op { pages.push(("op {name}", opPage(p, name, o))) }
+    pages.push(("envs", envPage(p)))
+    pages.push(("cables", cablePage(p)))
+    pages.push(("phrase", phrasePage(p)))
+    pages.push(("master", masterPage(p)))
+    return tabs(.(), pages)
+  }
+
+  /// Export .wav
+  /// The phrase played through the same voices the keys use, as a mono WAV at the patch's sample rate and bit depth.
+  action wav(st: State, p: Fm, w: inout Work) -> Step {
+    let plan = planOf(p)
+    let s = p.settings
+    let frames = int(ceil(lengthOf(p.phrase, s.stretch, longestRelease(p)) * plan.rate))
+    let sched = schedule(p.phrase, s.transpose, s.stretch, plan.rate)
+    let done = renderSlice(&w, plan, sched, frames, s.sampleRate, s.bits)
+    if w.frame < frames { return .more(progress: done.clamped()) }
+    return .finished(gives: .bytes(name: "{p.name}.wav", type: "audio/wav", bytes: Bytes(w.bytes)))
+  }
+
+  frame scope(st: State, p: Fm) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(SOUND_W, SOUND_H))
+  }
+
+  /// Sound
+  /// The last three seconds of what the synth played, a few cycles of it, and its spectrum with the harmonics of the latest note.
+  fn sound(st: State, p: Fm, v: View) -> Node @ scope {
+    let voices = "{liveCount(st.pl.mix)} of {p.settings.voices} voices"
+    return el(.svg, .(), soundNodes(st.scope, f64(p.settings.sampleRate), p.settings.window, st.pl.lastNote, voices))
+  }
+
+  frame algo(st: State, p: Fm) -> Extent {
+    let size = diagramSize(opViews(p), cableViews(p))
+    return Extent(min: vec2(0.0, 0.0), max: size)
+  }
+
+  /// Algorithm
+  /// The operators as boxes and the cables between them; a gold bar marks a heard operator.
+  fn algorithm(st: State, p: Fm, v: View) -> Node @ algo {
+    return el(.svg, .(), diagramNodes(opViews(p), cableViews(p)))
+  }
+
+  frame envs(st: State, p: Fm) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(ENV_W, ENV_H))
+  }
+
+  /// Envelopes
+  /// Each operator's envelope over one held note and its release, scaled by the operator's level.
+  fn envelopes(st: State, p: Fm, v: View) -> Node @ envs {
+    return el(.svg, .(), envelopeNodes(envViews(p)))
+  }
+
+  frame roll(st: State, p: Fm) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(ROLL_W, ROLL_H))
+  }
+
+  /// Phrase
+  /// The phrase's notes, time across and pitch up; the red line is the playhead.
+  fn phrase(st: State, p: Fm, v: View) -> Node @ roll {
+    let at = if st.pl.pt > 0 { f64(st.pl.pt) / f64(p.settings.sampleRate) } else { -1.0 }
+    return el(.svg, .(), rollNodes(p.phrase, p.settings.transpose, p.settings.stretch, longestRelease(p), at))
+  }
+}

@@ -1,0 +1,41 @@
+bench 1
+use "view" { Node, Anchor, Color, el, text, hex }
+
+// Small drawing pieces the pictures share: a dark plate, a label at a point, a line and a polyline. All in the units of
+// the frame the view draws in; text sizes and strokes are pixels ([land.units]).
+
+pub let GROUND: Color = hex(0x14181f)
+pub let PLATE: Color = hex(0x0b0e13)
+pub let EDGE: Color = hex(0x2b3442)
+pub let GRID: Color = hex(0x1d2530)
+pub let DIM: Color = hex(0x6b7a8f)
+pub let SOFT: Color = hex(0x99aabb)
+pub let GREEN: Color = hex(0x6fe3c1)
+pub let RED: Color = hex(0xe8836a)
+pub let GOLD: Color = hex(0xe8c36a)
+pub let BLUE: Color = hex(0x7aa7ff)
+
+/// One color per operator, shared by the algorithm and envelope pictures.
+pub let OP_COLORS: [Color] = [hex(0x6fe3c1), hex(0xe8836a), hex(0xe8c36a), hex(0x7aa7ff), hex(0xc58bff), hex(0xff8fc7), hex(0x9be36f), hex(0xc8d0dc)]
+
+pub fn opColor(i: int) -> Color {
+  return OP_COLORS[i % OP_COLORS.count]
+}
+
+/// A plate: the dark rectangle a plot sits on.
+pub fn plate(x: f64, y: f64, w: f64, h: f64) -> Node {
+  return el(.rect, .(x: x, y: y, width: w, height: h, fill: PLATE, stroke: EDGE, strokeWidth: 1.0), [])
+}
+
+/// Text at a point of the frame, upright and in pixels.
+pub fn label(s: String, x: f64, y: f64, color: Color, size: f64, anchor: Anchor) -> Node {
+  return el(.text, .(at: vec2(x, y), fill: color, fontSize: size, anchor: anchor, face: .mono), [text(s)])
+}
+
+pub fn rule(x1: f64, y1: f64, x2: f64, y2: f64, color: Color) -> Node {
+  return el(.line, .(x1: x1, y1: y1, x2: x2, y2: y2, stroke: color, strokeWidth: 1.0), [])
+}
+
+pub fn trace(points: [vec2], color: Color, width: f64) -> Node {
+  return el(.polyline, .(points: points, fill: .noPaint, stroke: color, strokeWidth: width), [])
+}
