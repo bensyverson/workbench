@@ -9,6 +9,7 @@ version.workspace = true
 bench-check = { path = "../bench-check" }
 bench-math = { path = "../bench-math" }
 bench-rt = { path = "../bench-rt" }
+bench-syntax = { path = "../bench-syntax" }
 wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-panel = { path = "../wb-panel" }

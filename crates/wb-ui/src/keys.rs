@@ -219,7 +219,9 @@ impl<'a> KeyState<'a> {
         let Some(hit) = self.map.get(code).cloned() else {
             return Pressed::Unmapped;
         };
-        if self.focused.is_some() {
+        // a key typed into a text field is the field's; one let up that was held before the field took
+        // focus is still let go, or the button it held would stay held
+        if self.focused.is_some() && (down || !self.held.values().any(|s| s.contains(code))) {
             return Pressed::Unmapped;
         }
         let Hit { control: n, target: t } = hit;

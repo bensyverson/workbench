@@ -4,7 +4,7 @@
 //! build a `Gesture.send` whose record is any text.
 
 use crate::controls::{
-    ChoiceLook, Control, Curve, Field, Kind, Midi, N012, NumberLook, PointsLook, Record, Refusal, Schema,
+    ChoiceLook, Control, Curve, Field, FieldTy, Kind, Midi, N012, NumberLook, PointsLook, Record, Refusal, Schema,
 };
 use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, TyId};
 use bench_rt::{Rec, Val};
@@ -235,4 +235,48 @@ fn field_of(ck: &Checked, v: &Val) -> Option<Field> {
         ),
         _ => return None,
     })
+}
+
+/// The value of a record field's default when the declaration writes it as a literal, read from the
+/// checked file's syntax (the checker keeps the default's expression, not its value): a number (an
+/// `int` field takes only a whole one), a bool, a text with no `{}` in it, a member `.<name>`, or a
+/// `vec2` or `vec3` of numbers. A computed default (a constant, a call) is `None`, and so is one the
+/// field's type could not hold.
+pub(crate) fn literal_default(ck: &Checked, d: DeclRef, e: bench_syntax::ast::ExprId, ty: &FieldTy) -> Option<Field> {
+    use bench_syntax::ast::{ExprKind, StringPart};
+    let ast = &ck.file(d.file).parsed.ast;
+    let number = |e: bench_syntax::ast::ExprId| match &ast[e].kind {
+        ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+        _ => None,
+    };
+    match (&ast[e].kind, ty) {
+        (ExprKind::Paren(inner), _) => literal_default(ck, d, *inner, ty),
+        (ExprKind::Int { value, .. } | ExprKind::Float { value, .. }, FieldTy::F64 { .. }) => Some(Field::Num(*value)),
+        (ExprKind::Int { value, .. }, FieldTy::Int { .. }) => Some(Field::Int(*value as i64)),
+        (ExprKind::Bool(b), FieldTy::Bool) => Some(Field::Bool(*b)),
+        (ExprKind::String(parts), FieldTy::Str) => parts
+            .iter()
+            .map(|p| match p {
+                StringPart::Text { value, .. } => Some(value.as_str()),
+                _ => None,
+            })
+            .collect::<Option<String>>()
+            .map(Field::Str),
+        (ExprKind::Dot { name, args: None }, FieldTy::Member(members)) => {
+            members.contains(name).then(|| Field::Member(name.clone()))
+        }
+        (ExprKind::Call { callee, args }, FieldTy::Vec(n)) => {
+            let ExprKind::Ident(f) = &ast[*callee].kind else {
+                return None;
+            };
+            if *f != format!("vec{n}") || args.len() != usize::from(*n) {
+                return None;
+            }
+            args.iter()
+                .map(|a| number(a.value))
+                .collect::<Option<Vec<f64>>>()
+                .map(Field::Vec)
+        }
+        _ => None,
+    }
 }

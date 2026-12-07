@@ -179,6 +179,9 @@ pub struct FieldDecl {
     pub ty: FieldTy,
     /// A field with a default may be left out of a record.
     pub has_default: bool,
+    /// The default's value when it is a literal the declaration writes (a number, a bool, a text, a
+    /// member, a `vec2` or `vec3` of numbers); `None` for a computed one or none.
+    pub default: Option<Field>,
 }
 
 /// The record type of a Control's Event input.
@@ -199,11 +202,17 @@ impl Schema {
         Some(Schema {
             fields: fields
                 .iter()
-                .map(|f| FieldDecl {
-                    name: f.name.clone(),
-                    ty: field_ty(ck, f.ty),
-                    // an optional field left out is `none`, as Bench's own record construction takes it
-                    has_default: f.default.is_some() || matches!(ck.types.kind(f.ty), TyKind::Optional(_)),
+                .map(|f| {
+                    let ty = field_ty(ck, f.ty);
+                    FieldDecl {
+                        name: f.name.clone(),
+                        // an optional field left out is `none`, as Bench's own record construction takes it
+                        has_default: f.default.is_some() || matches!(ck.types.kind(f.ty), TyKind::Optional(_)),
+                        default: f
+                            .default
+                            .and_then(|e| crate::controls_read::literal_default(ck, *d, e, &ty)),
+                        ty,
+                    }
                 })
                 .collect(),
         })
@@ -377,6 +386,16 @@ pub struct Control {
     /// What the Control shows first: its record's `value` as the run began with it.
     pub first: Option<Field>,
     pub latency: Latency,
+    /// A pick's rows, read from its data file by the host (the library reads no file): what the
+    /// generated view lists.
+    pub rows: Vec<PickRow>,
+}
+
+/// One row of a pick's data file: its key (what `value` holds) and the text it is listed as.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PickRow {
+    pub key: String,
+    pub text: String,
 }
 
 impl Control {
@@ -392,11 +411,17 @@ impl Control {
             instances: None,
             first: None,
             latency: Latency::Frame,
+            rows: Vec::new(),
         }
     }
 
     pub fn with_to(mut self, to: &str) -> Control {
         self.to = Some(to.to_owned());
+        self
+    }
+
+    pub fn with_rows(mut self, rows: Vec<PickRow>) -> Control {
+        self.rows = rows;
         self
     }
 
@@ -415,13 +440,18 @@ impl Control {
         self.schema.field("value").and_then(|f| f.ty.range())
     }
 
-    /// What the Control shows before any record: its `first`, else the least of its range (0 when
-    /// there is none), false, the first option or the empty text.
+    /// What the Control shows before any record: its `first` (the host's), else its record's declared
+    /// default for `value` when that is a literal (`[control.record]`), else the least of its range (0
+    /// when there is none), false, the first option or the empty text.
     pub fn first_value(&self) -> Option<Field> {
         if let Some(f) = &self.first {
             return Some(f.clone());
         }
-        let ty = &self.schema.field("value")?.ty;
+        let decl = self.schema.field("value")?;
+        if let Some(f) = &decl.default {
+            return Some(f.clone());
+        }
+        let ty = &decl.ty;
         Some(match ty {
             FieldTy::F64 { lo, hi } => Field::Num(zero_in(*lo, *hi)),
             FieldTy::Int { lo, hi } => Field::Int(zero_in(*lo, *hi) as i64),

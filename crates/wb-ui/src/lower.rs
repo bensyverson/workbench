@@ -16,9 +16,24 @@ pub const FACE_MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Consolas, mono
 /// What the page shows in a native control now, from an element (`Options::value_of`).
 pub type ValueOf<'a> = &'a dyn Fn(&Element) -> Option<String>;
 
+/// One option of a native `select` the kit fills (`[gesture.options]`): the `option` element is the
+/// kit's, never a node a view writes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OptionSpec {
+    pub value: String,
+    pub text: String,
+    pub selected: bool,
+}
+
+/// The options of a `select` element with no children of its own (`Options::options_of`).
+pub type OptionsOf<'a> = &'a dyn Fn(&Element) -> Option<Vec<OptionSpec>>;
+
 /// What a caller adds to lowering.
 #[derive(Default)]
 pub struct Options<'a> {
+    /// The options a `select` lists, one `option` element each: the leaf that knows the target's type
+    /// supplies them.
+    pub options_of: Option<OptionsOf<'a>>,
     /// The value a native control shows now, which the view does not write (`[gesture.bind]`): the
     /// leaf that knows a target's value supplies it, and it becomes the `value` property.
     pub value_of: Option<ValueOf<'a>>,
@@ -46,6 +61,11 @@ impl<'a> Lowering<'a> {
             Node::El(e) => {
                 let mut d = self.shell(e);
                 d.kids = e.kids.iter().map(|k| self.node(k)).collect();
+                if e.kids.is_empty()
+                    && let Some(options) = self.opts.options_of.and_then(|f| f(e))
+                {
+                    d.kids = options.into_iter().map(option_node).collect();
+                }
                 d
             }
         }
@@ -112,6 +132,14 @@ impl<'a> Lowering<'a> {
     }
 }
 
+fn option_node(o: OptionSpec) -> DomNode {
+    let mut d = DomNode::element("option", false)
+        .with_attr("value", &o.value)
+        .with_kids(vec![DomNode::text(&o.text)]);
+    d.props.insert("selected".into(), o.selected.to_string());
+    d
+}
+
 /// The event kinds a node's gestures need the page to forward, sorted. The one place that says it: a
 /// leaf that plays a gesture differently changes it here.
 pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
@@ -141,6 +169,8 @@ pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
                     event::CHANGE_VALUE,
                 ]);
             }
+            // the press sends down, the release (or a lost pointer) sends up; a click sends nothing
+            GestureKind::Hold => out.extend([event::POINTER_DOWN, event::POINTER_UP, event::POINTER_CANCEL]),
             GestureKind::Other => {}
         }
     }

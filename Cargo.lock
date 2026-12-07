@@ -188,6 +188,7 @@ dependencies = [
  "bench-eval",
  "bench-math",
  "bench-rt",
+ "bench-syntax",
  "wb-abi",
  "wb-base",
  "wb-panel",

@@ -4,6 +4,8 @@
 
 pub mod control_input;
 pub mod controls;
+pub mod controls_hold;
+pub mod controls_multi;
 pub mod controls_read;
 pub mod controls_view;
 pub mod devices;

@@ -12,7 +12,8 @@ use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_run::{Input, Seconds};
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Instance, Kind, Record};
-use wb_ui::controls_view::{controls_view, value_of};
+use wb_ui::controls_hold::Held;
+use wb_ui::controls_view::{controls_view, options_of, value_of};
 use wb_ui::devices::{Pad, gamepad_records, midi_records};
 use wb_ui::keys::{KeyState, Pressed, key_map, key_targets};
 use wb_ui::lower::Options;
@@ -125,8 +126,8 @@ fn every_kind_reads_from_the_declaration_with_its_range_from_the_record_type() {
     assert_eq!(gamepad, &[0, 1]);
     assert_eq!(
         get(&cs, "tempo").first_value(),
-        Some(Field::Num(40.0)),
-        "a first value is the host's: the range's start without one"
+        Some(Field::Num(120.0)),
+        "[control.record]: a first value is the record's declared default (the host's `first` over it; the range's start only with neither)"
     );
 }
 
@@ -588,6 +589,48 @@ fn a_control_with_a_target_commits_one_text_edit_and_previews_by_a_rebuild() {
     );
 }
 
+#[test]
+fn a_device_on_a_control_with_a_target_previews_and_commits_once_300_ms_after_its_last_message() {
+    let c = checked();
+    let mut pl = player(&c);
+    // a knob's messages (device time in ms): each previews; the frame between them commits nothing
+    pl.device("gap", &num(1.0), 1000.0).unwrap();
+    pl.device("gap", &num(2.1), 1100.0).unwrap();
+    pl.device("gap", &num(2.3), 1250.0).unwrap();
+    assert!(pl.settle(1400.0).is_empty(), "150 ms after the last message");
+    assert!(pl.seams.edits.is_empty());
+    assert!(pl.gestures_open());
+    pl.flush();
+    assert_eq!(pl.seams.rebuilds.len(), 1, "previews wait for the frame like any other");
+    // idle for 300 ms of device time: one commit of the last value, one edit
+    let done = pl.settle(1550.0);
+    assert_eq!(done.len(), 1);
+    assert_eq!(done[0].0, "gap");
+    assert!(done[0].1.as_ref().unwrap().written);
+    assert_eq!(pl.seams.edits, vec!["2.25".to_owned()], "one edit, rounded to the step");
+    assert!(!pl.gestures_open());
+    assert!(pl.settle(9999.0).is_empty(), "the gesture is over");
+    // a Control with no target has no gesture: each message is delivered, nothing waits
+    pl.device("tempo", &num(100.0), 2000.0).unwrap();
+    assert!(!pl.gestures_open());
+    assert!(pl.settle(9999.0).is_empty());
+}
+
+#[test]
+fn a_device_gesture_is_dropped_with_the_previews_when_the_run_moves_and_a_bad_record_starts_none() {
+    let c = checked();
+    let mut pl = player(&c);
+    assert!(pl.device("gap", &num(99.0), 1000.0).is_err(), "N012: outside 0...5");
+    assert!(!pl.gestures_open());
+    pl.device("gap", &num(2.0), 1000.0).unwrap();
+    pl.drop_previews();
+    assert!(
+        pl.settle(5000.0).is_empty(),
+        "the run moved under it: nothing is written"
+    );
+    assert!(pl.seams.edits.is_empty());
+}
+
 trait TapPhase {
     fn tap_phase(self, p: Phase) -> Self;
 }
@@ -802,7 +845,11 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     let node = controls_view(&cs, &shown);
     let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
     let value = value_of(&cs, &shown);
-    let opts = Options { value_of: Some(&value) };
+    let options = options_of(&cs, &shown);
+    let opts = Options {
+        value_of: Some(&value),
+        options_of: Some(&options),
+    };
     view.render(&node, None, &opts).unwrap();
     let markup = view.dom().unwrap().markup();
     assert!(
@@ -837,22 +884,63 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
                     .any(|k| matches!(&k.kind, wb_ui::dom::Kind::Text(t) if t == text))
         })
     };
-    // a click on a button sends one record with that button true
+    assert_eq!(
+        view.node(at("button", "latch")).unwrap().listens,
+        vec![event::POINTER_DOWN, event::POINTER_UP, event::POINTER_CANCEL],
+        "a held button hears the press, the release and a lost pointer"
+    );
+    // a press on a button sends its record with that button true, and its release sends it false (kit/page's hold)
     let go = |id: u32, kind, v: &str| route(&ck, &view, &cs, &ev(id, kind, v)).unwrap();
     let rec = |p: &Record| p.json();
-    let Some(Routed::Control { record, phase, control }) = go(at("button", "latch"), event::ACTIVATE, "") else {
+    let mut held = Held::new();
+    let at_pointer = |held: &mut Held, id: u32, kind, pointer: u32| {
+        let mut e = ev(id, kind, "");
+        e.pointer = pointer;
+        held.route(&cs, &view, &e)
+    };
+    assert_eq!(
+        go(at("button", "latch"), event::ACTIVATE, ""),
+        None,
+        "a click alone sends nothing"
+    );
+    let Some(Routed::Control { record, phase, control }) =
+        at_pointer(&mut held, at("button", "latch"), event::POINTER_DOWN, 1)
+    else {
         panic!()
     };
     assert_eq!(
         (control.as_str(), rec(&record), phase),
         ("pads", r#"{"hold":false,"latch":true}"#.to_owned(), Phase::Commit)
     );
-    let Some(Routed::Control { record, .. }) = go(at("button", "62"), event::ACTIVATE, "") else {
+    // a second button held at once keeps the first (a chord)
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "hold"), event::POINTER_DOWN, 2)
+    else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"hold":true,"latch":true}"#);
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "latch"), event::POINTER_UP, 1)
+    else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"hold":true,"latch":false}"#);
+    // a lost pointer lets go too, whatever node it names, and a second let go sends nothing
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, 0, event::POINTER_CANCEL, 2) else {
+        panic!()
+    };
+    assert_eq!(rec(&record), r#"{"hold":false,"latch":false}"#);
+    assert_eq!(at_pointer(&mut held, 0, event::POINTER_UP, 2), None);
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "62"), event::POINTER_DOWN, 1) else {
         panic!()
     };
     assert_eq!(rec(&record), r#"{"index":62,"on":true,"velocity":1}"#);
-    // the same button clicked again sends the same record again
-    let Some(Routed::Control { record: again, .. }) = go(at("button", "62"), event::ACTIVATE, "") else {
+    // the same trigger pressed again after its release sends the same record again
+    let Some(Routed::Control { record: off, .. }) = at_pointer(&mut held, at("button", "62"), event::POINTER_UP, 1)
+    else {
+        panic!()
+    };
+    assert_eq!(rec(&off), r#"{"index":62,"on":false,"velocity":1}"#);
+    let Some(Routed::Control { record: again, .. }) = at_pointer(&mut held, at("button", "62"), event::POINTER_DOWN, 1)
+    else {
         panic!()
     };
     assert_eq!(rec(&again), rec(&record));
@@ -871,11 +959,11 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         ("mute", r#"{"value":true}"#.to_owned())
     );
     // a choice sends its member; the color input sends channels from its hex
-    let radio = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("radio"));
-    let Some(Routed::Control { record, .. }) = go(radio, event::CHANGE_VALUE, "true") else {
+    let menu = target_of(&view, |n| n.tag() == Some("select"));
+    let Some(Routed::Control { record, .. }) = go(menu, event::CHANGE_VALUE, "square") else {
         panic!()
     };
-    assert_eq!(rec(&record), r#"{"value":"sine"}"#);
+    assert_eq!(rec(&record), r#"{"value":"square"}"#);
     let color = target_of(&view, |n| n.attrs.get("type").map(String::as_str) == Some("color"));
     let Some(Routed::Control { record, .. }) = go(color, event::CHANGE_VALUE, "#ff0000") else {
         panic!()
@@ -907,7 +995,15 @@ fn a_keyed_controls_generated_form_is_one_for_each_instance_and_sends_its_key() 
     let node = controls_view(&cs, &shown);
     let value = value_of(&cs, &shown);
     let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
-    view.render(&node, None, &Options { value_of: Some(&value) }).unwrap();
+    view.render(
+        &node,
+        None,
+        &Options {
+            value_of: Some(&value),
+            ..Options::default()
+        },
+    )
+    .unwrap();
     let markup = view.dom().unwrap().markup();
     assert!(markup.contains("gap [a]") && markup.contains("gap [b]"), "{markup}");
     let mut seen = Vec::new();
@@ -966,13 +1062,50 @@ mod review_probes {
     }
 
     #[test]
-    #[ignore = "to file"]
-    fn red_probe_a_number_control_shows_its_records_default_first() {
+    fn a_number_control_shows_its_records_default_first() {
         // [control.record]: a `number` Control over `{ value: f64 in <lo>...<hi> = <first> }` starts at <first>
         let c = checked();
         let mut p = built(&c);
         let cs = controls(&c, &mut p);
         assert_eq!(get(&cs, "tempo").first_value(), Some(Field::Num(120.0)));
+        // the other kinds, and a Control with no default, take the same rule
+        assert_eq!(get(&cs, "gap").first_value(), Some(Field::Num(1.0)));
+        assert_eq!(
+            get(&cs, "cutoff").first_value(),
+            Some(Field::Num(1.0)),
+            "inside 0.1...1.7, not its least"
+        );
+        assert_eq!(get(&cs, "hue").first_value(), Some(Field::Vec(vec![0.5, 0.5, 0.5])));
+        assert_eq!(get(&cs, "mute").first_value(), Some(Field::Bool(false)));
+    }
+
+    #[test]
+    fn a_default_that_is_not_a_zero_or_a_first_member_is_the_first_value_of_every_kind() {
+        let src = SOURCE
+            .replace(
+                "record WaveRec { value: Wave = .sine }",
+                "record WaveRec { value: Wave = .square }",
+            )
+            .replace(
+                "record Mute { value: bool = false }",
+                "record Mute { value: bool = true }",
+            )
+            .replace(
+                "record Word { value: String = \"\" }",
+                "record Word { value: String = \"hi\" }",
+            )
+            .replace(
+                "record Tempo { value: f64 in 40...240 = 120.0 }",
+                "record Tempo { value: f64 in -40...240 = -12.5 }",
+            );
+        let c = check_source(&src);
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        assert_eq!(get(&cs, "wave").first_value(), Some(Field::Member("square".into())));
+        assert_eq!(get(&cs, "mute").first_value(), Some(Field::Bool(true)));
+        assert_eq!(get(&cs, "word").first_value(), Some(Field::Str("hi".into())));
+        assert_eq!(get(&cs, "tempo").first_value(), Some(Field::Num(-12.5)));
     }
 
     #[test]
@@ -994,8 +1127,7 @@ mod review_probes {
     }
 
     #[test]
-    #[ignore = "to file"]
-    fn red_probe_a_keyed_instance_with_an_empty_key_can_send() {
+    fn a_keyed_instance_with_an_empty_key_can_send() {
         let c = checked();
         let mut p = built(&c);
         let cs: Vec<Control> = controls(&c, &mut p)
@@ -1012,7 +1144,15 @@ mod review_probes {
         let node = controls_view(&cs, &shown);
         let value = value_of(&cs, &shown);
         let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
-        view.render(&node, None, &Options { value_of: Some(&value) }).unwrap();
+        view.render(
+            &node,
+            None,
+            &Options {
+                value_of: Some(&value),
+                ..Options::default()
+            },
+        )
+        .unwrap();
         let mut id = None;
         fn walk(n: &wb_ui::dom::DomNode, out: &mut Option<u32>) {
             if n.tag() == Some("input") {
@@ -1030,8 +1170,7 @@ mod review_probes {
     }
 
     #[test]
-    #[ignore = "to file"]
-    fn red_probe_a_key_let_up_while_a_text_control_has_focus_is_not_left_held() {
+    fn a_key_let_up_while_a_text_control_has_focus_is_not_left_held() {
         let c = checked();
         let mut p = built(&c);
         let cs = controls(&c, &mut p);
@@ -1040,7 +1179,18 @@ mod review_probes {
         k.unlock();
         k.press("KeyH", true);
         k.focus(Some(word));
-        k.press("KeyH", false);
+        // a key let up that was held is the button's release, sent though a text field has focus
+        let Pressed::Record { record, .. } = k.press("KeyH", false) else {
+            panic!("the keyup of a held key still releases")
+        };
+        assert_eq!(record.json(), r#"{"hold":false,"latch":false}"#);
+        // a key typed into the field (down or up) is still the field's
+        assert_eq!(k.press("KeyH", true), Pressed::Unmapped);
+        assert_eq!(
+            k.press("KeyH", false),
+            Pressed::Unmapped,
+            "never held, so nothing to let up"
+        );
         k.focus(None);
         assert!(k.release().is_empty(), "the pad button went up while the person typed");
     }

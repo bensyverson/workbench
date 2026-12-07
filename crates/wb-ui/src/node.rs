@@ -86,6 +86,9 @@ pub enum GestureKind {
     Set,
     Bind,
     Play,
+    /// Made only by the generated controls view (never read from a render): a press that sends a record
+    /// down and, at the release, up (`kit/page/host/views.js` hold). No `Gesture` case writes it.
+    Hold,
     /// A case of `Gesture` this crate does not know: it is kept and plays nothing.
     Other,
 }

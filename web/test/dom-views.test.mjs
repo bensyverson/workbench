@@ -301,7 +301,7 @@ test("a node that was cleared takes its children's ids with it", () => {
 const GRIP = [O.LISTEN, A + 1, EVENT.POINTER_DOWN], MOVE = [O.LISTEN, A + 1, EVENT.POINTER_MOVE];
 
 test("a press on a handle that listens to moves holds the pointer there; a plain press does not", () => {
-  const { root, dom, views } = rig();
+  const { doc, root, dom, views } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE, [O.LISTEN, A + 1, EVENT.POINTER_UP], [O.CREATE, A + 2, A, 1, "rect"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN]]));
   const svg = root.childNodes[0];
   const [handle, plain] = svg.childNodes;
@@ -312,22 +312,49 @@ test("a press on a handle that listens to moves holds the pointer there; a plain
   plain.dispatch("pointerdown", { pointerId: 5, clientX: 1, clientY: 1 });
   assert.deepEqual(held, [4], "only the drag's handle captures");
   handle.dispatch("pointerup", { pointerId: 4, clientX: 1, clientY: 1 });
-  handle.dispatch("lostpointercapture", { pointerId: 4 });
+  doc.fire("lostpointercapture", { pointerId: 4 });
   assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_DOWN, EVENT.POINTER_UP], "a capture let go after its release is no cancel");
 });
 
-test("a capture lost with no release is forwarded as a cancel, once; a pointer that cannot be captured is left alone", () => {
-  const { root, dom, views } = rig();
+test("a held button (press, release, cancel; no moves) holds its pointer too, so its release is never lost", () => {
+  const { doc, root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "button"], [O.LISTEN, A, EVENT.POINTER_DOWN], [O.LISTEN, A, EVENT.POINTER_UP], [O.LISTEN, A, EVENT.POINTER_CANCEL]]));
+  const button = root.childNodes[0];
+  const held = [];
+  button.setPointerCapture = (id) => held.push(id);
+  button.dispatch("pointerdown", { pointerId: 3 });
+  assert.deepEqual(held, [3]);
+  doc.fire("lostpointercapture", { pointerId: 3 });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_CANCEL]);
+});
+
+test("a handle removed mid-drag loses its capture at the document, and that still reaches the core as a cancel", () => {
+  const { doc, root, dom, views } = rig();
   dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE]));
   const handle = root.childNodes[0].childNodes[0];
   handle.setPointerCapture = () => {};
   handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
-  handle.dispatch("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
-  handle.dispatch("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
+  dom.apply(frame([[O.REMOVE, A + 1]]));
+  assert.equal(handle.isConnected, false);
+  // a browser fires it at the document, since the element is no longer in the page to bubble from
+  doc.fire("lostpointercapture", { pointerId: 4 });
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [[EVENT.POINTER_DOWN, 4, A + 1], [EVENT.POINTER_CANCEL, 4, A + 1]]);
+  doc.fire("lostpointercapture", { pointerId: 4 });
+  assert.equal(views.length, 2, "once");
+});
+
+test("a capture lost with no release is forwarded as a cancel, once; a pointer that cannot be captured is left alone", () => {
+  const { doc, root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE]));
+  const handle = root.childNodes[0].childNodes[0];
+  handle.setPointerCapture = () => {};
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  doc.fire("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
+  doc.fire("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
   assert.deepEqual(views.map((v) => [v.kind, v.pointer]), [[EVENT.POINTER_DOWN, 4], [EVENT.POINTER_CANCEL, 4]]);
   handle.setPointerCapture = () => { throw new Error("not an active pointer"); };
   handle.dispatch("pointerdown", { pointerId: 9, clientX: 1, clientY: 1 });
-  handle.dispatch("lostpointercapture", { pointerId: 9 });
+  doc.fire("lostpointercapture", { pointerId: 9 });
   assert.equal(views.length, 3, "only the press was forwarded");
 });
 

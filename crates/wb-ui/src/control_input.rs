@@ -170,6 +170,9 @@ pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Res
     {
         return Ok(Some(r));
     }
+    if crate::controls_view::read_generated(g).is_some() {
+        return Ok(None); // the kit's own, and not played by this event (a held button is `Held`'s)
+    }
     let Some((name, fields)) = case(ck, &g.val) else {
         return Err(bad(format!("it is {}", g.val.show())));
     };

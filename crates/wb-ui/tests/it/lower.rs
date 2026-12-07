@@ -202,6 +202,7 @@ fn a_shown_value_comes_from_the_caller_as_a_property() {
         &n,
         &Options {
             value_of: Some(&|e: &wb_ui::node::Element| (e.tag.name() == "input").then(|| "hello".to_owned())),
+            ..Options::default()
         },
     );
     assert_eq!(d.props.get("value").map(String::as_str), Some("hello"));

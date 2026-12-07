@@ -71,9 +71,16 @@ impl GripDesk {
     ) -> Outcome {
         match ev.phase {
             Phase::Down => {
-                let (None, Some(mv)) = (&self.active, grip) else {
+                let Some(mv) = grip else {
                     return Outcome::Ignored;
                 };
+                match &self.active {
+                    // a new press by the pointer that holds a drag says the last was let go
+                    // (view-hold.js): its release was lost, so it is taken back
+                    Some(a) if a.pointer == ev.pointer => self.cancel(host),
+                    Some(_) => return Outcome::Ignored,
+                    None => {}
+                }
                 self.hold.press(extent);
                 let Some(p0) = self.hold.extent(extent).and_then(|e| ev.frame_point(&e)) else {
                     self.hold.release();

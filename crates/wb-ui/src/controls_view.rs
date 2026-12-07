@@ -1,12 +1,16 @@
 //! The generated `controls` view (`[control.generated]`): one form for each Control the page plays
 //! (never a `record` one), drawn from its declaration as nodes the kit makes, so no package writes it.
-//! Its gestures are kit-made too: a tuple naming the Control, what the element is and the instance's
-//! key, routed by [`route_generated`] with the same rules as a view's own (a click sends one record,
-//! an input previews, a change commits). A `vector`, `points` and `pick` Control is not drawn yet.
+//! Its gestures are kit-made too: a tuple naming the Control, what the element is, the instance's
+//! key and the value the form showed, routed by [`route_generated`] with the same rules as a view's own
+//! (an input previews, a change commits) and, for a button or trigger, by
+//! [`crate::controls_hold::Held`] (down at the press, up at the release). A vector, a point list, a
+//! pick and a choice's menu are in [`crate::controls_multi`].
 
 use crate::control_input::{Routed, fit, input_value};
-use crate::controls::{Control, Field, FieldTy, Kind, NumberLook, Record};
+use crate::controls::{ChoiceLook, Control, Field, FieldTy, Kind, NumberLook, Record};
+use crate::controls_multi as multi;
 use crate::dom::DomNode;
+use crate::lower::OptionSpec;
 use crate::node::{Element, Gesture, GestureKind, Node, Value};
 use crate::play::Phase;
 use bench_rt::Val;
@@ -15,24 +19,60 @@ use std::rc::Rc;
 /// The marker that tells a kit-made gesture from a view's own.
 const GENERATED: &str = "wb-controls";
 
-fn gesture(kind: GestureKind, control: &str, role: &str, key: Option<&str>) -> Value {
+/// A kit-made gesture: the Control, the element's role, the instance's key and the Control's value as
+/// the view showed it (the whole vector or list an edit of one component sends the rest of).
+pub(crate) fn gesture(kind: GestureKind, control: &str, role: &str, key: Option<&str>, now: &str) -> Value {
     let s = |t: &str| Val::Str(Rc::new(t.to_owned()));
     Value::Gesture(Gesture {
         kind,
-        val: Val::Tuple(Rc::new(vec![s(GENERATED), s(control), s(role), s(key.unwrap_or(""))])),
+        val: Val::Tuple(Rc::new(vec![
+            s(GENERATED),
+            s(control),
+            s(role),
+            // an instance's key behind a `k`, so a key that is the empty text is still a key
+            s(&key.map(|k| format!("k{k}")).unwrap_or_default()),
+            s(now),
+        ])),
     })
 }
 
-/// What a kit-made gesture is: its Control, its role and the instance's key.
-fn read_generated(g: &Gesture) -> Option<(String, String, Option<String>)> {
+/// What a kit-made gesture is.
+pub(crate) struct Generated {
+    pub control: String,
+    pub role: String,
+    pub key: Option<String>,
+    /// The Control's value as the form showed it, in [`crate::controls_multi`]'s text (empty for a
+    /// form of one input).
+    pub now: String,
+}
+
+pub(crate) fn read_generated(g: &Gesture) -> Option<Generated> {
     let Val::Tuple(t) = &g.val else { return None };
     let text = |i: usize| match t.get(i) {
         Some(Val::Str(s)) => Some((**s).clone()),
         _ => None,
     };
     (text(0)? == GENERATED).then_some(())?;
-    let key = text(3)?;
-    Some((text(1)?, text(2)?, (!key.is_empty()).then_some(key)))
+    Some(Generated {
+        control: text(1)?,
+        role: text(2)?,
+        key: text(3)?.strip_prefix('k').map(str::to_owned),
+        now: text(4)?,
+    })
+}
+
+/// What a form is drawn from: its Control, the instance's key and the value it shows.
+pub(crate) struct Cx<'a> {
+    pub control: &'a Control,
+    pub key: Option<&'a str>,
+    pub now: String,
+}
+
+impl Cx<'_> {
+    /// The `on` attribute of one of the form's elements.
+    pub(crate) fn on(&self, kind: GestureKind, role: &str) -> (&'static str, Value) {
+        ("on", gesture(kind, &self.control.name, role, self.key, &self.now))
+    }
 }
 
 fn text(s: &str) -> Node {
@@ -53,9 +93,14 @@ fn num_attrs(c: &Control, extra: &mut Vec<(&'static str, Value)>) {
     }
 }
 
-/// One Control's form, or `None` for a kind the generated view does not draw.
+/// One Control's form, or `None` for a kind the generated view does not draw (a `record` one).
 fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
-    let on = |kind, role: &str| ("on", gesture(kind, &c.name, role, key));
+    let cx = Cx {
+        control: c,
+        key,
+        now: multi::now_of(c, shown),
+    };
+    let on = |kind, role: &str| cx.on(kind, role);
     let input = |ty: &str, mut attrs: Vec<(&'static str, Value)>| {
         attrs.push(("kind", Value::Member(ty.to_owned())));
         Node::el("input", attrs, vec![])
@@ -70,7 +115,7 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
             .map(|b| {
                 Node::el(
                     "button",
-                    vec![on(GestureKind::Send, &format!("button:{b}"))],
+                    vec![on(GestureKind::Hold, &format!("button:{b}"))],
                     vec![text(b)],
                 )
             })
@@ -79,7 +124,7 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
             .map(|i| {
                 Node::el(
                     "button",
-                    vec![on(GestureKind::Send, &format!("trigger:{i}"))],
+                    vec![on(GestureKind::Hold, &format!("trigger:{i}"))],
                     vec![text(&(first + i as i64).to_string())],
                 )
             })
@@ -106,6 +151,12 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                 vec![input("text", a)]
             }
         }
+        Kind::Choice {
+            look: ChoiceLook::Menu, ..
+        } => {
+            c.schema.field("value").filter(|f| matches!(f.ty, FieldTy::Member(_)))?;
+            multi::menu(&cx)
+        }
         Kind::Choice { .. } => {
             let Some(FieldTy::Member(opts)) = c.schema.field("value").map(|f| &f.ty) else {
                 return None;
@@ -120,16 +171,22 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                 })
                 .collect()
         }
-        Kind::Vector | Kind::Points { .. } | Kind::Pick | Kind::Record => return None,
+        Kind::Vector => multi::vector(&cx, shown),
+        Kind::Points { .. } => multi::points(&cx, shown),
+        Kind::Pick => multi::pick(&cx),
+        Kind::Record => return None,
     };
     let mut kids = vec![Node::el("span", vec![], vec![text(&label)])];
     kids.extend(body);
     Some(Node::el("div", vec![], kids))
 }
 
+/// What a Control (and instance) shows: the state's value now.
+pub type Shown<'a> = &'a dyn Fn(&str, Option<&str>) -> Option<Field>;
+
 /// The view: a column of the Controls' forms in declaration order, a keyed Control's one for each
-/// instance. `shown` is what a Control (and instance) shows: the state's value now.
-pub fn controls_view(controls: &[Control], shown: &dyn Fn(&str, Option<&str>) -> Option<Field>) -> Node {
+/// instance.
+pub fn controls_view(controls: &[Control], shown: Shown) -> Node {
     let mut kids = Vec::new();
     for c in controls {
         match &c.instances {
@@ -154,12 +211,12 @@ pub fn value_of<'a>(
         let Some(Value::Gesture(g)) = e.attrs.get("on") else {
             return None;
         };
-        let (name, role, key) = read_generated(g)?;
-        if role != "value" {
-            return None;
+        let gen_ = read_generated(g)?;
+        if gen_.role != "value" {
+            return multi::component_value(&gen_.role, &gen_.now);
         }
-        let c = controls.iter().find(|c| c.name == name)?;
-        let f = shown(&name, key.as_deref()).or_else(|| c.first_value())?;
+        let c = controls.iter().find(|c| c.name == gen_.control)?;
+        let f = shown(&gen_.control, gen_.key.as_deref()).or_else(|| c.first_value())?;
         Some(match f {
             Field::Num(n) => n.to_string(),
             Field::Int(i) => i.to_string(),
@@ -173,9 +230,29 @@ pub fn value_of<'a>(
     }
 }
 
+/// The options of the generated view's `select`s (`Options::options_of`): a choice's members, a pick's
+/// rows, the shown one selected.
+pub fn options_of<'a>(
+    controls: &'a [Control],
+    shown: &'a dyn Fn(&str, Option<&str>) -> Option<Field>,
+) -> impl Fn(&Element) -> Option<Vec<OptionSpec>> + 'a {
+    move |e: &Element| {
+        if e.tag.name() != "select" {
+            return None;
+        }
+        let Some(Value::Gesture(g)) = e.attrs.get("on") else {
+            return None;
+        };
+        let gen_ = read_generated(g)?;
+        let c = controls.iter().find(|c| c.name == gen_.control)?;
+        let f = shown(&gen_.control, gen_.key.as_deref()).or_else(|| c.first_value());
+        multi::options(c, f.as_ref())
+    }
+}
+
 /// Routes an event on a node of the generated view: `Ok(None)` when the node is not the kit's own.
-/// A click sends one record (of a buttons Control, the pressed button true and the rest false), an
-/// input a preview and a change a commit; a keyed Control's record gains its `key`.
+/// An input sends a preview and a change a commit; a keyed Control's record gains its `key`. A button
+/// or trigger is held, not clicked: [`crate::controls_hold::Held`] routes its press and release.
 pub fn route_generated(
     controls: &[Control],
     node: &DomNode,
@@ -183,36 +260,10 @@ pub fn route_generated(
     value: &str,
     phase: Option<Phase>,
 ) -> Option<Routed> {
-    let (name, role, key) = read_generated(g)?;
-    let c = controls.iter().find(|c| c.name == name)?;
-    let mut record = if let Some(b) = role.strip_prefix("button:") {
-        phase.is_none().then(|| {
-            let Kind::Buttons { buttons, .. } = &c.kind else {
-                return Record::new();
-            };
-            let mut r = Record::new();
-            for n in buttons {
-                r.set(n, Field::Bool(n == b));
-            }
-            r
-        })?
-    } else if let Some(i) = role.strip_prefix("trigger:") {
-        let Kind::Triggers { first, .. } = &c.kind else {
-            return None;
-        };
-        if phase.is_some() {
-            return None;
-        }
-        let index = *first + i.parse::<i64>().ok()?;
-        let f = match c.schema.field("index").map(|f| &f.ty) {
-            Some(FieldTy::F64 { .. }) => Field::Num(index as f64),
-            _ => Field::Int(index),
-        };
-        Record::new()
-            .with("index", f)
-            .with("on", Field::Bool(true))
-            .with("velocity", Field::Num(1.0))
-    } else if let Some(o) = role.strip_prefix("option:") {
+    let gen_ = read_generated(g)?;
+    let c = controls.iter().find(|c| c.name == gen_.control)?;
+    let role = gen_.role.as_str();
+    let mut record = if let Some(o) = role.strip_prefix("option:") {
         if value != "true" || phase.is_none() {
             return None;
         }
@@ -221,13 +272,13 @@ pub fn route_generated(
         phase?;
         Record::new().with("value", fit(c, input_value(node, value)))
     } else {
-        return None;
+        multi::route(c, node, role, &gen_.now, value, phase)?
     };
-    if let Some(k) = key {
+    if let Some(k) = gen_.key {
         record.set("key", Field::Str(k));
     }
     Some(Routed::Control {
-        control: name,
+        control: gen_.control,
         record,
         phase: phase.unwrap_or(Phase::Commit),
     })

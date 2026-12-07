@@ -42,8 +42,10 @@ export function createDom(root, hooks) {
   let observer = null;
   /** The nodes that listen to pointer moves: a drag's handle, which holds the pointer from its press to its release. @type {Set<Element>} */
   const draggable = new Set();
-  /** The pointers captured by a handle and not yet let go, by id. @type {Map<number, Element>} */
+  /** The pointers captured by a handle and not yet let go, by id, with the handle's node id. @type {Map<number, { el: Element, id: number }>} */
   const captured = new Map();
+  /** Whether the document's `lostpointercapture` listener is on. */
+  let hearing = false;
   /** Controls between their first `input` and their `change`: a range being dragged is not focused in every browser. @type {Set<Element>} */
   const live = new Set();
   /** What a patch would have written into a control the person is in, to write when they leave it. @type {Map<Element, Map<string, string>>} */
@@ -172,12 +174,22 @@ export function createDom(root, hooks) {
     } catch {
       return; // not an active pointer (a synthetic one): the drag lasts while the pointer is over the handle
     }
-    captured.set(ev.pointerId, el);
-    el.addEventListener("lostpointercapture", (lost) => {
-      if (captured.get(ev.pointerId) !== el) return;
-      captured.delete(ev.pointerId);
-      forward(el, id, EVENT.POINTER_CANCEL, lost, { point: true });
-    }, { once: true });
+    captured.set(ev.pointerId, { el, id });
+    if (hearing) return;
+    // a handle removed under its pointer loses the capture at the document, not at itself (and the event bubbles there
+    // from a handle still in the page), so the document is where it is heard
+    const doc = el.ownerDocument ?? globalThis.document;
+    if (!doc) return;
+    hearing = true;
+    doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
+      const held = captured.get(lost.pointerId);
+      if (!held) return;
+      captured.delete(lost.pointerId);
+      if (ids.get(held.el) === held.id) return forward(held.el, held.id, EVENT.POINTER_CANCEL, lost, { point: true });
+      // removed mid-drag: its box is gone, so the cancel carries no point
+      const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(lost), pointer: lost.pointerId ?? 0, value: undefined };
+      hooks.view?.(encodeEvent(out));
+    });
   };
 
   /**
@@ -221,10 +233,11 @@ export function createDom(root, hooks) {
     else if (kind === EVENT.CHANGE) {
       el.addEventListener("change", () => hooks.event(id, kind, /** @type {HTMLSelectElement} */ (el).selectedIndex));
     } else if (POINTER_EVENTS.has(kind)) {
-      if (kind === EVENT.POINTER_MOVE) draggable.add(el);
+      // a drag's handle (moves) or a held button (a cancel to send up) holds its pointer from the press
+      if (kind === EVENT.POINTER_MOVE || kind === EVENT.POINTER_CANCEL) draggable.add(el);
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
         if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !sent.get(ev)?.has(kind)) capture(el, id, ev);
-        if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId) === el) captured.delete(ev.pointerId);
+        if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId)?.el === el) captured.delete(ev.pointerId);
         forward(el, id, kind, ev, { point: true });
       });
     } else if (kind === EVENT.ACTIVATE) {

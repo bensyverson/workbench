@@ -14,6 +14,11 @@ pub enum Phase {
     Commit,
 }
 
+/// How long a device must leave a Control with a target alone, in ms of device time, before its
+/// gesture ends and its last record is committed (kit/page's `GESTURE_IDLE_MS`). A knob turned by
+/// hand sends a message every few ms; a pause past this is the hand letting go.
+pub const GESTURE_IDLE_MS: f64 = 300.0;
+
 /// The value a target's literal gets, of the kind of the target's own type: an `f64` place takes a
 /// float and an `int` place a whole number (write-back trusts the variant it is given).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -75,6 +80,8 @@ pub struct Player<S: Seams> {
     pub seams: S,
     /// Previews waiting for the next frame, the latest of each target.
     waiting: BTreeMap<String, Literal>,
+    /// Each Control with a target a device is moving: its last record and that record's device time.
+    gestures: BTreeMap<String, (Record, f64)>,
 }
 
 impl<S: Seams> Player<S> {
@@ -83,6 +90,7 @@ impl<S: Seams> Player<S> {
             controls,
             seams,
             waiting: BTreeMap::new(),
+            gestures: BTreeMap::new(),
         }
     }
 
@@ -147,6 +155,42 @@ impl<S: Seams> Player<S> {
         Ok(played)
     }
 
+    /// Plays a device's record, stamped with the device's time `at_ms` (the host's; the library has no
+    /// clock). A Control with a target previews and opens a gesture that [`Player::settle`] commits
+    /// once the device leaves it alone; one with none is delivered as a commit, as a click is.
+    pub fn device(&mut self, name: &str, record: &Record, at_ms: f64) -> Result<Played, PlayError> {
+        let has_target = self.control(name).is_some_and(|c| c.target_of(record).is_some());
+        if !has_target {
+            return self.play(name, record, Phase::Commit);
+        }
+        let played = self.play(name, record, Phase::Preview)?;
+        self.gestures.insert(name.to_owned(), (record.clone(), at_ms));
+        Ok(played)
+    }
+
+    /// Commits each device gesture idle for [`GESTURE_IDLE_MS`] by the frame's device time `now_ms`:
+    /// its last record, once, one edit. The host calls it each frame while [`Player::gestures_open`].
+    pub fn settle(&mut self, now_ms: f64) -> Vec<(String, Result<Played, PlayError>)> {
+        let idle: Vec<String> = self
+            .gestures
+            .iter()
+            .filter(|(_, (_, at))| now_ms - at >= GESTURE_IDLE_MS)
+            .map(|(n, _)| n.clone())
+            .collect();
+        idle.into_iter()
+            .filter_map(|n| {
+                let (record, _) = self.gestures.remove(&n)?;
+                let played = self.play(&n, &record, Phase::Commit);
+                Some((n, played))
+            })
+            .collect()
+    }
+
+    /// Whether a device gesture waits to end: the host keeps its frames going while it does.
+    pub fn gestures_open(&self) -> bool {
+        !self.gestures.is_empty()
+    }
+
     /// Previews what the Controls left waiting: the page calls it once a frame.
     pub fn flush(&mut self) {
         for (to, lit) in std::mem::take(&mut self.waiting) {
@@ -154,9 +198,10 @@ impl<S: Seams> Player<S> {
         }
     }
 
-    /// Forgets the previews waiting, logging nothing: the run moved under them.
+    /// Forgets the previews waiting and the device gestures in flight, logging nothing: the run moved under them.
     pub fn drop_previews(&mut self) {
         self.waiting.clear();
+        self.gestures.clear();
     }
 }
 
