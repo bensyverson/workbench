@@ -24,8 +24,23 @@ impl Fx<'_, '_> {
         let Some(stmts) = self.f.block(b) else {
             return self.err("bad block", super::none_span());
         };
-        for s in stmts {
+        // The end of the known entry's window this block opened (`known.rs`).
+        let mut mine = None;
+        for (i, s) in stmts.iter().enumerate() {
+            if mine == Some(i) {
+                self.known = None;
+                mine = None;
+            }
+            if self.known.is_none()
+                && let Some((kn, end)) = self.known_window(stmts, i)
+            {
+                self.known = Some(kn);
+                mine = Some(end);
+            }
             self.stmt(*s)?;
+        }
+        if mine.is_some() {
+            self.known = None;
         }
         Ok(())
     }

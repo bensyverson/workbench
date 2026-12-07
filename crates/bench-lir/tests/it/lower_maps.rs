@@ -263,3 +263,241 @@ fn dropped_maps_free_their_index_blocks() {
     assert_eq!(few, many, "an index block leaked");
     assert_eq!((live_few, live_many), (0, 0), "every value block is freed");
 }
+
+// ---- how many times a key is hashed ----
+
+/// Counts entries of the LIR functions whose names start with one of the given prefixes.
+struct Entries(Vec<u64>);
+
+impl bench_lir::interp::Imports for Entries {
+    fn call(&mut self, import: &bench_lir::Import, args: &[bench_lir::Const]) -> Result<Vec<bench_lir::Const>, String> {
+        match (import.name.as_str(), args) {
+            ("entered", [bench_lir::Const::I32(i)]) => {
+                self.0[*i as usize] += 1;
+                Ok(vec![])
+            }
+            _ => Err(format!("no import {}", import.name)),
+        }
+    }
+}
+
+/// Runs `main` and returns, per name prefix, how many times a function so named was entered.
+fn entries_of(src: &str, names: &[&str]) -> Vec<u64> {
+    use bench_lir::{Callee, Const, Import, Machine, Operand, ScalarTy, Stmt};
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    assert!(c.ok(), "{src}: {:?}", c.diagnostics);
+    let p = lowered(&c, "main").expect("lowers");
+    let mut lir = bench_lir::lower::lower(&p, &["main"]).expect("compiled");
+    let counter = lir.add_import(Import {
+        module: "env".into(),
+        name: "entered".into(),
+        params: vec![ScalarTy::I32],
+        results: vec![],
+        status: false,
+    });
+    for f in lir.funcs.iter_mut() {
+        if let Some(i) = names.iter().position(|n| f.name.starts_with(n)) {
+            let body = f.body.0 as usize;
+            f.blocks[body].insert(
+                0,
+                Stmt::Call {
+                    dsts: vec![],
+                    callee: Callee::Import(counter),
+                    args: vec![Operand::Const(Const::I32(i as i32))],
+                },
+            );
+        }
+    }
+    let mut m = Machine::new(&lir);
+    m.begin(B);
+    let base = m.region_mut().chunk(256).unwrap();
+    m.region_mut().write_u32(base, 0);
+    let wrapper = lir.find_func("entry$main").unwrap();
+    let mut host = Entries(vec![0; names.len()]);
+    let r = m.call(
+        wrapper,
+        &[Const::I32(base as i32), Const::I32(base as i32 + 64)],
+        &mut host,
+    );
+    assert!(r.is_ok(), "{r:?}");
+    host.0
+}
+
+#[test]
+fn a_missing_key_is_hashed_once_and_a_growing_index_hashes_no_key_again() {
+    // 9 inserts scan; the 10th builds the index (9 keys hashed) and hashes its own key; each
+    // later insert hashes its key once, however many times the index doubles.
+    let n = 300;
+    let src = format!(
+        "fn main() -> int {{ var m: [String: int] = []\nfor i in 0 ..< {n} {{ m[\"k{{i}}\"] = i }}\nreturn m.count }}"
+    );
+    let got = entries_of(&src, &["str_hash", "map_find", "map_index"]);
+    assert_eq!(got, vec![n, 0, 1], "str_hash, map_find, map_index entries");
+    // A store to a key the map holds hashes it once, as an insert does (the build hashes the 9
+    // keys the first 9 stores scanned).
+    let src = format!(
+        "fn main() -> int {{ var m: [String: int] = []\nfor i in 0 ..< {n} {{ m[\"k{{i % 20}}\"] = i }}\nreturn m.count }}"
+    );
+    let got = entries_of(&src, &["str_hash", "map_find", "map_index"]);
+    assert_eq!(got, vec![n, 0, 1], "str_hash, map_find, map_index entries");
+}
+
+#[test]
+fn an_index_grown_through_doublings_removals_and_copies_agrees_with_bench_eval() {
+    for src in [
+        // growth from 16 slots to 1024, with lookups between the inserts
+        "fn main() -> int { var m: [String: int] = []\nvar s = 0\nfor i in 0 ..< 400 { m[\"k{i}\"] = i\ns += m[\"k{i / 2}\"] ?? 1000 }\nreturn s + m.count }",
+        // a removal drops the index; the next insert rebuilds it, and growth continues from there
+        "fn main() -> ([String], int) { var m: [String: int] = []\nfor i in 0 ..< 40 { m[\"k{i}\"] = i }\nm.remove(\"k3\")\nfor i in 40 ..< 90 { m[\"k{i}\"] = i }\nm[\"k3\"] = 3\nvar s = 0\nfor i in 0 ..< 90 { s += m[\"k{i}\"] ?? 0 }\nreturn (m.keys, s) }",
+        // a copy has no index: its first store builds one, the original keeps its own
+        "fn main() -> (int, int, int?, int?) { var m: [String: int] = []\nfor i in 0 ..< 30 { m[\"k{i}\"] = i }\nvar c = m\nfor i in 30 ..< 70 { c[\"k{i}\"] = i }\nm[\"k5\"] = 50\nreturn (m.count, c.count, m[\"k60\"], c[\"k5\"]) }",
+        // sets, and a default: place, through the same slot
+        "fn main() -> (int, int) { var s = Set<String>()\nvar m: [int: int] = []\nfor i in 0 ..< 200 { s.insert(\"w{i % 70}\")\nm[i % 50, default: 0] += i }\nreturn (s.count, m[7] ?? 0) }",
+    ] {
+        same(src);
+    }
+}
+
+// ---- a change through a `default:` place ----
+
+#[test]
+fn a_change_through_a_default_place_looks_the_key_up_once() {
+    // 300 changes to 20 keys: one find each, and a slot only for the 20 keys added.
+    let n = 300;
+    for (what, src) in [
+        (
+            "a field of the entry",
+            format!(
+                "record S {{ n: int, m: int }}\nfn main() -> int {{ var st: [String: S] = []\nfor i in 0 ..< {n} {{ st[\"k{{i % 20}}\", default: S(n: 0, m: 0)].n += 1 }}\nreturn st.count }}"
+            ),
+        ),
+        (
+            "the entry itself",
+            format!(
+                "fn main() -> int {{ var st: [String: int] = []\nfor i in 0 ..< {n} {{ st[\"k{{i % 20}}\", default: 0] += i }}\nreturn st.count }}"
+            ),
+        ),
+        (
+            "a push into the entry",
+            format!(
+                "fn main() -> int {{ var st: [String: [int]] = []\nfor i in 0 ..< {n} {{ st[\"k{{i % 20}}\", default: []].push(i) }}\nreturn st.count }}"
+            ),
+        ),
+        (
+            "a field of a map in a record inout",
+            format!(
+                "record S {{ n: int }}\nrecord St {{ stats: [String: S], other: int }}\nfn bump(st: inout St, k: String) {{ st.stats[k, default: S(n: 0)].n += 1 }}\nfn main() -> int {{ var st = St(stats: [], other: 0)\nfor i in 0 ..< {n} {{ bump(&st, \"k{{i % 20}}\") }}\nreturn st.stats.count }}"
+            ),
+        ),
+    ] {
+        let got = entries_of(&src, &["map_find", "map_slot"]);
+        assert_eq!(got, vec![n, 20], "{what}: map_find, map_slot entries");
+        same(&src);
+    }
+}
+
+/// Both engines at every steps and cells budget from 0 to the full run's: a cut lands on each
+/// lookup, store and charge in turn.
+fn every_cut(src: &str) {
+    use crate::run_common::*;
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    assert!(c.ok(), "{src}: {:?}", c.diagnostics);
+    let p = lowered(&c, "main").expect("lowers");
+    let n = tree(&c, "main", Vec::new(), B).counts;
+    let cuts = (0..=n.steps)
+        .map(|steps| Budget { steps, ..B })
+        .chain((0..=n.cells).map(|cells| Budget { cells, ..B }))
+        .chain((0..=n.depth).map(|depth| Budget { depth, ..B }));
+    for cut in cuts {
+        let t = tree(&c, "main", Vec::new(), cut);
+        let r = lir_run(&c, &p, "main", Vec::new(), cut).expect("compiled");
+        assert!(
+            agree_n(&t, &r),
+            "{src} cut {cut:?}\n  tree {}\n  lir  {}",
+            account_n(&t),
+            account_n(&r)
+        );
+    }
+}
+
+#[test]
+fn a_default_place_traps_and_runs_out_where_bench_eval_does() {
+    for src in [
+        // the arithmetic traps on a missing key: through a field, the default is stored first
+        "record S { n: int }\nfn main() -> [String: S] { var m: [String: S] = [\"a\": S(n: 1)]\nm[\"b\", default: S(n: 2147483647)].n += 1\nreturn m }",
+        // ... and on a key that is there
+        "record S { n: int }\nfn main() -> [String: S] { var m: [String: S] = [\"a\": S(n: 2147483647)]\nm[\"a\", default: S(n: 0)].n += 1\nreturn m }",
+        // the entry itself: an arithmetic trap adds no key
+        "fn main() -> [String: int] { var m: [String: int] = [\"a\": 1]\nm[\"b\", default: 2147483647] += 1\nreturn m }",
+        "fn main() -> [String: int] { var m: [String: int] = [\"a\": 2147483647]\nm[\"a\", default: 0] += 1\nreturn m }",
+        // a division by zero, after the default ran
+        "fn main() -> [String: int] { var m: [String: int] = []\nlet z = m.count\nm[\"b\", default: 7] /= z\nreturn m }",
+        // no trap: added, then present, with counts cut at every point
+        "record S { n: int, s: [int] }\nfn main() -> [String: S] { var m: [String: S] = []\nfor i in 0 ..< 3 { m[\"k{i % 2}\", default: S(n: 0, s: [])].n += i\nm[\"k{i % 2}\", default: S(n: 0, s: [])].s.push(i) }\nreturn m }",
+        // the value calls a function (no inout): the map cannot change between lookup and store
+        "fn three(x: int) -> int { return x * 3 }\nfn main() -> [String: int] { var m: [String: int] = [\"a\": 1]\nm[\"a\", default: 0] += three(2)\nm[\"b\", default: 5] += three(1)\nreturn m }",
+        // a default past the index threshold, the map shared (copied by the store)
+        "fn main() -> ([int: int], [int: int]) { var m: [int: int] = []\nfor i in 0 ..< 12 { m[i] = i }\nlet c = m\nm[3, default: 0] += 100\nm[40, default: 1] *= 2\nreturn (c, m) }",
+    ] {
+        every_cut(src);
+    }
+}
+
+#[test]
+fn an_inout_call_or_a_removal_near_a_default_place_keeps_its_order() {
+    // The checker refuses a value that may change the place's map (A051); a value may still
+    // change another local through `inout`, and the next statement may remove an entry.
+    for src in [
+        "fn bump(m: inout [String: int]) -> int { m.remove(\"a\")\nm[\"z\"] = 9\nreturn 1 }\nfn main() -> ([String: int], [String: int]) { var m: [String: int] = [\"a\": 1, \"b\": 2, \"c\": 3]\nvar o = m\nm[\"c\", default: 0] += bump(&o)\nm[\"y\", default: 4] += bump(&o)\nreturn (m, o) }",
+        "record S { n: int }\nfn main() -> [String: S] { var m: [String: S] = [\"a\": S(n: 1), \"b\": S(n: 2)]\nlet k = \"b\"\nm[k, default: S(n: 0)].n += 1\nm.remove(\"a\")\nm[k, default: S(n: 0)].n += 10\nreturn m }",
+        // a default that changes the map runs only when the key is missing, before it is added
+        "fn bump(m: inout [String: int]) -> int { m.remove(\"a\")\nreturn 1 }\nfn main() -> [String: int] { var m: [String: int] = [\"a\": 1, \"b\": 2, \"c\": 3]\nm[\"d\", default: bump(&m)] += 1\nm[\"c\", default: bump(&m)] += 1\nreturn m }",
+    ] {
+        every_cut(src);
+    }
+}
+
+#[test]
+fn a_removal_between_the_lookup_and_the_store_ends_the_known_position() {
+    // No source program puts one there (the checker refuses a value that may change the map), so
+    // the IR is changed by hand: the removal of an earlier key moves to just after the key test,
+    // where it moves the entry the test found. bench-ir's own interpreter is the reference.
+    use crate::run_common::*;
+    use bench_ir::{ChangeOp, ExprKind, StmtKind};
+    let src = "record S { n: int }\nfn main() -> [String: S] { var m: [String: S] = [\"a\": S(n: 1), \"b\": S(n: 2)]\nm[\"b\", default: S(n: 0)].n += 10\nm.remove(\"a\")\nreturn m }";
+    let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = lowered(&c, "main").expect("lowers");
+    let fi = p.funcs.iter().position(|f| f.name == "main").expect("main");
+    let f = &mut p.funcs[fi];
+    let body = f.body.index();
+    let stmts = f.blocks[body].clone();
+    let test = stmts
+        .iter()
+        .position(|s| {
+            matches!(&f.stmts[s.index()].kind, StmtKind::Let(_, e) if matches!(f.exprs[e.index()].kind, ExprKind::KeyMissing { .. }))
+        })
+        .expect("a key test");
+    let removal = stmts
+        .iter()
+        .position(|s| {
+            matches!(
+                &f.stmts[s.index()].kind,
+                StmtKind::Change {
+                    op: ChangeOp::Remove,
+                    ..
+                }
+            )
+        })
+        .expect("a removal");
+    let moved = f.blocks[body].remove(removal);
+    f.blocks[body].insert(test + 1, moved);
+    let want = ir(&c, &p, "main", Vec::new(), B);
+    let got = lir_run(&c, &p, "main", Vec::new(), B).expect("compiled");
+    assert!(
+        agree_n(&want, &got),
+        "\n  ir  {}\n  lir {}",
+        account_n(&want),
+        account_n(&got)
+    );
+}

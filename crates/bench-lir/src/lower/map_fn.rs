@@ -6,12 +6,14 @@
 //!   **index**; the first lookup of a map past [`INDEX_THRESHOLD`] entries builds the index (but
 //!   never in an immortal constant map, whose block is shared by every run).
 //! - `map_slot(m, key...) -> (m, position, added)`: the entry of a key, added (the key, with a zero
-//!   value) when missing. `m` must be unique; a copy-on-write copy has no index.
+//!   value) when missing, by one lookup: the key is hashed once and a new entry goes in the empty
+//!   index slot that lookup ended at. `m` must be unique; a copy-on-write copy has no index.
 //! - `map_remove(m, key...) -> m`: drops the entry and moves the later ones down.
 //!
 //! **The index** is a raw block `[slots]` then `slots` pairs `[hash][position + 1]` (0 for an empty
 //! slot), open addressing with linear probing, kept at most half full: the map owns it, it is built
-//! lazily, and an insert that would fill it half drops it for the next lookup to rebuild larger.
+//! lazily (hashing every key), and an insert that would fill it half first grows it to twice the
+//! slots by `rt_index_grow`, which puts each entry again by the hash its slot holds.
 //! A removal drops it (the entries moved), a copy never has one. Keys compare as SameValueZero and
 //! hash by `hash.rs`, so equal keys land in one chain. Entries never move for the index's sake, so
 //! insertion order is what a program, the codec and the binary form see.
@@ -110,6 +112,14 @@ fn when(em: &mut Emit, cond: Operand, body: impl FnOnce(&mut Emit)) {
     body(em);
     let then = em.close();
     em.emit(Stmt::If { cond, then, els: None });
+}
+
+/// What a lookup that missed leaves: the index (0 while the map is scanned) and, with one, the
+/// key's hash and the empty slot the probe ended at.
+struct Probe {
+    idx: LocalId,
+    h: LocalId,
+    sl: LocalId,
 }
 
 impl Lowerer<'_> {
@@ -289,7 +299,93 @@ impl Lowerer<'_> {
         id
     }
 
-    fn build_find(&mut self, em: &mut Emit, info: &MapInfo, at: SrcSpan) -> R<()> {
+    /// `rt_index_grow(idx) -> bigger`: an index of twice the slots, each entry put again by the
+    /// hash its slot holds (no key is hashed), and `idx` freed.
+    fn index_grow_func(&mut self) -> FuncId {
+        if let Some(f) = self.index_grow {
+            return f;
+        }
+        let put = self.index_put_func();
+        let mut b = FuncBuilder::new("rt_index_grow", &[I32], &[I32], false);
+        let idx = b.param(0);
+        let ld32 = |b: &mut FuncBuilder, a: LocalId, off: u32| {
+            b.let_(
+                I32,
+                Op::Load {
+                    mem: Mem::I32,
+                    addr: a.into(),
+                    offset: off,
+                },
+            )
+        };
+        let n = ld32(&mut b, idx, 0);
+        let n2 = b.let_(I32, Op::Bin(BinKind::Shl, I32, n.into(), c32(1)));
+        let bytes = b.let_(I32, Op::Bin(BinKind::Shl, I32, n2.into(), c32(3)));
+        let size = b.let_(I32, Op::Bin(BinKind::Add, I32, bytes.into(), c32(4)));
+        let new = b.local(I32);
+        b.emit(Stmt::Call {
+            dsts: vec![new],
+            callee: Callee::Func(RAW_ALLOC),
+            args: vec![size.into()],
+        });
+        let slots = b.let_(I32, Op::Bin(BinKind::Add, I32, new.into(), c32(4)));
+        b.emit(Stmt::Fill {
+            dst: slots.into(),
+            byte: c32(0),
+            len: bytes.into(),
+        });
+        b.emit(Stmt::Store {
+            mem: Mem::I32,
+            addr: new.into(),
+            offset: 0,
+            value: n2.into(),
+        });
+        let i = b.local(I32);
+        b.block(|b, brk| {
+            b.loop_(|b, top| {
+                let done = b.let_(I32, Op::Bin(BinKind::GeU, I32, i.into(), n.into()));
+                b.emit(Stmt::BrIf {
+                    cond: done.into(),
+                    label: brk,
+                });
+                let off = b.let_(I32, Op::Bin(BinKind::Shl, I32, i.into(), c32(3)));
+                let sl = b.let_(I32, Op::Bin(BinKind::Add, I32, idx.into(), off.into()));
+                let p1 = ld32(b, sl, 8);
+                b.if_(p1, |b| {
+                    let h = ld32(b, sl, 4);
+                    b.emit(Stmt::Call {
+                        dsts: vec![],
+                        callee: Callee::Func(put),
+                        args: vec![new.into(), h.into(), p1.into()],
+                    });
+                });
+                b.set(i, Op::Bin(BinKind::Add, I32, i.into(), c32(1)));
+                b.emit(Stmt::Br(top));
+            });
+        });
+        let old_bytes = b.let_(I32, Op::Bin(BinKind::Shl, I32, n.into(), c32(3)));
+        let old_size = b.let_(I32, Op::Bin(BinKind::Add, I32, old_bytes.into(), c32(4)));
+        b.emit(Stmt::Call {
+            dsts: vec![],
+            callee: Callee::Func(RAW_FREE),
+            args: vec![idx.into(), old_size.into()],
+        });
+        b.emit(Stmt::Return(vec![new.into()]));
+        let id = self.out.add_func(b.finish());
+        self.index_grow = Some(id);
+        id
+    }
+
+    /// The lookup `map_find` and `map_slot` share: returns `found(position)` when the key is
+    /// there, else falls through with `idx` the map's index (0 while it is scanned) and, when there
+    /// is one, `h` the key's hash and `sl` the empty slot its probe ended at.
+    fn probe(
+        &mut self,
+        em: &mut Emit,
+        info: &MapInfo,
+        found: &dyn Fn(Operand) -> Vec<Operand>,
+        at: SrcSpan,
+    ) -> R<Probe> {
         let m = local(0);
         let keys: Vec<Operand> = (0..info.nk).map(|i| local(1 + i)).collect();
         let len = ld(em, m, 4);
@@ -316,7 +412,7 @@ impl Lowerer<'_> {
             em.emit(Stmt::BrIf { cond: done, label: brk });
             let ek = self.key_at(em, info, m, Operand::Local(i));
             let eq = self.eq_values(em, info.key, &ek, &keys, Z::Zero, Ptrs::Call, at)?;
-            when(em, eq, |em| em.emit(Stmt::Return(vec![Operand::Local(i)])));
+            when(em, eq, |em| em.emit(Stmt::Return(found(Operand::Local(i)))));
             em.set(i, Op::Bin(BinKind::Add, I32, Operand::Local(i), c32(1)));
             em.emit(Stmt::Br(top));
             let body = em.close();
@@ -326,17 +422,18 @@ impl Lowerer<'_> {
                 label: brk,
                 body: outer,
             });
-            em.emit(Stmt::Return(vec![c32(-1)]));
             let then = em.close();
-            em.emit(Stmt::If {
-                cond: small,
-                then,
-                els: None,
-            });
+            em.open();
             em.emit(Stmt::Call {
                 dsts: vec![idx],
                 callee: Callee::Func(index_fn),
                 args: vec![m],
+            });
+            let els = em.close();
+            em.emit(Stmt::If {
+                cond: small,
+                then,
+                els: Some(els),
             });
         }
         let then = em.close();
@@ -346,25 +443,32 @@ impl Lowerer<'_> {
             els: None,
         });
         // The index: probe from the key's slot until the key or an empty slot.
-        let h = self.hash_values(em, info.key, &keys, at)?;
+        let (h, sl) = (em.local(I32), em.local(I32));
+        em.open();
+        let hv = self.hash_values(em, info.key, &keys, at)?;
+        em.set(h, Op::Move(hv));
         let n = ld(em, Operand::Local(idx), 0);
         let mask = bin(em, BinKind::Sub, n, c32(1));
         let j = em.local(I32);
-        em.set(j, Op::Bin(BinKind::And, I32, h, mask));
-        let top = em.label();
+        em.set(j, Op::Bin(BinKind::And, I32, Operand::Local(h), mask));
+        let (brk, top) = (em.label(), em.label());
+        em.open();
         em.open();
         let off = bin(em, BinKind::Shl, Operand::Local(j), c32(3));
-        let sl = bin(em, BinKind::Add, Operand::Local(idx), off);
-        let sp = ld(em, sl, 8);
+        em.set(sl, Op::Bin(BinKind::Add, I32, Operand::Local(idx), off));
+        let sp = ld(em, Operand::Local(sl), 8);
         let empty = em.tmp(I32, Op::Un(UnKind::Eqz, I32, sp));
-        when(em, empty, |em| em.emit(Stmt::Return(vec![c32(-1)])));
-        let sh = ld(em, sl, 4);
-        let same = bin(em, BinKind::Eq, sh, h);
+        em.emit(Stmt::BrIf {
+            cond: empty,
+            label: brk,
+        });
+        let sh = ld(em, Operand::Local(sl), 4);
+        let same = bin(em, BinKind::Eq, sh, Operand::Local(h));
         em.open();
         let pos = bin(em, BinKind::Sub, sp, c32(1));
         let ek = self.key_at(em, info, m, pos);
         let eq = self.eq_values(em, info.key, &ek, &keys, Z::Zero, Ptrs::Call, at)?;
-        when(em, eq, |em| em.emit(Stmt::Return(vec![pos])));
+        when(em, eq, |em| em.emit(Stmt::Return(found(pos))));
         let then = em.close();
         em.emit(Stmt::If {
             cond: same,
@@ -376,6 +480,22 @@ impl Lowerer<'_> {
         em.emit(Stmt::Br(top));
         let body = em.close();
         em.emit(Stmt::Loop { label: top, body });
+        let outer = em.close();
+        em.emit(Stmt::Block {
+            label: brk,
+            body: outer,
+        });
+        let then = em.close();
+        em.emit(Stmt::If {
+            cond: Operand::Local(idx),
+            then,
+            els: None,
+        });
+        Ok(Probe { idx, h, sl })
+    }
+
+    fn build_find(&mut self, em: &mut Emit, info: &MapInfo, at: SrcSpan) -> R<()> {
+        self.probe(em, info, &|pos| vec![pos], at)?;
         em.emit(Stmt::Return(vec![c32(-1)]));
         Ok(())
     }
@@ -445,19 +565,7 @@ impl Lowerer<'_> {
     fn build_slot(&mut self, em: &mut Emit, info: &MapInfo, at: SrcSpan) -> R<()> {
         let m = local(0);
         let keys: Vec<Operand> = (0..info.nk).map(|i| local(1 + i)).collect();
-        let find = self.map_fn(info.ty, MapFn::Find, at)?;
-        let pos = em.local(I32);
-        let mut args = vec![m];
-        args.extend(&keys);
-        em.emit(Stmt::Call {
-            dsts: vec![pos],
-            callee: Callee::Func(find),
-            args,
-        });
-        let found = bin(em, BinKind::GeS, Operand::Local(pos), c32(0));
-        when(em, found, |em| {
-            em.emit(Stmt::Return(vec![m, Operand::Local(pos), c32(0)]));
-        });
+        let Probe { idx, h, sl } = self.probe(em, info, &|pos| vec![m, pos, c32(0)], at)?;
         // A new entry at the end: the key (its pointers counted for the map), a zero value.
         let len = ld(em, m, 4);
         let cap = ld(em, m, 8);
@@ -488,28 +596,32 @@ impl Lowerer<'_> {
         each_pointer(em, &info.key_shape, &spread, &mut |em, _, p| em.emit(Stmt::Dup(p)));
         let len1 = bin(em, BinKind::Add, len, c32(1));
         st(em, m2o, 4, len1);
-        // The index: dropped when this entry would fill it half, else told of the entry.
-        let idx = ld(em, m2o, MAP_INDEX_AT);
+        // The index (`rt_grow` moved it with the header): told of the entry in the slot the probe
+        // ended at, or grown first when the entry would fill it half.
+        let idx_o = Operand::Local(idx);
         em.open();
-        let n = ld(em, idx, 0);
+        let n = ld(em, idx_o, 0);
         let twice = bin(em, BinKind::Shl, len1, c32(1));
         let crowded = bin(em, BinKind::GtU, twice, n);
-        let drop_fn = self.index_drop_func();
+        let grow_fn = self.index_grow_func();
         let put = self.index_put_func();
         em.open();
+        let bigger = em.local(I32);
         em.emit(Stmt::Call {
-            dsts: vec![],
-            callee: Callee::Func(drop_fn),
-            args: vec![m2o],
+            dsts: vec![bigger],
+            callee: Callee::Func(grow_fn),
+            args: vec![idx_o],
         });
-        let then = em.close();
-        em.open();
-        let h = self.hash_values(em, info.key, &keys, at)?;
+        st(em, m2o, MAP_INDEX_AT, Operand::Local(bigger));
         em.emit(Stmt::Call {
             dsts: vec![],
             callee: Callee::Func(put),
-            args: vec![idx, h, len1],
+            args: vec![Operand::Local(bigger), Operand::Local(h), len1],
         });
+        let then = em.close();
+        em.open();
+        st(em, Operand::Local(sl), 4, Operand::Local(h));
+        st(em, Operand::Local(sl), 8, len1);
         let els = em.close();
         em.emit(Stmt::If {
             cond: crowded,
@@ -518,7 +630,7 @@ impl Lowerer<'_> {
         });
         let then = em.close();
         em.emit(Stmt::If {
-            cond: idx,
+            cond: idx_o,
             then,
             els: None,
         });

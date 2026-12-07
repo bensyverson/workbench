@@ -1,9 +1,9 @@
 //! Lowering from bench-ir to the LIR: scalars, vectors, records, tuples, optionals, unions and
 //! closure unions (flattened to slots by the layout function), lists and strings (counted blocks,
 //! see `own.rs` for the reference rules), control, counted calls, failure and `inout` as
-//! value-result, and recursive types (boxes, `boxed.rs`). Anything else (maps, sets, `Bytes`) is
-//! [`NotCompiled`] (a program with one is not compiled, the per-program fallback); lowering never
-//! reports an internal error.
+//! value-result, recursive types (boxes, `boxed.rs`), and maps, sets and `Bytes` (`maps.rs`,
+//! `map_fn.rs`). Anything else is [`NotCompiled`] (a program with one is not compiled, the
+//! per-program fallback); lowering never reports an internal error.
 //!
 //! **Where counts are charged.** A counted function is charged by its *caller* (`Tick`, `Enter`,
 //! the call, `Leave`), at the call's span, so the span is the call's without the callee knowing it;
@@ -30,6 +30,7 @@ mod find;
 mod fx;
 mod hash;
 mod helpers;
+mod known;
 mod list;
 mod list_change;
 mod map_fn;
@@ -154,12 +155,13 @@ pub(crate) struct Lowerer<'p> {
     hash_driver: Option<lir::FuncId>,
     hash_steps: HashMap<TypeId, (lir::HeapId, lir::FuncId)>,
     str_hash: Option<lir::FuncId>,
-    /// Maps and sets (`map_fn.rs`): each type's layout facts and generated functions, and the two
-    /// functions every map type shares.
+    /// Maps and sets (`map_fn.rs`): each type's layout facts and generated functions, and the
+    /// functions every map type shares (`rt_index_put`, `rt_index_drop`, `rt_index_grow`).
     maps: HashMap<TypeId, Rc<map_fn::MapInfo>>,
     map_fns: HashMap<(TypeId, map_fn::MapFn), lir::FuncId>,
     index_put: Option<lir::FuncId>,
     index_drop: Option<lir::FuncId>,
+    index_grow: Option<lir::FuncId>,
 }
 
 pub(crate) fn none_span() -> SrcSpan {
@@ -197,6 +199,7 @@ impl<'p> Lowerer<'p> {
             map_fns: HashMap::new(),
             index_put: None,
             index_drop: None,
+            index_grow: None,
         }
     }
 

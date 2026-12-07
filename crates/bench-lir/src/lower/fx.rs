@@ -40,6 +40,8 @@ pub(super) struct Fx<'a, 'p> {
     pub bail: Option<lir::Label>,
     /// The locals something writes after they are bound (`borrow.rs`).
     pub written: HashSet<bench_ir::LocalId>,
+    /// The map entry whose position a `KeyMissing` keeps for the statements after it (`known.rs`).
+    pub known: Option<super::known::Known>,
 }
 
 /// The slots a call's results come in: the result, the failure, then each `inout` parameter.
@@ -125,6 +127,7 @@ pub(super) fn lower_function(lw: &mut Lowerer<'_>, id: FuncId, ctx: Option<SrcSp
         inout_memo: HashMap::new(),
         bail: None,
         written: super::borrow::written(f),
+        known: None,
     };
     fx.check_types()?;
     // Parameters are the first locals, in order.

@@ -265,6 +265,10 @@ impl Fx<'_, '_> {
     pub fn key_missing(&mut self, place: &Place, key: bench_ir::LocalId, span: SrcSpan) -> R<Ev> {
         let miss = self.em.local(I32);
         self.em.set(miss, Op::Move(c32(1)));
+        let keep = self.known_test(place, key);
+        if let Some(k) = keep {
+            self.em.set(k, Op::Move(c32(-1)));
+        }
         let out = self.em.label();
         self.em.open();
         let saved = self.bail.replace(out);
@@ -277,6 +281,9 @@ impl Fx<'_, '_> {
         };
         let kv: Vals = self.local_slots(key, span)?.into_iter().map(Operand::Local).collect();
         let pos = self.map_find(mt, ptr, &kv, span)?;
+        if let Some(k) = keep {
+            self.em.set(k, Op::Move(pos));
+        }
         let r = self.bin32(BinKind::LtS, pos, c32(0));
         self.em.set(miss, Op::Move(r));
         let body = self.em.close();

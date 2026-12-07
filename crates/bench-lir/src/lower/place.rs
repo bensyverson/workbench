@@ -112,7 +112,7 @@ impl Fx<'_, '_> {
         let mut started = false;
         // The IR type at the walk's position, to know a step into a `Param` record.
         let mut cur = Some(ty);
-        for s in &p.path {
+        for (at_step, s) in p.path.iter().enumerate() {
             // A step into a boxed value goes through its box: unique when changing.
             if matches!(s, Step::Field(_) | Step::Item(_) | Step::Comp(_))
                 && let Shape::Pointer { ty: bty, .. } = &t.shape
@@ -234,8 +234,46 @@ impl Fx<'_, '_> {
                     let info = self.lw.map_info(mt, span)?;
                     let key: Vals = self.local_slots(*k, span)?.into_iter().map(Operand::Local).collect();
                     let mut ptr = self.target_ptr(&t)?;
+                    let known = self.known_pos(p, at_step);
                     let pos;
-                    if change {
+                    if let (true, Some(kp)) = (change, known) {
+                        // The entry's position is known (`known.rs`): the map is made unique, and
+                        // the key looked up and added only while the position is -1.
+                        let q = self.unique(ptr, info.heap);
+                        let (m, now) = (self.em.local(I32), self.em.local(I32));
+                        self.em.set(m, Op::Move(q));
+                        self.em.set(now, Op::Move(c32(0)));
+                        let missing = self.em.tmp(I32, Op::Bin(BinKind::LtS, I32, Operand::Local(kp), c32(0)));
+                        self.em.open();
+                        let (m2, p2, added_now) = self.map_slot(mt, q, &key, span)?;
+                        self.em.set(m, Op::Move(m2));
+                        self.em.set(kp, Op::Move(p2));
+                        self.em.set(now, Op::Move(added_now));
+                        let then = self.em.close();
+                        self.em.emit(Stmt::If {
+                            cond: missing,
+                            then,
+                            els: None,
+                        });
+                        self.target_set_ptr(&t, Operand::Local(m));
+                        let total = *added.get_or_insert_with(|| self.em.local(I32));
+                        if !started {
+                            started = true;
+                            self.em.set(total, Op::Move(c32(0)));
+                        }
+                        self.em.set(
+                            total,
+                            Op::Bin(BinKind::Add, I32, Operand::Local(total), Operand::Local(now)),
+                        );
+                        ptr = Operand::Local(m);
+                        pos = Operand::Local(kp);
+                    } else if let Some(kp) = known {
+                        pos = Operand::Local(kp);
+                        if let Some(label) = self.bail {
+                            let missing = self.em.tmp(I32, Op::Bin(BinKind::LtS, I32, pos, c32(0)));
+                            self.em.emit(Stmt::BrIf { cond: missing, label });
+                        }
+                    } else if change {
                         // The map is made unique; a missing key is added with a zero value, a
                         // cell each, charged once the whole walk is done.
                         let q = self.unique(ptr, info.heap);
