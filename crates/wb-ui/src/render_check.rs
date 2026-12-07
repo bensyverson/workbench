@@ -239,7 +239,7 @@ fn run_one(
         out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }
     out.extend(
-        controls(ck, program)
+        program_controls(ck, program)
             .map(|cs| {
                 check_drags(ck, &view, &cs, extent.as_ref())
                     .findings
@@ -285,8 +285,8 @@ fn panel(
         .collect()
 }
 
-/// Every Control of the package, read as the page does.
-fn controls(ck: &Checked, program: &mut Program) -> Option<Vec<Control>> {
+/// Every Control of the package, read as the page does (`None` when one cannot be read).
+pub fn program_controls(ck: &Checked, program: &mut Program) -> Option<Vec<Control>> {
     let names: Vec<String> = program
         .ui_items()
         .iter()

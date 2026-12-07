@@ -120,3 +120,17 @@ fn the_frame_carries_a_run_request_and_a_cancel() {
     f.encode(&mut out);
     assert_eq!(wb_abi::Frame::decode(&out), Ok(f));
 }
+
+#[test]
+fn the_frame_carries_the_devices_the_page_should_listen_to() {
+    let f = wb_abi::Frame {
+        requests: vec![Request::Devices {
+            gamepad: true,
+            midi: false,
+        }],
+        ..Default::default()
+    };
+    let mut out = Vec::new();
+    f.encode(&mut out);
+    assert_eq!(wb_abi::Frame::decode(&out), Ok(f));
+}

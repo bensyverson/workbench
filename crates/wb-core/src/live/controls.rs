@@ -1,0 +1,281 @@
+//! Controls played in the live views (leaf p8UBsO): a click, a slider or a pick on a panel is routed by wb-ui to a
+//! record for a Control (or a value for a target), judged by the player, and what it decides is applied to the run:
+//! a record is logged as an input and the run stepped; a preview is a rebuild with the literal written; a commit is one
+//! text edit for the editor core. The player's [`Seams`] only record what it decided, because the run is borrowed
+//! from `Inner`, which applies the record after the call.
+
+use super::{Inner, Reply, commit_of};
+use crate::live_host::RunHost;
+use std::collections::BTreeMap;
+use wb_abi::schema::event;
+use wb_base::Literal;
+use wb_run::{Input, Seconds};
+use wb_ui::control_input::{Routed, route};
+use wb_ui::controls::{Control, Field, Kind, Latency, Record};
+use wb_ui::devices::{Pad, gamepad_records, midi_records};
+use wb_ui::grips::{GripHost, apply_edits};
+use wb_ui::play::{Phase, Seams, WriteProblem};
+
+/// What the player decided, in order.
+pub(super) enum Op {
+    Deliver { control: String, record: Record },
+    Preview { to: String, value: Literal },
+    Commit { to: String, value: Literal },
+}
+
+/// The player's seams: they record, and answer "can this target be written" from what `Inner` probed before the call.
+#[derive(Default)]
+pub(super) struct Recorder {
+    ops: Vec<Op>,
+    problems: BTreeMap<String, WriteProblem>,
+}
+
+impl Seams for Recorder {
+    fn deliver(&mut self, control: &str, record: &Record, _phase: Phase) {
+        self.ops.push(Op::Deliver {
+            control: control.to_owned(),
+            record: record.clone(),
+        });
+    }
+
+    fn write_problem(&mut self, to: &str) -> Option<WriteProblem> {
+        self.problems.get(to).cloned()
+    }
+
+    fn preview(&mut self, to: &str, value: Literal) {
+        self.ops.push(Op::Preview {
+            to: to.to_owned(),
+            value,
+        });
+    }
+
+    fn commit(&mut self, to: &str, value: Literal) -> Result<(), WriteProblem> {
+        self.ops.push(Op::Commit {
+            to: to.to_owned(),
+            value,
+        });
+        Ok(())
+    }
+}
+
+fn literal_of(f: &Field) -> Option<Literal> {
+    match f {
+        Field::Int(i) => Some(Literal::Int(*i)),
+        Field::Num(n) if n.is_finite() => Some(Literal::F64(*n)),
+        _ => None,
+    }
+}
+
+fn parts(l: Literal) -> (f64, bool) {
+    match l {
+        Literal::Int(i) => (i as f64, true),
+        Literal::F64(x) => (x, false),
+    }
+}
+
+impl Inner<'_> {
+    /// An event on a panel node that may play a Control: routed by wb-ui, then played.
+    pub(super) fn play_event(&mut self, ev: &wb_abi::Event) -> Reply {
+        let routed = match route(self.cache.ck, self.panel.view(), &self.controls, ev) {
+            Ok(Some(r)) => r,
+            // a payload that is no record is refused by the judge: nothing is sent and the run is unchanged
+            _ => return Reply::default(),
+        };
+        let mut reply = Reply::default();
+        match routed {
+            Routed::Control { control, record, phase } => {
+                self.probe(
+                    self.controls
+                        .iter()
+                        .find(|c| c.name == control)
+                        .and_then(|c| c.target_of(&record))
+                        .map(str::to_owned),
+                );
+                let _ = self.player.play(&control, &record, phase);
+                self.previewing |= phase == Phase::Preview;
+            }
+            Routed::Target { address, value, phase } => {
+                let Some(lit) = literal_of(&value) else {
+                    return reply;
+                };
+                self.probe(Some(address.clone()));
+                if !self.player.seams.problems.contains_key(&address) {
+                    self.player.seams.ops.push(match phase {
+                        Phase::Preview => Op::Preview {
+                            to: address,
+                            value: lit,
+                        },
+                        Phase::Commit => Op::Commit {
+                            to: address,
+                            value: lit,
+                        },
+                    });
+                }
+            }
+        }
+        self.apply_ops(&mut reply);
+        reply.wake = self.previewing;
+        reply
+    }
+
+    /// A frame passed: the previews the player held back are applied, the latest of each target.
+    pub(super) fn flush_controls(&mut self, reply: &mut Reply) {
+        self.player.flush();
+        self.previewing = false;
+        self.apply_ops(reply);
+    }
+
+    /// Whether the target can be written now: the recorder answers the player from it.
+    fn probe(&mut self, to: Option<String>) {
+        let Some(to) = to else { return };
+        let base = self.in_force();
+        let problem = self.host().write(&base, &to, 0.0, false).err();
+        match problem {
+            Some(r) => {
+                self.player.seams.problems.insert(
+                    to,
+                    WriteProblem {
+                        code: r.code.to_owned(),
+                        message: r.message,
+                    },
+                );
+            }
+            None => {
+                self.player.seams.problems.remove(&to);
+            }
+        }
+    }
+
+    fn apply_ops(&mut self, reply: &mut Reply) {
+        let ops = std::mem::take(&mut self.player.seams.ops);
+        if ops.is_empty() {
+            return;
+        }
+        for op in ops {
+            match op {
+                Op::Deliver { control, record } => self.deliver(&control, &record),
+                Op::Preview { to, value } => {
+                    let _ = self.written(&to, value);
+                }
+                Op::Commit { to, value } => {
+                    let base = self.control_base.take().unwrap_or_else(|| self.in_force());
+                    if let Some(text) = self.written_from(&base, &to, value) {
+                        reply.commit = Some(commit_of(&base, &text));
+                    }
+                }
+            }
+        }
+        reply.patches = self.render();
+    }
+
+    /// Logs the record as an input of the Control's port, a millisecond on, and runs the instant it makes.
+    fn deliver(&mut self, control: &str, record: &Record) {
+        let Ok(value) = wb_base::parse(&record.json()) else {
+            return;
+        };
+        let now = self.run.t();
+        let t = now.plus(Seconds::MILLI).unwrap_or(now);
+        if self.run.input(Input::event(t, control, value)).is_ok() {
+            let _ = self.run.step();
+        }
+    }
+
+    /// Writes `value` at `to` into the text in force and puts it in force: a preview (the text the gesture began on is
+    /// kept, for its commit to be described against).
+    fn written(&mut self, to: &str, value: Literal) -> Option<String> {
+        let base = self.in_force();
+        self.control_base.get_or_insert_with(|| base.clone());
+        self.written_from(&base, to, value)
+    }
+
+    fn written_from(&mut self, base: &str, to: &str, value: Literal) -> Option<String> {
+        let (x, whole) = parts(value);
+        let mut host: RunHost<'_, '_> = self.host();
+        let edit = host.write(base, to, x, whole).ok()?;
+        let text = apply_edits(base, &[edit]);
+        host.rebuild(&text).ok()?;
+        Some(text)
+    }
+}
+
+/// Whether a Control takes a device: the page then waits for one gesture before any device plays (a browser gives MIDI
+/// and sound only after one), as kit/page does for MIDI, a gamepad or a latency, not only for keys.
+pub(super) fn declares_device(c: &Control) -> bool {
+    c.latency == Latency::Direct
+        || match &c.kind {
+            Kind::Buttons { gamepad, .. } => !gamepad.is_empty(),
+            Kind::Number { midi, axis, .. } => midi.is_some() || axis.is_some(),
+            Kind::Triggers { midi, .. } => midi.is_some(),
+            _ => false,
+        }
+}
+
+fn numbers(v: Option<&wb_base::Value>) -> Vec<f64> {
+    v.and_then(wb_base::Value::as_array)
+        .map(|a| a.iter().filter_map(wb_base::Value::as_f64).collect())
+        .unwrap_or_default()
+}
+
+impl Inner<'_> {
+    /// The page's first gesture, or a device's raw reading (`event::GAMEPAD`, `event::MIDI`: JSON in `value`).
+    pub(super) fn device_event(&mut self, ev: &wb_abi::Event) -> Reply {
+        if ev.kind == event::GESTURE {
+            self.unlocked = true;
+            return Reply::default();
+        }
+        // a message before the gesture is dropped, not kept: the record it made would be old when it is allowed
+        let Ok(v) = wb_base::parse(&ev.value) else {
+            return Reply::default();
+        };
+        if !self.unlocked {
+            return Reply::default();
+        }
+        let at = v.get("t").and_then(wb_base::Value::as_f64).unwrap_or(self.clock_ms);
+        self.clock_ms = self.clock_ms.max(at);
+        let mut made: Vec<(String, Record)> = Vec::new();
+        if ev.kind == event::MIDI {
+            let bytes: Vec<u8> = numbers(v.get("bytes")).into_iter().map(|n| n as u8).collect();
+            for c in &self.controls {
+                made.extend(midi_records(c, &bytes).into_iter().map(|r| (c.name.clone(), r)));
+            }
+        } else if ev.kind == event::GAMEPAD {
+            let pad = Pad {
+                buttons: numbers(v.get("buttons")).into_iter().map(|n| n != 0.0).collect(),
+                axes: numbers(v.get("axes")),
+            };
+            for c in &self.controls {
+                made.extend(
+                    gamepad_records(c, &pad, self.pad.as_ref())
+                        .into_iter()
+                        .map(|r| (c.name.clone(), r)),
+                );
+            }
+            self.pad = Some(pad);
+        }
+        let mut reply = Reply::default();
+        for (name, record) in made {
+            let to = self
+                .controls
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| c.target_of(&record))
+                .map(str::to_owned);
+            self.probe(to);
+            let _ = self.player.device(&name, &record, at);
+        }
+        self.previewing = true;
+        self.apply_ops(&mut reply);
+        reply.wake = self.previewing || self.player.gestures_open();
+        reply
+    }
+
+    /// A frame passed: the device gestures idle long enough end, each as one commit.
+    pub(super) fn settle_devices(&mut self, reply: &mut Reply) {
+        self.clock_ms += super::FRAME_MS as f64;
+        for (name, _) in self.player.settle(self.clock_ms) {
+            let _ = name;
+        }
+        self.apply_ops(reply);
+        reply.wake |= self.player.gestures_open();
+    }
+}

@@ -88,14 +88,14 @@ fn the_bytes_are_the_layout_the_page_writes_and_reads() {
             text: "x".into(),
         }],
     };
-    let mut want: Vec<u8> = [7u32, 1, 9, 1, 1, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut want: Vec<u8> = [8u32, 1, 9, 1, 1, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
     want.extend_from_slice(&[b'f', b'x', 0, 0]);
     assert_eq!(j.encode(), want);
     let a = MeasureAnswer {
         job: 9,
         widths: vec![1.5],
     };
-    let mut want: Vec<u8> = [7u32, 2, 9, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
+    let mut want: Vec<u8> = [8u32, 2, 9, 1].iter().flat_map(|w| w.to_le_bytes()).collect();
     want.extend_from_slice(&1.5f32.to_le_bytes());
     assert_eq!(a.encode(), want);
 }

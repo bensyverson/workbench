@@ -17,7 +17,7 @@ fn round_trip(patches: Vec<Patch>) -> Vec<Patch> {
 
 #[test]
 fn the_version_moved_and_every_opcode_has_an_argument_count() {
-    assert_eq!(schema::VERSION, 7);
+    assert_eq!(schema::VERSION, 8);
     assert_eq!(schema::PATCH_ARGS.len(), op::ALL.len());
     for (i, (name, v)) in op::ALL.iter().enumerate() {
         assert_eq!(*v as usize, i + 1, "opcodes are 1.. in table order: {name}");
@@ -101,6 +101,9 @@ fn the_event_kinds_are_distinct_and_keep_the_chromes() {
         ("CHANGE_VALUE", 0),
         ("RESIZE", 0),
         ("ACTIVATE", 0),
+        ("GAMEPAD", 0),
+        ("MIDI", 0),
+        ("GESTURE", 0),
     ] {
         assert!(event::ALL.iter().any(|(n, _)| *n == name), "{name}");
     }

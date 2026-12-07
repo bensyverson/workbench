@@ -218,9 +218,11 @@ export function createDom(root, hooks) {
    * What shows of the box node `id` reports pointer events in, and of the area a host marked as holding it, as boxes in the
    * pointer's own space (pixels from the box's top left): each less what the scrolling and clipping elements around it and
    * the window cut off (kit/view's release.js). The core decides whether a release is outside from these.
-   * @param {number} id @returns {{ view: Box, area: Box | null } | null}
+   * @param {number} id
+   * @param {boolean} [overflow] a view with no frame: what it draws outside its element's box is part of it (scroll size, floats, positioned content)
+   * @returns {{ view: Box, area: Box | null } | null}
    */
-  const visibleOf = (id) => {
+  const visibleOf = (id, overflow = false) => {
     const node = nodes.get(id);
     if (!node) return null;
     const el = boxOf(/** @type {Element} */ (node));
@@ -242,10 +244,22 @@ export function createDom(root, hooks) {
       return { left: Math.max(left, 0) - origin.left, top: Math.max(top, 0) - origin.top, right: Math.min(right, w) - origin.left, bottom: Math.min(bottom, h) - origin.top };
     };
     const rect = (/** @type {Element} */ e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }; };
+    let own = rect(el);
+    if (overflow) {
+      const he = /** @type {HTMLElement} */ (el), r = el.getBoundingClientRect();
+      // scroll sizes are layout pixels and the box is as drawn, so their ratio holds under a CSS scale
+      if (he.offsetWidth > 0) own = { ...own, right: own.left + r.width * Math.max(1, he.scrollWidth / he.offsetWidth) };
+      if (he.offsetHeight > 0) own = { ...own, bottom: own.top + r.height * Math.max(1, he.scrollHeight / he.offsetHeight) };
+      for (const k of el.querySelectorAll("*")) {
+        const c = rect(k);
+        if (c.right <= c.left || c.bottom <= c.top) continue;
+        own = { left: Math.min(own.left, c.left), top: Math.min(own.top, c.top), right: Math.max(own.right, c.right), bottom: Math.max(own.bottom, c.bottom) };
+      }
+    }
     /** @type {Element | null} */
     let area = el.parentElement;
     while (area && !area.hasAttribute?.(AREA_ATTR)) area = area.parentElement;
-    return { view: shown(rect(el), el.parentElement), area: area ? shown(rect(area), area.parentElement) : null };
+    return { view: shown(own, el.parentElement), area: area ? shown(rect(area), area.parentElement) : null };
   };
 
   /** @param {number} id @param {number} kind */

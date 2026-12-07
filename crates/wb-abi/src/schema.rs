@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 7;
+pub const VERSION: u32 = 8;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -116,6 +116,8 @@ table! {
         CANCEL_RUN = 5,
         /// Measure strings in the page: `a`/`b` the encoded `MeasureJob` (blob offset, length), `c` its tag. The page answers with `MeasureAnswer` bytes through the core's `measured` call (version 6). At most one in a frame.
         MEASURE = 6,
+        /// Listen to the devices a Control takes (`web/devices.js`) and forward what they report as `GAMEPAD` and `MIDI` events: `a` is 1 for a gamepad, `b` is 1 for MIDI (version 8). The page asks for MIDI only on this.
+        DEVICES = 7,
     }
 }
 
@@ -153,6 +155,12 @@ table! {
         RESIZE = 9,
         /// A click, with its target and modifiers (the chrome's `CLICK` has neither).
         ACTIVATE = 10,
+        /// A gamepad read by the page, raw (`web/devices.js`): `value` is the JSON `{"t": ms, "buttons": [bool], "axes": [number]}`. Carries no node.
+        GAMEPAD = 11,
+        /// A MIDI message, raw: `value` is the JSON `{"t": ms, "bytes": [number]}`. Carries no node.
+        MIDI = 12,
+        /// The page's first user gesture (a device plays nothing before it): carries no node.
+        GESTURE = 13,
     }
 }
 

@@ -59,7 +59,7 @@ const O = OP;
 test("the argument counts are one per opcode, and the new opcodes are in them", () => {
   assert.equal(PATCH_ARGS.length, Object.keys(OP).length);
   assert.ok(OP.CREATE_BEFORE && OP.TEXT_NODE && OP.MOVE && OP.REMOVE_ATTR && OP.PROP && OP.MARK_BOX);
-  assert.equal(VERSION, 7);
+  assert.equal(VERSION, 8);
 });
 
 test("the Rust diff's frames rebuild the same DOM, state after state", () => {
@@ -377,6 +377,22 @@ test("visibleOf: the box less what clipping ancestors and the window cut off, an
   styles.delete(root);
   assert.deepEqual(dom.visibleOf(A).area, { left: -100, top: -50, right: 900, bottom: 450 }, "the marked cell, less the window");
   assert.equal(dom.visibleOf(999), null);
+});
+
+test("visibleOf with overflow: a view with no frame is also what it draws outside its box (scroll size and positioned children)", () => {
+  const { doc, root, dom } = rig();
+  doc.documentElement = { clientWidth: 1000, clientHeight: 500 };
+  doc.body = doc.createElement("body");
+  doc.defaultView = { getComputedStyle: () => ({ overflowX: "visible", overflowY: "visible" }) };
+  dom.apply(frame([[O.CREATE, A, 0, 1, "div"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "span"]]));
+  const el = root.childNodes[0];
+  el.box = { left: 100, top: 50, width: 300, height: 200 };
+  el.offsetWidth = 300; el.offsetHeight = 200; el.scrollWidth = 450; el.scrollHeight = 200;
+  const kid = el.childNodes[0];
+  kid.box = { left: 80, top: 40, width: 20, height: 10 };
+  el.querySelectorAll = () => [kid];
+  assert.deepEqual(dom.visibleOf(A).view, { left: 0, top: 0, right: 300, bottom: 200 }, "a framed view is its box alone");
+  assert.deepEqual(dom.visibleOf(A, true).view, { left: -20, top: -10, right: 450, bottom: 200 }, "what overflows is part of it");
 });
 
 test("a pointer event's `under` lists the core's elements painted under the pointer, top first, once each", () => {

@@ -12,7 +12,7 @@ function ask(job, items) {
   const body = parts.reduce((n, p) => n + p.length, 0);
   const buf = new ArrayBuffer(16 + items.length * 8 + Math.ceil(body / 4) * 4);
   const w = new Uint32Array(buf);
-  w.set([7, 1, job, items.length]);
+  w.set([8, 1, job, items.length]);
   parts.forEach((p, i) => (w[4 + i] = p.length));
   let at = 16 + items.length * 8;
   const bytes = new Uint8Array(buf);
@@ -29,7 +29,7 @@ test("the ask is read, every string is measured in its own face, and the widths 
   const m = createMeasure(() => context);
   const out = m.answer(ask(41, [["400 11px mono", "name"], ["400 11px mono", "ab"], ["700 11px mono", "ab"], ["700 11px mono", ""]]));
   const w = new Uint32Array(out.buffer, out.byteOffset, out.byteLength / 4);
-  assert.deepEqual([...w.subarray(0, 4)], [7, 2, 41, 4]);
+  assert.deepEqual([...w.subarray(0, 4)], [8, 2, 41, 4]);
   assert.deepEqual([...new Float32Array(out.buffer, out.byteOffset + 16, 4)], [24.5, 12.5, 14.5, 0.5]);
   assert.deepEqual(fonts, ["400 11px mono", "700 11px mono"], "the face is set when it changes, not for every string");
   assert.equal(context.fontKerning, "none");

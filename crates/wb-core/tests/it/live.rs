@@ -59,10 +59,10 @@ fn changed_lines(a: &str, b: &str) -> Vec<(usize, String)> {
 }
 
 #[test]
-fn a_file_whose_language_declares_views_offers_each_view_but_not_its_panel() {
+fn a_file_whose_language_declares_views_offers_each_view_and_its_panel() {
     let live = open();
     let names: Vec<&str> = live.views().iter().map(|v| v.name.as_str()).collect();
-    assert_eq!(names, ["crossSection", "spots"]);
+    assert_eq!(names, ["crossSection", "spots", "prescription"]);
     assert_eq!(live.views()[0].label, "Cross-section");
 }
 

@@ -10,6 +10,7 @@ import { instantiateCore } from "./wasm.mjs";
 import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, encodeEvent, readFrame } from "../abi.js";
 import { requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
+import { createMeasure } from "../measure.js";
 
 const DOC = readFileSync(fileURLToPath(new URL("./fixtures/strip.bench", import.meta.url)), "utf8");
 
@@ -128,4 +129,42 @@ test("the render check's finding joins the report and the findings list", async 
   const { shown } = await opened(bad);
   assert.ok(shown.diags.length >= 1, "the underline is there");
   assert.match(new TextDecoder().decode(shown.blob), /W007/, "and the findings list names the code");
+});
+
+/** What the page measures with: 5.5 px a character, as a canvas of a narrow face would. */
+const narrow = createMeasure(() => ({ font: "", measureText: (text) => ({ width: text.length * 5.5 }) }));
+
+/** The one request of kind `kind` a frame carries, with its bytes. */
+function requestBytes(frame, kind) {
+  const r = requestsOf(frame).find((q) => q.kind === kind);
+  return r ? frame.blob.slice(r.a, r.a + r.b) : null;
+}
+
+/** The id of the node a frame marks as a box. */
+function markedBox(frame) {
+  const p = frame.patches;
+  for (let i = 0; i < p.length; i += 1 + PATCH_ARGS[p[i] - 1]) if (p[i] === OP.MARK_BOX) return p[i + 1];
+  return null;
+}
+
+test("the chooser offers a panel, which draws once the page has measured its strings", async () => {
+  const { runner, send } = await opened();
+  const shown = readFrame(send(runner, "liveshow", 0));
+  const picker = listeners(shown, EVENT.CHANGE)[0];
+  const panel = readFrame(send(runner, "livechoose", picker, EVENT.CHANGE, 2));
+  const host = markedBox(panel);
+  assert.ok(host !== null && host >= VIEW_NODE_BASE - 0, "the panel's host is a box the page reports the size of");
+  assert.equal(requestBytes(panel, REQUEST.MEASURE), null, "no size, no ask");
+  // the page reports the host's size, and the core asks for the widths it needs, once
+  const sized = readFrame(send(runner, "liveevent", encodeEvent({ node: host, target: host, kind: EVENT.RESIZE, boxW: 300, boxH: 200 })));
+  let ask = requestBytes(sized, REQUEST.MEASURE);
+  assert.ok(ask, "the panel asks the page to measure");
+  let drawn = null;
+  for (let rounds = 0; ask && rounds < 10; rounds++) {
+    const f = readFrame(send(runner, "livemeasured", narrow.answer(ask)));
+    ask = requestBytes(f, REQUEST.MEASURE);
+    if (f.patches.length) drawn = f;
+  }
+  assert.ok(drawn, "the panel draws");
+  assert.match(new TextDecoder().decode(drawn.blob), /a is 20\.0/);
 });

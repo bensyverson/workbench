@@ -5,6 +5,8 @@ import { MIME, REQUEST, VIEW_NODE_BASE, readFrame } from "./abi.js";
 import { createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, download, probeDownloads } from "./host.js";
+import { measureInDocument } from "./measure.js";
+import { createDeviceFeed } from "./device-feed.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -193,9 +195,25 @@ async function startRun(job, bytes) {
   if (res.report) {
     // a report the core dropped as stale answers no frame: its views are stale too
     const shown = await send("report", [res.report]);
-    if (shown.frame) await live("liveshow", [0]);
+    if (shown.frame) {
+      await live("liveshow", [0]);
+      deviceFeed.reopened();
+    }
   } else await send("runfailed", [job, res.failed || "the run stopped"]);
 }
+
+/** The browser's own text widths, made on the first ask. @type {ReturnType<typeof measureInDocument> | undefined} */
+let measuring;
+
+/** Gamepad and MIDI readings for the live views, started when the core names the devices a Control takes. */
+const deviceFeed = createDeviceFeed({
+  navigator,
+  send: (event) => { void live("liveevent", [event]); },
+  requestFrame: (cb) => requestAnimationFrame(cb),
+  now: () => performance.now(),
+});
+// the page's first user gesture unlocks the devices (a browser gives MIDI only after one)
+for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => deviceFeed.gesture(), { capture: true });
 
 /** The timer a drag in flight asks for: one preview a frame. @type {ReturnType<typeof setTimeout> | undefined} */
 let liveTimer;
@@ -222,6 +240,12 @@ async function live(op, args) {
     // while the pointer moves faster than a frame
     if (r.kind === REQUEST.TIMER && liveTimer === undefined) {
       liveTimer = setTimeout(() => { liveTimer = undefined; void live("livetick", []); }, r.a);
+    } else if (r.kind === REQUEST.DEVICES) {
+      deviceFeed.want({ gamepad: r.a !== 0, midi: r.b !== 0 });
+    } else if (r.kind === REQUEST.MEASURE) {
+      // a panel waits for widths: the browser's own, all of one frame's ask in one answer
+      measuring ??= measureInDocument(document);
+      void live("livemeasured", [measuring.answer(f.blob.slice(r.a, r.a + r.b))]);
     }
   }
   if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, now()]);

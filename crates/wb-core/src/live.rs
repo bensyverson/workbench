@@ -6,8 +6,10 @@
 //! The run borrows the checked texts it was built from, so a `Live` owns them in one leaked allocation it frees when it
 //! drops (below, the one `unsafe`).
 
+mod controls;
+
 use crate::live_host::{Cache, RunHost};
-use crate::live_render::{draw, show};
+use crate::live_render::{draw, draw_panel, show};
 use crate::model::diff;
 use crate::nodes::Nodes;
 use bench_check::{FileId, MemorySources, UiEntryKind};
@@ -15,14 +17,20 @@ use bench_eval::{Budget, Program, find_programs};
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
-use wb_abi::{Event, Patch, RunDiag};
+use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
+use wb_panel::DEFAULT_CELL;
 use wb_run::{Run, RunOptions, Source, Store, language_of};
+use wb_ui::controls::Control;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{Flushed, Released};
+use wb_ui::measure::Measurer;
+use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
+use wb_ui::play::Player;
+use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
 /// The page's own code for a file whose views could not open (the page's host faults are `WB` codes; the run's are
@@ -48,6 +56,8 @@ pub const FRAME_MS: u32 = 16;
 pub struct ViewInfo {
     pub name: String,
     pub label: String,
+    /// `View`, or `Panel` (a `Box` solved with the page's own text widths).
+    pub kind: UiEntryKind,
 }
 
 /// A Grip's release, as the one text edit the editor core applies: `del` units at `start` become `text` (UTF-16, as the
@@ -84,6 +94,24 @@ struct Inner<'a> {
     views: Vec<ViewInfo>,
     chosen: usize,
     view: View,
+    /// The chosen entry when it is a panel (otherwise it holds nothing), the widths the page measured, the size of its
+    /// host, and the Controls its sliders read their ranges from.
+    panel: Panel,
+    measurer: Measurer,
+    cell: (f64, f64),
+    controls: Vec<Control>,
+    /// The Controls' player, whose decisions `controls.rs` applies to the run.
+    player: Player<controls::Recorder>,
+    /// The text a Control's preview began on: its commit is described against it.
+    control_base: Option<String>,
+    /// A Control's preview waits for the next frame.
+    previewing: bool,
+    /// Whether the page has had its first gesture (a Control that takes a device waits for it).
+    unlocked: bool,
+    /// The last gamepad reading, which the next is compared with.
+    pad: Option<wb_ui::devices::Pad>,
+    /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
+    clock_ms: f64,
     nodes: Nodes,
     section: Option<Section>,
     desk: GripDesk,
@@ -93,9 +121,10 @@ struct Inner<'a> {
     findings: Vec<RunDiag>,
 }
 
-/// The nodes of the views section the live made: the chooser and the view's host.
+/// The nodes of the views section the live made: the chooser and the host of the chosen entry.
 struct Section {
     picker: u32,
+    host: u32,
 }
 
 /// The live views of one settled file.
@@ -174,6 +203,38 @@ impl Live {
         self.inner.event(ev)
     }
 
+    /// The widths the page measured, in answer to the request `take_request` gave: the patches that draw the panel
+    /// once every string it waits for is in (none for an answer that is stale or leaves it waiting).
+    pub fn measured(&mut self, bytes: &[u8]) -> Result<Vec<Patch>, MeasureDecodeError> {
+        self.inner.measured(bytes)
+    }
+
+    /// The panel's host has a size (CSS pixels): the panel is solved for it.
+    pub fn resize(&mut self, width: f64, height: f64) -> Vec<Patch> {
+        self.inner.resize(width, height)
+    }
+
+    /// The devices some Control takes, for the page to listen to (and ask for MIDI only then).
+    pub fn devices(&self) -> Option<Request> {
+        let takes = |f: &dyn Fn(&Control) -> bool| self.inner.controls.iter().any(f);
+        let gamepad = takes(&|c| match &c.kind {
+            wb_ui::controls::Kind::Buttons { gamepad, .. } => !gamepad.is_empty(),
+            wb_ui::controls::Kind::Number { axis, .. } => axis.is_some(),
+            _ => false,
+        });
+        let midi = takes(&|c| match &c.kind {
+            wb_ui::controls::Kind::Number { midi, .. } => midi.is_some(),
+            wb_ui::controls::Kind::Triggers { midi, .. } => midi.is_some(),
+            _ => false,
+        });
+        (gamepad || midi).then_some(Request::Devices { gamepad, midi })
+    }
+
+    /// The one request to measure strings for this frame, if the shown panel wants widths the page has not given.
+    pub fn take_request(&mut self) -> Option<Request> {
+        self.inner.measurer.request()
+    }
+
     /// A frame passed: a drag's preview is flushed.
     pub fn tick(&mut self) -> Reply {
         self.inner.tick()
@@ -207,16 +268,21 @@ impl<'a> Inner<'a> {
             .program
             .ui_items()
             .into_iter()
-            .filter(|i| i.entry.kind == UiEntryKind::View && ck.uis.iter().any(|u| u.decl == i.block && u.root == root))
+            .filter(|i| {
+                matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel)
+                    && ck.uis.iter().any(|u| u.decl == i.block && u.root == root)
+            })
             .map(|i| ViewInfo {
                 name: i.entry.name,
                 label: i.label,
+                kind: i.entry.kind,
             })
             .collect();
         if views.is_empty() {
             return Ok(None);
         }
         let findings = findings_of(ck, &mut built.program, &part);
+        let controls = program_controls(ck, &mut built.program).unwrap_or_default();
         let source = Source::new(&owned.store, &owned.provider, &owned.name, &owned.text);
         let run = Run::start_source(&source, &part, RunOptions::default())
             .map_err(|e| format!("{} {}", e.code, e.message))?;
@@ -228,6 +294,16 @@ impl<'a> Inner<'a> {
             views,
             chosen: 0,
             view: View::new(0, VIEW_NODE_BASE, VIEW_NODE_SPAN),
+            panel: Panel::new(0, VIEW_NODE_BASE, VIEW_NODE_SPAN),
+            measurer: Measurer::new(),
+            cell: DEFAULT_CELL,
+            player: Player::new(controls.clone(), controls::Recorder::default()),
+            control_base: None,
+            previewing: false,
+            unlocked: !controls.iter().any(controls::declares_device),
+            pad: None,
+            clock_ms: 0.0,
+            controls,
             nodes: Nodes::new(CHROME_BASE),
             section: None,
             desk: GripDesk::new(),
@@ -275,22 +351,45 @@ impl<'a> Inner<'a> {
             self.nodes.el_text(picker, "option", &attrs, &v.label);
         }
         self.nodes.listen(picker, event::CHANGE);
-        let host = self
-            .nodes
-            .el(SECTION, "div", &[("class", "wb-view"), ("data-wb-area", "")]);
-        self.section = Some(Section { picker });
-        self.view = View::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
+        let host = self.make_host();
+        self.section = Some(Section { picker, host });
+        self.enter(host);
         out.extend(self.nodes.take());
         out.extend(self.render());
         out
     }
 
-    /// Renders the chosen view on the state in force.
+    fn is_panel(&self) -> bool {
+        self.views[self.chosen].kind == UiEntryKind::Panel
+    }
+
+    /// The host element of the chosen entry: a view's is a box its frame is stretched to fill, a panel's a box the page
+    /// reports the size of (the panel is solved for it).
+    fn make_host(&mut self) -> u32 {
+        if self.is_panel() {
+            let host = self.nodes.el(SECTION, "div", &[("class", "wb-panel")]);
+            self.nodes.mark_box(host);
+            host
+        } else {
+            self.nodes
+                .el(SECTION, "div", &[("class", "wb-view"), ("data-wb-area", "")])
+        }
+    }
+
+    /// Starts the chosen entry afresh in `host`: nothing of the last is held, and a panel waits for its size.
+    fn enter(&mut self, host: u32) {
+        self.view = View::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
+        self.panel = Panel::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
+        self.cell = (0.0, 0.0);
+        self.measurer.abandon();
+    }
+
+    /// Renders the chosen entry on the state in force.
     fn render(&mut self) -> Vec<Patch> {
         let base = self.in_force();
         let name = self.views[self.chosen].name.clone();
         let part = self.part.clone();
-        let Some(host_id) = self.section.as_ref().map(|_| self.view.host()) else {
+        let Some(host_id) = self.section.as_ref().map(|s| s.host) else {
             return Vec::new();
         };
         let owned = self.owned;
@@ -302,6 +401,14 @@ impl<'a> Inner<'a> {
         let Some(pv) = self.cache.program.program_value(&part).cloned() else {
             return self.stopped(host_id, "the Program is gone");
         };
+        if self.is_panel() {
+            let read = match draw_panel(ck, &mut self.cache.program, &name, &state, &pv, &self.controls) {
+                Ok(r) => r,
+                Err(e) => return self.stopped(host_id, &e),
+            };
+            let outcome = self.panel.render(read, self.cell, &mut self.measurer);
+            return self.panel_patches(outcome, host_id);
+        }
         let drawn = match draw(ck, &mut self.cache.program, &name, &state, &pv) {
             Ok(d) => d,
             Err(e) => return self.stopped(host_id, &e),
@@ -318,9 +425,31 @@ impl<'a> Inner<'a> {
         }
     }
 
+    /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.
+    fn panel_patches(&mut self, outcome: PanelOutcome, host: u32) -> Vec<Patch> {
+        match outcome {
+            PanelOutcome::Idle | PanelOutcome::Waiting => Vec::new(),
+            PanelOutcome::Drawn(patches) => patches,
+            PanelOutcome::Failed { diagnostics, patches } => {
+                let said = diagnostics
+                    .first()
+                    .map_or_else(String::new, |d| format!("{}: {} ({})", d.code, d.message, d.fix));
+                let mut out = patches;
+                self.nodes.take();
+                self.nodes.el_text(host, "p", &[("class", "wb-stopped")], &said);
+                out.extend(self.nodes.take());
+                out
+            }
+            PanelOutcome::TooBig(t) => self.stopped(
+                host,
+                &format!("the panel makes {} nodes, more than a panel may hold", t.nodes),
+            ),
+        }
+    }
+
     /// A view that cannot be shown says so in its place, so typing and the other views go on.
     fn stopped(&mut self, host: u32, message: &str) -> Vec<Patch> {
-        self.view = View::new(host, VIEW_NODE_BASE, VIEW_NODE_SPAN);
+        self.enter(host);
         let mut out = vec![Patch::Clear { id: host }];
         self.nodes.take();
         self.nodes.el_text(host, "p", &[("class", "wb-stopped")], message);
@@ -334,7 +463,16 @@ impl<'a> Inner<'a> {
         }
         self.chosen = (value as usize).min(self.views.len() - 1);
         self.cancel_drag();
-        let mut out = self.view.reset();
+        // a new host, so a view's nodes and a panel's never share one
+        let old = self.section.as_ref().map_or(0, |s| s.host);
+        self.nodes.take();
+        let host = self.make_host();
+        if let Some(s) = &mut self.section {
+            s.host = host;
+        }
+        self.enter(host);
+        let mut out = vec![Patch::Remove { id: old }];
+        out.extend(self.nodes.take());
         out.extend(self.render());
         out
     }
@@ -354,6 +492,24 @@ impl<'a> Inner<'a> {
     }
 
     fn event(&mut self, ev: &Event) -> Reply {
+        if matches!(ev.kind, event::GAMEPAD | event::MIDI | event::GESTURE) {
+            return self.device_event(ev);
+        }
+        if ev.kind == event::RESIZE {
+            let host = self.section.as_ref().map(|s| s.host);
+            let patches = if self.is_panel() && host == Some(ev.node) {
+                self.resize(f64::from(ev.box_w), f64::from(ev.box_h))
+            } else {
+                Vec::new()
+            };
+            return Reply {
+                patches,
+                ..Reply::default()
+            };
+        }
+        if self.is_panel() {
+            return self.panel_event(ev);
+        }
         let Some(pe) = PointerEvent::from_abi(ev) else {
             return Reply::default();
         };
@@ -392,6 +548,46 @@ impl<'a> Inner<'a> {
         reply
     }
 
+    /// A click or a press on the panel. A tab's choice is the page's own; the rest of a panel's gestures are the
+    /// Controls', not made here yet.
+    fn panel_event(&mut self, ev: &Event) -> Reply {
+        let mut reply = Reply::default();
+        match ev.kind {
+            event::POINTER_DOWN => self.panel.down(ev.target),
+            event::ACTIVATE => match self.panel.click(ev.target, true) {
+                Click::Tab(patches) => reply.patches = patches,
+                Click::Press(_) => return self.play_event(ev),
+                Click::Nothing => {}
+            },
+            event::INPUT | event::CHANGE_VALUE => return self.play_event(ev),
+            _ => {}
+        }
+        reply
+    }
+
+    /// The panel's host changed size (or was first measured): the panel is solved again.
+    fn resize(&mut self, width: f64, height: f64) -> Vec<Patch> {
+        if !self.is_panel() {
+            return Vec::new();
+        }
+        self.cell = (width, height);
+        let host = self.section.as_ref().map_or(0, |s| s.host);
+        let outcome = self.panel.resize(self.cell, &mut self.measurer);
+        self.panel_patches(outcome, host)
+    }
+
+    /// The page's answer to a measure request. A panel is solved again only for an answer to the ask in flight (the
+    /// strings it waits for): `Panel::settle` counts every round that still misses, so settling on a stale answer
+    /// would burn a panel's rounds.
+    fn measured(&mut self, bytes: &[u8]) -> Result<Vec<Patch>, MeasureDecodeError> {
+        if !self.measurer.answer(bytes)? || !self.is_panel() {
+            return Ok(Vec::new());
+        }
+        let host = self.section.as_ref().map_or(0, |s| s.host);
+        let outcome = self.panel.settle(&mut self.measurer);
+        Ok(self.panel_patches(outcome, host))
+    }
+
     fn tick(&mut self) -> Reply {
         let mut host = RunHost {
             run: &mut self.run,
@@ -404,6 +600,12 @@ impl<'a> Inner<'a> {
         };
         let flushed = self.desk.flush(&mut host);
         let mut reply = Reply::default();
+        if self.previewing {
+            self.flush_controls(&mut reply);
+        }
+        if self.player.gestures_open() {
+            self.settle_devices(&mut reply);
+        }
         if matches!(flushed, Flushed::Previewed) {
             reply.patches = self.render();
         }

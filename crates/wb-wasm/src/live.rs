@@ -41,8 +41,15 @@ fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
     f
 }
 
+/// Runs `f` on the live views and answers its frame, with the request to measure strings a panel made by it (one a frame).
 fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
-    let frame = LIVE.with(|l| l.borrow_mut().as_mut().map(f));
+    let frame = LIVE.with(|l| {
+        l.borrow_mut().as_mut().map(|live| {
+            let mut frame = f(live);
+            frame.requests.extend(live.take_request());
+            frame
+        })
+    });
     match frame {
         Some(f) => with(|s| answer(s, f)),
         None => 0,
@@ -59,13 +66,22 @@ pub extern "C" fn live_views() -> i32 {
 /// the section: the page must not keep the last file's views, whose handles would do nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_show(index: u32) -> i32 {
-    let shown = LIVE.with(|l| l.borrow_mut().as_mut().map(|l| l.show(index as usize)));
-    let patches = shown.unwrap_or_else(|| {
-        vec![Patch::Clear {
-            id: wb_core::live::SECTION,
-        }]
+    let shown = LIVE.with(|l| {
+        l.borrow_mut().as_mut().map(|l| {
+            let mut f = frame_of(l.show(index as usize), None);
+            f.requests.extend(l.devices());
+            f
+        })
     });
-    with(|s| answer(s, frame_of(patches, None)))
+    let frame = shown.unwrap_or_else(|| {
+        frame_of(
+            vec![Patch::Clear {
+                id: wb_core::live::SECTION,
+            }],
+            None,
+        )
+    });
+    with(|s| answer(s, frame))
 }
 
 /// The chooser changed (a chrome event on a node the live made).
@@ -100,4 +116,19 @@ pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, has
             None => crate::code::NOTHING,
         },
     )
+}
+
+/// The page's answer to a measure request (the encoded `wb_abi::MeasureAnswer`): the patches that draw the shown panel
+/// when it was the answer to the ask in flight. -3 when the bytes are not an answer.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_measured(answer: *const u8, len: usize) -> i32 {
+    let mut refused = false;
+    let n = say(|l| match l.measured(bytes(answer, len)) {
+        Ok(patches) => frame_of(patches, None),
+        Err(_) => {
+            refused = true;
+            Frame::default()
+        }
+    });
+    if refused { crate::BAD_RUN_MESSAGE } else { n }
 }

@@ -8,6 +8,7 @@ use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Outcome, Program, UiItem, Val};
 use wb_abi::Patch;
 use wb_base::Value;
+use wb_ui::controls::Control;
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
 use wb_ui::grip_target::read_move;
@@ -15,6 +16,7 @@ use wb_ui::grips::GripDrag;
 use wb_ui::land::land;
 use wb_ui::lower::Options;
 use wb_ui::node::{Extent, Node};
+use wb_ui::panel_read::{BoxReader, PanelOptions, Read as PanelRead};
 use wb_ui::read::Reader;
 use wb_ui::view::View;
 
@@ -24,20 +26,22 @@ pub(crate) struct Drawn {
     pub extent: Option<Extent>,
 }
 
-/// Calls the view `name` of the `ui` blocks on `state` and the Program value `program_value`, with the `View` a host
-/// hands it: a live run at no time, and the extent of its frame.
-pub(crate) fn draw(
+/// Calls the entry `name` (a view or a panel) of the `ui` blocks on `state` and the Program value `program_value`, with
+/// the `View` a host hands it: a live run at no time, and the extent of its frame. Gives what it returned and the
+/// frame's extent value.
+fn call_entry(
     ck: &Checked,
     program: &mut Program,
+    kind: UiEntryKind,
     name: &str,
     state: &Val,
     program_value: &Val,
-) -> Result<Drawn, String> {
+) -> Result<(Val, Option<Val>), String> {
     let items = program.ui_items();
     let item = items
         .iter()
-        .find(|i| i.entry.kind == UiEntryKind::View && i.entry.name == name)
-        .ok_or_else(|| format!("no view `{name}`"))?;
+        .find(|i| i.entry.kind == kind && i.entry.name == name)
+        .ok_or_else(|| format!("no entry `{name}`"))?;
     let view_ty: TyId = item
         .entry
         .sig
@@ -66,21 +70,48 @@ pub(crate) fn draw(
     }
     let view_val = json_to_val(ck, view_ty, &Value::object(fields))?;
     let out = program
-        .call_ui(
-            UiEntryKind::View,
-            name,
-            vec![state.clone(), program_value.clone(), view_val],
-        )
-        .map_err(|e| format!("view `{name}` stopped: {e:?}"))?;
+        .call_ui(kind, name, vec![state.clone(), program_value.clone(), view_val])
+        .map_err(|e| format!("`{name}` stopped: {e:?}"))?;
     let Outcome::Value(val) = out else {
-        return Err(format!("view `{name}` failed"));
+        return Err(format!("`{name}` failed"));
     };
+    Ok((val, extent_val))
+}
+
+/// Calls the view `name` and reads its nodes.
+pub(crate) fn draw(
+    ck: &Checked,
+    program: &mut Program,
+    name: &str,
+    state: &Val,
+    program_value: &Val,
+) -> Result<Drawn, String> {
+    let (val, extent_val) = call_entry(ck, program, UiEntryKind::View, name, state, program_value)?;
     let reader = Reader::new(ck);
     let node = reader
         .node(&val)
         .map_err(|e| format!("the nodes of `{name}` cannot be read: {e:?}"))?;
     let extent = extent_val.as_ref().and_then(|v| reader.extent(v).ok());
     Ok(Drawn { node, extent })
+}
+
+/// Calls the panel `name` and reads its `Box`, with the Controls its sliders take their ranges from.
+pub(crate) fn draw_panel(
+    ck: &Checked,
+    program: &mut Program,
+    name: &str,
+    state: &Val,
+    program_value: &Val,
+    controls: &[Control],
+) -> Result<PanelRead, String> {
+    let (val, _) = call_entry(ck, program, UiEntryKind::Panel, name, state, program_value)?;
+    let opts = PanelOptions {
+        controls,
+        target_of: None,
+    };
+    BoxReader::new(ck)
+        .read(&val, &opts)
+        .map_err(|e| format!("the Box of `{name}` cannot be read: {e:?}"))
 }
 
 fn frame_ret(items: &[UiItem], frame: &str) -> Option<TyId> {

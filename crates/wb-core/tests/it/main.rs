@@ -5,6 +5,8 @@
 mod commit;
 mod demo;
 mod live;
+mod live_devices;
+mod live_panel;
 mod live_review;
 mod remote;
 mod session;

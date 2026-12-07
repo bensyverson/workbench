@@ -158,6 +158,12 @@ pub enum Request {
         job: u32,
         bytes: Vec<u8>,
     },
+    /// The devices some Control of the page takes: the page listens to them (and asks for MIDI) and forwards what they
+    /// report as events.
+    Devices {
+        gamepad: bool,
+        midi: bool,
+    },
 }
 
 /// An undo or redo step for the editor to apply: replace `del` units at `start`.
@@ -268,6 +274,9 @@ impl Frame {
                     [s::request::RUN, a, b, *job, 0, 0]
                 }
                 Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0],
+                Request::Devices { gamepad, midi } => {
+                    [s::request::DEVICES, u32::from(*gamepad), u32::from(*midi), 0, 0, 0]
+                }
                 Request::Measure { job, bytes } => {
                     let (a, b) = blob.put(bytes);
                     [s::request::MEASURE, a, b, *job, 0, 0]
@@ -442,6 +451,10 @@ impl Frame {
                     }
                 }
                 s::request::CANCEL_RUN => Request::CancelRun,
+                s::request::DEVICES => Request::Devices {
+                    gamepad: c[1] != 0,
+                    midi: c[2] != 0,
+                },
                 s::request::MEASURE => {
                     let o = c[1] as usize;
                     let bytes = blob

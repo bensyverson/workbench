@@ -90,5 +90,23 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .wb-views-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
 .wb-views-bar select { font: inherit; padding: 2px 6px; }
 .wb-views .wb-view { width: 100%; aspect-ratio: 2 / 1; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
-/* A Grip handle whose target the text cannot write is drawn dimmed and does nothing (H011). */
-.wb-view [wb-disabled] { opacity: 0.35; cursor: not-allowed; }
+
+/* A panel (a `Box` the core solved with the browser's own text widths). Its static style is `wb_ui::panel_draw::panel_style()`, pasted
+   verbatim (a test holds the two together); the colors it draws with follow the theme. */
+:root { --panel-paper: var(--bg); --panel-ink: var(--fg); --panel-dim: var(--muted); --panel-hair: var(--line); --panel-shade: var(--panel); --panel-accent: #005cc5; --panel-good: #187a30; --panel-warn: #a86400; --panel-bad: #c0392b; }
+@media (prefers-color-scheme: dark) { :root { --panel-accent: #7aa2f7; --panel-good: #7ed491; --panel-warn: #f2a65a; --panel-bad: #ff6b5e; } }
+.wb-panel { display: block; position: relative; isolation: isolate; width: 100%; height: 100%; overflow: clip; background: var(--panel-paper); color: var(--panel-ink);
+  font: 400 11px/15px ui-monospace, Menlo, Consolas, monospace; font-variant-ligatures: none; font-kerning: none; letter-spacing: normal; text-align: left; -webkit-text-size-adjust: none; text-size-adjust: none; }
+.wb-panel * { box-sizing: border-box; margin: 0; padding: 0; scrollbar-width: auto; scrollbar-color: auto; }
+.wb-panel *::-webkit-scrollbar { width: 8px; }
+.wb-panel *::-webkit-scrollbar-track { background: var(--panel-shade); }
+.wb-panel *::-webkit-scrollbar-thumb { background: var(--panel-dim); border-radius: 4px; min-height: 15px; }
+@supports not selector(::-webkit-scrollbar) { .wb-panel * { scrollbar-width: thin; scrollbar-color: var(--panel-dim) var(--panel-shade); } }
+.wb-panel span { white-space: pre; }
+.wb-panel button { border: 0; background: none; font: inherit; color: inherit; border-radius: 0; text-align: left; }
+.wb-panel button:disabled { cursor: default; }
+.wb-panel input[type="range"] { min-width: 0; }
+/* The panel's host in the views section is a fixed height; the panel is solved for the size the page reports. */
+.wb-views .wb-panel { height: 340px; border: 1px solid var(--line); border-radius: 4px; }
+/* A control or Grip the text cannot drive is drawn dimmed and does nothing. */
+[wb-disabled] { opacity: 0.35; cursor: not-allowed; }

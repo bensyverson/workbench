@@ -91,4 +91,9 @@ impl Nodes {
     pub fn listen(&mut self, id: u32, event: u32) {
         self.patches.push(Patch::Listen { id, event });
     }
+
+    /// The node is a box the page reports pointer points against and its size by `RESIZE`.
+    pub fn mark_box(&mut self, id: u32) {
+        self.patches.push(Patch::MarkBox { id });
+    }
 }

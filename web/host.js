@@ -81,6 +81,11 @@ export function makeCore(x) {
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
     livetick: () => x.live_tick(),
+    // the page's widths for the strings a panel asked it to measure (a `MEASURE` request's answer)
+    livemeasured: (/** @type {Uint8Array} */ answer) => {
+      const [p, n] = putBytes(answer);
+      try { return x.live_measured(p, n); } finally { free(p, n); }
+    },
     commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ t) =>
       withUnits(s, (p, n) => x.commit(start, del, p, n, hash, t)),
     ping: () => 0,
