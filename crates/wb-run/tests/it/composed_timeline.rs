@@ -268,7 +268,7 @@ fn replays(world: &World, run: &WorkbenchRun<'static>, what: &str) {
             pacing: run.record().pacing,
             ..Default::default()
         },
-        &compose,
+        &|_: &str, text: &str| compose(text),
     )
     .unwrap_or_else(|e| panic!("{what}: {e:?}"));
     assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);

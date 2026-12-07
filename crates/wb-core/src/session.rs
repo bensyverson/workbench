@@ -311,7 +311,7 @@ impl Session {
             return Some(self.frame(now, None));
         }
         if wb_abi::text_hash(entry.model.text.encode_utf16()) != base_hash {
-            self.drop_note("the text in the editor is not the text the write was made against (typing not yet settled, or a text that did not build)");
+            self.drop_note_for("text", "the text in the editor is not the text the write was made against (typing not yet settled, or a text that did not build)");
             return Some(self.frame(now, None));
         }
         if self
@@ -319,7 +319,7 @@ impl Session {
             .edit_alone(0, start, start + del, &from_utf16(with), now)
             .is_err()
         {
-            self.drop_note("the write's range is not in the editor's text");
+            self.drop_note_for("text", "the write's range is not in the editor's text");
             return Some(self.frame(now, None));
         }
         self.edited(now);
@@ -384,13 +384,29 @@ impl Session {
 
     /// A write was asked for and the timeline moved before it was in force: listed once, as a warning under `editor`.
     fn drop_note(&mut self, what: &str) {
+        self.drop_note_for("timeline", what);
+    }
+
+    /// A write dropped for `cause` (`timeline`: the moment moved; `text`: the editor's text is not the one the write was
+    /// made on): listed once, as a warning under `editor`.
+    fn drop_note_for(&mut self, cause: &str, what: &str) {
         if self.dropped.is_empty() {
+            let (why, hint) = match cause {
+                "timeline" => (
+                    "because the timeline moved",
+                    "Make the edit again at the moment now shown.",
+                ),
+                _ => (
+                    "against a text that is not the editor's",
+                    "Make the edit again on the text now shown.",
+                ),
+            };
             self.dropped.push(Entry::new(
                 "editor",
                 TIMELINE_DROPPED,
                 Severity::Warning,
-                &format!("A write was dropped because the timeline moved (cause: timeline): {what}"),
-                "Make the edit again at the moment now shown.",
+                &format!("A write was dropped {why} (cause: {cause}): {what}"),
+                hint,
             ));
         }
     }

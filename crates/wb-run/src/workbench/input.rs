@@ -74,7 +74,7 @@ impl<'a> WorkbenchRun<'a> {
                 for p in &mut self.parts {
                     p.log_forwarded(input.clone());
                 }
-                if let Some(plan) = input.value.as_str().and_then(|text| self.plan_of(text)) {
+                if let Some(plan) = input.value.as_str().and_then(|text| self.plan_of(&input.name, text)) {
                     let at = self.switches.partition_point(|(t, _)| *t <= input.t);
                     self.switches.insert(at, (input.t, plan));
                 }

@@ -65,6 +65,24 @@ impl PartControls {
     /// wire plays instead), and each shared Control once, under the name the page wire gives it. `None` when none has a
     /// form.
     pub fn new(cache: &Cache<'_>, composed: &Composed, host: u32, first: u32) -> Option<PartControls> {
+        let (all, targets) = Self::declared(cache, composed);
+        if all.iter().all(|c| matches!(c.kind, wb_ui::controls::Kind::Record)) {
+            return None;
+        }
+        let keys = KeyState::owned(all.clone(), declared_key_map(&all));
+        Some(PartControls {
+            keys,
+            player: Player::new(all, Deliveries::default()),
+            held: Held::new(),
+            shown: BTreeMap::new(),
+            ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
+            targets,
+            refused: None,
+        })
+    }
+
+    /// The Controls the page shows for the parts, as the packages' `ui` blocks declare them, and whom each plays into.
+    pub fn declared(cache: &Cache<'_>, composed: &Composed) -> (Vec<Control>, BTreeMap<String, Vec<String>>) {
         let mut all: Vec<Control> = Vec::new();
         let mut targets: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let shared = |part: &str, control: &str| {
@@ -110,19 +128,7 @@ impl PartControls {
                 }
             }
         });
-        if all.iter().all(|c| matches!(c.kind, wb_ui::controls::Kind::Record)) {
-            return None;
-        }
-        let keys = KeyState::owned(all.clone(), declared_key_map(&all));
-        Some(PartControls {
-            keys,
-            player: Player::new(all, Deliveries::default()),
-            held: Held::new(),
-            shown: BTreeMap::new(),
-            ui: View::new(host, first, wb_abi::schema::VIEW_NODE_SPAN),
-            targets,
-            refused: None,
-        })
+        (all, targets)
     }
 
     /// The form, drawn on the last value played of each Control.

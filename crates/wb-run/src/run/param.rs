@@ -147,6 +147,7 @@ impl<'a> Run<'a> {
         *self.trial.borrow_mut() = Some(Trial {
             epoch: self.cur.id,
             text: None,
+            version: String::new(),
             set,
             tried,
         });

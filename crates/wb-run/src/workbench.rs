@@ -180,7 +180,15 @@ impl<'a> WorkbenchRun<'a> {
         composed: &Composed,
         options: RunOptions<'a>,
     ) -> Result<WorkbenchRun<'a>, RunError> {
-        WorkbenchRun::begin(composed, options, |name, opts| Run::start_source(source, name, opts))
+        WorkbenchRun::begin(composed, options, |name, opts| {
+            // each part's build keys on its own package's files, so an edit of another package leaves it be
+            let scoped = composed
+                .parts
+                .iter()
+                .find(|p| p.name == name)
+                .map_or_else(|| source.clone(), |p| source.scoped(&p.package));
+            Run::start_source(&scoped, name, opts)
+        })
     }
 
     fn begin(

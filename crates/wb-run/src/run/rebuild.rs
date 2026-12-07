@@ -6,7 +6,7 @@
 use super::epoch::{Fresh, build_epoch};
 use super::{Logged, Run, RunError, RunOptions, nominal_frame, refuse};
 use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
-use crate::build_key::{Build, BuildSpec, RecordingSources, Revision};
+use crate::build_key::{Build, BuildSpec, RecordingSources, Revision, scope_of};
 use crate::codes::*;
 use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
@@ -47,6 +47,8 @@ pub(super) enum Tried<'a> {
 pub(super) struct Trial<'a> {
     pub(super) epoch: usize,
     pub(super) text: Option<String>,
+    /// The version of the files the text was tried against.
+    pub(super) version: String,
     pub(super) set: Vec<(String, f64)>,
     pub(super) tried: Tried<'a>,
 }
@@ -70,8 +72,9 @@ impl<'a> Run<'a> {
         let ck = check(source.entry_path, source.entry_text, &rec);
         let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
         spec.budget = options.budget;
-        spec.packages = source.packages.clone();
-        let build = Build::new(&spec, &rec.reads());
+        let (reads, packages) = scope_of(rec.reads(), &source.packages, source.scope.as_deref());
+        spec.packages = packages;
+        let build = Build::new(&spec, &reads);
         if !ck.ok() {
             return Err(failed_check(&ck));
         }
@@ -85,6 +88,15 @@ impl<'a> Run<'a> {
         )?;
         fresh.epoch.build = Some(build);
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
+    }
+
+    /// Gives the run the files of version `label`, which a rebuild input names (`Input::name`) to be
+    /// built against them. The files must live as long as the run: a rewind and a replay build from
+    /// every version the log names. Has no effect on a run that cannot rebuild from text.
+    pub fn add_version(&mut self, label: &str, provider: &'a dyn bench_check::SourceProvider) {
+        if let Some(source) = self.source.as_mut() {
+            source.versions.insert(label.to_string(), provider);
+        }
     }
 
     /// How many times the build has changed, from 1: a text with another key, or a param that
@@ -157,12 +169,12 @@ impl<'a> Run<'a> {
         }
         match (input.kind, input.value.as_str()) {
             (InputKind::Rebuild, Some(text)) => {
-                let tried = self.tried(text);
+                let tried = self.tried(&input.name, text);
                 let fault = match &tried {
                     Tried::Failed(_, e) => Some(e.clone()),
                     _ => None,
                 };
-                self.remember(Some(text), tried);
+                self.remember(&input.name, Some(text), tried);
                 fault
             }
             _ => None,
@@ -175,12 +187,12 @@ impl<'a> Run<'a> {
     pub fn prepare_rebuild(&self, text: &str) -> Result<(), RunError> {
         let input = Input::rebuild(self.rebuild_stamp(), text);
         self.check_input(&input)?;
-        let tried = self.tried(text);
+        let tried = self.tried("", text);
         let fault = match &tried {
             Tried::Failed(_, e) => Some(e.clone()),
             _ => None,
         };
-        self.remember(Some(text), tried);
+        self.remember("", Some(text), tried);
         fault.map_or(Ok(()), Err)
     }
 
@@ -212,38 +224,50 @@ impl<'a> Run<'a> {
         self.set_params.iter().map(|(n, x)| (n.clone(), *x)).collect()
     }
 
-    fn remember(&self, text: Option<&str>, tried: Tried<'a>) {
+    fn remember(&self, version: &str, text: Option<&str>, tried: Tried<'a>) {
         *self.trial.borrow_mut() = Some(Trial {
             epoch: self.cur.id,
             text: text.map(str::to_string),
+            version: version.to_string(),
             set: self.set_list(),
             tried,
         });
     }
 
     /// The candidate for `text` under the params now set: the one tried last when it is the same.
-    fn tried(&self, text: &str) -> Tried<'a> {
+    fn tried(&self, version: &str, text: &str) -> Tried<'a> {
         let set = self.set_list();
         if let Some(t) = self.trial.borrow_mut().take()
             && t.epoch == self.cur.id
             && t.text.as_deref() == Some(text)
+            && t.version == version
             && t.set == set
         {
             return t.tried;
         }
-        self.try_text(text, &set)
+        self.try_text(version, text, &set)
     }
 
-    fn try_text(&self, text: &str, set: &[(String, f64)]) -> Tried<'a> {
+    fn try_text(&self, version: &str, text: &str, set: &[(String, f64)]) -> Tried<'a> {
         let Some(src) = self.source.as_ref() else {
             return Tried::Failed(None, refuse(N024, "the run has no source to rebuild from"));
         };
-        let rec = RecordingSources::new(src.provider);
+        let Some(provider) = src.provider_in(version) else {
+            return Tried::Failed(
+                None,
+                refuse(
+                    N024,
+                    format!("the run holds no files of the version `{version}` to rebuild from"),
+                ),
+            );
+        };
+        let rec = RecordingSources::new(provider);
         let ck = check(src.entry_path, text, &rec);
         let mut spec = BuildSpec::new(&self.name, src.entry_path, text);
         spec.budget = self.budget;
-        spec.packages = src.packages.clone();
-        let build = Build::new(&spec, &rec.reads());
+        let (reads, packages) = scope_of(rec.reads(), &src.packages, src.scope.as_deref());
+        spec.packages = packages;
+        let build = Build::new(&spec, &reads);
         if self.cur.build.as_ref().is_some_and(|b| b.key == build.key) {
             return Tried::Same;
         }
@@ -299,7 +323,7 @@ impl<'a> Run<'a> {
 
     fn apply_rebuild(&mut self, i: usize, t: Seconds, input: &Input) {
         let text = input.value.as_str().unwrap_or_default();
-        let tried = self.tried(text);
+        let tried = self.tried(&input.name, text);
         let Some((rev, was)) = self.revision_pair() else {
             return;
         };

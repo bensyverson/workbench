@@ -16,9 +16,10 @@ pub struct WorkbenchReplay<'a> {
     pub run: WorkbenchRun<'a>,
 }
 
-/// What a host composes a workbench text with, for a replay across rebuilds: the text checked and
+/// What a host composes a workbench text with, for a replay across rebuilds: the package version the
+/// rebuild names (empty: the run's own files) and the text, checked against that version's files and
 /// composed again (wb-workbench's `compose`).
-pub type Compose<'c> = &'c dyn Fn(&str) -> Result<Composed, RunError>;
+pub type Compose<'c> = &'c dyn Fn(&str, &str) -> Result<Composed, RunError>;
 
 /// Runs `record`'s log again on `composed` and compares each part's `init` hash, every instant's
 /// stamp, the parts that stepped in it and their hashes, and where each part stopped. The record
@@ -64,8 +65,8 @@ fn finish<'a>(
     for i in &record.inputs {
         match (i.kind, i.value.as_str(), compose) {
             (InputKind::Rebuild, Some(text), Some(compose)) => {
-                let composed = compose(text)?;
-                match run.rebuild_at(i.t, text, &composed)? {
+                let composed = compose(&i.name, text)?;
+                match run.rebuild_at_in(i.t, &i.name, text, &composed)? {
                     Taken::InPlace => {}
                     Taken::NewRun(why) => {
                         return Err(refuse(

@@ -13,6 +13,8 @@ use crate::run::{RunError, refuse};
 pub(super) struct Plan {
     pub composed: Composed,
     pub text: Option<String>,
+    /// The version of the package files the text was composed against (empty: the run's own).
+    pub version: String,
     pub order: Vec<usize>,
     pub wires: Vec<WirePlan>,
     pub params: Vec<ParamPlan>,
@@ -21,7 +23,7 @@ pub(super) struct Plan {
 impl Plan {
     /// Plans `composed` over the parts `names`, in the order `.part` lists them. Refused (N022): a
     /// wire that names a port or part the record does not have.
-    pub(super) fn build(composed: &Composed, text: Option<&str>, names: &[String]) -> Result<Plan, RunError> {
+    pub(super) fn build(composed: &Composed, text: Option<(&str, &str)>, names: &[String]) -> Result<Plan, RunError> {
         let index = |n: &str| names.iter().position(|x| x == n);
         let order = composed.order.iter().filter_map(|n| index(n)).collect();
         let mut wires = Vec::new();
@@ -79,7 +81,8 @@ impl Plan {
         }
         Ok(Plan {
             composed: composed.clone(),
-            text: text.map(str::to_string),
+            text: text.map(|(_, t)| t.to_string()),
+            version: text.map(|(v, _)| v.to_string()).unwrap_or_default(),
             order,
             wires,
             params,
@@ -98,7 +101,13 @@ impl Plan {
                 old.clock, new.clock
             ));
         }
-        let names = |c: &Composed| c.parts.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+        // a part of another package is another part: its build's key covers its package's files
+        let names = |c: &Composed| {
+            c.parts
+                .iter()
+                .map(|p| format!("{} ({})", p.name, p.package))
+                .collect::<Vec<_>>()
+        };
         if names(old) != names(new) {
             return Some(format!(
                 "the parts changed from [{}] to [{}]",

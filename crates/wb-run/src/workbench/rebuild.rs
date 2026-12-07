@@ -35,8 +35,16 @@ impl<'a> WorkbenchRun<'a> {
     /// its history are as before. A composition that changed is `Taken::NewRun`, also with nothing
     /// moved.
     pub fn rebuild_now(&mut self, text: &str, composed: &Composed) -> Result<Taken, RunError> {
+        self.rebuild_now_in("", text, composed)
+    }
+
+    /// `rebuild_now` against the files of package version `version` (`add_version`): the log carries
+    /// the version, so a replay builds the text against the same files. Only the parts whose
+    /// package's files (or a package it uses) changed are built again; the others keep their build
+    /// and state. The empty version is the files the run started with.
+    pub fn rebuild_now_in(&mut self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        let taken = self.take(stamp, text, composed, true)?;
+        let taken = self.take(stamp, version, text, composed, true)?;
         if taken == Taken::InPlace {
             let jumps = self.jumps;
             self.run_until(stamp);
@@ -48,15 +56,40 @@ impl<'a> WorkbenchRun<'a> {
     /// Logs a rebuild at `stamp` (after the last instant run: N021 otherwise), as `rebuild_now` does
     /// at the next one. It lands when the run reaches the stamp.
     pub fn rebuild_at(&mut self, stamp: Seconds, text: &str, composed: &Composed) -> Result<Taken, RunError> {
-        self.take(stamp, text, composed, false)
+        self.take(stamp, "", text, composed, false)
+    }
+
+    /// `rebuild_at` against the files of package version `version`.
+    pub fn rebuild_at_in(
+        &mut self,
+        stamp: Seconds,
+        version: &str,
+        text: &str,
+        composed: &Composed,
+    ) -> Result<Taken, RunError> {
+        self.take(stamp, version, text, composed, false)
+    }
+
+    /// Gives every part the files of package version `version`, which a rebuild names to be built
+    /// against them. The files must live as long as the run: a rewind and a replay need each version
+    /// the log names.
+    pub fn add_version(&mut self, version: &str, provider: &'a dyn bench_check::SourceProvider) {
+        for p in &mut self.parts {
+            p.add_version(version, provider);
+        }
     }
 
     /// Whether `rebuild_now(text, composed)` would take the text in place, with nothing moved: the
     /// composition kept, and every part able to build it (tried now; a part's run keeps the build for
     /// the rebuild that follows). Returns what `rebuild_now` would, or its error.
     pub fn prepare_rebuild(&self, text: &str, composed: &Composed) -> Result<Taken, RunError> {
+        self.prepare_rebuild_in("", text, composed)
+    }
+
+    /// `prepare_rebuild` against package version `version`.
+    pub fn prepare_rebuild_in(&self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        Ok(match self.prepare(stamp, text, composed)? {
+        Ok(match self.prepare(stamp, version, text, composed)? {
             Prepared::NewRun(why) => Taken::NewRun(why),
             Prepared::Plan(_) => Taken::InPlace,
         })
@@ -69,22 +102,29 @@ impl<'a> WorkbenchRun<'a> {
         }
     }
 
-    fn take(&mut self, stamp: Seconds, text: &str, composed: &Composed, drop_later: bool) -> Result<Taken, RunError> {
-        match self.prepare(stamp, text, composed)? {
+    fn take(
+        &mut self,
+        stamp: Seconds,
+        version: &str,
+        text: &str,
+        composed: &Composed,
+        drop_later: bool,
+    ) -> Result<Taken, RunError> {
+        match self.prepare(stamp, version, text, composed)? {
             Prepared::NewRun(why) => Ok(Taken::NewRun(why)),
             Prepared::Plan(plan) => {
-                self.commit(stamp, text, plan, drop_later);
+                self.commit(stamp, version, text, plan, drop_later);
                 Ok(Taken::InPlace)
             }
         }
     }
 
     /// Everything that can refuse a rebuild, with nothing moved.
-    fn prepare(&self, stamp: Seconds, text: &str, composed: &Composed) -> Result<Prepared, RunError> {
+    fn prepare(&self, stamp: Seconds, version: &str, text: &str, composed: &Composed) -> Result<Prepared, RunError> {
         if let Some(why) = self.plan.changed_by(composed) {
             return Ok(Prepared::NewRun(why));
         }
-        let input = Input::rebuild(stamp, text);
+        let input = Input::rebuild_in(stamp, version, text);
         if let Some(last) = self.last_instant
             && stamp <= last
         {
@@ -97,7 +137,7 @@ impl<'a> WorkbenchRun<'a> {
                 ),
             ));
         }
-        let plan = Rc::new(Plan::build(composed, Some(text), &self.names)?);
+        let plan = Rc::new(Plan::build(composed, Some((version, text)), &self.names)?);
         // Every part tries the text before any takes it; a part's own run keeps the build it tried
         // for the rebuild that follows.
         for (name, part) in self.names.iter().zip(&self.parts) {
@@ -112,12 +152,13 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Puts a prepared rebuild in force: it cannot refuse.
-    fn commit(&mut self, stamp: Seconds, text: &str, plan: Rc<Plan>, drop_later: bool) {
-        let input = Input::rebuild(stamp, text);
+    fn commit(&mut self, stamp: Seconds, version: &str, text: &str, plan: Rc<Plan>, drop_later: bool) {
+        let input = Input::rebuild_in(stamp, version, text);
         if drop_later {
             self.drop_later();
         }
-        self.plans.retain(|p| p.text.as_deref() != Some(text));
+        self.plans
+            .retain(|p| !(p.text.as_deref() == Some(text) && p.version == version));
         self.plans.push(plan);
         self.log_push(input.clone());
         self.forward(&input);
@@ -129,8 +170,11 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// The plan a rebuild of `text` put (or will put) in force, while something stands on it.
-    pub(super) fn plan_of(&self, text: &str) -> Option<Rc<Plan>> {
-        self.plans.iter().find(|p| p.text.as_deref() == Some(text)).cloned()
+    pub(super) fn plan_of(&self, version: &str, text: &str) -> Option<Rc<Plan>> {
+        self.plans
+            .iter()
+            .find(|p| p.text.as_deref() == Some(text) && p.version == version)
+            .cloned()
     }
 
     /// Puts the plans whose stamp has come in force, at the start of the instant `t`: a wire whose
@@ -150,11 +194,16 @@ impl<'a> WorkbenchRun<'a> {
     /// Forgets the plans nothing stands on: not in force, not waiting, not in the log, the later
     /// history or a checkpoint.
     pub(super) fn prune_plans(&mut self) {
-        let texts: Vec<&str> = self
+        let texts: Vec<(&str, &str)> = self
             .log
             .iter()
             .chain(self.later.inputs())
-            .filter_map(|i| i.value.as_str().filter(|_| i.kind == crate::log::InputKind::Rebuild))
+            .filter_map(|i| {
+                i.value
+                    .as_str()
+                    .filter(|_| i.kind == crate::log::InputKind::Rebuild)
+                    .map(|text| (i.name.as_str(), text))
+            })
             .collect();
         let keep = |p: &Rc<Plan>| {
             let text = p.text.as_deref();
@@ -162,7 +211,7 @@ impl<'a> WorkbenchRun<'a> {
                 || text.is_none()
                 || self.switches.iter().any(|(_, s)| Rc::ptr_eq(s, p))
                 || self.checkpoints.iter().any(|c| c.stands_on(p))
-                || text.is_some_and(|x| texts.contains(&x))
+                || text.is_some_and(|x| texts.contains(&(p.version.as_str(), x)))
         };
         let kept: Vec<Rc<Plan>> = self.plans.iter().filter(|p| keep(p)).cloned().collect();
         self.plans = kept;

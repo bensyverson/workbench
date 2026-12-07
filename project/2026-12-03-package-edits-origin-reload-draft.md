@@ -52,6 +52,8 @@ Today any new package code starts a new run. A `rebuild` input can already carry
 
 **A view-only edit restarts nothing.** When only files the run never imports changed (a view's `render` or `panel` file, a custom element's module), the page swaps the view and the part keeps its state. The UI module itself declares Controls, so an edit of it restarts.
 
+> **Built 2026-12-07 (stage 3, leaf `9fvyzh`)**, as option B: [wb-run's README](../crates/wb-run/README.md#rebuilds-the-timeline-and-display-frames-of-a-composition-leaf-3lr1aW) (A package edit reloads in place) and [wb-core's](../crates/wb-core/README.md) (`LiveBench::retext_files`) are the record. Decided while building: a rebuild input names a version of the files in its `name`, and the host holds each version; a part's build key covers only its package's files (and what they `use`), so an edit of another package gives it the same key; a state-keeping edit follows the single Program's rule (Ben, 2026-12-07, `TLXWIk`: a tick or frame Program keeps its state when its type is unchanged, a demand Program re-inits), which replaces this draft's "restart" for clocked parts; a package's `ui` blocks are left out of the key, so a view edit restarts nothing, but one that changes the Controls the page shows is a new run (the form is drawn once). Passed over: a "keep state" button (option C).
+
 ## Stages
 
 1. **Origin, vendor and notices.** No page change. This is leaf `iaw7uQ`.

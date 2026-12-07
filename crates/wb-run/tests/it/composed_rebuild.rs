@@ -101,7 +101,7 @@ pub fn replays_camera(run: &WorkbenchRun<'static>, what: &str) {
         &f.composed,
         &run.record(),
         RunOptions::default(),
-        &compose_camera,
+        &|_: &str, text: &str| compose_camera(text),
     )
     .unwrap_or_else(|e| panic!("{what}: {e:?}"));
     assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);
@@ -271,7 +271,7 @@ fn the_survey_takes_an_edit_between_ticks_and_the_edit_replays() {
         &f.composed,
         &run.record(),
         RunOptions::default(),
-        &|text: &str| Ok(fixture(&survey_sources(), text, "survey").composed),
+        &|_: &str, text: &str| Ok(fixture(&survey_sources(), text, "survey").composed),
     )
     .expect("replays");
     assert!(r.diverged.is_none(), "{:?}", r.diverged);

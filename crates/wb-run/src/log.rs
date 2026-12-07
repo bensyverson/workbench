@@ -91,6 +91,14 @@ impl Input {
             value: Value::string(text),
         }
     }
+    /// A rebuild from `text` against the files of package version `version` (the host names them; the
+    /// empty version is the files the run started with, as `rebuild`'s).
+    pub fn rebuild_in(t: Seconds, version: &str, text: &str) -> Input {
+        Input {
+            name: version.to_string(),
+            ..Input::rebuild(t, text)
+        }
+    }
     pub fn param(t: Seconds, name: &str, value: Value) -> Input {
         Input {
             t,

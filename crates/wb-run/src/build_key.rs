@@ -333,3 +333,109 @@ pub fn next_revision(previous: Option<&Revision>, key: &BuildKey) -> Revision {
         number,
     }
 }
+
+/// The package a read label belongs to: `package <n>`, `package-file <n> :: <path>`, `package-paths <n>`,
+/// `package-notes <n>`, `data <n> :: <path>` and `glob <n> :: <pattern>`. `None` for the entry's own files.
+fn label_package(label: &str) -> Option<&str> {
+    let (kind, rest) = label.split_once(' ')?;
+    if !matches!(
+        kind,
+        "package" | "package-file" | "package-paths" | "package-notes" | "data" | "glob"
+    ) {
+        return None;
+    }
+    let name = rest.split_once(" :: ").map_or(rest, |(n, _)| n);
+    (!name.is_empty()).then_some(name)
+}
+
+/// The packages `package` reaches: itself and, transitively, what its files `use`.
+fn reached(reads: &Reads, package: &str) -> std::collections::BTreeSet<String> {
+    let mut deps = std::collections::BTreeSet::from([package.to_string()]);
+    loop {
+        let mut more = Vec::new();
+        for (label, text) in &reads.texts {
+            if label_package(label).is_some_and(|p| deps.contains(p)) {
+                more.extend(
+                    parse(text)
+                        .file
+                        .uses
+                        .iter()
+                        .filter(|u| !u.is_file)
+                        .map(|u| u.path.clone()),
+                );
+            }
+        }
+        let before = deps.len();
+        deps.extend(more);
+        if deps.len() == before {
+            return deps;
+        }
+    }
+}
+
+/// `text` without its `ui` blocks: a build's Programs never read them, so an edit of a view or a
+/// Control is not an edit of the build (the page's views are made from the files themselves).
+fn without_ui(text: &str) -> String {
+    let parsed = parse(text);
+    let decls = &parsed.file.decls;
+    let starts: Vec<usize> = decls
+        .iter()
+        .map(|d: &Decl| d.head().span.start.min(text.len()))
+        .collect();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (i, d) in decls.iter().enumerate() {
+        if !matches!(d, Decl::Ui { .. }) {
+            continue;
+        }
+        let end = starts.get(i + 1).copied().unwrap_or(text.len()).max(starts[i]);
+        let end = starts[i] + trim_leading_comments(&text[starts[i]..end]).len();
+        out.push_str(&text[at..starts[i].max(at)]);
+        at = end.max(at);
+    }
+    out.push_str(&text[at..]);
+    out
+}
+
+/// What a build of one composed part keys on: the reads of the package it is of and the packages that
+/// reaches (all of the entry's own files), with the `ui` blocks of the package files taken out, and
+/// the content keys of those packages. A scope that no read names (a label that is not a `use` name)
+/// keys on everything, so an edit is never missed.
+pub(crate) fn scope_of(
+    reads: Reads,
+    packages: &BTreeMap<String, String>,
+    scope: Option<&str>,
+) -> (Reads, BTreeMap<String, String>) {
+    let Some(package) = scope.filter(|p| reads.fingerprints.keys().any(|l| label_package(l) == Some(p))) else {
+        return (reads, packages.clone());
+    };
+    let deps = reached(&reads, package);
+    let mut out = Reads::default();
+    for (label, fp) in reads.fingerprints {
+        match label_package(&label) {
+            Some(p) if !deps.contains(p) => {}
+            Some(_) => match reads.texts.get(&label) {
+                Some(text) => {
+                    let bare = without_ui(text);
+                    out.fingerprints.insert(label.clone(), sha256_sri(bare.as_bytes()));
+                    out.texts.insert(label, bare);
+                }
+                None => {
+                    out.fingerprints.insert(label, fp);
+                }
+            },
+            None => {
+                if let Some(text) = reads.texts.get(&label) {
+                    out.texts.insert(label.clone(), text.clone());
+                }
+                out.fingerprints.insert(label, fp);
+            }
+        }
+    }
+    let packages = packages
+        .iter()
+        .filter(|(n, _)| deps.contains(n.as_str()))
+        .map(|(n, k)| (n.clone(), k.clone()))
+        .collect();
+    (out, packages)
+}

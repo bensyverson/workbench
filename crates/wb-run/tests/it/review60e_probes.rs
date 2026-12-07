@@ -80,7 +80,7 @@ fn replays(base: &str, run: &WorkbenchRun<'static>, what: &str) {
             pacing: run.record().pacing,
             ..Default::default()
         },
-        &|text: &str| Ok(composed_of(text)),
+        &|_: &str, text: &str| Ok(composed_of(text)),
     )
     .unwrap_or_else(|e| panic!("{what}: {e:?}"));
     assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);

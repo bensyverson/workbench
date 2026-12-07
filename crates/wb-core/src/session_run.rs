@@ -288,18 +288,21 @@ impl SessionRun {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
             if let Some(bench) = &mut self.bench {
                 // a workbench's edit is taken in place by its composed run; its timeline is not the editor's yet
+                // other package files are a new version of them under the same timeline: the parts of the edited
+                // package are built again, the rest keep their state
                 let retexted = if same_code {
                     bench.retext(&job.text)
+                } else if job.kind == job_kind::TEXT {
+                    bench.retext_files(&job.text, &job.files)
                 } else {
-                    Err(String::new())
+                    Err("new package code takes a new run".to_owned())
                 };
-                match (same_code, retexted) {
-                    (true, Ok(patches)) => {
+                match retexted {
+                    Ok(patches) => {
                         self.pending.extend(patches);
                         Taken::InPlace
                     }
-                    (true, Err(why)) => self.judge_whole(job, &why, &mut report),
-                    (false, _) => self.judge_whole(job, "new package code takes a new run", &mut report),
+                    Err(why) => self.judge_whole(job, &why, &mut report),
                 }
             } else {
                 match (&mut self.live, same_code) {

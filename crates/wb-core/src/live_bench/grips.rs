@@ -27,6 +27,8 @@ pub(super) struct BenchRun<'r, 'a> {
     text: &'r mut String,
     findings: &'r mut Vec<RunDiag>,
     provider: &'a MemorySources,
+    /// The version of the package files in force: a preview rebuilds on them, not the files the run opened with.
+    version: String,
     name: &'a str,
 }
 
@@ -37,13 +39,17 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
 
     fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>> {
         // each part's run builds the whole file: any of them holds the text's check
+        if !self.version.is_empty() {
+            // a part that kept its build holds the files it was built on, not those in force
+            return None;
+        }
         let first = self.run.part_names().first()?;
         self.run.part(first)?.checked_of(text)
     }
 
     fn rebuild_now(&mut self, text: &str) -> Result<(), String> {
         let c = compose_text(self.provider, self.name, text)?.ok_or("the text holds no workbench")?;
-        match self.run.rebuild_now(text, &c.composed) {
+        match self.run.rebuild_now_in(&self.version, text, &c.composed) {
             Ok(Taken::InPlace) => {}
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
@@ -68,7 +74,7 @@ impl<'a> HostParts<'_, 'a> {
         RunHost {
             run: &mut self.run,
             cache: &mut *self.cache,
-            provider: &self.owned.provider,
+            provider: self.owned.provider(),
             name: &self.owned.name,
             original: &self.owned.text,
             rebuilds: &mut *self.rebuilds,
@@ -108,7 +114,8 @@ impl<'r, 'a> HostParts<'r, 'a> {
                 composed,
                 text,
                 findings,
-                provider: &owned.provider,
+                provider: owned.provider(),
+                version: owned.version(),
                 name: &owned.name,
             },
             cache,
@@ -121,7 +128,7 @@ impl<'r, 'a> HostParts<'r, 'a> {
     pub fn sync(&mut self) -> bool {
         let text = self.run.text.clone();
         self.cache
-            .on(&self.run, &self.owned.provider, &self.owned.name, &text)
+            .on(&self.run, self.owned.provider(), &self.owned.name, &text)
             .is_ok()
     }
 }

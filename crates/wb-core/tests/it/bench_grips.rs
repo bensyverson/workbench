@@ -348,3 +348,50 @@ fn the_session_hands_the_editor_core_the_commit_and_asks_for_frames_while_a_grip
     assert_eq!(commit.base_hash, wb_abi::text_hash(PAGE.encode_utf16()));
     assert!(s.take_action_commit().is_none());
 }
+
+/// Answers the page's measure requests until they stop, and says everything drawn meanwhile.
+fn measure_all(b: &mut LiveBench) -> Vec<String> {
+    let mut said = Vec::new();
+    for _ in 0..40 {
+        let Some(request) = b.take_request() else { break };
+        let patches = b.measured(&answer_of(&request)).expect("a readable answer");
+        said.extend(texts(&patches).into_iter().map(str::to_owned));
+    }
+    said
+}
+
+#[test]
+fn a_drag_after_a_package_edit_previews_on_the_edited_files_not_the_ones_the_run_opened_with() {
+    let mut b = open();
+    let shown = b.show();
+    let hs = handles(&shown);
+    let host = panel_host(&shown);
+    let sized = Event {
+        box_w: 300.0,
+        box_h: 220.0,
+        ..pointer(event::RESIZE, host, [0.0, 0.0])
+    };
+    b.event(&sized);
+    let first = measure_all(&mut b);
+    assert!(first.iter().any(|t| t == "Marks"), "{first:?}");
+    // an edit of the package's view, taken in place
+    let edited = PLOTS.replace("heading(\"Marks\"", "heading(\"Stakes\"");
+    assert_ne!(edited, PLOTS);
+    let mut files = files();
+    files[0].text = edited;
+    let mut said: Vec<String> = texts(&b.retext_files(PAGE, &files).expect("taken in place"))
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+    said.extend(measure_all(&mut b));
+    // the Grip's preview rebuilds the workbench text: it must build against the files in force
+    b.event(&pointer(event::POINTER_DOWN, hs[0], [200.0, 500.0]));
+    b.event(&pointer(event::POINTER_MOVE, hs[0], [300.0, 500.0]));
+    said.extend(texts(&b.frame(0.016)).into_iter().map(str::to_owned));
+    said.extend(measure_all(&mut b));
+    assert!(said.iter().any(|t| t == "Stakes"), "{said:?}");
+    assert!(
+        !said.iter().any(|t| t == "Marks"),
+        "the preview drew the old files: {said:?}"
+    );
+}
