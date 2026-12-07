@@ -19,7 +19,11 @@ impl Live {
         if i.run.stopped().is_some() {
             return Vec::new();
         }
-        i.driver.pull(&mut i.run, blocks).unwrap_or_default()
+        match i.driver.pull(&mut i.run, blocks) {
+            Ok(made) => made,
+            // the error is the run's stop; the blocks made before it wait in the run
+            Err(_) => i.run.take_audio(),
+        }
     }
 
     /// The underruns the page's device has counted so far (`[audio.underrun]`): the status line says them.

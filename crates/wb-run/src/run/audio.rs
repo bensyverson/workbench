@@ -47,6 +47,12 @@ impl<'a> Run<'a> {
         std::mem::take(&mut self.audio)
     }
 
+    /// Gives blocks back to the run, ahead of any it holds: what a pull made and could not hand over yet.
+    pub(crate) fn put_back_audio(&mut self, mut blocks: Vec<AudioBlock>) {
+        blocks.append(&mut self.audio);
+        self.audio = blocks;
+    }
+
     /// How many samples played as 0 because they were `nan` or infinite (`[audio.output]`).
     pub fn audio_nonfinite(&self) -> u64 {
         self.audio_nonfinite

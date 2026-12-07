@@ -272,7 +272,8 @@ export function createAudio(env) {
     sink.sched?.stop();
     void Promise.resolve(sink.ctx.close()).catch(() => {});
     sink = null;
-    pulling = false;
+    // `pulling` stays as it is: a pull out for this output comes back and clears it, and until then the next output
+    // asks for nothing (one pull at a time)
   }
 
   function start() {
@@ -281,7 +282,13 @@ export function createAudio(env) {
       if (!said) { said = true; env.say("This browser cannot play the sound this page makes."); }
       return;
     }
-    sink = open(fmt);
+    // a browser may refuse a rate (NotSupportedError); this runs inside the relay's loop over a frame's requests and
+    // inside a gesture's handler, so it says so once and throws nothing
+    try {
+      sink = open(fmt);
+    } catch {
+      if (!said) { said = true; env.say(`This browser cannot play sound at ${fmt.rate} Hz.`); }
+    }
   }
 
   return {

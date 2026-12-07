@@ -180,7 +180,9 @@ impl Driver {
     /// An audio run's pacing (`[audio.pull]`): the device asks for `blocks` blocks and the run makes the next that many
     /// on its grid, returning them. T moves by blocks, never by wall time, and nothing is logged for a pull: a replay
     /// of the log is the same run. Paused, a stopped run or a run with no audio makes none (the ring drains to silence).
-    /// A rebuild waiting in the log lands on the way, and a step of a later history plays it. The run must collect.
+    /// A rebuild waiting in the log lands on the way, and a step of a later history plays it. A pull stops where a
+    /// rebuild changes the audio format (its blocks come with the next pull), and on a trap it returns the error with
+    /// the blocks made before it kept in the run (`take_audio`). The run must collect.
     pub fn pull(&mut self, run: &mut Run, blocks: usize) -> Result<Vec<crate::AudioBlock>, RunError> {
         self.sync(run);
         // blocks made some other way (a Step) and not yet taken play first
@@ -192,11 +194,25 @@ impl Driver {
         let mut spent = 0;
         while out.len() < blocks && spent < blocks + 8 {
             spent += 1;
+            let before = run.audio_format();
             let stepped = run.step();
-            out.extend(run.take_audio());
+            let made = run.take_audio();
             self.after(run);
-            if stepped?.is_none() {
+            if run.audio_format() != before {
+                // a rebuild changed the rate, the block or the channels: the blocks of the new format go in a later
+                // pull, after the host has been told, so one pull's blocks are all of one format
+                run.put_back_audio(made);
                 break;
+            }
+            out.extend(made);
+            match stepped {
+                Ok(Some(_)) => {}
+                Ok(None) => break,
+                Err(e) => {
+                    // the blocks made before a trap still play: they wait in the run for `take_audio`
+                    run.put_back_audio(out);
+                    return Err(e);
+                }
             }
         }
         Ok(out)
