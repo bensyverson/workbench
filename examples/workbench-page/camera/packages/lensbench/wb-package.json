@@ -1,0 +1,9 @@
+{
+  "name": "lensbench",
+  "version": "1.0.0",
+  "description": "A lens design: surfaces, a sensor and an f-number, published as a camera.",
+  "modules": ["lensbench.bench"],
+  "files": {
+    "lensbench.bench": "sha256-HM/SPmDxyARvhMz/APcLXUX+WsLrV2IJF1CnB9I/XeI="
+  }
+}

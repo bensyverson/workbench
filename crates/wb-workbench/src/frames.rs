@@ -310,7 +310,7 @@ pub fn frame_decl(cx: &Cx, part: usize, name: &str) -> Option<DeclRef> {
     None
 }
 
-fn node_of_frame(g: &mut Graph, cx: &Cx, part: usize, d: DeclRef) -> usize {
+pub fn node_of_frame(g: &mut Graph, cx: &Cx, part: usize, d: DeclRef) -> usize {
     let key = if is_kit_unit(cx, d) {
         NodeKey::Unit(d)
     } else {

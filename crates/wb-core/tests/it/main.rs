@@ -30,6 +30,7 @@ mod session_fuzz;
 mod session_keys;
 mod session_mark;
 mod session_run;
+mod session_stage3;
 mod session_texts;
 mod session_timeline;
 mod session_views;

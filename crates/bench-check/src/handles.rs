@@ -195,6 +195,35 @@ pub(crate) fn part_frames(src: &Sources, lang: &LanguageInfo) -> Vec<String> {
     names
 }
 
+/// The views and panels a part's package declares in its `ui` block (`[ui.view]`, `[ui.panel]`), in the order the
+/// block declares them: what `<part>.view.<view>` can name. Read from the syntax, so it does not depend on the order
+/// the checker reaches the block in.
+pub(crate) fn part_views(src: &Sources, lang: &LanguageInfo) -> Vec<String> {
+    let pkg = src.files[lang.decl.file.0 as usize].pkg.clone();
+    let mut names: Vec<String> = Vec::new();
+    for (fi, f) in src.files.iter().enumerate() {
+        let same = fi == lang.decl.file.0 as usize || (pkg.is_some() && f.pkg == pkg);
+        if !same {
+            continue;
+        }
+        for d in &f.parsed.file.decls {
+            let Decl::Ui { head, entries } = d else { continue };
+            let of = crate::modui::language_of(src, FileId(fi as u32), &head.name);
+            if of.map(|(l, _)| l) != Some(lang.decl) {
+                continue;
+            }
+            for e in entries {
+                if let UiEntry::Fn(f) = e
+                    && !names.contains(&f.head.name)
+                {
+                    names.push(f.head.name.clone());
+                }
+            }
+        }
+    }
+    names
+}
+
 fn inputs(sema: &Sema, ports: &[PortDesc]) -> Vec<InEntry> {
     let mut v = Vec::new();
     for (i, p) in ports.iter().enumerate().filter(|(_, p)| p.input) {
@@ -266,6 +295,75 @@ impl Cx<'_> {
             return None;
         };
         self.is_root_builder(*b).then_some(d)
+    }
+
+    /// Whether `e` is the bare word `page` of a workbench file, which no declaration of the file takes (`[wb.page-controls]`).
+    fn is_page_root(&self, e: ExprId) -> bool {
+        matches!(&self.ast()[e].kind, ExprKind::Ident(n) if n == "page")
+            && self.find_local("page").is_none()
+            && matches!(self.src.scopes[self.file.0 as usize].lookup("page"), Lookup::None)
+            && uses_workbench(self.src, self.file)
+    }
+
+    /// `page.out.<control>`: a Control the page plays. Which part declares it is the composition's to find (S111).
+    fn page_handle(&mut self, e: ExprId, root: ExprId, segs: &[(ExprId, String)]) -> Out {
+        let span = self.span(e);
+        self.record(root, ERROR, Res::HandlePrefix);
+        for (n, _) in &segs[..segs.len() - 1] {
+            self.record(*n, ERROR, Res::HandlePrefix);
+        }
+        if !self.in_wb_chain {
+            self.err(
+                span,
+                codes::HANDLE_USE,
+                "`page.out.<control>` is read only by the workbench's `.wire`.".to_string(),
+                "A page Control is named where a wire takes it, never kept in a function, a `let` or a string.",
+            );
+        }
+        if segs[0].1 != "out" {
+            let at = self.span(segs[0].0);
+            self.err(
+                at,
+                codes::HANDLE_MISS,
+                format!(
+                    "`page.{}` is no handle: the page only plays, so it has `page.out`.",
+                    segs[0].1
+                ),
+                "Write `page.out.<control>`, the Control a person plays.",
+            );
+            return Out::plain(ERROR);
+        }
+        let Some((_, control)) = segs.get(1) else {
+            self.err(
+                span,
+                codes::HANDLE_MISS,
+                "`page.out` names no Control.".to_string(),
+                "Write `page.out.<control>`: a Control some part's `ui` block declares.",
+            );
+            return Out::plain(ERROR);
+        };
+        if segs.len() > 2 {
+            let at = self.span(segs[2].0);
+            self.err(
+                at,
+                codes::HANDLE_MISS,
+                format!("A page Control has no member `{}`.", segs[2].1),
+                "A page Control goes whole into `.wire(from:, to:)`.",
+            );
+            return Out::plain(ERROR);
+        }
+        let draft = HandleInfo {
+            part: DeclRef {
+                file: self.file,
+                index: 0,
+            },
+            kind: HandleKind::PageOut,
+            port: control.clone(),
+            name: None,
+            field: None,
+        };
+        let ty = self.sema.types.intern(TyKind::Handle(Handle::PageOut));
+        Out::new(ty, Res::Handle(Box::new(draft)))
     }
 
     /// The root builder of a Program `let`.
@@ -350,8 +448,11 @@ impl Cx<'_> {
         };
         segs.reverse();
         let (_, first) = segs.first()?;
-        if !matches!(first.as_str(), "in" | "out" | "frame") {
+        if !matches!(first.as_str(), "in" | "out" | "frame" | "view") {
             return None;
+        }
+        if self.is_page_root(root) {
+            return Some(self.page_handle(e, root, &segs));
         }
         let part = self.part_let(root)?;
         let root_b = self.program_root(part)?;
@@ -441,6 +542,35 @@ impl Cx<'_> {
             draft.kind = HandleKind::Frame;
             draft.port = f.clone();
             return self.sema.types.intern(TyKind::Handle(Handle::Frame));
+        }
+        if dir == "view" {
+            let views = part_views(self.src, &lang);
+            let Some((_, v)) = segs.get(1) else {
+                let what = format!("`{part_name}.view` names no view.");
+                return self.miss(span, what, "", &views);
+            };
+            if !views.contains(v) {
+                let at = seg_span(self, 1);
+                let what = if views.is_empty() {
+                    format!("`{part_name}` has no view: its package declares no `ui` block.")
+                } else {
+                    format!("`{part_name}` has no view `{v}`.")
+                };
+                return self.miss(at, what, v, &views);
+            }
+            if segs.len() > 2 {
+                let at = seg_span(self, 2);
+                self.err(
+                    at,
+                    codes::HANDLE_MISS,
+                    format!("A view has no member `{}`.", segs[2].1),
+                    "A view handle goes whole into `.show(...)`.",
+                );
+                return ERROR;
+            }
+            draft.kind = HandleKind::View;
+            draft.port = v.clone();
+            return self.sema.types.intern(TyKind::Handle(Handle::PartView));
         }
         let input = dir == "in";
         let ports = language_ports(self.src, self.sema, &lang);

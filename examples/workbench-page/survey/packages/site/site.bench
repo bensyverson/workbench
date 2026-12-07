@@ -1,0 +1,118 @@
+bench 1
+
+// The `site` package of the stage 4 dogfood: samples lying on a rectangle of ground, taken by probes.
+// Its port surface is the survey's (examples/survey/site); its hooks are a stand-in.
+
+use "view" { Node, View, Extent, el, text }
+
+/// Meters on the ground; x east and y south of the ground's north-west corner.
+frame m: 2
+
+/// A point on the ground, in meters (frame m).
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// The ground's size in meters.
+export record Size {
+  width: f64,
+  height: f64,
+}
+
+/// One sample lying at (x, y) meters, worth `worth` points.
+export record Sample {
+  x: f64,
+  y: f64,
+  worth: f64,
+}
+
+/// One record per sample taken: where it lay (frame m) and what it is worth.
+export record Taken {
+  at: Pos,
+  worth: f64,
+}
+
+/// A probe, declared by the Program: something stands somewhere and takes samples within reach.
+export name Probe
+
+export builder Site {
+  reach: Param<f64>,
+  size: Size,
+  sample: [Sample max 64],
+  probe: [new Probe],
+}
+
+record Lying {
+  at: Pos,
+  worth: f64,
+  taken: bool = false,
+}
+
+record State {
+  /// How many samples are not yet taken.
+  out left: f64,
+  samples: [Lying max 64],
+}
+
+pub language Site {
+  fn clock(p: Site) -> Clock {
+    return .tick(seconds: 0.05)
+  }
+
+  fn init(p: Site) -> State {
+    var samples: [Lying max 64] = []
+    for s in p.sample {
+      samples.push(Lying(at: Pos(x: s.x, y: s.y), worth: s.worth))
+    }
+    return State(left: f64(samples.count), samples: samples)
+  }
+
+  /// Each sample not yet taken that lies within reach of a probe is taken, once: one record for it, at most 4 a step.
+  /// `probe` is a port per declared name, and every probe must be wired ([port.each-required]); reading
+  /// `probe[<name>]` never fails ([port.each-read]).
+  fn step(st: inout State, p: Site, probe: [Probe: Pos], taken: inout [Taken max 4]) {
+    var pushed = 0
+    for i in 0 ..< st.samples.count {
+      let s = st.samples[i]
+      if s.taken || pushed == 4 {
+        continue
+      }
+      var near = false
+      for name in p.probe {
+        let at = probe[name]
+        if hypot(s.at.x - at.x, s.at.y - at.y) <= p.reach.value {
+          near = true
+        }
+      }
+      if near {
+        st.samples[i].taken = true
+        taken.push(Taken(at: s.at, worth: s.worth))
+        pushed += 1
+      }
+    }
+    st.left = f64(st.samples.filter((s) => !s.taken).count)
+  }
+
+  fn text(st: State, p: Site) -> String {
+    return "{p.name}: {st.left} of {st.samples.count} samples left on {p.size.width} by {p.size.height} m"
+  }
+}
+
+pub ui Site {
+  frame m(st: State, p: Site) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(p.size.width, p.size.height))
+  }
+
+  /// Ground
+  /// The ground in meters, each sample a dot: dim once it is taken.
+  fn field(st: State, p: Site, v: View) -> Node @ m {
+    var kids: [Node] = [
+      el(.rect, .(x: 0.0, y: 0.0, width: p.size.width, height: p.size.height, fill: .ink(of: .paper), stroke: .ink(of: .hair), strokeWidth: 0.5), []),
+    ]
+    for s in st.samples {
+      kids.push(el(.circle, .(at: vec2(s.at.x, s.at.y), r: 4.0, fill: if s.taken { .ink(of: .hair) } else { .ink(of: .good) }), []))
+    }
+    return el(.svg, .(), kids)
+  }
+}

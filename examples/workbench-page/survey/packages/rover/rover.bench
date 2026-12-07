@@ -1,0 +1,84 @@
+bench 1
+
+// The `rover` package of the stage 4 dogfood: a rover driven over a field.
+// Its port surface is the survey's (examples/survey/rover); its hooks are a stand-in.
+
+use "view" { Node, View, Extent, el, text }
+
+/// Meters on the rover's field; x east and y south of the field's north-west corner.
+frame d: 2
+
+/// A point on the field, in meters (frame d).
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// The field's size in meters.
+export record Field {
+  width: f64,
+  height: f64,
+}
+
+/// The four drive buttons, each true while held.
+export record Drive {
+  up: bool,
+  down: bool,
+  left: bool,
+  right: bool,
+}
+
+export builder Rover {
+  speed: Param<f64>,
+  field: Field,
+  start: Pos,
+}
+
+record State {
+  /// Where the rover stands (frame d).
+  out at: Pos,
+}
+
+pub language Rover {
+  fn clock(p: Rover) -> Clock {
+    return .tick(seconds: 0.05)
+  }
+
+  fn init(p: Rover) -> State {
+    return State(at: p.start)
+  }
+
+  /// Each record moves the rover for one tick, held inside the field.
+  fn step(st: inout State, p: Rover, t: Time, drive: [Drive max 4]) {
+    for d in drive {
+      let dx = (if d.right { 1.0 } else { 0.0 }) - (if d.left { 1.0 } else { 0.0 })
+      let dy = (if d.down { 1.0 } else { 0.0 }) - (if d.up { 1.0 } else { 0.0 })
+      st.at = Pos(
+        x: min(max(st.at.x + dx * p.speed.value * t.dt, 0), p.field.width),
+        y: min(max(st.at.y + dy * p.speed.value * t.dt, 0), p.field.height),
+      )
+    }
+  }
+
+  fn text(st: State, p: Rover) -> String {
+    return "{p.name}: at ({st.at.x:.1}, {st.at.y:.1}) m"
+  }
+}
+
+pub ui Rover {
+  frame d(st: State, p: Rover) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(p.field.width, p.field.height))
+  }
+
+  /// Rover
+  /// Where the rover stands on its field, in meters.
+  fn track(st: State, p: Rover, v: View) -> Node @ d {
+    return el(.svg, .(), [
+      el(.circle, .(at: vec2(st.at.x, st.at.y), r: 6.0, fill: .ink(of: .accent)), []),
+    ])
+  }
+
+  /// Drive
+  /// Hold a button to drive the rover.
+  control drive = .buttons(keys: [[.arrowUp], [.arrowDown], [.arrowLeft], [.arrowRight]])
+}

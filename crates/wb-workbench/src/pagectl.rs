@@ -1,0 +1,152 @@
+//! The page's Controls (`[wb.page-controls]`): which inputs a person plays by a Control and which of them a page wire
+//! shares. S111 (a Control no part declares), S119 (one shared Control declared two ways), S102 (`.hide` of an input no
+//! Control plays, of one twice, of one a page wire feeds; a page wire into a slider) and S112 (an input a page wire and
+//! another wire both feed).
+
+use crate::cx::Cx;
+use crate::value::Sink;
+use std::collections::BTreeSet;
+use wb_run::composed::PageControlRec;
+
+/// What the page plays: the shared Controls and the inputs taken away.
+#[derive(Default)]
+pub struct PageCtl {
+    pub controls: Vec<PageControlRec>,
+    pub hidden: Vec<String>,
+}
+
+pub fn check(cx: &mut Cx) -> PageCtl {
+    let wb = cx.wb;
+    let mut out = PageCtl::default();
+    // inputs a wire from a part feeds, and those a page wire does
+    let mut part_fed: BTreeSet<String> = BTreeSet::new();
+    for w in &wb.wires {
+        if let Sink::Port(h) = &w.to {
+            part_fed.insert(format!("{}.{}", h.part, h.port));
+        }
+    }
+    let mut page_fed: BTreeSet<String> = BTreeSet::new();
+    // the shared Controls, in the order their first wire is written: name, then each target and the wire's site
+    let mut groups: Vec<(String, Vec<(String, crate::value::Site)>)> = Vec::new();
+    for w in &wb.page_wires {
+        let h = match &w.to {
+            Sink::Port(h) => h,
+            Sink::Param { name, .. } => {
+                cx.error(
+                    w.site,
+                    "S102",
+                    format!("`page.out.{}` cannot play the slider `{name}`: a page Control plays an input", w.control),
+                    "feed a slider from a part's output with `.wire(from: <part>.out.<output>, to: <slider>)`, or move it by hand in the controls",
+                );
+                continue;
+            }
+        };
+        let key = format!("{}.{}", h.part, h.port);
+        if part_fed.contains(&key) || page_fed.contains(&key) {
+            cx.error(
+                w.site,
+                "S112",
+                format!("`page.out.{}`: the input `{key}` is wired twice", w.control),
+                "an input takes one wire",
+            );
+            continue;
+        }
+        page_fed.insert(key.clone());
+        match groups.iter_mut().find(|(n, _)| *n == w.control) {
+            Some((_, ts)) => ts.push((key, w.site)),
+            None => groups.push((w.control.clone(), vec![(key, w.site)])),
+        }
+    }
+    let declares = |cx: &Cx, part: &str, control: &str| -> Option<String> {
+        cx.parts
+            .iter()
+            .find(|p| p.name == part)
+            .and_then(|p| p.controls.iter().find(|(n, _)| n == control))
+            .map(|(_, text)| text.clone())
+    };
+    for (control, targets) in groups {
+        let site = targets[0].1;
+        // the parts the Control plays that declare it, in `.part` order
+        let playing: Vec<&str> = cx
+            .parts
+            .iter()
+            .filter(|p| {
+                targets
+                    .iter()
+                    .any(|(t, _)| t.split('.').next() == Some(p.name.as_str()))
+            })
+            .map(|p| p.name.as_str())
+            .filter(|p| declares(cx, p, &control).is_some())
+            .collect();
+        let owner = playing.first().map(|p| (*p).to_owned()).or_else(|| {
+            cx.parts
+                .iter()
+                .find(|p| declares(cx, &p.name, &control).is_some())
+                .map(|p| p.name.clone())
+        });
+        let Some(owner) = owner else {
+            let mut names: Vec<String> = Vec::new();
+            for p in &cx.parts {
+                for (n, _) in &p.controls {
+                    if !names.contains(n) {
+                        names.push(n.clone());
+                    }
+                }
+            }
+            cx.error(
+                site,
+                "S111",
+                format!("no part declares a Control `{control}` for `page.out.{control}`"),
+                format!("the Controls there are: {}", names.join(", ")),
+            );
+            continue;
+        };
+        let first = declares(cx, &owner, &control);
+        if let Some(other) = playing.iter().find(|p| declares(cx, p, &control) != first) {
+            cx.error(
+                site,
+                "S119",
+                format!("the shared Control `{control}` is declared two ways, by `{owner}` and `{other}`"),
+                "make the two `control` entries equal in their packages, or give each part its own Control",
+            );
+            continue;
+        }
+        out.controls.push(PageControlRec {
+            name: control.clone(),
+            control,
+            owner,
+            targets: targets.into_iter().map(|(t, _)| t).collect(),
+        });
+    }
+    for (h, site) in &wb.hides {
+        let key = format!("{}.{}", h.part, h.port);
+        if out.hidden.contains(&key) {
+            cx.error(
+                *site,
+                "S102",
+                format!("`.hide({key})` hides one input twice"),
+                "hide it once",
+            );
+        } else if page_fed.contains(&key) {
+            cx.error(
+                *site,
+                "S102",
+                format!("`.hide({key})`: a page wire feeds this input, so it has no Control of its own to take away"),
+                "delete the page wire, or the `.hide`",
+            );
+        } else if declares(cx, &h.part, &h.port).is_none() {
+            cx.error(
+                *site,
+                "S102",
+                format!(
+                    "`.hide({key})`: no Control plays `{}`, so there is none to take away",
+                    h.port
+                ),
+                "hide an input its package's `ui` block declares a Control for",
+            );
+        } else {
+            out.hidden.push(key);
+        }
+    }
+    out
+}

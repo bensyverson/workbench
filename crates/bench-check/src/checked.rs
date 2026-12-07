@@ -434,6 +434,10 @@ pub enum HandleKind {
     Out,
     /// `<part>.frame.<frame>`: `port` holds the frame's name.
     Frame,
+    /// `<part>.view.<view>`: `port` holds the view's (or panel's) name.
+    View,
+    /// `page.out.<control>`: the page's Control, in `port`; `part` is not a part (it names the file's first declaration).
+    PageOut,
     /// `<part>.in.<port>.<field>` (`input`) or `<part>.out.<port>.<field>`.
     Field { input: bool },
 }

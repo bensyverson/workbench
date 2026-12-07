@@ -8,6 +8,7 @@ pub mod history;
 pub mod keys;
 pub mod live;
 pub mod live_bench;
+mod live_bench_views;
 mod live_host;
 mod live_render;
 pub mod mark;

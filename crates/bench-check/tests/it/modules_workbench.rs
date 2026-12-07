@@ -294,7 +294,7 @@ bad_pkg!(
     "wb.handles",
     codes::MISMATCH,
     cam("  .wire(from: design.in.focusAt, to: stage.in.lens)"),
-    "Out"
+    "Source"
 );
 bad_pkg!(
     handles_out_for_in_bad,
@@ -716,4 +716,141 @@ bad_files!(
     tiny_file("  .wire(from: first.out.level, to: second.in.ev)"),
     tiny(),
     "poke, reset"
+);
+
+// ---- [wb.views] `<part>.view.<view>` is a view its package's `ui` block declares (leaf 4jWnye, stage 3) ----
+const GAUGE: &str = r#"bench 1
+use "view" { Node, Box, View, el, text, col }
+
+record Nudge { by: f64 }
+
+export builder Gauge {
+  level: f64 = 0.0,
+}
+
+record State {
+  out value: f64,
+  n: int,
+}
+
+pub language Gauge {
+  fn init(p: Gauge) -> State { return State(value: p.level, n: 0) }
+  fn step(st: inout State, p: Gauge, nudge: [Nudge max 4]) { st.n += 1 }
+  fn text(st: State, p: Gauge) -> String { return "gauge {st.n}" }
+}
+
+pub ui Gauge {
+  /// Dial
+  fn dial(st: State, p: Gauge, v: View) -> Node { return el(.div, .(), [text("{st.value}")]) }
+  /// Table
+  fn table(st: State, p: Gauge, v: View) -> Box { return col(.(), []) }
+}
+"#;
+
+fn gauges() -> MemorySources {
+    MemorySources::new().with_package("gauge", GAUGE)
+}
+
+fn gauge_file(show: &str) -> String {
+    format!(
+        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"gauge\" {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .show({show})\n"
+    )
+}
+
+ok_files!(
+    view_cell_ok,
+    "wb.views",
+    gauge_file(".row(items: [(1, a.view.dial), (1, b.view.table)])"),
+    gauges()
+);
+bad_files!(
+    view_cell_miss_bad,
+    "wb.views",
+    codes::HANDLE_MISS,
+    gauge_file("a.view.dail"),
+    gauges(),
+    "Did you mean `dial`"
+);
+bad_files!(
+    view_cell_none_bad,
+    "wb.views",
+    codes::HANDLE_MISS,
+    gauge_file("a.view"),
+    gauges(),
+    "dial, table"
+);
+// a package with no `ui` block has no view to name
+bad_files!(
+    view_cell_no_ui_bad,
+    "wb.views",
+    codes::HANDLE_MISS,
+    tiny_file("").replace(".show(first)", ".show(first.view.dial)"),
+    tiny(),
+    "no view"
+);
+
+// ---- [wb.stack] `.stack(items: [...])` lays views in one box, the first at the bottom, each with its `hits` ----
+ok_files!(
+    stack_ok,
+    "wb.stack",
+    gauge_file(".stack(items: [a.view.dial, .over(view: b.view.dial, hits: .all)])"),
+    gauges()
+);
+bad_files!(
+    stack_hits_bad,
+    "wb.stack",
+    "A033",
+    gauge_file(".stack(items: [a.view.dial, .over(view: b.view.dial, hits: .some)])"),
+    gauges(),
+    "some"
+);
+
+// ---- [wb.page-controls] `page.out.<control>` shares a Control; `.hide(<part>.in.<control>)` takes one away ----
+fn gauge_wired(steps: &str) -> String {
+    format!(
+        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"gauge\" {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n{steps}\n  .show(a)\n"
+    )
+}
+
+ok_files!(
+    page_out_ok,
+    "wb.page-controls",
+    gauge_wired("  .wire(from: page.out.nudge, to: a.in.nudge)\n  .wire(from: page.out.nudge, to: b.in.nudge)"),
+    gauges()
+);
+ok_files!(
+    page_out_other_name_ok,
+    "wb.page-controls",
+    gauge_wired("  .wire(from: page.out.both, to: a.in.nudge)"),
+    gauges()
+);
+ok_files!(
+    hide_ok,
+    "wb.page-controls",
+    gauge_wired("  .hide(a.in.nudge)"),
+    gauges()
+);
+bad_files!(
+    hide_an_output_bad,
+    "wb.page-controls",
+    codes::MISMATCH,
+    gauge_wired("  .hide(a.out.value)"),
+    gauges(),
+    "In"
+);
+bad_files!(
+    page_in_bad,
+    "wb.page-controls",
+    codes::HANDLE_MISS,
+    gauge_wired("  .wire(from: page.in.nudge, to: a.in.nudge)"),
+    gauges(),
+    "page.out"
+);
+bad_files!(
+    page_out_alone_bad,
+    "wb.page-controls",
+    codes::HANDLE_MISS,
+    gauge_wired("  .wire(from: page.out, to: a.in.nudge)"),
+    gauges(),
+    "names no Control"
 );

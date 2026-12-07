@@ -247,6 +247,8 @@ impl<'a> Machine<'a> {
             K::In => "in",
             K::Out => "out",
             K::Frame => "frame",
+            K::View => "view",
+            K::PageOut => "page.out",
             K::Field { input: true } => "in.field",
             K::Field { input: false } => "out.field",
         };
@@ -254,7 +256,11 @@ impl<'a> Machine<'a> {
         let opt = |t: &Option<String>| t.as_deref().map_or(Val::None, s);
         Val::Tuple(Rc::new(vec![
             s(word),
-            s(&self.decl(h.part).head().name),
+            s(if h.kind == K::PageOut {
+                "page"
+            } else {
+                &self.decl(h.part).head().name
+            }),
             s(&h.port),
             opt(&h.name),
             opt(&h.field),

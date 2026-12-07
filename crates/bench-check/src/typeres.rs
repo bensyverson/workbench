@@ -410,6 +410,8 @@ pub(crate) fn handle_type(sema: &mut Sema, name: &str) -> Option<TyId> {
         "In" => Handle::In,
         "Out" => Handle::Out,
         "Frame" => Handle::Frame,
+        "PartView" => Handle::PartView,
+        "PageOut" => Handle::PageOut,
         "Value" => Handle::Value,
         "Field" => Handle::Field(None),
         _ => return None,

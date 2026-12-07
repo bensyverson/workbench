@@ -60,6 +60,8 @@ fn composed() -> Composed {
         params: Vec::new(),
         edges: Vec::new(),
         clock: "none".to_string(),
+        page_controls: Vec::new(),
+        hidden: Vec::new(),
         page: None,
     }
 }

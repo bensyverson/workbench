@@ -47,7 +47,7 @@ fn is_kit_type(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
 /// The `language` block of the root builder `name` a `ui` block names: one of this file's, else
 /// the one in the file that declares the builder this file imports (a package's views may live
 /// in a file of their own, beside the Program that uses them).
-fn language_of(src: &Sources, file: FileId, name: &str) -> Option<(DeclRef, Vec<FnDecl>)> {
+pub(crate) fn language_of(src: &Sources, file: FileId, name: &str) -> Option<(DeclRef, Vec<FnDecl>)> {
     let find = |f: FileId| {
         src.files[f.0 as usize]
             .parsed

@@ -6,25 +6,40 @@
 //! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
 //! allocation it frees when it drops, as `Live` does.
 
-use crate::live::CHROME_BASE;
+use crate::live::{CHROME_BASE, FIRST_VIEW_SLOT};
+use crate::live_bench_views::{LayerPane, PartControls};
+use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
 use bench_check::{FileId, MemorySources, check};
 use bench_eval::{Budget, Program};
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
-use wb_abi::schema::{event, severity};
+use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, PageCell, Patch, RunDiag};
 use wb_base::{Severity, Value};
-use wb_run::composed::Cell;
+use wb_run::composed::{Cell, Hits};
 use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, Taken, WorkbenchRun};
 
+/// One view of a view cell or a stack: what `LayerPane` is made from.
+#[derive(Clone, Debug, PartialEq)]
+struct LayerSpec {
+    part: String,
+    view: String,
+    hits: Hits,
+    place: Option<(Vec<f64>, Vec<f64>)>,
+}
+
 /// What a pane shows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 enum Shows {
+    /// The sliders and the parts' Controls (`.controls`).
+    Controls,
+    /// A view cell, or a stack of views (`[wb.views]`, `[wb.stack]`): its layers, the first at the bottom.
+    Layers(Vec<LayerSpec>),
     /// A part's `text` hook.
     Part(String),
-    /// The sliders (`.controls`, `.params`).
+    /// The sliders (`.params`).
     Sliders,
     /// Every part's text (`.text`).
     Texts,
@@ -66,6 +81,18 @@ struct Inner<'a> {
     sliders: Vec<Slider>,
     /// The slider nodes, by slider.
     slider_nodes: Vec<u32>,
+    owned: &'a Owned,
+    /// What each slider's input element was last given: its min, max, step and value.
+    slider_attrs: Vec<[String; 4]>,
+    /// The Programs of the text in force, which the parts' views and Controls are called on, and the text they are of.
+    cache: Cache<'a>,
+    cache_text: String,
+    /// The layers of each pane that shows views, by pane.
+    layers: Vec<Vec<LayerPane>>,
+    /// The parts' Controls as one form, in the `.controls` pane.
+    part_controls: Option<PartControls>,
+    /// The next view number: each view and form takes node ids from its own range.
+    next_view: u32,
     /// The nodes whose text follows the run, and the text each was last given.
     following: Vec<(u32, Follows, String)>,
     nodes: Nodes,
@@ -144,7 +171,8 @@ fn compose_text(provider: &MemorySources, name: &str, text: &str) -> Result<Opti
 fn pane_of(word: &str) -> Option<Shows> {
     match word {
         "editor" | "diagnostics" => None,
-        "controls" | "params" => Some(Shows::Sliders),
+        "controls" => Some(Shows::Controls),
+        "params" => Some(Shows::Sliders),
         "text" => Some(Shows::Texts),
         "state" => Some(Shows::States),
         other => Some(Shows::NotYet(other.to_owned())),
@@ -164,6 +192,37 @@ fn tree_of(c: &Cell, names: &mut Vec<String>, shows: &mut Vec<Shows>) -> PageCel
             names.push(p.clone());
             shows.push(Shows::Part(p.clone()));
             PageCell::Pane(p.clone())
+        }
+        Cell::PartView { part, view } => {
+            let name = format!("{part}.view.{view}");
+            names.push(name.clone());
+            shows.push(Shows::Layers(vec![LayerSpec {
+                part: part.clone(),
+                view: view.clone(),
+                hits: Hits::Marked,
+                place: None,
+            }]));
+            PageCell::Pane(name)
+        }
+        Cell::Stack(layers) => {
+            let name = layers
+                .iter()
+                .map(|l| format!("{}.view.{}", l.part, l.view))
+                .collect::<Vec<_>>()
+                .join(" + ");
+            names.push(name.clone());
+            shows.push(Shows::Layers(
+                layers
+                    .iter()
+                    .map(|l| LayerSpec {
+                        part: l.part.clone(),
+                        view: l.view.clone(),
+                        hits: l.hits,
+                        place: l.place.clone(),
+                    })
+                    .collect(),
+            ));
+            PageCell::Pane(name)
         }
         Cell::View(word) => {
             let name = format!(".{word}");
@@ -341,8 +400,11 @@ impl LiveBench {
         let page = clip(page, &names);
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
-        if names != i.names || page != i.page {
+        if names != i.names || page != i.page || shows != i.shows {
             return Err("the page tree changed".to_owned());
+        }
+        if c.composed.page_controls != i.composed.page_controls || c.composed.hidden != i.composed.hidden {
+            return Err("the page's Controls changed".to_owned());
         }
         match i.run.rebuild_now(text, &c.composed) {
             Ok(Taken::InPlace) => {}
@@ -398,7 +460,15 @@ impl<'a> Inner<'a> {
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
+        let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
         Ok(Some(Inner {
+            owned,
+            slider_attrs: Vec::new(),
+            cache,
+            cache_text: owned.text.clone(),
+            layers: Vec::new(),
+            part_controls: None,
+            next_view: 0,
             run,
             composed: c.composed,
             names,
@@ -420,12 +490,21 @@ impl<'a> Inner<'a> {
         self.fault = None;
         self.following.clear();
         self.slider_nodes = vec![0; self.sliders.len()];
+        self.slider_attrs = vec![Default::default(); self.sliders.len()];
+        self.layers = (0..self.shows.len()).map(|_| Vec::new()).collect();
+        self.part_controls = None;
+        self.next_view = 0;
         for (slot, shows) in self.shows.clone().iter().enumerate() {
             let host = page::view_host(slot);
             self.nodes.clear(host);
             let pane = self.nodes.el(host, "div", &[("class", "wb-bench-pane")]);
             match shows {
                 Shows::Sliders => self.slider_form(pane),
+                Shows::Controls => {
+                    self.slider_form(pane);
+                    self.controls_form(pane);
+                }
+                Shows::Layers(specs) => self.layer_boxes(slot, pane, specs),
                 Shows::NotYet(word) => {
                     let said = format!("`.{word}` is not drawn in the page yet.");
                     self.nodes.el_text(pane, "p", &[("class", "wb-stopped")], &said);
@@ -437,6 +516,9 @@ impl<'a> Inner<'a> {
             }
         }
         let mut out = self.nodes.take();
+        if let Some(pc) = &mut self.part_controls {
+            out.extend(pc.draw().unwrap_or_default());
+        }
         out.extend(self.redraw());
         out
     }
@@ -471,8 +553,91 @@ impl<'a> Inner<'a> {
             );
             self.nodes.listen(input, event::INPUT);
             self.slider_nodes[k] = input;
+            self.slider_attrs[k] = [lo.clone(), hi.clone(), step.clone(), value.clone()];
             let out = self.nodes.el(row, "output", &[("class", "wb-slider-value")]);
             self.following.push((out, Follows::Slider(k), String::new()));
+        }
+    }
+
+    /// The parts' Controls as one form under the sliders, `<part>.<control>`.
+    fn controls_form(&mut self, pane: u32) {
+        let host = self.nodes.el(pane, "div", &[("class", "wb-part-controls")]);
+        let first = self.next_range();
+        self.part_controls = PartControls::new(&self.cache, &self.composed, host, first);
+    }
+
+    /// The first node id of the next view's range.
+    fn next_range(&mut self) -> u32 {
+        let id = self.next_view;
+        self.next_view += 1;
+        VIEW_NODE_BASE + (FIRST_VIEW_SLOT + id) * VIEW_NODE_SPAN
+    }
+
+    /// The boxes of a view cell's or a stack's layers in its pane.
+    fn layer_boxes(&mut self, slot: usize, pane: u32, specs: &[LayerSpec]) {
+        let stacked = specs.len() > 1;
+        if stacked {
+            self.nodes.attr(pane, "class", "wb-bench-pane wb-stack");
+        }
+        for sp in specs {
+            let first = self.next_range();
+            let class = match (stacked, sp.hits) {
+                (false, _) => "wb-layer wb-layer-alone",
+                (true, Hits::Marked) => "wb-layer wb-hits-marked",
+                (true, Hits::All) => "wb-layer wb-hits-all",
+                (true, Hits::None) => "wb-layer wb-hits-none",
+            };
+            let host = self.nodes.el(pane, "div", &[("class", class)]);
+            self.layers[slot].push(LayerPane::new(&sp.part, &sp.view, sp.place.clone(), host, first));
+        }
+    }
+
+    /// Every view drawn again on the parts' state now, each stacked layer placed in the bottom one's extent.
+    fn draw_layers(&mut self) -> Vec<Patch> {
+        if self.cache_text != self.text
+            && let Ok(c) = self.make_cache()
+        {
+            self.cache = c;
+            self.cache_text = self.text.clone();
+        }
+        let mut out = Vec::new();
+        for slot in 0..self.layers.len() {
+            for l in 0..self.layers[slot].len() {
+                let layer = &mut self.layers[slot][l];
+                out.extend(layer.refresh(&self.cache, &self.run, &mut self.nodes));
+            }
+            let bottom = self.layers[slot].first().and_then(LayerPane::extent);
+            for layer in self.layers[slot].iter_mut().skip(1) {
+                layer.restyle(&mut self.nodes, bottom);
+            }
+        }
+        out
+    }
+
+    fn make_cache(&self) -> Result<Cache<'a>, String> {
+        Cache::new(&self.owned.provider, &self.owned.name, &self.text)
+    }
+
+    /// The input elements of the sliders follow the run: their range and step as an edit left them, their value as a
+    /// param was moved (by a wire, or a rebuild) when no drag did.
+    fn refresh_sliders(&mut self) {
+        for k in 0..self.sliders.len() {
+            let Some(&node) = self.slider_nodes.get(k).filter(|&&n| n != 0) else {
+                continue;
+            };
+            let s = self.sliders[k].clone();
+            let step = if s.int {
+                "1".to_owned()
+            } else {
+                number((s.range.1 - s.range.0) / 1000.0)
+            };
+            let now = [number(s.range.0), number(s.range.1), step, number(self.slider_value(k))];
+            for (i, name) in ["min", "max", "step", "value"].iter().enumerate() {
+                if self.slider_attrs[k][i] != now[i] {
+                    self.nodes.attr(node, name, &now[i]);
+                }
+            }
+            self.slider_attrs[k] = now;
         }
     }
 
@@ -506,7 +671,7 @@ impl<'a> Inner<'a> {
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Shows::Sliders | Shows::NotYet(_) => String::new(),
+            Shows::Sliders | Shows::Controls | Shows::Layers(_) | Shows::NotYet(_) => String::new(),
         }
     }
 
@@ -541,6 +706,8 @@ impl<'a> Inner<'a> {
     }
 
     fn redraw(&mut self) -> Vec<Patch> {
+        self.refresh_sliders();
+        let mut out = self.draw_layers();
         for k in 0..self.following.len() {
             let text = match self.following[k].1 {
                 Follows::Pane(slot) => self.pane_text(slot),
@@ -551,10 +718,22 @@ impl<'a> Inner<'a> {
                 self.following[k].2 = text;
             }
         }
-        self.nodes.take()
+        out.extend(self.nodes.take());
+        out
+    }
+
+    /// An event on the parts' Controls form: what it plays goes into the run.
+    fn controls_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        let ck = self.cache.checked();
+        let mut patches = self.part_controls.as_mut()?.event(&ck, &mut self.run, ev)?;
+        patches.extend(self.redraw());
+        Some(patches)
     }
 
     fn event(&mut self, ev: &Event) -> Vec<Patch> {
+        if let Some(patches) = self.controls_event(ev) {
+            return patches;
+        }
         if ev.kind != event::INPUT {
             return Vec::new();
         }

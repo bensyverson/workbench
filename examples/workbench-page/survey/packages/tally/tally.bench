@@ -1,0 +1,68 @@
+bench 1
+
+// The `tally` package of the stage 4 dogfood: counts finds and adds up their points.
+// Its port surface is the survey's (examples/survey/tally), with one change: its `mark` input takes the
+// position of each find too, because wires match exactly both ways (WORKBENCH.md [wb.wire-fit]) and the
+// survey's site sends one.
+
+use "view" { Node, View, Extent, el, text }
+
+/// Cells of the tally's plate; x to the right and y down from its top left corner, one cell a step.
+frame c: 2
+
+/// A point, in the sender's frame.
+export record Pos {
+  x: f64,
+  y: f64,
+}
+
+/// One find: where it was and the points it earned.
+export record Mark {
+  at: Pos,
+  points: f64,
+}
+
+export builder Tally {
+  title: String,
+}
+
+record State {
+  count: int,
+  points: f64,
+  last: Pos? = none,
+  left: f64,
+}
+
+pub language Tally {
+  fn clock(p: Tally) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Tally) -> State {
+    return State(count: 0, points: 0, left: 0)
+  }
+
+  fn step(st: inout State, p: Tally, mark: [Mark max 4], left: f64 = 0) {
+    for m in mark {
+      st.count += 1
+      st.points += m.points
+      st.last = m.at
+    }
+    st.left = left
+  }
+
+  fn text(st: State, p: Tally) -> String {
+    return "{p.title}: {st.count} found, {st.points} points, {st.left} left"
+  }
+}
+
+pub ui Tally {
+  /// Board
+  /// What the survey has found so far.
+  fn board(st: State, p: Tally, v: View) -> Node {
+    return el(.div, .(), [
+      el(.h3, .(), [text(p.title)]),
+      el(.p, .(), [text("{st.count} found, {st.points} points, {st.left} left")]),
+    ])
+  }
+}

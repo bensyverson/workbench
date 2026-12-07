@@ -8,7 +8,7 @@ use bench_rt::value::{Rec, Val};
 use bench_syntax::ast::{Decl, ExprKind};
 use std::rc::Rc;
 use wb_base::Span;
-pub use wb_run::composed::Cell;
+pub use wb_run::composed::{Cell, Hits, Layer};
 
 /// The fields of the kit's `Workbench` builder, in the order `workbench.bench` declares them.
 const PART: usize = 0;
@@ -16,9 +16,10 @@ const WIRE: usize = 1;
 const RENAMES: usize = 2;
 const SETS: usize = 3;
 const EDGE: usize = 4;
-const CLOCK: usize = 5;
-const SHOW: usize = 6;
-const FIELDS: usize = 7;
+const HIDE: usize = 5;
+const CLOCK: usize = 6;
+const SHOW: usize = 7;
+const FIELDS: usize = 8;
 
 /// Where a step was written.
 pub type Site = Option<(FileId, Span)>;
@@ -29,6 +30,10 @@ pub enum HandleKind {
     In,
     Out,
     Frame,
+    /// `<part>.view.<view>`: `port` holds the view's name.
+    View,
+    /// `page.out.<control>`: `port` holds the Control's name.
+    PageOut,
     InField,
     OutField,
 }
@@ -54,6 +59,8 @@ impl Handle {
             HandleKind::In | HandleKind::InField => "in",
             HandleKind::Out | HandleKind::OutField => "out",
             HandleKind::Frame => "frame",
+            HandleKind::View => "view",
+            HandleKind::PageOut => "page.out",
         };
         s.push('.');
         s.push_str(word);
@@ -103,6 +110,14 @@ pub struct WireIn {
     pub site: Site,
 }
 
+/// A wire from a Control the page plays, `page.out.<control>` (`[wb.page-controls]`).
+#[derive(Clone, Debug)]
+pub struct PageWireIn {
+    pub control: String,
+    pub to: Sink,
+    pub site: Site,
+}
+
 #[derive(Clone, Debug)]
 pub struct RenameIn {
     pub from: Handle,
@@ -130,6 +145,10 @@ pub struct WorkbenchIn {
     pub name: String,
     pub parts: Vec<(String, Site)>,
     pub wires: Vec<WireIn>,
+    /// The wires that start at a page Control.
+    pub page_wires: Vec<PageWireIn>,
+    /// The inputs `.hide` takes a Control away from.
+    pub hides: Vec<(Handle, Site)>,
     pub renames: Vec<RenameIn>,
     pub sets: Vec<SetIn>,
     pub edges: Vec<EdgeIn>,
@@ -156,6 +175,8 @@ fn handle(v: &Val) -> Option<Handle> {
         "in" => HandleKind::In,
         "out" => HandleKind::Out,
         "frame" => HandleKind::Frame,
+        "view" => HandleKind::View,
+        "page.out" => HandleKind::PageOut,
         "in.field" => HandleKind::InField,
         "out.field" => HandleKind::OutField,
         _ => return None,
@@ -210,13 +231,48 @@ fn cell(ck: &Checked, v: &Val) -> Option<Cell> {
     };
     Some(match name.as_str() {
         "part" => Cell::Part(handle(r.fields.first()?)?.part),
+        "view" => {
+            let h = handle(r.fields.first()?)?;
+            Cell::PartView {
+                part: h.part,
+                view: h.port,
+            }
+        }
+        "stack" => {
+            let Val::List(xs) = r.fields.first()? else { return None };
+            Cell::Stack(xs.iter().map(|x| layer(ck, x)).collect::<Option<_>>()?)
+        }
         "row" => Cell::Row(items(r.fields.first()?)?),
         "column" => Cell::Column(items(r.fields.first()?)?),
         "tabs" => {
             let Val::List(xs) = r.fields.first()? else { return None };
             Cell::Tabs(xs.iter().map(|x| cell(ck, x)).collect::<Option<_>>()?)
         }
-        view => Cell::View(view.to_string()),
+        generated => Cell::View(generated.to_string()),
+    })
+}
+
+/// One layer of a stack: a view, or `.over(view:, hits:)`. Its frame and place are the composition's to fill.
+fn layer(ck: &Checked, v: &Val) -> Option<Layer> {
+    let r = rec(v)?;
+    let (h, hits) = match case_name(ck, r)?.as_str() {
+        "view" => (handle(r.fields.first()?)?, Hits::Marked),
+        "over" => {
+            let hits = match member(ck, r.fields.get(1)?)?.as_str() {
+                "all" => Hits::All,
+                "none" => Hits::None,
+                _ => Hits::Marked,
+            };
+            (handle(r.fields.first()?)?, hits)
+        }
+        _ => return None,
+    };
+    Some(Layer {
+        part: h.part,
+        view: h.port,
+        hits,
+        frame: None,
+        place: None,
     })
 }
 
@@ -307,6 +363,7 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
         parts.push((handle(v)?.part, s));
     }
     let mut wires = Vec::new();
+    let mut page_wires = Vec::new();
     for (i, v) in list(WIRE)?.iter().enumerate() {
         let s = at(WIRE, i);
         let w = rec(v)?;
@@ -329,8 +386,17 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
                 }
             }
         };
+        let source = rec(w.fields.first()?)?;
+        if case_name(ck, source)? == "page" {
+            page_wires.push(PageWireIn {
+                control: handle(source.fields.first()?)?.port,
+                to: sink,
+                site: s,
+            });
+            continue;
+        }
         wires.push(WireIn {
-            from: handle(w.fields.first()?)?,
+            from: handle(source.fields.first()?)?,
             to: sink,
             delay: matches!(w.fields.get(2)?, Val::Bool(true)),
             overflow: match w.fields.get(3)? {
@@ -372,12 +438,18 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
             site: s,
         });
     }
+    let mut hides = Vec::new();
+    for (i, v) in list(HIDE)?.iter().enumerate() {
+        hides.push((handle(v)?, at(HIDE, i)));
+    }
     let clock_site = sites(CLOCK).first().cloned().flatten();
     let show_site = sites(SHOW).first().cloned().flatten();
     Some(WorkbenchIn {
         name: name.to_string(),
         parts,
         wires,
+        page_wires,
+        hides,
         renames,
         sets,
         edges,

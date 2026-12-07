@@ -131,6 +131,21 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-note { color: var(--muted); margin: 6px 0; }
 .wb-text, .wb-stopped { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.45 ui-monospace, Menlo, monospace; }
 .wb-stopped { color: var(--err); }
+/* a page's views (leaf 4jWnye): a view cell fills its pane; a stack lays its layers in one box, each in the
+   bottom view's frame, and `hits` says which of them the pointer reaches ([wb.stack]) */
+.wb-layer-alone, .wb-stack { width: 100%; height: 100%; }
+.wb-layer-alone > svg { width: 100%; height: 100%; }
+.wb-stack { position: relative; }
+.wb-stack > .wb-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.wb-stack > .wb-layer > svg { width: 100%; height: 100%; }
+.wb-hits-all { pointer-events: auto; }
+.wb-hits-marked { pointer-events: none; }
+.wb-hits-marked [wb-grip], .wb-hits-marked [wb-drag], .wb-hits-marked [wb-control], .wb-hits-marked [wb-param],
+.wb-hits-marked [wb-edit], .wb-hits-marked [wb-over], .wb-hits-marked button, .wb-hits-marked input,
+.wb-hits-marked select, .wb-hits-marked textarea, .wb-hits-marked a[href], .wb-hits-marked [tabindex],
+.wb-hits-marked [contenteditable] { pointer-events: auto; }
+.wb-hits-none, .wb-hits-none * { pointer-events: none; }
+.wb-part-controls { margin-top: 10px; }
 .wb-table { border-collapse: collapse; font-size: 13px; }
 .wb-table th, .wb-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 .wb-table th { background: var(--panel); }

@@ -156,6 +156,10 @@ pub enum Handle {
     Out,
     /// `<part>.frame.<frame>`: a frame or unit of a part.
     Frame,
+    /// `<part>.view.<view>`: a view or panel of a part's `ui` block (`[wb.views]`).
+    PartView,
+    /// `page.out.<control>`: a Control the page plays (`[wb.page-controls]`).
+    PageOut,
     /// A field of a port's record: `Field<T>` carries the field's type, `Field` alone any field.
     Field(Option<TyId>),
     /// A constant of any type, erased (what `.set` stores); made only by giving a value to a place
@@ -504,6 +508,8 @@ impl Types {
                 Handle::In => "In".into(),
                 Handle::Out => "Out".into(),
                 Handle::Frame => "Frame".into(),
+                Handle::PartView => "PartView".into(),
+                Handle::PageOut => "PageOut".into(),
                 Handle::Value => "Value".into(),
                 Handle::Field(None) => "Field".into(),
                 Handle::Field(Some(x)) => format!("Field<{}>", self.show(*x)),

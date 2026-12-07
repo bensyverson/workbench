@@ -37,6 +37,28 @@ pub struct PartInfo {
     pub clock: Result<Clock, String>,
     /// The top-level params the part's chain holds (`[wb.params]`).
     pub holds: Vec<DeclRef>,
+    /// The Controls its package's `ui` block declares: each one's name, and the text of its declaration after the `=`.
+    pub controls: Vec<(String, String)>,
+}
+
+/// The `control` entries of the `ui` blocks of the language rooted at `root`.
+fn controls_of(ck: &Checked, root: DeclRef) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for u in ck.uis.iter().filter(|u| u.root == root) {
+        let file = ck.file(u.decl.file);
+        let Some(bench_syntax::ast::Decl::Ui { entries, .. }) = file.parsed.file.decls.get(u.decl.index as usize)
+        else {
+            continue;
+        };
+        for e in u.entries.iter().filter(|e| e.kind == bench_check::UiEntryKind::Control) {
+            if let Some(bench_syntax::ast::UiEntry::Control { value, .. }) = entries.get(e.index as usize) {
+                let span = file.parsed.ast[*value].span;
+                let text = file.text.get(span.start..span.end).unwrap_or("").to_owned();
+                out.push((e.name.clone(), text));
+            }
+        }
+    }
+    out
 }
 
 /// Reads the part `name`.
@@ -83,7 +105,9 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
     if let Some(v) = &value {
         held_params(ck, v, &mut holds, 0);
     }
+    let controls = controls_of(ck, language.root);
     Ok(PartInfo {
+        controls,
         name: name.to_string(),
         language,
         package,

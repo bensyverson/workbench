@@ -10,6 +10,7 @@ mod fit;
 mod frames;
 mod leaves;
 mod page;
+mod pagectl;
 mod parts;
 mod queue;
 mod rings;
@@ -86,13 +87,16 @@ pub fn compose(ck: &Checked, program: &mut Program, name: &str) -> Composition {
     checks::param_wires(&mut cx);
     checks::clock(&mut cx);
     page::check(&mut cx);
+    let page_controls = pagectl::check(&mut cx);
     let mut graph = frames::build(&mut cx);
     let conversions = frames::plan(&mut cx, &mut graph, &planned);
+    let page = page::stacks(&mut cx, &mut graph);
     let failed = cx
         .diags
         .iter()
         .any(|d| d.diagnostic.severity == wb_base::Severity::Error);
-    let record = (!failed).then(|| assemble::assemble(&cx, &planned, &conversions, &queues, &graph));
+    let record =
+        (!failed).then(|| assemble::assemble(&cx, &planned, &conversions, &queues, &graph, page, page_controls));
     Composition {
         record,
         diagnostics: cx.diags,

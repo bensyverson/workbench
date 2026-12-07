@@ -4,6 +4,6 @@
   "description": "The kit's workbench builder: parts, wires, edges, the clock and the page tree, as data.",
   "modules": ["workbench.bench"],
   "files": {
-    "workbench.bench": "sha256-loeWWNotoVv9IjEMOf/v76Tz6R4FsGww62uWLxYh3AM="
+    "workbench.bench": "sha256-3XgkQkjI7/WSDsmZlLnsAja1cUNrAfJ6LlsidTsDZvI="
   }
 }

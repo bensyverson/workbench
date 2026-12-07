@@ -74,8 +74,8 @@ fn a_bare_part_or_view_builds_as_its_cell_case() {
         camera.contains("(10, case0((\"part\", \"design\", \"\", none, none)))"),
         "{camera}"
     );
-    // A generated view is its own case (`.controls` is the seventh, index 6).
-    assert!(camera.contains("(1, case6())"), "{camera}");
+    // A generated view is its own case (`.controls` is the ninth, index 8: `part`, `view` and `stack` come first).
+    assert!(camera.contains("(1, case8())"), "{camera}");
 }
 
 #[test]

@@ -9,6 +9,12 @@ bench 1
 /// What an Event wire drops when its consumer cannot take every record in one step ([wb.wire-options]).
 export enum Overflow { keepLast, keepFirst }
 
+/// Where a wire starts: an output of a part, or a Control the page plays (`page.out.<control>`, [wb.page-controls]).
+export union Source {
+  out(at: Out),
+  page(at: PageOut),
+}
+
 /// Where a wire ends: an input of a part, or a slider ([wb.param-wire]). A bare handle or slider
 /// picks its case ([wb.bare-handles]).
 export union Sink {
@@ -19,7 +25,7 @@ export union Sink {
 
 /// One wire, as data ([wb.wire]): a wire does not compute ([wb.no-compute]).
 export record Wire {
-  from: Out,
+  from: Source,
   to: Sink,
   delay: bool = false,
   overflow: Overflow? = none,
@@ -50,9 +56,21 @@ export record FieldSet {
 /// What steps the composed run ([wb.clock]). `audio` is designed and not built: the composition refuses it (S122).
 export enum Pace { display, none, audio }
 
-/// What the page shows, before stage 3's views ([wb.page]). A share is a positive number.
+/// Which hits a stacked view takes ([wb.stack]): `marked`, only its marked elements (the default), `all`, every hit in
+/// its box, `none`, no hit.
+export enum Hits { marked, all, none }
+
+/// One layer of a stack, the first at the bottom ([wb.stack]): a view, or a view with its `hits`.
+export union Layer {
+  view(at: PartView),
+  over(view: PartView, hits: Hits),
+}
+
+/// What the page shows ([wb.page]). A share is a positive number.
 export union Cell {
   part(at: Part),
+  view(at: PartView),
+  stack(items: [Layer]),
   row(items: [(f64, Cell)]),
   column(items: [(f64, Cell)]),
   tabs(items: [Cell]),
@@ -72,6 +90,7 @@ export builder Workbench {
   renames: [Rename],
   sets: [FieldSet],
   edge: [Edge],
+  hide: [In],
   clock: Pace = .display,
   show: Cell,
 }

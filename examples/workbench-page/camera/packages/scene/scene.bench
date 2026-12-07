@@ -1,0 +1,121 @@
+bench 1
+
+// The `scene` package of the stage 4 dogfood: shapes in front of a camera, photographed through a lens.
+// Its port surface is the gallery's (examples/gallery/designed-camera/scene); its hooks are a stand-in.
+use "units" { mm }
+use "view" { Node, View, Extent, el, text }
+
+/// Meters in front of the camera along the lens axis; 0 is the camera, positive toward the subject.
+frame depth: 1
+
+/// Meters on the floor seen from above: x right of the lens axis, y toward the subject, from the camera.
+frame map: 2
+
+/// One shape, in meters: x right of the lens axis, z the depth in front of the camera, y up.
+export record Shape {
+  x: f64,
+  y: f64,
+  z: f64,
+  size: f64,
+}
+
+/// The lens that looks at the scene: `focal` and `sensor` in mm, `focus` in meters (frame depth).
+export record Lens {
+  focal: f64 @ mm,
+  aperture: f64,
+  focus: point1 @ depth,
+  sensor: f64 @ mm,
+}
+
+/// A tap on the picture, as a fraction of its width from the left (0 to 1).
+export record Tap { x: f64 }
+
+/// A person asked to focus at this distance, in meters (frame depth).
+export record FocusRequest { distance: point1 @ depth }
+
+/// Which way the camera looks sideways, from -1 (left) to 1 (right).
+export record Look { value: f64 in -1...1 }
+
+export builder Scene {
+  eye: f64 = 0.5,
+  shape: [Shape max 12],
+}
+
+record State {
+  lens: Lens,
+  blur: f64,
+  look: f64 = 0.0,
+}
+
+/// How blurred a shape at depth `z` is under `lens`: the circle of confusion as a fraction of the sensor.
+fn blurOf(lens: Lens, z: f64) -> f64 {
+  if z <= 0 || lens.aperture <= 0 {
+    return 0.0
+  }
+  let f = lens.focal / 1000
+  let s = lens.focus
+  let c = f * f * abs(z - s) / (lens.aperture * z * max(s - f, 0.001))
+  return c * 1000 / max(lens.sensor, 1)
+}
+
+pub language Scene {
+  fn clock(p: Scene) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Scene) -> State {
+    return State(lens: Lens(focal: 70, aperture: 1.4, focus: 1.5, sensor: 36), blur: 0)
+  }
+
+  /// The lens is read now; a tap on the picture asks to focus on the shape nearest to it sideways.
+  fn step(st: inout State, p: Scene, lens: Lens = Lens(focal: 70, aperture: 1.4, focus: 1.5, sensor: 36), tap: [Tap max 4], look: [Look last 1], focusRequest: inout [FocusRequest max 4]) {
+    st.lens = lens
+    for l in look {
+      st.look = l.value
+    }
+    for t in tap {
+      let wanted = (t.x - 0.5) * 2
+      var best: Shape? = none
+      for s in p.shape {
+        if best == none || abs(s.x - wanted) < abs(best.x - wanted) {
+          best = s
+        }
+      }
+      if best != none {
+        focusRequest.push(FocusRequest(distance: best.z))
+      }
+    }
+    var blur = 0.0
+    for s in p.shape {
+      blur = max(blur, blurOf(lens, s.z))
+    }
+    st.blur = blur
+  }
+
+  fn text(st: State, p: Scene) -> String {
+    return "{p.name}: {p.shape.count} shapes, focus {st.lens.focus:.2} m, worst blur {st.blur:.4}"
+  }
+}
+
+pub ui Scene {
+  frame map(st: State, p: Scene) -> Extent {
+    return Extent(min: vec2(-1.5, 0.0), max: vec2(1.5, 3.0))
+  }
+
+  /// Floor
+  /// The shapes seen from above, meters across and in front of the camera; the line is where the lens focuses.
+  fn floor(st: State, p: Scene, v: View) -> Node @ map {
+    var kids: [Node] = [
+      el(.line, .(x1: -1.5, y1: st.lens.focus, x2: 1.5, y2: st.lens.focus, stroke: .ink(of: .accent), strokeWidth: 0.02), []),
+      el(.line, .(x1: st.look, y1: 0.0, x2: st.look, y2: 3.0, stroke: .ink(of: .hair), strokeWidth: 0.02), []),
+    ]
+    for s in p.shape {
+      kids.push(el(.circle, .(cx: s.x, cy: s.z, r: s.size / 2, fill: .ink(of: .shade), stroke: .ink(of: .ink), strokeWidth: 0.02), []))
+    }
+    return el(.svg, .(), kids)
+  }
+
+  /// Look
+  /// Which way the camera looks sideways.
+  control look = .number(look: .slider)
+}

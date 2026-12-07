@@ -1,0 +1,47 @@
+bench 1
+use "workbench" { Workbench }
+use "site" { Site, Size }
+use "rover" { Rover, Field, Pos }
+use "tally" { Tally }
+
+let reachSlider = param(6.0, in: 2.0...20.0)
+let speedSlider = param(30.0, in: 5.0...80.0)
+
+let ground = Site()
+  .reach(reachSlider)
+  .size(width: 160, height: 100)
+  .sample(x: 30, y: 40, worth: 5)
+  .sample(x: 60, y: 55, worth: 3)
+  .sample(x: 95, y: 20, worth: 8)
+  .sample(x: 120, y: 70, worth: 2)
+  .sample(x: 150, y: 90, worth: 10)
+  .probe(scout)
+
+let scout = Rover()
+  .speed(speedSlider)
+  .field(width: 160, height: 100)
+  .start(x: 20, y: 50)
+
+let log = Tally()
+  .title("Survey")
+
+pub let survey = Workbench()
+  .part(ground)
+  .part(scout)
+  .part(log)
+  // the rover's position (frame d) drives the site's probe `scout` (frame m)
+  .wire(from: scout.out.at, to: ground.in.probe.scout)
+  // each sample taken goes to the tally; the site's `worth` is the tally's `points`
+  .wire(from: ground.out.taken, to: log.in.mark)
+  .rename(ground.out.taken.worth, log.in.mark.points)
+  // how many samples are left feeds the tally's `left`
+  .wire(from: ground.out.left, to: log.in.left)
+  // rover's field d lies on the ground m, point for point
+  .edge(from: scout.frame.d, to: ground.frame.m, scale: [1.0], offset: [0.0, 0.0])
+  // tally's plate c (cells) sits 2 m in from the ground's north-west corner on each axis
+  .edge(from: log.frame.c, to: ground.frame.m, scale: [1.0], offset: [2.0, 2.0])
+  // `scout.in.drive` is left unwired: an event input is never required
+  .show(.row(items: [
+    (3, .stack(items: [ground.view.field, .over(view: scout.view.track, hits: .none)])),
+    (1, .column(items: [(1, .controls), (1, log.view.board)])),
+  ]))

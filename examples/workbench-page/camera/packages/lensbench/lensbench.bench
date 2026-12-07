@@ -1,0 +1,118 @@
+bench 1
+
+// The `lensbench` package of the stage 4 dogfood: a lens design. Its port surface is the gallery's
+// (examples/gallery/designed-camera/lensbench); its hooks are a stand-in thin-lens sum, not a tracer.
+use "units" { mm }
+use "view" { Node, View, Extent, el, text }
+
+/// Millimeters ahead of the first vertex, along the lens axis; 0 is the first vertex, positive toward the subject.
+frame ahead: 1
+
+/// Millimeters across the cross-section view: x along the axis from the first vertex, y up from it.
+frame section: 2
+
+/// One surface of the lens: its radius and thickness in mm (0 radius is flat), and the glass's index.
+export record Surface {
+  radius: f64,
+  t: f64 = 0,
+  index: f64 = 1,
+}
+
+/// The lens as a camera. Its fields are in the frames noted above: `focal` and `sensor` in mm,
+/// `focus` in mm ahead.
+export record Camera {
+  focal: f64 @ mm,
+  aperture: f64,
+  focus: point1 @ ahead,
+  sensor: f64 @ mm,
+}
+
+/// A request to focus at a distance, in mm ahead of the first vertex.
+export record FocusAt { to: point1 @ ahead }
+
+/// Slide the lens along its axis, in mm, for the cross-section to show.
+export record Slide { value: f64 in -10...10 }
+
+export builder LensBench {
+  sensor: Param<f64>,
+  fnumber: Param<f64>,
+  objdist: Param<f64>,
+  surface: [Surface min 1 max 16],
+}
+
+record State {
+  /// The lens as a camera: focal length (0 while the surfaces form no image), f-number's aperture, the
+  /// object distance it is set for, and the sensor width.
+  out camera: Camera,
+  requested: bool,
+  slide: f64 = 0.0,
+}
+
+fn power(p: LensBench) -> f64 {
+  var k = 0.0
+  for s in p.surface {
+    if s.radius != 0 {
+      k += (s.index - 1) / s.radius
+    }
+  }
+  return k
+}
+
+fn camera(p: LensBench, focus: f64) -> Camera {
+  let k = power(p)
+  let focal = if k == 0 { 0.0 } else { abs(1 / k) }
+  return Camera(focal: focal, aperture: p.fnumber.value, focus: focus, sensor: p.sensor.value)
+}
+
+pub language LensBench {
+  fn clock(p: LensBench) -> Clock {
+    return .demand
+  }
+
+  fn init(p: LensBench) -> State {
+    return State(camera: camera(p, p.objdist.value), requested: false)
+  }
+
+  /// Where the lens is asked to focus; the latest request wins.
+  fn step(st: inout State, p: LensBench, focusAt: [FocusAt last 1], slide: [Slide last 1]) {
+    var focus = p.objdist.value
+    st.requested = false
+    for s in slide {
+      st.slide = s.value
+    }
+    for f in focusAt {
+      focus = f.to
+      st.requested = true
+    }
+    st.camera = camera(p, focus)
+  }
+
+  fn text(st: State, p: LensBench) -> String {
+    return "{p.name}: focal {st.camera.focal:.1} mm, f/{st.camera.aperture:.1}, focus {st.camera.focus:.0} mm"
+  }
+}
+
+pub ui LensBench {
+  frame section(st: State, p: LensBench) -> Extent {
+    return Extent(min: vec2(-12.0, -26.0), max: vec2(48.0, 26.0))
+  }
+
+  /// Cross-section
+  /// The lens surface by surface along its axis, in mm; the slide Control moves it.
+  fn crossSection(st: State, p: LensBench, v: View) -> Node @ section {
+    var kids: [Node] = [
+      el(.line, .(x1: -12.0, y1: 0.0, x2: 48.0, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 0.15, dash: [4.0, 3.0]), []),
+    ]
+    var x = st.slide
+    for s in p.surface {
+      kids.push(el(.line, .(x1: x, y1: -20.0, x2: x, y2: 20.0, stroke: .ink(of: .ink), strokeWidth: 0.5), []))
+      x += s.t
+    }
+    kids.push(el(.text, .(at: vec2(-11.0, -22.0), fontSize: 3.0), [text("focal {st.camera.focal:.1} mm, f/{st.camera.aperture:.1}")]))
+    return el(.svg, .(), kids)
+  }
+
+  /// Slide
+  /// Moves the lens along its axis.
+  control slide = .number(look: .slider)
+}

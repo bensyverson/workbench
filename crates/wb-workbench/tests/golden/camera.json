@@ -70,6 +70,8 @@
     }
   ],
   "order": ["design", "stage"],
+  "pageControls": [],
+  "hidden": [],
   "wires": [
     {
       "from": "design.out.camera",

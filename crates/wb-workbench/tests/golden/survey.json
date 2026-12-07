@@ -98,6 +98,8 @@
     }
   ],
   "order": ["scout", "ground", "log"],
+  "pageControls": [],
+  "hidden": [],
   "wires": [
     {
       "from": "scout.out.at",

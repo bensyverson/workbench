@@ -8,11 +8,50 @@ use wb_base::Value;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cell {
     Part(String),
+    /// A view or panel of a part's `ui` block, `<part>.view.<view>` (`[wb.views]`).
+    PartView {
+        part: String,
+        view: String,
+    },
+    /// Views laid in one box, the first at the bottom (`[wb.stack]`).
+    Stack(Vec<Layer>),
     /// A generated view, by its case's name: `controls`, `editor`...
     View(String),
     Row(Vec<(f64, Cell)>),
     Column(Vec<(f64, Cell)>),
     Tabs(Vec<Cell>),
+}
+
+/// Which hits a stacked view takes (`[wb.stack]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hits {
+    /// Only the view's marked elements.
+    Marked,
+    /// Every hit in its box.
+    All,
+    /// No hit.
+    None,
+}
+
+impl Hits {
+    pub fn word(self) -> &'static str {
+        match self {
+            Hits::Marked => "marked",
+            Hits::All => "all",
+            Hits::None => "none",
+        }
+    }
+}
+
+/// One view of a stack. `frame` is the frame it draws in (`<part>.<frame>`) and `place` where that frame sits in the
+/// bottom view's: a scale and an offset, `None` for the bottom view, which is the box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub part: String,
+    pub view: String,
+    pub hits: Hits,
+    pub frame: Option<String>,
+    pub place: Option<(Vec<f64>, Vec<f64>)>,
 }
 
 /// A workbench, composed (`[wb.check]`).
@@ -31,6 +70,21 @@ pub struct Composed {
     /// The clock source: `display` or `none`.
     pub clock: String,
     pub page: Option<Cell>,
+    /// The Controls a page wire shares between parts (`[wb.page-controls]`); every other Control a part's `ui` block
+    /// declares is played as its own, `<part>.<control>`.
+    pub page_controls: Vec<PageControlRec>,
+    /// The inputs `.hide` takes a Control away from, `<part>.<input>`.
+    pub hidden: Vec<String>,
+}
+
+/// One Control the page shares: `name` is what the page calls it, declared as `control` by the part `owner`, and played
+/// into each of `targets` (`<part>.<input>`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PageControlRec {
+    pub name: String,
+    pub control: String,
+    pub owner: String,
+    pub targets: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -164,6 +218,30 @@ fn cell(c: &Cell) -> Value {
     };
     match c {
         Cell::Part(p) => Value::object([("part", s(p))]),
+        Cell::PartView { part, view } => Value::object([("part", s(part)), ("partView", s(view))]),
+        Cell::Stack(layers) => Value::object([(
+            "stack",
+            Value::Array(
+                layers
+                    .iter()
+                    .map(|l| {
+                        let nums = |v: &[f64]| Value::Array(v.iter().map(|x| Value::Number(*x)).collect());
+                        Value::object([
+                            ("part", s(&l.part)),
+                            ("view", s(&l.view)),
+                            ("hits", s(l.hits.word())),
+                            ("frame", l.frame.as_deref().map_or(Value::Null, s)),
+                            (
+                                "place",
+                                l.place.as_ref().map_or(Value::Null, |(sc, of)| {
+                                    Value::object([("scale", nums(sc)), ("offset", nums(of))])
+                                }),
+                            ),
+                        ])
+                    })
+                    .collect(),
+            ),
+        )]),
         Cell::View(v) => Value::object([("view", s(v))]),
         Cell::Row(xs) => Value::object([("row", items(xs))]),
         Cell::Column(xs) => Value::object([("column", items(xs))]),
@@ -212,6 +290,23 @@ impl Composed {
                 ),
             ),
             ("order", strs(&self.order)),
+            (
+                "pageControls",
+                Value::Array(
+                    self.page_controls
+                        .iter()
+                        .map(|c| {
+                            Value::object([
+                                ("name", s(&c.name)),
+                                ("control", s(&c.control)),
+                                ("owner", s(&c.owner)),
+                                ("targets", strs(&c.targets)),
+                            ])
+                        })
+                        .collect(),
+                ),
+            ),
+            ("hidden", strs(&self.hidden)),
             (
                 "wires",
                 Value::Array(

@@ -131,6 +131,8 @@ pub fn assemble(
     conversions: &[Vec<Conversion>],
     queues: &[Option<QueueRec>],
     graph: &Graph,
+    page: Option<Cell>,
+    page_controls: crate::pagectl::PageCtl,
 ) -> Composed {
     let wb = cx.wb;
     let wires = planned
@@ -219,6 +221,8 @@ pub fn assemble(
         params,
         edges,
         clock: wb.clock.0.clone(),
-        page: wb.show.as_ref().map(|(c, _)| c.clone()),
+        page,
+        page_controls: page_controls.controls,
+        hidden: page_controls.hidden,
     }
 }

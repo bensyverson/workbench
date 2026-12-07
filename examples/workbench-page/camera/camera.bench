@@ -1,0 +1,50 @@
+bench 1
+use "workbench" { Workbench }
+use "lensbench" { LensBench }
+use "scene" { Scene }
+
+// The three sliders of the lens. Each is one `let`, named by it ([wb.params]).
+let sensor = param(43.27, in: 5.0...120.0)
+let fnumber = param(2.0, in: 0.7...22.0)
+let objdist = param(1500.0, in: 150.0...1000000.0)
+
+// The lens. Its package's builder is `LensBench`; a surface is called with its record's fields by label.
+let design = LensBench()
+  .sensor(sensor)
+  .fnumber(fnumber)
+  .objdist(objdist)
+  .surface(radius: 60, t: 6, index: 1.5)
+  .surface(radius: -60, t: 4, index: 1)
+  .surface(radius: 0, t: 0, index: 1)
+
+// The scene, in meters in front of the camera.
+let stage = Scene()
+  .eye(0.5)
+  .shape(x: -0.3, y: 0, z: 0.95, size: 0.2)
+  .shape(x: 0.0, y: 0, z: 1.5, size: 0.3)
+  .shape(x: 0.4, y: 0, z: 2.4, size: 0.5)
+
+pub let camera = Workbench()
+  .part(design)
+  .part(stage)
+  // The lens as a camera feeds the scene's lens. Same four fields, same types, so the wire fits both ways.
+  // `focal` and `sensor` are mm on both sides; `focus` is mm ahead (design) into meters depth (stage):
+  // the edges below convert it.
+  .wire(from: design.out.camera, to: stage.in.lens)
+  // The scene's request goes back, delayed (the two wires form a loop, [wb.self-loop]). The lens's
+  // `last 1` input keeps the newest itself, so the wire takes no overflow policy ([wb.wire-options]).
+  .wire(from: stage.out.focusRequest, to: design.in.focusAt, delay: true)
+  // The two packages name the distance differently.
+  .rename(stage.out.focusRequest.distance, design.in.focusAt.to)
+  // `focal` and `sensor` are millimeters on both sides: the shared unit `mm`, so no edge.
+  // lens `ahead` (mm in front of the first vertex) to scene `depth` (meters in front of the camera,
+  // the first vertex at the camera, so no offset): a point p mm ahead is p * 0.001 meters deep.
+  .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
+  .clock(.none)
+  .show(.row(items: [
+    (10, design.view.crossSection),
+    (4, .column(items: [
+      (3, stage.view.floor),
+      (1, .controls),
+    ])),
+  ]))
