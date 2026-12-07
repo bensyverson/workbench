@@ -176,3 +176,43 @@ fn a_file_with_no_gpu_place_has_no_findings() {
         "fn plain(f: (vec2f) -> vec4f) -> vec4f { return f(vec2f(1.0, 2.0)) }\nfn a() -> vec4f { return plain((uv) => vec4f(f32(f64(uv.x)), 0.0, 0.0, 1.0)) }",
     );
 }
+
+#[test]
+fn a_lambda_that_captures_a_function_is_refused_r009_by_name_and_does_not_fail_its_neighbors() {
+    let tail = "fn plain() -> Shader { return Shader().pixel((uv) => grey(uv.x)) }\n\
+        fn bad() -> Shader {\n  let twice = (x: f32) => x * 2.0\n  return Shader().pixel((uv) => grey(twice(uv.x)))\n}";
+    let (f, _) = findings(tail);
+    assert_eq!(f.len(), 1, "{f:#?}");
+    assert_eq!(f[0].code, "R009");
+    assert!(f[0].message.contains("captures a function `twice`"), "{}", f[0].message);
+}
+
+/// The lifted function's name of the one `gpu` site of `MODULE` + `tail`.
+fn lifted_name(tail: &str) -> String {
+    let c = checked(&format!("{MODULE}{tail}"));
+    let (p, slots) = bench_ir::lower_gpu_slots(&c).expect("lowers");
+    let func = slots.iter().find_map(|s| s.func).expect("a lifted function");
+    p.funcs[func.index()].name.clone()
+}
+
+#[test]
+fn a_lifted_lambdas_name_does_not_move_when_a_literal_before_it_changes_length() {
+    let short = lifted_name("let gap: f32 = 2.4\nlet pic = Shader().pixel((uv) => grey(uv.x))");
+    let long = lifted_name("let gap: f32 = 10.512345\nlet pic = Shader().pixel((uv) => grey(uv.x))");
+    assert_eq!(short, long);
+}
+
+#[test]
+fn two_lambdas_of_one_declaration_get_their_own_names() {
+    let c = checked(&format!(
+        "{MODULE}fn two() -> Shader {{ let a = Shader().pixel((uv) => grey(uv.x))\nreturn Shader().pixel((uv) => grey(uv.y)) }}"
+    ));
+    let (p, slots) = bench_ir::lower_gpu_slots(&c).expect("lowers");
+    let names: Vec<_> = slots
+        .iter()
+        .filter_map(|s| s.func)
+        .map(|f| p.funcs[f.index()].name.clone())
+        .collect();
+    assert_eq!(names.len(), 2);
+    assert_ne!(names[0], names[1], "{names:?}");
+}

@@ -82,6 +82,20 @@ pub fn check_gpu_slots(c: &Checked) -> Vec<SlotFinding> {
 }
 
 fn slot_findings(c: &Checked, p: &Program, slot: &GpuSlot) -> Vec<SlotFinding> {
+    if let Some(name) = &slot.captured_function {
+        return vec![SlotFinding {
+            code: R_UNCHECKABLE,
+            need: None,
+            span: slot.span,
+            site: slot.span,
+            via: Vec::new(),
+            message: format!(
+                "This lambda in a `gpu` place captures a function `{name}`, and a shader's captures are numbers."
+            ),
+            tip: "Write the function as a top-level `fn` and call it by name, or write its body in the lambda."
+                .to_string(),
+        }];
+    }
     let Some(func) = slot.func else {
         return vec![SlotFinding {
             code: R_UNCHECKABLE,

@@ -58,6 +58,10 @@ struct Compiled {
 pub struct Surfaces {
     /// What the last update saw of the files, to know a new build.
     build: Option<u64>,
+    /// The tokens of that build, to tell a param's new value from an edit that changes a shader.
+    seen: crate::param_edit::Seen,
+    /// How many times a file was lowered: a drag step is not one.
+    lowerings: u32,
     lowered: Option<Rc<Lowered>>,
     compiled: HashMap<Place, Result<Rc<Compiled>, String>>,
     /// The programs the page holds, by the text and table it was sent.
@@ -127,6 +131,11 @@ struct Drawn {
 impl Surfaces {
     pub fn new() -> Surfaces {
         Surfaces::default()
+    }
+
+    /// How many times the file was lowered to find its shaders.
+    pub fn lowerings(&self) -> u32 {
+        self.lowerings
     }
 
     /// Forgets what each canvas was drawn with (its host was emptied, so the page's canvases are new elements); the
@@ -239,9 +248,20 @@ impl Surfaces {
         }
         let key = h.finish();
         if self.build != Some(key) {
+            // a param's new value changes no shader: the lowering and the programs stay, and the words are read again.
+            // A shader that reads a top-level param holds its value in the words it keeps, so it is made again
+            let values_only = self.lowered.is_some()
+                && self.seen.only_param_values(ck)
+                && self
+                    .compiled
+                    .values()
+                    .all(|c| c.as_ref().map_or(true, |k| k.fixed.is_empty()));
             self.build = Some(key);
-            self.lowered = None;
-            self.compiled.clear();
+            self.seen = crate::param_edit::Seen::of(ck);
+            if !values_only {
+                self.lowered = None;
+                self.compiled.clear();
+            }
         }
     }
 
@@ -249,6 +269,7 @@ impl Surfaces {
         if let Some(l) = &self.lowered {
             return Ok(l.clone());
         }
+        self.lowerings += 1;
         let (program, slots) = bench_ir::lower_gpu_slots(ck).map_err(|e| format!("the file did not lower: {e}"))?;
         let l = Rc::new(Lowered { program, slots });
         self.lowered = Some(l.clone());
@@ -294,6 +315,11 @@ impl Surfaces {
             .ok_or_else(|| {
                 "this function value was not seen to flow into a `gpu` place, so it is not lowered".to_owned()
             })?;
+        if let Some(name) = &slot.captured_function {
+            return Err(format!(
+                "this lambda captures a function `{name}`, and a shader's captures are numbers: write the function as a top-level `fn`, or its body in the lambda"
+            ));
+        }
         let func = slot
             .func
             .ok_or_else(|| "this function value cannot be followed to its definition".to_owned())?;

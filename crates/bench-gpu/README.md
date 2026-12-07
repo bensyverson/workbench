@@ -88,9 +88,8 @@ R001 to R006 keep kit/lir's numbers where its meaning carries over; R007 and up 
 
 ## Traps
 
-- **A golden differs after you edited the Bench text above a lambda** → spans and a lambda's name (`lambda_0_710`) hold its source offset; read the diff, then `BLESS=1 cargo test -p bench-gpu`. (confirmed 2026-12-06)
+- **A golden differs after you edited the Bench text above a lambda** → spans hold source offsets (a lifted lambda's name is its declaration's and its number there: `lambda_0_shade_0`); read the diff, then `BLESS=1 cargo test -p bench-gpu`. (confirmed 2026-12-06)
 - **The emitted GLSL is compiled only in a browser** → no validator is installed and zero crates; the goldens pin the text, and `node scripts/gpu-parity/cli.js check` compiles and draws it in WebKit's WebGL2 and holds it to the interpreter. (confirmed 2026-12-07)
-- **A lifted lambda's name (`lambda_0_4180`) holds its source offset** → editing a literal above it to a longer one renames the function, so the shader text differs though the program is the same: a slider that rewrites such a literal re-sends the program. `wb gpu --set` pads literals to avoid it. (confirmed 2026-12-07)
 - **A uniform's table order is not the author's parameter order** → a top-level param is added when first read, a capture at its parameter index; use `leaf` and `source`, never position. (confirmed 2026-12-06)
 - **A guard differs from Bench on a signed zero** → `wb_pow(-0.0, <odd negative>)` gives `+inf`, and GLSL cannot see `-0.0` to do better; NaN is best effort too (no reliable `isnan` in ES 3.00). (confirmed 2026-12-06)
 - **`for <i> in <a> ..< <u32>` does not check** → Bench's ranges are `int`, so a `u32` counter exists in the LIR and verifier but no Bench source reaches it yet. (confirmed 2026-12-06)

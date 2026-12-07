@@ -68,6 +68,7 @@ example
   wb preview survey.bench --size 170x110
 ";
 
+#[cfg(feature = "gpu")]
 pub(crate) const GPU_HELP: &str = "\
 wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]...
        [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--json]

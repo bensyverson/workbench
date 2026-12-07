@@ -38,22 +38,22 @@
 38 |   return vec4(1.0, 1.0, 1.0, 1.0);  <- grid 0:590..622
 39 | }  <- grid 0:196..204
 40 |   <- -
-41 | vec4 lambda_0_710(vec2 uv) {  <- lambda λ@0:710 0:710..1065
-42 |   float r = 63.0;  <- lambda λ@0:710 0:724..741
-43 |   vec2 c = vec2(u_cx, u_cy);  <- lambda λ@0:710 0:746..789
-44 |   vec2 d = (uv * 150.0) - c;  <- lambda λ@0:710 0:794..816
-45 |   float dist = length(d);  <- lambda λ@0:710 0:821..841
-46 |   if (dist < r) {  <- lambda λ@0:710 0:846..1038
-47 |     float pc = (r - dist) / r;  <- lambda λ@0:710 0:866..889
-48 |     float th = (pc * pc) * u_angle;  <- lambda λ@0:710 0:896..931
-49 |     float s = sin(th);  <- lambda λ@0:710 0:938..953
-50 |     float co = cos(th);  <- lambda λ@0:710 0:960..976
-51 |     d = vec2((d.x * co) - (d.y * s), (d.x * s) + (d.y * co));  <- lambda λ@0:710 0:983..1032
-52 |   }  <- lambda λ@0:710 0:846..1038
-53 |   return grid(d + c);  <- lambda λ@0:710 0:1043..1061
-54 | }  <- lambda λ@0:710 0:710..1065
+41 | vec4 lambda_0_shade_0(vec2 uv) {  <- lambda λ@0:shade#0 0:710..1065
+42 |   float r = 63.0;  <- lambda λ@0:shade#0 0:724..741
+43 |   vec2 c = vec2(u_cx, u_cy);  <- lambda λ@0:shade#0 0:746..789
+44 |   vec2 d = (uv * 150.0) - c;  <- lambda λ@0:shade#0 0:794..816
+45 |   float dist = length(d);  <- lambda λ@0:shade#0 0:821..841
+46 |   if (dist < r) {  <- lambda λ@0:shade#0 0:846..1038
+47 |     float pc = (r - dist) / r;  <- lambda λ@0:shade#0 0:866..889
+48 |     float th = (pc * pc) * u_angle;  <- lambda λ@0:shade#0 0:896..931
+49 |     float s = sin(th);  <- lambda λ@0:shade#0 0:938..953
+50 |     float co = cos(th);  <- lambda λ@0:shade#0 0:960..976
+51 |     d = vec2((d.x * co) - (d.y * s), (d.x * s) + (d.y * co));  <- lambda λ@0:shade#0 0:983..1032
+52 |   }  <- lambda λ@0:shade#0 0:846..1038
+53 |   return grid(d + c);  <- lambda λ@0:shade#0 0:1043..1061
+54 | }  <- lambda λ@0:shade#0 0:710..1065
 55 |   <- -
 56 | void main() {  <- -
 57 |   vec2 wb_uv = gl_FragCoord.xy / wb_resolution;  <- -
-58 |   wb_color = lambda_0_710(wb_uv);  <- -
+58 |   wb_color = lambda_0_shade_0(wb_uv);  <- -
 59 | }  <- -

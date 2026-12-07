@@ -165,14 +165,24 @@ fn middle(p: Pic) -> Node {
   let twice = (x: f32) => x * 2.0
   return el(.div, .(), [surface((uv) => vec4f(twice(a), uv.y, uv.x, 1.0), .())])
 }
+fn middle_pic() -> Node { return middle(pic) }
 "#;
 
 #[test]
-#[ignore = "prerelease"]
 fn red_probe_one_unlowerable_lambda_does_not_refuse_the_plain_surfaces_of_the_file() {
     let (ps, ds, refused) = update_in(WITH_BAD_NEIGHBOR, "plain_pic");
     assert!(refused.is_empty(), "{refused:?}");
     assert_eq!((ps.len(), ds.len()), (1, 1));
+}
+
+#[test]
+fn the_lambda_that_captures_a_function_is_refused_by_name_and_only_it() {
+    let (ps, ds, refused) = update_in(WITH_BAD_NEIGHBOR, "middle_pic");
+    assert!(
+        refused.iter().any(|m| m.contains("captures a function `twice`")),
+        "{refused:?}"
+    );
+    assert_eq!((ps.len(), ds.len()), (0, 0));
 }
 
 const WHOLE: &str = r#"bench 1

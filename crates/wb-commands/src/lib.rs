@@ -8,9 +8,12 @@ mod bench_format;
 mod bench_play;
 mod bench_stages;
 mod bundle;
+#[cfg(feature = "gpu")]
 mod gpu;
+#[cfg(feature = "gpu")]
 mod gpu_args;
 mod gpu_check;
+#[cfg(feature = "gpu")]
 mod gpu_reference;
 mod help;
 mod package_hash;
@@ -118,7 +121,13 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["play", rest @ ..] => wb_play::play_verb(rest, host),
         ["show", rest @ ..] => wb_show::show_verb(rest, host),
         ["preview", rest @ ..] => preview::preview_verb(rest, host),
+        #[cfg(feature = "gpu")]
         ["gpu", rest @ ..] => gpu::gpu_verb(rest, host),
+        #[cfg(not(feature = "gpu"))]
+        ["gpu", ..] => Output::usage(
+            "`wb gpu` is not in this build: the page's core leaves it out to stay small. Run the `wb` binary (`cargo run -p wb-cli -- gpu ...`).\n"
+                .to_owned(),
+        ),
         ["bundle", rest @ ..] => bundle::run(rest, host),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),

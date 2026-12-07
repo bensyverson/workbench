@@ -50,10 +50,8 @@ fn checked(a: &Args, text: &str, host: &dyn Host) -> Result<Checked, Output> {
 }
 
 /// One text for each param set: the file's text with each `(name, value)` of the set written into the Program's params
-/// the way a slider writes them. A longer literal moves every offset after it, and a lifted lambda's name holds its
-/// offset, so the same shader would not come out twice; every param a set names is therefore written padded with
-/// spaces to the widest text any set (or the file) gives it, which keeps every offset, name and span the same in every
-/// set's text.
+/// the way a slider writes them. A lifted lambda's name is its declaration's and its number there, not its offset, so a
+/// longer literal does not change the shader.
 fn set_texts(a: &Args, text: &str, host: &dyn Host) -> Result<Vec<String>, Output> {
     if a.sets.iter().all(Vec::is_empty) {
         return Ok(vec![text.to_string(); a.sets.len()]);
@@ -94,30 +92,13 @@ fn set_texts(a: &Args, text: &str, host: &dyn Host) -> Result<Vec<String>, Outpu
         }
         written.push(edits);
     }
-    // each written literal's place, by its range, with the widest text it takes
-    let mut width: std::collections::BTreeMap<(usize, usize), usize> = std::collections::BTreeMap::new();
-    for e in written.iter().flatten() {
-        let w = width
-            .entry((e.range.start, e.range.end))
-            .or_insert(e.range.end - e.range.start);
-        *w = (*w).max(e.text.chars().count());
-    }
     let mut texts = Vec::new();
     for edits in &written {
-        let mut places: Vec<(usize, usize, String)> = width
-            .iter()
-            .map(|(&(start, end), &w)| {
-                let own = edits
-                    .iter()
-                    .find(|e| (e.range.start, e.range.end) == (start, end))
-                    .map_or_else(|| text[start..end].to_string(), |e| e.text.clone());
-                (start, end, format!("{own:<w$}"))
-            })
-            .collect();
-        places.sort_by_key(|p| std::cmp::Reverse(p.0));
+        let mut sorted: Vec<&wb_base::Edit> = edits.iter().collect();
+        sorted.sort_by_key(|e| std::cmp::Reverse(e.range.start));
         let mut out = text.to_string();
-        for (start, end, new) in places {
-            out.replace_range(start..end, &new);
+        for e in sorted {
+            out.replace_range(e.range.start..e.range.end, &e.text);
         }
         texts.push(out);
     }

@@ -119,10 +119,9 @@ fn red_probe_a_surface_the_gpu_refuses_says_so_in_the_page() {
 }
 
 #[test]
-fn a_drag_step_on_the_fields_file_is_cheap_though_it_lowers_the_file_again() {
-    // a preview rewrites the text (`Live::in_force` changes), so `Surfaces::on_build` sees a new build on every step of a
-    // drag and runs `bench_ir::lower_gpu_slots` over the whole file, then bench-gpu, though the program comes out the same.
-    // Measured as the time of a step against a step that changes nothing the build sees.
+fn a_drag_step_on_the_fields_file_is_cheap() {
+    // a preview rewrites a param's literal (`Live::in_force` changes); `Surfaces::on_build` sees that the build differs in
+    // param values only and keeps its lowering and programs (once, it lowered the file again for each step).
     let mut live = open();
     let shown = live.show(0);
     let id = created(&shown, "canvas")[0];
@@ -146,4 +145,28 @@ fn a_drag_step_on_the_fields_file_is_cheap_though_it_lowers_the_file_again() {
         median < std::time::Duration::from_millis(16),
         "a drag step takes {median:?}"
     );
+}
+
+#[test]
+fn a_slider_step_that_changes_a_literals_length_sends_no_new_program() {
+    let mut live = open();
+    let shown = live.show(0);
+    let id = created(&shown, "canvas")[0];
+    let slider = sliders(&shown);
+    live.event(&ev(id, event::RESIZE, "", (400.0, 300.0)));
+    let first = live.take_gpu();
+    assert_eq!(
+        first.iter().filter(|r| matches!(r, Request::GpuProgram { .. })).count(),
+        1
+    );
+    for v in ["-7.25", "5.5", "-3.125", "6.0"] {
+        live.event(&ev(slider[0], event::INPUT, v, (0.0, 0.0)));
+        live.tick();
+        let out = live.take_gpu();
+        assert!(
+            !out.iter().any(|r| matches!(r, Request::GpuProgram { .. })),
+            "{v}: {out:?}"
+        );
+        assert!(out.iter().any(|r| matches!(r, Request::GpuDraw { .. })), "{v}: drawn");
+    }
 }

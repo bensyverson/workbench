@@ -38,7 +38,7 @@ vec4 grid(vec2 q) {
   return vec4(1.0, 1.0, 1.0, 1.0);
 }
 
-vec4 lambda_0_710(vec2 uv) {
+vec4 lambda_0_shade_0(vec2 uv) {
   float r = 63.0;
   vec2 c = vec2(u_cx, u_cy);
   vec2 d = (uv * 150.0) - c;
@@ -55,5 +55,5 @@ vec4 lambda_0_710(vec2 uv) {
 
 void main() {
   vec2 wb_uv = gl_FragCoord.xy / wb_resolution;
-  wb_color = lambda_0_710(wb_uv);
+  wb_color = lambda_0_shade_0(wb_uv);
 }

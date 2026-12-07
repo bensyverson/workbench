@@ -23,5 +23,10 @@ wb-ui = { path = "../wb-ui" }
 wb-run = { path = "../wb-run" }
 wb-workbench = { path = "../wb-workbench" }
 
+[features]
+# `wb gpu`: the shader and the interpreter's pixels. The page's core builds without it (about 70 KB gzipped of wasm).
+default = ["gpu"]
+gpu = []
+
 [lints]
 workspace = true

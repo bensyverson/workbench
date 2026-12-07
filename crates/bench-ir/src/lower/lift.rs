@@ -16,10 +16,9 @@ impl<'a> Lowerer<'a> {
     /// A short name for a shape, for the names of the copies it makes.
     pub fn shape_name(&self, s: &Shape) -> String {
         let own = match &s.target {
-            Target::Lambda { file, expr, src, .. } => {
-                let sp = self.checked(*src).file(*file).parsed.ast[*expr].span;
-                format!("\u{3bb}@{}:{}", file.0, sp.start)
-            }
+            Target::Lambda {
+                file, expr, src, decl, ..
+            } => format!("\u{3bb}@{}:{}", file.0, self.lambda_path(*src, *file, *decl, *expr)),
             Target::Named { decl } => self.decl_name(*decl).to_string(),
             Target::Core { name, .. } => name.clone(),
             Target::Dyn(u) => format!("dyn{u}"),
@@ -30,6 +29,29 @@ impl<'a> Lowerer<'a> {
             let inner: Vec<String> = s.fcaps.iter().map(|f| self.shape_name(f)).collect();
             format!("{own}({})", inner.join(", "))
         }
+    }
+
+    /// A lambda's place by what it is in, not where its bytes are: its declaration's name and its
+    /// number among the lambdas of that declaration, so an edit elsewhere in the file (a longer
+    /// literal) does not rename it, and the shader text a page already compiled stays the same.
+    fn lambda_path(
+        &self,
+        src: Src,
+        file: bench_check::FileId,
+        decl: bench_check::DeclRef,
+        expr: bench_syntax::ast::ExprId,
+    ) -> String {
+        let cf = self.checked(src).file(file);
+        let whole = cf.parsed.file.decls[decl.index as usize].head().span;
+        let at = cf.parsed.ast[expr].span.start;
+        let ordinal = cf
+            .parsed
+            .ast
+            .exprs
+            .iter()
+            .filter(|e| matches!(e.kind, K::Lambda { .. }) && e.span.start >= whole.start && e.span.start < at)
+            .count();
+        format!("{}#{ordinal}", cf.parsed.file.decls[decl.index as usize].head().name)
     }
 
     /// The lifted function of a lambda shape, queued for lowering the first time it is asked for.

@@ -54,6 +54,5 @@ Recorded 2026-12-07 on `Apple GPU` (vendor `Apple Inc.`, WebGL 2.0, through WebK
 ## Traps
 
 - **`sleepy query` fails with `launchservicesd` or `sandbox_extension_issue_mach`** → run the call with the sandbox off (`project/agents/harness.md`); the CLI prints the same advice. (confirmed 2026-12-07)
-- **A `--set` shader differs from the file's text by spaces in the param's literal** → `wb gpu` writes each set into the text padded to the widest literal any set gives that param, so offsets, lifted-lambda names (`lambda_0_<offset>`) and spans are the same in every set; a column on the param's own line counts the padding. Without it the shader text would differ per set. (confirmed 2026-12-07)
 - **A `--set` is refused** → the param must be a `param(<number>, in: ...)` literal in the file, written inside the range (`wb gpu` reports the write-back's code, H011 or H012). (confirmed 2026-12-07)
 - **A planted fault throws "in the emitted text 0 times"** → the emitter's text changed (a name, a spacing); update the site in `cases.js` from `wb gpu examples/fields-live/fields.bench --grid 8`. (confirmed 2026-12-07)

@@ -31,6 +31,7 @@ pub mod node;
 pub mod panel;
 pub mod panel_draw;
 pub mod panel_read;
+mod param_edit;
 pub mod play;
 pub mod press;
 pub mod read;
