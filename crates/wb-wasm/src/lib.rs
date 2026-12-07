@@ -4,6 +4,8 @@
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
 mod live;
+mod texts;
+pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_texts, show_text};
 
 use std::cell::RefCell;
 use wb_core::Session;
@@ -143,7 +145,8 @@ pub extern "C" fn edit(start: u32, end: u32, text: *const u16, len: usize, now: 
     with(
         |s| match s.session.edit(start as usize, end as usize, units(text, len), now) {
             Ok(f) => answer(s, f),
-            Err(_) => code::REFUSED_RANGE,
+            Err(wb_core::Refused::Range) => code::REFUSED_RANGE,
+            Err(_) => REFUSED_TEXT,
         },
     )
 }

@@ -1,0 +1,665 @@
+//! The open workbench as a set of texts under one history.
+//!
+//! The Program (the entry) and every file of every package it uses, each with its own [`Model`]
+//! (text, spans, findings) and its own window; one is shown at a time. One [`History`] serves all
+//! of them: a step names the files it changed and says whether one is package code (a new run is
+//! due). The rules of a package file are kit/core's (`kit/core/README.md`, "Package files"),
+//! re-cut for a Bench package: roles, the reasons a file is read only, CRLF and a byte order mark
+//! kept, a draft equal but for line endings no step, NUL and over-size refused.
+
+use crate::history::{Edit, History, StepInfo};
+use crate::model::{Model, Step, diff, from_utf16};
+use wb_package::paths::{is_dot_path, is_package_path};
+use wb_package::{MANIFEST_PATH, Manifest, check_manifest};
+
+/// A file larger than this is not shown, and an edit may not leave one larger (kit/core's `MAX_SHOWN_BYTES`).
+pub const MAX_SHOWN_BYTES: usize = 200_000;
+/// Lines with text and spans in a frame until the page says which it is looking at.
+pub const DEFAULT_WINDOW: (usize, usize) = (0, 120);
+/// The name a session holds before any document is opened.
+pub const DEFAULT_NAME: &str = "page.bench";
+/// Extensions of the files a package holds as data.
+const DATA_EXTENSIONS: [&str; 4] = ["json", "csv", "tsv", "txt"];
+
+/// What a text is to the workbench.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role {
+    /// The entry: the workbench file, or a package's example opened alone.
+    Program,
+    /// A `.bench` file the manifest lists in `modules`.
+    Module,
+    /// A Program the manifest lists in `examples`: it must check clean.
+    Example,
+    /// A module the manifest lists in `refusals`: the checker must refuse it.
+    Refusal,
+    /// A data file (`json`, `csv`, `tsv`, `txt`) the manifest lists.
+    Data,
+    /// Any other file the manifest lists.
+    Other,
+    /// `wb-package.json`, last of its package.
+    Manifest,
+}
+
+/// Why a text cannot be edited.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReadOnly {
+    /// The manifest: edited by the package's tools, never by hand.
+    Manifest,
+    /// Not UTF-8, or holding a NUL.
+    Binary,
+    /// Over [`MAX_SHOWN_BYTES`].
+    Large,
+    /// Listed in the manifest and not given.
+    Missing,
+    /// No Program is open (packages alone): nothing is built to put an edit on.
+    NoProgram,
+    /// The package's manifest is refused, so what its files are is not known.
+    ManifestRefused,
+}
+
+/// A call that could not be applied; nothing moved.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The range is not on character boundaries of the text, or no such text.
+    Range,
+    /// The text is read only.
+    ReadOnly(ReadOnly),
+    /// The edit would put a NUL in a package file.
+    Nul,
+    /// The edit would leave a package file over [`MAX_SHOWN_BYTES`].
+    TooLarge,
+}
+
+/// A file as given: its path in the package and its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Doc {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// One package's files, as given (the manifest among them).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageDoc {
+    pub label: String,
+    pub files: Vec<Doc>,
+}
+
+/// A workbench to open: the Program (name and text), if one is, and the packages it uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Open {
+    pub program: Option<(String, String)>,
+    pub packages: Vec<PackageDoc>,
+}
+
+/// One text of the set.
+pub struct Text {
+    /// The Program's name, or the file's path in its package.
+    pub path: String,
+    /// The package's label; `None` for the Program.
+    pub package: Option<String>,
+    pub role: Role,
+    pub read_only: Option<ReadOnly>,
+    pub model: Model,
+    /// The lines a frame carries text and spans for.
+    pub win: (usize, usize),
+    /// Every line of the file ended in CRLF; the model holds LF and the bytes put CRLF back.
+    crlf: bool,
+}
+
+/// What an undo or redo moved.
+pub struct Moved {
+    /// The step it took back or put in force again.
+    pub id: u32,
+    /// The step changed package code: a new run is due.
+    pub package_code: bool,
+    /// The change to the shown text, in UTF-16 units; `None` when the step changed no shown text
+    /// (the shown file then moved to what it changed).
+    pub step: Option<Step>,
+}
+
+pub struct Texts {
+    items: Vec<Text>,
+    shown: usize,
+    history: History,
+    /// What is shown when there is nothing to show (packages alone with no files).
+    blank: Model,
+}
+
+impl Default for Texts {
+    fn default() -> Texts {
+        Texts::open(Open {
+            program: Some((DEFAULT_NAME.into(), String::new())),
+            packages: Vec::new(),
+        })
+    }
+}
+
+fn utf16_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
+}
+
+fn is_bench(path: &str) -> bool {
+    path.ends_with(".bench")
+}
+
+/// A file's bytes as text when they are UTF-8 without a NUL, and why not otherwise.
+fn decode(bytes: &[u8]) -> Result<&str, ReadOnly> {
+    match std::str::from_utf8(bytes) {
+        Ok(t) if !t.contains('\0') => {
+            if bytes.len() > MAX_SHOWN_BYTES {
+                Err(ReadOnly::Large)
+            } else {
+                Ok(t)
+            }
+        }
+        _ => Err(ReadOnly::Binary),
+    }
+}
+
+fn every_line_is_crlf(t: &str) -> bool {
+    t.contains('\n')
+        && t.match_indices('\n')
+            .all(|(i, _)| i > 0 && t.as_bytes()[i - 1] == b'\r')
+}
+
+fn lf(t: &str) -> String {
+    t.replace("\r\n", "\n")
+}
+
+impl Text {
+    fn program(name: String, text: String) -> Text {
+        let mut model = Model::default();
+        model.set_text(text);
+        Text {
+            path: name,
+            package: None,
+            role: Role::Program,
+            read_only: None,
+            model,
+            win: DEFAULT_WINDOW,
+            crlf: false,
+        }
+    }
+
+    /// A package file. `bytes` is `None` for a file the manifest lists and nobody gave. `locked`
+    /// is the package's own reason (a refused manifest, no Program), which outranks the file's.
+    fn file(label: &str, path: &str, role: Role, bytes: Option<&[u8]>, locked: Option<ReadOnly>) -> Text {
+        let (text, why) = match bytes {
+            None => (None, Some(ReadOnly::Missing)),
+            Some(b) => match decode(b) {
+                Ok(t) => (Some(t), None),
+                Err(why) => (None, Some(why)),
+            },
+        };
+        let (text, crlf) = match text {
+            Some(t) if every_line_is_crlf(t) => (lf(t), true),
+            Some(t) => (t.to_string(), false),
+            None => (String::new(), false),
+        };
+        let read_only = if role == Role::Manifest {
+            Some(ReadOnly::Manifest)
+        } else {
+            locked.or(why)
+        };
+        let mut model = Model {
+            plain: !is_bench(path),
+            ..Model::default()
+        };
+        model.set_text(text);
+        Text {
+            path: path.into(),
+            package: Some(label.into()),
+            role,
+            read_only,
+            model,
+            win: DEFAULT_WINDOW,
+            crlf,
+        }
+    }
+
+    /// The file's bytes: what a download holds.
+    pub fn bytes(&self) -> Vec<u8> {
+        if self.crlf {
+            self.model.text.replace('\n', "\r\n").into_bytes()
+        } else {
+            self.model.text.clone().into_bytes()
+        }
+    }
+
+    fn is_package_file(&self) -> bool {
+        self.role != Role::Program
+    }
+}
+
+/// The role of a path the manifest lists, and its place among those of the same role.
+fn role_of(m: &Manifest, path: &str) -> (Role, usize) {
+    if let Some(i) = m.modules.iter().position(|p| p == path) {
+        return (Role::Module, i);
+    }
+    if let Some(i) = m.examples.iter().position(|p| p == path) {
+        return (Role::Example, i);
+    }
+    if let Some(i) = m.refusals.iter().position(|r| r.module == path) {
+        return (Role::Refusal, i);
+    }
+    let data = path
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| DATA_EXTENSIONS.contains(&ext));
+    (if data { Role::Data } else { Role::Other }, 0)
+}
+
+fn rank(r: Role) -> u8 {
+    match r {
+        Role::Program => 0,
+        Role::Module => 1,
+        Role::Example => 2,
+        Role::Refusal => 3,
+        Role::Data => 4,
+        Role::Other => 5,
+        Role::Manifest => 6,
+    }
+}
+
+fn package_texts(p: &PackageDoc, has_program: bool) -> Vec<Text> {
+    let given: Vec<&Doc> = p.files.iter().filter(|d| !is_dot_path(&d.path)).collect();
+    let find = |path: &str| given.iter().find(|d| d.path == path).map(|d| d.bytes.as_slice());
+    let manifest = find(MANIFEST_PATH)
+        .and_then(|b| std::str::from_utf8(b).ok())
+        .and_then(|t| check_manifest(t).ok());
+    let no_program = (!has_program).then_some(ReadOnly::NoProgram);
+    let mut rows: Vec<(u8, usize, String, Role)> = Vec::new();
+    let locked = match &manifest {
+        Some(m) => {
+            for path in m.files.keys() {
+                let (role, at) = role_of(m, path);
+                rows.push((rank(role), at, path.clone(), role));
+            }
+            no_program
+        }
+        None => {
+            // What a package could hold is listed, so the fault can be found; none of it is editable.
+            for d in &given {
+                if d.path != MANIFEST_PATH && is_package_path(&d.path) {
+                    rows.push((rank(Role::Other), 0, d.path.clone(), Role::Other));
+                }
+            }
+            Some(ReadOnly::ManifestRefused)
+        }
+    };
+    if find(MANIFEST_PATH).is_some() {
+        rows.push((rank(Role::Manifest), 0, MANIFEST_PATH.into(), Role::Manifest));
+    }
+    rows.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then_with(|| utf16_order(&a.2, &b.2)));
+    rows.into_iter()
+        .map(|(_, _, path, role)| Text::file(&p.label, &path, role, find(&path), locked))
+        .collect()
+}
+
+impl Texts {
+    /// A set from what is given: the Program first, then each package's files, the manifest last.
+    pub fn open(open: Open) -> Texts {
+        let mut t = Texts {
+            items: Vec::new(),
+            shown: 0,
+            history: History::default(),
+            blank: Model::default(),
+        };
+        t.fill(open);
+        t
+    }
+
+    fn fill(&mut self, open: Open) {
+        let has_program = open.program.is_some();
+        self.items.clear();
+        if let Some((name, text)) = open.program {
+            self.items.push(Text::program(name, text));
+        }
+        for p in &open.packages {
+            self.items.extend(package_texts(p, has_program));
+        }
+        self.shown = 0;
+    }
+
+    /// Opens another workbench in place of this one. The history goes with the old texts (a step
+    /// recorded against them would edit the new ones at offsets that mean nothing there); step ids
+    /// are not reused.
+    pub fn replace(&mut self, open: Open) {
+        self.fill(open);
+        self.history.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    pub fn get(&self, i: usize) -> Option<&Text> {
+        self.items.get(i)
+    }
+
+    /// The index of the text shown.
+    pub fn shown(&self) -> usize {
+        self.shown
+    }
+
+    /// The Program, when one is open.
+    pub fn entry(&self) -> Option<&Text> {
+        self.items.first().filter(|t| t.role == Role::Program)
+    }
+
+    /// The shown text's model.
+    pub fn model(&self) -> &Model {
+        self.items.get(self.shown).map_or(&self.blank, |t| &t.model)
+    }
+
+    pub fn model_mut(&mut self) -> &mut Model {
+        match self.items.get_mut(self.shown) {
+            Some(t) => &mut t.model,
+            None => &mut self.blank,
+        }
+    }
+
+    pub fn history(&self) -> &History {
+        &self.history
+    }
+
+    /// The id of the step in force, 0 before any.
+    pub fn step_id(&self) -> u32 {
+        self.history.current()
+    }
+
+    /// The step in force: its id, the files it changed and whether one is package code.
+    pub fn step(&self) -> Option<StepInfo> {
+        self.history.top()
+    }
+
+    /// Shows text `i`. Another file ends the typing run of the one left. False when there is no such text.
+    pub fn show(&mut self, i: usize) -> bool {
+        if i >= self.items.len() {
+            return false;
+        }
+        if i != self.shown {
+            self.history.close();
+            self.shown = i;
+        }
+        true
+    }
+
+    /// The shown text's window: the lines a frame carries text and spans for.
+    pub fn window(&self) -> (usize, usize) {
+        self.items.get(self.shown).map_or(DEFAULT_WINDOW, |t| t.win)
+    }
+
+    pub fn set_window(&mut self, lo: usize, hi: usize) {
+        if let Some(t) = self.items.get_mut(self.shown) {
+            t.win = (lo, hi);
+        }
+    }
+
+    /// The bytes of text `i`: what a download of that file holds.
+    pub fn bytes(&self, i: usize) -> Vec<u8> {
+        self.items.get(i).map(Text::bytes).unwrap_or_default()
+    }
+
+    /// Whether the edit `s..e` -> `with` of text `i` may be made. Read only first, then NUL,
+    /// then the size: a refusal moves nothing.
+    fn check(&self, i: usize, s: usize, e: usize, with: &str) -> Result<(), Refused> {
+        let t = self.items.get(i).ok_or(Refused::Range)?;
+        if let Some(why) = t.read_only {
+            return Err(Refused::ReadOnly(why));
+        }
+        if !t.is_package_file() {
+            return Ok(());
+        }
+        if with.contains('\0') {
+            return Err(Refused::Nul);
+        }
+        let on_disk = |s: &str| s.len() + if t.crlf { s.matches('\n').count() } else { 0 };
+        let now = on_disk(&t.model.text);
+        let after = now - on_disk(&t.model.text[s..e]) + on_disk(with);
+        if after > MAX_SHOWN_BYTES {
+            return Err(Refused::TooLarge);
+        }
+        Ok(())
+    }
+
+    /// An edit of text `i` by bytes, checked and recorded. `with` is already in the model's line endings.
+    fn edit_at(&mut self, i: usize, s: usize, e: usize, with: &str, now: f64) -> Result<(), Refused> {
+        self.check(i, s, e, with)?;
+        let package = self.items[i].is_package_file();
+        let m = &mut self.items[i].model;
+        let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
+        let removed = m.text[s..e].to_string();
+        self.history.record_in(i, package, s, &removed, with, now, m.composing);
+        m.splice(s, e, with, now, r16);
+        Ok(())
+    }
+
+    /// An edit of the shown text in UTF-16 units.
+    pub fn edit(&mut self, start16: usize, end16: usize, with: &str, now: f64) -> Result<(), Refused> {
+        let i = self.shown;
+        let t = self.items.get(i).ok_or(Refused::Range)?;
+        let (s, e) = t.model.locate(start16, end16).ok_or(Refused::Range)?;
+        let with = if t.is_package_file() {
+            lf(with)
+        } else {
+            with.to_string()
+        };
+        self.edit_at(i, s, e, &with, now)
+    }
+
+    /// The shown text's whole new text, from a box that cannot say what changed: the one range it
+    /// differs by is the edit, and equal text (but for line endings in a package file) is no step.
+    pub fn replace_text(&mut self, text: String, caret16: usize, now: f64) -> Result<(), Refused> {
+        let i = self.shown;
+        let t = self.items.get(i).ok_or(Refused::Range)?;
+        let text = if t.is_package_file() { lf(&text) } else { text };
+        let caret = t.model.byte_in(&text, caret16);
+        let (s, old_end, new_end) = diff(&t.model.text, &text, caret);
+        if s == old_end && s == new_end {
+            return match t.read_only {
+                Some(why) if t.model.text != text => Err(Refused::ReadOnly(why)),
+                _ => Ok(()),
+            };
+        }
+        self.edit_at(i, s, old_end, &text[s..new_end], now)
+    }
+
+    /// Several texts' new contents as one step (a package edit with the Program): all of them
+    /// are checked first and either all are taken or none. A draft equal to its text, but for line
+    /// endings in a package file, changes nothing; with none different there is no step (`None`).
+    pub fn apply_drafts(&mut self, drafts: Vec<(usize, String)>, now: f64) -> Result<Option<StepInfo>, Refused> {
+        let mut plan: Vec<(usize, usize, usize, String)> = Vec::new();
+        for (i, draft) in drafts {
+            let t = self.items.get(i).ok_or(Refused::Range)?;
+            if plan.iter().any(|p| p.0 == i) {
+                return Err(Refused::Range);
+            }
+            let draft = if t.is_package_file() { lf(&draft) } else { draft };
+            let (s, old_end, new_end) = diff(&t.model.text, &draft, 0);
+            if s == old_end && s == new_end {
+                if let (Some(why), true) = (t.read_only, t.model.text != draft) {
+                    return Err(Refused::ReadOnly(why));
+                }
+                continue;
+            }
+            let with = draft[s..new_end].to_string();
+            self.check(i, s, old_end, &with)?;
+            plan.push((i, s, old_end, with));
+        }
+        if plan.is_empty() {
+            return Ok(None);
+        }
+        let mut edits = Vec::new();
+        let mut package = false;
+        for (i, s, e, with) in plan {
+            package |= self.items[i].is_package_file();
+            let m = &mut self.items[i].model;
+            let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
+            edits.push(Edit {
+                file: i,
+                start: s,
+                removed: m.text[s..e].to_string(),
+                inserted: with.clone(),
+            });
+            m.splice(s, e, &with, now, r16);
+        }
+        self.history.record_step(edits, package);
+        Ok(self.history.top())
+    }
+
+    /// An edit of text `i` that is a step of its own: typing before and after it never merges into it
+    /// (a Grip's release). `with` is in the text's line endings already.
+    pub fn edit_alone(&mut self, i: usize, start16: usize, end16: usize, with: &str, now: f64) -> Result<(), Refused> {
+        let (s, e) = self
+            .items
+            .get(i)
+            .and_then(|t| t.model.locate(start16, end16))
+            .ok_or(Refused::Range)?;
+        self.history.close();
+        self.edit_at(i, s, e, with, now)?;
+        self.history.close();
+        Ok(())
+    }
+
+    /// Any text has spans that describe an older text (a deferred reparse is waiting).
+    pub fn stale(&self) -> bool {
+        self.items.iter().any(|t| t.model.stale) || self.blank.stale
+    }
+
+    /// Time passed: reparses every text a deferred edit left stale, once typing has paused.
+    pub fn tick(&mut self, now: f64) -> bool {
+        let mut any = false;
+        for t in &mut self.items {
+            any |= t.model.tick(now);
+        }
+        any
+    }
+
+    pub fn begin_composition(&mut self) {
+        self.history.close();
+        self.model_mut().begin_composition();
+    }
+
+    pub fn end_composition(&mut self, now: f64) {
+        self.history.close();
+        self.model_mut().end_composition(now);
+    }
+
+    pub fn undo(&mut self, now: f64) -> Option<Moved> {
+        let a = self.history.undo()?;
+        Some(self.replay(&a, now))
+    }
+
+    pub fn redo(&mut self, now: f64) -> Option<Moved> {
+        let a = self.history.redo()?;
+        Some(self.replay(&a, now))
+    }
+
+    /// Puts what the history did into every text it touched. The shown text stays when the step
+    /// changed it (the editor applies the change); otherwise the file the step changed is shown.
+    fn replay(&mut self, a: &crate::history::Applied, now: f64) -> Moved {
+        let mut shown_step = None;
+        for part in std::iter::once(a).chain(a.more.iter()) {
+            let step = self.items[part.file].model.replay(part, now);
+            if part.file == self.shown {
+                shown_step = Some(step);
+            }
+        }
+        if shown_step.is_none() {
+            self.shown = a.file;
+        }
+        Moved {
+            id: a.id,
+            package_code: a.package_code,
+            step: shown_step,
+        }
+    }
+}
+
+// ---- the wire: one buffer carries every text of a workbench -----------------------------------
+
+fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
+    out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+    out.extend_from_slice(b);
+}
+
+struct Reader<'a>(&'a [u8]);
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (head, rest) = self.0.split_at_checked(n)?;
+        self.0 = rest;
+        Some(head)
+    }
+
+    fn u32(&mut self) -> Option<usize> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?) as usize)
+    }
+
+    fn bytes(&mut self) -> Option<&'a [u8]> {
+        let n = self.u32()?;
+        self.take(n)
+    }
+
+    fn string(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?.to_vec()).ok()
+    }
+}
+
+impl Open {
+    /// The buffer `decode` reads: a flag, the Program's name and text, then each package as its
+    /// label and files (path and bytes); strings and bytes are a `u32` length and the content,
+    /// numbers little-endian.
+    pub fn encode(&self) -> Vec<u8> {
+        let mut out = vec![u8::from(self.program.is_some())];
+        if let Some((name, text)) = &self.program {
+            put_bytes(&mut out, name.as_bytes());
+            put_bytes(&mut out, text.as_bytes());
+        }
+        out.extend_from_slice(&(self.packages.len() as u32).to_le_bytes());
+        for p in &self.packages {
+            put_bytes(&mut out, p.label.as_bytes());
+            out.extend_from_slice(&(p.files.len() as u32).to_le_bytes());
+            for f in &p.files {
+                put_bytes(&mut out, f.path.as_bytes());
+                put_bytes(&mut out, &f.bytes);
+            }
+        }
+        out
+    }
+
+    /// `None` when the buffer is cut, has bytes left over, or holds a name that is not UTF-8.
+    pub fn decode(bytes: &[u8]) -> Option<Open> {
+        let mut r = Reader(bytes);
+        let program = match r.take(1)?[0] {
+            0 => None,
+            1 => Some((r.string()?, r.string()?)),
+            _ => return None,
+        };
+        let mut packages = Vec::new();
+        for _ in 0..r.u32()? {
+            let label = r.string()?;
+            let mut files = Vec::new();
+            for _ in 0..r.u32()? {
+                files.push(Doc {
+                    path: r.string()?,
+                    bytes: r.bytes()?.to_vec(),
+                });
+            }
+            packages.push(PackageDoc { label, files });
+        }
+        r.0.is_empty().then_some(Open { program, packages })
+    }
+
+    /// The Program's text from UTF-16 units, the way the page hands it over.
+    pub fn single(name: &str, text: &[u16]) -> Open {
+        Open {
+            program: Some((name.to_string(), from_utf16(text))),
+            packages: Vec::new(),
+        }
+    }
+}

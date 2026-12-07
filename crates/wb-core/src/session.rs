@@ -1,11 +1,14 @@
 //! The session: the open document, what the page shows of it, and every call the page makes.
 //! Each call answers with one [`Frame`] of everything it changed.
 
+use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
+use crate::history::StepInfo;
 use crate::model::{Finding, Model, Step, finding_at, from_utf16};
 use crate::nodes::Nodes;
 use crate::page;
 use crate::result::{Outcome, render};
 use crate::run::{from_wire, run_job};
+use crate::texts::{DEFAULT_NAME, Open, Texts};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use wb_abi::schema::{event, flags, mime, severity};
@@ -15,17 +18,10 @@ use wb_bundle::{Doc, build};
 
 /// Quiet time after the last edit before the document is checked and the function run again.
 pub const SETTLE_MS: f64 = 250.0;
-/// Lines with text and spans in a frame until the page says which it is looking at.
-const DEFAULT_WINDOW: (usize, usize) = (0, 120);
 /// Diagnostics a frame carries for underlines; the findings list is cut by the same limit.
 const MAX_DIAGS: usize = 500;
 
-/// A call that could not be applied.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refused {
-    /// The range is not on character boundaries of the core's text.
-    Range,
-}
+pub use crate::texts::Refused;
 
 /// What the page's chrome shows now, to patch only what changed.
 #[derive(Default)]
@@ -36,9 +32,9 @@ struct Shown {
 }
 
 pub struct Session {
-    model: Model,
-    name: String,
-    win: (usize, usize),
+    /// The open workbench's texts: the Program and the files it uses, one shown, one history.
+    texts: Texts,
+    diag: Diagnostics,
     nodes: Nodes,
     shown: Shown,
     chosen: Option<String>,
@@ -72,9 +68,8 @@ impl Session {
 
     pub fn new() -> Session {
         Session {
-            model: Model::default(),
-            name: "page.bench".into(),
-            win: DEFAULT_WINDOW,
+            texts: Texts::default(),
+            diag: Diagnostics::default(),
             nodes: Nodes::new(0),
             shown: Shown::default(),
             chosen: None,
@@ -105,79 +100,123 @@ impl Session {
 
     /// Opens a document, replacing the open one and its undo history.
     pub fn load(&mut self, name: &str, text: &[u16], now: f64) -> Frame {
-        self.name = name.to_string();
-        self.model.set_text(from_utf16(text));
+        self.load_texts(Open::single(name, text), now)
+    }
+
+    /// Opens a workbench: the Program and the files it uses, in place of the open one and its history.
+    /// The Program is shown first. Tests, halts and the run's findings of the old one go with it.
+    pub fn load_texts(&mut self, open: Open, now: f64) -> Frame {
+        self.texts.replace(open);
+        self.diag.open_another();
         self.chosen = None;
         self.edited(now);
         self.frame(now, None)
     }
 
+    /// Shows text `i` of the set. `None` when there is no such text.
+    pub fn show_text(&mut self, i: usize, now: f64) -> Option<Frame> {
+        self.texts.show(i).then(|| self.frame(now, None))
+    }
+
+    /// The open texts, in the picker's order.
+    pub fn texts(&self) -> &Texts {
+        &self.texts
+    }
+
+    /// The step in force: its id, the files it changed and whether one is package code (a new run).
+    pub fn step(&self) -> Option<StepInfo> {
+        self.texts.step()
+    }
+
     pub fn edit(&mut self, start: usize, end: usize, with: &[u16], now: f64) -> Result<Frame, Refused> {
-        self.model
-            .edit(start, end, &from_utf16(with), now)
-            .ok_or(Refused::Range)?;
+        self.texts.edit(start, end, &from_utf16(with), now)?;
         self.edited(now);
         Ok(self.frame(now, None))
+    }
+
+    /// The findings of every slot, in order.
+    pub fn diagnostics(&self) -> Vec<Entry> {
+        self.diag.list()
+    }
+
+    /// The list when it is to be told: the first time always, then when an entry's text differs.
+    pub fn notify_diagnostics(&mut self) -> Option<Vec<Entry>> {
+        self.diag.notify()
+    }
+
+    /// A problem the host or a tool reported: appended to the `host` slot.
+    pub fn report_host(&mut self, list: Vec<Entry>) {
+        self.diag.report(list);
+    }
+
+    /// The run worker's `tests`, `halted` and `run` slots, written together.
+    pub fn run_slots(&mut self, slots: RunSlots, now: f64) -> Frame {
+        self.diag.write_run(slots);
+        self.frame(now, None)
     }
 
     /// A Grip's release, as the live views made it: `del` units at `start` become `with`, as one undo step of its own.
     /// Refused (`None`) when the text is no longer the one with `base_hash` (an edit came while the drag was out) or
     /// the range is not on character boundaries. The frame carries the step for the editor to apply, as an undo does.
     pub fn commit(&mut self, start: usize, del: usize, with: &[u16], base_hash: u32, now: f64) -> Option<Frame> {
-        if wb_abi::text_hash(self.model.text.encode_utf16()) != base_hash {
+        let entry = self.texts.entry()?;
+        if wb_abi::text_hash(entry.model.text.encode_utf16()) != base_hash {
             return None;
         }
-        self.model.edit_alone(start, start + del, &from_utf16(with), now)?;
+        self.texts
+            .edit_alone(0, start, start + del, &from_utf16(with), now)
+            .ok()?;
         self.edited(now);
-        Some(self.frame(
-            now,
-            Some(EditStep {
-                start: start as u32,
-                del: del as u32,
-                text: with.to_vec(),
-                caret: wb_abi::schema::sentinel::NO_CARET,
-            }),
-        ))
+        // The editor applies the step only when it shows the Program.
+        let step = (self.texts.shown() == 0).then(|| EditStep {
+            start: start as u32,
+            del: del as u32,
+            text: with.to_vec(),
+            caret: wb_abi::schema::sentinel::NO_CARET,
+        });
+        Some(self.frame(now, step))
     }
 
     /// The page hands over the box's whole text: the core finds the one edit it differs by.
     pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
-        self.model.replace_all(from_utf16(text), caret, now);
-        self.edited(now);
-        self.frame(now, None)
-    }
-
-    pub fn undo(&mut self, now: f64) -> Option<Frame> {
-        let step = self.model.undo(now)?;
-        self.edited(now);
-        Some(self.frame(now, Some(edit_step(step))))
-    }
-
-    pub fn redo(&mut self, now: f64) -> Option<Frame> {
-        let step = self.model.redo(now)?;
-        self.edited(now);
-        Some(self.frame(now, Some(edit_step(step))))
-    }
-
-    pub fn compose(&mut self, on: bool, now: f64) -> Frame {
-        if on {
-            self.model.begin_composition();
-        } else {
-            self.model.end_composition(now);
+        // A refused text (read only, a NUL, too large) changes nothing; the frame's hash tells the page.
+        if self.texts.replace_text(from_utf16(text), caret, now).is_ok() {
+            self.edited(now);
         }
         self.frame(now, None)
     }
 
-    /// Lines `lo..hi` get text and spans in each frame; `hi == 0` means every line.
+    pub fn undo(&mut self, now: f64) -> Option<Frame> {
+        let moved = self.texts.undo(now)?;
+        self.edited(now);
+        Some(self.frame(now, moved.step.map(edit_step)))
+    }
+
+    pub fn redo(&mut self, now: f64) -> Option<Frame> {
+        let moved = self.texts.redo(now)?;
+        self.edited(now);
+        Some(self.frame(now, moved.step.map(edit_step)))
+    }
+
+    pub fn compose(&mut self, on: bool, now: f64) -> Frame {
+        if on {
+            self.texts.begin_composition();
+        } else {
+            self.texts.end_composition(now);
+        }
+        self.frame(now, None)
+    }
+
+    /// Lines `lo..hi` of the shown text get text and spans in each frame; `hi == 0` means every line.
     pub fn set_window(&mut self, lo: usize, hi: usize) -> Frame {
-        self.win = (lo, hi);
+        self.texts.set_window(lo, hi);
         self.frame(0.0, None)
     }
 
     /// Time passed: a deferred reparse, or the settled check and run, may be due.
     pub fn tick(&mut self, now: f64) -> Option<Frame> {
-        let reparsed = self.model.tick(now);
-        let due = self.settle_due.is_some_and(|d| now >= d) && !self.model.stale && !self.model.composing;
+        let reparsed = self.texts.tick(now);
+        let due = self.settle_due.is_some_and(|d| now >= d) && !self.texts.stale() && !self.texts.model().composing;
         if due {
             self.settle();
         }
@@ -187,7 +226,7 @@ impl Session {
     /// An event on a node the page was told to listen on.
     pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
         if node == page::PICKER && kind == event::CHANGE {
-            if let Some(f) = self.model.functions.get(value as usize) {
+            if let Some(f) = self.entry_model().functions.get(value as usize) {
                 self.chosen = Some(f.clone());
                 self.settle();
             }
@@ -199,14 +238,12 @@ impl Session {
 
     /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds.
     pub fn bundle(&mut self, wasm: &[u8]) -> Frame {
-        let html = build(
-            wasm,
-            &[Doc {
-                name: &self.name,
-                text: &self.model.text,
-            }],
-        );
-        let stem = self.name.rsplit_once('.').map_or(self.name.as_str(), |(s, _)| s);
+        let (name, text) = self
+            .texts
+            .entry()
+            .map_or((DEFAULT_NAME, ""), |e| (e.path.as_str(), e.model.text.as_str()));
+        let html = build(wasm, &[Doc { name, text }]);
+        let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         self.requests.push(Request::Download {
             name: format!("{stem}.html"),
             mime: mime::HTML,
@@ -241,9 +278,14 @@ impl Session {
         f
     }
 
-    /// The document as UTF-16 units, for the page's sync check.
+    /// The shown text as UTF-16 units, for the page's sync check.
     pub fn text_units(&self) -> Vec<u16> {
-        self.model.text.encode_utf16().collect()
+        self.texts.model().text.encode_utf16().collect()
+    }
+
+    /// The Program's model, or the shown one when only packages are open.
+    fn entry_model(&self) -> &Model {
+        self.texts.entry().map_or(self.texts.model(), |e| &e.model)
     }
 
     // ---- inside ---------------------------------------------------------------------------
@@ -260,14 +302,21 @@ impl Session {
     /// Checks the document and runs the chosen function, here or (a remote session) by a request.
     fn settle(&mut self) {
         self.settle_due = None;
-        if self.chosen.as_ref().is_none_or(|c| !self.model.functions.contains(c)) {
-            self.chosen = self.model.functions.first().cloned();
+        // Packages alone have no Program to check or run.
+        let Some(entry) = self.texts.entry() else { return };
+        let (name, text, functions) = (
+            entry.path.clone(),
+            entry.model.text.clone(),
+            entry.model.functions.clone(),
+        );
+        if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
+            self.chosen = functions.first().cloned();
         }
         let mut job = RunJob {
             job: 0,
-            name: self.name.clone(),
+            name,
             function: self.chosen.clone(),
-            text: self.model.text.clone(),
+            text,
         };
         if self.remote {
             if self.running.take().is_some() {
@@ -299,7 +348,7 @@ impl Session {
                         Severity::Warning
                     };
                     finding_at(
-                        &self.model.map,
+                        &self.entry_model().map,
                         d.start as usize,
                         d.end as usize,
                         sev,
@@ -344,8 +393,39 @@ impl Session {
         Some(self.frame(0.0, None))
     }
 
+    /// The Program's findings: the checker's while they describe its text, else the parser's.
     fn findings(&self) -> &[Finding] {
-        self.checked.as_deref().unwrap_or(&self.model.diags)
+        self.checked.as_deref().unwrap_or(&self.entry_model().diags)
+    }
+
+    /// Writes the `load` slot: what the texts in force found, the Program's first.
+    fn write_load_slot(&mut self) {
+        let line_of = |m: &Model, f: &Finding| {
+            m.map
+                .byte(f.d.start as usize)
+                .and_then(|b| m.map.position(b))
+                .map(|p| p.line)
+        };
+        let entry = |source: &str, path: &str, m: &Model, f: &Finding| {
+            let sev = if f.d.severity == severity::ERROR {
+                Severity::Error
+            } else {
+                Severity::Warning
+            };
+            Entry::new(source, &f.code, sev, &f.d.message, &f.tip).at(path, line_of(m, f))
+        };
+        let mut list = Vec::new();
+        let source = if self.checked.is_some() { "checker" } else { "parser" };
+        if let Some(e) = self.texts.entry() {
+            list.extend(self.findings().iter().map(|f| entry(source, &e.path, &e.model, f)));
+        }
+        for i in 0..self.texts.len() {
+            let t = self.texts.get(i).expect("in range");
+            if t.role != crate::texts::Role::Program {
+                list.extend(t.model.diags.iter().map(|f| entry("parser", &t.path, &t.model, f)));
+            }
+        }
+        self.diag.replace(Slot::Load, list);
     }
 
     fn status(&self) -> String {
@@ -361,12 +441,13 @@ impl Session {
 
     /// Patches the chrome where what it shows differs from what is true.
     fn sync_chrome(&mut self) {
-        if self.shown.functions.as_ref() != Some(&self.model.functions) {
-            if self.chosen.as_ref().is_none_or(|c| !self.model.functions.contains(c)) {
-                self.chosen = self.model.functions.first().cloned();
+        let functions = self.entry_model().functions.clone();
+        if self.shown.functions.as_ref() != Some(&functions) {
+            if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
+                self.chosen = functions.first().cloned();
             }
-            page::picker(&mut self.nodes, &self.model.functions, self.chosen.as_deref());
-            self.shown.functions = Some(self.model.functions.clone());
+            page::picker(&mut self.nodes, &functions, self.chosen.as_deref());
+            self.shown.functions = Some(functions);
         }
         let status = self.status();
         if status != self.shown.status {
@@ -377,11 +458,10 @@ impl Session {
         if self.shown.findings.as_ref() != Some(&findings) {
             self.nodes.clear(page::FINDINGS);
             for f in &findings {
-                let at = self
-                    .model
-                    .map
+                let map = &self.entry_model().map;
+                let at = map
                     .byte(f.d.start as usize)
-                    .and_then(|b| self.model.map.position(b))
+                    .and_then(|b| map.position(b))
                     .map_or((1, 0), |p| (p.line, p.column));
                 page::finding_row(&mut self.nodes, at.0, at.1 + 1, &f.code, &f.d.message, &f.tip);
             }
@@ -390,13 +470,14 @@ impl Session {
     }
 
     fn window(&self) -> (Window, Vec<Span16>) {
-        let m = &self.model;
+        let m = self.texts.model();
+        let win = self.texts.window();
         let n = m.nlines();
-        let (lo, hi) = if self.win.1 == 0 {
+        let (lo, hi) = if win.1 == 0 {
             (0, n)
         } else {
-            let lo = self.win.0.min(n);
-            (lo, self.win.1.clamp(lo, n))
+            let lo = win.0.min(n);
+            (lo, win.1.clamp(lo, n))
         };
         let line_starts: Vec<u32> = (lo..=hi)
             .map(|i| m.map.utf16(m.line_bytes[i]).unwrap_or(0) as u32)
@@ -419,12 +500,14 @@ impl Session {
 
     /// Builds the frame for what the call changed. `now` schedules the timer a pending settle needs.
     fn frame(&mut self, now: f64, edit: Option<EditStep>) -> Frame {
+        self.write_load_slot();
         self.sync_chrome();
         let (window, spans) = self.window();
         let mut requests = std::mem::take(&mut self.requests);
-        let wait = match (self.settle_due, self.model.stale) {
+        let (stale, composing) = (self.texts.stale(), self.texts.model().composing);
+        let wait = match (self.settle_due, stale) {
             // While an IME composition is open nothing settles, so do not wake every 10 ms to find that out.
-            (Some(d), _) => Some((d - now).max(if self.model.composing { 150.0 } else { 10.0 })),
+            (Some(d), _) => Some((d - now).max(if composing { 150.0 } else { 10.0 })),
             (None, true) => Some(crate::model::QUIET_MS),
             (None, false) => None,
         };
@@ -433,16 +516,22 @@ impl Session {
                 ms: ms.clamp(10.0, 1000.0) as u32,
             });
         }
-        let (undo_depth, redo_depth) = self.model.history.depths();
+        let (undo_depth, redo_depth) = self.texts.history().depths();
+        // The underlines are the shown text's: the Program's findings, or the parser's for a package file.
+        let shown_diags = if self.texts.shown() == 0 && self.texts.entry().is_some() {
+            self.findings()
+        } else {
+            &self.texts.model().diags
+        };
+        let model = self.texts.model();
         Frame {
-            flags: if self.model.stale { flags::STALE } else { 0 }
-                | if self.model.composing { flags::COMPOSING } else { 0 },
-            text_len: self.model.len16() as u32,
-            text_hash: wb_abi::text_hash(self.model.text.encode_utf16()),
-            nlines: self.model.nlines() as u32,
+            flags: if stale { flags::STALE } else { 0 } | if composing { flags::COMPOSING } else { 0 },
+            text_len: model.len16() as u32,
+            text_hash: wb_abi::text_hash(model.text.encode_utf16()),
+            nlines: model.nlines() as u32,
             window,
             spans,
-            diags: self.findings().iter().take(MAX_DIAGS).map(|f| f.d.clone()).collect(),
+            diags: shown_diags.iter().take(MAX_DIAGS).map(|f| f.d.clone()).collect(),
             patches: self.nodes.take(),
             requests,
             edit,

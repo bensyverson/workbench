@@ -1,8 +1,10 @@
 //! Undo history with grouping decided here, not in the page.
 //!
-//! A group is one net edit: at byte `start`, `removed` was replaced by `inserted`. A typing run,
-//! a backspace run or one IME composition folds into a single group; a pause, a newline, a
-//! paste or a replacement closes it.
+//! One history serves every text of the open workbench. A step is one net edit of one file (at
+//! byte `start`, `removed` was replaced by `inserted`), or one edit in each of several files
+//! (`record_step`). A typing run, a backspace run or one IME composition folds into a single step;
+//! a pause, a newline, a paste, a replacement or another file closes it. Each step has a `u32`
+//! identity that names the text it leaves in force, so the same text typed again is a new id.
 
 /// Typing runs merge while keystrokes come within this many milliseconds of each other.
 pub const GAP_MS: f64 = 1000.0;
@@ -17,28 +19,60 @@ pub enum Kind {
     Replace,
 }
 
-#[derive(Clone, Debug)]
-pub struct Group {
+/// One file's part of a step: at byte `start` of file `file`, `removed` became `inserted`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Edit {
+    pub file: usize,
     pub start: usize,
     pub removed: String,
     pub inserted: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Group {
+    pub id: u32,
+    pub file: usize,
+    pub start: usize,
+    pub removed: String,
+    pub inserted: String,
+    /// The step's edits in other files (a step of one typing run has none).
+    pub more: Vec<Edit>,
+    /// Some file the step changed is package code, not the Program.
+    pub package: bool,
     kind: Kind,
     last: f64,
     closed: bool,
     composing: bool,
 }
 
-/// What undo or redo did to the text: replace `del` bytes at `start` with `text`.
+/// What undo or redo did to the text of `file`: replace `del` bytes at `start` with `text`. A step
+/// of several files carries the rest in `more`.
 pub struct Applied {
+    pub id: u32,
+    pub file: usize,
     pub start: usize,
     pub del: usize,
     pub text: String,
+    pub more: Vec<Applied>,
+    /// The step changed package code: a new run is due.
+    pub package_code: bool,
+}
+
+/// A step as the timeline names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepInfo {
+    pub id: u32,
+    /// The files it changed, in the order the step holds them.
+    pub files: Vec<usize>,
+    pub package_code: bool,
 }
 
 #[derive(Default)]
 pub struct History {
     undo: Vec<Group>,
     redo: Vec<Group>,
+    /// Ids already given; one is never given twice, a cleared history included.
+    issued: u32,
 }
 
 fn classify(removed: &str, inserted: &str) -> Kind {
@@ -54,9 +88,24 @@ impl History {
         (self.undo.len(), self.redo.len())
     }
 
+    /// The step in force: the last one not undone, or 0 before any.
+    pub fn current(&self) -> u32 {
+        self.undo.last().map_or(0, |g| g.id)
+    }
+
+    /// The step in force, as the timeline names it.
+    pub fn top(&self) -> Option<StepInfo> {
+        self.undo.last().map(info)
+    }
+
     pub fn clear(&mut self) {
         self.undo.clear();
         self.redo.clear();
+    }
+
+    fn fresh(&mut self) -> u32 {
+        self.issued = self.issued.wrapping_add(1).max(1);
+        self.issued
     }
 
     /// Ends the open group: the next edit starts a new one.
@@ -67,14 +116,33 @@ impl History {
         }
     }
 
-    /// Records an edit already applied: at byte `start`, `removed` became `inserted`.
+    /// Records an edit of file 0 already applied: at byte `start`, `removed` became `inserted`.
     pub fn record(&mut self, start: usize, removed: &str, inserted: &str, now: f64, composing: bool) {
+        self.record_in(0, false, start, removed, inserted, now, composing);
+    }
+
+    /// Records an edit of file `file` already applied. `package` says the file is package code.
+    #[allow(clippy::too_many_arguments, reason = "one edit's facts, each a plain value")]
+    pub fn record_in(
+        &mut self,
+        file: usize,
+        package: bool,
+        start: usize,
+        removed: &str,
+        inserted: &str,
+        now: f64,
+        composing: bool,
+    ) {
         self.redo.clear();
         let kind = classify(removed, inserted);
+        let id = self.fresh();
         if let Some(g) = self.undo.last_mut()
+            && g.file == file
+            && g.more.is_empty()
             && Self::merge(g, start, removed, inserted, kind, now, composing)
         {
             g.last = now;
+            g.id = id;
             if g.removed.is_empty() && g.inserted.is_empty() {
                 self.undo.pop();
             }
@@ -84,13 +152,43 @@ impl History {
         let paste = !composing && inserted.chars().nth(1).is_some();
         let newline = inserted == "\n";
         self.undo.push(Group {
+            id,
+            file,
             start,
             removed: removed.into(),
             inserted: inserted.into(),
+            more: Vec::new(),
+            package,
             kind,
             last: now,
             closed: !composing && (paste || newline || kind == Kind::Replace),
             composing,
+        });
+    }
+
+    /// Records one step of edits in several files (or one), already applied, each file once. It
+    /// closes the open run before and after, so typing never merges into it. `package` says some
+    /// file in it is package code. Nothing is recorded for no edits.
+    pub fn record_step(&mut self, mut edits: Vec<Edit>, package: bool) {
+        if edits.is_empty() {
+            return;
+        }
+        self.close();
+        self.redo.clear();
+        let first = edits.remove(0);
+        let id = self.fresh();
+        self.undo.push(Group {
+            id,
+            file: first.file,
+            start: first.start,
+            kind: classify(&first.removed, &first.inserted),
+            removed: first.removed,
+            inserted: first.inserted,
+            more: edits,
+            package,
+            last: 0.0,
+            closed: true,
+            composing: false,
         });
     }
 
@@ -148,25 +246,45 @@ impl History {
         let mut g = self.undo.pop()?;
         g.closed = true;
         g.composing = false;
-        let a = Applied {
-            start: g.start,
-            del: g.inserted.len(),
-            text: g.removed.clone(),
-        };
+        let a = applied(&g, false);
         self.redo.push(g);
         Some(a)
     }
 
     pub fn redo(&mut self) -> Option<Applied> {
         let g = self.redo.pop()?;
-        let a = Applied {
-            start: g.start,
-            del: g.removed.len(),
-            text: g.inserted.clone(),
-        };
+        let a = applied(&g, true);
         self.undo.push(g);
         Some(a)
     }
+}
+
+fn info(g: &Group) -> StepInfo {
+    StepInfo {
+        id: g.id,
+        files: std::iter::once(g.file).chain(g.more.iter().map(|e| e.file)).collect(),
+        package_code: g.package,
+    }
+}
+
+/// The group's edits as what to do to each text: forward (a redo) or back (an undo).
+fn applied(g: &Group, forward: bool) -> Applied {
+    let one = |file, start, removed: &str, inserted: &str| Applied {
+        id: g.id,
+        file,
+        start,
+        del: if forward { removed.len() } else { inserted.len() },
+        text: if forward { inserted } else { removed }.to_string(),
+        more: Vec::new(),
+        package_code: g.package,
+    };
+    let mut a = one(g.file, g.start, &g.removed, &g.inserted);
+    a.more = g
+        .more
+        .iter()
+        .map(|e| one(e.file, e.start, &e.removed, &e.inserted))
+        .collect();
+    a
 }
 
 #[cfg(test)]
@@ -232,5 +350,122 @@ mod tests {
         h.undo();
         h.record(0, "", "z", 10.0, false);
         assert_eq!(h.depths(), (1, 0));
+    }
+
+    #[test]
+    fn every_step_has_a_u32_id_and_the_same_text_again_is_a_new_step() {
+        let mut h = History::default();
+        assert_eq!(h.current(), 0, "no step yet");
+        h.record(0, "", "a", 0.0, false);
+        let first = h.current();
+        assert_ne!(first, 0);
+        h.undo();
+        assert_eq!(h.current(), 0);
+        h.record(0, "", "a", 10.0, false);
+        assert_ne!(h.current(), first, "the same edit again is a new step");
+    }
+
+    #[test]
+    fn a_step_keeps_its_id_through_undo_and_redo_and_ids_are_never_reused() {
+        let mut h = History::default();
+        h.record(0, "", "a", 0.0, false);
+        h.close();
+        h.record(1, "", "b", 5000.0, false);
+        let (one, two) = (h.depths().0 as u32, h.current());
+        assert_eq!(one, 2);
+        let undone = h.undo().unwrap();
+        assert_eq!(undone.id, two, "an undo names the step it took back");
+        assert_ne!(h.current(), two);
+        h.redo();
+        assert_eq!(h.current(), two);
+        let before = h.current();
+        h.clear();
+        assert_eq!(h.current(), 0);
+        h.record(0, "", "z", 0.0, false);
+        assert!(h.current() > before, "clearing the history never reuses an id");
+    }
+
+    #[test]
+    fn a_merged_typing_run_is_one_step_with_a_fresh_id_for_each_text() {
+        let mut h = History::default();
+        h.record(0, "", "a", 0.0, false);
+        let a = h.current();
+        h.record(1, "", "b", 10.0, false);
+        assert_eq!(h.depths().0, 1);
+        assert_ne!(
+            h.current(),
+            a,
+            "the id names the text, so a text that grew is another id"
+        );
+    }
+
+    #[test]
+    fn a_step_names_the_files_it_changed_and_whether_one_is_package_code() {
+        let mut h = History::default();
+        h.record_in(0, false, 0, "", "x", 0.0, false);
+        h.close();
+        h.record_in(2, true, 0, "", "y", 5000.0, false);
+        let s = h.top().unwrap();
+        assert_eq!(s.files, vec![2]);
+        assert!(s.package_code);
+        let u = h.undo().unwrap();
+        assert_eq!((u.file, u.package_code), (2, true));
+        let u = h.undo().unwrap();
+        assert_eq!((u.file, u.package_code), (0, false));
+    }
+
+    #[test]
+    fn typing_in_two_files_never_merges_into_one_step() {
+        let mut h = History::default();
+        h.record_in(0, false, 0, "", "a", 0.0, false);
+        h.record_in(1, true, 0, "", "b", 10.0, false);
+        assert_eq!(h.depths().0, 2);
+    }
+
+    #[test]
+    fn one_step_can_change_several_files_and_undoes_all_of_them() {
+        let mut h = History::default();
+        h.record_step(
+            vec![
+                Edit {
+                    file: 0,
+                    start: 0,
+                    removed: "a".into(),
+                    inserted: "A".into(),
+                },
+                Edit {
+                    file: 3,
+                    start: 4,
+                    removed: "".into(),
+                    inserted: "zz".into(),
+                },
+            ],
+            true,
+        );
+        assert_eq!(h.depths(), (1, 0));
+        assert_eq!(h.top().unwrap().files, vec![0, 3]);
+        let u = h.undo().unwrap();
+        assert_eq!((u.file, u.start, u.del, u.text.as_str()), (0, 0, 1, "a"));
+        assert_eq!(u.more.len(), 1);
+        assert_eq!((u.more[0].file, u.more[0].start, u.more[0].del), (3, 4, 2));
+        let r = h.redo().unwrap();
+        assert_eq!(r.more[0].text, "zz");
+    }
+
+    #[test]
+    fn a_multi_file_step_closes_the_typing_run_before_and_after_it() {
+        let mut h = History::default();
+        h.record_in(0, false, 0, "", "a", 0.0, false);
+        h.record_step(
+            vec![Edit {
+                file: 1,
+                start: 0,
+                removed: "".into(),
+                inserted: "q".into(),
+            }],
+            true,
+        );
+        h.record_in(0, false, 1, "", "b", 20.0, false);
+        assert_eq!(h.depths().0, 3);
     }
 }

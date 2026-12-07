@@ -168,6 +168,7 @@ dependencies = [
  "wb-base",
  "wb-bundle",
  "wb-commands",
+ "wb-package",
  "wb-panel",
  "wb-run",
  "wb-ui",

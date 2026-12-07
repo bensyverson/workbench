@@ -44,6 +44,7 @@ pub struct Model {
     pub map: OffsetMap,
     /// Byte offset of each line's start, then the text length.
     pub line_bytes: Vec<usize>,
+    /// This text's own history, for a model used alone; a set of texts ([`crate::texts::Texts`]) keeps one history for all of them.
     pub history: History,
     pub spans: Vec<Span16>,
     pub diags: Vec<Finding>,
@@ -54,6 +55,8 @@ pub struct Model {
     /// Spans describe an older text (shifted, not recomputed).
     pub stale: bool,
     pub last_edit: f64,
+    /// Not Bench source (a manifest, a data file): no spans, no findings, no functions.
+    pub plain: bool,
 }
 
 impl Default for Model {
@@ -70,6 +73,7 @@ impl Default for Model {
             policy: Policy::Debounce,
             stale: false,
             last_edit: 0.0,
+            plain: false,
         }
     }
 }
@@ -150,7 +154,7 @@ impl Model {
     }
 
     /// The byte offset of a UTF-16 offset in `text` (clamped to its end).
-    fn byte_in(&self, text: &str, utf16: usize) -> usize {
+    pub fn byte_in(&self, text: &str, utf16: usize) -> usize {
         let mut units = 0;
         for (i, c) in text.char_indices() {
             if units >= utf16 {
@@ -191,14 +195,23 @@ impl Model {
 
     /// Applies an edit in UTF-16 units. `None` when the range is not on character boundaries.
     pub fn edit(&mut self, start16: usize, end16: usize, with: &str, now: f64) -> Option<()> {
-        let (s, e) = (self.map.byte(start16)?, self.map.byte(end16)?);
-        if s > e {
-            return None;
-        }
+        let (s, e) = self.locate(start16, end16)?;
         let removed = self.text[s..e].to_string();
         self.history.record(s, &removed, with, now, self.composing);
         self.apply(s, e, with, now, (start16, end16), true);
         Some(())
+    }
+
+    /// The bytes of a UTF-16 range; `None` when it is not on character boundaries.
+    pub fn locate(&self, start16: usize, end16: usize) -> Option<(usize, usize)> {
+        let (s, e) = (self.map.byte(start16)?, self.map.byte(end16)?);
+        (s <= e).then_some((s, e))
+    }
+
+    /// An edit the caller records in its own history (a set of texts shares one): the bytes
+    /// `s..e` (from [`Model::locate`]) become `with`.
+    pub fn splice(&mut self, s: usize, e: usize, with: &str, now: f64, r16: (usize, usize)) {
+        self.apply(s, e, with, now, r16, true);
     }
 
     /// An edit that is a step of its own: typing before it and after it does not merge into it (a Grip's release).
@@ -283,15 +296,16 @@ impl Model {
 
     pub fn undo(&mut self, now: f64) -> Option<Step> {
         let a = self.history.undo()?;
-        Some(self.replay(a, now))
+        Some(self.replay(&a, now))
     }
 
     pub fn redo(&mut self, now: f64) -> Option<Step> {
         let a = self.history.redo()?;
-        Some(self.replay(a, now))
+        Some(self.replay(&a, now))
     }
 
-    fn replay(&mut self, a: Applied, now: f64) -> Step {
+    /// Applies what an undo or redo of the shared history did to this text.
+    pub fn replay(&mut self, a: &Applied, now: f64) -> Step {
         let s16 = self.map.utf16(a.start).unwrap_or(0);
         let e16 = self.map.utf16(a.start + a.del).unwrap_or(s16);
         let caret = s16 + a.text.encode_utf16().count();
@@ -300,7 +314,7 @@ impl Model {
         Step {
             start: s16,
             del: e16 - s16,
-            text: a.text,
+            text: a.text.clone(),
             caret,
         }
     }
@@ -308,6 +322,12 @@ impl Model {
     /// Parses the whole text once; replaces the spans, the diagnostics and the function list.
     pub fn reparse(&mut self) {
         self.stale = false;
+        if self.plain {
+            self.diags.clear();
+            self.spans.clear();
+            self.functions.clear();
+            return;
+        }
         let parsed = parse(&self.text);
         self.diags.clear();
         for d in &parsed.diagnostics {
