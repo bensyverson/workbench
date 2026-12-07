@@ -7,7 +7,7 @@
 //!
 //! Codes (kit/lir's, where the meaning carries over): `R001` an `f64`, `R002` a value or
 //! statement a GPU has no form for (text, a map, a list with no `max`, a recursive type, a `while`,
-//! failure, `u8`, `u16`, `i16`), `R004` recursion, `R007` an operation that can trap, `R009` a
+//! failure, `u8`, `u16`, `i16`), `R004` recursion, `R006` a float `%`, `R007` an operation that can trap, `R009` a
 //! function value the check cannot follow to its definition.
 
 use crate::ir::Program;
@@ -18,6 +18,8 @@ use bench_check::Checked;
 
 /// An `f64` the lambda depends on.
 pub const R_F64: &str = "R001";
+/// A float `%`.
+pub const R_FLOAT_REM: &str = "R006";
 /// A value or statement with no form on the GPU.
 pub const R_NO_FORM: &str = "R002";
 /// Recursion.
@@ -164,6 +166,11 @@ fn describe(n: Need) -> (&'static str, &'static str, &'static str) {
             R_NO_FORM,
             "a `u8`, `u16` or `i16`",
             "A GPU has `int` and `u32`: use one of them.",
+        ),
+        Need::FloatRem => (
+            R_FLOAT_REM,
+            "`%` on floats",
+            "GLSL's `mod` floors where Bench's `%` truncates: write `<x> - <n> * floor(<x> / <n>)` for a floored remainder (`pmod`).",
         ),
         Need::Recursion => (
             R_RECURSION,

@@ -26,7 +26,7 @@ pub let a = Fm().small(7).whole(3)
 /// or a drag past 255 is refused on every move and a bound input is never flagged.
 #[test]
 #[ignore = "PycsBG: target_bounds ignores an int's width"]
-fn probe_target_bounds_know_the_int_width_the_write_back_enforces() {
+fn red_probe_target_bounds_know_the_int_width_the_write_back_enforces() {
     let c = check_source(SOURCE);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let mut p = Program::build(&c, Budget::default()).expect("builds").program;
@@ -42,7 +42,7 @@ fn probe_target_bounds_know_the_int_width_the_write_back_enforces() {
 
 #[test]
 #[ignore = "PycsBG: target_bounds ignores an int's width"]
-fn probe_w009_for_an_input_past_the_int_width() {
+fn red_probe_w009_for_an_input_past_the_int_width() {
     let c = check_source(SOURCE);
     let mut p = Program::build(&c, Budget::default()).expect("builds").program;
     let program = p.program_value("a").cloned().expect("a");

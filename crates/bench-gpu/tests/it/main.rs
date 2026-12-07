@@ -8,6 +8,7 @@ mod guards;
 mod lir_interp;
 mod names;
 mod refusals;
+mod review60f;
 mod scalar;
 mod swirl;
 mod verifier;

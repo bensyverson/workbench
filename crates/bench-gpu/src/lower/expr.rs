@@ -396,6 +396,24 @@ impl<'p> Lowering<'p> {
                 }
                 Some(self.mk(GType::F32, span, ExprKind::F32(x)))
             }
+            // A top-level `let` of an `f64`, known at build time: rounded once, here.
+            Ik::Const(c) => {
+                let value = self.prog.consts.get(c.index()).and_then(|k| k.value.clone());
+                match value {
+                    Some(Value::F64(v)) => {
+                        let x = v as f32;
+                        if !x.is_finite() && v.is_finite() {
+                            self.refuse(Code::R001, inner.span, "this constant is out of the range of an f32");
+                            return None;
+                        }
+                        Some(self.mk(GType::F32, span, ExprKind::F32(x)))
+                    }
+                    _ => {
+                        self.no_form(inner.span, "a constant that has no value");
+                        None
+                    }
+                }
+            }
             Ik::Field(p, i) => self.param_value(*p, *i, span, true),
             Ik::Convert {
                 kind: ConvKind::Widen | ConvKind::ExactFloat,

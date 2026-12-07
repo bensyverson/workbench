@@ -53,6 +53,8 @@ mod review51c_probes;
 mod review52_probes;
 mod review53b_probes;
 mod review53e_probes;
+mod review60f_sites;
+mod review60f_traps;
 mod review_probes;
 mod rng_next;
 mod types;

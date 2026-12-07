@@ -30,6 +30,8 @@ pub enum Need {
     Fail,
     /// A `u8`, `u16` or `i16`: widths a GPU has no integer of.
     SmallInt,
+    /// A float `%`: GLSL's `mod` floors where Bench truncates.
+    FloatRem,
 }
 
 impl Need {
@@ -43,6 +45,7 @@ impl Need {
             Need::Trap => "trap",
             Need::Fail => "fail",
             Need::SmallInt => "small-int",
+            Need::FloatRem => "float-rem",
         }
     }
 }
@@ -111,6 +114,17 @@ fn go(p: &Program, f: FuncId, memo: &mut Vec<Option<Vec<NeedAt>>>, stack: &mut V
         }
         match &e.kind {
             ExprKind::Int { op, .. } if int_traps(*op) => add(&mut out, Need::Trap, e.span, Vec::new()),
+            ExprKind::Float { op: FloatOp::Rem, .. } => add(&mut out, Need::FloatRem, e.span, Vec::new()),
+            // The core `abs` of an integer traps on the least value, as the operator form does.
+            ExprKind::Prim { op, args }
+                if op.0 == "abs"
+                    && args
+                        .first()
+                        .and_then(|a| func.expr(*a))
+                        .is_some_and(|a| matches!(p.types.get(a.ty), Some(Ty::Int(_)))) =>
+            {
+                add(&mut out, Need::Trap, e.span, Vec::new())
+            }
             ExprKind::Index(..) => add(&mut out, Need::Trap, e.span, Vec::new()),
             ExprKind::Convert {
                 kind: ConvKind::Checked,
