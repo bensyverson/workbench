@@ -17,7 +17,9 @@ impl wb_commands::Host for OneFile {
         Ok(self.0.clone())
     }
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
-        Err(format!("{path}: no files here"))
+        bench_check::SourceProvider::data_file(self, None, path)
+            .map(<[u8]>::to_vec)
+            .ok_or_else(|| format!("{path}: no files here"))
     }
     fn write_file(&self, path: &str, _bytes: &[u8]) -> Result<(), String> {
         Err(format!("{path}: no files here"))
@@ -28,15 +30,30 @@ impl wb_commands::Host for OneFile {
 }
 
 impl bench_check::SourceProvider for OneFile {
-    fn file(&self, _path: &str) -> Option<String> {
-        None
+    fn file(&self, path: &str) -> Option<String> {
+        SOURCES.with(|s| s.borrow().file(path))
     }
-    fn package(&self, _name: &str) -> Option<String> {
-        None
+    fn package(&self, name: &str) -> Option<String> {
+        SOURCES.with(|s| s.borrow().package(name))
+    }
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        SOURCES.with(|s| s.borrow().package_paths(name))
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        SOURCES.with(|s| s.borrow().package_file(name, path))
+    }
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        SOURCES.with(|s| s.borrow().data_file(package, path))
+    }
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
+        SOURCES.with(|s| s.borrow().data_glob(package, pattern))
     }
 }
 
 thread_local! {
+    /// The files, packages and data a Program's `use` and `file` reach (`set_sources`); each set is
+    /// leaked when it is replaced, so a borrowed data file outlives the call.
+    static SOURCES: RefCell<&'static bench_check::MemorySources> = RefCell::new(Box::leak(Box::default()));
     /// One compiler for the module's life, so its cache serves repeated runs.
     static COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(WasmBackend::compiler())));
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -91,4 +108,34 @@ pub extern "C" fn note_ptr() -> *const u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn note_len() -> usize {
     NOTE.with(|o| o.borrow().len())
+}
+
+/// Replaces the sources `run` serves beyond its one file: records of `kind NUL name NUL text`, each
+/// ended by a SOH byte. `kind` is `file`, `data`, or `package:<name>` (one module of that package).
+#[unsafe(no_mangle)]
+#[allow(unsafe_code)]
+pub extern "C" fn set_sources(ptr: *const u8, len: usize) {
+    // SAFETY: the caller wrote `len` bytes at `ptr` from `alloc`.
+    let text = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(ptr, len) }).into_owned();
+    let mut m = bench_check::MemorySources::new();
+    let mut packages: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    for rec in text.split('\u{1}').filter(|r| !r.is_empty()) {
+        let mut f = rec.splitn(3, '\0');
+        let (kind, name, body) = (f.next().unwrap_or(""), f.next().unwrap_or(""), f.next().unwrap_or(""));
+        if kind == "file" {
+            m = m.with_file(name, body);
+        } else if kind == "data" {
+            m = m.with_data_file(name, body.as_bytes());
+        } else if let Some(pkg) = kind.strip_prefix("package:") {
+            match packages.iter_mut().find(|(n, _)| n == pkg) {
+                Some((_, files)) => files.push((name.to_string(), body.to_string())),
+                None => packages.push((pkg.to_string(), vec![(name.to_string(), body.to_string())])),
+            }
+        }
+    }
+    for (pname, files) in &packages {
+        let refs: Vec<(&str, &str)> = files.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+        m = m.with_package_files(pname, &refs);
+    }
+    SOURCES.with(|s| *s.borrow_mut() = Box::leak(Box::new(m)));
 }
