@@ -145,3 +145,9 @@ test("a checkpoint that cannot be written is refused and discards the session; a
   const got = askSession(core, { src: SRC, steps: 3, bad_state: 1 });
   assert.equal(got, "bad_state refused=true discarded=true next=true sessions=0");
 });
+
+test("rev59b probe: sessions of one module in every order (set_state on the one not current, counts, discard beside the current, close of the current, eviction)", () => {
+  const core = load();
+  const got = askSession(core, { src: SRC, interleave: 1 });
+  assert.equal(got, "ok sessions=0", got);
+});

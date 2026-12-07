@@ -116,6 +116,7 @@ pub unsafe extern "C" fn check_session(ptr: *const u8, len: usize) -> usize {
     let text = unsafe { std::slice::from_raw_parts(ptr, len) };
     answer(match std::str::from_utf8(text).ok().and_then(|t| parse(t).ok()) {
         Some(req) if req.get("twin").is_some() => crate::session::twin_case(&req),
+        Some(req) if req.get("interleave").is_some() => crate::session::interleave_case(&req),
         Some(req) => crate::session::session_case(&req),
         None => "DIFF the request is not JSON".to_string(),
     })

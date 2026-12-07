@@ -68,6 +68,51 @@ pub fn parity_case(req: &Value) -> String {
         };
         return seeded::run_text_on(engine, Some(compiler));
     }
+    if scenario == "rng-seeds" {
+        // Review probe (rev59b): the compiled engine's draws at the seeds where mulberry32 is
+        // easiest to get wrong (the sign bit, 0, and the add's wrap) are the tree's.
+        let ck = bench_check::check("main.bench", seeded::SOURCE, &bench_check::MemorySources::new());
+        let wrap = 0u32.wrapping_sub(0x6d2b_79f5);
+        let run = |engine: EngineKind, seed: u32| -> Result<String, String> {
+            let mut r = wb_run::Run::start(
+                &ck,
+                "walker",
+                wb_run::RunOptions {
+                    seed,
+                    engine,
+                    compiler: Some(compiler),
+                    ..wb_run::RunOptions::default()
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            if r.engine().used != engine {
+                return Err(format!("ran on {:?}: {:?}", r.engine().used, r.engine().reason));
+            }
+            r.run_until(wb_run::Seconds::new(3, 1).ok_or("seconds")?)
+                .map_err(|e| format!("{e:?}"))?;
+            let mut out = String::new();
+            for h in r.hashes() {
+                out.push_str(&format!("{} {}\n", h.t.text(), wb_run::hex(&h.hash)));
+            }
+            Ok(out)
+        };
+        for seed in [
+            0,
+            1,
+            0x7fff_ffff,
+            0x8000_0000,
+            u32::MAX,
+            wrap,
+            wrap.wrapping_sub(1),
+            0xdead_beef,
+        ] {
+            match (run(EngineKind::Tree, seed), run(EngineKind::Wasm, seed)) {
+                (Ok(a), Ok(b)) if a == b => {}
+                (a, b) => return format!("DIFF seed {seed:#x}: {a:?} vs {b:?}"),
+            }
+        }
+        return "ok".into();
+    }
     if scenario == "drop-under-borrow" {
         let ck = match fixture(parity::FM_SYNTH) {
             Ok(ck) => ck,

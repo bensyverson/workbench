@@ -31,6 +31,7 @@ mod review53d_probes;
 mod review54a_probes;
 mod review55d_probes;
 mod review56c_probes;
+mod review59b_probes;
 mod review_probes;
 mod run;
 mod seams;

@@ -374,3 +374,212 @@ pub fn twin_case(req: &Value) -> String {
         format!("ok live={},{}", live.0.unwrap_or(0), live.1.unwrap_or(0))
     })
 }
+
+/// Review probe (rev59b): sessions of one module in the orders `twin_case` does not try. Each
+/// stage is held to bench-eval's state hash for both sessions, and the live count of a session
+/// read while another is current must be what it read when it was. Gives `ok` or `DIFF stage ...`.
+pub fn interleave_case(req: &Value) -> String {
+    let c = match checked(req) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    if !c.ok() {
+        return format!("DIFF the source does not check: {:?}", c.diagnostics);
+    }
+    let Ok(built) = bench_eval::Program::build(&c, Budget::default()) else {
+        return "DIFF bench-eval cannot build the Program".into();
+    };
+    let mut tree = built.program;
+    let name = tree.programs().remove(0);
+    let hooks = ["clock", "init", "step", "text"];
+    let ir = match bench_ir::lower_program_with(&c, &name, &hooks, &tree) {
+        Ok(ir) => Rc::new(ir),
+        Err(e) => return format!("DIFF the IR does not lower: {e}"),
+    };
+    let sig = |i: usize| {
+        c.languages
+            .iter()
+            .find_map(|l| l.hooks.iter().find(|h| h.name == "step"))
+            .and_then(|h| h.sig.params.get(i).map(|p| p.ty))
+    };
+    let (Some(state_ty), Some(time_ty)) = (sig(0), sig(2)) else {
+        return "DIFF the step is not (state, p, Time)".into();
+    };
+    let TyKind::Record(time_decl) = c.types.kind(time_ty).clone() else {
+        return "DIFF Time is not a record".into();
+    };
+    let time = |n: u32| {
+        Val::Record(Rc::new(bench_rt::value::Rec {
+            decl: time_decl,
+            index: 0,
+            fields: vec![Val::F64(f64::from(n) * 0.25), Val::F64(0.25)],
+        }))
+    };
+    let p = tree.program_value(&name).cloned().unwrap_or(Val::Unit);
+    let src = req.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+    COMPILER.with(|k| {
+        let mut k = k.borrow_mut();
+        let b = Budget::default();
+        let open = |k: &mut Compiler| k.session_open(ir.clone(), &hooks, b.depth);
+        let mut ids: Vec<SessionId> = Vec::new();
+        let mut states: Vec<Val> = Vec::new();
+        let mut n: Vec<u32> = Vec::new();
+        macro_rules! born {
+            () => {{
+                let id = match open(&mut k) {
+                    Ok(id) => id,
+                    Err(e) => return format!("DIFF open: {e}"),
+                };
+                let Ok(init) = tree.hook("init", vec![p.clone()]) else {
+                    return "DIFF bench-eval init".into();
+                };
+                let Outcome::Value(st) = init.outcome else {
+                    return "DIFF init value".into();
+                };
+                if let Err(e) = k.session_call(id, "init", vec![], b, Some(&c)).result {
+                    return format!("DIFF init: {e:?}");
+                }
+                ids.push(id);
+                states.push(st);
+                n.push(0);
+                ids.len() - 1
+            }};
+        }
+        macro_rules! step {
+            ($stage:expr, $who:expr) => {{
+                let who: usize = $who;
+                let want = tree.hook("step", vec![states[who].clone(), p.clone(), time(n[who])]);
+                let got = k.session_call(ids[who], "step", vec![time(n[who])], b, Some(&c));
+                let (Ok(w), Ok(_)) = (want, got.result) else {
+                    return format!("DIFF {}: session {who} did not step", $stage);
+                };
+                states[who] = w.inouts.into_iter().next().unwrap_or(Val::Unit);
+                n[who] += 1;
+            }};
+        }
+        macro_rules! same {
+            ($stage:expr, $who:expr) => {{
+                let who: usize = $who;
+                let (x, y) = (
+                    state_hash(&c, state_ty, &states[who]),
+                    k.session_hash(ids[who], &c, state_ty),
+                );
+                if x != y {
+                    return format!("DIFF {}: session {who} hash {x:?} vs {y:?}", $stage);
+                }
+            }};
+        }
+        let a = born!();
+        let bb = born!();
+        // 1. a checkpoint restored into the session that is not current.
+        for _ in 0..3 {
+            step!("1 a", a);
+        }
+        for _ in 0..5 {
+            step!("1 b", bb);
+        }
+        let snap = states[a].clone();
+        let snap_n = n[a];
+        for _ in 0..2 {
+            step!("1 a again", a);
+        }
+        step!("1 b again", bb);
+        let live_a = Some(0);
+        if !k.session_set_state(ids[a], &snap) {
+            return "DIFF 1: set_state on the session that is not current refused".into();
+        }
+        states[a] = snap;
+        n[a] = snap_n;
+        same!("1 after restore", a);
+        same!("1 after restore", bb);
+        step!("1 b after", bb);
+        same!("1 b after", bb);
+        step!("1 a after", a);
+        same!("1 a after", a);
+        same!("1 a after", bb);
+        // 2. counts read while the other session is current.
+        step!("2 a", a);
+        let la1 = k.session_live_blocks(ids[a]);
+        let ca1 = k.session_copies(ids[a]);
+        step!("2 b", bb);
+        let la2 = k.session_live_blocks(ids[a]);
+        let ca2 = k.session_copies(ids[a]);
+        if la1 != la2 || ca1 != ca2 || la1.is_none() || live_a.is_none() {
+            return format!("DIFF 2: live/copies of a changed while b ran: {la1:?}/{ca1:?} vs {la2:?}/{ca2:?}");
+        }
+        same!("2 a", a);
+        same!("2 b", bb);
+        // 3. a is discarded (a failed checkpoint write) while b is current.
+        step!("3 b", bb);
+        if k.session_set_state(ids[a], &Val::Unit) || !k.session_discarded(ids[a]) {
+            return "DIFF 3: the bad write was not refused and discarded".into();
+        }
+        // A discarded session has no counts: the block is another session's now.
+        if k.session_live_blocks(ids[a]).is_some() || k.session_copies(ids[a]).is_some() {
+            return "DIFF 3: a discarded session reads the live count of the session whose block it is".into();
+        }
+        step!("3 b after discard", bb);
+        same!("3 b after discard", bb);
+        let c3 = born!();
+        step!("3 c", c3);
+        step!("3 b", bb);
+        same!("3 c", c3);
+        same!("3 b", bb);
+        k.session_close(ids[a]);
+        step!("3 b after a closed", bb);
+        same!("3 b after a closed", bb);
+        // 4. the current session closes; the other goes on; a new one opens beside it.
+        step!("4 c", c3);
+        k.session_close(ids[c3]);
+        step!("4 b after c closed", bb);
+        same!("4 b after c closed", bb);
+        let d = born!();
+        step!("4 d", d);
+        step!("4 b", bb);
+        step!("4 d", d);
+        same!("4 d", d);
+        same!("4 b", bb);
+        // 5. six other modules are held by sessions of their own while thirty-four more come and
+        // go: every cached module is then in use or free, and only a free one may be evicted.
+        let variant = |v: u32, k: &mut Compiler| -> Result<SessionId, String> {
+            let text = src.replacen("level: 1.5", &format!("level: {v}.75"), 1);
+            let vc = bench_check::check_source(&text);
+            if !vc.ok() {
+                return Err("variant did not check".into());
+            }
+            let vb = bench_eval::Program::build(&vc, b).map_err(|_| "variant build".to_string())?;
+            let vt = vb.program;
+            let vname = vt.programs().remove(0);
+            let vir = bench_ir::lower_program_with(&vc, &vname, &hooks, &vt).map_err(|e| e.to_string())?;
+            k.session_open(Rc::new(vir), &hooks, b.depth).map_err(|e| e.to_string())
+        };
+        let mut held = Vec::new();
+        for v in 0..6 {
+            match variant(v, &mut k) {
+                Ok(id) => held.push((v, id)),
+                Err(e) => return format!("DIFF 5: held variant {v}: {e}"),
+            }
+        }
+        for v in 6..40 {
+            match variant(v, &mut k) {
+                Ok(id) => k.session_close(id),
+                Err(e) => return format!("DIFF 5: variant {v}: {e}"),
+            }
+        }
+        for (v, id) in &held {
+            if let Err(e) = k.session_call(*id, "init", vec![], b, Some(&c)).result {
+                return format!("DIFF 5: held variant {v} lost its module: {e:?}");
+            }
+        }
+        step!("5 b", bb);
+        same!("5 b", bb);
+        step!("5 d", d);
+        same!("5 d", d);
+        for (_, id) in held {
+            k.session_close(id);
+        }
+        k.session_close(ids[bb]);
+        k.session_close(ids[d]);
+        format!("ok sessions={}", k.open_sessions())
+    })
+}

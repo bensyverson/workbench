@@ -329,8 +329,9 @@ impl Compiler {
 
     /// Value blocks live in the session's region (the homes' blocks, between calls).
     pub fn session_live_blocks(&mut self, id: SessionId) -> Option<u32> {
-        // The count is in the run block, which another session of the module may have.
-        if !self.sessions.get(&id.0)?.res.discarded() && !self.bring_in(id.0) {
+        // The count is in the run block, which another session of the module may have; a
+        // discarded session's block is gone with it.
+        if self.sessions.get(&id.0)?.res.discarded() || !self.bring_in(id.0) {
             return None;
         }
         let live = self.sessions.get(&id.0)?;
@@ -339,7 +340,7 @@ impl Compiler {
 
     /// Copies a change made over the session's calls (copy-on-write's counter).
     pub fn session_copies(&mut self, id: SessionId) -> Option<u32> {
-        if !self.sessions.get(&id.0)?.res.discarded() && !self.bring_in(id.0) {
+        if self.sessions.get(&id.0)?.res.discarded() || !self.bring_in(id.0) {
             return None;
         }
         let live = self.sessions.get(&id.0)?;

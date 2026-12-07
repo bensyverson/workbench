@@ -84,3 +84,7 @@ test("a build the compiler refuses falls back, and the parity check says so inst
   const got = askParity(load(), { scenario: "refused" });
   assert.match(got, /^DIFF .*ran on Ir, not Wasm/, got);
 });
+
+test("rev59b probe: the compiled engine Rng draws are the trees at the sign bit, 0 and the wrap", () => {
+  assert.equal(askParity(load(), { scenario: "rng-seeds" }), "ok");
+});
