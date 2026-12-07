@@ -112,7 +112,12 @@ pub fn panes(findings: usize) -> Vec<Pane> {
         (PANE_DEBUGGER, "Debugger".to_owned(), DEBUGGER_HOST),
     ]
     .into_iter()
-    .map(|(id, title, host)| Pane { id, title, host })
+    .map(|(id, title, host)| Pane {
+        id,
+        title,
+        tip: String::new(),
+        host,
+    })
     .collect()
 }
 
@@ -127,6 +132,7 @@ pub fn with_ask(mut all: Vec<Pane>) -> Vec<Pane> {
         Pane {
             id: PANE_ASK,
             title: "Ask".to_owned(),
+            tip: String::new(),
             host: ASK_HOST,
         },
     );
@@ -134,13 +140,18 @@ pub fn with_ask(mut all: Vec<Pane>) -> Vec<Pane> {
 }
 
 /// The panes of a page that shows the views named `views`, each with the pane id it was given: the fixed panes, then one
-/// per view, titled by its declared name.
-pub fn panes_with(findings: usize, views: &[(PaneId, String)]) -> Vec<Pane> {
+/// per view, titled by the title the run gave it in `titles` (by slot), else by its declared name; a title that is not the
+/// name keeps the name as the tab's tooltip.
+pub fn panes_with(findings: usize, views: &[(PaneId, String)], titles: &[String]) -> Vec<Pane> {
     let mut all = panes(findings);
-    all.extend(views.iter().enumerate().map(|(slot, (id, name))| Pane {
-        id: *id,
-        title: name.clone(),
-        host: view_host(slot),
+    all.extend(views.iter().enumerate().map(|(slot, (id, name))| {
+        let title = titles.get(slot).filter(|t| !t.is_empty());
+        Pane {
+            id: *id,
+            title: title.unwrap_or(name).clone(),
+            tip: title.map_or_else(String::new, |_| name.clone()),
+            host: view_host(slot),
+        }
     }));
     all
 }

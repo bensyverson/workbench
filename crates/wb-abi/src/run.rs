@@ -93,6 +93,9 @@ pub struct RunReport {
     /// The views the Program declares, by name, as the run worker opened them (version 10): each is a pane of the page.
     /// `None` when it did not look (the text does not check or the views would not open): the panes stay as they are.
     pub views: Option<Vec<String>>,
+    /// The title each view's tab shows, in the order of `views`: the view's own `///` title, or its name made readable,
+    /// told apart by the part's name when two would read the same. Empty when the run names none (the pane shows its name).
+    pub view_titles: Vec<String>,
     /// A workbench file's page tree over those views (version 12): the default arrangement of their panes. `None` for a
     /// file that is not a workbench, or when `views` is.
     pub page: Option<PageCell>,
@@ -209,6 +212,10 @@ impl RunReport {
         for v in views {
             w.str(v);
         }
+        w.word(self.view_titles.len() as u32);
+        for t in &self.view_titles {
+            w.str(t);
+        }
         w.word(u32::from(self.page.is_some()));
         if let Some(c) = &self.page {
             write_cell(&mut w, c);
@@ -250,6 +257,14 @@ impl RunReport {
         if !has && !names.is_empty() {
             return Err(RunDecodeError::Corrupt("views"));
         }
+        let n = r.count(4)?;
+        if n > names.len() {
+            return Err(RunDecodeError::Corrupt("view titles"));
+        }
+        let mut view_titles = Vec::with_capacity(n);
+        for _ in 0..n {
+            view_titles.push(r.str()?);
+        }
         let page = match r.word()? {
             0 => None,
             1 => Some(read_cell(&mut r, 0)?),
@@ -263,6 +278,7 @@ impl RunReport {
             step,
             refusal: refusal_word,
             views: has.then_some(names),
+            view_titles,
             page,
         })
     }

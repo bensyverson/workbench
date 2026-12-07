@@ -95,6 +95,29 @@ fn choosing_a_text_shows_it_and_every_frame_carries_the_shown_texts_hash_and_win
 }
 
 #[test]
+fn choosing_another_text_replaces_the_boxs_text_and_puts_the_caret_at_its_start() {
+    let (mut s, first) = opened();
+    assert!(first.edit.is_none(), "opening leaves the box to the page's own load");
+    let f = s.show_text(1, 1.0).expect("a text to show");
+    let step = f.edit.expect("the box holds the Program: its whole text is replaced");
+    assert_eq!(
+        (step.start, step.del, step.caret),
+        (0, MAIN.encode_utf16().count() as u32, 0)
+    );
+    assert_eq!(String::from_utf16_lossy(&step.text), "bench 1\nlet pi = 3\n");
+    // an edit of the shown text is the box's own: no replacement rides with it
+    let f = s.edit(0, 0, &units("// b\n"), 2.0).unwrap();
+    assert!(f.edit.is_none());
+    // choosing the shown text again changes nothing in the box
+    let f = s.show_text(1, 3.0).unwrap();
+    assert!(f.edit.is_none());
+    // and back: the box held the edited package file
+    let f = s.show_text(0, 4.0).unwrap();
+    let step = f.edit.expect("replaces");
+    assert_eq!(step.del, 24);
+}
+
+#[test]
 fn an_edit_lands_in_the_shown_text_and_undo_across_files_moves_the_shown_one() {
     let (mut s, _) = opened();
     s.edit(0, 0, &units("// a\n"), 10.0).unwrap();
@@ -111,7 +134,11 @@ fn an_edit_lands_in_the_shown_text_and_undo_across_files_moves_the_shown_one() {
     // The next step is in the Program, which is not shown.
     let f = s.undo(50.0).expect("undo");
     assert_eq!(window_text(&f), MAIN);
-    assert!(f.edit.is_none(), "the shown text is another: the page replaces the box");
+    let step = f
+        .edit
+        .expect("the shown text is another: the frame replaces the box's whole text");
+    assert_eq!((step.start, step.del, step.caret), (0, 19, 0));
+    assert_eq!(String::from_utf16_lossy(&step.text), MAIN);
     assert_eq!(f.text_hash, wb_abi::text_hash(MAIN.encode_utf16()));
     assert_eq!(s.texts().shown(), 0);
     let f = s.redo(60.0).expect("redo");

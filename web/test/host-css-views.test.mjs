@@ -34,3 +34,20 @@ test("the dark theme does not reach a view's paper", () => {
   const dark = css.slice(css.indexOf("prefers-color-scheme: dark"));
   assert.ok(!/wb-view/.test(dark.slice(0, dark.indexOf("}}") + 2)), "no theme rule names the view");
 });
+
+test("a view's box keeps the frame's 2 : 1 only for a framed (svg) view; an HTML view sizes to its content", () => {
+  const base = css.match(/\.wb-view-pane \.wb-view\s*\{([^}]*)\}/);
+  assert.ok(base, "a rule for a view in its pane");
+  assert.ok(!/aspect-ratio/.test(base[1]), "the plain view box has no fixed aspect");
+  assert.match(css, /\.wb-view-pane \.wb-view:has\(svg\[wb-layer="frame"\]\)\s*\{[^}]*aspect-ratio:\s*2 \/ 1/);
+});
+
+test("the tab strip scrolls sideways without its scrollbar covering the titles", () => {
+  const tabs = css.match(/\.wb-tabs\s*\{([^}]*)\}/);
+  assert.ok(tabs, "a .wb-tabs rule");
+  assert.match(tabs[1], /overflow-x:\s*auto/);
+  // a thin bar that takes its own room under the titles, and a tab that is never squeezed below its title
+  assert.match(tabs[1], /scrollbar-width:\s*thin/);
+  const tab = css.match(/\.wb-tab\s*\{([^}]*)\}/);
+  assert.match(tab[1], /flex:\s*none/);
+});

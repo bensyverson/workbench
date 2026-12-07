@@ -26,6 +26,7 @@ pub mod run;
 pub mod session;
 pub mod session_run;
 pub mod sources;
+pub mod tab_title;
 pub mod texts;
 
 pub use session::{Refused, Session, TIMELINE_DROPPED};

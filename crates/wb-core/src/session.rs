@@ -63,6 +63,8 @@ pub struct Session {
     panes: Panes,
     /// The views the Program declares, as the dock's panes have them.
     views: Vec<(u32, String)>,
+    /// The tab title the run gave each of `views`, by slot; empty when it gave none.
+    view_titles: Vec<String>,
     /// The page tree the views were last placed by, to place the panes again when the Ask pane comes or goes.
     view_tree: Option<wb_abi::PageCell>,
     /// What the chosen function came to; `None` before the first report.
@@ -96,6 +98,9 @@ pub struct Session {
     run_log: Vec<wb_abi::LogEntry>,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
     mark: Option<crate::mark::Mark>,
+    /// Which text the page's box holds and how long it is, as the last frame left it; `None` until the page has loaded one
+    /// itself (`load_texts`), so a frame that shows another text can tell the box to take its whole text.
+    boxed: Option<(usize, u32)>,
     /// The in-page agent: the Ask view and the request in front (leaf `KaGZWY`).
     agent: agent::Agent,
 }
@@ -124,6 +129,7 @@ impl Session {
             shown: Shown::default(),
             panes: Panes::default(),
             views: Vec::new(),
+            view_titles: Vec::new(),
             view_tree: None,
             outcome: None,
             chosen: None,
@@ -143,6 +149,7 @@ impl Session {
             download_line: String::new(),
             run_log: Vec::new(),
             mark: None,
+            boxed: None,
             agent: agent::Agent::default(),
         }
     }
@@ -183,8 +190,9 @@ impl Session {
         self.diag.open_another();
         self.agent_opened();
         // the old Program's views are gone with its run: a file that does not check sends no list to replace them
-        self.set_views(&[], None);
+        self.set_views(&[], &[], None);
         self.chosen = None;
+        self.boxed = None;
         self.edited(now);
         self.frame(now, None)
     }
@@ -767,7 +775,7 @@ impl Session {
     /// The views the Program declares are the panes after the fixed ones: each keeps the id its name gives, opens beside the
     /// editor when new, and is dropped when it leaves the text. A workbench file's page tree, when the report carries one,
     /// is their default arrangement (`page::workbench_layout`, leaf 4jWnye); otherwise `page::default_layout`.
-    fn set_views(&mut self, names: &[String], tree: Option<&wb_abi::PageCell>) {
+    fn set_views(&mut self, names: &[String], titles: &[String], tree: Option<&wb_abi::PageCell>) {
         // a hash collision is settled by name order, so reordering the views keeps each one's id (and its saved place)
         let kept: Vec<&String> = names.iter().take(page::MAX_VIEWS).collect();
         let mut by_name: Vec<&String> = kept.clone();
@@ -796,6 +804,7 @@ impl Session {
             self.view_hosts += 1;
         }
         self.views = views;
+        self.view_titles = titles.iter().take(page::MAX_VIEWS).cloned().collect();
         self.view_tree = tree.cloned();
         self.place_panes();
     }
@@ -808,7 +817,7 @@ impl Session {
             Some(t) => page::workbench_layout(t, &self.views),
             None => page::default_layout(&ids),
         };
-        let mut panes = page::panes_with(self.shown.count, &self.views);
+        let mut panes = page::panes_with(self.shown.count, &self.views, &self.view_titles);
         if self.agent.requests.enabled() {
             panes = page::with_ask(panes);
         }
@@ -860,7 +869,7 @@ impl Session {
     /// Shows a report: the checker's findings mapped onto the text, and the result.
     fn accept(&mut self, report: &RunReport) {
         if let Some(views) = &report.views {
-            self.set_views(views, report.page.as_ref());
+            self.set_views(views, &report.view_titles, report.page.as_ref());
         }
         self.checked = Some(
             report
@@ -1059,7 +1068,7 @@ impl Session {
             self.nodes.patches.extend(self.panes.show_diagnostics(&list));
             if list.len() != self.shown.count {
                 self.shown.count = list.len();
-                let mut panes = page::panes_with(list.len(), &self.views);
+                let mut panes = page::panes_with(list.len(), &self.views, &self.view_titles);
                 if self.agent.requests.enabled() {
                     panes = page::with_ask(panes);
                 }
@@ -1163,7 +1172,19 @@ impl Session {
             &self.texts.model().diags
         };
         let model = self.texts.model();
-        Frame {
+        // another text is shown than the one the box holds: the box takes the whole of it, caret at its start
+        let shown = self.texts.shown();
+        let edit = edit.or_else(|| {
+            let (_, len) = self.boxed.filter(|(was, _)| *was != shown)?;
+            Some(EditStep {
+                start: 0,
+                del: len,
+                text: model.text.encode_utf16().collect(),
+                caret: 0,
+            })
+        });
+        let boxed = Some((shown, model.len16() as u32));
+        let frame = Frame {
             flags: if stale { flags::STALE } else { 0 } | if composing { flags::COMPOSING } else { 0 },
             text_len: model.len16() as u32,
             text_hash: hash,
@@ -1178,7 +1199,9 @@ impl Session {
             undo_depth: undo_depth as u32,
             redo_depth: redo_depth as u32,
             panic: None,
-        }
+        };
+        self.boxed = boxed;
+        frame
     }
 }
 

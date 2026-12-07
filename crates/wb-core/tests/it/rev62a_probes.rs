@@ -247,6 +247,7 @@ fn panes(n: u32) -> Vec<Pane> {
         .map(|i| Pane {
             id: i,
             title: format!("P{i}"),
+            tip: String::new(),
             host: 100 + i,
         })
         .collect()

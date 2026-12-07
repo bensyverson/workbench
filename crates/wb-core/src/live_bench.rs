@@ -17,6 +17,7 @@ use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
+use crate::tab_title::{readable, title_of, told_apart};
 use bench_check::{FileId, MemorySources, UiEntryKind, check};
 use bench_eval::{Budget, Literal, Program};
 use grips::parts;
@@ -402,6 +403,32 @@ impl LiveBench {
     /// The panes, by name, in the page tree's reading order.
     pub fn views(&self) -> &[String] {
         &self.inner.names
+    }
+
+    /// The title each pane's tab shows, in the order of [`views`](Self::views): a view's own `///` title, else its name
+    /// made readable; the part's name is added to the titles that two panes share.
+    pub fn view_titles(&self) -> Vec<String> {
+        let label_of = |view: &str| {
+            self.inner.cache.with(|_, p| {
+                p.ui_items()
+                    .iter()
+                    .find(|i| i.entry.name == view && matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel))
+                    .map(|i| i.label.clone())
+            })
+        };
+        let layer_title = |l: &LayerSpec| title_of(&label_of(&l.view).unwrap_or_default(), &l.view);
+        let titles = self
+            .inner
+            .names
+            .iter()
+            .zip(&self.inner.shows)
+            .map(|(name, shows)| match shows {
+                Shows::Layers(layers) if layers.len() == 1 => (layer_title(&layers[0]), Some(layers[0].part.clone())),
+                Shows::Layers(layers) => (layers.iter().map(layer_title).collect::<Vec<_>>().join(" + "), None),
+                _ => (readable(name), None),
+            })
+            .collect();
+        told_apart(titles)
     }
 
     /// The page tree over the panes.

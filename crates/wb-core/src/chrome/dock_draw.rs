@@ -84,6 +84,8 @@ pub enum Role {
 pub struct Pane {
     pub id: PaneId,
     pub title: String,
+    /// What the tab says on hover, when the title is not the pane's own name: empty for none.
+    pub tip: String,
     pub host: u32,
 }
 
@@ -259,6 +261,15 @@ impl Ctx<'_> {
             .insert("aria-selected".into(), (t.active == Some(pane)).to_string());
         tab.listens = std::iter::once(event::CLICK).chain(PRESS).collect();
         tab.kids = vec![DomNode::text(&self.title(pane))];
+        if let Some(p) = self
+            .look
+            .panes
+            .iter()
+            .find(|p| p.id == pane)
+            .filter(|p| !p.tip.is_empty())
+        {
+            tab.attrs.insert("title".into(), p.tip.clone());
+        }
         tab
     }
 

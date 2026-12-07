@@ -380,7 +380,13 @@ impl SessionRun {
             (None, None, _) if open_failed => None,
             (None, None, _) => Some(Vec::new()),
         };
-        if report.views.is_some() {
+        if let Some(views) = &report.views {
+            report.view_titles = match (&self.live, &self.bench) {
+                (Some(l), _) => l.view_titles(),
+                (None, Some(b)) => b.view_titles(),
+                (None, None) => Vec::new(),
+            };
+            report.view_titles.truncate(views.len());
             report.page = self.bench.as_ref().and_then(|b| b.page().cloned());
         }
         Answer { report, taken }

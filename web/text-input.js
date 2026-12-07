@@ -362,6 +362,11 @@ export function createEditor(host, hooks) {
     ta.setRangeText(f.editText, f.editStart, f.editStart + f.editDel, "end");
     if (f.caret === SENTINEL.NO_CARET) return;
     ta.setSelectionRange(f.caret, f.caret);
+    // the whole text replaced (another file was picked): the old file's scroll means nothing in this one
+    if (f.editStart === 0 && f.editText.length === f.textLen) {
+      ta.scrollTop = 0;
+      ta.scrollLeft = 0;
+    }
     // a step that changes no text only moves the caret: the core asked to show a place (a finding was clicked)
     if (f.editDel === 0 && f.editText === "") {
       ta.focus({ preventScroll: true });

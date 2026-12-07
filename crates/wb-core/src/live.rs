@@ -374,6 +374,16 @@ impl Live {
         &self.inner.views
     }
 
+    /// The title each view's tab shows, in the order of [`views`](Self::views): its own `///` title, else its name made
+    /// readable.
+    pub fn view_titles(&self) -> Vec<String> {
+        self.inner
+            .views
+            .iter()
+            .map(|v| crate::tab_title::title_of(&v.label, &v.name))
+            .collect()
+    }
+
     /// The findings for the findings list, each in the file the page holds: the render check's, the `gpu` slot check's
     /// (a surface the GPU refuses, an R code at its lambda), then those the page learned of since (a surface that could
     /// not be made into a draw, a program the browser could not build): the report takes the list as it stands.

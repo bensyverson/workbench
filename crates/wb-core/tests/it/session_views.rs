@@ -42,6 +42,29 @@ fn report(s: &mut Session, now: &mut f64, views: Option<&[&str]>) -> Frame {
     s.apply_report(&r.encode()).expect("a report").expect("current")
 }
 
+/// Settles the text and answers its run with a report that names `views`, each with its tab title.
+fn report_titled(s: &mut Session, now: &mut f64, views: &[(&str, &str)]) -> Frame {
+    let at = s.text_units().len();
+    s.edit(at, at, &units("\n"), *now).expect("an edit");
+    *now += 300.0;
+    let f = s.tick(*now).expect("due");
+    let job = f
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::Run { bytes, .. } => Some(RunJob::decode(bytes).expect("a job")),
+            _ => None,
+        })
+        .expect("a run request");
+    let r = RunReport {
+        job: job.job,
+        views: Some(views.iter().map(|(n, _)| (*n).to_owned()).collect()),
+        view_titles: views.iter().map(|(_, t)| (*t).to_owned()).collect(),
+        ..RunReport::default()
+    };
+    s.apply_report(&r.encode()).expect("a report").expect("current")
+}
+
 fn titles(s: &Session) -> Vec<String> {
     s.dock().panes().iter().map(|p| p.title.clone()).collect()
 }
@@ -93,6 +116,29 @@ fn the_views_the_report_names_are_panes_titled_by_their_names_and_the_views_pane
         .map(|n| pane_of(&s, n).id)
         .collect();
     assert_eq!(ids.len(), 3, "and a pane id of its own");
+}
+
+#[test]
+fn a_view_the_report_titles_shows_that_title_and_keeps_its_name_as_the_tip() {
+    let (mut s, mut now) = opened("lens.bench");
+    report_titled(
+        &mut s,
+        &mut now,
+        &[("stage.view.floor", "Floor"), (".controls", "Controls")],
+    );
+    let floor = pane_of(&s, "Floor");
+    assert_eq!(floor.tip, "stage.view.floor");
+    assert_eq!(pane_of(&s, "Controls").tip, ".controls");
+    assert!(!titles(&s).contains(&"stage.view.floor".to_owned()));
+    // the fixed panes have no tip
+    assert_eq!(pane_of(&s, "Editor").tip, "");
+}
+
+#[test]
+fn a_view_with_no_title_in_the_report_shows_its_name() {
+    let (mut s, mut now) = opened("lens.bench");
+    report(&mut s, &mut now, Some(&["spot"]));
+    assert_eq!(pane_of(&s, "spot").tip, "");
 }
 
 #[test]

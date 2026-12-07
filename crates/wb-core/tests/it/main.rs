@@ -78,6 +78,7 @@ mod session_stage3;
 mod session_texts;
 mod session_timeline;
 mod session_views;
+mod tab_title;
 mod texts;
 mod texts_review;
 mod workbench_page;

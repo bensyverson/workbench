@@ -111,6 +111,17 @@ test("a step from the core is applied to the box with the caret where the core s
   assert.equal(box.ta.selectionStart, 5);
 });
 
+test("another file chosen in the picker replaces the box's text, drops its selection and scrolls to the top", () => {
+  const { box, editor } = setup();
+  box.ta.setSelectionRange(2, 8);
+  box.ta.scrollTop = 500;
+  const text = "bench 1\nlet pi = 3\n";
+  editor.applyStep({ hasEdit: true, editText: text, editStart: 0, editDel: 11, caret: 0, textLen: text.length });
+  assert.equal(box.ta.value, text, "copy reads the box: it holds the shown file");
+  assert.deepEqual([box.ta.selectionStart, box.ta.selectionEnd], [0, 0], "no selection of the old file's text");
+  assert.equal(box.ta.scrollTop, 0);
+});
+
 test("an idle box whose length differs from the core's is healed with the whole text", async () => {
   const { calls, box, editor } = setup();
   editor.paint({ windowText: "hello world", lineStarts: [0, 11], spans: [], diags: [], winLo: 0, winHi: 1, nlines: 1, textLen: 11, str: () => "" });

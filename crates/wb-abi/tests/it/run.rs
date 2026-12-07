@@ -77,6 +77,7 @@ fn a_report_carries_its_step_and_a_refusal() {
         step: 8,
         refusal: schema::refusal::STALE_TIMELINE,
         views: None,
+        view_titles: vec![],
         page: None,
     };
     assert_eq!(RunReport::decode(&r.encode()), Ok(r));
@@ -210,11 +211,38 @@ fn a_report_carries_the_views_the_run_worker_opened_and_tells_none_from_an_empty
 }
 
 #[test]
+fn a_report_carries_each_views_tab_title_beside_its_name() {
+    let r = RunReport {
+        job: 3,
+        views: Some(vec!["stage.view.floor".to_owned(), ".controls".to_owned()]),
+        view_titles: vec!["Floor \u{b7} stage".to_owned(), "Controls".to_owned()],
+        ..RunReport::default()
+    };
+    assert_eq!(RunReport::decode(&r.encode()), Ok(r));
+    // a report that names no titles decodes to none
+    let none = RunReport {
+        views: Some(vec!["a".to_owned()]),
+        ..RunReport::default()
+    };
+    assert_eq!(RunReport::decode(&none.encode()).map(|r| r.view_titles), Ok(vec![]));
+}
+
+#[test]
+fn more_titles_than_views_are_refused() {
+    let r = RunReport {
+        views: Some(vec!["a".to_owned()]),
+        view_titles: vec!["A".to_owned(), "B".to_owned()],
+        ..RunReport::default()
+    };
+    assert!(RunReport::decode(&r.encode()).is_err());
+}
+
+#[test]
 fn a_views_flag_that_is_neither_none_nor_some_is_refused() {
     let mut bytes = RunReport::default().encode();
-    // views are the report's last field: the flag, then the count
+    // the flag is followed by the count, the title count and the page's flag
     let n = bytes.len();
-    bytes[n - 8..n - 4].copy_from_slice(&7u32.to_le_bytes());
+    bytes[n - 16..n - 12].copy_from_slice(&7u32.to_le_bytes());
     assert!(RunReport::decode(&bytes).is_err());
 }
 

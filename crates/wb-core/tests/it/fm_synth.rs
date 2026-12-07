@@ -253,6 +253,15 @@ fn every_patch_of_the_entry_file_checks_and_opens_with_no_finding() {
 }
 
 #[test]
+fn each_views_tab_title_is_its_doc_title_and_the_generated_form_is_controls() {
+    let live = open_preset("epiano");
+    assert_eq!(
+        live.view_titles(),
+        ["Patch", "Sound", "Algorithm", "Envelopes", "Phrase", "Controls"]
+    );
+}
+
+#[test]
 fn the_page_offers_the_patch_panel_the_sound_the_algorithm_the_envelopes_and_the_phrase() {
     // COMPLETE 14 to 18
     let live = open_preset("epiano");

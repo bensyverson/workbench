@@ -151,6 +151,7 @@ fn panes() -> Vec<Pane> {
     .map(|(id, title, host)| Pane {
         id,
         title: title.to_owned(),
+        tip: String::new(),
         host,
     })
     .collect()
@@ -302,6 +303,19 @@ fn tab_titles_come_from_the_caller() {
     let r = Rig::new();
     let tab = find(r.dock.dom().unwrap(), "Tab { tile: 2, pane: 3 }").expect("tab");
     assert_eq!(text_of(tab), "Gamma");
+}
+
+#[test]
+fn a_tab_whose_pane_has_a_tip_carries_it_as_its_tooltip() {
+    let mut list = panes();
+    list[2].tip = "stage.view.floor".to_owned();
+    let mut r = Rig::new();
+    r.dock.set_panes(list);
+    r.show();
+    let tab = find(r.dock.dom().unwrap(), "Tab { tile: 2, pane: 3 }").expect("tab");
+    assert_eq!(tab.attrs.get("title").map(String::as_str), Some("stage.view.floor"));
+    let plain = find(r.dock.dom().unwrap(), "Tab { tile: 2, pane: 2 }").expect("tab");
+    assert!(!plain.attrs.contains_key("title"), "a pane with no tip has no tooltip");
 }
 
 #[test]
@@ -820,6 +834,7 @@ fn a_pane_that_leaves_the_list_goes_to_the_stash_and_one_that_joins_opens_in_the
     list.push(Pane {
         id: 9,
         title: "Run view".to_owned(),
+        tip: String::new(),
         host: 500,
     });
     r.dock.set_panes(list);
@@ -839,6 +854,7 @@ fn a_pane_the_person_closed_stays_closed_when_the_list_changes() {
     list.push(Pane {
         id: 5,
         title: "Epsilon".to_owned(),
+        tip: String::new(),
         host: 105,
     });
     r.page.add(105, STASH, 0);

@@ -68,6 +68,32 @@ fn the_workbench_composes_and_shows_the_lens_views_and_the_scene() {
     assert!(b.findings().is_empty(), "{:?}", b.findings());
 }
 
+#[test]
+fn each_pane_has_a_tab_title_beside_its_name() {
+    let b = open_workbench(WORKBENCH);
+    let titles = b.view_titles();
+    let views = b.views();
+    assert_eq!(titles.len(), views.len(), "one title per pane");
+    let title = |name: &str| {
+        let at = views
+            .iter()
+            .position(|v| v == name)
+            .unwrap_or_else(|| panic!("{name} in {views:?}"));
+        titles[at].as_str()
+    };
+    // the view's own `///` title
+    assert_eq!(title("design.view.crossSection"), "Cross-section");
+    assert_eq!(title("design.view.catalog"), "Catalog");
+    assert_eq!(title("stage.view.floor"), "Floor");
+    // a word of the page: its name made readable
+    assert_eq!(title(".controls"), "Controls");
+    // no title is a name an author would not write: no dot of the id, no part in the clear
+    assert!(
+        titles.iter().all(|t| !t.contains(".view.") && !t.starts_with('.')),
+        "{titles:?}"
+    );
+}
+
 /// COMPLETE 10: the cross-section shades each element (one polygon per glass), draws the stop at its opening with its
 /// f-number, the image plane with the sensor, three field points' fans in their own colors, and a blocked ray dashed.
 #[test]

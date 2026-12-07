@@ -121,6 +121,7 @@ fn messages() -> Vec<Case> {
                 step: 3,
                 refusal: 0,
                 views: None,
+                view_titles: vec![],
                 page: None,
             }
             .encode(),
