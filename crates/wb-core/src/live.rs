@@ -204,6 +204,8 @@ struct Inner<'a> {
     /// Audio out: the underruns the page's device has counted, and the T the views were last drawn at.
     audio_underruns: u64,
     audio_drawn: wb_run::Seconds,
+    /// The T a forward seek is replaying toward, in slices (`seek_slice`).
+    seeking: Option<wb_run::Seconds>,
 }
 
 /// What a checked text offers the live views: its first Program whose language has views, those views (the generated
@@ -562,6 +564,7 @@ impl<'a> Inner<'a> {
             driver: Driver::new(),
             audio_underruns: 0,
             audio_drawn: wb_run::Seconds::ZERO,
+            seeking: None,
         }))
     }
 

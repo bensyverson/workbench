@@ -23,7 +23,7 @@ impl Live {
     pub fn timeline(&self) -> Option<Timeline> {
         let i = &*self.inner;
         i.has_timeline().then(|| Timeline {
-            t: i.run.t().as_f64(),
+            t: i.seeking.unwrap_or(i.run.t()).as_f64(),
             top: i.run.later().unwrap_or(i.run.t()).as_f64(),
             paused: i.driver.paused(),
         })
@@ -35,7 +35,7 @@ impl Live {
         let paused = self.inner.driver.paused();
         if self.inner.run.audio_format().is_some() {
             return RunStatus::Audio {
-                ms: (self.inner.run.t().as_f64() * 1000.0).round() as i64,
+                ms: (self.inner.seeking.unwrap_or(self.inner.run.t()).as_f64() * 1000.0).round() as i64,
                 paused,
                 underruns: self.inner.audio_underruns,
             };
@@ -57,6 +57,11 @@ impl Live {
         self.inner.run.t()
     }
 
+    /// The T the run shows: the target of a forward seek still owed, else where it stands.
+    pub fn t_shown(&self) -> Seconds {
+        self.inner.seeking.unwrap_or(self.inner.run.t())
+    }
+
     /// Whether a later history is held: the run was moved back and has not been edited, or played to its end, since.
     pub fn holds_later(&self) -> bool {
         self.inner.run.later().is_some()
@@ -73,27 +78,65 @@ impl Live {
             .collect()
     }
 
-    /// Moves the run to T = `to` (not past the later history's end): back with the later history kept, or forward through
-    /// it. A drag in flight, and the previews no write has taken, are taken out first, through the log, at the moment
-    /// they leave. The shown view is drawn again. A run with no timeline stays.
+    /// Moves the run to T = `to` (not past the later history's end) and draws the moment: back with the later history kept,
+    /// or forward through it. A drag in flight, and the previews no write has taken, are taken out first, through the log,
+    /// at the moment they leave. A run with no timeline stays.
     pub fn seek(&mut self, to: Seconds) -> Vec<Patch> {
+        let mut out = self.seek_to(to);
+        while self.seeking() {
+            out.extend(self.advance_seek(None));
+        }
+        out
+    }
+
+    /// Begins a move to T = `to`: a move back is made now (the nearest checkpoint, then a short replay) and drawn; a move
+    /// forward replays through history, which costs as long as the distance, so it is only owed (`seeking`) and
+    /// `seek_slice` makes it a piece at a time. The timeline and the status line say the target from now on. A new
+    /// target replaces one still owed.
+    pub fn seek_to(&mut self, to: Seconds) -> Vec<Patch> {
         let i = &mut *self.inner;
         if !i.has_timeline() {
             return Vec::new();
         }
         i.cancel_drag();
         i.drop_previews();
+        i.seeking = None;
         let to = to.min(i.run.later().unwrap_or(i.run.t()));
+        if to > i.run.t() {
+            i.seeking = Some(to);
+            return Vec::new();
+        }
         // a trap on the way is the run's stop, which `stopped` reads
-        let _ = if to < i.run.t() {
-            i.run.rewind(to, Later::Keep)
-        } else {
-            i.run.run_until(to)
-        };
+        let _ = i.run.rewind(to, Later::Keep);
         // a scrub plays nothing (`[audio.transport]`)
         i.run.take_audio();
         let keep = i.chosen;
         i.render_all(keep)
+    }
+
+    /// Whether a forward seek has replay still owed.
+    pub fn seeking(&self) -> bool {
+        self.inner.seeking.is_some()
+    }
+
+    /// Replays at most `span` of T toward the target of a forward seek; the patches that draw the moment, once the run
+    /// stands there (a run that stops on the way stands where it stopped).
+    pub fn seek_slice(&mut self, span: Seconds) -> Vec<Patch> {
+        self.advance_seek(Some(span))
+    }
+
+    fn advance_seek(&mut self, span: Option<Seconds>) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        let Some(to) = i.seeking else { return Vec::new() };
+        let next = span.and_then(|s| i.run.t().plus(s)).map_or(to, |t| t.min(to));
+        let ran = i.run.run_until(next);
+        i.run.take_audio();
+        if ran.is_err() || i.run.t() >= to {
+            i.seeking = None;
+            let keep = i.chosen;
+            return i.render_all(keep);
+        }
+        Vec::new()
     }
 
     /// Takes `text` in place: the run rebuilds on it, keeping its state, and the shown view is drawn again (its patches).

@@ -726,8 +726,25 @@ fn a_seek_back_and_forward_keeps_the_kept_log_equal_to_the_runs() {
 }
 
 #[test]
-#[ignore = "red probe for a seek that cuts nothing sending the whole log again (cost O(log) per scrub step)"]
-fn red_probe_a_seek_that_cuts_nothing_sends_nothing() {
+fn a_seek_that_cuts_nothing_sends_nothing() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    absorb(&mut s, &mut kept);
+    let end = t(&s);
+    // the run stands at its end: a seek to it passes no input, so it cuts nothing
+    s.seek(end);
+    let tail = s.take_log_tail();
+    assert!(
+        tail.is_none(),
+        "a seek made no input and cut none: {} entries sent again",
+        tail.map_or(0, |t| t.entries.len())
+    );
+}
+
+#[test]
+fn a_seek_back_over_logged_inputs_cuts_the_kept_log_and_sends_none_of_it_again() {
     let mut s = opened_synth();
     let mut kept = Vec::new();
     absorb(&mut s, &mut kept);
@@ -738,11 +755,148 @@ fn red_probe_a_seek_that_cuts_nothing_sends_nothing() {
         play(&mut s, 30);
     }
     absorb(&mut s, &mut kept);
+    let before = kept.len();
     s.seek(0.4);
-    let tail = s.take_log_tail();
+    let tail = s.take_log_tail().expect("the log was cut, so the editor core is told");
+    assert!(tail.entries.is_empty(), "{} entries sent again", tail.entries.len());
+    assert!((tail.cut_to as usize) < before, "cut to {} of {before}", tail.cut_to);
+    kept.truncate(tail.cut_to as usize);
+    kept_matches_run(&s, &kept);
+    // the next input extends the cut log, and the rebuild's edit is against the text the cut left in force
+    let a = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 9.0");
+    let (step, moves) = s.take_step().expect("the editor core is told of the move");
+    let mut j = job(100, "synth.bench", &a);
+    (j.base_step, j.step, j.moves) = (step, step + 1, moves);
+    assert_eq!(s.take(&j, None).taken, Taken::InPlace);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+}
+
+#[test]
+fn two_seeks_back_before_a_tail_cut_to_the_lowest_and_a_seek_forward_after_it_sends_only_the_new() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    let end = t(&s);
+    absorb(&mut s, &mut kept);
+    s.seek(1.0);
+    s.seek(0.4);
+    s.seek(1.5);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+    s.seek(end);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
+}
+
+/// Runs the slices of a seek still owed; the patches they drew.
+fn finish(s: &mut SessionRun) -> Vec<Patch> {
+    let mut out = Vec::new();
+    while s.has_more() {
+        out.extend(s.continue_work());
+    }
+    out
+}
+
+#[test]
+fn a_forward_seek_answers_at_once_with_the_target_shown_and_replays_in_slices() {
+    let mut s = opened_synth();
+    play(&mut s, 60);
+    let end = t(&s);
+    s.seek(0.4);
+    assert!(!s.has_more(), "a seek back is cheap and made at once");
+    let back = t(&s);
+    let drawn = s.seek(end);
+    assert!(s.has_more(), "the replay forward is owed, in slices");
+    assert!(t(&s) < end, "the answer did not wait for the replay");
     assert!(
-        tail.is_none(),
-        "a seek made no input and cut none: {} entries sent again",
-        tail.map_or(0, |t| t.entries.len())
+        (s.timeline().expect("a timeline").t - end).abs() < 1e-6,
+        "the pane and the status line show the target while the run goes to it"
     );
+    assert!(
+        drawn.is_empty(),
+        "no view is drawn until the run is there: {}",
+        texts(&drawn)
+    );
+    let mut slices = 0;
+    let mut last = back;
+    let mut all = Vec::new();
+    while s.has_more() {
+        all.extend(s.continue_work());
+        slices += 1;
+        assert!(t(&s) > last, "each slice moves the run on");
+        last = t(&s);
+    }
+    assert!(slices > 1, "more than one slice: {slices}");
+    assert_eq!(t(&s), end);
+    let now = block(&all);
+    // the same moment a one-piece seek draws
+    let mut r = opened_synth();
+    play(&mut r, 60);
+    r.seek(0.4);
+    let direct = block(
+        &r.live_mut()
+            .expect("a run")
+            .seek(wb_run::Seconds::from_f64(end).unwrap()),
+    );
+    assert_eq!(now, direct);
+}
+
+#[test]
+fn a_seek_while_one_is_owed_goes_to_the_new_target() {
+    let mut s = opened_synth();
+    play(&mut s, 60);
+    let end = t(&s);
+    s.seek(0.2);
+    s.seek(end);
+    s.continue_work();
+    s.seek(1.0);
+    finish(&mut s);
+    assert!((t(&s) - 1.0).abs() < 1e-6, "{}", t(&s));
+    s.seek(end);
+    s.seek(0.3);
+    assert!(!s.has_more(), "a seek back drops the forward one");
+    assert!((t(&s) - 0.3).abs() < 1e-6);
+}
+
+#[test]
+fn work_that_needs_the_run_finishes_the_seek_first() {
+    let mut s = opened_synth();
+    play(&mut s, 60);
+    let end = t(&s);
+    s.seek(0.4);
+    s.seek(end);
+    assert!(s.has_more());
+    s.step_once();
+    assert!(!s.has_more());
+    assert!(t(&s) >= end);
+    s.seek(0.4);
+    s.seek(end);
+    let a = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    let (step, moves) = s.take_step().expect("told");
+    let mut j = job(50, "synth.bench", &a);
+    (j.base_step, j.step, j.moves) = (step, step + 1, moves);
+    s.take(&j, None);
+    assert!(!s.has_more());
+}
+
+#[test]
+fn the_kept_log_matches_the_run_after_a_sliced_seek() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    let a = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    assert_eq!(s.take(&job(2, "synth.bench", &a), None).taken, Taken::InPlace);
+    play(&mut s, 30);
+    absorb(&mut s, &mut kept);
+    let end = t(&s);
+    s.seek(0.2);
+    s.seek(end);
+    s.continue_work();
+    absorb(&mut s, &mut kept);
+    finish(&mut s);
+    absorb(&mut s, &mut kept);
+    kept_matches_run(&s, &kept);
 }

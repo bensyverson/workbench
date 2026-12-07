@@ -69,10 +69,8 @@ test("the worker the watch fired for is replaced once, and the new worker is not
   runner.stop();
 });
 
-test.skip("red_probe_a_healthy_long_call_while_a_slice_is_owed_is_not_lost", async () => {
-  // red probe for: the slice timer is armed by the last message and not moved by a call posted after it, so a call
-  // that is healthy by its own watch (answers inside watchdogMs) but runs past the slice timer replaces the worker. The
-  // worker is busy with the call, so the owed slice cannot come: the wait for it should not run while the call does.
+test("a healthy long call while a slice is owed is not lost", async () => {
+  // the worker runs a call posted after a slice was owed first, so the owed slice cannot come while the call does
   const { runner, seen, w } = await armed(60);
   await sleep(30);
   const asked = runner.call("liveaction", []);
@@ -81,5 +79,17 @@ test.skip("red_probe_a_healthy_long_call_while_a_slice_is_owed_is_not_lost", asy
   w.reply({ id, buf: Uint8Array.of(1).buffer });
   await asked;
   assert.equal(seen.lost, 0, "a call that answered in time cost the worker");
+  runner.stop();
+});
+
+test("an answer to a call does not move the slice watch: a dead slice loop is still caught", async () => {
+  const { runner, seen, w } = await armed(60);
+  await sleep(30);
+  const asked = runner.call("liveaction", []);
+  w.reply({ id: w.posted.at(-1).id, buf: Uint8Array.of(1).buffer });
+  await asked;
+  assert.equal(seen.lost, 0, "the call answered in time");
+  await sleep(120); // no slice message ever comes
+  assert.equal(seen.lost, 1, "the slice owed never came, and the answer did not excuse it");
   runner.stop();
 });

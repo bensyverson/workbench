@@ -186,6 +186,9 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   function post(m) {
     const w = /** @type {Worker} */ (worker);
     watched.set(m.id, setTimeout(() => { if (w === worker) lost(); }, watchdogMs));
+    // the worker runs this call before the slice it owes: the slice's time is counted from the later of the two, and an
+    // answer does not move it, so a slice loop that died is still caught
+    if (sliceWatch !== null) armSlices(w);
     w.postMessage(m);
   }
 

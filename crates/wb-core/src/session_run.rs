@@ -25,11 +25,14 @@ use std::collections::VecDeque;
 use wb_abi::schema::{job_kind, refusal, severity};
 use wb_abi::{Event, LogEntry, LogTail, MeasureDecodeError, Patch, Request, RunDiag, RunFile, RunJob, RunReport, Seen};
 use wb_base::Severity;
-use wb_run::Seconds;
+use wb_run::{InputKind, Seconds};
 
 /// How many log entries one slice of a recovery's replay takes (design61: at most 64 instants a slice). Counted, not
 /// timed: the core has no clock, and a counted slice keeps tests exact.
 pub const SLICE: usize = 64;
+
+/// How much of T one slice of a forward seek replays, in seconds.
+pub const SEEK_SPAN: f64 = 0.25;
 
 /// The run worker's code for a settled text that started a new run: the timeline restarted.
 pub const RESTARTED: &str = "WB003";
@@ -96,10 +99,9 @@ pub struct SessionRun {
     name: String,
     /// How many of the run's logged inputs the editor core holds; `None` for a new run whose first entry is not sent.
     log_sent: Option<usize>,
-    /// How many times the run moved along its timeline (`seek`), which can cut its log: a length that comes back to what
-    /// was sent proves nothing, so the epoch the editor core's log was last made at is compared too.
-    log_epoch: u32,
-    log_epoch_sent: u32,
+    /// The fewest inputs the run's log has held since the last tail: a `seek` back takes inputs out of it, and a length
+    /// that comes back to what was sent proves nothing, so the editor core's copy is only a prefix up to here.
+    log_floor: Option<usize>,
     /// The text in force at the end of what was sent: the next rebuild entry is an edit against it.
     log_text: String,
     /// What a recovery has still to replay, and the text in force at its front.
@@ -165,6 +167,7 @@ impl SessionRun {
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
+        self.finish_seek();
         let answer = self.take_text(job, compiler);
         // a job that is in force brings its package files: their tests are planned (a changed package starts again)
         if !matches!(
@@ -463,7 +466,7 @@ impl SessionRun {
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;
-        self.log_epoch_sent = self.log_epoch;
+        self.log_floor = None;
         self.replay.clear();
         self.waiting = None;
     }
@@ -477,7 +480,7 @@ impl SessionRun {
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;
-        self.log_epoch_sent = self.log_epoch;
+        self.log_floor = None;
         self.replay.clear();
         self.waiting = None;
     }
@@ -540,13 +543,36 @@ impl SessionRun {
 
     /// Whether there is work left for a slice: a recovery's replay, or a package case. An answer then asks for `MORE`.
     pub fn has_more(&self) -> bool {
-        self.replaying() || self.packages.pending()
+        self.replaying() || self.seeking() || self.packages.pending()
+    }
+
+    /// Whether a forward seek has replay still owed.
+    fn seeking(&self) -> bool {
+        self.live.as_ref().is_some_and(Live::seeking)
+    }
+
+    /// Replays what a forward seek still owes, at once: work that reads or changes the run's state cannot wait for the
+    /// slices. The patches it drew wait in `pending`.
+    fn finish_seek(&mut self) {
+        while self.seeking() {
+            let drawn = self.seek_slice();
+            self.pending.extend(drawn);
+        }
+    }
+
+    fn seek_slice(&mut self) -> Vec<Patch> {
+        let span = Seconds::from_f64(SEEK_SPAN).unwrap_or(Seconds::MILLI);
+        self.live.as_mut().map(|l| l.seek_slice(span)).unwrap_or_default()
     }
 
     /// One slice of work: a recovery's replay (`SLICE` entries) while there is one, else one package case. Answers the
     /// patches that draw where it got to. An entry that does not read, or that the run refuses, ends the replay there.
     pub fn continue_work(&mut self) -> Vec<Patch> {
-        let mut out = if self.replaying() {
+        let mut out = if self.seeking() {
+            let mut out = self.take_pending();
+            out.extend(self.seek_slice());
+            out
+        } else if self.replaying() {
             self.replay_slice()
         } else {
             if self.packages.act.is_running() {
@@ -616,22 +642,31 @@ impl SessionRun {
         let live = self.live.as_ref()?;
         let len = live.log_len();
         let (cut_to, from, mut entries) = match self.log_sent {
-            Some(sent) if sent <= len && self.log_epoch == self.log_epoch_sent => (sent as u32 + 1, sent, Vec::new()),
+            // what the editor core holds is a prefix of the log up to the floor: cut there, then what is new
+            Some(sent) if self.log_floor.unwrap_or(sent).min(sent) <= len => {
+                let keep = self.log_floor.unwrap_or(sent).min(sent);
+                if keep < sent {
+                    self.log_text = text_at(live, keep);
+                }
+                (keep as u32 + 1, keep, Vec::new())
+            }
             _ => {
                 self.log_text = live.opened_text().to_owned();
                 (0, 0, vec![log::start_entry(&self.name, live.opened_text())])
             }
         };
+        let cut = self.log_sent.is_some_and(|sent| from < sent);
         for input in live.log_from(from) {
             entries.push(log::entry_of(&input, &mut self.log_text));
         }
         self.log_sent = Some(len);
-        self.log_epoch_sent = self.log_epoch;
-        (!entries.is_empty()).then_some(LogTail { cut_to, entries })
+        self.log_floor = None;
+        (!entries.is_empty() || cut).then_some(LogTail { cut_to, entries })
     }
 
     /// The live views, if the session has a run.
     pub fn live_mut(&mut self) -> Option<&mut Live> {
+        self.finish_seek();
         self.live.as_mut()
     }
 
@@ -740,6 +775,7 @@ impl SessionRun {
     /// A display frame at the page's clock `wall_ms`: the run advances by the time since the last one (the first, or a
     /// clock that went back, only sets it).
     pub fn frame(&mut self, wall_ms: f64) -> Reply {
+        self.finish_seek();
         let since = self.last_wall.map_or(0.0, |w| wall_ms - w);
         self.last_wall = Some(wall_ms);
         let mut pending = self.take_pending();
@@ -778,6 +814,7 @@ impl SessionRun {
     }
 
     pub fn resume(&mut self) {
+        self.finish_seek();
         if let Some(l) = &mut self.live {
             l.resume();
             self.last_wall = None;
@@ -790,6 +827,7 @@ impl SessionRun {
 
     /// Runs the next instant; the patches that draw it.
     pub fn step_once(&mut self) -> Vec<Patch> {
+        self.finish_seek();
         let mut out = self.take_pending();
         if let Some(l) = &mut self.live {
             out.extend(l.step());
@@ -815,11 +853,16 @@ impl SessionRun {
         }
         let mut out = self.take_pending();
         let to = Seconds::from_f64(t.max(0.0)).unwrap_or(Seconds::ZERO);
+        let logged = self.live.as_ref().map_or(0, |l| l.log_len());
         if let Some(l) = &mut self.live {
-            out.extend(l.seek(to));
+            out.extend(l.seek_to(to));
         }
         self.moves += 1;
-        self.log_epoch += 1;
+        // a seek back takes inputs out of the log: the editor core's copy is cut to what is left, not sent again
+        let kept = self.live.as_ref().map_or(0, |l| l.log_len());
+        if kept < logged {
+            self.log_floor = Some(self.log_floor.map_or(kept, |f| f.min(kept)));
+        }
         // the text in force may be another one: an action begun before it may not write
         self.packages.act.mark_stale();
         self.step = self.step_in_force();
@@ -842,7 +885,7 @@ impl SessionRun {
     /// The step of the text in force at T: the last text edit at or before it, else the one the run opened on.
     fn step_in_force(&self) -> u32 {
         let Some(live) = &self.live else { return self.step };
-        let t = live.t_exact();
+        let t = live.t_shown();
         if self.lost_until.is_some_and(|until| t <= until) {
             return self.step;
         }
@@ -987,4 +1030,15 @@ impl SessionRun {
     pub fn bench_measured(&mut self, bytes: &[u8]) -> Option<Result<Vec<Patch>, MeasureDecodeError>> {
         Some(self.bench.as_mut()?.measured(bytes))
     }
+}
+
+/// The text in force after the run's first `n` logged inputs: the last rebuild's among them, else the one it opened on.
+fn text_at(live: &Live, n: usize) -> String {
+    let mut text = live.opened_text().to_owned();
+    for input in live.log_from(0).into_iter().take(n) {
+        if let (InputKind::Rebuild, Some(new)) = (input.kind, input.value.as_str()) {
+            text = new.to_owned();
+        }
+    }
+    text
 }
