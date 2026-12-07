@@ -41,6 +41,47 @@ fn the_fields_example_with_its_swirl_in_a_gpu_slot_checks_clean() {
     assert_eq!((code(&o), out(&o)), (0, "ok fields.bench\n".to_string()));
 }
 
+/// The fields sketches `use "shade"`, built in like `view`: no `packages/` folder above the file.
+#[test]
+fn use_shade_checks_in_a_folder_with_no_packages_folder() {
+    let d = dir("shade-builtin");
+    std::fs::write(
+        d.join("bulge.bench"),
+        std::fs::read_to_string(here("../../examples/fields-live/bulge.bench")).expect("read"),
+    )
+    .expect("write");
+    let o = wb(&d, &["bench", "check", "bulge.bench"]);
+    assert_eq!(
+        (code(&o), out(&o)),
+        (0, "ok bulge.bench\n".to_string()),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+}
+
+/// A held `shade` with other text is refused as `workbench` and `units` are (A078); the kit's own text is used.
+#[test]
+fn a_held_shade_package_with_other_text_is_refused() {
+    let d = dir("shade-other");
+    std::fs::write(
+        d.join("bulge.bench"),
+        std::fs::read_to_string(here("../../examples/fields-live/bulge.bench")).expect("read"),
+    )
+    .expect("write");
+    let p = d.join("packages").join("shade");
+    std::fs::create_dir_all(&p).expect("mkdir");
+    let text = "bench 1\nexport fn smoothstep(a: f32, b: f32, x: f32) -> f32 {\n  return x\n}\n";
+    std::fs::write(p.join("shade.bench"), text).expect("write");
+    let manifest = format!(
+        "{{\"name\":\"shade\",\"version\":\"0.1.0\",\"description\":\"x\",\"modules\":[\"shade.bench\"],\"files\":{{\"shade.bench\":\"{}\"}}}}",
+        hash_bytes(text.as_bytes())
+    );
+    std::fs::write(p.join("wb-package.json"), manifest).expect("write");
+    let o = wb(&d, &["bench", "check", "bulge.bench"]);
+    assert_eq!(code(&o), 1, "{}", out(&o));
+    assert!(out(&o).contains("A078"), "{}", out(&o));
+}
+
 #[test]
 fn a_swirl_that_uses_an_f64_and_a_trapping_conversion_is_listed_with_its_codes() {
     let d = dir("fields-bad");

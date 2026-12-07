@@ -19,14 +19,15 @@ export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FALLBACK = "/opt/homebrew/bin/sleepy";
 
 /**
- * The `wb` binary, built from this checkout: `WB` names one, else `cargo build -p wb-cli` and the target folder's debug build.
+ * The `wb` binary, built from this checkout: `WB` names one, else `cargo build --release -p wb-cli` and the target folder's release build.
  * @returns {string}
  */
 export function findWb() {
   if (process.env.WB) return process.env.WB;
-  const built = spawnSync("cargo", ["build", "--quiet", "-p", "wb-cli"], { cwd: ROOT, encoding: "utf8" });
-  if (built.status !== 0) throw new Error(`cargo build -p wb-cli failed (exit ${built.status}): ${built.stderr.slice(0, 500)}`);
-  return join(process.env.CARGO_TARGET_DIR ?? join(ROOT, "target"), "debug", "wb");
+  // Release: the interpreter's reference of the fields sketches takes about 17 minutes in a debug build.
+  const built = spawnSync("cargo", ["build", "--release", "--quiet", "-p", "wb-cli"], { cwd: ROOT, encoding: "utf8" });
+  if (built.status !== 0) throw new Error(`cargo build --release -p wb-cli failed (exit ${built.status}): ${built.stderr.slice(0, 500)}`);
+  return join(process.env.CARGO_TARGET_DIR ?? join(ROOT, "target"), "release", "wb");
 }
 
 /**
@@ -39,6 +40,15 @@ export function runWb(wb, args) {
   const r = spawnSync(wb, args, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 30 });
   if (r.error) throw r.error;
   return { status: r.status ?? 5, stdout: r.stdout, stderr: r.stderr };
+}
+
+/**
+ * A case's grid as `<w>x<h>`: `--grid`'s bare size is a square.
+ * @param {string} grid
+ * @returns {string}
+ */
+export function gridLabel(grid) {
+  return grid.includes("x") ? grid : `${grid}x${grid}`;
 }
 
 /**

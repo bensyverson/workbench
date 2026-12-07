@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CASES, FAULTS } from "../cases.js";
-import { caseArgs, outsideFigure, pageHtml, parsePixel, plain, readbackBytes } from "../lib.js";
+import { caseArgs, gridLabel, outsideFigure, pageHtml, parsePixel, plain, readbackBytes } from "../lib.js";
 
 test("a fault counts as caught only by wb's verdict (exit 1), never by a failure to compare", () => {
   assert.equal(outsideFigure({ ok: false, status: 1, text: "" }), true);
@@ -38,9 +38,22 @@ test("a case's arguments name its file, grid and each param set, and its overrid
   assert.deepEqual(o.slice(-4), ["--tolerance", "0.01", "--reason", "a fixture"]);
 });
 
-test("the recorded cases are noise at 64 and swirl at 150 and 74 pixels (swirl last) with the kit's figure (no override)", () => {
-  assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [["noise-64", "64"], ["lens-64", "64"], ["swirl-150", "150"], ["swirl-74", "74"]]);
-  assert.ok(CASES.every((c) => c.figure === undefined && c.sets.length === 3));
+test("the recorded cases cover every fields sketch (swirl at 74 last), and only the warp's stress case overrides the figure, with a reason", () => {
+  assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [
+    ["noise-64", "64"], ["lens-64", "64"], ["swirl-150", "150"], ["bulge-150", "150"], ["domain-warp-132x90", "132x90"],
+    ["domain-warp-stress", "132x90"], ["coverage-64x48", "64x48"], ["swirl-74", "74"],
+  ]);
+  assert.deepEqual(CASES.filter((c) => c.figure).map((c) => c.name), ["domain-warp-stress"]);
+  const f = CASES.find((c) => c.figure)?.figure;
+  assert.ok(f && f.tolerance === 1e-2 && f.reason.length > 40);
+  assert.equal(CASES.find((c) => c.name === "domain-warp-132x90")?.sets.length, 9, "every palette crossed with every level");
+  assert.equal(CASES.find((c) => c.name === "domain-warp-stress")?.sets.length, 6);
+  for (const c of CASES.filter((x) => x.name !== "domain-warp-132x90" && x.name !== "domain-warp-stress")) assert.equal(c.sets.length, 3, c.name);
+});
+
+test("a grid prints as <w>x<h>: a bare size is square and a pair stays as written", () => {
+  assert.equal(gridLabel("74"), "74x74");
+  assert.equal(gridLabel("132x90"), "132x90");
 });
 
 test("every fault has its own id, a kind and a site that must be in the text it plants into", () => {

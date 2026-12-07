@@ -1,0 +1,78 @@
+bench 1
+// The fields coverage sketch (kit/dialects/fields/programs/coverage.js) as Bench, without its image half (images are
+// parked): the shading helpers and the core's math calls over one grid, so the parity check runs each spelling on the GPU.
+// It is no picture: every term stays where the GPU and the interpreter agree (no `sqrt` of a negative, no `atan2(0, 0)`, no
+// divisor near zero). The JS original's vector calls (`vmul`, `vdiv`, ...) are Bench's operators where Bench has them and
+// component by component where it has not (`vec2f / vec2f`, `vec3f * vec3f`). One file per fields sketch: a package has one
+// `language` and one `ui`.
+
+use "view" { Node, View, Extent, el, text, surface }
+use "shade" { fract, clamp, smoothstep, ihash }
+
+pub builder Field {
+  k: Param<f64>,
+  shift: Param<f64>,
+  t: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Field {
+  fn clock(p: Field) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Field) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Field) -> String {
+    return "{p.name}"
+  }
+}
+
+fn covered(uv: vec2f, k: f32, shift: f32, t: f32) -> vec4f {
+  let p = uv
+  let q = vec2f(p.x * k, p.y * 2.0)
+  let w = vec2f((p.x + 1.0) / (3.0 - p.x), (p.y + 1.0) / (3.0 - p.y))
+  let n = q * -0.25
+  let m = vec2f(max(q.x * 0.2, w.x), min(q.y, w.y))
+  let v3 = vec3f(p.x, p.y * 2.0, 1.5)
+  let v3n = v3 * -0.2
+  let a = fract(q.x * 0.5 + shift)
+  let s = sqrt(p.x * p.x + p.y * 2.0) / 1.8
+  let ang = atan2(p.y - 0.513, p.x - 0.5) / 3.2
+  let wl = length(w - vec2f(0.4, 0.3))
+  let e = pow(1.0 + p.x, 1.5) / 3.0
+  let sm = smoothstep(0.2, 0.9, p.y)
+  let hx: f32 in 0.0...1000.0 = floor(q.x * 8.0).clamped()
+  let hy: f32 in 0.0...1000.0 = floor(q.y * 8.0).clamped()
+  let h = ihash(u32(hx), u32(hy), 3)
+  let r = mix(a, s, sm)
+  let g = clamp(abs(ang) + abs(n.x) + 0.2 * sin(q.x * 6.0 + t), 0.0, 1.0)
+  let b = mix(h, cos(wl * 5.0) * 0.5 + 0.5, 0.5) * 0.7 + 0.3 * e
+  return vec4f(clamp(r + m.x * 0.1 + abs(v3n.x), 0.0, 1.0), clamp(g + m.y * 0.1 + abs(v3n.z), 0.0, 1.0), clamp(b + abs(v3n.y), 0.0, 1.0), 1.0)
+}
+
+pub let coverage = Field()
+  .k(param(3.0, in: 1.0...6.0))
+  .shift(param(0.25, in: -1.0...1.0))
+  .t(param(0.0, in: 0.0...600.0))
+
+frame picture: 2
+
+pub ui Field {
+  frame picture(st: State, p: Field) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Coverage
+  /// Every math call the sketches use, over one grid.
+  fn coverage(st: State, p: Field, v: View) -> Node @ picture {
+    let k = f32(p.k.value)
+    let shift = f32(p.shift.value)
+    let t = f32(p.t.value)
+    return el(.svg, .(), [
+      surface((uv) => covered(uv, k, shift, t), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+    ])
+  }
+}

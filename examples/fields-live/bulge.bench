@@ -1,0 +1,101 @@
+bench 1
+// The Uncommon Math book's bulge (13-filters/uv-remaps), the fields Program of kit/dialects/fields/programs/uv-remaps.js
+// as Bench, beside swirl (fields.bench): inside the lens a point moves toward or away from the center by a smoothstep.
+// A package has one `language` and one `ui`, so each fields sketch is a file of its own; the GPU parity check
+// (scripts/gpu-parity) draws each and holds it to the IR interpreter. `grid` is swirl's, copied: the files share no code.
+
+use "view" { Node, View, Extent, el, text, surface, bind }
+use "shade" { smoothstep }
+
+pub builder Field {
+  /// How far the lens pushes its middle out, 0 to 1.
+  strength: Param<f64>,
+  /// The lens center, in the book's 150-pixel panel.
+  cx: Param<f64>,
+  cy: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Field {
+  fn clock(p: Field) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Field) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Field) -> String {
+    return "{p.name}"
+  }
+}
+
+/// x modulo m, never negative (`%` on floats has no GPU form).
+fn pmod(x: f32, m: f32) -> f32 {
+  return x - m * floor(x / m)
+}
+
+/// The source image the remap samples: a 10-pixel grid, every fifth line red, with a grey disc.
+fn grid(q: vec2f) -> vec4f {
+  let gx = pmod(q.x, 10.0)
+  let gy = pmod(q.y, 10.0)
+  let major = (pmod(floor(q.x / 10.0), 5.0) == 0.0 && gx < 1.2) || (pmod(floor(q.y / 10.0), 5.0) == 0.0 && gy < 1.2)
+  if major {
+    return vec4f(0.886, 0.0, 0.102, 1.0)
+  }
+  if gx < 1.0 || gy < 1.0 {
+    return vec4f(0.45, 0.45, 0.45, 1.0)
+  }
+  if length(q - vec2f(75.0, 75.0)) < 20.0 {
+    return vec4f(0.84, 0.84, 0.84, 1.0)
+  }
+  return vec4f(1.0, 1.0, 1.0, 1.0)
+}
+
+/// The lens's radius in pixels.
+let RADIUS: f32 = 63.0
+
+fn bulged(uv: vec2f, strength: f32, c: vec2f) -> vec4f {
+  var d = uv * 150.0 - c
+  let dist = length(d)
+  if dist < RADIUS && dist > 0.0 {
+    let k = mix(1.0, smoothstep(0.0, RADIUS / dist, dist / RADIUS), strength * 0.75)
+    d = d * k
+  }
+  return grid(d + c)
+}
+
+pub let bulge = Field()
+  .strength(param(0.85, in: 0.0...1.0))
+  .cx(param(75.0, in: 0.0...150.0))
+  .cy(param(75.0, in: 0.0...150.0))
+
+frame picture: 2
+
+fn row(label: String, input: Node, at: vec2) -> Node {
+  return el(.foreignObject, .(at: at, width: 220.0, height: 26.0), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;font:12px system-ui"), [
+      el(.span, .(style: "width:44px"), [text(label)]),
+      input,
+    ]),
+  ])
+}
+
+pub ui Field {
+  frame picture(st: State, p: Field) -> Extent {
+    return Extent(min: vec2(-1.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Bulge
+  /// The grid pushed out from the lens's center, with three sliders.
+  fn bulge(st: State, p: Field, v: View) -> Node @ picture {
+    let a = f32(p.strength.value)
+    let c = vec2f(f32(p.cx.value), f32(p.cy.value))
+    return el(.svg, .(), [
+      surface((uv) => bulged(uv, a, c), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+      row("push", el(.input, .(kind: .range, on: bind(p.strength.value), min: 0.0, max: 1.0, step: 0.05, style: "flex:1"), []), vec2(-0.95, 0.97)),
+      row("x", el(.input, .(kind: .range, on: bind(p.cx.value), min: 0.0, max: 150.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.89)),
+      row("y", el(.input, .(kind: .range, on: bind(p.cy.value), min: 0.0, max: 150.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.81)),
+    ])
+  }
+}

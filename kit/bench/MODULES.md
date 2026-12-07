@@ -456,7 +456,7 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 
 ### The `shade` package
 
-`use "shade" { <function>, … }` gives the helpers shaders want and Bench's core lacks. They are Bench (`kit/bench/packages/shade/shade.bench`, each with a doc comment), so they give the same bits on bench-eval, the IR interpreter and the GPU path's reference, and any language may use them, `gpu` or not. There is no overloading and a generic function cannot do arithmetic (`[gen.opaque]`), so each comes once per type: the bare name takes `f32`, and the name with `2`, `3` or `4` takes `vec2f`, `vec3f` or `vec4f`, each component alone, with the other arguments `f32` (`pmod2(<p>, 10.0)`). `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`), so the package has none.
+`use "shade" { <function>, … }` (built in, so no `packages/` folder is needed: `[wb.kit-package]`) gives the helpers shaders want and Bench's core lacks. They are Bench (`kit/bench/packages/shade/shade.bench`, each with a doc comment), so they give the same bits on bench-eval, the IR interpreter and the GPU path's reference, and any language may use them, `gpu` or not. There is no overloading and a generic function cannot do arithmetic (`[gen.opaque]`), so each comes once per type: the bare name takes `f32`, and the name with `2`, `3` or `4` takes `vec2f`, `vec3f` or `vec4f`, each component alone, with the other arguments `f32` (`pmod2(<p>, 10.0)`). `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`), so the package has none.
 
 | Function | Gives |
 |---|---|

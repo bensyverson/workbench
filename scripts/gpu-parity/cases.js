@@ -20,11 +20,38 @@ const NOISE_SETS = ["scale=6", "scale=23.7", "scale=1"];
 const LENS = "kit/bench/examples/lens-gpu.bench";
 const LENS_SETS = ["power=0.02", "power=0.045", "power=0.005"];
 
+// The other fields sketches, one file each (a package has one `language`), at the harness's recorded grids and param sets
+// (kit/harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
+// palette crossed with every level, each with its own t, seed and k; coverage at 64 by 48. Bulge's picture is piecewise
+// constant like swirl's, so it runs only at 150, where the centers sit between the grid's edges; the warp and the coverage
+// sketch are continuous and measure the figure itself.
+const BULGE = "examples/fields-live/bulge.bench";
+const BULGE_SETS = ["strength=0.85,cx=75,cy=75", "strength=0.2,cx=60.3,cy=80.7", "strength=1,cx=0,cy=150"];
+const WARP = "examples/fields-live/domain-warp.bench";
+const WARP_SETS = ["fog", "grey", "marble"].flatMap((_, pal) =>
+  [0, 1, 2].map((levels) => `palette=${pal},levels=${levels},t=${levels * 1.3},seed=${1 + levels * 7},k=${4 - levels}`),
+);
+const WARP_STRESS_SETS = [0, 1, 2].flatMap((pal) => [0, 600].map((t) => `palette=${pal},levels=2,t=${t},scale=8,k=8,seed=99`));
+const COVERAGE = "examples/fields-live/coverage.bench";
+const COVERAGE_SETS = ["k=3,shift=0.25,t=0", "k=5.5,shift=-0.7,t=2", "k=1.2,shift=0.9,t=0.5"];
+
+// The one override of the figure: domain-warp at the edge of its ranges (kit/harness's stressCase, the M2 findings'
+// open ruling 1), whose reason the verb prints with the figure.
+const STRESS_FIGURE = {
+  tolerance: 1e-2,
+  reason:
+    "worst 5.18e-3 recorded on Apple's GPU through WebKit for the JS kit's domain-warp (5.2x the target's 1e-3; 4.85e-3 on the 2026-11-24 rerun): five octaves of noise chained twice at the largest k and seed amplify an f32 rounding difference; the cause is not established (fused multiply-add on this GPU is one candidate), see project/2026-11-23-m2-findings.md",
+};
+
 /** @type {Case[]} */
 export const CASES = [
   { name: "noise-64", file: NOISE, grid: "64", sets: NOISE_SETS },
   { name: "lens-64", file: LENS, grid: "64", sets: LENS_SETS },
   { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
+  { name: "bulge-150", file: BULGE, grid: "150", sets: BULGE_SETS },
+  { name: "domain-warp-132x90", file: WARP, grid: "132x90", sets: WARP_SETS },
+  { name: "domain-warp-stress", file: WARP, grid: "132x90", sets: WARP_STRESS_SETS, figure: STRESS_FIGURE },
+  { name: "coverage-64x48", file: COVERAGE, grid: "64x48", sets: COVERAGE_SETS },
   // last: the planted faults run over the last case (swirl at 74)
   { name: "swirl-74", file: SWIRL, grid: "74", sets: SWIRL_SETS },
 ];

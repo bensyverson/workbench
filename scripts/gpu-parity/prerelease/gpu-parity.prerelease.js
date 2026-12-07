@@ -11,7 +11,7 @@ const skip = p.ok ? false : `GPU parity skipped: ${p.why}`;
 if (!p.ok) console.log(skip);
 const wb = p.ok ? findWb() : "";
 
-test("swirl at 150 and 74 pixels: the GPU is within the kit's figure of the interpreter over every param set, alpha exactly 1", { skip }, (t) => {
+test("every recorded case (noise, lens, every fields sketch; the warp's stress case at its override): the GPU is within the kit's figure of the interpreter over every param set, alpha exactly 1", { skip }, (t) => {
   assert.ok(p.ok);
   const { results } = runCases(wb, p.sleepy, CASES);
   for (const r of results) {

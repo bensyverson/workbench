@@ -1,0 +1,131 @@
+bench 1
+// The Uncommon Math book's 04-noise/domain-warp (kit/dialects/fields/programs/domain-warp.js) as Bench: Quilez-style domain
+// warping, `f(p + k * r)` with `r = fbm(p + k * q)` and `q = fbm(p)`, over the shade package's `fbm`. The JS original takes `t`
+// and the frame's aspect from the page; here `t` is a param and the aspect is the book's 440 by 300 panel. `levels`,
+// `palette` and `seed` are `int` params: palette 0 is fog, 1 grey, 2 marble. One file per fields sketch: a package has one
+// `language` and one `ui`.
+
+use "view" { Node, View, Extent, el, text, surface, bind }
+use "shade" { clamp, fbm }
+
+pub builder Field {
+  /// How far each level pushes the next, 0 to 8.
+  k: Param<f64>,
+  /// Warp levels: 0 plain noise, 1 one warp, 2 two.
+  levels: Param<int>,
+  /// Noise cells across the picture.
+  scale: Param<f64>,
+  /// 0 fog, 1 grey, 2 marble.
+  palette: Param<int>,
+  seed: Param<int>,
+  /// Time: it slides the noise.
+  t: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Field {
+  fn clock(p: Field) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Field) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Field) -> String {
+    return "{p.name}"
+  }
+}
+
+/// The picture's width over its height.
+let ASPECT: f32 = 1.4666667
+
+fn warped(uv: vec2f, k: f32, levels: int, scale: f32, palette: int, s: int, t: f32) -> vec4f {
+  let p = vec2f(uv.x * scale, uv.y * scale / ASPECT)
+  var q = vec2f(0.0, 0.0)
+  var r = vec2f(0.0, 0.0)
+  var f: f32 = 0.0
+  if levels == 0 {
+    f = fbm(p, s)
+  } else {
+    q = vec2f(fbm(p + vec2f(0.03 * t, 0.0), s), fbm(p + vec2f(5.2, 1.3), s))
+    if levels == 1 {
+      f = fbm(p + q * k, s)
+    } else {
+      r = vec2f(fbm(p + q * k + vec2f(1.7 + 0.15 * t, 9.2), s), fbm(p + q * k + vec2f(8.3, 2.8 + 0.126 * t), s))
+      f = fbm(p + r * k, s)
+    }
+  }
+  if palette == 1 {
+    let g = clamp((f - 0.2) / 0.6, 0.0, 1.0)
+    return vec4f(g, g, g, 1.0)
+  }
+  if palette == 2 {
+    let b = vec3f(0.03, 0.08, 0.06)
+    let l = vec3f(0.1, 0.27, 0.22)
+    let m = vec3f(0.31, 0.56, 0.47)
+    let h = vec3f(0.94, 0.91, 0.83)
+    let stripe = 0.5 + 0.5 * sin(2.2 * (p.x + p.y) + 9.0 * f)
+    let vein = pow(1.0 - stripe, 6.0)
+    let n = clamp((f - 0.25) / 0.5, 0.0, 1.0)
+    var c = mix(l, m, n * 2.0 - 1.0)
+    if n < 0.5 {
+      c = mix(b, l, n * 2.0)
+    }
+    let out = mix(c, h, 0.9 * vein)
+    return vec4f(out.x, out.y, out.z, 1.0)
+  }
+  let b = vec3f(0.051, 0.039, 0.102)
+  let l = vec3f(0.169, 0.102, 0.431)
+  let m = vec3f(0.851, 0.271, 0.42)
+  let h = vec3f(1.0, 0.722, 0.42)
+  var c = mix(b, l, clamp(f * f * 4.0, 0.0, 1.0))
+  c = mix(c, m, clamp(length(q), 0.0, 1.0))
+  c = mix(c, h, clamp(abs(r.x), 0.0, 1.0))
+  let out = mix(b, c, f * f * f + 0.6 * f * f + 0.5 * f)
+  return vec4f(out.x, out.y, out.z, 1.0)
+}
+
+pub let warp = Field()
+  .k(param(4.0, in: 0.0...8.0))
+  .levels(param(2, in: 0...2))
+  .scale(param(3.0, in: 1.0...8.0))
+  .palette(param(0, in: 0...2))
+  .seed(param(1, in: 1...99))
+  .t(param(0.0, in: 0.0...600.0))
+
+frame picture: 2
+
+fn row(label: String, input: Node, at: vec2) -> Node {
+  return el(.foreignObject, .(at: at, width: 220.0, height: 26.0), [
+    el(.div, .(style: "display:flex;gap:8px;align-items:center;font:12px system-ui"), [
+      el(.span, .(style: "width:56px"), [text(label)]),
+      input,
+    ]),
+  ])
+}
+
+pub ui Field {
+  frame picture(st: State, p: Field) -> Extent {
+    return Extent(min: vec2(-1.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Domain warp
+  /// Five-octave noise warped by itself, in three palettes, with sliders for what the book varies.
+  fn warp(st: State, p: Field, v: View) -> Node @ picture {
+    let k = f32(p.k.value)
+    let levels = p.levels.value
+    let scale = f32(p.scale.value)
+    let palette = p.palette.value
+    let s = p.seed.value *% 3
+    let t = f32(p.t.value)
+    return el(.svg, .(), [
+      surface((uv) => warped(uv, k, levels, scale, palette, s, t), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+      row("k", el(.input, .(kind: .range, on: bind(p.k.value), min: 0.0, max: 8.0, step: 0.25, style: "flex:1"), []), vec2(-0.95, 0.97)),
+      row("scale", el(.input, .(kind: .range, on: bind(p.scale.value), min: 1.0, max: 8.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.89)),
+      row("levels", el(.input, .(kind: .range, on: bind(p.levels.value), min: 0, max: 2, step: 1, style: "flex:1"), []), vec2(-0.95, 0.81)),
+      row("palette", el(.input, .(kind: .range, on: bind(p.palette.value), min: 0, max: 2, step: 1, style: "flex:1"), []), vec2(-0.95, 0.73)),
+      row("time", el(.input, .(kind: .range, on: bind(p.t.value), min: 0.0, max: 600.0, step: 0.5, style: "flex:1"), []), vec2(-0.95, 0.65)),
+    ])
+  }
+}

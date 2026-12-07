@@ -4,11 +4,11 @@
 
 import { fileURLToPath } from "node:url";
 import { CASES, FAULTS } from "./cases.js";
-import { caseArgs, compareReadback, draw, findSleepy, findWb, jobOf, outsideFigure, parsePixel, probe, readbackBytes, rendererLine, runCases, runWb, shaderOf } from "./lib.js";
+import { caseArgs, compareReadback, draw, findSleepy, findWb, gridLabel, jobOf, outsideFigure, parsePixel, probe, readbackBytes, rendererLine, runCases, runWb, shaderOf } from "./lib.js";
 
 const USAGE = `gpu-parity: the browser parity check for Bench's GLSL, the GPU against the IR interpreter.
 
-  check    [--json]   swirl at 150 and 74 pixels over its param sets: GLSL within the kit's figure of the interpreter
+  check    [--json]   every recorded case (noise, lens, the fields sketches) over its param sets: GLSL within the kit's figure of the interpreter
   faults   [--json]   planted faults in the emitted GLSL (operator, constant, swizzle, rounding, ...): which the figure catches
   pixel <file.bench> --grid <n> --pixel <i>,<j> [--set <p>=<v>,...]...
                       one pixel: the interpreter's steps with their Bench spans beside the GPU's value (wb gpu --pixel)
@@ -42,7 +42,7 @@ function check(args) {
   else {
     console.log(rendererLine(p.renderer));
     for (const r of results) {
-      console.log(`\n${r.case.name}  ${r.case.grid}x${r.case.grid}, ${r.case.sets.length} param sets (${r.case.sets.join("; ")})`);
+      console.log(`\n${r.case.name}  ${gridLabel(r.case.grid)}, ${r.case.sets.length} param sets (${r.case.sets.join("; ")})`);
       console.log(r.text.trimEnd());
     }
   }
@@ -82,7 +82,7 @@ function faults(args) {
   if (json) console.log(JSON.stringify({ renderer: p.renderer, case: c.name, rows, ok: !bad }));
   else {
     console.log(rendererLine(p.renderer));
-    console.log(`faults planted in the emitted GLSL of ${c.name} (${c.grid}x${c.grid}, ${c.sets.length} param sets); the interpreter's reference is unplanted\n`);
+    console.log(`faults planted in the emitted GLSL of ${c.name} (${gridLabel(c.grid)}, ${c.sets.length} param sets); the interpreter's reference is unplanted\n`);
     for (const r of rows) {
       const control = r.kind === "control";
       const verdict = r.error
