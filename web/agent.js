@@ -33,6 +33,9 @@ export function createAgent(deps) {
 
   /** A fresh core (after a restart) is told again that `sample` is there. */
   async function reenable() {
+    // the requests of the core that is gone are over, and the new core numbers its own from 1 again: what they still say must not reach it
+    for (const controller of aborts.values()) controller.abort();
+    aborts.clear();
     if (sample) await deps.core("agentenable", [1]);
   }
 
@@ -47,6 +50,7 @@ export function createAgent(deps) {
     const controller = new AbortController();
     aborts.set(id, controller);
     let said = "";
+    const mine = () => aborts.get(id) === controller;
     const note = (/** @type {string} */ line) => deps.log?.()?.(`sample ${id} ${line}`);
     try {
       note(`start prompt=${prompt.length}`);
@@ -54,28 +58,35 @@ export function createAgent(deps) {
       const tool = {
         ...described,
         async execute(/** @type {{ code?: unknown }} */ input) {
+          if (!mine()) return "Error: the request is over, so the code was not run and nothing was written.";
           const r = await deps.core("agenttool", [id, typeof input?.code === "string" ? input.code : ""]);
           return typeof r?.result === "string" ? r.result : "Error: the page could not run the code";
         },
       };
-      const result = await sample(prompt, {
+      // a host that never answers the abort must not leave the request running: the abort itself ends the wait
+      const aborted = new Promise((_, reject) => {
+        controller.signal.addEventListener("abort", () => reject({ code: "cancelled", text: said }));
+      });
+      const result = await Promise.race([aborted, sample(prompt, {
         tools: [tool],
         signal: controller.signal,
         onText: (/** @type {{ text: string }} */ u) => {
           note(typeof u?.text === "string" ? `text length=${u.text.length} delta=${u.text.length - said.length}` : `text of an unexpected shape: ${typeof u} ${u && typeof u === "object" ? Object.keys(u).join(",") : ""}`);
           said = u.text;
-          void deps.core("agenttext", [id, u.text]);
+          if (mine()) void deps.core("agenttext", [id, u.text]);
         },
-      });
+      })]);
+      if (!mine()) return;
       note(`end text=${String(result?.text ?? "").length} truncated=${result?.truncated ? 1 : 0}`);
       await deps.core("agentdone", [id, String(result?.text ?? ""), result?.truncated ? 1 : 0]);
     } catch (e) {
+      if (!mine()) return;
       const err = /** @type {{ code?: unknown, reason?: unknown, text?: unknown }} */ (e ?? {});
       note(`failed code=${String(err.code ?? "")} text=${typeof err.text === "string" ? err.text.length : said.length}`);
       const text = typeof err.text === "string" ? err.text : said;
       await deps.core("agentfailed", [id, typeof err.code === "string" ? err.code : "", typeof err.reason === "string" ? err.reason : "", text]);
     } finally {
-      aborts.delete(id);
+      if (mine()) aborts.delete(id);
     }
   }
 

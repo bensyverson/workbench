@@ -484,3 +484,43 @@ fn a_stored_arrangement_made_before_the_ask_pane_still_opens_and_gains_it_beside
         "the person's closed pane stays closed"
     );
 }
+
+// Review probes (rev65ap).
+
+#[test]
+fn a_stop_the_host_answers_with_an_error_of_no_known_code_is_still_a_stop() {
+    let mut s = opened();
+    let (id, _, _) = sample_of(&s.agent_ask("go", 1.0));
+    s.agent_stop(2.0);
+    // a host that rejects an aborted call with a plain AbortError carries no `code`
+    s.agent_failed(id, None, None, None, 3.0);
+    let q = s.agent_state().request.unwrap();
+    assert_eq!(
+        q.phase,
+        Phase::Stopped,
+        "the person pressed Stop: not a connection failure"
+    );
+    assert!(q.notice.is_none(), "{:?}", q.notice);
+}
+
+#[test]
+#[ignore = "review finding: apply() of text read before the person typed overwrites the typing; to file, needs a decision"]
+fn an_apply_of_text_read_before_the_person_typed_keeps_what_they_typed() {
+    let mut s = opened();
+    let (id, _, _) = sample_of(&s.agent_ask("go", 1.0));
+    let (_, src) = s.agent_tool(id, "return source()", 2.0);
+    // the person types a new line while the model thinks
+    let at = text_of(&s).len();
+    s.edit(at, at, &units("let typed: int = 7\n"), 3.0).unwrap();
+    let stale = src.replace("gain: int = 1", "gain: int = 2");
+    let code = format!(
+        "return apply(\"{}\")",
+        stale.replace('\n', "\\n").replace('{', "\\{").replace('}', "\\}")
+    );
+    s.agent_tool(id, &code, 4.0);
+    assert!(
+        text_of(&s).contains("let typed: int = 7"),
+        "the person's typing was reverted: {}",
+        text_of(&s)
+    );
+}

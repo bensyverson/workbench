@@ -236,6 +236,13 @@ impl Requests {
             }
             Done::Failed { code, reason, text } => {
                 let f = failure_of(code.as_deref(), reason.as_deref(), text.as_deref());
+                // a Stop the person asked for ends in whatever error the host gives an aborted call; only a `Tell` is
+                // read as that, a Hide or a Bug still says what it is
+                let f = if c.stopping && f.act == FailureAct::Tell {
+                    failure_of(Some("cancelled"), None, text.as_deref())
+                } else {
+                    f
+                };
                 take_away = f.act == FailureAct::Hide;
                 if f.act == FailureAct::Bug {
                     finished.log = Some(format!("sample: {}", f.code));
