@@ -1,0 +1,129 @@
+bench 1
+
+// Evaluates the tree of the boolean-logic grammar over every assignment of its variables: a truth
+// table and a verdict. Nodes by rule name: Formula, Iff, Imp, Or, And, Not, Atom, Const, Var.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { EvalResult, ResultLine, line, src, kidOf, kidsOf, needKid, padEnd }
+
+let MAX_VARS: int = 6
+let MAX_FRAMES: int = 300
+
+record Cx { units: [int], env: [String: bool] }
+
+fn ev(n: Node, depth: int, cx: Cx) -> bool fails {
+  if depth > MAX_FRAMES { fail("the program is nested too deeply to evaluate") }
+  let d = depth + 1
+  match n.r {
+    "Formula" => { return try ev(try needKid(n, ["Iff"]), d, cx) }
+    "Iff" => {
+      var acc: bool? = none
+      for x in kidsOf(n, ["Imp"]) {
+        let v = try ev(x, d, cx)
+        acc = if acc == none { v } else { acc == v }
+      }
+      return acc ?? false
+    }
+    "Imp" => {
+      let a = try ev(try needKid(n, ["Or"]), d, cx)
+      let rest = kidOf(n, ["Imp"])
+      if rest != none { return !a || (try ev(rest, d, cx)) }
+      return a
+    }
+    "Or" => {
+      var any = false
+      for x in kidsOf(n, ["And"]) {
+        if try ev(x, d, cx) { any = true }
+      }
+      return any
+    }
+    "And" => {
+      var all = true
+      for x in kidsOf(n, ["Not"]) {
+        if !(try ev(x, d, cx)) { all = false }
+      }
+      return all
+    }
+    "Not" => {
+      let inner = kidOf(n, ["Not"])
+      if inner != none { return !(try ev(inner, d, cx)) }
+      return try ev(try needKid(n, ["Atom"]), d, cx)
+    }
+    "Atom" => { return try ev(try needKid(n, ["Iff", "Const", "Var"]), d, cx) }
+    "Const" => {
+      let t = src(cx.units, n)
+      return t == "true" || t == "1"
+    }
+    "Var" => { return cx.env[src(cx.units, n)] ?? false }
+    _ => { fail("the evaluator does not know a '{n.r}' node") }
+  }
+}
+
+// The variables in the order they first appear in the text.
+fn variables(root: Node, units: [int]) -> [String] {
+  var names: [String] = []
+  var todo = [root]
+  while todo.count > 0 {
+    let n = todo.removeLast()
+    if n.r == "Var" {
+      let name = src(units, n)
+      if !names.contains(name) { names.push(name) }
+    }
+    for k in n.k.reversed() { todo.push(k) }
+  }
+  return names
+}
+
+fn tableLine(cells: [String], widths: [String]) -> String {
+  var parts: [String] = []
+  for (i, c) in cells.indexed() { parts.push(padEnd(c, widths[i].chars.count)) }
+  return parts.join("  ")
+}
+
+fn run(root: Node, units: [int], lines: inout [ResultLine]) -> String fails {
+  if root.r != "Formula" {
+    fail("the evaluator reads trees whose start rule is named Formula; this grammar starts at '{root.r}'")
+  }
+  let names = variables(root, units)
+  if names.count > MAX_VARS {
+    fail("{names.count} variables would need {2 ** names.count} rows; this playground tabulates up to {MAX_VARS}")
+  }
+  let head = names + ["result"]
+  var rows: [String] = []
+  var trues = 0
+  let total = 2 ** names.count
+  for m in 0 ..< total {
+    var env: [String: bool] = []
+    var cells: [String] = []
+    for (i, nm) in names.indexed() {
+      let bit = ((m >> (names.count - 1 - i)) & 1) == 1
+      env[nm] = bit
+      cells.push(if bit { "1" } else { "0" })
+    }
+    let r = try ev(root, 0, Cx(units: units, env: env))
+    if r { trues += 1 }
+    cells.push(if r { "1" } else { "0" })
+    rows.push(tableLine(cells, head))
+  }
+  let verdict = if trues == total {
+    "a tautology: true in every row"
+  } else if trues == 0 {
+    "a contradiction: false in every row"
+  } else {
+    "satisfiable but not a tautology: true in {trues} of {total} rows"
+  }
+  lines.push(line(.value, verdict))
+  lines.push(line(.head, "truth table"))
+  lines.push(line(.code, head.join("  ")))
+  for r in rows { lines.push(line(.code, r)) }
+  return verdict
+}
+
+/// A truth table and a verdict for a formula.
+pub fn evaluateLogic(root: Node, units: [int]) -> EvalResult {
+  var lines: [ResultLine] = []
+  return match run(root, units, &lines) {
+    .ok(v) => EvalResult(ok: true, message: "", lines: lines, value: v)
+    .failed(m) => EvalResult(ok: false, message: m, lines: lines, value: "")
+  }
+}

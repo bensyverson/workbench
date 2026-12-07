@@ -1,0 +1,81 @@
+bench 1
+
+// What the views share: the rule palette, type and the few small pieces of markup. A view only draws
+// the state; none of them parses, evaluates or decides.
+
+use "view" { Node, Color, Ink, el, text, hex }
+
+let HUES: [f64] = [210.0, 0.0, 130.0, 280.0, 30.0, 175.0, 330.0, 60.0, 245.0, 95.0, 195.0, 355.0]
+
+/// The face and size of a pane's text, and of code.
+pub let SANS: String = "font:13px/1.45 system-ui,-apple-system,Segoe UI,sans-serif"
+pub let MONO: String = "font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"
+
+pub let GOOD: Color = hex(0x1a7f37)
+pub let BAD: Color = hex(0xc62828)
+pub let WARN: Color = hex(0xb26a00)
+pub let DIMMED: Color = .ink(of: .dim)
+
+fn channel(h: f64, s: f64, l: f64, n: f64) -> f64 {
+  let k = (n + h / 30.0) % 12.0
+  let a = s * min(l, 1.0 - l)
+  return l - a * max(-1.0, min(min(k - 3.0, 9.0 - k), 1.0))
+}
+
+/// A rule's color index (0 to 11) as a color dark enough to read as text on a view's paper; -1 is no
+/// color: the text's own.
+pub fn ruleColor(ci: int) -> Color {
+  if ci < 0 { return .current }
+  let h = HUES[ci % HUES.count]
+  return .rgb(
+    r: channel(h, 0.68, 0.30, 0.0).clamped(),
+    g: channel(h, 0.68, 0.30, 8.0).clamped(),
+    b: channel(h, 0.68, 0.30, 4.0).clamped(),
+  )
+}
+
+/// The page a pane draws on: a column that scrolls inside its cell.
+pub fn pane(kids: [Node]) -> Node {
+  return el(
+    .div,
+    .(
+      style: "{SANS};box-sizing:border-box;height:100%;overflow:auto;padding:8px;display:flex;flex-direction:column;gap:6px",
+    ),
+    kids,
+  )
+}
+
+/// A bold title and a dim note beside it.
+pub fn heading(title: String, note: String) -> Node {
+  return el(
+    .div,
+    .(style: "display:flex;justify-content:space-between;align-items:baseline;gap:8px"),
+    [el(.b, .(), [text(title)]), el(.span, .(color: DIMMED, style: "font-size:12px"), [text(note)])],
+  )
+}
+
+/// A small outlined word.
+pub fn chip(word: String, color: Color) -> Node {
+  return el(
+    .span,
+    .(
+      color: color,
+      style: "{MONO};display:inline-block;padding:0 6px;margin:1px 2px 1px 0;border:1px solid currentColor;border-radius:9px",
+    ),
+    [text(word)],
+  )
+}
+
+/// A dot in a rule's color, hollow when the rule has none.
+pub fn dot(ci: int) -> Node {
+  if ci < 0 { return el(.span, .(color: DIMMED), [text("○")]) }
+  return el(.span, .(color: ruleColor(ci)), [text("●")])
+}
+
+pub fn dim(s: String) -> Node {
+  return el(.div, .(color: DIMMED, style: "font-size:12px"), [text(s)])
+}
+
+pub fn plural(n: int, one: String, many: String) -> String {
+  return if n == 1 { "{n} {one}" } else { "{n} {many}" }
+}

@@ -126,11 +126,12 @@ impl LayerPane {
         self.panel.as_mut().map_or(Click::Nothing, |p| p.click(target, true))
     }
 
-    /// What an event on the panel's node sends: a click on a box with `send`, a slider or field with `play`, as the single
-    /// Program's page routes them (`wb_ui::control_input`), over the Controls the part's Program declares.
+    /// What an event on the layer's node sends: a click on a box with `send`, a slider or field with `play`, as the single
+    /// Program's page routes them (`wb_ui::control_input`), over the Controls the part's Program declares. A panel and a
+    /// plain view route alike.
     pub fn route(&self, ck: &Checked, ev: &wb_abi::Event) -> Option<Routed> {
-        let panel = self.panel.as_ref()?;
-        route(ck, panel.view(), &self.controls, ev).ok().flatten()
+        let view = self.panel.as_ref().map_or(&self.ui, Panel::view);
+        route(ck, view, &self.controls, ev).ok().flatten()
     }
 
     /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.
@@ -189,14 +190,15 @@ impl LayerPane {
             .cache
             .with(|_, p| p.program_value(&self.part).cloned())
             .ok_or_else(|| format!("the Program of `{}` is gone", self.part))?;
+        let controls = host.cache.with(program_controls).unwrap_or_default();
         if self.panel.is_some() {
-            let controls = host.cache.with(program_controls).unwrap_or_default();
             let read = draw_panel(host, &self.view, state, &pv, &controls)?;
             self.controls = controls;
             let cell = self.cell;
             let outcome = self.panel.as_mut().map(|p| p.render(read, cell, m));
             return Ok(outcome.map_or_else(Vec::new, |o| self.panel_patches(o, nodes)));
         }
+        self.controls = controls;
         let drawn = host.cache.with(|ck, p| draw(ck, p, &self.view, state, &pv))?;
         let ck = host.cache.checked();
         let (patches, _findings) = show(&mut self.ui, &ck, host, &drawn)?;

@@ -1,0 +1,143 @@
+bench 1
+
+// The language playground: write a PEG grammar, type a text, and see how the text was understood (a
+// syntax tree, a source colored by the grammar, where and why a parse stopped) and what it means
+// (a result, for the languages that have an evaluator). A Program picks a starter language and may
+// bring a grammar or a source of its own.
+
+use "view" { Node, View, Gives, el, text, send, play }
+use "state.bench" {
+  State,
+  SourceEdit,
+  GrammarEdit,
+  Pick,
+  Select,
+  Depth,
+  Fold,
+  Budget,
+  actsOf,
+  begin,
+  apply,
+  describe,
+  exportJson,
+}
+use "starters.bench" { Lang }
+use "look.bench" { pane }
+use "treeview.bench" { treePane, mapPane }
+use "panes.bench" { barPane, grammarPane, sourcePane, resultPane, errorsPane, rulesPane, helpPane }
+
+export builder Play {
+  /// The starter language the run begins with.
+  language: Lang = .calc,
+  /// Which of its examples, from 0.
+  example: int in 0...99 = 0,
+  /// A grammar of your own: replaces the example's when it is not empty.
+  grammar: String = "",
+  /// A source of your own: replaces the example's when it is not empty.
+  source: String = "",
+}
+
+pub language Play {
+  fn clock(p: Play) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Play) -> State {
+    return begin(p.language.entry.id, p.example, p.grammar, p.source)
+  }
+
+  fn step(
+    st: inout State,
+    p: Play,
+    pick: [Pick last 1],
+    grammar: [GrammarEdit last 1],
+    source: [SourceEdit last 1],
+    select: [Select last 1],
+    depth: [Depth last 1],
+    fold: [Fold last 1],
+    budget: [Budget last 1],
+  ) {
+    apply(&st, actsOf(pick, grammar, source, select, depth, fold, budget))
+  }
+
+  fn text(st: State, p: Play) -> String {
+    return describe(st)
+  }
+}
+
+pub ui Play {
+  /// Language and example
+  /// The starter languages, and the examples of the one in force.
+  fn bar(st: State, p: Play, v: View) -> Node {
+    return barPane(st, pick)
+  }
+
+  /// Grammar
+  /// The grammar as text: a change takes effect at once.
+  fn grammarBox(st: State, p: Play, v: View) -> Node {
+    return grammarPane(st, grammar)
+  }
+
+  /// Source
+  /// The text the grammar reads: every keystroke parses it again.
+  fn sourceBox(st: State, p: Play, v: View) -> Node {
+    return sourcePane(st, source)
+  }
+
+  /// Syntax tree
+  /// The parse as nested rows: click one to mark the source it covers.
+  fn tree(st: State, p: Play, v: View) -> Node {
+    return treePane(st, select, depth, fold)
+  }
+
+  /// Source map
+  /// The source colored by the innermost rule over each piece.
+  fn map(st: State, p: Play, v: View) -> Node {
+    return mapPane(st, select)
+  }
+
+  /// Result
+  /// What the program does, for a language with an evaluator.
+  fn result(st: State, p: Play, v: View) -> Node {
+    return resultPane(st)
+  }
+
+  /// Errors
+  /// Grammar problems by line, and where and why a parse stopped.
+  fn errors(st: State, p: Play, v: View) -> Node {
+    return errorsPane(st)
+  }
+
+  /// Rules
+  /// Per rule: how often it was tried, answered from the memo and matched.
+  fn rules(st: State, p: Play, v: View) -> Node {
+    return rulesPane(st, budget)
+  }
+
+  /// Help
+  /// The grammar notation, silent rules and the limits.
+  fn help(st: State, p: Play, v: View) -> Node {
+    return helpPane(st)
+  }
+
+  /// Export the grammar and source
+  /// The language, the grammar and the source as one JSON file.
+  action export(st: State, p: Play) -> Gives {
+    return .text(name: "{st.language}-playground.json", type: "application/json", text: exportJson(st))
+  }
+
+  /// Source text
+  control source = .text(max: 2048, lines: 12)
+  /// Grammar text
+  control grammar = .text(max: 4096, lines: 18)
+  /// Language and example
+  control pick = .record()
+  /// Selected tree node
+  control select = .record()
+  /// Tree depth
+  control depth = .number(step: 1.0)
+  /// Fold chains
+  control fold = .toggle()
+  /// Parse budget
+  control budget = .number(curve: .log, step: 1.0)
+}

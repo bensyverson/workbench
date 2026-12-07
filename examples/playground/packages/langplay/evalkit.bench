@@ -1,0 +1,82 @@
+bench 1
+
+// What every evaluator shares: reading a tree by rule name, and the shape of a result. An evaluator
+// is a function over the tree and the source's units that gives an `EvalResult`; a failure is the
+// message of a run error, and the lines made before it are kept.
+
+use "peg.bench" { Node, piece }
+
+/// How a line of a result is drawn.
+pub enum LineKind { head, value, text, dim, warn, bad, code }
+
+pub record ResultLine { kind: LineKind, text: String }
+
+/// What an evaluator gave: `ok` with its one-line `value`, or not with the `message` of the run error.
+pub record EvalResult { ok: bool, message: String, lines: [ResultLine], value: String }
+
+pub fn line(kind: LineKind, text: String) -> ResultLine {
+  return ResultLine(kind: kind, text: text)
+}
+
+/// The text a node covers.
+pub fn src(units: [int], n: Node) -> String {
+  return piece(units, n.s, n.e)
+}
+
+pub fn kidsOf(n: Node, names: [String]) -> [Node] {
+  return n.k.filter((x) => names.contains(x.r))
+}
+
+pub fn kidOf(n: Node, names: [String]) -> Node? {
+  return n.k.find((x) => names.contains(x.r))
+}
+
+pub fn needKid(n: Node, names: [String]) -> Node fails {
+  let k = kidOf(n, names)
+  if k == none { fail("a '{n.r}' node has no {names.join(" or ")} inside it") }
+  return k
+}
+
+/// White space collapsed to single spaces, cut to `max` characters with an ellipsis.
+pub fn oneLine(s: String, max: int) -> String {
+  let t = s.words().join(" ")
+  let cs = t.chars
+  if cs.count > max { return String(cs.slice(0, max - 1)) + "…" }
+  return t
+}
+
+/// `s` padded with spaces on the right to `width` characters.
+pub fn padEnd(s: String, width: int) -> String {
+  let n = s.chars.count
+  if n >= width { return s }
+  return s + " ".repeat(width - n)
+}
+
+/// A string as JSON writes it: quoted, with the escapes JSON needs.
+pub fn jsonQuote(s: String) -> String {
+  var out = "\""
+  for c in s.chars {
+    let code = c.code
+    if c == '"' {
+      out += "\\\""
+    } else if c == '\\' {
+      out += "\\\\"
+    } else if c == '\n' {
+      out += "\\n"
+    } else if c == '\t' {
+      out += "\\t"
+    } else if c == '\r' {
+      out += "\\r"
+    } else if code == 8 {
+      out += "\\b"
+    } else if code == 12 {
+      out += "\\f"
+    } else if code < 32 {
+      let hex = "0123456789abcdef"
+      out += "\\u00" + String([hex.chars[code / 16], hex.chars[code % 16]])
+    } else {
+      out += String([c])
+    }
+  }
+  return out + "\""
+}

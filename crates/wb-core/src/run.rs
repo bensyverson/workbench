@@ -32,6 +32,12 @@ impl SourceProvider for OpenDoc<'_> {
     fn package_file(&self, name: &str, path: &str) -> Option<String> {
         self.sources.package_file(name, path)
     }
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        self.sources.data_file(package, path)
+    }
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
+        self.sources.data_glob(package, pattern)
+    }
 }
 
 impl Host for OpenDoc<'_> {

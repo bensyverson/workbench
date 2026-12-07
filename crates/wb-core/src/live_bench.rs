@@ -742,8 +742,8 @@ impl<'a> Inner<'a> {
                 }
             }
         }
-        // a panel plays the part's Controls even where the page draws no form of them
-        if self.part_controls.is_none() && self.layers.iter().flatten().any(LayerPane::is_panel) {
+        // a panel or a view plays the part's Controls even where the page draws no form of them
+        if self.part_controls.is_none() && self.layers.iter().flatten().next().is_some() {
             self.part_controls = PartControls::for_panels(&self.cache, &self.composed);
         }
         let mut out = self.nodes.take();

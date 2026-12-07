@@ -1,0 +1,39 @@
+bench 1
+
+// The language playground as a workbench: one part, shown as panes. Pick a starter language, change
+// its grammar, type a program, and see how the text was understood and what it means.
+//
+// The Program below picks the starter. To start from a grammar or a source of your own, add
+// `.grammar("...")` or `.source("...")`: either replaces the example's.
+
+use "workbench" { Workbench }
+use "langplay" { Play }
+
+let lp = Play().language(calc)
+
+pub let playground = Workbench()
+  .part(lp)
+  .clock(.none)
+  .show(.row(items: [
+    (1, .editor),
+    (
+      4,
+      .column(items: [
+        (2, lp.view.bar),
+        (
+          8,
+          .row(items: [
+            (1, .column(items: [(4, lp.view.grammarBox), (3, lp.view.sourceBox), (3, lp.view.result)])),
+            (
+              1,
+              .column(items: [
+                (4, lp.view.tree),
+                (3, lp.view.map),
+                (3, .tabs(items: [lp.view.errors, lp.view.rules, lp.view.help])),
+              ]),
+            ),
+          ]),
+        ),
+      ]),
+    ),
+  ]))

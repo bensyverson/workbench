@@ -12,6 +12,7 @@ import { packageGoldens } from "./package.js";
 import { panelGoldens } from "./panel.js";
 import { gripGoldens } from "./grips.js";
 import { ihashGolden } from "./ihash.js";
+import { playgroundGoldens } from "./playground.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -60,6 +61,7 @@ const JOBS = {
   panel: { files: panelGoldens },
   grips: { files: gripGoldens },
   ihash: { golden: "crates/bench-gpu/tests/golden/ihash.json", make: ihashGolden },
+  playground: { files: playgroundGoldens },
 };
 
 const args = process.argv.slice(2);

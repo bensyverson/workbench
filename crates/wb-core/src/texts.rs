@@ -433,7 +433,7 @@ impl Texts {
     pub fn run_files(&self) -> Vec<wb_abi::RunFile> {
         self.items
             .iter()
-            .filter(|t| t.role == Role::Module)
+            .filter(|t| matches!(t.role, Role::Module | Role::Data | Role::Other))
             .filter_map(|t| {
                 Some(wb_abi::RunFile {
                     pkg: t.pkg as u32,

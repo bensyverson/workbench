@@ -1,0 +1,194 @@
+bench 1
+
+// The tokens of a PEG grammar, one physical line at a time: literals, classes, names and the
+// operators. A problem is noted with its line, and the line goes on where it can.
+
+use "peg.bench" { escapeShow }
+
+pub enum Severity { error, warning }
+pub record Problem { line: int, message: String, severity: Severity = .error }
+
+let OPS: String = "=/*+?&!()"
+let NUL: Char = Char(0) ?? ' '
+
+pub enum TokKind { str, cls, any, name, op }
+pub record Tok { kind: TokKind, v: String, neg: bool, r: [(int, int)], src: String, col: int }
+
+pub fn tok(kind: TokKind, v: String, col: int) -> Tok {
+  return Tok(kind: kind, v: v, neg: false, r: [], src: "", col: col)
+}
+
+pub fn bad(problems: inout [Problem], line: int, message: String) {
+  problems.push(Problem(line: line, message: message))
+}
+
+fn isNameStart(c: Char) -> bool {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'
+}
+
+fn isNameChar(c: Char) -> bool {
+  return isNameStart(c) || (c >= '0' && c <= '9')
+}
+
+fn literalEscape(e: Char) -> String? {
+  return match e {
+    'n' => "\n"
+    't' => "\t"
+    'r' => "\r"
+    '\\' => "\\"
+    '"' => "\""
+    '\'' => "'"
+    _ => none
+  }
+}
+
+fn classEscape(e: Char) -> String? {
+  return match e {
+    ']' => "]"
+    '\\' => "\\"
+    'n' => "\n"
+    't' => "\t"
+    '-' => "-"
+    'r' => "\r"
+    _ => none
+  }
+}
+
+// One character of a class at j (an escape is two), moving j past it.
+fn readClassChar(cs: [Char], j: inout int, problems: inout [Problem], lineNo: int) -> Char {
+  let d = cs.get(j) ?? NUL
+  if d == '\\' {
+    let e = cs.get(j + 1) ?? NUL
+    let mapped = classEscape(e)
+    if mapped != none && j + 1 < cs.count {
+      j += 2
+      return mapped.chars[0]
+    }
+    let shown = if j + 1 < cs.count { String([e]) } else { "" }
+    bad(&problems, lineNo, "unknown escape '\\{shown}' in a class (column {j + 1})")
+    j += 2
+    return '?'
+  }
+  j += 1
+  return d
+}
+
+// The tokens of one physical line; a problem is noted and the line goes on where it can.
+pub fn tokenizeLine(line: String, lineNo: int, problems: inout [Problem]) -> [Tok] {
+  let cs = line.chars
+  var toks: [Tok] = []
+  var i = 0
+  while i < cs.count {
+    let c = cs[i]
+    if c == ' ' || c == '\t' || c == '\r' {
+      i += 1
+      continue
+    }
+    if c == '#' { break }
+    let col = i + 1
+    if c == '"' || c == '\'' {
+      var s = ""
+      var j = i + 1
+      var closed = false
+      while j < cs.count {
+        let d = cs[j]
+        if d == c {
+          closed = true
+          j += 1
+          break
+        }
+        if d == '\\' {
+          let e = cs.get(j + 1)
+          let mapped = if e != none { literalEscape(e) } else { none }
+          if mapped != none {
+            s += mapped
+            j += 2
+            continue
+          }
+          let shown = if e != none { String([e]) } else { "" }
+          bad(&problems, lineNo, "unknown escape '\\{shown}' in a literal (column {j + 1})")
+          j += 2
+          continue
+        }
+        s += String([d])
+        j += 1
+      }
+      if !closed {
+        bad(&problems, lineNo, "the literal that opens at column {col} is not closed")
+        return toks
+      }
+      toks.push(tok(.str, s, col))
+      i = j
+      continue
+    }
+    if c == '[' {
+      var j = i + 1
+      var neg = false
+      if cs.get(j) == '^' {
+        neg = true
+        j += 1
+      }
+      var ranges: [(int, int)] = []
+      var closed = false
+      while j < cs.count {
+        if cs[j] == ']' {
+          closed = true
+          j += 1
+          break
+        }
+        let a = readClassChar(cs, &j, &problems, lineNo)
+        if cs.get(j) == '-' && j + 1 < cs.count && cs[j + 1] != ']' {
+          j += 1
+          let b = readClassChar(cs, &j, &problems, lineNo)
+          if a > b { bad(&problems, lineNo, "the range '{a}-{b}' in the class at column {col} runs backwards") }
+          ranges.push((a.code, b.code))
+        } else {
+          ranges.push((a.code, a.code))
+        }
+      }
+      if !closed {
+        bad(&problems, lineNo, "the class that opens at column {col} is not closed")
+        return toks
+      }
+      if ranges.count == 0 { bad(&problems, lineNo, "the class at column {col} is empty") }
+      toks.push(Tok(kind: .cls, v: "", neg: neg, r: ranges, src: String(cs.slice(i, j)), col: col))
+      i = j
+      continue
+    }
+    if c == '.' {
+      toks.push(tok(.any, "", col))
+      i += 1
+      continue
+    }
+    if isNameStart(c) {
+      var j = i + 1
+      while j < cs.count && isNameChar(cs[j]) { j += 1 }
+      toks.push(tok(.name, String(cs.slice(i, j)), col))
+      i = j
+      continue
+    }
+    if c == '<' && cs.get(i + 1) == '-' {
+      toks.push(tok(.op, "=", col))
+      i += 2
+      continue
+    }
+    if OPS.contains(String([c])) {
+      toks.push(tok(.op, String([c]), col))
+      i += 1
+      continue
+    }
+    bad(&problems, lineNo, "unexpected character '{c}' (column {col})")
+    i += 1
+  }
+  return toks
+}
+
+pub fn showTok(t: Tok?) -> String {
+  if t == none { return "the end of the rule" }
+  return match t.kind {
+    .str => "\"{escapeShow(t.v)}\""
+    .cls => t.src
+    .any => "."
+    .name, .op => "'{t.v}'"
+  }
+}

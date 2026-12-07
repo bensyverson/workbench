@@ -176,6 +176,23 @@ pub fn bind_target(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
     (name == "bind").then(|| text_of(val_field(&fields, "target")))?
 }
 
+/// What a `play(<input>, <value>)` gesture shows in its native control: the value as the view printed it
+/// (`[gesture.play]`); `None` for any other gesture.
+pub fn play_shows(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
+    let (name, fields) = case(ck, &g.val)?;
+    if name != "play" {
+        return None;
+    }
+    // the value as it prints: a text as it is, a number or a bool as `{<value>}` writes it
+    match val_field(&fields, "shows")? {
+        Val::Str(s) => Some((**s).clone()),
+        Val::Int(i) => Some(i.to_string()),
+        Val::F64(x) => Some(bench_rt::fmt::js_f64(*x)),
+        Val::Bool(b) => Some(b.to_string()),
+        _ => None,
+    }
+}
+
 /// Reads what an event on a view's node sends: the nearest node at or above the target that holds an
 /// `on` gesture is the sender (senders nest, `[gesture.send]`). `controls` are the page's Controls, by
 /// which a record is read; a payload that is no well-typed record, or a Control the page lacks, is an

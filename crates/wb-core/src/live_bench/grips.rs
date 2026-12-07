@@ -216,10 +216,14 @@ impl<'a> Inner<'a> {
         if self.layers[at.0][at.1].is_panel() {
             return Some(self.panel_event(at, ev));
         }
-        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE)
-            && let Some(patches) = self.bind_event(at, ev)
-        {
-            return Some(patches);
+        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE) {
+            // a `send` or `play` is the part's Control; the rest of a gesture's events are a target's (`bind`, `set`)
+            if let Some(patches) = self.view_play(at, ev) {
+                return Some(patches);
+            }
+            if let Some(patches) = self.bind_event(at, ev) {
+                return Some(patches);
+            }
         }
         let pe = PointerEvent::from_abi(ev)?;
         let ck = self.cache.checked();

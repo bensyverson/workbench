@@ -1,0 +1,172 @@
+bench 1
+
+// Everything the playground knows after a grammar, a source and the view settings: the one function
+// the run calls. It reads the grammar, parses the source, shapes the tree for the views and, when
+// the language has an evaluator, runs it.
+
+use "peg.bench" { Node, Stat, Failure, runParse, unitsOf, lineCol, caretFor, STEP_BUDGET }
+use "grammar.bench" { parseGrammar }
+use "grammartoks.bench" { Problem }
+use "tree.bench" { Row, Segment, Legend, flatten, ownersOf, legendOf, rowsOf, segmentsOf, selectionInfo }
+use "evalkit.bench" { ResultLine, EvalResult }
+use "calc.bench" { evaluateCalc }
+use "lisp.bench" { evaluateLisp }
+use "json.bench" { evaluateJson }
+use "logic.bench" { evaluateLogic }
+use "bf.bench" { evaluateBf }
+
+/// Where the evaluator stands: not asked yet, the language has none, it ran, or it stopped.
+pub enum EvalState { notRun, none, ok, error }
+
+/// What the person controls; the analysis follows from it.
+pub record Query {
+  language: String,
+  evaluates: bool,
+  source: String,
+  grammar: String,
+  depth: int,
+  fold: bool,
+  budget: int,
+  selected: int,
+}
+
+pub record Analysis {
+  grammarOk: bool = false,
+  problems: [Problem] = [],
+  parsed: bool = false,
+  gaveUp: String = "",
+  errorIndex: int = -1,
+  errorLine: int = 0,
+  errorColumn: int = 0,
+  errorMessage: String = "",
+  errorFound: String = "",
+  expected: [String] = [],
+  errorLineText: String = "",
+  errorCaret: String = "",
+  legend: [Legend] = [],
+  segments: [Segment] = [],
+  lineCount: int = 1,
+  rows: [Row] = [],
+  nodeCount: int = 0,
+  selected: int = -1,
+  selInfo: String = "",
+  selText: String = "",
+  evalState: EvalState = .notRun,
+  evalMessage: String = "",
+  resultLines: [ResultLine] = [],
+  result: String = "",
+  steps: int = 0,
+  budget: int = STEP_BUDGET,
+  memoHits: int = 0,
+  ruleStats: [Stat] = [],
+}
+
+/// Whether the language is one an evaluator is written for.
+pub fn hasEvaluator(language: String) -> bool {
+  return ["calc", "lisp", "json", "logic", "bf"].contains(language)
+}
+
+fn evaluate(language: String, root: Node, units: [int]) -> EvalResult {
+  return match language {
+    "calc" => evaluateCalc(root, units)
+    "lisp" => evaluateLisp(root, units)
+    "json" => evaluateJson(root, units)
+    "logic" => evaluateLogic(root, units)
+    _ => evaluateBf(root, units)
+  }
+}
+
+fn stripCR(s: String) -> String {
+  if s.endsWith("\r") { return s.slice(0, s.chars.count - 1) }
+  return s
+}
+
+// The line the parse failed on, and a mark under the place.
+fn syntaxError(
+  out: inout Analysis,
+  units: [int],
+  text: String,
+  index: int,
+  message: String,
+  expected: [String],
+  found: String,
+) {
+  let at = lineCol(units, index)
+  out.errorIndex = index
+  out.errorLine = at.line
+  out.errorColumn = at.column
+  out.errorMessage = message
+  out.errorFound = found
+  out.expected = expected
+  out.errorLineText = stripCR(text.split("\n").get(at.line - 1) ?? "")
+  out.errorCaret = caretFor(units, index)
+  out.segments = segmentsOf(units, [], [], [], -1, index)
+}
+
+fn parsedTree(out: inout Analysis, q: Query, units: [int], tree: Node) {
+  out.parsed = true
+  let flat = flatten(tree)
+  let own = ownersOf(flat, units.count)
+  let legend = legendOf(flat, own, units)
+  let selected = if q.selected >= 0 && q.selected < flat.count { q.selected } else { -1 }
+  out.selected = selected
+  out.nodeCount = flat.count
+  out.legend = legend
+  out.rows = rowsOf(flat, units, q.depth, q.fold, selected, legend)
+  out.segments = segmentsOf(units, flat, own, legend, selected, -1)
+  let sel = selectionInfo(flat, units, selected)
+  out.selInfo = sel.info
+  out.selText = sel.text
+  if !q.evaluates {
+    out.evalState = .none
+    out.evalMessage = "this language has no evaluator: the tree above is its whole output"
+    return
+  }
+  let ev = evaluate(q.language, tree, units)
+  out.resultLines = ev.lines
+  if ev.ok {
+    out.evalState = .ok
+    out.result = ev.value
+  } else {
+    out.evalState = .error
+    out.evalMessage = ev.message
+  }
+}
+
+/// The analysis of one query.
+pub fn analyze(q: Query) -> Analysis {
+  var out = Analysis()
+  out.budget = q.budget
+  let units = unitsOf(q.source)
+  out.lineCount = q.source.split("\n").count
+  out.segments = [Segment(text: q.source, ci: -1, rule: "", node: -1, sel: false, err: false)]
+  let g = parseGrammar(q.grammar)
+  out.problems = g.problems
+  if !g.ok { return out }
+  out.grammarOk = true
+  match runParse(g.g, q.source, q.budget) {
+    .ok(p) => {
+      out.steps = p.counts.steps
+      out.memoHits = p.counts.memoHits
+      out.ruleStats = p.counts.stats
+      parsedTree(&out, q, units, p.tree)
+    }
+    .failed(f) => {
+      match f {
+        .gaveUp(counts, reason) => {
+          out.steps = counts.steps
+          out.memoHits = counts.memoHits
+          out.ruleStats = counts.stats
+          out.gaveUp = reason
+        }
+        .syntax(counts, index, message, expected, found) => {
+          out.steps = counts.steps
+          out.memoHits = counts.memoHits
+          out.ruleStats = counts.stats
+          syntaxError(&out, units, q.source, index, message, expected, found)
+        }
+      }
+    }
+  }
+  return out
+}

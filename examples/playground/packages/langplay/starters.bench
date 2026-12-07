@@ -1,0 +1,54 @@
+bench 1
+
+// The starter languages, read from the package's data files: each language's title, blurb and named
+// examples in `languages.json`, and its grammar in `<id>.peg`.
+
+/// One named example program, with the lesson it teaches. An example may swap in a grammar of its own.
+pub record Sample { title: String, note: String, source: String, grammar: String? = none }
+
+/// A starter language: what it is, whether an evaluator is written for it, and its examples.
+pub record Language { id: String, title: String, evaluates: bool, blurb: String, samples: [Sample] }
+
+record Catalog { languages: [Language] }
+
+file catalog: Catalog = "data/languages.json"
+file grammars: [String: String] = "data/*.peg"
+
+/// The ids of the starter languages, as a Program writes them.
+export name Lang from catalog.languages[].id
+
+/// A starter language's example, loaded: the grammar (the language's own unless the example brings
+/// one), the source, and the language's list of examples.
+pub record Loaded {
+  language: String,
+  example: int,
+  evaluates: bool,
+  samples: [Sample],
+  grammar: String,
+  source: String,
+}
+
+pub fn languages() -> [Language] {
+  return catalog.languages
+}
+
+pub fn languageOf(id: String) -> Language? {
+  return catalog.languages.find((l) => l.id == id)
+}
+
+/// Example `example` of language `id`, or the first when it is out of range; none for no such language.
+pub fn exampleOf(id: String, example: int) -> Loaded? {
+  let lang = languageOf(id)
+  if lang == none { return none }
+  let base = grammars[id] ?? ""
+  let place = if example >= 0 && example < lang.samples.count { example } else { 0 }
+  let sample = lang.samples[place]
+  return Loaded(
+    language: id,
+    example: place,
+    evaluates: lang.evaluates,
+    samples: lang.samples,
+    grammar: sample.grammar ?? base,
+    source: sample.source,
+  )
+}

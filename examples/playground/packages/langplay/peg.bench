@@ -1,0 +1,356 @@
+bench 1
+
+// The PEG engine: the grammar as data, and a packrat parser that runs it over a text.
+// Places in a text are UTF-16 unit indexes, as the page's editor counts them; `piece` cuts by them.
+
+pub let STEP_BUDGET: int = 400000
+// How many calls of the parser may be open at once. The host allows 372 nested calls and the ones
+// that lead here take a few, so this stops a deeply nested source with a message before the host traps.
+let MAX_FRAMES: int = 360
+let CR: String = "\r"
+let HIGH_FIRST: int = 55296
+let HIGH_LAST: int = 56319
+let LOW_FIRST: int = 56320
+let LOW_LAST: int = 57343
+let BMP_LAST: int = 65535
+let ASTRAL_BASE: int = 65536
+
+// The grammar. A class holds its ranges as code point numbers and its source text for messages.
+pub union Expr {
+  lit(s: String),
+  cls(r: [(int, int)], neg: bool, src: String),
+  any,
+  ref(n: String, line: int),
+  seq(a: [Expr]),
+  alt(a: [Expr]),
+  rep(e: Expr, min: int, max: int?, line: int),
+  and(e: Expr),
+  not(e: Expr),
+}
+
+pub record Rule { line: int, e: Expr }
+pub record Grammar { start: String, rules: [String: Rule] }
+
+// The tree and the statistics.
+pub record Node { r: String, s: int, e: int, k: [Node] }
+pub record Stat { rule: String, line: int, calls: int, hits: int, matches: int }
+pub record Counts { steps: int, memoHits: int, stats: [Stat] }
+
+pub record Parsed { counts: Counts, tree: Node }
+pub union Failure {
+  syntax(counts: Counts, index: int, message: String, expected: [String], found: String),
+  gaveUp(counts: Counts, reason: String),
+}
+
+// What stops a parse that is still going: the step budget, or rules open too deep.
+pub enum Stop { overBudget, tooDeep }
+
+record MemoKey { rule: String, pos: int }
+record Hit { end: int, node: Node? }
+record State {
+  far: int,
+  expected: Set<String>,
+  quiet: int,
+  steps: int,
+  budget: int,
+  memo: [MemoKey: Hit],
+  stats: [String: Stat],
+}
+record Ctx { g: Grammar, units: [int], n: int }
+pub record LineCol { line: int, column: int }
+
+/// A text's UTF-16 units as numbers.
+pub fn unitsOf(s: String) -> [int] {
+  return s.units.map((u) => int(u))
+}
+
+/// The text between two unit indexes, as the page's editor and the tree count them.
+pub fn piece(units: [int], a: int, b: int) -> String {
+  var us: [u16] = []
+  for u in units.slice(a, b) { us.push(u16(u)) }
+  return String(units: us) ?? ""
+}
+
+/// A text as it is shown in a message: the escapes written out.
+pub fn escapeShow(s: String) -> String {
+  return s.replace("\\", "\\\\").replace("\n", "\\n").replace("\t", "\\t").replace(CR, "\\r").replace("\"", "\\\"")
+}
+
+fn isSilent(name: String) -> bool {
+  return name.startsWith("_")
+}
+
+// A rule's name as a failure's expected text: leading underscores removed, or "blank".
+fn failName(name: String) -> String {
+  let cs = name.chars
+  var j = 0
+  while j < cs.count && cs[j] == '_' { j += 1 }
+  if j == cs.count { return "blank" }
+  return String(cs.slice(j, cs.count))
+}
+
+pub fn withCommas(n: int) -> String {
+  return "{n:,}"
+}
+
+/// The code point that starts at unit index i (i < count).
+pub fn codeAt(units: [int], i: int) -> int {
+  let u = units[i]
+  if u >= HIGH_FIRST && u <= HIGH_LAST && i + 1 < units.count {
+    let v = units[i + 1]
+    if v >= LOW_FIRST && v <= LOW_LAST { return (u - HIGH_FIRST) * 1024 + (v - LOW_FIRST) + ASTRAL_BASE }
+  }
+  return u
+}
+
+fn unitWidth(cp: int) -> int {
+  if cp > BMP_LAST { return 2 }
+  return 1
+}
+
+fn clsMatch(ranges: [(int, int)], neg: bool, cp: int) -> bool {
+  var inside = false
+  for r in ranges {
+    if cp >= r.0 && cp <= r.1 {
+      inside = true
+      break
+    }
+  }
+  return inside != neg
+}
+
+fn underCap(count: int, cap: int?) -> bool {
+  if cap == none { return true }
+  return count < cap
+}
+
+fn countsOf(st: State) -> Counts {
+  return Counts(
+    steps: min(st.steps, st.budget),
+    memoHits: st.stats.values.reduce(0, (a, s) => a + s.hits),
+    stats: st.stats.values,
+  )
+}
+
+fn statOf(stats: [String: Stat], name: String) -> Stat {
+  return stats[name] ?? Stat(rule: name, line: 0, calls: 0, hits: 0, matches: 0)
+}
+
+// Records what was expected at the farthest place a parse got to.
+fn noteFail(st: inout State, i: int, d: String) {
+  if st.quiet == 0 {
+    if i > st.far {
+      st.far = i
+      st.expected = Set<String>()
+    }
+    if i == st.far { st.expected.insert(d) }
+  }
+}
+
+// A rule the grammar does not define cannot happen after the grammar's own check; it matches nothing.
+fn ruleBody(g: Grammar, name: String) -> Expr {
+  return g.rules[name]?.e ?? .any
+}
+
+fn lookahead(x: Expr, i: int, c: Ctx, st: inout State, depth: int) -> int fails Stop {
+  st.quiet += 1
+  var scratch: [Node] = []
+  let r = try parseExpr(x, i, c, &st, &scratch, depth + 1)
+  st.quiet -= 1
+  return r
+}
+
+// The end index of a match of `e` at `i`, or -1; the nodes it made go on `kids`.
+fn parseExpr(e: Expr, i: int, c: Ctx, st: inout State, kids: inout [Node], depth: int) -> int fails Stop {
+  st.steps += 1
+  if st.steps > st.budget { fail(Stop.overBudget) }
+  if depth > MAX_FRAMES { fail(Stop.tooDeep) }
+  let d = depth + 1
+  match e {
+    .lit(s) => {
+      let want = unitsOf(s)
+      if c.units.slice(i, i + want.count) == want { return i + want.count }
+      noteFail(&st, i, "\"{escapeShow(s)}\"")
+      return -1
+    }
+    .cls(r, neg, src) => {
+      if i < c.n {
+        let cp = codeAt(c.units, i)
+        if clsMatch(r, neg, cp) { return i + unitWidth(cp) }
+      }
+      noteFail(&st, i, src)
+      return -1
+    }
+    .any => {
+      if i < c.n { return i + unitWidth(codeAt(c.units, i)) }
+      noteFail(&st, i, "any character")
+      return -1
+    }
+    .ref(n: name) => {
+      let before = statOf(st.stats, name)
+      st.stats[name] = before.with(calls: before.calls + 1)
+      let silent = isSilent(name)
+      let quietBit = if st.quiet > 0 { 1 } else { 0 }
+      let key = MemoKey(rule: name, pos: i * 2 + quietBit)
+      let cached = st.memo[key]
+      var hit = Hit(end: -1, node: none)
+      if cached != none {
+        hit = cached
+        let seen = statOf(st.stats, name)
+        st.stats[name] = seen.with(hits: seen.hits + 1)
+      } else {
+        var k: [Node] = []
+        if silent { st.quiet += 1 }
+        let end = try parseExpr(ruleBody(c.g, name), i, c, &st, &k, d)
+        if silent { st.quiet -= 1 }
+        if end >= 0 {
+          let won = statOf(st.stats, name)
+          st.stats[name] = won.with(matches: won.matches + 1)
+        }
+        hit = Hit(end: end, node: if end >= 0 { Node(r: name, s: i, e: end, k: k) } else { none })
+        st.memo[key] = hit
+      }
+      if hit.end < 0 && silent { noteFail(&st, i, failName(name)) }
+      if hit.end >= 0 && !silent {
+        if hit.node != none { kids.push(hit.node) }
+      }
+      return hit.end
+    }
+    .seq(a) => {
+      let kl = kids.count
+      var j = i
+      for x in a {
+        j = try parseExpr(x, j, c, &st, &kids, d)
+        if j < 0 {
+          kids = kids.slice(0, kl)
+          return -1
+        }
+      }
+      return j
+    }
+    .alt(a) => {
+      for x in a {
+        let kl = kids.count
+        let r = try parseExpr(x, i, c, &st, &kids, d)
+        if r >= 0 { return r }
+        kids = kids.slice(0, kl)
+      }
+      return -1
+    }
+    .rep(e: body, min: lo, max: hi) => {
+      let kl0 = kids.count
+      var j = i
+      var count = 0
+      while underCap(count, hi) {
+        let kl = kids.count
+        let r = try parseExpr(body, j, c, &st, &kids, d)
+        if r < 0 {
+          kids = kids.slice(0, kl)
+          break
+        }
+        count += 1
+        if r == j { break }
+        j = r
+      }
+      if count < lo {
+        kids = kids.slice(0, kl0)
+        return -1
+      }
+      return j
+    }
+    .and(e: inner) => {
+      let r = try lookahead(inner, i, c, &st, d)
+      if r >= 0 { return i }
+      return -1
+    }
+    .not(e: inner) => {
+      let r = try lookahead(inner, i, c, &st, d)
+      if r >= 0 {
+        // `!.` is the end of input: when it fails, the end is what was expected here
+        if inner is .any { noteFail(&st, i, "end of input") }
+        return -1
+      }
+      return i
+    }
+  }
+}
+
+// The text at a unit index, for the found-text of an error.
+fn foundAt(units: [int], idx: int) -> String {
+  if idx < units.count { return "'{escapeShow(String([Char(codeAt(units, idx)) ?? '?']))}'" }
+  return "the end of the input"
+}
+
+/// Parses `text` from the grammar's first rule. The two failing kinds carry the counts.
+pub fn runParse(g: Grammar, text: String, budget: int = STEP_BUDGET) -> Parsed fails Failure {
+  let units = unitsOf(text)
+  let c = Ctx(g: g, units: units, n: units.count)
+  var st = State(
+    far: -1,
+    expected: Set<String>(),
+    quiet: 0,
+    steps: 0,
+    budget: budget,
+    memo: [MemoKey: Hit](),
+    stats: [String: Stat](),
+  )
+  for (name, rule) in g.rules { st.stats[name] = Stat(rule: name, line: rule.line, calls: 0, hits: 0, matches: 0) }
+  var top: [Node] = []
+  var end = -1
+  match parseExpr(Expr.ref(n: g.start, line: 0), 0, c, &st, &top, 0) {
+    .ok(v) => { end = v }
+    .failed(s) => {
+      let why = match s {
+        .overBudget => "gave up after {withCommas(budget)} steps: a grammar or a source that backtracks without end"
+        .tooDeep => "the source nests too deeply: the parser can follow only about {MAX_FRAMES} calls at once"
+      }
+      fail(Failure.gaveUp(counts: countsOf(st), reason: why))
+    }
+  }
+  if end == c.n {
+    if top.count == 0 { top.push(Node(r: g.start, s: 0, e: c.n, k: [])) }
+    return Parsed(counts: countsOf(st), tree: top[0])
+  }
+  var idx = max(st.far, end)
+  var exp = if idx == st.far { st.expected } else { Set<String>() }
+  if end >= 0 && end == idx { exp.insert("end of input") }
+  if idx < 0 { idx = 0 }
+  let list = exp.items.sorted((a, b) => a < b)
+  let found = foundAt(c.units, idx)
+  var shown = list.slice(0, 8).join(", ")
+  if list.count > 8 { shown += ", …" }
+  let message = if list.count > 0 { "expected {shown}; found {found}" } else { "unexpected {found}" }
+  fail(Failure.syntax(counts: countsOf(st), index: idx, message: message, expected: list, found: found))
+}
+
+/// Line and column (both from 1) of a unit index. Only \n ends a line; a surrogate pair is one column.
+pub fn lineCol(units: [int], idx: int) -> LineCol {
+  let stop = min(idx, units.count)
+  var line = 1
+  var last = -1
+  for j in 0 ..< stop {
+    if units[j] == 10 {
+      line += 1
+      last = j
+    }
+  }
+  var column = 1
+  var k = last + 1
+  while k < stop {
+    if units[k] >= HIGH_FIRST && units[k] <= HIGH_LAST { k += 1 }
+    column += 1
+    k += 1
+  }
+  return LineCol(line: line, column: column)
+}
+
+/// The caret line: the text before the error on its line as spaces (a tab stays one), then ^.
+pub fn caretFor(units: [int], idx: int) -> String {
+  var ls = idx
+  while ls > 0 && units[ls - 1] != 10 { ls -= 1 }
+  var caret = ""
+  for u in units.slice(ls, idx) {
+    if u == 9 { caret += "\t" } else { caret += " " }
+  }
+  return caret + "^"
+}

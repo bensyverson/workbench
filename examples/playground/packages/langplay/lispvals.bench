@@ -1,0 +1,206 @@
+bench 1
+
+// The Lisp's values and its built-in functions: reading a Form node into data, printing a value, and
+// what a call of each built-in gives.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { src, kidsOf, needKid, jsonQuote }
+
+let MAX_SHOWN: int = 60
+
+pub union V {
+  num(n: f64),
+  bool(b: bool),
+  str(s: String),
+  sym(name: String),
+  list(items: [V]),
+  closure(params: [String], body: [V], env: int, name: String),
+  builtin(name: String),
+  defined(name: String),
+}
+
+pub fn plural(n: int) -> String {
+  return if n == 1 { "" } else { "s" }
+}
+
+/// A value as the transcript prints it.
+pub fn show(v: V) -> String {
+  return match v {
+    .num(n) => "{n}"
+    .bool(b) => if b { "#t" } else { "#f" }
+    .list(items) => if items.count > MAX_SHOWN {
+      "({items.slice(0, MAX_SHOWN).map((x) => show(x)).join(" ")} …)"
+    } else {
+      "({items.map((x) => show(x)).join(" ")})"
+    }
+    .sym(name) => name
+    .str(s) => jsonQuote(s)
+    .closure => "#<lambda>"
+    .builtin(name) => "#<builtin {name}>"
+    .defined(name) => name
+  }
+}
+
+fn unescape(raw: String) -> String {
+  var out = ""
+  var escaped = false
+  for c in raw.chars {
+    if escaped {
+      out += if c == 'n' { "\n" } else if c == 't' { "\t" } else { String([c]) }
+      escaped = false
+    } else if c == '\\' {
+      escaped = true
+    } else {
+      out += String([c])
+    }
+  }
+  return out
+}
+
+// A Form node as data.
+pub fn read(form: Node, units: [int]) -> V fails {
+  let k = try needKid(form, ["List", "Quote", "Number", "String", "Symbol"])
+  let text = src(units, k)
+  match k.r {
+    "List" => {
+      var items: [V] = []
+      for f in kidsOf(k, ["Form"]) { items.push(try read(f, units)) }
+      return .list(items: items)
+    }
+    "Quote" => { return .list(items: [.sym(name: "quote"), try read(try needKid(k, ["Form"]), units)]) }
+    "Number" => { return .num(n: text.toF64() ?? 0.0) }
+    "String" => { return .str(s: unescape(text.chars.slice(1, text.chars.count - 1).map((c) => String([c])).join(""))) }
+    _ => {
+      return if text == "#t" { .bool(b: true) } else if text == "#f" { .bool(b: false) } else { .sym(name: text) }
+    }
+  }
+}
+
+fn num(v: V, who: String) -> f64 fails {
+  match v {
+    .num(n) => { return n }
+    _ => { fail("{who} needs numbers, but got {show(v)}") }
+  }
+}
+
+pub fn isFalse(v: V) -> bool {
+  return v == .bool(b: false)
+}
+
+pub fn arg(args: [V], i: int) -> V {
+  return args.get(i) ?? .list(items: [])
+}
+
+fn compare(name: String, args: [V]) -> bool fails {
+  let a = try num(arg(args, 0), name)
+  let b = try num(arg(args, 1), name)
+  return match name {
+    "<" => a < b
+    ">" => a > b
+    "<=" => a <= b
+    ">=" => a >= b
+    _ => a == b
+  }
+}
+
+fn sum(args: [V], name: String, start: f64) -> f64 fails {
+  var acc = start
+  for a in args {
+    let n = try num(a, name)
+    acc = if name == "+" { acc + n } else { acc * n }
+  }
+  return acc
+}
+
+// What a call of a built-in gives.
+pub fn applyBuiltin(name: String, args: [V]) -> V fails {
+  match name {
+    "+", "*" => { return .num(n: try sum(args, name, if name == "+" { 0.0 } else { 1.0 })) }
+    "-" => {
+      var acc = try num(arg(args, 0), "-")
+      if args.count == 1 { return .num(n: -acc) }
+      for a in args.slice(1) { acc -= try num(a, "-") }
+      return .num(n: acc)
+    }
+    "/" => {
+      var acc = try num(arg(args, 0), "/")
+      for a in args.slice(1) {
+        let d = try num(a, "/")
+        if d == 0.0 { fail("division by zero") }
+        acc /= d
+      }
+      return .num(n: acc)
+    }
+    "mod" => {
+      let a = try num(arg(args, 0), "mod")
+      let b = try num(arg(args, 1), "mod")
+      if b == 0.0 { fail("division by zero") }
+      return .num(n: ((a % b) + b) % b)
+    }
+    "<", ">", "<=", ">=", "=" => { return .bool(b: try compare(name, args)) }
+    "not" => { return .bool(b: isFalse(arg(args, 0))) }
+    "list" => { return .list(items: args) }
+    "cons" => {
+      match arg(args, 1) {
+        .list(items) => { return .list(items: [arg(args, 0)] + items) }
+        _ => { fail("cons needs a list as its second argument") }
+      }
+    }
+    "car", "cdr" => {
+      let a = arg(args, 0)
+      match a {
+        .list(items) => {
+          if items.count > 0 { return if name == "car" { items[0] } else { .list(items: items.slice(1)) } }
+        }
+        _ => {}
+      }
+      fail("{name} needs a non-empty list, but got {show(a)}")
+    }
+    "null?" => { return .bool(b: arg(args, 0) == .list(items: [])) }
+    "length" => {
+      match arg(args, 0) {
+        .list(items) => { return .num(n: f64(items.count)) }
+        _ => { fail("length needs a list, but got {show(arg(args, 0))}") }
+      }
+    }
+    "sqrt" => { return .num(n: sqrt(try num(arg(args, 0), "sqrt"))) }
+    "abs" => { return .num(n: abs(try num(arg(args, 0), "abs"))) }
+    _ => {
+      var out = ""
+      for a in args {
+        match a {
+          .str(s) => { out += s }
+          _ => { fail("string-append needs strings, but got {show(a)}") }
+        }
+      }
+      return .str(s: out)
+    }
+  }
+}
+
+pub fn globals() -> [String: V] {
+  var g: [String: V] = []
+  for name in [
+    "+",
+    "*",
+    "-",
+    "/",
+    "mod",
+    "<",
+    ">",
+    "<=",
+    ">=",
+    "=",
+    "not",
+    "list",
+    "cons",
+    "car",
+    "cdr",
+    "null?",
+    "length",
+    "sqrt",
+    "abs",
+    "string-append",
+  ] { g[name] = .builtin(name: name) }
+  return g
+}

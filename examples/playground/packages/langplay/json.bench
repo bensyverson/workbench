@@ -1,0 +1,178 @@
+bench 1
+
+// Reads the tree of the JSON grammar: counts what is in it, warns about repeated keys and prints it
+// again with two-space indentation. Nodes by rule name: Json, Value, Object, Pair, Array, String,
+// Number, Literal.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { EvalResult, ResultLine, line, src, kidsOf, needKid, jsonQuote }
+
+let MAX_OUT: int = 150
+let MAX_FRAMES: int = 300
+
+record Stats { objects: int, arrays: int, strings: int, numbers: int, literals: int, depth: int }
+record Walk { stats: Stats, dups: [String], out: [String] }
+
+fn put(w: inout Walk, s: String) {
+  if w.out.count < MAX_OUT { w.out.push(s) } else if w.out.count == MAX_OUT { w.out.push("…") }
+}
+
+fn hexValue(c: Char) -> int? {
+  if c >= '0' && c <= '9' { return c.code - 48 }
+  if c >= 'a' && c <= 'f' { return c.code - 87 }
+  if c >= 'A' && c <= 'F' { return c.code - 55 }
+  return none
+}
+
+fn escaped(c: Char) -> String {
+  return match c {
+    'n' => "\n"
+    't' => "\t"
+    'r' => "\r"
+    'b' => String([Char(8) ?? ' '])
+    'f' => String([Char(12) ?? ' '])
+    _ => String([c])
+  }
+}
+
+// The text of a JSON string's body, its escapes read.
+fn decode(raw: String) -> String {
+  let cs = raw.chars
+  var out = ""
+  var i = 0
+  while i < cs.count {
+    if cs[i] == '\\' && i + 1 < cs.count {
+      let c = cs[i + 1]
+      if c == 'u' && i + 5 < cs.count + 0 {
+        var code = 0
+        var ok = true
+        for h in cs.slice(i + 2, i + 6) {
+          let v = hexValue(h)
+          if v == none { ok = false } else { code = code * 16 + v }
+        }
+        if ok {
+          out += String([Char(code) ?? '?'])
+          i += 6
+          continue
+        }
+      }
+      out += escaped(c)
+      i += 2
+    } else {
+      out += String([cs[i]])
+      i += 1
+    }
+  }
+  return out
+}
+
+// Prints a Value node, noting what it holds: each line is written as it is visited.
+fn value(vn: Node, depth: int, ind: String, prefix: String, suffix: String, units: [int], w: inout Walk) fails {
+  if depth > MAX_FRAMES { fail("the program is nested too deeply to evaluate") }
+  if depth > w.stats.depth { w.stats.depth = depth }
+  let v = try needKid(vn, ["Object", "Array", "String", "Number", "Literal"])
+  let text = src(units, v)
+  match v.r {
+    "Object" => {
+      w.stats.objects += 1
+      let pairs = kidsOf(v, ["Pair"])
+      if pairs.count == 0 {
+        put(&w, "{ind}{prefix}\{\}{suffix}")
+        return
+      }
+      put(&w, "{ind}{prefix}\{")
+      var seen = Set<String>()
+      for (i, p) in pairs.indexed() {
+        let sn = try needKid(p, ["String"])
+        let key = decode(src(units, sn).slice(1, src(units, sn).chars.count - 1))
+        if seen.contains(key) { w.dups.push(key) }
+        seen.insert(key)
+        try value(
+          try needKid(p, ["Value"]),
+          depth + 1,
+          ind + "  ",
+          "{jsonQuote(key)}: ",
+          if i < pairs.count - 1 { "," } else { "" },
+          units,
+          &w,
+        )
+      }
+      put(&w, "{ind}\}{suffix}")
+    }
+    "Array" => {
+      w.stats.arrays += 1
+      let items = kidsOf(v, ["Value"])
+      if items.count == 0 {
+        put(&w, "{ind}{prefix}[]{suffix}")
+        return
+      }
+      put(&w, "{ind}{prefix}[")
+      for (i, it) in items.indexed() {
+        try value(it, depth + 1, ind + "  ", "", if i < items.count - 1 { "," } else { "" }, units, &w)
+      }
+      put(&w, "{ind}]{suffix}")
+    }
+    "String" => {
+      w.stats.strings += 1
+      put(&w, "{ind}{prefix}{jsonQuote(decode(text.slice(1, text.chars.count - 1)))}{suffix}")
+    }
+    "Number" => {
+      w.stats.numbers += 1
+      put(&w, "{ind}{prefix}{text}{suffix}")
+    }
+    _ => {
+      w.stats.literals += 1
+      put(&w, "{ind}{prefix}{text}{suffix}")
+    }
+  }
+}
+
+fn kindWord(rule: String) -> String {
+  return match rule {
+    "Object" => "object"
+    "Array" => "array"
+    "String" => "string"
+    "Number" => "number"
+    _ => "literal"
+  }
+}
+
+fn run(root: Node, units: [int], w: inout Walk) -> String fails {
+  if root.r != "Json" {
+    fail("the evaluator reads trees whose start rule is named Json; this grammar starts at '{root.r}'")
+  }
+  let top = try needKid(root, ["Value"])
+  try value(top, 1, "", "", "", units, &w)
+  let k = try needKid(top, ["Object", "Array", "String", "Number", "Literal"])
+  return kindWord(k.r)
+}
+
+/// Counts what a JSON tree holds, warns of repeated keys and prints it again indented.
+pub fn evaluateJson(root: Node, units: [int]) -> EvalResult {
+  var w = Walk(stats: Stats(objects: 0, arrays: 0, strings: 0, numbers: 0, literals: 0, depth: 0), dups: [], out: [])
+  var lines: [ResultLine] = []
+  match run(root, units, &w) {
+    .failed(m) => { return EvalResult(ok: false, message: m, lines: lines, value: "") }
+    .ok(top) => {
+      let s = w.stats
+      lines.push(line(.value, "a JSON {top}, nested {s.depth} deep"))
+      lines.push(line(
+        .text,
+        "{s.objects} objects, {s.arrays} arrays, {s.strings} strings, {s.numbers} numbers, {s.literals} true/false/null",
+      ))
+      var shown = Set<String>()
+      for k in w.dups {
+        if !shown.contains(k) {
+          shown.insert(k)
+          lines.push(line(
+            .warn,
+            "warning: the key {jsonQuote(k)} is repeated in one object; parsers differ on which one wins",
+          ))
+        }
+      }
+      lines.push(line(.head, "printed again, two-space indentation"))
+      for o in w.out { lines.push(line(.code, o)) }
+      return EvalResult(ok: true, message: "", lines: lines, value: "a JSON {top}")
+    }
+  }
+}

@@ -1,0 +1,236 @@
+bench 1
+
+// Turns a parse tree into what the views draw: a flat pre-order list, tree rows, the colored source
+// and the span a selected node covers. Everything is iterative, so a deep tree takes no calls.
+
+use "peg.bench" { Node, piece, codeAt, lineCol, escapeShow }
+
+pub let MAX_ROWS: int = 1500
+pub let PALETTE: int = 12
+
+/// A node with its place in the pre-order list: its id is its index, so ids hold still while only
+/// the view settings change.
+pub record Flat { id: int, r: String, s: int, e: int, parent: int, depth: int, kids: [int] }
+
+/// One line of the tree view: one node, or a chain of single-child nodes over one span folded in.
+pub record Row {
+  id: int,
+  depth: int,
+  label: String,
+  text: String,
+  s: int,
+  e: int,
+  ci: int,
+  kids: int,
+  cut: bool,
+  sel: bool,
+}
+
+/// A run of the source with one color: `node` is the innermost node over it (-1 for none).
+pub record Segment { text: String, ci: int, rule: String, node: int, sel: bool, err: bool }
+
+pub record Legend { rule: String, ci: int }
+pub record Selection { info: String, text: String }
+
+record Visit { node: Node, parent: int, depth: int }
+
+/// `"text"` as the tree shows a leaf: escapes written out, cut to `max` units with an ellipsis.
+pub fn quote(units: [int], a: int, b: int, max: int) -> String {
+  if b - a > max { return "\"{escapeShow(piece(units, a, a + max - 1) + "…")}\"" }
+  return "\"{escapeShow(piece(units, a, b))}\""
+}
+
+/// The tree as a pre-order list.
+pub fn flatten(root: Node) -> [Flat] {
+  var flat: [Flat] = []
+  var stack = [Visit(node: root, parent: -1, depth: 0)]
+  while stack.count > 0 {
+    let v = stack.removeLast()
+    let id = flat.count
+    flat.push(Flat(id: id, r: v.node.r, s: v.node.s, e: v.node.e, parent: v.parent, depth: v.depth, kids: []))
+    if v.parent >= 0 { flat[v.parent].kids.push(id) }
+    for k in v.node.k.reversed() { stack.push(Visit(node: k, parent: id, depth: v.depth + 1)) }
+  }
+  return flat
+}
+
+/// Which node owns each unit: the innermost one covering it. The root owns what no other does.
+pub fn ownersOf(flat: [Flat], n: int) -> [int] {
+  var own: [int] = List(n, (i) => -1)
+  for f in flat {
+    if f.id > 0 {
+      for i in f.s ..< f.e { own[i] = f.id }
+    }
+  }
+  return own
+}
+
+// What JavaScript's trim() takes off a text: white space and line ends.
+fn isBlank(u: int) -> bool {
+  return (u >= 9 && u <= 13) || u == 32 || u == 160 || u == 5760 || (u >= 8192 && u <= 8202) || u == 8232 || u == 8233 || u == 8239 || u == 8287 || u == 12288 || u == 65279
+}
+
+/// A rule is colored only if it owns some unit that is not a blank, so the colors tell apart what
+/// can be seen. Colors go in order of first appearance, so one grammar colors the same way each time.
+pub fn legendOf(flat: [Flat], own: [int], units: [int]) -> [Legend] {
+  var visible = Set<String>()
+  for (i, id) in own.indexed() {
+    if id >= 0 && !isBlank(units[i]) { visible.insert(flat[id].r) }
+  }
+  var legend: [Legend] = []
+  for f in flat {
+    if visible.contains(f.r) && legend.count < PALETTE && !legend.any((l) => l.rule == f.r) {
+      legend.push(Legend(rule: f.r, ci: legend.count))
+    }
+  }
+  return legend
+}
+
+pub fn colorOf(legend: [Legend], rule: String) -> int {
+  return legend.find((l) => l.rule == rule)?.ci ?? -1
+}
+
+/// One row per node, or per chain of single-child nodes over one span when `fold` is on.
+pub fn rowsOf(flat: [Flat], units: [int], maxDepth: int, fold: bool, selected: int, legend: [Legend]) -> [Row] {
+  var rows: [Row] = []
+  var rowOf: [int] = List(flat.count, (i) => -1)
+  var rdepth: [int] = List(flat.count, (i) => 0)
+  var truncated = false
+  for f in flat {
+    var merge = false
+    if fold && f.parent >= 0 {
+      let parent = flat[f.parent]
+      merge = parent.kids.count == 1 && parent.s == f.s && parent.e == f.e && rowOf[parent.id] >= 0
+    }
+    if merge {
+      let at = rowOf[f.parent]
+      rows[at].label += " > {f.r}"
+      rows[at].kids = f.kids.count
+      rows[at].ci = colorOf(legend, f.r)
+      if f.id == selected { rows[at].sel = true }
+      rowOf[f.id] = at
+      rdepth[f.id] = rdepth[f.parent]
+      continue
+    }
+    let depth = if f.parent >= 0 { rdepth[f.parent] + 1 } else { 1 }
+    rdepth[f.id] = depth
+    if depth > maxDepth { continue }
+    if rows.count >= MAX_ROWS {
+      truncated = true
+      break
+    }
+    rowOf[f.id] = rows.count
+    rows.push(Row(
+      id: f.id,
+      depth: depth,
+      label: f.r,
+      text: "",
+      s: f.s,
+      e: f.e,
+      ci: colorOf(legend, f.r),
+      kids: f.kids.count,
+      cut: false,
+      sel: f.id == selected,
+    ))
+  }
+  for i in 0 ..< rows.count {
+    rows[i].cut = rows[i].kids > 0 && rows[i].depth >= maxDepth
+    if rows[i].kids == 0 { rows[i].text = quote(units, rows[i].s, rows[i].e, 40) }
+  }
+  if truncated {
+    rows.push(Row(
+      id: -1,
+      depth: 1,
+      label: "the list is cut at {MAX_ROWS} rows",
+      text: "",
+      s: 0,
+      e: 0,
+      ci: -1,
+      kids: 0,
+      cut: false,
+      sel: false,
+    ))
+  }
+  return rows
+}
+
+fn runKey(own: int, inSel: bool, atErr: bool) -> int {
+  return (own + 1) * 4 + (if inSel { 1 } else { 0 }) + (if atErr { 2 } else { 0 })
+}
+
+fn runOf(units: [int], flat: [Flat], legend: [Legend], from: int, to: int, key: int) -> Segment {
+  let o = key / 4 - 1
+  return Segment(
+    text: piece(units, from, to),
+    ci: if o < 0 { -1 } else { colorOf(legend, flat[o].r) },
+    rule: if o < 0 { "" } else { flat[o].r },
+    node: o,
+    sel: key % 2 == 1,
+    err: (key / 2) % 2 == 1,
+  )
+}
+
+/// The source as runs, each in the color of the innermost node over it, the selected span flagged
+/// and the error place flagged. A run of no length at the end marks an error at the end of the input.
+pub fn segmentsOf(
+  units: [int],
+  flat: [Flat],
+  own: [int],
+  legend: [Legend],
+  selected: int,
+  errorIndex: int,
+) -> [Segment] {
+  let n = units.count
+  var selFrom = -1
+  var selTo = -1
+  if selected >= 0 && selected < flat.count {
+    selFrom = flat[selected].s
+    selTo = flat[selected].e
+  }
+  let errEnd = if errorIndex >= 0 && errorIndex < n && codeAt(units, errorIndex) > 65535 {
+    errorIndex + 2
+  } else {
+    errorIndex + 1
+  }
+  var out: [Segment] = []
+  var from = 0
+  var key = -1
+  for i in 0 ..< n {
+    let o = if own.count > i { own[i] } else { -1 }
+    let now = runKey(o, i >= selFrom && i < selTo, errorIndex >= 0 && i >= errorIndex && i < errEnd)
+    if key < 0 {
+      key = now
+    } else if now != key {
+      out.push(runOf(units, flat, legend, from, i, key))
+      from = i
+      key = now
+    }
+  }
+  if n > from { out.push(runOf(units, flat, legend, from, n, key)) }
+  if errorIndex >= n { out.push(Segment(text: "", ci: -1, rule: "", node: -1, sel: false, err: true)) }
+  return out
+}
+
+/// What the chosen node covers, in words, and its text.
+pub fn selectionInfo(flat: [Flat], units: [int], selected: int) -> Selection {
+  if selected < 0 || selected >= flat.count { return Selection(info: "", text: "") }
+  let f = flat[selected]
+  let a = lineCol(units, f.s)
+  let b = lineCol(units, f.e)
+  let place = if a.line == b.line {
+    "line {a.line}, columns {a.column} to {b.column}"
+  } else {
+    "line {a.line} column {a.column} to line {b.line} column {b.column}"
+  }
+  let kids = if f.kids.count == 0 {
+    "no children"
+  } else if f.kids.count == 1 {
+    "1 child"
+  } else {
+    "{f.kids.count} children"
+  }
+  return Selection(
+    info: "{f.r}: characters {f.s} to {f.e} ({f.e - f.s} long), {place}, {kids}",
+    text: quote(units, f.s, f.e, 200),
+  )
+}

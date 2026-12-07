@@ -1,0 +1,148 @@
+bench 1
+
+// The syntax tree and the colored source: the two views a person clicks to choose a node. A click
+// sends the `select` Control the record of the node it chose.
+
+use "view" { Node, Color, Gesture, el, text, send, play, hex }
+use "state.bench" { State, Select, Depth, Fold }
+use "tree.bench" { Row, Segment }
+use "look.bench" { MONO, DIMMED, GOOD, BAD, pane, heading, chip, dot, dim, ruleColor, plural }
+
+let CHOSEN: Color = .rgb(r: 1.0, g: 0.75, b: 0.0, a: 0.32)
+let PICKED: Color = .rgb(r: 1.0, g: 0.75, b: 0.0, a: 0.42)
+let WRONG: Color = .rgb(r: 0.86, g: 0.0, b: 0.0, a: 0.28)
+
+fn chooses(select: Control<Select>, id: int) -> Gesture {
+  return send(select, Select(node: id.clamped()))
+}
+
+fn rowNode(r: Row, select: Control<Select>) -> Node {
+  let pad = f64(r.depth - 1) * 16.0
+  if r.id < 0 { return el(.div, .(color: DIMMED, style: "padding:1px 4px 1px {pad}px"), [text(r.label)]) }
+  var kids: [Node] = [dot(r.ci), text(" "), el(.b, .(), [text(r.label)])]
+  if r.cut { kids.push(text(" …")) }
+  kids.push(text(" "))
+  kids.push(el(.span, .(color: .rgb(r: 0.16, g: 0.48, b: 0.23)), [text(r.text)]))
+  kids.push(el(.span, .(color: DIMMED), [text(" [{r.s}, {r.e})")]))
+  return el(
+    .div,
+    .(
+      key: "row{r.id}",
+      on: chooses(select, r.id),
+      title: if r.cut { "deeper levels are hidden: raise the depth" } else { "mark this node's source" },
+      background: if r.sel { CHOSEN } else { none },
+      style: "cursor:pointer;white-space:pre;padding:1px 4px 1px {pad}px",
+    ),
+    kids,
+  )
+}
+
+/// The tree, with its two settings: how deep to list, and whether to fold chains.
+pub fn treePane(st: State, select: Control<Select>, depth: Control<Depth>, fold: Control<Fold>) -> Node {
+  let a = st.a
+  let settings = el(
+    .div,
+    .(style: "display:flex;gap:12px;align-items:center;flex-wrap:wrap;font-size:12px"),
+    [
+      el(
+        .label,
+        .(),
+        [
+          text("depth "),
+          el(
+            .input,
+            .(
+              kind: .range,
+              min: 1.0,
+              max: 24.0,
+              step: 1.0,
+              on: play(depth, st.depth),
+              style: "width:110px;vertical-align:middle",
+            ),
+            [],
+          ),
+          text(" {st.depth}"),
+        ],
+      ),
+      el(
+        .label,
+        .(),
+        [el(.input, .(kind: .checkbox, checked: st.fold, on: play(fold, st.fold)), []), text(" fold chains")],
+      ),
+    ],
+  )
+  var body: Node = dim(
+    if a.grammarOk {
+      "No tree: the source does not parse (see Errors)."
+    } else {
+      "No tree: the grammar is not usable (see Errors)."
+    },
+  )
+  if a.parsed { body = el(.div, .(style: "{MONO};flex:1;overflow:auto"), a.rows.map((r) => rowNode(r, select))) }
+  return pane([heading("Syntax tree", if a.parsed { "{a.nodeCount} nodes" } else { "" }), settings, body])
+}
+
+fn piece(seg: Segment, select: Control<Select>) -> Node {
+  if seg.err && seg.text == "" {
+    return el(.span, .(background: WRONG, title: "the parse stopped at the end of the input"), [text("▮")])
+  }
+  var kids: [Node] = []
+  if seg.err && seg.text.startsWith("\n") {
+    kids.push(el(.span, .(background: WRONG, title: "the parse stopped at this line end"), [text("↵")]))
+  }
+  kids.push(el(
+    .span,
+    .(
+      on: if seg.node > 0 { chooses(select, seg.node) } else { none },
+      color: ruleColor(seg.ci),
+      background: if seg.sel { PICKED } else if seg.err { WRONG } else { none },
+      title: seg.rule,
+      style: if seg.node > 0 { "cursor:pointer" } else { "" },
+    ),
+    [text(seg.text)],
+  ))
+  return el(.span, .(), kids)
+}
+
+/// The source colored by the innermost rule over each piece, the chosen node's span marked and the
+/// place a parse stopped marked.
+pub fn mapPane(st: State, select: Control<Select>) -> Node {
+  let a = st.a
+  let gutter = List(a.lineCount, (i) => "{i + 1}").join("\n")
+  let hint = if a.parsed { "colored by the innermost rule" } else if a.grammarOk && a.gaveUp == "" { "error place marked" } else { "" }
+  let chosen = if a.selInfo != "" {
+    el(
+      .div,
+      .(style: "font-size:12px"),
+      [
+        el(.b, .(), [text(a.selInfo)]),
+        text(" "),
+        el(.button, .(on: chooses(select, -1)), [text("clear")]),
+        el(.div, .(style: MONO), [text(a.selText)]),
+      ],
+    )
+  } else {
+    dim(
+      if a.parsed {
+        "Click a node in the syntax tree, or a colored piece of the source here, to mark what it covers."
+      } else {
+        "Colors and the marked span appear once the source parses."
+      },
+    )
+  }
+  return pane([
+    heading("Source map", hint),
+    el(
+      .div,
+      .(
+        style: "flex:1;overflow:auto;border:1px solid #9994;border-radius:4px;padding:4px;display:flex;gap:8px;min-height:40px",
+      ),
+      [
+        el(.pre, .(color: DIMMED, style: "{MONO};margin:0;text-align:right;user-select:none"), [text(gutter)]),
+        el(.pre, .(style: "{MONO};margin:0"), a.segments.map((s) => piece(s, select))),
+      ],
+    ),
+    el(.div, .(), a.legend.map((l) => chip(l.rule, ruleColor(l.ci)))),
+    chosen,
+  ])
+}

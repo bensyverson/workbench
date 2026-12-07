@@ -1,0 +1,177 @@
+bench 1
+
+// Evaluates the tree a grammar made of a calculator program, and lists its stack code. It reads
+// nodes by rule name: Program, Stmt, Let, Fn, Params, Expr, Sum, Term, Unary, Power, Exponent, Atom,
+// Parens, Call, Args, AddOp, MulOp, Number, Name.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { EvalResult, LineKind, ResultLine, line, src, kidOf, kidsOf, needKid }
+use "calccode.bench" { compileCalc }
+
+let MAX_WORK: int = 100000
+// Calls an evaluation may have open: the host allows 372, and the callers hold a few.
+let MAX_FRAMES: int = 330
+
+record Func { params: [String], body: Node }
+record Calc { vars: [String: f64], funcs: [String: Func], steps: int, calls: int }
+record Cx { units: [int] }
+
+fn plural(n: int) -> String {
+  return if n == 1 { "" } else { "s" }
+}
+
+fn isBuiltin(name: String) -> bool {
+  return name == "sqrt" || name == "min" || name == "max"
+}
+
+fn callBuiltin(name: String, args: [f64]) -> f64 fails {
+  if name == "sqrt" {
+    if args.count != 1 { fail("'sqrt' takes 1 argument, but was called with {args.count}") }
+    return sqrt(args[0])
+  }
+  if args.count < 2 { fail("'{name}' takes at least 2 arguments, but was called with {args.count}") }
+  var best = args[0]
+  for a in args.slice(1) { best = if name == "min" { min(best, a) } else { max(best, a) } }
+  return best
+}
+
+fn call(n: Node, scope: [String: f64], depth: int, cx: Cx, st: inout Calc) -> f64 fails {
+  let name = src(cx.units, try needKid(n, ["Name"]))
+  let argsNode = kidOf(n, ["Args"])
+  var args: [f64] = []
+  if argsNode != none {
+    for a in kidsOf(argsNode, ["Expr"]) { args.push(try ev(a, scope, depth + 2, cx, &st)) }
+  }
+  let f = st.funcs[name]
+  if f != none {
+    if args.count != f.params.count {
+      fail("'{name}' takes {f.params.count} argument{plural(f.params.count)}, but was called with {args.count}")
+    }
+    var inner = st.vars
+    for (i, p) in f.params.indexed() { inner[p] = args[i] }
+    st.calls += 1
+    let v = try ev(f.body, inner, depth + 2, cx, &st)
+    st.calls -= 1
+    return v
+  }
+  if scope[name] != none { fail("'{name}' is a number, not a function") }
+  if isBuiltin(name) { return try callBuiltin(name, args) }
+  fail("undefined function '{name}'")
+}
+
+fn operate(op: String, acc: f64, r: f64) -> f64 fails {
+  return match op {
+    "+" => acc + r
+    "-" => acc - r
+    "*" => acc * r
+    _ => if r == 0.0 { fail("division by zero") } else { acc / r }
+  }
+}
+
+fn ev(n: Node, scope: [String: f64], depth: int, cx: Cx, st: inout Calc) -> f64 fails {
+  st.steps += 1
+  if st.steps > MAX_WORK { fail("the program needs too much work to evaluate") }
+  if depth > MAX_FRAMES {
+    fail(if st.calls > 0 {
+      "function calls nest too deeply (a function that calls itself never ends)"
+    } else {
+      "the program is nested too deeply to evaluate"
+    })
+  }
+  let d = depth + 1
+  match n.r {
+    "Expr" => { return try ev(try needKid(n, ["Sum"]), scope, d, cx, &st) }
+    "Sum", "Term" => {
+      let parts = kidsOf(n, if n.r == "Sum" { ["Term", "AddOp"] } else { ["Unary", "MulOp"] })
+      var acc = try ev(parts[0], scope, d, cx, &st)
+      var i = 1
+      while i + 1 < parts.count {
+        let op = src(cx.units, parts[i])
+        let r = try ev(parts[i + 1], scope, d, cx, &st)
+        acc = try operate(op, acc, r)
+        i += 2
+      }
+      return acc
+    }
+    "Unary" => {
+      if src(cx.units, n).trimStart().startsWith("-") { return -(try ev(try needKid(n, ["Unary"]), scope, d, cx, &st)) }
+      return try ev(try needKid(n, ["Power"]), scope, d, cx, &st)
+    }
+    "Power" => {
+      let base = try ev(try needKid(n, ["Atom"]), scope, d, cx, &st)
+      let ex = kidOf(n, ["Exponent"])
+      if ex != none { return pow(base, try ev(ex, scope, d, cx, &st)) }
+      return base
+    }
+    "Exponent" => {
+      if src(cx.units, n).trimStart().startsWith("-") {
+        return -(try ev(try needKid(n, ["Exponent"]), scope, d, cx, &st))
+      }
+      return try ev(try needKid(n, ["Power"]), scope, d, cx, &st)
+    }
+    "Atom" => { return try ev(try needKid(n, ["Number", "Call", "Name", "Parens"]), scope, d, cx, &st) }
+    "Parens" => { return try ev(try needKid(n, ["Expr"]), scope, d, cx, &st) }
+    "Number" => { return src(cx.units, n).toF64() ?? 0.0 }
+    "Name" => {
+      let name = src(cx.units, n)
+      let v = scope[name]
+      if v != none { return v }
+      if st.funcs[name] != none || isBuiltin(name) { fail("'{name}' is a function, not a number") }
+      fail("undefined name '{name}'")
+    }
+    "Call" => { return try call(n, scope, depth, cx, &st) }
+    _ => { fail("the evaluator does not know what to do with a '{n.r}' node") }
+  }
+}
+
+// Runs the statements of a program; the value of the last, which must be an expression.
+fn run(root: Node, cx: Cx) -> f64 fails {
+  if root.r != "Program" {
+    fail("the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'")
+  }
+  var st = Calc(vars: [], funcs: [], steps: 0, calls: 0)
+  let stmts = kidsOf(root, ["Stmt"])
+  if stmts.count == 0 { fail("the program has no statements") }
+  var value = 0.0
+  for (i, s) in stmts.indexed() {
+    let inner = try needKid(s, ["Let", "Fn", "Expr"])
+    let last = i == stmts.count - 1
+    if inner.r == "Let" {
+      let name = src(cx.units, try needKid(inner, ["Name"]))
+      let here = st.vars
+      let v = try ev(try needKid(inner, ["Expr"]), here, 0, cx, &st)
+      st.vars[name] = v
+      if last { fail("the last statement must be an expression, not a let") }
+    } else if inner.r == "Fn" {
+      let name = src(cx.units, try needKid(inner, ["Name"]))
+      let params = kidsOf(try needKid(inner, ["Params"]), ["Name"]).map((p) => src(cx.units, p))
+      if Set(params).count != params.count { fail("the function '{name}' has two parameters with one name") }
+      st.funcs[name] = Func(params: params, body: try needKid(inner, ["Expr"]))
+      if last { fail("the last statement must be an expression, not a function definition") }
+    } else {
+      let here = st.vars
+      value = try ev(inner, here, 0, cx, &st)
+    }
+  }
+  if !value.isFinite { fail("the result is not a finite number") }
+  return if value == 0.0 { 0.0 } else { value }
+}
+
+/// Evaluates a calculator program and lists the stack code its tree compiles to.
+pub fn evaluateCalc(root: Node, units: [int]) -> EvalResult {
+  var lines: [ResultLine] = []
+  match run(root, Cx(units: units)) {
+    .ok(value) => {
+      lines.push(line(.value, "value = {value}"))
+      lines.push(line(.head, "stack-machine code the tree compiles to"))
+      match compileCalc(root, units) {
+        .ok(code) => {
+          for l in code { lines.push(line(.code, l)) }
+        }
+        .failed(why) => { lines.push(line(.dim, "(no stack code: {why})")) }
+      }
+      return EvalResult(ok: true, message: "", lines: lines, value: "{value}")
+    }
+    .failed(message) => { return EvalResult(ok: false, message: message, lines: lines, value: "") }
+  }
+}

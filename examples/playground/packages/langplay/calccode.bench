@@ -1,0 +1,114 @@
+bench 1
+
+// Compiles a calculator tree to code for a stack machine: operands are pushed, an operator pops its
+// operands and pushes the result. One instruction per line; a function's body is indented.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { src, kidOf, kidsOf, needKid }
+
+let MAX_LINES: int = 300
+let MAX_DEPTH: int = 300
+
+fn opName(sign: String) -> String {
+  return match sign {
+    "+" => "ADD"
+    "-" => "SUB"
+    "*" => "MUL"
+    _ => "DIV"
+  }
+}
+
+fn emit(out: inout [String], indent: String, s: String) {
+  if out.count == MAX_LINES { out.push("…") } else if out.count < MAX_LINES { out.push(indent + s) }
+}
+
+fn negated(units: [int], n: Node) -> bool {
+  return src(units, n).trimStart().startsWith("-")
+}
+
+// The code of an expression node, in reading order of an evaluation: operands before their operator.
+fn expr(n: Node, ind: String, depth: int, units: [int], out: inout [String]) fails {
+  if depth > MAX_DEPTH { fail("nested too deeply") }
+  let d = depth + 1
+  match n.r {
+    "Expr" => {
+      try expr(try needKid(n, ["Sum"]), ind, d, units, &out)
+    }
+    "Sum", "Term" => {
+      let parts = kidsOf(n, if n.r == "Sum" { ["Term", "AddOp"] } else { ["Unary", "MulOp"] })
+      try expr(parts[0], ind, d, units, &out)
+      var i = 1
+      while i + 1 < parts.count {
+        try expr(parts[i + 1], ind, d, units, &out)
+        emit(&out, ind, opName(src(units, parts[i])))
+        i += 2
+      }
+    }
+    "Unary" => {
+      if negated(units, n) {
+        try expr(try needKid(n, ["Unary"]), ind, d, units, &out)
+        emit(&out, ind, "NEG")
+      } else {
+        try expr(try needKid(n, ["Power"]), ind, d, units, &out)
+      }
+    }
+    "Exponent" => {
+      if negated(units, n) {
+        try expr(try needKid(n, ["Exponent"]), ind, d, units, &out)
+        emit(&out, ind, "NEG")
+      } else {
+        try expr(try needKid(n, ["Power"]), ind, d, units, &out)
+      }
+    }
+    "Power" => {
+      try expr(try needKid(n, ["Atom"]), ind, d, units, &out)
+      let ex = kidOf(n, ["Exponent"])
+      if ex != none {
+        try expr(ex, ind, d, units, &out)
+        emit(&out, ind, "POW")
+      }
+    }
+    "Atom" => {
+      try expr(try needKid(n, ["Number", "Call", "Name", "Parens"]), ind, d, units, &out)
+    }
+    "Parens" => {
+      try expr(try needKid(n, ["Expr"]), ind, d, units, &out)
+    }
+    "Number" => { emit(&out, ind, "PUSH {src(units, n)}") }
+    "Name" => { emit(&out, ind, "LOAD {src(units, n)}") }
+    "Call" => {
+      let args = kidOf(n, ["Args"])
+      let list = if args != none { kidsOf(args, ["Expr"]) } else { [] }
+      for a in list {
+        try expr(a, ind, d, units, &out)
+      }
+      let callee = src(units, try needKid(n, ["Name"]))
+      emit(&out, ind, "CALL {callee}/{list.count}")
+    }
+    _ => { fail("the compiler does not know a '{n.r}' node") }
+  }
+}
+
+/// The stack code of a calculator program, one instruction a line, or why it cannot be written.
+pub fn compileCalc(root: Node, units: [int]) -> [String] fails {
+  if root.r != "Program" {
+    fail("the compiler reads trees whose start rule is named Program; this grammar starts at '{root.r}'")
+  }
+  var out: [String] = []
+  for st in kidsOf(root, ["Stmt"]) {
+    let inner = try needKid(st, ["Let", "Fn", "Expr"])
+    if inner.r == "Let" {
+      try expr(try needKid(inner, ["Expr"]), "", 0, units, &out)
+      emit(&out, "", "STORE {src(units, try needKid(inner, ["Name"]))}")
+    } else if inner.r == "Fn" {
+      let params = kidsOf(try needKid(inner, ["Params"]), ["Name"]).map((p) => src(units, p))
+      emit(&out, "", "FUNC {src(units, try needKid(inner, ["Name"]))}({params.join(", ")})")
+      try expr(try needKid(inner, ["Expr"]), "  ", 0, units, &out)
+      emit(&out, "  ", "RET")
+    } else {
+      try expr(inner, "", 0, units, &out)
+      emit(&out, "", "PRINT")
+    }
+  }
+  return out
+}

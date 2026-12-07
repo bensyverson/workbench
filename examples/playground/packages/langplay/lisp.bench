@@ -1,0 +1,220 @@
+bench 1
+
+// Evaluates the tree of the s-expression grammar as a small Scheme. It reads nodes by rule name:
+// Program, Form, List, Quote, Number, String, Symbol. A function remembers its scope as a number:
+// scopes are kept in one list, each pointing at the scope around it, since Bench has no references.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { EvalResult, ResultLine, LineKind, line, src, kidsOf, oneLine }
+use "lispvals.bench" { V, plural, show, read, isFalse, arg, applyBuiltin, globals }
+
+let MAX_STEPS: int = 200000
+// Calls the host allows are 372; each level of a Scheme call takes about three of them.
+let MAX_DEPTH: int = 330
+
+record Scope { vars: [String: V], up: int }
+record Lisp { scopes: [Scope], steps: int }
+
+fn lookup(st: Lisp, env: int, name: String) -> V fails {
+  var at = env
+  while at >= 0 {
+    let v = st.scopes[at].vars[name]
+    if v != none { return v }
+    at = st.scopes[at].up
+  }
+  fail("unbound name '{name}'")
+}
+
+fn makeClosure(params: V, body: [V], env: int, name: String) -> V fails {
+  var names: [String] = []
+  match params {
+    .list(items) => {
+      for p in items {
+        match p {
+          .sym(n) => { names.push(n) }
+          _ => { fail("the parameters must be a list of names") }
+        }
+      }
+    }
+    _ => { fail("the parameters must be a list of names") }
+  }
+  if body.count == 0 { fail("a function needs a body") }
+  return .closure(params: names, body: body, env: env, name: name)
+}
+
+fn evalBody(forms: [V], env: int, depth: int, st: inout Lisp) -> V fails {
+  let d = depth + 1
+  var last: V = .list(items: [])
+  for f in forms { last = try ev(f, env, d, &st) }
+  return last
+}
+
+// A special form's value, or none when the head is no special form.
+fn special(head: String, x: [V], env: int, depth: int, st: inout Lisp) -> V? fails {
+  let d = depth + 1
+  match head {
+    "quote" => {
+      if x.count != 2 { fail("quote takes one form") }
+      return x[1]
+    }
+    "if" => {
+      let test = try ev(arg(x, 1), env, d, &st)
+      if !isFalse(test) { return try ev(arg(x, 2), env, d, &st) }
+      if x.count > 3 { return try ev(x[3], env, d, &st) }
+      return .list(items: [])
+    }
+    "begin" => { return try evalBody(x.slice(1), env, d, &st) }
+    "and" => {
+      var acc: V = .bool(b: true)
+      for f in x.slice(1) { acc = if isFalse(acc) { acc } else { try ev(f, env, d, &st) } }
+      return acc
+    }
+    "or" => {
+      var acc: V = .bool(b: false)
+      for f in x.slice(1) { acc = if !isFalse(acc) { acc } else { try ev(f, env, d, &st) } }
+      return acc
+    }
+    "lambda" => { return try makeClosure(arg(x, 1), x.slice(2), env, "lambda") }
+    "define" => { return try define(x, env, d, &st) }
+    "let" => { return try letForm(x, env, d, &st) }
+    _ => { return none }
+  }
+}
+
+fn define(x: [V], env: int, depth: int, st: inout Lisp) -> V fails {
+  let d = depth + 1
+  match arg(x, 1) {
+    .list(sig) => {
+      match arg(sig, 0) {
+        .sym(name) => {
+          st.scopes[env].vars[name] = try makeClosure(.list(items: sig.slice(1)), x.slice(2), env, name)
+          return .defined(name: name)
+        }
+        _ => {}
+      }
+    }
+    .sym(name) => {
+      if x.count == 3 {
+        let v = try ev(x[2], env, d, &st)
+        st.scopes[env].vars[name] = v
+        return .defined(name: name)
+      }
+    }
+    _ => {}
+  }
+  fail("define takes a name and a value, or (name parameters) and a body")
+}
+
+fn letForm(x: [V], env: int, depth: int, st: inout Lisp) -> V fails {
+  let d = depth + 1
+  var bindings: [V] = []
+  match arg(x, 1) {
+    .list(items) => { bindings = items }
+    _ => { fail("let takes a list of (name value) pairs") }
+  }
+  var vars: [String: V] = []
+  for b in bindings {
+    match b {
+      .list(pair) => {
+        match arg(pair, 0) {
+          .sym(name) => {
+            if pair.count == 2 {
+              vars[name] = try ev(pair[1], env, d, &st)
+              continue
+            }
+          }
+          _ => {}
+        }
+      }
+      _ => {}
+    }
+    fail("each let binding is (name value)")
+  }
+  st.scopes.push(Scope(vars: vars, up: env))
+  let inner = st.scopes.count - 1
+  return try evalBody(x.slice(2), inner, d, &st)
+}
+
+fn ev(x: V, env: int, depth: int, st: inout Lisp) -> V fails {
+  st.steps += 1
+  if st.steps > MAX_STEPS { fail("stopped after {MAX_STEPS:,} steps: the program may never end") }
+  if depth > MAX_DEPTH {
+    fail("calls nest too deeply (about {MAX_DEPTH / 3} deep; this Scheme has no tail calls, so a long loop must be shorter)")
+  }
+  let d = depth + 1
+  match x {
+    .sym(name) => { return try lookup(st, env, name) }
+    .list(items) => {
+      if items.count == 0 { return x }
+      match items[0] {
+        .sym(head) => {
+          let s = try special(head, items, env, d, &st)
+          if s != none { return s }
+        }
+        _ => {}
+      }
+      let f = try ev(items[0], env, d, &st)
+      var args: [V] = []
+      for a in items.slice(1) { args.push(try ev(a, env, d, &st)) }
+      match f {
+        .closure(params, body, env: cenv, name) => {
+          if args.count != params.count {
+            fail("{name} takes {params.count} argument{plural(params.count)}, but was given {args.count}")
+          }
+          var vars: [String: V] = []
+          for (i, p) in params.indexed() { vars[p] = args[i] }
+          st.scopes.push(Scope(vars: vars, up: cenv))
+          let inner = st.scopes.count - 1
+          return try evalBody(body, inner, d, &st)
+        }
+        .builtin(name) => { return try applyBuiltin(name, args) }
+        _ => { fail("{show(f)} is not a function") }
+      }
+    }
+    _ => { return x }
+  }
+}
+
+// Evaluates one form, and the value line it prints.
+fn evalForm(form: Node, units: [int], i: int, st: inout Lisp, lines: inout [ResultLine]) -> V fails {
+  lines.push(line(.dim, "> {oneLine(src(units, form), 70)}"))
+  match read(form, units) {
+    .ok(data) => {
+      match ev(data, 0, 0, &st) {
+        .ok(v) => {
+          lines.push(line(.value, match v {
+            .defined(name) => "defined {name}"
+            _ => "=> {show(v)}"
+          }))
+          return v
+        }
+        .failed(m) => { fail("form {i + 1}: {m}") }
+      }
+    }
+    .failed(m) => { fail("form {i + 1}: {m}") }
+  }
+}
+
+/// Evaluates a program of forms: a transcript of each form and its value.
+pub fn evaluateLisp(root: Node, units: [int]) -> EvalResult {
+  var lines: [ResultLine] = []
+  if root.r != "Program" {
+    return EvalResult(
+      ok: false,
+      message: "the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'",
+      lines: lines,
+      value: "",
+    )
+  }
+  let forms = kidsOf(root, ["Form"])
+  if forms.count == 0 { return EvalResult(ok: false, message: "the program has no forms", lines: lines, value: "") }
+  var st = Lisp(scopes: [Scope(vars: globals(), up: -1)], steps: 0)
+  var last: V = .list(items: [])
+  for (i, form) in forms.indexed() {
+    match evalForm(form, units, i, &st, &lines) {
+      .ok(v) => { last = v }
+      .failed(m) => { return EvalResult(ok: false, message: m, lines: lines, value: "") }
+    }
+  }
+  return EvalResult(ok: true, message: "", lines: lines, value: show(last))
+}

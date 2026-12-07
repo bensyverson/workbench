@@ -1,0 +1,344 @@
+bench 1
+
+// The panes that are not the tree: the bar of starters, the grammar and source boxes, the result,
+// the errors, the rule statistics and the help.
+
+use "view" { Node, Color, Gesture, el, text, send, play, hex }
+use "state.bench" { State, SourceEdit, GrammarEdit, Pick, Budget }
+use "starters.bench" { languages, languageOf }
+use "analyze.bench" { EvalState }
+use "evalkit.bench" { ResultLine, LineKind }
+use "grammartoks.bench" { Severity }
+use "look.bench" { MONO, DIMMED, GOOD, BAD, WARN, pane, heading, chip, dim, plural }
+
+let ACCENT: Color = hex(0x2d6cdf)
+
+// One starter or example: a button, filled when it is the one in force.
+fn starter(label: String, tip: String, active: bool, click: Gesture) -> Node {
+  return el(
+    .button,
+    .(
+      on: click,
+      title: tip,
+      background: if active { ACCENT } else { none },
+      color: if active { hex(0xffffff) } else { none },
+      style: "padding:2px 9px;margin:0 4px 3px 0;cursor:pointer;border:1px solid {if active { "#2d6cdf" } else { "#9996" }};border-radius:5px",
+    ),
+    [text(label)],
+  )
+}
+
+/// The starter languages, and the examples of the one in force with the lesson each teaches.
+pub fn barPane(st: State, pick: Control<Pick>) -> Node {
+  let lang = languageOf(st.language)
+  let langs = languages().map(
+    (l) => starter(l.title, l.blurb, l.id == st.language, send(pick, Pick(language: l.id, example: 0))),
+  )
+  let samples = lang?.samples ?? []
+  let examples = samples.indexed().map(
+    (x) => starter(
+      x.1.title,
+      x.1.note,
+      x.0 == st.example,
+      send(pick, Pick(language: st.language, example: x.0.clamped())),
+    ),
+  )
+  return pane([
+    el(.div, .(), [el(.b, .(), [text("Language ")])] + langs),
+    el(.div, .(), [el(.b, .(), [text("Example ")])] + examples),
+    el(.div, .(style: "font-weight:600"), [text(samples.get(st.example)?.note ?? "")]),
+    dim(lang?.blurb ?? ""),
+  ])
+}
+
+fn firstProblem(st: State) -> Node {
+  let first = st.a.problems.get(0)
+  if first == none { return el(.div, .(), []) }
+  return el(
+    .div,
+    .(color: if st.a.grammarOk { WARN } else { BAD }, style: MONO),
+    [text("line {first.line}: {first.message}")],
+  )
+}
+
+/// The grammar: a box that takes effect at once, and its first problem.
+pub fn grammarPane(st: State, grammar: Control<GrammarEdit>) -> Node {
+  let a = st.a
+  let errors = a.problems.filter((p) => p.severity == .error).count
+  let warnings = a.problems.count - errors
+  let status = if !a.grammarOk {
+    plural(errors, "problem", "problems")
+  } else if warnings > 0 {
+    "usable, {plural(warnings, "warning", "warnings")}"
+  } else {
+    "usable"
+  }
+  return pane([
+    heading("Grammar", status),
+    el(
+      .textarea,
+      .(
+        on: play(grammar, st.grammar),
+        rows: 12,
+        style: "{MONO};flex:1;min-height:60px;width:100%;box-sizing:border-box;resize:none;tab-size:4",
+      ),
+      [],
+    ),
+    firstProblem(st),
+  ])
+}
+
+/// The source: a box that parses again at every keystroke, and what went wrong.
+pub fn sourcePane(st: State, source: Control<SourceEdit>) -> Node {
+  let a = st.a
+  var status = el(.span, .(color: DIMMED), [text("the grammar is not usable")])
+  var detail = el(.div, .(), [])
+  if a.grammarOk {
+    if a.gaveUp != "" {
+      status = el(.span, .(color: BAD), [text("stopped")])
+      detail = el(.div, .(color: BAD), [text(a.gaveUp)])
+    } else if a.parsed {
+      status = el(.span, .(color: GOOD), [text("parses, {a.nodeCount} nodes")])
+    } else {
+      status = el(.span, .(color: BAD), [text("error at {a.errorLine}:{a.errorColumn}")])
+      detail = el(.div, .(color: BAD, style: MONO), [text(a.errorMessage)])
+    }
+  }
+  return pane([
+    el(
+      .div,
+      .(style: "display:flex;justify-content:space-between;align-items:baseline;gap:8px"),
+      [el(.b, .(), [text("Source")]), status],
+    ),
+    el(
+      .textarea,
+      .(
+        on: play(source, st.source),
+        rows: 8,
+        style: "{MONO};flex:1;min-height:60px;width:100%;box-sizing:border-box;resize:none;tab-size:4",
+      ),
+      [],
+    ),
+    detail,
+  ])
+}
+
+fn lineStyle(kind: LineKind) -> String {
+  return match kind {
+    .head => "margin-top:6px;opacity:.62;font-size:11px;text-transform:uppercase;letter-spacing:.05em"
+    .value => "font-weight:600;color:#1a7f37;font-size:14px"
+    .text => ""
+    .dim => "opacity:.62"
+    .warn => "color:#b26a00"
+    .bad => "color:#c62828"
+    .code => "{MONO};white-space:pre"
+  }
+}
+
+/// What the program does: the evaluator's lines, or why there are none.
+pub fn resultPane(st: State) -> Node {
+  let a = st.a
+  var head = el(.div, .(), [])
+  if a.evalState == .error {
+    head = el(.div, .(color: BAD, weight: .bold), [text("cannot evaluate: {a.evalMessage}")])
+  } else if a.evalState == .none {
+    head = dim(a.evalMessage)
+  } else if !a.parsed {
+    head = dim("No result: {if a.grammarOk { "the source does not parse" } else { "the grammar is not usable" }}.")
+  }
+  let state = if a.evalState == .ok { "ok" } else if a.evalState == .error { "stopped" } else { "" }
+  let lines = a.resultLines.map(
+    (l) => el(.div, .(style: lineStyle(l.kind)), [text(if l.text == "" { " " } else { l.text })]),
+  )
+  return pane([heading("Result", state), el(.div, .(style: "flex:1;overflow:auto"), [head] + lines)])
+}
+
+/// Grammar problems by line, and where and why the parse stopped.
+pub fn errorsPane(st: State) -> Node {
+  let a = st.a
+  var parts: [Node] = []
+  for p in a.problems {
+    let isError = p.severity == .error
+    parts.push(el(
+      .div,
+      .(color: if isError { BAD } else { WARN }),
+      [
+        el(.b, .(), [text("{if isError { "grammar, line" } else { "warning, line" }} {p.line}:")]),
+        text(" {p.message}"),
+      ],
+    ))
+  }
+  if a.grammarOk {
+    if a.gaveUp != "" {
+      parts.push(el(.div, .(color: BAD), [el(.b, .(), [text("The parse stopped:")]), text(" {a.gaveUp}")]))
+    } else if !a.parsed {
+      parts.push(el(
+        .div,
+        .(color: BAD),
+        [
+          el(.b, .(), [text("Parse error at line {a.errorLine}, column {a.errorColumn}")]),
+          text(" (character {a.errorIndex})"),
+        ],
+      ))
+      parts.push(el(.div, .(), [text("found {a.errorFound}; this could have come next:")]))
+      parts.push(el(
+        .div,
+        .(),
+        if a.expected.count > 0 {
+          a.expected.map((e) => chip(e, BAD))
+        } else {
+          [el(.span, .(color: DIMMED), [text("nothing: no rule got this far")])]
+        },
+      ))
+      parts.push(el(.pre, .(color: BAD, style: "{MONO};margin:2px 0"), [text("{a.errorLineText}\n{a.errorCaret}")]))
+    } else {
+      parts.push(el(.div, .(color: GOOD), [text("The grammar is usable and the source parses.")]))
+    }
+  } else if a.problems.count == 0 {
+    parts.push(dim("The grammar has no rules."))
+  }
+  return pane([
+    heading(
+      "Errors",
+      if a.problems.count > 0 { plural(a.problems.count, "grammar note", "grammar notes") } else { "" },
+    ),
+    el(.div, .(style: "flex:1;overflow:auto"), parts),
+  ])
+}
+
+fn cell(s: String, left: bool) -> Node {
+  return el(.td, .(style: "padding:0 8px 0 0;text-align:{if left { "left" } else { "right" }}"), [text(s)])
+}
+
+/// Per rule: how often it was tried, answered from the memo, and matched.
+pub fn rulesPane(st: State, budget: Control<Budget>) -> Node {
+  let a = st.a
+  if !a.grammarOk {
+    return pane([heading("Rules and parse statistics", ""), dim("The grammar is not usable, so nothing ran.")])
+  }
+  let most = max(1, a.ruleStats.map((r) => r.calls).max() ?? 1)
+  let unused = a.ruleStats.filter((r) => r.calls == 0).count
+  let rows = a.ruleStats.map(
+    (r) => el(
+      .tr,
+      .(),
+      [
+        cell(r.rule, true),
+        cell("{r.line}", false),
+        cell("{r.calls}", false),
+        cell("{r.hits}", false),
+        cell("{r.matches}", false),
+        el(
+          .td,
+          .(style: "width:80px"),
+          [el(.div, .(style: "height:7px;background:#2d6cdf;opacity:.6;width:{r.calls * 100 / most}%"), [])],
+        ),
+      ],
+    ),
+  )
+  let head = el(
+    .tr,
+    .(color: DIMMED),
+    [
+      cell("rule", true),
+      cell("line", false),
+      cell("calls", false),
+      cell("hits", false),
+      cell("matches", false),
+      el(.td, .(), []),
+    ],
+  )
+  let limit = el(
+    .label,
+    .(style: "font-size:12px"),
+    [
+      text("step budget "),
+      el(.input, .(kind: .number, on: play(budget, st.budget), style: "width:90px"), []),
+      text(" a parse that needs more gives up: try 100"),
+    ],
+  )
+  return pane([
+    heading("Rules and parse statistics", "{a.steps:,} of {a.budget:,} steps; {a.memoHits} answers came from the memo"),
+    limit,
+    dim(
+      "calls: how often a rule was tried. hits: answered from the memo (a packrat parser works out each rule at each place once). matches: tries that succeeded. {unused} of {a.ruleStats.count} rules were never tried.",
+    ),
+    el(
+      .div,
+      .(style: "flex:1;overflow:auto"),
+      [el(.table, .(style: "{MONO};border-collapse:collapse"), [head] + rows)],
+    ),
+  ])
+}
+
+fn notation(code: String, meaning: String) -> Node {
+  return el(
+    .tr,
+    .(),
+    [
+      el(.td, .(style: "{MONO};padding:1px 12px 1px 0;white-space:nowrap;vertical-align:top"), [text(code)]),
+      el(.td, .(style: "padding:1px 0"), [text(meaning)]),
+    ],
+  )
+}
+
+/// The grammar notation, the silent-rule convention and the limits.
+pub fn helpPane(st: State) -> Node {
+  let rows = [
+    notation("Name = expr", "a rule (Name <- expr also works); the first rule is where parsing starts"),
+    notation("\"text\" or 'text'", "that exact text; \\n \\t \\\\ and a quote can be escaped"),
+    notation("[a-z0-9_]  [^\"]", "one character from the set; ^ turns it round"),
+    notation(".", "any one character"),
+    notation("a b", "a, then b"),
+    notation("a / b", "a; if that fails, b instead (ordered: the first that matches wins)"),
+    notation("a*  a+  a?", "zero or more, one or more, zero or one"),
+    notation("!a  &a", "check that a does not (or does) come next, without using any text"),
+    notation("( ... )", "group"),
+    notation("# comment", "to the end of the line; an indented line continues the rule above"),
+  ]
+  return pane([
+    heading("Help: the grammar notation", ""),
+    el(
+      .div,
+      .(style: "flex:1;overflow:auto"),
+      [
+        el(.table, .(style: "border-collapse:collapse"), rows),
+        el(
+          .p,
+          .(),
+          [
+            el(.b, .(), [text("Silent rules.")]),
+            text(
+              " A rule whose name starts with _ matches text but leaves no node in the tree, so blanks and punctuation helpers do not clutter it. If one fails, an error names it without its underscore.",
+            ),
+          ],
+        ),
+        el(
+          .p,
+          .(),
+          [
+            el(.b, .(), [text("Errors.")]),
+            text(
+              " The place marked is the farthest one any rule reached. What could have come next is the set of things tried and failed there; a failed !. says \"end of input\".",
+            ),
+          ],
+        ),
+        el(
+          .p,
+          .(),
+          [
+            el(.b, .(), [text("Limits.")]),
+            text(
+              " A parse stops after {st.a.budget:,} steps or when rules nest too deep to follow. The source is at most 2,048 characters and the grammar 4,096. The Lisp stops at 200 nested calls or 200,000 steps, and Brainfuck at 200,000 steps. The evaluators read the tree by rule name, so a grammar that renames Sum or Program still parses and says it cannot be evaluated.",
+            ),
+          ],
+        ),
+        el(
+          .p,
+          .(color: DIMMED),
+          [text("Click an example to restore it after experimenting. Click a tree node to see the source it covers.")],
+        ),
+      ],
+    ),
+  ])
+}

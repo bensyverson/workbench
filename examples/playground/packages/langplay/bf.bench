@@ -1,0 +1,123 @@
+bench 1
+
+// Runs the tree of the Brainfuck grammar: a tape of 30,000 cells that wrap at 256. Nodes by rule
+// name: Program, Block, Loop, Op. `,` reads no input, so it stores 0.
+
+use "peg.bench" { Node }
+use "evalkit.bench" { EvalResult, ResultLine, LineKind, line, kidsOf, needKid }
+
+let TAPE: int = 30000
+let MAX_STEPS: int = 200000
+let MAX_FRAMES: int = 300
+let HEX: String = "0123456789abcdef"
+
+// One instruction: the character's unit, and for a bracket the place of its partner.
+record Op { c: int, j: int }
+
+// The instructions of a block, a loop's two brackets pointing at each other.
+fn block(b: Node, units: [int], code: inout [Op], depth: int) fails {
+  if depth > MAX_FRAMES { fail("the program is nested too deeply to evaluate") }
+  for k in b.k {
+    if k.r == "Op" {
+      code.push(Op(c: units[k.s], j: 0))
+    } else if k.r == "Loop" {
+      let open = code.count
+      code.push(Op(c: 91, j: 0))
+      try block(try needKid(k, ["Block"]), units, &code, depth + 1)
+      code.push(Op(c: 93, j: open))
+      code[open].j = code.count - 1
+    } else {
+      fail("the evaluator does not know a '{k.r}' node")
+    }
+  }
+}
+
+// A cell's value as the output shows it: a printable character, a line end, or `\xNN`.
+fn shown(c: int) -> String {
+  if c == 10 { return "\n" }
+  if c >= 32 && c < 127 { return String([Char(c) ?? '?']) }
+  return "\\x" + String([HEX.chars[c / 16], HEX.chars[c % 16]])
+}
+
+fn report(lines: inout [ResultLine], out: String, tape: [int], farthest: int, steps: int, ptr: int) {
+  lines.push(line(.head, "output"))
+  for l in out.split("\n").slice(0, 40) { lines.push(line(.code, if l == "" { " " } else { l })) }
+  var used: [String] = []
+  var i = 0
+  while i <= farthest && used.count < 16 {
+    if tape[i] != 0 { used.push("[{i}]={tape[i]}") }
+    i += 1
+  }
+  lines.push(line(
+    .text,
+    "{steps} steps; pointer at {ptr}; non-zero cells: {if used.count > 0 { used.join(" ") } else { "none" }}",
+  ))
+}
+
+/// Runs a Brainfuck program and shows its output and the tape's state.
+pub fn evaluateBf(root: Node, units: [int]) -> EvalResult {
+  var lines: [ResultLine] = []
+  if root.r != "Program" {
+    return EvalResult(
+      ok: false,
+      message: "the evaluator reads trees whose start rule is named Program; this grammar starts at '{root.r}'",
+      lines: lines,
+      value: "",
+    )
+  }
+  var code: [Op] = []
+  match needKid(root, ["Block"]) {
+    .ok(b) => {
+      match block(b, units, &code, 0) {
+        .ok => {}
+        .failed(m) => { return EvalResult(ok: false, message: m, lines: lines, value: "") }
+      }
+    }
+    .failed(m) => { return EvalResult(ok: false, message: m, lines: lines, value: "") }
+  }
+  var tape: [int] = List(TAPE, (i) => 0)
+  var ptr = 0
+  var pc = 0
+  var steps = 0
+  var out = ""
+  var farthest = 0
+  var failure = ""
+  while pc < code.count {
+    steps += 1
+    if steps > MAX_STEPS {
+      failure = "stopped after {MAX_STEPS:,} steps: the program may loop forever"
+      break
+    }
+    let op = code[pc]
+    if op.c == 43 {
+      tape[ptr] = (tape[ptr] + 1) % 256
+    } else if op.c == 45 {
+      tape[ptr] = (tape[ptr] + 255) % 256
+    } else if op.c == 62 {
+      ptr += 1
+      if ptr >= TAPE {
+        failure = "the pointer ran off the right end of the {TAPE}-cell tape"
+        break
+      }
+      farthest = max(farthest, ptr)
+    } else if op.c == 60 {
+      ptr -= 1
+      if ptr < 0 {
+        failure = "the pointer ran off the left end of the tape"
+        break
+      }
+    } else if op.c == 46 {
+      out += shown(tape[ptr])
+    } else if op.c == 44 {
+      tape[ptr] = 0
+    } else if op.c == 91 {
+      if tape[ptr] == 0 { pc = op.j }
+    } else if tape[ptr] != 0 {
+      pc = op.j
+    }
+    pc += 1
+  }
+  report(&lines, out, tape, farthest, steps, ptr)
+  if failure != "" { return EvalResult(ok: false, message: failure, lines: lines, value: "") }
+  return EvalResult(ok: true, message: "", lines: lines, value: out.replace("\n", "⏎"))
+}

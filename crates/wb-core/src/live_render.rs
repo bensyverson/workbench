@@ -10,7 +10,7 @@ use bench_rt::fmt::js_f64;
 use std::cell::RefCell;
 use wb_abi::Patch;
 use wb_base::Value;
-use wb_ui::control_input::bind_target;
+use wb_ui::control_input::{bind_target, play_shows};
 use wb_ui::controls::{Control, Field};
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
@@ -137,13 +137,17 @@ pub(crate) fn show(
     host: &mut RunHost<'_, '_>,
     drawn: &Drawn,
 ) -> Result<(Vec<Patch>, Vec<Finding>), String> {
-    // a native input a view binds to a target shows the target's value now, which the view does not write
+    // a native input a view binds to a target shows the target's value now, and one it plays shows what the view
+    // printed for it (`[gesture.play]`)
     let landed = {
         let cell = RefCell::new(&mut *host);
         let value = |e: &Element| -> Option<String> {
             let Some(NodeValue::Gesture(g)) = e.attrs.get("on") else {
                 return None;
             };
+            if let Some(shown) = play_shows(ck, g) {
+                return Some(shown);
+            }
             let address = bind_target(ck, g)?;
             let mut host = cell.borrow_mut();
             if let Some(n) = bound_value(&mut **host, &address) {

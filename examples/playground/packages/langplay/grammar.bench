@@ -1,0 +1,376 @@
+bench 1
+
+// Reads a PEG grammar from text into rules and checks it, line by line. peg.bench runs the rules.
+// Notation: Name = expr (or Name <- expr); "lit" 'lit' [class] [^class] . ( ) / * + ? & !
+// A rule's name starting with _ is silent: it matches text but leaves no tree node.
+
+use "peg.bench" { Expr, Rule, Grammar }
+use "grammartoks.bench" { Severity, Problem, TokKind, Tok, tokenizeLine, showTok, bad }
+
+/// What reading a grammar gives: its rules when it is usable, and every note about it.
+pub record GrammarResult { ok: bool, problems: [Problem], g: Grammar }
+
+// Nested groups past this depth are refused: a recursive reader has only so many calls.
+let MAX_GROUP_DEPTH: int = 30
+
+record Logical { line: int, toks: [Tok] }
+
+// ---- the expression reader: the tokens of one rule, read by descent ----
+
+record PS { toks: [Tok], p: int, line: int, depth: int, problems: [Problem] }
+
+fn isOp(ps: PS, v: String) -> bool {
+  let t = ps.toks.get(ps.p)
+  return t != none && t.kind == .op && t.v == v
+}
+
+fn note(ps: inout PS, message: String) {
+  ps.problems.push(Problem(line: ps.line, message: message))
+}
+
+fn startsPrimary(ps: PS) -> bool {
+  let t = ps.toks.get(ps.p)
+  if t == none { return false }
+  if t.kind == .op { return t.v == "(" || t.v == "&" || t.v == "!" }
+  return true
+}
+
+fn readAlt(ps: inout PS) -> Expr {
+  var items = [readSeq(&ps)]
+  while isOp(ps, "/") {
+    ps.p += 1
+    items.push(readSeq(&ps))
+  }
+  if items.count == 1 { return items[0] }
+  return .alt(a: items)
+}
+
+fn readSeq(ps: inout PS) -> Expr {
+  var items: [Expr] = []
+  while startsPrimary(ps) { items.push(readPrefix(&ps)) }
+  if items.count == 0 {
+    let found = showTok(ps.toks.get(ps.p))
+    note(&ps, "an expression was expected, found {found}")
+    return .lit(s: "")
+  }
+  if items.count == 1 { return items[0] }
+  return .seq(a: items)
+}
+
+fn readPrefix(ps: inout PS) -> Expr {
+  if isOp(ps, "&") {
+    ps.p += 1
+    return .and(e: readSuffix(&ps))
+  }
+  if isOp(ps, "!") {
+    ps.p += 1
+    return .not(e: readSuffix(&ps))
+  }
+  return readSuffix(&ps)
+}
+
+fn readSuffix(ps: inout PS) -> Expr {
+  var e = readPrimary(&ps)
+  while true {
+    let t = ps.toks.get(ps.p)
+    if t == none || t.kind != .op || (t.v != "*" && t.v != "+" && t.v != "?") { break }
+    ps.p += 1
+    let lo = if t.v == "+" { 1 } else { 0 }
+    let hi: int? = if t.v == "?" { 1 } else { none }
+    e = .rep(e: e, min: lo, max: hi, line: ps.line)
+  }
+  return e
+}
+
+fn readPrimary(ps: inout PS) -> Expr {
+  let t = ps.toks.get(ps.p)
+  if t == none {
+    note(&ps, "an expression was expected, found the end of the rule")
+    return .lit(s: "")
+  }
+  if t.kind == .str {
+    ps.p += 1
+    return .lit(s: t.v)
+  }
+  if t.kind == .cls {
+    ps.p += 1
+    return .cls(r: t.r, neg: t.neg, src: t.src)
+  }
+  if t.kind == .any {
+    ps.p += 1
+    return .any
+  }
+  if t.kind == .name {
+    ps.p += 1
+    return .ref(n: t.v, line: ps.line)
+  }
+  if t.kind == .op && t.v == "(" {
+    ps.p += 1
+    ps.depth += 1
+    if ps.depth > MAX_GROUP_DEPTH {
+      note(&ps, "the grammar is nested too deeply to read")
+      ps.p = ps.toks.count
+      return .lit(s: "")
+    }
+    let e = readAlt(&ps)
+    ps.depth -= 1
+    if isOp(ps, ")") {
+      ps.p += 1
+    } else {
+      let found = showTok(ps.toks.get(ps.p))
+      note(&ps, "')' was expected to close the group, found {found}")
+    }
+    return e
+  }
+  note(&ps, "an expression was expected, found {showTok(t)}")
+  ps.p += 1
+  return .lit(s: "")
+}
+
+fn readExpr(toks: [Tok], line: int, problems: inout [Problem]) -> Expr {
+  var ps = PS(toks: toks, p: 0, line: line, depth: 0, problems: [])
+  let e = readAlt(&ps)
+  if ps.p < ps.toks.count {
+    let found = showTok(ps.toks.get(ps.p))
+    note(&ps, "unexpected {found} after the expression")
+  }
+  problems = problems + ps.problems
+  return e
+}
+
+// ---- checks over the rules ----
+
+fn nullableOf(e: Expr, nul: [String: bool]) -> bool {
+  return match e {
+    .lit(s) => s == ""
+    .cls, .any => false
+    .ref(n) => (nul[n] ?? false)
+    .seq(a) => a.all((x) => nullableOf(x, nul))
+    .alt(a) => a.any((x) => nullableOf(x, nul))
+    .rep(e: inner, min: lo) => lo == 0 || nullableOf(inner, nul)
+    .and, .not => true
+  }
+}
+
+// The rules `e` can call before it has consumed any text.
+fn leftRefs(e: Expr, nul: [String: bool], out: inout Set<String>) {
+  match e {
+    .ref(n) => { out.insert(n) }
+    .seq(a) => {
+      for x in a {
+        leftRefs(x, nul, &out)
+        if !nullableOf(x, nul) { break }
+      }
+    }
+    .alt(a) => {
+      for x in a { leftRefs(x, nul, &out) }
+    }
+    .rep(e: inner) => { leftRefs(inner, nul, &out) }
+    .and(e: inner) => { leftRefs(inner, nul, &out) }
+    .not(e: inner) => { leftRefs(inner, nul, &out) }
+    _ => {}
+  }
+}
+
+// Every expression inside `e`, itself first.
+fn allExprs(e: Expr, out: inout [Expr]) {
+  out.push(e)
+  match e {
+    .seq(a) => {
+      for x in a { allExprs(x, &out) }
+    }
+    .alt(a) => {
+      for x in a { allExprs(x, &out) }
+    }
+    .rep(e: inner) => { allExprs(inner, &out) }
+    .and(e: inner) => { allExprs(inner, &out) }
+    .not(e: inner) => { allExprs(inner, &out) }
+    _ => {}
+  }
+}
+
+fn exprsOf(e: Expr) -> [Expr] {
+  var out: [Expr] = []
+  allExprs(e, &out)
+  return out
+}
+
+// Is `target` reachable from `n` along left edges? `path` holds the rules passed.
+fn reaches(
+  n: String,
+  target: String,
+  edges: [String: Set<String>],
+  seen: inout Set<String>,
+  path: inout [String],
+) -> bool {
+  let next = edges[n]?.items ?? []
+  for m in next {
+    if m == target {
+      path.push(m)
+      return true
+    }
+    if seen.contains(m) { continue }
+    seen.insert(m)
+    path.push(m)
+    if reaches(m, target, edges, &seen, &path) { return true }
+    path.removeLast()
+  }
+  return false
+}
+
+// A rule the start rule can never reach is dead weight, usually a typo: a warning, not an error.
+fn unusedRules(rules: [String: Rule], start: String) -> [Problem] {
+  var seen = Set([start])
+  var todo = [start]
+  while todo.count > 0 {
+    let name = todo.removeLast()
+    for x in exprsOf(rules[name]?.e ?? .any) {
+      if x is .ref {
+        match x {
+          .ref(n) => {
+            if !seen.contains(n) {
+              seen.insert(n)
+              todo.push(n)
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+  }
+  var out: [Problem] = []
+  for (name, r) in rules {
+    if !seen.contains(name) {
+      out.push(Problem(
+        line: r.line,
+        message: "the rule '{name}' is never used by '{start}' or by anything it reaches",
+        severity: .warning,
+      ))
+    }
+  }
+  return out
+}
+
+fn byLine(ps: [Problem]) -> [Problem] {
+  return ps.sorted((a, b) => a.line < b.line)
+}
+
+// The structure checks of a grammar whose every reference names a rule.
+fn deepChecks(rules: [String: Rule], order: [String]) -> [Problem] {
+  var problems: [Problem] = []
+  var nul: [String: bool] = []
+  for n in order { nul[n] = false }
+  var changed = true
+  while changed {
+    changed = false
+    for n in order {
+      if nul[n] != true && nullableOf(rules[n]?.e ?? .any, nul) {
+        nul[n] = true
+        changed = true
+      }
+    }
+  }
+  for n in order {
+    for x in exprsOf(rules[n]?.e ?? .any) {
+      match x {
+        .rep(e: inner, max: hi, line) => {
+          if hi == none && nullableOf(inner, nul) {
+            problems.push(Problem(
+              line: line,
+              message: "in the rule '{n}', a repeated part can match nothing, so the repeat would never end",
+            ))
+          }
+        }
+        _ => {}
+      }
+    }
+  }
+  var edges: [String: Set<String>] = []
+  for n in order {
+    var s = Set<String>()
+    leftRefs(rules[n]?.e ?? .any, nul, &s)
+    edges[n] = s
+  }
+  for n in order {
+    var seen = Set<String>()
+    var path: [String] = []
+    if reaches(n, n, edges, &seen, &path) {
+      let trail = ([n] + path).join(" -> ")
+      problems.push(Problem(
+        line: rules[n]?.line ?? 1,
+        message: "the rule '{n}' is left-recursive: it calls itself without consuming text ({trail})",
+      ))
+    }
+  }
+  return problems
+}
+
+fn stripCR(s: String) -> String {
+  if s.endsWith("\r") { return s.slice(0, s.chars.count - 1) }
+  return s
+}
+
+/// Reads and checks a grammar. Problems come in line order; a grammar with an error is not usable.
+pub fn parseGrammar(text: String) -> GrammarResult {
+  var problems: [Problem] = []
+  var logical: [Logical] = []
+  var open = false
+  let lines = text.split("\n")
+  for (idx, raw) in lines.indexed() {
+    let lineNo = idx + 1
+    let line = stripCR(raw)
+    let first = line.trim()
+    if first == "" || first.startsWith("#") { continue }
+    let toks = tokenizeLine(line, lineNo, &problems)
+    if line.startsWith(" ") || line.startsWith("\t") {
+      if !open {
+        bad(&problems, lineNo, "this line continues a rule, but no rule comes before it")
+        continue
+      }
+      let last = logical.count - 1
+      logical[last].toks = logical[last].toks + toks
+    } else {
+      logical.push(Logical(line: lineNo, toks: toks))
+      open = true
+    }
+  }
+  var rules: [String: Rule] = []
+  var order: [String] = []
+  for r in logical {
+    let t = r.toks
+    let head = t.get(0)
+    if head == none || head.kind != .name {
+      bad(&problems, r.line, "a rule starts with a name, found {showTok(head)}")
+      continue
+    }
+    let eq = t.get(1)
+    if eq == none || eq.kind != .op || eq.v != "=" {
+      bad(&problems, r.line, "'=' was expected after the name '{head.v}', found {showTok(eq)}")
+      continue
+    }
+    let body = readExpr(t.slice(2), r.line, &problems)
+    if rules[head.v] != none {
+      bad(&problems, r.line, "the rule '{head.v}' is defined twice")
+      continue
+    }
+    rules[head.v] = Rule(line: r.line, e: body)
+    order.push(head.v)
+  }
+  if order.count == 0 && problems.count == 0 { bad(&problems, 1, "the grammar has no rules") }
+  for n in order {
+    for x in exprsOf(rules[n]?.e ?? .any) {
+      match x {
+        .ref(n: name, line) => {
+          if rules[name] == none { bad(&problems, line, "the rule '{name}' is not defined") }
+        }
+        _ => {}
+      }
+    }
+  }
+  if problems.count == 0 { problems = deepChecks(rules, order) }
+  if problems.count > 0 {
+    return GrammarResult(ok: false, problems: byLine(problems), g: Grammar(start: "", rules: []))
+  }
+  let start = order[0]
+  return GrammarResult(ok: true, problems: byLine(unusedRules(rules, start)), g: Grammar(start: start, rules: rules))
+}

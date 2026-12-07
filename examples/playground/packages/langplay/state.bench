@@ -1,0 +1,229 @@
+bench 1
+
+// What a run remembers, and what a person can send it. The settings (language, example, grammar,
+// source, tree depth, folding, the chosen node) are the state; the analysis follows from them.
+
+use "analyze.bench" { Query, Analysis, EvalState, analyze }
+use "peg.bench" { STEP_BUDGET }
+use "grammartoks.bench" { Severity }
+use "starters.bench" { Loaded, languageOf, exampleOf }
+use "evalkit.bench" { jsonQuote }
+
+pub let DEPTH_MAX: int = 24
+
+/// What a person sends, one record each; they are Event inputs of `step`, which a Control plays.
+pub record SourceEdit { value: String }
+pub record GrammarEdit { value: String }
+pub record Pick { language: String, example: int in 0...99 }
+pub record Select { node: int in -1...100000 }
+pub record Depth { value: int in 1...24 = 24 }
+pub record Fold { value: bool = true }
+/// The most steps a parse may take before it gives up: lower it to watch one do so.
+pub record Budget { value: int in 100...400000 = 400000 }
+
+/// One thing a person did: edit a box, pick a starter, choose a node or move a tree setting.
+pub union Act {
+  source(value: String),
+  grammar(value: String),
+  pick(language: String, example: int),
+  select(node: int),
+  depth(value: int),
+  fold(value: bool),
+  budget(value: int),
+}
+
+/// What arrived in one step, as acts in a fixed order: a starter first (it replaces the text an edit
+/// in the same instant would have changed), then the edits, then the tree settings.
+pub fn actsOf(
+  pick: [Pick],
+  grammar: [GrammarEdit],
+  source: [SourceEdit],
+  select: [Select],
+  depth: [Depth],
+  fold: [Fold],
+  budget: [Budget],
+) -> [Act] {
+  var out: [Act] = []
+  for r in pick { out.push(.pick(language: r.language, example: r.example)) }
+  for r in grammar { out.push(.grammar(value: r.value)) }
+  for r in source { out.push(.source(value: r.value)) }
+  for r in select { out.push(.select(node: r.node)) }
+  for r in depth { out.push(.depth(value: r.value)) }
+  for r in fold { out.push(.fold(value: r.value)) }
+  for r in budget { out.push(.budget(value: r.value)) }
+  return out
+}
+
+pub record State {
+  language: String,
+  example: int,
+  grammar: String,
+  source: String,
+  depth: int,
+  fold: bool,
+  budget: int,
+  selected: int,
+  a: Analysis,
+  /// The grammar in force accepted the whole source.
+  out parsed: bool,
+  /// The source parsed and the language's evaluator ran to the end.
+  out ok: bool,
+  /// The evaluator's one-line result; empty when it did not run.
+  out result: String,
+  /// Line of a parse error, from 1; 0 when the source parsed.
+  out errorLine: int,
+  /// Column of a parse error, in characters from 1; 0 when the source parsed.
+  out errorColumn: int,
+  /// How many nodes the syntax tree has; 0 when the source did not parse.
+  out nodes: int,
+}
+
+fn query(st: State) -> Query {
+  return Query(
+    language: st.language,
+    evaluates: languageOf(st.language)?.evaluates ?? false,
+    source: st.source,
+    grammar: st.grammar,
+    depth: st.depth,
+    fold: st.fold,
+    budget: st.budget,
+    selected: st.selected,
+  )
+}
+
+/// Parses again and shapes everything the views draw.
+fn refresh(st: inout State) {
+  let a = analyze(query(st))
+  st.a = a
+  st.selected = a.selected
+  st.parsed = a.parsed
+  st.ok = a.evalState == .ok
+  st.result = a.result
+  st.errorLine = a.errorLine
+  st.errorColumn = a.errorColumn
+  st.nodes = a.nodeCount
+}
+
+/// The state a starter's example begins in, analyzed. `grammar` and `source` replace the example's
+/// own when they are not empty.
+pub fn begin(language: String, example: int, grammar: String, source: String) -> State {
+  let loaded = exampleOf(language, example)
+  var st = State(
+    language: language,
+    example: loaded?.example ?? 0,
+    grammar: if grammar != "" { grammar } else { loaded?.grammar ?? "" },
+    source: if source != "" { source } else { loaded?.source ?? "" },
+    depth: DEPTH_MAX,
+    fold: true,
+    budget: STEP_BUDGET,
+    selected: -1,
+    a: Analysis(),
+    parsed: false,
+    ok: false,
+    result: "",
+    errorLine: 0,
+    errorColumn: 0,
+    nodes: 0,
+  )
+  refresh(&st)
+  return st
+}
+
+fn load(st: inout State, loaded: Loaded) {
+  st.language = loaded.language
+  st.example = loaded.example
+  st.grammar = loaded.grammar
+  st.source = loaded.source
+}
+
+/// Applies what a person sent, in order, and parses again once if anything changed. Replacing the
+/// text, the grammar or the language clears the chosen node: node numbers belong to one tree.
+pub fn apply(st: inout State, acts: [Act]) {
+  var changed = false
+  for act in acts {
+    match act {
+      .source(value) => {
+        if value != st.source {
+          st.source = value
+          st.selected = -1
+          changed = true
+        }
+      }
+      .grammar(value) => {
+        if value != st.grammar {
+          st.grammar = value
+          st.selected = -1
+          changed = true
+        }
+      }
+      .pick(language, example) => {
+        let loaded = exampleOf(language, example)
+        if loaded != none {
+          load(&st, loaded)
+          st.selected = -1
+          changed = true
+        }
+      }
+      .select(node) => {
+        st.selected = node
+        changed = true
+      }
+      .depth(value) => {
+        st.depth = value
+        changed = true
+      }
+      .fold(value) => {
+        st.fold = value
+        changed = true
+      }
+      .budget(value) => {
+        st.budget = value
+        changed = true
+      }
+    }
+  }
+  if changed { refresh(&st) }
+}
+
+/// The run in a few lines, for a model reading the screen.
+pub fn describe(st: State) -> String {
+  let a = st.a
+  let total = languageOf(st.language)?.samples.count ?? 0
+  var lines = ["language: {st.language}; example {st.example + 1} of {total}"]
+  if !a.grammarOk {
+    lines.push("grammar: not usable")
+    for p in a.problems {
+      if p.severity == .error { lines.push("  line {p.line}: {p.message}") }
+    }
+  } else {
+    let warnings = a.problems.count
+    lines.push(
+      if warnings > 0 {
+        "grammar: ok, {warnings} warning{if warnings == 1 { "" } else { "s" }}"
+      } else {
+        "grammar: ok"
+      },
+    )
+    if a.gaveUp != "" {
+      lines.push("parse: {a.gaveUp}")
+    } else if a.parsed {
+      lines.push("parse: ok, {a.nodeCount} nodes, {a.steps} steps")
+    } else {
+      lines.push("parse error at line {a.errorLine}, column {a.errorColumn}: {a.errorMessage}")
+    }
+    if a.evalState == .ok {
+      lines.push("result: {a.result}")
+    } else if a.evalState == .error {
+      lines.push("cannot evaluate: {a.evalMessage}")
+    } else if a.evalState == .none {
+      lines.push(a.evalMessage)
+    }
+  }
+  if a.selInfo != "" { lines.push("selected: {a.selInfo}") }
+  return lines.join("\n")
+}
+
+/// The language, the grammar and the source as one JSON file, to keep or to share.
+pub fn exportJson(st: State) -> String {
+  return "\{\n  \"language\": {jsonQuote(st.language)},\n  \"grammar\": {jsonQuote(st.grammar)},\n  \"source\": {jsonQuote(st.source)}\n\}\n"
+}
