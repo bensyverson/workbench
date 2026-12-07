@@ -1,0 +1,329 @@
+//! `wb gpu` driving the binary on the fields example's swirl surface (`examples/fields-live/fields.bench`): the shader as
+//! the page is sent it, the interpreter's reference pixels, and a readback held to them by the kit's figure. No GPU runs
+//! here: the readbacks are the reference itself or the reference with a planted miss.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use wb_base::{Value, parse};
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn here(rel: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("mkdir");
+    for e in std::fs::read_dir(from).expect("read_dir") {
+        let e = e.expect("entry");
+        let dest = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy_dir(&e.path(), &dest);
+        } else {
+            std::fs::copy(e.path(), dest).expect("copy");
+        }
+    }
+}
+
+/// A folder holding the fields example beside the kit's `view` package, where `use "view"` finds it.
+fn setup(test: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-gpu-tests").join(test);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::copy(
+        here("../../examples/fields-live/fields.bench"),
+        dir.join("fields.bench"),
+    )
+    .expect("copy");
+    copy_dir(&here("../../kit/bench/packages/view"), &dir.join("packages/view"));
+    dir
+}
+
+fn wb(dir: &Path, args: &[&str]) -> Output {
+    Command::new(WB).current_dir(dir).args(args).output().expect("run wb")
+}
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+
+/// `wb gpu fields.bench --grid <grid> --json <more>` as a value.
+fn json(dir: &Path, grid: &str, more: &[&str]) -> Value {
+    let mut args = vec!["gpu", "fields.bench", "--grid", grid, "--json"];
+    args.extend_from_slice(more);
+    let o = wb(dir, &args);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    parse(&out(&o)).expect("json")
+}
+
+fn reference(v: &Value, set: usize) -> Vec<f32> {
+    v.get("sets").unwrap().as_array().unwrap()[set]
+        .get("reference")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_f64().unwrap() as f32)
+        .collect()
+}
+
+/// A readback file of `floats`, little-endian.
+fn write_floats(dir: &Path, name: &str, floats: &[f32]) -> String {
+    let bytes: Vec<u8> = floats.iter().flat_map(|f| f.to_le_bytes()).collect();
+    std::fs::write(dir.join(name), bytes).expect("write");
+    name.to_string()
+}
+
+#[test]
+fn it_prints_the_shader_its_table_and_the_reference_pixels() {
+    let dir = setup("print");
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "16"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let t = out(&o);
+    assert!(t.contains("Program swirl, view swirl, surface 0, 16x16, 1 set"), "{t}");
+    assert!(t.contains("#version 300 es"), "{t}");
+    assert!(
+        t.contains("wb_uv = wb_frame.xy + gl_FragCoord.xy / wb_resolution * wb_frame.zw"),
+        "{t}"
+    );
+    assert!(t.contains("line map"), "{t}");
+    assert!(t.contains("u_a f32 words 0..1  capture 0"), "{t}");
+    assert!(t.contains("u_c vec2f words 1..3  capture 1  = 75 75"), "{t}");
+    assert!(t.contains("wb_resolution f32 (the page's size)  = 16 16"), "{t}");
+    assert!(t.contains("wb_frame f32 (the surface's frame)  = 0 0 1 1"), "{t}");
+    assert!(t.contains("reference (the IR interpreter at pixel centers"), "{t}");
+    assert!(t.contains("from `grid` return at fields.bench:"), "{t}");
+    assert!(t.contains("the kit's 0.001 per component, alpha exactly 1"), "{t}");
+}
+
+#[test]
+fn the_json_reference_is_one_opaque_color_per_pixel_and_swirl_moves_pixels() {
+    let dir = setup("json");
+    let v = json(&dir, "20x10", &[]);
+    assert_eq!(v.get("width").unwrap().as_f64(), Some(20.0));
+    assert_eq!(v.get("height").unwrap().as_f64(), Some(10.0));
+    let r = reference(&v, 0);
+    assert_eq!(r.len(), 20 * 10 * 4);
+    assert!(r.chunks(4).all(|p| p[3] == 1.0));
+    let mut colors: Vec<Vec<u32>> = r.chunks(4).map(|p| p.iter().map(|x| x.to_bits()).collect()).collect();
+    colors.sort();
+    colors.dedup();
+    assert!(colors.len() >= 3, "{} colors", colors.len());
+    assert!(v.get("glsl").unwrap().as_str().unwrap().starts_with("#version 300 es"));
+    let table = v.get("table").unwrap().as_str().unwrap();
+    assert!(
+        table.len() > 20 && table.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{table}"
+    );
+    let tolerance = v.get("figure").unwrap().get("tolerance").unwrap().as_f64().unwrap();
+    assert!((tolerance - 0.001).abs() < 1e-9, "{tolerance}");
+}
+
+#[test]
+fn param_sets_are_written_into_the_text_and_change_the_words_and_the_pixels() {
+    let dir = setup("sets");
+    let v = json(
+        &dir,
+        "30",
+        &["--set", "angle=2.4,cx=75,cy=75", "--set", "angle=-5.5,cx=40,cy=110"],
+    );
+    let sets = v.get("sets").unwrap().as_array().unwrap();
+    assert_eq!(sets.len(), 2);
+    assert_eq!(sets[0].get("label").unwrap().as_str(), Some("angle=2.4 cx=75 cy=75"));
+    assert_eq!(sets[1].get("label").unwrap().as_str(), Some("angle=-5.5 cx=40 cy=110"));
+    let words = |i: usize| sets[i].get("words").unwrap().as_array().unwrap().len();
+    assert_eq!(words(0), words(1));
+    let w1: Vec<u32> = sets[1]
+        .get("words")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w.as_f64().unwrap() as u32)
+        .collect();
+    assert_eq!(f32::from_bits(w1[0]), -5.5);
+    assert_eq!((f32::from_bits(w1[1]), f32::from_bits(w1[2])), (40.0, 110.0));
+    assert_ne!(reference(&v, 0), reference(&v, 1));
+}
+
+#[test]
+fn an_exact_readback_is_within_the_figure() {
+    let dir = setup("exact");
+    let v = json(&dir, "24", &["--set", "angle=2.4", "--set", "angle=-5.5"]);
+    let mut all = reference(&v, 0);
+    all.extend(reference(&v, 1));
+    let f = write_floats(&dir, "read.bin", &all);
+    let o = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "24",
+            "--set",
+            "angle=2.4",
+            "--set",
+            "angle=-5.5",
+            "--readback",
+            &f,
+        ],
+    );
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("parity ok: 2 sets of 24x24"), "{}", out(&o));
+    assert!(out(&o).contains("kit figure 0.001"), "{}", out(&o));
+}
+
+#[test]
+fn a_planted_miss_fails_and_says_where_its_color_came_from() {
+    let dir = setup("miss");
+    let v = json(&dir, "150", &[]);
+    let mut got = reference(&v, 0);
+    // pixel (0, 0) of the swirl at 150 is the major grid line's red: `return vec4f(0.886, 0.0, 0.102, 1.0)` in `grid`
+    assert!((got[0] - 0.886).abs() < 1e-6 && got[1] == 0.0);
+    got[1] += 0.01;
+    let f = write_floats(&dir, "read.bin", &got);
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "150", "--readback", &f]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let t = out(&o);
+    assert!(t.contains("parity FAIL"), "{t}");
+    assert!(
+        t.contains("worst 0.010000 at set 0 (as written) pixel (0, 0) green"),
+        "{t}"
+    );
+    assert!(t.contains("the `return` in `grid` at fields.bench:"), "{t}");
+    assert!(t.contains("return vec4f(0.886, 0.0, 0.102, 1.0)"), "{t}");
+    assert!(t.contains("GLSL line 29"), "{t}");
+}
+
+#[test]
+fn alpha_must_read_back_exactly_one() {
+    let dir = setup("alpha");
+    let v = json(&dir, "12", &[]);
+    let mut got = reference(&v, 0);
+    got[3] = 0.9999;
+    let f = write_floats(&dir, "read.bin", &got);
+    let o = wb(&dir, &["gpu", "fields.bench", "--grid", "12", "--readback", &f]);
+    assert_eq!(code(&o), 1, "{}", out(&o));
+    assert!(out(&o).contains("first alpha miss"), "{}", out(&o));
+}
+
+#[test]
+fn another_figure_needs_its_reason() {
+    let dir = setup("override");
+    let v = json(&dir, "12", &[]);
+    let mut got = reference(&v, 0);
+    got[1] += 0.02;
+    let f = write_floats(&dir, "read.bin", &got);
+    let bare = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--readback",
+            &f,
+            "--tolerance",
+            "0.05",
+        ],
+    );
+    assert_eq!(code(&bare), 2, "{}", out(&bare));
+    assert!(err(&bare).contains("needs a stated reason"), "{}", err(&bare));
+    let lone = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--readback",
+            &f,
+            "--reason",
+            "because",
+        ],
+    );
+    assert_eq!(code(&lone), 2);
+    let ok = wb(
+        &dir,
+        &[
+            "gpu",
+            "fields.bench",
+            "--grid",
+            "12",
+            "--readback",
+            &f,
+            "--tolerance",
+            "0.05",
+            "--reason",
+            "a planted fixture",
+        ],
+    );
+    assert_eq!(code(&ok), 0, "{}{}", out(&ok), err(&ok));
+    assert!(
+        out(&ok).contains("overridden to 0.05 because a planted fixture"),
+        "{}",
+        out(&ok)
+    );
+    // and the kit's figure still refuses the same readback
+    let kit = wb(&dir, &["gpu", "fields.bench", "--grid", "12", "--readback", &f]);
+    assert_eq!(code(&kit), 1);
+}
+
+#[test]
+fn refusals_name_what_to_do_next() {
+    let dir = setup("refusals");
+    let no_grid = wb(&dir, &["gpu", "fields.bench"]);
+    assert_eq!(code(&no_grid), 2);
+    assert!(err(&no_grid).contains("`--grid` is needed"), "{}", err(&no_grid));
+    let surface = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--surface", "1"]);
+    assert_eq!(code(&surface), 2);
+    assert!(
+        err(&surface).contains("draws 1 surface, so surface 1 is not one"),
+        "{}",
+        err(&surface)
+    );
+    let unknown = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", "nosuch=1"]);
+    assert_eq!(code(&unknown), 2, "{}", err(&unknown));
+    assert!(err(&unknown).contains("cannot set `nosuch`"), "{}", err(&unknown));
+    let range = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--set", "angle=100"]);
+    assert_eq!(code(&range), 2);
+    assert!(err(&range).contains("H012"), "{}", err(&range));
+    let missing = wb(&dir, &["gpu", "absent.bench", "--grid", "8"]);
+    assert_eq!(code(&missing), 4);
+    std::fs::write(dir.join("short.bin"), [0u8; 12]).unwrap();
+    let short = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--readback", "short.bin"]);
+    assert_eq!(code(&short), 4);
+    assert!(err(&short).contains("the readback holds 3 floats"), "{}", err(&short));
+    let lost = wb(&dir, &["gpu", "fields.bench", "--grid", "8", "--readback", "gone.bin"]);
+    assert_eq!(code(&lost), 4);
+    let help = wb(&dir, &["gpu", "--help"]);
+    assert_eq!(code(&help), 0);
+    assert!(out(&help).contains("--readback"));
+}
+
+#[test]
+fn a_file_with_no_surface_says_so() {
+    let dir = setup("nosurface");
+    let text = std::fs::read_to_string(dir.join("fields.bench")).unwrap();
+    let plain = text.replace(
+        "surface((uv) => swirled(uv, a, c), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),",
+        "",
+    );
+    assert_ne!(plain, text);
+    std::fs::write(dir.join("plain.bench"), plain).unwrap();
+    let o = wb(&dir, &["gpu", "plain.bench", "--grid", "8"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("draws 0 surfaces"), "{}", err(&o));
+}
+
+#[test]
+fn the_wb_primer_lists_the_verb() {
+    let dir = setup("primer");
+    let o = wb(&dir, &[]);
+    assert!(out(&o).contains("wb gpu"), "{}", out(&o));
+}

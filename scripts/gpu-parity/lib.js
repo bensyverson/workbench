@@ -1,0 +1,256 @@
+// The driver of the GPU parity check: it runs `wb gpu` for the shader and the reference, draws the shader in a page that
+// holds the real web/gpu.js (through `sleepy`, a headless WebKit with WebGL2), and hands the floats back to
+// `wb gpu --readback`, which holds them to the kit's figure. Every decision (the figure, the worst pixel, where a color
+// came from) is Rust's (crates/bench-gpu/src/compare.rs); this file only moves bytes.
+
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+/** @typedef {{ name: string, file: string, grid: string, sets: string[], figure?: { tolerance: number, reason: string } }} Case */
+/** @typedef {{ glsl: string, table: string, width: number, height: number, sets: { label: string, words: number[], reference: number[] }[] }} Shader what `wb gpu --json` says of a case (the fields this file reads) */
+/** @typedef {{ vendor: string, renderer: string, version: string, floatReadback: boolean }} Renderer */
+/** @typedef {{ id: number, error: string | null, sets: string[] }} Drawn one job's answer: the base64 of each set's RGBA32F floats */
+
+/** The repository root. */
+export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const FALLBACK = "/opt/homebrew/bin/sleepy";
+
+/**
+ * The `wb` binary, built from this checkout: `WB` names one, else `cargo build -p wb-cli` and the target folder's debug build.
+ * @returns {string}
+ */
+export function findWb() {
+  if (process.env.WB) return process.env.WB;
+  const built = spawnSync("cargo", ["build", "--quiet", "-p", "wb-cli"], { cwd: ROOT, encoding: "utf8" });
+  if (built.status !== 0) throw new Error(`cargo build -p wb-cli failed (exit ${built.status}): ${built.stderr.slice(0, 500)}`);
+  return join(process.env.CARGO_TARGET_DIR ?? join(ROOT, "target"), "debug", "wb");
+}
+
+/**
+ * Runs `wb <args>`.
+ * @param {string} wb
+ * @param {string[]} args
+ * @returns {{ status: number, stdout: string, stderr: string }}
+ */
+export function runWb(wb, args) {
+  const r = spawnSync(wb, args, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 30 });
+  if (r.error) throw r.error;
+  return { status: r.status ?? 5, stdout: r.stdout, stderr: r.stderr };
+}
+
+/**
+ * The `wb gpu` arguments of a case, without what the mode adds (`--json`, `--readback`).
+ * @param {Case} c
+ * @returns {string[]}
+ */
+export function caseArgs(c) {
+  const args = ["gpu", c.file, "--grid", c.grid];
+  for (const s of c.sets) args.push("--set", s);
+  if (c.figure) args.push("--tolerance", String(c.figure.tolerance), "--reason", c.figure.reason);
+  return args;
+}
+
+/**
+ * What `wb gpu --json` says of a case.
+ * @param {string} wb
+ * @param {Case} c
+ * @returns {Shader}
+ */
+export function shaderOf(wb, c) {
+  const r = runWb(wb, [...caseArgs(c), "--json"]);
+  if (r.status !== 0) throw new Error(`wb gpu failed for ${c.name} (exit ${r.status}): ${r.stderr || r.stdout}`.slice(0, 800));
+  return JSON.parse(r.stdout);
+}
+
+/**
+ * The `sleepy` binary, or null when there is none on `PATH` or at Homebrew's default.
+ * @returns {string | null}
+ */
+export function findSleepy() {
+  const probe = spawnSync("sleepy", ["--version"], { encoding: "utf8" });
+  if (!probe.error && probe.status === 0) return "sleepy";
+  return existsSync(FALLBACK) ? FALLBACK : null;
+}
+
+/**
+ * Text as plain script: no imports, no `export`, so a page can load it from `file://`, where module imports are refused.
+ * @param {string} text
+ * @returns {string}
+ */
+export function plain(text) {
+  return text
+    .split("\n")
+    .filter((l) => !/^import .* from ".*";$/.test(l))
+    .map((l) => l.replace(/^export /, ""))
+    .join("\n");
+}
+
+/** @param {string} name */
+const web = (name) => readFileSync(join(ROOT, "web", name), "utf8");
+
+/** One job for the page: a program and the words of each set drawn with it. @typedef {{ glsl: string, table: string, width: number, height: number, words: number[][] }} Job */
+
+/**
+ * The page that runs `jobs` with the real web/gpu.js at load and writes the verdict into `#result` (JSON: the renderer, and per job its error or the base64 of each set's floats).
+ * @param {Job[]} jobs
+ * @returns {string}
+ */
+export function pageHtml(jobs) {
+  const run = `
+const JOBS = ${JSON.stringify(jobs).replaceAll("<", "\\u003c")};
+const answers = [];
+function readAnswer(bytes) {
+  const w = new Uint32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength - (bytes.byteLength % 4)));
+  if (w[3] === GPU_ANSWER.PIXELS) return { tag: w[2], width: w[4], height: w[5], data: new Float32Array(w.buffer, 28, w[6]) };
+  return { tag: w[2], kind: w[3], log: new TextDecoder().decode(bytes.subarray(20, 20 + w[4])) };
+}
+function base64(f) {
+  const u = new Uint8Array(f.buffer, f.byteOffset, f.byteLength);
+  let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, Array.from(u.subarray(i, i + 0x8000)));
+  return btoa(s);
+}
+function bytesOfHex(h) {
+  const out = new Uint8Array(h.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+function rendererInfo() {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  if (!gl) return null;
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  return {
+    vendor: String(ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR)),
+    renderer: String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)),
+    version: String(gl.getParameter(gl.VERSION)),
+    floatReadback: !!gl.getExtension("EXT_color_buffer_float"),
+  };
+}
+const result = document.getElementById("result");
+try {
+  const gpu = createGpu({ canvasOf: () => null, makeCanvas: () => document.createElement("canvas"), answer: (b) => answers.push(readAnswer(b)) });
+  const jobs = JOBS.map((job, j) => {
+    const id = j + 1;
+    gpu.program(id, job.glsl, bytesOfHex(job.table));
+    const failed = answers.find((a) => a.tag === id);
+    if (failed) return { id, error: failed.log, sets: [] };
+    const sets = job.words.map((words, s) => {
+      const node = j * 1000 + s + 1, tag = 100000 + node;
+      gpu.draw(id, node, job.width, job.height, new Uint8Array(new Uint32Array(words).buffer));
+      gpu.read(node, tag);
+      const got = answers.find((a) => a.tag === tag);
+      return got && got.data ? base64(got.data) : "ERROR " + (got ? got.log : "no answer");
+    });
+    const bad = sets.find((s) => s.startsWith("ERROR "));
+    return { id, error: bad ?? null, sets: bad ? [] : sets };
+  });
+  result.textContent = JSON.stringify({ renderer: rendererInfo(), jobs });
+} catch (err) {
+  result.textContent = JSON.stringify({ renderer: null, error: String((err && err.stack) || err), jobs: [] });
+}
+`;
+  return `<!doctype html>
+<meta charset="utf-8">
+<pre id="result">running</pre>
+<script>
+${plain(web("abi.js"))}
+${plain(web("gpu.js"))}
+${run}
+</script>
+`;
+}
+
+/**
+ * Draws `jobs` in sleepy and gives the renderer and each job's floats. Needs the sandbox off.
+ * @param {string} sleepy
+ * @param {Job[]} jobs
+ * @returns {{ renderer: Renderer | null, jobs: Drawn[] }}
+ */
+export function draw(sleepy, jobs) {
+  const dir = mkdtempSync(join(tmpdir(), "gpu-parity-"));
+  const page = join(dir, "page.html");
+  writeFileSync(page, pageHtml(jobs));
+  const r = spawnSync(sleepy, ["query", `file://${page}`, "--selector", "#result", "--budget", "600000"], { encoding: "utf8", maxBuffer: 1 << 30 });
+  if (r.status !== 0) throw new Error(`sleepy query failed (exit ${r.status}): ${(r.stderr || r.stdout).slice(0, 500)}. Inside the sandbox sleepy's directory is unreadable: run with the sandbox off.`);
+  const text = JSON.parse(r.stdout)[0]?.text;
+  if (typeof text !== "string" || text === "running") throw new Error("the page's script did not run to its end");
+  const out = JSON.parse(text);
+  if (out.error) throw new Error(`the page failed: ${out.error}`);
+  return out;
+}
+
+/**
+ * Whether the page can run here: sleepy exists and gets WebGL2 with float readback.
+ * @returns {{ ok: true, sleepy: string, renderer: Renderer } | { ok: false, why: string }}
+ */
+export function probe() {
+  const sleepy = findSleepy();
+  if (!sleepy) return { ok: false, why: "`sleepy` is not installed (brew install bensyverson/tap/sleepy), so the GPU half cannot run" };
+  try {
+    const { renderer } = draw(sleepy, []);
+    if (!renderer) return { ok: false, why: "the page got no WebGL2 context" };
+    if (!renderer.floatReadback) return { ok: false, why: `${renderer.renderer} has no EXT_color_buffer_float, so pixels cannot be read back as floats` };
+    return { ok: true, sleepy, renderer };
+  } catch (e) {
+    return { ok: false, why: `sleepy could not run the page: ${/** @type {Error} */ (e).message}` };
+  }
+}
+
+/** @param {Renderer} r */
+export const rendererLine = (r) => `renderer: ${r.renderer} (vendor ${r.vendor}, ${r.version}, float readback ${r.floatReadback ? "yes" : "no"})`;
+
+/**
+ * The bytes of the floats a page handed back: little-endian f32, the file `wb gpu --readback` reads.
+ * @param {string[]} sets base64 per set
+ * @returns {Buffer}
+ */
+export function readbackBytes(sets) {
+  return Buffer.concat(sets.map((s) => Buffer.from(s, "base64")));
+}
+
+/**
+ * Holds one readback to a case's reference with `wb gpu --readback`.
+ * @param {string} wb
+ * @param {Case} c
+ * @param {Buffer} bytes
+ * @returns {{ ok: boolean, status: number, text: string }}
+ */
+export function compareReadback(wb, c, bytes) {
+  const dir = mkdtempSync(join(tmpdir(), "gpu-parity-"));
+  const file = join(dir, `${c.name}.bin`);
+  writeFileSync(file, bytes);
+  const r = runWb(wb, [...caseArgs(c), "--readback", file]);
+  return { ok: r.status === 0, status: r.status, text: r.status === 0 || r.status === 1 ? r.stdout : r.stderr || r.stdout };
+}
+
+/**
+ * A shader's job for the page.
+ * @param {Shader} s
+ * @param {string} [glsl] the text to draw instead of the shader's own (a planted fault)
+ * @returns {Job}
+ */
+export function jobOf(s, glsl) {
+  return { glsl: glsl ?? s.glsl, table: s.table, width: s.width, height: s.height, words: s.sets.map((x) => x.words) };
+}
+
+/**
+ * Every case: the shader from `wb gpu`, one page for all of them, then each readback held to its reference.
+ * @param {string} wb
+ * @param {string} sleepy
+ * @param {Case[]} cases
+ * @returns {{ renderer: Renderer | null, results: { case: Case, ok: boolean, text: string }[] }}
+ */
+export function runCases(wb, sleepy, cases) {
+  const shaders = cases.map((c) => shaderOf(wb, c));
+  const drawn = draw(sleepy, shaders.map((s) => jobOf(s)));
+  const results = cases.map((c, i) => {
+    const d = drawn.jobs[i];
+    if (d.error) return { case: c, ok: false, text: `the GPU did not draw ${c.name}: ${d.error}\n` };
+    const r = compareReadback(wb, c, readbackBytes(d.sets));
+    return { case: c, ok: r.ok, text: r.text };
+  });
+  return { renderer: drawn.renderer, results };
+}

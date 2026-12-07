@@ -8,7 +8,10 @@ mod bench_format;
 mod bench_play;
 mod bench_stages;
 mod bundle;
+mod gpu;
+mod gpu_args;
 mod gpu_check;
+mod gpu_reference;
 mod help;
 mod package_hash;
 mod packages;
@@ -17,6 +20,7 @@ mod play_print;
 mod preview;
 mod preview_args;
 mod preview_view;
+mod view_call;
 mod wb_args;
 mod wb_check;
 mod wb_file;
@@ -114,6 +118,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["play", rest @ ..] => wb_play::play_verb(rest, host),
         ["show", rest @ ..] => wb_show::show_verb(rest, host),
         ["preview", rest @ ..] => preview::preview_verb(rest, host),
+        ["gpu", rest @ ..] => gpu::gpu_verb(rest, host),
         ["bundle", rest @ ..] => bundle::run(rest, host),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
@@ -130,7 +135,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
             help::near(
                 other,
-                &["check", "play", "show", "preview", "bench", "bundle", "package"]
+                &["check", "play", "show", "preview", "gpu", "bench", "bundle", "package"]
             )
             .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),

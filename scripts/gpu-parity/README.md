@@ -1,0 +1,59 @@
+# gpu-parity: the browser parity check for Bench's GLSL
+
+Ben's call 3 for the GPU path: the GPU agrees with the IR interpreter within a figure the kit states, or the program is refused. Only a real GPU can show it, so this draws a surface's shader in a browser and holds the floats it reads back to the interpreter's. It is the Bench successor of [shader-diff](../shader-diff/README.md) (the JS kit's `kit/harness`), and shares nothing with `kit/`.
+
+The pieces, each in the layer that owns its decision ([the bench-gpu plan](../../project/2026-12-07-bench-gpu-plan.md), decisions 8 and 9):
+
+| Piece | Does |
+|---|---|
+| `wb gpu` ([wb-commands](../../crates/wb-commands/README.md)) | for a `.bench` file, a surface and a grid: prints the GLSL, line map, uniform table and words, and the interpreter's reference pixels at pixel centers; with `--readback <file>` compares |
+| `bench_gpu::compare` ([bench-gpu](../../crates/bench-gpu/README.md)) | the comparison: the figure (`TOLERANCE`, 1e-3 per color component, alpha exactly 1; an override only with a reason), the worst difference with its param set and pixel, and where its color came from |
+| this folder | the thin driver: runs the verb, draws the shader in a page holding the real [web/gpu.js](../../web/gpu.js) (through `sleepy`), writes the floats to a file, runs the verb again to compare |
+
+```sh
+node scripts/gpu-parity/cli.js check      # swirl at 150 and 74 px over three param sets (about 5 s)
+node scripts/gpu-parity/cli.js faults     # planted faults in the emitted GLSL: which the figure catches (about 10 s)
+node scripts/gpu-parity/cli.js renderer   # what WebGL reports: vendor, renderer, float readback
+wb gpu examples/fields-live/fields.bench --grid 150 --set angle=2.4,cx=75,cy=75   # the shader and reference, no GPU
+```
+
+`--json` gives `check` and `faults` as one JSON line. Exit codes: 0 all as expected, 1 a case is outside the figure (or a fault went unexplained), 2 usage or no usable `sleepy`. `wb` is built with `cargo build -p wb-cli` (or named by `$WB`).
+
+**What it runs.** `lib.js` asks `wb gpu --json` for each case's GLSL, uniform table (hex of `GpuTable::encode`, the bytes the page is sent) and each param set's words; `pageHtml` joins `web/abi.js` and `web/gpu.js` into one script (imports dropped, `export` stripped, as `wb bundle` does, so it loads from `file://`) with the jobs inline; at load it makes `createGpu`, sends `program` and `draw` and `read` exactly as the core's requests would, and writes each read's floats (base64) into `#result`; `sleepy query ... --selector '#result'` returns them. The floats are written as little-endian `f32` and `wb gpu --readback` reads them. Nothing in the page is a copy of gpu.js: a change to its uniform rule, its float framebuffer or its row order shows here.
+
+**sleepy and the sandbox.** sleepy launches WebKit through macOS services, so inside the Bash sandbox it fails; run it with the sandbox off. `sleepy eval` may be refused in a worktree-isolated agent (see [gpu-smoke](../gpu-smoke/README.md)), so the page runs its work at load and the driver only reads `#result` with `sleepy query`. Where sleepy is absent or cannot run, the CLI says why and exits 2, and the prerelease test skips with the same message.
+
+## The cases and the figure
+
+[`cases.js`](cases.js): swirl (the fields example's surface) at 150 and 74 pixels, over the param sets of bench-gpu's swirl tests (`angle=2.4,cx=75,cy=75`; `angle=-5.5,cx=40,cy=110`; `angle=0,cx=150,cy=0`). The grids avoid ties: swirl's picture has hard edges (the grid's lines, the lens rim) and a pixel center on one would flip between two colors on any rounding difference, so the run would measure the tie, not the shader. At 150 a pixel center is `i + 0.5` of the book's panel and the lines sit at multiples of 10; 74 does not divide it, so its centers fall between the lines.
+
+The figure is the kit's: 1e-3 per color component, measured in M2 ([the M2 findings](../../project/2026-11-23-m2-findings.md)), and alpha must read back exactly 1. A case may carry `figure: { tolerance, reason }`; the verb refuses a `--tolerance` with no `--reason`. No recorded case overrides it.
+
+**What the figure measures on swirl.** Swirl's picture is piecewise constant, so a readback is either the reference's color or a flipped one; the worst difference of a passing run is 0, not a rounding error. The driver's `sin`, `cos` and `floor` are held to the figure only where they move a pixel across an edge. A continuous shader (the M2 domain-warp, whose worst was 2e-4) measures the figure itself; there is no Bench case of that kind yet.
+
+## Planted faults
+
+[`FAULTS`](cases.js): 16 faults planted in the GLSL text `wb gpu` emitted (the interpreter's reference is never planted), run over swirl at 74 px with its three param sets, with an unplanted control that must pass. A fault is caught when the comparison fails. A fault expected to escape carries its reason (`escapes`), and `faults` fails if an escape has none, if one claimed is caught, if the control is outside the figure or if a planted shader does not compile.
+
+Recorded 2026-12-07 on `Apple GPU` (vendor `Apple Inc.`, WebGL 2.0, through WebKit; float readback yes), `node scripts/gpu-parity/cli.js faults`: 13 of 16 caught.
+
+| Kind | Caught | Escaped, with its reason |
+|---|---|---|
+| operator | `turn-adds` (`*` to `+` in the lens's turn), `rotate-sign` (`-` to `+`), `rim-compare` (`<` to `>`) | |
+| constant | `red-nudged` (0.886 to 0.890, worst 4e-3), `radius-nudged` (63 to 64) | `red-nudged-small` (0.886 to 0.8865): 5e-4 is under the figure, so it is the figure's width, not a hole; only an exact comparison catches it |
+| swizzle | `grid-reads-y`, `uv-swapped` (`wb_uv.yx`), `color-reordered` (`.bgra`) | |
+| rounding | `pmod-no-floor`, `grid-cell-no-floor` | |
+| spelling | `sin-as-cos` | `mediump` (`precision highp float` to `mediump`): this GPU runs mediump as 32-bit floats |
+| alpha | `alpha-half` (0.5), `alpha-near-one` (0.9999, inside the figure but not exactly 1) | |
+| frame | | `frame-origin-dropped` (`wb_frame.xy +` removed): swirl's frame starts at (0, 0), so the offset is zero and no recorded case can see it |
+
+## Tests
+
+`test/lib.test.js` (in `npm test`): the page builder, the readback bytes, the cases' arguments, and that each fault names one site. `prerelease/gpu-parity.prerelease.js` (`npm run test:prerelease`, or the file alone; about 14 s): `check`'s cases within the figure and the fault run; it skips with the reason where sleepy (or `wb`) is not available.
+
+## Traps
+
+- **`sleepy query` fails with `launchservicesd` or `sandbox_extension_issue_mach`** → run the call with the sandbox off (`project/agents/harness.md`); the CLI prints the same advice. (confirmed 2026-12-07)
+- **A `--set` shader differs from the file's text by spaces in the param's literal** → `wb gpu` writes each set into the text padded to the widest literal any set gives that param, so offsets, lifted-lambda names (`lambda_0_<offset>`) and spans are the same in every set; a column on the param's own line counts the padding. Without it the shader text would differ per set. (confirmed 2026-12-07)
+- **A `--set` is refused** → the param must be a `param(<number>, in: ...)` literal in the file, written inside the range (`wb gpu` reports the write-back's code, H011 or H012). (confirmed 2026-12-07)
+- **A planted fault throws "in the emitted text 0 times"** → the emitter's text changed (a name, a spacing); update the site in `cases.js` from `wb gpu examples/fields-live/fields.bench --grid 8`. (confirmed 2026-12-07)

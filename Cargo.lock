@@ -129,6 +129,7 @@ name = "wb-cli"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "wb-base",
  "wb-commands",
  "wb-package",
 ]
@@ -139,6 +140,7 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-gpu",
  "bench-ir",
  "bench-lir",
  "bench-rt",

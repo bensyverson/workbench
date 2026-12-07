@@ -6,9 +6,9 @@ use crate::bench::{findings_text, internal_output, trap_output};
 use crate::help;
 use crate::preview_args::{Args, Parsed, parse};
 use crate::preview_view::render;
+use crate::view_call::{Stop, call_view};
 use crate::{Exit, Host, Output};
 use bench_check::{Checked, UiEntryKind};
-use bench_eval::json::{json_to_val, val_to_json};
 use bench_eval::{Budget, Outcome, Program, RunError, UiItem};
 use bench_rt::Val;
 use std::collections::HashSet;
@@ -312,12 +312,6 @@ fn json(a: &Args, states: &[Shown], names: &[Vec<String>], clean: bool) -> Strin
     ])) + "\n"
 }
 
-/// Why a preview gave no state: a sentence, or the run's own failure.
-enum Stop {
-    Said(String),
-    Run(RunError),
-}
-
 /// One preview: call it, call the view on what it gave, and lay the result out.
 fn lay(
     c: &Checked,
@@ -332,51 +326,7 @@ fn lay(
     let name = preview.entry.name.clone();
     let failed = Stop::Said;
     let (st, p) = sample(program, &name).map_err(failed)?;
-    // The View a host would hand it: no time, a live run, the extent of its frame.
-    let sig = item
-        .entry
-        .sig
-        .as_ref()
-        .ok_or_else(|| failed("the view has no signature".into()))?;
-    let view_ty = sig
-        .params
-        .get(2)
-        .map(|q| q.ty)
-        .ok_or_else(|| failed("the view takes no View".into()))?;
-    let mut fields = vec![
-        ("time", Value::Number(0.0)),
-        ("paused", Value::Bool(false)),
-        ("live", Value::Bool(true)),
-    ];
-    let mut extent = None;
-    if let Some(frame) = &item.entry.frame {
-        let f = items
-            .iter()
-            .find(|i| i.entry.kind == UiEntryKind::Frame && &i.entry.name == frame)
-            .ok_or_else(|| {
-                failed(format!(
-                    "the view draws in frame `{frame}`, which the `ui` block does not declare"
-                ))
-            })?;
-        let got = program.call_ui(UiEntryKind::Frame, frame, vec![st.clone(), p.clone()]);
-        let Ok(Outcome::Value(v)) = got else {
-            return Err(failed(format!("frame `{frame}` gave no extent: {got:?}")));
-        };
-        let ty = f
-            .entry
-            .sig
-            .as_ref()
-            .map(|s| s.ret)
-            .ok_or_else(|| failed("the frame has no signature".into()))?;
-        fields.push(("extent", val_to_json(c, ty, &v).map_err(failed)?));
-        extent = Some(v);
-    }
-    let view = json_to_val(c, view_ty, &Value::object(fields)).map_err(failed)?;
-    let val = match program.call_ui(item.entry.kind, view_name, vec![st, p, view]) {
-        Ok(Outcome::Value(v)) => v,
-        Ok(Outcome::Failed(v)) => return Err(failed(format!("`{view_name}` failed: {}", v.show()))),
-        Err(e) => return Err(Stop::Run(e)),
-    };
+    let (val, extent) = call_view(c, program, items, item, &st, &p)?;
     if item.entry.kind == UiEntryKind::View {
         let r = render(c, &val, extent.as_ref()).map_err(failed)?;
         return Ok(Shown {

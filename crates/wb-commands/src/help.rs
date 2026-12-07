@@ -8,6 +8,7 @@ Commands
   wb play       run a workbench's parts on one time from a scripted log (read; --record writes)
   wb show       a composed workbench: parts, ports, wires and how each converts, params, edges (read)
   wb preview    lay out a panel or view of a `ui` block with no browser: what overflows, and a picture (read)
+  wb gpu        a surface's GLSL and the interpreter's pixels, and whether a GPU readback agrees (read)
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
   wb package    work with packages: fill a manifest's file hashes
@@ -65,6 +66,39 @@ Exit 0 every sample fits, 1 a problem or mistake remains, 2 usage (the message l
 example
   wb preview survey.bench tally --state tight --png tally.png
   wb preview survey.bench --size 170x110
+";
+
+pub(crate) const GPU_HELP: &str = "\
+wb gpu <file.bench> --grid <n>|<w>x<h> [--program <name>] [--view <name>] [--surface <n>] [--set <p>=<v>,...]...
+       [--readback <file>] [--tolerance <x> --reason <text>] [--pixels] [--json]
+
+The GPU parity check's half that needs no GPU. For a surface of a Bench file's view (the first Program's first view's first
+surface, unless named) drawn on a grid of pixels, prints the GLSL with its line map, the uniform table and the words a draw
+sends, and the reference: the IR interpreter's color at each pixel's center (rows from the bottom, as GL reads them back).
+With `--readback <file>` it compares instead: the file is the GPU's RGBA32F floats, little-endian, every set's grid in
+order, and the answer is the worst difference with its param set, its pixel and component, the `return` its color came
+from (in the Bench text and in the GLSL, through the line map), and whether every alpha read back exactly 1. Read verb:
+it changes nothing. scripts/gpu-parity draws the shader in a browser and writes the readback.
+The figure is the kit's 1e-3 per color component, alpha exactly 1. `--tolerance <x>` takes another only with `--reason`:
+without one it is refused.
+--grid <n>|<w>x<h>    the surface's size in whole pixels, 1 to 4096 a side (required)
+--program <name>      the Program whose state the view is called on (default: the first)
+--view <name>         the view (default: the first with a surface)
+--surface <n>         which surface of the views, in document order from 0 (default 0)
+--set <p>=<v>,...     one param set: each name is written as the literal of that param in the Program (`angle=2.4`, or
+                      an address like `swirl.angle.value`), the way a slider writes it; repeat for more sets (default:
+                      the file as written, one set). Every set must compile to the same shader
+--readback <file>     compare this readback with the reference; exit 1 when it is not within the figure
+--tolerance <x>       another figure than the kit's, with --reason
+--reason <text>       why this case cannot meet the kit's figure
+--pixels              print every reference pixel, not five samples
+--json                the shader (glsl, lineMap, table as hex), the figure and each set's words and reference floats; with
+                      --readback {ok, worst, alphaMisses, text}
+Exit 0 within the figure (or no readback to compare), 1 outside it or a surface the GPU refused, 2 usage, 4 the file or readback
+cannot be read or the file does not check, 5 wb itself failed.
+
+example
+  wb gpu examples/fields-live/fields.bench --grid 150 --set angle=2.4,cx=75,cy=75 --set angle=-5.5,cx=40,cy=110 --json
 ";
 
 pub(crate) const WB_SHOW_HELP: &str = "\

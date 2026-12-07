@@ -1,0 +1,54 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { CASES, FAULTS } from "../cases.js";
+import { caseArgs, pageHtml, plain, readbackBytes } from "../lib.js";
+
+test("plain drops imports and `export`, so a module loads as script from file://", () => {
+  const text = `import { a } from "./abi.js";\nexport const x = 1;\nexport function f() {}\nconst y = "import z from 'q'";\n`;
+  assert.equal(plain(text), `const x = 1;\nfunction f() {}\nconst y = "import z from 'q'";\n`);
+});
+
+test("the page holds the real web/gpu.js and abi.js and the jobs, and escapes `<` in them", () => {
+  const html = pageHtml([{ glsl: "a < b </script>", table: "00", width: 2, height: 1, words: [[1, 2]] }]);
+  assert.match(html, /function createGpu\(/);
+  assert.match(html, /const GPU_ANSWER = /);
+  assert.equal(html.split("</script>").length, 2, "only the page's own script close");
+  assert.match(html, /a \\u003c b \\u003c\/script>/);
+  assert.match(html, /id="result"/);
+});
+
+test("a readback is the sets' floats one after another", () => {
+  const a = Buffer.from(new Float32Array([1, 2]).buffer).toString("base64");
+  const b = Buffer.from(new Float32Array([3]).buffer).toString("base64");
+  assert.deepEqual([...new Float32Array(new Uint8Array(readbackBytes([a, b])).buffer)], [1, 2, 3]);
+});
+
+test("a case's arguments name its file, grid and each param set, and its override only with the reason", () => {
+  const [c] = CASES;
+  assert.deepEqual(caseArgs(c).slice(0, 4), ["gpu", c.file, "--grid", c.grid]);
+  assert.equal(caseArgs(c).filter((x) => x === "--set").length, c.sets.length);
+  assert.ok(!caseArgs(c).includes("--tolerance"));
+  const o = caseArgs({ ...c, figure: { tolerance: 0.01, reason: "a fixture" } });
+  assert.deepEqual(o.slice(-4), ["--tolerance", "0.01", "--reason", "a fixture"]);
+});
+
+test("the recorded cases are swirl at 150 and 74 pixels with the kit's figure (no override)", () => {
+  assert.deepEqual(CASES.map((c) => [c.name, c.grid]), [["swirl-150", "150"], ["swirl-74", "74"]]);
+  assert.ok(CASES.every((c) => c.figure === undefined && c.sets.length === 3));
+});
+
+test("every fault has its own id, a kind and a site that must be in the text it plants into", () => {
+  assert.equal(new Set(FAULTS.map((f) => f.id)).size, FAULTS.length);
+  for (const f of FAULTS) assert.throws(() => f.plant("void main() {}\n"), /site|not in the emitted text/, f.id);
+  /** @type {Set<string>} */
+  const kinds = new Set(FAULTS.map((f) => f.kind));
+  for (const k of ["operator", "constant", "swizzle", "rounding"]) assert.ok(kinds.has(k), `a ${k} fault`);
+  for (const f of FAULTS.filter((x) => x.escapes)) assert.ok(f.escapes && f.escapes.length > 20, `${f.id} states why it escapes`);
+});
+
+test("a fault is planted once, in the one place it names", () => {
+  const f = FAULTS.find((x) => x.id === "turn-adds");
+  assert.ok(f);
+  assert.equal(f.plant("float th = (pc * pc) * angle;"), "float th = (pc * pc) + angle;");
+  assert.throws(() => f.plant("(pc * pc) * angle (pc * pc) * angle"), /2 times/);
+});

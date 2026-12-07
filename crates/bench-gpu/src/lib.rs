@@ -7,6 +7,7 @@
 //!
 //! No I/O and no crate beyond the workspace's; it builds for `wasm32-unknown-unknown`.
 
+pub mod compare;
 pub mod glsl;
 pub mod lir;
 pub mod lower;

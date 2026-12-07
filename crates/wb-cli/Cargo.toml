@@ -14,5 +14,8 @@ bench-check = { path = "../bench-check" }
 wb-commands = { path = "../wb-commands" }
 wb-package = { path = "../wb-package" }
 
+[dev-dependencies]
+wb-base = { path = "../wb-base" }
+
 [lints]
 workspace = true

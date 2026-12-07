@@ -15,7 +15,7 @@
 use crate::dom::Canvas;
 use crate::view::View;
 use bench_check::{Checked, DeclRef, FileId, Res};
-use bench_gpu::{Entry, Failure, GType, Module, Uniform, UniformSource};
+use bench_gpu::{Entry, Failure, GType, Glsl, Module, Uniform, UniformSource};
 use bench_ir::{GpuSlot, Value};
 use bench_rt::{FuncVal, Val};
 use std::collections::HashMap;
@@ -43,7 +43,8 @@ pub struct Update {
 
 /// What a shader is made of, once for a build: its program and where each word of its uniforms comes from.
 struct Compiled {
-    glsl: String,
+    glsl: Glsl,
+    entry: Entry,
     table: GpuTable,
     module: Module,
     /// Each non-function capture of the lambda, as an index into its captured values.
@@ -64,6 +65,44 @@ pub struct Surfaces {
     /// What each canvas was last drawn with.
     drawn: HashMap<u32, Drawn>,
     generation: u32,
+}
+
+/// A surface's shader with everything it is made of: see [`Surfaces::shader`].
+pub struct Shader {
+    lowered: Rc<Lowered>,
+    compiled: Rc<Compiled>,
+    words: Vec<u32>,
+    captured: Vec<Val>,
+}
+
+impl Shader {
+    /// The lowered Bench IR the shader was made from (its lifted functions included).
+    pub fn program(&self) -> &bench_ir::Program {
+        &self.lowered.program
+    }
+    /// The lifted function and how many of its leading parameters are captures.
+    pub fn entry(&self) -> Entry {
+        self.compiled.entry
+    }
+    pub fn module(&self) -> &Module {
+        &self.compiled.module
+    }
+    /// The GLSL text, its line map and the module's uniforms.
+    pub fn glsl(&self) -> &Glsl {
+        &self.compiled.glsl
+    }
+    /// The table the page is sent: the module's uniforms, then the resolution and the frame.
+    pub fn table(&self) -> &GpuTable {
+        &self.compiled.table
+    }
+    /// The words of a draw, in the table's order.
+    pub fn words(&self) -> &[u32] {
+        &self.words
+    }
+    /// The captured values that become uniforms, in the order of the lifted function's leading parameters.
+    pub fn captured(&self) -> &[Val] {
+        &self.captured
+    }
 }
 
 struct Lowered {
@@ -141,7 +180,7 @@ impl Surfaces {
                     continue;
                 }
             };
-            let key = (compiled.glsl.clone(), compiled.table.encode());
+            let key = (compiled.glsl.source.clone(), compiled.table.encode());
             let program = match self.programs.get(&key) {
                 Some(id) => *id,
                 None => {
@@ -168,6 +207,27 @@ impl Surfaces {
             }
         }
         out
+    }
+
+    /// The shader of `canvas` as the page would be sent it, whole: what the parity check holds to the interpreter.
+    pub fn shader(&mut self, ck: &Checked, canvas: &Canvas, size: (u32, u32)) -> Result<Shader, String> {
+        self.on_build(ck);
+        let compiled = self.compile(ck, canvas)?;
+        let words = words_of(&compiled, canvas, size)?;
+        let captured = match &canvas.shader {
+            Val::Func(f) => match &**f {
+                FuncVal::Lambda { captures, .. } => compiled.captured.iter().map(|i| captures[*i].1.clone()).collect(),
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        };
+        let lowered = self.lowered(ck)?;
+        Ok(Shader {
+            lowered,
+            compiled,
+            words,
+            captured,
+        })
     }
 
     /// A new build drops what was lowered and compiled for the last.
@@ -276,7 +336,8 @@ impl Surfaces {
             }
         }
         Ok(Rc::new(Compiled {
-            glsl: glsl.source,
+            glsl,
+            entry,
             table: GpuTable { uniforms },
             module,
             captured: non_func,

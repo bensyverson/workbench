@@ -1,0 +1,94 @@
+// The recorded cases of the GPU parity check, and the planted faults.
+//
+// Swirl is the fields example's surface (examples/fields-live/fields.bench) at 150 and 74 pixels. The grids avoid ties:
+// swirl's picture has hard edges (the grid's lines, the lens's rim), and a pixel center that lands exactly on one would
+// flip between two colors on any rounding difference, so the check would measure the tie and not the shader. 150 is the
+// book's panel, where a pixel center is `i + 0.5` and the lines sit at multiples of 10; 74 is not a divisor of it, so its
+// centers (`(i + 0.5) * 150 / 74`) fall between the lines. The param sets are bench-gpu's swirl sets
+// (crates/bench-gpu/tests/it/swirl.rs): a lens at the middle, one off to a side turned the other way, and a flat one at a corner.
+
+/** @import { Case } from "./lib.js" */
+
+const SWIRL = "examples/fields-live/fields.bench";
+const SWIRL_SETS = ["angle=2.4,cx=75,cy=75", "angle=-5.5,cx=40,cy=110", "angle=0,cx=150,cy=0"];
+
+/** @type {Case[]} */
+export const CASES = [
+  { name: "swirl-150", file: SWIRL, grid: "150", sets: SWIRL_SETS },
+  { name: "swirl-74", file: SWIRL, grid: "74", sets: SWIRL_SETS },
+];
+
+/**
+ * @typedef {object} Fault
+ * @property {string} id
+ * @property {"operator" | "constant" | "swizzle" | "rounding" | "spelling" | "alpha" | "frame"} kind
+ * @property {string} what
+ * @property {(glsl: string) => string} plant  the emitted text with the fault in it; throws when its site is not there
+ * @property {string} [escapes]  why the fault is expected to go unnoticed
+ */
+
+/**
+ * A replacement of one exact piece of the emitted text.
+ * @param {string} from
+ * @param {string} to
+ * @returns {(glsl: string) => string}
+ */
+function swap(from, to) {
+  return (glsl) => {
+    const n = glsl.split(from).length - 1;
+    if (n !== 1) throw new Error(`the fault's site \`${from}\` is in the emitted text ${n} times, not once`);
+    return glsl.replace(from, () => to);
+  };
+}
+
+/** @type {Fault[]} */
+export const FAULTS = [
+  { id: "turn-adds", kind: "operator", what: "the lens's turn `(pc * pc) * angle` is a sum", plant: swap("(pc * pc) * angle", "(pc * pc) + angle") },
+  { id: "rotate-sign", kind: "operator", what: "the rotation's `(d.x * co) - (d.y * s)` is a sum", plant: swap("(d.x * co) - (d.y * s)", "(d.x * co) + (d.y * s)") },
+  { id: "rim-compare", kind: "operator", what: "the lens's rim test `dist < 63.0` is `dist > 63.0`", plant: swap("dist < 63.0", "dist > 63.0") },
+  { id: "red-nudged", kind: "constant", what: "the grid's red `0.886` becomes `0.890` (4e-3 higher)", plant: swap("vec4(0.886,", "vec4(0.890,") },
+  { id: "radius-nudged", kind: "constant", what: "the lens's radius `63.0` becomes `64.0` where the falloff uses it", plant: swap("(63.0 - dist) / 63.0", "(64.0 - dist) / 64.0") },
+  {
+    id: "red-nudged-small",
+    kind: "constant",
+    what: "the grid's red `0.886` becomes `0.8865` (5e-4 higher, under the figure)",
+    plant: swap("vec4(0.886,", "vec4(0.8865,"),
+    escapes: "5e-4 is under the kit's figure (1e-3), so no readback can tell it from the driver's rounding; it is the width of the figure, not a hole in the check (the same fault escapes kit/harness's GLSL pair, and only its exact JS pair catches it)",
+  },
+  { id: "grid-reads-y", kind: "swizzle", what: "the grid's first coordinate reads `q.y`", plant: swap("float gx = pmod(q.x, 10.0);", "float gx = pmod(q.y, 10.0);") },
+  { id: "uv-swapped", kind: "swizzle", what: "main passes the pixel as `wb_uv.yx`", plant: swap("(wb_uv)", "(wb_uv.yx)") },
+  {
+    id: "color-reordered",
+    kind: "swizzle",
+    what: "main writes the color as `.bgra`",
+    plant: (glsl) => {
+      const out = glsl.replace(/wb_color = (lambda_\w+\(wb_uv\));/, "wb_color = $1.bgra;");
+      if (out === glsl) throw new Error("the fault's site, main's `wb_color = lambda_...(wb_uv);`, is not in the emitted text");
+      return out;
+    },
+  },
+  { id: "pmod-no-floor", kind: "rounding", what: "pmod loses its `floor`", plant: swap("x - (m * floor(x / m))", "x - (m * (x / m))") },
+  { id: "grid-cell-no-floor", kind: "rounding", what: "the grid's cell index loses its `floor`", plant: swap("pmod(floor(q.x / 10.0), 5.0) == 0.0", "pmod(q.x / 10.0, 5.0) == 0.0") },
+  { id: "sin-as-cos", kind: "spelling", what: "the rotation's `sin(th)` is spelled `cos`", plant: swap("float s = sin(th);", "float s = cos(th);") },
+  { id: "alpha-half", kind: "alpha", what: "the grid's white is written with alpha 0.5", plant: swap("return vec4(1.0, 1.0, 1.0, 1.0);", "return vec4(1.0, 1.0, 1.0, 0.5);") },
+  {
+    id: "alpha-near-one",
+    kind: "alpha",
+    what: "the grid's white is written with alpha 0.9999 (inside the figure's width, outside exact)",
+    plant: swap("return vec4(1.0, 1.0, 1.0, 1.0);", "return vec4(1.0, 1.0, 1.0, 0.9999);"),
+  },
+  {
+    id: "frame-origin-dropped",
+    kind: "frame",
+    what: "main drops `wb_frame.xy +`",
+    plant: swap("wb_frame.xy + gl_FragCoord.xy", "gl_FragCoord.xy"),
+    escapes: "swirl's frame starts at the origin (0, 0), so the offset it adds is zero: the fixture cannot see this fault. A surface whose frame is not at the origin would; none of the recorded cases is.",
+  },
+  {
+    id: "mediump",
+    kind: "spelling",
+    what: "`precision highp float` becomes `mediump`",
+    plant: swap("precision highp float;", "precision mediump float;"),
+    escapes: "recorded on the renderer of the first run (Apple GPU through WebKit), where mediump behaves as 32-bit floats; a property of that GPU, not of GLSL (kit/harness found the same, 2026-11-23)",
+  },
+];

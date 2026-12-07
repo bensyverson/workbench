@@ -8,6 +8,7 @@ mod cli;
 mod data;
 mod fix;
 mod format;
+mod gpu;
 mod gpu_check;
 mod kit_packages;
 mod package_hash;

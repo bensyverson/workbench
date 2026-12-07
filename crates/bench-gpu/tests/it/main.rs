@@ -2,6 +2,7 @@
 //! file, put it here and add `mod <name>;` below.
 
 mod common;
+mod compare;
 mod emit;
 mod frame;
 mod generated;
