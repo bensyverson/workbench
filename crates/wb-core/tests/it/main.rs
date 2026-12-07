@@ -4,6 +4,7 @@
 
 mod commit;
 mod demo;
+mod frame_cost;
 mod live;
 mod live_controls;
 mod live_devices;
@@ -14,3 +15,4 @@ mod remote;
 mod session;
 mod session_texts;
 mod texts;
+mod texts_review;

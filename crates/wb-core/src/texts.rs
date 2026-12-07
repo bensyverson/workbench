@@ -166,6 +166,32 @@ fn lf(t: &str) -> String {
     t.replace("\r\n", "\n")
 }
 
+/// The one change that turns `model` into `draft` (LF only): the model's bytes `0..1` become the
+/// draft's bytes `2..3`. A model that holds a CRLF (a file whose lines do not all end in one, or a
+/// CR typed before an LF) is compared with each CRLF as one LF, so a box that hands back LF text
+/// neither changes the file nor strips the CRs before the edit.
+fn diff_in_model(model: &str, draft: &str, caret: usize, package: bool) -> (usize, usize, usize, usize) {
+    if !package || !model.contains("\r\n") {
+        let (s, e, n) = diff(model, draft, caret);
+        return (s, e, s, n);
+    }
+    let (s, e, n) = diff(&lf(model), draft, caret);
+    let bytes = model.as_bytes();
+    let back = |p: usize| {
+        let mut at = 0;
+        for (i, b) in bytes.iter().enumerate() {
+            if at == p {
+                return i;
+            }
+            if !(*b == b'\r' && bytes.get(i + 1) == Some(&b'\n')) {
+                at += 1;
+            }
+        }
+        bytes.len()
+    };
+    (back(s), back(e), s, n)
+}
+
 impl Text {
     fn program(name: String, text: String) -> Text {
         let mut model = Model::default();
@@ -355,7 +381,7 @@ impl Texts {
         self.items.get(self.shown).map_or(&self.blank, |t| &t.model)
     }
 
-    pub fn model_mut(&mut self) -> &mut Model {
+    fn model_mut(&mut self) -> &mut Model {
         match self.items.get_mut(self.shown) {
             Some(t) => &mut t.model,
             None => &mut self.blank,
@@ -383,6 +409,10 @@ impl Texts {
         }
         if i != self.shown {
             self.history.close();
+            // The page's end of a composition goes to the shown text; one left behind would stay open.
+            if let Some(t) = self.items.get_mut(self.shown) {
+                t.model.composing = false;
+            }
             self.shown = i;
         }
         true
@@ -458,14 +488,11 @@ impl Texts {
         let t = self.items.get(i).ok_or(Refused::Range)?;
         let text = if t.is_package_file() { lf(&text) } else { text };
         let caret = t.model.byte_in(&text, caret16);
-        let (s, old_end, new_end) = diff(&t.model.text, &text, caret);
-        if s == old_end && s == new_end {
-            return match t.read_only {
-                Some(why) if t.model.text != text => Err(Refused::ReadOnly(why)),
-                _ => Ok(()),
-            };
+        let (s, e, from, to) = diff_in_model(&t.model.text, &text, caret, t.is_package_file());
+        if s == e && from == to {
+            return Ok(());
         }
-        self.edit_at(i, s, old_end, &text[s..new_end], now)
+        self.edit_at(i, s, e, &text[from..to], now)
     }
 
     /// Several texts' new contents as one step (a package edit with the Program): all of them
@@ -479,16 +506,13 @@ impl Texts {
                 return Err(Refused::Range);
             }
             let draft = if t.is_package_file() { lf(&draft) } else { draft };
-            let (s, old_end, new_end) = diff(&t.model.text, &draft, 0);
-            if s == old_end && s == new_end {
-                if let (Some(why), true) = (t.read_only, t.model.text != draft) {
-                    return Err(Refused::ReadOnly(why));
-                }
+            let (s, e, from, to) = diff_in_model(&t.model.text, &draft, 0, t.is_package_file());
+            if s == e && from == to {
                 continue;
             }
-            let with = draft[s..new_end].to_string();
-            self.check(i, s, old_end, &with)?;
-            plan.push((i, s, old_end, with));
+            let with = draft[from..to].to_string();
+            self.check(i, s, e, &with)?;
+            plan.push((i, s, e, with));
         }
         if plan.is_empty() {
             return Ok(None);

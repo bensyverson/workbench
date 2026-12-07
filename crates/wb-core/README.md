@@ -54,5 +54,6 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-core --t
 ## Traps
 
 - **An edit made through `Model::edit` shows in no undo of a `Session`** → a `Model` keeps its own history for a model used alone; a session's edits go through `Texts`, which keeps the one history for every text. (confirmed 2026-12-07)
+- **A package file with a CRLF in a line that is not all-CRLF changed on the first keystroke** → a box hands back LF text; `replace_text` and `apply_drafts` diff with each CRLF as one LF (`diff_in_model`), so keep that when touching them. (confirmed 2026-12-07)
 
 - **Findings from the checker vanish on the next keystroke** → by design: they describe the text they were computed for; the parser's findings show immediately and the checker's return when the page settles. (confirmed 2026-12-04)

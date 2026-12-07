@@ -57,16 +57,13 @@ impl Entry {
         self
     }
 
-    /// The entry as one line: the code, the message and the fix. What "differs" compares.
+    /// The entry as kit/core prints it: `<code> <message>`, then the fix on its own line. What
+    /// "differs" compares (kit/core's `listedDiagnostic` text, without the run's `at T=`).
     pub fn text(&self) -> String {
-        let mut t = self.code.clone();
-        for part in [&self.message, &self.fix] {
-            if !part.is_empty() {
-                if !t.is_empty() {
-                    t.push(' ');
-                }
-                t.push_str(part);
-            }
+        let mut t = format!("{} {}", self.code, self.message);
+        if !self.fix.is_empty() {
+            t.push_str("\n  fix: ");
+            t.push_str(&self.fix);
         }
         t
     }
@@ -247,8 +244,8 @@ mod tests {
     #[test]
     fn text_is_the_code_the_message_and_the_fix() {
         let x = Entry::new("s", "E001", Severity::Error, "bad", "fix it");
-        assert_eq!(x.text(), "E001 bad fix it");
-        assert_eq!(Entry::new("s", "", Severity::Warning, "bare", "").text(), "bare");
+        assert_eq!(x.text(), "E001 bad\n  fix: fix it");
+        assert_eq!(Entry::new("s", "E2", Severity::Warning, "bare", "").text(), "E2 bare");
     }
 
     #[test]
