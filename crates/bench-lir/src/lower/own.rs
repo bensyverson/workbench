@@ -10,6 +10,9 @@
 //!   record made of parts and a sum are owned (one count each pointer). A consumer that keeps a
 //!   value (a let, a store, a push, a field of a record, a return) makes it owned (`own`, a `dup`);
 //!   one that only looks (`==`, an index, a count) releases an owned value afterward.
+//! - **A value of owners that hold still stays borrowed** (`borrow.rs`): bound to a local nothing
+//!   writes (a `let`, an arm's payload, a `for` item), a borrowed value read only from locals
+//!   nothing writes takes no count and is not dropped with its scope.
 //! - **Constants are immortal** (count 0): `dup` and `drop` leave them alone.
 
 use super::emit::Emit;

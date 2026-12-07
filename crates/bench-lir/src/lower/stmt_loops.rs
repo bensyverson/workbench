@@ -108,18 +108,23 @@ impl Fx<'_, '_> {
     }
 
     /// `for x in <list>`: the list is held (a count of its own) for the loop, so changing the
-    /// original inside the body copies it and the loop sees the list as it was.
+    /// original inside the body copies it and the loop sees the list as it was. A list read from
+    /// unwritten owners holds still by itself and takes no count; an unwritten item borrows the
+    /// list (`borrow.rs`).
     pub fn for_each(&mut self, label: Label, binding: LocalId, source: ExprId, body: BlockId, span: SrcSpan) -> R<()> {
         let ty = self.ty_of(source);
         let info = self.list_info(ty, span)?;
         let ev = self.ev(source)?;
-        let held = self.own(ev, ty, span)?;
+        let still = !ev.owned && self.stable(source);
+        let held = if still { ev.vals } else { self.own(ev, ty, span)? };
         // The loop's own scope, around the `Block`, drops the held list after it.
         self.push_scope();
         let lay = self.lay_of(ty, span)?;
         let hold = self.em.locals_of(&lay.flat);
         self.assign(&hold, &held);
-        self.bind_temp(hold.clone(), lay);
+        if !still {
+            self.bind_temp(hold.clone(), lay);
+        }
         let list = Operand::Local(hold[0]);
         let len = self.load_u32(list, 4);
         let cur = self.em.local(I32);
@@ -134,12 +139,14 @@ impl Fx<'_, '_> {
         self.pass(span);
         // One scope per pass: the binding is dropped at its end.
         self.push_scope();
-        self.bind(binding, span)?;
         let dst = self.local_slots(binding, span)?;
         let addr = self.item_addr(list, Operand::Local(cur), info.stride);
         load(&mut self.em, &info.item.shape, &dst, addr, info.items_at);
-        let ops: Vec<Operand> = dst.iter().map(|l| Operand::Local(*l)).collect();
-        self.dup_vals(&info.item.shape, &ops, span);
+        if !self.unwritten(binding) {
+            self.bind(binding, span)?;
+            let ops: Vec<Operand> = dst.iter().map(|l| Operand::Local(*l)).collect();
+            self.dup_vals(&info.item.shape, &ops, span);
+        }
         let inner = self.sub(body)?;
         self.close_loop(brk, top, cont, inner);
         self.pop_scope(span);

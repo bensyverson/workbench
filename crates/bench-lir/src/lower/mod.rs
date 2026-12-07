@@ -16,6 +16,7 @@
 //! `inout` parameter's slots; the unused part is zero. The two do not share slots.
 
 mod arith;
+mod borrow;
 mod boxed;
 mod bridge;
 mod data;

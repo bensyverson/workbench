@@ -58,8 +58,16 @@ impl Fx<'_, '_> {
         }
         match &st.kind {
             StmtKind::Let(l, e) => {
-                let v = self.owned_expr(*e, span)?;
-                self.bind(*l, span)?;
+                let ev = self.ev(*e)?;
+                // A borrowed value of unwritten owners, bound to an unwritten local, stays
+                // borrowed: no count, and nothing to drop at the scope's end (`borrow.rs`).
+                let v = if !ev.owned && self.unwritten(*l) && self.stable(*e) {
+                    ev.vals
+                } else {
+                    let v = self.own(ev, self.ty_of(*e), span)?;
+                    self.bind(*l, span)?;
+                    v
+                };
                 let t = self.local_slots(*l, span)?;
                 self.assign(&t, &v);
             }
@@ -191,6 +199,7 @@ impl Fx<'_, '_> {
         span: SrcSpan,
     ) -> R<()> {
         let ev: Ev = self.ev(on)?;
+        let subject_holds = ev.owned || self.stable(on);
         let v = ev.vals.clone();
         let ty = self.ty_of(on);
         let lay = self.lay_of(ty, span)?;
@@ -243,10 +252,14 @@ impl Fx<'_, '_> {
             if let (Pat::Tag(i), Some(fields)) = (&arm.pat, shapes.get(arm_index(&arm.pat))) {
                 let _ = i;
                 for (bind, p) in arm.binds.iter().zip(fields) {
-                    self.bind(*bind, span)?;
                     let t = self.local_slots(*bind, span)?;
                     let vals: Vec<Operand> = slots_of(p).into_iter().map(|s| sv[s as usize]).collect();
-                    self.dup_vals(p, &sv, span);
+                    // A payload of a subject that holds still (the switch's own temporary, or a
+                    // read of unwritten owners) is borrowed by an unwritten binding.
+                    if !(self.unwritten(*bind) && subject_holds) {
+                        self.bind(*bind, span)?;
+                        self.dup_vals(p, &sv, span);
+                    }
                     self.assign(&t, &vals);
                 }
             } else if !arm.binds.is_empty() {

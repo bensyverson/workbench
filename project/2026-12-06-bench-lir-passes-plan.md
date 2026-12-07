@@ -147,6 +147,48 @@ The sizing run had 0.68 to 0.69 for PEG and 0.82 for FM; the pass lands at 0.63 
 
 Open questions, my calls: (1) **inline every site**: the call is the cost the pass removes, and a shared out-of-line path keeps it; the module grows 41%, which is a compile-time and first-run cost not measured here (if it matters, inline only `Dup` and `Unique` and leave `Drop` a call, or inline in hot functions; no figure says which). (2) **Keep `Dup`, `Drop` and `Unique` as the lowering's vocabulary** and expand them only here: a later pass that reasons about counts (the borrow leaf is a lowering change and does not need it) runs before this one. The prelude's own functions are not expanded.
 
+## borrow: the leaf result
+
+*2026-12-06, leaf `MbfPxK` (borrow58), on `105741f8`.* Two lowering rules, no LIR pass; bench-ir unchanged (every fact needed is in the IR function: which locals a `set`, a change or an `inout` argument names).
+
+- **An `inout` write-back drops nothing.** `Fx::call` writes each `inout` result back with `write_back_place`, a store into a place that holds `place::Old::MovedOut` (the zeros `target_take` left; A051 keeps every other name off the place for the call), so no drop of the old value is emitted.
+- **A value of owners that hold still stays borrowed** (`lower/borrow.rs`). A local is *unwritten* when no `set`, change, change `dst`, `Declare` or `inout` argument names it, and it is not an `inout` parameter: once bound it holds still for its scope. A borrowed value whose expression changes nothing and reads only unwritten locals (`Fx::stable`) is valid for as long as any local bound after it is in scope (scopes nest), so: a `let` of it to an unwritten local takes no count and is not bound for a drop (this is the IR's `let m = e` before `match e`, and `let k = name` before a map store); a `match` arm's payload, bound to an unwritten local, borrows a subject that is the switch's own temporary or a stable read; a `for` item bound to an unwritten local borrows the list the loop holds, and a `for` over a stable list holds no count of it. Parameters keep their meaning (borrowed, as decided); nothing changes what a parameter is.
+
+Counts, PEG at 400 statements, a statement (`target/lir-counts/release/lir-counts <dir>/peg-base.bench pegWork @<dir>/args-400.json --per 400 --top 40 --lowering`, the tool's new flag that leaves inline-rc out so the lowering's own `dup` and `drop` statements are counted; "before" is `105741f8`; the instrumented run agrees with `LirEngine` on value and counts in both):
+
+| | before | after |
+|---|---:|---:|
+| `dup` | 1,802.5 | 712.3 |
+| `drop` | 2,809.3 | 772.2 |
+| of which given null | 947.0 | 0.1 |
+| `rt_release` | 3,056.3 | 1,019.2 |
+| `rt_free` (blocks freed) / `rt_alloc` | 360.4 / 357.6 | 360.4 / 357.6 |
+| `parseExpr`'s `dup`s | 1,192.4 | 382.5 |
+
+The 0.1 null drops left are 23 a run, not a statement: `runParse`'s `st.stats[name] = ...` for each rule of the grammar, a store into a map entry the store itself adds (the old value is the zero the new entry starts with; whether a key is new is known only at run time). By shape (sites from the same runs' "hottest sites" and "by function"):
+
+| Shape | before | after |
+|---|---:|---:|
+| (1) the `inout` write-back's drop of the zeroed slot (eight sites in `parseExpr`) | 947.0 drops | 0 |
+| (2) `match e` on the parameter: `dup` of the subject / the `Expr` drops of `parseExpr` | 192.5 / 366.0 | 0 / 45.5 (the `ruleBody` results a call releases) |
+| (3) a `for` item (`dup` of `load +12`) / the held `[Expr]` list's drops | 146.1 (75.5 at the hottest site) / 93.0 | 24.0 (all `truncate`'s slice, no `for`) / 0 |
+| (4) the `.ref` arm's `dup` sites of 52 a statement / `statOf`'s `dup`s / `ruleBody`'s | five (260.0) / 195.0 / 136.5 | two (104.0: the string of the record `before.with(...)` makes, and the `name` the `MemoKey` record holds; the payload `name` and the map key's `let k = name` take none) / 97.5 / 91.0 |
+
+Not done, and why (open question 2 of the leaf, "an owned local's last use moves it"): the `dup` of `before.rule` into the record `before.with(...)` stores (52, 39 and 6.5 a statement) and `before`'s drop at the scope's end, `return unwrap(t)` in `statOf` and `ruleBody` (97.5 and 45.5), and `hit = cached` (two `dup`s of 39 and of 25.5): about 250 `dup`s and as many drops a statement. Each needs the last use of an owned local, and moving out of a local that the scope's end still drops turns the drop into a drop of null, which this leaf's first criterion removes; doing it without one needs the drops at the scope's end, on every way out, to know which parts were moved (a liveness analysis of IR locals and their borrows). Recorded for the next leaf's spike, with these counts.
+
+Size, `target/peg-profile/release/peg-counters <dir> base 400`: the lowering's statements 5,224 to 4,879, after inline-rc 8,218 to 6,520 (-21%), widest frame 70 to 61 locals, module 66,235 to 55,852 bytes bare (-16%).
+
+Speed, the interp-speed wasm runner built from `105741f8` and from this tree (`cargo build --release --target wasm32-unknown-unknown --manifest-path scripts/interp-speed/wasm-runner/Cargo.toml --target-dir target/interp-speed-b58<before|after>`), `RUNNER=<wasm> node scripts/lir-counts/time-exp.mjs <dir>/peg-base.bench pegWork @<dir>/args-20.json @<dir>/args-400.json 20 400 --samples 7` and the same for `scripts/interp-speed/fm.bench voice '[220.0, 0.01, 44100.0]' '[220.0, 2.0, 44100.0]' 441 88200`, before and after interleaved in each round. Other agents were building throughout:
+
+| Run (`uptime`) | PEG before, µs a statement | after | ratio of medians | FM before, ns a sample | after |
+|---|---|---|---:|---|---|
+| 19:17, load 21.6 to 21.5, 8 rounds | 29.8, 28.6, 24.2, 24.5, 24.6, 21.4, 19.3, 18.2 (median 24.35) | 23.9, 26.8, 23.2, 24.7, 21.2, 17.4, 17.3, 17.9 (22.2) | 0.91 | 123.6, 131.6, 109.0, 133.2, 132.1, 99.1, 91.2, 95.9 | 127.2, 130.7, 109.2, 139.6, 107.1, 95.4, 94.9, 95.0 |
+| 19:22, load 22.0 to 20.9, the first 4 rounds (the last 4 ran into a load spike: PEG after 45 to 57) | 16.4, 17.3, 14.8, 17.9 (16.85) | 14.4, 15.8, 16.5, 15.7 (15.75) | 0.93 | 83.6, 85.4, 84.8, 86.1 | 82.6, 83.5, 83.0, 85.0 |
+
+PEG takes 0.91 to 0.93 of its time a statement, against the 0.75 to 0.78 that leaving every count out would bound it at (section "Sizing the passes before building them"); FM is unchanged within the noise (it makes no `dup` or `drop`; its `stepEnv(&envs[k])` write-back holds no pointer). V8 only.
+
+Tests: `crates/bench-lir/tests/it/borrow58.rs`, a count check on the lowering's own output per shape (red before, green after) and programs where the owner is changed or dropped while the borrowed value is live (an `inout` subject and a local subject reassigned in the arm while the payload is used, a list pushed to, replaced and truncated while its item is used, a parameter's owner released after the call, a field of a written record), held to bench-eval with no block live after each result, after the lowering and after every pass (`parity_passes`). bench-wasm's optics fixture moved with the lowering and was re-blessed; `EMITTER_VERSION` is unchanged (the cache key hashes the IR, nothing persists a cache, and the file is another leaf's).
+
 ## The leaves
 
 Imported 2026-12-06 under `ft80ld` (session 58): `wN6DSr` (inline-rc), `MbfPxK` (borrow), `zLuoKO` (next). After that the tracker is the plan.

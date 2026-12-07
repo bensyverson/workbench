@@ -38,6 +38,8 @@ pub(super) struct Fx<'a, 'p> {
     /// While a place is walked for `KeyMissing`: where a walk that cannot go on leaves to, instead
     /// of trapping.
     pub bail: Option<lir::Label>,
+    /// The locals something writes after they are bound (`borrow.rs`).
+    pub written: HashSet<bench_ir::LocalId>,
 }
 
 /// The slots a call's results come in: the result, the failure, then each `inout` parameter.
@@ -122,6 +124,7 @@ pub(super) fn lower_function(lw: &mut Lowerer<'_>, id: FuncId, ctx: Option<SrcSp
         depth: 0,
         inout_memo: HashMap::new(),
         bail: None,
+        written: super::borrow::written(f),
     };
     fx.check_types()?;
     // Parameters are the first locals, in order.
@@ -347,7 +350,7 @@ impl Fx<'_, '_> {
             let back: Vals = outs[at..at + n].iter().map(|l| Operand::Local(*l)).collect();
             at += n;
             if let Some(p) = place_args.next() {
-                self.write_place(p, &back, span)?;
+                self.write_back_place(p, &back, span)?;
             }
             let _ = pi;
         }

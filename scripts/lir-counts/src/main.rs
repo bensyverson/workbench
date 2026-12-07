@@ -3,7 +3,11 @@
 //! times each `dup`, `drop`, `alloc` and `unique` statement of the generated code runs, by
 //! function, heap type and site, with what made the value a site counts.
 //!
-//!   lir-counts <file.bench> <fn> <args JSON | @file> [--per N] [--top N]
+//!   lir-counts <file.bench> <fn> <args JSON | @file> [--per N] [--top N] [--lowering] [--print <file>]
+//!
+//! `--lowering` leaves `inline-rc` out of the pipeline, so the counts are of the `dup`, `drop` and
+//! `unique` statements the lowering emits (after inline-rc they are inline code, not statements).
+//! `--print <file>` also writes the counted program's LIR text there.
 //!
 //! It counts by instrumenting a copy of the lowered program: a call of a counting import before
 //! each counted statement and at each function's entry. The run is checked against the
@@ -215,8 +219,18 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let per: f64 = flag(&mut args, "--per").map_or(1.0, |v| v.parse().expect("--per N"));
     let top: usize = flag(&mut args, "--top").map_or(25, |v| v.parse().expect("--top N"));
+    let print_to = flag(&mut args, "--print");
+    let lowering = match args.iter().position(|a| a == "--lowering") {
+        Some(i) => {
+            args.remove(i);
+            true
+        }
+        None => false,
+    };
     let [file, name, given] = &args[..] else {
-        eprintln!("usage: lir-counts <file.bench> <fn> <args JSON | @file> [--per N] [--top N]");
+        eprintln!(
+            "usage: lir-counts <file.bench> <fn> <args JSON | @file> [--per N] [--top N] [--lowering] [--print <file>]"
+        );
         std::process::exit(2);
     };
     let src = std::fs::read_to_string(file).expect("the Bench file");
@@ -236,13 +250,21 @@ fn main() {
         .map(|(g, (_, ty))| bench_eval::json::json_to_val(&ck, *ty, g).expect("an argument"))
         .collect();
     let ir = bench_ir::lower(&ck, &[name.as_str()]).unwrap_or_else(|e| panic!("{e:?}"));
-    let lir = bench_lir::lower::lower(&ir, &[name.as_str()]).unwrap_or_else(|e| panic!("{e}"));
+    let pipeline: Vec<_> = bench_lir::pass::default_pipeline()
+        .into_iter()
+        .filter(|p| !lowering || p.name != bench_lir::pass::INLINE_RC.name)
+        .collect();
+    let lir = bench_lir::lower::lower_with(&ir, &[name.as_str()], bench_lir::region::DATA_BASE, &pipeline)
+        .unwrap_or_else(|e| panic!("{e}"));
     let budget = Budget {
         steps: 100_000_000_000,
         depth: 372,
         cells: 100_000_000_000,
     };
 
+    if let Some(path) = &print_to {
+        std::fs::write(path, bench_lir::print::print_program(&lir)).expect("the --print file");
+    }
     // The reference: the uninstrumented program on bench-lir's own engine.
     let lir = Rc::new(lir);
     let mut e = LirEngine::from_lowered(&ir, lir.clone()).with_checked(&ck);

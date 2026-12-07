@@ -44,6 +44,16 @@ pub(super) struct Target {
     pub param_ref: Option<(Shape, Mem)>,
 }
 
+/// What a place holds when a value is stored into it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Old {
+    /// A value of its own, whose counts the store drops.
+    Value,
+    /// Zeros: [`Fx::target_take`] moved the value out (an `inout` argument's place until the call
+    /// writes it back; nothing else names the place meanwhile, A051), so there is nothing to drop.
+    MovedOut,
+}
+
 fn c32(n: i32) -> Operand {
     Operand::Const(Const::I32(n))
 }
@@ -312,6 +322,12 @@ impl Fx<'_, '_> {
     /// Replaces the target's value by the owned `vals`, dropping the old one's counts. A write to a
     /// `Param` record's `value` makes the record plain: the change is this value's, not the param's.
     pub fn target_write(&mut self, t: &Target, vals: &[Operand], at: SrcSpan) {
+        self.target_store(t, vals, Old::Value, at);
+    }
+
+    /// [`Fx::target_write`] into a place that holds `holds`.
+    fn target_store(&mut self, t: &Target, vals: &[Operand], holds: Old, at: SrcSpan) {
+        let drop_old = holds == Old::Value && t.shape.has_pointers();
         if let Some((Shape::Scalar { slot, offset, mem }, _)) = &t.param_ref {
             match &t.medium {
                 Medium::Slots(ids) => self.em.set(ids[*slot as usize], Op::Move(c32(0))),
@@ -326,7 +342,7 @@ impl Fx<'_, '_> {
         match &t.medium {
             Medium::Slots(ids) => {
                 let pos = slots_of(&t.shape);
-                if t.shape.has_pointers() {
+                if drop_old {
                     let old: Vals = ids.iter().map(|l| Operand::Local(*l)).collect();
                     // The old value is kept in temporaries: the new one may be built from it.
                     let old = self.snapshot(&old);
@@ -340,7 +356,7 @@ impl Fx<'_, '_> {
             }
             Medium::Mem { addr, base } => {
                 let src = self.spread(t, vals);
-                if t.shape.has_pointers() {
+                if drop_old {
                     let old = self.em.locals_of(&t.layout.flat);
                     load(&mut self.em, &t.shape, &old, *addr, *base);
                     store(&mut self.em, &t.shape, &src, *addr, *base);
@@ -386,6 +402,13 @@ impl Fx<'_, '_> {
     pub fn write_place(&mut self, p: &Place, vals: &[Operand], at: SrcSpan) -> R<()> {
         let t = self.walk(p, at, true)?;
         self.target_write(&t, vals, p.span.unwrap_or(at));
+        Ok(())
+    }
+
+    /// Stores an `inout` argument's value back into the place [`Fx::take_place`] moved it out of.
+    pub fn write_back_place(&mut self, p: &Place, vals: &[Operand], at: SrcSpan) -> R<()> {
+        let t = self.walk(p, at, true)?;
+        self.target_store(&t, vals, Old::MovedOut, p.span.unwrap_or(at));
         Ok(())
     }
 
