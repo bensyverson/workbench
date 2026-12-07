@@ -206,7 +206,7 @@ pub ui <B> {
   |---|---|---|
   | `.buttons(…)` | `bool` fields, one per button, true while held | `keys: [[.<key>, …], …]` and `gamepad: [<index>, …]`, one entry per field in the record's order |
   | `.toggle(…)` | `{ value: bool }` | `keys: [.<key>, …]` |
-  | `.number(…)` | `{ value: f64 in <lo>...<hi> }` | `step`, `curve: .linear \| .log`, `look: .slider \| .knob \| .field`, `keys: .(down: […], up: […])`, `axis: <index>`, `midi: .(cc: <n>)` |
+  | `.number(…)` | `{ value: f64 in <lo>...<hi> }` or `{ value: int in <lo>...<hi> }` (an integer knob or slider: its `step` is a whole number, 1 when left out, and every record it sends is whole; Ben, 2026-12-06) | `step`, `curve: .linear \| .log`, `look: .slider \| .knob \| .field`, `keys: .(down: […], up: […])`, `axis: <index>`, `midi: .(cc: <n>)` |
   | `.vector` | `{ value: vec2 }` or `vec3` | none |
   | `.color` | `{ value: vec3 }`, each 0 to 1 | none |
   | `.choice(…)` | `{ value: <Enum> }`, its options the members | `look: .menu \| .tabs \| .radio`, `keys: .(prev: […], next: […])` |
