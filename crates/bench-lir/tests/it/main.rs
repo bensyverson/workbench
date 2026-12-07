@@ -50,6 +50,7 @@ mod lower_strings;
 mod pass_runner;
 mod print;
 mod reuse_locals;
+mod rev58f_probe;
 mod review53c_probes;
 mod review54b_probes;
 mod review54c_probes;
