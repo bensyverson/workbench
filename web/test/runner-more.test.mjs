@@ -77,3 +77,68 @@ test("a runner made without hooks still takes the frames and drops them", async 
   started[0].reply({ id: 0, more: true, buf: Uint8Array.of(1).buffer });
   runner.stop();
 });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test("a slice after the first that never posts its frame replaces the worker, as a call with no answer does", async () => {
+  installFakeWorker();
+  let lost = 0;
+  const frames = [];
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs: 30, onLost: () => { lost++; }, onFrame: (b) => frames.push(b) });
+  runner.spawn();
+  await runner.ready();
+  const old = started[0];
+  // the call answered and left work (`again`); the first slice's frame comes and asks for another
+  const asked = runner.call("liveshow", []);
+  old.reply({ id: 1, buf: Uint8Array.of(1).buffer, again: true });
+  await asked;
+  old.reply({ id: 0, more: true, buf: Uint8Array.of(2).buffer, again: true });
+  assert.equal(frames.length, 1);
+  await sleep(80);
+  assert.equal(lost, 1, "the slice that never came is a lost worker");
+  assert.equal(old.dead, true);
+  runner.stop();
+});
+
+test("a call's answer that leaves work starts the watch on the slice that should follow", async () => {
+  installFakeWorker();
+  let lost = 0;
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs: 30, onLost: () => { lost++; } });
+  runner.spawn();
+  await runner.ready();
+  const asked = runner.call("liveshow", []);
+  started[0].reply({ id: 1, buf: Uint8Array.of(1).buffer, again: true });
+  await asked;
+  await sleep(80);
+  assert.equal(lost, 1);
+  runner.stop();
+});
+
+test("a slice frame that asks for no more ends the watch", async () => {
+  installFakeWorker();
+  let lost = 0;
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs: 30, onLost: () => { lost++; } });
+  runner.spawn();
+  await runner.ready();
+  const w = started[0];
+  w.reply({ id: 0, more: true, buf: Uint8Array.of(1).buffer, again: true });
+  w.reply({ id: 0, more: true, buf: Uint8Array.of(2).buffer });
+  await sleep(80);
+  assert.equal(lost, 0);
+  runner.stop();
+});
+
+test("each slice's frame re-arms the watch: slices that each arrive in time are not lost", async () => {
+  installFakeWorker();
+  let lost = 0;
+  const runner = createRunner(() => "", new ArrayBuffer(8), { watchdogMs: 40, onLost: () => { lost++; } });
+  runner.spawn();
+  await runner.ready();
+  const w = started[0];
+  for (let i = 0; i < 5; i++) {
+    w.reply({ id: 0, more: true, buf: Uint8Array.of(i).buffer, again: true });
+    await sleep(20);
+  }
+  assert.equal(lost, 0);
+  runner.stop();
+});

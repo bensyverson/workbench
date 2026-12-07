@@ -318,6 +318,58 @@ fn absorb(s: &mut SessionRun, kept: &mut Vec<wb_abi::LogEntry>) {
 }
 
 #[test]
+fn a_rewind_followed_by_as_many_new_inputs_as_were_cut_is_still_a_rewind_to_the_kept_log() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    let a = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    assert_eq!(s.take(&job(2, "synth.bench", &a), None).taken, Taken::InPlace);
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    let b = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 4.0");
+    assert_eq!(s.take(&job(3, "synth.bench", &b), None).taken, Taken::InPlace);
+    absorb(&mut s, &mut kept);
+    let second_edit = kept.last().expect("the edit's entry").clone();
+    assert!(second_edit.value.contains("\"edit\""), "{}", second_edit.value);
+    play(&mut s, 30);
+    absorb(&mut s, &mut kept);
+    let len = s.live().expect("a run").log_len();
+    assert_eq!(
+        kept.len(),
+        len + 1,
+        "the kept log holds the run's log and its opening text"
+    );
+    // back to before the second edit: its input is cut; then as many new edits log as were cut
+    s.seek(0.4);
+    let cut = len - s.live().expect("a run").log_len();
+    assert!(cut > 0, "the rewind cut the log");
+    let (step, moves) = s.take_step().expect("the editor core is told of the move");
+    let text = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 6.0");
+    let mut j = job(100, "synth.bench", &text);
+    (j.base_step, j.step, j.moves) = (step, step + 1, moves);
+    assert_eq!(s.take(&j, None).taken, Taken::InPlace);
+    // the run plays on, a frame at a time, until it has logged as many inputs as were cut
+    let mut wall = 1000.0;
+    while s.live().expect("a run").log_len() < len {
+        wall += 1000.0 / 60.0;
+        s.frame(wall);
+    }
+    assert_eq!(s.live().expect("a run").log_len(), len, "as many inputs as were cut");
+    absorb(&mut s, &mut kept);
+    assert_eq!(kept.len(), len + 1);
+    assert!(
+        !kept.contains(&second_edit),
+        "the cut edit's entry is gone from the kept log"
+    );
+    assert!(
+        kept.iter()
+            .any(|e| e.value.contains("\"edit\"") && e != &second_edit && e.value.contains('6')),
+        "the new edit's entry is in it"
+    );
+}
+
+#[test]
 fn a_watchdogs_loss_is_recovered_by_a_fresh_worker_replaying_the_log_the_editor_core_kept_in_slices() {
     let mut s = opened_synth();
     let mut kept = Vec::new();

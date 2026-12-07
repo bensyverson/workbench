@@ -539,3 +539,33 @@ fn sizes_read_and_write_as_values() {
     assert_eq!(Size::from_value(&n(2e6)), None);
     assert_eq!(Size::from_value(&p([("fill", n(0.0))])), None);
 }
+
+/// The page measured the lens header at 7.2 px a character (Lens Bench, a 260 px pane).
+struct Page;
+impl Measure for Page {
+    fn width(&self, text: &str) -> f64 {
+        text.chars().count() as f64 * 7.2
+    }
+    fn unmeasured(&self, _: &str) -> Vec<String> {
+        vec![]
+    }
+}
+
+#[test]
+fn two_fields_in_a_row_wider_than_the_pane_are_a_finding_not_a_silent_overlap() {
+    let field = |name: &str, v: &str| ui::row(Some(&p([("gap", n(8.0))])), vec![text(name), text(v)]);
+    let row = ui::row(
+        Some(&p([("gap", n(16.0))])),
+        vec![
+            field("focal length", "116.81").into(),
+            field("back focus", "113.27").into(),
+        ],
+    );
+    let tree = col(&p([("pad", n(8.0))]), vec![row.into()]);
+    let found = inspect(&tree, 260.0, 220.0, &Page).unwrap();
+    assert!(
+        found.problems.iter().any(|f| f.kind == ProblemKind::Overflow),
+        "{:?}",
+        found.problems
+    );
+}

@@ -450,7 +450,8 @@ pub ui Lens {
     return el(.svg, .(), kids)
   }
   /// Prescription
-  /// Focal length, back focus and one row per surface; a click chooses a row.
+  /// Focal length and back focus, one above the other (side by side they overflow a narrow pane), then one row per
+  /// surface; a click chooses a row.
   fn prescription(st: State, p: Lens, v: View) -> Box {
     let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
     let columns: [(String, Size)] = [
@@ -462,7 +463,7 @@ pub ui Lens {
     ]
     return col(.(gap: 8.0, pad: 8.0), [
       heading("Prescription", "mm"),
-      row(.(gap: 16.0), [
+      col(.(gap: 2.0), [
         field("focal length", label(if st.efl == 0 { "none" } else { "{st.efl:.2}" }, .())),
         field("back focus", label("{st.bfl:.2}", .())),
       ]),

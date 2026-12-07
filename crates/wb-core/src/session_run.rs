@@ -96,6 +96,10 @@ pub struct SessionRun {
     name: String,
     /// How many of the run's logged inputs the editor core holds; `None` for a new run whose first entry is not sent.
     log_sent: Option<usize>,
+    /// How many times the run moved along its timeline (`seek`), which can cut its log: a length that comes back to what
+    /// was sent proves nothing, so the epoch the editor core's log was last made at is compared too.
+    log_epoch: u32,
+    log_epoch_sent: u32,
     /// The text in force at the end of what was sent: the next rebuild entry is an edit against it.
     log_text: String,
     /// What a recovery has still to replay, and the text in force at its front.
@@ -456,6 +460,7 @@ impl SessionRun {
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;
+        self.log_epoch_sent = self.log_epoch;
         self.replay.clear();
         self.waiting = None;
     }
@@ -469,6 +474,7 @@ impl SessionRun {
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;
+        self.log_epoch_sent = self.log_epoch;
         self.replay.clear();
         self.waiting = None;
     }
@@ -597,7 +603,7 @@ impl SessionRun {
     }
 
     /// What the run logged since the last tail, for the editor core to keep (`LOG`): a new run's first tail cuts the log
-    /// to nothing and starts with the text it opened on; a log that shrank (a rewind) is sent again whole. `None` when
+    /// to nothing and starts with the text it opened on; a log that shrank, or a run that moved along its timeline since (a rewind), is sent again whole. `None` when
     /// nothing is new.
     pub fn take_log_tail(&mut self) -> Option<LogTail> {
         // the editor core holds a log the replay has not reached the end of: a tail now would cut it to the replayed prefix
@@ -607,7 +613,7 @@ impl SessionRun {
         let live = self.live.as_ref()?;
         let len = live.log_len();
         let (cut_to, from, mut entries) = match self.log_sent {
-            Some(sent) if sent <= len => (sent as u32 + 1, sent, Vec::new()),
+            Some(sent) if sent <= len && self.log_epoch == self.log_epoch_sent => (sent as u32 + 1, sent, Vec::new()),
             _ => {
                 self.log_text = live.opened_text().to_owned();
                 (0, 0, vec![log::start_entry(&self.name, live.opened_text())])
@@ -617,6 +623,7 @@ impl SessionRun {
             entries.push(log::entry_of(&input, &mut self.log_text));
         }
         self.log_sent = Some(len);
+        self.log_epoch_sent = self.log_epoch;
         (!entries.is_empty()).then_some(LogTail { cut_to, entries })
     }
 
@@ -809,6 +816,7 @@ impl SessionRun {
             out.extend(l.seek(to));
         }
         self.moves += 1;
+        self.log_epoch += 1;
         // the text in force may be another one: an action begun before it may not write
         self.packages.act.mark_stale();
         self.step = self.step_in_force();

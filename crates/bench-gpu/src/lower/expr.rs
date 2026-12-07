@@ -9,6 +9,9 @@ use bench_ir::{
     VecOp,
 };
 
+/// The way out named in an integer division's or remainder's refusal.
+const DIV_FIX: &str = "it divides by zero when the divisor is 0; divide by a nonzero literal (of a `u32`, or an `int` known to be 0 or more), or test the divisor first and branch";
+
 impl<'p> Lowering<'p> {
     fn mk(&self, ty: GType, span: SrcSpan, kind: ExprKind) -> Expr {
         Expr { ty, span, kind }
@@ -298,8 +301,8 @@ impl<'p> Lowering<'p> {
             IntOp::Sub => return trap(self, "-", "use `-%`, which wraps"),
             IntOp::Mul => return trap(self, "*", "use `*%`, which wraps"),
             IntOp::Neg => return trap(self, "-x", "use `0 -% x`, which wraps"),
-            IntOp::Div => return trap(self, "/", "it divides by zero when the divisor is 0"),
-            IntOp::Rem => return trap(self, "%", "it divides by zero when the divisor is 0"),
+            IntOp::Div => return trap(self, "/", DIV_FIX),
+            IntOp::Rem => return trap(self, "%", DIV_FIX),
             IntOp::Pow => return trap(self, "**", "it overflows or has a negative exponent"),
             IntOp::Abs => return trap(self, "abs", "the most negative value has no absolute value"),
             IntOp::AddS | IntOp::SubS => {

@@ -153,3 +153,21 @@ fn the_needs_check_drops_a_proven_trap_and_keeps_the_rest() {
     assert!(traps("fn cell(x: f32) -> int { return int(floor(x)) }", "cell"));
     assert!(traps("fn d(n: int, z: int) -> int { return n / z }", "d"));
 }
+
+fn messages(helpers: &str, call: &str) -> String {
+    refused(helpers, call)
+        .iter()
+        .map(|n| n.message.clone())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn each_near_miss_names_its_fix() {
+    let m = messages("fn cell(x: f32) -> int { return int(floor(x)) }", "f32(cell(uv.x))");
+    assert!(m.contains("clamped") && m.contains("floor"), "{m}");
+    let m = messages("fn d(n: int, z: int) -> int { return n / z }", "f32(d(4, 2))");
+    assert!(m.contains("nonzero literal"), "{m}");
+    let m = messages("fn a(n: int) -> int { return n + 1 }", "f32(a(4))");
+    assert!(m.contains("+%"), "{m}");
+}

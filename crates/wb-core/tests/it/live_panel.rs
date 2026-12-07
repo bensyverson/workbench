@@ -226,3 +226,51 @@ fn a_click_that_began_elsewhere_plays_nothing() {
     live.event(&pointer_down(rows[1]));
     assert!(live.event(&click(rows[2])).patches.is_empty());
 }
+
+fn style_px(style: &str, key: &str) -> Option<f64> {
+    let at = style.find(&format!("{key}:"))?;
+    style[at + key.len() + 1..].split("px").next()?.parse().ok()
+}
+
+#[test]
+fn the_prescription_header_fits_a_260_px_pane_at_the_widths_a_browser_measures() {
+    let mut live = open();
+    live.show(panel_index(&live));
+    live.resize(260.0, 220.0);
+    let mut patches = vec![];
+    while let Some(request) = live.take_request() {
+        let Request::Measure { bytes, .. } = &request else {
+            panic!("not a measure request")
+        };
+        let job = MeasureJob::decode(bytes).expect("a job");
+        let widths = job.asks.iter().map(|a| a.text.chars().count() as f32 * 7.2).collect();
+        patches.extend(
+            live.measured(&MeasureAnswer { job: job.job, widths }.encode())
+                .expect("readable"),
+        );
+    }
+    let mut parent = std::collections::HashMap::new();
+    let mut boxes = std::collections::HashMap::new();
+    for p in &patches {
+        match p {
+            Patch::Create { id, parent: at, .. } | Patch::CreateBefore { id, parent: at, .. } => {
+                parent.insert(*id, *at);
+            }
+            Patch::Attr { id, name, value } if name == "style" => {
+                if let (Some(l), Some(w)) = (style_px(value, "left"), style_px(value, "width")) {
+                    boxes.insert(*id, (l, w));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut spills = vec![];
+    for (id, (l, w)) in &boxes {
+        if let Some((_, pw)) = parent.get(id).and_then(|at| boxes.get(at))
+            && l + w > pw + 0.5
+        {
+            spills.push((*id, *l, *w, *pw));
+        }
+    }
+    assert!(spills.is_empty(), "boxes wider than their parent: {spills:?}");
+}

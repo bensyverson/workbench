@@ -209,7 +209,9 @@ export function makeCore(x) {
         setTimeout(() => {
           try {
             const r = this.run("livecontinue", []);
-            if (r.buf instanceof ArrayBuffer) post({ more: true, buf: r.buf, t: r.t }, [r.buf]);
+            // every slice posts, frame or none: the page's watch on the next one is re-armed or ended by it
+            if (r.buf instanceof ArrayBuffer) post({ more: true, buf: r.buf, t: r.t, again: !!r.more }, [r.buf]);
+            else post({ more: true, t: r.t, again: !!r.more });
             if (r.more) slice();
             else looping = false;
           } catch (err) {
@@ -243,8 +245,9 @@ onmessage = async (e) => {
       return;
     }
     const r = core.run(m.op, m.args);
-    if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t }, [r.buf]);
-    else postMessage({ id: m.id, buf: r.buf, t: r.t });
+    // again: a slice is still to come, which the page watches for as it does a call's answer
+    if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t, again: !!r.more }, [r.buf]);
+    else postMessage({ id: m.id, buf: r.buf, t: r.t, again: !!r.more });
     if (r.more) core.continueLater((msg, transfer) => postMessage(msg, transfer));
   } catch (err) {
     postMessage({ id: m.id, trap: String((err && err.message) || err), kind: err && err.name, panic: core ? core.panicMessage() : "" });

@@ -51,6 +51,8 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const watchdogMs = hooks.watchdogMs ?? WATCHDOG_MS;
   /** The watchdog's timer for each call posted and not answered, by message id. @type {Map<number, ReturnType<typeof setTimeout>>} */
   const watched = new Map();
+  /** The timer on the next slice of work a call left (`MORE`): armed by every message that says more is coming, ended by a slice that says no more, so a slice after the first that hangs is lost as a call is. @type {ReturnType<typeof setTimeout> | null} */
+  let sliceWatch = null;
   /** Milliseconds from starting a worker to its being ready, one per start. @type {number[]} */
   const startMs = [];
   /** @type {RunTrace[]} */
@@ -99,6 +101,9 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
           clearTimeout(watched.get(m.id));
           watched.delete(m.id);
         }
+        // the worker says in each message whether it has a slice still to do; it must come within the watchdog's time
+        if (m.again) armSlices(w);
+        else if (m.more) disarmSlices();
         if (m.ready) {
           up = true;
           booted = true;
@@ -163,6 +168,18 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     asks.clear();
     for (const t of watched.values()) clearTimeout(t);
     watched.clear();
+    disarmSlices();
+  }
+
+  /** Watches for the next slice's frame, as a call is watched. @param {Worker} w */
+  function armSlices(w) {
+    disarmSlices();
+    sliceWatch = setTimeout(() => { if (w === worker) lost(); }, watchdogMs);
+  }
+
+  function disarmSlices() {
+    if (sliceWatch !== null) clearTimeout(sliceWatch);
+    sliceWatch = null;
   }
 
   /** Posts `m` to the worker and starts the watchdog on it: no answer in time replaces the worker. @param {any} m */
