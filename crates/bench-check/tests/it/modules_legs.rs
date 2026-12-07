@@ -106,6 +106,9 @@ fn codes_of(root: &Path, f: &str) -> Vec<String> {
         .diagnostics
         .iter()
         .filter(|d| d.file.0 == 0)
+        // These are trial records and their corrected copies, written before `W014` (a statement
+        // `match` that is a `match` expression) existed: its advice is not what they pin down.
+        .filter(|d| d.diagnostic.code != codes::MATCH_AS_EXPRESSION)
         .map(|d| d.diagnostic.code.to_string())
         .collect();
     codes.sort();

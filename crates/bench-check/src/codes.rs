@@ -115,6 +115,9 @@ pub const INOUT_NOT_CHANGED: &str = "W001";
 pub const FAILS_IGNORED: &str = "W002";
 /// A `frame` entry of a `ui` block that no view draws in (`[ui.frame]`).
 pub const UI_FRAME_UNUSED: &str = "W003";
+/// A statement `match` whose every arm only assigns one place, or only returns
+/// (`[rec.prefer-match-expression]`).
+pub const MATCH_AS_EXPRESSION: &str = "W014";
 
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
@@ -398,6 +401,10 @@ pub const CODES: &[Code] = &[
         "A private failing function whose every caller ignores the reason: an optional is simpler",
     ),
     warning(UI_FRAME_UNUSED, "A `frame` entry of a `ui` block that no view draws in"),
+    warning(
+        MATCH_AS_EXPRESSION,
+        "A statement `match` whose every arm only assigns one place or only returns: a `match` expression is shorter",
+    ),
 ];
 
 pub fn registry() -> Registry {

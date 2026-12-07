@@ -86,7 +86,12 @@ fn check_passes_the_corpus_files_that_check_clean() {
     ] {
         let o = wb(&["bench", "check", &leg(rel)]);
         assert_eq!(code(&o), 0, "{rel}: {}{}", out(&o), err(&o));
-        assert!(out(&o).starts_with("ok "), "{}", out(&o));
+        // A leg is a record, never edited: it may carry advice (a warning row ahead of the `ok`).
+        assert!(
+            out(&o).lines().last().is_some_and(|l| l.starts_with("ok ")),
+            "{}",
+            out(&o)
+        );
     }
 }
 

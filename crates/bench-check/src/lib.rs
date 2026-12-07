@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod advice;
+mod advice_match;
 mod builtin;
 mod call;
 mod chain;

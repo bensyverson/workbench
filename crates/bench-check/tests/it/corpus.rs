@@ -55,6 +55,9 @@ fn check_leg(path: &Path) -> (Checked, Vec<(usize, String)>) {
         .diagnostics
         .iter()
         .filter(|d| d.file == FileId(0))
+        // The legs are trial records, never edited, and were written before `W014` (a statement
+        // `match` that is a `match` expression) existed: its advice is not a finding about them.
+        .filter(|d| d.diagnostic.code != codes::MATCH_AS_EXPRESSION)
         .map(|d| {
             (
                 map.loc(d.diagnostic.range).map_or(0, |l| l.start.line as usize),

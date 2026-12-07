@@ -101,6 +101,7 @@ A diagnostic is an error or a warning (`wb_base::Severity`; each code's is in `c
 | A073 | a kit type made, opened or printed by hand: `Site(...)`, `Rng(...)`, `<rng>.state`, `<site>.id`, a `Site` in `{...}`, or the core records `ParamF64`/`ParamInt` written as types (a param is `Param<T>`) (`[settle.kit-types]`) |
 | W001 | `[inout.read-vs-change]` | an `inout` parameter is never changed: no assignment to it or a part of it, and it is not passed on as `&<name>` (a core changing call's receiver counts) | remove `inout` (suggested: callers then lose their `&`, which `A013` fixes safely) |
 | W002 | `[fail.prefer-optional]` | a private (not `pub`) function that `fails` and gives a value that is not already optional, called at least once, never used by name as a value, and every call is a `match` subject whose `.failed` arm does not read the reason | none: rewriting the body is not mechanical |
+| W014 | `[rec.prefer-match-expression]` | a statement `match` (`src/advice_match.rs`) whose every arm is one statement: the same place with the same `=` or compound operator, or `return <value>`. Not when an arm has more than one statement, the arms differ, the place names an arm's own binding or holds a call (with a call in the subject), or a comment lies in the text the fix-it replaces | safe: `<place> <op> match <v> { … }` or `return match <v> { … }`, each arm's block replaced by its value; for a `let <x>: <T>` with no value and nothing but whitespace before the `match`, `let <x>: <T> = match …` |
 
 Not warned: shadowing a core name at its declaration (`[call.local-shadows]` allows it; `A007` tips about it where it causes a mismatch); `[js.table]` (every row is a spelling that is already an error, or valid Bench; some errors, such as `const`, do not yet tip toward the Bench form).
 
@@ -127,6 +128,7 @@ A diagnostic with edits carries an `Applicability` (`wb_base`, never a bool): **
 | `A007` rewrite a top-level `param(...)`'s integer literals as float ones, where a `Param<f64>` field reads its `let` | suggested | it changes the slider's type; only for a `let` with no written type whose `param` is in the file being checked |
 | `A065` add `pub` to a top-level `let` of a language's root builder whose chain declares names | suggested | it makes the `let` a Program; only the first refused name in the chain carries it |
 | `W001` remove `inout` | suggested; none when a call in this file passes a `default:` place | every caller, in files this one cannot see, must lose its `&` |
+| `W014` write the `match` as an expression | safe | the arms are the same values, in the same order, in one place; the place holds no call, so it means the same before or after the subject; the result is checked again by `fix` like any edit |
 
 **`fix`** (`src/fix.rs`) checks, applies every diagnostic whose edits are trusted enough (`FixOptions::up_to`) and do not collide with an earlier one in the pass (same start, or overlapping: the later waits a pass), checks the new text, and repeats. At most `max_passes` (`MAX_PASSES`, 8) passes apply something; if the next check would still apply edits, the loop stops with `Stop::PassLimit`, keeps what the passes did and reports `remaining`. `Fixed` has the changed files (entry first, `before` and `after`), what was applied (file, code, line, applicability), and the counts of edits not applied because they were `Suggested` or in a package (a package is not a file; only the entry and files the provider answers for by path are written). The caller writes the files; `wb bench fix` is one.
 
@@ -226,6 +228,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A068 | a bare name that is a name of more than one of the kinds a union of names takes (`[settle.name-union-shape]`) |
 | W001 | warning: an `inout` parameter the function never changes (edit, suggested) |
 | W002 | warning: a private failing function whose every caller ignores the reason |
+| W014 | warning: a statement `match` that only assigns one place or only returns (edit, safe) |
 | W003 | warning: a `frame` entry of a `ui` block that no view draws in (`[ui.frame]`) |
 
 ## Tests

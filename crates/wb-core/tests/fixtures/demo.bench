@@ -292,13 +292,9 @@ fn launch(cfg: Field, qx: f64, qy: f64) -> Ray {
 /// The final ray of a trace that went through, else none.
 // REWRITE: the original reads r.ok and then r.x; a match on the union is the checked way, so it is one small function.
 fn landed(r: Trace) -> Ray? {
-  match r {
-    .through(ray) => {
-      return ray
-    }
-    _ => {
-      return none
-    }
+  return match r {
+    .through(ray) => ray
+    _ => none
   }
 }
 

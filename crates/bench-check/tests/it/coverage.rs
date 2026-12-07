@@ -16,6 +16,7 @@ const TEST_FILES: &[(&str, &str)] = &[
     ("review47_probes.rs", include_str!("review47_probes.rs")),
     ("flow.rs", include_str!("flow.rs")),
     ("advice.rs", include_str!("advice.rs")),
+    ("advice_match.rs", include_str!("advice_match.rs")),
 ];
 
 /// Rules this crate does not test, by owner: the parser (bench-syntax's tests), the flow pass

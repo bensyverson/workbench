@@ -12,12 +12,16 @@
 //!   or an optional already are left alone: the reason may matter to callers this file cannot
 //!   see, or an optional would not fit.
 //!
+//! - `W014` (`[rec.prefer-match-expression]`): a statement `match` whose arms all assign one
+//!   place or all return (`advice_match.rs`).
+//!
 //! Shadowing a core name at its declaration does not warn (`[call.local-shadows]` allows it;
 //! `A007` already tips about it where it causes a mismatch).
 //!
 //! The pass runs only when the program has no errors: advice on code that does not check is
 //! noise, and the errors come first.
 
+use crate::advice_match;
 use crate::checked::*;
 use crate::codes;
 use crate::sema::diagnostic;
@@ -55,6 +59,7 @@ pub(crate) fn run(c: &mut Checked) {
         let scan = scan(file, id);
         unchanged_inout(file, id, &scan, &mut out);
         ignored_failures(c, file, id, &scan, &mut out);
+        advice_match::run(file, id, &mut out);
     }
     c.diagnostics.extend(out);
     c.diagnostics.sort_by_key(|d| (d.file, d.diagnostic.range.start));
@@ -187,7 +192,7 @@ fn scan(file: &CheckedFile, id: FileId) -> Scan {
     w.scan
 }
 
-fn warn(
+pub(crate) fn warn(
     out: &mut Vec<FileDiagnostic>,
     file: FileId,
     span: Span,
