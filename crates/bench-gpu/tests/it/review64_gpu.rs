@@ -180,25 +180,6 @@ fn probe_float_to_int() {
         }
     }
 }
-
-#[test]
-#[ignore = "red probe for a clamp of a narrower operand (u32, u8, f32) failing the IR verifier"]
-fn red_probe_clamp_of_a_narrower_operand_verifies_in_ir() {
-    // `[range.into]` clamps any number of the base's kind into the range's type: the operand's type is not the node's
-    for src in [
-        "fn f(n: u32) -> int {\n  let k: int in 0...100 = n.clamped()\n  return k\n}\n",
-        "fn f(n: u8) -> int {\n  let k: int in 0...100 = n.clamped()\n  return k\n}\n",
-        "fn f(n: f32) -> f64 {\n  let k: f64 in 0.0...100.0 = n.clamped()\n  return k\n}\n",
-    ] {
-        let text = format!("bench 1\n{src}\nfn p() -> int {{ return 3 }}\n");
-        let c = check_source(&text);
-        assert!(c.ok(), "{:?}", c.diagnostics);
-        let prog = lower_ir(&c, &["p", "f"]).expect("lowers");
-        let found = bench_ir::verify(&prog);
-        assert!(found.is_empty(), "IR verifier on {src}: {found:?}");
-    }
-}
-
 struct Rng(u64);
 impl Rng {
     fn next(&mut self) -> u64 {

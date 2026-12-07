@@ -104,13 +104,37 @@ fn a_part_fed_input_holds_no_key() {
 
 /// A page wire with an option says more than the automatic one: S130 must not call it redundant.
 #[test]
-#[ignore = "red probe for S130 on a page wire with an option (JS auto-wire.js skips it)"]
-fn red_probe_s130_not_for_a_page_wire_with_an_option() {
+fn s130_not_for_a_page_wire_with_an_option() {
     let sources = MemorySources::new().with_package("lamp", LAMP);
     let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"lamp\" { Lamp }\n\
          let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power, delay: true)\n  .show(a)\n";
     let c = compose_in(&sources, text, "w");
     assert!(!codes(&c).contains(&"S130".to_owned()), "{}", describe(&c));
+}
+
+/// A page plays an input directly, so there is no producer to delay or to overflow a queue: the option is refused, not dropped.
+#[test]
+fn a_page_wire_option_is_refused() {
+    let sources = MemorySources::new().with_package("lamp", LAMP);
+    for (option, what) in [("delay: true", "delay"), ("overflow: .keepLast", "overflow")] {
+        let text = format!(
+            "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"lamp\" {{ Lamp }}\n\
+             let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power, {option})\n  .show(a)\n"
+        );
+        let c = compose_in(&sources, &text, "w");
+        refused(&c, "S102", what);
+        assert!(!codes(&c).contains(&"S130".to_owned()), "{}", describe(&c));
+    }
+}
+
+/// With no option the same wire is still redundant.
+#[test]
+fn a_plain_page_wire_is_still_s130() {
+    let sources = MemorySources::new().with_package("lamp", LAMP);
+    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"lamp\" { Lamp }\n\
+         let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power)\n  .show(a)\n";
+    let c = compose_in(&sources, text, "w");
+    assert!(codes(&c).contains(&"S130".to_owned()), "{}", describe(&c));
 }
 
 const SHEET: &str = r#"bench 1

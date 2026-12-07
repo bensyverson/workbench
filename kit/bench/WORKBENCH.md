@@ -219,7 +219,7 @@ let <part1> = <B1>().<field>(<slider>)
 | S253 | kept | two frame paths disagree |
 | S254 | kept | a quantity across a per-axis scale |
 | S255 | kept | a point into a vector, or the reverse |
-| S256 | built | `fit`, `stretch` and anchors, which read extents: a frame with none (or a 3-D one, since an extent is 2-D), a word between frames of different dims, a word with an anchor |
+| S256 | built | `fit`, `stretch` and anchors, which read extents: a frame with none (or a 3-D one, since an extent is 2-D), a word between frames of different dims, a word with an anchor, an anchor side with no place or more than two |
 | S257 | changed | an edge that is still wrong, now also an offset on a unit, or an edge between two units of one module (`[wb.edge]`) |
 | S301 | changed: the checker's own | a handle read as a value (`[wb.handle-use]`) |
 | S405 | changed | kept: a part with no `text` in the tree, a part or a generated view placed twice. Built: a part with neither a `text` hook nor a view (a part with views and no `text` shows its views, each a cell, so it and its own `view` cell are placed twice together), a stacked view with no frame or one that is not 2-D |

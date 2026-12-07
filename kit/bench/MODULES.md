@@ -50,7 +50,7 @@ pub language <B> { <hooks> }
 - **[range.function-types]** **A range may stand in a function type:** `(f64 in <lo>...<hi>) -> f64 in <lo>...<hi>`. A lambda's result is a return like any other: into a ranged return type it needs `.clamped()` or a conversion (`[range.into]`).
 - **[range.literal]** A number literal written for a ranged place is checked where it is written: out of range, it is refused when checked, never a trap.
 - **[range.into]** **The other way, a plain number into a ranged place** (a field, a return, an argument, a `var` typed with a range) needs one of:
-  - `<x>.clamped()`, held to the range of the place it goes to;
+  - `<x>.clamped()`, held to the range of the place it goes to. `<x>` is the range's own type (an `int` for `int in`, an `f64` for `f64 in`, an `f32` for `f32 in`): a `u32`, a `u8` or an `f64` into an `f32` range is refused (A007) with the tip to convert first, as `int(<x>)`, because a clamp converts nothing;
   - a conversion to the ranged type, which traps `conversion` when the value is out of range, as `int(<x>)` does (`[decide.range-conversion]`, Q4).
 
 ## Names a Program declares

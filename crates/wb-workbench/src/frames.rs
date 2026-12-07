@@ -387,6 +387,17 @@ fn read_extents(
         }
         None => {
             let (from, to) = e.anchor.as_ref().expect("a word or an anchor");
+            for (side, places) in [("from", from), ("to", to)] {
+                if places.is_empty() || places.len() > 2 {
+                    return Err((
+                        format!(
+                            "the anchor's `{side}:` has {} places; an extent is 2-D, so it takes one place for both axes or one per axis",
+                            places.len()
+                        ),
+                        format!("write `{side}: [.min]` (every axis) or `{side}: [.min, .center]` (x, then y)"),
+                    ));
+                }
+            }
             let place =
                 |places: &[String], i: usize| places.get(i).or_else(|| places.first()).cloned().unwrap_or_default();
             let point = |x: &wb_ui::node::Extent, p: &str, i: usize| match p {

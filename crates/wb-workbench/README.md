@@ -40,10 +40,10 @@ Each code has a file that is refused and one that must still compose, in `tests/
 | S257 | an edge with a scale of 0, the wrong number of numbers, frames of different dims, two frames of one part, an offset on an edge into or out of a unit, or an edge between two units of one module | `frames.rs` |
 | S405 | a part with neither a `text` hook nor a view placed in the page tree (a part with views and no `text` shows its views, one cell each); a part, a view (`<part>.view.<view>`) or a generated view placed twice; a stack of fewer than two views, or a stacked view with no frame or one that is not 2-D | `page.rs`, `views.rs` |
 | S251 (stack) | two stacked views whose frames no path joins: the `.edge` that would join them; a stack's layers are placed by the path to the bottom view's frame | `views.rs` |
-| S121, S129, S130 | two Controls on one key (S129, an error, when the file's answer is wanted and either is automatic; else S121, a warning); a wire that only repeats the automatic one (S130, a warning) | `keys.rs` |
-| S256 | `word:` or `anchor:` on an edge whose frame has no extent (or is not 2-D), a word between frames of different dims, a word with an anchor | `extents.rs` |
+| S121, S129, S130 | two Controls on one key (S129, an error, when the file's answer is wanted and either is automatic; else S121, a warning); a wire that only repeats the automatic one (S130, a warning; not one written with an option) | `keys.rs` |
+| S256 | `word:` or `anchor:` on an edge whose frame has no extent (or is not 2-D), a word between frames of different dims, a word with an anchor, an anchor side with no place or more than two | `extents.rs` |
 | S111, S119 | a `page.out.<control>` or `page.out["<part>.<control>"]` no part declares (lists the Controls there are); one shared Control declared two ways by the parts it plays | `page_controls.rs` |
-| S102 (page) | `.hide` of an input no Control plays, of one twice, of one a page wire feeds; a page wire into a slider (S112 for an input a page wire and another wire both feed) | `page_controls.rs` |
+| S102 (page) | `.hide` of an input no Control plays, of one twice, of one a page wire feeds; a page wire into a slider, a page wire with `delay:` or `overflow:` (S112 for an input a page wire and another wire both feed) | `page_controls.rs` |
 
 S210 to S212 are wb-run's seam codes and pass through (`seam::compare` gives them; `wb-run/tests/seams.rs` holds their cases). S211 and S212 cannot be written in a workbench file. B002, B003, B004, B020, S102's address cases and S301 are the checker's (bench-check); **B005 and B006 are A064** ("never called", "called 2 times"), the builder's own count rule, tested in bench-check's `modules_workbench.rs`. Retired: B017, S206. Parked: S124 to S127.
 

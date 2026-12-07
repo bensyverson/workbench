@@ -24,6 +24,25 @@ fn an_f64_does_not_clamp_into_an_f32_range() {
 }
 
 #[test]
+fn a_clamp_refuses_an_operand_that_is_not_the_ranges_type() {
+    // `[range.into]`: no conversion hides in `.clamped()`; the tip says to convert first
+    for src in [
+        "fn f(n: u32) -> int {\n  let k: int in 0...100 = n.clamped()\n  return k\n}",
+        "fn f(n: u8) -> int {\n  let k: int in 0...100 = n.clamped()\n  return k\n}",
+        "fn f(n: f32) -> f64 {\n  let k: f64 in 0.0...100.0 = n.clamped()\n  return k\n}",
+    ] {
+        refuses(src, "A007");
+    }
+}
+
+#[test]
+fn a_clamp_of_the_ranges_own_type_is_accepted() {
+    accepts("fn f(n: int) -> int {\n  let k: int in 0...100 = n.clamped()\n  return k\n}");
+    accepts("fn f(n: int) -> int {\n  let k: int in 0...100 = int(u32(3)).clamped()\n  return k\n}");
+    accepts("fn f(n: f64) -> f64 {\n  let k: f64 in 0.0...1.0 = n.clamped()\n  return k\n}");
+}
+
+#[test]
 fn an_f32_range_with_a_bound_an_f32_cannot_hold_is_refused() {
     refuses("fn f(c: f32 in 0.0...0.1) {}", "A055");
 }

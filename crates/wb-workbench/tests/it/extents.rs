@@ -144,6 +144,21 @@ fn s256_a_word_between_frames_of_different_dims() {
 }
 
 #[test]
+fn s256_an_anchor_with_the_wrong_number_of_places_is_refused() {
+    // one place for every axis or one per axis of the 2-D extent: none, or three, is no reading
+    for anchor in [
+        "from: [], to: [.min]",
+        "from: [.min], to: []",
+        "from: [.min, .max, .min], to: [.min]",
+        "from: [.min], to: [.min, .center, .max]",
+    ] {
+        let edge = format!("  .edge(from: small.frame.Page, to: big.frame.Page, anchor: .({anchor}))");
+        let c = sheets(&edge, "small");
+        refused(&c, "S256", "place");
+    }
+}
+
+#[test]
 fn a_plain_edge_reads_no_extent() {
     // a frame with no extent is fine for an edge that names its numbers
     let c = sheets(

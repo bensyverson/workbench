@@ -55,6 +55,19 @@ pub fn check(cx: &mut Cx) -> PageCtl {
                 continue;
             }
         };
+        for (set, what) in [(w.delay, "delay"), (w.overflow.is_some(), "overflow")] {
+            if set {
+                cx.error(
+                    w.site,
+                    "S102",
+                    format!(
+                        "`page.out.{}`: a page wire takes no `{what}:`; the page plays the input directly, with no producer to wait on or queue to overflow",
+                        w.control
+                    ),
+                    format!("remove `{what}:`"),
+                );
+            }
+        }
         let key = format!("{}.{}", h.part, h.port);
         if part_fed.contains(&key) || page_fed.contains(&key) {
             cx.error(

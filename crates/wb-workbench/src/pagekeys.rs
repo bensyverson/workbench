@@ -177,6 +177,10 @@ fn redundant(cx: &mut Cx, ctl: &PageCtl, all: &[Entry], clashing: &BTreeSet<usiz
     let wb = cx.wb;
     for w in &wb.page_wires {
         let Sink::Port(h) = &w.to else { continue };
+        // a wire with an option says more than the automatic one
+        if w.delay || w.overflow.is_some() {
+            continue;
+        }
         let Some(rec) = ctl.controls.iter().find(|c| c.name == w.control) else {
             continue;
         };

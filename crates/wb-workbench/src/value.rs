@@ -115,6 +115,9 @@ pub struct WireIn {
 pub struct PageWireIn {
     pub control: String,
     pub to: Sink,
+    /// The options the wire was written with: a page wire takes none (S102), but one written says more than the automatic wire.
+    pub delay: bool,
+    pub overflow: Option<String>,
     pub site: Site,
 }
 
@@ -391,10 +394,17 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
             }
         };
         let source = rec(w.fields.first()?)?;
+        let delay = matches!(w.fields.get(2)?, Val::Bool(true));
+        let overflow = match w.fields.get(3)? {
+            Val::None => None,
+            v => member(ck, v),
+        };
         if case_name(ck, source)? == "page" {
             page_wires.push(PageWireIn {
                 control: handle(source.fields.first()?)?.port,
                 to: sink,
+                delay,
+                overflow,
                 site: s,
             });
             continue;
@@ -402,11 +412,8 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
         wires.push(WireIn {
             from: handle(source.fields.first()?)?,
             to: sink,
-            delay: matches!(w.fields.get(2)?, Val::Bool(true)),
-            overflow: match w.fields.get(3)? {
-                Val::None => None,
-                v => member(ck, v),
-            },
+            delay,
+            overflow,
             site: s,
         });
     }

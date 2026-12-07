@@ -186,8 +186,9 @@ impl Cx<'_> {
             return Out::plain(t);
         };
         let range = self.sema.types.optional_inner(place).unwrap_or(place);
-        // an `f32` range holds only an `f32`: a clamp does not round an `f64` into it
-        if !self.sema.types.is_numeric(t) || (base == INT) != self.sema.types.is_int(t) || (base == F32 && t != F32) {
+        // the operand is the range's own type: a clamp converts nothing (`[range.into]`), so a `u32`, `u8`
+        // or an `f64` into an `f32` range is converted first, where the person can see it
+        if t != base {
             self.mismatch(self.span(object), base, t);
             return Out::plain(base);
         }
