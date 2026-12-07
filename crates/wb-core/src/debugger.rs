@@ -23,6 +23,19 @@ pub struct FileText {
     pub text: String,
 }
 
+/// The texts a checked program's spans name: each file by its table index, as it was checked.
+pub fn file_texts(c: &bench_check::Checked) -> Vec<FileText> {
+    c.files
+        .iter()
+        .enumerate()
+        .map(|(i, f)| FileText {
+            index: i as u32,
+            path: f.path.clone(),
+            text: f.text.clone(),
+        })
+        .collect()
+}
+
 /// What the person picked to step.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
@@ -44,8 +57,28 @@ impl Call {
     }
 }
 
+/// What the next [`Debugger::draw`] has to do.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum Draw {
+    #[default]
+    Nothing,
+    /// The step moved: the body and the controls' state.
+    Body,
+    /// The calls, the trace or the failure changed: the whole pane.
+    Whole,
+}
+
+impl Draw {
+    fn and(self, other: Draw) -> Draw {
+        match (self, other) {
+            (Draw::Whole, _) | (_, Draw::Whole) => Draw::Whole,
+            (Draw::Body, _) | (_, Draw::Body) => Draw::Body,
+            _ => Draw::Nothing,
+        }
+    }
+}
+
 /// The pane's state.
-#[derive(Default)]
 pub struct Debugger {
     pub(crate) calls: Vec<Call>,
     pub(crate) chosen: Option<usize>,
@@ -55,6 +88,25 @@ pub struct Debugger {
     pub(crate) at: usize,
     pub(crate) files: Vec<FileText>,
     pub(crate) ids: crate::debugger_view::Ids,
+    pub(crate) pending: Draw,
+    /// Nothing has been drawn yet: the first settled text's calls draw the pane even when they are none.
+    pub(crate) undrawn: bool,
+}
+
+impl Default for Debugger {
+    fn default() -> Debugger {
+        Debugger {
+            calls: Vec::new(),
+            chosen: None,
+            trace: None,
+            failure: None,
+            at: 0,
+            files: Vec::new(),
+            ids: crate::debugger_view::Ids::default(),
+            pending: Draw::Nothing,
+            undrawn: true,
+        }
+    }
 }
 
 /// What an input asks the run worker to do.
@@ -77,7 +129,10 @@ impl Debugger {
     pub fn set_calls(&mut self, calls: Vec<Call>) {
         let was = self.chosen.and_then(|i| self.calls.get(i)).cloned();
         self.chosen = was.and_then(|w| calls.iter().position(|c| *c == w));
-        self.calls = calls;
+        if self.calls != calls || self.undrawn {
+            self.calls = calls;
+            self.pending = Draw::Whole;
+        }
     }
 
     pub fn calls(&self) -> &[Call] {
@@ -94,6 +149,7 @@ impl Debugger {
         self.files = files;
         self.failure = None;
         self.at = 0;
+        self.pending = Draw::Whole;
     }
 
     /// Says the call could not be traced.
@@ -101,6 +157,7 @@ impl Debugger {
         self.trace = None;
         self.failure = Some(why);
         self.at = 0;
+        self.pending = Draw::Whole;
     }
 
     /// Traces a function of `checked` that takes no parameters (the picker's) and shows it.
@@ -156,6 +213,7 @@ impl Debugger {
             return Reaction::None;
         }
         self.at = to;
+        self.pending = self.pending.and(Draw::Body);
         Reaction::Moved
     }
 

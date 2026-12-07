@@ -1,0 +1,9 @@
+bench 1
+
+// Checks and runs on the tree walker, but the IR lowering does not lower a number range's `.clamped()` yet, so it
+// cannot be traced: the environment error, exit 5.
+
+fn clamp() -> f64 in 0...1 {
+    let x = 3.5
+    return x.clamped()
+}

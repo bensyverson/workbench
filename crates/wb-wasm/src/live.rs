@@ -120,6 +120,9 @@ pub extern "C" fn live_show(index: u32) -> i32 {
         // a run that is gone leaves the editor core's panes alone: nothing to draw, nothing to clear
         if s.live().is_some() {
             f.patches.extend(s.pane_patches());
+        } else {
+            // the Debugger steps a function of a file that holds no run too
+            f.patches.extend(s.debug_patches());
         }
         f.requests.extend(session_requests(&mut s));
         f

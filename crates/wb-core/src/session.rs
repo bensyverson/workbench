@@ -83,6 +83,8 @@ pub struct Session {
     dropped: Vec<Entry>,
     /// The run worker's log, as its `LOG` tails gave it: what a recovery replays (the log, not the record).
     run_log: Vec<wb_abi::LogEntry>,
+    /// The source range the Debugger's current step names, while the text it is against is the one shown.
+    mark: Option<crate::mark::Mark>,
 }
 
 impl Default for Session {
@@ -124,6 +126,7 @@ impl Session {
             moves: 0,
             dropped: Vec::new(),
             run_log: Vec::new(),
+            mark: None,
         }
     }
 
@@ -461,6 +464,36 @@ impl Session {
             caret: o,
         });
         self.frame(now, step)
+    }
+
+    /// The run worker's `MARK`: the range `start..end` (UTF-16 units) of the text called `file` is what the Debugger's current
+    /// step covers. It is painted as a `MARK` span in that text, which is shown (a step of another file opens it) with the
+    /// caret at the range's start, until the text changes. `None`, with nothing changed, for a file the page does not hold, a
+    /// range that is empty or past the text, or a `hash` that is not the text's now (the step was of an older text).
+    pub fn mark(&mut self, file: &str, start: u32, end: u32, hash: u32, now: f64) -> Option<Frame> {
+        let at = (0..self.texts.len()).find(|&t| self.texts.get(t).is_some_and(|x| x.path == file))?;
+        let model = &self.texts.get(at)?.model;
+        if start >= end || end as usize > model.len16() || wb_abi::text_hash(model.text.encode_utf16()) != hash {
+            return None;
+        }
+        self.mark = Some(crate::mark::Mark {
+            file: file.to_owned(),
+            start,
+            end,
+            hash,
+        });
+        if at != self.texts.shown() {
+            self.texts.show(at);
+        }
+        Some(self.frame(
+            now,
+            Some(EditStep {
+                start,
+                del: 0,
+                text: Vec::new(),
+                caret: start,
+            }),
+        ))
     }
 
     /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds.
@@ -850,7 +883,7 @@ impl Session {
         }
     }
 
-    fn window(&self) -> (Window, Vec<Span16>) {
+    fn window(&self, hash: u32) -> (Window, Vec<Span16>) {
         let m = self.texts.model();
         let win = self.texts.window();
         let n = m.nlines();
@@ -868,6 +901,18 @@ impl Session {
         // Spans are sorted by start and never overlap, so the window's are a slice.
         let a = m.spans.partition_point(|s| s.end <= from);
         let b = m.spans.partition_point(|s| s.start < to).max(a);
+        let mut spans = m.spans[a..b].to_vec();
+        // the Debugger's step, while the text is the one it was made against
+        if let Some(mark) = self
+            .mark
+            .as_ref()
+            .filter(|k| k.hash == hash && self.texts.shown_path() == Some(k.file.as_str()))
+        {
+            let (start, end) = (mark.start.max(from), mark.end.min(to));
+            if start < end {
+                spans = crate::mark::carve(spans, start, end);
+            }
+        }
         (
             Window {
                 lo: lo as u32,
@@ -875,7 +920,7 @@ impl Session {
                 line_starts,
                 text,
             },
-            m.spans[a..b].to_vec(),
+            spans,
         )
     }
 
@@ -886,7 +931,17 @@ impl Session {
         self.clock = now;
         self.write_load_slot();
         self.sync_chrome();
-        let (window, spans) = self.window();
+        let hash = wb_abi::text_hash(self.texts.model().text.encode_utf16());
+        // a mark of the shown text goes with the first change to it
+        let shown_path = self.texts.shown_path().map(str::to_owned);
+        if self
+            .mark
+            .as_ref()
+            .is_some_and(|k| Some(k.file.as_str()) == shown_path.as_deref() && k.hash != hash)
+        {
+            self.mark = None;
+        }
+        let (window, spans) = self.window(hash);
         let mut patches = self.nodes.take();
         patches.extend(self.dock.render());
         self.requests.extend(self.dock.take_requests());
@@ -914,7 +969,7 @@ impl Session {
         Frame {
             flags: if stale { flags::STALE } else { 0 } | if composing { flags::COMPOSING } else { 0 },
             text_len: model.len16() as u32,
-            text_hash: wb_abi::text_hash(model.text.encode_utf16()),
+            text_hash: hash,
             nlines: model.nlines() as u32,
             window,
             spans,

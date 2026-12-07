@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
+mod debug;
 mod display;
 mod epoch;
 mod input;
@@ -28,6 +29,7 @@ mod redo;
 #[cfg(test)]
 mod tests;
 mod timeline;
+pub use debug::{HookCall, HookName};
 pub use display::Pacing;
 use display::Slowdown;
 pub(crate) use display::{grid_frames, min_frame};

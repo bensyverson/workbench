@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { instantiateCore } from "./wasm.mjs";
-import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, encodeEvent, encodeSeen, readFrame } from "../abi.js";
+import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, VIEW_NODE_SPAN, encodeEvent, encodeSeen, readFrame } from "../abi.js";
 import { requestsOf } from "../dom.js";
 import { makeCore } from "../host.js";
 import { createMeasure } from "../measure.js";
@@ -72,7 +72,13 @@ test("a text that does not build keeps the run and its views (kit/core); one wit
   settle(7000);
   const shown = send(runner, "liveshow", 0);
   assert.ok(shown instanceof ArrayBuffer);
-  assert.equal(readFrame(shown).patches.length, 0, "nothing to draw, and no host to clear: the panes are the editor core's");
+  // no view has a host to clear: the one pane the run worker still draws is the Debugger's, in a fixed host of the chrome and
+  // its own id slot (it steps a file's functions with no run), never a view's (hosts from 1 << 19 up, ids from slot 8)
+  const p = readFrame(shown).patches;
+  const cleared = [];
+  for (let i = 0; i < p.length; i += 1 + PATCH_ARGS[p[i] - 1]) if (p[i] === OP.CLEAR) cleared.push(p[i + 1]);
+  const slot = (id) => (id >= VIEW_NODE_BASE ? (id - VIEW_NODE_BASE) / VIEW_NODE_SPAN | 0 : -1);
+  assert.ok(cleared.every((id) => (id < 1 << 19 && id > 0) || slot(id) === 7), `no view's host is cleared: ${cleared}`);
 });
 
 test("the report that opens the views gives each a pane: a tab titled by its declared name and a host of its own", async () => {

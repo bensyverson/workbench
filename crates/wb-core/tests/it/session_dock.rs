@@ -110,6 +110,7 @@ fn a_saved_arrangement_that_closed_a_pane_moves_its_host_to_the_stash() {
         page::PANE_RUN,
         page::PANE_DIAGNOSTICS,
         page::PANE_TIMELINE,
+        page::PANE_DEBUGGER,
     ];
     let saved = s.dock().layout().close_view(page::PANE_RUN, &known).serialize();
     let f = s

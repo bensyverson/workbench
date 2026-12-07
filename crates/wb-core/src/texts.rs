@@ -395,6 +395,11 @@ impl Texts {
         self.shown
     }
 
+    /// The path of the text shown, when there is one.
+    pub fn shown_path(&self) -> Option<&str> {
+        self.items.get(self.shown).map(|t| t.path.as_str())
+    }
+
     /// The package modules a run checks the Program against, each named `<package label>/<path in the package>`
     /// ([`crate::sources::sources_of`] reads them back): `use "<label>"` finds them in the run worker.
     pub fn run_files(&self) -> Vec<wb_abi::RunFile> {

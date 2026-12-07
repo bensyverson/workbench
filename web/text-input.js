@@ -22,6 +22,7 @@ const CLASS_OF_KIND = {
   [SPAN_KIND.TYPE_NAME]: "k-type",
   [SPAN_KIND.FN_NAME]: "k-fn",
   [SPAN_KIND.DOC_COMMENT]: "k-doc",
+  [SPAN_KIND.MARK]: "k-mark",
 };
 
 /**

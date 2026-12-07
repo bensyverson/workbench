@@ -112,6 +112,8 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-ta::selection { background: rgba(80, 130, 230, 0.3); color: transparent; }
 .k-kw { color: var(--kw); } .k-num { color: var(--num); } .k-str, .k-chr { color: var(--str); }
 .k-com, .k-doc { color: var(--com); font-style: italic; } .k-type { color: var(--type); } .k-fn { color: var(--fn); font-weight: 600; }
+/* the Debugger's current step: the source range it covers, over whatever colors the text had */
+.k-mark { background: rgba(255, 196, 0, 0.38); box-shadow: 0 0 0 1px rgba(255, 160, 0, 0.7); border-radius: 2px; }
 .err { text-decoration: underline wavy var(--err); text-decoration-skip-ink: none; }
 
 .wb-diag { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
@@ -179,3 +181,17 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-view-pane .wb-panel { flex: 1 1 auto; height: auto; min-height: 160px; border: 1px solid var(--line); border-radius: 4px; }
 /* A control or Grip the text cannot drive is drawn dimmed and does nothing. */
 [wb-disabled] { opacity: 0.35; cursor: not-allowed; }
+
+/* The Debugger pane (wb-core's debugger_view): the call picker and the stepping controls over the step table. */
+.debugger { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.debugger-bar { display: flex; gap: 6px; align-items: center; }
+.debugger-slider { flex: 1 1 auto; min-width: 60px; }
+.debugger-body { display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+.debugger-count, .debugger-end, .debugger-note { margin: 0; color: var(--muted); }
+.debugger-steps, .debugger-lines { font-family: ui-monospace, Menlo, monospace; max-height: 14em; overflow: auto; border: 1px solid var(--line); }
+.debugger-row, .debugger-line { display: flex; gap: 8px; padding: 1px 6px; white-space: nowrap; cursor: pointer; }
+.debugger-row[data-depth="2"] { padding-left: 18px; } .debugger-row[data-depth="3"] { padding-left: 30px; } .debugger-row[data-depth="4"] { padding-left: 42px; }
+.debugger-row.current { background: rgba(255, 196, 0, 0.3); font-weight: 600; }
+.debugger-n, .debugger-kind, .debugger-place, .debugger-lineno { color: var(--muted); }
+.debugger-value { color: var(--num); }
+.debugger-by-line { margin: 4px 0 0; font-size: 12px; }

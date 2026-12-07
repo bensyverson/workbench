@@ -100,14 +100,14 @@ fn the_controls_in_the_patches_move_the_step() {
         id: slider,
         event: event::INPUT
     }));
-    assert_eq!(d.event(next, event::CLICK, ""), Reaction::Moved);
+    assert_eq!(d.event(next, event::ACTIVATE, ""), Reaction::Moved);
     assert_eq!(d.position(), 1);
     assert_eq!(d.event(slider, event::INPUT, "4"), Reaction::Moved);
     assert_eq!(d.position(), 4);
-    assert_eq!(d.event(prev, event::CLICK, ""), Reaction::Moved);
+    assert_eq!(d.event(prev, event::ACTIVATE, ""), Reaction::Moved);
     assert_eq!(d.position(), 3);
     assert_eq!(d.event(slider, event::INPUT, "nope"), Reaction::None);
-    assert_eq!(d.event(9999, event::CLICK, ""), Reaction::None);
+    assert_eq!(d.event(9999, event::ACTIVATE, ""), Reaction::None);
 }
 
 #[test]
@@ -125,7 +125,7 @@ fn the_table_marks_the_current_row_and_a_click_on_a_row_or_a_line_group_jumps() 
     assert_eq!(rows, d.trace().expect("trace").steps.len().min(100));
     // the row for step 4 has its number in the first cell's text
     assert!(p.iter().any(|x| matches!(x, Patch::Text { text, .. } if text == "4")));
-    assert_eq!(d.event(current, event::CLICK, ""), Reaction::None, "already there");
+    assert_eq!(d.event(current, event::ACTIVATE, ""), Reaction::None, "already there");
     // by line: `return y` (line 9) is one group; the group's click jumps to its first step
     let line = p
         .iter()
@@ -142,7 +142,7 @@ fn the_table_marks_the_current_row_and_a_click_on_a_row_or_a_line_group_jumps() 
             _ => None,
         })
         .expect("its parent");
-    assert_eq!(d.event(parent, event::CLICK, ""), Reaction::Moved);
+    assert_eq!(d.event(parent, event::ACTIVATE, ""), Reaction::Moved);
     assert_eq!(d.current().expect("step").line, 9);
 }
 
@@ -160,13 +160,19 @@ fn the_picker_asks_for_a_trace_of_the_chosen_call_and_keeps_its_choice() {
         })
         .expect("a picker");
     assert_eq!(
-        d.event(picker, event::CHANGE, "1"),
-        Reaction::Trace(Call::Function("ray".into()))
+        d.event(picker, event::CHANGE_VALUE, "1"),
+        Reaction::Trace(Call::Function("ray".into())),
+        "the option's value is the call's index"
     );
     assert_eq!(d.chosen(), Some(&Call::Function("ray".into())));
     d.set_calls(vec![Call::Hook("step".into()), Call::Function("ray".into())]);
     assert_eq!(d.chosen(), Some(&Call::Function("ray".into())));
-    assert_eq!(d.event(picker, event::CHANGE, "9"), Reaction::None);
+    assert_eq!(d.event(picker, event::CHANGE_VALUE, "9"), Reaction::None);
+    assert_eq!(
+        d.event(picker, event::CHANGE_VALUE, ""),
+        Reaction::None,
+        "the placeholder picks nothing"
+    );
 }
 
 #[test]
@@ -214,4 +220,224 @@ fn a_call_that_cannot_be_traced_says_so_and_has_no_mark() {
         p.iter()
             .any(|x| matches!(x, Patch::Text { text, .. } if text.contains("missing") || text.contains("function")))
     );
+}
+
+#[test]
+fn the_pane_listens_only_for_the_kinds_the_page_sends_to_the_run_worker() {
+    // web/boot.js drops a plain CLICK or CHANGE on a node the run worker made: only the encoded events reach it
+    let mut d = traced();
+    let p = d.draw(5_000, 50);
+    let kinds: Vec<u32> = p
+        .iter()
+        .filter_map(|x| match x {
+            Patch::Listen { event, .. } => Some(*event),
+            _ => None,
+        })
+        .collect();
+    assert!(!kinds.is_empty());
+    for k in &kinds {
+        assert!(
+            [event::ACTIVATE, event::INPUT, event::CHANGE_VALUE].contains(k),
+            "kind {k} never reaches the run worker"
+        );
+    }
+}
+
+#[test]
+fn a_value_as_long_as_a_lens_prescription_is_clipped_in_the_result_line_and_in_a_row() {
+    let src = "bench 1\nfn big() -> [int] {\n    var l: [int] = []\n    for i in 0..<400 {\n        l.push(i * 1000)\n    }\n    return l\n}\n";
+    let c = bench_check::check("big.bench", src, &NoFiles);
+    assert!(c.ok());
+    let mut d = Debugger::new();
+    d.set_calls(vec![Call::Function("big".into())]);
+    d.trace_function(
+        &c,
+        "big",
+        vec![FileText {
+            index: 0,
+            path: "big.bench".into(),
+            text: src.into(),
+        }],
+    );
+    let last = d.trace().expect("trace").steps.len() - 1;
+    d.go(last);
+    let p = d.draw(5_000, 50);
+    let longest = p
+        .iter()
+        .filter_map(|x| match x {
+            Patch::Text { text, .. } => Some(text.chars().count()),
+            _ => None,
+        })
+        .max()
+        .expect("text");
+    assert!(longest <= 200, "a text of {longest} characters floods the pane");
+    assert!(
+        p.iter()
+            .any(|x| matches!(x, Patch::Text { text, .. } if text.starts_with("result ") && text.ends_with("..."))),
+        "the clipped result says it is clipped"
+    );
+}
+
+#[test]
+fn the_table_starts_a_few_steps_before_the_current_one_so_it_is_on_screen_in_a_short_table() {
+    let src =
+        "bench 1\nfn big() -> int {\n    var t = 0\n    for i in 0..<400 {\n        t += i\n    }\n    return t\n}\n";
+    let c = bench_check::check("big.bench", src, &NoFiles);
+    assert!(c.ok());
+    let mut d = Debugger::new();
+    d.set_calls(vec![Call::Function("big".into())]);
+    d.trace_function(&c, "big", Vec::new());
+    let n = d.trace().expect("trace").steps.len();
+    assert!(n > 1_000);
+    let numbers = |p: &[Patch]| -> Vec<usize> {
+        // each row's first cell is its step number
+        let mut rows = Vec::new();
+        let mut cells = std::collections::HashSet::new();
+        for x in p {
+            if let Patch::Attr { id, name, value } = x
+                && name == "class"
+                && value == "debugger-n"
+            {
+                cells.insert(*id);
+            }
+        }
+        for x in p {
+            if let Patch::Text { id, text } = x
+                && cells.contains(id)
+            {
+                rows.push(text.parse().expect("a number"));
+            }
+        }
+        rows
+    };
+    d.go(500);
+    let rows = numbers(&d.draw(5_000, 50));
+    assert_eq!(rows.first(), Some(&498), "three steps before step 501: {rows:?}");
+    assert_eq!(rows.get(3), Some(&501), "the current step is the fourth row");
+    d.go(usize::MAX);
+    let rows = numbers(&d.draw(5_000, 50));
+    assert_eq!(rows.last(), Some(&n), "the last step is the table's last row");
+    assert_eq!(
+        rows.len(),
+        4,
+        "only what lies ahead of the current step is drawn: {rows:?}"
+    );
+}
+
+fn created_tags(p: &[Patch]) -> Vec<&str> {
+    p.iter()
+        .filter_map(|x| match x {
+            Patch::Create { tag, .. } => Some(tag.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_move_draws_the_body_and_leaves_the_slider_and_the_picker_standing() {
+    let mut d = traced();
+    let whole = d.draw(5_000, 50);
+    let slider = node_with(&whole, "debugger-slider").expect("a slider");
+    assert!(created_tags(&whole).contains(&"input") && created_tags(&whole).contains(&"select"));
+    assert_eq!(d.draw(5_000, 50), vec![], "nothing changed, nothing drawn");
+    d.event(slider, event::INPUT, "3");
+    let moved = d.draw(5_000, 50);
+    assert!(
+        !created_tags(&moved).contains(&"input") && !created_tags(&moved).contains(&"select"),
+        "a person dragging the slider keeps the node: {moved:?}"
+    );
+    assert!(!moved.contains(&Patch::Clear { id: 50 }), "the host is not cleared");
+    assert!(
+        moved
+            .iter()
+            .any(|x| matches!(x, Patch::Attr { id, name, value } if *id == slider && name == "value" && value == "3")),
+        "the slider is told where it is"
+    );
+    assert!(
+        moved
+            .iter()
+            .any(|x| matches!(x, Patch::Text { text, .. } if text.starts_with("step 4 of"))),
+        "the count follows"
+    );
+    assert!(d.owns(slider));
+    // the rows of the new draw answer clicks
+    let current = node_with(&moved, "current").expect("a current row");
+    assert!(d.owns(current));
+}
+
+#[test]
+fn prev_and_next_say_when_they_cannot_move() {
+    let mut d = traced();
+    let whole = d.draw(5_000, 50);
+    let prev = node_with(&whole, "debugger-prev").expect("Prev");
+    let next = node_with(&whole, "debugger-next").expect("Next");
+    let disabled = |p: &[Patch], id: u32| {
+        p.iter()
+            .any(|x| matches!(x, Patch::Attr { id: i, name, .. } if *i == id && name == "disabled"))
+    };
+    let enabled = |p: &[Patch], id: u32| {
+        p.iter()
+            .any(|x| matches!(x, Patch::RemoveAttr { id: i, name } if *i == id && name == "disabled"))
+    };
+    assert!(
+        disabled(&whole, prev) && !disabled(&whole, next),
+        "at the first step Prev is off"
+    );
+    d.forward();
+    let p = d.draw(5_000, 50);
+    assert!(enabled(&p, prev), "Prev works again: {p:?}");
+    d.go(usize::MAX);
+    let p = d.draw(5_000, 50);
+    assert!(disabled(&p, next), "at the last step Next is off");
+}
+
+#[test]
+fn stepping_for_a_long_time_never_walks_out_of_the_panes_id_range() {
+    let mut d = traced();
+    let top = |p: &[Patch]| {
+        p.iter()
+            .filter_map(|x| match x {
+                Patch::Create { id, .. } => Some(*id),
+                _ => None,
+            })
+            .max()
+    };
+    let first = top(&d.draw(5_000, 50)).expect("nodes");
+    let n = d.trace().expect("trace").steps.len();
+    let mut worst = first;
+    for i in 0..2_000 {
+        d.go(i % n);
+        d.forward();
+        d.back();
+        worst = worst.max(top(&d.draw(5_000, 50)).unwrap_or(0));
+    }
+    assert!(worst < first + 2_000, "ids grew from {first} to {worst}");
+}
+
+#[test]
+fn the_pane_keeps_its_arrow_keys_and_the_chosen_call_is_the_selected_option() {
+    let mut d = traced();
+    let p = d.draw(5_000, 50);
+    assert!(
+        p.iter()
+            .any(|x| matches!(x, Patch::Attr { name, value, .. } if name == "data-wb-keys" && value == "slider")),
+        "the root keeps the slider keys"
+    );
+    let selected = |p: &[Patch]| {
+        p.iter()
+            .filter(|x| matches!(x, Patch::Attr { name, value, .. } if name == "selected" && value == "true"))
+            .count()
+    };
+    assert_eq!(selected(&p), 1, "with no call chosen the placeholder is the selection");
+    assert!(
+        !p.iter()
+            .any(|x| matches!(x, Patch::Attr { name, value, .. } if name == "selected" && value != "true")),
+        "the page selects an option by the attribute being there, so an option that is not chosen has none"
+    );
+    d.set_calls(vec![Call::Function("ray".into())]);
+    d.pick(0);
+    d.trace_function(&bench_check::check("lens.bench", SRC, &NoFiles), "ray", files());
+    let p = d.draw(5_000, 50);
+    assert_eq!(selected(&p), 1, "one option is selected, the chosen call");
+    assert!(p.iter().any(|x| matches!(x, Patch::Text { text, .. } if text == "ray")));
 }

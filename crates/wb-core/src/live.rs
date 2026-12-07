@@ -9,6 +9,7 @@
 mod clocked;
 pub use clocked::Timeline;
 mod controls;
+mod debug;
 #[cfg(test)]
 mod device_gesture;
 mod gpu_findings;

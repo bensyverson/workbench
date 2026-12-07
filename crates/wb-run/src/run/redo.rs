@@ -76,6 +76,11 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// The ports of the last step kept since the base: none after a start, a rebuild or a restored checkpoint.
+    pub(super) fn last_ports(&self) -> Option<Vec<Val>> {
+        self.redo.steps.last().map(|a| a.ports.clone())
+    }
+
     /// Keeps a step that finished, for a later restore.
     pub(super) fn kept_step(&mut self, ports: Vec<Val>, params: Vec<(ParamId, Val)>, hash: [u8; 32]) {
         self.redo.steps.push(Again { ports, params, hash });

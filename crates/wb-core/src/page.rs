@@ -29,6 +29,8 @@ pub const RUN_HOST: u32 = 11;
 pub const DIAG_HOST: u32 = 18;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
 pub const TIMELINE_HOST: u32 = 22;
+/// The Debugger pane's host: the run worker draws the call picker, the steps and the lines in it (`debugger_view`).
+pub const DEBUGGER_HOST: u32 = 23;
 /// A hidden node a closed pane's host waits in.
 pub const STASH: u32 = 17;
 
@@ -36,6 +38,8 @@ pub const PANE_EDITOR: PaneId = 1;
 pub const PANE_RUN: PaneId = 3;
 pub const PANE_DIAGNOSTICS: PaneId = 4;
 pub const PANE_TIMELINE: PaneId = 5;
+/// The Debugger pane: closed until a person opens it from the Views menu, so no default arrangement changes.
+pub const PANE_DEBUGGER: PaneId = crate::debugger::PANE_ID;
 
 /// Where the dock works. Editor-core pane `k` takes ids `[k << 20, (k + 1) << 20)`; the dock's frame is pane 1's range.
 pub const DOCK_PLACE: Place = Place {
@@ -66,6 +70,14 @@ pub const fn view_host(slot: usize) -> u32 {
 /// The most views a Program may show as panes; the rest are not drawn.
 pub const MAX_VIEWS: usize = 64;
 
+/// A default arrangement: the tree, with the Debugger closed (a person opens it from the Views menu).
+fn arranged(root: Node) -> Layout {
+    Layout {
+        root: Some(root),
+        closed: vec![PANE_DEBUGGER],
+    }
+}
+
 /// The pane id of the view called `name`: its own, from a range no fixed pane uses, the same on every visit so a saved
 /// arrangement finds the view again. A name that renames is another pane.
 pub fn view_pane_id(name: &str) -> PaneId {
@@ -86,6 +98,7 @@ pub fn panes(findings: usize) -> Vec<Pane> {
         (PANE_RUN, "Run".to_owned(), RUN_HOST),
         (PANE_DIAGNOSTICS, diagnostics_title(findings), DIAG_HOST),
         (PANE_TIMELINE, "Timeline".to_owned(), TIMELINE_HOST),
+        (PANE_DEBUGGER, "Debugger".to_owned(), DEBUGGER_HOST),
     ]
     .into_iter()
     .map(|(id, title, host)| Pane { id, title, host })
@@ -119,7 +132,7 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
         &[0.5, 0.5],
     );
     if views.is_empty() {
-        return Layout::new(Node::split(
+        return arranged(Node::split(
             5,
             Dir::Row,
             vec![
@@ -148,7 +161,7 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
     } else {
         Node::split(8, Dir::Row, tiles, &shares)
     };
-    Layout::new(Node::split(
+    arranged(Node::split(
         5,
         Dir::Row,
         vec![
@@ -192,7 +205,7 @@ pub fn workbench_layout(tree: &PageCell, views: &[(PaneId, String)]) -> Layout {
         ),
         None => Node::tile(next + 1, &rest),
     };
-    Layout::new(root)
+    arranged(root)
 }
 
 /// The cell that places the editor, and the one that places the findings.
@@ -273,4 +286,5 @@ pub fn chrome(n: &mut Nodes) {
     n.put(RUN_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
+    n.put(DEBUGGER_HOST, STASH, "div", &[("class", "wb-pane wb-debugger-pane")]);
 }

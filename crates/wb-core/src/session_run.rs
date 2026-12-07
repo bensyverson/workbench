@@ -6,6 +6,7 @@
 //! ([`LiveBench`], leaf 4jWnye) in place of the single Program's: its in-place rebuild is `WorkbenchRun::rebuild_now`,
 //! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
+mod debug;
 mod log;
 
 pub use log::log_kind;
@@ -123,6 +124,8 @@ pub struct SessionRun {
     announce: Option<(u32, u32)>,
     /// The Timeline pane: the transport and the scrubber.
     pane: RunPane,
+    /// The Debugger pane: the calls, the trace of the one picked and the step in force.
+    debug: debug::DebugPane,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -299,6 +302,9 @@ impl SessionRun {
             self.files = job.files.clone();
         }
         self.editor_step = job.step;
+        if clean && !matches!(taken, Taken::Kept | Taken::Refused) {
+            self.debug_settled(job);
+        }
         if matches!(
             taken,
             Taken::Opened | Taken::Restarted | Taken::NoRun | Taken::Recovered
@@ -625,6 +631,7 @@ impl SessionRun {
         if locked != std::mem::replace(&mut self.locked_told, locked) {
             out.push(wb_abi::Request::Locked { on: locked });
         }
+        out.extend(self.take_debug_requests());
         out
     }
 
@@ -776,12 +783,17 @@ impl SessionRun {
             None if self.live.is_some() => PaneState::NoTimeline,
             None => PaneState::Idle,
         };
-        self.pane.draw(state)
+        let mut out = self.pane.draw(state);
+        out.extend(self.debug_patches());
+        out
     }
 
     /// An event on a node the Timeline pane made: a button or the scrubber. `None` when the node is not the pane's. A
     /// move of the scrubber pauses the run where it lands (scrubbing is looking); Resume plays it on.
     pub fn pane_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        if let Some(patches) = self.debug_event(ev) {
+            return Some(patches);
+        }
         if !self.pane.owns(ev.node) {
             return None;
         }

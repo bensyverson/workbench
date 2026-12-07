@@ -21,6 +21,7 @@ mod build_keys;
 mod composed_display;
 mod composed_rebuild;
 mod composed_timeline;
+mod debug_hooks;
 mod dogfood_legs;
 mod driver;
 mod each_port_log;

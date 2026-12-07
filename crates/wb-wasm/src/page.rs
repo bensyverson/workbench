@@ -1,5 +1,5 @@
 //! The page core's exports (version 9), kept apart from the rest so each leaf that fills one
-//! touches only its own function. Every one but `stored` and `chrome_event` (the dock's) is a stub that answers 0
+//! touches only its own function. Every one but `stored`, `chrome_event` (the dock's) and `mark` (the Debugger's) is a stub that answers 0
 //! (nothing to paint) until its leaf decides what it does; the page already calls them, so a leaf adds no word to the
 //! boundary.
 //!
@@ -29,8 +29,12 @@ pub extern "C" fn saved(tag: u32, outcome: u32, code: *const u8, len: usize) -> 
 /// The source range a run's step named, forwarded from the run worker: `file` (UTF-8), UTF-16 `start` and `end`, and the hash of the text they are against.
 #[unsafe(no_mangle)]
 pub extern "C" fn mark(file: *const u8, len: usize, start: u32, end: u32, hash: u32) -> i32 {
-    let _ = (file, len, start, end, hash);
-    0
+    let file = String::from_utf8_lossy(crate::bytes(file, len)).into_owned();
+    crate::with(|s| {
+        s.session
+            .mark(&file, start, end, hash, 0.0)
+            .map_or(0, |f| crate::answer(s, f))
+    })
 }
 
 /// The run moved to history step `step` after `moves` timeline moves.

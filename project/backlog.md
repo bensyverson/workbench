@@ -420,3 +420,7 @@ What: an action that reads several parts (an export of a whole composed scene), 
 ## 2026-12-07: Page core size follow-ups (size63)
 
 Duplicate drop glue (`Checked` held 4 times, `Parsed` 3, `Run` 2; perhaps 5 to 10 KB gzipped), `run_cli` linking every wb-commands verb into the page (193 KB raw), `Debug::fmt` (54 KB raw), and `opt-level = "s"` for the page wasm (a speed trade-off). Details: project/2026-12-07-page-core-size-attribution.md. Parked by Ben's ruling (2026-12-07): no size work until the first finished workbench. **Un-park:** the first finished workbench, as one targeted size pass.
+
+## 2026-12-07: stepping a view's render in the Debugger pane
+
+What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::View`), as the leaf `KzxoGR` asked. Why parked: bench-ir lowers functions and hooks, not `ui` block entries, so the IR interpreter has no form of a view to step (`Call::View` answers that, and the picker does not list views). The Lens Bench views call top-level functions (`sectionExtent`, `surfaceNodes`) a function call can reach, but a view's own body cannot be stepped. Un-park when bench-ir lowers `ui` entries (the render check in wb-ui would then lower them too), or when a person needs to see why one view node came out wrong and the helper functions do not show it.

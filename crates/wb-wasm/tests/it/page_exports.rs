@@ -37,6 +37,39 @@ fn the_editor_cores_page_exports_answer_nothing_yet() {
     assert!(run_lost() > 0, "a frame holding the recovery job");
 }
 
+#[test]
+fn mark_paints_the_range_a_step_named_when_the_hash_is_the_texts_and_ignores_it_when_not() {
+    use wb_abi::schema::span_kind;
+    frame_at(wb_wasm::init());
+    let text = "bench 1\nfn f() -> int { return 1 }\n";
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let (name, text_p) = (alloc(2), alloc(units.len() * 2));
+    // SAFETY: both buffers came from `alloc` with room for what is written.
+    unsafe {
+        std::ptr::copy_nonoverlapping([u16::from(b'a')].as_ptr(), name.cast::<u16>(), 1);
+        std::ptr::copy_nonoverlapping(units.as_ptr(), text_p.cast::<u16>(), units.len());
+    }
+    frame_at(wb_wasm::load(name.cast(), 1, text_p.cast(), units.len(), 0.0));
+    let (file, n) = put_bytes(b"a");
+    let hash = wb_abi::text_hash(units.iter().copied());
+    let at = text.find("return 1").expect("in the text") as u32;
+    assert_eq!(
+        mark(file, n, at, at + 8, hash ^ 1),
+        0,
+        "a step of an older text is ignored"
+    );
+    let f = frame_at(mark(file, n, at, at + 8, hash));
+    assert!(
+        f.spans
+            .iter()
+            .any(|s| s.kind == span_kind::MARK && (s.start, s.end) == (at, at + 8)),
+        "{:?}",
+        f.spans
+    );
+    let (other, n) = put_bytes(b"zzz");
+    assert_eq!(mark(other, n, at, at + 8, hash), 0, "a file the page does not hold");
+}
+
 /// A `KEY_DOWN` that matched the table's entry `entry` (1-based; 1 is Cmd+Z, 3 Cmd+Shift+Z).
 fn key_down(code: &str, held: u32, entry: u32) -> Vec<u8> {
     let mut out = Vec::new();
