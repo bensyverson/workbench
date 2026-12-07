@@ -147,6 +147,20 @@ impl Dock {
         self.layout = layout.normalize(&known);
     }
 
+    /// Changes the tabs' titles (a count in one), for the same panes: the layout, the menu and a gesture are untouched.
+    /// A list of other panes is `set_panes`' business and is ignored here.
+    pub fn retitle(&mut self, panes: Vec<Pane>) {
+        let same = panes.len() == self.panes.len()
+            && panes
+                .iter()
+                .zip(&self.panes)
+                .all(|(a, b)| a.id == b.id && a.host == b.host);
+        if same && panes != self.panes {
+            self.panes = panes;
+            self.dirty = true;
+        }
+    }
+
     fn hold(&mut self, panes: Vec<Pane>) {
         for p in &panes {
             self.placed.entry(p.host).or_insert(Placed {

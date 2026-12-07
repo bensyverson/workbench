@@ -48,7 +48,15 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .wb-pane[hidden] { display: none; }
 h2.wb-section-title { margin: 0 0 6px; }
 .wb-result { margin-bottom: 18px; }
-.wb-pane-editor { padding: 0; height: 100%; }
+.wb-pane-editor { padding: 0; height: 100%; display: flex; flex-direction: column; }
+.wb-pane-editor > .wb-editor { flex: 1 1 auto; min-height: 0; height: auto; }
+.wb-editor-bar { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
+.wb-editor-bar select, .wb-editor-bar button, .wb-run-bar select { font: inherit; padding: 2px 8px; }
+.wb-readonly, .wb-status-half { color: var(--muted); }
+.wb-status-half + .wb-status-half { margin-left: 12px; }
+.wb-run-bar { margin-bottom: 8px; }
+.wb-diag[role], .wb-diag { cursor: pointer; }
+.wb-diag.error .where { color: var(--err); }
 .wb-dock.dragging { cursor: grabbing; }
 .wb-gutter { flex: none; background: var(--line); touch-action: none; }
 .wb-split.row > .wb-gutter { width: 6px; cursor: col-resize; }

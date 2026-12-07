@@ -36,6 +36,10 @@ pub struct Entry {
     pub file: Option<String>,
     /// The 1-based line in that file.
     pub line: Option<u32>,
+    /// The 1-based column on that line.
+    pub column: Option<u32>,
+    /// Where it starts in that file, in UTF-16 units: what a click reveals.
+    pub offset: Option<u32>,
 }
 
 impl Entry {
@@ -48,12 +52,21 @@ impl Entry {
             fix: fix.into(),
             file: None,
             line: None,
+            column: None,
+            offset: None,
         }
     }
 
     pub fn at(mut self, file: &str, line: Option<u32>) -> Entry {
         self.file = Some(file.into());
         self.line = line;
+        self
+    }
+
+    /// Where the finding is within its file: the 1-based column and the UTF-16 offset.
+    pub fn within(mut self, column: Option<u32>, offset: Option<u32>) -> Entry {
+        self.column = column;
+        self.offset = offset;
         self
     }
 

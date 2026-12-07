@@ -2,7 +2,7 @@
 //! records, a plot for a list of number pairs (a list of `vec2` is one). Generic: nothing here
 //! knows what the numbers mean.
 
-use crate::nodes::Nodes;
+use crate::chrome::tree::Tree;
 use wb_base::json::number_text;
 use wb_base::{Value, canonical};
 
@@ -55,7 +55,7 @@ pub fn plain(v: &Value) -> String {
     }
 }
 
-pub fn render(n: &mut Nodes, parent: u32, outcome: &Outcome) {
+pub fn render(n: &mut Tree, parent: usize, outcome: &Outcome) {
     match outcome {
         Outcome::Idle(why) => {
             n.el_text(parent, "p", &[("class", "wb-note")], why);
@@ -81,7 +81,7 @@ pub fn render(n: &mut Nodes, parent: u32, outcome: &Outcome) {
     }
 }
 
-fn table(n: &mut Nodes, parent: u32, v: &Value) {
+fn table(n: &mut Tree, parent: usize, v: &Value) {
     let rows = v.as_array().unwrap_or(&[]);
     let mut columns: Vec<&str> = Vec::new();
     for r in rows {
@@ -121,7 +121,7 @@ fn fmt(x: f64) -> String {
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
-fn plot(n: &mut Nodes, parent: u32, v: &Value) {
+fn plot(n: &mut Tree, parent: usize, v: &Value) {
     let pts: Vec<(f64, f64)> = v
         .as_array()
         .unwrap_or(&[])
@@ -234,11 +234,18 @@ fn plot(n: &mut Nodes, parent: u32, v: &Value) {
     n.svg(svg, "path", &[("d", &d), ("class", "wb-plot-dots")]);
 }
 
+/// A result as a tree under one `div`, for a pane to show.
+pub fn result_tree(outcome: &Outcome) -> wb_ui::dom::DomNode {
+    let mut t = Tree::new("div", &[("class", "wb-result")]);
+    render(&mut t, 0, outcome);
+    t.finish()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wb_abi::Patch;
     use wb_base::parse;
+    use wb_ui::dom::{DomNode, Kind};
 
     fn shape(json: &str) -> Shape {
         classify(&parse(json).unwrap())
@@ -257,97 +264,86 @@ mod tests {
         assert_eq!(shape("[{\"a\": 1}, 2]"), Shape::Text);
     }
 
-    fn render_json(json: &str) -> Vec<Patch> {
-        let mut n = Nodes::new(0);
-        render(&mut n, 10, &Outcome::Value(parse(json).unwrap()));
-        n.patches
+    fn render_json(json: &str) -> DomNode {
+        result_tree(&Outcome::Value(parse(json).unwrap()))
     }
 
-    fn attr(ps: &[Patch], name: &str) -> Vec<String> {
-        ps.iter()
-            .filter_map(|p| match p {
-                Patch::Attr { name: n, value, .. } if n == name => Some(value.clone()),
-                _ => None,
+    fn walk<'a>(n: &'a DomNode, out: &mut Vec<&'a DomNode>) {
+        out.push(n);
+        for k in &n.kids {
+            walk(k, out);
+        }
+    }
+
+    fn all(n: &DomNode) -> Vec<&DomNode> {
+        let mut v = Vec::new();
+        walk(n, &mut v);
+        v
+    }
+
+    fn texts(n: &DomNode) -> Vec<String> {
+        all(n)
+            .into_iter()
+            .filter_map(|x| match &x.kind {
+                Kind::Text(t) => Some(t.clone()),
+                Kind::Element { .. } => None,
             })
             .collect()
     }
 
+    fn count(n: &DomNode, tag: &str) -> usize {
+        all(n).into_iter().filter(|x| x.tag() == Some(tag)).count()
+    }
+
+    fn attr(n: &DomNode, name: &str) -> Vec<String> {
+        all(n).into_iter().filter_map(|x| x.attrs.get(name).cloned()).collect()
+    }
+
     #[test]
     fn a_table_has_the_union_of_keys_as_columns_in_first_seen_order() {
-        let ps = render_json("[{\"a\": 1}, {\"a\": 2, \"b\": \"x\"}]");
-        let texts: Vec<&str> = ps
-            .iter()
-            .filter_map(|p| match p {
-                Patch::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, vec!["a", "b", "1", "", "2", "x"]);
+        let t = render_json("[{\"a\": 1}, {\"a\": 2, \"b\": \"x\"}]");
+        assert_eq!(texts(&t), vec!["a", "b", "1", "", "2", "x"]);
     }
 
     #[test]
     fn a_long_table_is_cut_and_says_so() {
         let rows: Vec<String> = (0..MAX_ROWS + 5).map(|i| format!("{{\"i\": {i}}}")).collect();
-        let ps = render_json(&format!("[{}]", rows.join(",")));
-        let tds = ps
-            .iter()
-            .filter(|p| matches!(p, Patch::Create { tag, .. } if tag == "td"))
-            .count();
-        assert_eq!(tds, MAX_ROWS);
-        assert!(
-            ps.iter()
-                .any(|p| matches!(p, Patch::Text { text, .. } if text == "5 more rows not shown."))
-        );
+        let t = render_json(&format!("[{}]", rows.join(",")));
+        assert_eq!(count(&t, "td"), MAX_ROWS);
+        assert!(texts(&t).contains(&"5 more rows not shown.".to_owned()));
     }
 
     #[test]
     fn a_plot_is_one_path_of_dots_scaled_equally_and_flipped() {
-        let ps = render_json("[[0, 0], [2, 0], [2, 1]]");
-        let d = &attr(&ps, "d")[0];
-        // Wider than tall: x fills the inner box (28..392); y is centered and flipped.
+        let t = render_json("[[0, 0], [2, 0], [2, 1]]");
+        let d = &attr(&t, "d")[0];
         assert!(d.starts_with("M28 "), "{d}");
         assert!(d.contains("M392 "), "{d}");
         assert_eq!(d.matches("h0").count(), 3);
-        assert!(
-            ps.iter()
-                .any(|p| matches!(p, Patch::Create { svg: true, tag, .. } if tag == "svg"))
-        );
-        // The origin is inside the box, so both axes are drawn.
+        assert_eq!(count(&t, "svg"), 1);
         assert_eq!(
-            ps.iter()
-                .filter(|p| matches!(p, Patch::Create { tag, .. } if tag == "line"))
-                .count(),
-            2
+            count(&t, "line"),
+            2,
+            "the origin is inside the box, so both axes are drawn"
         );
     }
 
     #[test]
     fn a_plot_leaves_out_non_finite_points_and_a_single_point_does_not_divide_by_zero() {
-        let mut n = Nodes::new(0);
         let v = Value::Array(vec![
             Value::Array(vec![Value::Number(1.0), Value::Number(1.0)]),
             Value::Array(vec![Value::Number(f64::NAN), Value::Number(1.0)]),
         ]);
-        render(&mut n, 10, &Outcome::Value(v));
-        let d = &attr(&n.patches, "d")[0];
+        let d = attr(&result_tree(&Outcome::Value(v)), "d")[0].clone();
         assert_eq!(d.matches("h0").count(), 1);
         assert!(!d.contains("NaN") && !d.contains("inf"), "{d}");
     }
 
     #[test]
     fn scalars_strings_and_stops_are_plain_text() {
-        let mut n = Nodes::new(0);
-        render(&mut n, 10, &Outcome::Value(Value::string("hello")));
-        render(&mut n, 10, &Outcome::Value(Value::Number(2.5)));
-        render(&mut n, 10, &Outcome::Stopped("trap".into()));
-        let texts: Vec<_> = n
-            .patches
-            .iter()
-            .filter_map(|p| match p {
-                Patch::Text { text, .. } => Some(text.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(texts, vec!["hello", "2.5", "trap"]);
+        let one = |o: Outcome| texts(&result_tree(&o));
+        assert_eq!(one(Outcome::Value(Value::string("hello"))), vec!["hello"]);
+        assert_eq!(one(Outcome::Value(Value::Number(2.5))), vec!["2.5"]);
+        assert_eq!(one(Outcome::Stopped("trap".into())), vec!["trap"]);
     }
 }

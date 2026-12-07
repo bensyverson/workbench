@@ -161,7 +161,7 @@ fn the_pickers_change_and_the_downloads_click_still_work() {
     let mut s = Session::new();
     s.init();
     s.load("a.bench", &units("bench 1\n"), 0.0);
-    let f = s.event(page::DOWNLOAD, event::CLICK, 0, 1.0);
+    let f = s.event(s.pane_node("download").unwrap(), event::CLICK, 0, 1.0);
     assert!(f.requests.iter().any(|r| matches!(r, Request::NeedWasm)));
 }
 

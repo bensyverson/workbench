@@ -1,0 +1,241 @@
+//! The editor core's panes as pure functions of their state to a `DomNode` tree, each shown through a `wb_ui::view::View` over
+//! its host and its own id range, so a frame carries only what changed between two states (the design's question 6).
+//! The Editor pane's text layer is not here: it is `Patch::Editor`, a sibling of the bar's host.
+//!
+//! A node a person acts on carries a key (`undo`, `redo`, `download`, `file`, `fn`, `d<i>`); an event names a node id and
+//! [`Panes::key_at`] reads the key back.
+
+use super::tree::Tree;
+use crate::diagnostics::Entry;
+use crate::page;
+use crate::result::{Outcome, render};
+use wb_abi::Patch;
+use wb_abi::schema::event;
+use wb_base::Severity;
+use wb_ui::dom::DomNode;
+use wb_ui::view::View;
+
+/// The editor-core pane numbers whose id ranges these views take (pane 1 is the dock's frame).
+const BAR: u32 = 2;
+const DIAGNOSTICS: u32 = 3;
+const STATUS: u32 = 4;
+const RUN: u32 = 5;
+const RANGE: u32 = 1 << 20;
+
+/// Findings a list shows; the tab's count is the whole list.
+pub const MAX_ROWS: usize = 500;
+
+/// What the Editor pane's bar shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BarState {
+    /// The texts of the open workbench, in the picker's order.
+    pub files: Vec<String>,
+    pub shown: usize,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    /// Why the shown text cannot be edited, when it cannot.
+    pub read_only: Option<String>,
+}
+
+/// What the Run pane shows: the function picker (the functions with no parameters) and the run's result.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunState {
+    pub functions: Vec<String>,
+    pub chosen: Option<String>,
+    pub outcome: Option<Outcome>,
+}
+
+fn button(t: &mut Tree, key: &str, label: &str, title: &str, off: bool) {
+    let b = t.el(0, "button", &[("type", "button"), ("title", title)]);
+    if off {
+        t.node(b).attrs.insert("disabled".into(), String::new());
+    }
+    t.text(b, label);
+    let n = t.node(b);
+    n.key = Some(key.to_owned());
+    n.listens = vec![event::CLICK];
+}
+
+pub fn editor_bar(s: &BarState) -> DomNode {
+    let mut t = Tree::new("div", &[("class", "wb-editor-bar")]);
+    let pick = t.el(0, "select", &[("aria-label", "File to show")]);
+    {
+        let n = t.node(pick);
+        n.key = Some("file".into());
+        n.listens = vec![event::CHANGE];
+        n.props.insert("value".into(), s.shown.to_string());
+    }
+    for (i, f) in s.files.iter().enumerate() {
+        let value = i.to_string();
+        let mut attrs = vec![("value", value.as_str())];
+        if i == s.shown {
+            attrs.push(("selected", ""));
+        }
+        let o = t.el_text(pick, "option", &attrs, f);
+        t.node(o).key = Some(format!("f{i}"));
+    }
+    button(&mut t, "undo", "Undo", "Undo (Cmd+Z)", !s.can_undo);
+    button(&mut t, "redo", "Redo", "Redo (Cmd+Shift+Z)", !s.can_redo);
+    button(
+        &mut t,
+        "download",
+        "Download page",
+        "Download this page as one file",
+        false,
+    );
+    if let Some(why) = &s.read_only {
+        t.el_text(0, "span", &[("class", "wb-readonly")], &format!("read only: {why}"));
+    }
+    t.finish()
+}
+
+/// The tab's title: the pane's name and the number of findings.
+pub fn diagnostics_title(count: usize) -> String {
+    if count == 0 {
+        "Diagnostics".to_owned()
+    } else {
+        format!("Diagnostics ({count})")
+    }
+}
+
+pub fn diagnostics(list: &[Entry]) -> DomNode {
+    let mut t = Tree::new("div", &[("class", "wb-findings")]);
+    if list.is_empty() {
+        t.el_text(0, "p", &[("class", "wb-note")], "No findings.");
+    }
+    for (i, e) in list.iter().take(MAX_ROWS).enumerate() {
+        let class = if e.severity == Severity::Error {
+            "wb-diag error"
+        } else {
+            "wb-diag"
+        };
+        let row = t.el(0, "div", &[("class", class)]);
+        {
+            let n = t.node(row);
+            n.key = Some(format!("d{i}"));
+            n.listens = vec![event::CLICK];
+        }
+        let at = match (&e.file, e.line, e.column) {
+            (Some(f), Some(l), Some(c)) => format!("{f} {l}:{c}"),
+            (None, Some(l), Some(c)) => format!("{l}:{c}"),
+            (Some(f), Some(l), None) => format!("{f} {l}"),
+            (Some(f), None, _) => f.clone(),
+            _ => String::new(),
+        };
+        t.el_text(row, "span", &[("class", "where")], &at);
+        t.el_text(row, "span", &[("class", "code")], &e.code);
+        let text = if e.fix.is_empty() {
+            e.message.clone()
+        } else {
+            format!("{} {}", e.message, e.fix)
+        };
+        t.el_text(row, "span", &[], &text);
+    }
+    t.finish()
+}
+
+/// The status line's text half.
+pub fn status_text(text: &str) -> DomNode {
+    let mut t = Tree::new("span", &[("class", "wb-status-text")]);
+    t.text(0, text);
+    t.finish()
+}
+
+pub fn run_pane(s: &RunState) -> DomNode {
+    let mut t = Tree::new("div", &[("class", "wb-run")]);
+    let row = t.el(0, "div", &[("class", "wb-run-bar")]);
+    let pick = t.el(row, "select", &[("aria-label", "Function to run")]);
+    {
+        let n = t.node(pick);
+        n.key = Some("fn".into());
+        n.listens = vec![event::CHANGE];
+        if let Some(i) = s.chosen.as_ref().and_then(|c| s.functions.iter().position(|f| f == c)) {
+            n.props.insert("value".into(), i.to_string());
+        }
+    }
+    if s.functions.is_empty() {
+        t.el_text(
+            pick,
+            "option",
+            &[("disabled", ""), ("selected", "")],
+            "no function without parameters",
+        );
+    }
+    for (i, f) in s.functions.iter().enumerate() {
+        let value = i.to_string();
+        let mut attrs = vec![("value", value.as_str())];
+        if Some(f) == s.chosen.as_ref() {
+            attrs.push(("selected", ""));
+        }
+        let o = t.el_text(pick, "option", &attrs, f);
+        t.node(o).key = Some(format!("o{i}"));
+    }
+    let result = t.el(0, "div", &[("class", "wb-result")]);
+    if let Some(o) = &s.outcome {
+        render(&mut t, result, o);
+    }
+    t.finish()
+}
+
+/// The views of the four panes, each over its host.
+pub struct Panes {
+    bar: View,
+    diagnostics: View,
+    status: View,
+    run: View,
+}
+
+impl Default for Panes {
+    fn default() -> Panes {
+        let over = |host: u32, k: u32| View::new(host, k * RANGE, RANGE);
+        Panes {
+            bar: over(page::EDITOR_BAR, BAR),
+            diagnostics: over(page::DIAG_HOST, DIAGNOSTICS),
+            status: over(page::STATUS_TEXT, STATUS),
+            run: over(page::RUN_HOST, RUN),
+        }
+    }
+}
+
+fn shown(v: &mut View, dom: DomNode) -> Vec<Patch> {
+    // a tree too big for the range shows nothing new; the panes are bounded by MAX_ROWS and the result's own cuts
+    v.show(dom).unwrap_or_default()
+}
+
+impl Panes {
+    pub fn show_bar(&mut self, s: &BarState) -> Vec<Patch> {
+        shown(&mut self.bar, editor_bar(s))
+    }
+
+    pub fn show_diagnostics(&mut self, list: &[Entry]) -> Vec<Patch> {
+        shown(&mut self.diagnostics, diagnostics(list))
+    }
+
+    pub fn show_status(&mut self, text: &str) -> Vec<Patch> {
+        shown(&mut self.status, status_text(text))
+    }
+
+    pub fn show_run(&mut self, s: &RunState) -> Vec<Patch> {
+        shown(&mut self.run, run_pane(s))
+    }
+
+    /// The id of the node keyed `key` the page holds, in whichever pane has one (a test's, or a caller's, handle on a button).
+    pub fn id_of(&self, key: &str) -> Option<u32> {
+        fn find(n: &DomNode, key: &str) -> Option<u32> {
+            if n.key.as_deref() == Some(key) {
+                return Some(n.id);
+            }
+            n.kids.iter().find_map(|k| find(k, key))
+        }
+        [&self.bar, &self.diagnostics, &self.run]
+            .into_iter()
+            .find_map(|v| v.dom().and_then(|d| find(d, key)))
+    }
+
+    /// The key of the node `id` names, in whichever pane holds it.
+    pub fn key_at(&self, id: u32) -> Option<String> {
+        [&self.bar, &self.diagnostics, &self.run]
+            .into_iter()
+            .find_map(|v| v.node(id).and_then(|n| n.key.clone()))
+    }
+}

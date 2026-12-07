@@ -31,7 +31,7 @@ test("a CRLF or CR document with a lone surrogate opens as LF text the core hold
   assert.equal(globalThis.wbEvents, undefined, "and no log kept");
   assert.equal(box.value, "bench 1\n// one\nfn one() -> int { return 1 }\n// �\n");
   // What the core holds is what the download carries.
-  root.find("button")[0].click();
+  root.find("button").find((b) => b.textContent === "Download page").click();
   const file = await until("a download", () => downloads.find((b) => b.type === "text/html"));
   const html = Buffer.from(await file.arrayBuffer()).toString("utf8");
   assert.ok(html.includes("bench 1\\n// one\\nfn one()"), "the core's text has LF line ends");

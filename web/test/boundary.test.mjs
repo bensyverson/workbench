@@ -51,9 +51,9 @@ test("init builds the chrome through the page's decoder and patcher", async () =
   assert.equal(frame.flags & FLAGS.STALE, 0);
   dom.apply(frame);
   assert.ok(mounted, "the editor widget was mounted");
-  assert.equal(root.find("select").length, 1);
-  assert.equal(root.find("button")[0].textContent, "Download page");
-  root.find("button")[0].listeners.click[0]();
+  assert.equal(root.find("select").length, 2, "the file picker and the function picker");
+  assert.deepEqual(root.find("button").map((b) => b.textContent).filter((t) => /^(Undo|Redo|Download page)$/.test(t)), ["Undo", "Redo", "Download page"]);
+  root.find("button").find((b) => b.textContent === "Download page").listeners.click[0]();
   assert.deepEqual(events[0].slice(1), [EVENT.CLICK, 0]);
 });
 
@@ -61,7 +61,9 @@ test("load, settle and choose: the result reaches the DOM and the window has the
   const El = fakeDocument();
   const { call } = await boot();
   const root = new El("div");
-  const dom = createDom(root, { event() {}, mountEditor() {} });
+  /** @type {any[][]} */
+  const events = [];
+  const dom = createDom(root, { event: (...a) => events.push(a), mountEditor() {} });
   dom.apply(call("init").frame);
   const opened = call("load", "a.bench", DOC, 0).frame;
   dom.apply(opened);
@@ -73,17 +75,20 @@ test("load, settle and choose: the result reaches the DOM and the window has the
   // The editor core only asks for the run; a second instance (the run worker) does it.
   const settled = call("tick", 400).frame;
   dom.apply(settled);
-  assert.doesNotMatch(root.textContent, /Result\s*1/, "the editor core ran nothing");
+  assert.equal(root.find("pre").length, 0, "the editor core ran nothing");
   const runner = await boot();
   const job = runRequest(settled);
   const report = runner.core.run("runjob", [job.bytes]).buf;
   dom.apply(call("report", report).frame);
-  assert.match(root.textContent, /Result\s*1/);
+  assert.equal(root.find("pre")[0].textContent, "1");
   assert.match(root.textContent, /ok/);
   // The picker is a select with an option per function; choosing the plot draws an svg path.
-  const select = root.find("select")[0];
+  const select = root.find("select")[1];
   assert.deepEqual(select.find("option").map((o) => o.textContent), ["one", "pts"]);
-  const chosen = call("event", 4, EVENT.CHANGE, 1, 500).frame;
+  events.length = 0;
+  select.selectedIndex = 1;
+  select.listeners.change[0]();
+  const chosen = call("event", events[0][0], EVENT.CHANGE, 1, 500).frame;
   dom.apply(chosen);
   const plot = runner.core.run("runjob", [runRequest(chosen).bytes]).buf;
   dom.apply(call("report", plot).frame);
@@ -191,7 +196,7 @@ test("the settled run is compiled code on the run worker's instance: the page's 
   const report = run.run("runjob", [job.bytes]).buf;
   assert.ok(report instanceof ArrayBuffer);
   dom.apply(readFrame(core.run("report", [report]).buf));
-  assert.match(root.textContent, /Result\s*1/, "the answer is the interpreter's");
+  assert.equal(root.find("pre")[0].textContent, "1", "the answer is the interpreter's");
   assert.equal(runner.counters.instantiate, 1, "the function was compiled and instantiated once");
   assert.equal(runner.counters.call, 1, "and its entry was called through the page's `call` import");
   assert.deepEqual([editor.counters.instantiate, editor.counters.call], [0, 0], "the editor core never runs a program");

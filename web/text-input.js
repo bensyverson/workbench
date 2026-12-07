@@ -359,7 +359,14 @@ export function createEditor(host, hooks) {
   function applyStep(f) {
     if (!f.hasEdit) return;
     ta.setRangeText(f.editText, f.editStart, f.editStart + f.editDel, "end");
-    if (f.caret !== SENTINEL.NO_CARET) ta.setSelectionRange(f.caret, f.caret);
+    if (f.caret === SENTINEL.NO_CARET) return;
+    ta.setSelectionRange(f.caret, f.caret);
+    // a step that changes no text only moves the caret: the core asked to show a place (a finding was clicked)
+    if (f.editDel === 0 && f.editText === "") {
+      ta.focus({ preventScroll: true });
+      const line = ta.value.slice(0, f.caret).split("\n").length - 1;
+      ta.scrollTop = Math.max(0, line * LINE_HEIGHT - ta.clientHeight / 3);
+    }
   }
 
   return {

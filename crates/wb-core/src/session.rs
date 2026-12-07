@@ -2,15 +2,16 @@
 //! Each call answers with one [`Frame`] of everything it changed.
 
 use crate::chrome::dock::Dock;
+use crate::chrome::panes::{BarState, Panes, RunState};
 use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
 use crate::history::StepInfo;
 use crate::keys;
 use crate::model::{Finding, Model, Step, finding_at, from_utf16};
 use crate::nodes::Nodes;
 use crate::page;
-use crate::result::{Outcome, render};
+use crate::result::Outcome;
 use crate::run::{from_wire, run_job};
-use crate::texts::{DEFAULT_NAME, Open, Texts};
+use crate::texts::{DEFAULT_NAME, Open, Texts, open_single};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use wb_abi::schema::{event, flags, mime, severity};
@@ -32,9 +33,12 @@ pub const TIMELINE_DROPPED: &str = "H012";
 /// What the page's chrome shows now, to patch only what changed.
 #[derive(Default)]
 struct Shown {
-    functions: Option<Vec<String>>,
-    findings: Option<Vec<Finding>>,
-    status: String,
+    bar: Option<BarState>,
+    run: Option<RunState>,
+    list: Option<Vec<Entry>>,
+    status: Option<String>,
+    /// The count the Diagnostics tab carries.
+    count: usize,
 }
 
 pub struct Session {
@@ -49,6 +53,12 @@ pub struct Session {
     /// The last time a call gave: a call that has none of its own (a storage answer) is framed at this.
     clock: f64,
     shown: Shown,
+    /// The panes' views: what the page holds of each, to patch only what changed.
+    panes: Panes,
+    /// The views the Program declares, as the dock's panes have them.
+    views: Vec<(u32, String)>,
+    /// What the chosen function came to; `None` before the first report.
+    outcome: Option<Outcome>,
     chosen: Option<String>,
     settle_due: Option<f64>,
     /// The checker's findings for the current text; `None` once an edit makes them stale.
@@ -95,6 +105,9 @@ impl Session {
             view_hosts: 0,
             clock: 0.0,
             shown: Shown::default(),
+            panes: Panes::default(),
+            views: Vec::new(),
+            outcome: None,
             chosen: None,
             settle_due: None,
             checked: None,
@@ -122,7 +135,7 @@ impl Session {
     /// The page's first frame: the chrome, with no document, and the core's key table.
     pub fn init(&mut self) -> Frame {
         page::chrome(&mut self.nodes);
-        self.dock.set_panes(page::panes());
+        self.dock.set_panes(page::panes(0));
         self.dock.use_key(page::DOCK_KEY);
         self.requests.push(Request::Keys {
             bytes: keys::table().encode(),
@@ -132,7 +145,7 @@ impl Session {
 
     /// Opens a document, replacing the open one and its undo history.
     pub fn load(&mut self, name: &str, text: &[u16], now: f64) -> Frame {
-        self.load_texts(Open::single(name, text), now)
+        self.load_texts(open_single(name, text), now)
     }
 
     /// Opens a workbench: the Program and the files it uses, in place of the open one and its history.
@@ -145,6 +158,8 @@ impl Session {
             self.dock.use_key(&key);
         }
         self.diag.open_another();
+        // the old Program's views are gone with its run: a file that does not check sends no list to replace them
+        self.set_views(&[]);
         self.chosen = None;
         self.edited(now);
         self.frame(now, None)
@@ -189,6 +204,48 @@ impl Session {
     /// The run worker's `tests`, `halted` and `run` slots, written together.
     pub fn run_slots(&mut self, slots: RunSlots, now: f64) -> Frame {
         self.diag.write_run(slots);
+        self.frame(now, None)
+    }
+
+    /// The run worker's `SLOTS` message as it crosses the page (`wb_abi::RunSlots`): each finding is placed in the Program's
+    /// text as the report's are, then the three slots are written together. A finding a run makes after its report (a surface
+    /// the browser could not build, WB002) reaches the Diagnostics pane this way; the next report clears it.
+    pub fn apply_run_slots(&mut self, slots: &wb_abi::RunSlots, now: f64) -> Frame {
+        let path = self.texts.entry().map(|e| e.path.clone()).unwrap_or_default();
+        let entries = |list: &[wb_abi::RunDiag], source: &str| -> Vec<Entry> {
+            let m = self.entry_model();
+            list.iter()
+                .map(|d| {
+                    let sev = if d.severity == severity::ERROR {
+                        Severity::Error
+                    } else {
+                        Severity::Warning
+                    };
+                    let found = finding_at(
+                        &m.map,
+                        d.start as usize,
+                        d.end as usize,
+                        sev,
+                        &d.code,
+                        &d.message,
+                        &d.tip,
+                    );
+                    let at = found
+                        .as_ref()
+                        .and_then(|f| m.map.byte(f.d.start as usize))
+                        .and_then(|b| m.map.position(b));
+                    Entry::new(source, &d.code, sev, &d.message, &d.tip)
+                        .at(&path, at.map(|p| p.line))
+                        .within(at.map(|p| p.column + 1), found.map(|f| f.d.start))
+                })
+                .collect()
+        };
+        let written = RunSlots {
+            tests: entries(&slots.tests, "tests"),
+            halted: entries(&slots.halted, "run"),
+            run: entries(&slots.run, "run"),
+        };
+        self.diag.write_run(written);
         self.frame(now, None)
     }
 
@@ -302,6 +359,11 @@ impl Session {
         self.dock.stored(tag, status, bytes).then(|| self.frame(now, None))
     }
 
+    /// The node id of the pane control keyed `key` (`undo`, `redo`, `download`, `file`, `fn`, `d<i>`), as the page holds it.
+    pub fn pane_node(&self, key: &str) -> Option<u32> {
+        self.panes.id_of(key)
+    }
+
     /// The dock, for a caller that reads the arrangement or the frame it drew.
     pub fn dock(&self) -> &Dock {
         &self.dock
@@ -336,15 +398,63 @@ impl Session {
     pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
         if kind == event::CLICK && self.dock.click(node) {
             // the dock changed
-        } else if node == page::PICKER && kind == event::CHANGE {
-            if let Some(f) = self.entry_model().functions.get(value as usize) {
-                self.chosen = Some(f.clone());
-                self.settle();
+        } else if let Some(key) = self.panes.key_at(node) {
+            match (key.as_str(), kind) {
+                // the buttons do what the keys do: the same calls
+                ("undo", event::CLICK) => {
+                    if let Some(f) = self.undo(now) {
+                        return f;
+                    }
+                }
+                ("redo", event::CLICK) => {
+                    if let Some(f) = self.redo(now) {
+                        return f;
+                    }
+                }
+                ("download", event::CLICK) => self.requests.push(Request::NeedWasm),
+                ("file", event::CHANGE) => {
+                    self.texts.show(value as usize);
+                }
+                ("fn", event::CHANGE) => {
+                    if let Some(f) = self.entry_model().functions.get(value as usize) {
+                        self.chosen = Some(f.clone());
+                        self.settle();
+                    }
+                }
+                (k, event::CLICK) if k.starts_with('d') => {
+                    if let Ok(i) = k[1..].parse::<usize>() {
+                        return self.reveal(i, now);
+                    }
+                }
+                _ => {}
             }
-        } else if node == page::DOWNLOAD && kind == event::CLICK {
-            self.requests.push(Request::NeedWasm);
         }
         self.frame(now, None)
+    }
+
+    /// A click on finding `i` of the list: its file is shown, and when it already was, the editor puts its caret at the
+    /// finding (a step that changes no text, as an undo's step carries a caret). A finding with no place in a text (the
+    /// host's, a halt's) changes nothing.
+    fn reveal(&mut self, i: usize, now: f64) -> Frame {
+        let Some(entry) = self.diag.list().into_iter().nth(i) else {
+            return self.frame(now, None);
+        };
+        let at = entry
+            .file
+            .as_deref()
+            .and_then(|name| (0..self.texts.len()).find(|&t| self.texts.get(t).is_some_and(|x| x.path == name)));
+        let Some(at) = at else { return self.frame(now, None) };
+        if at != self.texts.shown() {
+            self.texts.show(at);
+            return self.frame(now, None);
+        }
+        let step = entry.offset.map(|o| EditStep {
+            start: o,
+            del: 0,
+            text: Vec::new(),
+            caret: o,
+        });
+        self.frame(now, step)
     }
 
     /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds.
@@ -455,14 +565,27 @@ impl Session {
     /// editor when new, and is dropped when it leaves the text. The place a workbench file's own placement will give
     /// (leaf 4jWnye) is `page::default_layout`.
     fn set_views(&mut self, names: &[String]) {
-        let mut views: Vec<(u32, String)> = Vec::new();
-        for name in names.iter().take(page::MAX_VIEWS) {
+        // a hash collision is settled by name order, so reordering the views keeps each one's id (and its saved place)
+        let kept: Vec<&String> = names.iter().take(page::MAX_VIEWS).collect();
+        let mut by_name: Vec<&String> = kept.clone();
+        by_name.sort();
+        let mut taken: Vec<(u32, &String)> = Vec::new();
+        for name in by_name {
             let mut id = page::view_pane_id(name);
-            while views.iter().any(|(v, _)| *v == id) {
+            while taken.iter().any(|(v, _)| *v == id) {
                 id += 1;
             }
-            views.push((id, name.clone()));
+            taken.push((id, name));
         }
+        let views: Vec<(u32, String)> = kept
+            .iter()
+            .map(|n| {
+                (
+                    taken.iter().find(|(_, t)| std::ptr::eq(*t, *n)).expect("kept").0,
+                    (*n).clone(),
+                )
+            })
+            .collect();
         while self.view_hosts < views.len() {
             let host = page::view_host(self.view_hosts);
             self.nodes
@@ -470,8 +593,12 @@ impl Session {
             self.view_hosts += 1;
         }
         let ids: Vec<u32> = views.iter().map(|(id, _)| *id).collect();
-        self.dock
-            .set_panes_placing(page::panes_with(&views), page::default_layout(&ids), page::PANE_EDITOR);
+        self.dock.set_panes_placing(
+            page::panes_with(self.shown.count, &views),
+            page::default_layout(&ids),
+            page::PANE_EDITOR,
+        );
+        self.views = views;
     }
 
     /// A tail of the run worker's log (`LOG`, forwarded by the page): the kept log is cut to `cut_to`, then the entries
@@ -541,8 +668,9 @@ impl Session {
                 })
                 .collect(),
         );
-        self.nodes.clear(page::RESULT);
-        render(&mut self.nodes, page::RESULT, &from_wire(&report.outcome));
+        self.outcome = Some(from_wire(&report.outcome));
+        // a late finding of the last run (the run slot) belongs to that run, not to this one
+        self.diag.replace(Slot::Run, Vec::new());
     }
 
     /// The run worker's answer. `Ok(None)` when the text changed since (or the run was
@@ -575,8 +703,7 @@ impl Session {
             return None;
         }
         self.running = None;
-        self.nodes.clear(page::RESULT);
-        render(&mut self.nodes, page::RESULT, &Outcome::Stopped(message.to_string()));
+        self.outcome = Some(Outcome::Stopped(message.to_string()));
         Some(self.frame(0.0, None))
     }
 
@@ -587,11 +714,11 @@ impl Session {
 
     /// Writes the `load` slot: what the texts in force found, the Program's first.
     fn write_load_slot(&mut self) {
-        let line_of = |m: &Model, f: &Finding| {
+        let place = |m: &Model, f: &Finding| {
             m.map
                 .byte(f.d.start as usize)
                 .and_then(|b| m.map.position(b))
-                .map(|p| p.line)
+                .map(|p| (p.line, p.column + 1))
         };
         let entry = |source: &str, path: &str, m: &Model, f: &Finding| {
             let sev = if f.d.severity == severity::ERROR {
@@ -599,7 +726,10 @@ impl Session {
             } else {
                 Severity::Warning
             };
-            Entry::new(source, &f.code, sev, &f.d.message, &f.tip).at(path, line_of(m, f))
+            let at = place(m, f);
+            Entry::new(source, &f.code, sev, &f.d.message, &f.tip)
+                .at(path, at.map(|p| p.0))
+                .within(at.map(|p| p.1), Some(f.d.start))
         };
         let mut list = Vec::new();
         let source = if self.checked.is_some() { "checker" } else { "parser" };
@@ -627,33 +757,52 @@ impl Session {
         }
     }
 
-    /// Patches the chrome where what it shows differs from what is true.
+    /// Each pane is a function of its state; a pane whose state is what the page already shows makes no patch at all, and
+    /// one that changed makes the diff of its trees.
     fn sync_chrome(&mut self) {
         let functions = self.entry_model().functions.clone();
-        if self.shown.functions.as_ref() != Some(&functions) {
-            if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
-                self.chosen = functions.first().cloned();
+        if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
+            self.chosen = functions.first().cloned();
+        }
+        let bar = BarState {
+            files: (0..self.texts.len())
+                .filter_map(|i| self.texts.get(i).map(|t| t.path.clone()))
+                .collect(),
+            shown: self.texts.shown(),
+            can_undo: self.texts.history().depths().0 > 0,
+            can_redo: self.texts.history().depths().1 > 0,
+            read_only: self
+                .texts
+                .get(self.texts.shown())
+                .and_then(|t| t.read_only)
+                .map(|r| format!("{r:?}")),
+        };
+        if self.shown.bar.as_ref() != Some(&bar) {
+            self.nodes.patches.extend(self.panes.show_bar(&bar));
+            self.shown.bar = Some(bar);
+        }
+        let run = RunState {
+            functions,
+            chosen: self.chosen.clone(),
+            outcome: self.outcome.clone(),
+        };
+        if self.shown.run.as_ref() != Some(&run) {
+            self.nodes.patches.extend(self.panes.show_run(&run));
+            self.shown.run = Some(run);
+        }
+        let list = self.diag.list();
+        if self.shown.list.as_ref() != Some(&list) {
+            self.nodes.patches.extend(self.panes.show_diagnostics(&list));
+            if list.len() != self.shown.count {
+                self.shown.count = list.len();
+                self.dock.retitle(page::panes_with(list.len(), &self.views));
             }
-            page::picker(&mut self.nodes, &functions, self.chosen.as_deref());
-            self.shown.functions = Some(functions);
+            self.shown.list = Some(list);
         }
         let status = self.status();
-        if status != self.shown.status {
-            self.nodes.text(page::STATUS, &status);
-            self.shown.status = status;
-        }
-        let findings: Vec<Finding> = self.findings().iter().take(MAX_DIAGS).cloned().collect();
-        if self.shown.findings.as_ref() != Some(&findings) {
-            self.nodes.clear(page::FINDINGS);
-            for f in &findings {
-                let map = &self.entry_model().map;
-                let at = map
-                    .byte(f.d.start as usize)
-                    .and_then(|b| map.position(b))
-                    .map_or((1, 0), |p| (p.line, p.column));
-                page::finding_row(&mut self.nodes, at.0, at.1 + 1, &f.code, &f.d.message, &f.tip);
-            }
-            self.shown.findings = Some(findings);
+        if self.shown.status.as_ref() != Some(&status) {
+            self.nodes.patches.extend(self.panes.show_status(&status));
+            self.shown.status = Some(status);
         }
     }
 

@@ -21,7 +21,7 @@ fn texts(f: &Frame) -> Vec<&str> {
     f.patches
         .iter()
         .filter_map(|p| match p {
-            Patch::Text { text, .. } => Some(text.as_str()),
+            Patch::Text { text, .. } | Patch::TextNode { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -46,16 +46,21 @@ fn init_builds_the_chrome_with_an_editor_and_listeners() {
     let mut s = Session::new();
     let f = s.init();
     assert!(f.patches.iter().any(|p| matches!(p, Patch::Editor { .. })));
+    // the fixed chrome listens to nothing: every control is a node of a pane, made when the pane is first drawn
+    assert!(
+        !f.patches
+            .iter()
+            .any(|p| matches!(p, Patch::Listen { id, .. } if *id < wb_core::page::DOCK_PLACE.first))
+    );
     let listens: Vec<u32> = f
         .patches
         .iter()
-        // the dock's own nodes (ids from its range up) listen too; the bar's are the chrome's
         .filter_map(|p| match p {
-            Patch::Listen { id, event } if *id < wb_core::page::DOCK_PLACE.first => Some(*event),
+            Patch::Listen { event, .. } => Some(*event),
             _ => None,
         })
         .collect();
-    assert_eq!(listens, vec![event::CHANGE, event::CLICK]);
+    assert!(listens.contains(&event::CHANGE) && listens.contains(&event::CLICK));
     assert!(
         f.requests
             .iter()
@@ -73,10 +78,11 @@ fn load_gives_the_window_spans_the_picker_and_asks_for_a_timer() {
     assert!(f.spans.iter().any(|s| s.kind == span_kind::DOC_COMMENT));
     assert!(f.diags.is_empty());
     // Only the functions that take no parameters are offered.
-    let options: Vec<&str> = texts(&f)
+    let mut options: Vec<&str> = texts(&f)
         .into_iter()
         .filter(|t| ["one", "pts", "rows", "takes"].contains(t))
         .collect();
+    options.sort();
     assert_eq!(options, vec!["one", "pts", "rows"]);
     assert_eq!(timer_ms(&f), Some(250));
     assert!(texts(&f).contains(&"checking..."));
@@ -101,14 +107,14 @@ fn choosing_a_function_runs_it_and_a_table_and_a_plot_are_drawn() {
     let (mut s, _) = opened(DOC);
     s.tick(300.0);
     // The picker's node id is fixed by the chrome (wb_core::page::PICKER).
-    let f = s.event(wb_core::page::PICKER, event::CHANGE, 1, 400.0);
+    let f = s.event(s.pane_node("fn").unwrap(), event::CHANGE, 1, 400.0);
     assert!(
         f.patches
             .iter()
             .any(|p| matches!(p, Patch::Create { svg: true, tag, .. } if tag == "path")),
         "plot"
     );
-    let f = s.event(wb_core::page::PICKER, event::CHANGE, 2, 500.0);
+    let f = s.event(s.pane_node("fn").unwrap(), event::CHANGE, 2, 500.0);
     assert!(
         texts(&f).contains(&"name") && texts(&f).contains(&"b"),
         "{:?}",
@@ -121,7 +127,11 @@ fn findings_show_in_the_frame_and_the_list_and_the_checker_adds_its_own() {
     let (mut s, f) = opened("bench 1\nfn one() -> int { return 1 }\nlet x = @\n");
     assert!(!f.diags.is_empty(), "the parser's findings are immediate");
     assert_eq!((f.diags[0].start, f.diags[0].end), (45, 46));
-    assert!(texts(&f).contains(&"3:9"), "the list says where: {:?}", texts(&f));
+    assert!(
+        texts(&f).contains(&"a.bench 3:9"),
+        "the list says where: {:?}",
+        texts(&f)
+    );
     let f = s.tick(300.0).unwrap();
     assert!(texts(&f).contains(&"Fix the findings to run a function."));
     assert!(texts(&f).iter().any(|t| t.contains("finding")));
@@ -209,7 +219,7 @@ fn the_window_carries_only_the_lines_asked_for() {
 #[test]
 fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
     let (mut s, _) = opened(DOC);
-    let f = s.event(wb_core::page::DOWNLOAD, event::CLICK, 0, 1.0);
+    let f = s.event(s.pane_node("download").unwrap(), event::CLICK, 0, 1.0);
     assert!(f.requests.contains(&Request::NeedWasm));
     let f = s.bundle(&[0, 97, 115, 109]);
     let Some(Request::Download {

@@ -106,7 +106,7 @@ test("each word the page core added has a call on a core, and the real core answ
   none("mark", "a.bench", 3, 9, 0xdead_beef);
   none("atstep", 5, 2);
   none("logtail", Uint8Array.of(1, 2, 3, 4));
-  none("runslots", Uint8Array.of(1, 2, 3, 4));
+  assert.equal(core.run("runslots", [Uint8Array.of(1, 2, 3, 4)]).buf, -3, "bytes that are not slots are refused");
   none("openfile", "pkg", "dir/a.bench");
   none("chromeevent", Uint8Array.of(1, 2, 3, 4));
   // filled by the session leaf (uE2G9V): a lost run worker is answered with a recovery job

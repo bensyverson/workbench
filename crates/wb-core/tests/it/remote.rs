@@ -18,7 +18,7 @@ fn texts(f: &Frame) -> Vec<&str> {
     f.patches
         .iter()
         .filter_map(|p| match p {
-            Patch::Text { text, .. } => Some(text.as_str()),
+            Patch::Text { text, .. } | Patch::TextNode { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -110,7 +110,7 @@ fn an_edit_stops_no_run_and_nothing_replaced_is_heard_its_late_report_is_dropped
 fn choosing_a_function_while_a_run_is_out_runs_the_choice_and_the_first_report_is_not_heard() {
     let mut s = opened(DOC);
     let first = job_of(&s.tick(300.0).unwrap()).unwrap();
-    let f = s.event(wb_core::page::PICKER, event::CHANGE, 1, 400.0);
+    let f = s.event(s.pane_node("fn").unwrap(), event::CHANGE, 1, 400.0);
     let job = job_of(&f).unwrap();
     assert_eq!(job.function.as_deref(), Some("pts"));
     assert_eq!(s.apply_report(&run_job(&first, None).encode()).unwrap(), None);

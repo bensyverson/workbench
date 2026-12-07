@@ -1,32 +1,34 @@
-//! The page's chrome as DOM patches: the bar with the function picker, and the dock, whose panes (the editor, the run's
-//! result, the findings, and one for each view the Program declares) each have a host node made here and placed by the
-//! dock. The stylesheet is static (`web/host.css`); everything else is decided here.
+//! The page's fixed nodes and the dock's panes: each pane has a host node made here and placed by the dock, and its contents
+//! are a view over that host (`chrome::panes`; the Editor's text layer is `Patch::Editor`). The stylesheet is static
+//! (`web/host.css`); everything else is decided in Rust.
 
 use crate::chrome::dock::{Pane, Place};
 use crate::chrome::dock_model::{Dir, Layout, Node, PaneId};
+use crate::chrome::panes::diagnostics_title;
 use crate::nodes::Nodes;
 use wb_abi::Patch;
-use wb_abi::schema::{ROOT_NODE, event};
+use wb_abi::schema::ROOT_NODE;
 
 pub const APP: u32 = 1;
+/// The status bar: the text's state (the editor core's) and the run's (the run worker's), two fixed sub-hosts.
 pub const BAR: u32 = 2;
-pub const PICKER: u32 = 4;
-pub const DOWNLOAD: u32 = 5;
 pub const STATUS: u32 = 6;
+pub const STATUS_TEXT: u32 = 20;
+/// The run worker draws its half of the status line here, in `VIEW_NODE_BASE + 4 * VIEW_NODE_SPAN`'s range.
+pub const STATUS_RUN: u32 = 21;
 pub const NOTICE: u32 = 7;
 /// The node the dock's frame is made in.
 pub const DOCK: u32 = 8;
-/// The Editor pane's host: the editor mounts in it.
+/// The Editor pane's host: the bar's host and the editor mount, as siblings.
 pub const EDITOR_HOST: u32 = 9;
 pub const EDITOR: u32 = 10;
-/// The Run pane's host: the result of the run, under its heading.
+pub const EDITOR_BAR: u32 = 19;
+/// The Run pane's host: the function picker and the result of the chosen function.
 pub const RUN_HOST: u32 = 11;
-pub const RESULT: u32 = 12;
-/// The Diagnostics pane's host: the findings, under their heading.
+/// The Diagnostics pane's host: the slots' one list.
 pub const DIAG_HOST: u32 = 18;
-pub const FINDINGS: u32 = 14;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
-pub const TIMELINE_HOST: u32 = 19;
+pub const TIMELINE_HOST: u32 = 22;
 /// A hidden node a closed pane's host waits in.
 pub const STASH: u32 = 17;
 
@@ -78,26 +80,22 @@ pub fn view_pane_id(name: &str) -> PaneId {
 const VIEW_PANE_BASE: PaneId = 1 << 30;
 
 /// The fixed panes, in the Views menu's order, each with its tab's title and its host.
-pub fn panes() -> Vec<Pane> {
+pub fn panes(findings: usize) -> Vec<Pane> {
     [
-        (PANE_EDITOR, "Editor", EDITOR_HOST),
-        (PANE_RUN, "Run", RUN_HOST),
-        (PANE_DIAGNOSTICS, "Diagnostics", DIAG_HOST),
-        (PANE_TIMELINE, "Timeline", TIMELINE_HOST),
+        (PANE_EDITOR, "Editor".to_owned(), EDITOR_HOST),
+        (PANE_RUN, "Run".to_owned(), RUN_HOST),
+        (PANE_DIAGNOSTICS, diagnostics_title(findings), DIAG_HOST),
+        (PANE_TIMELINE, "Timeline".to_owned(), TIMELINE_HOST),
     ]
     .into_iter()
-    .map(|(id, title, host)| Pane {
-        id,
-        title: title.to_owned(),
-        host,
-    })
+    .map(|(id, title, host)| Pane { id, title, host })
     .collect()
 }
 
 /// The panes of a page that shows the views named `views`, each with the pane id it was given: the fixed panes, then one
 /// per view, titled by its declared name.
-pub fn panes_with(views: &[(PaneId, String)]) -> Vec<Pane> {
-    let mut all = panes();
+pub fn panes_with(findings: usize, views: &[(PaneId, String)]) -> Vec<Pane> {
+    let mut all = panes(findings);
     all.extend(views.iter().enumerate().map(|(slot, (id, name))| Pane {
         id: *id,
         title: name.clone(),
@@ -162,79 +160,24 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
     ))
 }
 
-/// The page before any document: the bar, the dock's node, and the stash with each pane's host in it (the dock moves them).
+/// The page before any document: the status bar with its two halves, the dock's node, and the stash with each pane's host in
+/// it (the dock moves them). The panes' contents are views over these hosts (`chrome::panes`).
 pub fn chrome(n: &mut Nodes) {
     n.put(APP, ROOT_NODE, "div", &[("class", "wb-app")]);
     n.put(BAR, APP, "div", &[("class", "wb-bar")]);
-    n.put(3, BAR, "label", &[("for", "wb-picker")]);
-    n.text(3, "Function");
-    n.put(
-        PICKER,
-        BAR,
-        "select",
-        &[("id", "wb-picker"), ("aria-label", "Function to run")],
-    );
-    n.listen(PICKER, event::CHANGE);
-    n.put(
-        DOWNLOAD,
-        BAR,
-        "button",
-        &[("type", "button"), ("title", "Download this page as one file")],
-    );
-    n.text(DOWNLOAD, "Download page");
-    n.listen(DOWNLOAD, event::CLICK);
     n.put(STATUS, BAR, "span", &[("class", "wb-status"), ("role", "status")]);
+    n.put(STATUS_TEXT, STATUS, "span", &[("class", "wb-status-half")]);
+    n.put(STATUS_RUN, STATUS, "span", &[("class", "wb-status-half")]);
     n.put(NOTICE, APP, "div", &[("class", "wb-notice"), ("role", "alert")]);
     n.put(DOCK, APP, "div", &[("class", "wb-main")]);
     n.put(STASH, APP, "div", &[("class", "wb-stash"), ("hidden", "")]);
     n.put(EDITOR_HOST, STASH, "div", &[("class", "wb-pane wb-pane-editor")]);
+    n.put(EDITOR_BAR, EDITOR_HOST, "div", &[("class", "wb-editor-bar-host")]);
     n.patches.push(Patch::Editor {
         id: EDITOR,
         parent: EDITOR_HOST,
     });
-    // The Run and Diagnostics hosts keep the headings the page had over the result and the findings (the panes leaf decides what each shows).
     n.put(RUN_HOST, STASH, "div", &[("class", "wb-pane")]);
-    n.put(13, RUN_HOST, "h2", &[("class", "wb-section-title")]);
-    n.text(13, "Result");
-    n.put(RESULT, RUN_HOST, "div", &[("class", "wb-result")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
-    n.put(15, DIAG_HOST, "h2", &[("class", "wb-section-title")]);
-    n.text(15, "Findings");
-    n.put(FINDINGS, DIAG_HOST, "div", &[("class", "wb-findings")]);
-}
-
-/// The options of the function picker, the chosen one selected.
-pub fn picker(n: &mut Nodes, functions: &[String], chosen: Option<&str>) {
-    n.clear(PICKER);
-    if functions.is_empty() {
-        n.el_text(
-            PICKER,
-            "option",
-            &[("disabled", ""), ("selected", "")],
-            "no function without parameters",
-        );
-        return;
-    }
-    for (i, f) in functions.iter().enumerate() {
-        let value = i.to_string();
-        let mut attrs = vec![("value", value.as_str())];
-        if Some(f.as_str()) == chosen {
-            attrs.push(("selected", ""));
-        }
-        n.el_text(PICKER, "option", &attrs, f);
-    }
-}
-
-/// One finding as a row: where, its code, the message and the tip.
-pub fn finding_row(n: &mut Nodes, line: u32, col: u32, code: &str, message: &str, tip: &str) {
-    let row = n.el(FINDINGS, "div", &[("class", "wb-diag")]);
-    n.el_text(row, "span", &[("class", "where")], &format!("{line}:{col}"));
-    n.el_text(row, "span", &[("class", "code")], code);
-    let text = if tip.is_empty() {
-        message.to_string()
-    } else {
-        format!("{message} {tip}")
-    };
-    n.el_text(row, "span", &[], &text);
 }

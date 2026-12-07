@@ -156,6 +156,37 @@ export function encodeSeen(s) {
   return new Uint8Array(buf);
 }
 
+/**
+ * One package file to open.
+ * @typedef {{ path: string, bytes: Uint8Array }} OpenDoc
+ */
+
+/**
+ * The buffer `load_texts` reads: the core's `wb_abi::Open`. A string or bytes is a `u32` length then the content.
+ * @param {{ program?: { name: string, text: string } | null, packages?: Array<{ label: string, files: OpenDoc[] }> }} open
+ * @returns {Uint8Array}
+ */
+export function encodeOpen(open) {
+  const enc = new TextEncoder();
+  /** @type {Uint8Array[]} */
+  const parts = [];
+  const num = (/** @type {number} */ n) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); parts.push(b); };
+  const put = (/** @type {Uint8Array} */ b) => { num(b.length); parts.push(b); };
+  parts.push(Uint8Array.of(open.program ? 1 : 0));
+  if (open.program) { put(enc.encode(open.program.name)); put(enc.encode(open.program.text)); }
+  const packages = open.packages ?? [];
+  num(packages.length);
+  for (const p of packages) {
+    put(enc.encode(p.label));
+    num(p.files.length);
+    for (const f of p.files) { put(enc.encode(f.path)); put(f.bytes); }
+  }
+  const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
+  let at = 0;
+  for (const b of parts) { out.set(b, at); at += b.length; }
+  return out;
+}
+
 const utf8 = new TextDecoder();
 const utf16 = new TextDecoder("utf-16le");
 

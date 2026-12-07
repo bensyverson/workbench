@@ -24,7 +24,7 @@ fn texts(f: &Frame) -> Vec<&str> {
     f.patches
         .iter()
         .filter_map(|p| match p {
-            Patch::Text { text, .. } => Some(text.as_str()),
+            Patch::Text { text, .. } | Patch::TextNode { text, .. } => Some(text.as_str()),
             _ => None,
         })
         .collect()
@@ -55,7 +55,7 @@ fn the_demo_checks_clean_lists_its_functions_and_plots_the_first_list_of_pairs()
 fn choosing_the_record_function_draws_a_table() {
     let mut s = session();
     s.tick(300.0);
-    let f = s.event(wb_core::page::PICKER, wb_abi::schema::event::CHANGE, 1, 400.0);
+    let f = s.event(s.pane_node("fn").unwrap(), wb_abi::schema::event::CHANGE, 1, 400.0);
     for column in ["ok", "efl", "imgZ", "mag"] {
         assert!(texts(&f).contains(&column), "{column} in {:?}", texts(&f));
     }

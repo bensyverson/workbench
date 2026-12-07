@@ -30,9 +30,9 @@ test("the page boots, plots, offers a download and survives a panic", async () =
   globalThis.window = globalThis;
   await import("../boot.js");
 
-  await until("the chrome", () => root.find("select").length === 1);
+  await until("the chrome", () => root.find("select").length === 2);
   await until("the picker's options", () => root.find("option").length >= 3);
-  await until("the plot", () => root.find("path").length === 1 && /Result\s*216 points/.test(root.textContent));
+  await until("the plot", () => root.find("path").length === 1 && /216 points/.test(root.textContent));
   assert.match(root.textContent, /ok/);
 
   // `#events`: the editor's events are listed in a panel, and the console can read them.
@@ -70,7 +70,7 @@ test("the page boots, plots, offers a download and survives a panic", async () =
   assert.match(globalThis.wbEvents().at(-1), /keydown key=u/);
 
   // The download button asks the core, which asks for the wasm, and the file reaches the browser.
-  root.find("button")[0].click();
+  root.find("button").find((b) => b.textContent === "Download page").click();
   const file = await until("a download", () => downloads.find((b) => b.type === "text/html"));
   const html = Buffer.from(await file.arrayBuffer()).toString("utf8");
   assert.ok(html.startsWith("<!doctype html>") && html.includes("fn imageZ("), "the page, with the document as it is now");
@@ -86,7 +86,7 @@ test("the page boots, plots, offers a download and survives a panic", async () =
   await until("the notice", () => /The core stopped \([\s\S]*crash_for_test[\s\S]*\) and was restarted/.test(root.textContent));
   assert.notEqual(root.find("select")[0], old, "the page was rebuilt by the new core");
   await until("the text back in the new core", () => root.find("textarea")[0].value === typed);
-  await until("its result", () => /Result\s*1/.test(root.textContent));
+  await until("its result", () => root.find("pre").some((p) => p.textContent === "1"));
   // Stop the trace readout's timer: the next tick sees the readout is gone.
   doc.body.children.find((c) => c.tag === "pre")?.remove();
 });

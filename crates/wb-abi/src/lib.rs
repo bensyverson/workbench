@@ -9,6 +9,7 @@ pub mod measure;
 pub mod relay;
 pub mod run;
 pub mod schema;
+pub mod texts;
 mod wire;
 
 pub use event::{Event, EventDecodeError, Seen, SeenDecodeError};
@@ -20,3 +21,4 @@ pub use js::abi_js;
 pub use measure::{Ask, MeasureAnswer, MeasureDecodeError, MeasureJob};
 pub use relay::{KeyEntry, KeyTable, LogEntry, LogTail, RunSlots};
 pub use run::{RunDecodeError, RunDiag, RunFile, RunJob, RunOutcome, RunReport};
+pub use texts::{Doc, Open, PackageDoc};

@@ -51,8 +51,13 @@ pub extern "C" fn log_tail(bytes: *const u8, len: usize) -> i32 {
 /// An encoded `wb_abi::RunSlots` from the run worker.
 #[unsafe(no_mangle)]
 pub extern "C" fn run_slots(bytes: *const u8, len: usize) -> i32 {
-    let _ = (bytes, len);
-    0
+    let Ok(slots) = wb_abi::RunSlots::decode(crate::bytes(bytes, len)) else {
+        return crate::BAD_RUN_MESSAGE;
+    };
+    crate::with(|s| {
+        let f = s.session.apply_run_slots(&slots, 0.0);
+        crate::answer(s, f)
+    })
 }
 
 /// The run worker asked to open file `path` (UTF-8) of package `label` (UTF-8).
