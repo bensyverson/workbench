@@ -122,6 +122,49 @@ fn the_other_view_is_the_spot_diagram_with_no_handles() {
     assert!(dots >= 24, "a spot for each traced ray: {dots}");
 }
 
+#[test]
+fn each_field_points_spot_is_drawn_large_enough_to_see_its_shape() {
+    // A spot is microns across while the field points land millimeters apart: drawn on one
+    // shared millimeter scale, each field's rays collapse onto one dot.
+    let mut live = open();
+    live.show(0);
+    let picker = live_picker(&mut live);
+    let patches = live.choose(picker, event::CHANGE, 1);
+    // A dot is drawn at its point (`at:`) in a layer placed by percent of the view: layer > g > circle.
+    let attr = |id: u32, name: &str| {
+        patches.iter().find_map(|p| match p {
+            Patch::Attr { id: i, name: n, value } if *i == id && n == name => Some(value.clone()),
+            _ => None,
+        })
+    };
+    let parent = |id: u32| {
+        patches.iter().find_map(|p| match p {
+            Patch::Create { id: i, parent, .. } if *i == id => Some(*parent),
+            _ => None,
+        })
+    };
+    let pct = |id: u32, name: &str| attr(id, name)?.strip_suffix('%')?.parse::<f64>().ok();
+    let mut fields: std::collections::BTreeMap<String, Vec<(f64, f64)>> = Default::default();
+    for p in &patches {
+        let Patch::Create { id, tag, .. } = p else { continue };
+        if tag != "circle" {
+            continue;
+        }
+        let layer = parent(parent(*id).expect("held")).expect("placed");
+        let at = (pct(layer, "x").expect("x%"), pct(layer, "y").expect("y%"));
+        fields.entry(attr(*id, "fill").expect("filled")).or_default().push(at);
+    }
+    assert_eq!(fields.len(), 3, "one color per field point: {:?}", fields.keys());
+    for (fill, dots) in &fields {
+        let span = |f: fn(&(f64, f64)) -> f64| {
+            let v: Vec<f64> = dots.iter().map(f).collect();
+            v.iter().cloned().fold(f64::MIN, f64::max) - v.iter().cloned().fold(f64::MAX, f64::min)
+        };
+        let widest = span(|d| d.0).max(span(|d| d.1));
+        assert!(widest >= 5.0, "field {fill}'s spot spans {widest:.2}% of the view");
+    }
+}
+
 /// The chooser's id: the one node the section listens for a change on.
 fn live_picker(live: &mut Live) -> u32 {
     handles_of_change(&live.show(0))

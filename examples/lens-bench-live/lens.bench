@@ -182,8 +182,8 @@ fn atPlane(r: Ray, zPlane: f64) -> vec2 {
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
 frame section: 2
 
-/// Millimeters across the image plane: x and y from the optical axis, 0, 0 on it.
-frame image: 2
+/// Micrometers on the image plane around each field point's centroid; field f's spots center at x = f * spotPitch.
+frame spot: 2
 
 /// One surface, front to back: its radius (0 is flat), the thickness of the gap behind it, its semi-diameter (clear
 /// aperture) and the glass behind it (`air` is none), all in mm.
@@ -352,14 +352,43 @@ fn sectionExtent(st: State, p: Lens) -> Extent {
   return fitted(vec2(-14.0, -tall - 6.0), vec2(max(st.image + 10.0, 20.0), tall + 6.0), .up)
 }
 
-fn imageExtent(st: State, p: Lens) -> Extent {
-  var lo = vec2(-1.0, -1.0)
-  var hi = vec2(1.0, 1.0)
+/// The centroid of field point `f`'s landings on the image plane, mm.
+fn centroid(st: State, f: int) -> vec2 {
+  var sx = 0.0
+  var sy = 0.0
+  var n = 0.0
   for h in st.spots {
-    lo = vec2(min(lo.x, h.at.x - 0.5), min(lo.y, h.at.y - 0.5))
-    hi = vec2(max(hi.x, h.at.x + 0.5), max(hi.y, h.at.y + 0.5))
+    if h.field == f {
+      sx = sx + h.at.x
+      sy = sy + h.at.y
+      n = n + 1.0
+    }
   }
-  return fitted(lo, hi, .down)
+  return if n > 0.0 { vec2(sx / n, sy / n) } else { vec2(0.0, 0.0) }
+}
+
+/// The spots' half-width in micrometers: the farthest landing from its own field's centroid, at least 1.
+fn spotRadius(st: State) -> f64 {
+  var r = 1.0
+  for f in 0 ..< 3 {
+    let c = centroid(st, f)
+    for h in st.spots {
+      if h.field == f {
+        r = max(r, 1000.0 * max(abs(h.at.x - c.x), abs(h.at.y - c.y)))
+      }
+    }
+  }
+  return r
+}
+
+/// How far apart, in micrometers, the field points' spots are drawn.
+fn spotPitch(st: State) -> f64 {
+  return 2.8 * spotRadius(st)
+}
+
+fn spotExtent(st: State, p: Lens) -> Extent {
+  let r = spotRadius(st)
+  return fitted(vec2(-1.4 * r, -1.6 * r), vec2(2.0 * spotPitch(st) + 1.4 * r, 1.6 * r), .up)
 }
 
 fn cell(st: State, i: int, word: String) -> Box {
@@ -396,18 +425,28 @@ pub ui Lens {
     }
     return el(.svg, .(), kids)
   }
-  frame image(st: State, p: Lens) -> Extent { return imageExtent(st, p) }
+  frame spot(st: State, p: Lens) -> Extent { return spotExtent(st, p) }
   /// Spot diagram
-  /// Where the rays land on the image plane, one color per field point.
-  fn spots(st: State, p: Lens, v: View) -> Node @ image {
-    let ext = v.extent ?? imageExtent(st, p)
-    var kids: [Node] = [
-      el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
-      el(.line, .(x1: 0.0, y1: ext.min.y, x2: 0.0, y2: ext.max.y, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
-    ]
-    for h in st.spots {
-      kids.push(el(.circle, .(at: h.at, r: 3.0, fill: fieldColor(h.field)), []))
+  /// Where the rays land on the image plane, one panel and color per field point, each centered on its centroid; the scale is in micrometers.
+  fn spots(st: State, p: Lens, v: View) -> Node @ spot {
+    let r = spotRadius(st)
+    let pitch = spotPitch(st)
+    var kids: [Node] = []
+    for f in 0 ..< 3 {
+      let x0 = f64(f) * pitch
+      let c = centroid(st, f)
+      kids.push(el(.line, .(x1: x0 - 1.2 * r, y1: 0.0, x2: x0 + 1.2 * r, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+      kids.push(el(.line, .(x1: x0, y1: -1.2 * r, x2: x0, y2: 1.2 * r, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+      let deg = FIELDS[f] * 57.29578
+      kids.push(el(.text, .(at: vec2(x0 - 1.2 * r, 1.4 * r), fontSize: 12.0), [text("{deg:.1}°")]))
+      for h in st.spots {
+        if h.field == f {
+          let at = vec2(x0 + 1000.0 * (h.at.x - c.x), 1000.0 * (h.at.y - c.y))
+          kids.push(el(.circle, .(at: at, r: 2.5, fill: fieldColor(f)), []))
+        }
+      }
     }
+    kids.push(el(.text, .(at: vec2(-1.2 * r, -1.5 * r), fontSize: 12.0), [text("each cross ±{r:.1} µm")]))
     return el(.svg, .(), kids)
   }
   /// Prescription
