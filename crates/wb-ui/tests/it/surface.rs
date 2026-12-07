@@ -160,10 +160,10 @@ fn a_surface_lowers_to_a_canvas_marked_for_its_size_and_draws_once_sized() {
 
     let mut gpu = Surfaces::new();
     // the page has not said how big the canvas is: nothing to draw yet, and no program is sent early
-    let none = gpu.update(&rig.ck, &v, &sized(&[]));
+    let none = gpu.update(0, &rig.ck, &v, &sized(&[]));
     assert!(none.requests.is_empty(), "{:?}", none.requests);
 
-    let first = gpu.update(&rig.ck, &v, &sized(&[(id, (300, 200))]));
+    let first = gpu.update(0, &rig.ck, &v, &sized(&[(id, (300, 200))]));
     let ps = programs(&first.requests);
     let ds = draws(&first.requests);
     assert_eq!(ps.len(), 1, "{:?}", first.requests);
@@ -205,7 +205,7 @@ fn a_changed_param_draws_again_with_new_words_and_no_new_program() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (300, 200))]);
-    let first = gpu.update(&a.ck, &v, &size);
+    let first = gpu.update(0, &a.ck, &v, &size);
     let program = programs(&first.requests)[0].0;
 
     // a slider moved: the text's literal changed, the shader did not
@@ -216,7 +216,7 @@ fn a_changed_param_draws_again_with_new_words_and_no_new_program() {
         .patches;
     assert!(patches.is_empty(), "the canvas is kept as it is: {patches:?}");
     assert_eq!(canvas_id(&v), id);
-    let second = gpu.update(&b.ck, &v, &size);
+    let second = gpu.update(0, &b.ck, &v, &size);
     assert!(programs(&second.requests).is_empty(), "{:?}", second.requests);
     let ds = draws(&second.requests);
     assert_eq!(ds.len(), 1, "{:?}", second.requests);
@@ -224,7 +224,7 @@ fn a_changed_param_draws_again_with_new_words_and_no_new_program() {
     assert_eq!(f(ds[0].4[0]), 2.5);
 
     // nothing changed: nothing is asked of the page
-    let third = gpu.update(&b.ck, &v, &size);
+    let third = gpu.update(0, &b.ck, &v, &size);
     assert!(third.requests.is_empty(), "{:?}", third.requests);
 }
 
@@ -236,10 +236,10 @@ fn a_new_size_draws_again_and_a_new_build_makes_a_new_program() {
         .expect("fits");
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
-    let first = gpu.update(&a.ck, &v, &sized(&[(id, (300, 200))]));
+    let first = gpu.update(0, &a.ck, &v, &sized(&[(id, (300, 200))]));
     let program = programs(&first.requests)[0].0;
 
-    let resized = gpu.update(&a.ck, &v, &sized(&[(id, (400, 100))]));
+    let resized = gpu.update(0, &a.ck, &v, &sized(&[(id, (400, 100))]));
     assert!(programs(&resized.requests).is_empty());
     let ds = draws(&resized.requests);
     assert_eq!((ds[0].2, ds[0].3), (400, 100));
@@ -249,7 +249,7 @@ fn a_new_size_draws_again_and_a_new_build_makes_a_new_program() {
     let b = Rig::new("1.5", OTHER);
     v.render(&b.node("captured_pic"), None, &Options::default())
         .expect("fits");
-    let rebuilt = gpu.update(&b.ck, &v, &sized(&[(id, (400, 100))]));
+    let rebuilt = gpu.update(0, &b.ck, &v, &sized(&[(id, (400, 100))]));
     let ps = programs(&rebuilt.requests);
     assert_eq!(ps.len(), 1, "{:?}", rebuilt.requests);
     assert_ne!(ps[0].0, program);
@@ -264,7 +264,7 @@ fn a_shader_reading_a_top_level_param_takes_its_value_as_a_uniform() {
         .expect("fits");
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
-    let out = gpu.update(&rig.ck, &v, &sized(&[(id, (10, 10))]));
+    let out = gpu.update(0, &rig.ck, &v, &sized(&[(id, (10, 10))]));
     let ps = programs(&out.requests);
     assert_eq!(ps[0].2.uniforms[0].name, "u_spin");
     assert_eq!(f(draws(&out.requests)[0].4[0]), 0.25);
@@ -284,7 +284,7 @@ fn a_framed_surface_is_placed_by_the_frame_and_gets_its_points_in_frame_units() 
     v.show(landed.dom).expect("fits");
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
-    let out = gpu.update(&rig.ck, &v, &sized(&[(id, (100, 50))]));
+    let out = gpu.update(0, &rig.ck, &v, &sized(&[(id, (100, 50))]));
     let w = &draws(&out.requests)[0].4;
     // y runs up in this frame: the bottom row is the surface's least y, and a pixel steps by the rectangle's size
     assert_eq!([f(w[3]), f(w[4]), f(w[5]), f(w[6])], [0.5, 0.25, 1.0, 0.5]);
@@ -306,7 +306,7 @@ fn a_surface_the_gpu_refuses_draws_nothing_and_says_why() {
         .expect("fits");
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
-    let out = gpu.update(&rig.ck, &v, &sized(&[(id, (10, 10))]));
+    let out = gpu.update(0, &rig.ck, &v, &sized(&[(id, (10, 10))]));
     assert!(out.requests.is_empty(), "{:?}", out.requests);
     assert_eq!(out.refused.len(), 1);
     assert_eq!(out.refused[0].node, id);
@@ -322,13 +322,13 @@ fn a_canvas_made_again_is_drawn_again_and_one_that_went_is_forgotten() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (30, 20))]);
-    assert_eq!(draws(&gpu.update(&rig.ck, &v, &size).requests).len(), 1);
+    assert_eq!(draws(&gpu.update(0, &rig.ck, &v, &size).requests).len(), 1);
     // the host is emptied: the page's canvas is gone, and the next one is a new element
     v.reset();
     v.render(&rig.node("captured_pic"), None, &Options::default())
         .expect("fits");
     assert_eq!(
-        draws(&gpu.update(&rig.ck, &v, &size).requests).len(),
+        draws(&gpu.update(0, &rig.ck, &v, &size).requests).len(),
         1,
         "drawn into the new canvas"
     );
@@ -347,14 +347,14 @@ fn a_param_literal_that_changes_length_sends_no_new_program_and_does_not_lower_t
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (300, 200))]);
-    let first = gpu.update(&a.ck, &v, &size);
+    let first = gpu.update(0, &a.ck, &v, &size);
     assert_eq!(programs(&first.requests).len(), 1);
     assert_eq!(gpu.lowerings(), 1);
 
     let b = wide("10.5");
     v.render(&b.node("captured_pic"), None, &Options::default())
         .expect("fits");
-    let second = gpu.update(&b.ck, &v, &size);
+    let second = gpu.update(0, &b.ck, &v, &size);
     assert!(programs(&second.requests).is_empty(), "{:?}", second.requests);
     assert_eq!(f(draws(&second.requests)[0].4[0]), 10.5);
     assert_eq!(
@@ -376,11 +376,11 @@ fn a_sign_comes_and_goes_with_the_literal_it_belongs_to() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (300, 200))]);
-    gpu.update(&a.ck, &v, &size);
+    gpu.update(0, &a.ck, &v, &size);
     let c = wide("-1.0");
     v.render(&c.node("captured_pic"), None, &Options::default())
         .expect("fits");
-    let out = gpu.update(&c.ck, &v, &size);
+    let out = gpu.update(0, &c.ck, &v, &size);
     assert!(programs(&out.requests).is_empty(), "{:?}", out.requests);
     assert_eq!(f(draws(&out.requests)[0].4[0]), -1.0);
     assert_eq!(gpu.lowerings(), 1);
@@ -395,10 +395,10 @@ fn a_top_level_param_a_shader_reads_is_new_after_its_literal_changes() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (10, 10))]);
-    gpu.update(&a.ck, &v, &size);
+    gpu.update(0, &a.ck, &v, &size);
     let text = source("1.0", WAVE).replace("param(0.25,", "param(0.625,");
     let ck = common::checked(&text);
-    let out = gpu.update(&ck, &v, &size);
+    let out = gpu.update(0, &ck, &v, &size);
     assert_eq!(f(draws(&out.requests)[0].4[0]), 0.625);
 }
 
@@ -411,7 +411,7 @@ fn an_edit_that_is_no_param_literal_lowers_the_file_again() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (300, 200))]);
-    gpu.update(&a.ck, &v, &size);
+    gpu.update(0, &a.ck, &v, &size);
     // a bound, a number in the shader, a different shader: each is a new build
     for text in [
         source("1.5", WAVE).replace("in: 0.0...4.0", "in: 0.0...5.0"),
@@ -420,7 +420,7 @@ fn an_edit_that_is_no_param_literal_lowers_the_file_again() {
     ] {
         let before = gpu.lowerings();
         let ck = common::checked(&text);
-        gpu.update(&ck, &v, &size);
+        gpu.update(0, &ck, &v, &size);
         assert_eq!(gpu.lowerings(), before + 1, "{text}");
     }
 }
@@ -440,10 +440,10 @@ fn a_constant_computed_from_a_param_is_made_again_when_the_param_changes() {
     let id = canvas_id(&v);
     let mut gpu = Surfaces::new();
     let size = sized(&[(id, (10, 10))]);
-    let first = gpu.update(&a.ck, &v, &size);
+    let first = gpu.update(0, &a.ck, &v, &size);
     assert_eq!(programs(&first.requests).len(), 1, "{:?}", first.requests);
     let b = with("0.5");
     v.render(&b.node("derived"), None, &Options::default()).expect("fits");
-    gpu.update(&b.ck, &v, &size);
+    gpu.update(0, &b.ck, &v, &size);
     assert_eq!(gpu.lowerings(), 2, "the constant was baked from the old value");
 }

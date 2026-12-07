@@ -198,10 +198,11 @@ fn a_step_that_traps_leaves_the_last_good_state_on_both_engines() {
 fn a_build_the_ir_does_not_lower_runs_on_bench_eval_with_the_reason() {
     let src = r#"
 pub builder B { }
-record State { out x: f64 in 0.0...1.0 = 0.0 }
-fn wide() -> f64 { return 2.5 }
+type Unit = f64 in 0.0...1.0
+record State { out x: Unit = 0.0 }
+fn wide() -> f64 { return 0.5 }
 pub language B {
-  fn init(p: B) -> State { return State(x: wide().clamped()) }
+  fn init(p: B) -> State { return State(x: Unit(wide())) }
   fn text(st: State, p: B) -> String { return "{st.x}" }
 }
 pub let b = B()
@@ -211,7 +212,7 @@ pub let b = B()
     assert_eq!((used.requested, used.used), (EngineKind::Ir, EngineKind::Tree));
     let why = used.reason.unwrap_or_default();
     assert!(why.contains("IR"), "{why}");
-    assert_eq!(run.text().unwrap(), "1");
+    assert_eq!(run.text().unwrap(), "0.5");
     let tree = Run::start(checked(src), "b", RunOptions::default()).unwrap();
     assert_eq!(tree.engine().reason, None);
 }

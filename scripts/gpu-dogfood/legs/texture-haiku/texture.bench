@@ -1,0 +1,95 @@
+bench 1
+use "view" { Node, View, Extent, el, surface }
+use "shade" { ihash, fbm, pmod, smoothstep }
+
+// GUESS: the pages give no unit name for a frame, so the doc comment names the sheet's own units.
+/// Sheet units (the sheet is 100 wide and high), from its lower-left corner; x toward the right, y up.
+frame Sheet: 2
+
+/// The side of one cell, in sheet units.
+let cellSize: Param<f64> = param(20.0, in: 4.0...50.0)
+/// The width of a seam, in sheet units.
+let seamWidth: Param<f64> = param(1.0, in: 0.2...4.0)
+/// How far the cell colors differ from one another: 0 is one color, 1 the widest spread.
+let colorSpread: Param<f64> = param(0.6, in: 0.0...1.0)
+// GUESS: the task lists four params, but the drift "by an amount a param sets", so the drift gets a fifth.
+/// How much the drift of brightness moves the picture: 0 is none.
+let drift: Param<f64> = param(0.08, in: 0.0...0.2)
+/// The seed: the same seed gives the same colors for the same cells.
+let seed: Param<int> = param(7, in: 0...9999)
+
+pub builder Texture {
+  /// The color at each point of the sheet, computed on the GPU.
+  picture: gpu (vec2f) -> vec4f
+}
+
+// GUESS: the state holds nothing, since the picture has no state to speak of; an empty record is the way to say so.
+record State {}
+
+pub language Texture {
+  fn init(p: Texture) -> State {
+    return State()
+  }
+  fn text(st: State, p: Texture) -> String {
+    return "A patchwork of soft square cells with darker seams, lit from the front, and a slow drift of brightness."
+  }
+}
+
+/// The index of a cell along one axis, a whole number from 0 to 65535 (the offset keeps negative
+/// coordinates in range). Floor, then clamp, then convert, so the conversion cannot trap.
+fn cellIndex(v: f32) -> u32 {
+  // STRAIN: I wanted `u32(floor(v + 32768.0))`; the route needs a range-typed `let` and a clamp first, two lines for one step.
+  // GUESS: the offset of 32768 is my own way to make a negative cell a non-negative `u32`; the pages say nothing about negatives.
+  // GAP: `f32 in 0.0...65535.0` does not parse yet; I would write `let c = floor(v + 32768.0)` and `u32(c)`.
+  let c: f32 in 0.0...65535.0 = floor(v + 32768.0).clamped()
+  // GAP: `u32(<f32>)` is refused R007 until the proof leaf; the route above is what the page asks for.
+  return u32(c)
+}
+
+/// A cell's color: three channels, each from the hash of the cell's two indexes and the seed, about 0.62
+/// and spread by `spread`, so 1 reaches 0.37 to 0.87.
+fn cellTint(cx: u32, cy: u32, sd: u32, spread: f32) -> vec3f {
+  let r = ihash(cx, cy, sd)
+  let g = ihash(cx, cy, sd +% 1)
+  let b = ihash(cx, cy, sd +% 2)
+  return vec3f(0.62 + 0.25 * spread * (2.0 * r - 1.0), 0.62 + 0.25 * spread * (2.0 * g - 1.0), 0.62 + 0.25 * spread * (2.0 * b - 1.0))
+}
+
+/// The picture's color at one point: the cell's tint, darkened on its seams (a little more where two
+/// cross), brightened toward the middle of the sheet, and last a drift of brightness from `fbm`.
+fn shadePatch(pt: vec2f, cellS: f32, seamW: f32, spread: f32, amount: f32, seedN: int) -> vec4f {
+  let cx = cellIndex(pt.x / cellS)
+  let cy = cellIndex(pt.y / cellS)
+  // GAP: `u32(<int>)` is a conversion that may trap (refused R007); I would write `u32(seedN)` as it is.
+  let tint = cellTint(cx, cy, u32(seedN), spread)
+  let lx = pmod(pt.x, cellS)
+  let ly = pmod(pt.y, cellS)
+  let dx = min(lx, cellS - lx)
+  let dy = min(ly, cellS - ly)
+  let sx = 1.0 - smoothstep(0.0, seamW, dx)
+  let sy = 1.0 - smoothstep(0.0, seamW, dy)
+  let seam = max(sx, sy)
+  let seamShade = 1.0 - 0.25 * seam - 0.15 * sx * sy
+  let d = min(length(pt - vec2f(50.0, 50.0)) / 70.0, 1.0)
+  let lit = 1.04 - 0.08 * d
+  // GUESS: `pt * 0.03` takes the literal as an f32 place, as the vector operators' `f32` rule says.
+  let k = lit * seamShade * (1.0 + amount * (fbm(pt * 0.03, seedN) - 0.5))
+  return vec4f(tint.x * k, tint.y * k, tint.z * k, 1.0)
+}
+
+pub ui Texture {
+  /// Patchwork
+  /// Soft square cells with darker seams, lit from the front, with a slow drift of brightness.
+  fn drawing(st: State, p: Texture, v: View) -> Node @ Sheet {
+    return el(.svg, .(), [
+      surface(p.picture, .(x: 0.0, y: 0.0, width: 100.0, height: 100.0)),
+    ])
+  }
+
+  frame Sheet(st: State, p: Texture) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(100.0, 100.0), y: .up)
+  }
+}
+
+pub let texture = Texture()
+  .picture((pt) => shadePatch(pt, f32(cellSize.value), f32(seamWidth.value), f32(colorSpread.value), f32(drift.value), seed.value))

@@ -72,7 +72,7 @@ fn update_in(src: &str, name: &str) -> Updated {
     v.render(&node(&ck, name), None, &Options::default()).expect("fits");
     let sizes: HashMap<u32, (u32, u32)> = v.canvases().iter().map(|c| (c.id, (20, 10))).collect();
     let mut gpu = Surfaces::new();
-    let out = gpu.update(&ck, &v, &|id| sizes.get(&id).copied());
+    let out = gpu.update(0, &ck, &v, &|id| sizes.get(&id).copied());
     let mut programs = Vec::new();
     let mut draws = Vec::new();
     for r in out.requests {
@@ -199,7 +199,7 @@ fn red_probe_a_surface_with_no_rectangle_in_a_frame_shows_the_frames_own_units()
     v.show(landed.dom).expect("fits");
     let id = v.canvases()[0].id;
     let mut gpu = Surfaces::new();
-    let out = gpu.update(&ck, &v, &|i| (i == id).then_some((20, 10)));
+    let out = gpu.update(0, &ck, &v, &|i| (i == id).then_some((20, 10)));
     let w = out
         .requests
         .iter()

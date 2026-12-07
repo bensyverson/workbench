@@ -78,6 +78,8 @@ pub(crate) fn resolve_ranged(
         Some("An `int` range takes whole-number bounds.")
     } else if l > h {
         Some("A range's lower bound is at most its upper bound.")
+    } else if base == F32 && (l as f32 as f64 != l || h as f32 as f64 != h) {
+        Some("An `f32` range takes bounds an `f32` holds exactly.")
     } else {
         None
     };
@@ -184,7 +186,8 @@ impl Cx<'_> {
             return Out::plain(t);
         };
         let range = self.sema.types.optional_inner(place).unwrap_or(place);
-        if !self.sema.types.is_numeric(t) || (base == INT) != self.sema.types.is_int(t) {
+        // an `f32` range holds only an `f32`: a clamp does not round an `f64` into it
+        if !self.sema.types.is_numeric(t) || (base == INT) != self.sema.types.is_int(t) || (base == F32 && t != F32) {
             self.mismatch(self.span(object), base, t);
             return Out::plain(base);
         }

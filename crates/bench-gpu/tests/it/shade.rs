@@ -71,9 +71,8 @@ const EXPORTS: &[(&str, &[T], T)] = &[
     ("fbm", &[V2, I], F),
 ];
 
-/// Exports the GPU path refuses until the bench-gpu plan's `proof` leaf (their float-to-int steps are
-/// R007 today): they are held to bench-eval and the IR interpreter only.
-const CPU_ONLY: &[&str] = &["vnoise", "fbm"];
+/// Exports that run on the CPU only: none (`vnoise` and `fbm` lower since the proof pass admits floor, clamp, convert).
+const CPU_ONLY: &[&str] = &[];
 
 /// The entry program: one wrapper `w_<name>` per export (what bench-eval and the IR run by name),
 /// and a pixel function `p` that reaches every wrapper, so lowering holds them all.
@@ -369,9 +368,7 @@ fn ihash_matches_the_fields_reference_on_its_recorded_inputs() {
 }
 
 #[test]
-fn vnoise_and_fbm_wait_for_the_proof_leaf_on_the_gpu() {
-    // Their float-to-int steps are refused R007 today (MODULES.md "Until the later leaves land").
-    // When the `proof` leaf admits them this test fails: move vnoise and fbm out of CPU_ONLY.
+fn vnoise_and_fbm_lower_to_the_gpu_through_floor_clamp_convert() {
     for call in ["vnoise(uv, 3)", "fbm(uv, 3)"] {
         let src = format!(
             "use \"shade\" {{ vnoise, fbm }}\nfn p(uv: vec2f) -> vec4f {{ return vec4f({call}, 0.0, 0.0, 1.0) }}\n"
@@ -382,10 +379,7 @@ fn vnoise_and_fbm_wait_for_the_proof_leaf_on_the_gpu() {
         assert!(checked.ok(), "does not check: {:?}", checked.diagnostics);
         let prog = lower_ir(&checked, &["p"]).expect("IR lowering");
         let b = Built { text, prog };
-        let refused = b.refusals(b.entry("p", 0));
-        assert!(
-            !refused.is_empty() && refused.iter().all(|n| n.code == Code::R007),
-            "{call}: {refused:?}"
-        );
+        let m = b.module(b.entry("p", 0));
+        assert!(verify(&m).is_empty(), "{call}");
     }
 }

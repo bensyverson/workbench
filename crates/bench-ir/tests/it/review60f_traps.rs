@@ -19,7 +19,7 @@ fn int_abs_is_a_trap_need() {
     let e = tree(&c, "main", Vec::new(), Budget::default());
     assert!(account(&e).starts_with("trap overflow"), "{}", account(&e));
     assert!(needs(src).contains(&Need::Trap));
-    let src = "fn main() -> int { let n: int = 5\nreturn n.abs() }";
+    let src = "fn main(n: int) -> int { return n.abs() }";
     assert!(needs(src).contains(&Need::Trap));
     // The float `abs` and `min`/`max` on integers never trap.
     let src = "fn main() -> f32 { let x: f32 = -5.0\nreturn abs(x) + f32(min(3, 4)) }";
@@ -68,7 +68,7 @@ fn each_trapping_operation_of_a_gpu_function_is_its_own_finding() {
 #[test]
 fn a_trapping_conversion_tip_names_floor_clamp_convert() {
     let full = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
-        pub let p = Shader().pixel((uv) => { let n: int = 3\nreturn vec4f(f32(int(uv.x)), f32(n + 1), 0.0, 1.0) })\n";
+        pub let p = Shader().pixel((uv) => { let n: int = 2147483647\nreturn vec4f(f32(int(uv.x)), f32(n + 1), 0.0, 1.0) })\n";
     let c = bench_check::check_source(full);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let f = check_gpu_slots(&c);

@@ -27,11 +27,11 @@ wb gpu examples/fields-live/fields.bench --grid 150 --pixel 60,70 --set angle=2.
 
 ## The cases and the figure
 
-[`cases.js`](cases.js): swirl (the fields example's surface) at 150 and 74 pixels, over the param sets of bench-gpu's swirl tests (`angle=2.4,cx=75,cy=75`; `angle=-5.5,cx=40,cy=110`; `angle=0,cx=150,cy=0`). The grids avoid ties: swirl's picture has hard edges (the grid's lines, the lens rim) and a pixel center on one would flip between two colors on any rounding difference, so the run would measure the tie, not the shader. At 150 a pixel center is `i + 0.5` of the book's panel and the lines sit at multiples of 10; 74 does not divide it, so its centers fall between the lines.
+[`cases.js`](cases.js): **noise** (`kit/bench/examples/noise-gpu.bench`: the shade package's `vnoise` and `fbm`, whose lattice step is floor, clamp, convert and a mask, over three scales at 64 px; continuous, so its worst, 1.8e-5 on `Apple GPU` 2026-12-07, is the driver's rounding itself), and swirl (the fields example's surface) at 150 and 74 pixels, over the param sets of bench-gpu's swirl tests (`angle=2.4,cx=75,cy=75`; `angle=-5.5,cx=40,cy=110`; `angle=0,cx=150,cy=0`). The grids avoid ties: swirl's picture has hard edges (the grid's lines, the lens rim) and a pixel center on one would flip between two colors on any rounding difference, so the run would measure the tie, not the shader. At 150 a pixel center is `i + 0.5` of the book's panel and the lines sit at multiples of 10; 74 does not divide it, so its centers fall between the lines.
 
 The figure is the kit's: 1e-3 per color component, measured in M2 ([the M2 findings](../../project/2026-11-23-m2-findings.md)), and alpha must read back exactly 1. A case may carry `figure: { tolerance, reason }`; the verb refuses a `--tolerance` with no `--reason`. No recorded case overrides it.
 
-**What the figure measures on swirl.** Swirl's picture is piecewise constant, so a readback is either the reference's color or a flipped one; the worst difference of a passing run is 0, not a rounding error. The driver's `sin`, `cos` and `floor` are held to the figure only where they move a pixel across an edge. A continuous shader (the M2 domain-warp, whose worst was 2e-4) measures the figure itself; there is no Bench case of that kind yet.
+**What the figure measures on swirl.** Swirl's picture is piecewise constant, so a readback is either the reference's color or a flipped one; the worst difference of a passing run is 0, not a rounding error. The driver's `sin`, `cos` and `floor` are held to the figure only where they move a pixel across an edge. The `noise` case is the continuous one: it measures the figure itself (the M2 domain-warp's worst was 2e-4).
 
 ## Planted faults
 

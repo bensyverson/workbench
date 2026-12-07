@@ -22,6 +22,7 @@ impl<'p> Lowering<'p> {
             return None;
         };
         let span = e.span;
+        let proven = self.cur.proven.expr(id);
         match &e.kind {
             Ik::Lit(v) => {
                 let ty = self.gty(e.ty, span)?;
@@ -30,7 +31,7 @@ impl<'p> Lowering<'p> {
             Ik::Const(c) => self.constant(*c, e.ty, span),
             Ik::Local(l) => self.local(*l, span),
             Ik::Read(place) => self.read(place, span),
-            Ik::Int { op, ity, a, b } => self.int_op(*op, *ity, *a, *b, span),
+            Ik::Int { op, ity, a, b } => self.int_op(*op, *ity, *a, *b, span, proven),
             Ik::Float { op, fty, a, b } => self.float_op(*op, *fty, *a, *b, span),
             Ik::Vector { op, vty, args } => self.vector_op(*op, *vty, args, span),
             Ik::Cmp { op, a, b } | Ik::CmpNum { op, a, b } => self.compare(cmp_op(*op), *a, *b, span),
@@ -47,7 +48,8 @@ impl<'p> Lowering<'p> {
                 let (c, a, b) = (c?, a?, b?);
                 Some(self.mk(a.ty, span, ExprKind::Select(Box::new(c), Box::new(a), Box::new(b))))
             }
-            Ik::Convert { kind, a } => self.convert(*kind, e.ty, *a, span),
+            Ik::Convert { kind, a } => self.convert(*kind, e.ty, *a, span, proven),
+            Ik::Clamp { a, lo, hi } => self.clamp(e.ty, *a, *lo, *hi, span),
             Ik::MakeVec(items) => {
                 let ty = self.gty(e.ty, span)?;
                 let items: Vec<Option<Expr>> = items.iter().map(|i| self.expr(*i)).collect();
@@ -58,6 +60,17 @@ impl<'p> Lowering<'p> {
                 let a = self.expr(*a)?;
                 Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(a), *i as u8)))
             }
+            Ik::Index(v, i) if proven => {
+                let k = match f.expr(*i).map(|x| &x.kind) {
+                    Some(Ik::Lit(Value::Int(k))) => *k as u8,
+                    _ => {
+                        self.no_form(span, "this index");
+                        return None;
+                    }
+                };
+                let v = self.expr(*v)?;
+                Some(self.mk(GType::F32, span, ExprKind::Swizzle(Box::new(v), k)))
+            }
             Ik::Index(..) => {
                 self.refuse(
                     Code::R007,
@@ -67,6 +80,10 @@ impl<'p> Lowering<'p> {
                 None
             }
             Ik::Call { func, args } => self.call(*func, args, span),
+            Ik::Prim { op, args } if proven && op.0 == "abs" && args.len() == 1 => {
+                let ty = self.gty(e.ty, span)?;
+                self.proven_int_op(IntOp::Abs, ty, args[0], None, span)
+            }
             Ik::Prim { op, args } => self.prim(&op.0, args, e.ty, span),
             Ik::KeyMissing { .. } | Ik::MakeMap(_) | Ik::MakeSet(_) => {
                 self.no_form(span, "a map or a set");
@@ -90,6 +107,38 @@ impl<'p> Lowering<'p> {
                 None
             }
         }
+    }
+
+    /// `<x>.clamped()`: `x` held to `lo ..= hi`, `lo` for a `nan` (`[settle.clamped]`). Written as two selects over
+    /// comparisons, since a `nan` fails the first and so falls to `lo`; GLSL's own `clamp` leaves it undefined.
+    fn clamp(&mut self, ty: bench_ir::TypeId, a: ExprId, lo: f64, hi: f64, span: SrcSpan) -> Option<Expr> {
+        let g = self.gty(ty, span)?;
+        let x = self.expr(a)?;
+        let lit = |this: &Self, v: f64| {
+            let kind = match g {
+                GType::F32 => ExprKind::F32(v as f32),
+                GType::I32 => ExprKind::I32(v as i32),
+                _ => ExprKind::U32(v as u32),
+            };
+            this.mk(g, span, kind)
+        };
+        let (lo, hi) = (lit(self, lo), lit(self, hi));
+        let le = self.mk(
+            GType::Bool,
+            span,
+            ExprKind::Binary(BinOp::Le, Box::new(x.clone()), Box::new(hi.clone())),
+        );
+        let upper = self.mk(
+            g,
+            span,
+            ExprKind::Select(Box::new(le), Box::new(x.clone()), Box::new(hi)),
+        );
+        let ge = self.mk(
+            GType::Bool,
+            span,
+            ExprKind::Binary(BinOp::Ge, Box::new(x), Box::new(lo.clone())),
+        );
+        Some(self.mk(g, span, ExprKind::Select(Box::new(ge), Box::new(upper), Box::new(lo))))
     }
 
     fn local(&mut self, l: bench_ir::LocalId, span: SrcSpan) -> Option<Expr> {
@@ -199,7 +248,15 @@ impl<'p> Lowering<'p> {
         }
     }
 
-    fn int_op(&mut self, op: IntOp, ity: IntTy, a: ExprId, b: Option<ExprId>, span: SrcSpan) -> Option<Expr> {
+    fn int_op(
+        &mut self,
+        op: IntOp,
+        ity: IntTy,
+        a: ExprId,
+        b: Option<ExprId>,
+        span: SrcSpan,
+        proven: bool,
+    ) -> Option<Expr> {
         let ty = match ity {
             IntTy::I32 => GType::I32,
             IntTy::U32 => GType::U32,
@@ -213,6 +270,9 @@ impl<'p> Lowering<'p> {
             }
         };
         let t = source_int(ity);
+        if proven {
+            return self.proven_int_op(op, ty, a, b, span);
+        }
         let trap = |this: &mut Self, what: &str, fix: &str| {
             this.refuse(
                 Code::R007,
@@ -244,6 +304,50 @@ impl<'p> Lowering<'p> {
             IntOp::Abs => return trap(self, "abs", "the most negative value has no absolute value"),
             IntOp::AddS | IntOp::SubS => {
                 self.no_form(span, "a saturating operation");
+                return None;
+            }
+        };
+        let Some(b) = b else {
+            self.no_form(span, "this integer operation");
+            return None;
+        };
+        let (x, y) = (self.expr(a), self.expr(b));
+        Some(self.mk(ty, span, ExprKind::Binary(bin, Box::new(x?), Box::new(y?))))
+    }
+
+    /// An integer operation the proof pass shows cannot trap, written as the wrapping form that agrees with it.
+    fn proven_int_op(&mut self, op: IntOp, ty: GType, a: ExprId, b: Option<ExprId>, span: SrcSpan) -> Option<Expr> {
+        let zero = |this: &Self| match ty {
+            GType::U32 => this.mk(ty, span, ExprKind::U32(0)),
+            _ => this.mk(ty, span, ExprKind::I32(0)),
+        };
+        let bin = match op {
+            IntOp::Add => BinOp::AddW,
+            IntOp::Sub => BinOp::SubW,
+            IntOp::Mul => BinOp::MulW,
+            IntOp::Div => BinOp::DivI,
+            IntOp::Rem => BinOp::RemI,
+            IntOp::Neg => {
+                let x = self.expr(a)?;
+                let z = zero(self);
+                return Some(self.mk(ty, span, ExprKind::Binary(BinOp::SubW, Box::new(z), Box::new(x))));
+            }
+            IntOp::Abs if ty == GType::I32 => {
+                let x = self.expr(a)?;
+                let neg = self.mk(
+                    ty,
+                    span,
+                    ExprKind::Binary(BinOp::SubW, Box::new(zero(self)), Box::new(x.clone())),
+                );
+                let below = self.mk(
+                    GType::Bool,
+                    span,
+                    ExprKind::Binary(BinOp::Lt, Box::new(x.clone()), Box::new(zero(self))),
+                );
+                return Some(self.mk(ty, span, ExprKind::Select(Box::new(below), Box::new(neg), Box::new(x))));
+            }
+            _ => {
+                self.no_form(span, "this integer operation");
                 return None;
             }
         };
@@ -345,9 +449,28 @@ impl<'p> Lowering<'p> {
         Some(self.mk(GType::Bool, span, ExprKind::Binary(op, Box::new(x), Box::new(y))))
     }
 
-    fn convert(&mut self, kind: ConvKind, to: bench_ir::TypeId, a: ExprId, span: SrcSpan) -> Option<Expr> {
+    fn convert(
+        &mut self,
+        kind: ConvKind,
+        to: bench_ir::TypeId,
+        a: ExprId,
+        span: SrcSpan,
+        proven: bool,
+    ) -> Option<Expr> {
         let f = self.cur.f?;
         match kind {
+            ConvKind::Checked if proven => {
+                let want = self.gty(to, span)?;
+                let inner = self.expr(a)?;
+                match inner.ty {
+                    GType::F32 | GType::I32 | GType::U32 if inner.ty == want => Some(inner),
+                    GType::F32 | GType::I32 | GType::U32 => Some(self.mk(want, span, ExprKind::ToInt(Box::new(inner)))),
+                    _ => {
+                        self.no_form(span, "this conversion");
+                        None
+                    }
+                }
+            }
             ConvKind::Checked => {
                 let shown = match self.prog.types.get(to) {
                     Some(Ty::Int(t)) => source_int(*t).to_string(),

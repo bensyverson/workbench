@@ -1,0 +1,197 @@
+bench 1
+use "view"
+
+// A two-operator FM voice bank: four voices, each a sine carrier whose phase is moved by a sine modulator.
+
+let TAU: f64 = 2.0 * pi
+let VOICES: int = 4
+let SILENT: f64 = 0.0005
+
+/// One key: `index` is the note number (a half step; 69 is 440 Hz), `on` is down or up, `velocity` is how hard.
+record Key {
+  index: int in 0...127,
+  on: bool,
+  velocity: f64 in 0...1,
+}
+
+pub builder Fm {
+  ratio: Param<f64>,
+  index: Param<f64>,
+  level: Param<f64>,
+  release: Param<f64>,
+  rate: int in 8000...96000 = 48000,
+  block: int in 16...4096 = 256,
+}
+
+record Voice {
+  note: int = 0,
+  inc: f64 = 0.0,
+  cphase: f64 = 0.0,
+  mphase: f64 = 0.0,
+  env: f64 = 0.0,
+  velocity: f64 = 0.0,
+  held: bool = false,
+  order: int = 0,
+}
+
+record State {
+  out meter: f64,
+  voices: [Voice],
+  idx: f64,
+  lvl: f64,
+  order: int,
+}
+
+/// What one block reads from the Program, held to safe ranges once per block.
+record Cfg {
+  ratio: f64,
+  index: f64,
+  level: f64,
+  decay: f64,
+  attack: f64,
+  smooth: f64,
+  rate: f64,
+}
+
+fn clampTo(x: f64, lo: f64, hi: f64) -> f64 {
+  if !x.isFinite { return lo }
+  return min(max(x, lo), hi)
+}
+
+fn wrap(x: f64) -> f64 {
+  return x - floor(x)
+}
+
+fn live(v: Voice) -> bool {
+  return v.held || v.env > SILENT
+}
+
+fn noteInc(note: int, rate: f64) -> f64 {
+  return 440.0 * pow(2.0, f64(note - 69) / 12.0) / rate
+}
+
+fn blockConfig(p: Fm) -> Cfg {
+  let rate = f64(p.rate)
+  let release = clampTo(p.release.value, 0.001, 60.0)
+  return Cfg(
+    ratio: clampTo(p.ratio.value, 0.0, 64.0),
+    index: clampTo(p.index.value, 0.0, 32.0),
+    level: clampTo(p.level.value, 0.0, 1.0),
+    decay: exp(-1.0 / (release * rate)),
+    attack: 1.0 - exp(-1.0 / (0.003 * rate)),
+    smooth: 1.0 - exp(-1.0 / (0.01 * rate)),
+    rate: rate,
+  )
+}
+
+/// The slot a key down takes: the same note still sounding, else a silent slot, else the oldest. 0 when there are none.
+fn pickSlot(vs: [Voice], note: int) -> int {
+  for i in 0 ..< vs.count {
+    if live(vs[i]) && vs[i].note == note { return i }
+  }
+  for i in 0 ..< vs.count {
+    if !live(vs[i]) { return i }
+  }
+  var oldest = 0
+  for i in 0 ..< vs.count {
+    if vs[i].order < vs[oldest].order { oldest = i }
+  }
+  return oldest
+}
+
+fn startNote(st: inout State, k: Key, c: Cfg) {
+  st.order = st.order +| 1
+  let i = pickSlot(st.voices, k.index)
+  var v = st.voices[i]
+  v.note = k.index
+  v.inc = noteInc(k.index, c.rate)
+  v.cphase = 0.0
+  v.mphase = 0.0
+  v.velocity = k.velocity
+  v.held = true
+  v.order = st.order
+  st.voices[i] = v
+}
+
+fn releaseNote(st: inout State, note: int) {
+  for i in 0 ..< st.voices.count {
+    if st.voices[i].held && st.voices[i].note == note { st.voices[i].held = false }
+  }
+}
+
+fn handleKey(st: inout State, k: Key, c: Cfg) {
+  if st.voices.count == 0 { return }
+  if k.on { startNote(&st, k, c) } else { releaseNote(&st, k.index) }
+}
+
+/// The next sample of all voices together, in -1 ... 1 and never nan.
+fn nextSample(st: inout State, c: Cfg) -> f64 {
+  st.idx += (c.index - st.idx) * c.smooth
+  st.lvl += (c.level - st.lvl) * c.smooth
+  var sum = 0.0
+  for i in 0 ..< st.voices.count {
+    var v = st.voices[i]
+    if live(v) {
+      v.mphase = wrap(v.mphase + v.inc * c.ratio)
+      v.cphase = wrap(v.cphase + v.inc)
+      let m = sin(TAU * v.mphase)
+      let s = sin(TAU * v.cphase + st.idx * m)
+      if v.held {
+        v.env += (v.velocity - v.env) * c.attack
+      } else {
+        v.env *= c.decay
+        if v.env < SILENT { v.env = 0.0 }
+      }
+      sum += s * v.env
+      st.voices[i] = v
+    }
+  }
+  let out = st.lvl * sum / f64(VOICES)
+  if !out.isFinite { return 0.0 }
+  return min(max(out, -1.0), 1.0)
+}
+
+pub language Fm {
+  fn clock(p: Fm) -> Clock {
+    return .audio(rate: p.rate, block: p.block)
+  }
+
+  fn init(p: Fm) -> State {
+    return State(
+      meter: 0.0,
+      voices: List(VOICES, (i) => Voice()),
+      idx: clampTo(p.index.value, 0.0, 32.0),
+      lvl: clampTo(p.level.value, 0.0, 1.0),
+      order: 0,
+    )
+  }
+
+  fn step(st: inout State, p: Fm, notes: [Key max 16], audio: inout Mono) {
+    let c = blockConfig(p)
+    for k in notes { handleKey(&st, k, c) }
+    var peak = 0.0
+    for i in 0 ..< audio.samples.count {
+      let s = nextSample(&st, c)
+      audio.samples[i] = f32(s)
+      peak = max(peak, abs(s))
+    }
+    st.meter = peak
+  }
+
+  fn text(st: State, p: Fm) -> String {
+    let n = st.voices.filter((v) => live(v)).count
+    return "FM voice bank: {n} of {VOICES} voices sounding, level {st.meter:.2}"
+  }
+}
+
+pub ui Fm {
+  /// Keyboard
+  // GUESS: `first` is the note number of the first key and a record's `index` is the note number itself, so a key record is a note (VIEWS.md does not say whether `index` counts from 0 or from `first`)
+  control notes = .triggers(count: 25, first: 48, midi: .(channel: 1))
+}
+
+pub let voice = Fm()
+  .ratio(param(2.0, in: 0.25...8.0))
+  .index(param(1.5, in: 0.0...10.0))
+  .level(param(0.6, in: 0.0...1.0))
+  .release(param(0.4, in: 0.02...3.0))

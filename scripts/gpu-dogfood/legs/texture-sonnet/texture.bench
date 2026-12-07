@@ -1,0 +1,114 @@
+bench 1
+use "view" { Node, View, Extent, el, surface }
+use "shade" { fract2, smoothstep, ihash, vnoise, clamp }
+
+// A patchwork texture: square cells, each its own soft color from (column, row, seed); thin darker
+// seams on the cell edges, a little darker where two cross; a gentle brightening toward the middle;
+// last, a slow drift of brightness from smooth noise.
+
+/// Millimeter-free sheet units: 1 is one unit of the sheet, origin at the bottom left, x right, y up.
+frame Sheet: 2
+
+let SHEET_W: f64 = 4.0
+let SHEET_H: f64 = 3.0
+
+/// Side of one cell, in sheet units (the sheet is 4 by 3, so 0.1 gives 40 by 30 cells and 1.5 gives a
+/// few big patches).
+let cellSize = param(0.5, in: 0.1...1.5)
+/// Width of the dark seam on each cell edge, in sheet units: from hairline to a stitched look.
+let seamWidth = param(0.04, in: 0.005...0.2)
+/// How far the cells' colors differ: 0 is one color, 0.6 spans most of the soft range.
+let spread = param(0.3, in: 0.0...0.6)
+/// The seed that picks every cell's color; a whole number, so a person can step through variants.
+let seed = param(7, in: 0...999)
+/// How much the slow drift of brightness shows: 0 is none.
+let drift = param(0.1, in: 0.0...0.4)
+
+record State { frames: int = 0 }
+
+pub builder Texture {
+  picture: gpu (vec2f) -> vec4f,
+  cell: Param<f64>,
+  seam: Param<f64>,
+  spread: Param<f64>,
+  seed: Param<int>,
+  drift: Param<f64>,
+}
+
+pub language Texture {
+  fn init(p: Texture) -> State {
+    return State()
+  }
+}
+
+// STRAIN: the lambda cannot name the builder's own Param fields (there is no `p` inside the chain), so each
+// slider is a top-level `let` the lambda captures, and the same param is handed to its builder field below
+// so the Program and the view can read it. I wanted `.picture((pt, p) => ... p.cell.value ...)`.
+pub let patchwork = Texture()
+  .cell(cellSize)
+  .seam(seamWidth)
+  .spread(spread)
+  .seed(seed)
+  .drift(drift)
+  .picture((pt) => {
+    let size = f32(cellSize.value)
+    let seam = f32(seamWidth.value)
+    let sp = f32(spread.value)
+    let amount = f32(drift.value)
+    let sd = seed.value
+    let w = f32(SHEET_W)
+    let h = f32(SHEET_H)
+
+    // Which cell: floor, clamp, convert ([gpu.whole]).
+    let q = pt / size
+    let cellX: f32 in -1000.0...1000.0 = floor(q.x).clamped()  // GAP: no `f32 in` range yet; I would write exactly this
+    let cellY: f32 in -1000.0...1000.0 = floor(q.y).clamped()  // GAP: same
+    let col = int(cellX)
+    let row = int(cellY)
+    let ux = u32(col & 0xffff)
+    let uy = u32(row & 0xffff)
+    let us = u32(sd & 0xffff)
+
+    // The cell's own soft color: three hashes, each channel around 0.6.
+    let r = ihash(ux, uy, us)
+    let g = ihash(ux, uy, us +% 101)
+    let b = ihash(ux, uy, us +% 202)
+    var color = vec3f(0.6 + (r - 0.5) * sp, 0.6 + (g - 0.5) * sp, 0.6 + (b - 0.5) * sp)
+
+    // Seams: distance to the nearest edge, in sheet units, along each axis.
+    let f = fract2(q)
+    let dx = min(f.x, 1.0 - f.x) * size
+    let dy = min(f.y, 1.0 - f.y) * size
+    let half = seam * 0.5
+    let soft = half * 0.5 + 0.002
+    let sx = 1.0 - smoothstep(half, half + soft, dx)
+    let sy = 1.0 - smoothstep(half, half + soft, dy)
+    let line = max(sx, sy)
+    let cross = sx * sy
+    color = color * (1.0 - 0.22 * line - 0.2 * cross)
+
+    // Lit from the front: brighter toward the middle of the frame.
+    let mid = vec2f(w * 0.5, h * 0.5)
+    let far = length(pt - mid) / length(mid)
+    color = color * (1.0 + 0.2 * (1.0 - clamp(far, 0.0, 1.0)))
+
+    // Last: the slow drift of brightness.
+    let n = vnoise(pt * 0.6, sd)
+    color = color * (1.0 + amount * (n - 0.5) * 2.0)
+
+    return vec4f(color.x, color.y, color.z, 1.0)
+  })
+
+pub ui Texture {
+  /// Patchwork
+  /// The texture, drawn per pixel on the GPU.
+  fn patchworkView(st: State, p: Texture, v: View) -> Node @ Sheet {
+    return el(.svg, .(), [
+      surface(p.picture, .(x: 0.0, y: 0.0, width: SHEET_W, height: SHEET_H)),
+    ])
+  }
+
+  frame Sheet(st: State, p: Texture) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(SHEET_W, SHEET_H), y: .up)
+  }
+}

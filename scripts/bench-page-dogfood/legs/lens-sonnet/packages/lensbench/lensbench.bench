@@ -1,0 +1,129 @@
+bench 1
+
+// The `lensbench` package of the stage 3 view dogfood: a lens design, as the gallery's Lens Bench has it
+// (examples/gallery/lens-bench). Its Program and state have the gallery's shape; its hooks are a stand-in
+// thin-lens sum, not a tracer. A view is written over `State` and `Lens`; the rest is the fixture's.
+
+/// Millimeters across the cross-section: x along the axis from the first vertex toward the image,
+/// y up from the axis.
+export frame section: 2
+
+/// Millimeters across the image plane, for a spot diagram: x and y from the optical axis, 0, 0 on it.
+export frame image: 2
+
+/// One surface of the lens, front to back: its radius (0 is flat), the thickness of the gap behind it,
+/// its semi-diameter (clear aperture), all in mm, and the index of the glass behind it (1 is air).
+export record Surface {
+  radius: f64,
+  t: f64 = 0,
+  semi: f64 = 10,
+  index: f64 = 1,
+}
+
+/// A row of the prescription table chosen: the surface's place in the list, from 0.
+export record Choose { row: int in 0...15 }
+
+/// A point of a spot diagram: where a ray lands on the image plane, in mm from the axis, for one field point.
+export record Hit { field: int, at: vec2 }
+
+export builder Lens {
+  fnumber: Param<f64>,
+  surface: [Surface min 1 max 16],
+}
+
+/// What a run holds. `out` fields are the value outputs.
+export record State {
+  /// Effective focal length in mm; 0 while the surfaces form no image.
+  out efl: f64,
+  /// Distance from the last surface to the image plane, mm.
+  out bfl: f64,
+  /// The vertex of each surface along the axis, mm from the first, in the Program's order.
+  vertex: [f64 max 16],
+  /// The row of the prescription table the person chose, or -1.
+  chosen: int,
+  /// Where the traced rays land: three field points, 8 rays each (a stand-in pattern).
+  spots: [Hit max 64],
+}
+
+export fn power(p: Lens) -> f64 {
+  var k = 0.0
+  for s in p.surface {
+    if s.radius != 0 {
+      k += (s.index - 1) / s.radius
+    }
+  }
+  return k
+}
+
+fn vertices(p: Lens) -> [f64 max 16] {
+  var out: [f64 max 16] = []
+  var z = 0.0
+  for s in p.surface {
+    out.push(z)
+    z += s.t
+  }
+  return out
+}
+
+fn pattern(p: Lens) -> [Hit max 64] {
+  var out: [Hit max 64] = []
+  let blur = 0.02 * p.fnumber.value
+  for f in 0 ..< 3 {
+    for i in 0 ..< 8 {
+      let a = f64(i) * 0.785
+      out.push(Hit(field: f, at: vec2(f64(f) * 2.0 + blur * cos(a), blur * sin(a))))
+    }
+  }
+  return out
+}
+
+/// The state a Program starts in: nothing chosen.
+export fn initial(p: Lens) -> State {
+  let k = power(p)
+  let efl = if k == 0 { 0.0 } else { abs(1 / k) }
+  let vs = vertices(p)
+  let last = vs.get(vs.count - 1) ?? 0.0
+  return State(efl: efl, bfl: efl - last, vertex: vs, chosen: -1, spots: pattern(p))
+}
+
+/// The state after the person chose a row of the table.
+export fn chosenRow(p: Lens, row: int) -> State {
+  var st = initial(p)
+  st.chosen = row
+  return st
+}
+
+/// A doublet: four surfaces, three gaps, glass of index 1.52 then 1.62.
+export let doublet = Lens()
+  .fnumber(param(4.0, in: 1.0...16.0))
+  .surface(radius: 62.0, t: 6.0, semi: 14.0, index: 1.52)
+  .surface(radius: -40.0, t: 2.5, semi: 14.0, index: 1.62)
+  .surface(radius: -150.0, t: 20.0, semi: 13.0, index: 1.0)
+  .surface(radius: 0.0, t: 0.0, semi: 12.0, index: 1.0)
+
+/// A singlet: two surfaces, one gap.
+export let singlet = Lens()
+  .fnumber(param(2.8, in: 1.0...16.0))
+  .surface(radius: 30.0, t: 5.0, semi: 9.0, index: 1.5)
+  .surface(radius: -30.0, t: 0.0, semi: 9.0, index: 1.0)
+
+pub language Lens {
+  fn clock(p: Lens) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Lens) -> State {
+    return initial(p)
+  }
+
+  /// The row of the prescription table chosen; the latest wins.
+  fn step(st: inout State, p: Lens, choose: [Choose last 1]) {
+    for c in choose {
+      st.chosen = c.row
+    }
+  }
+
+  fn text(st: State, p: Lens) -> String {
+    return "{p.name}: focal {st.efl:.1} mm, back focus {st.bfl:.1} mm"
+  }
+}

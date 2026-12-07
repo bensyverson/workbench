@@ -3,8 +3,7 @@
 //! keeps no needs pass of its own). A need carries the span of its first cause and the chain of
 //! functions it came through (`via`, nearest callee first).
 //!
-//! `trap` is recorded for every operation that can trap: nothing proves one cannot yet (a later
-//! range pass may). A function in a call cycle gets `recursion` at the call that closes it; the
+//! `trap` is recorded for every operation that can trap and that `proof` does not show cannot. A function in a call cycle gets `recursion` at the call that closes it; the
 //! members of a cycle that are summed before the cycle closes may miss each other's needs.
 
 use crate::ir::*;
@@ -119,6 +118,7 @@ fn go(
         type_needs(l.ty, l.span, &mut out);
     }
     let narrowed = exempt_f64_reads(p, func);
+    let proven = crate::proof::prove(p, func);
     if func.fails.is_some() {
         let at = func
             .blocks
@@ -133,12 +133,16 @@ fn go(
         if !narrowed.contains(&i) {
             type_needs(e.ty, e.span, &mut out);
         }
+        let safe = proven.expr(ExprId(i as u32));
         match &e.kind {
-            ExprKind::Int { op, .. } if int_traps(*op) => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
+            ExprKind::Int { op, .. } if int_traps(*op) && !safe => {
+                add(&mut out, Need::Trap, e.span, Vec::new(), all_traps)
+            }
             ExprKind::Float { op: FloatOp::Rem, .. } => add(&mut out, Need::FloatRem, e.span, Vec::new(), all_traps),
             // The core `abs` of an integer traps on the least value, as the operator form does.
             ExprKind::Prim { op, args }
                 if op.0 == "abs"
+                    && !safe
                     && args
                         .first()
                         .and_then(|a| func.expr(*a))
@@ -146,11 +150,11 @@ fn go(
             {
                 add(&mut out, Need::Trap, e.span, Vec::new(), all_traps)
             }
-            ExprKind::Index(..) => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
+            ExprKind::Index(..) if !safe => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
             ExprKind::Convert {
                 kind: ConvKind::Checked,
                 ..
-            } => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
+            } if !safe => add(&mut out, Need::Trap, e.span, Vec::new(), all_traps),
             ExprKind::Call { func: callee, .. } => {
                 let inner = if stack.contains(callee) {
                     vec![NeedAt {

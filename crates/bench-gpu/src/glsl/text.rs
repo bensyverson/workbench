@@ -100,7 +100,7 @@ impl Printer<'_> {
                 let (c, a, b) = (self.expr(c), self.expr(a), self.expr(b));
                 format!("({c} ? {a} : {b})")
             }
-            ExprKind::Convert(a) => format!("{}({})", glsl_type(e.ty), self.top(a)),
+            ExprKind::Convert(a) | ExprKind::ToInt(a) => format!("{}({})", glsl_type(e.ty), self.top(a)),
             ExprKind::Call(b, args) => self.call(*b, args),
             ExprKind::Helper(i, args) => {
                 let name = self.m.funcs.get(*i).map_or("?".to_string(), |g| g.name.clone());
@@ -157,7 +157,8 @@ fn binary_symbol(op: BinOp) -> &'static str {
         BinOp::Add | BinOp::AddW => "+",
         BinOp::Sub | BinOp::SubW => "-",
         BinOp::Mul | BinOp::MulW => "*",
-        BinOp::Div => "/",
+        BinOp::Div | BinOp::DivI => "/",
+        BinOp::RemI => "%",
         BinOp::And => "&&",
         BinOp::Or => "||",
         BinOp::Lt => "<",

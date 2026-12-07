@@ -1,0 +1,95 @@
+bench 1
+use "view" { Gives, edit }
+use "lensbench" { Lens, State }
+
+// Header of the CSV, one column per Surface field; units are in the names, since a CSV has no place for them.
+let CSV_HEADER: String = "surface,radius_mm,thickness_mm,semi_diameter_mm,glass_index"
+
+/// True when every number the export would print is a finite one (a spreadsheet would read "nan" as text).
+fn exportable(st: State, p: Lens) -> bool {
+  if !st.efl.isFinite || !st.bfl.isFinite {
+    return false
+  }
+  for s in p.surface {
+    if !s.radius.isFinite || !s.t.isFinite || !s.semi.isFinite || !s.index.isFinite {
+      return false
+    }
+  }
+  return true
+}
+
+/// The prescription as CSV text: a header, one line per surface front to back, a blank line, then the two
+/// summary values as `label,value` lines. A focal length of 0 means no image, so its cell is left empty.
+fn prescriptionCsv(st: State, p: Lens) -> String {
+  var lines: [String] = [CSV_HEADER]
+  for (i, s) in p.surface.indexed() {
+    lines.push("{i + 1},{s.radius},{s.t},{s.semi},{s.index}")
+  }
+  lines.push("")
+  let efl = if st.efl == 0 { "" } else { "{st.efl}" }
+  lines.push("effective_focal_length_mm,{efl}")
+  lines.push("back_focus_mm,{st.bfl}")
+  return lines.join("\r\n") + "\r\n"
+}
+
+/// The radius rounded to the nearest half millimeter, halves away from zero. A flat surface (0), a number that
+/// is not finite, and a radius so small that it would round to 0 (which would make the surface flat) stay as
+/// they are.
+fn halfMm(r: f64) -> f64 {
+  if r == 0 || !r.isFinite {
+    return r
+  }
+  let h = roundHalfAway(r * 2.0) / 2.0
+  if h == 0 || !h.isFinite {
+    return r
+  }
+  return h
+}
+
+/// The radii to change: each surface's place in the list and its new radius. Only the chosen row when one is
+/// chosen (a chosen row below 0 is none), else every surface; a radius already a whole half is left out.
+fn tidyPlan(st: State, p: Lens) -> [(int, f64)] {
+  var plan: [(int, f64)] = []
+  for (i, s) in p.surface.indexed() {
+    if st.chosen >= 0 && i != st.chosen {
+      continue
+    }
+    let r = halfMm(s.radius)
+    if r != s.radius {
+      plan.push((i, r))
+    }
+  }
+  return plan
+}
+
+/// The words beside the button when there is nothing to change.
+fn tidyWhy(st: State, p: Lens) -> String {
+  if st.chosen >= p.surface.count {
+    return "the chosen row {st.chosen + 1} is no surface of this design"
+  }
+  if st.chosen >= 0 {
+    return "the radius of surface {st.chosen + 1} is already a whole half millimeter (or flat)"
+  }
+  return "every radius is already a whole half millimeter (or flat)"
+}
+
+pub ui Lens {
+  /// Prescription as CSV
+  /// A header, one line per surface (number, radius, thickness, semi-diameter, glass index, in mm), then the focal length and back focus.
+  action exportCsv(st: State, p: Lens) -> Gives {
+    if !exportable(st, p) {
+      return .nothing(why: "the design holds a number that is not finite, so there is nothing to save") // GUESS: .nothing takes only `why:` and a literal string is fine there
+    }
+    return .text(name: "{p.name}.csv", type: "text/csv", text: prescriptionCsv(st, p)) // GUESS: `{p.name}` in a string gives the Program's `let` name, as `text` in the fixture does
+  }
+
+  /// Round radii to 0.5 mm
+  /// Rounds each radius to the nearest half millimeter in one edit (one Undo), or only the chosen row's. Flat stays flat.
+  action tidyRadii(st: State, p: Lens) -> Gives {
+    let plan = tidyPlan(st, p)
+    if plan.count == 0 {
+      return .nothing(why: tidyWhy(st, p))
+    }
+    return .edits(changes: plan.map((c) => edit(p.surface[c.0].radius, c.1))) // STRAIN: I wanted a loop pushing into a `[Edit]` `var`, but then I must name the type `Edit`, which the page lists as a type of `view`; `map` keeps it off the page
+  }
+}

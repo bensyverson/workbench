@@ -1,0 +1,5 @@
+3388502ff4da445032d81f333b568ba92df83df0e361d88c2f5d953c3f638ec2  ./kit-check.bench
+4b48ca960acdfba3386eb1d94df214818427b0d3bc6a3b4e1af51621fb6fdba6  ./packages/lensbench/lensbench.bench
+dd2bcefa7ef15582437c1b94fdbb8247bc64de42274dd81a37325d0d56cb0d9f  ./packages/lensbench/wb-package.json
+650425dac87cd6ec6a67160e91af63e17c567fd04374c73c11cbf894d76de617  ./packages/shade/shade.bench
+2f292cb15d114b3998da4fd8231ed29bb4b7f26f9b1237498cd2b3397853dc0c  ./packages/shade/wb-package.json

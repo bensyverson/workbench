@@ -146,3 +146,92 @@ fn a_finding_the_page_learned_of_goes_out_once_as_a_slots_request() {
     live.gpu_answered(&failed);
     assert!(live.take_late().is_none());
 }
+
+/// The fields file with a second view that draws its own surface, so two canvases are on the page at once.
+fn two_views() -> String {
+    let at = FIELDS.rfind('}').expect("the ui's end");
+    let other = "  /// Other\n  fn other(st: State, p: Field, v: View) -> Node @ picture {\n    return el(.svg, .(), [\n      surface((uv) => swirled(uv * 2.0, 1.0, vec2f(10.0, 10.0)), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),\n    ])\n  }\n";
+    format!("{}{}{}", &FIELDS[..at], other, &FIELDS[at..])
+}
+
+fn canvases_of(patches: &[Patch]) -> Vec<u32> {
+    patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Create { id, tag, .. } | Patch::CreateBefore { id, tag, .. } if tag == "canvas" => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_program_another_view_drew_is_found_at_its_own_lambda() {
+    let text = two_views();
+    let mut live = Live::open("fields.bench", &text).expect("opens").expect("has views");
+    let shown = live.show(0);
+    let ids = canvases_of(&shown);
+    assert_eq!(ids.len(), 2, "a canvas in each view: {ids:?}");
+    for id in &ids {
+        live.event(&resize(*id));
+    }
+    let asked = live.take_gpu();
+    let programs: Vec<u32> = asked
+        .iter()
+        .filter_map(|r| match r {
+            Request::GpuProgram { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(programs.len(), 2, "two shaders: {asked:?}");
+    let before = live.findings().len();
+    for p in &programs {
+        live.gpu_answered(&GpuAnswer {
+            tag: *p,
+            outcome: GpuOutcome::CompileFailed(format!("0:{p}: bad")),
+        });
+    }
+    let found = &live.findings()[before..];
+    assert_eq!(found.len(), 2, "{found:?}");
+    let first = text.find("(uv) => swirled(uv, a, c)").expect("the first lambda");
+    let second = text.find("(uv) => swirled(uv * 2.0").expect("the second lambda");
+    let starts: Vec<usize> = found.iter().map(|f| f.start as usize).collect();
+    assert!(found.iter().all(|f| f.end > f.start), "a range each: {found:?}");
+    assert!(
+        starts.contains(&first) && starts.contains(&second),
+        "{starts:?} vs {first}, {second}"
+    );
+}
+
+#[test]
+fn a_render_of_every_view_does_not_send_the_other_views_draws_again() {
+    let mut live = Live::open("fields.bench", &two_views())
+        .expect("opens")
+        .expect("has views");
+    let shown = live.show(0);
+    for id in &canvases_of(&shown) {
+        live.event(&resize(*id));
+    }
+    assert_eq!(live.take_gpu().len(), 4, "two programs and two draws");
+    // a slider of the first view moves: every view renders again, and only the first view's picture is drawn again
+    let slider = shown
+        .iter()
+        .find_map(|p| match p {
+            Patch::Listen { id, event: e } if *e == event::INPUT => Some(*id),
+            _ => None,
+        })
+        .expect("a slider");
+    let mut input = resize(slider);
+    input.kind = event::INPUT;
+    input.value = "5.5".into();
+    live.event(&input);
+    live.tick();
+    let again = live.take_gpu();
+    let draws: Vec<u32> = again
+        .iter()
+        .filter_map(|r| match r {
+            Request::GpuDraw { node, .. } => Some(*node),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(draws.len(), 1, "only the moved picture: {again:?}");
+}

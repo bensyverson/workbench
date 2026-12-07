@@ -1,0 +1,128 @@
+bench 1
+use "view" { Node, View, Extent, el, text, surface }  // GUESS: `Extent` comes from the view package with `Node` and `View`
+use "lensbench" { Lens, State, image }
+use "shade" { fract, smoothstep }
+
+// The view of Lens Bench: a test chart seen through the lens, one ray per aperture point for each pixel.
+//
+// Physics (paraxial, a sentence): each surface bends a ray by its power (n' - n) / R, and a ray crosses each
+// gap by its slope; composing these front to back gives a 2 x 2 ray matrix (A B / C D) for the whole lens plus
+// the back focus, and a pixel's ray is found from it: the ray leaves the pixel, crosses the front surface at an
+// aperture point, and lands on the chart at that point minus slope times the chart's distance.
+
+/// What the shader needs of one surface, in `f32` (a GPU has no `f64`): its power, the gap behind it and the
+/// index of the glass behind it.
+record Optic { power: f32, gap: f32, n: f32 }
+
+// The chart's constants (mm on the chart). My choices: the chart is 1000 mm from the front surface, a square
+// 1200 mm wide, with a line every 50 mm and a heavy one every fifth.
+let CHART_DISTANCE: f32 = 1000.0
+let CHART_HALF: f32 = 600.0
+let PITCH: f32 = 50.0
+let THIN: f32 = 0.03
+let HEAVY: f32 = 0.06
+// The aperture's rays cross the front surface this far (mm) from the axis; the softening is 0.04 mm of the
+// image plane for each stop of f-number.
+let APERTURE: f32 = 3.0
+let SOFTEN: f32 = 0.04
+// With no focal length the chart shows plainly: this many chart mm for each mm of the image plane.
+let PLAIN_SCALE: f32 = 25.0
+
+/// The surfaces as the shader reads them: `f32` numbers, the power of each by the index before it.
+fn optics(p: Lens) -> [Optic max 16] {  // GAP: a list of records with a max is refused R002 today; I wrote it as the pages say
+  var out: [Optic max 16] = []
+  var before = 1.0
+  for s in p.surface {
+    let phi = if s.radius == 0 { 0.0 } else { (s.index - before) / s.radius }
+    out.push(Optic(power: f32(phi), gap: f32(s.t), n: f32(s.index)))
+    before = s.index
+  }
+  return out
+}
+
+/// The chart's color at a point of the chart, in mm: a pale ground, thin dark lines every `PITCH`, a heavier
+/// line every fifth, three colored discs, and gray beyond the chart's edge.
+fn chart(c: vec2f) -> vec3f {
+  let g = c / PITCH
+  let d = vec2f(abs(fract(g.x + 0.5) - 0.5), abs(fract(g.y + 0.5) - 0.5))
+  let g5 = g / 5.0
+  let d5 = vec2f(abs(fract(g5.x + 0.5) - 0.5), abs(fract(g5.y + 0.5) - 0.5)) * 5.0
+  let thin = 1.0 - smoothstep(THIN, THIN * 2.0, min(d.x, d.y))
+  let heavy = 1.0 - smoothstep(HEAVY, HEAVY * 2.0, min(d5.x, d5.y))
+  let ink = max(thin * 0.6, heavy)
+  var color = mix(vec3f(0.96, 0.94, 0.88), vec3f(0.1, 0.1, 0.14), ink)
+  color = mix(color, vec3f(0.85, 0.15, 0.12), disc(c, vec2f(-100.0, 80.0), 60.0))
+  color = mix(color, vec3f(0.12, 0.45, 0.85), disc(c, vec2f(120.0, -60.0), 45.0))
+  color = mix(color, vec3f(0.15, 0.65, 0.25), disc(c, vec2f(-30.0, -170.0), 35.0))
+  if abs(c.x) > CHART_HALF || abs(c.y) > CHART_HALF {
+    color = vec3f(0.5, 0.5, 0.5)
+  }
+  return color
+}
+
+/// 1 inside a disc of radius `r` (mm) around `at`, 0 outside, a soft rim of 2 mm.
+fn disc(c: vec2f, at: vec2f, r: f32) -> f32 {
+  return 1.0 - smoothstep(r - 1.0, r + 1.0, length(c - at))
+}
+
+/// Where on the chart (mm) the ray from image point `pt` through aperture point `a` comes from.
+fn seen(optics: [Optic max 16], a: vec2f, pt: vec2f, bfl: f32) -> vec2f {
+  var ra: f32 = 1.0
+  var rb: f32 = 0.0
+  var rc: f32 = 0.0
+  var rd: f32 = 1.0
+  var last: f32 = 1.0
+  for o in optics {
+    let c2 = rc - o.power * ra
+    let d2 = rd - o.power * rb
+    let g = o.gap / o.n
+    ra = ra + g * c2
+    rb = rb + g * d2
+    rc = c2
+    rd = d2
+    last = o.n
+  }
+  let g = bfl / last
+  ra = ra + g * rc
+  rb = rb + g * rd
+  let slope = (pt - a * ra) / rb
+  return a - slope * CHART_DISTANCE
+}
+
+/// The chart's color for one ray.
+fn ray(optics: [Optic max 16], a: vec2f, pt: vec2f, bfl: f32) -> vec3f {
+  return chart(seen(optics, a, pt, bfl))
+}
+
+pub ui Lens {
+  /// The test chart through the lens
+  /// Each pixel averages four rays through the aperture, softened more as the f-number grows.
+  fn chartView(st: State, p: Lens, v: View) -> Node @ image {
+    let lens = optics(p)
+    let bfl = f32(st.bfl)
+    let plain = st.efl == 0  // GUESS: `st.efl == 0` compares an f64 with a literal, and the bool `plain` is captured as a uniform
+    let soft = SOFTEN * f32(p.fnumber.value)
+    let shader: gpu (vec2f) -> vec4f = (pt) => {  // STRAIN: I wanted `surface((pt) => {...})` with the body in place; a lambda held in a let needs its full gpu type, and its body then sits above the node
+      if plain {
+        let c = chart(pt * PLAIN_SCALE)
+        return vec4f(c.x, c.y, c.z, 1.0)
+      }
+      let s1 = ray(lens, vec2f(APERTURE, 0.0), pt + vec2f(soft, 0.0), bfl)
+      let s2 = ray(lens, vec2f(-APERTURE, 0.0), pt - vec2f(soft, 0.0), bfl)
+      let s3 = ray(lens, vec2f(0.0, APERTURE), pt + vec2f(0.0, soft), bfl)
+      let s4 = ray(lens, vec2f(0.0, -APERTURE), pt - vec2f(0.0, soft), bfl)
+      let m = (s1 + s2 + s3 + s4) / 4.0
+      return vec4f(m.x, m.y, m.z, 1.0)
+    }
+    return el(.svg, .(), [
+      surface(shader, .(x: -10.0, y: -10.0, width: 20.0, height: 20.0)),
+      el(.text, .(at: vec2(0.0, -11.0), anchor: .middle, fontSize: 12.0),  // GUESS: `.middle` is the Anchor member that centers text on `at`
+        [text("focal length {st.efl:.1} mm, back focus {st.bfl:.1} mm, f/{p.fnumber.value:.1}")]),
+    ])
+  }
+
+  /// Millimeters across the image plane, the axis at 0, 0, y up; a margin around the picture for its label.
+  frame image(st: State, p: Lens) -> Extent {
+    return Extent(min: vec2(-12.0, -12.0), max: vec2(12.0, 12.0), y: .up)  // STRAIN: the frame must be larger than the picture (the surface is -10 to 10) so the label can sit outside the surface; I wanted the frame to be exactly the picture
+  }
+}

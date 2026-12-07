@@ -190,6 +190,15 @@ impl LirInterp<'_> {
                 V::U(x) => V::F(x as f32),
                 other => panic!("{other:?}"),
             },
+            ExprKind::ToInt(a) => match (self.eval(f, fr, a), e.ty) {
+                (V::F(x), GType::I32) => V::I(x as i32),
+                (V::F(x), GType::U32) => V::U(x as u32),
+                (V::I(x), GType::U32) => V::U(x as u32),
+                (V::U(x), GType::I32) => V::I(x as i32),
+                (V::I(x), GType::I32) => V::I(x),
+                (V::U(x), GType::U32) => V::U(x),
+                other => panic!("{other:?}"),
+            },
             ExprKind::Call(b, args) => {
                 let vs: Vec<V> = args.iter().map(|a| self.eval(f, fr, a)).collect();
                 builtin(*b, &vs)
@@ -221,6 +230,10 @@ fn binary(op: BinOp, a: V, b: V) -> V {
         (AddW, V::U(x), V::U(y)) => V::U(x.wrapping_add(*y)),
         (SubW, V::U(x), V::U(y)) => V::U(x.wrapping_sub(*y)),
         (MulW, V::U(x), V::U(y)) => V::U(x.wrapping_mul(*y)),
+        (DivI, V::I(x), V::I(y)) => V::I(x / y),
+        (RemI, V::I(x), V::I(y)) => V::I(x % y),
+        (DivI, V::U(x), V::U(y)) => V::U(x / y),
+        (RemI, V::U(x), V::U(y)) => V::U(x % y),
         (BitAnd, V::I(x), V::I(y)) => V::I(x & y),
         (BitOr, V::I(x), V::I(y)) => V::I(x | y),
         (BitXor, V::I(x), V::I(y)) => V::I(x ^ y),

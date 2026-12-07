@@ -97,9 +97,10 @@ pub struct Surfaces {
     compiled: HashMap<Place, Result<Rc<Compiled>, String>>,
     /// The programs the page holds, by the text and table it was sent.
     programs: HashMap<(String, Vec<u8>), u32>,
-    /// What each canvas was last drawn with.
-    drawn: HashMap<u32, Drawn>,
-    generation: u32,
+    /// What each canvas was last drawn with, by the scope (the view) it is in and its node.
+    drawn: HashMap<(u32, u32), Drawn>,
+    /// The generation of the view each scope last saw.
+    generation: HashMap<u32, u32>,
 }
 
 /// A surface's shader with everything it is made of: see [`Surfaces::shader`].
@@ -169,10 +170,11 @@ impl Surfaces {
         self.lowerings
     }
 
-    /// Forgets what each canvas was drawn with (its host was emptied, so the page's canvases are new elements); the
-    /// programs the page holds stay.
-    pub fn forget_draws(&mut self) {
-        self.drawn.clear();
+    /// Forgets what each canvas of `scope` was drawn with (its host was emptied, so the page's canvases are new
+    /// elements); the programs the page holds stay, and so do the other scopes' draws.
+    pub fn forget_draws(&mut self, scope: u32) {
+        self.drawn.retain(|(s, _), _| *s != scope);
+        self.generation.remove(&scope);
     }
 
     /// Forgets what the page was told: the next update sends every program and draws every canvas (the core restarted, or
@@ -180,21 +182,30 @@ impl Surfaces {
     pub fn forget(&mut self) {
         self.programs.clear();
         self.drawn.clear();
+        self.generation.clear();
         self.compiled.clear();
         self.build = None;
         self.lowered = None;
     }
 
     /// The requests that make the page show `view`'s canvases as the build `ck` computes them. `size_of` is the size the
-    /// page last reported for a canvas node (in pixels); a canvas it has not reported is not drawn yet.
-    pub fn update(&mut self, ck: &Checked, view: &View, size_of: &dyn Fn(u32) -> Option<(u32, u32)>) -> Update {
+    /// page last reported for a canvas node (in pixels); a canvas it has not reported is not drawn yet. `scope` names the
+    /// view among several drawn at once (their programs are shared, their draws are each their own).
+    pub fn update(
+        &mut self,
+        scope: u32,
+        ck: &Checked,
+        view: &View,
+        size_of: &dyn Fn(u32) -> Option<(u32, u32)>,
+    ) -> Update {
         let canvases = view.canvases();
-        if view.generation() != self.generation {
+        if self.generation.get(&scope) != Some(&view.generation()) {
             // the ids started over: a node id may now name another element
-            self.generation = view.generation();
-            self.drawn.clear();
+            self.generation.insert(scope, view.generation());
+            self.drawn.retain(|(s, _), _| *s != scope);
         }
-        self.drawn.retain(|id, _| canvases.iter().any(|c| c.id == *id));
+        self.drawn
+            .retain(|(s, id), _| *s != scope || canvases.iter().any(|c| c.id == *id));
         let mut out = Update::default();
         if canvases.is_empty() {
             return out;
@@ -208,7 +219,7 @@ impl Surfaces {
                 Ok(k) => k,
                 Err(message) => {
                     out.refused.push(Refusal { node: c.id, message });
-                    self.drawn.remove(&c.id);
+                    self.drawn.remove(&(scope, c.id));
                     continue;
                 }
             };
@@ -216,7 +227,7 @@ impl Surfaces {
                 Ok(w) => w,
                 Err(message) => {
                     out.refused.push(Refusal { node: c.id, message });
-                    self.drawn.remove(&c.id);
+                    self.drawn.remove(&(scope, c.id));
                     continue;
                 }
             };
@@ -235,7 +246,7 @@ impl Surfaces {
                 }
             };
             let now = Drawn { program, size, words };
-            if self.drawn.get(&c.id) != Some(&now) {
+            if self.drawn.get(&(scope, c.id)) != Some(&now) {
                 out.requests.push(Request::GpuDraw {
                     program,
                     node: c.id,
@@ -243,7 +254,7 @@ impl Surfaces {
                     height: size.1,
                     words: now.words.clone(),
                 });
-                self.drawn.insert(c.id, now);
+                self.drawn.insert((scope, c.id), now);
             }
         }
         out

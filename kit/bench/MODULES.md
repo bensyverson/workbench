@@ -411,7 +411,7 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 - [gpu.proven] **What the check proves**, so the operation is accepted as written:
   - `<xs>[<i>]` inside `for <i> in 0 ..< <xs>.count` or `for (<i>, <x>) in <xs>.indexed()`, where the loop's body does not change `<xs>`;
   - `<v>[<k>]` on a vector, with `<k>` a constant in range;
-  - integer `/` and `%` by a constant that is not 0, and not -1 on an `int`;
+  - integer `/` and `%` by a constant that is not 0, and not -1 on an `int`, when the dividend is a `u32` or an `int` known to be 0 or more (and the divisor positive);
   - integer arithmetic on ranged values (`int in <lo>...<hi>`) whose result's interval fits the type;
   - `<n> & <mask>` with a constant `<mask>` of 0 or more is in `0...<mask>`, so `u32(<n> & <mask>)` and `int(<h> & <mask>)` fit;
   - a float made whole and held to a range, then converted (`[gpu.whole]`).
@@ -474,9 +474,8 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 The first slice is built in order (the plan's leaves `word`, `lir`, `surface`, `shade`): scalars, vectors, `if`, calls, the wrapping operators and the narrowed reads. Until the later leaves land:
 
 - **Records, tuples, enums, unions, optionals and lists with a `max`** are refused with R002 (leaf `aggregates`).
-- **Every trapping operation is refused with R007, proven or not** (leaf `proof`): `[gpu.proven]` and `[gpu.whole]` admit nothing yet, and `[gpu.loop-bound]` is not checked.
-- **`f32 in <lo>...<hi>`** does not parse yet, and `.clamped()` does not lower to the IR.
-- **`vnoise` and `fbm` do not lower to the GPU yet** (the `shade` package): each takes a lattice cell from a float with `int(<x>)` and `u32(<x> & <mask>)`, refused R007 until the `proof` leaf; there they become `floor(<x>).clamped()` into an `f32 in <lo>...<hi>`. `ihash` takes `u32` words so it needs no conversion; everything else in the package lowers. `tests/it/shade.rs` in bench-gpu pins the refusal.
+- **The proofs `[gpu.proven]` and `[gpu.whole]` admit are built (leaf `proof`, crates/bench-ir/src/proof.rs), with these limits:** integer `/` and `%` by a constant are admitted only for an unsigned dividend, or a signed one known to be 0 or more with a positive divisor (GLSL's rounding of a negative operand is not Bench's); `int(floor(<c>))` with `<c>` a *parameter* typed `f32 in <lo>...<hi>` is not seen (the IR keeps no range on a parameter: write `floor(<x>).clamped()` into a `let`); a loop-bounded `<xs>[<i>]` waits for lists on the GPU (leaf `aggregates`); the alias conversion `<Alias>(<x>)` does not lower to the IR yet; `[gpu.loop-bound]` is not checked. `f32 in <lo>...<hi>` parses and checks (its bounds are exact in an `f32`: A055), and `.clamped()` lowers to the IR and the GPU.
+- **Records, tuples, enums, unions, optionals and lists with a `max`** as above are the only forms left refused for their kind.
 
 ## Audio out (draft)
 

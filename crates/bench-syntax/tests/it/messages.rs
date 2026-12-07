@@ -1,4 +1,4 @@
-//! The words of three parse refusals the dogfood legs hit (the actions, audio and GPU findings,
+//! The words of the parse refusals the dogfood legs hit (the actions, audio and GPU findings,
 //! section 4): each says what to write, not only what was found.
 
 use bench_syntax::parse;
@@ -10,15 +10,6 @@ fn refusal(body: &str) -> (String, String) {
     let d = &p.diagnostics[0];
     assert_eq!(d.code, "E001", "{body:?}");
     (d.message.clone(), d.tip.clone())
-}
-
-#[test]
-fn a_ranged_f32_says_it_is_drafted_and_not_built() {
-    let (message, tip) = refusal("fn f(x: f32) -> f32 {\n  let c: f32 in 0...1 = x\n  return c\n}");
-    assert!(message.contains("f32 in"), "{message}");
-    assert!(message.contains("drafted"), "{message}");
-    assert!(tip.contains("range.type"), "{tip}");
-    assert!(tip.contains("f64 in"), "{tip}");
 }
 
 #[test]

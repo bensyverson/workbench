@@ -77,3 +77,11 @@ rt!(
     "type U = int in 0...9\nfn main() -> int { let x: f64 = 4.0\nlet u: U = U(x)\nreturn u }",
     "4"
 );
+
+// `f32 in` (the GPU's float-to-int route, `[gpu.whole]`): the same clamp over an `f32`, and `nan` is `lo`.
+rt!(
+    an_f32_range_clamps_a_floored_float,
+    "gpu.whole",
+    "fn hold(x: f32) -> f32 in -2.0...8.0 { return floor(x).clamped() }\nfn main() -> (f32, f32, f32, f32) { return (hold(-9.5), hold(3.75), hold(80.0), hold(f32(nan))) }",
+    "(-2, 3, 8, -2)"
+);

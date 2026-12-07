@@ -84,6 +84,8 @@ struct Fcx<'p> {
     map: HashMap<LocalId, VarId>,
     captures: HashMap<LocalId, UniformId>,
     loops: Vec<bench_ir::Label>,
+    /// The trapping operations of this function the proof pass shows cannot trap.
+    proven: bench_ir::Proven,
 }
 
 struct Lowering<'p> {
@@ -209,6 +211,7 @@ impl<'p> Lowering<'p> {
             &mut self.cur,
             Fcx {
                 f: Some(f),
+                proven: bench_ir::prove(self.prog, f),
                 ..Fcx::default()
             },
         );

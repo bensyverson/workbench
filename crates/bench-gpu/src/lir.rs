@@ -71,6 +71,10 @@ pub enum BinOp {
     AddW,
     SubW,
     MulW,
+    /// `i32` and `u32`, truncating: the divisor is a nonzero literal, and a signed dividend is known to be 0 or more
+    /// (the proof pass shows it), so GLSL's undefined rounding of a negative operand is never reached.
+    DivI,
+    RemI,
     /// Bool, lazy on the right.
     And,
     Or,
@@ -257,6 +261,9 @@ pub enum ExprKind {
     Select(Box<Expr>, Box<Expr>, Box<Expr>),
     /// An `i32` or `u32` to `f32`, rounded to nearest even. The type is the node's.
     Convert(Box<Expr>),
+    /// An `f32`, `i32` or `u32` to the node's `i32` or `u32`: the operand is whole and inside the type (the proof pass shows it), so
+    /// the conversion is exact.
+    ToInt(Box<Expr>),
     Call(Builtin, Vec<Expr>),
     /// A call of `Module::funcs[index]`, which is listed before the caller.
     Helper(usize, Vec<Expr>),

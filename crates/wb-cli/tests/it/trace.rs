@@ -228,7 +228,7 @@ fn a_form_the_lowering_does_not_lower_exits_5_and_names_the_tree_walker() {
     let o = wb(&["bench", "trace", &f, "clamp"]);
     assert_eq!(code(&o), 5, "{}", err(&o));
     assert!(err(&o).contains("cannot trace `clamp`"), "{}", err(&o));
-    assert!(err(&o).contains(".clamped()"), "the form is named: {}", err(&o));
+    assert!(err(&o).contains("conversion"), "the form is named: {}", err(&o));
     assert!(err(&o).contains("wb bench run"), "the remedy is named: {}", err(&o));
     assert_eq!(out(&o), "", "no rows for a call that did not trace");
     // the same file still runs on the tree walker, so the exit says the trace is what is missing

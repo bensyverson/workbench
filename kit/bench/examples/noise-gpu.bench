@@ -1,0 +1,58 @@
+bench 1
+// A continuous per-pixel picture for the GPU parity check (scripts/gpu-parity): the shade package's value noise and
+// fractal noise, whose lattice step is floor, clamp, convert (MODULES.md `[gpu.whole]`) and a mask. Unlike swirl's
+// hard edges this measures the figure itself, not a tie. It lives here because `use "shade"` is found in a
+// `packages/` folder above the file.
+
+use "view" { Node, View, Extent, el, text, surface }
+use "shade" { vnoise, fbm }
+
+pub builder Noise {
+  /// Cells across the picture.
+  scale: Param<f64>,
+}
+
+record State { shown: bool }
+
+pub language Noise {
+  fn clock(p: Noise) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Noise) -> State {
+    return State(shown: true)
+  }
+
+  fn text(st: State, p: Noise) -> String {
+    return "{p.name}"
+  }
+}
+
+/// Value noise on the left half and five octaves of it on the right.
+fn texture(uv: vec2f, scale: f32) -> vec4f {
+  let p = uv * scale - vec2f(3.5, 3.5)
+  var v = vnoise(p, 7)
+  if uv.x > 0.5 {
+    v = fbm(p, 7)
+  }
+  return vec4f(v, v * v, 1.0 - v, 1.0)
+}
+
+pub let noise = Noise()
+  .scale(param(6.0, in: 1.0...40.0))
+
+frame picture: 2
+
+pub ui Noise {
+  frame picture(st: State, p: Noise) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Noise
+  /// Value noise and fbm.
+  fn show(st: State, p: Noise, v: View) -> Node @ picture {
+    let k = f32(p.scale.value)
+    return el(.svg, .(), [
+      surface((uv) => texture(uv, k), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0)),
+    ])
+  }
+}

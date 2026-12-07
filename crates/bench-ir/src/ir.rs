@@ -556,6 +556,13 @@ pub enum ExprKind {
         a: ExprId,
     },
     Wrap(ExprId),
+    /// `<x>.clamped()` (`[range.into]`): the operand held to `lo ..= hi`; a `nan` is `lo` (`[settle.clamped]`). The
+    /// expression has the operand's type, an integer or float one; a float's bounds are exact in it.
+    Clamp {
+        a: ExprId,
+        lo: f64,
+        hi: f64,
+    },
     /// The expression's type is the optional.
     None,
     IsNone(ExprId),
@@ -606,7 +613,7 @@ impl ExprKind {
             Vector { args, .. } => args.clone(),
             Cmp { a, b, .. } | CmpNum { a, b, .. } => vec![*a, *b],
             Eq(a, b) | Ne(a, b) | And(a, b) | Or(a, b) | Index(a, b) => vec![*a, *b],
-            Not(a) | Wrap(a) | IsNone(a) | Unwrap(a) | Retype(a) => vec![*a],
+            Not(a) | Wrap(a) | Clamp { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) => vec![*a],
             Convert { a, .. } => vec![*a],
             Select { cond, a, b } => vec![*cond, *a, *b],
             Make { fields } | MakeCase { fields, .. } => fields.clone(),

@@ -110,7 +110,9 @@ impl<T: Tracer> Interp<'_, T> {
                 t.push(Task::Expr(*b));
                 t.push(Task::Expr(*a));
             }
-            Not(a) | Wrap(a) | IsNone(a) | Unwrap(a) | Retype(a) | Convert { a, .. } => t.push(Task::Expr(*a)),
+            Not(a) | Wrap(a) | Clamp { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) | Convert { a, .. } => {
+                t.push(Task::Expr(*a))
+            }
             Field(a, _) | Item(a, _) | Comp(a, _) | IsCase(a, _) => t.push(Task::Expr(*a)),
             Make { fields } | MakeCase { fields, .. } => t.extend(fields.iter().rev().map(|a| Task::Expr(*a))),
             MakeTuple(xs) | MakeVec(xs) | MakeList(xs) | MakeSet(xs) => {
@@ -218,6 +220,13 @@ impl<T: Tracer> Interp<'_, T> {
                 self.convert(*kind, ex.ty, a)?
             }
             ExprKind::Wrap(_) | ExprKind::Retype(_) => self.pop()?,
+            ExprKind::Clamp { lo, hi, .. } => match self.pop()? {
+                Val::Int(i) => Val::Int((i as f64).clamp(*lo, *hi) as i64),
+                v => {
+                    let x = v.as_f64();
+                    Val::F64(if x.is_nan() { *lo } else { x.clamp(*lo, *hi) })
+                }
+            },
             ExprKind::IsNone(_) => Val::Bool(matches!(self.pop()?, Val::None)),
             ExprKind::Unwrap(_) => match self.pop()? {
                 Val::None => return Err(self.internal_here()),

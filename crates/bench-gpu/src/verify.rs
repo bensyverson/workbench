@@ -394,6 +394,10 @@ impl Checker<'_> {
                 self.expr(a, scope);
                 a.ty.is_int() && e.ty == GType::F32
             }
+            ToInt(a) => {
+                self.expr(a, scope);
+                (a.ty == GType::F32 || a.ty.is_int()) && e.ty.is_int()
+            }
             Call(b, args) => {
                 for a in args {
                     self.expr(a, scope);
@@ -492,7 +496,7 @@ pub fn binary_type(op: BinOp, a: GType, b: GType) -> Option<GType> {
             (Vec(n), F32) => Some(Vec(n)),
             _ => None,
         },
-        AddW | SubW | MulW | BitAnd | BitOr | BitXor => (a == b && a.is_int()).then_some(a),
+        DivI | RemI | AddW | SubW | MulW | BitAnd | BitOr | BitXor => (a == b && a.is_int()).then_some(a),
         And | Or => (a == Bool && b == Bool).then_some(Bool),
         Lt | Le | Gt | Ge => (a == b && matches!(a, F32 | I32 | U32)).then_some(Bool),
         Eq | Ne => (a == b).then_some(Bool),

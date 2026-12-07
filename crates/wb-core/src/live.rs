@@ -622,7 +622,7 @@ impl<'a> Inner<'a> {
             self.held = Held::new();
         }
         // the canvases of the last box are gone with it
-        self.surfaces.forget_draws();
+        self.surfaces.forget_draws(self.chosen as u32);
         self.canvas_sizes
             .retain(|id, _| !(range..range + VIEW_NODE_SPAN).contains(id));
     }
@@ -697,7 +697,8 @@ impl<'a> Inner<'a> {
         let out = {
             let ck = self.cache.checked();
             let sizes = &self.canvas_sizes;
-            self.surfaces.update(&ck, &self.view, &|id| sizes.get(&id).copied())
+            self.surfaces
+                .update(self.chosen as u32, &ck, &self.view, &|id| sizes.get(&id).copied())
         };
         for r in &out.requests {
             if let Request::GpuDraw { program, node, .. } = r {

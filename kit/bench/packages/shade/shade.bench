@@ -140,13 +140,12 @@ export fn ihash(x: u32, y: u32, s: u32) -> f32 {
 
 /// Value noise in `[0, 1]` at `<p>`: a cubic fade between the hashes (`ihash`) of the four lattice
 /// corners around it, under the whole seed `<s>`. The lattice is an `int`, so a `<p>` more than a
-/// million cells from the origin is held to that edge. **It does not lower to the GPU yet**: the
-/// float-to-`int` steps below (`int(<x>)`, `u32(<x> & <mask>)`) are refused R007 until the `proof`
-/// leaf of the bench-gpu plan lands; there they become `floor(<x>).clamped()` into an
-/// `f32 in <lo>...<hi>`. On the CPU a `nan` `<p>` stops with a `conversion` trap.
+/// million cells from the origin is held to that edge, and a `nan` `<p>` is the edge `-1000000`
+/// (`.clamped()`, `[settle.clamped]`). The float-to-`int` step is `[gpu.whole]`'s: floor, clamp,
+/// convert, so the check sees `int(<x>)` cannot trap and the function lowers to the GPU.
 export fn vnoise(p: vec2f, s: int) -> f32 {
-  let cx = clamp(floor(p.x), -1000000.0, 1000000.0)
-  let cy = clamp(floor(p.y), -1000000.0, 1000000.0)
+  let cx: f32 in -1000000.0...1000000.0 = floor(p.x).clamped()
+  let cy: f32 in -1000000.0...1000000.0 = floor(p.y).clamped()
   let ix = int(cx)
   let iy = int(cy)
   let fx = p.x - cx
@@ -166,8 +165,7 @@ let octaveCos: f64 = cos(0.5)
 let octaveSin: f64 = sin(0.5)
 
 /// Five octaves of `vnoise`, in `[0, 1]` up to rounding: gain 0.5, lacunarity 2.02, each octave
-/// turned by half a radian and shifted by 100, the book's constants (fields' `fbm`). It does not
-/// lower to the GPU yet, for `vnoise`'s reason.
+/// turned by half a radian and shifted by 100, the book's constants (fields' `fbm`).
 export fn fbm(p: vec2f, s: int) -> f32 {
   let c = f32(octaveCos)
   let sn = f32(octaveSin)

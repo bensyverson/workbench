@@ -1,0 +1,158 @@
+bench 1
+
+// Four voices, each a two-operator FM pair. Keys are records of the event input `keys`;
+// the sound is the output `sound`, filled block by block. The block is 256 samples at 48 kHz
+// (5.3 ms): short enough that a key is heard within one block of its ring fill, long enough that
+// the per-step cost (a call, a hash, a log entry) stays near 190 steps a second.
+
+let VOICES: int = 4
+let ATTACK_SECONDS: f64 = 0.005
+let FLOOR: f64 = 0.0001
+
+/// A key press or release. `note` is a MIDI note number, 0 to 127.
+record Key { note: int in 0...127, down: bool, velocity: f64 in 0...1 }
+
+/// One sounding note. `cphase` and `mphase` are in cycles, kept in 0 ..< 1 so they never grow.
+// GUESS: a ringing (released) voice still counts toward the four, so a fifth key can steal it.
+// STRAIN: the spec has no way to hold a Voice's pitch in the state without storing `hz`; I store it
+// so the per-sample loop does no `pow`.
+record Voice {
+  note: int in 0...127,
+  hz: f64,
+  gain: f64 in 0...1,
+  cphase: f64,
+  mphase: f64,
+  env: f64,
+  held: bool,
+}
+
+/// What a run remembers between blocks. `peak` is the value output a view can draw as a meter.
+record State {
+  voices: [Voice max VOICES],
+  out peak: f64,
+}
+
+// The knobs for one block, read once from the Program so the per-sample code takes plain numbers.
+record Knobs { rate: f64, ratio: f64, index: f64, level: f64, decay: f64 }
+
+record Rendered { voice: Voice, sample: f64 }
+
+pub builder FM {
+  rate: int in 8000...96000 = 48000,
+  block: int in 16...4096 = 256,
+  ratio: Param<f64>,
+  index: Param<f64>,
+  level: Param<f64>,
+  release: Param<f64>,
+}
+
+fn wrap(x: f64) -> f64 {
+  return x - floor(x)
+}
+
+// NaN never reaches the device, and the sum never exceeds full scale.
+fn safe(x: f64) -> f64 {
+  if x.isNan { return 0.0 }
+  return max(-1.0, min(1.0, x))
+}
+
+fn knobs(p: FM) -> Knobs {
+  let rate = f64(p.rate)
+  // Each sample multiplies the level by `decay`, so the note falls 60 dB in `release` seconds.
+  let decay = pow(0.001, 1.0 / (max(p.release.value, 0.01) * rate))
+  return Knobs(rate: rate, ratio: p.ratio.value, index: p.index.value, level: p.level.value, decay: decay)
+}
+
+fn newVoice(key: Key) -> Voice {
+  // A note number is a half step; 69 is 440 Hz.
+  let hz = 440.0 * pow(2.0, f64(key.note - 69) / 12.0)
+  // Phases restart at zero and the envelope ramps up from zero, so a re-struck note never clicks.
+  return Voice(note: key.note, hz: hz, gain: key.velocity, cphase: 0.0, mphase: 0.0, env: 0.0, held: true)
+}
+
+// One sample of one voice. The modulator's output bends the carrier's phase by `index` cycles.
+fn render(v: Voice, k: Knobs) -> Rendered {
+  let modulator = sin(2.0 * pi * v.mphase)
+  let carrier = sin(2.0 * pi * (v.cphase + k.index * modulator))
+  var next = v
+  next.cphase = wrap(v.cphase + v.hz / k.rate)
+  next.mphase = wrap(v.mphase + v.hz * k.ratio / k.rate)
+  if v.held {
+    next.env = min(1.0, v.env + 1.0 / (ATTACK_SECONDS * k.rate))
+  } else {
+    next.env = v.env * k.decay
+  }
+  // Four voices at a quarter each, so the sum stays within full scale at level 1.
+  return Rendered(voice: next, sample: carrier * next.env * v.gain * k.level * 0.25)
+}
+
+// A key down on a note already sounding restarts it. A fifth note takes the place of the oldest.
+fn takeKey(st: inout State, key: Key) {
+  let at = st.voices.findIndex((v) => v.note == key.note)
+  if key.down {
+    if at != none {
+      st.voices[at] = newVoice(key)
+    } else {
+      if st.voices.count == VOICES { st.voices.removeFirst() }
+      st.voices.push(newVoice(key))
+    }
+  } else if at != none {
+    st.voices[at].held = false
+  }
+}
+
+// Drops the released voices that have died away.
+fn finished(vs: [Voice max VOICES]) -> [Voice max VOICES] {
+  var kept: [Voice max VOICES] = []
+  for v in vs {
+    if v.held || v.env > FLOOR { kept.push(v) }
+  }
+  return kept
+}
+
+pub language FM {
+  fn clock(p: FM) -> Clock {
+    return .audio(rate: p.rate, block: p.block)
+  }
+
+  fn init(p: FM) -> State {
+    return State(voices: [], peak: 0.0)
+  }
+
+  fn step(st: inout State, p: FM, sound: inout Stereo, keys: [Key max 8], t: Time) {
+    let k = knobs(p)
+    for key in keys {
+      takeKey(&st, key)
+    }
+    var peak = 0.0
+    for i in 0 ..< sound.left.count {
+      var mix = 0.0
+      // Voices are only added or removed between blocks, so the count holds for the whole sample.
+      for j in 0 ..< st.voices.count {
+        let r = render(st.voices[j], k)
+        st.voices[j] = r.voice
+        mix += r.sample
+      }
+      let s = safe(mix)
+      sound.left[i] = f32(s)
+      sound.right[i] = f32(s)
+      peak = max(peak, abs(s))
+    }
+    st.peak = peak
+    st.voices = finished(st.voices)
+  }
+
+  fn text(st: State, p: FM) -> String {
+    return "voices {st.voices.count}, peak {st.peak:.3}"
+  }
+}
+
+// GUESS: a Program's params are builder fields of `Param<f64>` (MODULES.md `[builder.param]`);
+// the ranges are my choice, the index in cycles (a 10-cycle swing is the most a voice needs).
+pub let program = FM()
+  .rate(48000)
+  .block(256)
+  .ratio(param(2.0, in: 0.25...8.0))
+  .index(param(1.5, in: 0.0...10.0))
+  .level(param(0.8, in: 0.0...1.0))
+  .release(param(0.4, in: 0.01...5.0))

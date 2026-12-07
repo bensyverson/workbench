@@ -148,17 +148,17 @@ fn r006_a_float_remainder() {
 fn r007_an_operation_that_can_trap_names_its_way_out() {
     let cases: [(&str, &str, &str); 6] = [
         (
-            "let n: int = 3\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "let n: int = 2147483647\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
             "n + 1",
             "+%",
         ),
         (
-            "let n: int = 3\nlet m = n * 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "let n: int = 2147483647\nlet m = n * 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
             "n * 2",
             "*%",
         ),
         (
-            "let n: int = 3\nlet m = n / 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "let n: int = -3\nlet m = n / 2\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
             "n / 2",
             "divides by zero",
         ),
@@ -167,9 +167,13 @@ fn r007_an_operation_that_can_trap_names_its_way_out() {
             "int(uv.x)",
             "can trap",
         ),
-        ("let k = uv[0]\nreturn vec4f(k, 0.0, 0.0, 1.0)", "uv[0]", "component"),
         (
-            "let n: int = -3\nlet m = abs(n)\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+            "let j: int = 5\nlet k = uv[j]\nreturn vec4f(k, 0.0, 0.0, 1.0)",
+            "uv[j]",
+            "component",
+        ),
+        (
+            "let n: int = -2147483648\nlet m = abs(n)\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
             "abs(n)",
             "can trap",
         ),
@@ -199,7 +203,10 @@ fn r007_says_int_where_the_source_says_int_and_names_the_way_to_a_whole_number()
     for word in ["floor", "clamp", "[gpu.whole]"] {
         assert!(n.message.contains(word), "{word}: {}", n.message);
     }
-    let (b, r) = refusals("", "let n: int = 3\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)");
+    let (b, r) = refusals(
+        "",
+        "let n: int = 2147483647\nlet m = n + 1\nreturn vec4f(f32(m), 0.0, 0.0, 1.0)",
+    );
     let n = r
         .iter()
         .find(|n| n.code == Code::R007 && b.at(n.span) == "n + 1")
@@ -292,7 +299,7 @@ fn r009_an_integer_width_the_gpu_does_not_hold() {
 fn every_refusal_is_reported_not_only_the_first() {
     let (_, r) = refusals(
         "",
-        "let a = uv.x % 2.0\nlet n: int = 1\nlet m = n + 1\nreturn vec4f(a, f32(m), 0.0, 1.0)",
+        "let a = uv.x % 2.0\nlet n: int = 2147483647\nlet m = n + 1\nreturn vec4f(a, f32(m), 0.0, 1.0)",
     );
     let codes: Vec<Code> = r.iter().map(|n| n.code).collect();
     assert!(codes.contains(&Code::R006) && codes.contains(&Code::R007), "{codes:?}");

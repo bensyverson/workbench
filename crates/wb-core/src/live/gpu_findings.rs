@@ -49,6 +49,17 @@ fn lambda_range(ck: &Checked, shader: &Val) -> (u32, u32) {
 }
 
 impl<'a> Inner<'a> {
+    /// Where the surface on canvas `node` is written, whichever view it is in (every view is drawn at once).
+    fn canvas_range(&self, ck: &Checked, node: u32) -> (u32, u32) {
+        let views = std::iter::once(&self.view).chain(self.parked.iter().flatten().map(|p| &p.view));
+        for view in views {
+            if let Some(c) = view.canvases().iter().find(|c| c.id == node) {
+                return lambda_range(ck, &c.canvas.shader);
+            }
+        }
+        (0, 0)
+    }
+
     /// Adds a finding the page learned of while it ran, once.
     fn add_finding(&mut self, found: RunDiag) {
         if !self.findings.contains(&found) {
@@ -69,12 +80,7 @@ impl<'a> Inner<'a> {
         let found: Vec<RunDiag> = refused
             .iter()
             .map(|r| {
-                let (start, end) = self
-                    .view
-                    .canvases()
-                    .iter()
-                    .find(|c| c.id == r.node)
-                    .map_or((0, 0), |c| lambda_range(&ck, &c.canvas.shader));
+                let (start, end) = self.canvas_range(&ck, r.node);
                 RunDiag {
                     start,
                     end,
@@ -101,11 +107,7 @@ impl<'a> Inner<'a> {
         };
         let (start, end) = {
             let ck = self.cache.checked();
-            self.view
-                .canvases()
-                .iter()
-                .find(|c| c.id == node)
-                .map_or((0, 0), |c| lambda_range(&ck, &c.canvas.shader))
+            self.canvas_range(&ck, node)
         };
         self.add_finding(RunDiag {
             start,

@@ -164,9 +164,15 @@ impl Fx<'_, '_> {
             CallTarget::ListOf => self.list_of_call(ci, t, sp),
             CallTarget::Unwrap => self.unwrap_call(ci, t, sp),
             CallTarget::With(fields) => self.with(ci, fields, t, sp),
-            CallTarget::Clamp { .. } | CallTarget::RangeConvert { .. } => {
-                Err(self.unsupported(sp, "a number range's `.clamped()` or conversion (Bench stage 2)"))
+            CallTarget::Clamp { lo, hi, .. } => {
+                let Some(a) = ci.args.first() else {
+                    return Err(self.internal(sp, "`.clamped()` with no operand"));
+                };
+                let x = self.expr(a.expr)?;
+                self.at(sp);
+                Ok(self.e(t, ExprKind::Clamp { a: x, lo: *lo, hi: *hi }))
             }
+            CallTarget::RangeConvert { .. } => Err(self.unsupported(sp, "a number range's conversion (Bench stage 2)")),
             CallTarget::Site | CallTarget::Reads(_) => Err(self.unsupported(
                 sp,
                 "`site` and `reads` read the chain's build-time bookkeeping (the sites of its items, the \

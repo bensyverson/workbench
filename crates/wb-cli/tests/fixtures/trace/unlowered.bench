@@ -1,9 +1,11 @@
 bench 1
 
-// Checks and runs on the tree walker, but the IR lowering does not lower a number range's `.clamped()` yet, so it
+// Checks and runs on the tree walker, but the IR lowering does not lower a number range's conversion yet, so it
 // cannot be traced: the environment error, exit 5.
 
+type Unit = f64 in 0...1
+
 fn clamp() -> f64 in 0...1 {
-    let x = 3.5
-    return x.clamped()
+    let x = 0.5
+    return Unit(x)
 }

@@ -91,7 +91,7 @@ fn recursion_is_refused_r004_with_the_chain() {
 
 #[test]
 fn an_integer_plus_is_refused_r007_directly_and_three_calls_down() {
-    let (code, at, via) = one(&pixel("{ let n: int = 3\nreturn grey(f32(n + 1)) }"));
+    let (code, at, via) = one(&pixel("{ let n: int = 2147483647\nreturn grey(f32(n + 1)) }"));
     assert_eq!(code, "R007");
     assert_eq!(at, "n + 1");
     assert!(via.is_empty());
