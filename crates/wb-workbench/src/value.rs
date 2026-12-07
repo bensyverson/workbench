@@ -138,6 +138,10 @@ pub struct EdgeIn {
     pub to: Handle,
     pub scale: Vec<f64>,
     pub offset: Vec<f64>,
+    /// `fit` or `stretch`: the scale and offset come from the two frames' extents.
+    pub word: Option<String>,
+    /// The places of `from`'s extent and of `to`'s that meet, by axis (one place stands for every axis).
+    pub anchor: Option<(Vec<String>, Vec<String>)>,
     pub site: Site,
 }
 
@@ -435,6 +439,21 @@ pub fn read(ck: &Checked, program: &Program, name: &str) -> Option<WorkbenchIn> 
             to: handle(x.fields.get(1)?)?,
             scale: floats(x.fields.get(2)?)?,
             offset: floats(x.fields.get(3)?)?,
+            word: match x.fields.get(4)? {
+                Val::None => None,
+                v => Some(member(ck, v)?),
+            },
+            anchor: match x.fields.get(5)? {
+                Val::None => None,
+                v => {
+                    let a = rec(v)?;
+                    let places = |v: &Val| -> Option<Vec<String>> {
+                        let Val::List(xs) = v else { return None };
+                        xs.iter().map(|p| member(ck, p)).collect()
+                    };
+                    Some((places(a.fields.first()?)?, places(a.fields.get(1)?)?))
+                }
+            },
             site: s,
         });
     }

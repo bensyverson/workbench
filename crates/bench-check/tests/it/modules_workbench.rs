@@ -559,6 +559,25 @@ bad_pkg!(
     "[f64"
 );
 
+// ---- [wb.edge-words] `word:` and `anchor:` have the kit read both extents; the composition judges them (wb-workbench) ----
+ok_pkg!(
+    edge_word_ok,
+    "wb.edge-words",
+    cam("  .edge(from: design.frame.ahead, to: stage.frame.depth, word: .fit)")
+);
+ok_pkg!(
+    edge_anchor_ok,
+    "wb.edge-words",
+    cam("  .edge(from: design.frame.ahead, to: stage.frame.depth, anchor: .(from: [.min], to: [.center, .max]))")
+);
+bad_pkg!(
+    edge_word_bad,
+    "wb.edge-words",
+    "A033",
+    cam("  .edge(from: design.frame.ahead, to: stage.frame.depth, word: .shrink)"),
+    "shrink"
+);
+
 // ---- [wb.units] a package that imports a unit may not declare a frame of its name ----
 ok_pkg!(
     units_ok,
@@ -853,4 +872,20 @@ bad_files!(
     gauge_wired("  .wire(from: page.out, to: a.in.nudge)"),
     gauges(),
     "names no Control"
+);
+
+// `page.out["<part>.<control>"]` names a part's own Control, to feed another part from it
+ok_files!(
+    page_out_scoped_ok,
+    "wb.page-controls",
+    gauge_wired("  .wire(from: page.out[\"a.nudge\"], to: b.in.nudge)"),
+    gauges()
+);
+bad_files!(
+    page_out_scoped_not_a_name_bad,
+    "wb.page-controls",
+    codes::HANDLE_MISS,
+    gauge_wired("  .wire(from: page.out[1], to: b.in.nudge)"),
+    gauges(),
+    "string"
 );

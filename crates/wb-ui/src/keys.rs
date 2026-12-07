@@ -88,6 +88,18 @@ fn codes_of(c: &Control) -> Vec<(String, KeyTarget)> {
     out
 }
 
+/// The `KeyboardEvent.code`s a Control declares, each once, in declaration order: what a workbench judges two Controls'
+/// claims on one key by (S121, S129).
+pub fn claimed_codes(c: &Control) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (code, _) in codes_of(c) {
+        if !out.contains(&code) {
+            out.push(code);
+        }
+    }
+    out
+}
+
 /// A key map that cannot be made: an override naming a target no Control offers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct KeyMapError(pub String);

@@ -106,11 +106,11 @@ pub ui Scene {
   /// The shapes seen from above, meters across and in front of the camera; the line is where the lens focuses.
   fn floor(st: State, p: Scene, v: View) -> Node @ map {
     var kids: [Node] = [
-      el(.line, .(x1: -1.5, y1: st.lens.focus, x2: 1.5, y2: st.lens.focus, stroke: .ink(of: .accent), strokeWidth: 0.02), []),
-      el(.line, .(x1: st.look, y1: 0.0, x2: st.look, y2: 3.0, stroke: .ink(of: .hair), strokeWidth: 0.02), []),
+      el(.line, .(x1: -1.5, y1: st.lens.focus, x2: 1.5, y2: st.lens.focus, stroke: .ink(of: .accent), strokeWidth: 1.0), []),
+      el(.line, .(x1: st.look, y1: 0.0, x2: st.look, y2: 3.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
     ]
     for s in p.shape {
-      kids.push(el(.circle, .(cx: s.x, cy: s.z, r: s.size / 2, fill: .ink(of: .shade), stroke: .ink(of: .ink), strokeWidth: 0.02), []))
+      kids.push(el(.circle, .(cx: s.x, cy: s.z, r: s.size / 2, fill: .ink(of: .shade), stroke: .ink(of: .ink), strokeWidth: 1.0), []))
     }
     return el(.svg, .(), kids)
   }

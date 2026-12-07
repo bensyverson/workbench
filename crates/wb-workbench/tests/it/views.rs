@@ -139,3 +139,86 @@ fn s405_a_stacked_view_with_no_frame() {
 fn s405_a_stack_of_one_view() {
     refused(&dials("  .show(.stack(items: [a.view.face]))"), "S405", "two or more");
 }
+
+/// A package with two views and no `text` hook.
+const MUTE: &str = r#"bench 1
+use "view" { Node, View, el, text }
+
+export builder Mute {
+  n: int = 0,
+}
+
+record State { n: int }
+
+pub language Mute {
+  fn init(p: Mute) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Mute) { st.n += 1 }
+}
+
+pub ui Mute {
+  /// Left
+  fn left(st: State, p: Mute, v: View) -> Node { return el(.div, .(), [text("l")]) }
+  /// Right
+  fn right(st: State, p: Mute, v: View) -> Node { return el(.div, .(), [text("r")]) }
+}
+"#;
+
+/// A package with neither a `text` hook nor a view.
+const BLANK: &str = r#"bench 1
+
+export builder Blank {
+  n: int = 0,
+}
+
+record State { n: int }
+
+pub language Blank {
+  fn init(p: Blank) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Blank) { st.n += 1 }
+}
+"#;
+
+fn mutes(show: &str) -> wb_workbench::Composition {
+    let sources = MemorySources::new()
+        .with_package("mute", MUTE)
+        .with_package("blank", BLANK);
+    let text = format!(
+        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"mute\" {{ Mute }}\nuse \"blank\" {{ Blank }}\nlet m = Mute()\nlet b = Blank()\npub let w = Workbench()\n  .part(m)\n  .part(b)\n  .show({show})\n"
+    );
+    compose_in(&sources, &text, "w")
+}
+
+#[test]
+fn a_part_with_views_and_no_text_shows_its_views_each_a_cell() {
+    let c = mutes("m");
+    clean(&c);
+    assert_eq!(
+        page(&c),
+        Cell::Column(vec![
+            (
+                1.0,
+                Cell::PartView {
+                    part: "m".into(),
+                    view: "left".into()
+                }
+            ),
+            (
+                1.0,
+                Cell::PartView {
+                    part: "m".into(),
+                    view: "right".into()
+                }
+            ),
+        ])
+    );
+}
+
+#[test]
+fn s405_a_part_with_no_views_and_no_text_placed_in_the_tree() {
+    only(&mutes(".row(items: [(1, m), (1, b)])"), "S405", "no views");
+}
+
+#[test]
+fn a_part_whose_views_are_also_placed_is_placed_twice() {
+    only(&mutes(".row(items: [(1, m), (1, m.view.left)])"), "S405", "m.view.left");
+}

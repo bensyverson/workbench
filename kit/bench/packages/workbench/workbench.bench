@@ -31,13 +31,30 @@ export record Wire {
   overflow: Overflow? = none,
 }
 
+/// A word that reads both frames' extents ([wb.edge]): `fit` puts `from`'s extent inside `to`'s with one scale,
+/// centered; `stretch` maps one onto the other with a scale per axis.
+export enum Fit { fit, stretch }
+
+/// A point of an extent ([wb.edge]): its least, its middle or its greatest, on one axis.
+export enum Place { min, center, max }
+
+/// Which point of `from`'s extent lands on which point of `to`'s ([wb.edge]): a place per axis, or one place for every
+/// axis.
+export record Anchor {
+  from: [Place max 3] = [.min],
+  to: [Place max 3] = [.min],
+}
+
 /// Where frame `from` sits in frame `to`: a point `p` in `from` is `p * scale + offset` in `to`.
-/// Each is one number for every axis, or one per axis ([wb.edge]).
+/// Each is one number for every axis, or one per axis ([wb.edge]). `word` or `anchor` has the kit compute the offset
+/// (and, for a word, the scale) from the two frames' extents.
 export record Edge {
   from: Frame,
   to: Frame,
   scale: [f64 max 3] = [1.0],
   offset: [f64 max 3] = [0.0],
+  word: Fit? = none,
+  anchor: Anchor? = none,
 }
 
 /// One field of a wire's record renamed ([wb.rename]): a field of the producer's output and one of

@@ -91,6 +91,8 @@ struct Inner<'a> {
     layers: Vec<Vec<LayerPane>>,
     /// The parts' Controls as one form, in the `.controls` pane.
     part_controls: Option<PartControls>,
+    /// Whether the page has had its first gesture (a Control that takes a key waits for it).
+    unlocked: bool,
     /// The next view number: each view and form takes node ids from its own range.
     next_view: u32,
     /// The nodes whose text follows the run, and the text each was last given.
@@ -308,6 +310,20 @@ impl LiveBench {
         &self.inner.findings
     }
 
+    /// The codes the parts' Controls take, for the page to match a key against (`Request::Keys`): empty when none take a key.
+    pub fn key_table(&self) -> wb_abi::KeyTable {
+        self.inner
+            .part_controls
+            .as_ref()
+            .map(PartControls::key_table)
+            .unwrap_or_default()
+    }
+
+    /// Whether the page waits for its first gesture (`Request::Locked`): a Control takes a key.
+    pub fn locked(&self) -> bool {
+        self.inner.part_controls.as_ref().is_some_and(PartControls::locked)
+    }
+
     /// The run's T, in seconds.
     pub fn t(&self) -> f64 {
         self.inner.run.t().as_f64()
@@ -468,6 +484,7 @@ impl<'a> Inner<'a> {
             cache_text: owned.text.clone(),
             layers: Vec::new(),
             part_controls: None,
+            unlocked: false,
             next_view: 0,
             run,
             composed: c.composed,
@@ -564,6 +581,11 @@ impl<'a> Inner<'a> {
         let host = self.nodes.el(pane, "div", &[("class", "wb-part-controls")]);
         let first = self.next_range();
         self.part_controls = PartControls::new(&self.cache, &self.composed, host, first);
+        if self.unlocked
+            && let Some(pc) = &mut self.part_controls
+        {
+            pc.unlock();
+        }
     }
 
     /// The first node id of the next view's range.
@@ -582,10 +604,10 @@ impl<'a> Inner<'a> {
         for sp in specs {
             let first = self.next_range();
             let class = match (stacked, sp.hits) {
-                (false, _) => "wb-layer wb-layer-alone",
-                (true, Hits::Marked) => "wb-layer wb-hits-marked",
-                (true, Hits::All) => "wb-layer wb-hits-all",
-                (true, Hits::None) => "wb-layer wb-hits-none",
+                (false, _) => "wb-view wb-layer wb-layer-alone",
+                (true, Hits::Marked) => "wb-view wb-layer wb-hits-marked",
+                (true, Hits::All) => "wb-view wb-layer wb-hits-all",
+                (true, Hits::None) => "wb-view wb-layer wb-hits-none",
             };
             let host = self.nodes.el(pane, "div", &[("class", class)]);
             self.layers[slot].push(LayerPane::new(&sp.part, &sp.view, sp.place.clone(), host, first));
@@ -733,7 +755,22 @@ impl<'a> Inner<'a> {
         Some(patches)
     }
 
+    /// The page's first gesture, or a key: what a key plays goes into the run.
+    fn key_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        if ev.kind == event::GESTURE {
+            self.unlocked = true;
+            self.part_controls.as_mut()?.unlock();
+            return Some(Vec::new());
+        }
+        let mut patches = self.part_controls.as_mut()?.key_event(&mut self.run, ev)?;
+        patches.extend(self.redraw());
+        Some(patches)
+    }
+
     fn event(&mut self, ev: &Event) -> Vec<Patch> {
+        if matches!(ev.kind, event::GESTURE | event::KEY_DOWN | event::KEY_UP | event::BLUR) {
+            return self.key_event(ev).unwrap_or_default();
+        }
         if let Some(patches) = self.controls_event(ev) {
             return patches;
         }

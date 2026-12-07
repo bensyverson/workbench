@@ -93,7 +93,10 @@ impl Cx<'_> {
             ExprKind::Is { operand, pattern } => self.is_expr(*operand, *pattern),
             ExprKind::Member { object, name, optional } => self.member(e, *object, name, *optional, span),
             ExprKind::Call { callee, args } => self.call(e, *callee, args, span, exp),
-            ExprKind::Index { object, index, default } => self.index_expr(*object, *index, *default, span),
+            ExprKind::Index { object, index, default } => match self.page_index(e, *object, *index, *default) {
+                Some(o) => o,
+                None => self.index_expr(*object, *index, *default, span),
+            },
             ExprKind::Fail(arg) => self.fail_expr(*arg, span),
             ExprKind::IfExpr { cond, then, otherwise } => self.if_expr(*cond, *then, *otherwise, exp),
             ExprKind::MatchExpr { subject, arms } => self.match_expr(*subject, arms, span, exp),

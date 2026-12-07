@@ -13,7 +13,7 @@ mod debug;
 #[cfg(test)]
 mod device_gesture;
 mod gpu_findings;
-mod key_play;
+pub(crate) mod key_play;
 
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};

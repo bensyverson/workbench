@@ -14,6 +14,7 @@ use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
+use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::land::land;
 use wb_ui::lower::Options;
 use wb_ui::node::Extent;
@@ -177,6 +178,8 @@ pub(crate) struct PartControls {
     targets: BTreeMap<String, Vec<String>>,
     /// The first play of the last event the run refused (or that made no value to play): the pane says it (`LiveBench::settle`).
     pub refused: Option<RunError>,
+    /// The Controls' keys, by the page's names: which code plays what, and which are held.
+    keys: KeyState<'static>,
 }
 
 impl PartControls {
@@ -233,7 +236,9 @@ impl PartControls {
         if all.iter().all(|c| matches!(c.kind, wb_ui::controls::Kind::Record)) {
             return None;
         }
+        let keys = KeyState::owned(all.clone(), declared_key_map(&all));
         Some(PartControls {
+            keys,
             player: Player::new(all, Deliveries::default()),
             held: Held::new(),
             shown: BTreeMap::new(),
@@ -281,6 +286,12 @@ impl PartControls {
             }
             _ => return None,
         };
+        Some(self.play(run, routed))
+    }
+
+    /// Plays what the form or a key made: each record goes into the run as an input of the part's Event input, a millisecond
+    /// on, and the instant they make runs. The patches that redraw the form.
+    fn play(&mut self, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>) -> Vec<Patch> {
         for r in routed {
             if let Routed::Control { control, record, phase } = r {
                 if let Some(f) = record.get("value") {
@@ -322,6 +333,42 @@ impl PartControls {
                 run.run_until(t);
             }
         }
-        Some(self.draw().unwrap_or_default())
+        self.draw().unwrap_or_default()
+    }
+
+    /// The codes the Controls take, for the page to match a key against.
+    pub fn key_table(&self) -> wb_abi::KeyTable {
+        crate::live::key_play::table_of(self.keys.map())
+    }
+
+    /// Whether the page waits for its first gesture before a key plays.
+    pub fn locked(&self) -> bool {
+        self.keys.locked()
+    }
+
+    pub fn unlock(&mut self) {
+        self.keys.unlock();
+    }
+
+    /// A key the page sent (a code going down or up) or the window losing focus: what it plays goes into the run. `None` when
+    /// the key is no Control's.
+    pub fn key_event(&mut self, run: &mut WorkbenchRun<'_>, ev: &Event) -> Option<Vec<Patch>> {
+        use wb_abi::schema::event;
+        let made = match ev.kind {
+            event::KEY_DOWN | event::KEY_UP => match self.keys.press(&ev.value, ev.kind == event::KEY_DOWN) {
+                Pressed::Record { control, record } => vec![(control, record)],
+                _ => return None,
+            },
+            _ => self.keys.release(),
+        };
+        let routed: Vec<Routed> = made
+            .into_iter()
+            .map(|(control, record)| Routed::Control {
+                control: self.player.controls()[control].name.clone(),
+                record,
+                phase: Phase::Commit,
+            })
+            .collect();
+        (!routed.is_empty()).then(|| self.play(run, routed))
     }
 }

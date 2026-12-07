@@ -1,5 +1,5 @@
-//! S405 (`[wb.page-text]`, `[wb.views]`, `[wb.stack]`): a part with no `text` placed in the page tree, a part, a view or
-//! a generated view placed twice, a stack of fewer than two views, a stacked view with no frame or one that is not 2-D;
+//! S405 (`[wb.page-text]`, `[wb.views]`, `[wb.stack]`): a part with neither a `text` hook nor a view placed in the page
+//! tree (one with views and no `text` shows its views, each a cell), a part, a view or a generated view placed twice, a stack of fewer than two views, a stacked view with no frame or one that is not 2-D;
 //! and the stack's placement, by the frame path from each view's frame to the bottom one's (S251 with none). A part
 //! left out of the tree is not refused.
 
@@ -9,7 +9,29 @@ use crate::value::Cell;
 use bench_check::{DeclInfo, UiEntryKind};
 use wb_run::composed::Layer;
 
-fn walk(c: &Cell, placed: &mut Vec<String>, twice: &mut Vec<String>) {
+/// The views and panels the part `name`'s package declares, in order.
+fn views_of(cx: &Cx, name: &str) -> Vec<String> {
+    let Some(p) = cx.parts.iter().find(|p| p.name == name) else {
+        return Vec::new();
+    };
+    cx.ck
+        .uis
+        .iter()
+        .filter(|u| u.root == p.language.root)
+        .flat_map(|u| &u.entries)
+        .filter(|e| matches!(e.kind, UiEntryKind::View | UiEntryKind::Panel))
+        .map(|e| e.name.clone())
+        .collect()
+}
+
+fn has_text(cx: &Cx, name: &str) -> bool {
+    cx.parts
+        .iter()
+        .find(|p| p.name == name)
+        .is_some_and(|p| p.language.hooks.iter().any(|h| h.name == "text"))
+}
+
+fn walk(cx: &Cx, c: &Cell, placed: &mut Vec<String>, twice: &mut Vec<String>) {
     let mut place = |name: String| {
         if placed.contains(&name) {
             if !twice.contains(&name) {
@@ -20,35 +42,42 @@ fn walk(c: &Cell, placed: &mut Vec<String>, twice: &mut Vec<String>) {
         }
     };
     match c {
+        Cell::Part(p) if !has_text(cx, p) && !views_of(cx, p).is_empty() => {
+            // a part with views and no `text` is its views
+            for v in views_of(cx, p) {
+                place(format!("view `{p}.view.{v}`"));
+            }
+        }
         Cell::Part(p) => place(format!("part `{p}`")),
         Cell::View(v) => place(format!("view `.{v}`")),
         Cell::PartView { part, view } => place(format!("view `{part}.view.{view}`")),
         Cell::Stack(layers) => layers
             .iter()
             .for_each(|l| place(format!("view `{}.view.{}`", l.part, l.view))),
-        Cell::Row(xs) | Cell::Column(xs) => xs.iter().for_each(|(_, x)| walk(x, placed, twice)),
-        Cell::Tabs(xs) => xs.iter().for_each(|x| walk(x, placed, twice)),
+        Cell::Row(xs) | Cell::Column(xs) => xs.iter().for_each(|(_, x)| walk(cx, x, placed, twice)),
+        Cell::Tabs(xs) => xs.iter().for_each(|x| walk(cx, x, placed, twice)),
     }
 }
 
 pub fn check(cx: &mut Cx) {
     let Some((cell, site)) = cx.wb.show.clone() else { return };
     let (mut placed, mut twice) = (Vec::new(), Vec::new());
-    walk(&cell, &mut placed, &mut twice);
+    walk(cx, &cell, &mut placed, &mut twice);
+    // a part left in `placed` as a part has no `text` hook and no views (the others became their views)
     let mute: Vec<String> = cx
         .parts
         .iter()
-        .filter(|p| !p.language.hooks.iter().any(|h| h.name == "text"))
+        .filter(|p| !has_text(cx, &p.name))
         .map(|p| format!("part `{}`", p.name))
         .collect();
     for key in mute {
         if placed.contains(&key) {
-            let message = format!("{key} has no `text` hook, so its cell would show nothing");
+            let message = format!("{key} has no `text` hook and no views, so its cell would show nothing");
             cx.error(
                 site,
                 "S405",
                 message,
-                "leave it out of the tree, or ask its package for a `text` hook",
+                "leave it out of the tree, or ask its package for a `text` hook or a view",
             );
         }
     }
@@ -156,6 +185,18 @@ fn stack(cx: &mut Cx, g: &mut Graph, site: crate::value::Site, layers: &[Layer])
 
 fn resolve(cx: &mut Cx, g: &mut Graph, site: crate::value::Site, c: &Cell) -> Cell {
     match c {
+        // a part with views and no `text` is a cell for each view, one share apiece
+        Cell::Part(p) if !has_text(cx, p) && !views_of(cx, p).is_empty() => {
+            let mut cells: Vec<(f64, Cell)> = views_of(cx, p)
+                .into_iter()
+                .map(|view| (1.0, Cell::PartView { part: p.clone(), view }))
+                .collect();
+            if cells.len() == 1 {
+                cells.remove(0).1
+            } else {
+                Cell::Column(cells)
+            }
+        }
         Cell::Stack(layers) => Cell::Stack(stack(cx, g, site, layers)),
         Cell::Row(xs) => Cell::Row(xs.iter().map(|(w, x)| (*w, resolve(cx, g, site, x))).collect()),
         Cell::Column(xs) => Cell::Column(xs.iter().map(|(w, x)| (*w, resolve(cx, g, site, x))).collect()),

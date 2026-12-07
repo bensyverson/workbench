@@ -325,6 +325,86 @@ fn handle_node(g: &mut Graph, cx: &Cx, h: &Handle) -> Option<(usize, usize, Decl
     Some((node_of_frame(g, cx, part, d), part, d))
 }
 
+/// The scale and offset an extent word or an anchor gives `e` from the two frames' extents, or why it cannot (S256).
+fn read_extents(
+    cx: &Cx,
+    e: &crate::value::EdgeIn,
+    (pa, na): (usize, &Node),
+    (pb, nb): (usize, &Node),
+) -> Result<(Vec<f64>, Vec<f64>), (String, String)> {
+    let extent_of = |part: usize, h: &crate::value::Handle, n: &Node| {
+        cx.parts[part]
+            .extents
+            .iter()
+            .find(|(f, _)| *f == h.port)
+            .map(|(_, x)| *x)
+            .ok_or_else(|| {
+                (
+                    format!("the frame `{}` declares no extent, which the edge reads", n.name),
+                    format!(
+                        "declare it in its package's `ui` block: `frame {}(st: <State>, p: <Builder>) -> Extent {{ ... }}` (a 2-D frame)",
+                        h.port
+                    ),
+                )
+            })
+    };
+    if e.word.is_some() && e.anchor.is_some() {
+        return Err((
+            "a word takes no `anchor`: all of it comes from the two extents".to_owned(),
+            "write the word alone, or `scale:` with an `anchor:`".to_owned(),
+        ));
+    }
+    if e.word.is_some()
+        && let (Some(x), Some(y)) = (na.dims, nb.dims)
+        && x != y
+    {
+        return Err((
+            format!(
+                "`{}` has {x} dims and `{}` has {y}; a word reads two extents of one dims",
+                na.name, nb.name
+            ),
+            "relate frames of the same dims".to_owned(),
+        ));
+    }
+    let (a, b) = (extent_of(pa, &e.from, na)?, extent_of(pb, &e.to, nb)?);
+    let size = |x: &wb_ui::node::Extent, i: usize| x.max[i] - x.min[i];
+    if (0..2).any(|i| size(&a, i) <= 0.0 || size(&b, i) <= 0.0) {
+        return Err((
+            "an extent has no size on an axis".to_owned(),
+            "an extent's `max` is above its `min` on every axis".to_owned(),
+        ));
+    }
+    let mid = |x: &wb_ui::node::Extent, i: usize| (x.min[i] + x.max[i]) / 2.0;
+    match e.word.as_deref() {
+        Some("fit") => {
+            let s = (size(&b, 0) / size(&a, 0)).min(size(&b, 1) / size(&a, 1));
+            Ok((vec![s, s], (0..2).map(|i| mid(&b, i) - mid(&a, i) * s).collect()))
+        }
+        Some(_) => {
+            let scale: Vec<f64> = (0..2).map(|i| size(&b, i) / size(&a, i)).collect();
+            let offset = (0..2).map(|i| b.min[i] - a.min[i] * scale[i]).collect();
+            Ok((scale, offset))
+        }
+        None => {
+            let (from, to) = e.anchor.as_ref().expect("a word or an anchor");
+            let place =
+                |places: &[String], i: usize| places.get(i).or_else(|| places.first()).cloned().unwrap_or_default();
+            let point = |x: &wb_ui::node::Extent, p: &str, i: usize| match p {
+                "center" => mid(x, i),
+                "max" => x.max[i],
+                _ => x.min[i],
+            };
+            let scale: Vec<f64> = (0..2).map(|i| at(&e.scale, i)).collect();
+            let offset = (0..2)
+                .map(|i| {
+                    point(&b, &place(to, i), i) - point(&a, &place(from, i), i) * scale[i] + offset_at(&e.offset, i)
+                })
+                .collect();
+            Ok((scale, offset))
+        }
+    }
+}
+
 /// Every `.edge`, checked and added in order.
 pub fn build(cx: &mut Cx) -> Graph {
     let mut g = Graph::default();
@@ -348,6 +428,17 @@ pub fn build(cx: &mut Cx) -> Graph {
                 "relate a frame of one part to a frame of another".to_string(),
             );
             continue;
+        }
+        let (mut e_scale, mut e_offset) = (e.scale.clone(), e.offset.clone());
+        if e.word.is_some() || e.anchor.is_some() {
+            match read_extents(cx, e, (pa, &na), (pb, &nb)) {
+                Ok((scale, offset)) => (e_scale, e_offset) = (scale, offset),
+                Err((msg, tip)) => {
+                    g.refused.insert((a.min(b), a.max(b)));
+                    cx.error(e.site, "S256", format!("`.edge({text})`: {msg}"), tip);
+                    continue;
+                }
+            }
         }
         let (ua, ub) = (na.dims.is_none(), nb.dims.is_none());
         if ua && ub && da.file == db.file {
@@ -379,21 +470,21 @@ pub fn build(cx: &mut Cx) -> Graph {
         }
         let dims = na.dims.or(nb.dims);
         let shape = |v: &[f64]| v.len() == 1 || dims.is_none_or(|d| v.len() == d as usize);
-        if !shape(&e.scale) || !shape(&e.offset) {
+        if !shape(&e_scale) || !shape(&e_offset) {
             refuse(
                 cx,
                 &mut g,
                 format!(
                     "`scale` and `offset` are one number for every axis or one per axis ({} here), not {} numbers of scale and {} of offset",
                     dims.map_or("1 to 3".to_string(), |d| d.to_string()),
-                    e.scale.len(),
-                    e.offset.len()
+                    e_scale.len(),
+                    e_offset.len()
                 ),
                 "write `scale: [<n>]` or one number per axis".to_string(),
             );
             continue;
         }
-        if e.scale.contains(&0.0) {
+        if e_scale.contains(&0.0) {
             refuse(
                 cx,
                 &mut g,
@@ -402,7 +493,7 @@ pub fn build(cx: &mut Cx) -> Graph {
             );
             continue;
         }
-        if (ua || ub) && e.offset.iter().any(|o| *o != 0.0) {
+        if (ua || ub) && e_offset.iter().any(|o| *o != 0.0) {
             refuse(
                 cx,
                 &mut g,
@@ -412,8 +503,8 @@ pub fn build(cx: &mut Cx) -> Graph {
             continue;
         }
         let aff = Aff {
-            scale: e.scale.clone(),
-            offset: e.offset.clone(),
+            scale: e_scale.clone(),
+            offset: e_offset.clone(),
         };
         if let Some(p) = g.path(a, b) {
             if !p.aff.same(&aff) {
@@ -431,8 +522,8 @@ pub fn build(cx: &mut Cx) -> Graph {
         g.edges.push(GEdge {
             from: a,
             to: b,
-            scale: e.scale.clone(),
-            offset: e.offset.clone(),
+            scale: e_scale.clone(),
+            offset: e_offset.clone(),
             by: ".edge",
         });
     }

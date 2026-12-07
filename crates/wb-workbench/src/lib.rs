@@ -11,6 +11,7 @@ mod frames;
 mod leaves;
 mod page;
 mod pagectl;
+mod pagekeys;
 mod parts;
 mod queue;
 mod rings;
@@ -88,6 +89,7 @@ pub fn compose(ck: &Checked, program: &mut Program, name: &str) -> Composition {
     checks::clock(&mut cx);
     page::check(&mut cx);
     let page_controls = pagectl::check(&mut cx);
+    pagekeys::check(&mut cx, &page_controls);
     let mut graph = frames::build(&mut cx);
     let conversions = frames::plan(&mut cx, &mut graph, &planned);
     let page = page::stacks(&mut cx, &mut graph);

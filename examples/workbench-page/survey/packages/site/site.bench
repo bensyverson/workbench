@@ -108,7 +108,7 @@ pub ui Site {
   /// The ground in meters, each sample a dot: dim once it is taken.
   fn field(st: State, p: Site, v: View) -> Node @ m {
     var kids: [Node] = [
-      el(.rect, .(x: 0.0, y: 0.0, width: p.size.width, height: p.size.height, fill: .ink(of: .paper), stroke: .ink(of: .hair), strokeWidth: 0.5), []),
+      el(.rect, .(x: 0.0, y: 0.0, width: p.size.width, height: p.size.height, fill: .ink(of: .paper), stroke: .ink(of: .hair), strokeWidth: 1.0), []),
     ]
     for s in st.samples {
       kids.push(el(.circle, .(at: vec2(s.at.x, s.at.y), r: 4.0, fill: if s.taken { .ink(of: .hair) } else { .ink(of: .good) }), []))

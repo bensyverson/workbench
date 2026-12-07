@@ -366,6 +366,52 @@ impl Cx<'_> {
         Out::new(ty, Res::Handle(Box::new(draft)))
     }
 
+    /// `page.out["<part>.<control>"]`: a part's own Control, named by its page name so a wire can feed another part from it
+    /// (`[wb.page-controls]`). `None` when `e` is no index of `page.out`.
+    pub(crate) fn page_index(
+        &mut self,
+        e: ExprId,
+        object: ExprId,
+        index: ExprId,
+        default: Option<ExprId>,
+    ) -> Option<Out> {
+        if default.is_some() {
+            return None;
+        }
+        let ExprKind::Member {
+            object: root,
+            name,
+            optional: false,
+        } = self.ast()[object].kind.clone()
+        else {
+            return None;
+        };
+        if name != "out" || !self.is_page_root(root) {
+            return None;
+        }
+        let text = match &self.ast()[index].kind {
+            ExprKind::String(parts) => match parts.as_slice() {
+                [] => Some(String::new()),
+                [bench_syntax::ast::StringPart::Text { value, .. }] => Some(value.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(text) = text else {
+            self.expr(index, None);
+            let at = self.span(index);
+            self.err(
+                at,
+                codes::HANDLE_MISS,
+                "`page.out[...]` names a Control by a plain string.".to_string(),
+                "Write `page.out[\"<part>.<control>\"]`: a part's own Control, by its page name.",
+            );
+            return Some(Out::plain(ERROR));
+        };
+        self.expr(index, None);
+        Some(self.page_handle(e, root, &[(object, "out".to_owned()), (e, text)]))
+    }
+
     /// The root builder of a Program `let`.
     fn program_root(&self, d: DeclRef) -> Option<DeclRef> {
         match self.sema.info(d) {

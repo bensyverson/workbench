@@ -617,9 +617,10 @@ impl SessionRun {
     /// The requests that keep the page's routing true to the run (CjLTpG): its key table (`KEYS`, the empty one with no
     /// run or no key) and whether its views wait for a first gesture (`LOCKED`), each when it changed since the page was told.
     pub fn take_routing(&mut self) -> Vec<wb_abi::Request> {
-        let (table, locked) = match &self.live {
-            Some(l) => (l.key_table(), l.locked()),
-            None => (wb_abi::KeyTable::default(), false),
+        let (table, locked) = match (&self.live, &self.bench) {
+            (Some(l), _) => (l.key_table(), l.locked()),
+            (None, Some(b)) => (b.key_table(), b.locked()),
+            (None, None) => (wb_abi::KeyTable::default(), false),
         };
         let bytes = if table.entries.is_empty() {
             Vec::new()

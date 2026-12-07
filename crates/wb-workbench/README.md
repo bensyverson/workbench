@@ -38,12 +38,14 @@ Each code has a file that is refused and one that must still compose, in `tests/
 | S207, S208 | a set on an input no wire feeds, on an output's field, on a list's items, or on a field the producer sends | `wires.rs` |
 | S251 to S255 | tagged both sides with no frame path (with the `.edge` that would join them); tagged one side only; two paths that disagree; a quantity across a per-axis scale; a point into a vector | `frames.rs` |
 | S257 | an edge with a scale of 0, the wrong number of numbers, frames of different dims, two frames of one part, an offset on an edge into or out of a unit, or an edge between two units of one module | `frames.rs` |
-| S405 | a part with no `text` placed in the page tree; a part, a view (`<part>.view.<view>`) or a generated view placed twice; a stack of fewer than two views, or a stacked view with no frame or one that is not 2-D | `page.rs`, `views.rs` |
+| S405 | a part with neither a `text` hook nor a view placed in the page tree (a part with views and no `text` shows its views, one cell each); a part, a view (`<part>.view.<view>`) or a generated view placed twice; a stack of fewer than two views, or a stacked view with no frame or one that is not 2-D | `page.rs`, `views.rs` |
 | S251 (stack) | two stacked views whose frames no path joins: the `.edge` that would join them; a stack's layers are placed by the path to the bottom view's frame | `views.rs` |
-| S111, S119 | a `page.out.<control>` no part declares (lists the Controls there are); one shared Control declared two ways by the parts it plays | `page_controls.rs` |
+| S121, S129, S130 | two Controls on one key (S129, an error, when the file's answer is wanted and either is automatic; else S121, a warning); a wire that only repeats the automatic one (S130, a warning) | `keys.rs` |
+| S256 | `word:` or `anchor:` on an edge whose frame has no extent (or is not 2-D), a word between frames of different dims, a word with an anchor | `extents.rs` |
+| S111, S119 | a `page.out.<control>` or `page.out["<part>.<control>"]` no part declares (lists the Controls there are); one shared Control declared two ways by the parts it plays | `page_controls.rs` |
 | S102 (page) | `.hide` of an input no Control plays, of one twice, of one a page wire feeds; a page wire into a slider (S112 for an input a page wire and another wire both feed) | `page_controls.rs` |
 
-S210 to S212 are wb-run's seam codes and pass through (`seam::compare` gives them; `wb-run/tests/seams.rs` holds their cases). S211 and S212 cannot be written in a workbench file. B002, B003, B004, B020, S102's address cases and S301 are the checker's (bench-check); **B005 and B006 are A064** ("never called", "called 2 times"), the builder's own count rule, tested in bench-check's `modules_workbench.rs`. Retired: B017, S206. Stage 3, not built: S121, S129, S130 (keys), S256 (extent words). Parked: S124 to S127.
+S210 to S212 are wb-run's seam codes and pass through (`seam::compare` gives them; `wb-run/tests/seams.rs` holds their cases). S211 and S212 cannot be written in a workbench file. B002, B003, B004, B020, S102's address cases and S301 are the checker's (bench-check); **B005 and B006 are A064** ("never called", "called 2 times"), the builder's own count rule, tested in bench-check's `modules_workbench.rs`. Retired: B017, S206. Parked: S124 to S127.
 
 ## How it decides
 
@@ -75,8 +77,8 @@ The JS suite (`kit/workbench/test/`) is the reference for meaning. Where a case'
 | `s-codes`: S102 for a name that is no address, a part named `page` or as a view is | not carried: a workbench's name is its `let`, and a part's name is its `let` (dotted views cannot collide) |
 | `s-codes`, `b-codes`: B002, B003, B004, B005, B006, B017, B020, S301 | the checker's: bench-check's `modules_workbench.rs` |
 | S206 (a dropped field masks a defaulted one) and `wires.test.js`'s dropped-field cases | retired: matching is exact, so a wire drops and fills nothing (`[wb.wire-fit]`) |
-| S111, S119, S121, S129, S130; `view-controls`, `page`, `layout`, `tree`, `own-copy` (page Controls, views, stacks) | stage 3 |
-| S256, `anchor`, `stretch`, the `fit` and `stretch` edges, `edges.js`'s anchors | stage 3 (extent words) |
+| S111, S119, S121, S129, S130; `view-controls`, `page`, `layout`, `tree`, `own-copy` (page Controls, views, stacks) | carried (`page_controls.rs`, `keys.rs`, `views.rs`) |
+| S256, `anchor`, `stretch`, the `fit` and `stretch` edges, `edges.js`'s anchors | carried (`extents.rs`); the words read a frame's extent on the part's first state, so a state-dependent extent is fixed at composition |
 | S124 to S127, `families` (`to` families, `.wireEach`, `.leave`) | parked (backlog) |
 | `auto-wire` (a page Control wired automatically) | stage 3 |
 | `replan`, `composed.test.js`'s re-plan after a rebuild | the composed run's (wb-run); this crate plans once |

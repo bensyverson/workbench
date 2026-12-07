@@ -7,7 +7,9 @@
 mod common;
 mod composed;
 mod coverage;
+mod extents;
 mod frames;
+mod keys;
 mod package_frames;
 mod page;
 mod page_controls;

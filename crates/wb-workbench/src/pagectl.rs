@@ -20,6 +20,13 @@ pub struct PageCtl {
 /// One input a page wire plays: its `<part>.<input>`, its handle and the wire's site.
 type Target = (String, Handle, crate::value::Site);
 
+impl PageCtl {
+    /// Whether some `.hide` names `key` (`<part>.<input>`).
+    fn hidden_planned(&self, hides: &[(crate::value::Handle, crate::value::Site)], key: &str) -> bool {
+        hides.iter().any(|(h, _)| format!("{}.{}", h.part, h.port) == key)
+    }
+}
+
 pub fn check(cx: &mut Cx) -> PageCtl {
     let wb = cx.wb;
     let mut out = PageCtl::default();
@@ -33,6 +40,8 @@ pub fn check(cx: &mut Cx) -> PageCtl {
     let mut page_fed: BTreeSet<String> = BTreeSet::new();
     // the shared Controls, in the order their first wire is written: name, then each target and the wire's site
     let mut groups: Vec<(String, Vec<Target>)> = Vec::new();
+    // a part's own Control a wire names (`page.out["<part>.<control>"]`) plays its owner's input too: the wires of one
+    let mut scoped: BTreeSet<String> = BTreeSet::new();
     for w in &wb.page_wires {
         let h = match &w.to {
             Sink::Port(h) => h,
@@ -57,6 +66,9 @@ pub fn check(cx: &mut Cx) -> PageCtl {
             continue;
         }
         page_fed.insert(key.clone());
+        if w.control.contains('.') {
+            scoped.insert(w.control.clone());
+        }
         match groups.iter_mut().find(|(n, _)| *n == w.control) {
             Some((_, ts)) => ts.push((key, h.clone(), w.site)),
             None => groups.push((w.control.clone(), vec![(key, h.clone(), w.site)])),
@@ -71,6 +83,43 @@ pub fn check(cx: &mut Cx) -> PageCtl {
     };
     for (control, targets) in groups {
         let site = targets[0].2;
+        if scoped.contains(&control) {
+            let mut targets: Vec<(String, crate::value::Site)> = targets.into_iter().map(|(t, _, s)| (t, s)).collect();
+            // `<part>.<control>`: the part's own Control, played into its own input as well as into the wires' targets
+            let named = control
+                .split_once('.')
+                .filter(|(part, c)| declares(cx, part, c).is_some());
+            let Some((part, own)) = named else {
+                let mut names: Vec<String> = Vec::new();
+                for p in &cx.parts {
+                    for (n, _) in &p.controls {
+                        names.push(format!("page.out[\"{}.{n}\"]", p.name));
+                    }
+                }
+                cx.error(
+                    site,
+                    "S111",
+                    format!("no part declares the Control `{control}` for `page.out[\"{control}\"]`"),
+                    format!("a part's own Controls are: {}", names.join(", ")),
+                );
+                continue;
+            };
+            let (part, own) = (part.to_owned(), own.to_owned());
+            let key = format!("{part}.{own}");
+            if !targets.iter().any(|(t, _)| *t == key)
+                && !part_fed.contains(&key)
+                && !out.hidden_planned(&cx.wb.hides, &key)
+            {
+                targets.insert(0, (key, site));
+            }
+            out.controls.push(PageControlRec {
+                name: control.clone(),
+                control: own,
+                owner: part,
+                targets: targets.into_iter().map(|(t, _)| t).collect(),
+            });
+            continue;
+        }
         // the parts the Control plays that declare it, in `.part` order
         let playing: Vec<&str> = cx
             .parts

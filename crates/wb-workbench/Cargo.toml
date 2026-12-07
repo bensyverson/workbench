@@ -12,6 +12,7 @@ bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 wb-run = { path = "../wb-run" }
+wb-ui = { path = "../wb-ui" }
 
 [lints]
 workspace = true

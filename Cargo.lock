@@ -244,4 +244,5 @@ dependencies = [
  "bench-syntax",
  "wb-base",
  "wb-run",
+ "wb-ui",
 ]

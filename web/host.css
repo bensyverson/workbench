@@ -138,6 +138,8 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-stack { position: relative; }
 .wb-stack > .wb-layer { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 .wb-stack > .wb-layer > svg { width: 100%; height: 100%; }
+/* the stack's paper is its bottom view's: a layer above it lets that show through */
+.wb-stack > .wb-layer:not(:first-child) { background: transparent; }
 .wb-hits-all { pointer-events: auto; }
 .wb-hits-marked { pointer-events: none; }
 .wb-hits-marked [wb-grip], .wb-hits-marked [wb-drag], .wb-hits-marked [wb-control], .wb-hits-marked [wb-param],

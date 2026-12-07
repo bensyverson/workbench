@@ -36,8 +36,8 @@ pub let survey = Workbench()
   .rename(ground.out.taken.worth, log.in.mark.points)
   // how many samples are left feeds the tally's `left`
   .wire(from: ground.out.left, to: log.in.left)
-  // rover's field d lies on the ground m, point for point
-  .edge(from: scout.frame.d, to: ground.frame.m, scale: [1.0], offset: [0.0, 0.0])
+  // rover's field d covers the ground m: the kit reads both extents (160 by 100 m) and stretches one onto the other
+  .edge(from: scout.frame.d, to: ground.frame.m, word: .stretch)
   // tally's plate c (cells) sits 2 m in from the ground's north-west corner on each axis
   .edge(from: log.frame.c, to: ground.frame.m, scale: [1.0], offset: [2.0, 2.0])
   // `scout.in.drive` is left unwired: an event input is never required

@@ -149,11 +149,10 @@ fn s102_hiding_one_input_twice() {
 
 #[test]
 fn s102_hiding_an_input_a_page_wire_feeds() {
-    only(
-        &file("  .wire(from: page.out.nudge, to: p.in.nudge)\n  .hide(p.in.nudge)"),
-        "S102",
-        "feeds",
-    );
+    // the wire also only repeats the automatic one (S130, a warning, since S130 is built)
+    let c = file("  .wire(from: page.out.nudge, to: p.in.nudge)\n  .hide(p.in.nudge)");
+    assert_eq!(codes(&c), ["S102", "S130"], "{}", describe(&c));
+    refused(&c, "S102", "feeds");
 }
 
 #[test]
@@ -183,4 +182,44 @@ fn a_page_wire_into_an_input_of_another_record_type_is_refused() {
          let p = Pads().gain(param(0.5, in: 0.0...1.0))\npub let w = Workbench()\n  .part(p)\n  .wire(from: page.out.nudge, to: p.in.plain)\n  .show(p)\n";
     let c = compose_in(&s, text, "w");
     refused(&c, "S202", "plain");
+}
+
+#[test]
+fn a_parts_own_control_feeds_another_part_by_its_page_name() {
+    let c = file("  .wire(from: page.out[\"p.nudge\"], to: q.in.shove)");
+    clean(&c);
+    assert_eq!(
+        rec(&c),
+        vec![PageControlRec {
+            name: "p.nudge".into(),
+            control: "nudge".into(),
+            owner: "p".into(),
+            targets: vec!["p.nudge".into(), "q.shove".into()],
+        }]
+    );
+}
+
+#[test]
+fn a_scoped_wire_into_the_owners_own_input_adds_no_second_target() {
+    // it says only what the automatic Control does (S130, a warning)
+    let c = file("  .wire(from: page.out[\"p.nudge\"], to: p.in.nudge)");
+    only(&c, "S130", "p.in.nudge");
+    assert_eq!(rec(&c)[0].targets, vec!["p.nudge".to_owned()]);
+}
+
+#[test]
+fn hiding_the_owners_input_keeps_the_control_for_the_wire() {
+    let c = file("  .hide(p.in.nudge)\n  .wire(from: page.out[\"p.nudge\"], to: q.in.shove)");
+    clean(&c);
+    assert_eq!(rec(&c)[0].targets, vec!["q.shove".to_owned()]);
+    assert_eq!(c.record.as_ref().unwrap().hidden, vec!["p.nudge".to_owned()]);
+}
+
+#[test]
+fn s111_a_scoped_name_no_part_declares_lists_the_ones_there_are() {
+    only(
+        &file("  .wire(from: page.out[\"p.zap\"], to: q.in.shove)"),
+        "S111",
+        "page.out[\"p.nudge\"]",
+    );
 }

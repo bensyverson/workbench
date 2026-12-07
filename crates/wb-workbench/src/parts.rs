@@ -39,6 +39,11 @@ pub struct PartInfo {
     pub holds: Vec<DeclRef>,
     /// The Controls its package's `ui` block declares: each one's name, and the text of its declaration after the `=`.
     pub controls: Vec<(String, String)>,
+    /// The `KeyboardEvent.code`s each of those Controls claims, by Control (`[wb.page-controls]`, S121, S129).
+    pub keys: Vec<(String, Vec<String>)>,
+    /// The extent each of the package's frames has at the part's first state (`frame <F>(st, p) -> Extent` in its `ui`
+    /// block), by frame name: what `fit`, `stretch` and an anchor read (S256).
+    pub extents: Vec<(String, wb_ui::node::Extent)>,
 }
 
 /// The `control` entries of the `ui` blocks of the language rooted at `root`.
@@ -59,6 +64,65 @@ fn controls_of(ck: &Checked, root: DeclRef) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+/// The key codes each of `controls` claims, read as the page reads them.
+fn keys_of(ck: &Checked, program: &mut Program, controls: &[(String, String)]) -> Vec<(String, Vec<String>)> {
+    let declared = wb_ui::render_check::program_controls(ck, program).unwrap_or_default();
+    controls
+        .iter()
+        .map(|(name, _)| {
+            let codes = declared
+                .iter()
+                .find(|c| c.name == *name)
+                .map(wb_ui::keys::claimed_codes)
+                .unwrap_or_default();
+            (name.clone(), codes)
+        })
+        .collect()
+}
+
+/// The extents of the frames the language's `ui` blocks give one, called on the part's first state. A frame whose extent
+/// cannot be called or read has none.
+fn extents_of(
+    ck: &Checked,
+    program: &mut Program,
+    language: &LanguageInfo,
+    value: Option<&Val>,
+) -> Vec<(String, wb_ui::node::Extent)> {
+    let Some(value) = value else { return Vec::new() };
+    let names: Vec<String> = ck
+        .uis
+        .iter()
+        .filter(|u| u.root == language.root)
+        .flat_map(|u| &u.entries)
+        .filter(|e| e.kind == bench_check::UiEntryKind::Frame)
+        .map(|e| e.name.clone())
+        .collect();
+    if names.is_empty() {
+        return Vec::new();
+    }
+    let Ok(init) = program.hook_of(language.decl, "init", vec![value.clone()]) else {
+        return Vec::new();
+    };
+    let Outcome::Value(state) = init.outcome else {
+        return Vec::new();
+    };
+    let reader = wb_ui::read::Reader::new(ck);
+    names
+        .into_iter()
+        .filter_map(|name| {
+            let got = program
+                .call_ui(
+                    bench_check::UiEntryKind::Frame,
+                    &name,
+                    vec![state.clone(), value.clone()],
+                )
+                .ok()?;
+            let Outcome::Value(v) = got else { return None };
+            Some((name, reader.extent(&v).ok()?))
+        })
+        .collect()
 }
 
 /// Reads the part `name`.
@@ -106,8 +170,12 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
         held_params(ck, v, &mut holds, 0);
     }
     let controls = controls_of(ck, language.root);
+    let keys = keys_of(ck, program, &controls);
+    let extents = extents_of(ck, program, &language, value.as_ref());
     Ok(PartInfo {
         controls,
+        keys,
+        extents,
         name: name.to_string(),
         language,
         package,

@@ -165,6 +165,10 @@ impl<'a> Machine<'a> {
             }
             ExprKind::Call { .. } => self.eval_call_expr(fr, id),
             ExprKind::Index { object, index, default } => {
+                // `page.out["<part>.<control>"]` is a handle, not a map read
+                if matches!(info.map(|i| &i.res), Some(Res::Handle(_) | Res::HandleCase { .. })) {
+                    return self.eval_name(fr, id);
+                }
                 let o = self.eval(fr, *object)?;
                 if short && matches!(o, Val::None) {
                     return Ok(Val::None);

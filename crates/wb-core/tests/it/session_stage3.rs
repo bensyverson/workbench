@@ -330,3 +330,129 @@ fn a_settled_edit_that_changes_the_pages_controls_opens_a_new_run() {
     assert_eq!(a.taken, wb_core::session_run::Taken::Restarted, "{:?}", a.report.diags);
     assert_eq!(inputs_of(&s.show(0)).len(), 3);
 }
+
+#[test]
+fn a_parts_own_control_plays_another_part_too_by_its_page_name() {
+    let mut s = SessionRun::new();
+    let steps = "  .wire(from: page.out[\"left.nudge\"], to: right.in.shove)";
+    let a = s.take(&pads_job(1, steps), None);
+    assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);
+    let shown = s.show(0);
+    // left's `nudge`, left's `shove`, right's `nudge`; right's `shove` is left's `nudge` now
+    let forms = inputs_of(&shown);
+    assert_eq!(forms.len(), 3, "{shown:?}");
+    let played = s.bench_event(&input(forms[0], "0.5")).expect("the workbench answers");
+    let t = shown_text(&played);
+    assert!(t.contains("left n=1 last=0.5"), "its owner takes it: {t}");
+    assert!(t.contains("right n=10"), "and so does the part it feeds: {t}");
+}
+
+fn key(kind: u32, code: &str) -> Event {
+    Event {
+        value: code.into(),
+        ..pointer(kind, 0)
+    }
+}
+
+/// The key table and the lock the session last told the page of.
+fn routing(s: &mut SessionRun) -> (Vec<Vec<String>>, Vec<bool>) {
+    let (mut tables, mut locks) = (Vec::new(), Vec::new());
+    for r in s.take_routing() {
+        match r {
+            wb_abi::Request::Keys { bytes } => tables.push(
+                wb_abi::KeyTable::decode(&bytes)
+                    .expect("a table")
+                    .entries
+                    .into_iter()
+                    .map(|e| e.code)
+                    .collect(),
+            ),
+            wb_abi::Request::Locked { on } => locks.push(on),
+            _ => {}
+        }
+    }
+    (tables, locks)
+}
+
+#[test]
+fn a_workbench_whose_controls_take_keys_publishes_the_table_and_waits_for_a_gesture() {
+    let mut s = SessionRun::new();
+    s.take(&survey_job(), None);
+    s.show(0);
+    let (tables, locks) = routing(&mut s);
+    assert_eq!(tables.len(), 1, "the rover's four arrows, bare and with Shift");
+    assert!(tables[0].contains(&"ArrowRight".to_owned()), "{tables:?}");
+    assert_eq!(locks, [true]);
+    assert_eq!(routing(&mut s), (vec![], vec![]), "said once");
+    // a key before the gesture plays nothing
+    s.frame(0.0);
+    s.bench_event(&key(event::KEY_DOWN, "ArrowRight")).expect("answers");
+    let early: Vec<Patch> = (1..=6).flat_map(|k| s.frame(f64::from(k) * 16.0).patches).collect();
+    assert!(!attrs(&early, "x").contains(&"13.4375%".to_owned()), "{early:?}");
+    s.bench_event(&key(event::KEY_UP, "ArrowRight")).expect("answers");
+    s.bench_event(&key(event::GESTURE, "")).expect("answers");
+    assert_eq!(routing(&mut s), (vec![], vec![false]), "the gesture unlocks the page");
+}
+
+#[test]
+fn a_key_plays_the_workbench_part_that_declares_it_and_a_blur_lets_go() {
+    let mut s = SessionRun::new();
+    s.take(&survey_job(), None);
+    s.show(0);
+    s.bench_event(&key(event::GESTURE, "")).expect("answers");
+    s.frame(0.0);
+    s.bench_event(&key(event::KEY_DOWN, "ArrowRight")).expect("answers");
+    // `right` held: the rover, ticking every 0.05 s, moves east 30 m/s for one tick from x 20
+    let moved: Vec<Patch> = (1..=6).flat_map(|k| s.frame(f64::from(k) * 16.0).patches).collect();
+    assert!(attrs(&moved, "x").contains(&"13.4375%".to_owned()), "{moved:?}");
+    // a blur lets go: the button's record is sent again with `right` false, and the rover stands still
+    s.bench_event(&key(event::BLUR, "")).expect("answers");
+    for k in 7..=12 {
+        s.frame(f64::from(k) * 16.0);
+    }
+    let later: Vec<Patch> = (13..=60).flat_map(|k| s.frame(f64::from(k) * 16.0).patches).collect();
+    assert!(
+        attrs(&later, "x").is_empty(),
+        "the rover stands still once let go: {later:?}"
+    );
+}
+
+#[test]
+fn a_key_no_control_takes_is_the_pages_own() {
+    let mut s = SessionRun::new();
+    s.take(&survey_job(), None);
+    s.show(0);
+    s.bench_event(&key(event::GESTURE, "")).expect("answers");
+    let patches = s.bench_event(&key(event::KEY_DOWN, "KeyZ")).expect("answers");
+    assert!(patches.is_empty(), "{patches:?}");
+}
+
+#[test]
+fn a_framed_views_box_is_a_view_so_its_strokes_stay_pixels() {
+    // `[land.units]`: the page's `.wb-view svg[wb-layer="frame"] *` rule keeps a stroke at its pixel width, so every layer box
+    // that holds a view is a `wb-view`; a stacked layer's paper is the bottom one's (web/host.css)
+    let mut s = SessionRun::new();
+    s.take(&survey_job(), None);
+    let shown = s.show(0);
+    let classes = attrs(&shown, "class");
+    let boxes: Vec<&String> = classes.iter().filter(|c| c.contains("wb-layer")).collect();
+    assert_eq!(
+        boxes.len(),
+        3,
+        "the ground, the marker and the tally's board: {classes:?}"
+    );
+    assert!(boxes.iter().all(|c| c.split(' ').any(|w| w == "wb-view")), "{boxes:?}");
+}
+
+#[test]
+fn a_quick_tap_of_a_key_moves_the_rover_one_tick() {
+    let mut s = SessionRun::new();
+    s.take(&survey_job(), None);
+    s.show(0);
+    s.bench_event(&key(event::GESTURE, "")).expect("answers");
+    s.frame(0.0);
+    s.bench_event(&key(event::KEY_DOWN, "ArrowRight")).expect("answers");
+    s.bench_event(&key(event::KEY_UP, "ArrowRight")).expect("answers");
+    let moved: Vec<Patch> = (1..=10).flat_map(|k| s.frame(f64::from(k) * 16.0).patches).collect();
+    assert!(attrs(&moved, "x").contains(&"13.4375%".to_owned()), "{moved:?}");
+}
