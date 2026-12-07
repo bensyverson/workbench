@@ -149,6 +149,16 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
         );
         return;
     };
+    // The block may sit in the builder's file or its own, so the in-file test above misses a
+    // second block for the same language in another file.
+    if sema.uis.iter().any(|u| u.language == lang && u.decl.file != file) {
+        bad(
+            sema,
+            head.span,
+            "A package has at most one `ui` block.".to_string(),
+            "Keep one `ui` block and move its entries in.",
+        );
+    }
     // The block's State is `init`'s return type: check the language first so it is known.
     check_decl(src, sema, lang);
     let Some(info) = sema.languages.iter().find(|l| l.decl == lang).cloned() else {

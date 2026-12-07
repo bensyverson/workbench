@@ -5,7 +5,7 @@
 
 use crate::Program;
 use crate::site::Proj;
-use bench_check::{DeclInfo, DeclRef, FileId, TyId, TyKind};
+use bench_check::{DeclInfo, DeclRef, FileId, StepForm, TyId, TyKind};
 use bench_rt::value::Val;
 use bench_syntax::lexer::{SourceToken, TokenKind};
 use std::rc::Rc;
@@ -140,7 +140,7 @@ impl<'a> Program<'a> {
         }
         let (program, segs) = parse_address(address).ok_or(WriteRefusal::NoPlace)?;
         let root = self.program_value(program).cloned().ok_or(WriteRefusal::NoPlace)?;
-        let projs = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
+        let (projs, map_value) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
         let walked = self
             .m
             .site_walk(None, root, &projs)
@@ -171,12 +171,18 @@ impl<'a> Program<'a> {
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
             return Err(WriteRefusal::Changed);
         }
-        let map_value = matches!(segs.last(), Some(Seg::Key(_) | Seg::Name(_)));
-        let range = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
+        let (range, num_at) = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
             .ok_or(WriteRefusal::Computed)?;
-        let text = match value {
+        let digits = match value {
             Literal::F64(v) => number_text(v),
             Literal::Int(i) => i.to_string(),
+        };
+        // A minus and its number may have a comment between them: the comment stays.
+        let gap = &checked.text[range.start..num_at];
+        let gap = gap.strip_prefix('-').filter(|g| !g.trim().is_empty()).unwrap_or("");
+        let text = match digits.strip_prefix('-') {
+            Some(abs) => format!("-{gap}{abs}"),
+            None => format!("{gap}{digits}"),
         };
         Ok(Written {
             file,
@@ -186,18 +192,22 @@ impl<'a> Program<'a> {
 
     /// An address's segments as the site walk's projections: a field by its position in its
     /// builder or record, an index as the key it names (a whole number is a list position, any
-    /// other text a map's name). `None` when a field is not one the type has.
-    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<Vec<Proj>> {
+    /// other text a map's name), and whether the last is a key of a map step, whose call is
+    /// `.<field>(<name>, <value>)`. `None` when a field is not one the type has.
+    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<(Vec<Proj>, bool)> {
         let ck = self.m.ck;
         let Val::Record(r) = root else { return None };
         let mut decl: Option<DeclRef> = Some(r.decl);
         let mut out = Vec::new();
+        let mut in_map = false;
         for seg in segs {
             match seg {
                 Seg::Field(name) => {
                     let d = decl?;
+                    in_map = false;
                     if let Some(steps) = ck.builders.get(&d) {
                         let i = steps.iter().position(|s| &s.name == name)?;
+                        in_map = steps[i].form == StepForm::Map;
                         out.push(Proj::Field(i));
                         decl = steps[i].item.and_then(|t| record_of(ck, t));
                     } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
@@ -215,7 +225,8 @@ impl<'a> Program<'a> {
                 })),
             }
         }
-        Some(out)
+        let keyed = matches!(segs.last(), Some(Seg::Key(_) | Seg::Name(_)));
+        Some((out, in_map && keyed))
     }
 }
 
@@ -231,8 +242,9 @@ fn record_of(ck: &bench_check::Checked, t: TyId) -> Option<DeclRef> {
 
 /// Where the number literal is, in the text a site spans: a whole step (`.<field>(<value>)`,
 /// `.<field>(<name>, <value>)` for a map) or one argument (`<label>: <value>`). A param's literal
-/// is the first argument of its `param(...)`. `None` when the argument is no literal.
-fn literal_span(tokens: &[SourceToken], text: &str, site: Span, param: bool, map_value: bool) -> Option<Span> {
+/// is the first argument of its `param(...)`. `None` when the argument is no literal. Also where the
+/// number itself starts, after a minus.
+fn literal_span(tokens: &[SourceToken], text: &str, site: Span, param: bool, map_value: bool) -> Option<(Span, usize)> {
     let from = tokens.partition_point(|t| t.start < site.start);
     let ts: Vec<&SourceToken> = tokens[from..]
         .iter()
@@ -296,11 +308,11 @@ fn split_args<'t>(ts: &[&'t SourceToken], is: &dyn Fn(&SourceToken, &str) -> boo
 }
 
 /// A number literal, with an optional minus, as the whole of `ts`.
-fn number_of(ts: &[&SourceToken], is: &dyn Fn(&SourceToken, &str) -> bool) -> Option<Span> {
+fn number_of(ts: &[&SourceToken], is: &dyn Fn(&SourceToken, &str) -> bool) -> Option<(Span, usize)> {
     let is_num = |t: &SourceToken| matches!(t.kind, TokenKind::Int | TokenKind::Float);
     match ts {
-        [n] if is_num(n) => Some(Span::new(n.start, n.end)),
-        [m, n] if is(m, "-") && is_num(n) => Some(Span::new(m.start, n.end)),
+        [n] if is_num(n) => Some((Span::new(n.start, n.end), n.start)),
+        [m, n] if is(m, "-") && is_num(n) => Some((Span::new(m.start, n.end), n.start)),
         _ => None,
     }
 }
