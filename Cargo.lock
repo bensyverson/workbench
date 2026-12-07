@@ -114,6 +114,15 @@ name = "wb-abi"
 version = "0.1.0"
 
 [[package]]
+name = "wb-agent"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
+ "wb-base",
+]
+
+[[package]]
 name = "wb-base"
 version = "0.1.0"
 
@@ -167,6 +176,7 @@ dependencies = [
  "bench-syntax",
  "bench-wasm",
  "wb-abi",
+ "wb-agent",
  "wb-base",
  "wb-bundle",
  "wb-commands",
@@ -231,6 +241,7 @@ dependencies = [
  "bench-math",
  "bench-wasm",
  "wb-abi",
+ "wb-agent",
  "wb-core",
 ]
 

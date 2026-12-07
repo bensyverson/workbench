@@ -14,6 +14,7 @@ import { INSTANCE } from "./dom.js";
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
  * @property {(text: string) => void} say a short message over the page
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
+ * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
  * @property {{ format: (rate: number, channels: number, block: number) => void, blocks: (channels: number, block: number, samples: Float32Array) => void }} audio what the run plays, and the blocks it made for the device
  */
@@ -137,6 +138,8 @@ export function relayFromCore(f, r, to) {
     case REQUEST.STORAGE_SET: return carry(f, r.c, r.d, (b) => void to.storage.set(f.str(r.a, r.b), b));
     case REQUEST.KEYS: return carry(f, r.a, r.b, (b) => to.keys(INSTANCE.CORE, b));
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code])); return true;
+    case REQUEST.SAMPLE: to.agent.ask(r.e, f.str(r.a, r.b), f.str(r.c, r.d)); return true;
+    case REQUEST.SAMPLE_ABORT: to.agent.abort(r.a); return true;
     default: return false;
   }
 }

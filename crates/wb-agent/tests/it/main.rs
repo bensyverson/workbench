@@ -1,0 +1,10 @@
+//! One integration-test binary for the crate: each file beside this one is a module. To add a test file: put it here
+//! and add `mod <name>;` below.
+
+mod failure;
+mod flow;
+mod ledger;
+mod prompt;
+mod requests;
+mod snippet;
+mod tool;

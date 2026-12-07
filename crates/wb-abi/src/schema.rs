@@ -157,6 +157,10 @@ table! {
         AUDIO_FORMAT = 23,
         /// Blocks the run made for the device (version 14): `a` the channels, `b` the samples in a block, `c`/`d` the f32 samples (blob offset, length in bytes), little-endian, block after block, each block's channels one after the other. The page hands them to its audio worklet.
         AUDIO_BLOCKS = 24,
+        /// Ask Claude with the page's one tool: `a`/`b` the prompt, `c`/`d` the tool as JSON (`name`, `description`, `inputSchema`), `e` the request's id. The page calls `claude.use("sample")` and answers through the editor core's `agent_text`, `agent_tool`, `agent_done` and `agent_failed`, each carrying the id. No `VERSION` bump: additive.
+        SAMPLE = 25,
+        /// Abort the `sample` call of request `a`. No `VERSION` bump: additive.
+        SAMPLE_ABORT = 26,
     }
 }
 

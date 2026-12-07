@@ -11,7 +11,7 @@ pub mod num;
 mod trap;
 pub mod value;
 
-pub use core::{CoreCx, CoreHost};
+pub use core::{CoreCx, CoreHost, HostCalls};
 pub use trap::{
     Budget, Counts, Engine, Execution, Flow, Internal, Meter, NATIVE_STACK_CAP, Outcome, R, RunError, STACK_BASE,
     STACK_PER_CALL, Trap, TrapKind, WASM_STACK_BYTES, default_stack_bytes,

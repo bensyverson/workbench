@@ -29,6 +29,8 @@ pub const RUN_HOST: u32 = 11;
 pub const RUN_BODY: u32 = 24;
 /// The run worker draws the package half (Presets, Tests, Actions) here, inside `RUN_HOST`, after the body (`chrome::package_pane`).
 pub const RUN_EXTRA: u32 = 25;
+/// The editor core draws the Ask view (the in-page agent's) here, inside `RUN_HOST`, after the package half.
+pub const RUN_ASK: u32 = 26;
 /// The Diagnostics pane's host: the slots' one list.
 pub const DIAG_HOST: u32 = 18;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
@@ -290,6 +292,7 @@ pub fn chrome(n: &mut Nodes) {
     n.put(RUN_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(RUN_BODY, RUN_HOST, "div", &[("class", "wb-run-body")]);
     n.put(RUN_EXTRA, RUN_HOST, "div", &[("class", "wb-run-extra")]);
+    n.put(RUN_ASK, RUN_HOST, "div", &[("class", "wb-run-ask")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(DEBUGGER_HOST, STASH, "div", &[("class", "wb-pane wb-debugger-pane")]);

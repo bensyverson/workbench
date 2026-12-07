@@ -62,6 +62,12 @@ pub const CORE_PATH: &str = core_table::CORE_PATH;
 /// Checks a program: the entry file and every file and package it uses, found through
 /// `provider`. Never panics; every problem is a diagnostic.
 pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) -> Checked {
+    check_with_core(entry_path, entry_text, provider, "")
+}
+
+/// [`check`] with `host_decls` added to the core file: signatures written as the core's are (`fn name(x: T) -> U {}`),
+/// which the host that runs the program answers itself (`bench_eval::HostCalls`).
+pub fn check_with_core(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider, host_decls: &str) -> Checked {
     let mut diags: Vec<FileDiagnostic> = Vec::new();
     let mut src = load(entry_path, entry_text, provider, &mut diags);
     // The core is the last file: its declarations are the built-in signatures.
@@ -71,7 +77,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
         package: true,
         pkg: None,
         text: String::new(),
-        parsed: parse(&core_table::core_source()),
+        parsed: parse(&(core_table::core_source() + host_decls)),
         uses: Vec::new(),
     });
     let user_files = src.files.len() - 1;

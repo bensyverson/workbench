@@ -93,6 +93,11 @@ impl History {
         self.undo.last().map_or(0, |g| g.id)
     }
 
+    /// The ids of the steps in force, newest first.
+    pub fn ids_top_down(&self) -> Vec<u32> {
+        self.undo.iter().rev().map(|g| g.id).collect()
+    }
+
     /// The step in force, as the timeline names it.
     pub fn top(&self) -> Option<StepInfo> {
         self.undo.last().map(info)
@@ -164,6 +169,27 @@ impl History {
             closed: !composing && (paste || newline || kind == Kind::Replace),
             composing,
         });
+    }
+
+    /// Rewrites the step in force, which is a single edit of `file`, as the net edit `start`, `removed` to `inserted`
+    /// and gives it a new identity (an agent's request folds each later write into its one step). An empty net edit
+    /// takes the step away. `None`, with nothing changed, when no single-file step is in force.
+    pub fn amend_top(&mut self, file: usize, start: usize, removed: &str, inserted: &str) -> Option<u32> {
+        let id = self.issued.wrapping_add(1).max(1);
+        let g = self.undo.last_mut().filter(|g| g.file == file && g.more.is_empty())?;
+        self.issued = id;
+        if removed.is_empty() && inserted.is_empty() {
+            self.undo.pop();
+            return Some(0);
+        }
+        g.id = id;
+        g.start = start;
+        g.removed = removed.into();
+        g.inserted = inserted.into();
+        g.kind = classify(removed, inserted);
+        g.closed = true;
+        g.composing = false;
+        Some(id)
     }
 
     /// Records one step of edits in several files (or one), already applied, each file once. It

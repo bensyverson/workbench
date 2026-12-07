@@ -22,6 +22,16 @@ impl CoreCx {
     }
 }
 
+/// Functions a host adds to the core file (`bench_check::check_with_core`) and answers itself, as the in-page agent's
+/// `wb` verbs: the checker sees a signature, the engine calls the host. They take and give plain values.
+pub trait HostCalls {
+    /// Whether `name` is one of the host's functions.
+    fn handles(&self, name: &str) -> bool;
+    /// The answer to one call of a function `handles` named. `&self`: an engine holds the host as a shared trait object,
+    /// which keeps it covariant; a host that changes keeps its state in a cell.
+    fn call(&self, name: &str, args: &[Val]) -> Val;
+}
+
 /// What the core primitives need from an engine: its meter, its way to call a function value
 /// (a lambda is charged by the engine as any call is), and what it knows of the checked types.
 /// The tree walker and the IR interpreter implement this; the primitives are written once.
@@ -53,6 +63,11 @@ pub trait CoreHost: Sized {
         self.core_call(d, args, &cx)
     }
 
+    /// The host's answer to a call of `name`, when the host declared it (`HostCalls`); an engine with no host says none.
+    fn host_call(&mut self, _name: &str, _args: &[Val]) -> Option<Val> {
+        None
+    }
+
     /// Calls the core function `d` (one overload of a name). A changing function mutates
     /// `args[0]`, which the caller stores back in its place.
     fn core_call(&mut self, d: DeclRef, args: &mut [Val], cx: &CoreCx) -> R {
@@ -65,6 +80,9 @@ pub trait CoreHost: Sized {
     /// has no `DeclRef` for a primitive, such as the IR interpreter, calls).
     #[inline(never)]
     fn core_call_named(&mut self, name: &str, pty: Option<TyId>, args: &mut [Val], cx: &CoreCx) -> R {
+        if let Some(v) = self.host_call(name, args) {
+            return Ok(v);
+        }
         // `<rng>.next()` (`[decide.rng]`): mulberry32 over the `Rng`'s state, which it advances.
         if name == "next"
             && let Some(Val::Record(r)) = args.first_mut()

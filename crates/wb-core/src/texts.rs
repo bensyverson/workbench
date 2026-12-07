@@ -143,6 +143,17 @@ pub struct Moved {
     pub step: Option<Step>,
 }
 
+/// What [`Texts::agent_write`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgentWrite {
+    /// The text was already that: no step.
+    Same,
+    /// A step of its own, now in force, made on the given text.
+    Step(u32, String),
+    /// Folded into the request's step, which is now this id (0: nothing is left of it).
+    Folded(u32),
+}
+
 pub struct Texts {
     items: Vec<Text>,
     shown: usize,
@@ -614,6 +625,32 @@ impl Texts {
         self.edit_at(i, s, e, with, now)?;
         self.history.close();
         Ok(())
+    }
+
+    /// One write of an agent's request: the Program's text becomes `text`. A write that follows the request's own step,
+    /// still in force, folds into it (`fold`: that step's id and the text it was made on), so a request is one undo
+    /// step; any other is a step of its own.
+    pub fn agent_write(&mut self, text: &str, fold: Option<(u32, &str)>, now: f64) -> Result<AgentWrite, Refused> {
+        let cur = self.items.first().ok_or(Refused::Range)?.model.text.clone();
+        if cur == text {
+            return Ok(AgentWrite::Same);
+        }
+        let (s, e, from, to) = diff_in_model(&cur, text, 0, false);
+        let single = self.history.top().is_some_and(|t| t.files == [0]);
+        let Some((_, base)) = fold.filter(|(top, _)| single && self.history.current() == *top) else {
+            self.history.close();
+            self.edit_at(0, s, e, &text[from..to], now)?;
+            self.history.close();
+            return Ok(AgentWrite::Step(self.history.current(), cur));
+        };
+        self.check(0, s, e, &text[from..to])?;
+        let m = &mut self.items[0].model;
+        let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
+        m.splice(s, e, &text[from..to], now, r16);
+        let (ns, ne, nf, nt) = diff_in_model(base, text, 0, false);
+        Ok(AgentWrite::Folded(
+            self.history.amend_top(0, ns, &base[ns..ne], &text[nf..nt]).unwrap_or(0),
+        ))
     }
 
     /// Any text has spans that describe an older text (a deferred reparse is waiting).

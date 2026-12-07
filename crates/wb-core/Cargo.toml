@@ -7,6 +7,7 @@ version.workspace = true
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+wb-agent = { path = "../wb-agent" }
 bench-eval = { path = "../bench-eval" }
 bench-rt = { path = "../bench-rt" }
 bench-lir = { path = "../bench-lir" }

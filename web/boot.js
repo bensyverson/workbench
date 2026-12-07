@@ -13,6 +13,7 @@ import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
 import { createCap } from "./cap.js";
+import { createAgent } from "./agent.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -204,8 +205,12 @@ const audio = createAudio({
   say: (text) => say(text),
 });
 
+/** The in-page agent's calls of `sample` (web/agent.js): the core says when, and what each call and the end came to. */
+const agent = createAgent({ core: (op, args) => send(op, args), claude: () => /** @type {any} */ (globalThis).claude });
+
 /** Where the relay sends what one instance said to the other (web/relay.js). */
 const relayTo = {
+  agent,
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
   live: (/** @type {string} */ op, /** @type {any[]} */ args) => live(op, args),
   keys: (/** @type {number} */ instance, /** @type {Uint8Array} */ bytes) => dom.setKeys(instance, bytes),
@@ -395,6 +400,7 @@ async function open(text, panicMessage) {
   // the Program and the packages' files open together, so the editor bar's picker lists each; the Program's text is the one the page holds now
   await send("loadTexts", [encodeOpen(openOfDocs(docs, docName, text)), now()]);
   if (panicMessage) await send("notice", [panicMessage]);
+  await agent.reenable();
 }
 
 /** The core keeps failing: a fresh one shows the notice, and the text stays in a box that cannot change. @param {string} text @param {string} message */
@@ -472,6 +478,7 @@ async function main() {
   await host.start();
   if (location.search.includes("trace")) traceView();
   probeDownloads();
+  void agent.probe();
   lastText = docs.length ? docs[0].text : "";
   await open(lastText);
 }

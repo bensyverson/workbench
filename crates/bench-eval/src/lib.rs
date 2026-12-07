@@ -19,7 +19,7 @@ mod ui;
 mod writeback;
 
 pub use bench_rt::{
-    Budget, Counts, Engine, Execution, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES,
+    Budget, Counts, Engine, Execution, HostCalls, Internal, Outcome, RunError, Trap, TrapKind, WASM_STACK_BYTES,
     default_stack_bytes,
 };
 pub use bench_rt::{FuncVal, Key, ParamId, Rec, Val, same_value_zero, val_cmp, val_eq};
@@ -259,6 +259,11 @@ impl<'a> Program<'a> {
             RunError::Trap(t) => RunError::Trap(t.name_function(self.m.ck)),
             other => other,
         }
+    }
+
+    /// Gives the program the host that answers the functions it added to the core file (`HostCalls`).
+    pub fn set_host(&mut self, host: std::rc::Rc<dyn HostCalls + 'a>) {
+        self.m.host = Some(host);
     }
 
     /// Refuses a program that has findings; a constant that traps stops the program here. The

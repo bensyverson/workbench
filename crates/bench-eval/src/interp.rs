@@ -66,6 +66,8 @@ pub(crate) struct Machine<'a> {
     /// and `unready` says one read a constant that has no value yet.
     pub files_phase: bool,
     pub unready: std::cell::Cell<bool>,
+    /// The host's own functions (`HostCalls`), when it declared any.
+    pub host: Option<Rc<dyn bench_rt::HostCalls + 'a>>,
 }
 
 /// A machine with its checked program taken off (`held.rs`): every field but `ck`, so a
@@ -107,6 +109,7 @@ impl Loose {
             program: self.program,
             files_phase: self.files_phase,
             unready: self.unready,
+            host: None,
         }
     }
 }
@@ -151,6 +154,7 @@ impl<'a> Machine<'a> {
             program: None,
             files_phase: false,
             unready: std::cell::Cell::new(false),
+            host: None,
         }
     }
 
@@ -510,6 +514,10 @@ impl CoreHost for Machine<'_> {
     }
     fn kind(&self, t: TyId) -> &TyKind {
         Machine::kind(self, t)
+    }
+    fn host_call(&mut self, name: &str, args: &[Val]) -> Option<Val> {
+        let host = self.host.as_ref()?;
+        host.handles(name).then(|| host.call(name, args))
     }
     fn core_name(&self, d: DeclRef) -> String {
         self.decl(d).head().name.clone()

@@ -18,6 +18,7 @@ members = [
     "crates/wb-bundle",
     "crates/wb-commands",
     "crates/wb-core",
+    "crates/wb-agent",
     "crates/wb-panel",
     "crates/wb-ui",
     "crates/wb-cli",

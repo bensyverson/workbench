@@ -1,0 +1,14 @@
+[package]
+name = "wb-agent"
+description = "The in-page agent's decisions: its prompt, one tool that takes a Bench snippet, request state, undo by request and the error table. Pure: no page, no sample, no history of its own."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

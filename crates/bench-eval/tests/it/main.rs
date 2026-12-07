@@ -23,6 +23,7 @@ mod file_data_legs;
 mod files;
 mod flow;
 mod held;
+mod host_fns;
 mod json;
 mod lists;
 mod modules_build;

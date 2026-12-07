@@ -221,3 +221,16 @@ h2.wb-section-title { margin: 0 0 6px; }
 .debugger-n, .debugger-kind, .debugger-place, .debugger-lineno { color: var(--muted); }
 .debugger-value { color: var(--num); }
 .debugger-by-line { margin: 4px 0 0; font-size: 12px; }
+
+/* The Ask view (wb-core, the in-page agent): a box and its buttons over the request as it stands. */
+.wb-ask { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; font-size: 13px; }
+.wb-ask textarea { font: inherit; width: 100%; box-sizing: border-box; resize: vertical; }
+.wb-ask-bar { display: flex; gap: 6px; }
+.wb-ask-bar button { font: inherit; padding: 2px 10px; }
+.wb-ask p { margin: 0; }
+.wb-ask-words { color: var(--muted); }
+.wb-ask-notice { color: var(--muted); font-style: italic; }
+.wb-ask-step { border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; }
+.wb-ask-step.error { border-color: #b3261e; }
+.wb-ask-code, .wb-ask-result { margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-ask-result { color: var(--muted); }

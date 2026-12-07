@@ -11,12 +11,12 @@ use wb_base::{Severity, Value, canonical, parse};
 use wb_commands::{Exit, Host, run_cli};
 
 /// The one document the page has open, as a `wb` host: no other file exists, and the packages are the job's.
-struct OpenDoc<'a> {
-    name: &'a str,
-    text: &'a str,
-    sources: &'a MemorySources,
+pub(crate) struct OpenDoc<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) text: &'a str,
+    pub(crate) sources: &'a MemorySources,
     /// The page's compiled-code engine, when the thin layer provides one.
-    compiler: Option<&'a RefCell<Compiler>>,
+    pub(crate) compiler: Option<&'a RefCell<Compiler>>,
 }
 
 impl SourceProvider for OpenDoc<'_> {

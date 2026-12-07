@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 #![allow(unsafe_code, reason = "raw wasm exports: the page hands over memory by pointer")]
 
+pub mod agent;
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
 pub mod gpu;

@@ -13,6 +13,7 @@ bench-lir = { path = "../bench-lir" }
 bench-math = { path = "../bench-math" }
 bench-wasm = { path = "../bench-wasm" }
 wb-abi = { path = "../wb-abi" }
+wb-agent = { path = "../wb-agent" }
 wb-core = { path = "../wb-core" }
 
 [lints]

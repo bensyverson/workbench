@@ -221,6 +221,18 @@ pub enum Request {
         pkg: u32,
         path: String,
     },
+    /// Ask Claude (`claude.use("sample")`) with `prompt` and the one tool `tool` (a JSON object: `name`, `description`,
+    /// `inputSchema`): request `id`. The page calls the core's `agent_text(id, ...)` as the answer grows, `agent_tool(id,
+    /// input)` for each call of the tool and `agent_done(id, ...)` or `agent_failed(id, ...)` at the end.
+    Sample {
+        id: u32,
+        prompt: String,
+        tool: String,
+    },
+    /// Abort the `sample` call of request `id`.
+    SampleAbort {
+        id: u32,
+    },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
     GpuProgram {
         id: u32,
@@ -408,6 +420,12 @@ impl Frame {
                     let (c, d) = blob.put(path.as_bytes());
                     [s::request::OPEN, a, b, c, d, *pkg, 0]
                 }
+                Request::Sample { id, prompt, tool } => {
+                    let (a, b) = blob.put(prompt.as_bytes());
+                    let (c, d) = blob.put(tool.as_bytes());
+                    [s::request::SAMPLE, a, b, c, d, *id, 0]
+                }
+                Request::SampleAbort { id } => [s::request::SAMPLE_ABORT, *id, 0, 0, 0, 0, 0],
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
                     let (c, d) = blob.put(table);
@@ -647,6 +665,12 @@ impl Frame {
                     pkg: c[5],
                     path: text(c[3], c[4])?,
                 },
+                s::request::SAMPLE => Request::Sample {
+                    id: c[5],
+                    prompt: text(c[1], c[2])?,
+                    tool: text(c[3], c[4])?,
+                },
+                s::request::SAMPLE_ABORT => Request::SampleAbort { id: c[1] },
                 s::request::GPU_PROGRAM => Request::GpuProgram {
                     id: c[5],
                     glsl: text(c[1], c[2])?,

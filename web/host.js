@@ -167,6 +167,29 @@ export function makeCore(x) {
     runlost: () => x.run_lost(),
     commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ moves, /** @type {number} */ t) =>
       withUnits(s, (p, n) => x.commit(start, del, p, n, hash, moves, t)),
+    // The in-page agent (web/agent.js forwards): `sample`'s resolution, the model's call of the one tool (its code in; the core's
+    // frame out, and the result text read after it), and how `sample` ended.
+    agentenable: (/** @type {number} */ on) => x.agent_enable(on),
+    agenttext: (/** @type {number} */ id, /** @type {string} */ s) => {
+      const [p, n] = putBytes(new TextEncoder().encode(s));
+      try { return x.agent_text(id, p, n); } finally { free(p, n); }
+    },
+    agenttool: (/** @type {number} */ id, /** @type {string} */ code, /** @type {number} */ t) => {
+      const [p, n] = putBytes(new TextEncoder().encode(code));
+      try { return x.agent_tool(id, p, n, t ?? 0); } finally { free(p, n); }
+    },
+    agentdone: (/** @type {number} */ id, /** @type {string} */ s, /** @type {number} */ truncated) => {
+      const [p, n] = putBytes(new TextEncoder().encode(s));
+      try { return x.agent_done(id, p, n, truncated, 0); } finally { free(p, n); }
+    },
+    agentfailed: (/** @type {number} */ id, /** @type {string} */ code, /** @type {string} */ reason, /** @type {string} */ s) => {
+      const [p, n] = putBytes(new TextEncoder().encode(code));
+      const [q, m] = putBytes(new TextEncoder().encode(reason));
+      const [r, o] = putBytes(new TextEncoder().encode(s));
+      try { return x.agent_failed(id, p, n, q, m, r, o, 0); } finally { free(p, n); free(q, m); free(r, o); }
+    },
+    agentstop: (/** @type {number} */ t) => x.agent_stop(t),
+    agentundo: (/** @type {number} */ t) => x.agent_undo(t),
     ping: () => 0,
     crash: () => x.crash_for_test(),
     text: () => {
@@ -192,8 +215,10 @@ export function makeCore(x) {
       t.wdone = now();
       const buf = len > 0 ? x.memory.buffer.slice(x.frame_ptr(), x.frame_ptr() + len) : len;
       t.wsend = now();
+      // the tool's result, which the frame does not carry
+      const result = op === "agenttool" ? new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.agent_result_ptr(), x.agent_result_len())) : undefined;
       // a live call that left work says so, and the caller sees to it (`continueLater`)
-      return { buf, t, more: op.startsWith("live") && buf instanceof ArrayBuffer && framesAskMore(buf) };
+      return { buf, t, result, more: op.startsWith("live") && buf instanceof ArrayBuffer && framesAskMore(buf) };
     },
     /**
      * Does the work a call left, one slice a task, each slice's frame handed to `post` as `{ more: true, buf }`, until a
@@ -246,8 +271,8 @@ onmessage = async (e) => {
     }
     const r = core.run(m.op, m.args);
     // again: a slice is still to come, which the page watches for as it does a call's answer
-    if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t, again: !!r.more }, [r.buf]);
-    else postMessage({ id: m.id, buf: r.buf, t: r.t, again: !!r.more });
+    if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t, result: r.result, again: !!r.more }, [r.buf]);
+    else postMessage({ id: m.id, buf: r.buf, t: r.t, result: r.result, again: !!r.more });
     if (r.more) core.continueLater((msg, transfer) => postMessage(msg, transfer));
   } catch (err) {
     postMessage({ id: m.id, trap: String((err && err.message) || err), kind: err && err.name, panic: core ? core.panicMessage() : "" });
@@ -274,6 +299,7 @@ onmessage = async (e) => {
  * @property {number} code the frame's length, 0 for none, or a negative error code
  * @property {import("./abi.js").Frame | null} frame
  * @property {ArrayBuffer | null} raw the bytes of a call that answers with text, not a frame
+ * @property {string=} result the text a call answers besides its frame (the agent's tool call)
  * @property {CallTrace} trace
  */
 
@@ -404,7 +430,7 @@ export function createHost(wasmBytes, hooks) {
     if (inline) {
       try {
         const r = inline.run(op, args);
-        m = { buf: r.buf, t: r.t };
+        m = { buf: r.buf, t: r.t, result: r.result };
         if (r.more) inline.continueLater((msg) => { if (generation === myGeneration && msg.buf) hooks.onLive?.(msg.buf); });
       } catch (err) {
         m = { trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: inline.panicMessage() };
@@ -425,7 +451,7 @@ export function createHost(wasmBytes, hooks) {
       trace.bytes = m.buf.byteLength;
       if (op === "text" || op === "runjob" || op.startsWith("live")) return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
       try {
-        return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
+        return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace, result: m.result };
       } catch (err) {
         // Bytes the page cannot read mean the core is not what the page was built for, or is broken: a fault, handled as a panic is.
         hooks.onPanic(`the core sent a frame the page cannot read (${err && /** @type {Error} */ (err).message})`);

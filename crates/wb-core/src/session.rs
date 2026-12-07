@@ -1,6 +1,10 @@
 //! The session: the open document, what the page shows of it, and every call the page makes.
 //! Each call answers with one [`Frame`] of everything it changed.
 
+mod agent;
+mod agent_view;
+mod agent_world;
+
 use crate::chrome::dock::Dock;
 use crate::chrome::panes::{BarState, FileRow, Panes, RunState};
 use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
@@ -89,6 +93,8 @@ pub struct Session {
     run_log: Vec<wb_abi::LogEntry>,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
     mark: Option<crate::mark::Mark>,
+    /// The in-page agent: the Ask view and the request in front (leaf `KaGZWY`).
+    agent: agent::Agent,
 }
 
 impl Default for Session {
@@ -133,6 +139,7 @@ impl Session {
             download_line: String::new(),
             run_log: Vec::new(),
             mark: None,
+            agent: agent::Agent::default(),
         }
     }
 
@@ -170,6 +177,7 @@ impl Session {
             self.dock.use_key(&key);
         }
         self.diag.open_another();
+        self.agent_opened();
         // the old Program's views are gone with its run: a file that does not check sends no list to replace them
         self.set_views(&[], None);
         self.chosen = None;
@@ -430,6 +438,9 @@ impl Session {
         if ev.kind == event::KEY_DOWN {
             return self.key(ev, now);
         }
+        if let Some(f) = self.agent_input(ev, now) {
+            return Some(f);
+        }
         self.dock.event(ev).then(|| self.frame(now, None))
     }
 
@@ -492,7 +503,7 @@ impl Session {
 
     /// The node id of the pane control keyed `key` (`undo`, `redo`, `download`, `file`, `fn`, `d<i>`), as the page holds it.
     pub fn pane_node(&self, key: &str) -> Option<u32> {
-        self.panes.id_of(key)
+        self.panes.id_of(key).or_else(|| self.agent.id_of(key))
     }
 
     /// The dock, for a caller that reads the arrangement or the frame it drew.
@@ -527,6 +538,11 @@ impl Session {
 
     /// An event on a node the page was told to listen on.
     pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
+        if kind == event::CLICK
+            && let Some(f) = self.agent_click(node, now)
+        {
+            return f;
+        }
         if kind == event::CLICK && self.dock.click(node) {
             // the dock changed
         } else if let Some(key) = self.panes.key_at(node) {
@@ -1092,6 +1108,7 @@ impl Session {
         self.clock = now;
         self.write_load_slot();
         self.sync_chrome();
+        self.sync_agent();
         let hash = wb_abi::text_hash(self.texts.model().text.encode_utf16());
         // a mark of the shown text goes with the first change to it
         let shown_path = self.texts.shown_path().map(str::to_owned);
