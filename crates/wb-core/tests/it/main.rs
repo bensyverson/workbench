@@ -13,6 +13,7 @@ mod live_panel;
 mod live_review;
 mod live_seen;
 mod remote;
+mod rev61c_probes;
 mod session;
 mod session_keys;
 mod session_texts;

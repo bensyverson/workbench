@@ -19,6 +19,7 @@ mod read;
 mod render_check;
 mod render_check_bound;
 mod rev60a_probes;
+mod rev61c_probes;
 mod review_diff;
 mod surface;
 mod table;

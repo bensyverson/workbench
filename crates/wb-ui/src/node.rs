@@ -214,7 +214,8 @@ pub struct Surface {
 }
 
 impl PartialEq for Surface {
-    /// The shader by bench-rt's `==` (the same lambda with equal captures), the attributes by their data.
+    /// The attributes by their data; the shader by bench-rt's `==`, which says two functions are never equal (not even a
+    /// function and itself), so a surface equals no surface.
     fn eq(&self, other: &Surface) -> bool {
         bench_rt::val_eq(&self.shader, &other.shader) && self.attrs == other.attrs
     }

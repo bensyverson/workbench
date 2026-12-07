@@ -32,6 +32,7 @@ mod param_ranges;
 mod ports_each;
 mod rebuild;
 mod replay;
+mod rev61c_probes;
 mod review53d_probes;
 mod review54a_probes;
 mod review55d_probes;
