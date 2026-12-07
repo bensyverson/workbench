@@ -398,8 +398,6 @@ impl Compiler {
             };
             return interpret(c, ir, entry, args, budget, why);
         }
-        self.tick += 1;
-        m.used = self.tick;
         match run_module(self.backend.as_mut(), m, (c, ir), entry, args.clone(), budget, params) {
             Some(execution) => Ran {
                 execution,
@@ -417,6 +415,7 @@ impl Compiler {
     pub(crate) fn ensure_with(&mut self, key: &str, ir: &Program, entries: &[&str]) -> Result<(), Why> {
         if self.cache.contains_key(key) {
             self.stats.hits += 1;
+            self.touch(key);
             return Ok(());
         }
         if let Some(why) = self.refused.get(key) {
@@ -452,7 +451,16 @@ impl Compiler {
             self.stats.evicted += 1;
         }
         self.cache.insert(key.to_string(), module);
+        self.touch(key);
         Ok(())
+    }
+
+    /// Marks the module used now: eviction takes the least recently used one nothing holds.
+    pub(crate) fn touch(&mut self, key: &str) {
+        self.tick += 1;
+        if let Some(m) = self.cache.get_mut(key) {
+            m.used = self.tick;
+        }
     }
 
     /// Lowers, encodes and instantiates. The constants image is the core's to write: the
@@ -950,6 +958,76 @@ mod tests {
         }
         fn write_bytes(&mut self, _: u32, _: &[u8]) -> Option<()> {
             Some(())
+        }
+    }
+
+    /// A backend that instantiates anything, for the cache's eviction order.
+    struct Roomy;
+
+    impl Backend for Roomy {
+        fn instantiate(&mut self, _: &[u8], _: u32) -> Result<u32, i32> {
+            Ok(0)
+        }
+        fn release(&mut self, _: u32, _: u32) {}
+        fn state_alloc(&mut self, _: u32) -> Option<u32> {
+            Some(16)
+        }
+        fn state_free(&mut self, _: u32) {}
+        fn run_free(&mut self) {}
+        fn run_chunk(&mut self, _: u32) -> Option<u32> {
+            None
+        }
+        fn call_entry(&mut self, _: u32, _: u32, _: u32) -> Option<i32> {
+            None
+        }
+        fn call_alloc(&mut self, _: u32, _: u32) -> u32 {
+            0
+        }
+        fn call_drop(&mut self, _: u32, _: u32, _: u32) {}
+        fn load(&self, _: Mem, _: u32) -> Option<u64> {
+            None
+        }
+        fn store(&mut self, _: Mem, _: u32, _: u64) -> Option<()> {
+            Some(())
+        }
+        fn read_bytes(&self, _: u32, _: u32) -> Option<Vec<u8>> {
+            None
+        }
+        fn write_bytes(&mut self, _: u32, _: &[u8]) -> Option<()> {
+            Some(())
+        }
+    }
+
+    /// Eviction among modules no session holds goes by use: a module a session just opened or
+    /// asked for again survives, the stalest goes (1xSV57). Each round touches every key but one.
+    #[test]
+    fn eviction_spares_a_session_module_that_was_just_used() {
+        let c = bench_check::check(
+            "a.bench",
+            "bench 1\nfn n() -> int { return 42 }\n",
+            &bench_check::MemorySources::default(),
+        );
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let ir = bench_ir::lower(&c, &["n"]).expect("lowers");
+        let mut compiler = Compiler::new(Box::new(Roomy));
+        let mut keys: Vec<String> = (0..CACHE_SIZE).map(|i| format!("session:{i}")).collect();
+        for k in &keys {
+            compiler.ensure_with(k, &ir, &["n"]).expect("made");
+        }
+        for round in 0..CACHE_SIZE {
+            let stale = keys[round % keys.len()].clone();
+            for k in keys.iter().filter(|k| **k != stale) {
+                compiler.ensure_with(k, &ir, &["n"]).expect("a hit");
+            }
+            let fresh = format!("session:new{round}");
+            compiler.ensure_with(&fresh, &ir, &["n"]).expect("made");
+            assert!(
+                !compiler.cache.contains_key(&stale),
+                "round {round}: the stale module goes"
+            );
+            assert_eq!(compiler.cache.len(), CACHE_SIZE);
+            keys.retain(|k| *k != stale);
+            keys.push(fresh);
         }
     }
 

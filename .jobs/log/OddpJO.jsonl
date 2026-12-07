@@ -7149,3 +7149,17 @@
 {"v":1,"rep":"OddpJO","seq":7149,"ts":1796617020667,"actor":"claude","type":"found_in_set","task":"PycsBG","data":{"task_id":"PycsBG","source_id":"p8UBsO"}}
 {"v":1,"rep":"OddpJO","seq":7150,"ts":1796617020698,"actor":"claude","type":"created","task":"JT8iIh","data":{"short_id":"JT8iIh","parent_id":"tq0SrZ","title":"wb-ui: control_input::fit rounds any number into any int field, with a different tie rule from round_number","description":"From rev60a (review of 4a08c925), suspected, low: control_input::fit now rounds any finite Num into any Int field (n.round()), not only a .number int Control's, so a typed 2.5 into a record Control's int field becomes 3 instead of being refused; and Rust's round is half away from zero (-2.5 -\u003e -3) while round_number uses JS ties (-2.5 -\u003e -2). Decide whether only a .number int Control rounds, and use one tie rule.","sort_key":"V0007b"}}
 {"v":1,"rep":"OddpJO","seq":7151,"ts":1796617020709,"actor":"claude","type":"found_in_set","task":"JT8iIh","data":{"task_id":"JT8iIh","source_id":"p8UBsO"}}
+{"v":1,"rep":"OddpJO","seq":7152,"ts":1796617175377,"actor":"claude","type":"labeled","task":"4Ul5sN","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7153,"ts":1796617175378,"actor":"claude","type":"labeled","task":"PnbgJI","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7154,"ts":1796617175379,"actor":"claude","type":"labeled","task":"iItdV9","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7155,"ts":1796617175380,"actor":"claude","type":"labeled","task":"B7rkXy","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7156,"ts":1796617175381,"actor":"claude","type":"labeled","task":"CTO0kg","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7157,"ts":1796617175382,"actor":"claude","type":"labeled","task":"S7DSZO","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7158,"ts":1796617175383,"actor":"claude","type":"labeled","task":"4P8z8U","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7159,"ts":1796617175384,"actor":"claude","type":"labeled","task":"CH9uEh","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7160,"ts":1796617175385,"actor":"claude","type":"labeled","task":"mBUyxP","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7161,"ts":1796617175386,"actor":"claude","type":"labeled","task":"RebHKl","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7162,"ts":1796617175387,"actor":"claude","type":"labeled","task":"ExBlkp","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":7163,"ts":1796617254871,"actor":"misc60","type":"released","task":"1xSV57","data":{"was_claimed_by":"misc60","was_expires_at":1796618676}}
+{"v":1,"rep":"OddpJO","seq":7164,"ts":1796617254909,"actor":"misc60","type":"released","task":"6XtG2t","data":{"was_claimed_by":"misc60","was_expires_at":1796618676}}
+{"v":1,"rep":"OddpJO","seq":7165,"ts":1796617344647,"actor":"claude","type":"labeled","task":"O1KieL","data":{"names":["reviewed"],"existing":[]}}

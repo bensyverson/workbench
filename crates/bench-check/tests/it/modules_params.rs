@@ -180,3 +180,36 @@ ok!(
     "param.id",
     "builder B { g: Param<f64> }\nfn f(c: inout B) -> f64 { var x = c.g.value\n x = 5.0\n return x }"
 );
+
+// ---- [settle.param-call] a param's `in:` bounds take the param's own type, constants included ----
+ok!(
+    param_int_constants_in_int_place_ok,
+    "settle.param-call",
+    "let FLOOR: int = 1\nlet TOP: int = 8\nlet n: Param<int> = param(3, in: FLOOR...TOP)\nfn g() -> int { return n.value }"
+);
+ok!(
+    param_f64_constants_ok,
+    "settle.param-call",
+    "let LO: f64 = 0.0\nlet HI: f64 = 1.0\nlet v = param(0.5, in: LO...HI)\nfn g() -> f64 { return v.value }"
+);
+bad!(
+    param_int_constants_without_place_bad,
+    "settle.param-call",
+    codes::MISMATCH,
+    "let FLOOR: int = 1\nlet TOP: int = 8\nlet n = param(3, in: FLOOR...TOP)",
+    "match the param's type"
+);
+bad!(
+    param_f64_param_int_constants_bad,
+    "settle.param-call",
+    codes::MISMATCH,
+    "let LO: int = 0\nlet HI: int = 1\nlet v = param(0.5, in: LO...HI)",
+    "match the param's type"
+);
+bad!(
+    param_int_param_f64_constants_bad,
+    "settle.param-call",
+    codes::MISMATCH,
+    "let LO: f64 = 0.0\nlet HI: f64 = 8.0\nlet n: Param<int> = param(3, in: LO...HI)",
+    "match the param's type"
+);

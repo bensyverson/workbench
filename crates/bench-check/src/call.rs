@@ -238,7 +238,12 @@ impl Cx<'_> {
         let f64_place = exp == Some(crate::typeres::param_record(self.src, self.sema, false));
         let first = self.expr(args[0].value, f64_place.then_some(F64));
         let first = self.sema.types.decay(first);
-        let int = crate::decls::param_is_int(self.ast(), args) && !f64_place;
+        // A `Param<int>` place makes an integer value an int param, so its bounds may be `int` constants.
+        // A float literal among the bounds still makes an `f64` param, which the place then refuses (A007).
+        let int_place = first == INT
+            && !self.has_float_literal(args[1].value)
+            && exp == Some(crate::typeres::param_record(self.src, self.sema, true));
+        let int = (crate::decls::param_is_int(self.ast(), args) || int_place) && !f64_place;
         let base = if first == INT || first == F64 {
             if int { INT } else { F64 }
         } else {
@@ -262,8 +267,8 @@ impl Cx<'_> {
             return Out::plain(ERROR);
         };
         if let ExprKind::Bounds { lo, hi } = self.ast()[args[1].value].kind.clone() {
-            self.expr_as(lo, base);
-            self.expr_as(hi, base);
+            self.param_bound(lo, base);
+            self.param_bound(hi, base);
             self.record(args[1].value, base, Res::None);
             self.param_range(args[0].value, lo, hi);
         }
@@ -279,6 +284,36 @@ impl Cx<'_> {
                 }),
             ),
             _ => Out::plain(ty),
+        }
+    }
+
+    fn has_float_literal(&self, bounds: ExprId) -> bool {
+        fn float(ast: &bench_syntax::ast::Ast, e: ExprId) -> bool {
+            match &ast[e].kind {
+                ExprKind::Float { .. } => true,
+                ExprKind::Unary { operand, .. } => float(ast, *operand),
+                ExprKind::Paren(x) => float(ast, *x),
+                _ => false,
+            }
+        }
+        let ast = self.ast();
+        matches!(&ast[bounds].kind, ExprKind::Bounds { lo, hi } if float(ast, *lo) || float(ast, *hi))
+    }
+
+    /// One bound of a param's `in:` range, which takes the param's own type (`[settle.param-call]`).
+    fn param_bound(&mut self, e: ExprId, base: TyId) {
+        let t = self.expr(e, Some(base));
+        let t = self.sema.types.decay(t);
+        if (t == INT || t == F64) && t != base {
+            let (want, found) = (self.show(base), self.show(t));
+            self.err(
+                self.span(e),
+                codes::MISMATCH,
+                format!("A param's bounds must match the param's type: expected `{want}`, found `{found}`."),
+                "Write bounds of the value's type: whole numbers for an `int` param, `.0` numbers for an `f64` one. A top-level `let` takes its type from its literals alone, so give an `int` param constant bounds a place: `let <p>: Param<int> = param(…)`.",
+            );
+        } else {
+            self.coerce(e, t, base);
         }
     }
 
