@@ -123,6 +123,18 @@ impl<'a> Run<'a> {
                 let _ = self.apply_io(input, &mut queues, &mut values);
             }
         }
+        // A demand Program steps only when woken; a param input due by `t` counts as waking it (it is not applied here).
+        if self.cur.clock == Clock::Demand {
+            let at_zero = self.zero && self.last_instant.is_none() && t == Seconds::ZERO;
+            let param_due = self
+                .pending
+                .iter()
+                .take_while(|&&i| self.log[i].input.t <= t)
+                .any(|&i| self.log[i].input.kind == crate::log::InputKind::Param);
+            if !(at_zero || self.woken(t, self.params_changed || param_due, &queues, &values)) {
+                return Err("the run makes no step at its next instant: nothing wakes the demand Program".into());
+            }
+        }
         let dt = self.hashes.last().map_or(0.0, |prev| t.as_f64() - prev.t.as_f64());
         self.ports_at(t, dt, &mut queues, &values, &mut dropped)
             .map_err(|e| e.message)

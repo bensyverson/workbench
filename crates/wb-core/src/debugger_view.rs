@@ -220,6 +220,20 @@ impl Debugger {
         };
         let head = format!("step {} of {len}{held}", self.at + 1);
         n.el_text(root, "p", &[("class", "debugger-count")], &head);
+        let short: Vec<String> = t
+            .funcs
+            .iter()
+            .filter(|f| f.at.len() < f.count)
+            .map(|f| format!("{} (its first {} of {} calls)", f.name, f.at.len(), f.count))
+            .collect();
+        if !short.is_empty() {
+            let why = format!(
+                "The jumps cannot reach every call of {}: the Debugger keeps the places of the first {} calls of a trace only.",
+                short.join(", "),
+                wb_commands::debugger::MAX_CALL_SITES
+            );
+            n.el_text(root, "p", &[("class", "debugger-sites")], &why);
+        }
         let end = match &t.end {
             wb_commands::debugger::End::Value(v) => format!("result {}", clip(v, RESULT_CHARS)),
             wb_commands::debugger::End::Failed(v) => format!("failed {}", clip(v, RESULT_CHARS)),

@@ -140,7 +140,9 @@ impl<'a> Run<'a> {
         }
         if self.stopped.is_none()
             && self.cur.lang.step.is_some()
-            && (on_grid || (self.cur.clock == Clock::Demand && (at_zero || self.woken(t))))
+            && (on_grid
+                || (self.cur.clock == Clock::Demand
+                    && (at_zero || self.woken(t, self.params_changed, &self.queues, &self.values))))
         {
             self.run_step(t, applied)?;
         }
@@ -150,10 +152,17 @@ impl<'a> Run<'a> {
 
     /// A demand Program steps when a record is ready for it, a value input changed since its last
     /// step, or a param changed (`[lang.clock]`'s `.demand`).
-    pub(super) fn woken(&self, t: Seconds) -> bool {
-        self.params_changed
-            || self.queues.iter().any(|q| q.front().is_some_and(|(s, _)| *s <= t))
-            || self.values.iter().zip(&self.read).any(|(now, then)| match (now, then) {
+    /// The queues and values are the run's own, or copies with the inputs due by `t` applied (the Debugger's ask).
+    pub(super) fn woken(
+        &self,
+        t: Seconds,
+        params_changed: bool,
+        queues: &[VecDeque<(Seconds, Val)>],
+        values: &[Option<Val>],
+    ) -> bool {
+        params_changed
+            || queues.iter().any(|q| q.front().is_some_and(|(s, _)| *s <= t))
+            || values.iter().zip(&self.read).any(|(now, then)| match (now, then) {
                 (Some(a), Some(b)) => !val_eq(a, b),
                 (a, b) => a.is_some() != b.is_some(),
             })

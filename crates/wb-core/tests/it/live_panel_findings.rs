@@ -111,8 +111,7 @@ fn the_same_problem_at_another_narrow_width_is_one_finding_not_two() {
 }
 
 #[test]
-#[ignore = "red probe for WB007 telling the page on every pixel of a drag (the message names the width)"]
-fn red_probe_a_drag_through_narrow_widths_tells_the_page_once() {
+fn a_drag_through_narrow_widths_tells_the_page_once() {
     let mut live = shown(&row_text());
     size(&mut live, 260.0);
     live.take_late_findings();
@@ -129,8 +128,7 @@ fn red_probe_a_drag_through_narrow_widths_tells_the_page_once() {
 }
 
 #[test]
-#[ignore = "red probe for a hidden pane (0x0) keeping its WB007 finding; by design the page's last draw stays too, so SUSPECTED only"]
-fn red_probe_a_pane_hidden_to_no_size_keeps_its_finding() {
+fn a_pane_hidden_to_no_size_keeps_its_finding() {
     let mut live = shown(&row_text());
     size(&mut live, 260.0);
     assert_eq!(problems(&live).len(), 1);

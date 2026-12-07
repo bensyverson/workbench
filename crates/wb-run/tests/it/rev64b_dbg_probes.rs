@@ -73,10 +73,9 @@ fn a_demand_run_with_overflow_and_values_matches_the_hook_at_each_instant() {
     }
 }
 
-/// (TO FILE: low.) A value input set to what it already is wakes no demand step (`woken`), but `next_ports` only asks `next_instant`.
+/// A value input set to what it already is wakes no demand step (`woken`), so the hook has no step to show.
 #[test]
-#[ignore = "red probe for the hook stepping an instant a demand run does not step"]
-fn red_probe_demand_value_equal_to_held_is_not_a_step_but_the_hook_steps_it() {
+fn demand_value_equal_to_held_is_not_a_step_so_the_hook_has_none() {
     let mut r = Run::start(checked(DEMAND), "b", RunOptions::default()).expect("a run");
     r.input(Input::value(s(1, 1), "level", json("2.5"))).expect("level");
     r.run_until(s(1, 1)).expect("played");

@@ -714,6 +714,27 @@ fn choosing_a_function_jumps_to_its_next_call_and_the_call_buttons_walk_its_call
 }
 
 #[test]
+fn a_function_with_calls_past_the_kept_call_places_says_why_its_jumps_stop_short() {
+    let mut d = traced_src(CALLS, "many");
+    let quiet = d.draw(5_000, 50);
+    assert!(
+        node_with(&quiet, "debugger-sites").is_none(),
+        "every call place is kept: no note"
+    );
+    let mut t = d.trace().expect("trace").clone();
+    t.funcs[1].at.truncate(2);
+    d.set_trace(t, files_of(CALLS));
+    let p = d.draw(5_000, 50);
+    let said = texts_of(&p, "debugger-sites");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].contains("double (its first 2 of 5 calls)") && said[0].contains("100000"),
+        "{}",
+        said[0]
+    );
+}
+
+#[test]
 fn with_no_function_chosen_the_call_buttons_walk_the_calls_of_the_step_in_forces_function() {
     let mut d = traced_src(CALLS, "many");
     let p = d.draw(5_000, 50);

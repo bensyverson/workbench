@@ -30,27 +30,55 @@ fn finding(name: &str, width: f64, p: &Problem) -> RunDiag {
     }
 }
 
+/// What makes a problem the same finding at another width: its kind and where it is. The pane's width and what the
+/// solver measured there change with every pixel of a drag, so they stay out of it.
+pub(super) type Key = (&'static str, String);
+
 impl Inner<'_> {
     /// Takes the chosen panel's problems, as its last solve left them, for its findings: the ones it had before go, the
-    /// ones it has now come, and the page is told only when the list changed. A panel that is not drawn (a mistake, a
-    /// hidden pane) has none.
+    /// ones it has now come, and the page is told only when the (kind, path) list changed; the same problems at another
+    /// width update the findings' text in place and tell no one. A panel that is not drawn (a mistake) has none.
     pub(super) fn panel_solved(&mut self) {
-        let now: Vec<RunDiag> = match self.panel.cell() {
+        let now: Vec<(Key, RunDiag)> = match self.panel.cell() {
             Some((width, _)) => self
                 .panel
                 .problems()
                 .iter()
-                .map(|p| finding(&self.views[self.chosen].name, width, p))
+                .map(|p| {
+                    let key = (p.kind.as_str(), p.path.clone());
+                    (key, finding(&self.views[self.chosen].name, width, p))
+                })
                 .collect(),
             None => Vec::new(),
         };
+        self.panel_found_now(now);
+    }
+
+    /// The pane has no size (a hidden tab): what the panel found at its last size is not found now.
+    pub(super) fn panel_hidden(&mut self) {
+        self.panel_found_now(Vec::new());
+    }
+
+    fn panel_found_now(&mut self, now: Vec<(Key, RunDiag)>) {
         let before = self.panel_found.get(&self.chosen).cloned().unwrap_or_default();
-        if before == now {
+        let same = before.len() == now.len() && before.iter().zip(&now).all(|(b, n)| b.0 == n.0);
+        if same {
+            for ((_, old), (_, new)) in before.iter().zip(&now) {
+                for list in [&mut self.findings, &mut self.late] {
+                    if let Some(f) = list.iter_mut().find(|f| *f == old) {
+                        *f = new.clone();
+                    }
+                }
+            }
+            if !now.is_empty() {
+                self.panel_found.insert(self.chosen, now);
+            }
             return;
         }
-        self.findings.retain(|f| !before.contains(f));
-        self.late.retain(|f| !before.contains(f));
-        for f in &now {
+        let gone: Vec<&RunDiag> = before.iter().map(|(_, d)| d).collect();
+        self.findings.retain(|f| !gone.contains(&f));
+        self.late.retain(|f| !gone.contains(&f));
+        for (_, f) in &now {
             if !self.findings.contains(f) {
                 self.findings.push(f.clone());
             }

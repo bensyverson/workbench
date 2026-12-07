@@ -196,7 +196,7 @@ struct Inner<'a> {
     late: Vec<RunDiag>,
     late_told: bool,
     /// The findings each panel's problems are now (view index to findings, `WB007`): they are among `findings` and `late`.
-    panel_found: BTreeMap<usize, Vec<RunDiag>>,
+    panel_found: BTreeMap<usize, Vec<(panel_findings::Key, RunDiag)>>,
     /// The canvases each program was drawn to, to find the lambda of a program the page could not build.
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
     /// Moves a clocked run by the page's display frames; pause, resume and step are its.
@@ -938,6 +938,9 @@ impl<'a> Inner<'a> {
             return Vec::new();
         }
         self.cell = (width, height);
+        if width == 0.0 && height == 0.0 {
+            self.panel_hidden();
+        }
         let host = self.host_node;
         let outcome = self.panel.resize(self.cell, &mut self.measurer);
         self.panel_patches(outcome, host)
