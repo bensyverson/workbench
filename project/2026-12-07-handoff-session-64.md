@@ -30,7 +30,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 | `8c8632f1` | reload64: a package's edited files reload in place on a workbench's timeline (9fvyzh closed); rev64b-act's H012 cause text |
 | `21001547` | agent64: wb-agent, the in-page agent and its Ask view (KaGZWY: aNG met, O2R open) |
 | `64932086` | rev64b-wb (slider and Grip held at once), rev64b-gpu (a GPU `for` over a list its body replaces), rev64b-run probes |
-| (this commit) | this handoff |
+| `0a22097e` | this handoff |
+| `a7863b76` | enter64, from Ben's notes on the Ask view: its own Ask tab beside Run, a chat layout, Return submits (Shift+Return a line break), the box empties on send, the transcript keeps its end in view; an Events-panel log of each sample call's onText updates |
 
 ## Decisions made without Ben
 
@@ -64,4 +65,5 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 - **For Ben** (taste): `to:` typed `String?` with a checker special case; a cleaner type is a language change. The release wasm is 2,340,726 bytes gzipped.
 - **Harness**: `git reset --hard` is refused by the auto-mode classifier; a squash that went wrong was undone by its own failure. The new project Trap: squash an agent's merged worktree with its MERGE_HEAD as parent.
 - **Merges**: agents that built on an old main hit RunFile.pkg (ABI 15) in new tests twice; the hook caught both. Long-lived agents were asked to merge main themselves, which worked.
+- **Ask streaming on the real host is unexplained**: with the stand-in host each onText update reaches the view. Ben: open the Events panel (bottom right) before a request and read the `sample ... text length= delta=` lines; if updates arrive only at the end, it is the host's onText, not the page.
 - **Nothing in flight.** Every agent is integrated and every worktree removed.
