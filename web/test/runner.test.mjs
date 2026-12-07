@@ -214,3 +214,14 @@ test("a worker that fails to boot is not respawned in a loop (rev56a)", async ()
   assert.equal(started.length, 1, "no respawn before it ever worked");
   runner.stop();
 });
+
+test("a live call while the worker is still booting is not posted to it: a real worker has no core yet and would trap, which replaces it again (rev62e)", async () => {
+  installFakeWorker({ slowBoot: true });
+  const runner = createRunner(() => "", wasmBytes);
+  runner.spawn();
+  await tick();
+  const early = await runner.call("liveframe", [1000]);
+  assert.deepEqual(early, {}, "no answer: nothing is up to ask");
+  assert.equal(started[0].posted, undefined, "nothing was posted to a worker that has not booted");
+  runner.stop();
+});

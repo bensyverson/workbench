@@ -57,6 +57,8 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   /** The calls on the live views waiting for their answer, by message id. @type {Map<number, (r: { buf?: ArrayBuffer }) => void>} */
   const asks = new Map();
   let off = false;
+  /** Whether the current worker has instantiated the wasm: a call posted before that finds no core and traps. */
+  let booted = false;
 
   /**
    * Starts a fresh worker; `ready` answers for it at once. With `later` the start waits a task,
@@ -71,6 +73,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     ready = new Promise((res) => { settle = res; });
     if (worker) worker.terminate();
     worker = null;
+    booted = false;
     if (later) setTimeout(() => start(settle), 0);
     else start(settle);
   }
@@ -97,6 +100,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
         }
         if (m.ready) {
           up = true;
+          booted = true;
           startMs.push(now() - t0);
           settle(true);
         } else if (m.more) {
@@ -230,7 +234,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
    */
   async function call(op, args) {
     const w = worker;
-    if (!w) return {};
+    if (!w || !booted) return {};
     const id = ++nextId;
     return new Promise((res) => {
       asks.set(id, res);
@@ -253,6 +257,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     if (n) n.res({ cancelled: true });
     if (worker) worker.terminate();
     worker = null;
+    booted = false;
     ready = Promise.resolve(false);
   }
 

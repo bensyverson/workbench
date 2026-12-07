@@ -366,3 +366,96 @@ fn a_watchdogs_loss_is_recovered_by_a_fresh_worker_replaying_the_log_the_editor_
     absorb(&mut fresh, &mut again);
     assert!(again.is_empty(), "the editor core already holds what was replayed");
 }
+
+// Review rev62e: red probes for findings not yet fixed. Each is ignored with the finding it shows.
+
+/// A recovery job as the editor core builds it (`Session::run_lost`): the text in force, and the log it kept.
+fn recovery(n: u32, text: &str, kept: &[wb_abi::LogEntry]) -> RunJob {
+    let mut j = job(n, "synth.bench", text);
+    j.kind = job_kind::RECOVER;
+    j.log = wb_abi::LogTail {
+        cut_to: 0,
+        entries: kept.to_vec(),
+    };
+    j
+}
+
+/// A synth played long enough that its log spans several slices, and the log the editor core holds of it.
+fn long_log() -> (SessionRun, Vec<wb_abi::LogEntry>) {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 2000);
+    absorb(&mut s, &mut kept);
+    assert!(kept.len() > 3 * wb_core::session_run::SLICE, "{}", kept.len());
+    (s, kept)
+}
+
+#[test]
+#[ignore = "red probe rev62e-1: a recovery ignores the job's text when the log has a start, so the run plays a text older than the editor's (the job the watchdog lost never reached the log), and nothing says so"]
+fn red_probe_a_recovered_run_plays_the_text_the_editor_core_holds() {
+    let mut s = opened_synth();
+    let mut kept = Vec::new();
+    absorb(&mut s, &mut kept);
+    play(&mut s, 30);
+    absorb(&mut s, &mut kept);
+    // the editor core settled a newer text; the worker hung in it, so its rebuild is not in the kept log
+    let newer = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    let mut fresh = SessionRun::new();
+    let a = fresh.take(&recovery(9, &newer, &kept), None);
+    assert_eq!(a.taken, Taken::Recovered);
+    while fresh.has_more() {
+        fresh.continue_work();
+    }
+    assert_eq!(fresh.live().expect("a run").in_force(), newer);
+}
+
+#[test]
+#[ignore = "red probe rev62e-2: an input logged between a recovery's slices cuts the editor core's log to the replayed prefix, so the unreplayed entries are lost from the kept log"]
+fn red_probe_an_input_between_replay_slices_does_not_cut_the_kept_log() {
+    let (_, kept) = long_log();
+    let mut fresh = SessionRun::new();
+    assert_eq!(fresh.take(&recovery(9, SYNTH, &kept), None).taken, Taken::Recovered);
+    fresh.continue_work();
+    assert!(fresh.has_more());
+    let live = fresh.live_mut().expect("a run");
+    let at = live.t();
+    let edited = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    let input = wb_run::Input::rebuild(
+        wb_run::Seconds::parse(&format!("{}/1", at.ceil() as i64 + 1)).expect("a time"),
+        &edited,
+    );
+    live.replay(&[input]).expect("taken");
+    let tail = fresh.take_log_tail().expect("the new input is a tail");
+    assert!(
+        tail.cut_to as usize >= kept.len(),
+        "the tail cuts the kept log of {} entries to {}",
+        kept.len(),
+        tail.cut_to
+    );
+}
+
+#[test]
+#[ignore = "red probe rev62e-3: a job that arrives between a recovery's slices replays all that is left in the one call, which the 10 s watchdog times as one"]
+fn red_probe_a_job_during_a_replay_is_bounded_by_a_slice() {
+    let (_, kept) = long_log();
+    let mut fresh = SessionRun::new();
+    assert_eq!(fresh.take(&recovery(9, SYNTH, &kept), None).taken, Taken::Recovered);
+    fresh.continue_work();
+    let edited = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
+    fresh.take(&job(10, "synth.bench", &edited), None);
+    assert!(fresh.has_more(), "the rest of the replay waits for its own slices");
+}
+
+#[test]
+#[ignore = "red probe rev62e-4: a text that does not build answers no views, so a new run the editor core dropped as stale (its report) is never named to it"]
+fn red_probe_a_kept_answer_names_the_views_of_a_run_the_core_has_not_been_told_of() {
+    let mut s = opened_synth();
+    let renamed = SYNTH.replace("fn meter(", "fn gauge(");
+    assert_eq!(s.take(&job(2, "synth.bench", &renamed), None).taken, Taken::Restarted);
+    // the core dropped job 2's report (stale); the next text does not build
+    let broken = renamed.replace("st.n += 1", "st.n += \"one\"");
+    let a = s.take(&job(3, "synth.bench", &broken), None);
+    assert_eq!(a.taken, Taken::Kept);
+    assert!(a.report.views.is_some(), "the views of the run that plays");
+}
