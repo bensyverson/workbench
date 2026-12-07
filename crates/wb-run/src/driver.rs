@@ -177,6 +177,31 @@ impl Driver {
         stepped
     }
 
+    /// An audio run's pacing (`[audio.pull]`): the device asks for `blocks` blocks and the run makes the next that many
+    /// on its grid, returning them. T moves by blocks, never by wall time, and nothing is logged for a pull: a replay
+    /// of the log is the same run. Paused, a stopped run or a run with no audio makes none (the ring drains to silence).
+    /// A rebuild waiting in the log lands on the way, and a step of a later history plays it. The run must collect.
+    pub fn pull(&mut self, run: &mut Run, blocks: usize) -> Result<Vec<crate::AudioBlock>, RunError> {
+        self.sync(run);
+        // blocks made some other way (a Step) and not yet taken play first
+        let mut out = run.take_audio();
+        if self.paused || run.audio_format().is_none() {
+            return Ok(out);
+        }
+        // an instant that makes no block (a rebuild's) does not count, but a run with nothing due stops the loop
+        let mut spent = 0;
+        while out.len() < blocks && spent < blocks + 8 {
+            spent += 1;
+            let stepped = run.step();
+            out.extend(run.take_audio());
+            self.after(run);
+            if stepped?.is_none() {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     fn after(&mut self, run: &impl Driven) {
         self.ideal = run.t().as_f64();
         self.mark = Some(run.jumps());

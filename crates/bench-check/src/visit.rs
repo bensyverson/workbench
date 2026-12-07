@@ -64,7 +64,7 @@ impl Walker<'_> {
             Decl::Ui { entries, .. } => {
                 for e in entries {
                     match e {
-                        UiEntry::Fn(f) | UiEntry::Frame(f) => self.block(f.body),
+                        UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Action(f) => self.block(f.body),
                         UiEntry::Preview { f, old_args } => {
                             for e in old_args {
                                 self.expr(*e);

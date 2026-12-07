@@ -178,6 +178,21 @@ pub(super) fn build_epoch<'a>(
     } else {
         Clock::Demand
     };
+    // `[audio.pair]`: an audio clock and an audio output go together.
+    let has_audio_out = lang
+        .ports
+        .iter()
+        .any(|p| matches!(p.kind, crate::ports::PortKind::Audio { .. }));
+    if matches!(clock, Clock::Audio { .. }) != has_audio_out {
+        return Err(refuse(
+            N006,
+            if has_audio_out {
+                "the Program has an audio output (`Mono` or `Stereo`), but its clock is not `.audio(rate:, block:)`"
+            } else {
+                "the Program's clock is `.audio(rate:, block:)`, but its `step` has no audio output (`Mono` or `Stereo`)"
+            },
+        ));
+    }
     if pacing == Pacing::None && clock != Clock::Demand {
         return Err(refuse(
             N016,

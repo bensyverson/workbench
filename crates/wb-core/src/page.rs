@@ -23,8 +23,12 @@ pub const DOCK: u32 = 8;
 pub const EDITOR_HOST: u32 = 9;
 pub const EDITOR: u32 = 10;
 pub const EDITOR_BAR: u32 = 19;
-/// The Run pane's host: the function picker and the result of the chosen function.
+/// The Run pane's host: two hosts side by side, the editor core's (the function picker and the result) and the run worker's.
 pub const RUN_HOST: u32 = 11;
+/// The editor core draws the function picker and the result here, inside `RUN_HOST`.
+pub const RUN_BODY: u32 = 24;
+/// The run worker draws the package half (Presets, Tests, Actions) here, inside `RUN_HOST`, after the body (`chrome::package_pane`).
+pub const RUN_EXTRA: u32 = 25;
 /// The Diagnostics pane's host: the slots' one list.
 pub const DIAG_HOST: u32 = 18;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
@@ -284,6 +288,8 @@ pub fn chrome(n: &mut Nodes) {
         parent: EDITOR_HOST,
     });
     n.put(RUN_HOST, STASH, "div", &[("class", "wb-pane")]);
+    n.put(RUN_BODY, RUN_HOST, "div", &[("class", "wb-run-body")]);
+    n.put(RUN_EXTRA, RUN_HOST, "div", &[("class", "wb-run-extra")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(DEBUGGER_HOST, STASH, "div", &[("class", "wb-pane wb-debugger-pane")]);

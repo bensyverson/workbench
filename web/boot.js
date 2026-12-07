@@ -7,6 +7,7 @@ import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
 import { createGpu } from "./gpu.js";
+import { createAudio } from "./audio.js";
 import { relayFromCore, relayFromRun } from "./relay.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
@@ -188,6 +189,21 @@ const gpu = createGpu({
   answer: (bytes) => { void live("livegpu", [bytes]); },
 });
 
+/** The sound the run makes: it asks the run worker for blocks when the device's ring runs low, and tells the run its underruns. */
+const audio = createAudio({
+  AudioContext: globalThis.AudioContext ?? /** @type {any} */ (globalThis).webkitAudioContext,
+  AudioWorkletNode: globalThis.AudioWorkletNode,
+  Blob,
+  URL,
+  protocol: location.protocol,
+  now: () => performance.now(),
+  setTimer: (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (h) => clearTimeout(/** @type {any} */ (h)),
+  pull: (blocks) => live("liveaudiopull", [blocks]),
+  underruns: (total) => { void live("liveaudiounder", [total]); },
+  say: (text) => say(text),
+});
+
 /** Where the relay sends what one instance said to the other (web/relay.js). */
 const relayTo = {
   core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
@@ -198,6 +214,7 @@ const relayTo = {
   say: (/** @type {string} */ text) => say(text),
   reopened: () => deviceFeed.reopened(),
   gpu,
+  audio,
 };
 
 /** @param {import("./abi.js").Frame} f */
@@ -261,7 +278,7 @@ const deviceFeed = createDeviceFeed({
   now: () => performance.now(),
 });
 // the page's first user gesture unlocks the devices (a browser gives MIDI only after one)
-for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => deviceFeed.gesture(), { capture: true });
+for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => { deviceFeed.gesture(); audio.gesture(); }, { capture: true });
 
 /**
  * The display frames the run worker asks for (`FRAMES`): while on, each `requestAnimationFrame` posts its time to

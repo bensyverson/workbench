@@ -19,6 +19,7 @@ mod frames;
 mod handles;
 mod infer;
 mod member;
+mod modaction;
 mod modbuilder;
 mod modcheck;
 mod modcontrol;

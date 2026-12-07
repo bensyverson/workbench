@@ -17,6 +17,8 @@ enum Port {
     EventIn,
     EventOut,
     Value,
+    /// `<port>: inout Mono` or `inout Stereo` (`[audio.output]`).
+    Audio,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -29,7 +31,9 @@ pub(crate) fn check_ports(
     state: Option<TyId>,
     time: Option<TyId>,
     rng: Option<TyId>,
-) {
+) -> usize {
+    let mono = crate::modlang::prelude_type(src, sema, file, "Mono");
+    let stereo = crate::modlang::prelude_type(src, sema, file, "Stereo");
     let ast = &src.files[file.0 as usize].parsed.ast;
     let bad = |sema: &mut Sema, span: Span, msg: String, tip: &str| sema.err(file, codes::PORT, span, msg, tip);
     // `[port.doc]`: a `///` is a port's description, and `Time` and `Rng` are no ports.
@@ -48,13 +52,15 @@ pub(crate) fn check_ports(
         }
     };
     let mut names: Vec<String> = Vec::new();
-    let (mut times, mut rngs) = (0, 0);
+    let (mut times, mut rngs, mut audios) = (0, 0, 0);
     for (p, ps) in step.params.iter().zip(&sig.params).skip(2) {
         if ps.ty == ERROR {
             continue;
         }
         let node = &ast[p.param_type];
-        let port = if Some(ps.ty) == time {
+        let port = if Some(ps.ty) == mono || Some(ps.ty) == stereo {
+            Port::Audio
+        } else if Some(ps.ty) == time {
             Port::Time
         } else if Some(ps.ty) == rng {
             Port::Rng
@@ -195,6 +201,18 @@ pub(crate) fn check_ports(
                     );
                 }
             }
+            Port::Audio => {
+                audios += 1;
+                refuse_case_limits(sema, file, node, "an audio output");
+                if !p.inout {
+                    bad(
+                        sema,
+                        p.span,
+                        format!("The audio output `{}` is written by the step: `inout`.", p.name),
+                        "Write `<port>: inout Mono` (or `inout Stereo`): there is no audio input (`[audio.output]`).",
+                    );
+                }
+            }
             Port::EventIn | Port::EventOut => {}
         }
         if !matches!(port, Port::Time | Port::Rng) {
@@ -210,6 +228,14 @@ pub(crate) fn check_ports(
                 "Keep one, under any name.",
             );
         }
+    }
+    if audios > 1 {
+        bad(
+            sema,
+            step.head.span,
+            "`step` has more than one audio output: one is heard (`[audio.pair]`).".to_string(),
+            "Keep one `Mono` or `Stereo`; a mix of several is a package of its own.",
+        );
     }
     // Value outputs: the state's `out` fields.
     if let Some(st) = state
@@ -246,6 +272,7 @@ pub(crate) fn check_ports(
         }
         seen.push(n);
     }
+    audios
 }
 
 /// `<port>: [<Name>: <T>]`, `[<Name>: <T>?]` and `[<Name>: [<Rec> max <n>]]` (`[port.each]`,

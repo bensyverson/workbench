@@ -392,7 +392,11 @@ impl<'a> Machine<'a> {
             return fail(self.internal(site.0, site.1));
         };
         let body = match entries.get(e.index as usize) {
-            Some(bench_syntax::ast::UiEntry::Fn(f) | bench_syntax::ast::UiEntry::Frame(f)) => f.body,
+            Some(
+                bench_syntax::ast::UiEntry::Fn(f)
+                | bench_syntax::ast::UiEntry::Frame(f)
+                | bench_syntax::ast::UiEntry::Action(f),
+            ) => f.body,
             Some(bench_syntax::ast::UiEntry::Preview { f, .. }) => f.body,
             _ => return fail(self.internal(site.0, site.1)),
         };
@@ -413,9 +417,17 @@ impl<'a> Machine<'a> {
         let r = self.run_block(&mut fr, body);
         self.program = outer;
         self.meter.leave();
+        // an action's work record is its one `inout` parameter: the slice hands it back for the next
+        let inouts = e
+            .sig
+            .iter()
+            .flat_map(|s| s.params.iter().enumerate())
+            .filter(|(_, p)| p.inout)
+            .map(|(i, _)| (i, std::mem::replace(&mut fr.locals[base + i], Val::Unit)))
+            .collect();
         Called {
             r: finish(r.map(|()| Val::Unit)),
-            inouts: Vec::new(),
+            inouts,
         }
     }
 

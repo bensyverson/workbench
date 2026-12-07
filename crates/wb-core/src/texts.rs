@@ -121,6 +121,8 @@ pub struct Text {
     pub path: String,
     /// The package's label; `None` for the Program.
     pub package: Option<String>,
+    /// Which package of the open workbench holds the file (1 for the first), 0 for the Program: two packages may share a label.
+    pub pkg: usize,
     pub role: Role,
     pub read_only: Option<ReadOnly>,
     pub model: Model,
@@ -223,6 +225,7 @@ impl Text {
         Text {
             path: name,
             package: None,
+            pkg: 0,
             role: Role::Program,
             read_only: None,
             model,
@@ -259,6 +262,7 @@ impl Text {
         Text {
             path: path.into(),
             package: Some(label.into()),
+            pkg: 0,
             role,
             read_only,
             model,
@@ -364,8 +368,12 @@ impl Texts {
         if let Some((name, text)) = open.program {
             self.items.push(Text::program(name, text));
         }
-        for p in &open.packages {
+        for (k, p) in open.packages.iter().enumerate() {
+            let at = self.items.len();
             self.items.extend(package_texts(p, has_program));
+            for t in &mut self.items[at..] {
+                t.pkg = k + 1;
+            }
         }
         self.shown = 0;
     }
@@ -376,6 +384,15 @@ impl Texts {
     pub fn replace(&mut self, open: Open) {
         self.fill(open);
         self.history.clear();
+    }
+
+    /// The files of package number `pkg` (see [`Text::pkg`]) as path and bytes, in picker order.
+    pub fn package_files(&self, pkg: usize) -> Vec<(String, Vec<u8>)> {
+        self.items
+            .iter()
+            .filter(|t| t.pkg == pkg && t.package.is_some())
+            .map(|t| (t.path.clone(), t.bytes()))
+            .collect()
     }
 
     pub fn len(&self) -> usize {

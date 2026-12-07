@@ -126,6 +126,7 @@ fn tick_periods(all: &[Clock]) -> Vec<Q> {
 fn steps_in(c: Clock, span: Q, all: &[Clock]) -> i128 {
     match c {
         Clock::Tick(s) => ceil_div(span, Q::of(s)),
+        Clock::Audio { .. } => c.period().map_or(0, |s| ceil_div(span, Q::of(s))),
         Clock::Frame => ceil_div(span, MIN_FRAME),
         Clock::Demand => {
             let frames = if all.iter().any(|x| matches!(x, Clock::Frame)) {
@@ -145,6 +146,7 @@ pub fn producer_steps(producer: Clock, consumer: Clock, all: &[Clock]) -> i128 {
         (Clock::Demand, _) | (Clock::Frame, Clock::Frame) => 1,
         (Clock::Frame, Clock::Demand) => 1 + tick_instants(&tick_periods(all), CATCH_UP),
         (Clock::Tick(s), p) => steps_in(p, Q::of(s), all),
+        (c @ Clock::Audio { .. }, p) => c.period().map_or(0, |s| steps_in(p, Q::of(s), all)),
         (Clock::Frame, p) => steps_in(p, CATCH_UP, all),
     }
 }
@@ -155,6 +157,7 @@ pub fn clock_text(c: Clock) -> String {
         Clock::Tick(s) => format!("ticks every {} s", s.text()),
         Clock::Frame => "steps once per display frame, at most every 1/240 s".to_string(),
         Clock::Demand => "steps on demand, at most once per instant".to_string(),
+        Clock::Audio { rate, block } => format!("steps every {block} samples at {rate} Hz"),
     }
 }
 

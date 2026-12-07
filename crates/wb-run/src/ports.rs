@@ -42,6 +42,9 @@ pub enum PortKind {
     Time,
     /// `rng: inout Rng` (`[port.rng]`).
     Rng,
+    /// `<port>: inout Mono` or `inout Stereo` (`[audio.output]`): `channels` lists of `block` silent samples
+    /// a step, written by index.
+    Audio { channels: usize },
 }
 
 /// A value input's default expression, `expr` in the file of the language `decl`.
@@ -195,6 +198,10 @@ fn step_ports(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInf
             (PortKind::Time, ps.ty)
         } else if core_named("Rng") {
             (PortKind::Rng, ps.ty)
+        } else if core_named("Mono") {
+            (PortKind::Audio { channels: 1 }, ps.ty)
+        } else if core_named("Stereo") {
+            (PortKind::Audio { channels: 2 }, ps.ty)
         } else if let TypeKind::List { max, last, .. } = &ast[p.param_type].kind
             && let TyKind::List { elem, max: ty_max } = ck.types.kind(ps.ty)
             && matches!(ck.types.kind(*elem), TyKind::Record(_) | TyKind::Union(_))

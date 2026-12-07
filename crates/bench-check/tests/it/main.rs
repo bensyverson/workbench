@@ -9,6 +9,7 @@ mod mutate;
 #[path = "../common/mod.rs"]
 mod common;
 mod advice;
+mod audio_out;
 mod calls;
 mod cascade;
 mod checker_messages;
@@ -69,5 +70,6 @@ mod rulings;
 mod surface_node;
 mod tree;
 mod values;
+mod views_actions;
 mod views_decls;
 mod views_paths;

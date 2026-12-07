@@ -135,8 +135,8 @@ pub enum Patch {
     },
 }
 
-/// Something the core asks the host to do.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Something the core asks the host to do. Not `Eq`: audio blocks hold `f32` samples.
+#[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Timer {
         ms: u32,
@@ -238,6 +238,18 @@ pub enum Request {
         node: u32,
         tag: u32,
     },
+    /// What the run plays; all zero when it has no sound (`schema::request::AUDIO_FORMAT`).
+    AudioFormat {
+        rate: u32,
+        channels: u32,
+        block: u32,
+    },
+    /// Blocks of f32 samples for the device: `channels` lists of `block` samples a block, block after block.
+    AudioBlocks {
+        channels: u32,
+        block: u32,
+        samples: Vec<f32>,
+    },
 }
 
 /// An undo or redo step for the editor to apply: replace `del` units at `start`.
@@ -272,7 +284,7 @@ impl Default for Window {
 }
 
 /// One output frame: everything a call changed.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Frame {
     pub flags: u32,
     pub text_len: u32,
@@ -411,6 +423,18 @@ impl Frame {
                     [s::request::GPU_DRAW, *program, *node, *width, *height, e, f]
                 }
                 Request::GpuRead { node, tag } => [s::request::GPU_READ, *node, *tag, 0, 0, 0, 0],
+                Request::AudioFormat { rate, channels, block } => {
+                    [s::request::AUDIO_FORMAT, *rate, *channels, *block, 0, 0, 0]
+                }
+                Request::AudioBlocks {
+                    channels,
+                    block,
+                    samples,
+                } => {
+                    let le: Vec<u8> = samples.iter().flat_map(|x| x.to_le_bytes()).collect();
+                    let (c, d) = blob.put(&le);
+                    [s::request::AUDIO_BLOCKS, *channels, *block, c, d, 0, 0]
+                }
             };
             reqs.extend_from_slice(&rec);
         }
@@ -639,6 +663,24 @@ impl Frame {
                     }
                 }
                 s::request::GPU_READ => Request::GpuRead { node: c[1], tag: c[2] },
+                s::request::AUDIO_FORMAT => Request::AudioFormat {
+                    rate: c[1],
+                    channels: c[2],
+                    block: c[3],
+                },
+                s::request::AUDIO_BLOCKS => {
+                    let raw = ranged(c[3], c[4])?;
+                    let per_block = u64::from(c[1]) * u64::from(c[2]) * 4;
+                    if !raw.len().is_multiple_of(4) || (per_block > 0 && !(raw.len() as u64).is_multiple_of(per_block))
+                    {
+                        return Err(DecodeError::Corrupt("audio samples"));
+                    }
+                    Request::AudioBlocks {
+                        channels: c[1],
+                        block: c[2],
+                        samples: raw.as_chunks::<4>().0.iter().map(|w| f32::from_le_bytes(*w)).collect(),
+                    }
+                }
                 _ => return Err(DecodeError::Corrupt("request kind")),
             });
         }

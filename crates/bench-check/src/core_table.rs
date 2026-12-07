@@ -92,7 +92,9 @@ const FIXED: &str = "\
 pub enum Level { error, warning }
 pub record Site { id: int }
 pub record Report { level: Level = .error, message: String, tip: String? = none, at: Site? = none }
-pub union Clock { tick(seconds: f64), frame, demand }
+pub union Clock { tick(seconds: f64), frame, demand, audio(rate: int, block: int) }
+pub record Mono { samples: [f32] }
+pub record Stereo { left: [f32], right: [f32] }
 pub record Time { now: f64, dt: f64 }
 pub record Rng { state: u32 }
 pub record ParamF64 { value: f64 }

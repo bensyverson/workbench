@@ -6,6 +6,10 @@
 //! The run borrows the checked texts it was built from, so a `Live` owns them in one leaked allocation it frees when it
 //! drops (below, the one `unsafe`).
 
+mod audio;
+pub use audio::{AudioBlock, AudioFormat};
+mod actions;
+pub use actions::ActionInfo;
 mod clocked;
 pub use clocked::Timeline;
 mod controls;
@@ -186,6 +190,9 @@ struct Inner<'a> {
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
     /// Moves a clocked run by the page's display frames; pause, resume and step are its.
     driver: Driver,
+    /// Audio out: the underruns the page's device has counted, and the T the views were last drawn at.
+    audio_underruns: u64,
+    audio_drawn: wb_run::Seconds,
 }
 
 /// What a checked text offers the live views: its first Program whose language has views, those views (the generated
@@ -225,9 +232,6 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
             generated: false,
         })
         .collect();
-    if views.is_empty() {
-        return None;
-    }
     let mut findings = findings_of(ck, &mut built.program, &part);
     let slot = gpu_findings::slot_findings(ck);
     let slot_refused = !slot.is_empty();
@@ -246,6 +250,10 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
             kind: UiEntryKind::View,
             generated: true,
         });
+    }
+    // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one with neither has nothing to show
+    if views.is_empty() {
+        return None;
     }
     if views.len() > crate::page::MAX_VIEWS {
         findings.push(RunDiag {
@@ -359,15 +367,26 @@ impl Live {
     /// The findings the page told the run since its report (a program the browser could not build, WB002), as the one
     /// `SLOTS` request that puts them in the run slot; once, until another comes.
     pub fn take_late(&mut self) -> Option<Request> {
+        let run = self.take_late_findings()?;
+        let slots = wb_abi::RunSlots {
+            run,
+            ..wb_abi::RunSlots::default()
+        };
+        Some(Request::Slots { bytes: slots.encode() })
+    }
+
+    /// The late findings when the page has not been told of them yet (once, until another comes).
+    pub fn take_late_findings(&mut self) -> Option<Vec<RunDiag>> {
         if self.inner.late_told {
             return None;
         }
         self.inner.late_told = true;
-        let slots = wb_abi::RunSlots {
-            run: self.inner.late.clone(),
-            ..wb_abi::RunSlots::default()
-        };
-        Some(Request::Slots { bytes: slots.encode() })
+        Some(self.inner.late.clone())
+    }
+
+    /// The late findings as they stand, told or not.
+    pub fn late_findings(&self) -> &[RunDiag] {
+        &self.inner.late
     }
 
     /// Draws every view in its pane's host (`page::view_host(i)` for view `i`, which the editor core made when the report
@@ -469,9 +488,13 @@ impl<'a> Inner<'a> {
         // a display's pacing: the page's frames drive a clocked run (a demand one takes none)
         let options = RunOptions {
             pacing: Pacing::Display,
+            // a Program with sound keeps its blocks for the page to pull (`Live::pull_audio`); one without makes none
+            collect_audio: true,
             ..RunOptions::default()
         };
         let run = Run::start_source(&source, &part, options).map_err(|e| format!("{} {}", e.code, e.message))?;
+        // sound needs the page's first gesture to start (a browser refuses an audio context before one)
+        let has_sound = run.audio_format().is_some();
         Ok(Some(Inner {
             owned,
             run,
@@ -498,7 +521,7 @@ impl<'a> Inner<'a> {
             held: Held::new(),
             control_base: None,
             previewing: false,
-            unlocked: !controls.iter().any(controls::declares_device) && keys.map().is_empty(),
+            unlocked: !controls.iter().any(controls::declares_device) && keys.map().is_empty() && !has_sound,
             keys,
             pad: None,
             clock_ms: 0.0,
@@ -518,6 +541,8 @@ impl<'a> Inner<'a> {
             late_told: true,
             program_nodes: BTreeMap::new(),
             driver: Driver::new(),
+            audio_underruns: 0,
+            audio_drawn: wb_run::Seconds::ZERO,
         }))
     }
 

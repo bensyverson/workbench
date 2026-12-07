@@ -635,6 +635,8 @@ pub enum UiEntryKind {
     Frame,
     Control,
     Preview,
+    /// `action <name>(st, p) -> Gives` or `(st, p, w: inout <Work>) -> Step` (`[action.decl]`).
+    Action,
 }
 
 /// One entry of a `ui` block: its name, its place in the block's `entries`, and for a function its

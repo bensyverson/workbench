@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 13;
+pub const VERSION: u32 = 14;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -153,6 +153,10 @@ table! {
         LOCKED = 21,
         /// A report the run worker owes the editor core, made after its answer (the job it kept waiting through a recovery's replay): `a`/`b` an encoded `RunReport`. Forwarded to the editor core's `report`, then the page asks for the views of a new run as it does after any report. No `VERSION` bump: additive.
         REPORT = 22,
+        /// What the run plays (version 14): `a` the rate in samples a second, `b` the channels (1 or 2), `c` the samples in a block; all 0 when the run has no sound. The page opens its audio output at the rate (or closes it), on its first gesture.
+        AUDIO_FORMAT = 23,
+        /// Blocks the run made for the device (version 14): `a` the channels, `b` the samples in a block, `c`/`d` the f32 samples (blob offset, length in bytes), little-endian, block after block, each block's channels one after the other. The page hands them to its audio worklet.
+        AUDIO_BLOCKS = 24,
     }
 }
 
@@ -161,6 +165,10 @@ table! {
     mime {
         HTML = 0,
         TEXT = 1,
+        /// Any other bytes (`application/octet-stream`).
+        BINARY = 2,
+        /// A zip archive (`application/zip`).
+        ZIP = 3,
     }
 }
 

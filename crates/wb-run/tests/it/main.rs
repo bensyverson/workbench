@@ -17,6 +17,7 @@ mod parity;
 #[macro_use]
 #[path = "../composed/mod.rs"]
 mod composed;
+mod audio;
 mod build_keys;
 mod composed_display;
 mod composed_rebuild;

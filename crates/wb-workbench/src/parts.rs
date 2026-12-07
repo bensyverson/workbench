@@ -125,6 +125,15 @@ fn extents_of(
         .collect()
 }
 
+/// A part's clock as the composition schedules it: an audio part steps on its block grid and plays nothing
+/// (WORKBENCH.md `[wb.audio]`), so it is a tick of one block.
+fn grid_clock(c: Clock) -> Clock {
+    match c.period() {
+        Some(p) => Clock::Tick(p),
+        None => c,
+    }
+}
+
 /// Reads the part `name`.
 pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo, String> {
     let decl = program
@@ -158,7 +167,7 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
         (false, _) => Ok(Clock::Demand),
         (true, Some(v)) => match program.hook_of(language.decl, "clock", vec![v]) {
             Ok(r) => match r.outcome {
-                Outcome::Value(v) => wb_run::clock_of(ck, &v).map_err(|e| e.message),
+                Outcome::Value(v) => wb_run::clock_of(ck, &v).map_err(|e| e.message).map(grid_clock),
                 Outcome::Failed(_) => Err("`clock` failed".to_string()),
             },
             Err(e) => Err(format!("`clock` stopped: {e:?}")),

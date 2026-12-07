@@ -15,6 +15,7 @@ import { INSTANCE } from "./dom.js";
  * @property {(text: string) => void} say a short message over the page
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
+ * @property {{ format: (rate: number, channels: number, block: number) => void, blocks: (channels: number, block: number, samples: Float32Array) => void }} audio what the run plays, and the blocks it made for the device
  */
 
 /** @typedef {{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }} Req */
@@ -46,6 +47,13 @@ function carry(f, at, len, use) {
   return true;
 }
 
+/** The media type of each download kind the core names; a kind it does not know goes as plain text. */
+const MIME_TYPE = new Map(/** @type {[number, string][]} */ ([
+  [MIME.HTML, "text/html"],
+  [MIME.BINARY, "application/octet-stream"],
+  [MIME.ZIP, "application/zip"],
+]));
+
 /**
  * A download the core asked for, and its outcome sent back to the instance that asked.
  * @param {import("./abi.js").Frame} f
@@ -62,7 +70,7 @@ function carryDownload(f, r, to, back) {
     return;
   }
   // an offer that throws is still an answer: the core waits on the tag
-  void to.offer(name, bytes, r.e === MIME.HTML ? "text/html" : "text/plain").then(
+  void to.offer(name, bytes, MIME_TYPE.get(r.e) ?? "text/plain").then(
     (o) => {
       if (o.message) to.say(o.message);
       back(r.f, o.outcome, o.code);
@@ -102,6 +110,11 @@ export function relayFromRun(f, r, to) {
     case REQUEST.GPU_PROGRAM: return carry(f, r.c, r.d, (b) => to.gpu.program(r.e, f.str(r.a, r.b), b));
     case REQUEST.GPU_DRAW: return carry(f, r.e, r.f, (b) => to.gpu.draw(r.a, r.b, r.c, r.d, b));
     case REQUEST.GPU_READ: to.gpu.read(r.a, r.b); return true;
+    case REQUEST.AUDIO_FORMAT: to.audio.format(r.a, r.b, r.c); return true;
+    // f32 samples, little-endian as every browser's platform is; a range that is not whole samples is dropped
+    case REQUEST.AUDIO_BLOCKS: return carry(f, r.c, r.d, (b) => {
+      if (b.byteLength % 4 === 0) to.audio.blocks(r.a, r.b, new Float32Array(b.buffer, b.byteOffset, b.byteLength >> 2));
+    });
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.live("livesaved", [tag, outcome, code])); return true;
     default: return false;
   }

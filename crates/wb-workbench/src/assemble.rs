@@ -14,6 +14,7 @@ fn clock_word(c: &Result<Clock, String>) -> String {
         Ok(Clock::Demand) => "demand".to_string(),
         Ok(Clock::Frame) => "frame".to_string(),
         Ok(Clock::Tick(s)) => format!("tick {}", s.text()),
+        Ok(Clock::Audio { rate, block }) => format!("audio {block} at {rate}"),
         Err(_) => "unreadable".to_string(),
     }
 }
@@ -49,7 +50,7 @@ fn parts(cx: &Cx) -> Vec<PartRec> {
                 PortKind::EventEach { names, limit, last } => {
                     rec("in", "event-each", Some(*limit), *last, false, names.clone())
                 }
-                PortKind::Time | PortKind::Rng => {}
+                PortKind::Time | PortKind::Rng | PortKind::Audio { .. } => {}
             }
         }
         for o in &p.outs {

@@ -230,7 +230,9 @@ impl Inner<'_> {
         if self.run.refusal(&input).is_none() {
             self.run.drop_later();
         }
-        if self.run.input(input).is_ok() {
+        // an audio run steps on the device's pulls: the key waits for the next block the run has not made
+        let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
+        if self.run.input(input).is_ok() && !paced {
             let _ = self.run.step();
         }
     }

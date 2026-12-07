@@ -2,8 +2,9 @@
 //! Each call answers with one [`Frame`] of everything it changed.
 
 use crate::chrome::dock::Dock;
-use crate::chrome::panes::{BarState, Panes, RunState};
+use crate::chrome::panes::{BarState, FileRow, Panes, RunState};
 use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
+use crate::downloads::Downloads;
 use crate::history::StepInfo;
 use crate::keys;
 use crate::model::{Finding, Model, Step, finding_at, from_utf16};
@@ -81,6 +82,9 @@ pub struct Session {
     moves: u32,
     /// What the timeline dropped, listed with the load slot until the next job goes out.
     dropped: Vec<Entry>,
+    /// The saves this instance asked for and not yet heard of, and the line beside the Download buttons.
+    downloads: Downloads,
+    download_line: String,
     /// The run worker's log, as its `LOG` tails gave it: what a recovery replays (the log, not the record).
     run_log: Vec<wb_abi::LogEntry>,
     /// The source range the Debugger's current step names, while the text it is against is the one shown.
@@ -125,6 +129,8 @@ impl Session {
             sent_step: 0,
             moves: 0,
             dropped: Vec::new(),
+            downloads: Downloads::default(),
+            download_line: String::new(),
             run_log: Vec::new(),
             mark: None,
         }
@@ -169,6 +175,33 @@ impl Session {
         self.chosen = None;
         self.edited(now);
         self.frame(now, None)
+    }
+
+    /// Opens file `path` of package `label` alone as the Program (the run worker's Open on a Preset), the package still
+    /// opening beside it, in a new history. `None` when the package has no such file.
+    pub fn open_file(&mut self, label: &str, path: &str, now: f64) -> Option<Frame> {
+        let pkg = (0..self.texts.len())
+            .filter_map(|i| self.texts.get(i))
+            .find(|t| t.package.as_deref() == Some(label))?
+            .pkg;
+        let files = self.texts.package_files(pkg);
+        let program = files.iter().find(|(p, _)| p == path)?;
+        let name = program.0.clone();
+        let text = String::from_utf8_lossy(&program.1).into_owned();
+        let docs = files
+            .into_iter()
+            .map(|(path, bytes)| crate::texts::Doc { path, bytes })
+            .collect();
+        Some(self.load_texts(
+            Open {
+                program: Some((name, text)),
+                packages: vec![crate::texts::PackageDoc {
+                    label: label.to_owned(),
+                    files: docs,
+                }],
+            },
+            now,
+        ))
     }
 
     /// Shows text `i` of the set. `None` when there is no such text.
@@ -382,6 +415,46 @@ impl Session {
         self.dock.stored(tag, status, bytes).then(|| self.frame(now, None))
     }
 
+    /// Offers the shown file's package as its bundle (`wb_package::write_bundle`); nothing when the Program is shown.
+    fn download_package(&mut self) {
+        let Some(t) = self.texts.get(self.texts.shown()) else {
+            return;
+        };
+        let (Some(label), pkg) = (t.package.clone(), t.pkg) else {
+            return;
+        };
+        let mut files = wb_package::Files::new();
+        for (path, bytes) in self.texts.package_files(pkg) {
+            files.insert(path, bytes);
+        }
+        let name = format!("{label}.bundle.json");
+        let bytes = wb_package::write_bundle(&files).into_bytes();
+        let ask = self.downloads.offer(&name, mime::TEXT, bytes);
+        self.requests.push(ask);
+    }
+
+    /// The page's answer to a download this instance asked for: the line beside the button, and the zip when the platform
+    /// refused the extension. `None` for a tag this instance did not ask (nothing to paint).
+    pub fn saved(&mut self, tag: u32, outcome: u32, code: &str, now: f64) -> Option<Frame> {
+        let done = self.downloads.answer(tag, outcome, code);
+        if done.line.is_empty() {
+            return None;
+        }
+        self.download_line = done.line;
+        self.requests.extend(done.again);
+        Some(self.frame(now, None))
+    }
+
+    /// The line beside the Download buttons: how the last save came out.
+    pub fn download_line(&self) -> &str {
+        &self.download_line
+    }
+
+    /// The Editor bar as markup, for a test to read.
+    pub fn bar_markup(&self) -> String {
+        self.panes.bar_markup()
+    }
+
     /// The node id of the pane control keyed `key` (`undo`, `redo`, `download`, `file`, `fn`, `d<i>`), as the page holds it.
     pub fn pane_node(&self, key: &str) -> Option<u32> {
         self.panes.id_of(key)
@@ -436,6 +509,7 @@ impl Session {
                     }
                 }
                 ("download", event::CLICK) => self.requests.push(Request::NeedWasm),
+                ("download_package", event::CLICK) => self.download_package(),
                 ("file", event::CHANGE) => {
                     self.texts.show(value as usize);
                 }
@@ -834,6 +908,36 @@ impl Session {
         self.diag.replace(Slot::Load, list);
     }
 
+    /// The picker's rows: the Program, then each package's files under its label; a label that two packages share is
+    /// numbered (`label (2)`) so the headings tell them apart.
+    fn file_rows(&self) -> Vec<FileRow> {
+        let texts: Vec<_> = (0..self.texts.len()).filter_map(|i| self.texts.get(i)).collect();
+        let heading = |t: &crate::texts::Text| {
+            let label = t.package.as_deref()?;
+            let mut same: Vec<usize> = texts
+                .iter()
+                .filter(|o| o.package.as_deref() == Some(label))
+                .map(|o| o.pkg)
+                .collect();
+            same.dedup();
+            let n = same.iter().position(|p| *p == t.pkg).unwrap_or(0) + 1;
+            Some(if n == 1 {
+                label.to_owned()
+            } else {
+                format!("{label} ({n})")
+            })
+        };
+        texts
+            .iter()
+            .map(|t| FileRow {
+                path: t.path.clone(),
+                group: heading(t),
+                role: format!("{:?}", t.role),
+                read_only: t.read_only.map(|r| format!("{r:?}")),
+            })
+            .collect()
+    }
+
     fn status(&self) -> String {
         if self.settle_due.is_some() || self.running.is_some() {
             return "checking...".into();
@@ -853,9 +957,7 @@ impl Session {
             self.chosen = functions.first().cloned();
         }
         let bar = BarState {
-            files: (0..self.texts.len())
-                .filter_map(|i| self.texts.get(i).map(|t| t.path.clone()))
-                .collect(),
+            files: self.file_rows(),
             shown: self.texts.shown(),
             can_undo: self.texts.history().depths().0 > 0,
             can_redo: self.texts.history().depths().1 > 0,
@@ -864,6 +966,8 @@ impl Session {
                 .get(self.texts.shown())
                 .and_then(|t| t.read_only)
                 .map(|r| format!("{r:?}")),
+            in_package: self.texts.get(self.texts.shown()).is_some_and(|t| t.package.is_some()),
+            download_line: self.download_line.clone(),
         };
         if self.shown.bar.as_ref() != Some(&bar) {
             self.nodes.patches.extend(self.panes.show_bar(&bar));

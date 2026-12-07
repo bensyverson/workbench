@@ -486,7 +486,7 @@ impl<'a> Run<'a> {
             self.note(N001, t, message, None);
         }
         self.tick = match epoch.clock {
-            super::Clock::Tick(period) => t.grid_index(period),
+            super::Clock::Tick(_) | super::Clock::Audio { .. } => epoch.clock.period().map_or(0, |p| t.grid_index(p)),
             super::Clock::Frame if self.pacing == super::Pacing::Display => {
                 i64::from(!(self.hashes.is_empty() && t == Seconds::ZERO))
             }

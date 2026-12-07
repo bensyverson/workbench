@@ -14,6 +14,7 @@ const SPEC: &str = include_str!("../../../../kit/bench/VIEWS.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("views_paths.rs", include_str!("views_paths.rs")),
     ("views_decls.rs", include_str!("views_decls.rs")),
+    ("views_actions.rs", include_str!("views_actions.rs")),
     // A built UI is run time: bench-eval's `ok!` and `bad!` read each entry as a host does.
     (
         "bench-eval views_decls.rs",
@@ -27,6 +28,16 @@ const TEST_FILES: &[(&str, &str)] = &[
 ];
 
 const EXEMPT: &[(&str, &str)] = &[
+    (
+        "action.serves",
+        "which workbenches the rules serve: the dogfood legs and the review",
+    ),
+    (
+        "action.file",
+        "wb-core: the page saves the file and zips what the platform refuses",
+    ),
+    ("action.page", "wb-core: the Run pane's Actions section"),
+    ("action.failures", "wb-core: a failure is shown beside its button"),
     (
         "ui.serves",
         "which workbenches the rules serve: the dogfood legs and the review",

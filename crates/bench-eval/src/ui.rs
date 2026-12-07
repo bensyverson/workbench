@@ -55,7 +55,7 @@ impl Program<'_> {
             };
             for e in &ui.entries {
                 let doc = match entries.get(e.index as usize) {
-                    Some(UiEntry::Fn(f) | UiEntry::Frame(f)) => f.head.doc.as_deref(),
+                    Some(UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Action(f)) => f.head.doc.as_deref(),
                     Some(UiEntry::Preview { f, .. }) => f.head.doc.as_deref(),
                     Some(UiEntry::Control { head, .. }) => head.doc.as_deref(),
                     _ => None,
@@ -75,6 +75,22 @@ impl Program<'_> {
     /// Calls the view, panel, frame extent or preview `name` of the `ui` block with `args`
     /// (`(st, p, v)` for a view or panel, `(st, p)` for an extent, none for a preview).
     pub fn call_ui(&mut self, kind: UiEntryKind, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
+        self.call_ui_with_inouts(kind, name, args).map(|(out, _)| out)
+    }
+
+    /// Calls the action `name` with `(st, p)`, or `(st, p, w)` for a sliced one: what it gave, and the work record as the
+    /// slice left it (`None` for an action with no `inout` work).
+    pub fn call_action(&mut self, name: &str, args: Vec<Val>) -> Result<(Outcome, Option<Val>), RunError> {
+        self.call_ui_with_inouts(UiEntryKind::Action, name, args)
+            .map(|(out, mut inouts)| (out, inouts.pop().map(|(_, w)| w)))
+    }
+
+    fn call_ui_with_inouts(
+        &mut self,
+        kind: UiEntryKind,
+        name: &str,
+        args: Vec<Val>,
+    ) -> Result<(Outcome, Vec<(usize, Val)>), RunError> {
         let Some(item) = self.ui_items().into_iter().find(|i| {
             i.entry.name == name
                 && match kind {
@@ -94,12 +110,13 @@ impl Program<'_> {
             let called = self
                 .m
                 .call_ui(item.block, &item.entry, args, (FileId(0), Span::new(0, 0)));
+            let inouts = called.inouts;
             match called.r {
-                Ok(v) => Ok(Outcome::Value(v)),
-                Err(Flow::Fail(v) | Flow::Raise(v)) => Ok(Outcome::Failed(v)),
+                Ok(v) => Ok((Outcome::Value(v), inouts)),
+                Err(Flow::Fail(v) | Flow::Raise(v)) => Ok((Outcome::Failed(v), inouts)),
                 Err(Flow::Trap(t)) => Err(RunError::Trap(*t)),
                 Err(Flow::Internal(i)) => Err(RunError::Internal(i)),
-                Err(_) => Ok(Outcome::Value(Val::Unit)),
+                Err(_) => Ok((Outcome::Value(Val::Unit), inouts)),
             }
         });
         r.map_err(|e| self.named(e))

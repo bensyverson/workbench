@@ -16,6 +16,8 @@ thread_local! {
     static SESSION: RefCell<SessionRun> = RefCell::new(SessionRun::new());
     /// Whether the page was last told to send display frames.
     static FRAMES_ON: Cell<bool> = const { Cell::new(false) };
+    /// The audio format the page was last told (rate, channels, block; all 0 for none).
+    static AUDIO_TOLD: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
 }
 
 /// A settled text, taken by the session; the report for the editor core.
@@ -45,7 +47,19 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
         out.push(Request::Frames { on });
     }
     out.extend(s.take_routing());
-    out.extend(s.live_mut().and_then(Live::take_late));
+    out.extend(s.take_slots());
+    // what the run plays, told when it changes (a new run, a rebuild that changes the rate or the channels, no sound)
+    let format = s
+        .live()
+        .and_then(Live::audio_format)
+        .map_or((0, 0, 0), |f| (f.rate, f.channels, f.block));
+    if AUDIO_TOLD.with(|t| t.replace(format)) != format {
+        out.push(Request::AudioFormat {
+            rate: format.0,
+            channels: format.1,
+            block: format.2,
+        });
+    }
     out
 }
 
@@ -66,6 +80,78 @@ pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) -> i32 {
         return 0;
     }
     with(|s| crate::answer(s, frame))
+}
+
+/// The device asks for `blocks` blocks (`web/audio.js`, when its ring runs low): the run makes the next ones on its
+/// grid and they go back as one `AudioBlocks` request. 0 when it made none (paused, stopped, no sound).
+pub(crate) fn audio_pull(blocks: u32) -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let made = s
+            .live_mut()
+            .map(|l| l.pull_audio(blocks.min(MOST_BLOCKS_A_PULL) as usize))?;
+        let mut f = Frame::default();
+        if let Some(first) = made.first() {
+            f.requests.push(Request::AudioBlocks {
+                channels: first.channels.len() as u32,
+                block: first.channels.first().map_or(0, Vec::len) as u32,
+                samples: made.iter().flat_map(|b| b.channels.iter().flatten().copied()).collect(),
+            });
+        }
+        f.requests.extend(session_requests(&mut s));
+        Some(f)
+    });
+    match frame {
+        Some(f) if !f.requests.is_empty() => with(|s| answer(s, f)),
+        _ => 0,
+    }
+}
+
+/// The most blocks one pull makes: a page that asks for more is held to a bounded call (the run worker's rule).
+const MOST_BLOCKS_A_PULL: u32 = 64;
+
+/// The page's count of underruns so far (`[audio.underrun]`); the status line says it.
+pub(crate) fn audio_underruns(total: f64) -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        s.live_mut()?.set_audio_underruns(total as u64);
+        let mut f = Frame::default();
+        f.patches.extend(s.pane_patches());
+        f.requests.extend(session_requests(&mut s));
+        Some(f)
+    });
+    match frame {
+        Some(f) if !f.patches.is_empty() || !f.requests.is_empty() => with(|s| answer(s, f)),
+        _ => 0,
+    }
+}
+
+/// An action's finished edits go to the editor core as the frame's one edit, after the timeline moves they were made at.
+fn attach_commit(s: &mut SessionRun, f: &mut Frame) {
+    if let Some(c) = s.take_action_commit() {
+        f.text_hash = c.base_hash;
+        f.edit = Some(EditStep {
+            start: c.start,
+            del: c.del,
+            text: c.text,
+            caret: NO_CARET,
+        });
+        f.edit_moves = s.moves();
+    }
+}
+
+/// The page's answer to a save the run worker asked for (an action's file): 0 when the tag is not its own.
+pub(crate) fn saved(tag: u32, outcome: u32, code: &str) -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        if !s.saved(tag, outcome, code) {
+            return None;
+        }
+        let mut f = frame_of(s.pane_patches(), None);
+        f.requests.extend(session_requests(&mut s));
+        Some(f)
+    });
+    frame.map_or(0, |f| with(|s| answer(s, f)))
 }
 
 fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
@@ -150,6 +236,7 @@ pub(crate) fn continue_work() -> i32 {
     let frame = SESSION.with(|s| {
         let mut s = s.borrow_mut();
         let mut f = frame_of(s.continue_work(), None);
+        attach_commit(&mut s, &mut f);
         f.patches.extend(s.pane_patches());
         f.requests.extend(session_requests(&mut s));
         f
@@ -207,6 +294,7 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
         let frame = SESSION.with(|s| {
             let mut s = s.borrow_mut();
             let mut f = frame_of(patches, None);
+            attach_commit(&mut s, &mut f);
             f.requests.extend(session_requests(&mut s));
             f
         });

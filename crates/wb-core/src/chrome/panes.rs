@@ -29,12 +29,36 @@ pub const MAX_ROWS: usize = 500;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BarState {
     /// The texts of the open workbench, in the picker's order.
-    pub files: Vec<String>,
+    pub files: Vec<FileRow>,
     pub shown: usize,
     pub can_undo: bool,
     pub can_redo: bool,
     /// Why the shown text cannot be edited, when it cannot.
     pub read_only: Option<String>,
+    /// The shown file belongs to a package, so Download package has one to give.
+    pub in_package: bool,
+    /// How the last save came out, shown beside the Download buttons.
+    pub download_line: String,
+}
+
+/// One text in the picker: the Program first, then each package's files under the package's heading.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileRow {
+    pub path: String,
+    /// The package's heading (its label, numbered when two packages share one); `None` for the Program.
+    pub group: Option<String>,
+    pub role: String,
+    /// Why the file cannot be edited, when it cannot.
+    pub read_only: Option<String>,
+}
+
+impl FileRow {
+    fn caption(&self) -> String {
+        match &self.read_only {
+            Some(why) => format!("{} ({}, read only: {why})", self.path, self.role),
+            None => format!("{} ({})", self.path, self.role),
+        }
+    }
 }
 
 /// What the Run pane shows: the function picker (the functions with no parameters) and the run's result.
@@ -65,13 +89,26 @@ pub fn editor_bar(s: &BarState) -> DomNode {
         n.listens = vec![event::CHANGE];
         n.props.insert("value".into(), s.shown.to_string());
     }
+    let mut open: Option<(&str, usize)> = None;
     for (i, f) in s.files.iter().enumerate() {
+        let parent = match (&f.group, open) {
+            (Some(g), Some((name, at))) if name == g => at,
+            (Some(g), _) => {
+                let at = t.el(pick, "optgroup", &[("label", g.as_str())]);
+                open = Some((g.as_str(), at));
+                at
+            }
+            (None, _) => {
+                open = None;
+                pick
+            }
+        };
         let value = i.to_string();
         let mut attrs = vec![("value", value.as_str())];
         if i == s.shown {
             attrs.push(("selected", ""));
         }
-        let o = t.el_text(pick, "option", &attrs, f);
+        let o = t.el_text(parent, "option", &attrs, &f.caption());
         t.node(o).key = Some(format!("f{i}"));
     }
     button(&mut t, "undo", "Undo", "Undo (Cmd+Z)", !s.can_undo);
@@ -83,6 +120,16 @@ pub fn editor_bar(s: &BarState) -> DomNode {
         "Download this page as one file",
         false,
     );
+    button(
+        &mut t,
+        "download_package",
+        "Download package",
+        "Download the shown file's package as one bundle",
+        !s.in_package,
+    );
+    if !s.download_line.is_empty() {
+        t.el_text(0, "span", &[("class", "wb-download-line")], &s.download_line);
+    }
     if let Some(why) = &s.read_only {
         t.el_text(0, "span", &[("class", "wb-readonly")], &format!("read only: {why}"));
     }
@@ -194,7 +241,7 @@ impl Default for Panes {
             bar: over(page::EDITOR_BAR, BAR),
             diagnostics: over(page::DIAG_HOST, DIAGNOSTICS),
             status: over(page::STATUS_TEXT, STATUS),
-            run: over(page::RUN_HOST, RUN),
+            run: over(page::RUN_BODY, RUN),
             refused: false,
         }
     }
@@ -227,6 +274,11 @@ impl Panes {
 
     pub fn show_run(&mut self, s: &RunState) -> Vec<Patch> {
         shown(&mut self.run, run_pane(s), &mut self.refused)
+    }
+
+    /// The Editor bar as markup, for a test to read.
+    pub fn bar_markup(&self) -> String {
+        self.bar.dom().map(DomNode::markup).unwrap_or_default()
     }
 
     /// The id of the node keyed `key` the page holds, in whichever pane has one (a test's, or a caller's, handle on a button).

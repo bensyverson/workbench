@@ -18,6 +18,8 @@ pub enum RunStatus {
     Idle,
     /// A run in time: T in milliseconds.
     Seconds { ms: i64, paused: bool },
+    /// A run an audio device paces: T in milliseconds and the underruns the page has counted (`[audio.underrun]`).
+    Audio { ms: i64, paused: bool, underruns: u64 },
     /// A run whose T moves a millisecond per input (the demand clock, clock none): the inputs the shown state comes after.
     Inputs { count: i64, paused: bool },
 }
@@ -28,6 +30,14 @@ impl RunStatus {
         let (said, paused) = match *self {
             RunStatus::Idle => return String::new(),
             RunStatus::Seconds { ms, paused } => (format!("T {:.2} s", ms as f64 / 1000.0), paused),
+            RunStatus::Audio { ms, paused, underruns } => (
+                format!(
+                    "T {:.2} s, {underruns} underrun{}",
+                    ms as f64 / 1000.0,
+                    if underruns == 1 { "" } else { "s" }
+                ),
+                paused,
+            ),
             RunStatus::Inputs { count, paused } => (
                 format!("after {count} {}", if count == 1 { "input" } else { "inputs" }),
                 paused,

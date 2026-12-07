@@ -22,11 +22,19 @@ fn creates(ps: &[Patch]) -> usize {
 
 fn bar() -> BarState {
     BarState {
-        files: vec!["a.bench".into(), "b.bench".into()],
+        files: ["a.bench", "b.bench"]
+            .map(|p| wb_core::chrome::panes::FileRow {
+                path: p.into(),
+                role: "Program".into(),
+                ..Default::default()
+            })
+            .to_vec(),
         shown: 0,
         can_undo: false,
         can_redo: false,
         read_only: None,
+        in_package: false,
+        download_line: String::new(),
     }
 }
 
@@ -59,7 +67,13 @@ fn a_pane_tree_past_the_views_range_is_refused_and_tried_again() {
     p.show_bar(&bar());
     // two nodes a file (the option and its text): more than the pane's range of ids holds
     let huge = BarState {
-        files: (0..600_000).map(|i| format!("f{i}")).collect(),
+        files: (0..600_000)
+            .map(|i| wb_core::chrome::panes::FileRow {
+                path: format!("f{i}"),
+                role: "Program".into(),
+                ..Default::default()
+            })
+            .collect(),
         ..bar()
     };
     assert!(p.show_bar(&huge).is_empty(), "nothing is shown of a tree too big");
@@ -220,4 +234,30 @@ fn a_late_finding_from_the_run_worker_reaches_the_list_and_the_pane() {
             .any(|p| matches!(p, Patch::TextNode { text, .. } if text == "WB002")),
         "the pane shows it"
     );
+}
+
+#[test]
+fn the_picker_groups_package_files_with_their_role_and_why_a_file_is_read_only() {
+    use wb_core::chrome::panes::{FileRow, editor_bar};
+    let row = |path: &str, group: Option<&str>, role: &str, ro: Option<&str>| FileRow {
+        path: path.into(),
+        group: group.map(Into::into),
+        role: role.into(),
+        read_only: ro.map(Into::into),
+    };
+    let mut s = bar();
+    s.files = vec![
+        row("lens.bench", None, "Program", None),
+        row("optics.bench", Some("optics"), "Module", None),
+        row("wb-package.json", Some("optics"), "Manifest", Some("Manifest")),
+        row("optics.bench", Some("optics (2)"), "Module", None),
+    ];
+    let m = editor_bar(&s).markup();
+    assert!(m.contains("optgroup"), "{m}");
+    assert!(m.contains("label=\"optics\""), "{m}");
+    assert!(m.contains("label=\"optics (2)\""), "{m}");
+    assert!(m.contains("wb-package.json (Manifest, read only: Manifest)"), "{m}");
+    assert!(m.contains("lens.bench (Program)"), "{m}");
+    // the Program is not in a group
+    assert!(m.find("lens.bench").unwrap() < m.find("optgroup").unwrap(), "{m}");
 }

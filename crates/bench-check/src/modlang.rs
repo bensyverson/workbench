@@ -237,7 +237,15 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
         } else if let Some(f) = hooks.iter().find(|f| f.head.name == "step") {
             let time = prelude_type(src, sema, file, "Time");
             let rng = prelude_type(src, sema, file, "Rng");
-            crate::modports::check_ports(src, sema, file, f, &s, state, time, rng);
+            let audio = crate::modports::check_ports(src, sema, file, f, &s, state, time, rng);
+            if audio > 0 && sig_of("clock").is_none() {
+                bad(
+                    sema,
+                    span_of("step"),
+                    "`step` has an audio output, but the language has no `clock` hook.".to_string(),
+                    "Add `fn clock(p: <B>) -> Clock { return .audio(rate: <rate>, block: <block>) }` (`[audio.pair]`).",
+                );
+            }
         }
     }
     if let Some(s) = sig_of("text") {
@@ -258,7 +266,7 @@ pub(crate) fn check_language(src: &Sources, sema: &mut Sema, d: DeclRef, head: &
 }
 
 /// A kit type by name, as a file sees it (`Report`, `Clock`).
-fn prelude_type(src: &Sources, sema: &mut Sema, file: FileId, name: &str) -> Option<TyId> {
+pub(crate) fn prelude_type(src: &Sources, sema: &mut Sema, file: FileId, name: &str) -> Option<TyId> {
     let Lookup::One(d) = src.scopes[file.0 as usize].lookup(name) else {
         return None;
     };

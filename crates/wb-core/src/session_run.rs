@@ -6,14 +6,16 @@
 //! ([`LiveBench`], leaf 4jWnye) in place of the single Program's: its in-place rebuild is `WorkbenchRun::rebuild_now`,
 //! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
+mod action_run;
 mod debug;
 mod log;
+mod package;
 
 pub use log::log_kind;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
 use crate::chrome::status_run::{RunStatus, StatusRun};
-use crate::live::{Live, OPEN_FAILED, Reply, Timeline};
+use crate::live::{Commit, Live, OPEN_FAILED, Reply, Timeline};
 use crate::live_bench::LiveBench;
 use crate::run::run_job;
 use crate::sources::sources_of;
@@ -129,6 +131,8 @@ pub struct SessionRun {
     debug: debug::DebugPane,
     /// The run's half of the status line.
     status: StatusRun,
+    /// The package half of the Run pane: Presets, Tests and what they send the editor core.
+    packages: package::Packages,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -157,6 +161,23 @@ impl SessionRun {
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
+        let answer = self.take_text(job, compiler);
+        // a job that is in force brings its package files: their tests are planned (a changed package starts again)
+        if !matches!(
+            answer.taken,
+            Taken::Stale | Taken::Deferred | Taken::Kept | Taken::Refused
+        ) {
+            self.packages.plan(&job.files);
+            let list = self.live.as_mut().map(Live::actions).unwrap_or_default();
+            self.packages.act.set_list(list);
+            if matches!(answer.taken, Taken::InPlace | Taken::Restarted) {
+                self.packages.act.mark_stale();
+            }
+        }
+        answer
+    }
+
+    fn take_text(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
         // A text settled while a recovery was out reaches a worker that already has the run (the recovery got there
         // first): it is a text like any other.
         if job.kind == job_kind::RECOVER_THEN_TEXT && (self.live.is_some() || self.bench.is_some()) {
@@ -165,7 +186,7 @@ impl SessionRun {
                 log: wb_abi::LogTail::default(),
                 ..job.clone()
             };
-            return self.take(&plain, compiler);
+            return self.take_text(&plain, compiler);
         }
         // A write made before the timeline moved (a scrub, a seek, a Resume that played to another text) is not in force
         // and never is: the editor core lists it, and the `STEP` that follows puts its text where the run is.
@@ -197,10 +218,10 @@ impl SessionRun {
         // A job between a recovery's slices does one slice (a job never waits on a call longer than a slice) and, if the
         // replay is not over, waits for the rest: the latest waiting job wins, as at the runner. Its report is made now
         // and sent when the replay ends.
-        if self.has_more() && !recovery {
+        if self.replaying() && !recovery {
             let drawn = self.continue_work();
             self.pending = drawn;
-            if self.has_more() && clean {
+            if self.replaying() && clean {
                 self.waiting = Some((job.clone(), report));
                 self.editor_step = job.step;
                 return self.deferred(job.job);
@@ -220,7 +241,7 @@ impl SessionRun {
         if answer.taken == Taken::Recovered
             && let Some((text_job, text_report)) = self.waiting.take()
         {
-            if self.has_more() {
+            if self.replaying() {
                 self.waiting = Some((text_job, text_report));
                 return self.deferred(job.job);
             }
@@ -503,18 +524,32 @@ impl SessionRun {
         }
     }
 
-    /// Whether a recovery has entries left to replay: an answer then asks for `MORE`.
-    pub fn has_more(&self) -> bool {
+    /// Whether a recovery has entries left to replay.
+    fn replaying(&self) -> bool {
         !self.replay.is_empty()
     }
 
-    /// One slice of a recovery's replay (`SLICE` entries), and the patches that draw where it got to. An entry that does
-    /// not read, or that the run refuses, ends the replay there.
+    /// Whether there is work left for a slice: a recovery's replay, or a package case. An answer then asks for `MORE`.
+    pub fn has_more(&self) -> bool {
+        self.replaying() || self.packages.pending()
+    }
+
+    /// One slice of work: a recovery's replay (`SLICE` entries) while there is one, else one package case. Answers the
+    /// patches that draw where it got to. An entry that does not read, or that the run refuses, ends the replay there.
     pub fn continue_work(&mut self) -> Vec<Patch> {
-        let mut out = self.replay_slice();
+        let mut out = if self.replaying() {
+            self.replay_slice()
+        } else {
+            if self.packages.act.is_running() {
+                self.packages.act.slice(self.live.as_mut());
+            } else {
+                self.packages.step();
+            }
+            self.take_pending()
+        };
         // The job that waited for the replay is taken now. It was answered "deferred" when it came, so its own report goes
         // to the editor core now (`take_report`); a new run's views are drawn when the core has them (`show`).
-        if !self.has_more()
+        if !self.replaying()
             && let Some((job, report)) = self.waiting.take()
         {
             self.report_out = Some(self.apply(&job, report).report);
@@ -566,7 +601,7 @@ impl SessionRun {
     /// nothing is new.
     pub fn take_log_tail(&mut self) -> Option<LogTail> {
         // the editor core holds a log the replay has not reached the end of: a tail now would cut it to the replayed prefix
-        if self.has_more() {
+        if self.replaying() {
             return None;
         }
         let live = self.live.as_ref()?;
@@ -636,7 +671,55 @@ impl SessionRun {
             out.push(wb_abi::Request::Locked { on: locked });
         }
         out.extend(self.take_debug_requests());
+        out.extend(self.packages.take_asks());
         out
+    }
+
+    /// The editor core's slots, when what the run worker holds for them changed: the late findings of the views (WB002) and
+    /// the failed package cases, sent together because a `SLOTS` message writes the slots whole.
+    pub fn take_slots(&mut self) -> Option<wb_abi::Request> {
+        let late = self.live.as_mut().and_then(Live::take_late_findings);
+        let tests = self.packages.take_failures();
+        if late.is_none() && tests.is_none() {
+            return None;
+        }
+        let run = late.unwrap_or_else(|| {
+            self.live
+                .as_ref()
+                .map(|l| l.late_findings().to_vec())
+                .unwrap_or_default()
+        });
+        let tests = tests.unwrap_or_else(|| self.packages.failures().to_vec());
+        let slots = wb_abi::RunSlots {
+            run,
+            tests,
+            ..wb_abi::RunSlots::default()
+        };
+        Some(wb_abi::Request::Slots { bytes: slots.encode() })
+    }
+
+    /// The edit a finished action made, for the editor core (one undo step), with the timeline moves it was made after.
+    pub fn take_action_commit(&mut self) -> Option<Commit> {
+        self.packages.act.commit.take()
+    }
+
+    /// The page's answer to a download this session asked for (an action's file); false when the tag is not its own.
+    pub fn saved(&mut self, tag: u32, outcome: u32, code: &str) -> bool {
+        self.packages.act.saved(tag, outcome, code)
+    }
+
+    /// The node of action `i`'s button (or its Cancel), as drawn now (for tests).
+    pub fn action_node(&self, i: usize, cancel: bool) -> Option<u32> {
+        self.packages.action_node(i, cancel)
+    }
+
+    /// The package half of the Run pane as markup, and the node of a Preset's button (for tests).
+    pub fn package_markup(&self) -> String {
+        self.packages.markup()
+    }
+
+    pub fn package_preset_node(&self, label: &str, path: &str) -> Option<u32> {
+        self.packages.preset_node(label, path)
     }
 
     /// What an edit taken in place drew and the page has not had: every answer to the page starts with it.
@@ -650,7 +733,7 @@ impl SessionRun {
         let since = self.last_wall.map_or(0.0, |w| wall_ms - w);
         self.last_wall = Some(wall_ms);
         let mut pending = self.take_pending();
-        let replaying = self.has_more();
+        let replaying = self.replaying();
         if let Some(bench) = &mut self.bench {
             pending.extend(bench.frame(if since > 0.0 { since / 1000.0 } else { 0.0 }));
             return Reply {
@@ -794,6 +877,7 @@ impl SessionRun {
             None => PaneState::Idle,
         };
         let mut out = self.pane.draw(state);
+        out.extend(self.packages.draw());
         out.extend(self.debug_patches());
         out.extend(self.status_patches());
         out
@@ -818,6 +902,9 @@ impl SessionRun {
     pub fn pane_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
         if let Some(patches) = self.debug_event(ev) {
             return Some(patches);
+        }
+        if self.packages.event(ev) {
+            return Some(self.pane_patches());
         }
         if !self.pane.owns(ev.node) {
             return None;

@@ -352,3 +352,29 @@ export fn table(columns: [(String, Size)], rows: [GridRow], whenEmpty: String) -
     grid(.(gap: 6.0), columns.map((c) => c.1), header, rows),
   ])
 }
+
+// ---------------------------------------------------------------------------------------------
+// Actions ([action.*]): what a button of the Run pane gives
+
+/// One write of an action's edits ([action.edits]): the place as its address and the value as it prints.
+export record Edit { target: String, value: String }
+
+/// `edit(<target>, <value>)`: write `<value>` at the key path `<target>` of the action's Program
+/// ([action.edits]); the value is the target's type, its range included.
+export fn edit<T>(to: Path<T>, value: T) -> Edit {
+  return Edit(target: "{to}", value: "{value}")
+}
+
+/// What one call of an action gives ([action.gives]).
+export union Gives {
+  text(name: String, type: String, text: String),
+  bytes(name: String, type: String, bytes: Bytes),
+  edits(changes: [Edit]),
+  nothing(why: String),
+}
+
+/// What one slice of an action gives ([action.slices]): more to do, or the end with what it gives.
+export union Step {
+  more(progress: f64 in 0.0...1.0),
+  finished(gives: Gives),
+}

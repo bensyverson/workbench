@@ -12,6 +12,7 @@ pub(super) fn clock_text(c: Clock) -> String {
         Clock::Tick(p) => format!("tick {}s", p.text()),
         Clock::Frame => "frame".to_string(),
         Clock::Demand => "demand".to_string(),
+        Clock::Audio { rate, block } => format!("audio {block} samples at {rate} Hz"),
     }
 }
 

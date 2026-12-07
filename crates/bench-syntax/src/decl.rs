@@ -532,12 +532,14 @@ impl Parser<'_> {
         };
         let t = self.tok().clone();
         let word_is = |w: &str| (t.kind == Kind::Ident || t.kind == Kind::Kw) && t.text == w;
-        if word_is("fn") || word_is("frame") {
+        if word_is("fn") || word_is("frame") || word_is("action") {
             let Decl::Fn(f) = self.parse_fn(&prefix)? else {
                 unreachable!("parse_fn gives a Fn")
             };
             return Ok(if word_is("fn") {
                 UiEntry::Fn(f)
+            } else if word_is("action") {
+                UiEntry::Action(f)
             } else {
                 UiEntry::Frame(f)
             });
@@ -591,14 +593,13 @@ impl Parser<'_> {
         // up to the next line that starts an entry or closes the block.
         let word = t.text.to_string();
         if t.kind == Kind::Punct {
-            return self.unexpected("an entry: `fn`, `frame`, `control` or `preview`", None);
+            return self.unexpected("an entry: `fn`, `frame`, `control`, `preview` or `action`", None);
         }
         self.next();
         let mut depth = 0i32;
         while self.tok().kind != Kind::Eof {
             let u = self.tok().clone();
-            let starts = (u.kind == Kind::Kw || u.kind == Kind::Ident)
-                && (UI_ENTRY_WORDS.contains(&u.text) || UI_DRAFTED_WORDS.contains(&u.text));
+            let starts = (u.kind == Kind::Kw || u.kind == Kind::Ident) && UI_ENTRY_WORDS.contains(&u.text);
             if depth == 0 && u.nl && (starts || (u.kind == Kind::Punct && u.text == "}")) {
                 break;
             }

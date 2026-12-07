@@ -197,7 +197,7 @@ let <part1> = <B1>().<field>(<slider>)
 | S118 | kept | a warning: a param wire fed at a rate |
 | S119 | built | one shared Control declared two ways |
 | S121 | built | a warning: one key bound by two Controls |
-| S122 | kept | an audio clock, until the audio leaf builds it; then (drafted, `[wb.audio]`) a `play:` that names no audio output, and a warning for an audio part nothing plays |
+| S122 | kept | an audio clock on the workbench (`.clock(.audio(play: ...))`), which is not built (a part's own `.audio` clock is: it steps on its block grid and plays nothing); the old line: then (drafted, `[wb.audio]`) a `play:` that names no audio output, and a warning for an audio part nothing plays |
 | S123 | kept | `.clock(.none)` beside a part that must tick |
 | S124 to S127 | parked | `to` port families, `.wireEach`, `.leave` (backlog) |
 | S128 | kept | a part's `clock(p)` cannot be read |

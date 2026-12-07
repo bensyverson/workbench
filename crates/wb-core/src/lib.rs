@@ -1,9 +1,11 @@
 #![doc = include_str!("../README.md")]
 
+pub mod actions;
 pub mod chrome;
 pub mod debugger;
 mod debugger_view;
 pub mod diagnostics;
+pub mod downloads;
 pub mod history;
 pub mod keys;
 pub mod live;
@@ -14,6 +16,7 @@ mod live_render;
 pub mod mark;
 pub mod model;
 pub mod nodes;
+pub mod package_tests;
 pub mod page;
 pub mod result;
 pub mod run;

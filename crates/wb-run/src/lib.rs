@@ -31,7 +31,8 @@ pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, St
 pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of};
 pub use replay::{Replay, replay, replay_source};
 pub use run::{
-    Clock, CompilerRef, Emitted, HookCall, HookName, Later, Note, Pacing, Run, RunError, RunOptions, clock_of,
+    AudioBlock, AudioFormat, Clock, CompilerRef, Emitted, HookCall, HookName, Later, Note, Pacing, Run, RunError,
+    RunOptions, clock_of,
 };
 pub use seconds::Seconds;
 pub use source::Source;

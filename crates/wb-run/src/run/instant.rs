@@ -36,7 +36,7 @@ impl<'a> Run<'a> {
             None
         } else {
             match self.cur.clock {
-                Clock::Tick(period) => period.times(self.tick),
+                Clock::Tick(_) | Clock::Audio { .. } => self.cur.clock.period().and_then(|p| p.times(self.tick)),
                 Clock::Frame if self.pacing == Pacing::Display => match self.tick {
                     0 => Some(Seconds::ZERO),
                     _ => self.next_pending(|k| k == InputKind::Frame),
@@ -119,7 +119,7 @@ impl<'a> Run<'a> {
         self.last_instant = Some(t);
         // An instant of the clock's own grid steps; a rebuild's, between two of them, does not.
         let on_grid = match self.cur.clock {
-            Clock::Tick(period) => period.times(self.tick) == Some(t),
+            Clock::Tick(_) | Clock::Audio { .. } => self.cur.clock.period().and_then(|p| p.times(self.tick)) == Some(t),
             Clock::Frame if self.pacing == Pacing::Display => {
                 (self.tick == 0 && t == Seconds::ZERO)
                     || applied.iter().any(|&i| self.log[i].input.kind == InputKind::Frame)
@@ -263,6 +263,7 @@ impl<'a> Run<'a> {
                 },
                 PortKind::Time => record_of(&self.cur.ck, port.ty, vec![Val::F64(t.as_f64()), Val::F64(dt)]),
                 PortKind::Rng => record_of(&self.cur.ck, port.ty, vec![Val::Int(i64::from(self.rng))]),
+                PortKind::Audio { channels } => self.silent_port(port.ty, *channels),
             };
             args.push(arg);
         }
@@ -291,6 +292,7 @@ impl<'a> Run<'a> {
         // The other `inout` parameters' final values, in order: each event output and the `Rng`
         // as they come among the ports.
         let mut inouts = outs.into_iter();
+        let mut audio_out: Option<(String, Val)> = None;
         for port in &self.cur.lang.ports {
             match &port.kind {
                 PortKind::EventOut { .. } => {
@@ -309,8 +311,12 @@ impl<'a> Run<'a> {
                         self.rng = r.fields.first().map_or(self.rng, |v| v.as_int() as u32);
                     }
                 }
+                PortKind::Audio { .. } => audio_out = inouts.next().map(|v| (port.name.clone(), v)),
                 _ => {}
             }
+        }
+        if let Some((name, v)) = audio_out {
+            self.read_audio(t, &name, &v)?;
         }
         let h = match self.cur.engine.hash() {
             Ok(h) => h,

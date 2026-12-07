@@ -22,8 +22,10 @@ pub extern "C" fn stored(tag: u32, status: u32, bytes: *const u8, len: usize) ->
 /// A download's outcome: `tag` is the request's, `outcome` a `schema::save_outcome`, `code` the host's reason as UTF-8 text.
 #[unsafe(no_mangle)]
 pub extern "C" fn saved(tag: u32, outcome: u32, code: *const u8, len: usize) -> i32 {
-    let _ = (tag, outcome, code, len);
-    0
+    let code = String::from_utf8_lossy(crate::bytes(code, len)).into_owned();
+    let editor = crate::with(|s| s.session.saved(tag, outcome, &code, 0.0).map(|f| crate::answer(s, f)));
+    // the run worker's answer arrives at the same export: its own session knows its tags
+    editor.unwrap_or_else(|| crate::live::saved(tag, outcome, &code))
 }
 
 /// The source range a run's step named, forwarded from the run worker: `file` (UTF-8), UTF-16 `start` and `end`, and the hash of the text they are against.
@@ -67,8 +69,13 @@ pub extern "C" fn run_slots(bytes: *const u8, len: usize) -> i32 {
 /// The run worker asked to open file `path` (UTF-8) of package `label` (UTF-8).
 #[unsafe(no_mangle)]
 pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8, path_len: usize) -> i32 {
-    let _ = (label, label_len, path, path_len);
-    0
+    let label = String::from_utf8_lossy(crate::bytes(label, label_len)).into_owned();
+    let path = String::from_utf8_lossy(crate::bytes(path, path_len)).into_owned();
+    crate::with(|s| {
+        s.session
+            .open_file(&label, &path, 0.0)
+            .map_or(0, |f| crate::answer(s, f))
+    })
 }
 
 /// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer, input or resize on the dock),
@@ -93,6 +100,18 @@ pub extern "C" fn run_lost() -> i32 {
 #[unsafe(no_mangle)]
 pub extern "C" fn live_frame(wall_ms: f64) -> i32 {
     crate::live::frame(wall_ms)
+}
+
+/// The audio device wants `blocks` more blocks (see `live::audio_pull`).
+#[unsafe(no_mangle)]
+pub extern "C" fn live_audio_pull(blocks: u32) -> i32 {
+    crate::live::audio_pull(blocks)
+}
+
+/// The audio device's underruns so far.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_audio_underruns(total: f64) -> i32 {
+    crate::live::audio_underruns(total)
 }
 
 /// The run worker has work left from a call that asked for `MORE`: it does the next slice.

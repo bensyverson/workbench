@@ -31,38 +31,7 @@ fn findings<'a>(c: &'a Checked, code: &str) -> Vec<&'a wb_base::Diagnostic> {
         .collect()
 }
 
-// ---- 1: the drafted `action` entry ----
-
-const ACTIONS: &str = "  /// Export
-  action export(st: State, p: Lens) -> Gives {
-    return .nothing(why: \"x\")
-  }
-  action other(st: State, p: Lens) -> Gives {
-    return .nothing(why: \"y\")
-  }";
-
-#[test]
-fn an_action_entry_says_it_is_drafted_and_its_body_was_not_checked() {
-    let c = run(&ui_file("use \"view\" { Node, View, el, text }", ACTIONS));
-    let hits = findings(&c, codes::UI_BLOCK);
-    assert!(!hits.is_empty(), "{}", describe(&c));
-    let d = hits[0];
-    assert!(d.message.contains("drafted"), "{}", d.message);
-    assert!(d.message.contains("not built"), "{}", d.message);
-    assert!(d.message.contains("body"), "{}", d.message);
-    assert!(d.message.contains("not checked"), "{}", d.message);
-    assert!(!d.tip.contains("Did you mean"), "{}", d.tip);
-}
-
-#[test]
-fn every_action_entry_is_reported_not_only_the_first() {
-    let c = run(&ui_file("use \"view\" { Node, View, el, text }", ACTIONS));
-    let named: Vec<_> = findings(&c, codes::UI_BLOCK)
-        .into_iter()
-        .filter(|d| d.message.contains("`action`"))
-        .collect();
-    assert_eq!(named.len(), 2, "{}", describe(&c));
-}
+// ---- 1: an unknown `ui` entry word ----
 
 #[test]
 fn an_unknown_entry_word_still_gets_the_nearest_word() {
@@ -72,17 +41,6 @@ fn an_unknown_entry_word_still_gets_the_nearest_word() {
     ));
     let d = findings(&c, codes::UI_BLOCK)[0];
     assert!(d.tip.contains("Did you mean"), "{}", d.tip);
-}
-
-#[test]
-fn importing_the_drafted_action_names_says_they_are_drafted() {
-    for name in ["Gives", "Step", "edit", "Edit"] {
-        let c = run(&ui_file(&format!("use \"view\" {{ Node, {name} }}"), ""));
-        let hits = findings(&c, codes::USE_UNRESOLVED);
-        assert!(!hits.is_empty(), "{name}: {}", describe(&c));
-        assert!(hits[0].tip.contains("drafted"), "{name}: {}", hits[0].tip);
-        assert!(hits[0].tip.contains("VIEWS.md"), "{name}: {}", hits[0].tip);
-    }
 }
 
 #[test]
@@ -98,14 +56,14 @@ fn a_misspelled_view_name_keeps_the_plain_import_tip() {
 #[test]
 fn a_field_of_an_unknown_type_names_the_type_not_a_computed_property() {
     let c = refuses(
-        "fn f(audio: Mono, i: int) {\n  audio.samples[i] = 1.0\n}",
+        "fn f(audio: Bogus, i: int) {\n  audio.samples[i] = 1.0\n}",
         codes::UNKNOWN_TYPE,
     );
     let hits = findings(&c, codes::NOT_ASSIGNABLE);
     // Either silent or accurate; the old wording was neither.
     for d in hits {
         assert!(!d.message.contains("computed property"), "{}", d.message);
-        assert!(d.message.contains("`Mono`"), "{}", d.message);
+        assert!(d.message.contains("`Bogus`"), "{}", d.message);
         assert!(d.message.contains("A002"), "{}", d.message);
     }
 }

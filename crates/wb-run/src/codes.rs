@@ -26,6 +26,7 @@ pub const N021: &str = "N021";
 pub const N022: &str = "N022";
 pub const N023: &str = "N023";
 pub const N024: &str = "N024";
+pub const N025: &str = "N025";
 
 /// Every code this crate gives; the README's Codes table is this list.
 pub const CODES: &[Code] = &[
@@ -83,5 +84,9 @@ pub const CODES: &[Code] = &[
     error(
         N024,
         "A rebuild input in a run with no source to rebuild from: it was started from a checked program, not from text",
+    ),
+    error(
+        N025,
+        "A step left an audio output with a list that is not `block` samples long: nothing is padded or cut, and the run stops at that step (`[audio.block]`)",
     ),
 ];

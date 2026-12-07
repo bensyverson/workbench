@@ -39,7 +39,7 @@ pub(crate) fn kit_decl(src: &Sources, name: &str) -> Option<DeclRef> {
 }
 
 /// Whether `t` is the kit type `name` of the `view` package.
-fn is_kit_type(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
+pub(crate) fn is_kit_type(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
     let Some(k) = kit_decl(src, name) else { return false };
     matches!(sema.types.kind(t), TyKind::Record(d) | TyKind::Union(d) if *d == k)
 }
@@ -204,26 +204,16 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
         let (name, kind, span) = match entry {
             UiEntry::Fn(f) => (f.head.name.clone(), "view", f.head.span),
             UiEntry::Frame(f) => (f.head.name.clone(), "frame", f.head.span),
+            UiEntry::Action(f) => (f.head.name.clone(), "action", f.head.span),
             UiEntry::Preview { f, .. } => (f.head.name.clone(), "preview", f.head.span),
             UiEntry::Control { head: h, .. } => (h.name.clone(), "control", h.span),
             UiEntry::Unknown { word, span } => {
-                if UI_DRAFTED_WORDS.contains(&word.as_str()) {
-                    bad(
-                        sema,
-                        *span,
-                        format!(
-                            "`{word}` is drafted in VIEWS.md and not built: this entry was skipped and its body was not checked."
-                        ),
-                        "Delete it until actions are built; a green check says nothing about it. `Gives`, `Step`, `Edit` and `edit` are drafted too.",
-                    );
-                } else {
-                    bad(
-                        sema,
-                        *span,
-                        format!("`{word}` is no entry of a `ui` block."),
-                        &nearest_tip(word, &entry_words()),
-                    );
-                }
+                bad(
+                    sema,
+                    *span,
+                    format!("`{word}` is no entry of a `ui` block."),
+                    &nearest_tip(word, &entry_words()),
+                );
                 continue;
             }
         };
@@ -320,6 +310,23 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     first_local: 0,
                     frame: None,
                     control: ty,
+                });
+            }
+            UiEntry::Action(f) => {
+                let sig = resolve_fn_sig(src, sema, file, f);
+                crate::modaction::check_action_sig(src, sema, file, f, &sig, root_ty, state_ty);
+                sema.current_hook = Some("ui");
+                let before = sema.files[file.0 as usize].bodies[d.index as usize].locals.len();
+                check_fn_body(src, sema, d, f, &sig);
+                sema.current_hook = None;
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: UiEntryKind::Action,
+                    index: index as u32,
+                    sig: Some(sig),
+                    first_local: first_param_local(sema, d, before),
+                    frame: None,
+                    control: None,
                 });
             }
             UiEntry::Unknown { .. } => {}

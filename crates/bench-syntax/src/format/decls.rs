@@ -141,7 +141,9 @@ impl Fmt<'_> {
                     entries,
                     |e| {
                         let h = match e {
-                            UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Preview { f, .. } => f.head.span,
+                            UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Action(f) | UiEntry::Preview { f, .. } => {
+                                f.head.span
+                            }
                             UiEntry::Control { head, .. } => head.span,
                             UiEntry::Unknown { span, .. } => *span,
                         };
@@ -186,6 +188,7 @@ impl Fmt<'_> {
         match e {
             UiEntry::Fn(f) => self.fn_decl(f, ""),
             UiEntry::Frame(f) => self.fn_decl_as(f, "", "frame"),
+            UiEntry::Action(f) => self.fn_decl_as(f, "", "action"),
             UiEntry::Control { head, value } => {
                 concat(vec![text(format!("control {} = ", head.name)), self.expr(*value)])
             }

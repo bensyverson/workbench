@@ -125,6 +125,9 @@ export function makeCore(x) {
     // the run worker's frame loop ticking (the page's clock), and the next slice of work a call left
     liveframe: (/** @type {number} */ wallMs) => x.live_frame(wallMs),
     livecontinue: () => x.live_continue(),
+    // the audio device's pull (blocks it wants) and its underruns so far
+    liveaudiopull: (/** @type {number} */ blocks) => x.live_audio_pull(blocks),
+    liveaudiounder: (/** @type {number} */ total) => x.live_audio_underruns(total),
     // a download's outcome for the run worker, which asked for it
     livesaved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {
       const [p, n] = putBytes(new TextEncoder().encode(code));

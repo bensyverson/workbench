@@ -209,6 +209,8 @@ impl<'a> Run<'a> {
     pub fn rewind(&mut self, t: Seconds, later: Later) -> Result<(), RunError> {
         let from = self.t;
         let ran = self.rewind_to(t, later);
+        // the past plays nothing (`[audio.transport]`): what the replay made is not heard
+        self.audio.clear();
         self.moved(from);
         ran
     }

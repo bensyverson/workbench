@@ -33,6 +33,13 @@ impl Live {
     /// after (T moves a millisecond per input there).
     pub fn status(&self) -> RunStatus {
         let paused = self.inner.driver.paused();
+        if self.inner.run.audio_format().is_some() {
+            return RunStatus::Audio {
+                ms: (self.inner.run.t().as_f64() * 1000.0).round() as i64,
+                paused,
+                underruns: self.inner.audio_underruns,
+            };
+        }
         match self.timeline() {
             Some(tl) => RunStatus::Seconds {
                 ms: (tl.t * 1000.0).round() as i64,
@@ -83,6 +90,8 @@ impl Live {
         } else {
             i.run.run_until(to)
         };
+        // a scrub plays nothing (`[audio.transport]`)
+        i.run.take_audio();
         let keep = i.chosen;
         i.render_all(keep)
     }
@@ -177,6 +186,8 @@ impl Live {
         if let Some(last) = inputs.last() {
             // a trap is the run's stop, which `stopped` reads, as it was when the inputs were first played
             let _ = run.run_until(last.t);
+            // a recovery's replay made sound that was heard before the loss
+            run.take_audio();
         }
         let i = &mut *self.inner;
         i.driver.resume(&i.run);
@@ -190,7 +201,7 @@ impl Inner<'_> {
     }
 
     fn clocked(&self) -> bool {
-        matches!(self.run.clock(), Clock::Tick(_) | Clock::Frame)
+        matches!(self.run.clock(), Clock::Tick(_) | Clock::Frame | Clock::Audio { .. })
     }
 
     fn plays(&self) -> bool {
@@ -255,6 +266,16 @@ impl Inner<'_> {
 
     fn frame(&mut self, wall: f64) -> Reply {
         let mut reply = self.tick();
+        if self.run.audio_format().is_some() {
+            // the device paces an audio run: a display frame only draws where it has got to
+            let t = self.run.t();
+            if t != self.audio_drawn {
+                self.audio_drawn = t;
+                let keep = self.chosen;
+                reply.patches.extend(self.render_all(keep));
+            }
+            return reply;
+        }
         if self.clocked() && self.plays() && wall > 0.0 {
             let t = self.run.t();
             // an error is the run's stop (a trap in a step), which `stopped` reads and the next frame does not retry

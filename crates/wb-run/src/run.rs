@@ -16,6 +16,7 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
+mod audio;
 mod debug;
 mod display;
 mod epoch;
@@ -29,6 +30,7 @@ mod redo;
 #[cfg(test)]
 mod tests;
 mod timeline;
+pub use audio::{AudioBlock, AudioFormat};
 pub use debug::{HookCall, HookName};
 pub use display::Pacing;
 use display::Slowdown;
@@ -67,6 +69,8 @@ pub struct RunOptions<'a> {
     /// The compiler a run on `EngineKind::Wasm` plays its hooks with; a host that has none leaves
     /// it out, and the build falls back along the chain with that as the reason.
     pub compiler: Option<CompilerRef<'a>>,
+    /// Keep the audio blocks the steps make for `Run::take_audio` (a host that plays them); off, a run keeps none.
+    pub collect_audio: bool,
 }
 
 impl Default for RunOptions<'_> {
@@ -80,6 +84,7 @@ impl Default for RunOptions<'_> {
             catch_up: Seconds::new(1, 15).unwrap_or(Seconds::MILLI),
             engine: EngineKind::Tree,
             compiler: None,
+            collect_audio: false,
         }
     }
 }
@@ -93,6 +98,20 @@ pub enum Clock {
     Frame,
     /// Steps only when an input arrives or a param changes.
     Demand,
+    /// One step per block of `block` samples at `rate` a second (`[audio.clock]`): a tick of `block / rate`
+    /// seconds that a device paces in a page.
+    Audio { rate: u32, block: u32 },
+}
+
+impl Clock {
+    /// The period of a clock that steps on a grid: a tick's, or an audio block's.
+    pub fn period(self) -> Option<Seconds> {
+        match self {
+            Clock::Tick(p) => Some(p),
+            Clock::Audio { rate, block } => Seconds::new(i64::from(block), i64::from(rate)),
+            Clock::Frame | Clock::Demand => None,
+        }
+    }
 }
 
 /// A headless frame clock's period (kit/run: "frame parts at a nominal 60 Hz").
@@ -152,6 +171,10 @@ pub struct Run<'a> {
     /// The engine asked for (`RunOptions::engine`); each build says which it runs on.
     engine: EngineKind,
     compiler: Option<CompilerRef<'a>>,
+    collect_audio: bool,
+    /// The blocks made and not yet taken.
+    audio: Vec<AudioBlock>,
+    audio_nonfinite: u64,
     /// The `Rng`'s mulberry32 state: one stream per run (`[decide.rng]`).
     rng: u32,
     /// What a state a faulted step lost is restored from.
@@ -256,6 +279,9 @@ impl<'a> Run<'a> {
             rng: options.seed,
             engine: options.engine,
             compiler: options.compiler,
+            collect_audio: options.collect_audio,
+            audio: Vec::new(),
+            audio_nonfinite: 0,
             redo: Redo::default(),
             peak: bench_rt::Counts::default(),
             init_hash: fresh.hash,
@@ -427,6 +453,23 @@ pub fn clock_of(ck: &Checked, v: &Val) -> Result<Clock, RunError> {
         }
         Some("frame") => Ok(Clock::Frame),
         Some("demand") => Ok(Clock::Demand),
+        Some("audio") => {
+            let at = |i: usize| r.fields.get(i).map_or(i64::MIN, Val::as_int);
+            let (rate, block) = (at(0), at(1));
+            if !audio::RATES.contains(&rate) || !audio::BLOCKS.contains(&block) {
+                return Err(refuse(
+                    N006,
+                    format!(
+                        "the Program's clock is `.audio(rate: {rate}, block: {block})`: a rate is 8000 to 96000 \
+                         and a block 16 to 4096 samples"
+                    ),
+                ));
+            }
+            Ok(Clock::Audio {
+                rate: rate as u32,
+                block: block as u32,
+            })
+        }
         _ => Err(refuse(N006, format!("`clock` gave {}, which is no Clock", v.show()))),
     }
 }

@@ -631,11 +631,7 @@ pub enum Decl {
 }
 
 /// The words a `ui` block's entries start with (`fn` is a keyword).
-pub const UI_ENTRY_WORDS: [&str; 4] = ["fn", "frame", "control", "preview"];
-
-/// Words of entries drafted and not built (VIEWS.md, "Actions (draft)"): the parser skips such an
-/// entry's tokens as it does an unknown one's, and the checker says it is drafted.
-pub const UI_DRAFTED_WORDS: [&str; 1] = ["action"];
+pub const UI_ENTRY_WORDS: [&str; 5] = ["fn", "frame", "control", "preview", "action"];
 
 /// One entry of a `ui` block (`[ui.block]`). Its functions are checked as the `language` block's
 /// hooks are: they share the block's locals.
@@ -645,6 +641,8 @@ pub enum UiEntry {
     Fn(FnDecl),
     /// `frame <F>(st, p) -> Extent { … }`: the head's name is the frame's (`[ui.frame]`).
     Frame(FnDecl),
+    /// `action <name>(st, p) -> Gives { … }` or `action <name>(st, p, w: inout <Work>) -> Step { … }`: a button that makes a file or edits (`[action.decl]`).
+    Action(FnDecl),
     /// `preview <sample>() -> (<State>, <B>) { … }`: `f` has no parameters (`[ui.preview]`). `old_args` is
     /// what the parentheses held: empty in the form that is allowed; the checker refuses the retired
     /// `(<width>, <height>)` form with a tip, so the parser keeps the arguments to point at.
