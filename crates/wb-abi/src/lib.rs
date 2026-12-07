@@ -3,15 +3,20 @@
 
 pub mod event;
 pub mod frame;
+pub mod gpu;
 pub mod js;
 pub mod measure;
+pub mod relay;
 pub mod run;
 pub mod schema;
+mod wire;
 
 pub use event::{Event, EventDecodeError, Seen, SeenDecodeError};
 pub use frame::{
     DecodeError, Diag16, EditStep, Frame, Patch, Request, Span16, Window, pack_code, text_hash, unpack_code,
 };
+pub use gpu::{GpuAnswer, GpuOutcome, GpuTable, GpuUniform};
 pub use js::abi_js;
 pub use measure::{Ask, MeasureAnswer, MeasureDecodeError, MeasureJob};
-pub use run::{RunDecodeError, RunDiag, RunJob, RunOutcome, RunReport};
+pub use relay::{KeyEntry, KeyTable, LogEntry, LogTail, RunSlots};
+pub use run::{RunDecodeError, RunDiag, RunFile, RunJob, RunOutcome, RunReport};

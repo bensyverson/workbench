@@ -1,0 +1,122 @@
+// A recording stand-in for a WebGL2 rendering context, with only what web/gpu.js touches. It keeps every call in order, so
+// a test reads what the page asked of the browser; what a program computes is a function the test hands in (`paint`),
+// since nothing here compiles GLSL. Not a browser.
+
+let ids = 0;
+
+export class FakeGl {
+  /**
+   * @param {object} [opts]
+   * @param {Record<string, string>} [opts.compileLogs] a log by the stage that fails to compile (`fragment`)
+   * @param {string} [opts.linkLog] makes every link fail with this log
+   * @param {boolean} [opts.floatBuffers] whether `EXT_color_buffer_float` is there (default true)
+   * @param {number} [opts.framebufferStatus] what `checkFramebufferStatus` answers (default complete)
+   * @param {(w: number, h: number, uniforms: Map<string, any>) => number[]} [opts.paint] the RGBA floats a draw makes, row by row from the bottom
+   */
+  constructor(opts = {}) {
+    this.opts = opts;
+    this.calls = [];
+    this.uniforms = new Map();
+    this.bound = null;
+    this.last = null;
+    this.VERTEX_SHADER = 0x8b31;
+    this.FRAGMENT_SHADER = 0x8b30;
+    this.COMPILE_STATUS = 0x8b81;
+    this.LINK_STATUS = 0x8b82;
+    this.TRIANGLES = 4;
+    this.RGBA = 0x1908;
+    this.RGBA32F = 0x8814;
+    this.FLOAT = 0x1406;
+    this.TEXTURE_2D = 0x0de1;
+    this.FRAMEBUFFER = 0x8d40;
+    this.COLOR_ATTACHMENT0 = 0x8ce0;
+    this.FRAMEBUFFER_COMPLETE = 0x8cd5;
+    this.TEXTURE_MIN_FILTER = 0x2801;
+    this.TEXTURE_MAG_FILTER = 0x2800;
+    this.NEAREST = 0x2600;
+  }
+
+  /** The calls named `name`, in order. */
+  named(name) { return this.calls.filter((c) => c[0] === name); }
+
+  rec(name, ...args) { this.calls.push([name, ...args]); }
+
+  getExtension(name) {
+    this.rec("getExtension", name);
+    return name === "EXT_color_buffer_float" && this.opts.floatBuffers === false ? null : {};
+  }
+
+  createShader(kind) { const s = { id: ++ids, kind }; this.rec("createShader", kind); return s; }
+  shaderSource(s, text) { s.text = text; this.rec("shaderSource", s.kind, text); }
+  compileShader(s) { this.rec("compileShader", s.kind); }
+  getShaderParameter(s, what) {
+    this.rec("getShaderParameter", s.kind, what);
+    const log = this.opts.compileLogs?.[s.kind === this.FRAGMENT_SHADER ? "fragment" : "vertex"];
+    return log === undefined;
+  }
+  getShaderInfoLog(s) { return this.opts.compileLogs?.[s.kind === this.FRAGMENT_SHADER ? "fragment" : "vertex"] ?? ""; }
+  deleteShader(s) { this.rec("deleteShader", s.kind); }
+  createProgram() { const p = { id: ++ids }; this.rec("createProgram"); return p; }
+  attachShader(p, s) { this.rec("attachShader", s.kind); }
+  linkProgram() { this.rec("linkProgram"); }
+  getProgramParameter(_p, what) { this.rec("getProgramParameter", what); return this.opts.linkLog === undefined; }
+  getProgramInfoLog() { return this.opts.linkLog ?? ""; }
+  deleteProgram() { this.rec("deleteProgram"); }
+  getUniformLocation(p, name) { this.rec("getUniformLocation", name); return name === "missing" ? null : { name }; }
+  useProgram(p) { this.bound = p; this.rec("useProgram"); }
+
+  // `uniform1fv` ... `uniform4uiv`: recorded with a copy of the values and the type they were given as
+  uniform1fv(l, v) { this.setUniform("uniform1fv", l, v); }
+  uniform2fv(l, v) { this.setUniform("uniform2fv", l, v); }
+  uniform3fv(l, v) { this.setUniform("uniform3fv", l, v); }
+  uniform4fv(l, v) { this.setUniform("uniform4fv", l, v); }
+  uniform1iv(l, v) { this.setUniform("uniform1iv", l, v); }
+  uniform2iv(l, v) { this.setUniform("uniform2iv", l, v); }
+  uniform3iv(l, v) { this.setUniform("uniform3iv", l, v); }
+  uniform4iv(l, v) { this.setUniform("uniform4iv", l, v); }
+  uniform1uiv(l, v) { this.setUniform("uniform1uiv", l, v); }
+  uniform2uiv(l, v) { this.setUniform("uniform2uiv", l, v); }
+  uniform3uiv(l, v) { this.setUniform("uniform3uiv", l, v); }
+  uniform4uiv(l, v) { this.setUniform("uniform4uiv", l, v); }
+  setUniform(method, loc, values) {
+    const copy = values.slice();
+    this.uniforms.set(loc.name, { method, values: copy, type: copy.constructor.name });
+    this.rec(method, loc.name, [...copy]);
+  }
+
+  viewport(...a) { this.rec("viewport", ...a); this.size = [a[2], a[3]]; }
+  drawArrays(...a) {
+    this.rec("drawArrays", ...a);
+    this.last = { size: this.size, uniforms: new Map(this.uniforms), target: this.target ?? "canvas" };
+  }
+
+  createTexture() { this.rec("createTexture"); return { id: ++ids }; }
+  bindTexture() { this.rec("bindTexture"); }
+  texImage2D(...a) { this.rec("texImage2D", ...a); }
+  texParameteri() { this.rec("texParameteri"); }
+  createFramebuffer() { this.rec("createFramebuffer"); return { id: ++ids }; }
+  bindFramebuffer(_t, fb) { this.rec("bindFramebuffer", fb === null ? null : "fbo"); this.target = fb === null ? "canvas" : "fbo"; }
+  framebufferTexture2D() { this.rec("framebufferTexture2D"); }
+  checkFramebufferStatus() { this.rec("checkFramebufferStatus"); return this.opts.framebufferStatus ?? this.FRAMEBUFFER_COMPLETE; }
+  deleteTexture() { this.rec("deleteTexture"); }
+  deleteFramebuffer() { this.rec("deleteFramebuffer"); }
+  readPixels(x, y, w, h, format, type, out) {
+    this.rec("readPixels", x, y, w, h, format, type);
+    const values = this.opts.paint ? this.opts.paint(w, h, this.last?.uniforms ?? new Map()) : [];
+    out.set(values.slice(0, out.length));
+  }
+}
+
+/** A canvas that hands its context out once and keeps it, as a browser does. */
+export function fakeCanvas(gl = new FakeGl(), { refuse = false } = {}) {
+  const canvas = {
+    width: 300,
+    height: 150,
+    asked: [],
+    getContext(kind, attrs) {
+      canvas.asked.push([kind, attrs]);
+      return refuse || kind !== "webgl2" ? null : gl;
+    },
+  };
+  return canvas;
+}

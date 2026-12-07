@@ -1,0 +1,289 @@
+// Draws the GPU programs the core asks for and reads them back. The core decides what a program is and what its numbers
+// mean (`GPU_PROGRAM`, `GPU_DRAW`, `GPU_READ`); this file compiles the GLSL it is handed, sets uniforms by the table's
+// generic rule, draws one triangle that covers the canvas, and on a read draws the same job into a float framebuffer
+// and reads the floats. It runs on the main thread beside the canvas (a WebGL context cannot be in the run worker's
+// frame), and every branch here is about the browser. A failed build or read is answered, never thrown.
+import { GPU_ANSWER, GPU_TYPE, encodeGpuAnswer, readGpuTable } from "./abi.js";
+
+/** One triangle that covers the viewport, made from the vertex index: no buffers, no attributes. */
+const FULL_SCREEN_VERTEX = `#version 300 es
+void main() {
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+`;
+
+/** The `uniform` call's suffix for each type: `uniform{1,2,3,4}{f,i,ui}v`. */
+const UNIFORM_SUFFIX = /** @type {Record<number, string>} */ ({ [GPU_TYPE.F32]: "f", [GPU_TYPE.I32]: "i", [GPU_TYPE.U32]: "ui" });
+
+/** The view of a run of words that reads them as each type. */
+const VIEW_OF = /** @type {Record<number, (buf: ArrayBuffer, at: number, n: number) => ArrayBufferView>} */ ({
+  [GPU_TYPE.F32]: (buf, at, n) => new Float32Array(buf, at * 4, n),
+  [GPU_TYPE.I32]: (buf, at, n) => new Int32Array(buf, at * 4, n),
+  [GPU_TYPE.U32]: (buf, at, n) => new Uint32Array(buf, at * 4, n),
+});
+
+/** The float extension a read needs: without it a float color buffer is not renderable. */
+const FLOAT_EXTENSION = "EXT_color_buffer_float";
+
+/**
+ * @typedef {object} Program what the core sent for an id
+ * @property {string} glsl
+ * @property {import("./abi.js").GpuUniform[]} table
+ * @property {boolean} failed it did not build: nothing is drawn with it
+ */
+
+/**
+ * @typedef {object} Built a program in one context
+ * @property {WebGLProgram} handle
+ * @property {Map<string, WebGLUniformLocation | null>} locations
+ */
+
+/**
+ * @typedef {object} Draw the last draw to a node, which a read repeats
+ * @property {number} program
+ * @property {number} width
+ * @property {number} height
+ * @property {ArrayBuffer} words the uniforms' bits, in the table's order
+ */
+
+/**
+ * @param {object} hooks
+ * @param {(node: number) => any} hooks.canvasOf the canvas the core made for a node, or null
+ * @param {() => any} hooks.makeCanvas a canvas that is never shown, for checking programs and for reads
+ * @param {(bytes: Uint8Array) => void} hooks.answer takes the encoded `GpuAnswer`; the page hands it to the core
+ */
+export function createGpu(hooks) {
+  /** @type {Map<number, Program>} */
+  let programs = new Map();
+  /** @type {Map<number, Draw>} */
+  let draws = new Map();
+  /** The programs built in each context. @type {WeakMap<object, Map<number, Built>>} */
+  let built = new WeakMap();
+  /** The context of each canvas, and the one that is never shown. @type {WeakMap<object, any>} */
+  const contexts = new WeakMap();
+  /** The contexts of canvases a draw has gone to, so a program sent again is let go in each. @type {Set<any>} */
+  const liveContexts = new Set();
+  /** @type {any} */
+  let checking;
+  let checkingMade = false;
+
+  /** @param {any} canvas @returns {any} */
+  const contextOf = (canvas) => {
+    if (!contexts.has(canvas)) contexts.set(canvas, canvas.getContext("webgl2") ?? null);
+    return contexts.get(canvas);
+  };
+
+  /** The context that checks programs and reads, made on the first need. */
+  const scratch = () => {
+    if (!checkingMade) {
+      checkingMade = true;
+      checking = contextOf(hooks.makeCanvas());
+    }
+    return checking;
+  };
+
+  /** @param {number} tag @param {number} kind @param {string} log */
+  const say = (tag, kind, log) => hooks.answer(encodeGpuAnswer({ tag, kind, log }));
+
+  /**
+   * One stage, built; throws the browser's log when it does not compile.
+   * @param {any} gl
+   * @param {number} kind
+   * @param {string} text
+   */
+  const compile = (gl, kind, text) => {
+    const stage = gl.createShader(kind);
+    gl.shaderSource(stage, text);
+    gl.compileShader(stage);
+    if (!gl.getShaderParameter(stage, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(stage) || "the program did not compile";
+      gl.deleteShader(stage);
+      throw new Error(log);
+    }
+    return stage;
+  };
+
+  /**
+   * The program in `gl`, built the first time and kept; null, and answered once, when it does not build there.
+   * @param {any} gl
+   * @param {number} id
+   * @returns {Built | null}
+   */
+  const build = (gl, id) => {
+    const p = programs.get(id);
+    if (!p) return null;
+    let mine = built.get(gl);
+    if (!mine) built.set(gl, (mine = new Map()));
+    const have = mine.get(id);
+    if (have) return have;
+    /** @type {any} */
+    let vertex = null;
+    /** @type {any} */
+    let fragment = null;
+    /** @type {any} */
+    let handle = null;
+    try {
+      vertex = compile(gl, gl.VERTEX_SHADER, FULL_SCREEN_VERTEX);
+      fragment = compile(gl, gl.FRAGMENT_SHADER, p.glsl);
+      handle = gl.createProgram();
+      gl.attachShader(handle, vertex);
+      gl.attachShader(handle, fragment);
+      gl.linkProgram(handle);
+      if (!gl.getProgramParameter(handle, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(handle) || "the program did not link";
+        gl.deleteProgram(handle);
+        handle = null;
+        throw new Error(log);
+      }
+    } catch (err) {
+      if (vertex) gl.deleteShader(vertex);
+      if (fragment) gl.deleteShader(fragment);
+      p.failed = true;
+      say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
+      return null;
+    }
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    /** @type {Built} */
+    const b = { handle, locations: new Map() };
+    mine.set(id, b);
+    return b;
+  };
+
+  /**
+   * Makes the program of `id` ready to draw: kept as the core sent it, and checked at once in the context that is never
+   * shown, so a program that does not build is answered now, with the browser's log, under its id. Sending an id again
+   * replaces the program.
+   * @param {number} id
+   * @param {string} glsl
+   * @param {Uint8Array} tableBytes an encoded `GpuTable`
+   */
+  function program(id, glsl, tableBytes) {
+    for (const gl of [checking, ...liveContexts]) {
+      const old = gl && built.get(gl)?.get(id);
+      if (old) {
+        gl.deleteProgram(old.handle);
+        built.get(gl)?.delete(id);
+      }
+    }
+    let table;
+    try {
+      table = readGpuTable(tableBytes);
+    } catch (err) {
+      programs.set(id, { glsl, table: [], failed: true });
+      say(id, GPU_ANSWER.COMPILE_FAILED, String(/** @type {Error} */ (err).message));
+      return;
+    }
+    programs.set(id, { glsl, table, failed: false });
+    for (const [node, d] of draws) if (d.program === id) draws.delete(node);
+    const gl = scratch();
+    if (!gl) {
+      /** @type {Program} */ (programs.get(id)).failed = true;
+      say(id, GPU_ANSWER.COMPILE_FAILED, "WebGL2 is not available in this browser");
+      return;
+    }
+    build(gl, id);
+  }
+
+  /**
+   * Sets the program's uniforms from the draw's words, in the table's order, and draws the triangle.
+   * @param {any} gl
+   * @param {Built} b
+   * @param {Program} p
+   * @param {ArrayBuffer} buf
+   * @param {number} width
+   * @param {number} height
+   */
+  const render = (gl, b, p, buf, width, height) => {
+    gl.useProgram(b.handle);
+    let at = 0;
+    for (const u of p.table) {
+      const n = u.size * u.len;
+      let loc = b.locations.get(u.name);
+      if (loc === undefined) b.locations.set(u.name, (loc = gl.getUniformLocation(b.handle, u.name)));
+      if (loc) gl[`uniform${u.size}${UNIFORM_SUFFIX[u.ty]}v`](loc, VIEW_OF[u.ty](buf, at, n));
+      at += n;
+    }
+    gl.viewport(0, 0, width, height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  /**
+   * Draws a program to the canvas of a node, at a size, with its uniforms' words (`GPU_DRAW`). The draw is kept for a read.
+   * A program never sent, or one that did not build, draws nothing.
+   * @param {number} id
+   * @param {number} node
+   * @param {number} width
+   * @param {number} height
+   * @param {Uint8Array} wordBytes the words, little-endian, at any offset
+   */
+  function draw(id, node, width, height, wordBytes) {
+    const p = programs.get(id);
+    if (!p || p.failed) return;
+    const need = p.table.reduce((n, u) => n + u.size * u.len, 0) * 4;
+    if (wordBytes.length < need) {
+      console.error(`a draw of program ${id} carries ${wordBytes.length} bytes of uniforms; its table needs ${need}`);
+      draws.delete(node);
+      return;
+    }
+    const buf = /** @type {ArrayBuffer} */ (wordBytes.buffer.slice(wordBytes.byteOffset, wordBytes.byteOffset + wordBytes.byteLength));
+    draws.set(node, { program: id, width, height, words: buf });
+    const canvas = hooks.canvasOf(node);
+    if (!canvas) return;
+    const gl = contextOf(canvas);
+    if (!gl) return;
+    liveContexts.add(gl);
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    const b = build(gl, id);
+    if (b) render(gl, b, p, buf, width, height);
+  }
+
+  /**
+   * Repeats the last draw to `node` into an `RGBA32F` framebuffer and answers its floats under `tag` (`GPU_READ`): rows from the
+   * bottom, as `readPixels` gives them. A read that cannot be made is answered with why.
+   * @param {number} node
+   * @param {number} tag
+   */
+  function read(node, tag) {
+    const fail = (/** @type {string} */ why) => say(tag, GPU_ANSWER.READ_FAILED, why);
+    const d = draws.get(node);
+    if (!d) return fail(`no draw to node ${node} to read`);
+    const p = /** @type {Program} */ (programs.get(d.program));
+    const gl = scratch();
+    if (!gl) return fail("WebGL2 is not available in this browser");
+    if (!gl.getExtension(FLOAT_EXTENSION)) return fail(`${FLOAT_EXTENSION} is not available: a float color buffer cannot be drawn to`);
+    const b = build(gl, d.program);
+    if (!b) return fail("the program did not build");
+    const texture = gl.createTexture();
+    const target = gl.createFramebuffer();
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, d.width, d.height, 0, gl.RGBA, gl.FLOAT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return fail("the float framebuffer is not complete");
+      render(gl, b, p, d.words, d.width, d.height);
+      const data = new Float32Array(d.width * d.height * 4);
+      gl.readPixels(0, 0, d.width, d.height, gl.RGBA, gl.FLOAT, data);
+      hooks.answer(encodeGpuAnswer({ tag, kind: GPU_ANSWER.PIXELS, width: d.width, height: d.height, data }));
+    } finally {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteFramebuffer(target);
+      gl.deleteTexture(texture);
+    }
+  }
+
+  /** The core was restarted: whatever it sent is gone, and it sends its programs again. */
+  function reset() {
+    programs = new Map();
+    draws = new Map();
+    built = new WeakMap();
+    liveContexts.clear();
+  }
+
+  return { program, draw, read, reset };
+}

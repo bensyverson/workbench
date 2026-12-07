@@ -6,10 +6,11 @@
 //! `schema::VERSION`, the second names the message (`job` or `report`), so one cannot be read as
 //! the other.
 
-use crate::schema::{self, VERSION};
+use crate::relay::LogTail;
+use crate::schema::{self, job_kind, refusal};
+use crate::wire::{KIND_JOB, KIND_REPORT, Reader, Writer};
 
-const KIND_JOB: u32 = 1;
-const KIND_REPORT: u32 = 2;
+pub use crate::wire::RunDecodeError;
 
 /// Outcome tags of a report.
 const IDLE: u32 = 0;
@@ -17,22 +18,33 @@ const VALUE: u32 = 1;
 const FAILED: u32 = 2;
 const STOPPED: u32 = 3;
 
-/// Why bytes are not a job or a report.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RunDecodeError {
-    Short,
-    Version(u32),
-    Corrupt(&'static str),
-}
-
 /// The text of one settle, to check and run. `job` is the editor core's tag: the report names it
 /// again, so the core can tell an answer to the current text from a stale one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunJob {
     pub job: u32,
     pub name: String,
     /// The function to run; `None` when the file has none to run.
     pub function: Option<String>,
+    pub text: String,
+    /// The history step this job puts in force (version 9).
+    pub step: u32,
+    /// The history step the text was made on: a run that is not at it refuses the job as stale.
+    pub base_step: u32,
+    /// How many timeline moves the editor core last heard of.
+    pub moves: u32,
+    /// A `schema::job_kind`.
+    pub kind: u32,
+    /// The package files of the step.
+    pub files: Vec<RunFile>,
+    /// What a recovery replays; empty otherwise.
+    pub log: LogTail,
+}
+
+/// A package file of a step: its path and its text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunFile {
+    pub path: String,
     pub text: String,
 }
 
@@ -58,71 +70,46 @@ pub enum RunOutcome {
     Stopped(String),
 }
 
+impl Default for RunOutcome {
+    fn default() -> RunOutcome {
+        RunOutcome::Idle(String::new())
+    }
+}
+
 /// The answer to a [`RunJob`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RunReport {
     pub job: u32,
     pub diags: Vec<RunDiag>,
     pub outcome: RunOutcome,
+    /// The history step the run is at (version 9).
+    pub step: u32,
+    /// A `schema::refusal`: why this answers no run.
+    pub refusal: u32,
 }
 
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn new(kind: u32) -> Writer {
-        let mut w = Writer(Vec::new());
-        w.word(VERSION);
-        w.word(kind);
-        w
-    }
-    fn word(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn str(&mut self, s: &str) {
-        self.word(s.len() as u32);
-        self.0.extend_from_slice(s.as_bytes());
-    }
+pub(crate) fn write_diag(w: &mut Writer, d: &RunDiag) {
+    w.word(d.start);
+    w.word(d.end);
+    w.word(d.severity);
+    w.str(&d.code);
+    w.str(&d.message);
+    w.str(&d.tip);
 }
 
-struct Reader<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn new(bytes: &'a [u8], kind: u32) -> Result<Reader<'a>, RunDecodeError> {
-        let mut r = Reader { bytes, at: 0 };
-        let v = r.word()?;
-        if v != VERSION {
-            return Err(RunDecodeError::Version(v));
-        }
-        if r.word()? != kind {
-            return Err(RunDecodeError::Corrupt("kind"));
-        }
-        Ok(r)
+pub(crate) fn read_diag(r: &mut Reader<'_>) -> Result<RunDiag, RunDecodeError> {
+    let (start, end, severity) = (r.word()?, r.word()?, r.word()?);
+    if severity != schema::severity::ERROR && severity != schema::severity::WARNING {
+        return Err(RunDecodeError::Corrupt("severity"));
     }
-    fn take(&mut self, n: usize) -> Result<&'a [u8], RunDecodeError> {
-        let end = self.at.checked_add(n).ok_or(RunDecodeError::Short)?;
-        let b = self.bytes.get(self.at..end).ok_or(RunDecodeError::Short)?;
-        self.at = end;
-        Ok(b)
-    }
-    fn word(&mut self) -> Result<u32, RunDecodeError> {
-        let b = self.take(4)?;
-        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-    }
-    fn str(&mut self) -> Result<String, RunDecodeError> {
-        let n = self.word()? as usize;
-        String::from_utf8(self.take(n)?.to_vec()).map_err(|_| RunDecodeError::Corrupt("utf-8"))
-    }
-    /// A message ends where its last field does: more bytes mean it is not the message.
-    fn end(&self) -> Result<(), RunDecodeError> {
-        if self.at == self.bytes.len() {
-            Ok(())
-        } else {
-            Err(RunDecodeError::Corrupt("trailing bytes"))
-        }
-    }
+    Ok(RunDiag {
+        start,
+        end,
+        severity,
+        code: r.str()?,
+        message: r.str()?,
+        tip: r.str()?,
+    })
 }
 
 impl RunJob {
@@ -133,6 +120,16 @@ impl RunJob {
         w.word(u32::from(self.function.is_some()));
         w.str(self.function.as_deref().unwrap_or(""));
         w.str(&self.text);
+        w.word(self.step);
+        w.word(self.base_step);
+        w.word(self.moves);
+        w.word(self.kind);
+        w.word(self.files.len() as u32);
+        for f in &self.files {
+            w.str(&f.path);
+            w.str(&f.text);
+        }
+        self.log.write(&mut w);
         w.0
     }
 
@@ -147,12 +144,31 @@ impl RunJob {
         };
         let function = r.str()?;
         let text = r.str()?;
+        let (step, base_step, moves, kind) = (r.word()?, r.word()?, r.word()?, r.word()?);
+        if kind > job_kind::RECOVER {
+            return Err(RunDecodeError::Corrupt("job kind"));
+        }
+        let n = r.count(8)?;
+        let mut files = Vec::with_capacity(n);
+        for _ in 0..n {
+            files.push(RunFile {
+                path: r.str()?,
+                text: r.str()?,
+            });
+        }
+        let log = LogTail::read(&mut r)?;
         r.end()?;
         Ok(RunJob {
             job,
             name,
             function: has.then_some(function),
             text,
+            step,
+            base_step,
+            moves,
+            kind,
+            files,
+            log,
         })
     }
 }
@@ -163,12 +179,7 @@ impl RunReport {
         w.word(self.job);
         w.word(self.diags.len() as u32);
         for d in &self.diags {
-            w.word(d.start);
-            w.word(d.end);
-            w.word(d.severity);
-            w.str(&d.code);
-            w.str(&d.message);
-            w.str(&d.tip);
+            write_diag(&mut w, d);
         }
         let (tag, text) = match &self.outcome {
             RunOutcome::Idle(s) => (IDLE, s),
@@ -178,27 +189,18 @@ impl RunReport {
         };
         w.word(tag);
         w.str(text);
+        w.word(self.step);
+        w.word(self.refusal);
         w.0
     }
 
     pub fn decode(bytes: &[u8]) -> Result<RunReport, RunDecodeError> {
         let mut r = Reader::new(bytes, KIND_REPORT)?;
         let job = r.word()?;
-        let n = r.word()?;
-        let mut diags = Vec::new();
+        let n = r.count(24)?;
+        let mut diags = Vec::with_capacity(n);
         for _ in 0..n {
-            let (start, end, severity) = (r.word()?, r.word()?, r.word()?);
-            if severity != schema::severity::ERROR && severity != schema::severity::WARNING {
-                return Err(RunDecodeError::Corrupt("severity"));
-            }
-            diags.push(RunDiag {
-                start,
-                end,
-                severity,
-                code: r.str()?,
-                message: r.str()?,
-                tip: r.str()?,
-            });
+            diags.push(read_diag(&mut r)?);
         }
         let tag = r.word()?;
         let text = r.str()?;
@@ -209,7 +211,17 @@ impl RunReport {
             STOPPED => RunOutcome::Stopped(text),
             _ => return Err(RunDecodeError::Corrupt("outcome")),
         };
+        let (step, refusal_word) = (r.word()?, r.word()?);
+        if refusal_word > refusal::STALE_TIMELINE {
+            return Err(RunDecodeError::Corrupt("refusal"));
+        }
         r.end()?;
-        Ok(RunReport { job, diags, outcome })
+        Ok(RunReport {
+            job,
+            diags,
+            outcome,
+            step,
+            refusal: refusal_word,
+        })
     }
 }

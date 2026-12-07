@@ -130,6 +130,7 @@ fn run_job_answers_a_report_and_refuses_bytes_that_are_not_a_job() {
         name: "a.bench".into(),
         function: Some("one".into()),
         text: "bench 1\nfn one() -> int { return 1 }\n".into(),
+        ..wb_abi::RunJob::default()
     };
     let (p, n) = put_bytes(&job.encode());
     let report = wb_abi::RunReport::decode(&answer_bytes(run_job(p, n))).expect("a report");
@@ -150,6 +151,7 @@ fn views_that_cannot_open_show_the_pages_own_code_in_the_report() {
             name: "a.bench".into(),
             function: None,
             text: text.into(),
+            ..wb_abi::RunJob::default()
         };
         let (p, n) = put_bytes(&job.encode());
         let report = wb_abi::RunReport::decode(&answer_bytes(run_job(p, n))).expect("a report");
@@ -170,6 +172,7 @@ fn a_report_nothing_waits_for_is_dropped_and_garbage_is_refused() {
         job: 99,
         diags: vec![],
         outcome: wb_abi::RunOutcome::Idle(String::new()),
+        ..wb_abi::RunReport::default()
     };
     let (p, n) = put_bytes(&report.encode());
     assert_eq!(apply_report(p, n), 0, "no run was asked for, so nothing paints");

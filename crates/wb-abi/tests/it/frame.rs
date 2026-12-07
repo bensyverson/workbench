@@ -70,6 +70,7 @@ fn full() -> Frame {
                 name: "a.html".into(),
                 mime: mime::HTML,
                 bytes: vec![0, 1, 255, 60],
+                tag: 3,
             },
             Request::NeedWasm,
         ],
@@ -114,8 +115,8 @@ fn decode_refuses_other_versions_short_input_and_bad_records() {
     let mut bytes = Vec::new();
     full().encode(&mut bytes);
     let mut other = bytes.clone();
-    other[0] = 9;
-    assert_eq!(Frame::decode(&other), Err(DecodeError::Version(9)));
+    other[0] = 99;
+    assert_eq!(Frame::decode(&other), Err(DecodeError::Version(99)));
     assert_eq!(Frame::decode(&bytes[..bytes.len() - 8]), Err(DecodeError::Short));
     assert_eq!(Frame::decode(&[]), Err(DecodeError::Short));
     let mut bad_op = Vec::new();

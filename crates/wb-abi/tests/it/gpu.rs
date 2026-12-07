@@ -1,0 +1,147 @@
+//! The GPU's table of uniforms and the page's answer to a draw or a read: round trips, refusals,
+//! and the bytes `web/abi.js` writes (held to the same file as `web/test/gpu.test.mjs`).
+
+use wb_abi::schema::{gpu_answer, gpu_type};
+use wb_abi::{GpuAnswer, GpuOutcome, GpuTable, GpuUniform, RunDecodeError};
+
+fn table() -> GpuTable {
+    GpuTable {
+        uniforms: vec![
+            GpuUniform {
+                name: "u_t".into(),
+                ty: gpu_type::F32,
+                size: 1,
+                len: 1,
+            },
+            GpuUniform {
+                name: "u_pts".into(),
+                ty: gpu_type::F32,
+                size: 2,
+                len: 3,
+            },
+            GpuUniform {
+                name: "u_n".into(),
+                ty: gpu_type::I32,
+                size: 3,
+                len: 1,
+            },
+            GpuUniform {
+                name: "u_mask".into(),
+                ty: gpu_type::U32,
+                size: 4,
+                len: 2,
+            },
+        ],
+    }
+}
+
+#[test]
+fn a_table_round_trips_and_counts_its_words() {
+    let t = table();
+    assert_eq!(GpuTable::decode(&t.encode()), Ok(t.clone()));
+    assert_eq!(t.words(), 1 + 6 + 3 + 8);
+    assert_eq!(GpuTable::decode(&GpuTable::default().encode()), Ok(GpuTable::default()));
+}
+
+#[test]
+fn a_table_with_a_bad_type_or_size_is_refused() {
+    let mut t = table();
+    t.uniforms[0].ty = 9;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("uniform type"))
+    );
+    let mut t = table();
+    t.uniforms[1].size = 5;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("uniform size"))
+    );
+    let mut t = table();
+    t.uniforms[1].size = 0;
+    assert_eq!(
+        GpuTable::decode(&t.encode()),
+        Err(RunDecodeError::Corrupt("uniform size"))
+    );
+}
+
+#[test]
+fn an_answer_round_trips_for_pixels_and_each_failure() {
+    for a in [
+        GpuAnswer {
+            tag: 5,
+            outcome: GpuOutcome::Pixels {
+                width: 2,
+                height: 1,
+                data: vec![0.0, 0.25, 0.5, 1.0, -1.5, 2.0, 3.0, 4.0],
+            },
+        },
+        GpuAnswer {
+            tag: 3,
+            outcome: GpuOutcome::CompileFailed("0:4: 'x' : undeclared identifier\n".into()),
+        },
+        GpuAnswer {
+            tag: 6,
+            outcome: GpuOutcome::ReadFailed("no float color buffer".into()),
+        },
+    ] {
+        assert_eq!(GpuAnswer::decode(&a.encode()), Ok(a));
+    }
+    assert_ne!(gpu_answer::PIXELS, gpu_answer::COMPILE_FAILED);
+}
+
+#[test]
+fn an_answer_whose_pixels_do_not_fit_its_size_is_refused() {
+    let a = GpuAnswer {
+        tag: 1,
+        outcome: GpuOutcome::Pixels {
+            width: 2,
+            height: 2,
+            data: vec![0.0; 4],
+        },
+    };
+    assert_eq!(
+        GpuAnswer::decode(&a.encode()),
+        Err(RunDecodeError::Corrupt("pixel count"))
+    );
+    let ok = GpuAnswer {
+        tag: 1,
+        outcome: GpuOutcome::Pixels {
+            width: 1,
+            height: 1,
+            data: vec![0.0; 4],
+        },
+    };
+    assert!(GpuAnswer::decode(&ok.encode()).is_ok());
+    let bytes = ok.encode();
+    assert!(GpuAnswer::decode(&bytes[..bytes.len() - 1]).is_err());
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn fixture(name: &str) -> String {
+    let path = format!("{}/../../web/test/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
+    std::fs::read_to_string(path).unwrap_or_default().trim().to_string()
+}
+
+/// `web/test/gpu.test.mjs` reads and writes the same messages with `readGpuTable` and `encodeGpuAnswer`.
+#[test]
+fn the_bytes_are_the_ones_the_page_reads_and_writes() {
+    assert_eq!(hex(&table().encode()), fixture("gpu-table-bytes.hex"));
+    let pixels = GpuAnswer {
+        tag: 5,
+        outcome: GpuOutcome::Pixels {
+            width: 2,
+            height: 1,
+            data: vec![0.0, 0.25, 0.5, 1.0, -1.5, 2.0, 3.0, 4.0],
+        },
+    };
+    assert_eq!(hex(&pixels.encode()), fixture("gpu-answer-bytes.hex"));
+    let failed = GpuAnswer {
+        tag: 3,
+        outcome: GpuOutcome::CompileFailed("0:4: 'x' : undeclared identifier\n".into()),
+    };
+    assert_eq!(hex(&failed.encode()), fixture("gpu-failed-bytes.hex"));
+}

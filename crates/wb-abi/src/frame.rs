@@ -145,6 +145,8 @@ pub enum Request {
         name: String,
         mime: u32,
         bytes: Vec<u8>,
+        /// Named by the page's `saved(tag, outcome, code)` answer.
+        tag: u32,
     },
     NeedWasm,
     /// An encoded [`crate::RunJob`] for the run worker.
@@ -163,6 +165,70 @@ pub enum Request {
     Devices {
         gamepad: bool,
         midi: bool,
+    },
+    /// Read `key` from the page's storage; the answer is the core's `stored(tag, status, bytes)`.
+    StorageGet {
+        key: String,
+        tag: u32,
+    },
+    /// Write `bytes` under `key`; no answer.
+    StorageSet {
+        key: String,
+        bytes: Vec<u8>,
+    },
+    /// A run's step named a source range (UTF-16 units of `file`'s text, which hashes to `hash`).
+    Mark {
+        file: String,
+        start: u32,
+        end: u32,
+        hash: u32,
+    },
+    /// An encoded [`crate::KeyTable`]: this instance's keys, kept by the page.
+    Keys {
+        bytes: Vec<u8>,
+    },
+    /// Start or stop the frame loop.
+    Frames {
+        on: bool,
+    },
+    /// The run moved to history step `step`, after `moves` timeline moves.
+    Step {
+        step: u32,
+        moves: u32,
+    },
+    /// An encoded [`crate::LogTail`].
+    Log {
+        bytes: Vec<u8>,
+    },
+    /// An encoded [`crate::RunSlots`].
+    Slots {
+        bytes: Vec<u8>,
+    },
+    /// A call left work: the page calls `live_continue` in a later task.
+    More,
+    /// Open file `path` of package `label`.
+    Open {
+        label: String,
+        path: String,
+    },
+    /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
+    GpuProgram {
+        id: u32,
+        glsl: String,
+        table: Vec<u8>,
+    },
+    /// Draw program `program` to canvas node `node` at `width` by `height`; `words` are the uniforms' bits, in the table's order.
+    GpuDraw {
+        program: u32,
+        node: u32,
+        width: u32,
+        height: u32,
+        words: Vec<u32>,
+    },
+    /// Read the last draw to `node` back as `RGBA32F`; the answer (a [`crate::GpuAnswer`]) names `tag`.
+    GpuRead {
+        node: u32,
+        tag: u32,
     },
 }
 
@@ -262,25 +328,75 @@ impl Frame {
         let mut reqs = Vec::new();
         for r in &self.requests {
             let rec = match r {
-                Request::Timer { ms } => [s::request::TIMER, *ms, 0, 0, 0, 0],
-                Request::Download { name, mime, bytes } => {
+                Request::Timer { ms } => [s::request::TIMER, *ms, 0, 0, 0, 0, 0],
+                Request::Download { name, mime, bytes, tag } => {
                     let (a, b) = blob.put(name.as_bytes());
                     let (c, d) = blob.put(bytes);
-                    [s::request::DOWNLOAD, a, b, c, d, *mime]
+                    [s::request::DOWNLOAD, a, b, c, d, *mime, *tag]
                 }
-                Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0],
+                Request::NeedWasm => [s::request::NEED_WASM, 0, 0, 0, 0, 0, 0],
                 Request::Run { job, bytes } => {
                     let (a, b) = blob.put(bytes);
-                    [s::request::RUN, a, b, *job, 0, 0]
+                    [s::request::RUN, a, b, *job, 0, 0, 0]
                 }
-                Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0],
+                Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0, 0],
                 Request::Devices { gamepad, midi } => {
-                    [s::request::DEVICES, u32::from(*gamepad), u32::from(*midi), 0, 0, 0]
+                    [s::request::DEVICES, u32::from(*gamepad), u32::from(*midi), 0, 0, 0, 0]
                 }
                 Request::Measure { job, bytes } => {
                     let (a, b) = blob.put(bytes);
-                    [s::request::MEASURE, a, b, *job, 0, 0]
+                    [s::request::MEASURE, a, b, *job, 0, 0, 0]
                 }
+                Request::StorageGet { key, tag } => {
+                    let (a, b) = blob.put(key.as_bytes());
+                    [s::request::STORAGE_GET, a, b, 0, 0, 0, *tag]
+                }
+                Request::StorageSet { key, bytes } => {
+                    let (a, b) = blob.put(key.as_bytes());
+                    let (c, d) = blob.put(bytes);
+                    [s::request::STORAGE_SET, a, b, c, d, 0, 0]
+                }
+                Request::Mark { file, start, end, hash } => {
+                    let (a, b) = blob.put(file.as_bytes());
+                    [s::request::MARK, a, b, *start, *end, *hash, 0]
+                }
+                Request::Keys { bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::KEYS, a, b, 0, 0, 0, 0]
+                }
+                Request::Frames { on } => [s::request::FRAMES, u32::from(*on), 0, 0, 0, 0, 0],
+                Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
+                Request::Log { bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::LOG, a, b, 0, 0, 0, 0]
+                }
+                Request::Slots { bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::SLOTS, a, b, 0, 0, 0, 0]
+                }
+                Request::More => [s::request::MORE, 0, 0, 0, 0, 0, 0],
+                Request::Open { label, path } => {
+                    let (a, b) = blob.put(label.as_bytes());
+                    let (c, d) = blob.put(path.as_bytes());
+                    [s::request::OPEN, a, b, c, d, 0, 0]
+                }
+                Request::GpuProgram { id, glsl, table } => {
+                    let (a, b) = blob.put(glsl.as_bytes());
+                    let (c, d) = blob.put(table);
+                    [s::request::GPU_PROGRAM, a, b, c, d, *id, 0]
+                }
+                Request::GpuDraw {
+                    program,
+                    node,
+                    width,
+                    height,
+                    words,
+                } => {
+                    let le: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+                    let (e, f) = blob.put(&le);
+                    [s::request::GPU_DRAW, *program, *node, *width, *height, e, f]
+                }
+                Request::GpuRead { node, tag } => [s::request::GPU_READ, *node, *tag, 0, 0, 0, 0],
             };
             reqs.extend_from_slice(&rec);
         }
@@ -425,46 +541,86 @@ impl Frame {
             });
         }
         let mut requests = Vec::new();
+        let ranged = |off: u32, len: u32| -> Result<&[u8], DecodeError> {
+            let o = off as usize;
+            let end = o.checked_add(len as usize).ok_or(DecodeError::Corrupt("blob range"))?;
+            blob.get(o..end).ok_or(DecodeError::Corrupt("blob range"))
+        };
         for c in rq.chunks(stride::REQUEST as usize) {
             requests.push(match c[0] {
                 s::request::TIMER => Request::Timer { ms: c[1] },
-                s::request::DOWNLOAD => {
-                    let o = c[3] as usize;
-                    let bytes = blob
-                        .get(o..o + c[4] as usize)
-                        .ok_or(DecodeError::Corrupt("blob range"))?;
-                    Request::Download {
-                        name: text(c[1], c[2])?,
-                        mime: c[5],
-                        bytes: bytes.to_vec(),
-                    }
-                }
+                s::request::DOWNLOAD => Request::Download {
+                    name: text(c[1], c[2])?,
+                    mime: c[5],
+                    bytes: ranged(c[3], c[4])?.to_vec(),
+                    tag: c[6],
+                },
                 s::request::NEED_WASM => Request::NeedWasm,
-                s::request::RUN => {
-                    let o = c[1] as usize;
-                    let bytes = blob
-                        .get(o..o + c[2] as usize)
-                        .ok_or(DecodeError::Corrupt("blob range"))?;
-                    Request::Run {
-                        job: c[3],
-                        bytes: bytes.to_vec(),
-                    }
-                }
+                s::request::RUN => Request::Run {
+                    job: c[3],
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
                 s::request::CANCEL_RUN => Request::CancelRun,
                 s::request::DEVICES => Request::Devices {
                     gamepad: c[1] != 0,
                     midi: c[2] != 0,
                 },
-                s::request::MEASURE => {
-                    let o = c[1] as usize;
-                    let bytes = blob
-                        .get(o..o + c[2] as usize)
-                        .ok_or(DecodeError::Corrupt("blob range"))?;
-                    Request::Measure {
-                        job: c[3],
-                        bytes: bytes.to_vec(),
+                s::request::MEASURE => Request::Measure {
+                    job: c[3],
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
+                s::request::STORAGE_GET => Request::StorageGet {
+                    key: text(c[1], c[2])?,
+                    tag: c[6],
+                },
+                s::request::STORAGE_SET => Request::StorageSet {
+                    key: text(c[1], c[2])?,
+                    bytes: ranged(c[3], c[4])?.to_vec(),
+                },
+                s::request::MARK => Request::Mark {
+                    file: text(c[1], c[2])?,
+                    start: c[3],
+                    end: c[4],
+                    hash: c[5],
+                },
+                s::request::KEYS => Request::Keys {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
+                s::request::FRAMES => Request::Frames { on: c[1] != 0 },
+                s::request::STEP => Request::Step {
+                    step: c[1],
+                    moves: c[2],
+                },
+                s::request::LOG => Request::Log {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
+                s::request::SLOTS => Request::Slots {
+                    bytes: ranged(c[1], c[2])?.to_vec(),
+                },
+                s::request::MORE => Request::More,
+                s::request::OPEN => Request::Open {
+                    label: text(c[1], c[2])?,
+                    path: text(c[3], c[4])?,
+                },
+                s::request::GPU_PROGRAM => Request::GpuProgram {
+                    id: c[5],
+                    glsl: text(c[1], c[2])?,
+                    table: ranged(c[3], c[4])?.to_vec(),
+                },
+                s::request::GPU_DRAW => {
+                    let raw = ranged(c[5], c[6])?;
+                    if raw.len() % 4 != 0 {
+                        return Err(DecodeError::Corrupt("uniform words"));
+                    }
+                    Request::GpuDraw {
+                        program: c[1],
+                        node: c[2],
+                        width: c[3],
+                        height: c[4],
+                        words: raw.as_chunks::<4>().0.iter().map(|w| u32::from_le_bytes(*w)).collect(),
                     }
                 }
+                s::request::GPU_READ => Request::GpuRead { node: c[1], tag: c[2] },
                 _ => return Err(DecodeError::Corrupt("request kind")),
             });
         }

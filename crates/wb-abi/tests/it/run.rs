@@ -1,7 +1,7 @@
 //! The run job and report: what crosses between the editor core and the run worker. The page
 //! forwards both as opaque bytes, so only Rust reads them.
 
-use wb_abi::{Request, RunDecodeError, RunDiag, RunJob, RunOutcome, RunReport, schema};
+use wb_abi::{LogEntry, LogTail, Request, RunDecodeError, RunDiag, RunFile, RunJob, RunOutcome, RunReport, schema};
 
 fn job() -> RunJob {
     RunJob {
@@ -9,7 +9,72 @@ fn job() -> RunJob {
         name: "a.bench".into(),
         function: Some("one".into()),
         text: "bench 1\nfn one() -> int { return 1 }\n\u{1F600}".into(),
+        ..RunJob::default()
     }
+}
+
+fn busy_job() -> RunJob {
+    RunJob {
+        step: 12,
+        base_step: 10,
+        moves: 3,
+        kind: schema::job_kind::RECOVER,
+        files: vec![
+            RunFile {
+                path: "dir/a.bench".into(),
+                text: "bench 1\n".into(),
+            },
+            RunFile {
+                path: "b.bench".into(),
+                text: String::new(),
+            },
+        ],
+        log: LogTail {
+            cut_to: 2,
+            entries: vec![LogEntry {
+                stamp: 5,
+                kind: 1,
+                name: "k".into(),
+                value: "1".into(),
+            }],
+        },
+        ..job()
+    }
+}
+
+#[test]
+fn a_job_carries_its_step_its_files_its_kind_and_the_log() {
+    let j = busy_job();
+    assert_eq!(RunJob::decode(&j.encode()), Ok(j));
+    assert_eq!(job().kind, schema::job_kind::TEXT);
+    let bytes = busy_job().encode();
+    assert!(RunJob::decode(&bytes[..bytes.len() - 5]).is_err());
+}
+
+#[test]
+fn a_job_of_an_unknown_kind_is_refused() {
+    let j = RunJob { kind: 9, ..job() };
+    assert_eq!(RunJob::decode(&j.encode()), Err(RunDecodeError::Corrupt("job kind")));
+}
+
+#[test]
+fn a_report_carries_its_step_and_a_refusal() {
+    let r = RunReport {
+        job: 4,
+        diags: vec![],
+        outcome: RunOutcome::Idle(String::new()),
+        step: 8,
+        refusal: schema::refusal::STALE_TIMELINE,
+    };
+    assert_eq!(RunReport::decode(&r.encode()), Ok(r));
+    let bad = RunReport {
+        refusal: 9,
+        ..RunReport::default()
+    };
+    assert_eq!(
+        RunReport::decode(&bad.encode()),
+        Err(RunDecodeError::Corrupt("refusal"))
+    );
 }
 
 #[test]
@@ -43,6 +108,7 @@ fn a_report_round_trips_every_outcome() {
             job: 9,
             diags: diags.clone(),
             outcome,
+            ..RunReport::default()
         };
         assert_eq!(RunReport::decode(&r.encode()), Ok(r));
     }
@@ -60,6 +126,7 @@ fn a_cut_or_foreign_message_is_refused_not_misread() {
         job: 1,
         diags: vec![],
         outcome: RunOutcome::Idle(String::new()),
+        ..RunReport::default()
     }
     .encode();
     assert!(RunJob::decode(&report).is_err());
@@ -76,6 +143,7 @@ fn bytes_after_the_message_and_words_out_of_range_are_refused() {
         job: 1,
         diags: vec![],
         outcome: RunOutcome::Idle(String::new()),
+        ..RunReport::default()
     };
     let mut longer = report.encode();
     longer.extend_from_slice(&[0, 0, 0, 0]);

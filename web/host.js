@@ -1,9 +1,33 @@
 // The browser side of the core: runs the wasm in a Worker started from a blob URL (the one way
 // that works in a published artifact and from file://), copies text in and frames out, and
 // keeps a per-call trace. It holds no decisions: every branch here is about the browser.
-import { readFrame } from "./abi.js";
+import { HEADER, REQUEST, SAVE_OUTCOME, STORE_STATUS, STRIDE, readFrame } from "./abi.js";
 import { coreImports } from "./compiled.js";
 import { createRunner } from "./runner.js";
+
+/**
+ * What `framesAskMore` needs to find a `MORE` request in a frame's bytes: the header words that size the sections before the
+ * requests, and the request layout. Plain numbers, so the worker's source can carry them.
+ */
+const MORE_ABI = {
+  header: HEADER.WORDS, winLo: HEADER.WIN_LO, winHi: HEADER.WIN_HI, nSpans: HEADER.N_SPANS, nDiags: HEADER.N_DIAGS,
+  nRequests: HEADER.N_REQUESTS, spanStride: STRIDE.SPAN, diagStride: STRIDE.DIAG, requestStride: STRIDE.REQUEST, more: REQUEST.MORE,
+};
+
+/**
+ * Whether a frame's bytes hold a `MORE` request: the call left work for a later task. Read from the bytes, so the worker
+ * that made the frame can check it without decoding the rest. Stringified into the Worker with `makeCore`.
+ * @param {ArrayBuffer} buf
+ * @returns {boolean}
+ */
+export function framesAskMore(buf) {
+  const a = MORE_ABI;
+  const w = new Uint32Array(buf);
+  if (w.length < a.header) return false;
+  let at = a.header + (w[a.winHi] - w[a.winLo] + 1) + w[a.nSpans] * a.spanStride + w[a.nDiags] * a.diagStride;
+  for (let i = 0; i < w[a.nRequests]; i++, at += a.requestStride) if (w[at] === a.more) return true;
+  return false;
+}
 
 /**
  * The core's driver. It is stringified into the Worker, so it must stay one self-contained
@@ -92,6 +116,51 @@ export function makeCore(x) {
       const [p, n] = putBytes(answer);
       try { return x.live_measured(p, n); } finally { free(p, n); }
     },
+    // the page's answer to a GPU read, or the log of a program that did not build (a `GpuAnswer`)
+    livegpu: (/** @type {Uint8Array} */ answer) => {
+      const [p, n] = putBytes(answer);
+      try { return x.live_gpu_answered(p, n); } finally { free(p, n); }
+    },
+    // the run worker's frame loop ticking (the page's clock), and the next slice of work a call left
+    liveframe: (/** @type {number} */ wallMs) => x.live_frame(wallMs),
+    livecontinue: () => x.live_continue(),
+    // a download's outcome for the run worker, which asked for it
+    livesaved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {
+      const [p, n] = putBytes(new TextEncoder().encode(code));
+      try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
+    },
+    // the editor core's side of the page core's words: a storage answer, a download's outcome, and what the run worker said
+    stored: (/** @type {number} */ tag, /** @type {number} */ status, /** @type {Uint8Array} */ found) => {
+      const [p, n] = putBytes(found);
+      try { return x.stored(tag, status, p, n); } finally { free(p, n); }
+    },
+    saved: (/** @type {number} */ tag, /** @type {number} */ outcome, /** @type {string} */ code) => {
+      const [p, n] = putBytes(new TextEncoder().encode(code));
+      try { return x.saved(tag, outcome, p, n); } finally { free(p, n); }
+    },
+    mark: (/** @type {string} */ file, /** @type {number} */ start, /** @type {number} */ end, /** @type {number} */ hash) => {
+      const [p, n] = putBytes(new TextEncoder().encode(file));
+      try { return x.mark(p, n, start, end, hash); } finally { free(p, n); }
+    },
+    atstep: (/** @type {number} */ step, /** @type {number} */ moves) => x.at_step(step, moves),
+    logtail: (/** @type {Uint8Array} */ bytes) => {
+      const [p, n] = putBytes(bytes);
+      try { return x.log_tail(p, n); } finally { free(p, n); }
+    },
+    runslots: (/** @type {Uint8Array} */ bytes) => {
+      const [p, n] = putBytes(bytes);
+      try { return x.run_slots(p, n); } finally { free(p, n); }
+    },
+    openfile: (/** @type {string} */ label, /** @type {string} */ path) => {
+      const [p, n] = putBytes(new TextEncoder().encode(label));
+      const [q, m] = putBytes(new TextEncoder().encode(path));
+      try { return x.open_file(p, n, q, m); } finally { free(p, n); free(q, m); }
+    },
+    chromeevent: (/** @type {Uint8Array} */ bytes) => {
+      const [p, n] = putBytes(bytes);
+      try { return x.chrome_event(p, n); } finally { free(p, n); }
+    },
+    runlost: () => x.run_lost(),
     commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ t) =>
       withUnits(s, (p, n) => x.commit(start, del, p, n, hash, t)),
     ping: () => 0,
@@ -117,7 +186,25 @@ export function makeCore(x) {
       t.wdone = now();
       const buf = len > 0 ? x.memory.buffer.slice(x.frame_ptr(), x.frame_ptr() + len) : len;
       t.wsend = now();
-      return { buf, t };
+      // a live call that left work says so, and the caller sees to it (`continueLater`)
+      return { buf, t, more: op.startsWith("live") && buf instanceof ArrayBuffer && framesAskMore(buf) };
+    },
+    /**
+     * Does the work a call left, one slice a task, each slice's frame handed to `post` as `{ more: true, buf }`, until a
+     * frame asks for no more. A task of its own, so a job or an event that arrived meanwhile is served first. A slice that
+     * throws is posted as a trap and ends the loop.
+     * @param {(m: any, transfer?: any[]) => void} post
+     */
+    continueLater(post) {
+      setTimeout(() => {
+        try {
+          const r = this.run("livecontinue", []);
+          if (r.buf instanceof ArrayBuffer) post({ more: true, buf: r.buf, t: r.t }, [r.buf]);
+          if (r.more) this.continueLater(post);
+        } catch (err) {
+          post({ more: true, trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: this.panicMessage() });
+        }
+      }, 0);
     },
     panicMessage,
   };
@@ -125,7 +212,9 @@ export function makeCore(x) {
 
 /** The Worker's whole source: the driver and a message loop. */
 function workerSource() {
-  return `${makeCore.toString()}
+  return `const MORE_ABI = ${JSON.stringify(MORE_ABI)};
+${framesAskMore.toString()}
+${makeCore.toString()}
 ${coreImports.toString()}
 let core = null;
 onmessage = async (e) => {
@@ -142,6 +231,7 @@ onmessage = async (e) => {
     const r = core.run(m.op, m.args);
     if (r.buf instanceof ArrayBuffer) postMessage({ id: m.id, buf: r.buf, t: r.t }, [r.buf]);
     else postMessage({ id: m.id, buf: r.buf, t: r.t });
+    if (r.more) core.continueLater((msg, transfer) => postMessage(msg, transfer));
   } catch (err) {
     postMessage({ id: m.id, trap: String((err && err.message) || err), kind: err && err.name, panic: core ? core.panicMessage() : "" });
   }
@@ -172,7 +262,8 @@ onmessage = async (e) => {
 
 /**
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onPanic: (message: string) => void }} hooks
+ * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void }} hooks `onLive`: a frame the live views made on their
+ *   own, from work a call left (`MORE`), for the page to apply as it does the answer to a call
  */
 export function createHost(wasmBytes, hooks) {
   const now = () => performance.timeOrigin + performance.now();
@@ -191,7 +282,7 @@ export function createHost(wasmBytes, hooks) {
   let starting = false;
 
   /** The run worker: it starts beside the core so a settle finds it warm. */
-  const runner = createRunner(workerSource, wasmBytes);
+  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf) });
 
   async function start() {
     generation++;
@@ -296,6 +387,7 @@ export function createHost(wasmBytes, hooks) {
       try {
         const r = inline.run(op, args);
         m = { buf: r.buf, t: r.t };
+        if (r.more) inline.continueLater((msg) => { if (generation === myGeneration && msg.buf) hooks.onLive?.(msg.buf); });
       } catch (err) {
         m = { trap: String((err && /** @type {Error} */ (err).message) || err), kind: err && /** @type {Error} */ (err).name, panic: inline.panicMessage() };
       }
@@ -393,25 +485,91 @@ export function probeDownloads() {
 
 /**
  * Offers a file: through the host's save when it resolved, else the browser's download. Call it
- * from the viewer's click. Resolves to what to tell the person ("" when nothing is to be said);
- * a save the host declines is an answer, not an error.
+ * from the viewer's click. Resolves to how it came out (`outcome` a `SAVE_OUTCOME`, `code` the host's reason when it
+ * refused) and what to tell the person (`message`, "" when nothing is to be said); a save the host declines is an answer,
+ * not an error.
+ * @param {string} name
+ * @param {Uint8Array} bytes
+ * @param {string} type
+ * @returns {Promise<{ outcome: number, code: string, message: string }>}
+ */
+export async function offer(name, bytes, type) {
+  if (saver) {
+    try {
+      await saver.save({ filename: name, data: new Blob([/** @type {BlobPart} */ (bytes)], { type }) });
+      return { outcome: SAVE_OUTCOME.SAVED, code: "", message: "" };
+    } catch (e) {
+      const code = String((e && /** @type {any} */ (e).code) || "");
+      const message = code === "declined" ? `${name} was not saved: the save was declined.` : `${name} was not saved (${code || (e && /** @type {Error} */ (e).message) || "unavailable"}).`;
+      return { outcome: SAVE_OUTCOME.REFUSED, code: code || String((e && /** @type {Error} */ (e).message) || "unavailable"), message };
+    }
+  }
+  plainDownload(name, bytes, type);
+  return { outcome: SAVE_OUTCOME.DOWNLOADED, code: "", message: "" };
+}
+
+/**
+ * The same, answering only what to tell the person.
  * @param {string} name
  * @param {Uint8Array} bytes
  * @param {string} type
  * @returns {Promise<string>}
  */
 export async function download(name, bytes, type) {
-  if (saver) {
-    try {
-      await saver.save({ filename: name, data: new Blob([/** @type {BlobPart} */ (bytes)], { type }) });
-      return "";
-    } catch (e) {
-      const code = e && /** @type {any} */ (e).code;
-      return code === "declined" ? `${name} was not saved: the save was declined.` : `${name} was not saved (${code || (e && /** @type {Error} */ (e).message) || "unavailable"}).`;
-    }
-  }
-  plainDownload(name, bytes, type);
-  return "";
+  return (await offer(name, bytes, type)).message;
+}
+
+/**
+ * The page's storage for the core, which asks by key and bytes and holds no browser fact. An artifact may refuse it, at the
+ * access, at a read or at a write; the first refusal is remembered, so the rest of the visit answers `REFUSED` without
+ * trying again, and the core keeps what it has in memory. A value the page did not write is missing, not a refusal.
+ * @param {{ localStorage?: Storage | null }} [host]
+ */
+export function createStorage(host = globalThis) {
+  let refused = false;
+  const empty = new Uint8Array(0);
+  /** @returns {Storage} */
+  const area = () => {
+    const a = host.localStorage;
+    if (!a) throw new Error("no storage");
+    return a;
+  };
+  return {
+    /** @param {string} key @returns {{ status: number, bytes: Uint8Array }} */
+    get(key) {
+      if (refused) return { status: STORE_STATUS.REFUSED, bytes: empty };
+      let text;
+      try {
+        text = area().getItem(key);
+      } catch {
+        refused = true;
+        return { status: STORE_STATUS.REFUSED, bytes: empty };
+      }
+      if (text === null) return { status: STORE_STATUS.MISSING, bytes: empty };
+      try {
+        const bin = atob(text);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return { status: STORE_STATUS.FOUND, bytes };
+      } catch {
+        return { status: STORE_STATUS.MISSING, bytes: empty };
+      }
+    },
+    /** @param {string} key @param {Uint8Array} bytes @returns {boolean} whether it was kept */
+    set(key, bytes) {
+      if (refused) return false;
+      try {
+        let bin = "";
+        for (const b of bytes) bin += String.fromCharCode(b);
+        area().setItem(key, btoa(bin));
+        return true;
+      } catch {
+        refused = true;
+        return false;
+      }
+    },
+    refused: () => refused,
+  };
 }
 
 /** @param {string} name @param {Uint8Array} bytes @param {string} type */

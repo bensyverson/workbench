@@ -3,5 +3,6 @@
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
 mod exports;
+mod page_exports;
 mod size;
 mod texts;

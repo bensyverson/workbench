@@ -206,8 +206,9 @@ fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
     let f = s.event(wb_core::page::DOWNLOAD, event::CLICK, 0, 1.0);
     assert!(f.requests.contains(&Request::NeedWasm));
     let f = s.bundle(&[0, 97, 115, 109]);
-    let Some(Request::Download { name, mime: m, bytes }) =
-        f.requests.iter().find(|r| matches!(r, Request::Download { .. }))
+    let Some(Request::Download {
+        name, mime: m, bytes, ..
+    }) = f.requests.iter().find(|r| matches!(r, Request::Download { .. }))
     else {
         panic!("no download")
     };

@@ -1,10 +1,12 @@
 // Starts the page: finds the wasm and the documents the page file carries, starts the core,
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
-import { MIME, REQUEST, VIEW_NODE_BASE, readFrame } from "./abi.js";
-import { createDom, requestsOf } from "./dom.js";
+import { REQUEST, VIEW_NODE_BASE, readFrame } from "./abi.js";
+import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
-import { createHost, download, probeDownloads } from "./host.js";
+import { createHost, createStorage, offer, probeDownloads } from "./host.js";
+import { createGpu } from "./gpu.js";
+import { relayFromCore, relayFromRun } from "./relay.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 
@@ -145,6 +147,8 @@ const dom = createDom(root, {
     else void send("event", [node, kind, value, now()]);
   },
   view: (bytes, seen) => { void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes])); },
+  // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)
+  key: (instance, bytes) => { void (instance === INSTANCE.CORE ? send("chromeevent", [bytes]) : live("liveevent", [bytes])); },
   mountEditor: (_id, el) => {
     editor = createEditor(el, {
       edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,
@@ -159,6 +163,27 @@ const dom = createDom(root, {
   },
 });
 
+/** The page's own storage for the editor core, which asks by key and bytes. */
+const storage = createStorage();
+
+/** The GPU's programs and draws, on the canvases the run worker's views made; its answers go back to that instance. */
+const gpu = createGpu({
+  canvasOf: (node) => dom.nodeOf(node),
+  makeCanvas: () => document.createElement("canvas"),
+  answer: (bytes) => { void live("livegpu", [bytes]); },
+});
+
+/** Where the relay sends what one instance said to the other (web/relay.js). */
+const relayTo = {
+  core: (/** @type {string} */ op, /** @type {any[]} */ args) => send(op, args),
+  live: (/** @type {string} */ op, /** @type {any[]} */ args) => live(op, args),
+  keys: (/** @type {number} */ instance, /** @type {Uint8Array} */ bytes) => dom.setKeys(instance, bytes),
+  storage,
+  offer,
+  say: (/** @type {string} */ text) => say(text),
+  gpu,
+};
+
 /** @param {import("./abi.js").Frame} f */
 function handle(f) {
   dom.apply(f);
@@ -168,11 +193,10 @@ function handle(f) {
   }
   if (f.panic) console.error("the core stopped and was restarted:", f.panic);
   for (const r of requestsOf(f)) {
+    if (relayFromCore(f, r, relayTo)) continue;
     if (r.kind === REQUEST.TIMER) {
       clearTimeout(timer);
       timer = setTimeout(() => { void send("tick", [now()]); }, r.a);
-    } else if (r.kind === REQUEST.DOWNLOAD) {
-      void download(f.str(r.a, r.b), f.blob.slice(r.c, r.c + r.d), r.e === MIME.HTML ? "text/html" : "text/plain").then((m) => { if (m) say(m); });
     } else if (r.kind === REQUEST.NEED_WASM) {
       void send("bundle", [wasm]);
     } else if (r.kind === REQUEST.CANCEL_RUN) {
@@ -226,7 +250,15 @@ let liveTimer;
  */
 async function live(op, args) {
   const buf = await host.live(op, args);
-  if (!buf) return;
+  if (buf) await applyLive(buf);
+}
+
+/**
+ * A frame from the run worker's live views, whether it answers a call or came from work a call left (`MORE`): applied to
+ * the page, its requests carried out, and its edit handed to the editor core.
+ * @param {ArrayBuffer} buf
+ */
+async function applyLive(buf) {
   let f;
   try {
     f = readFrame(buf);
@@ -236,6 +268,7 @@ async function live(op, args) {
   }
   dom.apply(f);
   for (const r of requestsOf(f)) {
+    if (relayFromRun(f, r, relayTo)) continue;
     // a timer already out is kept: every pointer move asks for one, and a timer set again at each would never fire
     // while the pointer moves faster than a frame
     if (r.kind === REQUEST.TIMER && liveTimer === undefined) {
@@ -297,6 +330,8 @@ async function recover(message) {
   restarts.push(t);
   editor = null;
   dom.reset();
+  dom.clearKeys(INSTANCE.RUN);
+  gpu.reset();
   await host.restart();
   if (over) await giveUp(text, message);
   else await open(text, message);
@@ -341,6 +376,7 @@ async function main() {
   if (docs.length) docName = docs[0].name;
   host = createHost(/** @type {ArrayBuffer} */ (wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength)), {
     onPanic: (m) => { void recover(m); },
+    onLive: (buf) => { void applyLive(buf); },
   });
   await host.start();
   if (location.search.includes("trace")) traceView();

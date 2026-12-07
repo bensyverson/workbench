@@ -92,6 +92,7 @@ pub fn run_job(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport 
         job: job.job,
         diags,
         outcome: to_wire(&outcome),
+        ..RunReport::default()
     }
 }
 

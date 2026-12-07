@@ -23,8 +23,9 @@
 /**
  * @param {() => string} makeSource the Worker's source (the same driver the editor core runs)
  * @param {ArrayBuffer} wasmBytes
+ * @param {{ onFrame?: (buf: ArrayBuffer) => void }} [hooks] `onFrame`: a frame the worker made unasked, doing the work a call left (`MORE`)
  */
-export function createRunner(makeSource, wasmBytes) {
+export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const now = () => performance.timeOrigin + performance.now();
   /** @type {Worker | null} */
   let worker = null;
@@ -81,6 +82,14 @@ export function createRunner(makeSource, wasmBytes) {
           up = true;
           startMs.push(now() - t0);
           settle(true);
+        } else if (m.more) {
+          // work a call left, done in a later task inside the worker: its frame, or its trap (which costs the worker as any trap does)
+          if (m.trap !== undefined) {
+            const p = pending;
+            pending = null;
+            if (p) p.res({ failed: m.panic || m.trap });
+            replace();
+          } else if (m.buf instanceof ArrayBuffer) hooks.onFrame?.(m.buf);
         } else if (asks.has(m.id)) {
           const res = /** @type {(r: { buf?: ArrayBuffer }) => void} */ (asks.get(m.id));
           asks.delete(m.id);

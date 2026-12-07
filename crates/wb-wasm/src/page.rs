@@ -1,0 +1,82 @@
+//! The page core's exports (version 9), kept apart from the rest so each leaf that fills one
+//! touches only its own function. Every one is a stub that answers 0 (nothing to paint) until its
+//! leaf decides what it does; the page already calls them, so a leaf adds no word to the boundary.
+//!
+//! The editor core takes `stored`, `saved`, `mark`, `at_step`, `log_tail`, `run_slots`,
+//! `open_file`, `chrome_event` and `run_lost`; the run worker takes `live_frame`, `live_continue`
+//! and, for a download it asked, `saved`. One wasm holds both, so `saved` is one export.
+
+/// A storage read's answer: `tag` is the request's, `status` a `schema::store_status`, the bytes what was found.
+#[unsafe(no_mangle)]
+pub extern "C" fn stored(tag: u32, status: u32, bytes: *const u8, len: usize) -> i32 {
+    let _ = (tag, status, bytes, len);
+    0
+}
+
+/// A download's outcome: `tag` is the request's, `outcome` a `schema::save_outcome`, `code` the host's reason as UTF-8 text.
+#[unsafe(no_mangle)]
+pub extern "C" fn saved(tag: u32, outcome: u32, code: *const u8, len: usize) -> i32 {
+    let _ = (tag, outcome, code, len);
+    0
+}
+
+/// The source range a run's step named, forwarded from the run worker: `file` (UTF-8), UTF-16 `start` and `end`, and the hash of the text they are against.
+#[unsafe(no_mangle)]
+pub extern "C" fn mark(file: *const u8, len: usize, start: u32, end: u32, hash: u32) -> i32 {
+    let _ = (file, len, start, end, hash);
+    0
+}
+
+/// The run moved to history step `step` after `moves` timeline moves.
+#[unsafe(no_mangle)]
+pub extern "C" fn at_step(step: u32, moves: u32) -> i32 {
+    let _ = (step, moves);
+    0
+}
+
+/// An encoded `wb_abi::LogTail` from the run worker.
+#[unsafe(no_mangle)]
+pub extern "C" fn log_tail(bytes: *const u8, len: usize) -> i32 {
+    let _ = (bytes, len);
+    0
+}
+
+/// An encoded `wb_abi::RunSlots` from the run worker.
+#[unsafe(no_mangle)]
+pub extern "C" fn run_slots(bytes: *const u8, len: usize) -> i32 {
+    let _ = (bytes, len);
+    0
+}
+
+/// The run worker asked to open file `path` (UTF-8) of package `label` (UTF-8).
+#[unsafe(no_mangle)]
+pub extern "C" fn open_file(label: *const u8, label_len: usize, path: *const u8, path_len: usize) -> i32 {
+    let _ = (label, label_len, path, path_len);
+    0
+}
+
+/// An encoded `wb_abi::Event` from a node the chrome made (a key a table matched, a pointer on a dock).
+#[unsafe(no_mangle)]
+pub extern "C" fn chrome_event(bytes: *const u8, len: usize) -> i32 {
+    let _ = (bytes, len);
+    0
+}
+
+/// The run worker was lost (it hung and the page replaced it): the core answers with a recovery job.
+#[unsafe(no_mangle)]
+pub extern "C" fn run_lost() -> i32 {
+    0
+}
+
+/// The run worker's frame loop ticked; `wall_ms` is the page's clock.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_frame(wall_ms: f64) -> i32 {
+    let _ = wall_ms;
+    0
+}
+
+/// The run worker has work left from a call that asked for `MORE`: it does the next slice.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_continue() -> i32 {
+    0
+}

@@ -3,7 +3,9 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
+pub mod gpu;
 mod live;
+pub mod page;
 mod texts;
 pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_texts, show_text};
 

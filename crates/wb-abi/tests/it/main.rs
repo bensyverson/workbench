@@ -3,7 +3,9 @@
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
 mod frame;
+mod gpu;
 mod measure;
+mod page_words;
 mod review_event;
 mod run;
 mod seen;

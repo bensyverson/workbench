@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { EVENT, MODS, OP, PATCH_ARGS, ROOT_NODE, encodeEvent, encodeSeen } from "./abi.js";
+import { EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, STRIDE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 /** Marks an element a host holds a view in: a drag released anywhere in the nearest one is inside the view (kit/view's AREA_ATTR). */
 export const AREA_ATTR = "data-wb-area";
@@ -18,6 +18,15 @@ const BOOLEAN_PROPS = new Set(["checked", "selected", "disabled", "open", "indet
 /** The properties a person's own change wins over: the control they are in keeps them (a browser fact). */
 const THEIRS = new Set(["value", "checked"]);
 
+/** The two instances a key can go to: the editor core, and the run worker's live views. */
+export const INSTANCE = Object.freeze({ CORE: 0, RUN: 1 });
+
+/** The keys a range control takes for itself (a browser fact). */
+const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+/** Elements that take typing: a key pressed in one is the person's, not a shortcut's. */
+const TYPING_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA"]);
+
 /** The pointer events a record drag follows: they carry what is under the pointer. */
 const DRAGGED = /** @type {Set<number>} */ (new Set([EVENT.POINTER_DOWN, EVENT.POINTER_MOVE, EVENT.POINTER_UP]));
 
@@ -31,7 +40,8 @@ const POINTER_EVENTS = /** @type {Map<number, string>} */ (new Map([
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void }} hooks
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
+ *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
  *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is what the page sees of the view (`encodeSeen`), which the core judges a release outside by.
  */
 export function createDom(root, hooks) {
@@ -55,6 +65,9 @@ export function createDom(root, hooks) {
   const held = new Map();
   /** The kinds each event has already been forwarded as, so the nearest listener sends it and the ones around it do not. @type {WeakMap<object, Set<number>>} */
   const sent = new WeakMap();
+
+  /** The last key table each instance published, by `INSTANCE`. @type {import("./abi.js").KeyEntry[][]} */
+  const tables = [[], []];
 
   const need = (/** @type {number} */ id) => {
     const el = nodes.get(id);
@@ -89,6 +102,19 @@ export function createDom(root, hooks) {
     const p = need(parent);
     if (before) p.insertBefore(el, need(before));
     else p.appendChild(el);
+  };
+
+  /** Moves an existing node, keeping its state (focus, scroll, a playing media element) where the browser can: `moveBefore`, else a plain insert. */
+  const moveTo = (/** @type {number} */ parent, /** @type {Node} */ el, /** @type {number} */ before) => {
+    const p = /** @type {any} */ (need(parent));
+    const ref = before ? need(before) : null;
+    if (typeof p.moveBefore === "function") {
+      try {
+        p.moveBefore(el, ref);
+        return;
+      } catch { /* not movable in place (a node that is not connected): insert it */ }
+    }
+    p.insertBefore(el, ref);
   };
 
   /** The id of the nearest node at or above `n` that the core made. @param {Node | null} n */
@@ -303,6 +329,83 @@ export function createDom(root, hooks) {
     } else if (kind !== EVENT.RESIZE) throw new Error(`unknown event kind ${kind}`);
   };
 
+  /** The value of the nearest key mark at or above `el`, or null. @param {any} el @returns {string | null} */
+  const keyMarkOf = (el) => {
+    for (let at = el; at; at = at.parentNode) {
+      const m = at.getAttribute?.(KEY_MARK.ATTR);
+      if (m !== null && m !== undefined) return m;
+    }
+    return null;
+  };
+
+  /** Whether a key pressed on `el` is its own (typing, a marked node's keys, a slider's): not routed to an instance. @param {any} el @param {any} ev */
+  const keyIsOwn = (el, ev) => {
+    const mark = keyMarkOf(el);
+    if (mark === KEY_MARK.OWN) return true;
+    if (mark === KEY_MARK.SLIDER && SLIDER_KEYS.has(ev.code)) return true;
+    if (el?.isContentEditable) return true;
+    const tag = String(el?.tagName ?? el?.localName ?? "").toUpperCase();
+    return TYPING_TAGS.has(tag) && el.type !== "range";
+  };
+
+  /** Whether a table entry is this key: the layout's letter first, then the physical key where the layout's letter is not Latin. @param {import("./abi.js").KeyEntry} e @param {any} ev @param {number} mods */
+  const keyMatches = (e, ev, mods) => {
+    if (e.mods !== KEY_MODS.ANY && e.mods !== mods) return false;
+    if (e.key) {
+      const k = String(ev.key ?? "");
+      if (k.toLowerCase() === e.key.toLowerCase()) return true;
+      // a letter of another script means the layout hides the Latin one: the physical key stands in. Any other key (a Latin letter, a symbol) is not this entry's.
+      if (!(/\p{L}/u.test(k) && !/^[a-z]$/i.test(k))) return false;
+    }
+    return e.code === ev.code;
+  };
+
+  /** @param {number} instance @param {number} kind @param {any} ev */
+  const sendKey = (instance, kind, ev) => {
+    const node = idOf(ev.target ?? null);
+    hooks.key?.(instance, encodeEvent({ node, target: node, kind, mods: modsOf(ev), value: String(ev.code ?? "") }));
+  };
+
+  /**
+   * Routes a key to the instance whose table has it (the editor core's first), and stops the browser's own action for it. A
+   * key a typing control, an `own` mark or a slider keeps is left alone. A key-up always goes to the run worker, so it can
+   * release what its key-down held, wherever the focus went.
+   * @param {any} ev
+   */
+  const onKeyDown = (ev) => {
+    if (!ev || typeof ev.code !== "string" || keyIsOwn(ev.target, ev)) return;
+    const mods = modsOf(ev);
+    for (const instance of [INSTANCE.CORE, INSTANCE.RUN]) {
+      if (!tables[instance].some((e) => keyMatches(e, ev, mods))) continue;
+      ev.preventDefault?.();
+      sendKey(instance, EVENT.KEY_DOWN, ev);
+      return;
+    }
+  };
+
+  const doc = /** @type {any} */ (root.ownerDocument ?? globalThis.document);
+  doc?.addEventListener?.("keydown", onKeyDown, true);
+  doc?.addEventListener?.("keyup", (/** @type {any} */ ev) => {
+    if (ev && typeof ev.code === "string") sendKey(INSTANCE.RUN, EVENT.KEY_UP, ev);
+  }, true);
+  (doc?.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", () => {
+    hooks.key?.(INSTANCE.RUN, encodeEvent({ node: ROOT_NODE, target: ROOT_NODE, kind: EVENT.BLUR }));
+  });
+
+  /**
+   * Keeps an instance's key table: the bytes of its last `KEYS` request. A table the page cannot read is no table.
+   * @param {number} instance an `INSTANCE`
+   * @param {Uint8Array} bytes
+   */
+  function setKeys(instance, bytes) {
+    try {
+      tables[instance] = readKeyTable(bytes);
+    } catch (err) {
+      console.error("an instance sent a key table the page cannot read", err);
+      tables[instance] = [];
+    }
+  }
+
   /** @param {import("./abi.js").Frame} f */
   function apply(f) {
     const p = f.patches;
@@ -333,7 +436,7 @@ export function createDom(root, hooks) {
           break;
         }
         case OP.MOVE:
-          place(a[1], need(a[0]), a[2]);
+          moveTo(a[1], need(a[0]), a[2]);
           break;
         case OP.ATTR: {
           const el = /** @type {Element} */ (need(a[0]));
@@ -403,6 +506,7 @@ export function createDom(root, hooks) {
     captured.clear();
     live.clear();
     held.clear();
+    tables[INSTANCE.CORE] = [];
     root.textContent = "";
     nodes.clear();
     ids.clear();
@@ -410,17 +514,17 @@ export function createDom(root, hooks) {
     ids.set(root, ROOT_NODE);
   }
 
-  return { apply, reset, count: () => nodes.size, visibleOf };
+  return { apply, reset, setKeys, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, visibleOf };
 }
 
 /**
  * The requests a frame carries, as plain records, for the caller to carry out.
  * @param {import("./abi.js").Frame} f
- * @returns {Array<{ kind: number, a: number, b: number, c: number, d: number, e: number }>}
+ * @returns {Array<{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }>}
  */
 export function requestsOf(f) {
   const r = f.requests;
   const out = [];
-  for (let i = 0; i + 5 < r.length; i += 6) out.push({ kind: r[i], a: r[i + 1], b: r[i + 2], c: r[i + 3], d: r[i + 4], e: r[i + 5] });
+  for (let i = 0; i + STRIDE.REQUEST <= r.length; i += STRIDE.REQUEST) out.push({ kind: r[i], a: r[i + 1], b: r[i + 2], c: r[i + 3], d: r[i + 4], e: r[i + 5], f: r[i + 6] });
   return out;
 }

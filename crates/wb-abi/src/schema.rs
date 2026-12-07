@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 8;
+pub const VERSION: u32 = 9;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -81,6 +81,8 @@ table! {
         TYPE_NAME = 6,
         FN_NAME = 7,
         DOC_COMMENT = 8,
+        /// The source range a run's step named (version 9): the editor core paints it as the current mark.
+        MARK = 9,
     }
 }
 
@@ -97,7 +99,8 @@ table! {
     stride {
         SPAN = 3,
         DIAG = 6,
-        REQUEST = 6,
+        /// A request record is its kind and six arguments, `a` to `f` (version 9: `f` is new).
+        REQUEST = 7,
     }
 }
 
@@ -118,6 +121,32 @@ table! {
         MEASURE = 6,
         /// Listen to the devices a Control takes (`web/devices.js`) and forward what they report as `GAMEPAD` and `MIDI` events: `a` is 1 for a gamepad, `b` is 1 for MIDI (version 8). The page asks for MIDI only on this.
         DEVICES = 7,
+        /// Read a key from the page's storage: `a`/`b` the key (blob offset, length), `f` a tag the answer names. The page answers with the core's `stored(tag, status, bytes)` (version 9).
+        STORAGE_GET = 8,
+        /// Write a key to the page's storage: `a`/`b` the key, `c`/`d` the bytes. No answer; a refusal is remembered for the visit.
+        STORAGE_SET = 9,
+        /// A run's step named a source range: `a`/`b` the file name, `c` start, `d` end (UTF-16 units), `e` a hash of the text they are against. The page forwards it from the run worker to the editor core's `mark`.
+        MARK = 10,
+        /// This instance's key table changed: `a`/`b` an encoded `KeyTable`. The page keeps one table per instance.
+        KEYS = 11,
+        /// Start (`a` = 1) or stop (`a` = 0) the frame loop.
+        FRAMES = 12,
+        /// The run moved to a history step: `a` the step id, `b` the timeline's move count. Forwarded to the editor core's `at_step`.
+        STEP = 13,
+        /// The run logged inputs: `a`/`b` an encoded `LogTail`. Forwarded to the editor core's `log_tail`.
+        LOG = 14,
+        /// The run's findings slots: `a`/`b` an encoded `RunSlots`. Forwarded to the editor core's `run_slots`.
+        SLOTS = 15,
+        /// A call left work: the page calls `live_continue` in a later task, inside the run worker.
+        MORE = 16,
+        /// Open a file of a package: `a`/`b` its label, `c`/`d` its path. Forwarded to the editor core's `open_file`.
+        OPEN = 17,
+        /// Keep a GPU program (version 9): `a`/`b` the GLSL text, `c`/`d` an encoded `GpuTable`, `e` the program's id.
+        GPU_PROGRAM = 18,
+        /// Draw a program to a canvas node: `a` the program id, `b` the node, `c` and `d` the size in pixels, `e`/`f` the uniform words (blob offset, length in bytes; their layout is the table's).
+        GPU_DRAW = 19,
+        /// Read the last draw to node `a` back as `RGBA32F`: `b` a tag the `GpuAnswer` names. The page answers through the core's `live_gpu_answered`.
+        GPU_READ = 20,
     }
 }
 
@@ -161,6 +190,120 @@ table! {
         MIDI = 12,
         /// The page's first user gesture (a device plays nothing before it): carries no node.
         GESTURE = 13,
+        /// A key went down outside the controls that keep their own keys and matched a table: `value` is the `KeyboardEvent.code`; `node` is the focused node the core made, or 0 (version 9).
+        KEY_DOWN = 14,
+        KEY_UP = 15,
+        /// The window lost the focus: carries no node.
+        BLUR = 16,
+    }
+}
+
+table! {
+    /// What a storage read found, as the core's `stored(tag, status, bytes)` takes it.
+    store_status {
+        FOUND = 1,
+        MISSING = 2,
+        /// The browser refused the access, the read or the write; it stays refused for the visit.
+        REFUSED = 3,
+    }
+}
+
+table! {
+    /// How a download came out, as the core's `saved(tag, outcome, code)` takes it.
+    save_outcome {
+        /// The host's own save took it.
+        SAVED = 1,
+        /// The browser's plain download took it.
+        DOWNLOADED = 2,
+        /// The host declined it or failed; `code` is its reason as text.
+        REFUSED = 3,
+    }
+}
+
+table! {
+    /// Modifier masks of a key table's entries, beside `mods`' bits.
+    key_mods {
+        /// The entry matches whatever modifiers are held.
+        ANY = 0xffff_ffff,
+    }
+}
+
+table! {
+    /// Which message a forwarded blob is: the second word of every message `wire.rs` writes.
+    message_kind {
+        JOB = 1,
+        REPORT = 2,
+        LOG = 3,
+        SLOTS = 4,
+        KEYS = 5,
+        GPU_TABLE = 6,
+        GPU_ANSWER = 7,
+    }
+}
+
+table! {
+    /// What a `RunJob` is for.
+    job_kind {
+        /// The editor's text at a settle.
+        TEXT = 0,
+        /// A file opened by name (an example).
+        OPEN = 1,
+        /// A replay of the log after the run worker was lost.
+        RECOVER = 2,
+    }
+}
+
+table! {
+    /// Why a `RunReport` answers no run.
+    refusal {
+        NONE = 0,
+        /// The job's `base_step` or `moves` was not the run's current one.
+        STALE_TIMELINE = 1,
+    }
+}
+
+table! {
+    /// The scalar types of a GPU uniform; the draw's words are these types' bits.
+    gpu_type {
+        F32 = 1,
+        I32 = 2,
+        U32 = 3,
+    }
+}
+
+table! {
+    /// What a `GpuAnswer` says.
+    gpu_answer {
+        /// The pixels of a read (`RGBA32F`), under the read's tag.
+        PIXELS = 1,
+        /// A program did not compile or link: the log, under the program's id.
+        COMPILE_FAILED = 2,
+        /// A read could not be made (no float color buffer, no such draw): the reason, under the read's tag.
+        READ_FAILED = 3,
+    }
+}
+
+/// Constants that are text, not numbers: each group is a module of `&str` constants and an `ALL`
+/// table, written into `web/abi.js` as frozen objects of strings.
+macro_rules! strings {
+    ($(#[$doc:meta])* $group:ident { $($(#[$d:meta])* $name:ident = $val:expr),* $(,)? }) => {
+        $(#[$doc])*
+        pub mod $group {
+            $($(#[$d])* pub const $name: &str = $val;)*
+            /// Every `(name, value)` of the group, for the JS generator and for tests.
+            pub const ALL: &[(&str, &str)] = &[$((stringify!($name), $val)),*];
+        }
+    };
+}
+
+strings! {
+    /// The attribute that says a node's keys are its own, and its two values. Set by an ordinary `ATTR` patch; the page reads it when a key goes down.
+    key_mark {
+        ATTR = "data-wb-keys",
+        /// Every key pressed inside the node is its own.
+        OWN = "own",
+        /// The keys a slider takes (the arrows, Home, End, Page Up and Down) are its own.
+        SLIDER = "slider",
     }
 }
 

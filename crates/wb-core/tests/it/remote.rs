@@ -129,6 +129,7 @@ fn run_job_reports_each_outcome() {
         name: "a.bench".into(),
         function: f.map(Into::into),
         text: t.into(),
+        ..RunJob::default()
     };
     assert_eq!(
         run_job(&job(Some("one"), DOC), None).outcome,

@@ -248,6 +248,7 @@ impl Session {
             name: format!("{stem}.html"),
             mime: mime::HTML,
             bytes: html.into_bytes(),
+            tag: 0,
         });
         self.frame(0.0, None)
     }
@@ -317,6 +318,7 @@ impl Session {
             name,
             function: self.chosen.clone(),
             text,
+            ..RunJob::default()
         };
         if self.remote {
             if self.running.take().is_some() {

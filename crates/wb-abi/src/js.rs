@@ -5,7 +5,7 @@ use crate::schema as s;
 use std::fmt::Write;
 
 /// Group name in JS, and its table.
-const GROUPS: [(&str, &[(&str, u32)]); 16] = [
+const GROUPS: [(&str, &[(&str, u32)]); 22] = [
     ("HEADER", s::header::ALL),
     ("FLAGS", s::flags::ALL),
     ("SENTINEL", s::sentinel::ALL),
@@ -22,7 +22,16 @@ const GROUPS: [(&str, &[(&str, u32)]); 16] = [
     ("MEASURE_KIND", s::measure_kind::ALL),
     ("MEASURE_WORDS", s::measure_words::ALL),
     ("OP", s::op::ALL),
+    ("STORE_STATUS", s::store_status::ALL),
+    ("SAVE_OUTCOME", s::save_outcome::ALL),
+    ("KEY_MODS", s::key_mods::ALL),
+    ("GPU_TYPE", s::gpu_type::ALL),
+    ("GPU_ANSWER", s::gpu_answer::ALL),
+    ("MESSAGE_KIND", s::message_kind::ALL),
 ];
+
+/// Groups of text constants: the JS object holds strings.
+const STRING_GROUPS: [(&str, &[(&str, &str)]); 1] = [("KEY_MARK", s::key_mark::ALL)];
 
 const DECODER: &str = r#"
 /**
@@ -203,6 +212,115 @@ export function encodeWidths(job, widths) {
 }
 
 /**
+ * A reader of the messages the page decodes, which the core writes as `u32` words and length-prefixed UTF-8 strings.
+ * @param {Uint8Array} bytes
+ * @param {number} kind a `MESSAGE_KIND`
+ * @param {string} what for the errors
+ */
+function wireReader(bytes, kind, what) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let at = 0;
+  const word = () => {
+    if (at + 4 > bytes.length) throw new Error(`malformed ${what}: it ends early`);
+    const v = dv.getUint32(at, true);
+    at += 4;
+    return v;
+  };
+  const str = () => {
+    const n = word();
+    if (at + n > bytes.length) throw new Error(`malformed ${what}: a string runs past the end`);
+    const text = utf8.decode(bytes.subarray(at, at + n));
+    at += n;
+    return text;
+  };
+  if (word() !== VERSION) throw new Error(`${what} of another version, expected ${VERSION}`);
+  if (word() !== kind) throw new Error(`not a ${what}`);
+  return {
+    word,
+    str,
+    /** a count of records of at least `min` bytes each: refused when the rest cannot hold them */
+    count: (/** @type {number} */ min) => {
+      const n = word();
+      if (n * min > bytes.length - at) throw new Error(`malformed ${what}: a count runs past the end`);
+      return n;
+    },
+    end: () => { if (at !== bytes.length) throw new Error(`malformed ${what}: bytes after its end`); },
+  };
+}
+
+/**
+ * An instance's key table (the core's `wb_abi::KeyTable`), as the bytes of a `KEYS` request.
+ * @typedef {{ code: string, key: string, mods: number }} KeyEntry
+ * @param {Uint8Array} bytes
+ * @returns {KeyEntry[]}
+ */
+export function readKeyTable(bytes) {
+  const r = wireReader(bytes, MESSAGE_KIND.KEYS, "key table");
+  const n = r.count(12);
+  /** @type {KeyEntry[]} */
+  const out = [];
+  for (let i = 0; i < n; i++) out.push({ code: r.str(), key: r.str(), mods: r.word() });
+  r.end();
+  return out;
+}
+
+/**
+ * What a GPU program's uniform words mean (the core's `wb_abi::GpuTable`), from the bytes of a `GPU_PROGRAM` request.
+ * @typedef {{ name: string, ty: number, size: number, len: number }} GpuUniform
+ * @param {Uint8Array} bytes
+ * @returns {GpuUniform[]}
+ */
+export function readGpuTable(bytes) {
+  const r = wireReader(bytes, MESSAGE_KIND.GPU_TABLE, "uniform table");
+  const n = r.count(16);
+  /** @type {GpuUniform[]} */
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const name = r.str(), ty = r.word(), size = r.word(), len = r.word();
+    if (ty !== GPU_TYPE.F32 && ty !== GPU_TYPE.I32 && ty !== GPU_TYPE.U32) throw new Error(`malformed uniform table: type ${ty}`);
+    if (size < 1 || size > 4) throw new Error(`malformed uniform table: size ${size}`);
+    out.push({ name, ty, size, len });
+  }
+  r.end();
+  return out;
+}
+
+/**
+ * The page's answer to a GPU read or a program that did not build: the core's `wb_abi::GpuAnswer`, as bytes.
+ * @typedef {object} GpuAnswerOf
+ * @property {number} tag the read's tag, or the program's id for a compile failure
+ * @property {number} kind a `GPU_ANSWER`
+ * @property {number} [width] pixels, with `height` and `data`
+ * @property {number} [height]
+ * @property {Float32Array} [data] `width * height * 4` values
+ * @property {string} [log] the failure's text
+ * @param {GpuAnswerOf} a
+ * @returns {Uint8Array}
+ */
+export function encodeGpuAnswer(a) {
+  const pixels = a.kind === GPU_ANSWER.PIXELS;
+  const log = pixels ? new Uint8Array(0) : new TextEncoder().encode(a.log ?? "");
+  const data = pixels ? /** @type {Float32Array} */ (a.data) : new Float32Array(0);
+  const words = pixels ? 7 : 5;
+  const buf = new ArrayBuffer(words * 4 + (pixels ? data.length * 4 : log.length));
+  const w = new Uint32Array(buf, 0, words);
+  w[0] = VERSION;
+  w[1] = MESSAGE_KIND.GPU_ANSWER;
+  w[2] = a.tag;
+  w[3] = a.kind;
+  if (pixels) {
+    w[4] = a.width ?? 0;
+    w[5] = a.height ?? 0;
+    w[6] = data.length;
+    new Float32Array(buf, words * 4, data.length).set(data);
+  } else {
+    w[4] = log.length;
+    new Uint8Array(buf, words * 4).set(log);
+  }
+  return new Uint8Array(buf);
+}
+
+/**
  * Reads one output frame.
  * @param {ArrayBuffer} buf
  * @returns {Frame}
@@ -268,6 +386,10 @@ pub fn abi_js() -> String {
     );
     for (name, table) in GROUPS {
         let fields: Vec<String> = table.iter().map(|(n, v)| format!("{n}: {v}")).collect();
+        let _ = writeln!(out, "export const {name} = Object.freeze({{ {} }});", fields.join(", "));
+    }
+    for (name, table) in STRING_GROUPS {
+        let fields: Vec<String> = table.iter().map(|(n, v)| format!("{n}: {v:?}")).collect();
         let _ = writeln!(out, "export const {name} = Object.freeze({{ {} }});", fields.join(", "));
     }
     out.push_str(DECODER);

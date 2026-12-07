@@ -208,6 +208,9 @@ One `VERSION` bump, from 8 to 9. `web/abi.js` is regenerated (`cargo run -p wb-a
 
 **Sharing a `VERSION` bump with the GPU leaf (`JGHsX5`).** The two leaves cannot share one bump unless one of them builds both, which crosses their seams. They follow one another: **whichever lands first bumps to 9, and the second rebases and bumps to 10.** The numbers above are fixed now, and the stride is 7 for both, so the second lander only changes `VERSION` and regenerates `abi.js`. The audio leaf bumps again after both (11 or later). Note for the GPU leaf: the vocabulary test bans `shader`, and word splitting catches `gl.createShader` and `gl.shaderSource` in `web/gpu.js`. Its brief should say how to keep them out, or the list needs a ruling.
 
+> **Correction (2026-12-07, abi62).** One agent built both leaves (`mPo7Dv` and the GPU leaf `JGHsX5`), so `VERSION` went from 8 to **9 once** for both and there is no 10 to rebase to; the audio leaf bumps from 9. The `shader` question was ruled: `crates/wb-bundle/tests/vocabulary.rs` allows an exact list of WebGL2 members (`createShader`, `shaderSource` ...) and nothing else with the word. What the leaf decided beyond the list above: the `KeyTable` match rule is the layout's letter first, then the physical key where the layout's letter is a non-Latin letter (a symbol or another Latin letter never falls back); `KEYS` tables are per instance, the editor core's asked first; `LogEntry.stamp` is a `u64` (two words), `kind` an unnamed `u32` for the session leaf to define; `RunJob.kind` is `job_kind { TEXT, OPEN, RECOVER }` and `RunReport.refusal` is `refusal { NONE, STALE_TIMELINE }`; `store_status` and `save_outcome` start at 1 so a stub's 0 never reads as an answer; `saved` is one export for both instances. The request layouts are in `crates/wb-abi/README.md`.
+
+
 ## Changes to the leaves below
 
 Each is noted on its job. **None changes a leaf's scope enough to re-plan.**
