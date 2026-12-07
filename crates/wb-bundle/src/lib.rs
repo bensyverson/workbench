@@ -5,6 +5,8 @@
 pub struct Doc<'a> {
     pub name: &'a str,
     pub text: &'a str,
+    /// The package the file is of (its path is then `name`, inside the package); `None` for the Program.
+    pub package: Option<&'a str>,
 }
 
 const INDEX: &str = include_str!("../../../web/index.html");
@@ -69,7 +71,15 @@ fn json_string(s: &str) -> String {
 pub fn build(wasm: &[u8], docs: &[Doc]) -> String {
     let list: Vec<String> = docs
         .iter()
-        .map(|d| format!("{{\"name\":{},\"text\":{}}}", json_string(d.name), json_string(d.text)))
+        .map(|d| match d.package {
+            None => format!("{{\"name\":{},\"text\":{}}}", json_string(d.name), json_string(d.text)),
+            Some(p) => format!(
+                "{{\"name\":{},\"text\":{},\"package\":{}}}",
+                json_string(d.name),
+                json_string(d.text),
+                json_string(p)
+            ),
+        })
         .collect();
     let data = format!(
         "<script type=\"application/octet-stream\" id=\"wb-wasm\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
@@ -131,6 +141,7 @@ mod tests {
             &[Doc {
                 name: "a.bench",
                 text: "bench 1\n",
+                package: None,
             }],
         );
         assert!(page.contains(">AQID</script>"));

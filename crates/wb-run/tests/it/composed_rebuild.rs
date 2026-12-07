@@ -246,3 +246,38 @@ fn the_survey_takes_an_edit_between_ticks_and_the_edit_replays() {
     .expect("replays");
     assert!(r.diverged.is_none(), "{:?}", r.diverged);
 }
+
+/// The scene's text, which says the focus its lens input carries.
+fn stage_focus(run: &mut WorkbenchRun) -> String {
+    run.text("stage").expect("a text")
+}
+
+/// Found by leaf 4jWnye (the workbench in the page): after a rebuild in place on display pacing, the lens keeps the
+/// moved slider but the scene's lens input reverts to what it was at the start. Ignored until fixed (job filed).
+#[test]
+#[ignore = "known bug: a value wire's last value is not carried across a rebuild in place (leaf 4jWnye's probe)"]
+fn probe_4jwnye_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part() {
+    let mut run = camera_run(RunOptions {
+        pacing: wb_run::Pacing::Display,
+        ..RunOptions::default()
+    });
+    run.input(Input::param(s(0, 1), "objdist", json("2000")))
+        .expect("logged");
+    run.run_until(s(0, 1));
+    let design = run.text("design").expect("a text");
+    let stage = stage_focus(&mut run);
+    let edit = camera_edit(50);
+    assert_eq!(
+        run.rebuild_now(&edit.text, &edit.composed).expect("takes it"),
+        Taken::InPlace
+    );
+    assert!(
+        run.text("design").expect("a text").contains("focus 2000 mm"),
+        "{design}"
+    );
+    let after = stage_focus(&mut run);
+    assert!(
+        stage.contains("focus 2.00 m") && after.contains("focus 2.00 m"),
+        "{stage} / {after}: the scene's lens input is the lens's output after the rebuild"
+    );
+}

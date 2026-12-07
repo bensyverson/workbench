@@ -17,7 +17,7 @@ fn round_trip(patches: Vec<Patch>) -> Vec<Patch> {
 
 #[test]
 fn the_version_moved_and_every_opcode_has_an_argument_count() {
-    assert_eq!(schema::VERSION, 11);
+    assert_eq!(schema::VERSION, 12);
     assert_eq!(schema::PATCH_ARGS.len(), op::ALL.len());
     for (i, (name, v)) in op::ALL.iter().enumerate() {
         assert_eq!(*v as usize, i + 1, "opcodes are 1.. in table order: {name}");

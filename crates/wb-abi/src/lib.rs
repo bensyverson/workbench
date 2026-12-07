@@ -6,6 +6,7 @@ pub mod frame;
 pub mod gpu;
 pub mod js;
 pub mod measure;
+pub mod page_tree;
 pub mod relay;
 pub mod run;
 pub mod schema;
@@ -19,6 +20,7 @@ pub use frame::{
 pub use gpu::{GpuAnswer, GpuOutcome, GpuTable, GpuUniform};
 pub use js::abi_js;
 pub use measure::{Ask, MeasureAnswer, MeasureDecodeError, MeasureJob};
+pub use page_tree::PageCell;
 pub use relay::{KeyEntry, KeyTable, LogEntry, LogTail, RunSlots};
 pub use run::{RunDecodeError, RunDiag, RunFile, RunJob, RunOutcome, RunReport};
 pub use texts::{Doc, Open, PackageDoc};

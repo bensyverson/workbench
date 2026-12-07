@@ -1,0 +1,495 @@
+//! A workbench file in the page (leaf 4jWnye): its composed run (`wb_run::WorkbenchRun`), opened by the run worker's
+//! session in place of the single Program's run when the settled text holds a workbench. Each cell of the workbench's
+//! page tree (`[wb.page]`) is a pane, named for what it shows: a part by its name (its `text` hook, `[wb.page-text]`), a
+//! generated view by its word with the dot (`.controls`, `.text`, ...), so the two never collide. `.controls` (and
+//! `.params`) shows the workbench's sliders, which play into the run. A settled edit is taken in place by the run's
+//! `rebuild_now`, or refused for a new run. The run borrows its texts, so a `LiveBench` owns them in one leaked
+//! allocation it frees when it drops, as `Live` does.
+
+use crate::live::CHROME_BASE;
+use crate::nodes::Nodes;
+use crate::page;
+use bench_check::{FileId, MemorySources, check};
+use bench_eval::{Budget, Program};
+use std::mem::ManuallyDrop;
+use std::ptr::NonNull;
+use wb_abi::schema::{event, severity};
+use wb_abi::{Event, PageCell, Patch, RunDiag};
+use wb_base::{Severity, Value};
+use wb_run::composed::Cell;
+use wb_run::{Composed, Driver, Input, Pacing, RunOptions, Source, Taken, WorkbenchRun};
+
+/// What a pane shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Shows {
+    /// A part's `text` hook.
+    Part(String),
+    /// The sliders (`.controls`, `.params`).
+    Sliders,
+    /// Every part's text (`.text`).
+    Texts,
+    /// Every part's state (`.state`).
+    States,
+    /// A generated view the page does not draw yet: its word.
+    NotYet(String),
+}
+
+/// A slider of the workbench, read off its parts.
+#[derive(Clone, Debug)]
+struct Slider {
+    name: String,
+    /// A part that reads it, whose run gives its value and range.
+    part: String,
+    range: (f64, f64),
+    int: bool,
+}
+
+/// A node whose text follows the run: what it shows.
+#[derive(Clone, Debug)]
+enum Follows {
+    Pane(usize),
+    Slider(usize),
+}
+
+struct Owned {
+    provider: MemorySources,
+    name: String,
+    text: String,
+}
+
+struct Inner<'a> {
+    run: WorkbenchRun<'a>,
+    composed: Composed,
+    names: Vec<String>,
+    shows: Vec<Shows>,
+    page: Option<PageCell>,
+    sliders: Vec<Slider>,
+    /// The slider nodes, by slider.
+    slider_nodes: Vec<u32>,
+    /// The nodes whose text follows the run, and the text each was last given.
+    following: Vec<(u32, Follows, String)>,
+    nodes: Nodes,
+    driver: Driver,
+    findings: Vec<RunDiag>,
+    text: String,
+}
+
+/// The composed run of a workbench file and its panes.
+pub struct LiveBench {
+    inner: ManuallyDrop<Inner<'static>>,
+    owned: NonNull<Owned>,
+}
+
+impl Drop for LiveBench {
+    #[allow(
+        unsafe_code,
+        reason = "frees the allocation `open` leaked, after what borrows it is gone"
+    )]
+    fn drop(&mut self) {
+        // SAFETY: `inner` is dropped once, first, so nothing borrows `owned` when it is freed; `owned` came from
+        // `Box::into_raw` in `open` and is freed nowhere else.
+        unsafe {
+            ManuallyDrop::drop(&mut self.inner);
+            drop(Box::from_raw(self.owned.as_ptr()));
+        }
+    }
+}
+
+/// A composed workbench text: its record and the composition's warnings in the file.
+struct Composition {
+    composed: Composed,
+    findings: Vec<RunDiag>,
+}
+
+/// Composes the first workbench of `text`. `Ok(None)` when it holds none; the message when it holds one that does not
+/// compose (the composition's first error).
+fn compose_text(provider: &MemorySources, name: &str, text: &str) -> Result<Option<Composition>, String> {
+    let ck = check(name, text, provider);
+    if !ck.ok() {
+        return Ok(None);
+    }
+    let Ok(mut built) = Program::build(&ck, Budget::default()) else {
+        return Ok(None);
+    };
+    let Some(wb) = wb_workbench::workbenches(&ck, &built.program).into_iter().next() else {
+        return Ok(None);
+    };
+    let c = wb_workbench::compose(&ck, &mut built.program, &wb);
+    if let Some(e) = c.diagnostics.iter().find(|d| d.diagnostic.severity == Severity::Error) {
+        return Err(format!("{} {}", e.diagnostic.code, e.diagnostic.message));
+    }
+    let composed = c
+        .record
+        .ok_or_else(|| format!("the workbench `{wb}` does not compose"))?;
+    let findings = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.file == FileId(0))
+        .map(|d| RunDiag {
+            start: d.diagnostic.range.start as u32,
+            end: d.diagnostic.range.end as u32,
+            severity: severity::WARNING,
+            code: d.diagnostic.code.clone(),
+            message: d.diagnostic.message.clone(),
+            tip: d.diagnostic.tip.clone(),
+        })
+        .collect();
+    Ok(Some(Composition { composed, findings }))
+}
+
+/// The pane a cell names, and the cell as the report carries it; `None` for a cell that is no pane of the run's.
+fn pane_of(word: &str) -> Option<Shows> {
+    match word {
+        "editor" | "diagnostics" => None,
+        "controls" | "params" => Some(Shows::Sliders),
+        "text" => Some(Shows::Texts),
+        "state" => Some(Shows::States),
+        other => Some(Shows::NotYet(other.to_owned())),
+    }
+}
+
+/// The page tree over pane names, collecting each pane in reading order.
+fn tree_of(c: &Cell, names: &mut Vec<String>, shows: &mut Vec<Shows>) -> PageCell {
+    let items = |items: &[(f64, Cell)], names: &mut Vec<String>, shows: &mut Vec<Shows>| {
+        items
+            .iter()
+            .map(|(share, cell)| (((share * 1000.0).round().max(1.0)) as u32, tree_of(cell, names, shows)))
+            .collect()
+    };
+    match c {
+        Cell::Part(p) => {
+            names.push(p.clone());
+            shows.push(Shows::Part(p.clone()));
+            PageCell::Pane(p.clone())
+        }
+        Cell::View(word) => {
+            let name = format!(".{word}");
+            if let Some(s) = pane_of(word) {
+                names.push(name.clone());
+                shows.push(s);
+            }
+            PageCell::Pane(name)
+        }
+        Cell::Row(xs) => PageCell::Row(items(xs, names, shows)),
+        Cell::Column(xs) => PageCell::Column(items(xs, names, shows)),
+        Cell::Tabs(xs) => PageCell::Tabs(xs.iter().map(|c| tree_of(c, names, shows)).collect()),
+    }
+}
+
+impl LiveBench {
+    /// Opens the workbench file `text` (named `name`, its packages in `provider`) if it checks and holds a workbench.
+    /// `Ok(None)` when it holds none; the message when it holds one that does not compose or whose run will not start.
+    #[allow(
+        unsafe_code,
+        reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
+    )]
+    pub fn open(name: &str, text: &str, provider: MemorySources) -> Result<Option<LiveBench>, String> {
+        let owned = Box::into_raw(Box::new(Owned {
+            provider,
+            name: name.to_owned(),
+            text: text.to_owned(),
+        }));
+        // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on an early
+        // return, until the end of this function, which frees it after the borrower is gone).
+        let r: &'static Owned = unsafe { &*owned };
+        match Inner::new(r) {
+            Ok(Some(inner)) => Ok(Some(LiveBench {
+                inner: ManuallyDrop::new(inner),
+                owned: NonNull::new(owned).expect("a box is not null"),
+            })),
+            other => {
+                // SAFETY: nothing of `inner` survived the match, so nothing borrows the allocation.
+                drop(unsafe { Box::from_raw(owned) });
+                other.map(|_| None)
+            }
+        }
+    }
+
+    /// The panes, by name, in the page tree's reading order.
+    pub fn views(&self) -> &[String] {
+        &self.inner.names
+    }
+
+    /// The page tree over the panes.
+    pub fn page(&self) -> Option<&PageCell> {
+        self.inner.page.as_ref()
+    }
+
+    /// The composition's warnings in the file.
+    pub fn findings(&self) -> &[RunDiag] {
+        &self.inner.findings
+    }
+
+    /// The run's T, in seconds.
+    pub fn t(&self) -> f64 {
+        self.inner.run.t().as_f64()
+    }
+
+    /// The text in force.
+    pub fn in_force(&self) -> &str {
+        &self.inner.text
+    }
+
+    /// Every pane drawn afresh in its host (`page::view_host(slot)`).
+    pub fn show(&mut self) -> Vec<Patch> {
+        self.inner.show()
+    }
+
+    /// The panes' texts and the sliders' values that changed since they were drawn.
+    pub fn redraw(&mut self) -> Vec<Patch> {
+        self.inner.redraw()
+    }
+
+    /// An event on a node a pane made: a slider moved plays its value into the run.
+    pub fn event(&mut self, ev: &Event) -> Vec<Patch> {
+        self.inner.event(ev)
+    }
+
+    /// One display frame `wall` seconds after the last: a clocked run advances.
+    pub fn frame(&mut self, wall: f64) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        if wall > 0.0 {
+            let _ = i.driver.frame(&mut i.run, wall);
+        }
+        i.redraw()
+    }
+
+    /// Whether the page should send display frames: a run on the display's clock, some part of it clocked (a tick or
+    /// frames), that plays. A workbench of demand parts (`.clock(.none)`, or none clocked) takes none.
+    pub fn wants_frames(&self) -> bool {
+        let i = &*self.inner;
+        let clocked = i
+            .composed
+            .parts
+            .iter()
+            .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
+        i.run.pacing() == Pacing::Display && clocked && !i.driver.paused()
+    }
+
+    pub fn pause(&mut self) {
+        self.inner.driver.pause();
+    }
+
+    pub fn resume(&mut self) {
+        let i = &mut *self.inner;
+        i.driver.resume(&i.run);
+    }
+
+    /// Runs the next instant, paused or not.
+    pub fn step(&mut self) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        let _ = i.driver.step(&mut i.run);
+        i.redraw()
+    }
+
+    /// Takes `text` in place: the composed run rebuilds on it (`rebuild_now`), keeping its state and its sliders. Refused,
+    /// with nothing moved, when the text composes to other panes or another page tree, when the composition changed, or
+    /// when a part cannot build it (the message says why): the session then judges it as a new run.
+    pub fn retext(&mut self, text: &str) -> Result<Vec<Patch>, String> {
+        // SAFETY of the borrow: `owned` lives as long as `self`.
+        #[allow(unsafe_code, reason = "reads the allocation `self` owns")]
+        let owned: &Owned = unsafe { self.owned.as_ref() };
+        let c = compose_text(&owned.provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
+        let i = &mut *self.inner;
+        let (mut names, mut shows) = (Vec::new(), Vec::new());
+        let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));
+        if names != i.names || page != i.page {
+            return Err("the page tree changed".to_owned());
+        }
+        match i.run.rebuild_now(text, &c.composed) {
+            Ok(Taken::InPlace) => {}
+            Ok(Taken::NewRun(why)) => return Err(why),
+            Err(e) => return Err(format!("{} {}", e.code, e.message)),
+        }
+        i.composed = c.composed;
+        i.findings = c.findings;
+        i.text = text.to_owned();
+        i.sliders = sliders_of(&i.run, &i.composed);
+        Ok(i.redraw())
+    }
+}
+
+fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
+    composed
+        .params
+        .iter()
+        .filter_map(|p| {
+            let part = p.read_by.first()?.clone();
+            let info = run.part(&part)?.params().iter().find(|i| i.name == p.name)?.clone();
+            Some(Slider {
+                name: p.name.clone(),
+                part,
+                range: info.range.unwrap_or((0.0, 1.0)),
+                int: info.int,
+            })
+        })
+        .collect()
+}
+
+/// A number as the page shows it: an integer without a point, others as Rust writes them shortest.
+fn number(v: f64) -> String {
+    format!("{v}")
+}
+
+impl<'a> Inner<'a> {
+    fn new(owned: &'a Owned) -> Result<Option<Inner<'a>>, String> {
+        let Some(c) = compose_text(&owned.provider, &owned.name, &owned.text)? else {
+            return Ok(None);
+        };
+        let source = Source::new(&owned.provider, &owned.name, &owned.text);
+        let options = RunOptions {
+            pacing: Pacing::Display,
+            ..RunOptions::default()
+        };
+        let run = WorkbenchRun::start_source(&source, &c.composed, options)
+            .map_err(|e| format!("{} {}", e.code, e.message))?;
+        let (mut names, mut shows) = (Vec::new(), Vec::new());
+        let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));
+        names.truncate(page::MAX_VIEWS);
+        shows.truncate(page::MAX_VIEWS);
+        let sliders = sliders_of(&run, &c.composed);
+        Ok(Some(Inner {
+            run,
+            composed: c.composed,
+            names,
+            shows,
+            page,
+            sliders,
+            slider_nodes: Vec::new(),
+            following: Vec::new(),
+            nodes: Nodes::new(CHROME_BASE),
+            driver: Driver::new(),
+            findings: c.findings,
+            text: owned.text.clone(),
+        }))
+    }
+
+    fn show(&mut self) -> Vec<Patch> {
+        self.nodes = Nodes::new(CHROME_BASE);
+        self.following.clear();
+        self.slider_nodes = vec![0; self.sliders.len()];
+        for (slot, shows) in self.shows.clone().iter().enumerate() {
+            let host = page::view_host(slot);
+            self.nodes.clear(host);
+            let pane = self.nodes.el(host, "div", &[("class", "wb-bench-pane")]);
+            match shows {
+                Shows::Sliders => self.slider_form(pane),
+                Shows::NotYet(word) => {
+                    let said = format!("`.{word}` is not drawn in the page yet.");
+                    self.nodes.el_text(pane, "p", &[("class", "wb-stopped")], &said);
+                }
+                Shows::Part(_) | Shows::Texts | Shows::States => {
+                    let pre = self.nodes.el(pane, "pre", &[("class", "wb-text wb-part-text")]);
+                    self.following.push((pre, Follows::Pane(slot), String::new()));
+                }
+            }
+        }
+        let mut out = self.nodes.take();
+        out.extend(self.redraw());
+        out
+    }
+
+    fn slider_form(&mut self, pane: u32) {
+        if self.sliders.is_empty() {
+            self.nodes
+                .el_text(pane, "p", &[("class", "wb-stopped")], "This workbench has no sliders.");
+        }
+        for (k, s) in self.sliders.clone().iter().enumerate() {
+            let row = self.nodes.el(pane, "div", &[("class", "wb-slider")]);
+            self.nodes.el_text(row, "span", &[("class", "wb-slider-name")], &s.name);
+            let (lo, hi) = (number(s.range.0), number(s.range.1));
+            let step = if s.int {
+                "1".to_owned()
+            } else {
+                number((s.range.1 - s.range.0) / 1000.0)
+            };
+            let value = number(self.slider_value(k));
+            let input = self.nodes.el(
+                row,
+                "input",
+                &[
+                    ("type", "range"),
+                    ("min", &lo),
+                    ("max", &hi),
+                    ("step", &step),
+                    ("value", &value),
+                    ("aria-label", &s.name),
+                    ("data-slider", &s.name),
+                ],
+            );
+            self.nodes.listen(input, event::INPUT);
+            self.slider_nodes[k] = input;
+            let out = self.nodes.el(row, "output", &[("class", "wb-slider-value")]);
+            self.following.push((out, Follows::Slider(k), String::new()));
+        }
+    }
+
+    fn slider_value(&self, k: usize) -> f64 {
+        let s = &self.sliders[k];
+        self.run.param_value(&s.part, &s.name).unwrap_or(s.range.0)
+    }
+
+    fn pane_text(&mut self, slot: usize) -> String {
+        let parts: Vec<String> = self.composed.parts.iter().map(|p| p.name.clone()).collect();
+        match &self.shows[slot] {
+            Shows::Part(p) => {
+                let p = p.clone();
+                self.run
+                    .text(&p)
+                    .unwrap_or_else(|e| format!("{}: {} {}", p, e.code, e.message))
+            }
+            Shows::Texts => parts
+                .iter()
+                .map(|p| self.run.text(p).unwrap_or_else(|e| format!("{p}: {}", e.message)))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Shows::States => parts
+                .iter()
+                .map(|p| {
+                    let state = self
+                        .run
+                        .state_json(p)
+                        .map_or_else(String::new, |v| wb_base::canonical(&v));
+                    format!("{p}: {state}")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Shows::Sliders | Shows::NotYet(_) => String::new(),
+        }
+    }
+
+    fn redraw(&mut self) -> Vec<Patch> {
+        for k in 0..self.following.len() {
+            let text = match self.following[k].1 {
+                Follows::Pane(slot) => self.pane_text(slot),
+                Follows::Slider(s) => number(self.slider_value(s)),
+            };
+            if text != self.following[k].2 {
+                self.nodes.text(self.following[k].0, &text);
+                self.following[k].2 = text;
+            }
+        }
+        self.nodes.take()
+    }
+
+    fn event(&mut self, ev: &Event) -> Vec<Patch> {
+        if ev.kind != event::INPUT {
+            return Vec::new();
+        }
+        let Some(k) = self.slider_nodes.iter().position(|&n| n == ev.node && n != 0) else {
+            return Vec::new();
+        };
+        let Ok(v) = ev.value.trim().parse::<f64>() else {
+            return Vec::new();
+        };
+        let (lo, hi) = self.sliders[k].range;
+        let v = if self.sliders[k].int { v.round() } else { v }.clamp(lo.min(hi), hi.max(lo));
+        let t = self.run.t();
+        let name = self.sliders[k].name.clone();
+        if self.run.input(Input::param(t, &name, Value::Number(v))).is_err() {
+            return Vec::new();
+        }
+        self.run.run_until(t);
+        self.redraw()
+    }
+}

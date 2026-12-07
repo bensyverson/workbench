@@ -60,6 +60,8 @@ export function makeCore(x) {
     init: () => x.init(),
     load: (/** @type {string} */ name, /** @type {string} */ text, /** @type {number} */ t) =>
       withUnits(name, (np, nn) => withUnits(text, (tp, tn) => x.load(np, nn, tp, tn, t))),
+    /** A single-file page's documents, the Program and its packages (`wb bundle --package`), as their JSON list. */
+    loadDocs: (/** @type {string} */ json, /** @type {number} */ t) => withUnits(json, (p, n) => x.load_docs(p, n, t)),
     edit: (/** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ s, /** @type {number} */ t) =>
       withUnits(s, (p, n) => x.edit(a, b, p, n, t)),
     replace: (/** @type {string} */ s, /** @type {number} */ caret, /** @type {number} */ t) =>

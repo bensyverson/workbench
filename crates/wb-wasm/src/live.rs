@@ -160,6 +160,19 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
     with(|s| answer(s, frame))
 }
 
+/// An event on a node a workbench's pane made (leaf 4jWnye), answered as a frame; `None` when the session holds no
+/// workbench, so the event is the single Program's views'.
+fn bench_event(ev: &Event) -> Option<i32> {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let patches = s.bench_event(ev)?;
+        let mut f = frame_of(patches, None);
+        f.requests.extend(session_requests(&mut s));
+        Some(f)
+    })?;
+    Some(with(|s| answer(s, frame)))
+}
+
 /// An encoded `wb_abi::Event` from a node a view made.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
@@ -175,6 +188,9 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
         });
         return with(|s| answer(s, frame));
     }
+    if let Some(n) = bench_event(&ev) {
+        return n;
+    }
     say(|l| frame_of(Vec::new(), Some(l.event(&ev))))
 }
 
@@ -186,6 +202,9 @@ pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8,
         return 0;
     };
     let seen = wb_abi::Seen::decode(bytes(seen, seen_len)).ok();
+    if let Some(n) = bench_event(&ev) {
+        return n;
+    }
     say(|l| {
         frame_of(
             Vec::new(),

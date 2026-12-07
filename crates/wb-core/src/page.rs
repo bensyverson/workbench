@@ -6,8 +6,8 @@ use crate::chrome::dock::{Pane, Place};
 use crate::chrome::dock_model::{Dir, Layout, Node, PaneId};
 use crate::chrome::panes::diagnostics_title;
 use crate::nodes::Nodes;
-use wb_abi::Patch;
 use wb_abi::schema::ROOT_NODE;
+use wb_abi::{PageCell, Patch};
 
 pub const APP: u32 = 1;
 /// The status bar: the text's state (the editor core's) and the run's (the run worker's), two fixed sub-hosts.
@@ -107,8 +107,7 @@ pub fn panes_with(findings: usize, views: &[(PaneId, String)]) -> Vec<Pane> {
 /// The editor on the left; the views beside it, each in a tile of its own in a row; the run's result and the findings
 /// under them. With no view the editor and a column of the other two, as the page had them before the dock.
 ///
-/// The workbench file's own placement (leaf 4jWnye) replaces this where it gives one: it is this function's one caller's
-/// seam (`Session::set_views`).
+/// A workbench file's own placement replaces this ([`workbench_layout`], chosen in `Session::set_views`).
 pub fn default_layout(views: &[PaneId]) -> Layout {
     let below = Node::split(
         7,
@@ -158,6 +157,100 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
         ],
         &[0.4, 0.6],
     ))
+}
+
+/// A workbench file's page tree (`[wb.page]`, as the run worker hands it on) as the default arrangement of its panes: a
+/// row or a column is a split with the tree's shares, tabs one tile, and a pane the pane `views` names (`.editor` and
+/// `.diagnostics` are the fixed ones). A cell naming no pane is left out; tabs holding a split take its panes. The fixed
+/// panes the tree does not place join the editor's tile, and when it places no editor, they take a tile left of the
+/// tree. The person's own arrangement, stored per workbench, still wins (the dock's `set_panes_placing`).
+pub fn workbench_layout(tree: &PageCell, views: &[(PaneId, String)]) -> Layout {
+    let pane_of = |name: &str| match name {
+        EDITOR_CELL => Some(PANE_EDITOR),
+        DIAGNOSTICS_CELL => Some(PANE_DIAGNOSTICS),
+        _ => views.iter().find(|(_, n)| n == name).map(|(id, _)| *id),
+    };
+    let placed = panes_in(tree, &pane_of);
+    let rest: Vec<PaneId> = [PANE_EDITOR, PANE_RUN, PANE_TIMELINE, PANE_DIAGNOSTICS]
+        .into_iter()
+        .filter(|p| !placed.contains(p))
+        .collect();
+    let mut next = 100;
+    // with the editor placed, the rest join its tile; without, they all take one of their own
+    let joining = if placed.contains(&PANE_EDITOR) {
+        rest.as_slice()
+    } else {
+        &[]
+    };
+    let root = match tree_node(tree, &pane_of, joining, &mut next) {
+        Some(node) if placed.contains(&PANE_EDITOR) => node,
+        Some(node) => Node::split(
+            next + 1,
+            Dir::Row,
+            vec![Node::tile(next + 2, &rest), node],
+            &[0.35, 0.65],
+        ),
+        None => Node::tile(next + 1, &rest),
+    };
+    Layout::new(root)
+}
+
+/// The cell that places the editor, and the one that places the findings.
+const EDITOR_CELL: &str = ".editor";
+const DIAGNOSTICS_CELL: &str = ".diagnostics";
+
+/// The panes a cell places, in reading order.
+fn panes_in(c: &PageCell, pane_of: &dyn Fn(&str) -> Option<PaneId>) -> Vec<PaneId> {
+    match c {
+        PageCell::Pane(name) => pane_of(name).into_iter().collect(),
+        PageCell::Tabs(items) => items.iter().flat_map(|i| panes_in(i, pane_of)).collect(),
+        PageCell::Row(items) | PageCell::Column(items) => {
+            items.iter().flat_map(|(_, i)| panes_in(i, pane_of)).collect()
+        }
+    }
+}
+
+/// The node of a cell; the editor's tile also holds `joining`.
+fn tree_node(
+    c: &PageCell,
+    pane_of: &dyn Fn(&str) -> Option<PaneId>,
+    joining: &[PaneId],
+    next: &mut u32,
+) -> Option<Node> {
+    *next += 1;
+    let id = *next;
+    let tile = |mut panes: Vec<PaneId>| {
+        if panes.contains(&PANE_EDITOR) {
+            panes.extend(joining);
+        }
+        (!panes.is_empty()).then(|| Node::tile(id, &panes))
+    };
+    match c {
+        PageCell::Pane(_) | PageCell::Tabs(_) => tile(panes_in(c, pane_of)),
+        PageCell::Row(items) | PageCell::Column(items) => {
+            let dir = if matches!(c, PageCell::Row(_)) {
+                Dir::Row
+            } else {
+                Dir::Col
+            };
+            let (mut kids, mut shares) = (Vec::new(), Vec::new());
+            for (share, cell) in items {
+                if let Some(n) = tree_node(cell, pane_of, joining, next) {
+                    kids.push(n);
+                    shares.push(f64::from(*share));
+                }
+            }
+            let total: f64 = shares.iter().sum();
+            match kids.len() {
+                0 => None,
+                1 => kids.pop(),
+                _ => {
+                    let sizes: Vec<f64> = shares.iter().map(|s| s / total).collect();
+                    Some(Node::split(id, dir, kids, &sizes))
+                }
+            }
+        }
+    }
 }
 
 /// The page before any document: the status bar with its two halves, the dock's node, and the stash with each pane's host in

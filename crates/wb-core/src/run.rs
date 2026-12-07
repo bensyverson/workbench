@@ -10,10 +10,11 @@ use wb_abi::{RunDiag, RunJob, RunOutcome, RunReport};
 use wb_base::{Severity, Value, canonical, parse};
 use wb_commands::{Exit, Host, run_cli};
 
-/// The one document the page has open, as a `wb` host: no other file exists.
+/// The one document the page has open, as a `wb` host: no other file exists, and the packages are the job's.
 struct OpenDoc<'a> {
     name: &'a str,
     text: &'a str,
+    sources: &'a MemorySources,
     /// The page's compiled-code engine, when the thin layer provides one.
     compiler: Option<&'a RefCell<Compiler>>,
 }
@@ -24,6 +25,12 @@ impl SourceProvider for OpenDoc<'_> {
     }
     fn package(&self, _name: &str) -> Option<String> {
         None
+    }
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        self.sources.package_paths(name)
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        self.sources.package_file(name, path)
     }
 }
 
@@ -50,6 +57,17 @@ impl Host for OpenDoc<'_> {
 /// hosts a compiler (a program it cannot run falls back to the IR interpreter, which the answer's
 /// stderr names and this does not show), on the tree walker otherwise.
 pub fn run_function(name: &str, text: &str, function: &str, compiler: Option<&RefCell<Compiler>>) -> Outcome {
+    run_function_in(name, text, function, &MemorySources::default(), compiler)
+}
+
+/// [`run_function`] with the packages `sources` holds.
+pub fn run_function_in(
+    name: &str,
+    text: &str,
+    function: &str,
+    sources: &MemorySources,
+    compiler: Option<&RefCell<Compiler>>,
+) -> Outcome {
     let mut args = vec![
         "bench".to_string(),
         "run".into(),
@@ -59,14 +77,23 @@ pub fn run_function(name: &str, text: &str, function: &str, compiler: Option<&Re
     if compiler.is_some() {
         args.extend(["--engine".to_string(), "wasm".into()]);
     }
-    let out = run_cli(&args, &OpenDoc { name, text, compiler });
+    let out = run_cli(
+        &args,
+        &OpenDoc {
+            name,
+            text,
+            sources,
+            compiler,
+        },
+    );
     interpret(out.exit, &out.stdout, &out.stderr)
 }
 
 /// A settle's work, as the run worker does it: checks the job's text and, when it is clean, runs
 /// the chosen function. The editor core never calls this; it applies the report.
 pub fn run_job(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport {
-    let c = check(&job.name, &job.text, &MemorySources::default());
+    let sources = crate::sources::sources_of(&job.files);
+    let c = check(&job.name, &job.text, &sources);
     let diags = c
         .diagnostics
         .iter()
@@ -86,7 +113,7 @@ pub fn run_job(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport 
     let outcome = match (&job.function, c.ok()) {
         (_, false) => Outcome::Idle("Fix the findings to run a function.".into()),
         (None, true) => Outcome::Idle("This file has no function without parameters to run.".into()),
-        (Some(f), true) => run_function(&job.name, &job.text, f, compiler),
+        (Some(f), true) => run_function_in(&job.name, &job.text, f, &sources, compiler),
     };
     RunReport {
         job: job.job,

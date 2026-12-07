@@ -255,3 +255,62 @@ fn one_document_is_a_set_of_one_with_the_old_behavior() {
     assert!(s.undo(2.0).is_some());
     assert!(s.undo(3.0).is_none());
 }
+
+fn first_job(f: &Frame) -> wb_abi::RunJob {
+    f.requests
+        .iter()
+        .find_map(|r| match r {
+            Request::Run { bytes, .. } => Some(wb_abi::RunJob::decode(bytes).unwrap()),
+            _ => None,
+        })
+        .expect("a run")
+}
+
+#[test]
+fn the_run_job_carries_each_packages_modules_as_files_named_by_package_and_path() {
+    let (mut s, _) = opened();
+    let job = first_job(&s.tick(400.0).unwrap());
+    let files: Vec<(&str, &str)> = job.files.iter().map(|f| (f.path.as_str(), f.text.as_str())).collect();
+    // the module, and not the manifest
+    assert_eq!(files, vec![("lang/lang.bench", "bench 1\nlet pi = 3\n")]);
+}
+
+#[test]
+fn a_program_that_uses_a_package_checks_and_runs_with_the_jobs_files() {
+    let main = "bench 1\nuse \"lang\" { pi }\nfn one() -> f64 { return pi() }\n";
+    let mut s = Session::new().with_remote_runs();
+    s.init();
+    let mut lang = package();
+    lang.files[1] = doc("lang.bench", "bench 1\nexport fn pi() -> f64 { return 3.0 }\n");
+    s.load_texts(
+        Open {
+            program: Some(("main.bench".into(), main.into())),
+            packages: vec![lang],
+        },
+        0.0,
+    );
+    let job = first_job(&s.tick(400.0).unwrap());
+    let report = wb_core::run::run_job(&job, None);
+    assert!(report.diags.is_empty(), "the package is found: {:?}", report.diags);
+    assert_eq!(report.outcome, wb_abi::RunOutcome::Value("3".into()));
+}
+
+#[test]
+fn a_single_file_pages_docs_open_as_the_program_and_its_packages() {
+    let docs = r#"[
+        {"name": "main.bench", "text": "bench 1\n"},
+        {"name": "wb-package.json", "text": "{}", "package": "lang"},
+        {"name": "lang.bench", "text": "bench 1\nlet pi = 3\n", "package": "lang"}
+    ]"#;
+    let open = wb_core::texts::open_from_docs(docs).expect("docs");
+    assert_eq!(open.program, Some(("main.bench".to_owned(), "bench 1\n".to_owned())));
+    assert_eq!(
+        open.packages,
+        vec![PackageDoc {
+            label: "lang".into(),
+            files: vec![doc("wb-package.json", "{}"), doc("lang.bench", "bench 1\nlet pi = 3\n")],
+        }]
+    );
+    assert_eq!(wb_core::texts::open_from_docs("not json"), None);
+    assert_eq!(wb_core::texts::open_from_docs(r#"[{"name": 3}]"#), None);
+}

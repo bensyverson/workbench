@@ -29,7 +29,7 @@ async function readWasm() {
   return new Uint8Array(await (await fetch("core.wasm")).arrayBuffer());
 }
 
-/** @returns {Array<{ name: string, text: string }>} */
+/** @returns {Array<{ name: string, text: string, package?: string }>} */
 function readDocs() {
   const el = document.getElementById("wb-docs");
   return el && el.textContent ? JSON.parse(el.textContent) : [];
@@ -42,6 +42,9 @@ let editor = null;
 /** @type {ReturnType<typeof createHost>} */
 let host;
 let docName = "page.bench";
+/** The single-file page's documents; a package's files name their package (`wb bundle --package`). */
+/** @type {Array<{ name: string, text: string, package?: string }>} */
+let docs = [];
 /** The text the page last held, for a restart that happens before an editor exists. */
 let lastText = "";
 /** @type {ReturnType<typeof setTimeout> | undefined} */
@@ -365,7 +368,13 @@ async function open(text, panicMessage) {
   text = normalizeText(text);
   await send("init", []);
   if (editor) editor.setText(text);
-  await send("load", [docName, text, now()]);
+  // a Program bundled with packages opens with them; its own text is the one the page holds now
+  if (docs.some((d) => d.package)) {
+    const held = docs.map((d) => (d.package || d.name !== docName ? d : { ...d, text }));
+    await send("loadDocs", [JSON.stringify(held), now()]);
+  } else {
+    await send("load", [docName, text, now()]);
+  }
   if (panicMessage) await send("notice", [panicMessage]);
 }
 
@@ -433,7 +442,7 @@ async function main() {
   addEventsButton();
   if (location.search.includes(EVENTS_WORD) || (location.hash || "").includes(EVENTS_WORD)) setEvents(true);
   wasm = await readWasm();
-  const docs = readDocs();
+  docs = readDocs();
   if (docs.length) docName = docs[0].name;
   host = createHost(/** @type {ArrayBuffer} */ (wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength)), {
     onPanic: (m) => { void recover(m); },

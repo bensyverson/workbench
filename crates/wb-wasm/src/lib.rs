@@ -7,7 +7,7 @@ pub mod gpu;
 mod live;
 pub mod page;
 mod texts;
-pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_texts, show_text};
+pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_docs, load_texts, show_text};
 
 use std::cell::RefCell;
 use wb_core::Session;

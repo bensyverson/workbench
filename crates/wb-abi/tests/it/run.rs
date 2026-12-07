@@ -66,6 +66,7 @@ fn a_report_carries_its_step_and_a_refusal() {
         step: 8,
         refusal: schema::refusal::STALE_TIMELINE,
         views: None,
+        page: None,
     };
     assert_eq!(RunReport::decode(&r.encode()), Ok(r));
     let bad = RunReport {

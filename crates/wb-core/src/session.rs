@@ -159,7 +159,7 @@ impl Session {
         }
         self.diag.open_another();
         // the old Program's views are gone with its run: a file that does not check sends no list to replace them
-        self.set_views(&[]);
+        self.set_views(&[], None);
         self.chosen = None;
         self.edited(now);
         self.frame(now, None)
@@ -463,7 +463,14 @@ impl Session {
             .texts
             .entry()
             .map_or((DEFAULT_NAME, ""), |e| (e.path.as_str(), e.model.text.as_str()));
-        let html = build(wasm, &[Doc { name, text }]);
+        let html = build(
+            wasm,
+            &[Doc {
+                name,
+                text,
+                package: None,
+            }],
+        );
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         self.requests.push(Request::Download {
             name: format!("{stem}.html"),
@@ -543,6 +550,7 @@ impl Session {
             step,
             base_step: self.sent_step,
             moves: self.moves,
+            files: self.texts.run_files(),
             ..RunJob::default()
         };
         self.sent_step = step;
@@ -562,9 +570,9 @@ impl Session {
     }
 
     /// The views the Program declares are the panes after the fixed ones: each keeps the id its name gives, opens beside the
-    /// editor when new, and is dropped when it leaves the text. The place a workbench file's own placement will give
-    /// (leaf 4jWnye) is `page::default_layout`.
-    fn set_views(&mut self, names: &[String]) {
+    /// editor when new, and is dropped when it leaves the text. A workbench file's page tree, when the report carries one,
+    /// is their default arrangement (`page::workbench_layout`, leaf 4jWnye); otherwise `page::default_layout`.
+    fn set_views(&mut self, names: &[String], tree: Option<&wb_abi::PageCell>) {
         // a hash collision is settled by name order, so reordering the views keeps each one's id (and its saved place)
         let kept: Vec<&String> = names.iter().take(page::MAX_VIEWS).collect();
         let mut by_name: Vec<&String> = kept.clone();
@@ -593,11 +601,12 @@ impl Session {
             self.view_hosts += 1;
         }
         let ids: Vec<u32> = views.iter().map(|(id, _)| *id).collect();
-        self.dock.set_panes_placing(
-            page::panes_with(self.shown.count, &views),
-            page::default_layout(&ids),
-            page::PANE_EDITOR,
-        );
+        let default = match tree {
+            Some(t) => page::workbench_layout(t, &views),
+            None => page::default_layout(&ids),
+        };
+        self.dock
+            .set_panes_placing(page::panes_with(self.shown.count, &views), default, page::PANE_EDITOR);
         self.views = views;
     }
 
@@ -625,11 +634,11 @@ impl Session {
             base_step: self.sent_step,
             moves: self.moves,
             kind: wb_abi::schema::job_kind::RECOVER,
+            files: self.texts.run_files(),
             log: wb_abi::LogTail {
                 cut_to: 0,
                 entries: self.run_log.clone(),
             },
-            ..RunJob::default()
         };
         self.job += 1;
         job.job = self.job;
@@ -644,7 +653,7 @@ impl Session {
     /// Shows a report: the checker's findings mapped onto the text, and the result.
     fn accept(&mut self, report: &RunReport) {
         if let Some(views) = &report.views {
-            self.set_views(views);
+            self.set_views(views, report.page.as_ref());
         }
         self.checked = Some(
             report

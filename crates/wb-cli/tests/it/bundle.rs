@@ -87,3 +87,47 @@ fn bundle_usage_errors_say_what_to_do() {
     assert_eq!(code(&o), 0);
     assert!(out(&o).contains("example"));
 }
+
+#[test]
+fn bundle_takes_a_package_folder_its_manifest_and_every_file_it_lists() {
+    let wasm = scratch("core-pkg.wasm", &[0, 97, 115, 109]);
+    let main = scratch("w.bench", b"bench 1\nuse \"lang\" { pi }\n");
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join("wb-bundle-tests")
+        .join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let module = "bench 1\nexport fn pi() -> f64 { return 3.0 }\n";
+    std::fs::write(dir.join("lang.bench"), module).expect("write");
+    let manifest = r#"{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"], "files": {"lang.bench": "sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g="}}"#;
+    std::fs::write(dir.join("wb-package.json"), manifest).expect("write");
+    let page = scratch("pkg.html", b"");
+    let o = wb(&[
+        "bundle",
+        &main,
+        "--package",
+        dir.to_str().expect("a path"),
+        "--wasm",
+        &wasm,
+        "--out",
+        &page,
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(
+        html.contains(r#""name":"lang.bench","text":"bench 1\nexport fn pi()"#),
+        "{html}"
+    );
+    assert!(html.contains(r#""package":"lang""#));
+    assert!(html.contains(r#""name":"wb-package.json""#));
+    let missing = wb(&[
+        "bundle",
+        &main,
+        "--package",
+        "/no/such/dir",
+        "--wasm",
+        &wasm,
+        "--out",
+        &page,
+    ]);
+    assert_eq!(code(&missing), 4, "{}", err(&missing));
+}

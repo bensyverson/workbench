@@ -1,0 +1,191 @@
+//! A workbench file in the run worker's session (leaf 4jWnye): the composed run opens beside the single Program's, each
+//! cell of its page tree is a pane named for what it shows, a part's pane shows its `text` hook (`[wb.page-text]`), the
+//! `.controls` pane the sliders, and a settled edit is taken in place by the composed run.
+
+use wb_abi::schema::{event, job_kind};
+use wb_abi::{Event, PageCell, Patch, RunFile, RunJob};
+use wb_core::session_run::{SessionRun, Taken};
+
+const CAMERA: &str = include_str!("../../../bench-check/tests/fixtures/workbench/camera/camera.bench");
+const SURVEY: &str = include_str!("../../../bench-check/tests/fixtures/workbench/survey/survey.bench");
+const LENSBENCH: &str =
+    include_str!("../../../../scripts/bench-wb-dogfood/kits/camera/packages/lensbench/lensbench.bench");
+const SCENE: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/camera/packages/scene/scene.bench");
+const SITE: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/survey/packages/site/site.bench");
+const ROVER: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/survey/packages/rover/rover.bench");
+const TALLY: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/survey/packages/tally/tally.bench");
+
+fn file(path: &str, text: &str) -> RunFile {
+    RunFile {
+        path: path.into(),
+        text: text.into(),
+    }
+}
+
+fn camera_job(n: u32, text: &str) -> RunJob {
+    RunJob {
+        job: n,
+        name: "camera.bench".into(),
+        text: text.into(),
+        step: n,
+        kind: job_kind::TEXT,
+        files: vec![
+            file("lensbench/lensbench.bench", LENSBENCH),
+            file("scene/scene.bench", SCENE),
+        ],
+        ..RunJob::default()
+    }
+}
+
+fn survey_job() -> RunJob {
+    RunJob {
+        job: 1,
+        name: "survey.bench".into(),
+        text: SURVEY.into(),
+        step: 1,
+        kind: job_kind::TEXT,
+        files: vec![
+            file("site/site.bench", SITE),
+            file("rover/rover.bench", ROVER),
+            file("tally/tally.bench", TALLY),
+        ],
+        ..RunJob::default()
+    }
+}
+
+fn texts(patches: &[Patch]) -> String {
+    patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The node of the slider named `name` in the `.controls` pane (its `data-slider` attribute).
+fn slider(patches: &[Patch], name: &str) -> u32 {
+    patches
+        .iter()
+        .find_map(|p| match p {
+            Patch::Attr { id, name: n, value } if n == "data-slider" && value == name => Some(*id),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no slider `{name}`"))
+}
+
+fn input(node: u32, value: &str) -> Event {
+    Event {
+        node,
+        target: node,
+        kind: event::INPUT,
+        mods: 0,
+        pointer: 0,
+        x: 0.0,
+        y: 0.0,
+        box_w: 0.0,
+        box_h: 0.0,
+        value: value.into(),
+        under: Vec::new(),
+    }
+}
+
+#[test]
+fn the_designed_camera_opens_as_a_workbench_with_a_pane_per_cell_and_its_page_tree() {
+    let mut s = SessionRun::new();
+    let a = s.take(&camera_job(1, CAMERA), None);
+    assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);
+    assert_eq!(a.taken, Taken::Opened);
+    assert!(s.live().is_none(), "the lens alone is not opened as the single Program");
+    assert_eq!(
+        a.report.views,
+        Some(vec!["design".to_owned(), "stage".into(), ".controls".into()])
+    );
+    assert_eq!(
+        a.report.page,
+        Some(PageCell::Row(vec![
+            (10_000, PageCell::Pane("design".into())),
+            (
+                4_000,
+                PageCell::Column(vec![
+                    (3_000, PageCell::Pane("stage".into())),
+                    (1_000, PageCell::Pane(".controls".into())),
+                ])
+            ),
+        ]))
+    );
+}
+
+#[test]
+fn each_parts_pane_shows_its_text_and_the_controls_pane_its_sliders() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    let t = texts(&shown);
+    assert!(t.contains("design: focal"), "{t}");
+    assert!(t.contains("stage: 3 shapes"), "{t}");
+    for name in ["sensor", "fnumber", "objdist"] {
+        slider(&shown, name);
+    }
+    // each pane is drawn in its own host, in the report's order
+    for (slot, _) in ["design", "stage", ".controls"].iter().enumerate() {
+        let host = wb_core::page::view_host(slot);
+        assert!(
+            shown
+                .iter()
+                .any(|p| matches!(p, Patch::Create { parent, .. } if *parent == host))
+        );
+    }
+}
+
+#[test]
+fn moving_a_slider_plays_it_into_the_composed_run_and_redraws_the_parts_text() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    let before = texts(&shown);
+    let objdist = slider(&shown, "objdist");
+    let after = texts(&s.bench_event(&input(objdist, "2000")).expect("the workbench answers"));
+    assert!(after.contains("focus 2000 mm"), "the lens refocuses: {after}");
+    assert!(after.contains("2000"), "the slider's value is shown: {after}");
+    assert_ne!(before, after);
+}
+
+#[test]
+fn a_settled_edit_of_the_workbench_file_is_taken_in_place_and_a_bad_one_keeps_the_run() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    s.bench_event(&input(slider(&shown, "objdist"), "2000"));
+    let edited = CAMERA.replace("size: 0.5)", "size: 0.6)");
+    let a = s.take(&camera_job(2, &edited), None);
+    assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
+    assert_eq!(a.report.step, 2);
+    assert_eq!(s.bench().expect("the same workbench").in_force(), edited);
+    // What the slider moved before the edit is not checked here: wb-run's rebuild in place drops a value wire's last
+    // value (crates/wb-run/tests/it/composed_rebuild.rs, the probe named for this leaf, ignored until fixed).
+    let broken = CAMERA.replace(".part(stage)", ".part(nothing)");
+    let a = s.take(&camera_job(3, &broken), None);
+    assert_eq!(a.taken, Taken::Kept);
+    assert_eq!(a.report.step, 2);
+}
+
+#[test]
+fn the_survey_opens_with_its_row_and_its_display_clock_asks_for_frames() {
+    let mut s = SessionRun::new();
+    let a = s.take(&survey_job(), None);
+    assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);
+    assert_eq!(
+        a.report.views,
+        Some(vec!["ground".to_owned(), ".controls".into(), "log".into()])
+    );
+    let t = texts(&s.show(0));
+    assert!(t.contains("ground: 5 of 5 samples left"), "{t}");
+    assert!(t.contains("Survey: 0 found"), "{t}");
+    assert!(s.wants_frames());
+    for k in 0..=32 {
+        s.frame(f64::from(k) * 16.0);
+    }
+    assert!(s.bench().expect("a workbench").t() > 0.4, "display frames move the run");
+}

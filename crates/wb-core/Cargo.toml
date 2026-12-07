@@ -20,6 +20,7 @@ wb-package = { path = "../wb-package" }
 wb-panel = { path = "../wb-panel" }
 wb-run = { path = "../wb-run" }
 wb-ui = { path = "../wb-ui" }
+wb-workbench = { path = "../wb-workbench" }
 
 [lints]
 workspace = true

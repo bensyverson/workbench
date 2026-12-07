@@ -120,6 +120,7 @@ fn messages() -> Vec<Case> {
                 step: 3,
                 refusal: 0,
                 views: None,
+                page: None,
             }
             .encode(),
             |b| RunReport::decode(b).is_ok(),

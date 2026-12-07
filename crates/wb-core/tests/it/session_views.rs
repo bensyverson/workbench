@@ -247,3 +247,46 @@ fn a_call_that_knows_no_clock_keeps_the_settle_timer_short() {
         "the timer is the settle's own 250 ms, not {ms:?}"
     );
 }
+
+/// Answers the settle with a report that names `views` and carries `page`.
+fn report_page(s: &mut Session, now: &mut f64, views: &[&str], page: wb_abi::PageCell) {
+    let at = s.text_units().len();
+    s.edit(at, at, &units("\n"), *now).expect("an edit");
+    *now += 300.0;
+    let f = s.tick(*now).expect("due");
+    let job = f
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::Run { bytes, .. } => Some(RunJob::decode(bytes).expect("a job")),
+            _ => None,
+        })
+        .expect("a run request");
+    let r = RunReport {
+        job: job.job,
+        views: Some(views.iter().map(|n| (*n).to_owned()).collect()),
+        page: Some(page),
+        ..RunReport::default()
+    };
+    s.apply_report(&r.encode()).expect("a report").expect("current");
+}
+
+#[test]
+fn a_workbench_files_page_tree_is_the_default_arrangement_of_its_panes() {
+    use wb_abi::PageCell;
+    let (mut s, mut now) = opened("survey.bench");
+    let tree = PageCell::Row(vec![
+        (1_000, PageCell::Pane("ground".into())),
+        (1_000, PageCell::Pane(".controls".into())),
+        (1_000, PageCell::Pane("log".into())),
+    ]);
+    report_page(&mut s, &mut now, &["ground", ".controls", "log"], tree.clone());
+    let ids: Vec<(u32, String)> = ["ground", ".controls", "log"]
+        .iter()
+        .map(|n| (pane_of(&s, n).id, (*n).to_owned()))
+        .collect();
+    let want = page::workbench_layout(&tree, &ids);
+    let got: Vec<Vec<u32>> = s.dock().layout().tiles().iter().map(|t| t.views.clone()).collect();
+    let want: Vec<Vec<u32>> = want.tiles().iter().map(|t| t.views.clone()).collect();
+    assert_eq!(got, want);
+}

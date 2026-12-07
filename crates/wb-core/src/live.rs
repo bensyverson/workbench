@@ -304,8 +304,17 @@ impl Live {
         reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
     )]
     pub fn open(name: &str, text: &str) -> Result<Option<Live>, String> {
+        Live::open_in(name, text, MemorySources::new())
+    }
+
+    /// [`Live::open`] with the packages `provider` holds (the run job's files, `crate::sources::sources_of`).
+    #[allow(
+        unsafe_code,
+        reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
+    )]
+    pub fn open_in(name: &str, text: &str, provider: MemorySources) -> Result<Option<Live>, String> {
         let owned = Box::into_raw(Box::new(Owned {
-            provider: MemorySources::new(),
+            provider,
             name: name.to_owned(),
             text: text.to_owned(),
         }));

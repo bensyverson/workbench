@@ -6,6 +6,7 @@
 //! `schema::VERSION`, the second names the message (`job` or `report`), so one cannot be read as
 //! the other.
 
+use crate::page_tree::{PageCell, read_cell, write_cell};
 use crate::relay::LogTail;
 use crate::schema::{self, job_kind, refusal};
 use crate::wire::{KIND_JOB, KIND_REPORT, Reader, Writer};
@@ -89,6 +90,9 @@ pub struct RunReport {
     /// The views the Program declares, by name, as the run worker opened them (version 10): each is a pane of the page.
     /// `None` when it did not look (the text does not check or the views would not open): the panes stay as they are.
     pub views: Option<Vec<String>>,
+    /// A workbench file's page tree over those views (version 12): the default arrangement of their panes. `None` for a
+    /// file that is not a workbench, or when `views` is.
+    pub page: Option<PageCell>,
 }
 
 pub(crate) fn write_diag(w: &mut Writer, d: &RunDiag) {
@@ -200,6 +204,10 @@ impl RunReport {
         for v in views {
             w.str(v);
         }
+        w.word(u32::from(self.page.is_some()));
+        if let Some(c) = &self.page {
+            write_cell(&mut w, c);
+        }
         w.0
     }
 
@@ -237,6 +245,11 @@ impl RunReport {
         if !has && !names.is_empty() {
             return Err(RunDecodeError::Corrupt("views"));
         }
+        let page = match r.word()? {
+            0 => None,
+            1 => Some(read_cell(&mut r, 0)?),
+            _ => return Err(RunDecodeError::Corrupt("page flag")),
+        };
         r.end()?;
         Ok(RunReport {
             job,
@@ -245,6 +258,7 @@ impl RunReport {
             step,
             refusal: refusal_word,
             views: has.then_some(names),
+            page,
         })
     }
 }

@@ -43,7 +43,7 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-wasm --t
 
 - **`cargo test` shows 0 tests in `tests/it/size.rs`** → the release wasm is not built; build it first (see above), the test skips quietly without it. (confirmed 2026-12-04)
 
-2026-12-07 (leaf `uE2G9V`: the session keeps one run across settles; `live_frame`, `live_continue`, `log_tail` and `run_lost` filled; `live_tick` retired for `FRAMES`): 2,135,467 to 2,150,886 (+15,419, +0.7%; `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then `gzip -9 -c`, on `6d3a7478` with the change); `SIZE` raised to it.
+2026-12-07 (leaf `uE2G9V`: the session keeps one run across settles; `live_frame`, `live_continue`, `log_tail` and `run_lost` filled; `live_tick` retired for `FRAMES`): 2,135,467 to 2,150,886 (+15,419, +0.7%; `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then `gzip -9 -c`, on `6d3a7478` with the change); `SIZE` raised to it. 2026-12-07 (leaf `4jWnye`: a workbench file in the page; the composed run, `wb_workbench::compose` and the job's package sources link into the core; `load_docs`): measured on `6c1286e2`, whose own core is already 2,203,224 (its `SIZE` said 2,176,510), to 2,225,542 with the change (+22,318, +1.0%; `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then `gzip -9 -c`; on `63126d4a` the same change was +21,278). **Past Ben's 2.2 MB point** (main crossed it before this leaf); `SIZE` raised to it.
 
 2026-12-07 (leaf `fecTEO`: the Timeline pane, `at_step` filled, `STEP` sent, the stale-job refusal): 2,150,886 to 2,169,338 (+18,452, +0.9%; `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then `gzip -9 -c`, on `63126d4a` with the change); `SIZE` raised to it.
 

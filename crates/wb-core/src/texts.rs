@@ -79,6 +79,42 @@ pub fn open_single(name: &str, text: &[u16]) -> Open {
     }
 }
 
+/// A single-file page's documents (`wb bundle`'s `wb-docs` list, JSON): each `{"name", "text"}`, a package's files also
+/// naming their `"package"`. The first document of no package is the Program. `None` when the text is not such a list.
+pub fn open_from_docs(json: &str) -> Option<Open> {
+    let list = wb_base::parse(json).ok()?;
+    let mut open = Open {
+        program: None,
+        packages: Vec::new(),
+    };
+    for d in list.as_array()? {
+        let name = d.get("name")?.as_str()?;
+        let text = d.get("text")?.as_str()?;
+        match d.get("package").map(|p| p.as_str()) {
+            None => {
+                if open.program.is_none() {
+                    open.program = Some((name.to_owned(), text.to_owned()));
+                }
+            }
+            Some(label) => {
+                let label = label?;
+                let doc = Doc {
+                    path: name.to_owned(),
+                    bytes: text.as_bytes().to_vec(),
+                };
+                match open.packages.iter_mut().find(|p| p.label == label) {
+                    Some(p) => p.files.push(doc),
+                    None => open.packages.push(PackageDoc {
+                        label: label.to_owned(),
+                        files: vec![doc],
+                    }),
+                }
+            }
+        }
+    }
+    Some(open)
+}
+
 /// One text of the set.
 pub struct Text {
     /// The Program's name, or the file's path in its package.
@@ -357,6 +393,21 @@ impl Texts {
     /// The index of the text shown.
     pub fn shown(&self) -> usize {
         self.shown
+    }
+
+    /// The package modules a run checks the Program against, each named `<package label>/<path in the package>`
+    /// ([`crate::sources::sources_of`] reads them back): `use "<label>"` finds them in the run worker.
+    pub fn run_files(&self) -> Vec<wb_abi::RunFile> {
+        self.items
+            .iter()
+            .filter(|t| t.role == Role::Module)
+            .filter_map(|t| {
+                Some(wb_abi::RunFile {
+                    path: format!("{}/{}", t.package.as_deref()?, t.path),
+                    text: t.model.text.clone(),
+                })
+            })
+            .collect()
     }
 
     /// The Program, when one is open.

@@ -241,7 +241,8 @@ fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
             &[0, 97, 115, 109],
             &[wb_bundle::Doc {
                 name: "a.bench",
-                text: DOC
+                text: DOC,
+                package: None
             }]
         )
     );

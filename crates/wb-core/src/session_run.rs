@@ -2,8 +2,9 @@
 //! text arrives as a job tagged with the editor core's history step. It is checked; a text that does not build keeps the
 //! run. Then it is taken in place (`Live::retext`, the run's `rebuild_now`) or, when the run refuses it there, judged
 //! whole as a new run: accepted with a note that the timeline restarted, or refused with nothing moved. New package code
-//! always starts a new run (kit/core's "One history"). The composed in-place rebuild of a workbench file is a seam for
-//! leaf `composed` (`3lr1aW`): it joins [`SessionRun::take`] beside the Program's.
+//! always starts a new run (kit/core's "One history"). A text that holds a workbench opens its composed run
+//! ([`LiveBench`], leaf 4jWnye) in place of the single Program's: its in-place rebuild is `WorkbenchRun::rebuild_now`,
+//! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
 mod log;
 
@@ -11,7 +12,9 @@ pub use log::log_kind;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
 use crate::live::{Live, OPEN_FAILED, Reply, Timeline};
+use crate::live_bench::LiveBench;
 use crate::run::run_job;
+use crate::sources::sources_of;
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -67,6 +70,8 @@ pub struct Answer {
 #[derive(Default)]
 pub struct SessionRun {
     live: Option<Live>,
+    /// A workbench file's composed run, in place of `live` (never both).
+    bench: Option<LiveBench>,
     /// The package files the run was made with: other files take a new run.
     files: Vec<RunFile>,
     /// The history step the run is at.
@@ -157,8 +162,9 @@ impl SessionRun {
             self.continue_work();
         }
         // another file is not an edit of this run's text: its run ends, whether or not the new file builds
-        if self.live.is_some() && job.kind != job_kind::RECOVER && job.name != self.name {
+        if (self.live.is_some() || self.bench.is_some()) && job.kind != job_kind::RECOVER && job.name != self.name {
             self.live = None;
+            self.bench = None;
             self.pending.clear();
             self.files.clear();
             self.fresh = false;
@@ -169,26 +175,43 @@ impl SessionRun {
             Taken::Kept
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
-            match (&mut self.live, same_code) {
-                (Some(live), true) => match retext_noting(live, &job.text) {
-                    Ok((patches, at, was)) => {
+            if let Some(bench) = &mut self.bench {
+                // a workbench's edit is taken in place by its composed run; its timeline is not the editor's yet
+                let retexted = if same_code {
+                    bench.retext(&job.text)
+                } else {
+                    Err(String::new())
+                };
+                match (same_code, retexted) {
+                    (true, Ok(patches)) => {
                         self.pending.extend(patches);
-                        let stamps = live.rebuild_stamps_from(at);
-                        // the later history the edit discarded took its steps with it
-                        self.steps.retain(|(t, _)| *t <= was);
-                        match stamps.last() {
-                            Some(stamp) => self.steps.push((*stamp, job.step)),
-                            None => match self.steps.last_mut() {
-                                Some(last) => last.1 = job.step,
-                                None => self.open_step = job.step,
-                            },
-                        }
                         Taken::InPlace
                     }
-                    Err(why) => self.judge_whole(job, &why, &mut report),
-                },
-                (Some(_), false) => self.judge_whole(job, "new package code takes a new run", &mut report),
-                (None, _) => self.open(job, &mut report),
+                    (true, Err(why)) => self.judge_whole(job, &why, &mut report),
+                    (false, _) => self.judge_whole(job, "new package code takes a new run", &mut report),
+                }
+            } else {
+                match (&mut self.live, same_code) {
+                    (Some(live), true) => match retext_noting(live, &job.text) {
+                        Ok((patches, at, was)) => {
+                            self.pending.extend(patches);
+                            let stamps = live.rebuild_stamps_from(at);
+                            // the later history the edit discarded took its steps with it
+                            self.steps.retain(|(t, _)| *t <= was);
+                            match stamps.last() {
+                                Some(stamp) => self.steps.push((*stamp, job.step)),
+                                None => match self.steps.last_mut() {
+                                    Some(last) => last.1 = job.step,
+                                    None => self.open_step = job.step,
+                                },
+                            }
+                            Taken::InPlace
+                        }
+                        Err(why) => self.judge_whole(job, &why, &mut report),
+                    },
+                    (Some(_), false) => self.judge_whole(job, "new package code takes a new run", &mut report),
+                    (None, _) => self.open(job, &mut report),
+                }
             }
         };
         if !matches!(taken, Taken::Kept | Taken::Refused) {
@@ -210,6 +233,9 @@ impl SessionRun {
         if let Some(l) = &self.live {
             report.diags.extend(l.findings().iter().cloned());
         }
+        if let Some(b) = &self.bench {
+            report.diags.extend(b.findings().iter().cloned());
+        }
         report.step = self.step;
         // The views are the page's panes: a run names its own; a text that builds and holds none says so; a text that
         // does not build, or whose run did not open, says nothing, so the panes the page has stay.
@@ -217,18 +243,35 @@ impl SessionRun {
             .diags
             .iter()
             .any(|d| d.code == OPEN_FAILED && d.start == 0 && d.end == 0);
-        report.views = match (&self.live, taken) {
-            (_, Taken::Kept) => None,
-            (Some(l), _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
-            (None, _) if open_failed => None,
-            (None, _) => Some(Vec::new()),
+        report.views = match (&self.live, &self.bench, taken) {
+            (_, _, Taken::Kept) => None,
+            (Some(l), _, _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
+            (None, Some(b), _) => Some(b.views().to_vec()),
+            (None, None, _) if open_failed => None,
+            (None, None, _) => Some(Vec::new()),
         };
+        if report.views.is_some() {
+            report.page = self.bench.as_ref().and_then(|b| b.page().cloned());
+        }
         Answer { report, taken }
     }
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        match Live::open(&job.name, &job.text) {
+        match LiveBench::open(&job.name, &job.text, sources_of(&job.files)) {
+            Ok(Some(bench)) => {
+                self.replace_bench(bench, &job.name);
+                return Taken::Opened;
+            }
+            Ok(None) => {}
+            Err(message) => {
+                report
+                    .diags
+                    .push(note(OPEN_FAILED, format!("the workbench did not open: {message}")));
+                return Taken::NoRun;
+            }
+        }
+        match Live::open_in(&job.name, &job.text, sources_of(&job.files)) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 Taken::Opened
@@ -245,7 +288,25 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        match Live::open(&job.name, &job.text) {
+        match LiveBench::open(&job.name, &job.text, sources_of(&job.files)) {
+            Ok(Some(bench)) => {
+                self.replace_bench(bench, &job.name);
+                report.diags.push(note(
+                    RESTARTED,
+                    format!("A new run started, so the timeline restarted: {why}."),
+                ));
+                return Taken::Restarted;
+            }
+            Ok(None) => {}
+            Err(message) => {
+                report.diags.push(note(
+                    OPEN_FAILED,
+                    format!("a new run could not start ({message}); nothing moved: the run plays on its last text"),
+                ));
+                return Taken::Refused;
+            }
+        }
+        match Live::open_in(&job.name, &job.text, sources_of(&job.files)) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 report.diags.push(note(
@@ -256,6 +317,7 @@ impl SessionRun {
             }
             Ok(None) => {
                 self.live = None;
+                self.bench = None;
                 self.pending.clear();
                 Taken::NoRun
             }
@@ -269,8 +331,20 @@ impl SessionRun {
         }
     }
 
+    fn replace_bench(&mut self, bench: LiveBench, name: &str) {
+        self.live = None;
+        self.bench = Some(bench);
+        self.fresh = true;
+        self.pending.clear();
+        self.last_wall = None;
+        self.name = name.to_owned();
+        self.log_sent = None;
+        self.replay.clear();
+    }
+
     fn replace(&mut self, live: Live, name: &str) {
         self.log_text = live.opened_text().to_owned();
+        self.bench = None;
         self.live = Some(live);
         self.fresh = true;
         self.pending.clear();
@@ -378,6 +452,13 @@ impl SessionRun {
     /// What the page draws after a report: a new run's views afresh (view `index` shown), a kept run's views patched
     /// where the edit changed them, and with no run nothing (the editor core, told by the report, dropped the views' panes).
     pub fn show(&mut self, index: usize) -> Vec<Patch> {
+        if let Some(bench) = &mut self.bench {
+            if std::mem::take(&mut self.fresh) {
+                self.pending.clear();
+                return bench.show();
+            }
+            return std::mem::take(&mut self.pending);
+        }
         let Some(live) = &mut self.live else {
             return Vec::new();
         };
@@ -423,6 +504,13 @@ impl SessionRun {
         self.last_wall = Some(wall_ms);
         let mut pending = self.take_pending();
         let replaying = self.has_more();
+        if let Some(bench) = &mut self.bench {
+            pending.extend(bench.frame(if since > 0.0 { since / 1000.0 } else { 0.0 }));
+            return Reply {
+                patches: pending,
+                ..Reply::default()
+            };
+        }
         let Some(live) = &mut self.live else {
             return Reply::default();
         };
@@ -437,18 +525,25 @@ impl SessionRun {
 
     /// Whether the page should send display frames.
     pub fn wants_frames(&self) -> bool {
-        self.live.as_ref().is_some_and(Live::wants_frames)
+        self.live.as_ref().is_some_and(Live::wants_frames) || self.bench.as_ref().is_some_and(LiveBench::wants_frames)
     }
 
     pub fn pause(&mut self) {
         if let Some(l) = &mut self.live {
             l.pause();
         }
+        if let Some(b) = &mut self.bench {
+            b.pause();
+        }
     }
 
     pub fn resume(&mut self) {
         if let Some(l) = &mut self.live {
             l.resume();
+            self.last_wall = None;
+        }
+        if let Some(b) = &mut self.bench {
+            b.resume();
             self.last_wall = None;
         }
     }
@@ -458,6 +553,9 @@ impl SessionRun {
         let mut out = self.take_pending();
         if let Some(l) = &mut self.live {
             out.extend(l.step());
+        }
+        if let Some(b) = &mut self.bench {
+            out.extend(b.step());
         }
         self.settle_step();
         out
@@ -573,5 +671,18 @@ impl SessionRun {
 
     pub fn pane_markup(&self) -> String {
         self.pane.markup()
+    }
+
+    /// The workbench's composed run, if the session's text is a workbench file.
+    pub fn bench(&self) -> Option<&LiveBench> {
+        self.bench.as_ref()
+    }
+
+    /// An event on a node a workbench's pane made, and the patches that draw what it did (what an edit taken in place drew
+    /// first). `None` when the session holds no workbench.
+    pub fn bench_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {
+        let mut out = std::mem::take(&mut self.pending);
+        out.extend(self.bench.as_mut()?.event(ev));
+        Some(out)
     }
 }
