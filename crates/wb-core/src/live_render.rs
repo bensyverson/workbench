@@ -1,0 +1,113 @@
+//! A view of the live Program as the page shows it: run on the state in force, read, landed (Grips of a target the
+//! text cannot write drawn disabled) and diffed against what the page holds. The call a host makes of a `ui`
+//! entry, as `wb-ui`'s render check does (`render_check.rs`, which keeps its own copy private).
+
+use crate::live_host::RunHost;
+use bench_check::{Checked, TyId, UiEntryKind};
+use bench_eval::json::{json_to_val, val_to_json};
+use bench_eval::{Outcome, Program, UiItem, Val};
+use wb_abi::Patch;
+use wb_base::Value;
+use wb_ui::findings::{Finding, duplicate_keys};
+use wb_ui::grip_desk::mark_disabled;
+use wb_ui::grip_target::read_move;
+use wb_ui::grips::GripDrag;
+use wb_ui::land::land;
+use wb_ui::lower::Options;
+use wb_ui::node::{Extent, Node};
+use wb_ui::read::Reader;
+use wb_ui::view::View;
+
+/// What a view's run gave: its nodes and the extent of its frame.
+pub(crate) struct Drawn {
+    pub node: Node,
+    pub extent: Option<Extent>,
+}
+
+/// Calls the view `name` of the `ui` blocks on `state` and the Program value `program_value`, with the `View` a host
+/// hands it: a live run at no time, and the extent of its frame.
+pub(crate) fn draw(
+    ck: &Checked,
+    program: &mut Program,
+    name: &str,
+    state: &Val,
+    program_value: &Val,
+) -> Result<Drawn, String> {
+    let items = program.ui_items();
+    let item = items
+        .iter()
+        .find(|i| i.entry.kind == UiEntryKind::View && i.entry.name == name)
+        .ok_or_else(|| format!("no view `{name}`"))?;
+    let view_ty: TyId = item
+        .entry
+        .sig
+        .as_ref()
+        .and_then(|s| s.params.get(2).map(|q| q.ty))
+        .ok_or_else(|| format!("view `{name}` takes no View"))?;
+    let mut fields = vec![
+        ("time", Value::Number(0.0)),
+        ("paused", Value::Bool(false)),
+        ("live", Value::Bool(true)),
+    ];
+    let mut extent_val = None;
+    if let Some(frame) = &item.entry.frame {
+        let got = program
+            .call_ui(UiEntryKind::Frame, frame, vec![state.clone(), program_value.clone()])
+            .map_err(|e| format!("frame `{frame}` stopped: {e:?}"))?;
+        let Outcome::Value(v) = got else {
+            return Err(format!("frame `{frame}` failed"));
+        };
+        if let Some(ret) = frame_ret(&items, frame)
+            && let Ok(j) = val_to_json(ck, ret, &v)
+        {
+            fields.push(("extent", j));
+        }
+        extent_val = Some(v);
+    }
+    let view_val = json_to_val(ck, view_ty, &Value::object(fields))?;
+    let out = program
+        .call_ui(
+            UiEntryKind::View,
+            name,
+            vec![state.clone(), program_value.clone(), view_val],
+        )
+        .map_err(|e| format!("view `{name}` stopped: {e:?}"))?;
+    let Outcome::Value(val) = out else {
+        return Err(format!("view `{name}` failed"));
+    };
+    let reader = Reader::new(ck);
+    let node = reader
+        .node(&val)
+        .map_err(|e| format!("the nodes of `{name}` cannot be read: {e:?}"))?;
+    let extent = extent_val.as_ref().and_then(|v| reader.extent(v).ok());
+    Ok(Drawn { node, extent })
+}
+
+fn frame_ret(items: &[UiItem], frame: &str) -> Option<TyId> {
+    items
+        .iter()
+        .find(|i| i.entry.kind == UiEntryKind::Frame && i.entry.name == frame)
+        .and_then(|i| i.entry.sig.as_ref().map(|s| s.ret))
+}
+
+/// Shows `drawn` in `view`: landed, each Grip of a target the text cannot write marked `wb-disabled` (`[grip.disabled]`),
+/// and diffed. Gives the patches and the render check's findings of this render.
+pub(crate) fn show(
+    view: &mut View,
+    ck: &Checked,
+    host: &mut RunHost<'_, '_>,
+    drawn: &Drawn,
+) -> Result<(Vec<Patch>, Vec<Finding>), String> {
+    let landed = land(&drawn.node, drawn.extent.as_ref(), &Options::default());
+    let mut findings = landed.findings;
+    findings.extend(duplicate_keys(&drawn.node));
+    let mut dom = landed.dom;
+    mark_disabled(&mut dom, &mut |g| {
+        let mv = read_move(ck, g).ok()?;
+        GripDrag::disabled(host, &mv)
+    });
+    let patches = view
+        .show(dom)
+        .map_err(|t| format!("the view makes {} nodes, more than a view may hold", t.nodes))?;
+    Ok((patches, findings))
+}

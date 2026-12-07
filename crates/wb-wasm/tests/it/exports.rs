@@ -140,6 +140,30 @@ fn run_job_answers_a_report_and_refuses_bytes_that_are_not_a_job() {
 }
 
 #[test]
+fn views_that_cannot_open_show_the_pages_own_code_in_the_report() {
+    let strip = include_str!("../../../../web/test/fixtures/strip.bench");
+    let bad = strip.replace("return .demand", "return .tick(seconds: 0.0)");
+    assert_ne!(bad, strip);
+    let codes = |text: &str| {
+        let job = wb_abi::RunJob {
+            job: 1,
+            name: "a.bench".into(),
+            function: None,
+            text: text.into(),
+        };
+        let (p, n) = put_bytes(&job.encode());
+        let report = wb_abi::RunReport::decode(&answer_bytes(run_job(p, n))).expect("a report");
+        report.diags.into_iter().map(|d| d.code).collect::<Vec<_>>()
+    };
+    assert!(
+        codes(&bad).iter().any(|c| c == wb_core::live::OPEN_FAILED),
+        "{:?}",
+        codes(&bad)
+    );
+    assert!(codes(strip).is_empty(), "a file whose views open says nothing");
+}
+
+#[test]
 fn a_report_nothing_waits_for_is_dropped_and_garbage_is_refused() {
     open("bench 1\nfn one() -> int { return 1 }\n");
     let report = wb_abi::RunReport {

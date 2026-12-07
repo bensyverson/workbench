@@ -83,3 +83,12 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
    (the stack sets --wb-flip-x and --wb-flip-y to -1 on its layer). */
 .wb-view svg[wb-layer="frame"] * { vector-effect: non-scaling-stroke; }
 .wb-view .wb-upright { transform: scale(var(--wb-flip-x, 1), var(--wb-flip-y, 1)); }
+
+/* The live views section (the run worker makes its nodes): a chooser over a 2 : 1 box the view's frame is stretched to fill. */
+.wb-views:empty { display: none; }
+.wb-views { margin-bottom: 18px; }
+.wb-views-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); }
+.wb-views-bar select { font: inherit; padding: 2px 6px; }
+.wb-views .wb-view { width: 100%; aspect-ratio: 2 / 1; border: 1px solid var(--line); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* A Grip handle whose target the text cannot write is drawn dimmed and does nothing (H011). */
+.wb-view [wb-disabled] { opacity: 0.35; cursor: not-allowed; }

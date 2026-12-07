@@ -1,7 +1,7 @@
 // Starts the page: finds the wasm and the documents the page file carries, starts the core,
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
-import { MIME, REQUEST } from "./abi.js";
+import { MIME, REQUEST, VIEW_NODE_BASE, readFrame } from "./abi.js";
 import { createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, download, probeDownloads } from "./host.js";
@@ -137,7 +137,12 @@ function say(text) {
 }
 
 const dom = createDom(root, {
-  event: (node, kind, value) => { void send("event", [node, kind, value, now()]); },
+  // a node the run worker's live views made (an id from the view range up) is the live views'; every other is the chrome's
+  event: (node, kind, value) => {
+    if (node >= VIEW_NODE_BASE) void live("livechoose", [node, kind, value]);
+    else void send("event", [node, kind, value, now()]);
+  },
+  view: (bytes) => { void live("liveevent", [bytes]); },
   mountEditor: (_id, el) => {
     editor = createEditor(el, {
       edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,
@@ -185,8 +190,40 @@ function handle(f) {
 async function startRun(job, bytes) {
   const res = await host.run(job, bytes);
   if (res.cancelled) return;
-  if (res.report) await send("report", [res.report]);
-  else await send("runfailed", [job, res.failed || "the run stopped"]);
+  if (res.report) {
+    // a report the core dropped as stale answers no frame: its views are stale too
+    const shown = await send("report", [res.report]);
+    if (shown.frame) await live("liveshow", [0]);
+  } else await send("runfailed", [job, res.failed || "the run stopped"]);
+}
+
+/** The timer a drag in flight asks for: one preview a frame. @type {ReturnType<typeof setTimeout> | undefined} */
+let liveTimer;
+
+/**
+ * A call on the live views, and the frame it answers applied: patches to the page; a timer while a drag is in flight; and
+ * for a Grip's release the one edit, which goes to the editor core so it is a step of the undo history.
+ * @param {string} op
+ * @param {any[]} args
+ */
+async function live(op, args) {
+  const buf = await host.live(op, args);
+  if (!buf) return;
+  let f;
+  try {
+    f = readFrame(buf);
+  } catch (err) {
+    console.error("the live views sent a frame the page cannot read", err);
+    return;
+  }
+  dom.apply(f);
+  for (const r of requestsOf(f)) {
+    if (r.kind === REQUEST.TIMER) {
+      clearTimeout(liveTimer);
+      liveTimer = setTimeout(() => { void live("livetick", []); }, r.a);
+    }
+  }
+  if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, now()]);
 }
 
 /**
@@ -266,6 +303,8 @@ function traceView() {
   /** @type {any} */ (window).wbRuns = () => ({ startMs: host.runner.startMs.slice(), runs: host.runner.runs.slice() });
   // To see the panic recovery by hand: call wbCrash() in the console; the page restarts the core and keeps the text.
   /** @type {any} */ (window).wbCrash = () => send("crash", []);
+  // The live views: the bytes of one call on them (`wbLive("liveshow", [0])` answers the frame's length), for finding out why none show.
+  /** @type {any} */ (window).wbLive = async (/** @type {string} */ op, /** @type {any[]} */ args) => (await host.live(op, args))?.byteLength ?? null;
 }
 
 async function main() {

@@ -1,0 +1,115 @@
+// The live views over the built wasm (leaf p8UBsO): the editor core and a second instance (the run worker) as the page
+// runs them, on a small Program with a framed view of handles (fixtures/strip.bench). A settled job opens the views on
+// the run worker's instance; its frames carry the view's patches, a Grip's drag asks for a frame, and the release is one
+// edit the editor core applies as a step of its own.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { instantiateCore } from "./wasm.mjs";
+import { EVENT, OP, PATCH_ARGS, REQUEST, VIEW_NODE_BASE, encodeEvent, readFrame } from "../abi.js";
+import { requestsOf } from "../dom.js";
+import { makeCore } from "../host.js";
+
+const DOC = readFileSync(fileURLToPath(new URL("./fixtures/strip.bench", import.meta.url)), "utf8");
+
+/** The ids of the nodes a frame listens for `kind` on, in order. */
+function listeners(frame, kind) {
+  const out = [];
+  const p = frame.patches;
+  for (let i = 0; i < p.length; i += 1 + PATCH_ARGS[p[i] - 1]) if (p[i] === OP.LISTEN && p[i + 2] === kind) out.push(p[i + 1]);
+  return out;
+}
+
+/** Both instances, the text loaded in the editor core and its settled job run on the other. */
+async function opened(text = DOC) {
+  const editor = makeCore((await instantiateCore()).instance.exports);
+  const runner = makeCore((await instantiateCore()).instance.exports);
+  const send = (core, op, ...args) => core.run(op, args).buf;
+  send(editor, "init");
+  send(editor, "load", "strip.bench", text, 0);
+  const settled = readFrame(send(editor, "tick", 400));
+  const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
+  const report = send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b));
+  const shown = readFrame(send(editor, "report", report));
+  return { editor, runner, send, shown };
+}
+
+const at = (kind, node, x, y, pointer = 1) => encodeEvent({ node, target: node, kind, pointer, x, y, boxW: 1000, boxH: 1000 });
+const down = (node, x, y) => at(EVENT.POINTER_DOWN, node, x, y);
+
+test("a settled job that holds views opens them on the run worker: a chooser and a view of handles, ids above the chrome's", async () => {
+  const { runner, send } = await opened();
+  const f = readFrame(send(runner, "liveshow", 0));
+  const handles = listeners(f, EVENT.POINTER_DOWN);
+  assert.equal(handles.length, 3);
+  assert.ok(handles.every((id) => id >= VIEW_NODE_BASE), "the view's nodes are in the live range, apart from the editor core's");
+  assert.equal(listeners(f, EVENT.CHANGE).length, 1, "the chooser");
+});
+
+test("a file with no views opens none", async () => {
+  const { runner, send } = await opened("bench 1\nfn one() -> int { return 1 }\n");
+  assert.equal(send(runner, "liveshow", 0), 0);
+});
+
+test("a drag asks for a frame, and the release is one edit the editor core applies as one undo step", async () => {
+  const { editor, runner, send } = await opened();
+  const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+  send(runner, "liveevent", down(handle, 400, 500));
+  const moved = readFrame(send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500)));
+  assert.ok(requestsOf(moved).some((r) => r.kind === REQUEST.TIMER), "a drag in flight asks for a tick");
+  const preview = readFrame(send(runner, "livetick"));
+  assert.ok(preview.patches.length > 0, "the preview redraws the view");
+  const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
+  assert.ok(up.hasEdit, "the release carries the one edit");
+  const applied = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, 1000));
+  assert.ok(applied.hasEdit, "the editor applies it as a step, as for an undo");
+  const text = DOC.slice(0, up.editStart) + up.editText + DOC.slice(up.editStart + up.editDel);
+  const was = DOC.split("\n");
+  assert.deepEqual(text.split("\n").filter((l, i) => l !== was[i]).length, 1, "one literal on one line");
+  assert.equal(applied.undoDepth, 1);
+  const undone = readFrame(send(editor, "undo", 1100));
+  assert.equal(undone.editStart, up.editStart);
+  assert.equal(undone.editText, DOC.slice(up.editStart, up.editStart + up.editDel));
+});
+
+test("a commit for text that has changed since the drag began is refused", async () => {
+  const { editor, runner, send } = await opened();
+  const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+  send(runner, "liveevent", down(handle, 400, 500));
+  send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
+  send(runner, "livetick");
+  const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
+  send(editor, "edit", 0, 0, "\n", 900);
+  assert.equal(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, 1000), -2);
+});
+
+test("a cancel for a handle the view no longer holds takes the preview back, and nothing is committed", async () => {
+  const { runner, send } = await opened();
+  const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+  send(runner, "liveevent", down(handle, 400, 500));
+  send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 600, 500));
+  send(runner, "livetick");
+  const gone = readFrame(send(runner, "liveevent", encodeEvent({ node: 987654321, target: 987654321, kind: EVENT.POINTER_CANCEL, pointer: 1 })));
+  assert.ok(!gone.hasEdit);
+  assert.ok(gone.patches.length > 0, "the view is drawn again as it was");
+  assert.equal(readFrame(send(runner, "livetick")).patches.length, 0, "no drag is left to preview");
+});
+
+test("another pointer's release neither commits nor ends the drag", async () => {
+  const { runner, send } = await opened();
+  const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+  send(runner, "liveevent", down(handle, 400, 500));
+  const other = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 900, 500, 2)));
+  assert.ok(!other.hasEdit);
+  const moved = readFrame(send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500)));
+  assert.ok(requestsOf(moved).some((r) => r.kind === REQUEST.TIMER));
+});
+
+test("the render check's finding joins the report and the findings list", async () => {
+  const bad = DOC.replace("el(.text, .(at: vec2(p.mark, 12.0), ", "el(.text, .(");
+  assert.notEqual(bad, DOC);
+  const { shown } = await opened(bad);
+  assert.ok(shown.diags.length >= 1, "the underline is there");
+  assert.match(new TextDecoder().decode(shown.blob), /W007/, "and the findings list names the code");
+});

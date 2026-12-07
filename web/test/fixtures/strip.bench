@@ -1,0 +1,44 @@
+bench 1
+// A small Program with one framed view and three handles, for the page's tests of live views: two ends of a bar and a
+// mark between them, each dragged along the bar, a label with its place, and a second view with none.
+use "view" { Node, Color, View, Extent, YAxis, el, text, grip }
+
+/// Units across the bar, x along it from 0 to 100, y up.
+frame lane: 2
+
+pub builder Bar {
+  a: f64 in 0...100 = 20.0,
+  b: f64 in 0...100 = 70.0,
+  mark: f64 in 0...100 = 45.0,
+}
+
+record State { n: int }
+
+pub language Bar {
+  fn clock(p: Bar) -> Clock { return .demand }
+  fn init(p: Bar) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Bar) { st.n += 1 }
+}
+
+pub let bar = Bar().a(20.0).b(70.0).mark(45.0)
+
+
+pub ui Bar {
+  frame lane(st: State, p: Bar) -> Extent { return Extent(min: vec2(-10.0, -20.0), max: vec2(110.0, 20.0), y: .up) }
+  /// Bar
+  /// The bar between its ends, with a handle on each end and one on the mark.
+  fn strip(st: State, p: Bar, v: View) -> Node @ lane {
+    return el(.svg, .(), [
+      el(.line, .(x1: p.a, y1: 0.0, x2: p.b, y2: 0.0, stroke: .ink(of: .ink), strokeWidth: 3.0), []),
+      el(.circle, .(at: vec2(p.a, 0.0), r: 6.0, fill: .ink(of: .good), on: grip(.length(to: p.a, axis: vec2(1.0, 0.0)))), []),
+      el(.circle, .(at: vec2(p.b, 0.0), r: 6.0, fill: .ink(of: .warn), on: grip(.length(to: p.b, axis: vec2(1.0, 0.0)))), []),
+      el(.circle, .(at: vec2(p.mark, 0.0), r: 5.0, fill: .ink(of: .bad), on: grip(.length(to: p.mark, axis: vec2(1.0, 0.0), step: 0.5))), []),
+      el(.text, .(at: vec2(p.mark, 12.0), fontSize: 10.0, anchor: .middle), [text("{p.mark:.1}")]),
+    ])
+  }
+  /// Plain
+  /// A view with no frame and no handle.
+  fn plain(st: State, p: Bar, v: View) -> Node {
+    return el(.div, .(), [text("a {p.a:.1} b {p.b:.1}")])
+  }
+}

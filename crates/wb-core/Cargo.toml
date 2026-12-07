@@ -7,6 +7,8 @@ version.workspace = true
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+bench-rt = { path = "../bench-rt" }
 bench-lir = { path = "../bench-lir" }
 bench-wasm = { path = "../bench-wasm" }
 bench-syntax = { path = "../bench-syntax" }
@@ -14,6 +16,8 @@ wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }
 wb-commands = { path = "../wb-commands" }
+wb-run = { path = "../wb-run" }
+wb-ui = { path = "../wb-ui" }
 
 [lints]
 workspace = true

@@ -201,6 +201,14 @@ impl Model {
         Some(())
     }
 
+    /// An edit that is a step of its own: typing before it and after it does not merge into it (a Grip's release).
+    pub fn edit_alone(&mut self, start16: usize, end16: usize, with: &str, now: f64) -> Option<()> {
+        self.history.close();
+        self.edit(start16, end16, with, now)?;
+        self.history.close();
+        Some(())
+    }
+
     fn apply(&mut self, s: usize, e: usize, with: &str, now: f64, r16: (usize, usize), typed: bool) {
         self.text.replace_range(s..e, with);
         self.rebuild();

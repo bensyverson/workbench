@@ -15,6 +15,8 @@ pub const NOTICE: u32 = 7;
 pub const EDITOR: u32 = 10;
 pub const RESULT: u32 = 12;
 pub const FINDINGS: u32 = 14;
+/// Where the live views are made (the run worker fills it; empty while the file has none).
+pub const VIEWS: u32 = 16;
 
 /// The page before any document: the bar, the editor mount, and the empty side panel.
 pub fn chrome(n: &mut Nodes) {
@@ -43,6 +45,7 @@ pub fn chrome(n: &mut Nodes) {
     n.put(9, 8, "div", &[("class", "wb-editor-slot")]);
     n.patches.push(Patch::Editor { id: EDITOR, parent: 9 });
     n.put(11, 8, "div", &[("class", "wb-side")]);
+    n.put(VIEWS, 11, "div", &[("class", "wb-views")]);
     n.put(13, 11, "h2", &[("class", "wb-section-title")]);
     n.text(13, "Result");
     n.put(RESULT, 11, "div", &[("class", "wb-result")]);

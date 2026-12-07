@@ -40,6 +40,8 @@ export function createRunner(makeSource, wasmBytes) {
   const startMs = [];
   /** @type {RunTrace[]} */
   const runs = [];
+  /** The calls on the live views waiting for their answer, by message id. @type {Map<number, (r: { buf?: ArrayBuffer }) => void>} */
+  const asks = new Map();
   let off = false;
 
   /**
@@ -49,6 +51,7 @@ export function createRunner(makeSource, wasmBytes) {
    */
   function spawn(later) {
     if (off) return;
+    drain();
     /** @type {(ok: boolean) => void} */
     let settle = () => {};
     ready = new Promise((res) => { settle = res; });
@@ -78,6 +81,12 @@ export function createRunner(makeSource, wasmBytes) {
           up = true;
           startMs.push(now() - t0);
           settle(true);
+        } else if (asks.has(m.id)) {
+          const res = /** @type {(r: { buf?: ArrayBuffer }) => void} */ (asks.get(m.id));
+          asks.delete(m.id);
+          res(m.buf instanceof ArrayBuffer ? { buf: m.buf } : {});
+          // a trap in a live call leaves the instance in doubt: it is thrown away like a run that trapped
+          if (m.trap !== undefined) replace();
         } else if (pending && m.id === pending.id) {
           const p = pending;
           pending = null;
@@ -94,6 +103,7 @@ export function createRunner(makeSource, wasmBytes) {
       w.onerror = () => {
         settle(false);
         if (w === worker) {
+          drain();
           worker = null;
           const p = pending;
           pending = null;
@@ -109,8 +119,15 @@ export function createRunner(makeSource, wasmBytes) {
     }
   }
 
+  /** Answers every call still waiting on the live views with nothing: the worker that held them is going away. */
+  function drain() {
+    for (const res of asks.values()) res({});
+    asks.clear();
+  }
+
   /** Throws the worker away and starts another, after the caller has had its turn. */
   function replace() {
+    drain();
     if (worker) worker.terminate();
     worker = null;
     spawn(true);
@@ -137,6 +154,23 @@ export function createRunner(makeSource, wasmBytes) {
     });
   }
 
+  /**
+   * A call on the live views the last job opened in this worker: the frame's bytes, or none when there is no worker (or
+   * it was replaced before it answered). It does not touch the run in flight.
+   * @param {string} op
+   * @param {any[]} args
+   * @returns {Promise<{ buf?: ArrayBuffer }>}
+   */
+  async function call(op, args) {
+    const w = worker;
+    if (!w) return {};
+    const id = ++nextId;
+    return new Promise((res) => {
+      asks.set(id, res);
+      w.postMessage({ id, op, args });
+    });
+  }
+
   /** Stops the run in flight, if any. Returns whether there was one. */
   function cancel() {
     const p = pending;
@@ -158,6 +192,7 @@ export function createRunner(makeSource, wasmBytes) {
 
   /** Throws the worker away (the core was restarted: whatever it ran is stale); `spawn` starts the next. */
   function reset() {
+    drain();
     epoch++;
     const p = pending;
     pending = null;
@@ -170,6 +205,7 @@ export function createRunner(makeSource, wasmBytes) {
   return {
     spawn,
     run,
+    call,
     cancel,
     reset,
     stop: () => { off = true; if (worker) worker.terminate(); worker = null; },

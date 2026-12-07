@@ -3,6 +3,7 @@
 
 #[cfg(target_arch = "wasm32")]
 pub mod compiled;
+mod live;
 
 use std::cell::RefCell;
 use wb_core::Session;
@@ -250,9 +251,37 @@ pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
         return BAD_RUN_MESSAGE;
     };
     #[cfg(target_arch = "wasm32")]
-    let report = RUNNER.with(|c| wb_core::run::run_job(&job, Some(c)));
+    let mut report = RUNNER.with(|c| wb_core::run::run_job(&job, Some(c)));
     #[cfg(not(target_arch = "wasm32"))]
-    let report = wb_core::run::run_job(&job, None);
+    let mut report = wb_core::run::run_job(&job, None);
+    // A file that checks and holds a Program whose language declares views also opens them (the page shows them
+    // next); the render check's findings join the checker's.
+    let clean = report
+        .diags
+        .iter()
+        .all(|d| d.severity != wb_abi::schema::severity::ERROR);
+    let opened = if clean {
+        match wb_core::live::Live::open(&job.name, &job.text) {
+            Ok(live) => live,
+            Err(message) => {
+                report.diags.push(wb_abi::RunDiag {
+                    start: 0,
+                    end: 0,
+                    severity: wb_abi::schema::severity::WARNING,
+                    code: wb_core::live::OPEN_FAILED.into(),
+                    message: format!("the live views did not open: {message}"),
+                    tip: String::new(),
+                });
+                None
+            }
+        }
+    } else {
+        None
+    };
+    if let Some(l) = &opened {
+        report.diags.extend(l.findings().iter().cloned());
+    }
+    live::keep(opened);
     with(|s| {
         s.out = report.encode();
         s.out.len() as i32

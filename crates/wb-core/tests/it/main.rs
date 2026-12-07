@@ -2,6 +2,8 @@
 //! tests run as parallel threads and link once. To add a test file: put it here and add
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
+mod commit;
 mod demo;
+mod live;
 mod remote;
 mod session;

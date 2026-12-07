@@ -25,6 +25,7 @@ mod wb_show;
 mod wb_views;
 
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
+pub use wb_views::{RenderCheck, part_findings, text_hash};
 
 use bench_check::SourceProvider;
 

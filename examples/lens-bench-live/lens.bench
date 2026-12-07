@@ -1,0 +1,433 @@
+bench 1
+// Lens Bench, as one Bench file the page plays (leaf p8UBsO): a lens drawn surface by surface, its rays traced
+// through the surfaces by the optics port (crates/bench-eval/tests/ports/optics.bench: geometry, paraxial and
+// trace), spot diagrams at the image plane, and a prescription table. A person drags a handle to change a
+// radius, a gap or a clear aperture; the handle's release writes the literal into this text.
+//
+// Not a founding example: it shows the kit serving a design tool with no clock and no game state. Its views are the
+// best leg of the stage 3 dogfood (scripts/bench-view-dogfood/kept/lens.bench), changed to draw rays and spots.
+use "view" { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow }
+
+// ---- optics: the port's geometry, paraxial and trace ---------------------------------------------------
+
+record NdVd { nd: f64, vd: f64 }
+
+record Surf { z: f64, r: f64, c: f64, semi: f64, n: [f64], stop: bool }
+
+record System { surf: [Surf], rs: f64 }
+
+// nF - nC = (nd - 1) / vd; d sits SPLIT of the way up from C to F.
+let SPLIT: f64 = 0.69
+
+/// The glass index at F, d and C.
+fn indices(nd: f64, vd: f64) -> [f64] {
+  let delta = (nd - 1) / vd
+  return [nd + SPLIT * delta, nd, nd - (1 - SPLIT) * delta]
+}
+
+/// nd and vd of the catalog's glasses by name; an unknown name is a stand-in crown.
+fn glass(name: String) -> NdVd {
+  if name == "bk7" { return NdVd(nd: 1.5168, vd: 64.17) }
+  if name == "f2" { return NdVd(nd: 1.6200, vd: 36.37) }
+  if name == "sf5" { return NdVd(nd: 1.6727, vd: 32.21) }
+  if name == "lak9" { return NdVd(nd: 1.6910, vd: 54.71) }
+  return NdVd(nd: 1.5168, vd: 64.17)
+}
+
+/// The lens as the tracer reads it: each surface's vertex, curvature and the indices behind it. The stop is the
+/// first surface, whose radius `rs` is its semi-diameter.
+fn buildSystem(p: Lens) -> System {
+  var surf: [Surf] = []
+  var z: f64 = 0
+  for (i, s) in p.surface.indexed() {
+    var n: [f64] = [1.0, 1.0, 1.0]
+    if s.glass != "air" {
+      let g = glass(s.glass)
+      n = indices(g.nd, g.vd)
+    }
+    let c: f64 = if s.radius == 0 { 0 } else { 1 / s.radius }
+    surf.push(Surf(z: z, r: s.radius, c: c, semi: s.semi, n: n, stop: i == 0))
+    z += s.t
+  }
+  let first = p.surface.get(0)
+  let rs: f64 = if first == none { 1.0 } else { first.semi }
+  return System(surf: surf, rs: rs)
+}
+
+/// How far a sphere of radius r (0 is flat) lies behind its vertex at height y.
+fn sag(r: f64, y: f64) -> f64 {
+  if r == 0 {
+    return 0.0
+  }
+  return r - sign(r) * sqrt(max(0, r * r - y * y))
+}
+
+record Run { u: f64, yLast: f64 }
+
+fn paraxial(surf: [Surf], w: int, y1: f64, u1: f64) -> Run {
+  var y = y1
+  var u = u1
+  var n: f64 = 1
+  var yLast: f64 = 0
+  for i in 0 ..< surf.count {
+    let s = surf[i]
+    yLast = y
+    u = (n * u - y * (s.n[w] - n) * s.c) / s.n[w]
+    n = s.n[w]
+    if i < surf.count - 1 {
+      y += (surf[i + 1].z - s.z) * u
+    }
+  }
+  return Run(u: u, yLast: yLast)
+}
+
+/// The first-order facts for an object at infinity: the effective focal length (0 for none) and where the image is.
+record FirstOrder { efl: f64, imgZ: f64, lastZ: f64 }
+
+fn firstOrder(sys: System) -> FirstOrder {
+  let surf = sys.surf
+  let lastZ = surf[surf.count - 1].z
+  let r = paraxial(surf, 1, 1, 0)
+  if abs(r.u) < 1e-9 {
+    return FirstOrder(efl: 0.0, imgZ: lastZ, lastZ: lastZ)
+  }
+  return FirstOrder(efl: -1 / r.u, imgZ: lastZ - r.yLast / r.u, lastZ: lastZ)
+}
+
+/// A ray: a position and a direction.
+record Ray { p: vec3, d: vec3 }
+
+/// The [z, y] points a ray passes.
+type Pts = [(f64, f64)]
+
+/// How a trace ended.
+union Trace {
+  missed(pts: Pts),
+  blocked(at: int, pts: Pts),
+  through(ray: Ray, pts: Pts)
+}
+
+/// Traces one ray through every surface.
+fn traceRay(sys: System, w: int, ray: Ray) -> Trace {
+  var p = ray.p
+  var d = ray.d
+  var pts: Pts = [(p.z, p.y)]
+  var n: f64 = 1
+  for i in 0 ..< sys.surf.count {
+    let s = sys.surf[i]
+    let lz = p.z - s.z
+    var t: f64 = 0
+    if s.c == 0 {
+      if d.z < 1e-9 {
+        return .missed(pts: pts)
+      }
+      t = -lz / d.z
+    } else {
+      let b = dot(vec3(p.x, p.y, lz), d) - s.r * d.z
+      let c = dot(vec3(p.x, p.y, lz), vec3(p.x, p.y, lz)) - 2 * s.r * lz
+      let disc = b * b - c
+      if disc < 0 {
+        return .missed(pts: pts)
+      }
+      t = -b - sign(s.r) * sqrt(disc)
+    }
+    if t < -1e-6 {
+      return .missed(pts: pts)
+    }
+    p = p + d * t
+    pts.push((p.z, p.y))
+    let lim = if s.stop { sys.rs } else { s.semi }
+    if p.x * p.x + p.y * p.y > lim * lim * 1.000001 {
+      return .blocked(at: i, pts: pts)
+    }
+    let n2 = s.n[1]
+    if n2 != n {
+      let normal = if s.c != 0 {
+        vec3(p.x / s.r, p.y / s.r, (p.z - s.z - s.r) / s.r)
+      } else {
+        vec3(0.0, 0.0, -1.0)
+      }
+      let cosi = -dot(d, normal)
+      let eta = n / n2
+      let k = 1 - eta * eta * (1 - cosi * cosi)
+      if k < 0 {
+        return .missed(pts: pts)
+      }
+      let f = eta * cosi - sqrt(k)
+      d = d * eta + normal * f
+      n = n2
+    }
+  }
+  return .through(ray: Ray(p: p, d: d), pts: pts)
+}
+
+/// where a ray's drawn path begins: this many mm before the first vertex
+let ZL: f64 = -12.0
+
+/// The ray that meets the first vertex plane at (qx, qy), arriving at `theta` radians from the axis.
+fn launch(theta: f64, qx: f64, qy: f64) -> Ray {
+  let dir = vec3(0.0, -sin(theta), cos(theta))
+  let t = -ZL / dir.z
+  return Ray(p: vec3(qx - t * dir.x, qy - t * dir.y, ZL), d: dir)
+}
+
+/// Where a traced ray meets the plane z = zPlane: (x, y).
+fn atPlane(r: Ray, zPlane: f64) -> vec2 {
+  let t = (zPlane - r.p.z) / r.d.z
+  return vec2(r.p.x + t * r.d.x, r.p.y + t * r.d.y)
+}
+
+// ---- the lens, as a Program ---------------------------------------------------------------------------
+
+/// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
+frame section: 2
+
+/// Millimeters across the image plane: x and y from the optical axis, 0, 0 on it.
+frame image: 2
+
+/// One surface, front to back: its radius (0 is flat), the thickness of the gap behind it, its semi-diameter (clear
+/// aperture) and the glass behind it (`air` is none), all in mm.
+record Surface {
+  radius: f64 in -500...500,
+  t: f64 in 0...200 = 0.0,
+  semi: f64 in 1...40 = 10.0,
+  glass: String = "air",
+}
+
+/// A row of the prescription table chosen: the surface's place in the list, from 0.
+record Choose { row: int in 0...15 }
+
+/// Where a traced ray lands on the image plane, in mm from the axis, for one field point.
+record Hit { field: int, at: vec2 }
+
+/// A ray as drawn: the points it passes in the cross-section, (z, y) in mm, and its field point.
+record Path { field: int, pts: [vec2 max 24] }
+
+pub builder Lens {
+  fnumber: Param<f64>,
+  surface: [Surface min 1 max 16],
+}
+
+/// What a run holds. `out` fields are the value outputs.
+record State {
+  /// Effective focal length in mm; 0 while the surfaces form no image.
+  out efl: f64,
+  /// Distance from the last surface to the image plane, mm.
+  out bfl: f64,
+  /// The vertex of each surface along the axis, mm from the first.
+  vertex: [f64 max 16],
+  /// Where the image plane is, mm from the first vertex.
+  image: f64,
+  /// The row of the prescription table the person chose, or -1.
+  chosen: int,
+  /// The rays of the cross-section.
+  paths: [Path max 24],
+  /// The landing points of the spot diagram.
+  spots: [Hit max 128],
+}
+
+/// Three field points: on axis, and two angles off it, in radians.
+let FIELDS: [f64] = [0.0, 0.05, 0.1]
+
+fn traced(p: Lens) -> State {
+  let sys = buildSystem(p)
+  let fo = firstOrder(sys)
+  var vertex: [f64 max 16] = []
+  for s in sys.surf {
+    vertex.push(s.z)
+  }
+  var paths: [Path max 24] = []
+  var spots: [Hit max 128] = []
+  let image = if fo.efl > 0 { fo.imgZ } else { fo.lastZ + 20.0 }
+  for f in 0 ..< 3 {
+    let theta = FIELDS[f]
+    for k in 0 ..< 5 {
+      let h = (f64(k) - 2.0) / 2.0 * 0.9 * sys.rs
+      match traceRay(sys, 1, launch(theta, 0.0, h)) {
+        .through(ray, pts) => {
+          var drawn: [vec2 max 24] = []
+          for q in pts {
+            drawn.push(vec2(q.0, q.1))
+          }
+          let end = atPlane(ray, image)
+          drawn.push(vec2(image, end.y))
+          if k == 0 || k == 2 || k == 4 {
+            paths.push(Path(field: f, pts: drawn))
+          }
+          spots.push(Hit(field: f, at: vec2(end.x, end.y)))
+        }
+        _ => {}
+      }
+    }
+    for k in 0 ..< 8 {
+      let a = f64(k) * 0.785398
+      let ring = 0.6 * sys.rs
+      match traceRay(sys, 1, launch(theta, ring * cos(a), ring * sin(a))) {
+        .through(ray, pts) => {
+          let end = atPlane(ray, image)
+          spots.push(Hit(field: f, at: vec2(end.x, end.y)))
+        }
+        _ => {}
+      }
+    }
+  }
+  return State(efl: fo.efl, bfl: image - fo.lastZ, vertex: vertex, image: image, chosen: -1, paths: paths, spots: spots)
+}
+
+pub language Lens {
+  fn clock(p: Lens) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Lens) -> State {
+    return traced(p)
+  }
+
+  /// The row of the prescription table chosen; the latest wins.
+  fn step(st: inout State, p: Lens, choose: [Choose last 1]) {
+    for c in choose {
+      st.chosen = c.row
+    }
+  }
+
+  fn text(st: State, p: Lens) -> String {
+    return "focal {st.efl:.1} mm, back focus {st.bfl:.1} mm"
+  }
+}
+
+/// A doublet: a crown and a flint cemented, an achromat of about 100 mm. The first surface is the stop.
+pub let lens = Lens()
+  .fnumber(param(4.0, in: 1.0...16.0))
+  .surface(radius: 61.5, t: 6.0, semi: 12.5, glass: "bk7")
+  .surface(radius: -44.0, t: 2.5, semi: 12.0, glass: "f2")
+  .surface(radius: -128.0, t: 90.0, semi: 12.0)
+
+// ---- the views ----------------------------------------------------------------------------------------
+
+fn profile(x0: f64, r: f64, semi: f64) -> [vec2] {
+  return List(17, (k) => {
+    let y = -semi + 2.0 * semi * f64(k) / 16.0
+    return vec2(x0 + sag(r, y), y)
+  })
+}
+
+fn fieldColor(f: int) -> Color {
+  return match f {
+    0 => .ink(of: .accent)
+    1 => .ink(of: .good)
+    _ => .ink(of: .bad)
+  }
+}
+
+fn surfaceNodes(st: State, p: Lens, i: int, s: Surface) -> [Node] {
+  let x0 = st.vertex.get(i) ?? 0.0
+  let ink: Color = if st.chosen == i { .ink(of: .accent) } else { .ink(of: .ink) }
+  var out: [Node] = []
+  out.push(el(.polyline, .(points: profile(x0, s.radius, s.semi), fill: .noPaint, stroke: ink, strokeWidth: 2.0), []))
+  out.push(el(.text, .(at: vec2(x0, s.semi), dy: -6.0, fontSize: 11.0, anchor: .middle, fill: ink), [text("{i + 1}")]))
+  // handle: the radius, dragged along the axis
+  out.push(el(.circle, .(at: vec2(x0, s.semi * 0.5), r: 5.0, fill: .ink(of: .good), on: grip(.length(to: p.surface[i].radius, axis: vec2(1.0, 0.0), step: 0.5))), []))
+  // handle: the clear aperture, dragged up the rim
+  out.push(el(.circle, .(at: vec2(x0, s.semi), r: 5.0, fill: .ink(of: .warn), on: grip(.length(to: p.surface[i].semi, axis: vec2(0.0, 1.0), step: 0.5))), []))
+  // handle: the gap behind this surface (none behind the last)
+  if i < p.surface.count - 1 {
+    out.push(el(.circle, .(at: vec2(x0 + s.t * 0.5, 0.0), r: 5.0, fill: .ink(of: .bad), on: grip(.length(to: p.surface[i].t, axis: vec2(1.0, 0.0), step: 0.1))), []))
+  }
+  return out
+}
+
+/// `lo` to `hi` widened to the 2 : 1 box the page gives a view (frames are stretched to fill it), about its center.
+fn fitted(lo: vec2, hi: vec2, y: YAxis) -> Extent {
+  let cx = (lo.x + hi.x) / 2
+  let cy = (lo.y + hi.y) / 2
+  let w = max(hi.x - lo.x, 2 * (hi.y - lo.y))
+  return Extent(min: vec2(cx - w / 2, cy - w / 4), max: vec2(cx + w / 2, cy + w / 4), y: y)
+}
+
+fn sectionExtent(st: State, p: Lens) -> Extent {
+  var tall = 1.0
+  for s in p.surface {
+    tall = max(tall, s.semi)
+  }
+  return fitted(vec2(-14.0, -tall - 6.0), vec2(max(st.image + 10.0, 20.0), tall + 6.0), .up)
+}
+
+fn imageExtent(st: State, p: Lens) -> Extent {
+  var lo = vec2(-1.0, -1.0)
+  var hi = vec2(1.0, 1.0)
+  for h in st.spots {
+    lo = vec2(min(lo.x, h.at.x - 0.5), min(lo.y, h.at.y - 0.5))
+    hi = vec2(max(hi.x, h.at.x + 0.5), max(hi.y, h.at.y + 0.5))
+  }
+  return fitted(lo, hi, .down)
+}
+
+fn cell(st: State, i: int, word: String) -> Box {
+  return label(word, .())
+}
+
+fn tableRow(st: State, i: int, s: Surface) -> GridRow {
+  let radius = if s.radius == 0 { "flat" } else { "{s.radius:.2}" }
+  return gridRow(.(on: send(choose, Choose(row: i.clamped())), background: if st.chosen == i { .shade } else { .paper }), [
+    cell(st, i, "{i + 1}"),
+    cell(st, i, radius),
+    cell(st, i, "{s.t:.2}"),
+    cell(st, i, "{s.semi:.2}"),
+    cell(st, i, s.glass),
+  ])
+}
+
+pub ui Lens {
+  /// Choose a row
+  control choose = .record
+  frame section(st: State, p: Lens) -> Extent { return sectionExtent(st, p) }
+  /// Cross-section
+  /// The lens drawn surface by surface with the rays of three field points, in mm, and handles to drag.
+  fn crossSection(st: State, p: Lens, v: View) -> Node @ section {
+    let ext = v.extent ?? sectionExtent(st, p)
+    var kids: [Node] = [
+      el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [4.0, 3.0]), []),
+    ]
+    for r in st.paths {
+      kids.push(el(.polyline, .(points: r.pts, fill: .noPaint, stroke: fieldColor(r.field), strokeWidth: 1.0), []))
+    }
+    for (i, s) in p.surface.indexed() {
+      kids = kids + surfaceNodes(st, p, i, s)
+    }
+    return el(.svg, .(), kids)
+  }
+  frame image(st: State, p: Lens) -> Extent { return imageExtent(st, p) }
+  /// Spot diagram
+  /// Where the rays land on the image plane, one color per field point.
+  fn spots(st: State, p: Lens, v: View) -> Node @ image {
+    let ext = v.extent ?? imageExtent(st, p)
+    var kids: [Node] = [
+      el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+      el(.line, .(x1: 0.0, y1: ext.min.y, x2: 0.0, y2: ext.max.y, stroke: .ink(of: .hair), strokeWidth: 1.0), []),
+    ]
+    for h in st.spots {
+      kids.push(el(.circle, .(at: h.at, r: 3.0, fill: fieldColor(h.field)), []))
+    }
+    return el(.svg, .(), kids)
+  }
+  /// Prescription
+  /// Focal length, back focus and one row per surface; a click chooses a row.
+  fn prescription(st: State, p: Lens, v: View) -> Box {
+    let rows = p.surface.indexed().map((e) => tableRow(st, e.0, e.1))
+    let columns: [(String, Size)] = [
+      ("#", .px(n: 32.0)),
+      ("radius", .fill(weight: 1.0)),
+      ("gap", .fill(weight: 1.0)),
+      ("semi", .fill(weight: 1.0)),
+      ("glass", .fill(weight: 1.0)),
+    ]
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading("Prescription", "mm"),
+      row(.(gap: 16.0), [
+        field("focal length", label(if st.efl == 0 { "none" } else { "{st.efl:.2}" }, .())),
+        field("back focus", label("{st.bfl:.2}", .())),
+      ]),
+      table(columns, rows, "no surfaces"),
+    ])
+  }
+}

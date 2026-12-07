@@ -120,6 +120,26 @@ impl Session {
         Ok(self.frame(now, None))
     }
 
+    /// A Grip's release, as the live views made it: `del` units at `start` become `with`, as one undo step of its own.
+    /// Refused (`None`) when the text is no longer the one with `base_hash` (an edit came while the drag was out) or
+    /// the range is not on character boundaries. The frame carries the step for the editor to apply, as an undo does.
+    pub fn commit(&mut self, start: usize, del: usize, with: &[u16], base_hash: u32, now: f64) -> Option<Frame> {
+        if wb_abi::text_hash(self.model.text.encode_utf16()) != base_hash {
+            return None;
+        }
+        self.model.edit_alone(start, start + del, &from_utf16(with), now)?;
+        self.edited(now);
+        Some(self.frame(
+            now,
+            Some(EditStep {
+                start: start as u32,
+                del: del as u32,
+                text: with.to_vec(),
+                caret: wb_abi::schema::sentinel::NO_CARET,
+            }),
+        ))
+    }
+
     /// The page hands over the box's whole text: the core finds the one edit it differs by.
     pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
         self.model.replace_all(from_utf16(text), caret, now);

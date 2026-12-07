@@ -1,0 +1,96 @@
+//! The run worker's live views (leaf p8UBsO): the exports the page calls on the instance that ran the settled job. Each
+//! answers one encoded frame at `frame_ptr()` (patches, a timer request while a drag is in flight, and for a Grip's
+//! release the edit step and the hash of the text it is described against), or 0 when there is nothing to say.
+
+use crate::{answer, bytes, with};
+use std::cell::RefCell;
+use wb_abi::schema::sentinel::NO_CARET;
+use wb_abi::{EditStep, Event, Frame, Patch, Request};
+use wb_core::live::{FRAME_MS, Live, Reply};
+
+thread_local! {
+    /// The live views of the job this instance ran last, replaced by the next job.
+    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+}
+
+/// Keeps `live` as the one the page's events reach, dropping the last job's.
+pub(crate) fn keep(live: Option<Live>) {
+    LIVE.with(|l| *l.borrow_mut() = live);
+}
+
+fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
+    let mut f = Frame {
+        patches,
+        ..Frame::default()
+    };
+    if let Some(r) = reply {
+        f.patches = r.patches;
+        if r.wake {
+            f.requests.push(Request::Timer { ms: FRAME_MS });
+        }
+        if let Some(c) = r.commit {
+            f.text_hash = c.base_hash;
+            f.edit = Some(EditStep {
+                start: c.start,
+                del: c.del,
+                text: c.text,
+                caret: NO_CARET,
+            });
+        }
+    }
+    f
+}
+
+fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
+    let frame = LIVE.with(|l| l.borrow_mut().as_mut().map(f));
+    match frame {
+        Some(f) => with(|s| answer(s, f)),
+        None => 0,
+    }
+}
+
+/// The views the last job offered, as `n` names then labels (not used by the page; for tests).
+#[unsafe(no_mangle)]
+pub extern "C" fn live_views() -> i32 {
+    LIVE.with(|l| l.borrow().as_ref().map_or(0, |l| l.views().len() as i32))
+}
+
+/// Makes the views section and shows view `index`. 0 when the last job had no views.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_show(index: u32) -> i32 {
+    say(|l| frame_of(l.show(index as usize), None))
+}
+
+/// The chooser changed (a chrome event on a node the live made).
+#[unsafe(no_mangle)]
+pub extern "C" fn live_choose(node: u32, kind: u32, value: u32) -> i32 {
+    say(|l| frame_of(l.choose(node, kind, value), None))
+}
+
+/// An encoded `wb_abi::Event` from a node a view made.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
+    let Ok(ev) = Event::decode(bytes(event, len)) else {
+        return 0;
+    };
+    say(|l| frame_of(Vec::new(), Some(l.event(&ev))))
+}
+
+/// A frame passed: a drag's preview.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_tick() -> i32 {
+    say(|l| frame_of(Vec::new(), Some(l.tick())))
+}
+
+/// The editor core's side of a Grip's release: applies `del` units at `start` as `text`, one undo step, if the text is
+/// still the one with `hash` (a frame with the step, or -2 when it is refused).
+#[unsafe(no_mangle)]
+pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, hash: u32, now: f64) -> i32 {
+    let with_text = crate::units(text, len);
+    with(
+        |s| match s.session.commit(start as usize, del as usize, with_text, hash, now) {
+            Some(f) => answer(s, f),
+            None => crate::code::NOTHING,
+        },
+    )
+}

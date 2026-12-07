@@ -147,13 +147,17 @@ name = "wb-core"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-lir",
+ "bench-rt",
  "bench-syntax",
  "bench-wasm",
  "wb-abi",
  "wb-base",
  "wb-bundle",
  "wb-commands",
+ "wb-run",
+ "wb-ui",
 ]
 
 [[package]]

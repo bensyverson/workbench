@@ -72,6 +72,17 @@ export function makeCore(x) {
       const [p, n] = putBytes(new TextEncoder().encode(message));
       try { return x.run_failed(job, p, n); } finally { free(p, n); }
     },
+    // The run worker's live views (the instance that ran the job): shown, chosen, an event on a node a view made, a frame
+    // passing; and the editor core's side of a Grip's release, one edit it applies as a step of its own.
+    liveshow: (/** @type {number} */ index) => x.live_show(index),
+    livechoose: (/** @type {number} */ node, /** @type {number} */ kind, /** @type {number} */ value) => x.live_choose(node, kind, value),
+    liveevent: (/** @type {Uint8Array} */ ev) => {
+      const [p, n] = putBytes(ev);
+      try { return x.live_event(p, n); } finally { free(p, n); }
+    },
+    livetick: () => x.live_tick(),
+    commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ t) =>
+      withUnits(s, (p, n) => x.commit(start, del, p, n, hash, t)),
     ping: () => 0,
     crash: () => x.crash_for_test(),
     text: () => {
@@ -195,11 +206,31 @@ export function createHost(wasmBytes, hooks) {
     const mine = generation;
     const r = await runner.run(job, bytes);
     if (mine !== generation) return { cancelled: true };
-    if (!r.unavailable) return r;
+    if (!r.unavailable) {
+      liveOn = "runner";
+      return r;
+    }
+    liveOn = "core";
     const c = await call("runjob", [bytes]);
     if (mine !== generation) return { cancelled: true };
     if (c.raw) return { report: c.raw };
     return { failed: "the run could not start" };
+  }
+
+  /** Where the last job's live views are: the run worker, or (no worker) the editor core's own instance, which ran it. */
+  let liveOn = "runner";
+
+  /**
+   * A call on the live views of the last job (`liveshow`, `livechoose`, `liveevent`, `livetick`): the frame's bytes, or null
+   * when there are none, the run worker is gone or the core was replaced meanwhile.
+   * @param {string} op
+   * @param {any[]} args
+   * @returns {Promise<ArrayBuffer | null>}
+   */
+  async function live(op, args) {
+    const mine = generation;
+    const buf = liveOn === "runner" ? (await runner.call(op, args)).buf : (await call(op, args)).raw;
+    return mine === generation && buf instanceof ArrayBuffer ? buf : null;
   }
 
   async function startCore() {
@@ -271,7 +302,7 @@ export function createHost(wasmBytes, hooks) {
     Object.assign(trace, m.t);
     if (m.buf instanceof ArrayBuffer) {
       trace.bytes = m.buf.byteLength;
-      if (op === "text" || op === "runjob") return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
+      if (op === "text" || op === "runjob" || op.startsWith("live")) return { code: m.buf.byteLength, frame: null, raw: m.buf, trace };
       try {
         return { code: m.buf.byteLength, frame: readFrame(m.buf), raw: null, trace };
       } catch (err) {
@@ -325,7 +356,7 @@ export function createHost(wasmBytes, hooks) {
     };
   }
 
-  return { start, call, restart, record, summary, trace: ring, pending: () => waiting.size, run, runner };
+  return { start, call, restart, record, summary, trace: ring, pending: () => waiting.size, run, live, runner };
 }
 
 /**
