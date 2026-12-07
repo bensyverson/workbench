@@ -11,6 +11,7 @@ bench-math = { path = "../bench-math" }
 bench-rt = { path = "../bench-rt" }
 wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
+wb-panel = { path = "../wb-panel" }
 
 [dev-dependencies]
 bench-eval = { path = "../bench-eval" }

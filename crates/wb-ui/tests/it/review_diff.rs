@@ -311,11 +311,10 @@ fn red_probe_an_at_inside_a_lifted_element_is_a_finding() {
     );
 }
 
-/// Probe: a box that stops being marked stays marked (no opcode takes it off), so a pointer's point
-/// keeps being reported in a box the view no longer names. Filed with the review.
+/// A box that stops being marked is unmarked (`UNMARK_BOX`), so a pointer's point is not reported in a
+/// box the view no longer names.
 #[test]
-#[ignore = "red probe: S4d5jm"]
-fn red_probe_a_box_the_next_tree_does_not_mark_is_unmarked() {
+fn a_box_the_next_tree_does_not_mark_is_unmarked() {
     let mut view = View::new(HOST, VIEW_NODE_BASE, 100);
     let mut page = Page::new(HOST);
     let mut a = DomNode::element("svg", true);

@@ -187,6 +187,7 @@ dependencies = [
  "bench-rt",
  "wb-abi",
  "wb-base",
+ "wb-panel",
  "wb-run",
 ]
 

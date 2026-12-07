@@ -150,6 +150,7 @@ impl Page {
                     self.need(*id).listens.insert(*event);
                 }
                 Patch::MarkBox { id } => self.need(*id).boxed = true,
+                Patch::UnmarkBox { id } => self.need(*id).boxed = false,
                 Patch::Editor { .. } => panic!("no editor in a view"),
             }
         }

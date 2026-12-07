@@ -129,6 +129,10 @@ pub enum Patch {
     MarkBox {
         id: u32,
     },
+    /// The node is no longer a marked box.
+    UnmarkBox {
+        id: u32,
+    },
 }
 
 /// Something the core asks the host to do.
@@ -149,6 +153,11 @@ pub enum Request {
         bytes: Vec<u8>,
     },
     CancelRun,
+    /// An encoded [`crate::MeasureJob`] for the page to measure; its answer comes back through the core's `measured` call.
+    Measure {
+        job: u32,
+        bytes: Vec<u8>,
+    },
 }
 
 /// An undo or redo step for the editor to apply: replace `del` units at `start`.
@@ -259,6 +268,10 @@ impl Frame {
                     [s::request::RUN, a, b, *job, 0, 0]
                 }
                 Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0],
+                Request::Measure { job, bytes } => {
+                    let (a, b) = blob.put(bytes);
+                    [s::request::MEASURE, a, b, *job, 0, 0]
+                }
             };
             reqs.extend_from_slice(&rec);
         }
@@ -314,6 +327,7 @@ impl Frame {
                     patches.extend_from_slice(&[op::PROP, *id, a, b, c, d]);
                 }
                 Patch::MarkBox { id } => patches.extend_from_slice(&[op::MARK_BOX, *id]),
+                Patch::UnmarkBox { id } => patches.extend_from_slice(&[op::UNMARK_BOX, *id]),
             }
         }
         let (panic_off, panic_len) = self.panic.as_ref().map_or((0, 0), |m| blob.put(m.as_bytes()));
@@ -428,6 +442,16 @@ impl Frame {
                     }
                 }
                 s::request::CANCEL_RUN => Request::CancelRun,
+                s::request::MEASURE => {
+                    let o = c[1] as usize;
+                    let bytes = blob
+                        .get(o..o + c[2] as usize)
+                        .ok_or(DecodeError::Corrupt("blob range"))?;
+                    Request::Measure {
+                        job: c[3],
+                        bytes: bytes.to_vec(),
+                    }
+                }
                 _ => return Err(DecodeError::Corrupt("request kind")),
             });
         }
@@ -523,6 +547,7 @@ fn decode_patches(
                 value: text(a[3], a[4])?,
             },
             op::MARK_BOX => Patch::MarkBox { id: a[0] },
+            op::UNMARK_BOX => Patch::UnmarkBox { id: a[0] },
             _ => return Err(DecodeError::Corrupt("opcode")),
         });
         i += 1 + argc;

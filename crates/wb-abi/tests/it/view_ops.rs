@@ -17,7 +17,7 @@ fn round_trip(patches: Vec<Patch>) -> Vec<Patch> {
 
 #[test]
 fn the_version_moved_and_every_opcode_has_an_argument_count() {
-    assert_eq!(schema::VERSION, 5);
+    assert_eq!(schema::VERSION, 6);
     assert_eq!(schema::PATCH_ARGS.len(), op::ALL.len());
     for (i, (name, v)) in op::ALL.iter().enumerate() {
         assert_eq!(*v as usize, i + 1, "opcodes are 1.. in table order: {name}");
@@ -62,6 +62,7 @@ fn the_view_patches_round_trip() {
             value: "3.5".into(),
         },
         Patch::MarkBox { id: 7 },
+        Patch::UnmarkBox { id: 7 },
     ];
     assert_eq!(round_trip(patches.clone()), patches);
 }

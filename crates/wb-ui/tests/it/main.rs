@@ -10,6 +10,8 @@ mod golden;
 mod grips;
 mod land;
 mod lower;
+mod measure;
+mod panel;
 mod read;
 mod review_diff;
 mod table;

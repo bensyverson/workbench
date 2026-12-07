@@ -58,7 +58,7 @@ const O = OP;
 test("the argument counts are one per opcode, and the new opcodes are in them", () => {
   assert.equal(PATCH_ARGS.length, Object.keys(OP).length);
   assert.ok(OP.CREATE_BEFORE && OP.TEXT_NODE && OP.MOVE && OP.REMOVE_ATTR && OP.PROP && OP.MARK_BOX);
-  assert.equal(VERSION, 5);
+  assert.equal(VERSION, 6);
 });
 
 test("the Rust diff's frames rebuild the same DOM, state after state", () => {
@@ -246,6 +246,38 @@ test("a marked box reports its size when it is first measured and each time it c
     assert.deepEqual(views.map((v) => [v.kind, v.node, v.boxW, v.boxH]), [[EVENT.RESIZE, A, 300, 150], [EVENT.RESIZE, A, 301, 150]]);
     dom.apply(frame([[O.REMOVE, A]]));
     assert.deepEqual(observed, [], "a removed box is no longer watched");
+  } finally {
+    delete globalThis.ResizeObserver;
+  }
+});
+
+test("an unmarked box is no longer watched, and a point in it is reported in the box above", () => {
+  const { root, dom, views } = rig();
+  let observer;
+  const observed = [];
+  globalThis.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; observer = this; }
+    observe(el) { observed.push(el); }
+    unobserve(el) { observed.splice(observed.indexOf(el), 1); }
+  };
+  try {
+    dom.apply(frame([
+      [O.CREATE, A, 0, 0, "div"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 0, "div"], [O.MARK_BOX, A + 1],
+      [O.LISTEN, A + 1, EVENT.POINTER_DOWN],
+    ]));
+    const outer = root.childNodes[0];
+    const inner = outer.childNodes[0];
+    outer.box = { left: 0, top: 0, width: 200, height: 100 };
+    inner.box = { left: 50, top: 10, width: 40, height: 20 };
+    inner.dispatch("pointerdown", { pointerId: 1, clientX: 60, clientY: 15 });
+    assert.deepEqual([views[0].x, views[0].y, views[0].boxW], [10, 5, 40]);
+    dom.apply(frame([[O.UNMARK_BOX, A + 1]]));
+    assert.deepEqual(observed, [outer]);
+    inner.dispatch("pointerdown", { pointerId: 1, clientX: 60, clientY: 15 });
+    assert.deepEqual([views[1].x, views[1].y, views[1].boxW], [60, 15, 200]);
+    dom.apply(frame([[O.UNMARK_BOX, A + 1]]));
+    assert.deepEqual(observed, [outer], "unmarking a node that is not marked changes nothing");
+    assert.ok(observer);
   } finally {
     delete globalThis.ResizeObserver;
   }

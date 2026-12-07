@@ -318,6 +318,11 @@ export function createDom(root, hooks) {
           }
           break;
         }
+        case OP.UNMARK_BOX: {
+          const el = /** @type {Element} */ (need(a[0]));
+          if (boxes.delete(el)) observer?.unobserve(el);
+          break;
+        }
         case OP.EDITOR: {
           const host = document.createElement("div");
           need(a[1]).appendChild(host);

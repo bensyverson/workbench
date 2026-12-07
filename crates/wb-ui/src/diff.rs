@@ -129,6 +129,8 @@ impl Diff<'_> {
                 // a listener is not taken off: the core ignores an event the node no longer asks for
                 if new.mark_box && !old.mark_box {
                     self.out.push(Patch::MarkBox { id });
+                } else if !new.mark_box && old.mark_box {
+                    self.out.push(Patch::UnmarkBox { id });
                 }
                 let kids = std::mem::take(&mut new.kids);
                 new.kids = self.kids(id, &old.kids, kids);

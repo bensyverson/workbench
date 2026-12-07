@@ -5,7 +5,7 @@ use crate::schema as s;
 use std::fmt::Write;
 
 /// Group name in JS, and its table.
-const GROUPS: [(&str, &[(&str, u32)]); 12] = [
+const GROUPS: [(&str, &[(&str, u32)]); 14] = [
     ("HEADER", s::header::ALL),
     ("FLAGS", s::flags::ALL),
     ("SENTINEL", s::sentinel::ALL),
@@ -17,6 +17,8 @@ const GROUPS: [(&str, &[(&str, u32)]); 12] = [
     ("EVENT", s::event::ALL),
     ("MODS", s::mods::ALL),
     ("EVENT_WORDS", s::event_words::ALL),
+    ("MEASURE_KIND", s::measure_kind::ALL),
+    ("MEASURE_WORDS", s::measure_words::ALL),
     ("OP", s::op::ALL),
 ];
 
@@ -120,6 +122,55 @@ export function encodeEvent(e) {
 
 const utf8 = new TextDecoder();
 const utf16 = new TextDecoder("utf-16le");
+
+/**
+ * What the core asks the page to measure: the core's `wb_abi::MeasureJob`, read from the bytes of a `MEASURE` request.
+ * @typedef {object} MeasureAsk
+ * @property {string} face a CSS `font` shorthand
+ * @property {string} text
+ */
+
+/**
+ * @param {Uint8Array} bytes
+ * @returns {{ job: number, asks: MeasureAsk[] }}
+ */
+export function readMeasure(bytes) {
+  const w = new Uint32Array(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + (bytes.byteLength & ~3)));
+  if (w[MEASURE_WORDS.VERSION] !== VERSION) throw new Error(`measure version ${w[MEASURE_WORDS.VERSION]}, expected ${VERSION}`);
+  if (w[MEASURE_WORDS.KIND] !== MEASURE_KIND.ASK) throw new Error("not a measure job");
+  const count = w[MEASURE_WORDS.COUNT];
+  let at = MEASURE_WORDS.WORDS * 4 + count * 8;
+  if (at > bytes.length) throw new Error("malformed measure job: lengths run past the end");
+  const take = (/** @type {number} */ n) => {
+    if (at + n > bytes.length) throw new Error("malformed measure job: a string runs past the end");
+    const s = utf8.decode(bytes.subarray(at, at + n));
+    at += n;
+    return s;
+  };
+  const asks = [];
+  for (let i = 0; i < count; i++) {
+    const faceLen = w[MEASURE_WORDS.WORDS + 2 * i], textLen = w[MEASURE_WORDS.WORDS + 2 * i + 1];
+    asks.push({ face: take(faceLen), text: take(textLen) });
+  }
+  return { job: w[MEASURE_WORDS.JOB], asks };
+}
+
+/**
+ * The widths that answer a job, as the core's `wb_abi::MeasureAnswer` reads them.
+ * @param {number} job the job's tag
+ * @param {ArrayLike<number>} widths CSS pixels, one for each ask in its order
+ * @returns {Uint8Array}
+ */
+export function encodeWidths(job, widths) {
+  const buf = new ArrayBuffer((MEASURE_WORDS.WORDS + widths.length) * 4);
+  const w = new Uint32Array(buf);
+  w[MEASURE_WORDS.VERSION] = VERSION;
+  w[MEASURE_WORDS.KIND] = MEASURE_KIND.ANSWER;
+  w[MEASURE_WORDS.JOB] = job;
+  w[MEASURE_WORDS.COUNT] = widths.length;
+  new Float32Array(buf, MEASURE_WORDS.WORDS * 4).set(widths);
+  return new Uint8Array(buf);
+}
 
 /**
  * Reads one output frame.

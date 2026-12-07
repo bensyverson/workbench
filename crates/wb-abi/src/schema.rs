@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -114,6 +114,8 @@ table! {
         RUN = 4,
         /// Stop the run in flight (terminate the run worker and start a fresh one): the text it was given is stale.
         CANCEL_RUN = 5,
+        /// Measure strings in the page: `a`/`b` the encoded `MeasureJob` (blob offset, length), `c` its tag. The page answers with `MeasureAnswer` bytes through the core's `measured` call (version 6). At most one in a frame.
+        MEASURE = 6,
     }
 }
 
@@ -187,6 +189,27 @@ table! {
 }
 
 table! {
+    /// What a measure message is: a job (the strings to measure) or its answer (the widths).
+    measure_kind {
+        ASK = 1,
+        ANSWER = 2,
+    }
+}
+
+table! {
+    /// Word indices of the head of a `MeasureJob` or `MeasureAnswer` (little-endian `u32`s); the job's two lengths for each ask, or the answer's `f32` widths, follow.
+    measure_words {
+        VERSION = 0,
+        KIND = 1,
+        /// The core's tag for the job; the answer names it again.
+        JOB = 2,
+        /// How many asks, or widths.
+        COUNT = 3,
+        WORDS = 4,
+    }
+}
+
+table! {
     /// Patch opcodes. `PATCH_ARGS` gives each one's argument count (words after the opcode).
     op {
         /// `id, parent, ns, tagOff, tagLen`: a new element as the parent's last child. `ns` is 0 for HTML, 1 for SVG.
@@ -215,11 +238,13 @@ table! {
         PROP = 12,
         /// `id`: the node is a box that pointer events report their point against, and whose size is reported by `RESIZE`.
         MARK_BOX = 13,
+        /// `id`: the node is no longer a marked box: its pointer points are reported against the box above it (or its own), and its size is not reported (version 6).
+        UNMARK_BOX = 14,
     }
 }
 
 /// Argument words per opcode, in `op` order (index = opcode - 1).
-pub const PATCH_ARGS: [u32; 13] = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1];
+pub const PATCH_ARGS: [u32; 14] = [5, 5, 3, 1, 1, 2, 2, 6, 5, 3, 3, 5, 1, 1];
 
 /// The first node id of a view. The chrome allocates below it; a view's ids come from a range of
 /// its own (plan question 14), `VIEW_NODE_SPAN` ids wide, so a run worker and the editor core never

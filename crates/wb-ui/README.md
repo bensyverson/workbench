@@ -39,6 +39,10 @@ let who = view.holders(event.target);                         // the gestures an
 | `press::Presses`, `release::released_outside` | kit/view's press.js (one send per gesture) and release.js (a release outside cancels) |
 | `grips::{GripHost, GripDrag}` | a drag's life: a preview at most once a frame, one edit at the commit, a cancel back through the log, dropped with nothing logged when the record in force changes. A drag that never previewed releases nothing |
 | `grip_desk::{GripDesk, grip_at, mark_disabled}` | pointer events to Grips, and the disabled mark (`wb-disabled`, H011) |
+| `measure::{Measurer, Probe, PANEL_FACE, CACHE_LIMIT}` | text widths from the page: one `Request::Measure` per frame for the strings with no cached width, cached by face and text (at most `CACHE_LIMIT`); `Measurer::monospace()` is the CLI's bound and never asks |
+| `panel_read::{BoxReader, PanelOptions, SliderState, Read}` | a Bench `Box` into `wb_panel::Node` (props under kit/panel's names, a `GridRow`'s `on`, `key`, `background` and `line`), its gestures in a side table; a prop a box does not take is G002. A slider's range and value come from `PanelOptions::slider_of` |
+| `panel_draw::{draw_panel, panel_style, Meta}` | kit/view's panel-draw.js: a solved panel as keyed `DomNode`s (its key, else `@column`, else `#place`), one span per text line, the gutter, sticky headers, tabs, a native range input; the CSS for a `.wb-panel` host |
+| `panel::{Panel, Outcome, Click}` | render, wait for widths (`Outcome::Waiting`, nothing patched), `settle` after the answer (at most 12 rounds), draw and patch through `View`'s diff; a tab's choice is the page's and not logged; presses as panel-live.js |
 
 ## What the page does with it
 
@@ -58,8 +62,10 @@ let who = view.holders(event.target);                         // the gestures an
 | `tests/it/golden.rs` | the committed frames are the diff's output (`cargo run -p wb-ui --example gen_view_frames > web/test/fixtures/view-frames.json`) |
 | `tests/it/controls.rs` | kit/page's controls and devices cases as goldens over a Bench synth fixture; commits, previews, N012 refusals and unwritable targets through a wb-run host |
 | `tests/it/grips/*`, `tests/golden/grips.json` | the Grip math against kit/page's cases (`node scripts/parity/parity.js grips`), events, the hold, press and release, and drags over a wb-run fixture (`rig.rs`, the host adapter the live page will lift) |
+| `tests/it/panel.rs`, `tests/it/measure.rs` | a survey-tally panel (a scrolling table, tabs, a slider, a meter) drawn at the solver's place with browser widths and patched by key; the measure request, cache and stale answers |
 
 ## Traps
 
+- **A panel draws nothing** → it waits for widths: hand the page's answer to `Measurer::answer`, then call `Panel::settle`; the CLI uses `Measurer::monospace()`. (confirmed 2026-12-06)
 - **`web/test/fixtures/view-frames.json` is stale (`tests/it/golden.rs` fails)** → regenerate it with the example's command above; the file changes whenever the diff, the lowering, the ABI `VERSION` or the fixture views do. (confirmed 2026-12-06)
 - **A test that builds a 200-deep tree overflows the stack in a debug build** → run it on a thread of 64 MiB (`tests/it/view.rs` does); the recursion over reading, lowering and diffing is the reason for `MAX_DEPTH`, which is not yet measured against a browser's wasm call stack. (confirmed 2026-12-06)
