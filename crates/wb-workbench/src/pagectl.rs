@@ -84,6 +84,7 @@ pub fn check(cx: &mut Cx) -> PageCtl {
     for (control, targets) in groups {
         let site = targets[0].2;
         if scoped.contains(&control) {
+            let wires = targets.clone();
             let mut targets: Vec<(String, crate::value::Site)> = targets.into_iter().map(|(t, _, s)| (t, s)).collect();
             // `<part>.<control>`: the part's own Control, played into its own input as well as into the wires' targets
             let named = control
@@ -106,10 +107,35 @@ pub fn check(cx: &mut Cx) -> PageCtl {
             };
             let (part, own) = (part.to_owned(), own.to_owned());
             let key = format!("{part}.{own}");
-            if !targets.iter().any(|(t, _)| *t == key)
-                && !part_fed.contains(&key)
-                && !out.hidden_planned(&cx.wb.hides, &key)
-            {
+            // the Control plays the records of the owner's input of its name: every input a wire sends it to takes what a
+            // wire from that input would, as a shared Control's targets do
+            let from = Handle {
+                part: part.clone(),
+                port: own.clone(),
+                name: None,
+                field: None,
+                ..wires[0].1.clone()
+            };
+            let mut fits = true;
+            if let Some(from) = resolve_in(&cx.parts, &from) {
+                for (_, h, wsite) in &wires {
+                    let Some(to) = resolve_in(&cx.parts, h) else { continue };
+                    for m in fit(cx.ck, &from, &to, &[], &[]) {
+                        fits = false;
+                        cx.error(
+                            *wsite,
+                            m.code,
+                            format!("`page.out[\"{control}\"]` into `{}`: {}", to.text, m.message),
+                            "play an input of the record type the Control is declared for",
+                        );
+                    }
+                }
+            }
+            if !fits {
+                continue;
+            }
+            // an input another page wire feeds has that wire's Control, not this one
+            if !page_fed.contains(&key) && !part_fed.contains(&key) && !out.hidden_planned(&cx.wb.hides, &key) {
                 targets.insert(0, (key, site));
             }
             out.controls.push(PageControlRec {

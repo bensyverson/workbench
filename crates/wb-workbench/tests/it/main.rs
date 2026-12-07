@@ -16,6 +16,7 @@ mod page_controls;
 mod ports;
 mod review55e_probes;
 mod review56f_probes;
+mod review64_keys_probes;
 mod rules;
 mod sites;
 mod views;

@@ -35,7 +35,13 @@ fn entries(cx: &Cx, ctl: &PageCtl) -> Vec<Entry> {
                 .unwrap_or_default();
             let own = format!("{}.{control}", part.name);
             let taken = ctl.controls.iter().any(|c| c.targets.contains(&own));
-            if !ctl.hidden.contains(&own) && !taken {
+            // an input a part's output feeds has no Control, so it holds no key
+            let fed = cx
+                .wb
+                .wires
+                .iter()
+                .any(|w| matches!(&w.to, Sink::Port(h) if h.part == part.name && h.port == *control));
+            if !ctl.hidden.contains(&own) && !taken && !fed {
                 out.push(Entry {
                     name: own,
                     control: control.clone(),

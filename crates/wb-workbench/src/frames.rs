@@ -368,10 +368,10 @@ fn read_extents(
     }
     let (a, b) = (extent_of(pa, &e.from, na)?, extent_of(pb, &e.to, nb)?);
     let size = |x: &wb_ui::node::Extent, i: usize| x.max[i] - x.min[i];
-    if (0..2).any(|i| size(&a, i) <= 0.0 || size(&b, i) <= 0.0) {
+    if !a.is_box() || !b.is_box() {
         return Err((
-            "an extent has no size on an axis".to_owned(),
-            "an extent's `max` is above its `min` on every axis".to_owned(),
+            "an extent has no finite size on an axis".to_owned(),
+            "an extent's `max` is above its `min` on every axis, and both are finite".to_owned(),
         ));
     }
     let mid = |x: &wb_ui::node::Extent, i: usize| (x.min[i] + x.max[i]) / 2.0;
