@@ -2,17 +2,20 @@
 // small and a large argument list, as scripts/interp-speed/time.mjs's timeBench does: the difference
 // of the medians over the difference in units. See README.md.
 //
-//   node scripts/peg-profile/time-variant.mjs <file.bench> <fn> <args small> <args large> <units small> <units large> [--samples N] [--depth N]
+//   node scripts/peg-profile/time-variant.mjs <file.bench> <fn> <args small> <args large> <units small> <units large> [--samples N] [--depth N] [--liftoff]
 //
-// <args …> is a JSON array, or @<path> to read one from a file.
+// <args …> is a JSON array, or @<path> to read one from a file. Times V8's steady state (--no-liftoff) unless
+// --liftoff; RUNNER=<runner.wasm> names another runner.
 
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { coreImports } from "../../web/compiled.js";
+import { wasmMode } from "../interp-speed/wasm-mode.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const argv = process.argv.slice(2);
+const MODE = wasmMode(argv); // before the runner compiles
 const flag = (name, dflt) => {
   const i = argv.indexOf(name);
   if (i < 0) return dflt;
@@ -25,7 +28,7 @@ const DEPTH = flag("--depth", null);
 const [file, fn, aS, aL, uS, uL] = argv;
 const argsOf = (a) => (a.startsWith("@") ? readFileSync(a.slice(1), "utf8") : a);
 
-const WASM = join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm");
+const WASM = process.env.RUNNER ?? join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm");
 const box = {};
 box.x = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), coreImports(() => box.x)).exports;
 const w = box.x;
@@ -61,4 +64,4 @@ for (let i = 0; i < SAMPLES; i++) {
 }
 const perUs = ((median(large) - median(small)) * 1e3) / (Number(uL) - Number(uS));
 const shown = perUs >= 1 ? `${perUs.toFixed(1)} us` : `${(perUs * 1e3).toFixed(1)} ns`;
-console.log(`${file.split("/").pop()} ${fn}: ${shown} a unit (small ${median(small).toFixed(1)} ms, large ${median(large).toFixed(1)} ms, ${SAMPLES} samples) -> ${result}`);
+console.log(`${file.split("/").pop()} ${fn}: ${shown} a unit (small ${median(small).toFixed(1)} ms, large ${median(large).toFixed(1)} ms, ${SAMPLES} samples, ${MODE}) -> ${result}`);

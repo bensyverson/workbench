@@ -1,7 +1,9 @@
 // Times hot Bench code through the Rust core's two interpreters (`wb bench run --engine tree|ir`)
 // against the same computation in plain JavaScript. See README.md.
 //
-//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--depth N] [--wb <path>] [--wasm <path>]
+//   node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--depth N] [--wb <path>] [--wasm <path>] [--skip-interp] [--strip] [--liftoff]
+//
+// The compiled rows are timed in V8's steady state (--no-liftoff) unless --liftoff; wasm-mode.mjs says why.
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,11 +14,13 @@ import { aimedRay, atPlane, traceRay } from "../../examples/gallery/lens-bench/l
 import { voice } from "./fm.js";
 import { runParse } from "../../examples/gallery/playground/langplay/peg-run.js";
 import { coreImports } from "../../web/compiled.js";
+import { wasmMode } from "./wasm-mode.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 
 const args = process.argv.slice(2);
+const MODE = wasmMode(args); // before the runner compiles; takes --liftoff out of args
 const flag = (name, dflt) => {
   const i = args.indexOf(name);
   return i < 0 ? dflt : args[i + 1];
@@ -25,7 +29,7 @@ const SAMPLES = Number(flag("--samples", "5"));
 const ONLY = flag("--only", null);
 const SKIP_INTERP = args.includes("--skip-interp"); // time only JS and the compiled rows
 const DEPTH = flag("--depth", null); // a depth budget for every Bench row (the default is the host's 372)
-const STRIP = args.includes("--strip"); // also the compiled rows without checks, without charges, without both
+const STRIP = args.includes("--strip"); // also the compiled rows without checks, without charges, without both, interleaved over the rounds
 const WB = flag("--wb", join(root, "target/release/wb"));
 const WASM = flag("--wasm", join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm"));
 
@@ -235,21 +239,44 @@ function wasmRun(w, engine, size) {
   return { ms, result: JSON.parse(text) };
 }
 
-function timeBench(w, engine, runner = wbRun) {
-  const small = [];
-  const large = [];
-  let rs;
-  let rl;
-  for (let i = 0; i < SAMPLES; i++) {
-    const a = runner(w, engine, w.small);
-    const b = runner(w, engine, w.large);
-    small.push(a.ms);
-    large.push(b.ms);
-    rs = a.result;
-    rl = b.result;
-  }
+/** One small and one large run. */
+function samplePair(w, engine, runner) {
+  return { a: runner(w, engine, w.small), b: runner(w, engine, w.large) };
+}
+
+/** The per-unit time from the pairs sampled for one row. */
+function summarize(w, pairs) {
+  const small = pairs.map((p) => p.a.ms);
+  const large = pairs.map((p) => p.b.ms);
+  const rs = pairs[pairs.length - 1].a.result;
+  const rl = pairs[pairs.length - 1].b.result;
   const units = w.units(rl) - w.units(rs);
-  return { perUnitNs: ((median(large) - median(small)) * 1e6) / units, fixedMs: median(small), result: rl, spread: spreadOf(large) };
+  return { perUnitNs: ((median(large) - median(small)) * 1e6) / units, fixedMs: median(small), result: rl, spread: spreadOf(large), large };
+}
+
+function timeBench(w, engine, runner = wbRun) {
+  const pairs = [];
+  for (let i = 0; i < SAMPLES; i++) pairs.push(samplePair(w, engine, runner));
+  return summarize(w, pairs);
+}
+
+/**
+ * The compiled row under several strip settings, one round at a time: each round samples every
+ * setting once, starting one setting later than the round before, so no setting always runs first
+ * (the first row used to time the runner while it still tiered up).
+ * @param {[string, number][]} settings label and `bench_wasm::Strip` bits
+ */
+function timeStripInterleaved(w, settings) {
+  const pairs = settings.map(() => []);
+  for (let round = 0; round < SAMPLES; round++) {
+    for (let k = 0; k < settings.length; k++) {
+      const idx = (round + k) % settings.length;
+      wasmStrip(settings[idx][1]);
+      pairs[idx].push(samplePair(w, "wasm", wasmRun));
+    }
+  }
+  wasmStrip(0);
+  return settings.map(([label], i) => [label, summarize(w, pairs[i])]);
 }
 
 function timeJs(w) {
@@ -304,18 +331,17 @@ for (const [name, w] of Object.entries(WORKLOADS)) {
       interpreted = e.message;
     }
   }
-  /** The same compiled run with the checks, the charges or both left out (bench_wasm::Strip), same process. */
-  const stripped = [];
+  /** The same compiled run with the checks, the charges or both left out (bench_wasm::Strip), same process, the four settings interleaved over the rounds. */
+  let stripped = [];
+  let strippedBase = null; // the unstripped setting, sampled in the same rounds
   if (hasWasm && STRIP && compiled) {
-    for (const [label, bits] of [["no checks", 1], ["no charges", 2], ["neither", 3]]) {
-      wasmStrip(bits);
-      stripped.push([label, timeBench(w, "wasm", wasmRun)]);
-    }
-    wasmStrip(0);
+    const all = timeStripInterleaved(w, [["unstripped", 0], ["no checks", 1], ["no charges", 2], ["neither", 3]]);
+    strippedBase = all[0][1];
+    stripped = all.slice(1);
   }
   const row = (label, r) =>
     `  ${label.padEnd(15)} ${fmt(r.perUnitNs).padStart(10)}   ${(r.perUnitNs / js.perUnitNs).toFixed(2)}x JS   (fixed ${r.fixedMs.toFixed(1)} ms, spread ${pct(r.spread)})`;
-  console.log(`\n${name}: one ${w.unit}, large size ${w.large}, small ${w.small}, ${SAMPLES} samples each`);
+  console.log(`\n${name}: one ${w.unit}, large size ${w.large}, small ${w.small}, ${SAMPLES} samples each, compiled rows ${MODE}`);
   console.log(`  JS warm         ${fmt(js.perUnitNs).padStart(10)}   (cold first call ${fmt(js.coldNs)}, spread ${pct(js.spread)})`);
   if (tree) console.log(row("tree", tree));
   if (ir) console.log(row("ir", ir));
@@ -323,7 +349,9 @@ for (const [name, w] of Object.entries(WORKLOADS)) {
   if (wir) console.log(row("wasm ir", wir));
   if (compiled) console.log(row("wasm compiled", compiled));
   if (interpreted) console.log(`  wasm compiled   interpreted: ${interpreted}`);
+  if (strippedBase) console.log(row("  unstripped", strippedBase));
   for (const [label, r] of stripped) console.log(row(`  ${label}`, r));
+  if (strippedBase) for (const [label, r] of [["unstripped", strippedBase], ...stripped]) console.log(`  rounds ${label.padEnd(10)} large ms ${r.large.map((x) => x.toFixed(1)).join(" ")}`);
   if (!hasWasm) console.log(`  (no wasm rows: build ${WASM}, see README.md)`);
   console.log(`  results   JS ${JSON.stringify(js.result)}`);
   if (tree) console.log(`            tree ${JSON.stringify(tree.result)}`);
