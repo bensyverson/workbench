@@ -1,0 +1,64 @@
+bench 1
+use "workbench" { Workbench }
+use "lensbench" { LensBench }
+use "scene" { Scene }
+
+// Lens Bench: a lens drawn surface by surface, traced, read out, and used as a camera on a scene. The lens is the
+// `lensbench` package (packages/lensbench/README.md maps its modules); the scene is a stand-in that shows where the
+// lens focuses. Its presets (the Run pane) open the package's five starting designs alone.
+
+// The lens's three sliders. Each is one `let`, named by it ([wb.params]).
+/// The sensor's diagonal in mm, for the custom format (full frame is 43.27).
+let sensor = param(43.27, in: 5.0...120.0)
+/// The working f-number asked for.
+let fnumber = param(2.0, in: 0.7...22.0)
+/// The object's distance in mm in front of the first vertex; 1000000 stands for infinity.
+let objdist = param(1000000.0, in: 150.0...1000000.0)
+
+// W. Merté, US 1,786,916 (1930), Example 2: a Biotar-type double Gauss, f = 100 (its glasses by six-digit code).
+// radius is in mm (0 is flat), t the distance to the next surface, semi the clear aperture's radius, glass what
+// follows the surface; the surface with `stop: true` is the iris.
+let design = LensBench()
+  .sensor(sensor)
+  .fnumber(fnumber)
+  .objdist(objdist)
+  .surface(radius: 83.6, t: 10.75, semi: 44.5, glass: "642480")
+  .surface(radius: 321.0, t: 1.65, semi: 41.0)
+  .surface(radius: 44.8, t: 15.55, semi: 40.5, glass: "623569")
+  .surface(radius: -1150.0, t: 5.05, semi: 31.0, glass: "576412")
+  .surface(radius: 28.3, t: 9.45, semi: 20.5)
+  .surface(radius: 0, t: 9.45, semi: 20.5, stop: true)
+  .surface(radius: -38.5, t: 5.05, semi: 20.5, glass: "673322")
+  .surface(radius: 50.5, t: 21.22, semi: 26.0, glass: "642480")
+  .surface(radius: -53.2, t: 0.97, semi: 33.0)
+  .surface(radius: 106.0, t: 13.9, semi: 33.5, glass: "642480")
+  .surface(radius: -120.0, semi: 33.0)
+
+// The scene, in meters in front of the camera.
+let stage = Scene()
+  .eye(0.5)
+  .shape(x: -0.3, y: 0, z: 0.95, size: 0.2)
+  .shape(x: 0.0, y: 0, z: 1.5, size: 0.3)
+  .shape(x: 0.4, y: 0, z: 2.4, size: 0.5)
+
+pub let lensBench = Workbench()
+  .part(design)
+  .part(stage)
+  // The lens as a camera feeds the scene's lens; a tap on the scene asks the lens to focus there, delayed (a loop).
+  .wire(from: design.out.camera, to: stage.in.lens)
+  .wire(from: stage.out.focusRequest, to: design.in.focusAt, delay: true)
+  .rename(stage.out.focusRequest.distance, design.in.focusAt.to)
+  // lens `ahead` (mm in front of the first vertex) to scene `depth` (meters in front of the camera): p mm is p / 1000 m.
+  .edge(from: design.frame.ahead, to: stage.frame.depth, scale: [0.001])
+  .clock(.none)
+  .show(.row(items: [
+    (3, .column(items: [
+      (3, design.view.crossSection),
+      (2, design.view.prescription),
+    ])),
+    (2, .column(items: [
+      (3, design.view.readouts),
+      (2, .tabs(items: [design.view.catalog, stage.view.floor])),
+      (1, .controls),
+    ])),
+  ]))

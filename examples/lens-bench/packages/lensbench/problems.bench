@@ -1,0 +1,135 @@
+bench 1
+// What can be wrong with a design, said where it is. Two kinds: the build-time `check` refuses a Program whose text
+// cannot be a lens (no stop, a curved stop, a missing thickness, too few or too many surfaces) and warns about one
+// whose numbers are suspect (an unknown glass, surfaces that cross, a sphere that cannot reach its edge); the run's
+// `notes` say what the trace met (no real focus, rays lost by total internal reflection, a stop that cannot open as
+// wide as asked). A bad design never stops the run: every note is data for the views.
+use "design.bench" { Surface }
+use "glass.bench" { glassNamed, nearestGlass, AIR }
+use "optics.bench" { sag }
+
+/// The most surfaces a lens may have; the builder holds 32, so the check can say so with a fix.
+pub let MAX_SURFACES: int = 20
+
+/// A problem `check` finds. The case's name is its code.
+pub union Problem {
+  noStop,
+  manyStops(count: int),
+  curvedStop(index: int, at: Site),
+  missingThickness(index: int, at: Site),
+  tooFewSurfaces(count: int),
+  tooManySurfaces(count: int),
+  lastIntoGlass(at: Site),
+  unknownGlass(index: int, name: String, at: Site),
+  edgeUnreachable(index: int, radius: f64, semi: f64, at: Site),
+  surfacesCross(index: int, edge: f64, height: f64, glass: bool, at: Site),
+}
+
+/// A geometric problem the numbers alone show: the surface's index, and whether it is surfaces crossing (else a
+/// sphere smaller than its semi-diameter), with the edge thickness and the height it was measured at.
+pub record Geometry { index: int, crossing: bool, edge: f64, height: f64 }
+
+/// The geometric problems of a list of surfaces: a radius smaller than its semi-diameter, and two surfaces whose edge
+/// thickness at the smaller semi-diameter is under 0.05 mm (a missing thickness is the check's own problem, not this).
+pub fn geometryOf(surface: [Surface]) -> [Geometry] {
+  var out: [Geometry] = []
+  for (i, s) in surface.indexed() {
+    if s.radius != 0 && abs(s.radius) < s.semi {
+      out.push(Geometry(index: i, crossing: false, edge: 0.0, height: s.semi))
+    }
+    if i < surface.count - 1 && !s.t.isNan {
+      let next = surface[i + 1]
+      let y = min(s.semi, next.semi)
+      let edge = s.t + sag(next.radius, y) - sag(s.radius, y)
+      if edge < 0.05 {
+        out.push(Geometry(index: i, crossing: true, edge: edge, height: y))
+      }
+    }
+  }
+  return out
+}
+
+/// Everything wrong with a design's text, every problem at once. `sites` holds where each surface is written (check
+/// makes them: `site` is for build-time code in the file of the language block).
+pub fn problemsOf(surface: [Surface], sites: [Site]) -> [Problem] {
+  var found: [Problem] = []
+  let n = surface.count
+  if n < 2 {
+    found.push(.tooFewSurfaces(count: n))
+  }
+  if n > MAX_SURFACES {
+    found.push(.tooManySurfaces(count: n))
+  }
+  var stops = 0
+  for (i, s) in surface.indexed() {
+    if s.stop {
+      stops += 1
+      if s.radius != 0 {
+        found.push(.curvedStop(index: i, at: sites[i]))
+      }
+    }
+    if i < n - 1 && s.t.isNan {
+      found.push(.missingThickness(index: i, at: sites[i]))
+    }
+    if s.glass != AIR && glassNamed(s.glass) == none {
+      found.push(.unknownGlass(index: i, name: s.glass, at: sites[i]))
+    }
+  }
+  if stops == 0 {
+    found.push(.noStop)
+  }
+  if stops > 1 {
+    found.push(.manyStops(count: stops))
+  }
+  let last = surface.last
+  if last != none && last.glass != AIR {
+    found.push(.lastIntoGlass(at: sites[n - 1]))
+  }
+  for g in geometryOf(surface) {
+    let s = surface[g.index]
+    if g.crossing {
+      found.push(.surfacesCross(index: g.index, edge: g.edge, height: g.height, glass: s.glass != AIR, at: sites[g.index]))
+    } else {
+      found.push(.edgeUnreachable(index: g.index, radius: s.radius, semi: s.semi, at: sites[g.index]))
+    }
+  }
+  return found
+}
+
+/// A problem in words, with its fix.
+pub fn reportOf(e: Problem) -> Report {
+  return match e {
+    .noStop => Report(message: "the lens has no aperture stop", tip: "write `stop: true` on one flat surface (`radius: 0`), where the iris sits")
+    .manyStops(count) => Report(message: "a lens has exactly one stop; this one has {count}", tip: "keep `stop: true` on one surface and remove it from the others")
+    .curvedStop(index, at) => Report(message: "surface {index + 1}: the stop must be flat", tip: "write `radius: 0` on the surface with `stop: true`, or move `stop: true` to a flat surface", at: at)
+    .missingThickness(index, at) => Report(message: "surface {index + 1} has no thickness `t`", tip: "every surface but the last says the distance to the next one: add `t: <mm>`", at: at)
+    .tooFewSurfaces(count) => Report(message: "a lens needs at least two surfaces; this one has {count}", tip: "add `.surface(radius: <mm>, t: <mm>, semi: <mm>)` calls, object side first")
+    .tooManySurfaces(count) => Report(message: "a lens has at most {MAX_SURFACES} surfaces; this one has {count}", tip: "remove {count - MAX_SURFACES} surface calls (an element is two surfaces, a cemented doublet three)")
+    .lastIntoGlass(at) => Report(message: "the last surface must leave into air", tip: "remove `glass:` from the last surface (it defaults to air), or add the element's back surface", at: at)
+    .unknownGlass(index, name, at) => Report(level: .warning, message: "surface {index + 1}: glass \"{name}\" is not in the catalog, so a stand-in crown (BK7) is traced", tip: "name a catalog glass by name or six-digit code, such as \"{nearestGlass(name)}\"; the Catalog view lists them", at: at)
+    .edgeUnreachable(index, radius, semi, at) => Report(level: .warning, message: "surface {index + 1}: radius {radius} is smaller than its semi-diameter {semi}, so the sphere does not reach its edge", tip: "make |radius| larger than the semi-diameter, or the semi-diameter smaller", at: at)
+    .surfacesCross(index, edge, height, glass, at) => Report(level: .warning, message: "surfaces {index + 1} and {index + 2}: {if glass { "the element" } else { "the air gap" }} is {edge:.2} mm thick at height {height:.2} mm, so the surfaces cross", tip: "make `t` larger, flatten a radius, or make a semi-diameter smaller", at: at)
+  }
+}
+
+/// A note the run makes about what it met, said where: `surface` is 1-based, 0 for the lens as a whole.
+pub record Note { surface: int, message: String, bad: bool }
+
+/// The notes the numbers alone give: unknown glasses and the geometry, as the check said them, for the views.
+pub fn designNotes(surface: [Surface]) -> [Note] {
+  var out: [Note] = []
+  for (i, s) in surface.indexed() {
+    if s.glass != AIR && glassNamed(s.glass) == none {
+      out.push(Note(surface: i + 1, message: "glass \"{s.glass}\" is not in the catalog: traced as BK7", bad: true))
+    }
+  }
+  for g in geometryOf(surface) {
+    let s = surface[g.index]
+    if g.crossing {
+      out.push(Note(surface: g.index + 1, message: "surfaces {g.index + 1} and {g.index + 2} cross: {g.edge:.2} mm at height {g.height:.2} mm", bad: true))
+    } else {
+      out.push(Note(surface: g.index + 1, message: "radius {s.radius} cannot reach the semi-diameter {s.semi}", bad: true))
+    }
+  }
+  return out
+}

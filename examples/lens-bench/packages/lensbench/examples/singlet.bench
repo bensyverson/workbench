@@ -1,0 +1,13 @@
+bench 1
+use "lensbench" { LensBench }
+
+// A biconvex BK7 singlet, f about 100, with the stop in front: the place to see spherical aberration, coma and color at
+// their worst. radius is in mm (0 is flat), t the distance to the next surface, semi the clear aperture's radius,
+// glass what follows the surface.
+pub let singlet = LensBench()
+  .sensor(param(21.64, in: 5.0...120.0))
+  .fnumber(param(5.6, in: 0.7...22.0))
+  .objdist(param(1000000.0, in: 150.0...1000000.0))
+  .surface(radius: 0, t: 10.0, semi: 12.0, stop: true)
+  .surface(radius: 104.0, t: 6.0, semi: 14.0, glass: "BK7")
+  .surface(radius: -104.0, semi: 14.0)

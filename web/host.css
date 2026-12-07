@@ -205,6 +205,8 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-panel input[type="range"] { min-width: 0; }
 /* A panel fills its pane (at least a usable height); it is solved for the size the page reports. */
 .wb-view-pane .wb-panel { flex: 1 1 auto; height: auto; min-height: 160px; border: 1px solid var(--line); border-radius: 4px; }
+/* So does a composed run's panel, one box down: its pane box holds the panel's layer (a view's keeps its 2 : 1 box). */
+.wb-view-pane .wb-bench-pane:has(> .wb-panel) { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 160px; }
 /* A control or Grip the text cannot drive is drawn dimmed and does nothing. */
 [wb-disabled] { opacity: 0.35; cursor: not-allowed; }
 

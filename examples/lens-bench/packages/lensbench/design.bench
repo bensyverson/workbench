@@ -1,0 +1,35 @@
+bench 1
+// The design as plain data: a surface as a Program writes it, the lens's numbers the optics read (`Design`), and the
+// choices a person makes on the page. No builder and no logic, so every module can import it without a cycle; the
+// builder and the hooks are lens.bench's.
+
+/// One surface, object side first, as a patent table lists it: its radius in mm (0 is flat; positive bulges toward
+/// the object), `t` the distance to the next surface (every surface but the last), its semi-diameter (clear aperture)
+/// and the glass behind it (`air`, or a catalog name or code). One flat surface is the aperture stop.
+export record Surface {
+  radius: f64 in -5000...5000,
+  t: f64 = nan,
+  semi: f64 in 0.5...200,
+  glass: String = "air",
+  stop: bool = false,
+}
+
+/// The lens as the optics read it: the surfaces, the sensor's diagonal (the custom format), the f-number asked for and
+/// the object distance (at or past 1000000 mm is infinity), all in mm. lens.bench makes one from a Program.
+pub record Design { surface: [Surface], sensor: f64, fnumber: f64, objdist: f64 }
+
+/// The standard sensor formats, by diagonal; `custom` takes the Program's `sensor` param.
+export enum Format { custom, fullFrame, apsC, microFourThirds, oneInch, medium }
+
+/// The sensor format a person picked.
+export record FormatPick { value: Format = .custom }
+
+/// How many wavelengths are traced: the d line alone, or F, d and C so axial and lateral color show.
+export enum Bands { d, fdc }
+
+/// The wavelengths a person picked.
+export record BandsPick { value: Bands = .d }
+
+/// What a person set on the page, which the Program does not say: the format, the wavelengths, the image plane's
+/// distance past the paraxial focus (mm; the focus Controls set it), and the object distance in force (mm).
+pub record Controls { format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0 }

@@ -15,7 +15,7 @@ use wb_ui::controls::Control;
 use wb_ui::findings::{Finding, duplicate_keys};
 use wb_ui::grip_desk::mark_disabled;
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::{GripDrag, slider_state};
+use wb_ui::grips::{GripDrag, bound_value, slider_state};
 use wb_ui::land::land;
 use wb_ui::lower::Options;
 use wb_ui::node::{Element, Extent, Node, Value as NodeValue};
@@ -145,8 +145,8 @@ pub(crate) fn show(
                 return None;
             };
             let address = bind_target(ck, g)?;
-            let state = slider_state(&mut **cell.borrow_mut(), &address)?;
-            Some(js_f64(state.value))
+            let value = bound_value(&mut **cell.borrow_mut(), &address)?;
+            Some(js_f64(value))
         };
         let opts = Options {
             value_of: Some(&value),

@@ -99,11 +99,15 @@ fn is_hash(s: &str) -> bool {
         .is_some_and(|h| h.len() == 43 && h.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/'))
 }
 
-/// A refusal's code: the registry's shape, capital letters then three or more digits.
+/// A refusal's code: the registry's shape, capital letters then three or more digits, or a language's own problem code,
+/// the name of its `check` problem's case (MODULES.md `[check.code]`): an identifier starting with a lowercase letter.
 fn is_diagnostic_code(s: &str) -> bool {
     let letters = s.bytes().take_while(u8::is_ascii_uppercase).count();
     let digits = &s[letters..];
-    letters > 0 && digits.len() >= 3 && digits.bytes().all(|b| b.is_ascii_digit())
+    let registry = letters > 0 && digits.len() >= 3 && digits.bytes().all(|b| b.is_ascii_digit());
+    let problem = s.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    registry || problem
 }
 
 fn is_source(s: &str) -> bool {
@@ -215,8 +219,8 @@ impl Check {
                         _ => String::new(),
                     };
                     self.bad(
-                        format!("{at}.code must be a diagnostic code: capital letters and three or more digits{got}"),
-                        "write \"code\": \"L004\", the code the checker refuses the module with",
+                        format!("{at}.code must be a diagnostic code: capital letters and three or more digits, or a problem's case name{got}"),
+                        "write \"code\": \"L004\", the code the checker refuses the module with, or the name of the `check` problem's case",
                     );
                     None
                 }

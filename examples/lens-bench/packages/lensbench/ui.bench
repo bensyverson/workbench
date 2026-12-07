@@ -1,0 +1,50 @@
+bench 1
+// The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
+// is a function in its own module and one entry here (README.md, "Adding a view").
+use "view" { Node, Box, View, Extent }
+use "lens.bench" { LensBench, State }
+use "section.bench" { sectionExtent, sectionNodes }
+use "readouts.bench" { readoutsPanel, catalogPanel }
+use "prescription.bench" { prescriptionTable }
+
+/// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
+frame section: 2
+
+pub ui LensBench {
+  /// Sensor format
+  /// A standard sensor by one click; custom takes the `sensor` param's diagonal.
+  control format = .choice(look: .tabs)
+
+  /// Wavelengths
+  /// The d line alone, or F, d and C so color shows.
+  control waves = .choice(look: .tabs)
+
+  frame section(st: State, p: LensBench) -> Extent {
+    return sectionExtent(st.solved, p)
+  }
+
+  /// Cross-section
+  /// The lens surface by surface, shaded by index, its stop at the current opening, the image plane as tall as the
+  /// sensor, and ray fans for three field points; blocked rays are dashed. Millimeters.
+  fn crossSection(st: State, p: LensBench, v: View) -> Node @ section {
+    return sectionNodes(st.solved, p, v.extent ?? sectionExtent(st.solved, p))
+  }
+
+  /// Readouts
+  /// EFL, BFL, track, pupil, f-numbers, field of view, magnification, vignetting and axial color, and the problems.
+  fn readouts(st: State, p: LensBench, v: View) -> Box {
+    return readoutsPanel(st.solved, p)
+  }
+
+  /// Prescription
+  /// One row per surface: radius, thickness and semi-diameter to type into, and the glass with its nd and vd.
+  fn prescription(st: State, p: LensBench, v: View) -> Node {
+    return prescriptionTable(st.solved, p)
+  }
+
+  /// Catalog
+  /// The glasses a surface may name, with nd and vd; the ones the lens uses are shaded.
+  fn catalog(st: State, p: LensBench, v: View) -> Box {
+    return catalogPanel(st.solved, p)
+  }
+}

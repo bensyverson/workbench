@@ -1,0 +1,262 @@
+bench 1
+// The shared optics every view reads: the lens as the tracer sees it, first-order (paraxial) facts, an exact ray trace
+// through spherical surfaces, rays aimed through the stop, and the setup a solve works against (the stop's opening,
+// the image plane, the field points). Ported from the JS reference (examples/gallery/lens-bench/lensbench/optics).
+// Units are mm and radians. Every list indexed by wavelength is [F, d, C].
+use "design.bench" { Surface }
+use "glass.bench" { Glass, glassNamed, indices, STANDIN, AIR }
+
+/// The index of each wavelength in an [F, d, C] list.
+pub let WAVE_F: int = 0
+pub let WAVE_D: int = 1
+pub let WAVE_C: int = 2
+pub let WAVE_NAMES: [String] = ["F", "d", "C"]
+/// The d line in mm, for the diffraction limit and the Airy disk.
+pub let LAMBDA_D_MM: f64 = 0.0005876
+/// The three field points, as fractions of the sensor's half-diagonal: on axis, 0.7 and the corner.
+pub let FIELDS: [f64] = [0.0, 0.7, 1.0]
+/// An object distance at or past this many mm is at infinity.
+pub let INFINITY_MM: f64 = 1000000.0
+/// Where a ray's drawn path begins: this many mm before the first vertex.
+pub let ZL: f64 = -12.0
+
+/// One surface as the tracer reads it: its vertex `z` from the first, radius `r` and curvature `c` (0 for flat), the
+/// indices behind it at F, d and C, and the glass's nd and vd (1 and 0 for air). `known` is false for a glass name
+/// the catalog lacks, traced as a stand-in crown.
+pub record Surf {
+  z: f64, r: f64, c: f64, semi: f64, t: f64, n: [f64], nd: f64, vd: f64, stop: bool, glass: String, known: bool,
+}
+
+/// The lens as the tracer reads it: its surfaces, the stop's index (-1 for none) and the stop's opening radius `rs`.
+pub record System { surf: [Surf], stopI: int, rs: f64 }
+
+/// The surfaces as the tracer reads them. A missing thickness is 0 here (the check refuses it before a run).
+pub fn buildSystem(surface: [Surface]) -> System {
+  var surf: [Surf] = []
+  var z = 0.0
+  var stopI = -1
+  for (i, s) in surface.indexed() {
+    var n = [1.0, 1.0, 1.0]
+    var nd = 1.0
+    var vd = 0.0
+    var known = true
+    if s.glass != AIR {
+      let found = glassNamed(s.glass)
+      let g = found ?? STANDIN
+      known = found != none
+      nd = g.nd
+      vd = g.vd
+      n = indices(nd, vd)
+    }
+    let t = if s.t.isNan { 0.0 } else { s.t }
+    let c = if s.radius == 0 { 0.0 } else { 1 / s.radius }
+    if s.stop && stopI < 0 {
+      stopI = i
+    }
+    surf.push(Surf(z: z, r: s.radius, c: c, semi: s.semi, t: t, n: n, nd: nd, vd: vd, stop: s.stop, glass: s.glass, known: known))
+    z += t
+  }
+  return System(surf: surf, stopI: stopI, rs: 0.0)
+}
+
+/// How far a sphere of radius r (0 is flat) lies behind its vertex at height y.
+pub fn sag(r: f64, y: f64) -> f64 {
+  if r == 0 {
+    return 0.0
+  }
+  return r - sign(r) * sqrt(max(0, r * r - y * y))
+}
+
+// ---- first order ------------------------------------------------------------------------------------------------
+
+/// A paraxial ray at the last surface: its slope, height there, and height at the stop.
+pub record Run { u: f64, yLast: f64, yStop: f64 }
+
+/// A paraxial ray traced at wavelength `w` from height y1 and slope u1 at the first surface.
+pub fn paraxial(surf: [Surf], w: int, y1: f64, u1: f64) -> Run {
+  var y = y1
+  var u = u1
+  var n = 1.0
+  var yStop = 0.0
+  var yLast = 0.0
+  for (i, s) in surf.indexed() {
+    if s.stop {
+      yStop = y
+    }
+    yLast = y
+    u = (n * u - y * (s.n[w] - n) * s.c) / s.n[w]
+    n = s.n[w]
+    if i < surf.count - 1 {
+      y += s.t * u
+    }
+  }
+  return Run(u: u, yLast: yLast, yStop: yStop)
+}
+
+/// The first-order facts for an object at `objDist` mm (0 is infinity). `ok` is false for a lens with no real focus
+/// (afocal or diverging). `imgZ` is where the paraxial image forms, from the first vertex, at F, d and C; `infZ` the
+/// same for an object at infinity; `ys` the d ray's height at the stop for a unit height at the first surface;
+/// `mag` the lateral magnification (0 at infinity).
+pub record FirstOrder { ok: bool, efl: f64, imgZ: [f64], infZ: [f64], ys: f64, mag: f64, lastZ: f64 }
+
+pub fn firstOrder(sys: System, objDist: f64) -> FirstOrder {
+  let surf = sys.surf
+  let lastZ = surf.last?.z ?? 0.0
+  let atInf = List(3, (w) => paraxial(surf, w, 1, 0))
+  let d = atInf[WAVE_D]
+  if abs(d.u) < 1e-9 {
+    return FirstOrder(ok: false, efl: 0.0, imgZ: [0.0, 0.0, 0.0], infZ: [0.0, 0.0, 0.0], ys: 0.0, mag: 0.0, lastZ: lastZ)
+  }
+  let efl = -1 / d.u
+  let infZ = atInf.map((r) => lastZ - r.yLast / r.u)
+  let near = if objDist == 0 { atInf } else { List(3, (w) => paraxial(surf, w, 1, 1 / objDist)) }
+  let imgZ = near.map((r) => if abs(r.u) < 1e-9 { 1000000.0 } else { lastZ - r.yLast / r.u })
+  let mag = if objDist == 0 { 0.0 } else { (1 / objDist) / near[WAVE_D].u }
+  return FirstOrder(ok: efl > 0 && imgZ[WAVE_D] < 100000, efl: efl, imgZ: imgZ, infZ: infZ, ys: d.yStop, mag: mag, lastZ: lastZ)
+}
+
+// ---- exact trace ------------------------------------------------------------------------------------------------
+
+/// A ray: a point and a unit direction.
+pub record Ray { p: vec3, d: vec3 }
+
+/// How a trace ended: through every surface, outside a surface's clear aperture (the stop's opening for the stop),
+/// missing a surface, or lost by total internal reflection.
+pub enum Fate { through, blocked, missed, tir }
+
+/// A traced ray: how it ended, the surface where it was lost (-1 when through), where it is after the last surface
+/// it reached, and the (z, y) points it passed, the start included.
+pub record Traced { fate: Fate, at: int, ray: Ray, pts: [vec2] }
+
+/// Traces one ray at wavelength `w` through surfaces 0 to `upTo` (all when -1). With `clip` false no aperture stops it.
+pub fn traceRay(sys: System, w: int, ray: Ray, upTo: int, clip: bool) -> Traced {
+  var p = ray.p
+  var d = ray.d
+  var pts: [vec2] = [vec2(p.z, p.y)]
+  let last = if upTo < 0 { sys.surf.count - 1 } else { upTo }
+  var n = 1.0
+  for i in 0 ..< last + 1 {
+    let s = sys.surf[i]
+    let lz = p.z - s.z
+    var t = 0.0
+    if s.c == 0 {
+      if d.z < 1e-9 {
+        return Traced(fate: .missed, at: i, ray: Ray(p: p, d: d), pts: pts)
+      }
+      t = -lz / d.z
+    } else {
+      let b = p.x * d.x + p.y * d.y + lz * d.z - s.r * d.z
+      let c = p.x * p.x + p.y * p.y + lz * lz - 2 * s.r * lz
+      let disc = b * b - c
+      if disc < 0 {
+        return Traced(fate: .missed, at: i, ray: Ray(p: p, d: d), pts: pts)
+      }
+      t = -b - sign(s.r) * sqrt(disc)
+    }
+    if t < -0.000001 {
+      return Traced(fate: .missed, at: i, ray: Ray(p: p, d: d), pts: pts)
+    }
+    p = p + d * t
+    pts.push(vec2(p.z, p.y))
+    let lim = if s.stop { sys.rs } else { s.semi }
+    if clip && p.x * p.x + p.y * p.y > lim * lim * 1.000001 {
+      return Traced(fate: .blocked, at: i, ray: Ray(p: p, d: d), pts: pts)
+    }
+    let n2 = s.n[w]
+    if n2 != n {
+      let normal = if s.c != 0 { vec3(p.x / s.r, p.y / s.r, (p.z - s.z - s.r) / s.r) } else { vec3(0.0, 0.0, -1.0) }
+      let cosi = -dot(d, normal)
+      let eta = n / n2
+      let k = 1 - eta * eta * (1 - cosi * cosi)
+      if k < 0 {
+        return Traced(fate: .tir, at: i, ray: Ray(p: p, d: d), pts: pts)
+      }
+      d = d * eta + normal * (eta * cosi - sqrt(k))
+      n = n2
+    }
+  }
+  return Traced(fate: .through, at: -1, ray: Ray(p: p, d: d), pts: pts)
+}
+
+/// Where a ray meets the plane z = `zPlane`: (x, y).
+pub fn atPlane(r: Ray, zPlane: f64) -> vec2 {
+  let t = (zPlane - r.p.z) / r.d.z
+  return vec2(r.p.x + t * r.d.x, r.p.y + t * r.d.y)
+}
+
+/// A field point: an object at infinity at angle `theta` (`dist` 0), or at `dist` mm and `height` mm off the axis.
+pub record FieldCfg { dist: f64, theta: f64, height: f64 }
+
+/// The ray through (qx, qy) on the first vertex plane, for a field point.
+pub fn launch(cfg: FieldCfg, qx: f64, qy: f64) -> Ray {
+  var d = vec3(0.0, -sin(cfg.theta), cos(cfg.theta))
+  if cfg.dist != 0 {
+    let vy = qy - cfg.height
+    let len = hypot(qx, vy, cfg.dist)
+    d = vec3(qx / len, vy / len, cfg.dist / len)
+  }
+  let t = -ZL / d.z
+  return Ray(p: vec3(qx - t * d.x, qy - t * d.y, ZL), d: d)
+}
+
+/// The ray that crosses the stop at (px, py) times its opening, for a field point and wavelength, traced in full:
+/// secant steps on the launch point, x and y apart. `none` when no ray gets there (or the lens has no stop).
+pub fn aimedRay(sys: System, w: int, cfg: FieldCfg, px: f64, py: f64) -> Traced? {
+  if sys.stopI < 0 {
+    return none
+  }
+  let tx = px * sys.rs
+  let ty = py * sys.rs
+  let zs = sys.surf[sys.stopI].z
+  var qx = tx
+  var qy = ty
+  if cfg.dist == 0 {
+    qy -= (-sin(cfg.theta) / cos(cfg.theta)) * zs
+  } else {
+    let u = cfg.dist / (zs + cfg.dist)
+    qx = tx * u
+    qy = cfg.height + (ty - cfg.height) * u
+  }
+  var sx = 1.0
+  var sy = 1.0
+  var have = false
+  var prev = vec4(0.0, 0.0, 0.0, 0.0)
+  for _ in 0 ..< 12 {
+    let r = traceRay(sys, w, launch(cfg, qx, qy), sys.stopI, false)
+    if r.fate != .through {
+      return none
+    }
+    let ex = tx - r.ray.p.x
+    let ey = ty - r.ray.p.y
+    if abs(ex) < 0.000001 && abs(ey) < 0.000001 {
+      return traceRay(sys, w, launch(cfg, qx, qy), -1, true)
+    }
+    if have {
+      let gx = if abs(qx - prev.x) > 1e-12 { (r.ray.p.x - prev.z) / (qx - prev.x) } else { sx }
+      let gy = if abs(qy - prev.y) > 1e-12 { (r.ray.p.y - prev.w) / (qy - prev.y) } else { sy }
+      if gx > 0.05 && gx < 20 {
+        sx = gx
+      }
+      if gy > 0.05 && gy < 20 {
+        sy = gy
+      }
+    }
+    prev = vec4(qx, qy, r.ray.p.x, r.ray.p.y)
+    have = true
+    qx += ex / sx
+    qy += ey / sy
+  }
+  return none
+}
+
+/// A hexagonal grid over the unit pupil: 1 + 3K(K + 1) points.
+pub fn pupilGrid(k: int) -> [vec2] {
+  var out = [vec2(0.0, 0.0)]
+  for ring in 1 ..< k + 1 {
+    for j in 0 ..< 6 * ring {
+      let a = 2 * pi * f64(j) / f64(6 * ring)
+      out.push(vec2(f64(ring) / f64(k) * cos(a), f64(ring) / f64(k) * sin(a)))
+    }
+  }
+  return out
+}

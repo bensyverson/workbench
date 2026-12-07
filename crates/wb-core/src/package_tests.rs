@@ -2,7 +2,8 @@
 //! entry must be refused with its code. They run one case at a time so the run worker can do them in slices. Logged test
 //! expectations (kit/page's H006 to H008) are not carried (wb-package's README).
 
-use bench_check::{MemorySources, check};
+use bench_check::{Checked, MemorySources, check};
+use bench_eval::{Budget, BuildError, Level, Program, RunError};
 use wb_abi::RunDiag;
 use wb_abi::schema::severity;
 use wb_base::Severity;
@@ -36,6 +37,8 @@ pub struct PackageTests {
     /// The package's number in the open workbench (see `Text::pkg`); 0 when the files did not say.
     pkg: u32,
     files: Vec<(String, String)>,
+    /// The manifest's `modules`: what `use "<label>"` loads. A case runs against these alone, never another case's file.
+    modules: Vec<String>,
     rows: Vec<Row>,
     next: usize,
 }
@@ -79,6 +82,7 @@ impl PackageTests {
                 .into_iter()
                 .chain(files.iter().filter(|(p, _)| rows.iter().any(|r| &r.path == p)).cloned())
                 .collect(),
+            modules: manifest.modules.clone(),
             rows,
             next: 0,
         })
@@ -132,7 +136,7 @@ impl PackageTests {
         let listed: Vec<(&str, &str)> = self
             .files
             .iter()
-            .filter(|(p, _)| *p != row.path)
+            .filter(|(p, _)| *p != row.path && self.modules.contains(p))
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect();
         let sources = MemorySources::new().with_package_files(&self.label, &listed);
@@ -143,8 +147,16 @@ impl PackageTests {
             .filter(|d| d.file.0 == 0 && d.diagnostic.severity == Severity::Error)
             .map(|d| &d.diagnostic)
             .collect();
-        let errors: Vec<String> = found.iter().map(|d| d.code.clone()).collect();
-        let said: Vec<String> = found.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
+        let mut errors: Vec<String> = found.iter().map(|d| d.code.clone()).collect();
+        let mut said: Vec<String> = found.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
+        if errors.is_empty() {
+            // a text the checker takes may still not build: its language's `check` refuses it with a problem whose code
+            // is the case's name (MODULES.md `[check.code]`), so a refusal may name that code and an example must build
+            for (code, message) in build_errors(&checked) {
+                said.push(format!("{code} {message}"));
+                errors.push(code);
+            }
+        }
         let (pass, detail) = match (row.kind, &row.code) {
             (Kind::Example, _) => (errors.is_empty(), said.join("; ")),
             (Kind::Refusal, Some(want)) => (
@@ -186,5 +198,22 @@ impl PackageTests {
                 tip: String::new(),
             })
             .collect()
+    }
+}
+
+/// The errors a checked text's build gives (`[settle.build-errors]`): each error-level problem its Programs' `check`
+/// finds, by code and message, or the trap that stopped the build. Empty when it builds.
+fn build_errors(checked: &Checked) -> Vec<(String, String)> {
+    match Program::build(checked, Budget::default()) {
+        Ok(_) => Vec::new(),
+        Err(BuildError::Problems(found)) => found
+            .into_iter()
+            .filter(|p| p.level == Level::Error)
+            .map(|p| (p.code, p.message))
+            .collect(),
+        // a text with findings outside the case's own file (a package module's) is the checker's to report, not the build's
+        Err(BuildError::Run(RunError::NotChecked)) => Vec::new(),
+        Err(BuildError::Run(RunError::Trap(t))) => vec![(t.kind.code().to_owned(), "the build stopped".to_owned())],
+        Err(BuildError::Run(e)) => vec![("WB006".to_owned(), format!("the build stopped: {e:?}"))],
     }
 }

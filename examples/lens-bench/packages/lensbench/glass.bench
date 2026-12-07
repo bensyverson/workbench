@@ -1,0 +1,79 @@
+bench 1
+// The glass catalog: each glass's name, six-digit code, refractive index nd and Abbe number vd, and the index at the
+// three wavelengths the bench traces. The values are typical catalog numbers, rounded to the precision the code
+// carries; the patent glasses are the values their patents print (the JS reference's glasses.csv). There is no
+// partial-dispersion column, so no glass is anomalous and apochromatic correction cannot be modeled.
+
+/// One glass: `name` is what a surface's `glass:` may say (so may `code`), `kind` the catalog's family.
+export record Glass { name: String, code: String, nd: f64, vd: f64, kind: String }
+
+/// The catalog, by rising nd. A surface may name a glass by its name or its six-digit code.
+export let GLASSES: [Glass] = [
+  Glass(name: "CaF2", code: "434952", nd: 1.43385, vd: 95.23, kind: "calcium fluoride"),
+  Glass(name: "silica", code: "458678", nd: 1.45847, vd: 67.82, kind: "fused silica"),
+  Glass(name: "465657", code: "465657", nd: 1.4645, vd: 65.7, kind: "Bertele light crown (patent)"),
+  Glass(name: "FK5", code: "487702", nd: 1.48749, vd: 70.23, kind: "fluor crown"),
+  Glass(name: "FK51", code: "487845", nd: 1.48656, vd: 84.47, kind: "fluor crown"),
+  Glass(name: "PK52", code: "497816", nd: 1.497, vd: 81.61, kind: "phosphate crown"),
+  Glass(name: "BK7", code: "517642", nd: 1.5168, vd: 64.17, kind: "borosilicate crown"),
+  Glass(name: "K5", code: "522595", nd: 1.52249, vd: 59.48, kind: "crown"),
+  Glass(name: "565558", code: "565558", nd: 1.5647, vd: 55.8, kind: "Bertele crown (patent)"),
+  Glass(name: "BaK4", code: "569560", nd: 1.56883, vd: 55.98, kind: "barium crown"),
+  Glass(name: "576412", code: "576412", nd: 1.57566, vd: 41.2, kind: "Merte light flint (patent)"),
+  Glass(name: "F5", code: "603380", nd: 1.60342, vd: 38.03, kind: "flint"),
+  Glass(name: "SK2", code: "607567", nd: 1.60738, vd: 56.65, kind: "dense crown"),
+  Glass(name: "KzFS4", code: "613445", nd: 1.61336, vd: 44.49, kind: "short flint"),
+  Glass(name: "SK4", code: "613586", nd: 1.613, vd: 58.63, kind: "dense crown"),
+  Glass(name: "619605", code: "619605", nd: 1.6185, vd: 60.5, kind: "Bertele crown (patent)"),
+  Glass(name: "F2", code: "620364", nd: 1.62004, vd: 36.37, kind: "flint"),
+  Glass(name: "SK16", code: "620603", nd: 1.62041, vd: 60.32, kind: "dense crown"),
+  Glass(name: "623569", code: "623569", nd: 1.62306, vd: 56.9, kind: "Merte crown (patent)"),
+  Glass(name: "642480", code: "642480", nd: 1.64238, vd: 48.0, kind: "Merte crown-flint (patent)"),
+  Glass(name: "SF2", code: "648339", nd: 1.64769, vd: 33.85, kind: "dense flint"),
+  Glass(name: "LaK22", code: "652585", nd: 1.6516, vd: 58.52, kind: "lanthanum crown"),
+  Glass(name: "SSK5", code: "658509", nd: 1.65844, vd: 50.88, kind: "dense crown"),
+  Glass(name: "BaF10", code: "670471", nd: 1.67003, vd: 47.11, kind: "barium flint"),
+  Glass(name: "671473", code: "671473", nd: 1.6711, vd: 47.3, kind: "Bertele barium crown (patent)"),
+  Glass(name: "673322", code: "673322", nd: 1.6727, vd: 32.2, kind: "SF5 flint (Merte patent)"),
+  Glass(name: "689312", code: "689312", nd: 1.689, vd: 31.2, kind: "Bertele dense flint (patent)"),
+  Glass(name: "LaK9", code: "691547", nd: 1.691, vd: 54.71, kind: "lanthanum crown"),
+  Glass(name: "LaK8", code: "713538", nd: 1.713, vd: 53.83, kind: "lanthanum crown"),
+  Glass(name: "SF10", code: "728285", nd: 1.72825, vd: 28.53, kind: "dense flint"),
+  Glass(name: "LaK34", code: "729545", nd: 1.72916, vd: 54.5, kind: "lanthanum crown"),
+  Glass(name: "LaF2", code: "744449", nd: 1.74397, vd: 44.85, kind: "lanthanum flint"),
+  Glass(name: "SF14", code: "762265", nd: 1.76182, vd: 26.52, kind: "dense flint"),
+  Glass(name: "SF11", code: "785257", nd: 1.78472, vd: 25.68, kind: "dense flint"),
+  Glass(name: "SF6", code: "805254", nd: 1.80518, vd: 25.43, kind: "dense flint"),
+  Glass(name: "LaSF9", code: "850322", nd: 1.85025, vd: 32.17, kind: "lanthanum dense flint"),
+]
+
+/// What a surface leaves into when it names no glass.
+export let AIR: String = "air"
+
+/// The glass a surface whose name the catalog lacks is traced as: a crown like BK7, so the trace goes on.
+pub let STANDIN: Glass = Glass(name: "BK7", code: "517642", nd: 1.5168, vd: 64.17, kind: "borosilicate crown")
+
+/// The catalog's glass named `name` (by name or code); `none` for air or a name the catalog lacks.
+export fn glassNamed(name: String) -> Glass? {
+  return GLASSES.find((g) => g.name == name || g.code == name)
+}
+
+/// The catalog glass nearest to `name` in spelling, for a refusal's tip: the first that shares its first letter, or BK7.
+pub fn nearestGlass(name: String) -> String {
+  let head = name.chars.first
+  for g in GLASSES {
+    if head != none && g.name.chars.first == head {
+      return g.name
+    }
+  }
+  return "BK7"
+}
+
+/// nF - nC = (nd - 1) / vd; nd sits SPLIT of the way up from nC to nF (the normal-glass line).
+let SPLIT: f64 = 0.69
+
+/// The index at F (486.1 nm), d (587.6 nm) and C (656.3 nm), in that order.
+pub fn indices(nd: f64, vd: f64) -> [f64] {
+  let delta = (nd - 1) / vd
+  return [nd + SPLIT * delta, nd, nd - (1 - SPLIT) * delta]
+}

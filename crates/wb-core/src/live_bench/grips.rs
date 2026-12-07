@@ -14,10 +14,12 @@ use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
 use wb_run::{Composed, Taken, WorkbenchRun};
+use wb_ui::control_input::{Routed, route};
+use wb_ui::controls::Field;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{Outcome, grip_at};
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::Released;
+use wb_ui::grips::{GripHost, Released, apply_edits};
 
 /// The composed run as a Grip host's run: its text in force, a build of a text it can share, and a rebuild that composes
 /// the new text first and keeps `Inner`'s own record of what is in force (`text`, `composed`, `findings`) with it.
@@ -217,6 +219,9 @@ impl<'a> Inner<'a> {
                 _ => Vec::new(),
             });
         }
+        if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
+            return Some(self.bind_event(at, ev));
+        }
         let pe = PointerEvent::from_abi(ev)?;
         let ck = self.cache.checked();
         let grip = (pe.phase == Phase::Down)
@@ -255,5 +260,52 @@ impl<'a> Inner<'a> {
         self.drag_layer = None;
         self.refresh_sliders_of_text();
         Some(self.redraw())
+    }
+
+    /// A native input of a view bound to a target (`on: bind(<target>)`, VIEWS.md `[gesture.bind]`): the value it is left
+    /// at is written as the target's literal, put in force and committed as one edit of the workbench file, as a
+    /// Grip's release is. Typing (an `INPUT` before the change) writes nothing, since each keystroke would rebuild the
+    /// parts; a value the text cannot take (out of range, a computed argument) is dropped and the view drawn again.
+    fn bind_event(&mut self, at: (usize, usize), ev: &Event) -> Vec<Patch> {
+        if ev.kind != event::CHANGE_VALUE {
+            return Vec::new();
+        }
+        let routed = {
+            let ck = self.cache.checked();
+            route(&ck, self.layers[at.0][at.1].view(), &[], ev)
+        };
+        let Ok(Some(Routed::Target { address, value, .. })) = routed else {
+            return Vec::new();
+        };
+        let x = match value {
+            Field::Num(x) => x,
+            Field::Int(i) => i as f64,
+            _ => return Vec::new(),
+        };
+        // a Grip's or a slider's drag in flight ends first: the edit is described against the text the editor holds
+        if self.desk.is_dragging() {
+            self.cancel_drag();
+        }
+        self.finish_drag();
+        let base = self.text.clone();
+        let written = {
+            let mut p = parts!(self);
+            let mut host = p.host();
+            let whole = host.bounds(&base, &address).whole;
+            match host.write(&base, &address, x, whole) {
+                Ok(edit) => {
+                    let text = apply_edits(&base, &[edit]);
+                    host.rebuild(&text).ok().map(|()| text)
+                }
+                Err(_) => None,
+            }
+        };
+        if let Some(text) = written
+            && text != base
+        {
+            self.commit = Some(commit_of(&base, &text));
+            self.refresh_sliders_of_text();
+        }
+        self.redraw()
     }
 }

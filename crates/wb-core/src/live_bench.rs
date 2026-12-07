@@ -249,7 +249,7 @@ fn compose_text(provider: &MemorySources, name: &str, text: &str) -> Result<Opti
     let composed = c
         .record
         .ok_or_else(|| format!("the workbench `{wb}` does not compose"))?;
-    let findings = c
+    let mut findings: Vec<RunDiag> = c
         .diagnostics
         .iter()
         .filter(|d| d.file == FileId(0))
@@ -262,6 +262,8 @@ fn compose_text(provider: &MemorySources, name: &str, text: &str) -> Result<Opti
             tip: d.diagnostic.tip.clone(),
         })
         .collect();
+    // what the parts' languages' `check` warns of, at its place in the workbench file
+    findings.extend(crate::build_findings::entry_diags(&built.warnings));
     Ok(Some(Composition { composed, findings }))
 }
 

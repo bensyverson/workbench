@@ -1,0 +1,22 @@
+bench 1
+use "lensbench" { LensBench }
+
+// W. Merté, US 1,786,916 (1930), Example 2: a Biotar-type double Gauss, f = 100. The radii, thicknesses and glasses
+// are the patent's (its glasses by six-digit code); the semi-diameters clear the air gaps, which limits it to about
+// f/1.6 (the patent states f/1.4). radius is in mm (0 is flat), t the distance to the next surface, semi the clear
+// aperture's radius, glass what follows the surface.
+pub let doubleGauss = LensBench()
+  .sensor(param(43.27, in: 5.0...120.0))
+  .fnumber(param(2.0, in: 0.7...22.0))
+  .objdist(param(1000000.0, in: 150.0...1000000.0))
+  .surface(radius: 83.6, t: 10.75, semi: 44.5, glass: "642480")
+  .surface(radius: 321.0, t: 1.65, semi: 41.0)
+  .surface(radius: 44.8, t: 15.55, semi: 40.5, glass: "623569")
+  .surface(radius: -1150.0, t: 5.05, semi: 31.0, glass: "576412")
+  .surface(radius: 28.3, t: 9.45, semi: 20.5)
+  .surface(radius: 0, t: 9.45, semi: 20.5, stop: true)
+  .surface(radius: -38.5, t: 5.05, semi: 20.5, glass: "673322")
+  .surface(radius: 50.5, t: 21.22, semi: 26.0, glass: "642480")
+  .surface(radius: -53.2, t: 0.97, semi: 33.0)
+  .surface(radius: 106.0, t: 13.9, semi: 33.5, glass: "642480")
+  .surface(radius: -120.0, semi: 33.0)

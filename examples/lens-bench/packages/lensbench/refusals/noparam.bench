@@ -1,0 +1,10 @@
+bench 1
+use "lensbench" { LensBench }
+
+// Refused (the builder's own A064): a lens says its sensor, f-number and object distance; this one has no f-number.
+pub let noparam = LensBench()
+  .sensor(param(43.27, in: 5.0...120.0))
+  .objdist(param(1000000.0, in: 150.0...1000000.0))
+  .surface(radius: 0, t: 5.0, semi: 8.0, stop: true)
+  .surface(radius: 60.0, t: 5.0, semi: 12.0, glass: "BK7")
+  .surface(radius: -60.0, semi: 12.0)

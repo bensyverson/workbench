@@ -1,0 +1,139 @@
+bench 1
+// The solve: from a design and the page's controls to the setup the optics work against, the readouts, the rays the
+// cross-section draws and the notes on what went wrong. lens.bench keeps its result in the state as `solved`; a module
+// that needs more of the solve adds a field to `Solved` and fills it in `solve`.
+use "design.bench" { Design, Controls, Format, Bands }
+use "optics.bench" { System, Fate, buildSystem, aimedRay, atPlane, FIELDS, INFINITY_MM, WAVE_D }
+use "setup.bench" { Setup, setup, fieldCfg, fieldDegrees, formatDiagonal, sensorSides, spotField, waveList }
+use "problems.bench" { Note, designNotes }
+
+/// The readouts, in mm and degrees. `fnum` is the f-number the stop gives at infinity (EFL over the entrance pupil),
+/// `fEff` the working f-number at the object distance; `widest` says the f-number asked for was wider than the lens
+/// opens. `mag` is the lateral magnification (0 at infinity). `axial` is the axial color: the F image's place minus
+/// the C image's, mm (a property of the lens, shown whichever wavelengths are traced). `vign` is the share of the d
+/// rays through the pupil that reach the image, at each field point (1 is none lost).
+pub record Readouts {
+  efl: f64 = 0.0,
+  bfl: f64 = 0.0,
+  ttl: f64 = 0.0,
+  epd: f64 = 0.0,
+  fnum: f64 = 0.0,
+  fnumAsked: f64 = 0.0,
+  fEff: f64 = 0.0,
+  widest: bool = false,
+  mag: f64 = 0.0,
+  objDist: f64 = 0.0,
+  sensorDiag: f64 = 0.0,
+  sensorW: f64 = 0.0,
+  sensorH: f64 = 0.0,
+  fovD: f64 = 0.0,
+  fovH: f64 = 0.0,
+  fovV: f64 = 0.0,
+  imgZ: f64 = 0.0,
+  axial: f64 = 0.0,
+  vign: [f64] = [],
+}
+
+/// A ray as the cross-section draws it: its field point (index into FIELDS), its wavelength (index into [F, d, C]),
+/// whether a surface blocked it (or it was lost), and the (z, y) points it passes, ending on the image plane.
+pub record RayPath { field: int, wave: int, clipped: bool, pts: [vec2] }
+
+/// A solve: the controls it was made with, the lens set up (`setup.ok` is false for a lens with no stop or no real
+/// focus), the readouts, the cross-section's rays and the notes, the first `bad` one shown on the cross-section.
+pub record Solved {
+  controls: Controls,
+  setup: Setup,
+  readouts: Readouts = Readouts(),
+  rays: [RayPath] = [],
+  notes: [Note] = [],
+}
+
+/// How many rays each fan of the cross-section draws.
+pub let FAN_RAYS: int = 7
+
+/// Solves a design against the page's controls.
+pub fn solve(d: Design, c: Controls) -> Solved {
+  let diag = formatDiagonal(c.format, d.sensor)
+  let sys = buildSystem(d.surface)
+  let s = setup(sys, diag, d.fnumber, c.objdist, c.focus)
+  let sides = sensorSides(diag)
+  let ttl = sys.surf.last?.z ?? 0.0
+  var notes = designNotes(d.surface)
+  var r = Readouts(ttl: ttl, fnumAsked: d.fnumber, sensorDiag: diag, sensorW: sides.x, sensorH: sides.y, objDist: s.objDist)
+  if !s.ok {
+    let why = if sys.stopI < 0 {
+      "the lens has no aperture stop, so nothing is traced"
+    } else if s.fo.efl < 0 {
+      "the lens diverges (EFL {s.fo.efl:.1} mm): it forms no real image"
+    } else if s.fo.efl == 0 {
+      "the lens is afocal: parallel light leaves it parallel, so it forms no image"
+    } else {
+      "the image falls too far behind the lens to trace"
+    }
+    notes.push(Note(surface: 0, message: why, bad: true))
+    return Solved(controls: c, setup: s, readouts: r, notes: notes)
+  }
+  let fo = s.fo
+  var vign: [f64] = []
+  for f in FIELDS {
+    vign.push(spotField(s, f, [WAVE_D], 3).vign)
+  }
+  r = r.with(
+    efl: fo.efl,
+    bfl: s.zImg - ttl,
+    epd: s.epd,
+    fnum: s.fMax,
+    fEff: s.fEff,
+    widest: s.widest,
+    mag: fo.mag,
+    fovD: 2 * fieldDegrees(s, s.half),
+    fovH: 2 * fieldDegrees(s, sides.x / 2),
+    fovV: 2 * fieldDegrees(s, sides.y / 2),
+    imgZ: s.zImg,
+    axial: fo.imgZ[0] - fo.imgZ[2],
+    vign: vign,
+  )
+  if s.widest {
+    notes.push(Note(surface: s.sys.stopI + 1, message: "f/{d.fnumber:.2} is wider than this lens opens: the stop is fully open at f/{s.fMax:.2}", bad: false))
+  }
+  let fans = rayPaths(s, waveList(c.bands), FAN_RAYS)
+  var tir: [int] = []
+  for at in fans.lost {
+    if !tir.contains(at) {
+      tir.push(at)
+      notes.push(Note(surface: at + 1, message: "surface {at + 1}: a ray is lost by total internal reflection", bad: true))
+    }
+  }
+  return Solved(controls: c, setup: s, readouts: r, rays: fans.paths, notes: notes)
+}
+
+/// The cross-section's rays, and the surfaces where a ray was lost by total internal reflection.
+pub record Fans { paths: [RayPath], lost: [int] }
+
+/// Ray fans in the meridional plane for the three field points, `count` rays across the pupil for each wavelength,
+/// drawn on to the image plane when they get through.
+pub fn rayPaths(s: Setup, waves: [int], count: int) -> Fans {
+  var paths: [RayPath] = []
+  var lost: [int] = []
+  for (fi, f) in FIELDS.indexed() {
+    let cfg = fieldCfg(s, f)
+    for w in waves {
+      for k in 0 ..< count {
+        let py = if count == 1 { 0.0 } else { -1 + 2 * f64(k) / f64(count - 1) }
+        let r = aimedRay(s.sys, w, cfg, 0, py)
+        if r != none {
+          var pts = r.pts
+          if r.fate == .through {
+            let at = atPlane(r.ray, s.zImg)
+            pts.push(vec2(s.zImg, at.y))
+          }
+          if r.fate == .tir {
+            lost.push(r.at)
+          }
+          paths.push(RayPath(field: fi, wave: w, clipped: r.fate != .through, pts: pts))
+        }
+      }
+    }
+  }
+  return Fans(paths: paths, lost: lost)
+}

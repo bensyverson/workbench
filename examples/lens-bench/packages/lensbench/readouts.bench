@@ -1,0 +1,129 @@
+bench 1
+// The readouts panel: the first-order numbers a lens designer reads first, and the notes on what is wrong. And the
+// glass catalog, each glass with its nd and vd and the surfaces that use it.
+use "view" { Box, GridRow, Size, Ink, label, col, row, heading, table, gridRow }
+use "lens.bench" { LensBench }
+use "glass.bench" { GLASSES, Glass, glassNamed, AIR }
+use "optics.bench" { FIELDS, INFINITY_MM }
+use "setup.bench" { formatName }
+use "solve.bench" { Solved, Readouts }
+use "problems.bench" { Note }
+
+fn mm(x: f64) -> String {
+  return "{x:.2} mm"
+}
+
+fn deg(x: f64) -> String {
+  return "{x:.1}°"
+}
+
+fn line(name: String, value: String) -> Box {
+  return row(.(gap: 8.0), [label(name, .(color: .dim, width: .px(n: 120.0))), label(value, .(wrap: true, width: .fill(weight: 1.0)))])
+}
+
+/// The object distance as a person reads it.
+pub fn distanceText(r: Readouts) -> String {
+  if r.objDist == 0 {
+    return "infinity"
+  }
+  if r.objDist >= 1000 {
+    return "{r.objDist / 1000:.2} m"
+  }
+  return "{r.objDist:.0} mm"
+}
+
+/// The f-number line: what the stop gives, and, when the lens cannot open as wide as asked, how far it does.
+fn fnumberText(r: Readouts) -> String {
+  if r.widest {
+    return "f/{r.fnum:.2} (asked f/{r.fnumAsked:.2}: the stop is fully open)"
+  }
+  return "f/{r.fnum:.2}"
+}
+
+/// How much of each field point's light gets through, as a share of the rays through the pupil.
+fn vignettingText(r: Readouts) -> String {
+  if r.vign.count < 3 {
+    return "-"
+  }
+  return "axis {r.vign[0] * 100:.0}%, 0.7 field {r.vign[1] * 100:.0}%, corner {r.vign[2] * 100:.0}%"
+}
+
+// The kit's `badge` piece gives its label a `tone`, which a label refuses in a panel (G002): the ink says it instead.
+fn noteRow(n: Note) -> Box {
+  let ink: Ink = if n.bad { .bad } else { .warn }
+  let where = if n.surface == 0 { "lens" } else { "surface {n.surface}" }
+  return row(.(gap: 6.0), [
+    label(where, .(color: ink, bold: true, width: .px(n: 80.0))),
+    label(n.message, .(wrap: true, width: .fill(weight: 1.0))),
+  ])
+}
+
+/// The readouts panel.
+pub fn readoutsPanel(st: Solved, p: LensBench) -> Box {
+  let r = st.readouts
+  let sensor = "{formatName(st.controls.format)}, {r.sensorDiag:.2} mm diagonal ({r.sensorW:.1} × {r.sensorH:.1})"
+  var kids = [heading("Readouts", "mm and degrees, d line")]
+  if st.setup.ok {
+    kids = kids + [
+      line("EFL", mm(r.efl)),
+      line("BFL", mm(r.bfl)),
+      line("total track", mm(r.ttl)),
+      line("entrance pupil", "{r.epd:.2} mm across"),
+      line("f-number", fnumberText(r)),
+      line("working f-number", "f/{r.fEff:.2} at {distanceText(r)}"),
+      line("field of view", "{deg(r.fovD)} diagonal, {deg(r.fovH)} horizontal, {deg(r.fovV)} vertical"),
+      line("magnification", if r.objDist == 0 { "0 (object at infinity)" } else { "{r.mag:.4}×" }),
+      line("vignetting", vignettingText(r)),
+      line("axial color", "{r.axial * 1000:.1} µm (F focus minus C focus)"),
+      line("image plane", "{r.imgZ:.2} mm from the first vertex"),
+    ]
+  } else {
+    kids.push(line("total track", mm(r.ttl)))
+  }
+  kids.push(line("sensor", sensor))
+  kids.push(line("object", distanceText(r)))
+  if st.notes.count > 0 {
+    kids.push(heading("Problems", "{st.notes.count}"))
+    kids = kids + st.notes.map(noteRow)
+  }
+  return col(.(gap: 4.0, pad: 8.0), kids)
+}
+
+/// The surfaces (1-based) that name glass `g`, as text.
+fn usedOn(p: LensBench, g: Glass) -> String {
+  var on: [String] = []
+  for (i, s) in p.surface.indexed() {
+    if s.glass == g.name || s.glass == g.code {
+      on.push("{i + 1}")
+    }
+  }
+  return on.join(", ")
+}
+
+fn glassRow(p: LensBench, g: Glass) -> GridRow {
+  let used = usedOn(p, g)
+  return gridRow(.(background: if used == "" { .paper } else { .shade }), [
+    label(g.name, .(bold: used != "")),
+    label(g.code, .(color: .dim)),
+    label("{g.nd:.5}", .()),
+    label("{g.vd:.2}", .()),
+    label(used, .()),
+    label(g.kind, .(color: .dim)),
+  ])
+}
+
+/// The glass catalog: every glass a surface may name, with nd and vd; the rows a surface uses are shaded.
+pub fn catalogPanel(st: Solved, p: LensBench) -> Box {
+  let columns: [(String, Size)] = [
+    ("glass", .px(n: 56.0)),
+    ("code", .px(n: 56.0)),
+    ("nd", .px(n: 64.0)),
+    ("vd", .px(n: 44.0)),
+    ("surfaces", .px(n: 56.0)),
+    ("kind", .fill(weight: 1.0)),
+  ]
+  return col(.(gap: 6.0, pad: 8.0), [
+    heading("Glass catalog", "{GLASSES.count} glasses; write a name or code as a surface's glass"),
+    table(columns, GLASSES.map((g) => glassRow(p, g)), "no glasses"),
+  ])
+}

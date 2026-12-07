@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 pub mod actions;
+pub mod build_findings;
 pub mod chrome;
 pub mod debugger;
 mod debugger_view;

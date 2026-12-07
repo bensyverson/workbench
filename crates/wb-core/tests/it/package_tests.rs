@@ -111,3 +111,72 @@ fn an_example_that_does_not_check_and_a_refusal_with_another_code_fail_and_say_w
     assert_eq!(failed.len(), 2);
     assert!(failed[0].message.contains("ex.bench"), "{}", failed[0].message);
 }
+
+/// A language whose `check` refuses a Program with no stop (code `noStop`, MODULES.md `[check.code]`).
+const CHECKED_LANG: &str = "bench 1
+export builder Lens { stop: bool = false }
+union Problem { noStop }
+record State { n: int }
+pub language Lens {
+  fn check(p: Lens) -> [Problem] {
+    if p.stop { return [] }
+    return [.noStop]
+  }
+  fn describe(e: Problem) -> Report { return Report(message: \"the lens has no stop\", tip: \"write .stop(true)\") }
+}
+";
+
+/// A package whose language is `CHECKED_LANG`, with an example and a refusal listed under `code`.
+fn checked_fixture(example: &str, refused: &str, code: &str) -> Vec<(String, String)> {
+    let texts = [
+        ("lang.bench", CHECKED_LANG),
+        ("ex.bench", example),
+        ("bad.bench", refused),
+    ];
+    let mut files = Files::new();
+    for (p, t) in texts {
+        files.insert(p.into(), t.as_bytes().to_vec());
+    }
+    let h = file_hashes(&files);
+    let hashes: Vec<String> = ["bad.bench", "ex.bench", "lang.bench"]
+        .iter()
+        .map(|p| format!("\"{p}\": \"{}\"", h.get(*p).expect("hashed")))
+        .collect();
+    let manifest = format!(
+        "{{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\": [\"lang.bench\"], \"examples\": [\"ex.bench\"], \
+         \"refusals\": [{{\"module\": \"bad.bench\", \"code\": \"{code}\"}}], \"files\": {{{}}}}}",
+        hashes.join(", ")
+    );
+    let mut out = vec![("wb-package.json".to_owned(), manifest)];
+    out.extend(texts.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())));
+    out
+}
+
+const STOPPED: &str = "bench 1\nuse \"lang\" { Lens }\npub let lens = Lens().stop(true)\n";
+const UNSTOPPED: &str = "bench 1\nuse \"lang\" { Lens }\npub let lens = Lens()\n";
+
+#[test]
+fn a_refusal_by_the_languages_own_check_passes_and_an_example_its_check_refuses_fails() {
+    // the refusal is refused by the language's `check`, not the checker: its code is the problem case's name
+    let mut t = PackageTests::plan("lang", &checked_fixture(STOPPED, UNSTOPPED, "noStop")).expect("a plan");
+    run_all(&mut t);
+    let rows = t.rows();
+    assert_eq!(rows[0].pass, Some(true), "the stopped lens builds: {}", rows[0].detail);
+    assert_eq!(rows[1].pass, Some(true), "refused by noStop: {}", rows[1].detail);
+    // the same files the other way round: the example its `check` refuses fails, and says the problem
+    let mut t = PackageTests::plan("lang", &checked_fixture(UNSTOPPED, STOPPED, "noStop")).expect("a plan");
+    run_all(&mut t);
+    let rows = t.rows();
+    assert_eq!(rows[0].pass, Some(false));
+    assert!(
+        rows[0].detail.contains("noStop"),
+        "the example's problem: {}",
+        rows[0].detail
+    );
+    assert_eq!(rows[1].pass, Some(false));
+    assert!(
+        rows[1].detail.contains("noStop"),
+        "names the code it expected: {}",
+        rows[1].detail
+    );
+}

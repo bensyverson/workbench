@@ -402,7 +402,15 @@ impl SessionRun {
                 self.replace(live, &job.name);
                 Taken::Opened
             }
-            Ok(None) => Taken::NoRun,
+            Ok(None) => {
+                // a text its language's `check` refuses opens no run: the page says why, at the place
+                report.diags.extend(crate::build_findings::refused(
+                    &job.name,
+                    &job.text,
+                    &sources_of(&job.files),
+                ));
+                Taken::NoRun
+            }
             Err(message) => {
                 report
                     .diags
@@ -446,6 +454,11 @@ impl SessionRun {
                 self.bench = None;
                 self.pending.clear();
                 self.fresh = false;
+                report.diags.extend(crate::build_findings::refused(
+                    &job.name,
+                    &job.text,
+                    &sources_of(&job.files),
+                ));
                 Taken::NoRun
             }
             Err(message) => {

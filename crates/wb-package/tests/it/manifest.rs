@@ -264,7 +264,20 @@ fn refusals_are_a_module_and_a_code() {
         "K002",
         ".bench",
     );
-    for code in ["l004", "L04", "004", "L", "", "L00x4", "L004 "] {
+    // a language's own problem code is its `check` case's name (MODULES.md `[check.code]`): an identifier, lower first
+    for code in ["noStop", "tooManySurfaces", "l004", "bad_glass2"] {
+        assert!(
+            run(&with(
+                "refusals",
+                Some(&format!(r#"[{{"module":"refusals/r1.bench","code":"{code}"}}]"#)),
+            ))
+            .is_ok(),
+            "{code} is a problem code"
+        );
+    }
+    for code in [
+        "L04", "004", "L", "", "L00x4", "L004 ", "no stop", "1abc", "noStop!", "NoStop",
+    ] {
         refused(
             &with(
                 "refusals",

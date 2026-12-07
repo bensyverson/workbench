@@ -1,0 +1,71 @@
+{
+  "name": "lensbench",
+  "version": "1.0.0",
+  "description": "Sequential lens design: a lens surface by surface, traced, with its readouts and cross-section.",
+  "modules": [
+    "design.bench",
+    "glass.bench",
+    "optics.bench",
+    "setup.bench",
+    "problems.bench",
+    "solve.bench",
+    "lens.bench",
+    "section.bench",
+    "readouts.bench",
+    "prescription.bench",
+    "ui.bench"
+  ],
+  "examples": [
+    "examples/singlet.bench",
+    "examples/achromat.bench",
+    "examples/triplet.bench",
+    "examples/sonnar.bench",
+    "examples/double-gauss.bench"
+  ],
+  "refusals": [
+    {
+      "module": "refusals/nostop.bench",
+      "code": "noStop"
+    },
+    {
+      "module": "refusals/curvedstop.bench",
+      "code": "curvedStop"
+    },
+    {
+      "module": "refusals/nothickness.bench",
+      "code": "missingThickness"
+    },
+    {
+      "module": "refusals/noparam.bench",
+      "code": "A064"
+    },
+    {
+      "module": "refusals/toomany.bench",
+      "code": "tooManySurfaces"
+    }
+  ],
+  "files": {
+    "README.md": "sha256-9VPRHU+sPQQQ65R9Y33eVgH7nPBf1OW3cSosoWMxGpE=",
+    "design.bench": "sha256-Z4nukN4M8fMsfhAkMftv2pAgg7zX8lZHAyUynGiQ59U=",
+    "examples/achromat.bench": "sha256-CNhxmlOhc+MwPAOP5VGp45Tlmw6AvROoOywBpPhF+vk=",
+    "examples/double-gauss.bench": "sha256-61+kOmDr9XMGDD12dpEsqkQZr+rt6jYvTmPRDYkX8F4=",
+    "examples/singlet.bench": "sha256-kJY4EOd1DkHUOFqxH1DYIDRIhFoQVRKPkaj6vocQLDk=",
+    "examples/sonnar.bench": "sha256-Ji6UXNNoCuXIjudbsPGbQ5GEIvuO5ViwIo0YZ2O5RcI=",
+    "examples/triplet.bench": "sha256-K6mAS8KOYo1sRCMp/efruDxMUEvKcXkmNbDvUyyK/2U=",
+    "glass.bench": "sha256-M5A6uABocYLddBMRoC4ics0QATbM7xtk3No6Sspr8vI=",
+    "lens.bench": "sha256-mkg7jRE512UuHLsnovlgH9jW2meuTP1cwgu/Qs4lG4o=",
+    "optics.bench": "sha256-MIU0XNYzOhD73Rg4w0n0U+2MxFWkXAOdHIhjcUmuzxs=",
+    "prescription.bench": "sha256-cZrdwD/u9NRziG1BhebfLrMvZVQxLsIfg1JfyOrKeik=",
+    "problems.bench": "sha256-uZkLJS4hU89lHNAxqcdWR9hF/sirb/SbRpew360aYbk=",
+    "readouts.bench": "sha256-+ssioo9koaueaDEdRB1pgfYtsTAOREIJY+dbTFd2aQk=",
+    "refusals/curvedstop.bench": "sha256-55ZvMWkHBoy90LrZtnWYqwbu/eFbJZm2UXp+m7Z4Nqs=",
+    "refusals/noparam.bench": "sha256-bsDxkSqyTxG73jWVQrom90se3W0JFB/dNS06cofueIc=",
+    "refusals/nostop.bench": "sha256-ysFB2M46VwTqJsx5/V2MBbJ3roojdpxbT1AIDPJuZeY=",
+    "refusals/nothickness.bench": "sha256-6jqnm+Ga5kaGQB/XPMRCw1ss9ZcMYDcXcxqHOI6djG0=",
+    "refusals/toomany.bench": "sha256-onk/NzHmrStcNwjwv4PeeRuvLIObGCBGgpVfGfo9Hyc=",
+    "section.bench": "sha256-wQx1JxyG2YtVXCUTn0HPqDD916yncg/9I6GC8U2IcOk=",
+    "setup.bench": "sha256-azRKSe/Jx4Q6XrXEmkM0qDfKyG5KHtmk8Dg9znSON+w=",
+    "solve.bench": "sha256-azHuWgo8xiI4EVBNarjmLjpRrkOGWY1J4Nhuww5fhV4=",
+    "ui.bench": "sha256-sRNOHJ693ES9i7A2y11MtLBlCeGeMLas0iht4MBsOM4="
+  }
+}

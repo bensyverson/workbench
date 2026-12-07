@@ -1,0 +1,153 @@
+bench 1
+// The cross-section view: elements shaded by their index, the stop drawn at its current opening, the image plane with
+// the sensor's height and its three field points, and the ray fans of the three field points, blocked rays dashed.
+// Millimeters in frame `section`: x along the axis from the first vertex toward the image, y up from the axis.
+use "view" { Node, Color, View, Extent, YAxis, el, text }
+use "lens.bench" { LensBench }
+use "optics.bench" { Surf, sag, FIELDS, WAVE_NAMES }
+use "solve.bench" { Solved, RayPath }
+
+/// `lo` to `hi` widened to the 2 : 1 box the page gives a view (frames are stretched to fill it), about its center.
+pub fn fitted(lo: vec2, hi: vec2, y: YAxis) -> Extent {
+  let cx = (lo.x + hi.x) / 2
+  let cy = (lo.y + hi.y) / 2
+  let w = max(hi.x - lo.x, 2 * (hi.y - lo.y))
+  return Extent(min: vec2(cx - w / 2, cy - w / 4), max: vec2(cx + w / 2, cy + w / 4), y: y)
+}
+
+/// The cross-section's extent: the lens, the image plane and the sensor, with a margin.
+pub fn sectionExtent(st: Solved, p: LensBench) -> Extent {
+  var tall = st.readouts.sensorDiag / 2
+  for s in p.surface {
+    tall = max(tall, s.semi)
+  }
+  let ttl = st.readouts.ttl
+  let right = if st.setup.ok { max(ttl, st.setup.zImg) } else { ttl * 1.5 }
+  return fitted(vec2(-15.0, -tall - 8.0), vec2(max(right + 12.0, 20.0), tall + 8.0), .up)
+}
+
+/// The color of field point `f`'s rays when one wavelength is traced.
+pub fn fieldColor(f: int) -> Color {
+  return match f {
+    0 => .ink(of: .accent)
+    1 => .ink(of: .good)
+    _ => .ink(of: .warn)
+  }
+}
+
+/// The color of wavelength `w` (F blue, d green, C red) when three are traced.
+pub fn waveColor(w: int) -> Color {
+  return match w {
+    0 => .rgb(r: 0.16, g: 0.35, b: 0.85)
+    1 => .rgb(r: 0.15, g: 0.6, b: 0.3)
+    _ => .rgb(r: 0.85, g: 0.2, b: 0.15)
+  }
+}
+
+let ARC_STEPS: int = 14
+
+/// Points of a surface from one edge to the other: top to bottom when `down`.
+fn arc(s: Surf, down: bool) -> [vec2] {
+  return List(ARC_STEPS + 1, (k) => {
+    let along = -s.semi + 2 * s.semi * f64(k) / f64(ARC_STEPS)
+    let y = if down { -along } else { along }
+    return vec2(s.z + sag(s.r, y), y)
+  })
+}
+
+/// Each element as a shape between its two surfaces, shaded by its index: denser glass is darker.
+fn elements(st: Solved) -> [Node] {
+  var out: [Node] = []
+  let surf = st.setup.sys.surf
+  for i in 0 ..< surf.count - 1 {
+    let a = surf[i]
+    if a.nd > 1 {
+      let shape = arc(a, true) + arc(surf[i + 1], false)
+      let alpha = min(0.8, max(0.15, (a.nd - 1.4) * 1.6))
+      out.push(el(.polygon, .(points: shape, fill: .rgb(r: 0.35, g: 0.6, b: 0.85, a: alpha.clamped()), stroke: .rgb(r: 0.17, g: 0.36, b: 0.52), strokeWidth: 1.2), []))
+    }
+  }
+  return out
+}
+
+/// Every surface's outline, so an air-spaced surface shows too, with its number above it.
+fn outlines(st: Solved) -> [Node] {
+  var out: [Node] = []
+  for (i, s) in st.setup.sys.surf.indexed() {
+    if !s.stop {
+      out.push(el(.polyline, .(points: arc(s, false), fill: .noPaint, stroke: .ink(of: .dim), strokeWidth: 1.0), []))
+    }
+    // neighbors can sit close: every other number one line higher
+    let lift = if i % 2 == 0 { -5.0 } else { -16.0 }
+    out.push(el(.text, .(at: vec2(s.z, s.semi), dy: lift, fontSize: 10.0, anchor: .middle, fill: .ink(of: .dim)), [text("{i + 1}")]))
+  }
+  return out
+}
+
+/// The stop as two blades, from its opening out past its semi-diameter, and its f-number.
+fn stopNodes(st: Solved) -> [Node] {
+  let s = st.setup
+  if s.sys.stopI < 0 {
+    return []
+  }
+  let stop = s.sys.surf[s.sys.stopI]
+  let open = if s.ok { s.sys.rs } else { stop.semi }
+  var out: [Node] = []
+  for sgn in [-1.0, 1.0] {
+    out.push(el(.line, .(x1: stop.z, y1: sgn * open, x2: stop.z, y2: sgn * (stop.semi + 3), stroke: .ink(of: .ink), strokeWidth: 4.0), []))
+  }
+  let label = if s.ok { "stop f/{s.fMax:.1}" } else { "stop" }
+  out.push(el(.text, .(at: vec2(stop.z, -stop.semi - 3), dy: 14.0, fontSize: 11.0, anchor: .middle, fill: .ink(of: .ink)), [text(label)]))
+  return out
+}
+
+/// The rays: a field's color for one wavelength, a wavelength's for three; a blocked ray dashed and faint.
+fn rayNodes(st: Solved) -> [Node] {
+  return st.rays.map((r) => {
+    let color = if st.controls.bands == .d { fieldColor(r.field) } else { waveColor(r.wave) }
+    if r.clipped {
+      return el(.polyline, .(points: r.pts, fill: .noPaint, stroke: color, strokeWidth: 1.0, dash: [3.0, 2.0], opacity: 0.5), [])
+    }
+    return el(.polyline, .(points: r.pts, fill: .noPaint, stroke: color, strokeWidth: 1.0), [])
+  })
+}
+
+/// The image plane as tall as the sensor's half-diagonal each side, its field points marked.
+fn sensorNodes(st: Solved) -> [Node] {
+  if !st.setup.ok {
+    return []
+  }
+  let z = st.setup.zImg
+  let h = st.readouts.sensorDiag / 2
+  let red = Color.rgb(r: 0.65, g: 0.2, b: 0.2)
+  var out = [el(.line, .(x1: z, y1: -h, x2: z, y2: h, stroke: red, strokeWidth: 3.0), [])]
+  for (fi, f) in FIELDS.indexed() {
+    out.push(el(.circle, .(at: vec2(z, f * h), r: 3.0, fill: fieldColor(fi)), []))
+  }
+  out.push(el(.text, .(at: vec2(z, -h), dy: 16.0, fontSize: 11.0, anchor: .end, fill: red), [text("image plane, sensor {st.readouts.sensorDiag:.1} mm diagonal")]))
+  return out
+}
+
+/// The headline and the first note, bottom left: what the lens is, and what is wrong with it.
+fn headline(st: Solved, ext: Extent) -> [Node] {
+  let r = st.readouts
+  let head = if st.setup.ok {
+    "EFL {r.efl:.2} mm   f/{r.fnum:.2}   field {r.fovD:.1}°   {if st.controls.bands == .d { "d line" } else { "F, d, C" }}"
+  } else {
+    "no image"
+  }
+  var out = [el(.text, .(at: vec2(ext.min.x, ext.min.y), dx: 6.0, dy: -24.0, fontSize: 12.0, fill: .ink(of: .ink)), [text(head)])]
+  let first = st.notes.first
+  if first != none {
+    let tone: Color = if first.bad { .ink(of: .bad) } else { .ink(of: .warn) }
+    out.push(el(.text, .(at: vec2(ext.min.x, ext.min.y), dx: 6.0, dy: -8.0, fontSize: 12.0, fill: tone), [text(first.message)]))
+  }
+  return out
+}
+
+/// The cross-section's nodes, in `ext`.
+pub fn sectionNodes(st: Solved, p: LensBench, ext: Extent) -> Node {
+  var kids = [el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [6.0, 3.0]), [])]
+  kids = kids + elements(st) + outlines(st) + stopNodes(st) + rayNodes(st) + sensorNodes(st) + headline(st, ext)
+  return el(.svg, .(), kids)
+}

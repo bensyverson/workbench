@@ -246,6 +246,8 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
         })
         .collect();
     let mut findings = findings_of(ck, &mut built.program, &part);
+    // what the language's `check` warns of, at its place (an error stops the build: `build_findings::refused` says it)
+    findings.extend(crate::build_findings::entry_diags(&built.warnings));
     let slot = gpu_findings::slot_findings(ck);
     let slot_refused = !slot.is_empty();
     findings.extend(slot);

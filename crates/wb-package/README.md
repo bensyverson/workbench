@@ -33,7 +33,7 @@ tiles/
 | `license` | optional SPDX license expression (syntax only; there is no SPDX list). Declaring it requires `LICENSE` in `files` (K004) |
 | `modules` | required, non-empty: exact paths of the package's `.bench` files. No globs |
 | `examples` | optional exact `.bench` paths: Programs that must check clean (the package's regression suite; the checker runs them, this crate only names them) |
-| `refusals` | optional `[{ module, code }]`: a `.bench` file the checker must refuse, with the code. A module is not both an example and a refusal |
+| `refusals` | optional `[{ module, code }]`: a `.bench` file that must be refused, with the code: a registry code (capital letters, three or more digits) or a language's own problem code, the name of its `check` case (MODULES.md `[check.code]`: an identifier starting lowercase, leaf `dzJcwU`). A module is not both an example and a refusal |
 | `files` | required: `{ path: "sha256-<base64>" }` for every file but the manifest |
 | `origin` | optional, written by the kit's tools: `[{ source, name, version, license, files }]`, what the package was each time it arrived from elsewhere |
 

@@ -1,0 +1,119 @@
+bench 1
+// The language: the builder a Program chains, its ports, the run's state and the hooks. The hooks only hand the
+// Program to the modules as plain data (`design(p)`) and keep what they return; `check` makes each surface's site,
+// since `site` is for build-time code in this file.
+use "units" { mm }
+use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick }
+use "problems.bench" { Problem, problemsOf, reportOf }
+use "solve.bench" { Solved, solve }
+use "optics.bench" { INFINITY_MM }
+
+/// Millimeters ahead of the first vertex, along the lens axis; 0 is the first vertex, positive toward the subject.
+frame ahead: 1
+
+/// A length in mm, on a port.
+type Length = f64 @ mm
+
+/// A place in mm ahead of the first vertex, on a port.
+type Ahead = point1 @ ahead
+
+/// A lens design. `sensor` is the sensor's diagonal in mm (the custom format), `fnumber` the working f-number asked
+/// for, `objdist` the object's distance in mm in front of the first vertex (1000000 stands for infinity).
+export builder LensBench {
+  sensor: Param<f64>,
+  fnumber: Param<f64>,
+  objdist: Param<f64>,
+  surface: [Surface max 32],
+}
+
+/// The lens as a camera, for a scene photographed through it: focal length and sensor width in mm, the f-number,
+/// and where it is focused, in mm ahead of the first vertex.
+export record Camera { focal: Length, aperture: f64, focus: Ahead, sensor: Length }
+
+/// A request to focus at a distance, in mm ahead of the first vertex.
+export record FocusAt { to: Ahead }
+
+/// What a run holds: the controls a person set and the solve they give. `out camera` is the lens as a camera.
+pub record State {
+  out camera: Camera,
+  /// The sensor format, the wavelengths and the focus a person set; `objdist` here is the object distance in force.
+  controls: Controls,
+  /// A distance a scene asked the lens to focus at, mm; `none` follows the `objdist` param.
+  focusAt: f64? = none,
+  /// The `objdist` param's value when the scene asked: once the param moves, it takes over again.
+  askedAt: f64 = 0.0,
+  /// The solve of the Program against the controls: setup, readouts, rays and notes.
+  solved: Solved,
+}
+
+/// The Program as the modules read it.
+pub fn design(p: LensBench) -> Design {
+  return Design(surface: p.surface, sensor: p.sensor.value, fnumber: p.fnumber.value, objdist: p.objdist.value)
+}
+
+/// The object distance in force: the scene's request while the param has not moved since, else the param.
+fn objectDistance(st: State, p: LensBench) -> f64 {
+  if st.focusAt != none && st.askedAt == p.objdist.value {
+    return st.focusAt
+  }
+  return p.objdist.value
+}
+
+/// The camera a solve makes: focal length 0 while the lens forms no real image.
+fn cameraOf(s: Solved) -> Camera {
+  let r = s.readouts
+  let focus = if r.objDist > 0 { r.objDist } else { INFINITY_MM }
+  return Camera(focal: r.efl, aperture: if r.fnum > 0 { r.fnum } else { r.fnumAsked }, focus: focus, sensor: r.sensorW)
+}
+
+/// Solves the Program again under the controls `st` holds, the object distance brought up to date.
+fn resolved(st: State, p: LensBench) -> State {
+  let c = st.controls.with(objdist: objectDistance(st, p))
+  let s = solve(design(p), c)
+  return st.with(controls: c, solved: s, camera: cameraOf(s))
+}
+
+pub language LensBench {
+  fn check(p: LensBench) -> [Problem] {
+    let sites = p.surface.indexed().map((e) => site(p.surface[e.0]))
+    return problemsOf(p.surface, sites)
+  }
+
+  fn describe(e: Problem) -> Report {
+    return reportOf(e)
+  }
+
+  fn clock(p: LensBench) -> Clock {
+    return .demand
+  }
+
+  fn init(p: LensBench) -> State {
+    let s = solve(design(p), Controls(objdist: p.objdist.value))
+    return State(camera: cameraOf(s), controls: s.controls, solved: s)
+  }
+
+  /// A sensor format and the wavelengths picked; a scene's request to focus at a distance. The latest of each wins.
+  fn step(st: inout State, p: LensBench, format: [FormatPick last 1], waves: [BandsPick last 1], focusAt: [FocusAt last 1]) {
+    for f in format {
+      st.controls.format = f.value
+    }
+    for b in waves {
+      st.controls.bands = b.value
+    }
+    for f in focusAt {
+      st.focusAt = f.to
+      st.askedAt = p.objdist.value
+    }
+    st = resolved(st, p)
+  }
+
+  fn text(st: State, p: LensBench) -> String {
+    let r = st.solved.readouts
+    let head = "{p.name}: {p.surface.count} surfaces, EFL {r.efl:.2} mm, BFL {r.bfl:.2} mm, f/{r.fnum:.2}, field {r.fovD:.1} deg"
+    let notes = st.solved.notes
+    if notes.count > 0 {
+      return "{head}; {notes.count} problem(s), first: {notes[0].message}"
+    }
+    return head
+  }
+}

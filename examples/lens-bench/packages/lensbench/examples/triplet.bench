@@ -1,0 +1,16 @@
+bench 1
+use "lensbench" { LensBench }
+
+// A Cooke triplet in the classic arrangement (positive, negative, positive; the stop between the last two), f about 50,
+// f/3.5. Radii after the textbook 50 mm example, with catalog glasses near its indices.
+pub let triplet = LensBench()
+  .sensor(param(43.27, in: 5.0...120.0))
+  .fnumber(param(3.5, in: 0.7...22.0))
+  .objdist(param(1000000.0, in: 150.0...1000000.0))
+  .surface(radius: 22.01, t: 3.259, semi: 9.5, glass: "SK16")
+  .surface(radius: -435.76, t: 6.008, semi: 9.5)
+  .surface(radius: -22.213, t: 0.9742, semi: 7.0, glass: "F2")
+  .surface(radius: 20.292, t: 2.4, semi: 7.0)
+  .surface(radius: 0, t: 2.352, semi: 6.5, stop: true)
+  .surface(radius: 79.684, t: 2.952, semi: 8.0, glass: "SK16")
+  .surface(radius: -18.395, semi: 8.0)

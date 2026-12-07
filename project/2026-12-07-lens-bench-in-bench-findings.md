@@ -1,0 +1,101 @@
+# Lens Bench in Bench: findings
+
+*2026-12-07, leaf `dzJcwU` (parent `cdl9Bs`), agent lens65. What building the core of Lens Bench as a Bench workbench
+showed about Bench and the Rust page: what it made harder, what it made easier, what was fixed at the source and what
+is still a gap. Built at `f6507847` plus this leaf's branch. Evidence: `cargo test -p wb-core --test it lens_bench`
+(17 tests in `crates/wb-core/tests/it/lens_bench.rs`, `lens_bench_optics.rs`, `lens_bench_fixture.rs`) and the page
+built with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then
+`wb bundle examples/lens-bench/lens-bench.bench --package examples/lens-bench/packages/lensbench --package examples/lens-bench/packages/scene --wasm target/wasm32-unknown-unknown/release/wb_wasm.wasm --out <page.html>`,
+opened from `file://` in `sleepy` at 1600x1000.*
+
+## What was built
+
+`examples/lens-bench/`: a workbench file (`lens-bench.bench`: a double Gauss wired as a camera into the stage 4
+dogfood's scene, three sliders, the page tree) over two packages: `packages/lensbench` (eleven modules, five starting
+designs, five refusals; [its README](../examples/lens-bench/packages/lensbench/README.md) maps the modules, their pub
+surfaces and where a later module plugs in) and `packages/scene` (copied from `examples/workbench-page/camera`). The
+optics are a port of the JS reference's `optics/*.js` (geometry, paraxial, trace, aiming, setup, spot vignetting).
+
+| Shot | Shows |
+|---|---|
+| [1 workbench](2026-12-07-lens65-1-workbench.png) | the page after load: the cross-section (six shaded elements, the stop at f/2.0, the image plane and sensor, three fans), the prescription with typed inputs, the readouts, the catalog, the sliders and the two choice Controls |
+| [2 refusal](2026-12-07-lens65-2-refusal.png) | the workbench with `stop: true` taken off: `noStop the lens has no aperture stop` with its tip, underlined at the part's chain |
+| [3 bad design](2026-12-07-lens65-3-bad-design.png) | f/1.4 at 1.5 m with an unknown glass: the f-number line says how far the lens opens, dashed (vignetted) rays, both problems listed by surface, the `unknownGlass` warning underlined |
+| [4 controls and typing](2026-12-07-lens65-4-apsc-fdc-typed.png) | APS-C and F, d, C picked, then 90 typed as surface 1's radius: the text says `radius: 90.0`, Undo is live, EFL 101.21 (and the picks are lost: gap 9) |
+
+## COMPLETE.md items in scope
+
+| Item | | Evidence |
+|---|---|---|
+| 4 prescription table, glass catalog | **partly** | radius, thickness and semi-diameter are number inputs bound to the text (`a_number_typed_in_the_prescription_table_is_written_into_the_workbench_text`, shot 4); 36 glasses with nd and vd (`the_glass_catalog_holds_at_least_25_glasses_with_nd_and_vd`); each row shows its glass's nd and vd. A glass is **chosen by typing its name or code**: the catalog view lists them and shades the ones in use, but a click cannot write a string (gap 1) |
+| 5 working f-number, how far it opens | met | `the_double_gauss_at_close_focus_and_too_wide_an_f_number_matches_the_js_optics_and_says_so`: "f/1.40 is wider than this lens opens: the stop is fully open at f/1.60"; shot 3 |
+| 6 sensor formats, any diagonal | met | the `format` choice Control (one click, five formats and custom) and the `sensor` param: `a_sensor_format_pick_sets_the_diagonal_and_the_field_of_view_follows`, the triplet on APS-C against JS; shot 4 |
+| 7 object distance, image plane, magnification | met | `the_object_distance_moves_the_image_plane_and_sets_the_magnification`; JS values at 1500 mm and 400 mm. The slider is linear (gap 5) |
+| 8 one wavelength or three | met | the `waves` choice Control: `one_wavelength_or_three_are_traced`; shot 4 |
+| 10 cross-section | met | `the_cross_section_shades_elements_and_draws_the_stop_the_sensor_and_three_fans` (a polygon per element shaded by nd, the stop text, the image plane, 7 rays in each field's ink, a dashed vignetted ray on the triplet); shots 1, 3 |
+| 11 readouts | met | EFL, BFL, track, entrance pupil, f-number, working f-number at close focus, FOV diagonal/horizontal/vertical, magnification, vignetting per field, axial color: against the JS optics within 1e-6 on the double Gauss (infinity f/2; 1500 mm f/1.4) and the triplet (infinity; 400 mm APS-C) |
+| 18 five starting designs | met | `examples/{singlet,achromat,triplet,sonnar,double-gauss}.bench`, the Run pane's presets; `the_five_starting_designs_build_and_trace`, `the_packages_tests_pass_every_example_and_refusal` |
+| 21 a bad design never crashes | met | `a_bad_design_says_what_is_wrong_and_where_and_never_stops_the_run`: unknown glass, crossing surfaces, a sphere short of its edge, TIR, diverging, afocal, each a note naming the surface; the check's warnings reach the page (shot 3) |
+| 22 mistakes refused with a message and fix | met | `each_mistake_in_the_text_is_refused_with_a_message_and_a_fix` (noStop, curvedStop, missingThickness, A064 for a missing param, tooManySurfaces) and in the page (`a_designs_check_problems_reach_the_pages_findings_at_their_place`, shot 2) |
+
+## Fixed at the source (each red first)
+
+1. **A package could not list a refusal by its language's own problem code.** wb-package took only registry codes
+   (`L004`), though MODULES.md `[check.code]` makes a `check` case's name the code. Now an identifier starting
+   lowercase is a code too (`crates/wb-package/src/manifest.rs`; the old test's `"l004"` refusal now passes, as a
+   well-formed case name).
+2. **The package Tests row checked a case against every other case's file as a module, and never built.**
+   `PackageTests` handed the checker the other examples and refusals as modules (their errors were filtered, so it
+   went unseen) and ran only the checker, so a `check` refusal could never pass and an example its `check` refuses
+   passed. It now loads the manifest's `modules` alone and builds a text the checker takes (`package_tests.rs`).
+3. **A `check` refusal never reached the page.** A Program its language's `check` refuses opened no run and the page
+   said "No findings" (alone or as a workbench's part), and `check` warnings were dropped. `build_findings.rs`: the
+   warnings ride with a run's findings (`Live`, `LiveBench`) and a refused text's problems go to the report at their
+   place when no run opens (`session_run.rs`).
+4. **A bound number input showed nothing when its target had no range** (the thickness column): the value came from
+   `slider_state`, which needs both ends. `wb_ui::grips::bound_value` reads the literal alone (`live_render.rs`).
+5. **A view's bound input did nothing in a workbench file's page.** `LiveBench` routed Grips and sliders but not
+   `bind`: its `CHANGE_VALUE` now writes the literal, puts the text in force and commits one edit
+   (`live_bench/grips.rs`, `bind_event`).
+6. **A workbench pane's panel was 160 px tall whatever its pane** (`.wb-bench-pane` sat between the pane and the
+   panel); `web/host.css` gives it the pane's height, as a single Program's panel has.
+
+## Gaps left, with the workaround used
+
+1. **Only numbers can be written into the text** by a Grip, a bound input, a `set` or an action's edit
+   (`bench-eval/src/writeback.rs`, `Literal::{F64, Int}`; the known red probe
+   `review_control_to_probes.rs`). A glass (a string) cannot be picked from the catalog. Workaround: type it. The
+   smallest change: a `Literal::Text` and an enum member literal through `write_place` and the hosts' `write`.
+2. **A `language` block must sit in the file that declares its builder** (A067), and **`site` is refused outside
+   that file** (A070, though only `check` calls the function). With import cycles refused, every module that reads
+   `p: LensBench` would have to live in that one file. Workaround, which became the seam: the modules take the lens as
+   plain data (`Design`, `[Surface]`), `check` makes the sites and passes them in, and the `ui` block (which may sit
+   in its own file) imports everything. Worth keeping as the pattern; the A067/A070 limits are worth lifting.
+3. **A frame tag on a record field is refused outside the file of the port that carries it** (A077 on `Camera`
+   declared in another module). Workaround: tagged aliases (`type Length = f64 @ mm`), which are allowed anywhere.
+4. **A package's files share `pub` names only through `use "<file>.bench"`** although `[lines.pub]` reads as if they
+   were shared automatically. A doc fix (a Trap is in the package README).
+5. **A param slider is linear.** Object distance from 150 mm to infinity (1,000,000) on one linear slider makes close
+   focus a few pixels. Workaround: none (type it); a `curve: .log` on `param` would do.
+6. **W009 wants `min` and `max` on a number input bound to a ranged target**, though `[gesture.range]` says it takes
+   them from the type. Workaround: written by hand in `prescription.bench`.
+7. **The kit's `badge` piece is refused in a panel** (G002: a label takes no `tone`). Workaround: a colored bold label.
+8. **A choice Control shows its enum's member names** (`microFourThirds`, `fdc`), and the generated radios share no
+   `name`, so WebKit shows two checked after a click (shot 4).
+9. **In a workbench, a text edit forgets the Controls' picks**: after the typed radius the run re-inits (format back
+   to custom, d line) while the form still shows APS-C and F, d, C (shot 4).
+10. **A missing builder field is the kit's A064** ("The step `fnumber` of `LensBench` is never called"): the
+    language's `check` never runs, so the fix cannot say what a lens needs. Acceptable; listed as the refusal's code.
+11. **`wb bundle` without `--package` bundles the entry file alone**, so the page says A005 "No package named
+    `lensbench`" (the eWoDnA evidence doc's command has no `--package`; it bundled a single file).
+12. **`examples/workbench-page/camera/packages/scene`'s manifest hash is stale** (K006 on `scene.bench`); the copy here
+    is rehashed.
+
+## What Bench made easy
+
+The JS optics ported almost line for line (records, `vec3` arithmetic, an enum for a trace's fate, `fails`-free
+optionals for an aimed ray that finds nothing), and the trace agrees with JavaScript to 1e-6 with no special care. The
+`check`/`describe` pair gave every refusal a message, a tip and a place for free; the manifest's examples and refusals
+became the presets and the Tests row; the hooks and `json_to_val`/`val_to_json` made the readouts testable against the
+JS values directly from Rust. The tests over the package passed on their first run (the package was written before
+them), so they are claims about the optics, not red/green; the six source fixes above were each red first.

@@ -1,0 +1,164 @@
+bench 1
+// What a solve works against: the lens and its first-order facts, the stop opened for the working f-number, the image
+// plane, the sensor and its field points, the wavelengths traced; and the rays through a field point's pupil that
+// spots, vignetting and focus are measured from. Ported from the JS reference's setup.js and spots.js.
+use "design.bench" { Format, Bands }
+use "optics.bench" {
+  System, FirstOrder, FieldCfg, Traced, Fate, firstOrder, aimedRay, atPlane, pupilGrid, FIELDS, INFINITY_MM, WAVE_D,
+}
+
+/// A sensor format's diagonal in mm; `custom` is the Program's `sensor` param.
+pub fn formatDiagonal(f: Format, custom: f64) -> f64 {
+  return match f {
+    .custom => custom
+    .fullFrame => 43.27
+    .apsC => 28.35
+    .microFourThirds => 21.64
+    .oneInch => 15.86
+    .medium => 55.0
+  }
+}
+
+/// A format's name as a person reads it.
+pub fn formatName(f: Format) -> String {
+  return match f {
+    .custom => "custom"
+    .fullFrame => "full frame"
+    .apsC => "APS-C"
+    .microFourThirds => "Micro Four Thirds"
+    .oneInch => "1 inch"
+    .medium => "medium format"
+  }
+}
+
+/// The wavelengths traced, by index into [F, d, C].
+pub fn waveList(b: Bands) -> [int] {
+  return match b {
+    .d => [WAVE_D]
+    .fdc => [0, 1, 2]
+  }
+}
+
+/// A sensor's width and height from its diagonal, for a 3:2 frame (whatever the format's own shape).
+pub fn sensorSides(diag: f64) -> vec2 {
+  let k = diag / sqrt(13.0)
+  return vec2(3 * k, 2 * k)
+}
+
+/// The lens set up for a solve. `sys.rs` is the stop's opening for the working f-number (no wider than the stop's
+/// semi-diameter); `widest` says the f-number asked for is wider than the lens opens, and `fMax` how far it does open
+/// (EFL over the entrance pupil); `fEff` is the working f-number at the object distance, `fMax * (1 + |m|)`. `zImg` is
+/// the image plane, `focus` mm past the d line's paraxial focus. `half` is the sensor's half-diagonal. `ok` is false
+/// for a lens with no stop or no real focus: nothing else in it is meaningful then.
+pub record Setup {
+  sys: System,
+  fo: FirstOrder,
+  objDist: f64,
+  ok: bool,
+  focus: f64,
+  half: f64,
+  sensor: f64,
+  fnumber: f64,
+  widest: bool,
+  fMax: f64,
+  fEff: f64,
+  zImg: f64,
+  epd: f64,
+}
+
+/// Sets `sys` up for a sensor diagonal, an f-number asked for and an object distance (at or past INFINITY_MM is
+/// infinity), with the image plane `focus` mm past the paraxial focus.
+pub fn setup(sys: System, sensor: f64, fnumber: f64, objdist: f64, focus: f64) -> Setup {
+  let objDist = if objdist >= INFINITY_MM { 0.0 } else { objdist }
+  let fo = firstOrder(sys, objDist)
+  var s = Setup(
+    sys: sys, fo: fo, objDist: objDist, ok: fo.ok && sys.stopI >= 0, focus: focus, half: sensor / 2,
+    sensor: sensor, fnumber: fnumber, widest: false, fMax: 0.0, fEff: fnumber, zImg: 0.0, epd: 0.0,
+  )
+  if !s.ok {
+    return s
+  }
+  let stop = sys.surf[sys.stopI]
+  // the entrance pupil's radius for the f-number asked for, and the stop opening that gives it
+  let rep = fo.efl / (2 * fnumber)
+  let rsNeed = abs(rep * fo.ys)
+  s.widest = rsNeed > stop.semi
+  s.sys.rs = min(rsNeed, stop.semi)
+  s.epd = 2 * s.sys.rs / abs(fo.ys)
+  s.fMax = fo.efl / s.epd
+  s.fEff = s.fMax * (1 + abs(fo.mag))
+  s.zImg = fo.imgZ[WAVE_D] + focus
+  return s
+}
+
+/// The field point at fraction `f` of the sensor's half-diagonal: an angle at infinity, else a height on the object.
+pub fn fieldCfg(s: Setup, f: f64) -> FieldCfg {
+  if s.objDist == 0 {
+    return FieldCfg(dist: 0.0, theta: atan2(f * s.half, s.fo.efl), height: 0.0)
+  }
+  return FieldCfg(dist: s.objDist, theta: 0.0, height: f * s.half / max(abs(s.fo.mag), 1e-12))
+}
+
+/// The angle from the axis, in degrees, of the field point at fraction `f`, seen from the lens's image side (the
+/// half-angle of the field of view that fraction covers, with the image distance `efl * (1 + |m|)`).
+pub fn fieldDegrees(s: Setup, h: f64) -> f64 {
+  let v = s.fo.efl * (1 + abs(s.fo.mag))
+  return atan2(h, v) * 180 / pi
+}
+
+/// One ray's landing on the image plane, relative to the chief ray: wavelength index, place (mm) and slopes.
+pub record Spot { w: int, x: f64, y: f64, sx: f64, sy: f64 }
+
+/// A field point's rays through a hexagonal pupil grid of `rings` rings, for each wavelength in `waves`: the landings
+/// relative to the d chief ray, their centroid, and `vign`, the share of the d rays that reach the image (1 is none
+/// lost). `traced` counts the grid's points per wavelength.
+pub record SpotField { pts: [Spot], cx: f64, cy: f64, vign: f64, traced: int }
+
+/// The d chief ray's place on the image plane for field fraction `f`; `none` when it is lost.
+pub fn chiefAt(s: Setup, f: f64) -> vec2? {
+  let r = aimedRay(s.sys, WAVE_D, fieldCfg(s, f), 0, 0)
+  if r == none || r.fate != .through {
+    return none
+  }
+  return atPlane(r.ray, s.zImg)
+}
+
+pub fn spotField(s: Setup, f: f64, waves: [int], rings: int) -> SpotField {
+  let cfg = fieldCfg(s, f)
+  let grid = pupilGrid(rings)
+  var raw: [Spot] = []
+  var passedD = 0
+  for w in waves {
+    for q in grid {
+      let r = aimedRay(s.sys, w, cfg, q.x, q.y)
+      if r != none && r.fate == .through {
+        let at = atPlane(r.ray, s.zImg)
+        raw.push(Spot(w: w, x: at.x, y: at.y, sx: r.ray.d.x / r.ray.d.z, sy: r.ray.d.y / r.ray.d.z))
+        if w == WAVE_D {
+          passedD += 1
+        }
+      }
+    }
+  }
+  var cx = 0.0
+  var cy = 0.0
+  for p in raw {
+    cx += p.x
+    cy += p.y
+  }
+  if raw.count > 0 {
+    cx = cx / f64(raw.count)
+    cy = cy / f64(raw.count)
+  }
+  let ref = chiefAt(s, f) ?? vec2(cx, cy)
+  let hasD = waves.contains(WAVE_D)
+  let total = if hasD { grid.count } else { grid.count * waves.count }
+  let passed = if hasD { f64(passedD) } else { f64(raw.count) / f64(max(waves.count, 1)) }
+  return SpotField(
+    pts: raw.map((p) => p.with(x: p.x - ref.x, y: p.y - ref.y)),
+    cx: cx - ref.x,
+    cy: cy - ref.y,
+    vign: if total == 0 { 0.0 } else { passed / f64(total) },
+    traced: grid.count,
+  )
+}

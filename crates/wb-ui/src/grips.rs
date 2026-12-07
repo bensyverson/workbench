@@ -108,6 +108,15 @@ fn probe_literal(host: &mut dyn GripHost, base: &str, address: &str, bounds: &Bo
     })
 }
 
+/// The literal the text holds at `address`, what a native input bound to it shows (`[gesture.bind]`), whether or not
+/// its type has a range (a number target with none takes `min` and `max` from the element, `[gesture.range]`). `None`
+/// for a target that cannot be written.
+pub fn bound_value(host: &mut dyn GripHost, address: &str) -> Option<f64> {
+    let base = host.in_force();
+    let bounds = host.bounds(&base, address);
+    probe_literal(host, &base, address, &bounds).ok()
+}
+
 /// What a panel's `bind` slider shows of the target at `address`: the bounds the Grip host gives (the type's range,
 /// a param's `in:` range through `Program::param_range`) and the literal the text holds. `None` for a target with no
 /// range at both ends or that cannot be written, which the slider then draws over 0 to 1.
