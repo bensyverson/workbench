@@ -33,7 +33,7 @@
 | H006 to H008 | kept | a package test's expectation, error or failure to run: package tests, not views |
 | H011 | kept | a target that cannot be written: a path whose argument is computed or whose call is reached twice; its gestures are disabled (`[path.literal]`, `[grip.disabled]`) |
 | H012 | kept | a write-back that cannot apply: the text changed, or the edit does not build (leaf `paths`) |
-| H013 | kept | an action threw: actions are not in this spec |
+| H013 | kept | an action that trapped, gave a file with a bad name, or gave two edits to one place (VIEWS.md, "Actions (draft)": `[action.edits]`, `[action.failures]`) |
 | H014 | kept | a device adapter absent or refused (`[control.devices]`) |
 | H015 | changed | kept: a view that trapped on the page, shown by its part's text until the next rebuild. Retired: a module or element that did not load (there are none). 4jWnye: a stack that cannot be placed |
 | H016 | retired | a view's read failed: reads retire (`[render.receives]`) |

@@ -26,7 +26,7 @@ pub ui <B> {
 }
 ```
 
-- **[ui.block]** **A package's UI is one `ui <B> { … }` block**, beside its `language <B>` block, `pub` as the language is, at most one per package (`[settle.language-one]`'s rule). `<B>` is the language's root builder. Its entries are views, panels, frame extents, Controls and previews; anything else in it is refused, with the nearest entry word. A package with no `ui` block is shown by its `text` hook (`[wb.page-text]`).
+- **[ui.block]** **A package's UI is one `ui <B> { … }` block**, beside its `language <B>` block, `pub` as the language is, at most one per package (`[settle.language-one]`'s rule). `<B>` is the language's root builder. Its entries are views, panels, frame extents, Controls and previews (and actions, drafted in "Actions (draft)" and not built); anything else in it is refused, with the nearest entry word. A package with no `ui` block is shown by its `text` hook (`[wb.page-text]`).
 - **[ui.view]** **A view is a function in the block** with the shape `fn <view>(st: <State>, p: <B>, v: View) -> Node`: `<State>` is `init`'s return type, and parameter names are free. It returns web markup the browser lays out (`[node.surface]`). Written `-> Node @ <F>`, the view draws in the frame `<F>` its package declares (`[frame.decl]`, 2-D): its geometry is in `<F>`'s units (`[land.units]`). A view's name is its function's, and a workbench file places it as `<part>.view.<view>` (leaf `4jWnye`).
 - **[ui.panel]** **A panel is a function in the block that returns `Box`**, `fn <panel>(st: <State>, p: <B>, v: View) -> Box`: boxes and text the kit lays out itself (`[panel.box]`). A panel has no frame: `-> Box @ <F>` is refused.
 - **[ui.label]** **A view's, panel's or Control's label is the first line of its `///` doc comment**; the rest is its note, shown to people (`[port.doc]`'s rule). With no doc comment, the name is the label. `/// <label>` then `/// <note>` on the lines above `fn <view>(…)`.
@@ -292,6 +292,49 @@ pub ui <B> {
 - **[panel.pieces]** **The pieces are Bench functions of the package**: `heading(<title>, <note>)`, `badge(<word>, .<tone>)`, `field(<name>, <box>)`, `empty(<message>)`, `table(<columns>, [<gridRow>…], <when empty>)` (a scrolling `col` around a `grid`, its header the columns' names).
 - **[panel.page]** **The page draws a panel as solved**, with text widths the browser measured (one batched request per frame; the CLI uses the monospace bound), every box at the solver's place, a header row that sticks, tabs whose choice is the page's own and is not logged, and a slider as a native range input (kit/view's "The panel on the page"). A panel follows the page's theme. `label(<string>, .(maxLines: <n>))` is drawn one element per line.
 
+## Actions (draft)
+
+```
+use "view" { Gives, Step, edit, … }
+
+pub ui <B> {
+  /// <label>
+  action <action>(st: <State>, p: <B>) -> Gives {
+    return .text(name: "<file>.<ext>", type: "<media type>", text: <helper>(st, p))
+  }
+  /// <label>
+  action <action2>(st: <State>, p: <B>, w: inout <Work>) -> Step {
+    <one slice of the work, kept in w>
+    if <more to do> { return .more(progress: <fraction>.clamped()) }
+    return .finished(gives: .edits(changes: [edit(p.<list field>[<i>].<field>, <value>), …]))
+  }
+}
+```
+
+**Draft, for the dogfood `vPgkcr`**, as "A GPU surface (draft)" is: the ids below are in plain brackets until the dogfood converges and the actions leaf (`XbeuRt`) marks them as rules and tests each. **Nothing here checks yet**: the `action` entry does not parse, and `Gives`, `Step` and `edit` are not in the `view` package. It replaces kit/page's JavaScript actions (`runAction`) with Bench: an action is never JavaScript ([AGENTS.md](../../AGENTS.md), "No lasting JavaScript escape hatch").
+
+- [action.serves] **An action is a button that makes something from the run as it stands**: a file a person saves, or edits to the Program's text. It serves **Lens Bench** (the prescription exported as CSV and as a Zemax-style `.zmx` text; an optimizer that proposes new radii and writes them as one undoable edit), **the PEG playground** (the parse tree exported as a file) and **the FM synth** (the phrase rendered by the package's own functions into a `.wav`, in slices). The kit names none of their words: the action's name, label, file name and media type are the package's.
+- [action.decl] **An action is an entry of the `ui` block**: `action <action>(st: <State>, p: <B>) -> Gives { … }`, run in one call, or `action <action>(st: <State>, p: <B>, w: inout <Work>) -> Step { … }`, run in slices (`[action.slices]`). `<State>` is `init`'s return type and `<B>` the block's builder, as for a view (`[ui.view]`); parameter names are free. Its label is the first line of its `///` doc comment (`[ui.label]`). Any other shape is refused: a third parameter that is not `inout`, a `Step` with no work record, a `Gives` with one.
+- [action.receives] **An action gets the part's state and Program as the run holds them now**: `st` is a copy of the state at the moment the run shows (the live end, or the moment a person scrubbed back to), taken when the button is pressed; `p` is the Program in force at that moment, and `p.<field>.value` reads a param's value at the press. The run goes on while the action works, and the action does not see it move. It is run-time code (`[time.run]`): it may call any function in scope and read the package's `file` constants (a catalog, a table, `[file.constant]`), and `reads` and `site` are refused in it (`[decide.build-only-code]`). It is pure, like a view (`[ui.functions]`): the same `st`, `p` and work give the same result.
+- [action.cannot-read] **What an action cannot read**: the run's input log, the run's time, a clock, random numbers, the page's view state (a scroll, a tab) and anything of another part. Its only inputs are `st`, `p`, the work record and constants. What it needs from the run is in the state: a choice a person made in a view (the row chosen, the node clicked) reaches it as the field `step` kept of a Control's record (`[render.decides-nothing]`), and a value output is a state field (`[port.out]`). A workbench file has no `ui` block, so it declares no actions; each part offers its package's.
+- [action.gives] **One call gives one of four results**, the `view` package's union `Gives`:
+
+  | Case | Gives |
+  |---|---|
+  | `.text(name: <String>, type: <String>, text: <String>)` | a text file, saved as UTF-8 |
+  | `.bytes(name: <String>, type: <String>, bytes: <Bytes>)` | a binary file |
+  | `.edits(changes: [<Edit>])` | edits to the Program's text (`[action.edits]`) |
+  | `.nothing(why: <String>)` | no file and no edit, and `<why>` shown beside the button: nothing to export, or nothing better found |
+
+  `name` is the file's name with its extension, `type` its media type (`"text/csv"`, `"application/octet-stream"`, or the type the format's own documents name). A name with a `/` or `\`, or an empty one, is H013.
+- [action.file] **A file goes to the person's downloads**: the page saves it through the artifact's `downloads` where it has them, else a link. A file the platform refuses by its extension is offered again as the one entry of a zip named `<name>.zip`, and the line beside the button says so; the platform's refusal decides, and the kit keeps no list of extensions ([the page core design](../../project/2026-12-07-page-core-design.md), question 10). The line says `saved <name>` with its size, or why not.
+- [action.edits] **Edits are key-path writes, landed as one undo step.** `edit(<target>, <value>)` makes one `Edit`: `<target>` is a `Path< <T> >` from the action's `p` (`[path.target]`, `[path.roots]`: a path starts at the action's Program as it does at a view's) and `<value>` is a `<T>`, ranges included, checked where it is written (a computed value needs `.clamped()` or a conversion, as in `[gesture.send]`). `p.<field>.value` writes a param's `param(<value>, …)` literal (`[path.param]`). An `Edit` is a value of one call, as a path is of one render (`[path.value]`): it may not go into the work record or the state, so a sliced action keeps the values it found in `w` and makes its edits in the call that finishes. **All the edits land together or none does**, as one step of the text's history that one Undo takes back, and the run rebuilds from the new text as after a Grip's release (`[grip.drag]`). Refused, with nothing written and the code beside the button: a target whose argument is not a literal at one call (H011, `[path.literal]`); **a text that moved while the action ran**, a newer history step than the one the action started on, by typing, another edit, an undo or a scrub (H012; an edits action whose text moves is stopped at its next slice, since it could never land); a value that is not finite, or an edited text that does not build (H012); two edits to one place (H013). `.edits(changes: [])` is `.nothing`: the line says no edit was needed.
+- [action.slices] **Long work runs in slices, with progress and Cancel.** An action with `w: inout <Work>` is called again and again: `<Work>` is a record the package declares with a default for every field, and the first call gets `<Work>()` (`[lang.state]`'s rule for an empty record). Each call does one slice and returns `.more(progress: <f64 in 0...1>)`, keeping what it has done in `w`, or `.finished(gives: <Gives>)`. Between slices the page shows the progress and a Cancel button, the run takes its instants, and other work waits its turn; Cancel stops calling, and nothing is saved or written. **Each call is held to the hook budget** (`[decide.budgets]`): a slice that passes it traps (H013, `steps`). Make a slice small, one iteration of an optimizer or a few hundred rows of an export, because the run worker plays nothing while a slice runs: in an audio run a slice longer than the audio ring's depth is heard as a gap (MODULES.md `[audio.ring]`). An action with no `w` is one call, held to the same budget.
+- [action.page] **The page offers each action of each part as a button** in the Run pane's Actions section, labeled `<package>: <label>`, with `(<part>)` when two parts of one package offer it, and shown only when the workbench has one. A button is disabled while its action runs; two actions of different parts may run at once. Opening another workbench cancels every action that runs and clears the lines.
+- [action.failures] **A failure is shown beside its button, never in the diagnostics list**: a trap, named (H013, `index`, `steps`, …); an edit refused (H011, H012, H013, `[action.edits]`); a save refused or declined (`[action.file]`).
+
+*(Drafted 2026-12-07, leaf `WfhU1n`. Passed over: a progress callback and a cancel flag, as kit/page's `runAction` had, which a pure Bench function cannot call or poll; one call only, which leaves an optimizer no progress and no Cancel short of the watchdog; a `rng: inout Rng` for the action, which no served workbench needs (a package hashes its own seed with integer arithmetic); actions in the `language` block, whose six hooks are fixed (`[lang.hooks]`) and which knows no `Path<T>`.)*
+
 ## The custom element, parked
 
 - **[ui.unlowered]** **A view drawn by JavaScript is the one loud exception, and it is parked**: no package may run unlowered code ([AGENTS.md](../../AGENTS.md), "No lasting JavaScript escape hatch"). Were one built, it would be declared as `unlowered view <view>: "<file>.js"` in the `ui` block, and `wb check` would list it, every time, as code that lowers to no backend. Nothing builds it now; [the backlog](../../project/backlog.md) (2026-12-06, "The custom element") says what would un-park it.
@@ -314,4 +357,4 @@ The stand-ins of the first drafts are gone (leaf `decls`): the `ui` block parses
 
 ## Not in this spec
 
-Workbench views (`<part>.view.<view>` cells), stacks with `hits`, page Controls and the extent words `fit` and `stretch` (leaf `4jWnye`); the page's chrome, the dock, the timeline, traces and key routing (leaf `ZmcE7w`); actions (an `actions` entry that runs a package function on the Program and gives a file or edits); a link element and SVG definitions that refer to each other by id (markers, gradients, clip paths), which wait for a user.
+Workbench views (`<part>.view.<view>` cells), stacks with `hits`, page Controls and the extent words `fit` and `stretch` (leaf `4jWnye`); the page's chrome, the dock, the timeline, traces and key routing (leaf `ZmcE7w`); actions are drafted in "Actions (draft)", above, and are not built; a link element and SVG definitions that refer to each other by id (markers, gradients, clip paths), which wait for a user.

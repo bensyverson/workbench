@@ -118,7 +118,9 @@ let <part1> = <B1>().<field>(<slider>)
 
 ## The clock, and the instant at 0
 
-- **[wb.clock]** **`.clock(.display | .none)`**, at most once (A064, B006's meaning), `.display` when left out: `.display` steps the run on display frames; `.none` is a workbench with nothing to animate, which steps only when an input arrives. `.none` beside a part whose clock is `.tick` or `.frame` is refused, once per such part (S123). An audio clock is designed and not built: `.audio` is a member of the clock's enum so the file can say it, and the composition refuses it (S122).
+- **[wb.clock]** **`.clock(.display | .none)`**, at most once (A064, B006's meaning), `.display` when left out: `.display` steps the run on display frames; `.none` is a workbench with nothing to animate, which steps only when an input arrives. `.none` beside a part whose clock is `.tick` or `.frame` is refused, once per such part (S123). An audio clock is specified and not built: `.audio` is a member of the clock's enum so the file can say it, and the composition refuses it (S122) until the audio leaf (`hWZ0LG`) builds the draft below.
+
+- [wb.audio] *(Draft, for the dogfood `vPgkcr`; MODULES.md "Audio out (draft)" holds the part's side.)* **`.clock(.audio(play: <part>.out.<port>))` makes the workbench's sound the master**: the run steps as the device pulls the blocks of the one audio output it names (`[audio.pull]`), and every other part steps on the same T by its own clock: a `.tick` part at its ticks, a `.frame` part at every 1/60 s of T (no display frame is logged), a `.demand` part when an input reaches it. The page draws views at the display's own pace from the latest instant. `play:` names a part's audio output (`[audio.output]`), the one handle `.clock` takes (`[wb.handle-use]` gains `.clock` when built); one that is no audio output is refused (S122, changed). One output is heard: a mix of several is a package of its own, wired in between, since a wire does not compute (`[wb.no-compute]`), and an audio output cannot be wired yet (S201; backlog, 2026-12-07 "audio wires, inputs and more channels"). A part with an audio clock under `.display` or `.none` runs on its grid and plays nothing, which S122 warns of, with the `.clock(.audio(play: …))` edit. When built, the enum `Pace` of the `workbench` package becomes a union with this case. One Program run alone, with no workbench file, plays its audio output if its language has one.
 - **[wb.part-clock]** **A part's own clock is its language's `clock(p)` hook** (`[lang.clock]`, `.demand` when there is none, `[decide.default-clock]`). One that traps, or a `.tick` that is no simple fraction of a second, is refused at the part's `.part` (S128).
 - **[wb.instant-zero]** **A composed run has an instant at 0 at which every part steps once**, in wire order, so a value output reaches its consumer before anyone acts (the lens's output reaches the scene before its first picture). Under `.none` this is the run's only instant until an input arrives. One Program run alone (`wb bench play`) keeps its own rule: a `.demand` Program has no instant at 0.
 - **[wb.order]** **Within an instant, parts step in wire order**: a producer before its consumer, a delayed wire read from the instant before. The order of the calls in the file does not matter.
@@ -191,7 +193,7 @@ let <part1> = <B1>().<field>(<slider>)
 | S118 | kept | a warning: a param wire fed at a rate |
 | S119 | stage 3 | one shared Control declared two ways |
 | S121 | stage 3 | a warning: one key bound by two Controls |
-| S122 | kept | an audio clock |
+| S122 | kept | an audio clock, until the audio leaf builds it; then (drafted, `[wb.audio]`) a `play:` that names no audio output, and a warning for an audio part nothing plays |
 | S123 | kept | `.clock(.none)` beside a part that must tick |
 | S124 to S127 | parked | `to` port families, `.wireEach`, `.leave` (backlog) |
 | S128 | kept | a part's `clock(p)` cannot be read |
