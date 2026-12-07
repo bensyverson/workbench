@@ -32,6 +32,13 @@ let who = view.holders(event.target);                         // the gestures an
 | `keys::{key_map, key_targets, KeyState}` | kit/page's keyMap: held buttons, nudged numbers, moved choices, flipped toggles, the lock, focus and blur |
 | `devices::{gamepad_records, midi_records}` | kit/page/devices.js as pure functions |
 | `play::{Player, Seams, Phase}` | a record judged, delivered (equal to the last or not), previewed once a frame and committed as one edit through the host's `Seams` |
+| `grip_math::{grip_value, round_number, Kind, Drag, Bounds}` | `[grip.kinds]` and `[grip.clamp]`, a port of kit/page's grips.js and round.js (JS `Math.round` ties); Controls round with it too |
+| `grip_target::{read_move, target_bounds, param_range}` | a `grip(…)` gesture's move; a target's range from the checker's types, and a param's from the `in:` literals beside its value (a `Param` value holds no range) |
+| `events::{PointerEvent, frame_point}` | an event's point in the view's frame, y flipped for `y: .up` |
+| `hold::{PointerHold, ExtentHold}` | kit/page/host's view-hold.js: the geometry the pointer went down on, kept until the release |
+| `press::Presses`, `release::released_outside` | kit/view's press.js (one send per gesture) and release.js (a release outside cancels) |
+| `grips::{GripHost, GripDrag}` | a drag's life: a preview at most once a frame, one edit at the commit, a cancel back through the log, dropped with nothing logged when the record in force changes. A drag that never previewed releases nothing |
+| `grip_desk::{GripDesk, grip_at, mark_disabled}` | pointer events to Grips, and the disabled mark (`wb-disabled`, H011) |
 
 ## What the page does with it
 
@@ -50,6 +57,7 @@ let who = view.holders(event.target);                         // the gestures an
 | `tests/it/view.rs` | Bench views end to end: a recursive tree and a framed cross-section, two states each |
 | `tests/it/golden.rs` | the committed frames are the diff's output (`cargo run -p wb-ui --example gen_view_frames > web/test/fixtures/view-frames.json`) |
 | `tests/it/controls.rs` | kit/page's controls and devices cases as goldens over a Bench synth fixture; commits, previews, N012 refusals and unwritable targets through a wb-run host |
+| `tests/it/grips/*`, `tests/golden/grips.json` | the Grip math against kit/page's cases (`node scripts/parity/parity.js grips`), events, the hold, press and release, and drags over a wb-run fixture (`rig.rs`, the host adapter the live page will lift) |
 
 ## Traps
 

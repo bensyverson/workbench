@@ -2,6 +2,11 @@
 // listen on. It knows nothing about what the nodes mean.
 import { EVENT, MODS, OP, PATCH_ARGS, ROOT_NODE, encodeEvent } from "./abi.js";
 
+/** Marks an element a host holds a view in: a drag released anywhere in the nearest one is inside the view (kit/view's AREA_ATTR). */
+export const AREA_ATTR = "data-wb-area";
+
+/** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
+
 const SVG_NS = "http://www.w3.org/2000/svg";
 
 /** Properties a browser keeps apart from the attribute of the same name once the user has touched it. */
@@ -35,6 +40,10 @@ export function createDom(root, hooks) {
   const boxes = new Set();
   /** @type {ResizeObserver | null} */
   let observer = null;
+  /** The nodes that listen to pointer moves: a drag's handle, which holds the pointer from its press to its release. @type {Set<Element>} */
+  const draggable = new Set();
+  /** The pointers captured by a handle and not yet let go, by id. @type {Map<number, Element>} */
+  const captured = new Map();
   /** Controls between their first `input` and their `change`: a range being dragged is not focused in every browser. @type {Set<Element>} */
   const live = new Set();
   /** What a patch would have written into a control the person is in, to write when they leave it. @type {Map<Element, Map<string, string>>} */
@@ -152,6 +161,59 @@ export function createDom(root, hooks) {
     observer.observe(el);
   };
 
+  /**
+   * A press on a drag's handle holds the pointer there until it is let go, so the moves and the release are heard wherever
+   * the pointer is. A capture lost with no release (the handle was removed, the browser took the pointer) is a cancel.
+   * @param {Element} el @param {number} id @param {any} ev
+   */
+  const capture = (el, id, ev) => {
+    try {
+      /** @type {any} */ (el).setPointerCapture?.(ev.pointerId);
+    } catch {
+      return; // not an active pointer (a synthetic one): the drag lasts while the pointer is over the handle
+    }
+    captured.set(ev.pointerId, el);
+    el.addEventListener("lostpointercapture", (lost) => {
+      if (captured.get(ev.pointerId) !== el) return;
+      captured.delete(ev.pointerId);
+      forward(el, id, EVENT.POINTER_CANCEL, lost, { point: true });
+    }, { once: true });
+  };
+
+  /**
+   * What shows of the box node `id` reports pointer events in, and of the area a host marked as holding it, as boxes in the
+   * pointer's own space (pixels from the box's top left): each less what the scrolling and clipping elements around it and
+   * the window cut off (kit/view's release.js). The core decides whether a release is outside from these.
+   * @param {number} id @returns {{ view: Box, area: Box | null } | null}
+   */
+  const visibleOf = (id) => {
+    const node = nodes.get(id);
+    if (!node) return null;
+    const el = boxOf(/** @type {Element} */ (node));
+    const doc = /** @type {any} */ (el.ownerDocument ?? globalThis.document);
+    const style = (/** @type {Element} */ e) => (doc?.defaultView ?? globalThis).getComputedStyle?.(e) ?? {};
+    const origin = el.getBoundingClientRect();
+    /** @param {Box} b @param {Element | null} from @returns {Box} */
+    const shown = (b, from) => {
+      let { left, top, right, bottom } = b;
+      for (let at = from; at && at !== doc?.body && at !== doc?.documentElement; at = at.parentElement) {
+        const st = style(at);
+        const x = st.overflowX !== undefined && st.overflowX !== "visible", y = st.overflowY !== undefined && st.overflowY !== "visible";
+        if (!x && !y) continue;
+        const c = at.getBoundingClientRect();
+        if (x) { left = Math.max(left, c.left); right = Math.min(right, c.left + c.width); }
+        if (y) { top = Math.max(top, c.top); bottom = Math.min(bottom, c.top + c.height); }
+      }
+      const w = doc?.documentElement?.clientWidth ?? Infinity, h = doc?.documentElement?.clientHeight ?? Infinity;
+      return { left: Math.max(left, 0) - origin.left, top: Math.max(top, 0) - origin.top, right: Math.min(right, w) - origin.left, bottom: Math.min(bottom, h) - origin.top };
+    };
+    const rect = (/** @type {Element} */ e) => { const r = e.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.left + r.width, bottom: r.top + r.height }; };
+    /** @type {Element | null} */
+    let area = el.parentElement;
+    while (area && !area.hasAttribute?.(AREA_ATTR)) area = area.parentElement;
+    return { view: shown(rect(el), el.parentElement), area: area ? shown(rect(area), area.parentElement) : null };
+  };
+
   /** @param {number} id @param {number} kind */
   const listen = (id, kind) => {
     const el = /** @type {Element} */ (need(id));
@@ -159,7 +221,12 @@ export function createDom(root, hooks) {
     else if (kind === EVENT.CHANGE) {
       el.addEventListener("change", () => hooks.event(id, kind, /** @type {HTMLSelectElement} */ (el).selectedIndex));
     } else if (POINTER_EVENTS.has(kind)) {
-      el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (ev) => forward(el, id, kind, ev, { point: true }));
+      if (kind === EVENT.POINTER_MOVE) draggable.add(el);
+      el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
+        if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !sent.get(ev)?.has(kind)) capture(el, id, ev);
+        if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId) === el) captured.delete(ev.pointerId);
+        forward(el, id, kind, ev, { point: true });
+      });
     } else if (kind === EVENT.ACTIVATE) {
       el.addEventListener("click", (ev) => forward(el, id, kind, ev, { point: true }));
     } else if (kind === EVENT.INPUT) {
@@ -268,6 +335,8 @@ export function createDom(root, hooks) {
   function reset() {
     for (const el of boxes) observer?.unobserve(el);
     boxes.clear();
+    draggable.clear();
+    captured.clear();
     live.clear();
     held.clear();
     root.textContent = "";
@@ -277,7 +346,7 @@ export function createDom(root, hooks) {
     ids.set(root, ROOT_NODE);
   }
 
-  return { apply, reset, count: () => nodes.size };
+  return { apply, reset, count: () => nodes.size, visibleOf };
 }
 
 /**

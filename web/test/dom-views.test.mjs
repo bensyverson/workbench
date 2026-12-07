@@ -265,3 +265,56 @@ test("a node that was cleared takes its children's ids with it", () => {
   assert.equal(dom.count(), 1);
   assert.equal(root.childNodes.length, 0);
 });
+
+const GRIP = [O.LISTEN, A + 1, EVENT.POINTER_DOWN], MOVE = [O.LISTEN, A + 1, EVENT.POINTER_MOVE];
+
+test("a press on a handle that listens to moves holds the pointer there; a plain press does not", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE, [O.LISTEN, A + 1, EVENT.POINTER_UP], [O.CREATE, A + 2, A, 1, "rect"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN]]));
+  const svg = root.childNodes[0];
+  const [handle, plain] = svg.childNodes;
+  const held = [];
+  handle.setPointerCapture = (id) => held.push(id);
+  plain.setPointerCapture = (id) => held.push(`plain ${id}`);
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  plain.dispatch("pointerdown", { pointerId: 5, clientX: 1, clientY: 1 });
+  assert.deepEqual(held, [4], "only the drag's handle captures");
+  handle.dispatch("pointerup", { pointerId: 4, clientX: 1, clientY: 1 });
+  handle.dispatch("lostpointercapture", { pointerId: 4 });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN, EVENT.POINTER_DOWN, EVENT.POINTER_UP], "a capture let go after its release is no cancel");
+});
+
+test("a capture lost with no release is forwarded as a cancel, once; a pointer that cannot be captured is left alone", () => {
+  const { root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE]));
+  const handle = root.childNodes[0].childNodes[0];
+  handle.setPointerCapture = () => {};
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  handle.dispatch("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
+  handle.dispatch("lostpointercapture", { pointerId: 4, clientX: 2, clientY: 2 });
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer]), [[EVENT.POINTER_DOWN, 4], [EVENT.POINTER_CANCEL, 4]]);
+  handle.setPointerCapture = () => { throw new Error("not an active pointer"); };
+  handle.dispatch("pointerdown", { pointerId: 9, clientX: 1, clientY: 1 });
+  handle.dispatch("lostpointercapture", { pointerId: 9 });
+  assert.equal(views.length, 3, "only the press was forwarded");
+});
+
+test("visibleOf: the box less what clipping ancestors and the window cut off, and the area a host marked", () => {
+  const { doc, root, dom } = rig();
+  doc.documentElement = { clientWidth: 1000, clientHeight: 500 };
+  doc.body = doc.createElement("body");
+  const styles = new Map();
+  doc.defaultView = { getComputedStyle: (e) => styles.get(e) ?? { overflowX: "visible", overflowY: "visible" } };
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A]]));
+  const svg = root.childNodes[0];
+  svg.box = { left: 100, top: 50, width: 300, height: 200 };
+  assert.deepEqual(dom.visibleOf(A), { view: { left: 0, top: 0, right: 300, bottom: 200 }, area: null });
+  root.box = { left: 0, top: 0, width: 350, height: 150 };
+  styles.set(root, { overflowX: "hidden", overflowY: "auto" });
+  assert.deepEqual(dom.visibleOf(A).view, { left: 0, top: 0, right: 250, bottom: 100 }, "cut by the scrolling cell");
+  root.setAttribute("data-wb-area", "");
+  root.box = { left: 0, top: 0, width: 2000, height: 2000 };
+  styles.delete(root);
+  assert.deepEqual(dom.visibleOf(A).area, { left: -100, top: -50, right: 900, bottom: 450 }, "the marked cell, less the window");
+  assert.equal(dom.visibleOf(999), null);
+});

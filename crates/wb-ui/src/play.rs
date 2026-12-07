@@ -3,7 +3,8 @@
 //! by a rebuild and written back as one text edit at the commit (`[path.literal]`). The run, the
 //! log and the text are the host's, behind [`Seams`]; this holds the decisions.
 
-use crate::controls::{Control, Field, FieldTy, Kind, Record, Refusal, round_number};
+use crate::controls::{Control, Field, FieldTy, Kind, Record, Refusal};
+use crate::grip_math::round_number;
 use std::collections::BTreeMap;
 
 /// Whether a record is in flight or final.

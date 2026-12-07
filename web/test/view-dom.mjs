@@ -64,6 +64,8 @@ export class El_ extends Node_ {
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
   removeAttribute(k) { this.attrs.delete(k); }
   getAttribute(k) { return this.attrs.get(k) ?? null; }
+  hasAttribute(k) { return this.attrs.has(k); }
+  get parentElement() { return this.parentNode?.nodeType === 1 ? this.parentNode : null; }
   get textContent() { return this.childNodes.map((c) => c.textContent).join(""); }
   set textContent(v) {
     for (const c of this.childNodes) c.parentNode = null;

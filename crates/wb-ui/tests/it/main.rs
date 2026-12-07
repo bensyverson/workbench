@@ -7,6 +7,7 @@ mod common;
 mod controls;
 mod diff;
 mod golden;
+mod grips;
 mod land;
 mod lower;
 mod read;

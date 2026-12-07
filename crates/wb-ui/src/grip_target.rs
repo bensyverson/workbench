@@ -1,0 +1,200 @@
+//! What a Grip's gesture says (`[grip.kinds]`) and what its targets are (`[path.target]`): the move
+//! read from the value the run made, by the checked program's case and field names, and a target's
+//! own range read from the checker's types (`[grip.clamp]`: a Grip has no range of its own).
+
+use crate::grip_math::{Bounds, Kind, Unit};
+use crate::node::{Gesture, GestureKind};
+use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, TyId, TyKind};
+use bench_rt::{Rec, Val};
+
+/// A Grip's move: its kind and geometry, the addresses it writes (a translate has two, the rest
+/// one) and its `step:`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GripMove {
+    pub kind: Kind,
+    pub targets: Vec<String>,
+    pub step: Option<f64>,
+}
+
+/// Why a gesture is no Grip's move.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MoveError {
+    /// The gesture is another kind than a Grip.
+    NotGrip,
+    /// A value that does not read as the `Move` it should be.
+    Unreadable(String),
+}
+
+fn case_of<'c>(ck: &'c Checked, rec: &Rec) -> Option<(&'c str, &'c [FieldSig])> {
+    match ck.decl(rec.decl)? {
+        DeclInfo::Union { cases } => cases
+            .get(rec.index as usize)
+            .map(|c| (c.name.as_str(), c.fields.as_slice())),
+        _ => None,
+    }
+}
+
+fn field<'v>(rec: &'v Rec, sigs: &[FieldSig], name: &str) -> Option<&'v Val> {
+    rec.fields.get(sigs.iter().position(|f| f.name == name)?)
+}
+
+/// Reads a `grip(<move>)` gesture. By names, so a reordered field of the package does not misread.
+pub fn read_move(ck: &Checked, g: &Gesture) -> Result<GripMove, MoveError> {
+    if g.kind != GestureKind::Grip {
+        return Err(MoveError::NotGrip);
+    }
+    let bad = |what: &str| MoveError::Unreadable(format!("{what}: {}", g.val.show()));
+    let Val::Case(outer) = &g.val else {
+        return Err(bad("not a case"));
+    };
+    let (_, sigs) = case_of(ck, outer).ok_or_else(|| bad("not a Gesture"))?;
+    let Some(Val::Case(mv)) = field(outer, sigs, "move") else {
+        return Err(bad("no move"));
+    };
+    let (case, sigs) = case_of(ck, mv).ok_or_else(|| bad("not a Move"))?;
+    let path = |name: &str| match field(mv, sigs, name) {
+        Some(Val::Str(s)) => Ok((**s).clone()),
+        _ => Err(bad(&format!("no target `{name}`"))),
+    };
+    let vec2 = |name: &str| match field(mv, sigs, name) {
+        Some(Val::Vec(_, c) | Val::VecF(_, c)) => Ok([c[0], c[1]]),
+        _ => Err(bad(&format!("no point `{name}`"))),
+    };
+    let step = match field(mv, sigs, "step") {
+        Some(Val::F64(x)) => Some(*x),
+        _ => None,
+    };
+    let (kind, targets) = match case {
+        "translate" => (Kind::Translate, vec![path("x")?, path("y")?]),
+        "length" => (Kind::Length { axis: vec2("axis")? }, vec![path("to")?]),
+        "rotate" => {
+            let unit = match field(mv, sigs, "unit") {
+                Some(Val::Enum(d, i)) => match ck.decl(*d) {
+                    Some(DeclInfo::Enum { members }) if members.get(*i as usize).map(String::as_str) == Some("rad") => {
+                        Unit::Rad
+                    }
+                    _ => Unit::Deg,
+                },
+                _ => Unit::Deg,
+            };
+            (
+                Kind::Rotate {
+                    center: vec2("center")?,
+                    unit,
+                },
+                vec![path("to")?],
+            )
+        }
+        "scale" => (
+            Kind::Scale {
+                center: vec2("center")?,
+            },
+            vec![path("to")?],
+        ),
+        other => return Err(bad(&format!("no Grip kind `{other}`"))),
+    };
+    Ok(GripMove { kind, targets, step })
+}
+
+enum Seg {
+    Field(String),
+    Key,
+}
+
+/// `<program>.<field>[<key>].<field>` as its fields and keys, after the program's name.
+fn segments(address: &str) -> Option<Vec<Seg>> {
+    let mut rest = &address[address.find(['.', '['])?..];
+    let mut out = Vec::new();
+    while !rest.is_empty() {
+        if let Some(r) = rest.strip_prefix('.') {
+            let end = r.find(['.', '[']).unwrap_or(r.len());
+            out.push(Seg::Field(r[..end].to_owned()));
+            rest = &r[end..];
+        } else {
+            let r = rest.strip_prefix('[')?;
+            let mut close = None;
+            let (mut quoted, mut escaped) = (false, false);
+            for (i, c) in r.char_indices() {
+                match c {
+                    _ if escaped => escaped = false,
+                    '\\' if quoted => escaped = true,
+                    '"' => quoted = !quoted,
+                    ']' if !quoted => {
+                        close = Some(i);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            out.push(Seg::Key);
+            rest = &r[close? + 1..];
+        }
+    }
+    Some(out)
+}
+
+/// The record or builder a type is, or holds as its items.
+fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
+    match ck.types.kind(t) {
+        TyKind::Record(d) => Some(*d),
+        TyKind::List { elem, .. } | TyKind::Optional(elem) => record_of(ck, *elem),
+        TyKind::Map(_, v) => record_of(ck, *v),
+        _ => None,
+    }
+}
+
+/// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
+/// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer; none for a number with no
+/// range, and for a place the checker's types do not reach (a param's `.value`).
+pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
+    let Some(segs) = segments(address) else {
+        return Bounds::default();
+    };
+    let (mut decl, mut ty): (Option<DeclRef>, Option<TyId>) = (Some(root), None);
+    for seg in segs {
+        let Seg::Field(name) = seg else { continue };
+        let Some(d) = decl else { return Bounds::default() };
+        let found = if let Some(steps) = ck.builders.get(&d) {
+            steps.iter().find(|s| s.name == name).and_then(|s| s.item)
+        } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
+            fields.iter().find(|f| f.name == name).map(|f| f.ty)
+        } else {
+            None
+        };
+        let Some(t) = found else { return Bounds::default() };
+        ty = Some(t);
+        decl = record_of(ck, t);
+    }
+    let Some(mut t) = ty else { return Bounds::default() };
+    while let TyKind::Optional(inner) = ck.types.kind(t) {
+        t = *inner;
+    }
+    let whole = |base: TyId| matches!(ck.types.kind(base), TyKind::Int(_));
+    match ck.types.range_of(t) {
+        Some((base, lo, hi)) => Bounds {
+            min: Some(lo),
+            max: Some(hi),
+            whole: whole(base),
+        },
+        None => Bounds {
+            whole: whole(t),
+            ..Bounds::default()
+        },
+    }
+}
+
+/// The `in: <lo>...<hi>` bounds written after the value literal at `literal` in a `param(<value>, in: …)`
+/// call, when both are number literals. A param's range is written in the text beside its value
+/// (`[settle.param-call]`: `in:` is required) and nowhere in the checker's types, which see `Param<f64>`.
+pub fn param_range(text: &str, literal: std::ops::Range<usize>) -> Option<(f64, f64)> {
+    let rest = text.get(literal.end..)?.trim_start();
+    let rest = rest
+        .strip_prefix(',')?
+        .trim_start()
+        .strip_prefix("in")?
+        .trim_start()
+        .strip_prefix(':')?;
+    let (lo, hi) = rest.split_once("...")?;
+    let hi = hi.split([')', ',']).next()?;
+    Some((lo.trim().parse().ok()?, hi.trim().parse().ok()?))
+}
