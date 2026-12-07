@@ -28,6 +28,7 @@ mod remote;
 mod rev61c_probes;
 mod rev62a_probes;
 mod rev62d_probes;
+mod rev64_pkg_probes;
 mod session;
 mod session_actions;
 mod session_bench;

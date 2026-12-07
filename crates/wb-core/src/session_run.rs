@@ -809,6 +809,8 @@ impl SessionRun {
             out.extend(l.seek(to));
         }
         self.moves += 1;
+        // the text in force may be another one: an action begun before it may not write
+        self.packages.act.mark_stale();
         self.step = self.step_in_force();
         self.editor_step = self.step;
         self.announce = Some((self.step, self.moves));
@@ -852,6 +854,7 @@ impl SessionRun {
             self.step = at;
             self.editor_step = at;
             self.moves += 1;
+            self.packages.act.mark_stale();
             self.announce = Some((at, self.moves));
         }
     }

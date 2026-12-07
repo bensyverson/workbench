@@ -427,7 +427,18 @@ impl Session {
         for (path, bytes) in self.texts.package_files(pkg) {
             files.insert(path, bytes);
         }
-        let name = format!("{label}.bundle.json");
+        // the label is the page's text: a slash or a control in it must not become a path in the file's name
+        let safe: String = label
+            .chars()
+            .map(|c| {
+                if matches!(c, '/' | '\\') || c.is_control() {
+                    '_'
+                } else {
+                    c
+                }
+            })
+            .collect();
+        let name = format!("{safe}.bundle.json");
         let bytes = wb_package::write_bundle(&files).into_bytes();
         let ask = self.downloads.offer(&name, mime::TEXT, bytes);
         self.requests.push(ask);
