@@ -12,8 +12,8 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 Ben's order was: the page work, then real use cases.
 
-1. **Tell Ben the core is past 2.2 MB, then cut.** 2,225,542 bytes gzipped at `2c045f48` (SIZE). Start with 77ezaR (keys' +25 KB), then attribute the timeline's +18 KB and the bench's +22 KB.
-2. **Decision TLXWIk is Ben's:** does an edit taken in place keep the Program's own state? Today it re-runs `init` at the edit's stamp, as kit/run does. My recommendation is B: carry the old state when its type is unchanged.
+1. **The core is past 2.2 MB; Ben is fine with it** (size targets are goals, delivery decisions 2026-12-07). Still measure each landing and cut what the page does not need. 2,225,542 bytes gzipped at `2c045f48` (SIZE). Start with 77ezaR (keys' +25 KB), then attribute the timeline's +18 KB and the bench's +22 KB.
+2. **Build TLXWIk** (Ben ruled B after this handoff was written): an edit taken in place keeps the Program's state when its type is unchanged. Do it with zkfuhr (same rebuild code).
 3. **Run the dogfood legs.** The kits are landed (`5f0aa2d4`): `scripts/bench-page-dogfood/` (vPgkcr, actions and audio) and `scripts/gpu-dogfood/` (R8nM9C).
    - Set up each leg from the main checkout with `setup.sh <task> sonnet|haiku`. The filled prompt is written to `legs/<task>-<model>.prompt.md`.
    - Tell each leg to write `REPORT.md` in its folder and end with one line, so the integrator's context stays small. Then an Opus reader writes the findings.
