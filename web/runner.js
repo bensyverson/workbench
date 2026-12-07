@@ -29,9 +29,10 @@ export const WATCHDOG_MS = 10_000;
 /**
  * @param {() => string} makeSource the Worker's source (the same driver the editor core runs)
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, watchdogMs?: number }} [hooks] `onFrame`: a frame the
- *   worker made unasked, doing the work a call left (`MORE`); `onLost`: the watchdog replaced the worker; `watchdogMs`
- *   overrides `WATCHDOG_MS` (tests)
+ * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, onReplaced?: () => void, watchdogMs?: number }} [hooks]
+ *   `onFrame`: a frame the worker made unasked, doing the work a call left (`MORE`); `onLost`: the watchdog replaced the
+ *   worker; `onReplaced`: any worker was thrown away (a trap, the watchdog), so what it told the page (its key table, its
+ *   lock) is no longer true; `watchdogMs` overrides `WATCHDOG_MS` (tests)
  */
 export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const now = () => performance.timeOrigin + performance.now();
@@ -190,6 +191,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     drain();
     if (worker) worker.terminate();
     worker = null;
+    hooks.onReplaced?.();
     spawn(true);
   }
 

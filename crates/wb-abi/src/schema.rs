@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 10;
+pub const VERSION: u32 = 11;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -147,6 +147,8 @@ table! {
         GPU_DRAW = 19,
         /// Read the last draw to node `a` back as `RGBA32F`: `b` a tag the `GpuAnswer` names. The page answers through the core's `live_gpu_answered`.
         GPU_READ = 20,
+        /// The live views wait for the page's first gesture (`a` = 1) or no longer do (`a` = 0), because a Control takes keys or a device (version 11). The page covers the views while locked.
+        LOCKED = 21,
     }
 }
 
@@ -190,7 +192,7 @@ table! {
         MIDI = 12,
         /// The page's first user gesture (a device plays nothing before it): carries no node.
         GESTURE = 13,
-        /// A key went down outside the controls that keep their own keys and matched a table: `value` is the `KeyboardEvent.code`; `node` is the focused node the core made, or 0 (version 9).
+        /// A key went down outside the controls that keep their own keys and matched a table: `value` is the `KeyboardEvent.code`; `node` is the focused node the core made (the run's, only when it goes to the run), or 0 (version 9); `pointer` names the table entry that matched, one more than its index in the instance's `KeyTable` (version 11: the code alone cannot say, since the page matches by the layout's letter first).
         KEY_DOWN = 14,
         KEY_UP = 15,
         /// The window lost the focus: carries no node.

@@ -81,6 +81,9 @@ pub struct SessionRun {
     /// What a recovery has still to replay, and the text in force at its front.
     replay: VecDeque<LogEntry>,
     replay_text: String,
+    /// The key table and lock the page was last told of (`take_routing`); the table's bytes are empty until the first.
+    keys_told: Vec<u8>,
+    locked_told: bool,
 }
 
 fn note(code: &str, message: String) -> RunDiag {
@@ -317,6 +320,29 @@ impl SessionRun {
             return live.show(index);
         }
         std::mem::take(&mut self.pending)
+    }
+
+    /// The requests that keep the page's routing true to the run (CjLTpG): its key table (`KEYS`, the empty one with no
+    /// run or no key) and whether its views wait for a first gesture (`LOCKED`), each when it changed since the page was told.
+    pub fn take_routing(&mut self) -> Vec<wb_abi::Request> {
+        let (table, locked) = match &self.live {
+            Some(l) => (l.key_table(), l.locked()),
+            None => (wb_abi::KeyTable::default(), false),
+        };
+        let bytes = if table.entries.is_empty() {
+            Vec::new()
+        } else {
+            table.encode()
+        };
+        let mut out = Vec::new();
+        if bytes != self.keys_told {
+            out.push(wb_abi::Request::Keys { bytes: table.encode() });
+            self.keys_told = bytes;
+        }
+        if locked != std::mem::replace(&mut self.locked_told, locked) {
+            out.push(wb_abi::Request::Locked { on: locked });
+        }
+        out
     }
 
     /// What an edit taken in place drew and the page has not had: every answer to the page starts with it.

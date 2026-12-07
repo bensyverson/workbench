@@ -133,6 +133,18 @@ test("a worker that traps is a failed run and is replaced", async () => {
   runner.stop();
 });
 
+test("a trapped worker's replacement is told to the page, so the table the old one published is not kept (rev61a)", async () => {
+  installFakeWorker({ trap: true });
+  let replaced = 0;
+  const runner = createRunner(() => "", wasmBytes, { onReplaced: () => replaced++ });
+  runner.spawn();
+  const { job, bytes } = await aJob();
+  await runner.run(job, bytes);
+  await tick();
+  assert.equal(replaced, 1);
+  runner.stop();
+});
+
 test("a live call that traps while a run is out answers the run as failed, so it is not left waiting on a worker thrown away", async () => {
   installFakeWorker({ trapLive: true, hold: true });
   const runner = createRunner(() => "", wasmBytes);

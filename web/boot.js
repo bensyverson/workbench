@@ -9,6 +9,7 @@ import { createGpu } from "./gpu.js";
 import { relayFromCore, relayFromRun } from "./relay.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
+import { createLockOverlay } from "./lock-overlay.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
 const now = () => performance.now();
@@ -233,6 +234,15 @@ async function startRun(job, bytes) {
 let measuring;
 
 /** Gamepad and MIDI readings for the live views, started when the core names the devices a Control takes. */
+/** The cover over the live views while a Control that takes a key or a device waits for the first gesture (`LOCKED`). */
+const lock = createLockOverlay(document);
+
+/** The run worker is gone or was replaced: what it told the page (its key table, its lock) is stale until the next one speaks. */
+function forgetRun() {
+  dom.clearKeys(INSTANCE.RUN);
+  lock.set(false);
+}
+
 const deviceFeed = createDeviceFeed({
   navigator,
   send: (event) => { void live("liveevent", [event]); },
@@ -285,7 +295,7 @@ async function runLost() {
   }
   restarts.push(t);
   frames.on = false;
-  dom.clearKeys(INSTANCE.RUN);
+  forgetRun();
   gpu.reset();
   say("The run stopped answering; it is being recovered.");
   await send("runlost", []);
@@ -323,6 +333,9 @@ async function applyLive(buf) {
       nextFrame();
     } else if (r.kind === REQUEST.DEVICES) {
       deviceFeed.want({ gamepad: r.a !== 0, midi: r.b !== 0 });
+    } else if (r.kind === REQUEST.LOCKED) {
+      // a gesture the page has already had unlocks the views as they open (`reopened`): no cover to flash
+      lock.set(r.a !== 0 && !deviceFeed.gestured());
     } else if (r.kind === REQUEST.MEASURE) {
       // a panel waits for widths: the browser's own, all of one frame's ask in one answer
       measuring ??= measureInDocument(document);
@@ -378,7 +391,7 @@ async function recover(message) {
   restarts.push(t);
   editor = null;
   dom.reset();
-  dom.clearKeys(INSTANCE.RUN);
+  forgetRun();
   gpu.reset();
   await host.restart();
   if (over) await giveUp(text, message);
@@ -426,6 +439,7 @@ async function main() {
     onPanic: (m) => { void recover(m); },
     onLive: (buf) => { void applyLive(buf); },
     onRunLost: () => { void runLost(); },
+    onRunReplaced: forgetRun,
   });
   await host.start();
   if (location.search.includes("trace")) traceView();

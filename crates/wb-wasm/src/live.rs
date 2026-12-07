@@ -38,6 +38,7 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
     if FRAMES_ON.with(|f| f.replace(on)) != on {
         out.push(Request::Frames { on });
     }
+    out.extend(s.take_routing());
     out
 }
 

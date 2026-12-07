@@ -59,7 +59,7 @@ const O = OP;
 test("the argument counts are one per opcode, and the new opcodes are in them", () => {
   assert.equal(PATCH_ARGS.length, Object.keys(OP).length);
   assert.ok(OP.CREATE_BEFORE && OP.TEXT_NODE && OP.MOVE && OP.REMOVE_ATTR && OP.PROP && OP.MARK_BOX);
-  assert.equal(VERSION, 10);
+  assert.equal(VERSION, 11);
 });
 
 test("the Rust diff's frames rebuild the same DOM, state after state", () => {

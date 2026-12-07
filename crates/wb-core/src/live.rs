@@ -11,6 +11,7 @@ mod controls;
 #[cfg(test)]
 mod device_gesture;
 mod gpu_findings;
+mod key_play;
 
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
@@ -34,6 +35,7 @@ use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{GripDesk, Outcome, grip_at};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{Flushed, Released};
+use wb_ui::keys::{KeyState, key_map};
 use wb_ui::lower::Options;
 use wb_ui::measure::Measurer;
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
@@ -150,8 +152,10 @@ struct Inner<'a> {
     control_base: Option<String>,
     /// A Control's preview waits for the next frame.
     previewing: bool,
-    /// Whether the page has had its first gesture (a Control that takes a device waits for it).
+    /// Whether the page has had its first gesture (a Control that takes a key or a device waits for it).
     unlocked: bool,
+    /// The Controls' keys: which code plays what, and which are held.
+    keys: KeyState<'static>,
     /// The last gamepad reading, which the next is compared with.
     pad: Option<wb_ui::devices::Pad>,
     /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
@@ -369,6 +373,16 @@ impl Live {
         self.inner.resize(width, height)
     }
 
+    /// The codes the Controls take, for the page to match a key against (`Request::Keys`): empty when none take a key.
+    pub fn key_table(&self) -> wb_abi::KeyTable {
+        key_play::table_of(self.inner.keys.map())
+    }
+
+    /// Whether the views wait for the page's first gesture (`Request::Locked`): a Control takes a key or a device.
+    pub fn locked(&self) -> bool {
+        !self.inner.unlocked
+    }
+
     /// The devices some Control takes, for the page to listen to (and ask for MIDI only then).
     pub fn devices(&self) -> Option<Request> {
         let takes = |f: &dyn Fn(&Control) -> bool| self.inner.controls.iter().any(f);
@@ -421,6 +435,7 @@ impl<'a> Inner<'a> {
             return Ok(None);
         };
         let count = views.len();
+        let keys = KeyState::owned(controls.clone(), key_map(&controls, &[]).unwrap_or_default());
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
         // a display's pacing: the page's frames drive a clocked run (a demand one takes none)
         let options = RunOptions {
@@ -454,7 +469,8 @@ impl<'a> Inner<'a> {
             held: Held::new(),
             control_base: None,
             previewing: false,
-            unlocked: !controls.iter().any(controls::declares_device),
+            unlocked: !controls.iter().any(controls::declares_device) && keys.map().is_empty(),
+            keys,
             pad: None,
             clock_ms: 0.0,
             controls,
@@ -732,6 +748,9 @@ impl<'a> Inner<'a> {
     fn event(&mut self, ev: &Event) -> Reply {
         if matches!(ev.kind, event::GAMEPAD | event::MIDI | event::GESTURE) {
             return self.device_event(ev);
+        }
+        if matches!(ev.kind, event::KEY_DOWN | event::KEY_UP | event::BLUR) {
+            return self.key_event(ev);
         }
         // the view the node belongs to is the one the event is for; a pointer that holds a drag, whose release names a node
         // no view knows, stays with the view that began it

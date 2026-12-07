@@ -270,9 +270,9 @@ onmessage = async (e) => {
 
 /**
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void, onRunLost?: () => void }} hooks `onLive`: a frame the
+ * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void, onRunLost?: () => void, onRunReplaced?: () => void }} hooks `onLive`: a frame the
  *   live views made on their own, from work a call left (`MORE`), for the page to apply as it does the answer to a call;
- *   `onRunLost`: the run worker's watchdog replaced it, so the page asks the editor core for a recovery job
+ *   `onRunLost`: the run worker's watchdog replaced it, so the page asks the editor core for a recovery job; `onRunReplaced`: it was replaced for any reason, so what it told the page is stale
  */
 export function createHost(wasmBytes, hooks) {
   const now = () => performance.timeOrigin + performance.now();
@@ -291,7 +291,7 @@ export function createHost(wasmBytes, hooks) {
   let starting = false;
 
   /** The run worker: it starts beside the core so a settle finds it warm. */
-  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf), onLost: () => hooks.onRunLost?.() });
+  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf), onLost: () => hooks.onRunLost?.(), onReplaced: () => hooks.onRunReplaced?.() });
 
   async function start() {
     generation++;

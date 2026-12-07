@@ -163,7 +163,7 @@ fn undo_and_redo_keys_still_go_through_chrome_event() {
         target: 0,
         kind: event::KEY_DOWN,
         mods: mods::META,
-        pointer: 0,
+        pointer: 1, // the table's first entry, Cmd+Z
         x: 0.0,
         y: 0.0,
         box_w: 0.0,

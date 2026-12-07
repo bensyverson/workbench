@@ -190,6 +190,11 @@ pub enum Request {
     Frames {
         on: bool,
     },
+    /// Whether the live views wait for the page's first gesture (a Control takes keys or a device): the page covers them
+    /// while `on`, and its first gesture, which it forwards as `GESTURE`, ends it.
+    Locked {
+        on: bool,
+    },
     /// The run moved to history step `step`, after `moves` timeline moves.
     Step {
         step: u32,
@@ -363,6 +368,7 @@ impl Frame {
                     [s::request::KEYS, a, b, 0, 0, 0, 0]
                 }
                 Request::Frames { on } => [s::request::FRAMES, u32::from(*on), 0, 0, 0, 0, 0],
+                Request::Locked { on } => [s::request::LOCKED, u32::from(*on), 0, 0, 0, 0, 0],
                 Request::Step { step, moves } => [s::request::STEP, *step, *moves, 0, 0, 0, 0],
                 Request::Log { bytes } => {
                     let (a, b) = blob.put(bytes);
@@ -584,6 +590,7 @@ impl Frame {
                     bytes: ranged(c[1], c[2])?.to_vec(),
                 },
                 s::request::FRAMES => Request::Frames { on: c[1] != 0 },
+                s::request::LOCKED => Request::Locked { on: c[1] != 0 },
                 s::request::STEP => Request::Step {
                     step: c[1],
                     moves: c[2],

@@ -4,6 +4,7 @@
 //! repeat sends nothing), a nudge per key down for a number and a choice.
 
 use crate::controls::{Control, Field, FieldTy, Kind, Record};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a key plays.
@@ -141,7 +142,7 @@ pub enum Pressed {
 
 /// The Controls' state, played from keys.
 pub struct KeyState<'a> {
-    controls: &'a [Control],
+    controls: Cow<'a, [Control]>,
     map: BTreeMap<String, Hit>,
     held: BTreeMap<(usize, KeyTarget), BTreeSet<String>>,
     values: BTreeMap<usize, Field>,
@@ -152,6 +153,15 @@ pub struct KeyState<'a> {
 impl<'a> KeyState<'a> {
     /// A page whose Controls take keys starts locked until one gesture (`unlock`).
     pub fn new(controls: &'a [Control], map: BTreeMap<String, Hit>) -> KeyState<'a> {
+        KeyState::of(Cow::Borrowed(controls), map)
+    }
+
+    /// The same, owning its Controls: for a holder that lives as long as the page does and cannot borrow them.
+    pub fn owned(controls: Vec<Control>, map: BTreeMap<String, Hit>) -> KeyState<'static> {
+        KeyState::of(Cow::Owned(controls), map)
+    }
+
+    fn of(controls: Cow<'a, [Control]>, map: BTreeMap<String, Hit>) -> KeyState<'a> {
         let values = controls
             .iter()
             .enumerate()
@@ -165,6 +175,11 @@ impl<'a> KeyState<'a> {
             values,
             focused: None,
         }
+    }
+
+    /// The code each key plays.
+    pub fn map(&self) -> &BTreeMap<String, Hit> {
+        &self.map
     }
 
     pub fn locked(&self) -> bool {

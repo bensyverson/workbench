@@ -99,7 +99,7 @@ impl Inner<'_> {
     }
 
     /// Plays what was routed, in order, then applies the run's changes once.
-    fn play_routed(&mut self, routed: Vec<Routed>) -> Reply {
+    pub(super) fn play_routed(&mut self, routed: Vec<Routed>) -> Reply {
         let mut reply = Reply::default();
         for r in routed {
             match r {
@@ -283,6 +283,7 @@ impl Inner<'_> {
     pub(super) fn device_event(&mut self, ev: &wb_abi::Event) -> Reply {
         if ev.kind == event::GESTURE {
             self.unlocked = true;
+            self.keys.unlock();
             return Reply::default();
         }
         // a message before the gesture is dropped, not kept: the record it made would be old when it is allowed

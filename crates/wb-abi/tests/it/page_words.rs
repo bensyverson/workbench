@@ -18,7 +18,7 @@ fn round_trip(requests: Vec<Request>) -> Frame {
 
 #[test]
 fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
-    assert_eq!(schema::VERSION, 10);
+    assert_eq!(schema::VERSION, 11);
     assert_eq!(stride::REQUEST, 7);
     assert_eq!(span_kind::MARK, 9);
     let kinds: Vec<(&str, u32)> = request::ALL.to_vec();
@@ -36,6 +36,7 @@ fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
         ("GPU_PROGRAM", 18),
         ("GPU_DRAW", 19),
         ("GPU_READ", 20),
+        ("LOCKED", 21),
     ] {
         assert!(kinds.contains(&(name, n)), "{name} = {n}");
     }
@@ -80,6 +81,8 @@ fn every_page_request_round_trips() {
         },
         Request::Frames { on: true },
         Request::Frames { on: false },
+        Request::Locked { on: true },
+        Request::Locked { on: false },
         Request::Step { step: 5, moves: 2 },
         Request::Log { bytes: vec![9; 12] },
         Request::Slots { bytes: vec![8; 8] },
@@ -95,7 +98,7 @@ fn every_page_request_round_trips() {
             tag: 77,
         },
     ]);
-    assert_eq!(f.requests.len(), 12);
+    assert_eq!(f.requests.len(), 14);
 }
 
 #[test]

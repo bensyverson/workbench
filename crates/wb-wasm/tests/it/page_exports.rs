@@ -33,14 +33,15 @@ fn the_editor_cores_page_exports_answer_nothing_yet() {
     assert!(run_lost() > 0, "a frame holding the recovery job");
 }
 
-fn key_down(code: &str, held: u32) -> Vec<u8> {
+/// A `KEY_DOWN` that matched the table's entry `entry` (1-based; 1 is Cmd+Z, 3 Cmd+Shift+Z).
+fn key_down(code: &str, held: u32, entry: u32) -> Vec<u8> {
     let mut out = Vec::new();
     wb_abi::Event {
         node: 0,
         target: 0,
         kind: wb_abi::schema::event::KEY_DOWN,
         mods: held,
-        pointer: 0,
+        pointer: entry,
         x: 0.0,
         y: 0.0,
         box_w: 0.0,
@@ -80,13 +81,13 @@ fn chrome_event_undoes_and_redoes_on_a_matched_key_and_answers_with_the_edit_ste
     // SAFETY: as above.
     unsafe { std::ptr::copy_nonoverlapping([u16::from(b'x')].as_ptr(), x.cast::<u16>(), 1) };
     frame_at(wb_wasm::edit(8, 8, x.cast(), xl, 1.0));
-    let (p, n) = put_bytes(&key_down("KeyZ", mods::META));
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META, 1));
     let undone = frame_at(chrome_event(p, n, 2.0));
     assert_eq!(undone.edit.expect("the step").del, 1);
-    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT));
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT, 3));
     let redone = frame_at(chrome_event(p, n, 3.0));
     assert_eq!(redone.redo_depth, 0);
-    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT));
+    let (p, n) = put_bytes(&key_down("KeyZ", mods::META | mods::SHIFT, 3));
     assert_eq!(chrome_event(p, n, 4.0), 0, "nothing left to redo");
 }
 

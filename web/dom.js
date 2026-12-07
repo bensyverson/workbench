@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, STRIDE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -25,6 +25,9 @@ const SEPARATOR_BIG_STEP = 5;
 
 /** The keys a range control takes for itself (a browser fact). */
 const SLIDER_KEYS = new Set(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]);
+
+/** The keys that press a focused button (a browser fact). */
+const PRESS_KEYS = new Set(["Space", "Enter"]);
 
 /** Elements that take typing: a key pressed in one is the person's, not a shortcut's. */
 const TYPING_TAGS = new Set(["INPUT", "SELECT", "TEXTAREA"]);
@@ -317,23 +320,33 @@ export function createDom(root, hooks) {
     } else if (kind !== EVENT.RESIZE) throw new Error(`unknown event kind ${kind}`);
   };
 
-  /** The value of the nearest key mark at or above `el`, or null. @param {any} el @returns {string | null} */
+  /** The strongest key mark at or above `el` (`own` beats `slider`; a value that is neither names no mark), or null. @param {any} el @returns {string | null} */
   const keyMarkOf = (el) => {
+    let found = null;
     for (let at = el; at; at = at.parentNode) {
       const m = at.getAttribute?.(KEY_MARK.ATTR);
-      if (m !== null && m !== undefined) return m;
+      if (m === KEY_MARK.OWN) return m;
+      if (m === KEY_MARK.SLIDER) found = m;
     }
-    return null;
+    return found;
   };
 
-  /** Whether a key pressed on `el` is its own (typing, a marked node's keys, a slider's): not routed to an instance. @param {any} el @param {any} ev */
+  /** The tag of `el`, upper case. @param {any} el */
+  const tagOf = (el) => String(el?.tagName ?? el?.localName ?? "").toUpperCase();
+
+  /**
+   * Whether a key pressed on `el` is its own, so no instance has it: typing in a field or an editable box, anything pressed
+   * inside an `own` mark, the slider keys on a range control or a `slider` mark, and the Space and Enter that press a button.
+   * @param {any} el @param {any} ev
+   */
   const keyIsOwn = (el, ev) => {
     const mark = keyMarkOf(el);
-    if (mark === KEY_MARK.OWN) return true;
-    if (mark === KEY_MARK.SLIDER && SLIDER_KEYS.has(ev.code)) return true;
-    if (el?.isContentEditable) return true;
-    const tag = String(el?.tagName ?? el?.localName ?? "").toUpperCase();
-    return TYPING_TAGS.has(tag) && el.type !== "range";
+    if (mark === KEY_MARK.OWN || el?.isContentEditable) return true;
+    const tag = tagOf(el);
+    const range = tag === "INPUT" && el.type === "range";
+    if (SLIDER_KEYS.has(ev.code) && (range || mark === KEY_MARK.SLIDER)) return true;
+    if (tag === "BUTTON" && PRESS_KEYS.has(ev.code)) return true;
+    return TYPING_TAGS.has(tag) && !range;
   };
 
   /** Whether a table entry is this key: the layout's letter first, then the physical key where the layout's letter is not Latin. @param {import("./abi.js").KeyEntry} e @param {any} ev @param {number} mods */
@@ -348,10 +361,15 @@ export function createDom(root, hooks) {
     return e.code === ev.code;
   };
 
-  /** @param {number} instance @param {number} kind @param {any} ev */
-  const sendKey = (instance, kind, ev) => {
-    const node = idOf(ev.target ?? null);
-    hooks.key?.(instance, encodeEvent({ node, target: node, kind, mods: modsOf(ev), value: String(ev.code ?? "") }));
+  /**
+   * A key event for an instance: the focused node when that instance made it (the core's ids are below `VIEW_NODE_BASE`, the
+   * run's from it), else 0; and for a key-down the table entry that matched, one more than its index (`pointer`, 0 for none).
+   * @param {number} instance @param {number} kind @param {any} ev @param {number} [entry]
+   */
+  const sendKey = (instance, kind, ev, entry = -1) => {
+    const focus = idOf(ev.target ?? null);
+    const node = (focus >= VIEW_NODE_BASE) === (instance === INSTANCE.RUN) ? focus : ROOT_NODE;
+    hooks.key?.(instance, encodeEvent({ node, target: node, kind, mods: modsOf(ev), pointer: entry + 1, value: String(ev.code ?? "") }));
   };
 
   /**
@@ -394,9 +412,10 @@ export function createDom(root, hooks) {
     if (!ev || typeof ev.code !== "string" || onSeparatorKey(ev) || keyIsOwn(ev.target, ev)) return;
     const mods = modsOf(ev);
     for (const instance of [INSTANCE.CORE, INSTANCE.RUN]) {
-      if (!tables[instance].some((e) => keyMatches(e, ev, mods))) continue;
+      const entry = tables[instance].findIndex((e) => keyMatches(e, ev, mods));
+      if (entry < 0) continue;
       ev.preventDefault?.();
-      sendKey(instance, EVENT.KEY_DOWN, ev);
+      sendKey(instance, EVENT.KEY_DOWN, ev, entry);
       return;
     }
   };

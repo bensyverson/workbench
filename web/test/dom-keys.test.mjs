@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EVENT, EVENT_WORDS, KEY_MARK, KEY_MODS, MESSAGE_KIND, MODS, OP, REQUEST, VERSION, readKeyTable } from "../abi.js";
+import { EVENT, EVENT_WORDS, KEY_MARK, KEY_MODS, MESSAGE_KIND, MODS, OP, REQUEST, VERSION, VIEW_NODE_BASE, readKeyTable } from "../abi.js";
 import { INSTANCE, createDom, requestsOf } from "../dom.js";
 import { installViewDom } from "./view-dom.mjs";
 
@@ -28,7 +28,7 @@ function decodeKey(bytes) {
   const w = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4);
   const len = w[EVENT_WORDS.VALUE_LEN];
   const at = (EVENT_WORDS.WORDS + w[EVENT_WORDS.UNDER_LEN]) * 4;
-  return { node: w[EVENT_WORDS.NODE], kind: w[EVENT_WORDS.KIND], mods: w[EVENT_WORDS.MODS], value: new TextDecoder().decode(bytes.subarray(at, at + len)) };
+  return { node: w[EVENT_WORDS.NODE], kind: w[EVENT_WORDS.KIND], mods: w[EVENT_WORDS.MODS], pointer: w[EVENT_WORDS.POINTER], value: new TextDecoder().decode(bytes.subarray(at, at + len)) };
 }
 
 function rig() {
@@ -65,7 +65,7 @@ test("a key a table has goes to that instance, and the browser's action is stopp
   dom.setKeys(INSTANCE.RUN, keyTable([{ code: "KeyA" }, { code: "ArrowLeft", mods: KEY_MODS.ANY }]));
   const a = press(target, { code: "KeyA", key: "a" });
   assert.ok(a.prevented);
-  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.KEY_DOWN, mods: 0, value: "KeyA" }]);
+  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.KEY_DOWN, mods: 0, pointer: 1, value: "KeyA" }]);
   const b = press(target, { code: "KeyB", key: "b" });
   assert.ok(!b.prevented, "no table has it");
   assert.equal(keys.length, 1);
@@ -142,13 +142,13 @@ test("a key-up always goes to the run worker, wherever the focus is, and stops n
   root.appendChild(box);
   const up = press(box, { code: "KeyA", key: "a", shiftKey: true }, "keyup");
   assert.ok(!up.prevented);
-  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.KEY_UP, mods: MODS.SHIFT, value: "KeyA" }]);
+  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.KEY_UP, mods: MODS.SHIFT, pointer: 0, value: "KeyA" }]);
 });
 
 test("the window losing focus is a BLUR for the run worker, with no node", () => {
   const { win, keys } = rig();
   for (const f of win.listeners.blur) f({});
-  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.BLUR, mods: 0, value: "" }]);
+  assert.deepEqual(keys, [{ instance: INSTANCE.RUN, node: 0, kind: EVENT.BLUR, mods: 0, pointer: 0, value: "" }]);
 });
 
 test("a letter is matched by the layout first, and by the physical key where the layout's letter is not Latin", () => {
@@ -164,16 +164,69 @@ test("a letter is matched by the layout first, and by the physical key where the
   assert.equal(keys.length, 4);
 });
 
-test("a key goes with the core node it was pressed in", () => {
-  const { doc, root, dom, keys, press } = rig();
-  dom.apply({
-    patches: Uint32Array.from([OP.CREATE, 7, 0, 0, 0, 3]),
-    str: () => "div",
-  });
+test("a key goes with the node it was pressed in, when that node is the instance's own", () => {
+  const { root, dom, keys, press } = rig();
+  const made = (id) => dom.apply({ patches: Uint32Array.from([OP.CREATE, id, 0, 0, 0, 3]), str: () => "div" });
+  made(7);
+  made(VIEW_NODE_BASE + 4);
+  const [core, run] = root.childNodes.slice(-2);
   dom.setKeys(INSTANCE.RUN, keyTable([{ code: "KeyA" }]));
-  press(root.childNodes.at(-1), { code: "KeyA", key: "a" });
-  assert.equal(keys[0].node, 7);
-  assert.ok(doc);
+  dom.setKeys(INSTANCE.CORE, keyTable([undo]));
+  press(core, { code: "KeyA", key: "a" });
+  press(run, { code: "KeyA", key: "a" });
+  press(core, { code: "KeyZ", key: "z", metaKey: true });
+  press(run, { code: "KeyZ", key: "z", metaKey: true });
+  assert.deepEqual(
+    keys.map((k) => [k.instance, k.node]),
+    [[INSTANCE.RUN, 0], [INSTANCE.RUN, VIEW_NODE_BASE + 4], [INSTANCE.CORE, 7], [INSTANCE.CORE, 0]],
+    "a node of the other instance's is no focus of this one's",
+  );
+});
+
+test("a matched key names the table entry that matched, one more than its index", () => {
+  const { dom, keys, target, press } = rig();
+  dom.setKeys(INSTANCE.CORE, keyTable([undo, { code: "KeyY", key: "y", mods: MODS.CTRL }, { code: "KeyZ", key: "z", mods: MODS.CTRL }]));
+  dom.setKeys(INSTANCE.RUN, keyTable([{ code: "KeyA" }, { code: "KeyS" }]));
+  // a layout that puts z on the physical Y key: the entry for the letter z with Ctrl is the third, whatever the code
+  press(target, { code: "KeyY", key: "z", ctrlKey: true });
+  press(target, { code: "KeyZ", key: "z", metaKey: true });
+  press(target, { code: "KeyS", key: "s" });
+  assert.deepEqual(keys.map((k) => [k.instance, k.pointer, k.value]), [
+    [INSTANCE.CORE, 3, "KeyY"],
+    [INSTANCE.CORE, 1, "KeyZ"],
+    [INSTANCE.RUN, 2, "KeyS"],
+  ]);
+});
+
+test("Space and Enter on a focused button are the button's, and its other keys still route", () => {
+  const { doc, root, dom, keys, press } = rig();
+  dom.setKeys(INSTANCE.RUN, keyTable([{ code: "Space" }, { code: "Enter" }, { code: "KeyA" }]));
+  const button = doc.createElement("button");
+  root.appendChild(button);
+  assert.ok(!press(button, { code: "Space", key: " " }).prevented, "Space presses a button");
+  assert.ok(!press(button, { code: "Enter", key: "Enter" }).prevented, "so does Enter");
+  assert.ok(press(button, { code: "KeyA", key: "a" }).prevented);
+  assert.equal(keys.length, 1);
+});
+
+test("any range control keeps its arrows, marked or not, and a mark that says nothing hides no outer own", () => {
+  const { doc, root, dom, keys, press } = rig();
+  dom.setKeys(INSTANCE.RUN, keyTable([{ code: "ArrowLeft", mods: KEY_MODS.ANY }, { code: "KeyA" }]));
+  const range = doc.createElement("input");
+  range.setAttribute("type", "range");
+  root.appendChild(range);
+  assert.ok(!press(range, { code: "ArrowLeft", key: "ArrowLeft" }).prevented, "an unmarked range");
+  assert.ok(press(range, { code: "KeyA", key: "a" }).prevented, "not typing");
+  const outer = doc.createElement("div");
+  outer.setAttribute(KEY_MARK.ATTR, KEY_MARK.OWN);
+  const middle = doc.createElement("div");
+  middle.setAttribute(KEY_MARK.ATTR, "");
+  const inner = doc.createElement("span");
+  middle.appendChild(inner);
+  outer.appendChild(middle);
+  root.appendChild(outer);
+  assert.ok(!press(inner, { code: "KeyA", key: "a" }).prevented, "the outer own still holds");
+  assert.equal(keys.length, 1);
 });
 
 test("a restarted core's table is forgotten, the run worker's is kept", () => {

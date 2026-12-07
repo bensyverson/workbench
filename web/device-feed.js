@@ -47,6 +47,8 @@ export function createDeviceFeed({ navigator, send, requestFrame, now }) {
     reopened() {
       if (gestured) emit(EVENT.GESTURE, "");
     },
+    /** Whether the page has had its first gesture. */
+    gestured: () => gestured,
     /** The page's first user gesture: forwarded once, and MIDI is asked for from it. */
     gesture() {
       if (gestured) return;
