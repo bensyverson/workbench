@@ -1,0 +1,371 @@
+//! The run worker's session (leaf uE2G9V): one run, its live views and their Controls, kept across settles. A settled
+//! text arrives as a job tagged with the editor core's history step. It is checked; a text that does not build keeps the
+//! run. Then it is taken in place (`Live::retext`, the run's `rebuild_now`) or, when the run refuses it there, judged
+//! whole as a new run: accepted with a note that the timeline restarted, or refused with nothing moved. New package code
+//! always starts a new run (kit/core's "One history"). The composed in-place rebuild of a workbench file is a seam for
+//! leaf `composed` (`3lr1aW`): it joins [`SessionRun::take`] beside the Program's.
+
+mod log;
+
+pub use log::log_kind;
+
+use crate::live::{Live, OPEN_FAILED, Reply};
+use crate::run::run_job;
+use bench_wasm::engine::Compiler;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use wb_abi::schema::{job_kind, severity};
+use wb_abi::{LogEntry, LogTail, Patch, RunDiag, RunFile, RunJob, RunReport};
+use wb_base::Severity;
+
+/// How many log entries one slice of a recovery's replay takes (design61: at most 64 instants a slice). Counted, not
+/// timed: the core has no clock, and a counted slice keeps tests exact.
+pub const SLICE: usize = 64;
+
+/// The run worker's code for a settled text that started a new run: the timeline restarted.
+pub const RESTARTED: &str = "WB003";
+
+/// Every code the session gives, for the registry.
+pub const CODES: &[wb_base::Code] = &[wb_base::Code {
+    code: RESTARTED,
+    severity: Severity::Warning,
+    title: "The settled text could not be taken in place (or brought new package code), so a new run started: the timeline restarted",
+}];
+
+/// What a job did to the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Taken {
+    /// There was no run, and the text opened one.
+    Opened,
+    /// The run took the text as an edit: its state, timeline and Controls carry across.
+    InPlace,
+    /// A new run replaced the one there was (the report notes it, `RESTARTED`).
+    Restarted,
+    /// The text does not build: the run and the text it had are kept.
+    Kept,
+    /// The text needed a new run and the new run could not start: nothing moved (the report says why, `OPEN_FAILED`).
+    Refused,
+    /// The text builds but holds no live Program: there is no run (a function still runs).
+    NoRun,
+    /// A recovery job opened a run on the log's first text; the rest of its log replays in slices (`continue_work`).
+    Recovered,
+}
+
+/// A job's answer: the report for the editor core, and what the session did.
+#[derive(Debug)]
+pub struct Answer {
+    pub report: RunReport,
+    pub taken: Taken,
+}
+
+/// The run worker's one session.
+#[derive(Default)]
+pub struct SessionRun {
+    live: Option<Live>,
+    /// The package files the run was made with: other files take a new run.
+    files: Vec<RunFile>,
+    /// The history step the run is at.
+    step: u32,
+    /// A new run whose views the page has not drawn yet.
+    fresh: bool,
+    /// What an edit taken in place drew, which the page has not had yet: it goes before the next patches the page gets.
+    pending: Vec<Patch>,
+    /// The page's clock at the last display frame, in ms.
+    last_wall: Option<f64>,
+    /// The run's file name.
+    name: String,
+    /// How many of the run's logged inputs the editor core holds; `None` for a new run whose first entry is not sent.
+    log_sent: Option<usize>,
+    /// The text in force at the end of what was sent: the next rebuild entry is an edit against it.
+    log_text: String,
+    /// What a recovery has still to replay, and the text in force at its front.
+    replay: VecDeque<LogEntry>,
+    replay_text: String,
+}
+
+fn note(code: &str, message: String) -> RunDiag {
+    RunDiag {
+        start: 0,
+        end: 0,
+        severity: severity::WARNING,
+        code: code.into(),
+        message,
+        tip: String::new(),
+    }
+}
+
+impl SessionRun {
+    pub fn new() -> SessionRun {
+        SessionRun::default()
+    }
+
+    /// Takes a settled text (kit/core's commit point): everything that can fail comes first, then the run takes the text
+    /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
+    /// outcome, the render check's findings and the step the run is at.
+    pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {
+        let mut report = run_job(job, compiler);
+        let clean = report.diags.iter().all(|d| d.severity != severity::ERROR);
+        // a job between a recovery's slices finds the run whole: the rest of the replay runs first
+        while self.has_more() && job.kind != job_kind::RECOVER {
+            self.continue_work();
+        }
+        // another file is not an edit of this run's text: its run ends, whether or not the new file builds
+        if self.live.is_some() && job.kind != job_kind::RECOVER && job.name != self.name {
+            self.live = None;
+            self.pending.clear();
+            self.files.clear();
+            self.fresh = false;
+        }
+        let taken = if job.kind == job_kind::RECOVER {
+            self.recover(job, &mut report)
+        } else if !clean {
+            Taken::Kept
+        } else {
+            let same_code = job.kind == job_kind::TEXT && job.files == self.files;
+            match (&mut self.live, same_code) {
+                (Some(live), true) => match live.retext(&job.text) {
+                    Ok(patches) => {
+                        self.pending.extend(patches);
+                        Taken::InPlace
+                    }
+                    Err(why) => self.judge_whole(job, &why, &mut report),
+                },
+                (Some(_), false) => self.judge_whole(job, "new package code takes a new run", &mut report),
+                (None, _) => self.open(job, &mut report),
+            }
+        };
+        if !matches!(taken, Taken::Kept | Taken::Refused) {
+            self.step = job.step;
+            self.files = job.files.clone();
+        }
+        if let Some(l) = &self.live {
+            report.diags.extend(l.findings().iter().cloned());
+        }
+        report.step = self.step;
+        // The views are the page's panes: a run names its own; a text that builds and holds none says so; a text that
+        // does not build, or whose run did not open, says nothing, so the panes the page has stay.
+        let open_failed = report
+            .diags
+            .iter()
+            .any(|d| d.code == OPEN_FAILED && d.start == 0 && d.end == 0);
+        report.views = match (&self.live, taken) {
+            (_, Taken::Kept) => None,
+            (Some(l), _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
+            (None, _) if open_failed => None,
+            (None, _) => Some(Vec::new()),
+        };
+        Answer { report, taken }
+    }
+
+    /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
+    fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
+        match Live::open(&job.name, &job.text) {
+            Ok(Some(live)) => {
+                self.replace(live, &job.name);
+                Taken::Opened
+            }
+            Ok(None) => Taken::NoRun,
+            Err(message) => {
+                report
+                    .diags
+                    .push(note(OPEN_FAILED, format!("the live views did not open: {message}")));
+                Taken::NoRun
+            }
+        }
+    }
+
+    /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
+    fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
+        match Live::open(&job.name, &job.text) {
+            Ok(Some(live)) => {
+                self.replace(live, &job.name);
+                report.diags.push(note(
+                    RESTARTED,
+                    format!("A new run started, so the timeline restarted: {why}."),
+                ));
+                Taken::Restarted
+            }
+            Ok(None) => {
+                self.live = None;
+                self.pending.clear();
+                Taken::NoRun
+            }
+            Err(message) => {
+                report.diags.push(note(
+                    OPEN_FAILED,
+                    format!("a new run could not start ({message}); nothing moved: the run plays on its last text"),
+                ));
+                Taken::Refused
+            }
+        }
+    }
+
+    fn replace(&mut self, live: Live, name: &str) {
+        self.log_text = live.opened_text().to_owned();
+        self.live = Some(live);
+        self.fresh = true;
+        self.pending.clear();
+        self.last_wall = None;
+        self.name = name.to_owned();
+        self.log_sent = None;
+        self.replay.clear();
+    }
+
+    /// A fresh worker's recovery job (design61, question 2): a run on the text the kept log opened on, its other entries
+    /// queued to replay in slices. With no log the job's own text opens a run.
+    fn recover(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
+        let mut entries: VecDeque<LogEntry> = job.log.entries.iter().cloned().collect();
+        let (name, text) = match entries.front().and_then(log::start_of) {
+            Some(start) => {
+                entries.pop_front();
+                start
+            }
+            None => (job.name.clone(), job.text.clone()),
+        };
+        match Live::open(&name, &text) {
+            Ok(Some(live)) => {
+                self.replace(live, &name);
+                // the editor core holds this log: only what follows it is sent
+                self.log_sent = Some(0);
+                self.replay = entries;
+                self.replay_text = text;
+                Taken::Recovered
+            }
+            Ok(None) => Taken::NoRun,
+            Err(message) => {
+                report
+                    .diags
+                    .push(note(OPEN_FAILED, format!("the run could not be recovered: {message}")));
+                Taken::NoRun
+            }
+        }
+    }
+
+    /// Whether a recovery has entries left to replay: an answer then asks for `MORE`.
+    pub fn has_more(&self) -> bool {
+        !self.replay.is_empty()
+    }
+
+    /// One slice of a recovery's replay (`SLICE` entries), and the patches that draw where it got to. An entry that does
+    /// not read, or that the run refuses, ends the replay there.
+    pub fn continue_work(&mut self) -> Vec<Patch> {
+        let mut out = self.take_pending();
+        let Some(live) = &mut self.live else {
+            self.replay.clear();
+            return out;
+        };
+        let mut inputs = Vec::new();
+        let mut text = std::mem::take(&mut self.replay_text);
+        while inputs.len() < SLICE
+            && let Some(e) = self.replay.pop_front()
+        {
+            match log::input_of(&e, &mut text) {
+                Ok(i) => inputs.push(i),
+                Err(_) => {
+                    self.replay.clear();
+                    break;
+                }
+            }
+        }
+        if live.replay(&inputs).is_err() {
+            self.replay.clear();
+        }
+        self.replay_text = text.clone();
+        self.log_text = text;
+        self.log_sent = Some(live.log_len());
+        out.extend(live.redraw());
+        out
+    }
+
+    /// What the run logged since the last tail, for the editor core to keep (`LOG`): a new run's first tail cuts the log
+    /// to nothing and starts with the text it opened on; a log that shrank (a rewind) is sent again whole. `None` when
+    /// nothing is new.
+    pub fn take_log_tail(&mut self) -> Option<LogTail> {
+        let live = self.live.as_ref()?;
+        let len = live.log_len();
+        let (cut_to, from, mut entries) = match self.log_sent {
+            Some(sent) if sent <= len => (sent as u32 + 1, sent, Vec::new()),
+            _ => {
+                self.log_text = live.opened_text().to_owned();
+                (0, 0, vec![log::start_entry(&self.name, live.opened_text())])
+            }
+        };
+        for input in live.log_from(from) {
+            entries.push(log::entry_of(&input, &mut self.log_text));
+        }
+        self.log_sent = Some(len);
+        (!entries.is_empty()).then_some(LogTail { cut_to, entries })
+    }
+
+    /// The live views, if the session has a run.
+    pub fn live_mut(&mut self) -> Option<&mut Live> {
+        self.live.as_mut()
+    }
+
+    pub fn live(&self) -> Option<&Live> {
+        self.live.as_ref()
+    }
+
+    /// What the page draws after a report: a new run's views afresh (view `index` shown), a kept run's views patched
+    /// where the edit changed them, and with no run nothing (the editor core, told by the report, dropped the views' panes).
+    pub fn show(&mut self, index: usize) -> Vec<Patch> {
+        let Some(live) = &mut self.live else {
+            return Vec::new();
+        };
+        if std::mem::take(&mut self.fresh) {
+            self.pending.clear();
+            return live.show(index);
+        }
+        std::mem::take(&mut self.pending)
+    }
+
+    /// What an edit taken in place drew and the page has not had: every answer to the page starts with it.
+    pub fn take_pending(&mut self) -> Vec<Patch> {
+        std::mem::take(&mut self.pending)
+    }
+
+    /// A display frame at the page's clock `wall_ms`: the run advances by the time since the last one (the first, or a
+    /// clock that went back, only sets it).
+    pub fn frame(&mut self, wall_ms: f64) -> Reply {
+        let since = self.last_wall.map_or(0.0, |w| wall_ms - w);
+        self.last_wall = Some(wall_ms);
+        let mut pending = self.take_pending();
+        let replaying = self.has_more();
+        let Some(live) = &mut self.live else {
+            return Reply::default();
+        };
+        // a run still being recovered takes no display time: its replay moves it
+        let wall = if since > 0.0 && !replaying { since / 1000.0 } else { 0.0 };
+        let mut reply = live.frame(wall);
+        pending.append(&mut reply.patches);
+        reply.patches = pending;
+        reply
+    }
+
+    /// Whether the page should send display frames.
+    pub fn wants_frames(&self) -> bool {
+        self.live.as_ref().is_some_and(Live::wants_frames)
+    }
+
+    pub fn pause(&mut self) {
+        if let Some(l) = &mut self.live {
+            l.pause();
+        }
+    }
+
+    pub fn resume(&mut self) {
+        if let Some(l) = &mut self.live {
+            l.resume();
+            self.last_wall = None;
+        }
+    }
+
+    /// Runs the next instant; the patches that draw it.
+    pub fn step_once(&mut self) -> Vec<Patch> {
+        let mut out = self.take_pending();
+        if let Some(l) = &mut self.live {
+            out.extend(l.step());
+        }
+        out
+    }
+}

@@ -247,7 +247,7 @@ pub extern "C" fn text_units() -> i32 {
 /// Why a run message was refused.
 pub const BAD_RUN_MESSAGE: i32 = -3;
 
-/// The run worker's call: checks and runs the job (an encoded `wb_abi::RunJob`) and answers with
+/// The run worker's call: its session takes the job (an encoded `wb_abi::RunJob`) and answers with
 /// the report (an encoded `wb_abi::RunReport` at `frame_ptr()`, which the page forwards unread).
 /// The editor core never calls it.
 #[unsafe(no_mangle)]
@@ -255,47 +255,11 @@ pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
     let Ok(job) = wb_abi::RunJob::decode(bytes(job, len)) else {
         return BAD_RUN_MESSAGE;
     };
+    // the session checks the job, runs its function and takes its text into the one run it keeps (all or none)
     #[cfg(target_arch = "wasm32")]
-    let mut report = RUNNER.with(|c| wb_core::run::run_job(&job, Some(c)));
+    let report = RUNNER.with(|c| live::take(&job, Some(c)));
     #[cfg(not(target_arch = "wasm32"))]
-    let mut report = wb_core::run::run_job(&job, None);
-    // A file that checks and holds a Program whose language declares views also opens them (the page shows them
-    // next); the render check's findings join the checker's.
-    let clean = report
-        .diags
-        .iter()
-        .all(|d| d.severity != wb_abi::schema::severity::ERROR);
-    let mut open_failed = false;
-    let opened = if clean {
-        match wb_core::live::Live::open(&job.name, &job.text) {
-            Ok(live) => live,
-            Err(message) => {
-                open_failed = true;
-                report.diags.push(wb_abi::RunDiag {
-                    start: 0,
-                    end: 0,
-                    severity: wb_abi::schema::severity::WARNING,
-                    code: wb_core::live::OPEN_FAILED.into(),
-                    message: format!("the live views did not open: {message}"),
-                    tip: String::new(),
-                });
-                None
-            }
-        }
-    } else {
-        None
-    };
-    if let Some(l) = &opened {
-        report.diags.extend(l.findings().iter().cloned());
-    }
-    // The views are the page's panes: a file that checked and declares none says so; one that did not check, or whose views
-    // did not open, says nothing, so the panes it had stay.
-    report.views = match (&opened, clean && !open_failed) {
-        (Some(l), _) => Some(l.views().iter().map(|v| v.name.clone()).collect()),
-        (None, true) => Some(Vec::new()),
-        (None, false) => None,
-    };
-    live::keep(opened);
+    let report = live::take(&job, None);
     with(|s| {
         s.out = report.encode();
         s.out.len() as i32

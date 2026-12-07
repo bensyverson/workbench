@@ -39,8 +39,8 @@ fn the_request_record_is_seven_words_and_the_numbers_are_fixed() {
     ] {
         assert!(kinds.contains(&(name, n)), "{name} = {n}");
     }
-    // CANCEL_RUN stays until the session leaf retires it.
-    assert!(kinds.contains(&("CANCEL_RUN", 5)));
+    // CANCEL_RUN is retired (the session leaf): an edit no longer stops the run worker, and 5 is no kind.
+    assert!(kinds.iter().all(|(name, n)| *name != "CANCEL_RUN" && *n != 5));
     assert_eq!((event::KEY_DOWN, event::KEY_UP, event::BLUR), (14, 15, 16));
     assert_eq!(key_mods::ANY, 0xffff_ffff);
 }

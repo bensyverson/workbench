@@ -59,6 +59,10 @@ pub struct Session {
     job: u32,
     /// The run request the host has not answered; an edit clears it, so its report is dropped.
     running: Option<u32>,
+    /// The history step of the last settled text sent: the next job is made on it.
+    sent_step: u32,
+    /// The run worker's log, as its `LOG` tails gave it: what a recovery replays (the log, not the record).
+    run_log: Vec<wb_abi::LogEntry>,
 }
 
 impl Default for Session {
@@ -92,12 +96,14 @@ impl Session {
             remote: false,
             job: 0,
             running: None,
+            sent_step: 0,
+            run_log: Vec::new(),
         }
     }
 
     /// A session that never runs a program: at each settle it asks the host for a run
-    /// (`Request::Run`) and paints the report that answers (`apply_report`). An edit while a run
-    /// is out asks the host to stop it (`Request::CancelRun`).
+    /// (`Request::Run`, tagged with the history step it puts in force) and paints the report that answers
+    /// (`apply_report`). An edit while a run is out stops nothing: that report is dropped as stale when it comes.
     pub fn with_remote_runs(mut self) -> Session {
         self.remote = true;
         self
@@ -349,9 +355,9 @@ impl Session {
 
     /// The text changed: checks are stale and a new settle is due.
     fn edited(&mut self, now: f64) {
-        if self.running.take().is_some() {
-            self.requests.push(Request::CancelRun);
-        }
+        // the run worker is not stopped: its report, now stale, is dropped when it comes (kit/core's "Nothing replaced
+        // is heard"), and the run takes the next settled text as it takes any
+        self.running = None;
         self.checked = None;
         self.settle_due = Some(now + SETTLE_MS);
     }
@@ -369,17 +375,18 @@ impl Session {
         if self.chosen.as_ref().is_none_or(|c| !functions.contains(c)) {
             self.chosen = functions.first().cloned();
         }
+        let step = self.texts.step().map_or(0, |s| s.id);
         let mut job = RunJob {
             job: 0,
             name,
             function: self.chosen.clone(),
             text,
+            step,
+            base_step: self.sent_step,
             ..RunJob::default()
         };
+        self.sent_step = step;
         if self.remote {
-            if self.running.take().is_some() {
-                self.requests.push(Request::CancelRun);
-            }
             self.job += 1;
             job.job = self.job;
             self.running = Some(self.job);
@@ -414,6 +421,45 @@ impl Session {
         let ids: Vec<u32> = views.iter().map(|(id, _)| *id).collect();
         self.dock
             .set_panes_placing(page::panes_with(&views), page::default_layout(&ids), page::PANE_EDITOR);
+    }
+
+    /// A tail of the run worker's log (`LOG`, forwarded by the page): the kept log is cut to `cut_to`, then the entries
+    /// follow. A cut past the log's end is refused, with nothing moved.
+    pub fn log_tail(&mut self, tail: wb_abi::LogTail) {
+        let cut = tail.cut_to as usize;
+        if cut > self.run_log.len() {
+            return;
+        }
+        self.run_log.truncate(cut);
+        self.run_log.extend(tail.entries);
+    }
+
+    /// The run worker was lost (the page's watchdog replaced it): a recovery job for the fresh one, holding the text in
+    /// force and the log kept, under a new tag so the lost job's answer is never heard. `None` with no Program open.
+    pub fn run_lost(&mut self, now: f64) -> Option<Frame> {
+        let entry = self.texts.entry()?;
+        let mut job = RunJob {
+            job: 0,
+            name: entry.path.clone(),
+            function: self.chosen.clone(),
+            text: entry.model.text.clone(),
+            step: self.sent_step,
+            base_step: self.sent_step,
+            kind: wb_abi::schema::job_kind::RECOVER,
+            log: wb_abi::LogTail {
+                cut_to: 0,
+                entries: self.run_log.clone(),
+            },
+            ..RunJob::default()
+        };
+        self.job += 1;
+        job.job = self.job;
+        self.running = Some(self.job);
+        self.requests.push(Request::Run {
+            job: job.job,
+            bytes: job.encode(),
+        });
+        Some(self.frame(now, None))
     }
 
     /// Shows a report: the checker's findings mapped onto the text, and the result.

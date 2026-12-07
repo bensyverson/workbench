@@ -109,7 +109,6 @@ export function makeCore(x) {
       const [q, m] = putBytes(seen);
       try { return x.live_event_seen(p, n, q, m); } finally { free(p, n); free(q, m); }
     },
-    livetick: () => x.live_tick(),
     // the page's widths for the strings a panel asked it to measure (a `MEASURE` request's answer)
     livemeasured: (/** @type {Uint8Array} */ answer) => {
       const [p, n] = putBytes(answer);
@@ -271,8 +270,9 @@ onmessage = async (e) => {
 
 /**
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void }} hooks `onLive`: a frame the live views made on their
- *   own, from work a call left (`MORE`), for the page to apply as it does the answer to a call
+ * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void, onRunLost?: () => void }} hooks `onLive`: a frame the
+ *   live views made on their own, from work a call left (`MORE`), for the page to apply as it does the answer to a call;
+ *   `onRunLost`: the run worker's watchdog replaced it, so the page asks the editor core for a recovery job
  */
 export function createHost(wasmBytes, hooks) {
   const now = () => performance.timeOrigin + performance.now();
@@ -291,7 +291,7 @@ export function createHost(wasmBytes, hooks) {
   let starting = false;
 
   /** The run worker: it starts beside the core so a settle finds it warm. */
-  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf) });
+  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf), onLost: () => hooks.onRunLost?.() });
 
   async function start() {
     generation++;
@@ -332,7 +332,7 @@ export function createHost(wasmBytes, hooks) {
   let liveOn = "runner";
 
   /**
-   * A call on the live views of the last job (`liveshow`, `livechoose`, `liveevent`, `livetick`): the frame's bytes, or null
+   * A call on the run worker's session (`liveshow`, `livechoose`, `liveevent`, `liveframe`): the frame's bytes, or null
    * when there are none, the run worker is gone or the core was replaced meanwhile.
    * @param {string} op
    * @param {any[]} args

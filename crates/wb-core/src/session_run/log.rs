@@ -1,0 +1,117 @@
+//! The run's log as the editor core keeps it (design61, question 2): the log, not the record, so a fresh run worker can
+//! replay it after a watchdog's loss. Entry 0 is the text the run opened on; each logged input follows. A rebuild entry
+//! carries an edit against the text in force before it, so a Grip's preview costs tens of bytes, not the whole file.
+//! `LogEntry.value` is canonical JSON: `{"T": "<n>/<d>", "value": ...}`, or `{"T": ..., "edit": {start, del, insert}}`
+//! for a rebuild (byte offsets of the text before it); `stamp` is T in milliseconds, for a reader.
+
+use crate::model::diff;
+use wb_abi::LogEntry;
+use wb_base::{Value, canonical, parse};
+use wb_run::{Input, InputKind, Seconds};
+
+/// What a `LogEntry` is (`LogEntry.kind`).
+pub mod log_kind {
+    /// The text the run opened on: `name` the file, `value` the text as a JSON string.
+    pub const START: u32 = 0;
+    pub const EVENT: u32 = 1;
+    pub const VALUE: u32 = 2;
+    pub const PARAM: u32 = 3;
+    pub const REBUILD: u32 = 4;
+    pub const FRAME: u32 = 5;
+}
+
+fn kind_of(k: InputKind) -> u32 {
+    match k {
+        InputKind::Event => log_kind::EVENT,
+        InputKind::Value => log_kind::VALUE,
+        InputKind::Param => log_kind::PARAM,
+        InputKind::Rebuild => log_kind::REBUILD,
+        InputKind::Frame => log_kind::FRAME,
+    }
+}
+
+/// The entry that opens a run's log.
+pub fn start_entry(name: &str, text: &str) -> LogEntry {
+    LogEntry {
+        stamp: 0,
+        kind: log_kind::START,
+        name: name.to_owned(),
+        value: canonical(&Value::string(text)),
+    }
+}
+
+/// The file and text a `START` entry names.
+pub fn start_of(e: &LogEntry) -> Option<(String, String)> {
+    if e.kind != log_kind::START {
+        return None;
+    }
+    let text = parse(&e.value).ok()?.as_str()?.to_owned();
+    Some((e.name.clone(), text))
+}
+
+/// `input` as an entry; a rebuild is an edit against `text`, which then becomes the rebuild's text.
+pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
+    let t = ("T", Value::string(input.t.text()));
+    let value = match (input.kind, input.value.as_str()) {
+        (InputKind::Rebuild, Some(new)) => {
+            let (start, old_end, new_end) = diff(text, new, 0);
+            let edit = Value::object([
+                ("start", Value::Number(start as f64)),
+                ("del", Value::Number((old_end - start) as f64)),
+                ("insert", Value::string(&new[start..new_end])),
+            ]);
+            *text = new.to_owned();
+            Value::object([t, ("edit", edit)])
+        }
+        _ => Value::object([t, ("value", input.value.clone())]),
+    };
+    LogEntry {
+        stamp: (input.t.as_f64() * 1000.0).round().max(0.0) as u64,
+        kind: kind_of(input.kind),
+        name: input.name.clone(),
+        value: canonical(&value),
+    }
+}
+
+/// The input an entry holds; a rebuild's edit is applied to `text`, which then becomes the rebuild's text. An entry that
+/// does not read (or an edit off `text`) is the message.
+pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
+    let j = parse(&e.value).map_err(|_| "a log entry is not JSON".to_string())?;
+    let t = j
+        .get("T")
+        .and_then(Value::as_str)
+        .and_then(Seconds::parse)
+        .ok_or("a log entry has no T")?;
+    let value = || j.get("value").cloned().unwrap_or(Value::Null);
+    let kind = match e.kind {
+        log_kind::EVENT => InputKind::Event,
+        log_kind::VALUE => InputKind::Value,
+        log_kind::PARAM => InputKind::Param,
+        log_kind::FRAME => InputKind::Frame,
+        log_kind::REBUILD => {
+            let edit = j.get("edit").ok_or("a rebuild entry has no edit")?;
+            let num = |k: &str| edit.get(k).and_then(Value::as_f64).map(|x| x as usize);
+            let (Some(start), Some(del), Some(insert)) =
+                (num("start"), num("del"), edit.get("insert").and_then(Value::as_str))
+            else {
+                return Err("a rebuild entry's edit does not read".into());
+            };
+            let end = start.checked_add(del).filter(|&end| end <= text.len());
+            let (Some(end), true) = (end, text.is_char_boundary(start)) else {
+                return Err("a rebuild entry's edit is off the text".into());
+            };
+            if !text.is_char_boundary(end) {
+                return Err("a rebuild entry's edit is off the text".into());
+            }
+            text.replace_range(start..end, insert);
+            return Ok(Input::rebuild(t, text));
+        }
+        _ => return Err(format!("a log entry of kind {} is not an input", e.kind)),
+    };
+    Ok(Input {
+        t,
+        kind,
+        name: e.name.clone(),
+        value: value(),
+    })
+}

@@ -203,8 +203,6 @@ function handle(f) {
       timer = setTimeout(() => { void send("tick", [now()]); }, r.a);
     } else if (r.kind === REQUEST.NEED_WASM) {
       void send("bundle", [wasm]);
-    } else if (r.kind === REQUEST.CANCEL_RUN) {
-      host.runner.cancel();
     } else if (r.kind === REQUEST.RUN) {
       void startRun(r.c, f.blob.slice(r.a, r.a + r.b));
     }
@@ -213,13 +211,14 @@ function handle(f) {
 
 /**
  * Runs what the core asked for on the run worker and hands the answer back; the core drops a
- * report whose text changed meanwhile, and a cancelled run answers nothing.
+ * report whose text changed meanwhile. A job a newer one replaced before it was posted, a run the
+ * core's restart threw away, and a run the watchdog lost (the recovery job answers for it) answer nothing.
  * @param {number} job
  * @param {Uint8Array} bytes
  */
 async function startRun(job, bytes) {
   const res = await host.run(job, bytes);
-  if (res.cancelled) return;
+  if (res.cancelled || res.superseded || res.lost) return;
   if (res.report) {
     // a report the core dropped as stale answers no frame: its views are stale too
     const shown = await send("report", [res.report]);
@@ -243,8 +242,54 @@ const deviceFeed = createDeviceFeed({
 // the page's first user gesture unlocks the devices (a browser gives MIDI only after one)
 for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => deviceFeed.gesture(), { capture: true });
 
-/** The timer a drag in flight asks for: one preview a frame. @type {ReturnType<typeof setTimeout> | undefined} */
-let liveTimer;
+/**
+ * The display frames the run worker asks for (`FRAMES`): while on, each `requestAnimationFrame` posts its time to
+ * `live_frame`. One frame is in flight; a frame that fires while one is out replaces the time waiting (latest wins).
+ */
+/** @type {{ on: boolean, scheduled: boolean, inFlight: boolean, waiting: number | undefined }} */
+const frames = { on: false, scheduled: false, inFlight: false, waiting: undefined };
+
+/** Asks the browser for the next display frame, once. */
+function nextFrame() {
+  if (!frames.on || frames.scheduled) return;
+  frames.scheduled = true;
+  requestAnimationFrame((wallMs) => {
+    frames.scheduled = false;
+    if (!frames.on) return;
+    void sendFrame(wallMs);
+    nextFrame();
+  });
+}
+
+/** @param {number} wallMs */
+async function sendFrame(wallMs) {
+  if (frames.inFlight) {
+    frames.waiting = wallMs;
+    return;
+  }
+  frames.inFlight = true;
+  await live("liveframe", [wallMs]);
+  frames.inFlight = false;
+  const w = frames.waiting;
+  frames.waiting = undefined;
+  if (w !== undefined && frames.on) void sendFrame(w);
+}
+
+/** The run worker was replaced by its watchdog: the editor core answers with a recovery job, which counts toward the restart cap. */
+async function runLost() {
+  const t = now();
+  restarts = restarts.filter((r) => t - r < RESTART_WINDOW_MS);
+  if (restarts.length >= RESTART_CAP) {
+    say("The run stopped answering again and was not recovered.");
+    return;
+  }
+  restarts.push(t);
+  frames.on = false;
+  dom.clearKeys(INSTANCE.RUN);
+  gpu.reset();
+  say("The run stopped answering; it is being recovered.");
+  await send("runlost", []);
+}
 
 /**
  * A call on the live views, and the frame it answers applied: patches to the page; a timer while a drag is in flight; and
@@ -273,10 +318,9 @@ async function applyLive(buf) {
   dom.apply(f);
   for (const r of requestsOf(f)) {
     if (relayFromRun(f, r, relayTo)) continue;
-    // a timer already out is kept: every pointer move asks for one, and a timer set again at each would never fire
-    // while the pointer moves faster than a frame
-    if (r.kind === REQUEST.TIMER && liveTimer === undefined) {
-      liveTimer = setTimeout(() => { liveTimer = undefined; void live("livetick", []); }, r.a);
+    if (r.kind === REQUEST.FRAMES) {
+      frames.on = r.a !== 0;
+      nextFrame();
     } else if (r.kind === REQUEST.DEVICES) {
       deviceFeed.want({ gamepad: r.a !== 0, midi: r.b !== 0 });
     } else if (r.kind === REQUEST.MEASURE) {
@@ -381,6 +425,7 @@ async function main() {
   host = createHost(/** @type {ArrayBuffer} */ (wasm.buffer.slice(wasm.byteOffset, wasm.byteOffset + wasm.byteLength)), {
     onPanic: (m) => { void recover(m); },
     onLive: (buf) => { void applyLive(buf); },
+    onRunLost: () => { void runLost(); },
   });
   await host.start();
   if (location.search.includes("trace")) traceView();

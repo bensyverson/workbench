@@ -43,7 +43,9 @@ pub extern "C" fn at_step(step: u32, moves: u32) -> i32 {
 /// An encoded `wb_abi::LogTail` from the run worker.
 #[unsafe(no_mangle)]
 pub extern "C" fn log_tail(bytes: *const u8, len: usize) -> i32 {
-    let _ = (bytes, len);
+    if let Ok(tail) = wb_abi::LogTail::decode(crate::bytes(bytes, len)) {
+        crate::with(|s| s.session.log_tail(tail));
+    }
     0
 }
 
@@ -76,18 +78,17 @@ pub extern "C" fn chrome_event(bytes: *const u8, len: usize, now: f64) -> i32 {
 /// The run worker was lost (it hung and the page replaced it): the core answers with a recovery job.
 #[unsafe(no_mangle)]
 pub extern "C" fn run_lost() -> i32 {
-    0
+    crate::with(|s| s.session.run_lost(0.0).map_or(0, |f| crate::answer(s, f)))
 }
 
 /// The run worker's frame loop ticked; `wall_ms` is the page's clock.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_frame(wall_ms: f64) -> i32 {
-    let _ = wall_ms;
-    0
+    crate::live::frame(wall_ms)
 }
 
 /// The run worker has work left from a call that asked for `MORE`: it does the next slice.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_continue() -> i32 {
-    0
+    crate::live::continue_work()
 }

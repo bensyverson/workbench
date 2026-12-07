@@ -1,5 +1,5 @@
-// The run worker's lifecycle: a run an edit made stale is cancelled by terminating the worker
-// and starting a fresh one, and nothing the old one says afterwards is heard. A fake Worker
+// The run worker's lifecycle (leaf uE2G9V): an edit never terminates it, the latest job not yet posted wins, and a
+// call past the watchdog's time replaces it, after which nothing the old one says is heard. A fake Worker
 // stands in (node has none): it runs the page's own driver over the real wasm, in this thread,
 // and can hold a job's answer to play a long run.
 import { test } from "node:test";
@@ -73,46 +73,51 @@ test("a run answers with the worker's report bytes", async () => {
   runner.stop();
 });
 
-test("cancel stops the run, answers `cancelled`, and a fresh worker takes the next run; the old one is not heard", async () => {
+test("an edit while a run is in flight does not terminate the run worker: of the jobs waiting, the latest wins", async () => {
   installFakeWorker({ hold: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
   const { job, bytes } = await aJob();
   const first = runner.run(job, bytes);
   await tick();
-  const old = started[0];
-  assert.equal(old.held.length, 1, "the run is in flight");
-  assert.equal(runner.cancel(), true);
-  assert.deepEqual(await first, { cancelled: true });
-  assert.ok(old.dead, "the worker was terminated, the one way to stop a wasm loop");
-  old.dead = false; // even if it answered late, nothing may come of it
-  old.held[0]();
-  old.dead = true;
+  const w = started[0];
+  assert.equal(w.held.length, 1, "the first job is in flight");
   const second = runner.run(job + 1, bytes);
+  const third = runner.run(job + 2, bytes);
+  assert.deepEqual(await second, { superseded: true }, "a job not yet posted is replaced by a newer one");
   await tick();
-  assert.equal(started.length, 2, "a fresh worker was started");
-  const fresh = started[1];
-  assert.equal(fresh.held.length, 1);
-  fresh.held[0]();
-  const res = await second;
-  assert.ok(res.report instanceof ArrayBuffer);
-  assert.equal(runner.cancel(), false, "nothing in flight to cancel");
-  assert.equal(runner.runs.filter((r) => r.cancelled).length, 1);
+  assert.equal(w.posted, 1, "nothing more is posted while a job is out");
+  w.held[0]();
+  assert.ok((await first).report instanceof ArrayBuffer, "the job in flight answers");
+  await tick();
+  assert.equal(w.posted, 2, "then the latest job is posted");
+  w.held[1]();
+  assert.ok((await third).report instanceof ArrayBuffer);
+  assert.equal(started.length, 1, "one worker throughout");
+  assert.ok(!w.dead, "never terminated");
   runner.stop();
 });
 
-test("the respawn waits a task: cancel itself starts nothing, so the key's frame is not held up", async () => {
+test("a call with no answer past the watchdog's time replaces the worker, answers the run as lost and tells the page", async () => {
   installFakeWorker({ hold: true });
-  const runner = createRunner(() => "", wasmBytes);
+  let lost = 0;
+  const runner = createRunner(() => "", wasmBytes, { watchdogMs: 30, onLost: () => { lost++; } });
   runner.spawn();
   const { job, bytes } = await aJob();
   const first = runner.run(job, bytes);
-  await tick();
-  runner.cancel();
-  assert.equal(started.length, 1, "no new worker inside the call that cancelled");
-  await first;
+  const late = runner.call("liveshow", [0]);
+  assert.deepEqual(await first, { lost: true });
+  assert.deepEqual(await late, {}, "a live call out in it answers nothing");
+  assert.equal(lost, 1, "the page is told once, to ask the editor core for a recovery job");
+  assert.ok(started[0].dead, "the hung worker was terminated");
   await runner.ready();
-  assert.equal(started.length, 2);
+  assert.equal(started.length, 2, "a fresh worker was started");
+  started[0].held[0]();
+  const next = runner.run(job + 1, bytes);
+  await tick();
+  started[1].held[0]();
+  assert.ok((await next).report instanceof ArrayBuffer, "the fresh worker takes the next job");
+  assert.equal(lost, 1, "an answered call starts no watchdog");
   runner.stop();
 });
 
@@ -135,7 +140,7 @@ test("a live call that traps while a run is out answers the run as failed, so it
   const { job, bytes } = await aJob();
   const run = runner.run(job, bytes);
   await tick();
-  await runner.call("livetick", []);
+  await runner.call("liveframe", [1000]);
   const res = await Promise.race([run, new Promise((r) => setTimeout(() => r("waiting"), 100))]);
   assert.notEqual(res, "waiting", "the run was answered");
   assert.ok(res.failed);
@@ -164,10 +169,9 @@ test("with no Worker the run is unavailable, so the host runs it on the editor c
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
   assert.deepEqual(await runner.run(1, new Uint8Array(0)), { unavailable: true });
-  assert.equal(runner.cancel(), false);
 });
 
-test("a cancel while the worker is still starting stops the run that waits for it (rev56a)", async () => {
+test("of the jobs waiting for a worker still starting, only the latest is posted (rev56a)", async () => {
   installFakeWorker({ slowBoot: true });
   const runner = createRunner(() => "", wasmBytes);
   runner.spawn();
@@ -175,13 +179,11 @@ test("a cancel while the worker is still starting stops the run that waits for i
   const first = runner.run(job, bytes);
   await tick();
   assert.equal(started[0].posted, undefined, "the job waits for the worker to be ready");
-  // The edit that made the job stale arrives now: cancel must reach the job that is not posted yet.
-  runner.cancel();
+  const second = runner.run(job + 1, bytes);
+  assert.deepEqual(await first, { superseded: true }, "a stale job is never run: it would hold the worker against the next job");
   started[0].finishBoot?.();
-  const res = await first;
-  await tick();
-  assert.deepEqual(res, { cancelled: true });
-  assert.equal(started[0].posted, undefined, "a cancelled job is never run: it would hold the worker against the next job");
+  assert.ok((await second).report instanceof ArrayBuffer);
+  assert.equal(started[0].posted, 1);
   runner.stop();
 });
 

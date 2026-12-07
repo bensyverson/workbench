@@ -103,6 +103,16 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// How many inputs the log holds.
+    pub fn log_len(&self) -> usize {
+        self.log.len()
+    }
+
+    /// The logged inputs from index `at` on: a host that keeps a copy of the log takes only what is new.
+    pub fn log_from(&self, at: usize) -> Vec<crate::log::Input> {
+        self.log.iter().skip(at).map(|l| l.input.clone()).collect()
+    }
+
     /// One hash per instant that stepped.
     pub fn hashes(&self) -> &[StepHash] {
         &self.hashes

@@ -197,7 +197,7 @@ test("the settled run is compiled code on the run worker's instance: the page's 
   assert.deepEqual([editor.counters.instantiate, editor.counters.call], [0, 0], "the editor core never runs a program");
 });
 
-test("a report for text an edit has since changed is dropped, and the edit asked the page to cancel", async () => {
+test("a report for text an edit has since changed is dropped, and the edit stops no run (nothing replaced is heard)", async () => {
   const editor = await instantiateCore();
   const runner = await instantiateCore();
   const core = makeCore(editor.instance.exports);
@@ -207,7 +207,7 @@ test("a report for text an edit has since changed is dropped, and the edit asked
   send("load", "a.bench", DOC, 0);
   const job = runRequest(readFrame(send("tick", 400).buf));
   const edited = readFrame(send("edit", 0, 0, "\n", 410).buf);
-  assert.ok(requestsOf(edited).some((r) => r.kind === REQUEST.CANCEL_RUN), "an edit stops the run in flight");
+  assert.ok(!requestsOf(edited).some((r) => r.kind === REQUEST.RUN || r.kind === 5), "an edit asks nothing of the run worker");
   const late = run.run("runjob", [job.bytes]).buf;
   assert.equal(core.run("report", [late]).buf, 0, "a stale result never paints");
   assert.equal(core.run("runfailed", [job.job, "late"]).buf, 0, "nor does a late failure");

@@ -115,8 +115,8 @@ table! {
         NEED_WASM = 3,
         /// Hand the bytes (`a` offset, `b` length in the blob) to the run worker as its job, tagged `c`; its report goes to `apply_report`, or `run_failed(c, message)` if the worker died.
         RUN = 4,
-        /// Stop the run in flight (terminate the run worker and start a fresh one): the text it was given is stale.
-        CANCEL_RUN = 5,
+        // 5 was `CANCEL_RUN`, retired by the session leaf (uE2G9V) with no version bump: the core stopped sending it,
+        // and an edit no longer stops the run worker. The number stays unused.
         /// Measure strings in the page: `a`/`b` the encoded `MeasureJob` (blob offset, length), `c` its tag. The page answers with `MeasureAnswer` bytes through the core's `measured` call (version 6). At most one in a frame.
         MEASURE = 6,
         /// Listen to the devices a Control takes (`web/devices.js`) and forward what they report as `GAMEPAD` and `MIDI` events: `a` is 1 for a gamepad, `b` is 1 for MIDI (version 8). The page asks for MIDI only on this.

@@ -1,6 +1,6 @@
 // The live views over the built wasm (leaf p8UBsO): the editor core and a second instance (the run worker) as the page
 // runs them, on a small Program with a framed view of handles (fixtures/strip.bench). A settled job opens the views on
-// the run worker's instance; its frames carry the view's patches, a Grip's drag asks for a frame, and the release is one
+// the run worker's instance; its frames carry the view's patches, a Grip's drag asks for display frames (`FRAMES`), and the release is one
 // edit the editor core applies as a step of its own.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -53,15 +53,23 @@ test("a file with no views opens none", async () => {
   assert.equal(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length, 0);
 });
 
-test("a text that stops checking leaves the views' panes and draws nothing; the report is what names them", async () => {
+test("a text that does not build keeps the run and its views (kit/core); one with no views has no run and nothing to draw", async () => {
   const { editor, runner, send } = await opened();
   assert.ok(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length > 0);
-  // the text now holds a syntax error: its report has errors, so no views open on the worker and the report names none
+  const settle = (at) => {
+    const settled = readFrame(send(editor, "tick", at));
+    const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
+    assert.ok(readFrame(send(editor, "report", send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b)))));
+  };
+  // the text now holds a syntax error: the run and its views are kept, so nothing on the page changes
   send(editor, "edit", 0, 0, "fn (", 2000);
-  const settled = readFrame(send(editor, "tick", 4000));
-  const r = requestsOf(settled).find((q) => q.kind === REQUEST.RUN);
-  const report = send(runner, "runjob", settled.blob.slice(r.a, r.a + r.b));
-  assert.ok(readFrame(send(editor, "report", report)));
+  settle(4000);
+  const kept = send(runner, "liveshow", 0);
+  assert.ok(kept instanceof ArrayBuffer);
+  assert.equal(readFrame(kept).patches.length, 0, "the views stay as they were");
+  // a text that builds and holds no Program with views has no run
+  send(editor, "replace", "bench 1\nfn n() -> int { return 1 }\n", 0, 5000);
+  settle(7000);
   const shown = send(runner, "liveshow", 0);
   assert.ok(shown instanceof ArrayBuffer);
   assert.equal(readFrame(shown).patches.length, 0, "nothing to draw, and no host to clear: the panes are the editor core's");
@@ -76,10 +84,11 @@ test("the report that opens the views gives each a pane: a tab titled by its dec
 test("a drag asks for a frame, and the release is one edit the editor core applies as one undo step", async () => {
   const { editor, runner, send } = await opened();
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
-  send(runner, "liveevent", down(handle, 400, 500));
+  const pressed = readFrame(send(runner, "liveevent", down(handle, 400, 500)));
   const moved = readFrame(send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500)));
-  assert.ok(requestsOf(moved).some((r) => r.kind === REQUEST.TIMER), "a drag in flight asks for a tick");
-  const preview = readFrame(send(runner, "livetick"));
+  const said = [pressed, moved].flatMap((f) => requestsOf(f)).filter((r) => r.kind === REQUEST.FRAMES);
+  assert.deepEqual(said.map((r) => r.a), [1], "a drag in flight asks for display frames");
+  const preview = readFrame(send(runner, "liveframe", 1000));
   assert.ok(preview.patches.length > 0, "the preview redraws the view");
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   assert.ok(up.hasEdit, "the release carries the one edit");
@@ -99,7 +108,7 @@ test("a commit for text that has changed since the drag began is refused", async
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
   send(runner, "liveevent", down(handle, 400, 500));
   send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
-  send(runner, "livetick");
+  send(runner, "liveframe", 1016);
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   send(editor, "edit", 0, 0, "\n", 900);
   assert.equal(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, 1000), -2);
@@ -110,21 +119,23 @@ test("a cancel for a handle the view no longer holds takes the preview back, and
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
   send(runner, "liveevent", down(handle, 400, 500));
   send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 600, 500));
-  send(runner, "livetick");
+  send(runner, "liveframe", 1032);
   const gone = readFrame(send(runner, "liveevent", encodeEvent({ node: 987654321, target: 987654321, kind: EVENT.POINTER_CANCEL, pointer: 1 })));
   assert.ok(!gone.hasEdit);
   assert.ok(gone.patches.length > 0, "the view is drawn again as it was");
-  assert.equal(readFrame(send(runner, "livetick")).patches.length, 0, "no drag is left to preview");
+  assert.equal(send(runner, "liveframe", 1048), 0, "no drag is left to preview: the frame has nothing to say");
 });
 
 test("another pointer's release neither commits nor ends the drag", async () => {
   const { runner, send } = await opened();
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
-  send(runner, "liveevent", down(handle, 400, 500));
+  const pressed = readFrame(send(runner, "liveevent", down(handle, 400, 500)));
   const other = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 900, 500, 2)));
   assert.ok(!other.hasEdit);
   const moved = readFrame(send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500)));
-  assert.ok(requestsOf(moved).some((r) => r.kind === REQUEST.TIMER));
+  // FRAMES is said when the want changes: the drag still holds them on, and the other pointer's release turned none off
+  const said = [pressed, other, moved].flatMap((f) => requestsOf(f)).filter((r) => r.kind === REQUEST.FRAMES);
+  assert.deepEqual(said.map((r) => r.a), [1], "the frames the drag asked for stay on");
 });
 
 test("the render check's finding joins the report and the findings list", async () => {
@@ -178,7 +189,7 @@ test("a release the page says is off the page cancels; the same release with no 
     const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
     send(runner, "liveevent", down(handle, 400, 500));
     send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
-    send(runner, "livetick");
+    send(runner, "liveframe", 1064);
     return readFrame(send(runner, op, ...release(handle)));
   };
   const up = (handle) => at(EVENT.POINTER_UP, handle, 900, 500);
@@ -198,9 +209,9 @@ test("a release with a short, empty, non-finite or backwards Seen is answered, a
     const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
     send(runner, "liveevent", down(handle, 400, 500));
     send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
-    send(runner, "livetick");
+    send(runner, "liveframe", 1080);
     const up = readFrame(send(runner, "liveeventseen", at(EVENT.POINTER_UP, handle, 900, 500), seen));
     assert.ok(up, `case ${i} is answered`);
-    assert.ok(readFrame(send(runner, "livetick")), `case ${i}: the core goes on`);
+    assert.ok(send(runner, "liveframe", 1096) !== undefined, `case ${i}: the core goes on`);
   }
 });

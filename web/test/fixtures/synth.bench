@@ -1,0 +1,26 @@
+bench 1
+use "view" { Node, View, el, text }
+
+record State { n: int = 0, phase: f64 = 0.0, peak: f64 = 0.0 }
+pub builder Synth { ratio: f64 = 2.0, index: f64 = 1.5 }
+pub language Synth {
+  fn clock(p: Synth) -> Clock { return .tick(seconds: 0.125) }
+  fn init(p: Synth) -> State { return State() }
+  fn step(st: inout State, p: Synth, t: Time) {
+    var ph = st.phase
+    for _ in 0..<16 {
+      let s = sin(ph + sin(ph * p.ratio) * p.index)
+      if s > st.peak { st.peak = s }
+      ph += 0.05
+    }
+    st.phase = ph
+    st.n += 1
+  }
+}
+pub let synth = Synth()
+
+pub ui Synth {
+  /// Meter
+  /// The block count.
+  fn meter(st: State, p: Synth, v: View) -> Node { return el(.div, .(), [text("block {st.n} ratio {p.ratio:.2}")]) }
+}

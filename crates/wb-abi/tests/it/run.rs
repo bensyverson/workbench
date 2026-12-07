@@ -201,15 +201,12 @@ fn a_views_flag_that_is_neither_none_nor_some_is_refused() {
 }
 
 #[test]
-fn the_frame_carries_a_run_request_and_a_cancel() {
+fn the_frame_carries_a_run_request() {
     let f = wb_abi::Frame {
-        requests: vec![
-            Request::Run {
-                job: 7,
-                bytes: job().encode(),
-            },
-            Request::CancelRun,
-        ],
+        requests: vec![Request::Run {
+            job: 7,
+            bytes: job().encode(),
+        }],
         ..Default::default()
     };
     let mut out = Vec::new();

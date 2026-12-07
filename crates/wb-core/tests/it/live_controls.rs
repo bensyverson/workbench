@@ -256,3 +256,36 @@ fn a_bind_slider_given_a_value_past_its_range_never_writes_one_past_the_param_ra
         assert!((-2.0..=4.0).contains(&n), "{given} wrote {n}");
     }
 }
+
+#[test]
+fn a_declared_view_named_like_the_generated_form_keeps_its_name_and_the_form_takes_one_no_declaration_can() {
+    let src = SOURCE.replace("fn readout(", "fn controls(");
+    let live = Live::open("dev.bench", &src).expect("opens").expect("has views");
+    let names: Vec<&str> = live.views().iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(names.iter().filter(|n| **n == "controls").count(), 1, "{names:?}");
+    let generated = live.views().iter().find(|v| v.generated).expect("the form");
+    assert_ne!(generated.name, "controls");
+    assert!(
+        !generated.name.chars().all(|c| c.is_alphanumeric() || c == '_'),
+        "not an identifier: {}",
+        generated.name
+    );
+}
+
+#[test]
+fn views_past_the_most_a_page_holds_are_cut_and_a_finding_says_so() {
+    let extra: String = (0..70)
+        .map(|i| format!("  /// V{i}\n  fn v{i}(st: State, p: Dev, v: View) -> Node {{ return el(.div, .(), [text(\"{i}\")]) }}\n"))
+        .collect();
+    let src = SOURCE.replacen("pub ui Dev {\n", &format!("pub ui Dev {{\n{extra}"), 1);
+    let live = Live::open("dev.bench", &src).expect("opens").expect("has views");
+    assert_eq!(live.views().len(), wb_core::page::MAX_VIEWS);
+    assert!(
+        live.findings().iter().any(|d| d.code == wb_core::live::TOO_MANY_VIEWS),
+        "{:?}",
+        live.findings().iter().map(|d| &d.code).collect::<Vec<_>>()
+    );
+    // a file within the limit has no such finding
+    let few = Live::open("dev.bench", SOURCE).expect("opens").expect("has views");
+    assert!(few.findings().iter().all(|d| d.code != wb_core::live::TOO_MANY_VIEWS));
+}

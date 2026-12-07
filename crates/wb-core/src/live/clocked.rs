@@ -1,0 +1,181 @@
+//! The live run across settles and display frames (leaf uE2G9V). A settled text the run can take in place is an edit of
+//! the run (`Run::rebuild_now`, all or none), so its state, its timeline and its Controls carry across; one it cannot is
+//! refused here, and the session judges it whole as a new run (`crate::session_run`). The page's display frames drive a
+//! clocked run through `wb_run::Driver`; a demand run takes none.
+
+use super::{Derived, Inner, Live, Reply, derive};
+use bench_check::check;
+use wb_abi::Patch;
+use wb_run::{Clock, Input, Note, RunError};
+
+impl Live {
+    /// Takes `text` in place: the run rebuilds on it, keeping its state, and the shown view is drawn again (its patches).
+    /// Refused, with nothing moved, when the text offers other views, another Program or other Controls than the run
+    /// plays, or when the run's rebuild refuses it (the message says why): the session then judges it as a new run.
+    pub fn retext(&mut self, text: &str) -> Result<Vec<Patch>, String> {
+        self.inner.retext(text)
+    }
+
+    /// One display frame at `wall` seconds since the last: a drag's or a Control's preview is flushed, and a clocked run
+    /// that plays advances by it. The view is drawn again when the run moved.
+    pub fn frame(&mut self, wall: f64) -> Reply {
+        self.inner.frame(wall)
+    }
+
+    /// Whether the page should send display frames: a clocked run that plays, a drag, a preview or a device gesture in
+    /// flight. A demand run at rest wants none.
+    pub fn wants_frames(&self) -> bool {
+        let i = &*self.inner;
+        i.desk.is_dragging() || i.previewing || i.player.gestures_open() || (i.clocked() && i.plays())
+    }
+
+    /// The run's T, in seconds.
+    pub fn t(&self) -> f64 {
+        self.inner.run.t().as_f64()
+    }
+
+    pub fn paused(&self) -> bool {
+        self.inner.driver.paused()
+    }
+
+    pub fn pause(&mut self) {
+        self.inner.driver.pause();
+    }
+
+    /// Resumes from the run's T.
+    pub fn resume(&mut self) {
+        let i = &mut *self.inner;
+        i.driver.resume(&i.run);
+    }
+
+    /// Runs the next instant, paused or not, and draws the view again.
+    pub fn step(&mut self) -> Vec<Patch> {
+        let i = &mut *self.inner;
+        // a step on a stopped run makes nothing: what it would say is the run's stop, which `stopped` reads
+        let _ = i.driver.step(&mut i.run);
+        let keep = i.chosen;
+        i.render_all(keep)
+    }
+
+    /// What the run noted and went on from (a rebuild that failed, an input it dropped).
+    pub fn notes(&self) -> &[Note] {
+        self.inner.run.notes()
+    }
+
+    /// Why the run stopped, if it did.
+    pub fn stopped(&self) -> Option<&RunError> {
+        self.inner.run.stopped()
+    }
+
+    /// The shown view drawn again on the state in force.
+    pub fn redraw(&mut self) -> Vec<Patch> {
+        let keep = self.inner.chosen;
+        self.inner.render_all(keep)
+    }
+
+    /// The text the run opened on (a rebuild's is in its log).
+    pub fn opened_text(&self) -> &str {
+        &self.inner.owned.text
+    }
+
+    /// How many inputs the run's log holds.
+    pub fn log_len(&self) -> usize {
+        self.inner.run.log_len()
+    }
+
+    /// The run's logged inputs from index `at` on.
+    pub fn log_from(&self, at: usize) -> Vec<Input> {
+        self.inner.run.log_from(at)
+    }
+
+    /// Logs `inputs` again, in order, and runs to the last one's stamp: one slice of a recovery's replay. An input the run
+    /// refuses ends the replay there (the message).
+    pub fn replay(&mut self, inputs: &[Input]) -> Result<(), String> {
+        let run = &mut self.inner.run;
+        let said = |e: RunError| format!("{} {}", e.code, e.message);
+        for input in inputs {
+            run.input(input.clone()).map_err(said)?;
+        }
+        if let Some(last) = inputs.last() {
+            // a trap is the run's stop, which `stopped` reads, as it was when the inputs were first played
+            let _ = run.run_until(last.t);
+        }
+        let i = &mut *self.inner;
+        i.driver.resume(&i.run);
+        Ok(())
+    }
+}
+
+impl Inner<'_> {
+    fn clocked(&self) -> bool {
+        matches!(self.run.clock(), Clock::Tick(_) | Clock::Frame)
+    }
+
+    fn plays(&self) -> bool {
+        !self.driver.paused() && self.run.stopped().is_none()
+    }
+
+    fn retext(&mut self, text: &str) -> Result<Vec<Patch>, String> {
+        if text == self.in_force() {
+            return Ok(Vec::new());
+        }
+        let ck = check(&self.owned.name, text, &self.owned.provider);
+        if !ck.ok() {
+            return Err("the text does not check".into());
+        }
+        let Derived {
+            part,
+            views,
+            controls,
+            findings,
+            slot_refused,
+        } = derive(&ck).ok_or("the text holds no Program whose language declares views")?;
+        if part != self.part {
+            return Err(format!("the Program with views is now `{part}`, not `{}`", self.part));
+        }
+        if views != self.views {
+            return Err("its views are not the ones the run offers".into());
+        }
+        if controls != self.controls {
+            return Err("its Controls are not the ones the run plays".into());
+        }
+        // what a drag or a Control previews is described against the text it began on, which this replaces
+        self.cancel_drag();
+        self.drop_previews();
+        self.run
+            .rebuild_now(text)
+            .map_err(|e| format!("{} {}", e.code, e.message))?;
+        self.findings = findings;
+        self.slot_refused = slot_refused;
+        // A canvas holds the last picture drawn on it, and a surface the edit refuses (or whose program changes) must
+        // not leave it showing: a view with canvases is started afresh in its box, so its canvases are new and stay
+        // blank until the page sizes them (gpupage62's invariant, `a_shader_refused_after_an_edit_draws_nothing_on_the_new_view`).
+        let keep = self.chosen;
+        let mut out = Vec::new();
+        for i in 0..self.views.len() {
+            self.select(i);
+            let host = self.host_node;
+            if host != 0 && !self.view.canvases().is_empty() {
+                self.enter(host);
+                out.push(Patch::Clear { id: host });
+            }
+        }
+        self.select(keep);
+        out.extend(self.render_all(keep));
+        Ok(out)
+    }
+
+    fn frame(&mut self, wall: f64) -> Reply {
+        let mut reply = self.tick();
+        if self.clocked() && self.plays() && wall > 0.0 {
+            let t = self.run.t();
+            // an error is the run's stop (a trap in a step), which `stopped` reads and the next frame does not retry
+            let _ = self.driver.frame(&mut self.run, wall);
+            if self.run.t() != t || self.run.stopped().is_some() {
+                let keep = self.chosen;
+                reply.patches.extend(self.render_all(keep));
+            }
+        }
+        reply
+    }
+}

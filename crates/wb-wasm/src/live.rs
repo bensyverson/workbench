@@ -1,27 +1,50 @@
-//! The run worker's live views (leaf p8UBsO): the exports the page calls on the instance that ran the settled job. Each
-//! answers one encoded frame at `frame_ptr()` (patches, a timer request while a drag is in flight, and for a Grip's
+//! The run worker's session and its live views (leaves p8UBsO, uE2G9V): the exports the page calls on the run worker's
+//! instance. The session (`wb_core::session_run::SessionRun`) keeps one run across settles; each export answers one
+//! encoded frame at `frame_ptr()` (patches; `FRAMES` when the run starts or stops wanting display frames; for a Grip's
 //! release the edit step and the hash of the text it is described against), or 0 when there is nothing to say.
 
 use crate::{answer, bytes, with};
-use std::cell::RefCell;
+use bench_wasm::engine::Compiler;
+use std::cell::{Cell, RefCell};
 use wb_abi::schema::sentinel::NO_CARET;
-use wb_abi::{EditStep, Event, Frame, Patch, Request};
-use wb_core::live::{FRAME_MS, Live, Reply};
+use wb_abi::{EditStep, Event, Frame, Patch, Request, RunJob, RunReport};
+use wb_core::live::{Live, Reply};
+use wb_core::session_run::SessionRun;
 
 thread_local! {
-    /// The live views of the job this instance ran last, replaced by the next job.
-    static LIVE: RefCell<Option<Live>> = const { RefCell::new(None) };
+    /// The run worker's one session: its run lives across jobs until a text it cannot take.
+    static SESSION: RefCell<SessionRun> = RefCell::new(SessionRun::new());
+    /// Whether the page was last told to send display frames.
+    static FRAMES_ON: Cell<bool> = const { Cell::new(false) };
 }
 
-/// Keeps `live` as the one the page's events reach, dropping the last job's.
-pub(crate) fn keep(live: Option<Live>) {
-    LIVE.with(|l| *l.borrow_mut() = live);
+/// A settled text, taken by the session; the report for the editor core.
+pub(crate) fn take(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport {
+    SESSION.with(|s| s.borrow_mut().take(job, compiler).report)
+}
+
+/// What the session asks of the page with every answer: the tail of its log for the editor core to keep (`LOG`), `MORE`
+/// while a recovery has entries left to replay, and `FRAMES` when its want of display frames changed since the page was
+/// last told.
+fn session_requests(s: &mut SessionRun) -> Vec<Request> {
+    let mut out = Vec::new();
+    if let Some(tail) = s.take_log_tail() {
+        out.push(Request::Log { bytes: tail.encode() });
+    }
+    if s.has_more() {
+        out.push(Request::More);
+    }
+    let on = s.wants_frames();
+    if FRAMES_ON.with(|f| f.replace(on)) != on {
+        out.push(Request::Frames { on });
+    }
+    out
 }
 
 /// Gives the live views the page's answer to a GPU request: a program that did not build becomes a finding.
 pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) {
-    LIVE.with(|l| {
-        if let Some(live) = l.borrow_mut().as_mut() {
+    SESSION.with(|s| {
+        if let Some(live) = s.borrow_mut().live_mut() {
             live.gpu_answered(answer);
         }
     });
@@ -34,9 +57,6 @@ fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
     };
     if let Some(r) = reply {
         f.patches = r.patches;
-        if r.wake {
-            f.requests.push(Request::Timer { ms: FRAME_MS });
-        }
         if let Some(c) = r.commit {
             f.text_hash = c.base_hash;
             f.edit = Some(EditStep {
@@ -53,13 +73,17 @@ fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
 /// Runs `f` on the live views and answers its frame, with the request to measure strings a panel made by it (one a frame)
 /// and the requests that draw the GPU surfaces it made (after its patches, which made the canvases).
 fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
-    let frame = LIVE.with(|l| {
-        l.borrow_mut().as_mut().map(|live| {
-            let mut frame = f(live);
-            frame.requests.extend(live.take_request());
-            frame.requests.extend(live.take_gpu());
-            frame
-        })
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        // what an edit taken in place drew goes first: the view's later patches are made on it
+        let pending = s.take_pending();
+        let live = s.live_mut()?;
+        let mut frame = f(live);
+        frame.patches.splice(0..0, pending);
+        frame.requests.extend(live.take_request());
+        frame.requests.extend(live.take_gpu());
+        frame.requests.extend(session_requests(&mut s));
+        Some(frame)
     });
     match frame {
         Some(f) => with(|s| answer(s, f)),
@@ -70,23 +94,58 @@ fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
 /// The views the last job offered, as `n` names then labels (not used by the page; for tests).
 #[unsafe(no_mangle)]
 pub extern "C" fn live_views() -> i32 {
-    LIVE.with(|l| l.borrow().as_ref().map_or(0, |l| l.views().len() as i32))
+    SESSION.with(|s| s.borrow().live().map_or(0, |l| l.views().len() as i32))
 }
 
-/// Draws every view of the last job in its pane's host, `index` first (the page passes 0). When the last job holds no
-/// views (or none opened) there is nothing to draw and the answer is empty: the editor core, told the list by the report,
-/// has dropped their panes.
+/// After a report: a new run's views, each drawn in its pane's host (`index` first; the page passes 0); a kept run's
+/// patched where the edit changed them. With no run there is nothing to draw and the answer is empty: the editor core,
+/// told the list by the report, has dropped their panes.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_show(index: u32) -> i32 {
-    let shown = LIVE.with(|l| {
-        l.borrow_mut().as_mut().map(|l| {
-            let mut f = frame_of(l.show(index as usize), None);
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let mut f = frame_of(s.show(index as usize), None);
+        if let Some(l) = s.live_mut() {
             f.requests.extend(l.devices());
             f.requests.extend(l.take_gpu());
-            f
-        })
+        }
+        f.requests.extend(session_requests(&mut s));
+        f
     });
-    let frame = shown.unwrap_or_default();
+    with(|s| answer(s, frame))
+}
+
+/// The next slice of a recovery's replay, and the patches that draw where it got to (`MORE` while entries are left).
+pub(crate) fn continue_work() -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let mut f = frame_of(s.continue_work(), None);
+        f.requests.extend(session_requests(&mut s));
+        f
+    });
+    if frame.patches.is_empty() && frame.requests.is_empty() {
+        return 0;
+    }
+    with(|s| answer(s, frame))
+}
+
+/// A display frame at the page's clock `wall_ms`: a clocked run advances, a drag's preview is flushed. 0 when nothing
+/// changed.
+pub(crate) fn frame(wall_ms: f64) -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        let reply = s.frame(wall_ms);
+        let mut f = frame_of(Vec::new(), Some(reply));
+        if let Some(l) = s.live_mut() {
+            f.requests.extend(l.take_request());
+            f.requests.extend(l.take_gpu());
+        }
+        f.requests.extend(session_requests(&mut s));
+        f
+    });
+    if frame.patches.is_empty() && frame.requests.is_empty() && frame.edit.is_none() {
+        return 0;
+    }
     with(|s| answer(s, frame))
 }
 
@@ -116,12 +175,6 @@ pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8,
             }),
         )
     })
-}
-
-/// A frame passed: a drag's preview.
-#[unsafe(no_mangle)]
-pub extern "C" fn live_tick() -> i32 {
-    say(|l| frame_of(Vec::new(), Some(l.tick())))
 }
 
 /// The editor core's side of a Grip's release: applies `del` units at `start` as `text`, one undo step, if the text is

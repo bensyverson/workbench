@@ -1,29 +1,37 @@
-// The run worker: a second instance of the core's wasm that checks and runs the text of one
-// settle, so a long run never stalls the worker that serves typing. A wasm loop cannot be
-// preempted, so a run that an edit made stale is stopped by terminating the worker and starting
-// a fresh one, off the key path. Every branch here is about the browser; what a job or a report
-// holds is the core's business (the page forwards both unread).
+// The run worker: a second instance of the core's wasm that holds the session (one run across settles), so a long run
+// never stalls the worker that serves typing. An edit never terminates it (leaf uE2G9V): every call it answers is
+// bounded, and long work runs in slices (`MORE`). Of the jobs not yet posted, the latest wins. The one termination left
+// is the watchdog: a call with no answer after `WATCHDOG_MS` replaces the worker, and the page's `onLost` asks the editor
+// core for a recovery job. Every branch here is about the browser; what a job or a report holds is the core's business
+// (the page forwards both unread).
+
+/** How long a call may go unanswered before the worker is replaced: about six times the slowest budget-exhausting hook
+ * measured natively (design61, question 2). */
+export const WATCHDOG_MS = 10_000;
 
 /**
  * One run, as the page saw it, in absolute milliseconds.
  * @typedef {object} RunTrace
  * @property {number} job the core's tag for the run
  * @property {number} post when the job was posted to the run worker
- * @property {number} done when its report (or its cancellation) came back
- * @property {boolean} cancelled
+ * @property {number} done when its report came back
+ * @property {boolean} cancelled the worker was reset under it (the core restarted)
  */
 
 /**
  * What a run came to: `report` (the worker's bytes, to hand to the editor core), `failed` (the
- * worker died or refused: the message), `cancelled` (an edit came first), or `unavailable` (no
- * worker could start, so the caller runs it some other way).
- * @typedef {{ report?: ArrayBuffer, failed?: string, cancelled?: boolean, unavailable?: boolean }} RunResult
+ * worker died or refused: the message), `superseded` (a newer job came before it was posted, so it never ran),
+ * `lost` (the watchdog replaced the worker: the page asks for a recovery job), `cancelled` (the core restarted), or
+ * `unavailable` (no worker could start, so the caller runs it some other way).
+ * @typedef {{ report?: ArrayBuffer, failed?: string, superseded?: boolean, lost?: boolean, cancelled?: boolean, unavailable?: boolean }} RunResult
  */
 
 /**
  * @param {() => string} makeSource the Worker's source (the same driver the editor core runs)
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onFrame?: (buf: ArrayBuffer) => void }} [hooks] `onFrame`: a frame the worker made unasked, doing the work a call left (`MORE`)
+ * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, watchdogMs?: number }} [hooks] `onFrame`: a frame the
+ *   worker made unasked, doing the work a call left (`MORE`); `onLost`: the watchdog replaced the worker; `watchdogMs`
+ *   overrides `WATCHDOG_MS` (tests)
  */
 export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const now = () => performance.timeOrigin + performance.now();
@@ -32,11 +40,16 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   /** Resolves true when the current worker has instantiated the wasm, false when none could start. @type {Promise<boolean>} */
   let ready = Promise.resolve(false);
   let nextId = 0;
-  /** Counts the stops asked for, so a run still waiting for its worker to start can tell it was cancelled. */
+  /** Counts the resets, so a job still waiting for its worker to start can tell the core restarted under it. */
   let epoch = 0;
-  let waiting = 0;
   /** @type {{ id: number, job: number, res: (r: RunResult) => void, trace: RunTrace } | null} */
   let pending = null;
+  /** The one job not yet posted: a newer one replaces it (latest wins). @type {{ job: number, bytes: Uint8Array, res: (r: RunResult) => void } | null} */
+  let next = null;
+  let pumping = false;
+  const watchdogMs = hooks.watchdogMs ?? WATCHDOG_MS;
+  /** The watchdog's timer for each call posted and not answered, by message id. @type {Map<number, ReturnType<typeof setTimeout>>} */
+  const watched = new Map();
   /** Milliseconds from starting a worker to its being ready, one per start. @type {number[]} */
   const startMs = [];
   /** @type {RunTrace[]} */
@@ -78,6 +91,10 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
       w.onmessage = (e) => {
         const m = e.data;
         if (w !== worker) return;
+        if (watched.has(m.id)) {
+          clearTimeout(watched.get(m.id));
+          watched.delete(m.id);
+        }
         if (m.ready) {
           up = true;
           startMs.push(now() - t0);
@@ -113,6 +130,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
             replace();
           } else if (m.buf instanceof ArrayBuffer) p.res({ report: m.buf });
           else p.res({ failed: "the run worker refused the job" });
+          void pump();
         }
       };
       w.onerror = () => {
@@ -138,6 +156,29 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   function drain() {
     for (const res of asks.values()) res({});
     asks.clear();
+    for (const t of watched.values()) clearTimeout(t);
+    watched.clear();
+  }
+
+  /** Posts `m` to the worker and starts the watchdog on it: no answer in time replaces the worker. @param {any} m */
+  function post(m) {
+    const w = /** @type {Worker} */ (worker);
+    watched.set(m.id, setTimeout(() => { if (w === worker) lost(); }, watchdogMs));
+    w.postMessage(m);
+  }
+
+  /** The watchdog fired: the worker is replaced, the run out answers `lost`, and the page asks for a recovery job. */
+  function lost() {
+    const p = pending;
+    pending = null;
+    if (p) {
+      p.trace.done = now();
+      runs.push(p.trace);
+      p.res({ lost: true });
+    }
+    replace();
+    hooks.onLost?.();
+    void pump();
   }
 
   /** Throws the worker away and starts another, after the caller has had its turn. */
@@ -149,24 +190,35 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   }
 
   /**
-   * Runs a job. Resolves when the report is back, the run is cancelled, or no worker is there.
+   * Runs a job. It is posted when the worker is ready and no job is out; until then a newer job replaces it, and it
+   * resolves `superseded`. Resolves when the report is back, the worker was lost or reset, or no worker is there.
    * @param {number} job
    * @param {Uint8Array} bytes
    * @returns {Promise<RunResult>}
    */
-  async function run(job, bytes) {
-    const mine = epoch;
-    waiting++;
-    const up = await ready;
-    waiting--;
-    if (mine !== epoch) return { cancelled: true };
-    if (!up || !worker) return { unavailable: true };
-    const id = ++nextId;
-    const trace = { job, post: now(), done: 0, cancelled: false };
+  function run(job, bytes) {
     return new Promise((res) => {
-      pending = { id, job, res, trace };
-      /** @type {Worker} */ (worker).postMessage({ id, op: "runjob", args: [bytes] });
+      if (next) next.res({ superseded: true });
+      next = { job, bytes, res };
+      void pump();
     });
+  }
+
+  /** Posts the job waiting, once the worker is ready and nothing is out. */
+  async function pump() {
+    if (pumping || pending || !next) return;
+    pumping = true;
+    const mine = epoch;
+    const up = await ready;
+    pumping = false;
+    if (mine !== epoch || pending || !next) return;
+    const n = next;
+    next = null;
+    if (!up || !worker) return n.res({ unavailable: true });
+    const id = ++nextId;
+    const trace = { job: n.job, post: now(), done: 0, cancelled: false };
+    pending = { id, job: n.job, res: n.res, trace };
+    post({ id, op: "runjob", args: [n.bytes] });
   }
 
   /**
@@ -182,27 +234,8 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     const id = ++nextId;
     return new Promise((res) => {
       asks.set(id, res);
-      w.postMessage({ id, op, args });
+      post({ id, op, args });
     });
-  }
-
-  /** Stops the run in flight, if any. Returns whether there was one. */
-  function cancel() {
-    const p = pending;
-    if (!p) {
-      // A run that is still waiting for its worker to start has not been posted: it never will be.
-      if (waiting === 0) return false;
-      epoch++;
-      return true;
-    }
-    epoch++;
-    pending = null;
-    p.trace.done = now();
-    p.trace.cancelled = true;
-    runs.push(p.trace);
-    p.res({ cancelled: true });
-    replace();
-    return true;
   }
 
   /** Throws the worker away (the core was restarted: whatever it ran is stale); `spawn` starts the next. */
@@ -211,7 +244,13 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     epoch++;
     const p = pending;
     pending = null;
-    if (p) p.res({ cancelled: true });
+    if (p) {
+      p.trace.cancelled = true;
+      p.res({ cancelled: true });
+    }
+    const n = next;
+    next = null;
+    if (n) n.res({ cancelled: true });
     if (worker) worker.terminate();
     worker = null;
     ready = Promise.resolve(false);
@@ -221,7 +260,6 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     spawn,
     run,
     call,
-    cancel,
     reset,
     stop: () => { off = true; if (worker) worker.terminate(); worker = null; },
     busy: () => pending !== null,

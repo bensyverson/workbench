@@ -154,7 +154,6 @@ pub enum Request {
         job: u32,
         bytes: Vec<u8>,
     },
-    CancelRun,
     /// An encoded [`crate::MeasureJob`] for the page to measure; its answer comes back through the core's `measured` call.
     Measure {
         job: u32,
@@ -339,7 +338,6 @@ impl Frame {
                     let (a, b) = blob.put(bytes);
                     [s::request::RUN, a, b, *job, 0, 0, 0]
                 }
-                Request::CancelRun => [s::request::CANCEL_RUN, 0, 0, 0, 0, 0, 0],
                 Request::Devices { gamepad, midi } => {
                     [s::request::DEVICES, u32::from(*gamepad), u32::from(*midi), 0, 0, 0, 0]
                 }
@@ -560,7 +558,6 @@ impl Frame {
                     job: c[3],
                     bytes: ranged(c[1], c[2])?.to_vec(),
                 },
-                s::request::CANCEL_RUN => Request::CancelRun,
                 s::request::DEVICES => Request::Devices {
                     gamepad: c[1] != 0,
                     midi: c[2] != 0,

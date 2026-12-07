@@ -81,6 +81,11 @@ fn the_pages_own_codes_register_in_the_base_registry() {
     let mut registry = wb_base::Registry::new();
     registry.add_all(wb_core::live::CODES).expect("well formed and unique");
     assert!(registry.get(wb_core::live::OPEN_FAILED).is_some());
+    // the session's codes share the page's WB letter: one registry, so a number given twice is refused
+    registry
+        .add_all(wb_core::session_run::CODES)
+        .expect("the session's codes are unique among the page's");
+    assert!(registry.get(wb_core::session_run::RESTARTED).is_some());
 }
 
 #[test]

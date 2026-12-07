@@ -109,7 +109,8 @@ test("each word the page core added has a call on a core, and the real core answ
   none("runslots", Uint8Array.of(1, 2, 3, 4));
   none("openfile", "pkg", "dir/a.bench");
   none("chromeevent", Uint8Array.of(1, 2, 3, 4));
-  none("runlost");
+  // filled by the session leaf (uE2G9V): a lost run worker is answered with a recovery job
+  assert.ok(core.run("runlost", []).buf instanceof ArrayBuffer, "runlost");
   none("liveframe", 1234.5);
   none("livecontinue");
   none("livesaved", 1, SAVE_OUTCOME.SAVED, "");

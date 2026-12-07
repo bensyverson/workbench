@@ -45,8 +45,17 @@ fn job_of(f: &Frame) -> Option<RunJob> {
     })
 }
 
-fn cancels(f: &Frame) -> usize {
-    f.requests.iter().filter(|r| matches!(r, Request::CancelRun)).count()
+#[test]
+fn a_settled_text_arrives_as_a_job_tagged_with_the_history_step_it_puts_in_force() {
+    let mut s = opened(DOC);
+    let first = job_of(&s.tick(300.0).unwrap()).unwrap();
+    let at = s.step().map_or(0, |i| i.id);
+    assert_eq!(first.step, at);
+    s.edit(0, 0, &units("\n"), 310.0).unwrap();
+    let second = job_of(&s.tick(700.0).unwrap()).unwrap();
+    assert_eq!(second.step, s.step().map_or(0, |i| i.id));
+    assert_ne!(second.step, first.step, "an edit is a new step");
+    assert_eq!(second.base_step, first.step, "made on the step sent before it");
 }
 
 #[test]
@@ -76,30 +85,32 @@ fn the_report_paints_the_result_and_the_findings() {
 }
 
 #[test]
-fn an_edit_cancels_the_run_and_its_late_report_is_dropped() {
+fn an_edit_stops_no_run_and_nothing_replaced_is_heard_its_late_report_is_dropped() {
+    // design61, question 2: no termination for an edit (the run worker keeps its session); the stale report is dropped
     let mut s = opened(DOC);
     let job = job_of(&s.tick(300.0).unwrap()).unwrap();
     let f = s.edit(0, 0, &units("\n"), 310.0).unwrap();
-    assert_eq!(cancels(&f), 1, "the page must stop the run worker");
+    assert!(
+        f.requests.iter().all(|r| !matches!(r, Request::Run { .. })),
+        "an edit asks nothing of the run worker"
+    );
     let late = run_job(&job, None);
     assert_eq!(
         s.apply_report(&late.encode()).unwrap(),
         None,
         "a stale result never paints"
     );
-    let f = s.edit(0, 0, &units("\n"), 320.0).unwrap();
-    assert_eq!(cancels(&f), 0, "nothing in flight now");
+    s.edit(0, 0, &units("\n"), 320.0).unwrap();
     let job2 = job_of(&s.tick(600.0).unwrap()).unwrap();
     assert_ne!(job2.job, job.job);
     assert!(job2.text.starts_with("\n\n"));
 }
 
 #[test]
-fn choosing_a_function_while_a_run_is_out_cancels_it_and_runs_the_choice() {
+fn choosing_a_function_while_a_run_is_out_runs_the_choice_and_the_first_report_is_not_heard() {
     let mut s = opened(DOC);
     let first = job_of(&s.tick(300.0).unwrap()).unwrap();
     let f = s.event(wb_core::page::PICKER, event::CHANGE, 1, 400.0);
-    assert_eq!(cancels(&f), 1);
     let job = job_of(&f).unwrap();
     assert_eq!(job.function.as_deref(), Some("pts"));
     assert_eq!(s.apply_report(&run_job(&first, None).encode()).unwrap(), None);
@@ -152,4 +163,55 @@ fn an_unreadable_report_for_the_run_out_is_a_stop_not_a_status_that_never_clears
     assert!(texts(&f).iter().any(|t| t.contains("unreadable")), "{:?}", texts(&f));
     assert!(!texts(&f).contains(&"checking..."), "{:?}", texts(&f));
     assert!(s.run_unreadable().is_none(), "nothing is out now");
+}
+
+fn entry(name: &str) -> wb_abi::LogEntry {
+    wb_abi::LogEntry {
+        stamp: 1,
+        kind: 1,
+        name: name.into(),
+        value: "{}".into(),
+    }
+}
+
+#[test]
+fn the_editor_core_keeps_the_runs_log_not_its_record_and_answers_a_lost_run_with_a_recovery_job() {
+    let mut s = opened(DOC);
+    let first = job_of(&s.tick(300.0).unwrap()).unwrap();
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![entry("a"), entry("b")],
+    });
+    // a tail cuts the log first (a rewind that drops), then adds
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 1,
+        entries: vec![entry("c")],
+    });
+    let f = s.run_lost(500.0).expect("a recovery job");
+    let job = job_of(&f).expect("asked of the fresh worker");
+    assert_eq!(job.kind, wb_abi::schema::job_kind::RECOVER);
+    assert_eq!(job.text, DOC);
+    let names: Vec<&str> = job.log.entries.iter().map(|e| e.name.as_str()).collect();
+    assert_eq!(names, ["a", "c"]);
+    assert_ne!(job.job, first.job, "a new tag: the lost job's report is never heard");
+    let report = run_job(&job, None);
+    assert!(
+        s.apply_report(&report.encode()).unwrap().is_some(),
+        "the recovery's report is the current one"
+    );
+}
+
+#[test]
+fn a_tail_that_does_not_read_or_cuts_past_the_log_changes_nothing() {
+    let mut s = opened(DOC);
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 0,
+        entries: vec![entry("a")],
+    });
+    s.log_tail(wb_abi::LogTail {
+        cut_to: 5,
+        entries: vec![entry("z")],
+    });
+    let job = job_of(&s.run_lost(500.0).unwrap()).unwrap();
+    assert_eq!(job.log.entries.len(), 1, "a cut past the log's end is refused");
 }

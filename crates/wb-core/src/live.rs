@@ -6,6 +6,7 @@
 //! The run borrows the checked texts it was built from, so a `Live` owns them in one leaked allocation it frees when it
 //! drops (below, the one `unsafe`).
 
+mod clocked;
 mod controls;
 #[cfg(test)]
 mod device_gesture;
@@ -25,7 +26,7 @@ use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag, Seen};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
-use wb_run::{Run, RunOptions, Source, language_of};
+use wb_run::{Driver, Pacing, Run, RunOptions, Source, language_of};
 use wb_ui::controls::{Control, Field, Kind};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
@@ -58,7 +59,15 @@ pub const CODES: &[wb_base::Code] = &[
         severity: Severity::Error,
         title: "A surface's shader is not drawn: it could not be made into a draw, or the browser could not build the program",
     },
+    wb_base::Code {
+        code: TOO_MANY_VIEWS,
+        severity: Severity::Warning,
+        title: "The Program declares more views than the page holds panes for: the views past the limit have none",
+    },
 ];
+
+/// The page's code for views past `page::MAX_VIEWS`, which get no pane.
+pub const TOO_MANY_VIEWS: &str = "WB004";
 
 /// The page's code for a surface that is not drawn for a reason the `gpu` slot check (R codes) does not give.
 pub const WB_SURFACE: &str = "WB002";
@@ -73,7 +82,7 @@ pub const FIRST_VIEW_SLOT: u32 = 8;
 fn range_of(i: usize) -> u32 {
     VIEW_NODE_BASE + (FIRST_VIEW_SLOT + i as u32) * VIEW_NODE_SPAN
 }
-/// The name of the generated controls view in the chooser (no `ui` block declares one by it).
+/// The name of the generated controls view; when a `ui` function is named so, the form is `controls (form)`.
 pub const GENERATED_NAME: &str = "controls";
 /// Milliseconds between two flushes of a drag: one preview a frame.
 pub const FRAME_MS: u32 = 16;
@@ -165,6 +174,92 @@ struct Inner<'a> {
     slot_refused: bool,
     /// The canvases each program was drawn to, to find the lambda of a program the page could not build.
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
+    /// Moves a clocked run by the page's display frames; pause, resume and step are its.
+    driver: Driver,
+}
+
+/// What a checked text offers the live views: its first Program whose language has views, those views (the generated
+/// controls view last, when a Control has a form), its Controls and the render check's findings.
+struct Derived {
+    part: String,
+    views: Vec<ViewInfo>,
+    controls: Vec<Control>,
+    findings: Vec<RunDiag>,
+    /// The `gpu` slot check refused a surface (its findings are among `findings`).
+    slot_refused: bool,
+}
+
+/// What `ck` offers the live views; `None` when it holds no Program whose language declares views.
+fn derive(ck: &bench_check::Checked) -> Option<Derived> {
+    let mut built = Program::build(ck, Budget::default()).ok()?;
+    // the first Program whose language has views
+    let (part, root) = find_programs(ck).into_iter().find_map(|(name, _)| {
+        let lang = language_of(ck, &built.program, &name)?;
+        ck.uis
+            .iter()
+            .any(|u| u.root == lang.info.root)
+            .then_some((name, lang.info.root))
+    })?;
+    let mut views: Vec<ViewInfo> = built
+        .program
+        .ui_items()
+        .into_iter()
+        .filter(|i| {
+            matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel)
+                && ck.uis.iter().any(|u| u.decl == i.block && u.root == root)
+        })
+        .map(|i| ViewInfo {
+            name: i.entry.name,
+            label: i.label,
+            kind: i.entry.kind,
+            generated: false,
+        })
+        .collect();
+    if views.is_empty() {
+        return None;
+    }
+    let mut findings = findings_of(ck, &mut built.program, &part);
+    let slot = gpu_findings::slot_findings(ck);
+    let slot_refused = !slot.is_empty();
+    findings.extend(slot);
+    let controls = program_controls(ck, &mut built.program).unwrap_or_default();
+    // the kit's own form of the Controls, when one has a form to draw (a record Control has none)
+    if controls.iter().any(|c| !matches!(c.kind, Kind::Record)) {
+        // a `ui` function may be named like the form: then the form takes a name no declaration can (not an identifier)
+        let name = match views.iter().any(|v| v.name == GENERATED_NAME) {
+            true => format!("{GENERATED_NAME} (form)"),
+            false => GENERATED_NAME.to_owned(),
+        };
+        views.push(ViewInfo {
+            name,
+            label: "Controls".to_owned(),
+            kind: UiEntryKind::View,
+            generated: true,
+        });
+    }
+    if views.len() > crate::page::MAX_VIEWS {
+        findings.push(RunDiag {
+            start: 0,
+            end: 0,
+            severity: wb_abi::schema::severity::WARNING,
+            code: TOO_MANY_VIEWS.into(),
+            message: format!(
+                "the Program offers {} views and the page holds {}: the last {} have no pane",
+                views.len(),
+                crate::page::MAX_VIEWS,
+                views.len() - crate::page::MAX_VIEWS
+            ),
+            tip: String::new(),
+        });
+    }
+    views.truncate(crate::page::MAX_VIEWS);
+    Some(Derived {
+        part,
+        views,
+        controls,
+        findings,
+        slot_refused,
+    })
 }
 
 /// What a view keeps while another is the one being handled (see `Inner::select`).
@@ -315,59 +410,24 @@ impl Live {
 impl<'a> Inner<'a> {
     fn new(owned: &'a Owned) -> Result<Option<Inner<'a>>, String> {
         let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
-        let ck = &*cache.checked();
-        let Ok(mut built) = Program::build(ck, Budget::default()) else {
+        let Some(Derived {
+            part,
+            views,
+            controls,
+            findings,
+            slot_refused,
+        }) = derive(&cache.checked())
+        else {
             return Ok(None);
         };
-        // the first Program whose language has views
-        let found = find_programs(ck).into_iter().find_map(|(name, _)| {
-            let lang = language_of(ck, &built.program, &name)?;
-            ck.uis
-                .iter()
-                .any(|u| u.root == lang.info.root)
-                .then_some((name, lang.info.root))
-        });
-        let Some((part, root)) = found else {
-            return Ok(None);
-        };
-        let views: Vec<ViewInfo> = built
-            .program
-            .ui_items()
-            .into_iter()
-            .filter(|i| {
-                matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel)
-                    && ck.uis.iter().any(|u| u.decl == i.block && u.root == root)
-            })
-            .map(|i| ViewInfo {
-                name: i.entry.name,
-                label: i.label,
-                kind: i.entry.kind,
-                generated: false,
-            })
-            .collect();
-        if views.is_empty() {
-            return Ok(None);
-        }
-        let mut findings = findings_of(ck, &mut built.program, &part);
-        let slot = gpu_findings::slot_findings(ck);
-        let slot_refused = !slot.is_empty();
-        findings.extend(slot);
-        let controls = program_controls(ck, &mut built.program).unwrap_or_default();
-        let mut views = views;
-        // the kit's own form of the Controls, when one has a form to draw (a record Control has none)
-        if controls.iter().any(|c| !matches!(c.kind, Kind::Record)) {
-            views.push(ViewInfo {
-                name: GENERATED_NAME.to_owned(),
-                label: "Controls".to_owned(),
-                kind: UiEntryKind::View,
-                generated: true,
-            });
-        }
-        views.truncate(crate::page::MAX_VIEWS);
         let count = views.len();
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
-        let run = Run::start_source(&source, &part, RunOptions::default())
-            .map_err(|e| format!("{} {}", e.code, e.message))?;
+        // a display's pacing: the page's frames drive a clocked run (a demand one takes none)
+        let options = RunOptions {
+            pacing: Pacing::Display,
+            ..RunOptions::default()
+        };
+        let run = Run::start_source(&source, &part, options).map_err(|e| format!("{} {}", e.code, e.message))?;
         Ok(Some(Inner {
             owned,
             run,
@@ -410,6 +470,7 @@ impl<'a> Inner<'a> {
             findings,
             slot_refused,
             program_nodes: BTreeMap::new(),
+            driver: Driver::new(),
         }))
     }
 
