@@ -396,3 +396,7 @@ A `Node` case holding a buffer of pixels the core fills and the page draws with 
 ## 2026-12-06: keyed Controls (`each`), one Control per item
 
 kit/define's `each: (record) => [{ key, … }]` made one instance of a Control per entry, each with a `key` field and its own `to`, so the generated controls view and a view's gestures could play one knob per operator. [VIEWS.md](../kit/bench/VIEWS.md) drops it: with typed key paths a view binds each item's own target, `bind(p.<field>[<i>].<field>)`, so no keyed instance is needed, and a smaller API serves the same views. **Why parked:** no Bench package needs per-item Controls off screen; the JS reason (a `to` was text, so an item's target needed an instance) is gone. **Un-park when** a package needs one Control per item to be played by keys, MIDI or the generated controls view (a per-operator CC on the FM synth, say), or the dogfood writes per-item knobs awkwardly.
+
+## 2026-12-06: the Run pane's sections and Diagnostics as Bench panels (page chrome fork A3)
+
+What: draw part of the Rust page's chrome (the Run pane's sections, Diagnostics) as Bench panels from a kit package, while the frame (dock, editor, key routing, status) stays Rust. Why parked: Ben ruled A1 (chrome in Rust, delivery decisions 2026-12-06) so the first page slices need no new view features and keep the editor core free of programs. Un-park when the panes are stable and the view vocabulary can draw them, as a dogfood of panels on real chrome ([the page core plan](2026-12-07-page-core-plan.md), fork A).

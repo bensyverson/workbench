@@ -47,6 +47,8 @@ Two are forks for Ben (marked). The design leaf (`design`) settles the rest and 
 
 ### Fork A (Ben): is the chrome Rust, or Bench views?
 
+> **Ruled 2026-12-06 (Ben, session 60): A1.** The chrome is Rust building wb-ui node trees; A3 is parked in `project/backlog.md`. Core size: one module; the first slice projects the total and it returns to Ben past about 2.2 MB gzipped.
+
 The migration plan put the chrome in Rust and named Bench views as the later dogfood. Stage 3 has landed: views, panels, Controls and Grips run in the page. AGENTS.md asks for "the kit's own UI language wherever it can serve".
 
 | Option | For | Against |
@@ -58,6 +60,8 @@ The migration plan put the chrome in Rust and named Bench views as the later dog
 **Recommended: A1 now, with A3 parked in the backlog** to be un-parked once the panes are stable. A1 needs no new language features and keeps the editor core free of programs. **A2 would be right** if Ben wants the chrome to prove the view language before anything else. **A3 would be right** if he wants proof on real chrome without paying A2's cost.
 
 ### Fork B (Ben): live text, or Apply?
+
+> **Ruled 2026-12-06 (Ben, session 60): B1, live everywhere.**
 
 The JavaScript page had **Apply**: typed text was a draft until applied, and each Apply was one history step and one timeline entry. The Rust slice went live without a ruling. Every edit is in force, and the settled text is checked and run 250 ms after the last key. Under "the timeline holds the Program", live text on a clocked run puts every settled text that builds on the timeline as a rebuild. Passing values such as `0.` and `0` in `0.5` would briefly sound in the FM synth.
 

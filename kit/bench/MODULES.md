@@ -43,7 +43,7 @@ pub language <B> { <hooks> }
 
 ## Number ranges
 
-**[range.type]** `f64 in <lo>...<hi>` and `int in <lo>...<hi>` are number types that hold only values from `<lo>` to `<hi>`, both included. Either bound may be negative (`f64 in -<n>...<n>`). Use them for fields a person sets: the bounds become the checker's rule, a slider's ends and a drag's limits.
+**[range.type]** `f64 in <lo>...<hi>` and `int in <lo>...<hi>` are number types that hold only values from `<lo>` to `<hi>`, both included. Either bound may be negative (`f64 in -<n>...<n>`). Use them for fields a person sets: the bounds become the checker's rule, a slider's ends and a drag's limits. *(Draft, for the GPU: `f32 in <lo>...<hi>` too, the same in every way, so a float can be clamped before it becomes an integer, `[gpu.whole]` in "GPU functions (draft)".)*
 
 - **[range.subtype]** **A ranged number is still a number:** it goes anywhere its base type (`f64` or `int`) goes, with no conversion.
 - **[range.default]** A ranged field may have a default, `<field>: f64 in <lo>...<hi> = <default>`, and so may an `int in` field. The default is checked against the range.
@@ -371,9 +371,109 @@ fn step(st: inout <State>, p: <B>, <port2>: [<Rec> max <n>], <port3>: f64 @ <uni
 - **[frame.ports]** **Tags are compared only on ports**, by the composition, never by the checker's type rules: they are part of a port's shape (`[settle.port-shape]`), and a wire between two tagged fields converts along the frames' path, while a tagged field into an untagged one is refused, with a fix-it (`[wb.untagged]`). Two untagged ports connect as they always have.
 - **[frame.extent]** A frame's extent (its smallest and largest point, which stacks of views and the edge words `fit` and `stretch` read) arrives with stage 3's views: a `ui` block's `frame <F>(st: <State>, p: <B>) -> Extent` entry gives it from the state and the Program ([VIEWS.md](VIEWS.md), `[ui.frame]`, `[land.extent]`).
 
+## GPU functions (draft)
+
+**Draft, for the GPU dogfood.** This section is the spec text for `gpu` functions, written from [the bench-gpu plan](../../project/2026-12-07-bench-gpu-plan.md) (decisions 2 to 7) before blind agents have used it, and it will change with what they find. Its rules carry their ids in plain brackets, `[gpu.<name>]`, so the coverage tests do not count them yet; the `close` leaf marks them as rules, tests each and drops this paragraph. What the tools do not check yet is listed at the end. The `surface` node that shows a `gpu` function in a view is in [VIEWS.md](VIEWS.md), "A GPU surface (draft)".
+
+[gpu.serves] **A `gpu` function computes one value per pixel on the GPU**, and every rule here serves workbenches beyond the founding fields textures: **Lens Bench's per-pixel view** (a test chart seen through the lens, each pixel's ray traced through the surfaces, a `[<Surface> max <n>]` the view captures) and **a plot** of a function of two variables drawn as color bands, with sliders. The kit names none of their words.
+
+- [gpu.word] **`gpu` before a function type says the function must run on a GPU**: `gpu (<P>) -> <R>`. It is written wherever a function type is: a builder field (`<f>: gpu (<P>) -> <R>`, `[builder.lambda]`), a record's or a union case's field, a function's parameter, and a lambda's type in a local `let`. An optional one is `(gpu (<P>) -> <R>)?` (`[builder.optional]`). `gpu` is a word only before a function type (`[settle.mod-words]`).
+- [gpu.flow] **A `gpu` function goes where a plain one is wanted**, since it runs on the CPU too, with the same results. **The other way, a function that goes into a `gpu` place is checked there**: each lambda written for the place, and each named function passed by name, is held to the rules below, with every function it calls, however deep. The place says where the function runs, never the function: there is no `gpu fn` and no `gpu (<x>) => …`.
+- [gpu.where] **The check runs after the checker, where the render check runs** (VIEWS.md `[render.check]`): `wb check` lists each refusal with its R code (below), at the operation that leaves the subset, and the chain of calls that reached it (`via <f>, <g>`). A refused function is refused whole: there is no partial shader and no CPU fallback. *(Ben's call 3, [the foundations](../../project/2026-12-04-bench-language-foundations.md): the GPU agrees within a stated tolerance, or the program is refused.)*
+
+### What a `gpu` function may hold
+
+- [gpu.types] **Its types:** `f32`, `int`, `u32`, `bool`, `vec2f`, `vec3f` and `vec4f` (`[decide.vectors-f32]`); records, tuples, enums, optionals and unions built from these, as long as no type contains itself; and lists with a `max`, `[<T> max <n>]`. **Refused:** `f64` and `vec2` to `vec4` (R001, but see `[gpu.f64]`); `String`, `Char`, maps, sets, `Bytes`, a list with no `max`, a type that contains itself (`[values.recursive-types]`), `u8`, `u16`, `i16`, and failure (`fails`, `try`) (R002).
+- [gpu.literals] **A number literal takes its place's type** (`[num.literal-place]`): with an `f32` `<x>`, `<x> * 0.5` is all `f32`. A literal with no place is an `f64`, so `let <k> = 0.5` is R001; its fix gives the type, `let <k>: f32 = 0.5`.
+- [gpu.f64] **An `f64` is refused (R001) unless it is narrowed where it is read**, with no `f64` arithmetic before it:
+  - `f32(<param>.value)` of a top-level `Param<f64>` the function captures (`[param.type]`): the host narrows it as it sets the uniform, so a slider changes the uniform and never the shader;
+  - `f32(<k>)` of an `f64` known at build time: a literal, `pi`, or a top-level `let` (`[time.build]`), rounded once (`[decide.conversions]`).
+
+  Every other `f64` (a sum, a local, a parameter, a return, a field of something captured) is R001: its meaning is in its precision, and a GPU has no `f64`. Compute in `f32` from the start. A `Param<int>`'s `.value` is an `int`, and goes in as it is.
+- [gpu.control] **Its control:** `if`, `match`, `for` over a range, over a list with a `max` or over its `.indexed()`, `break`, `continue`, `return`, and calls of functions that keep the same rules. **Refused:** `while` (R002); a call that comes back to itself, directly or through others (R004); a core function with no GPU form (R003, which names it: the text and list functions, other than `.count`, an index and `.indexed()` in a `for`). Every function of `[num.math-fns]` and `[vec.basics]` has a GPU form.
+- [gpu.loop-bound] **A loop's count is known when the shader is made**: a range whose bounds are each a constant, a value of a ranged type (`int in <lo>...<hi>`) or, for the end, `<xs>.count` of a list with a `max`; and a `for` over a list with a `max`. A GPU has no step budget to stop a loop that runs on (`[decide.budgets]`), so a count with no known bound is refused (R002), and the fix clamps it: `let <n>: int in <lo>...<hi> = <count>.clamped()`, then `for <i> in 0 ..< <n>`.
+
+### Traps
+
+- [gpu.traps] **Nothing that stops a run on the CPU may run on, wrapped or clamped, on the GPU.** Each operation that can trap (`[decide.trap-names]`) is refused (R007) unless the check proves it cannot (`[gpu.proven]`), and the refusal names the way out:
+
+  | Operation | Traps | Write instead |
+  |---|---|---|
+  | `+`, `-`, `*` on integers, `+=`, `-=`, `*=` | `overflow` | `+%`, `-%`, `*%` (`[num.wrap-sat-bits]`); `<x> = <x> +% <n>` for `<x> += <n>`. `+\|` and `-\|` never trap |
+  | unary `-` and `abs` on an integer | `overflow`, at the least `int` | `0 -% <x>`; `if <x> < 0 { 0 -% <x> } else { <x> }` |
+  | `/` and `%` on integers | `division-by-zero`, `overflow` | a constant divisor that is not 0 (nor -1 on `int`) |
+  | `**` on integers | `negative-exponent`, `overflow` | `*%` in a loop, or `pow` on floats |
+  | `<xs>[<i>]`, `<v>[<i>]`, a store through one | `index` | `for <i> in 0 ..< <xs>.count`, `for (<i>, <x>) in <xs>.indexed()` or `for <x> in <xs>`; `.x` to `.w` on a vector |
+  | `int(<x>)`, `u32(<x>)` of a float; a narrowing integer conversion | `conversion` | floor, clamp, convert (`[gpu.whole]`); a mask (`[gpu.proven]`) |
+  | `push` and `+` on a list with a `max` | `capacity` | build the list before the shader, and capture it |
+
+  Float arithmetic never traps (`[settle.float-edges]`). Float `%` is refused (R006), since GLSL has no exact form of Bench's truncating remainder: write `pmod` or `fract` (the `shading` package, below).
+- [gpu.proven] **What the check proves**, so the operation is accepted as written:
+  - `<xs>[<i>]` inside `for <i> in 0 ..< <xs>.count` or `for (<i>, <x>) in <xs>.indexed()`, where the loop's body does not change `<xs>`;
+  - `<v>[<k>]` on a vector, with `<k>` a constant in range;
+  - integer `/` and `%` by a constant that is not 0, and not -1 on an `int`;
+  - integer arithmetic on ranged values (`int in <lo>...<hi>`) whose result's interval fits the type;
+  - `<n> & <mask>` with a constant `<mask>` of 0 or more is in `0...<mask>`, so `u32(<n> & <mask>)` and `int(<h> & <mask>)` fit;
+  - a float made whole and held to a range, then converted (`[gpu.whole]`).
+- [gpu.whole] **A float becomes an integer in three steps: floor, clamp, convert.** `int(<x>)` traps unless `<x>` is whole and fits (`[num.convert]`); the check accepts it when both are true by construction:
+
+  ```
+  let <cell>: f32 in <lo>...<hi> = floor(<x>).clamped()
+  let <i> = int(<cell>)
+  ```
+
+  `floor` may be `ceil`, `trunc` or a `round…` (`[num.round]`). `<lo>` and `<hi>` are whole and fit the target type. `.clamped()` holds the value to the `let`'s range (`[range.into]`) and gives `<lo>` for `nan` (`[settle.clamped]`), so no input traps. Clamping first and rounding second is accepted too: `int(floor(<c>))` with `<c>: f32 in <lo>...<hi>`. `u32(<x>)` takes the same steps, with `<lo>` at least 0. The `shading` package's `clamp` is no proof: it passes `nan` through (`[num.minmax]`).
+
+### Captures and uniforms
+
+- [gpu.uniforms] **What a `gpu` function captures is a uniform**: a value the shader reads and the host sets before each draw. In a Program's lambda, that is a top-level `let` or param (`[time.capture]`); in a view's lambda, the view's locals. The function's own parameters are the pixel's inputs (VIEWS.md `[gpu.pixel]`). A changed uniform redraws the picture without a new shader. A captured record or list is a uniform struct or array.
+- [gpu.capture-whole] **A lambda captures whole variables** (`[decide.capture]`): one that reads `<st>.<field>` captures all of `<st>`, and a state that holds a `String` or an `f64` is refused. Read what the shader needs into a `let` first, as `f32`: `let <k> = f32(<st>.<field>)`, and use `<k>` in the lambda.
+- [gpu.uniform-limit] **The captures fit the GPU's uniform space**: a fragment shader is promised 224 slots of four numbers each (GLSL ES 3.00). Past it is R008.
+
+### Results
+
+- [gpu.agree] **A `gpu` function's result agrees with the CPU's within 1e-3 per component**, or the kit is wrong. The IR interpreter is the reference. Bench's math gives one result on every CPU (`[num.math-bits]`); a GPU uses its own `sin` and `pow`, held to that tolerance. Where GLSL leaves undefined what Bench defines (`pow` of a negative base, `sqrt` of a negative number, `atan2(0, 0)`, a shift past the width, `[decide.shift]`), the shader computes Bench's answer. `nan` is best effort: a GPU may lose it.
+
+### Codes
+
+| Code | Refuses |
+|---|---|
+| R001 | an `f64` the function depends on, other than `[gpu.f64]`'s narrowed reads |
+| R002 | a type or statement with no GPU form (`[gpu.types]`, `while`), or a loop with no known count (`[gpu.loop-bound]`) |
+| R003 | a core function with no GPU form |
+| R004 | a call that comes back to itself |
+| R006 | float `%` |
+| R007 | an operation that can trap, not proven safe (`[gpu.traps]`); the fix names the way out |
+| R008 | captures past the uniform space (`[gpu.uniform-limit]`) |
+
+### The `shading` package
+
+`use "shading" { <function>, … }` gives the helpers shaders want and Bench's core lacks. They are Bench, so they run the same on the CPU and the GPU, and any language may use them, `gpu` or not.
+
+| Function | Gives |
+|---|---|
+| `fract(<x>: f32) -> f32` | `<x> - floor(<x>)` |
+| `smoothstep(<e0>: f32, <e1>: f32, <x>: f32) -> f32` | 0 at or below `<e0>`, 1 at or above `<e1>`, a smooth Hermite step between; defined for every input |
+| `clamp(<x>: f32, <lo>: f32, <hi>: f32) -> f32` | `min(max(<x>, <lo>), <hi>)`: `nan` stays `nan` |
+| `pmod(<x>: f32, <n>: f32) -> f32` | the floored remainder, `<x> - <n> * floor(<x> / <n>)`, with `<n>`'s sign |
+| `ihash(<x>: int, <y>: int, <seed>: int) -> f32` | a hash of a lattice cell, in 0 ..< 1 |
+| `vnoise(<p>: vec2f, <seed>: int) -> f32` | value noise: the hashes of `<p>`'s cell corners, smoothly mixed |
+| `fbm(<p>: vec2f, <seed>: int) -> f32` | five octaves of `vnoise`, each half the last |
+
+Each takes `f32`, since Bench has no overloading (`[call.no-overloading]`): write a vector a component at a time, `vec2f(fract(<v>.x), fract(<v>.y))`. `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`).
+
+### What does not check yet
+
+The first slice is built in order (the plan's leaves `word`, `lir`, `surface`, `shade`): scalars, vectors, `if`, calls, the wrapping operators and the narrowed reads. Until the later leaves land:
+
+- **Records, tuples, enums, unions, optionals and lists with a `max`** are refused with R002 (leaf `aggregates`).
+- **Every trapping operation is refused with R007, proven or not** (leaf `proof`): `[gpu.proven]` and `[gpu.whole]` admit nothing yet, and `[gpu.loop-bound]` is not checked.
+- **`f32 in <lo>...<hi>`** does not parse yet, and `.clamped()` does not lower to the IR.
+- **The `shading` package** is a draft: its names and signatures may change in leaf `shade`.
+
 ## Not in this stage
 
-**[later.list]** Not in the language yet, each waiting for a user or a later stage: exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int`; a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3: the `ui` block, specified in [VIEWS.md](VIEWS.md), not built); a value or event output per declared name; a Program holding another Program (parked). Workbench files are [WORKBENCH.md](WORKBENCH.md)'s.
+**[later.list]** Not in the language yet, each waiting for a user or a later stage: exclusive range bounds (`above: <x>`); ranges on number types other than `f64` and `int` (`f32` is drafted for the GPU, `[gpu.whole]`); a name used exactly once (`ref(<ns>, { use: "once" })`); a test of a name's type; an event output of a union; views and UI declarations (stage 3: the `ui` block, specified in [VIEWS.md](VIEWS.md), not built); a value or event output per declared name; a Program holding another Program (parked). Workbench files are [WORKBENCH.md](WORKBENCH.md)'s.
 
 ## Settled at promotion
 
@@ -463,7 +563,7 @@ Rulings on gaps the draft left open, each with the option passed over.
 - **[decide.rng]** `Rng` is mulberry32, as `crates/wb-base/src/rng.rs`: `<rng>.next()` is the next `u32` divided by 2^32, an `f64` in 0 ..< 1. The host seeds it per run. So a seeded run gives the same stream on every backend.
 - **[decide.time]** `t.now` is the seconds since the run started, at this step; `t.dt` the seconds since the previous step (0 at the first). On a `.demand` clock they are the host's time when the step runs.
 - **[decide.event-overflow]** **Q6, decided (main thread, session 48).** Past an event input's `max` in one step, the rest wait for the next step, in order: none is lost, for a plain list and a union list alike, and `last <n>` is the only form that drops. This replaces the draft's "the page keeps the first and the latest of each case" for a union list, which loses records the plain form promises to keep. Passed over: keeping the draft's rule for union lists only. **Per-case limits (main thread, session 53; `[port.case-max]`):** records are delivered in the order sent until the next one would pass the total `max` or its own case's `max`; that record and every one after it wait for the next step, in order. Order across cases is kept and nothing is lost, so one case's burst can hold back later records of other cases. Passed over: a max declared on the union's cases (puts a port's policy on a type that other ports and the state also use); letting other cases' records overtake a held-back one (breaks `[port.no-shared-order]`'s promise, the reason for a union input).
-- **[decide.gpu]** **Q5, provisional until the GPU leaf (4Czla0) checks it.** A `gpu (<P>) -> <R>` lambda is held to the GPU's subset: no recursion, no `while`, `for` only over a range or a list with `max`, lists only with `max`, no maps, sets, strings or failure, and no `f64`: its numbers are `f32`, `int`, `u32` and `bool`, and its vectors `vec2f` to `vec4f` (`[decide.vectors-f32]`). The check names the construct that leaves the subset.
+- **[decide.gpu]** **Q5, drafted for the GPU dogfood (leaf 4Czla0, 2026-12-06); provisional until the dogfood converges and `close` checks it.** A function that goes into a `gpu (<P>) -> <R>` place is held to the GPU's subset: no recursion, no `while`, `for` only over a range or a list with `max`, lists only with `max`, no maps, sets, strings or failure, and no `f64`: its numbers are `f32`, `int`, `u32` and `bool`, and its vectors `vec2f` to `vec4f` (`[decide.vectors-f32]`). The check names the construct that leaves the subset, with an R code. The whole of it (where the word stands, the subset, traps refused unless proven, float to integer, captures as uniforms, the one narrowed `f64`, the codes and the `shading` package) is "GPU functions (draft)", above.
 - **[decide.package-exports]** **Q3, decided (main thread, session 48).** A package is the `.bench` files its manifest (`wb-package.json`, `name` as `^[a-z][a-z0-9]*$`) lists; `use "<package>"` finds it by that name, which the host resolves as it resolves files today. Its exports are the `export` declarations of every one of its `.bench` files (`[pkg.export]`; `pub` ones are shared only among those files); two that give one name are refused when the package is checked.
 
 ## Decided after promotion
@@ -474,7 +574,7 @@ The promotion left six questions open, each written into the text with a recomme
 - **Q2** `[decide.plain-read]`: always plain with a run-time trap, and always optional.
 - **Q3** `[decide.package-exports]`: one entry file plus a re-export form. Ben then ruled that a package exports only what is marked `export`, with `pub` shared within the package (`[pkg.export]`).
 - **Q4** `[decide.range-conversion]`: `<x>.checked()` taking the place's range, and an inline `(f64 in <lo>...<hi>)(<x>)`.
-- **Q5** `[decide.gpu]`: provisional; the GPU leaf (4Czla0) settles the subset against a real backend.
+- **Q5** `[decide.gpu]`: provisional; the GPU leaf (4Czla0) settles the subset against a real backend. Drafted 2026-12-06 as "GPU functions (draft)" for the GPU dogfood.
 - **Q6** `[decide.event-overflow]`: the draft's split (a union input keeps the first and latest of each case).
 
 **Ben's rulings of 2026-12-05** (stage 4, [the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 5): frames and units on ports (Call 1), written into "Frames: units and spaces on ports" above; a wire does not compute (Call 2, WORKBENCH.md `[wb.no-compute]`); and no comparison across types without an explicit conversion (`[typed.value]`, leaf `MKqGjz`).
