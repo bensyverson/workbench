@@ -170,18 +170,43 @@ pub(crate) fn check_control(
                     .iter()
                     .any(|x| x.name == n && f(&sema.types.kind(sema.types.decay(x.ty)).clone()))
             };
+            // `[control.kinds]`: the velocity's range lies inside 0...1; none, or a wider one, is refused.
+            let velocity_in_unit = fields.iter().any(|x| {
+                x.name == "velocity"
+                    && sema.types.range_of(x.ty).is_some_and(|(base, lo, hi)| {
+                        matches!(sema.types.kind(base), TyKind::Float(_)) && lo >= 0.0 && hi <= 1.0
+                    })
+            });
             let ok = fields.len() == 3
                 && has("index", &|k| matches!(k, TyKind::Int(_)))
                 && has("on", &|k| matches!(k, TyKind::Bool))
-                && has("velocity", &|k| matches!(k, TyKind::Float(_)));
+                && has("velocity", &|k| matches!(k, TyKind::Float(_)))
+                && velocity_in_unit;
             if !ok {
                 bad(
                     sema,
                     format!(
-                        "`.triggers` plays `{{ index: int, on: bool, velocity: f64 in 0...1 }}`, and `{shown}` is not that."
+                        "`.triggers` plays `{{ index: int, on: bool, velocity: f64 in 0...1 }}` (a range inside 0...1 will do), and `{shown}` is not that."
                     ),
                     "Declare `record <Rec> { index: int, on: bool, velocity: f64 in 0...1 }`.",
                 );
+            } else if let Some(a) = args.as_ref() {
+                // kit/page: at most one key per trigger; fewer bind the first triggers.
+                let arg = |l: &str| a.iter().find(|x| x.label.as_deref() == Some(l));
+                if let (Some(k), Some(c)) = (arg("keys"), arg("count"))
+                    && let ExprKind::List(items) = &ast[k.value].kind
+                    && let ExprKind::Int { value, .. } = &ast[c.value].kind
+                    && items.len() as f64 > *value
+                {
+                    bad(
+                        sema,
+                        format!(
+                            "`.triggers` takes at most one key per trigger: `count` is {value}, `keys` has {}.",
+                            items.len()
+                        ),
+                        "Give at most `count` keys, or raise `count`.",
+                    );
+                }
             }
         }
         _ => {}

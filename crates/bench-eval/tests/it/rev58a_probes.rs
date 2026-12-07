@@ -98,13 +98,45 @@ fn negative_with_a_comment_keeps_the_comment_and_the_sign_follows_the_value() {
     assert!(matches!(&r, Ok(s) if s.contains("radius: 2.5)")), "{r:?}");
 }
 
-/// The caller picks the `Literal` variant; the place's own type is not checked, so a float written
-/// to an `int` field leaves a text that no longer checks.
+/// The place's own type rules, not the caller's `Literal` variant.
 #[test]
-#[ignore = "to file"]
-fn red_probe_float_into_an_int_place_is_not_written_as_a_float() {
+fn float_into_an_int_place_is_not_written_as_a_float() {
     let r = write(&format!("{BASE}.count(3)\n"), "a.count", Literal::F64(8.0));
-    assert!(!matches!(&r, Ok(s) if s.contains("count(8.0)")), "{r:?}");
+    assert!(
+        matches!(&r, Ok(s) if s.contains("count(8)") && !s.contains("count(8.0)")),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn int_into_a_float_place_is_written_as_a_float() {
+    let r = write(&format!("{BASE}.gap(1.5)\n"), "a.gap", Literal::Int(3));
+    assert!(matches!(&r, Ok(s) if s.contains(".gap(3.0)")), "{r:?}");
+}
+
+#[test]
+fn non_whole_float_into_an_int_place_is_refused() {
+    let t = format!("{BASE}.count(3)\n");
+    for v in [8.5, 1e30, -1e30] {
+        let r = write(&t, "a.count", Literal::F64(v));
+        assert_eq!(r, Err(WriteRefusal::NotWhole), "{v}");
+        assert_eq!(WriteRefusal::NotWhole.code(), "H012");
+    }
+}
+
+/// `[num.literal-place]`: `.gap(2)` on an `f64` field holds an int token, and the place is a float.
+#[test]
+fn int_token_in_a_float_place_takes_a_fraction_and_a_whole_as_floats() {
+    let t = format!("{BASE}.gap(2)\n");
+    let r = write(&t, "a.gap", Literal::F64(2.5));
+    assert!(matches!(&r, Ok(s) if s.contains(".gap(2.5)")), "{r:?}");
+    let r = write(&t, "a.gap", Literal::Int(3));
+    assert!(matches!(&r, Ok(s) if s.contains(".gap(3.0)")), "{r:?}");
+    let r = write(&t, "a.gap", Literal::F64(4.0));
+    assert!(matches!(&r, Ok(s) if s.contains(".gap(4.0)")), "{r:?}");
+    let p = "pub let a = Lens().title(\"a\").speed(param(1, in: 0...2))\n";
+    let r = write(p, "a.speed.value", Literal::F64(0.5));
+    assert!(matches!(&r, Ok(s) if s.contains("param(0.5,")), "{r:?}");
 }
 
 #[test]

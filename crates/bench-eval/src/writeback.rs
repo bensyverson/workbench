@@ -33,6 +33,8 @@ pub enum WriteRefusal {
     NotFinite,
     /// The text is no longer the one the Program was built from (H012).
     Changed,
+    /// A float with a fraction (or past `i64`) written into an `int` place (H012).
+    NotWhole,
 }
 
 impl WriteRefusal {
@@ -40,7 +42,7 @@ impl WriteRefusal {
     pub fn code(self) -> &'static str {
         match self {
             WriteRefusal::NoPlace | WriteRefusal::Computed | WriteRefusal::Several => "H011",
-            WriteRefusal::NotFinite | WriteRefusal::Changed => "H012",
+            WriteRefusal::NotFinite | WriteRefusal::Changed | WriteRefusal::NotWhole => "H012",
         }
     }
 }
@@ -173,9 +175,33 @@ impl<'a> Program<'a> {
         }
         let (range, num_at) = literal_span(&checked.parsed.tokens, &checked.text, span, param, map_value)
             .ok_or(WriteRefusal::Computed)?;
-        let digits = match value {
-            Literal::F64(v) => number_text(v),
-            Literal::Int(i) => i.to_string(),
+        // The place's own type rules (`[num.literal-place]`: `40` in an `f64` place is a float, so the
+        // token's form says nothing): the value the Program holds there is the checker's type for it.
+        let held = match &at {
+            Val::Record(r) | Val::Param(_, r) if param => r.fields.first().unwrap_or(&at),
+            v => v,
+        };
+        let float_place = match held {
+            Val::F64(_) => true,
+            Val::Int(_) => false,
+            _ => checked
+                .parsed
+                .tokens
+                .iter()
+                .find(|t| t.start == num_at)
+                .is_some_and(|t| t.kind == TokenKind::Float),
+        };
+        let digits = match (value, float_place) {
+            (Literal::F64(v), true) => number_text(v),
+            (Literal::Int(i), true) => number_text(i as f64),
+            (Literal::Int(i), false) => i.to_string(),
+            (Literal::F64(v), false) => {
+                // 2^63 is the first float past i64::MAX.
+                if v.fract() != 0.0 || !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&v) {
+                    return Err(WriteRefusal::NotWhole);
+                }
+                (v as i64).to_string()
+            }
         };
         // A minus and its number may have a comment between them: the comment stays.
         let gap = &checked.text[range.start..num_at];

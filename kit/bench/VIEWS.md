@@ -213,7 +213,7 @@ pub ui <B> {
   | `.text(…)` | `{ value: String }` | `max: <characters>` (256), `lines: <n>` (1) |
   | `.pick` | `{ value: <Name> }` of a `name <Name> from <file>` kind | none |
   | `.points(…)` | `{ value: [vec2 max <n>] }` | `look: .curve \| .list` |
-  | `.triggers(…)` | `{ index: int, on: bool, velocity: f64 in 0...1 }` | `count`, `first`, `keys: [.<key>, …]` (one per trigger), `midi: .(channel: <n>)` |
+  | `.triggers(…)` | `{ index: int, on: bool, velocity: f64 in 0...1 }` (a range inside 0...1 will do; none, or a wider one, is refused, A086) | `count`, `first`, `keys: [.<key>, …]` (at most one per trigger, the first triggers'; more than `count` is A086), `midi: .(channel: <n>)` |
   | `.record` | the input's own record, of any shape: what a view's click (`send`, `[gesture.send]`) or drag (`[drag.record]`) sends; a choice made in a view (a row, a node) is one. The generated `controls` view does not draw it | none |
 
 - **[control.keys]** **A key is a `Key` member**, the `KeyboardEvent.code` in Bench's spelling (`.keyA`, `.digit1`, `.arrowUp`, `.space`). The keys a package gives are the page's only keys. A key bound by two Controls is a warning (S121's meaning). `keys: [.<key>, …]`.

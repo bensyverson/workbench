@@ -8,6 +8,9 @@ const HEAD: &str =
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Choose { row: int in 0...15 }
 record Hit { index: int, on: bool, velocity: f64 }
+record Pad { index: int, on: bool, velocity: f64 in 0...1 }
+record Wide { index: int, on: bool, velocity: f64 in 0...2 }
+record Soft { index: int, on: bool, velocity: f64 in 0.25...0.75 }
 pub record State { chosen: int }
 pub builder Lens {
   title: String,
@@ -16,7 +19,7 @@ pub builder Lens {
 }
 pub language Lens {
   fn init(p: Lens) -> State { return State(chosen: 0) }
-  fn step(st: inout State, p: Lens, choose: [Choose max 4], hit: [Hit max 4]) {
+  fn step(st: inout State, p: Lens, choose: [Choose max 4], hit: [Hit max 4], pad: [Pad max 4], wide: [Wide max 4], soft: [Soft max 4]) {
     for c in choose { st.chosen = c.row }
   }
   fn text(st: State, p: Lens) -> String { return p.title }
@@ -41,12 +44,16 @@ fn red_probe_forged_gesture_case_is_refused() {
     assert!(!got.is_empty(), "accepted: a gesture whose record is no Choose");
 }
 
-/// `[control.kinds]`: `.triggers` plays `{ index: int, on: bool, velocity: f64 in 0...1 }`.
+/// `[control.kinds]`: `.triggers` plays `{ index: int, on: bool, velocity: f64 in 0...1 }`; a
+/// narrower range is legal, an unranged or wider one is refused (A086).
 #[test]
-#[ignore = "to file"]
-fn red_probe_triggers_velocity_needs_its_range() {
-    let got = codes_of("  control hit = .triggers(count: 4)\n");
-    assert!(got.iter().any(|c| c == "A086"), "{got:?}");
+fn triggers_velocity_needs_its_range() {
+    assert!(codes_of("  control pad = .triggers(count: 4)\n").is_empty());
+    assert!(codes_of("  control soft = .triggers(count: 4)\n").is_empty());
+    for input in ["hit", "wide"] {
+        let got = codes_of(&format!("  control {input} = .triggers(count: 4)\n"));
+        assert!(got.iter().any(|c| c == "A086"), "{input}: {got:?}");
+    }
 }
 
 /// `[path.roots]`: a local that is not the Program is no root.
@@ -105,10 +112,12 @@ fn absent_control_features_are_plain_refusals() {
     assert!(!got.iter().any(|c| c.starts_with('S')), "{got:?}");
 }
 
-/// `[control.kinds]`: `.triggers` keys are one per trigger.
+/// `[control.kinds]`: `.triggers` keys are at most one per trigger (kit/page's `controls.js` refuses
+/// more keys than `count` and lets fewer bind the first triggers only).
 #[test]
-#[ignore = "to file"]
-fn red_probe_triggers_keys_match_count() {
-    let got = codes_of("  control hit = .triggers(count: 4, keys: [.keyA])\n");
+fn triggers_keys_may_not_outnumber_count() {
+    assert!(codes_of("  control pad = .triggers(count: 4, keys: [.keyA])\n").is_empty());
+    assert!(codes_of("  control pad = .triggers(count: 2, keys: [.keyA, .keyB])\n").is_empty());
+    let got = codes_of("  control pad = .triggers(count: 1, keys: [.keyA, .keyB])\n");
     assert!(got.iter().any(|c| c == "A086"), "{got:?}");
 }
