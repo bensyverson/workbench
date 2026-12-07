@@ -13,7 +13,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Waiting on Ben
 
-Nothing blocks. Two design calls are filed rather than made: `4Ul5sN` (should `.number` take `int in`?) and `S7DSZO` (should a preview sample name its view?).
+Nothing. Ben ruled on both design calls after the wrap-up (`70dd4493`, `67281a92`, and this doc is still the starting point): `4Ul5sN`, yes, an integer knob and slider (`.number` takes `int in`); `S7DSZO`, a preview sample is a situation with no view and no size (`preview <sample>()`, sizes per view). Both are spec changes recorded in VIEWS.md and on the leaves; the checker and `wb preview` still take the old forms until those leaves are built.
 
 ## Decisions made without Ben
 
