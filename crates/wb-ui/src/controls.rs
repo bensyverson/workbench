@@ -202,7 +202,8 @@ impl Schema {
                 .map(|f| FieldDecl {
                     name: f.name.clone(),
                     ty: field_ty(ck, f.ty),
-                    has_default: f.default.is_some(),
+                    // an optional field left out is `none`, as Bench's own record construction takes it
+                    has_default: f.default.is_some() || matches!(ck.types.kind(f.ty), TyKind::Optional(_)),
                 })
                 .collect(),
         })

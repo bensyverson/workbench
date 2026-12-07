@@ -305,6 +305,11 @@ impl<'a> KeyState<'a> {
                 _ => {}
             }
         }
+        // a toggle's, a nudge's and a choice's keys too: their keyup went with the focus, and a code
+        // left held would make the next press of it no change
+        for codes in self.held.values_mut() {
+            codes.clear();
+        }
         let mut released: Vec<(usize, Record)> = buttons.into_iter().map(|n| (n, self.buttons(n))).collect();
         released.append(&mut out);
         released

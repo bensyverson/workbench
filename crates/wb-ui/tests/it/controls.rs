@@ -926,3 +926,122 @@ fn a_keyed_controls_generated_form_is_one_for_each_instance_and_sends_its_key() 
     };
     assert_eq!(record.json(), r#"{"value":1.5,"key":"b"}"#);
 }
+
+/// The review of 9047bcbe (rev58b): each test is a probe that reproduces a finding.
+mod review_probes {
+    use super::*;
+
+    /// A blur lets go of every key, a toggle's included: the next press flips it.
+    #[test]
+    fn a_toggle_key_pressed_again_after_a_blur_release_flips_it() {
+        let c = checked();
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        let mut k = KeyState::new(&cs, keyed(&cs, &[]));
+        k.unlock();
+        assert!(
+            matches!(k.press("KeyM", true), Pressed::Record { .. }),
+            "a first press flips it"
+        );
+        k.release();
+        assert!(
+            matches!(k.press("KeyM", true), Pressed::Record { .. }),
+            "the keyup was lost with the focus: the next press is a new press"
+        );
+    }
+
+    /// A blur forgets every held key of every kind: a lone keyup afterward changes nothing.
+    #[test]
+    fn a_blur_forgets_every_held_key_of_every_kind() {
+        let c = checked();
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        let mut k = KeyState::new(&cs, keyed(&cs, &[]));
+        k.unlock();
+        k.press("KeyM", true);
+        k.press("KeyH", true);
+        k.release();
+        assert!(matches!(k.press("KeyM", true), Pressed::Record { .. }));
+        assert_eq!(k.press("KeyH", false), Pressed::Nothing);
+    }
+
+    #[test]
+    #[ignore = "to file"]
+    fn red_probe_a_number_control_shows_its_records_default_first() {
+        // [control.record]: a `number` Control over `{ value: f64 in <lo>...<hi> = <first> }` starts at <first>
+        let c = checked();
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        assert_eq!(get(&cs, "tempo").first_value(), Some(Field::Num(120.0)));
+    }
+
+    #[test]
+    fn a_record_may_leave_out_an_optional_field() {
+        let src = SOURCE.replace(
+            "record Pick { node: int in 0...9 }",
+            "record Pick { node: int in 0...9, note: String? }",
+        );
+        let c = check_source(&src);
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        let r = Record::new().with("node", Field::Int(3));
+        assert!(get(&cs, "pick").judge(&r).is_ok(), "{:?}", get(&cs, "pick").judge(&r));
+        assert!(
+            get(&cs, "pick").judge(&Record::new()).is_err(),
+            "a field with no default and no `?` is still required"
+        );
+    }
+
+    #[test]
+    #[ignore = "to file"]
+    fn red_probe_a_keyed_instance_with_an_empty_key_can_send() {
+        let c = checked();
+        let mut p = built(&c);
+        let cs: Vec<Control> = controls(&c, &mut p)
+            .into_iter()
+            .filter(|c| c.name == "gap")
+            .map(|c| {
+                c.with_instances(vec![Instance {
+                    key: String::new(),
+                    ..Instance::default()
+                }])
+            })
+            .collect();
+        let shown = |_: &str, _: Option<&str>| None;
+        let node = controls_view(&cs, &shown);
+        let value = value_of(&cs, &shown);
+        let mut view = View::new(HOST, VIEW_NODE_BASE, 100_000);
+        view.render(&node, None, &Options { value_of: Some(&value) }).unwrap();
+        let mut id = None;
+        fn walk(n: &wb_ui::dom::DomNode, out: &mut Option<u32>) {
+            if n.tag() == Some("input") {
+                *out = Some(n.id);
+            }
+            n.kids.iter().for_each(|k| walk(k, out));
+        }
+        walk(view.dom().unwrap(), &mut id);
+        let Some(Routed::Control { record, .. }) =
+            route(&c, &view, &cs, &ev(id.unwrap(), event::INPUT, "1.5")).unwrap()
+        else {
+            panic!()
+        };
+        assert!(cs[0].judge(&record).is_ok(), "{:?}", cs[0].judge(&record));
+    }
+
+    #[test]
+    #[ignore = "to file"]
+    fn red_probe_a_key_let_up_while_a_text_control_has_focus_is_not_left_held() {
+        let c = checked();
+        let mut p = built(&c);
+        let cs = controls(&c, &mut p);
+        let word = cs.iter().position(|c| c.name == "word").unwrap();
+        let mut k = KeyState::new(&cs, keyed(&cs, &[]));
+        k.unlock();
+        k.press("KeyH", true);
+        k.focus(Some(word));
+        k.press("KeyH", false);
+        k.focus(None);
+        assert!(k.release().is_empty(), "the pad button went up while the person typed");
+    }
+}

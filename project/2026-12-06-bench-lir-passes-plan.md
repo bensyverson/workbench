@@ -122,7 +122,7 @@ Each with the profile figure that decides it, and what would un-park it.
 
 ## The leaves
 
-Imported: not yet. The integrator imports this block under `ft80ld` with `job import --parent ft80ld`; after that the tracker is the plan.
+Imported 2026-12-06 under `ft80ld` (session 58): `wN6DSr` (inline-rc), `MbfPxK` (borrow), `zLuoKO` (next). After that the tracker is the plan.
 
 ```yaml
 tasks:

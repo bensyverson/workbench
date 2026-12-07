@@ -332,6 +332,24 @@ fn only_the_pointer_that_pressed_moves_the_drag() {
     );
 }
 
+/// A pointer's release can be lost (a handle removed under it takes its capture without a cancel the
+/// page hears): a new press by the same pointer says the last was let go (view-hold.js), so it
+/// must take hold, with the old drag taken back through the log, not be ignored for good.
+#[test]
+#[ignore = "to file"]
+fn red_probe_a_new_press_by_the_pointer_that_holds_a_drag_takes_it_over() {
+    let mut rig = Rig::new();
+    let mut desk = GripDesk::new();
+    let (node, _) = press(&mut rig, &mut desk, R0, [40.0, 0.0]);
+    let (_, mv) = rig.handle("lens.gap");
+    let again = event(node, Down, px([10.0, 80.0]), false);
+    let ext = Some(rig.extent);
+    assert_eq!(
+        desk.pointer(&mut rig.host(), &again, Some(&mv), ext, None),
+        Outcome::Pressed
+    );
+}
+
 /// The checker refuses an `int` place as a Grip's `Path<f64>` target (A007), so no drag reaches one
 /// today; the seam still sends the Literal of the target's own type, which is shown here.
 #[test]
