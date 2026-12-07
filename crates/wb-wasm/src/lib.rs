@@ -5,6 +5,7 @@
 pub mod compiled;
 pub mod gpu;
 mod live;
+pub use live::{live_event, live_show};
 pub mod page;
 mod texts;
 pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_docs, load_texts, show_text};

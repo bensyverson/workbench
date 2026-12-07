@@ -172,6 +172,30 @@ fn a_settled_edit_of_the_workbench_file_is_taken_in_place_and_a_bad_one_keeps_th
 }
 
 #[test]
+fn a_workbench_with_clock_none_says_after_n_inputs_and_one_on_a_display_clock_says_t() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 0 inputs"), "{}", s.status_markup());
+    assert!(
+        !s.pane_markup().contains("range"),
+        "no scrubber for a run with no timeline"
+    );
+    // a param moved by a slider is no input: T stays, and the line is not patched again
+    let objdist = slider(&shown, "objdist");
+    s.bench_event(&input(objdist, "2000")).expect("the workbench answers");
+    assert!(s.pane_patches().is_empty());
+    let mut survey = SessionRun::new();
+    survey.take(&survey_job(), None);
+    for k in 0..=32 {
+        survey.frame(f64::from(k) * 16.0);
+    }
+    survey.pane_patches();
+    assert!(survey.status_markup().contains("T 0."), "{}", survey.status_markup());
+}
+
+#[test]
 fn the_survey_opens_with_its_row_and_its_display_clock_asks_for_frames() {
     let mut s = SessionRun::new();
     let a = s.take(&survey_job(), None);

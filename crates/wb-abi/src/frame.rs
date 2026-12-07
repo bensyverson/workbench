@@ -285,6 +285,8 @@ pub struct Frame {
     pub patches: Vec<Patch>,
     pub requests: Vec<Request>,
     pub edit: Option<EditStep>,
+    /// The timeline's move count the `edit` of a Grip's commit was described against (0 on any other frame).
+    pub edit_moves: u32,
     pub undo_depth: u32,
     pub redo_depth: u32,
     pub panic: Option<String>,
@@ -474,6 +476,7 @@ impl Frame {
         head[h::FLAGS as usize] = self.flags | if self.edit.is_some() { s::flags::HAS_EDIT } else { 0 };
         head[h::TEXT_LEN as usize] = self.text_len;
         head[h::TEXT_HASH as usize] = self.text_hash;
+        head[h::EDIT_MOVES as usize] = self.edit_moves;
         head[h::NLINES as usize] = self.nlines;
         head[h::WIN_LO as usize] = self.window.lo;
         head[h::WIN_HI as usize] = self.window.hi;
@@ -662,6 +665,7 @@ impl Frame {
             patches,
             requests,
             edit,
+            edit_moves: g(h::EDIT_MOVES),
             undo_depth: g(h::UNDO_DEPTH),
             redo_depth: g(h::REDO_DEPTH),
             panic: (g(h::PANIC_LEN) > 0)

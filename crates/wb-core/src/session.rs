@@ -258,8 +258,23 @@ impl Session {
     /// A Grip's release, as the live views made it: `del` units at `start` become `with`, as one undo step of its own.
     /// Refused (`None`) when the text is no longer the one with `base_hash` (an edit came while the drag was out) or
     /// the range is not on character boundaries. The frame carries the step for the editor to apply, as an undo does.
-    pub fn commit(&mut self, start: usize, del: usize, with: &[u16], base_hash: u32, now: f64) -> Option<Frame> {
+    /// `moves` is the timeline's move count the release was described against: when the editor core has heard of another
+    /// (the timeline moved, so the text it was made on is not the moment shown) the write is dropped, listed as H012, and
+    /// the frame says so.
+    pub fn commit(
+        &mut self,
+        start: usize,
+        del: usize,
+        with: &[u16],
+        base_hash: u32,
+        moves: u32,
+        now: f64,
+    ) -> Option<Frame> {
         let entry = self.texts.entry()?;
+        if moves != self.moves {
+            self.drop_note("the Grip was released after the run had moved to another moment");
+            return Some(self.frame(now, None));
+        }
         if wb_abi::text_hash(entry.model.text.encode_utf16()) != base_hash {
             return None;
         }
@@ -977,6 +992,7 @@ impl Session {
             patches,
             requests,
             edit,
+            edit_moves: 0,
             undo_depth: undo_depth as u32,
             redo_depth: redo_depth as u32,
             panic: None,

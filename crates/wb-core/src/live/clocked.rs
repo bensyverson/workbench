@@ -4,6 +4,7 @@
 //! clocked run through `wb_run::Driver`; a demand run takes none.
 
 use super::{Derived, Inner, Live, Reply, derive};
+use crate::chrome::status_run::RunStatus;
 use bench_check::check;
 use wb_abi::Patch;
 use wb_run::{Clock, Input, InputKind, Later, Note, Pacing, RunError, Seconds};
@@ -26,6 +27,22 @@ impl Live {
             top: i.run.later().unwrap_or(i.run.t()).as_f64(),
             paused: i.driver.paused(),
         })
+    }
+
+    /// What the run's half of the status line says: T in seconds for a run in time, else how many inputs the state comes
+    /// after (T moves a millisecond per input there).
+    pub fn status(&self) -> RunStatus {
+        let paused = self.inner.driver.paused();
+        match self.timeline() {
+            Some(tl) => RunStatus::Seconds {
+                ms: (tl.t * 1000.0).round() as i64,
+                paused,
+            },
+            None => RunStatus::Inputs {
+                count: (self.t() * 1000.0).round() as i64,
+                paused,
+            },
+        }
     }
 
     /// The run's T, exactly.
@@ -212,6 +229,8 @@ impl Inner<'_> {
             .map_err(|e| format!("{} {}", e.code, e.message))?;
         self.findings = findings;
         self.slot_refused = slot_refused;
+        self.late.clear();
+        self.late_told = true;
         // A canvas holds the last picture drawn on it, and a surface the edit refuses (or whose program changes) must
         // not leave it showing: a view with canvases is started afresh in its box, so its canvases are new and stay
         // blank until the page sizes them (gpupage62's invariant, `a_shader_refused_after_an_edit_draws_nothing_on_the_new_view`).

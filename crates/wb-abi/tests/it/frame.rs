@@ -80,6 +80,7 @@ fn full() -> Frame {
             text: vec![0x61, 0xd83d, 0xde00],
             caret: 6,
         }),
+        edit_moves: 5,
         undo_depth: 2,
         redo_depth: 1,
         panic: Some("boom".into()),

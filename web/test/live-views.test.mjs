@@ -98,7 +98,7 @@ test("a drag asks for a frame, and the release is one edit the editor core appli
   assert.ok(preview.patches.length > 0, "the preview redraws the view");
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   assert.ok(up.hasEdit, "the release carries the one edit");
-  const applied = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, 1000));
+  const applied = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000));
   assert.ok(applied.hasEdit, "the editor applies it as a step, as for an undo");
   const text = DOC.slice(0, up.editStart) + up.editText + DOC.slice(up.editStart + up.editDel);
   const was = DOC.split("\n");
@@ -109,6 +109,21 @@ test("a drag asks for a frame, and the release is one edit the editor core appli
   assert.equal(undone.editText, DOC.slice(up.editStart, up.editStart + up.editDel));
 });
 
+test("a Grip's release carries the timeline's move count, and one made before a move the editor heard of is dropped and listed", async () => {
+  const { editor, runner, send } = await opened();
+  const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
+  send(runner, "liveevent", down(handle, 400, 500));
+  send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
+  send(runner, "liveframe", 1016);
+  const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
+  assert.equal(up.editMoves, 0, "no move of the timeline yet");
+  // a release described against another move count than the editor core has heard of changes no text
+  const dropped = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves + 1, 1000));
+  assert.equal(dropped.hasEdit, false);
+  const kept = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1001));
+  assert.ok(kept.hasEdit, "the text was not touched, so the true release still applies");
+});
+
 test("a commit for text that has changed since the drag began is refused", async () => {
   const { editor, runner, send } = await opened();
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
@@ -117,7 +132,7 @@ test("a commit for text that has changed since the drag began is refused", async
   send(runner, "liveframe", 1016);
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   send(editor, "edit", 0, 0, "\n", 900);
-  assert.equal(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, 1000), -2);
+  assert.equal(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000), -2);
 });
 
 test("a cancel for a handle the view no longer holds takes the preview back, and nothing is committed", async () => {

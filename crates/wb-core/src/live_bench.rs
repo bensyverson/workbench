@@ -298,6 +298,18 @@ impl LiveBench {
         i.run.pacing() == Pacing::Display && clocked && !i.driver.paused()
     }
 
+    /// What the run's half of the status line says: T in seconds on a display's clock, else (clock none) how many inputs
+    /// the state comes after.
+    pub fn status(&self) -> crate::chrome::status_run::RunStatus {
+        use crate::chrome::status_run::RunStatus;
+        let (paused, ms) = (self.inner.driver.paused(), (self.t() * 1000.0).round() as i64);
+        if self.inner.run.pacing() == Pacing::None {
+            RunStatus::Inputs { count: ms, paused }
+        } else {
+            RunStatus::Seconds { ms, paused }
+        }
+    }
+
     pub fn pause(&mut self) {
         self.inner.driver.pause();
     }

@@ -55,6 +55,15 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-readonly, .wb-status-half { color: var(--muted); }
 .wb-status-half + .wb-status-half { margin-left: 12px; }
 .wb-run-bar { margin-bottom: 8px; }
+/* The Timeline pane (the run worker's): the transport, the scrubber and the readout on one row; a run with no timeline says why in one line. */
+.wb-timeline-pane { padding: 8px 12px; }
+.wb-timeline { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.wb-transport { display: flex; gap: 4px; }
+.wb-transport button { font: inherit; padding: 2px 10px; }
+.wb-timeline input[type="range"] { flex: 1 1 100px; min-width: 80px; accent-color: var(--accent); }
+.wb-readout { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wb-timeline-none { margin: 0; color: var(--muted); }
+.wb-status-run { font-variant-numeric: tabular-nums; }
 .wb-diag[role], .wb-diag { cursor: pointer; }
 .wb-diag.error .where { color: var(--err); }
 .wb-dock.dragging { cursor: grabbing; }

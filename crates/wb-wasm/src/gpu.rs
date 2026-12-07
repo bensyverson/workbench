@@ -10,10 +10,7 @@ use crate::{BAD_RUN_MESSAGE, bytes};
 #[unsafe(no_mangle)]
 pub extern "C" fn live_gpu_answered(answer: *const u8, len: usize) -> i32 {
     match wb_abi::GpuAnswer::decode(bytes(answer, len)) {
-        Ok(a) => {
-            crate::live::gpu_answered(&a);
-            0
-        }
+        Ok(a) => crate::live::gpu_answered(&a),
         Err(_) => BAD_RUN_MESSAGE,
     }
 }

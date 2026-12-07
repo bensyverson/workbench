@@ -178,6 +178,10 @@ struct Inner<'a> {
     findings: Vec<RunDiag>,
     /// The `gpu` slot check refused a surface at open, which its findings already say.
     slot_refused: bool,
+    /// What the page told the run after its report (a surface it could not build): the run slot's whole list, sent as
+    /// `SLOTS` until `late_told`. An edit taken in place clears it, and the next report clears the slot.
+    late: Vec<RunDiag>,
+    late_told: bool,
     /// The canvases each program was drawn to, to find the lambda of a program the page could not build.
     program_nodes: BTreeMap<u32, std::collections::BTreeSet<u32>>,
     /// Moves a clocked run by the page's display frames; pause, resume and step are its.
@@ -352,6 +356,20 @@ impl Live {
         self.inner.gpu_answered(answer);
     }
 
+    /// The findings the page told the run since its report (a program the browser could not build, WB002), as the one
+    /// `SLOTS` request that puts them in the run slot; once, until another comes.
+    pub fn take_late(&mut self) -> Option<Request> {
+        if self.inner.late_told {
+            return None;
+        }
+        self.inner.late_told = true;
+        let slots = wb_abi::RunSlots {
+            run: self.inner.late.clone(),
+            ..wb_abi::RunSlots::default()
+        };
+        Some(Request::Slots { bytes: slots.encode() })
+    }
+
     /// Draws every view in its pane's host (`page::view_host(i)` for view `i`, which the editor core made when the report
     /// named the views), afresh. `first` is the view whose patches come first and which an event naming no view is
     /// handled for.
@@ -496,6 +514,8 @@ impl<'a> Inner<'a> {
             rebuilds: 0,
             findings,
             slot_refused,
+            late: Vec::new(),
+            late_told: true,
             program_nodes: BTreeMap::new(),
             driver: Driver::new(),
         }))

@@ -26,7 +26,7 @@ test("a core that fails on every load is restarted twice, then the notice shows 
   WebAssembly.instantiate = async (...a) => {
     const r = await real(...a);
     const x = r.instance.exports;
-    return { instance: { exports: { ...x, load: () => { loads++; throw new Error("deterministic failure"); } } } };
+    return { instance: { exports: { ...x, load_texts: () => { loads++; throw new Error("deterministic failure"); } } } };
   };
   await import("../boot.js");
   await until("the notice", () => /keeps failing[\s\S]*deterministic failure/.test(root.textContent));

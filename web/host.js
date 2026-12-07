@@ -62,6 +62,11 @@ export function makeCore(x) {
       withUnits(name, (np, nn) => withUnits(text, (tp, tn) => x.load(np, nn, tp, tn, t))),
     /** A single-file page's documents, the Program and its packages (`wb bundle --package`), as their JSON list. */
     loadDocs: (/** @type {string} */ json, /** @type {number} */ t) => withUnits(json, (p, n) => x.load_docs(p, n, t)),
+    // a set of several texts as `encodeOpen` writes it (the core's `wb_abi::Open`)
+    loadTexts: (/** @type {Uint8Array} */ open, /** @type {number} */ t) => {
+      const [p, n] = putBytes(open);
+      try { return x.load_texts(p, n, t); } finally { free(p, n); }
+    },
     edit: (/** @type {number} */ a, /** @type {number} */ b, /** @type {string} */ s, /** @type {number} */ t) =>
       withUnits(s, (p, n) => x.edit(a, b, p, n, t)),
     replace: (/** @type {string} */ s, /** @type {number} */ caret, /** @type {number} */ t) =>
@@ -161,8 +166,8 @@ export function makeCore(x) {
       try { return x.chrome_event(p, n, t); } finally { free(p, n); }
     },
     runlost: () => x.run_lost(),
-    commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ t) =>
-      withUnits(s, (p, n) => x.commit(start, del, p, n, hash, t)),
+    commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ moves, /** @type {number} */ t) =>
+      withUnits(s, (p, n) => x.commit(start, del, p, n, hash, moves, t)),
     ping: () => 0,
     crash: () => x.crash_for_test(),
     text: () => {

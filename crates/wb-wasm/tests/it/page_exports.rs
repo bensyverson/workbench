@@ -209,6 +209,78 @@ fn the_run_workers_page_exports_answer_nothing_yet() {
 }
 
 #[test]
+fn a_program_the_browser_could_not_build_reaches_the_findings_list_as_a_slots_request() {
+    use wb_abi::{Patch, Request, RunJob, RunReport, RunSlots};
+    let fields = include_str!("../../../../examples/fields-live/fields.bench");
+    let job = RunJob {
+        job: 1,
+        name: "fields.bench".into(),
+        text: fields.into(),
+        ..RunJob::default()
+    };
+    let (p, n) = put_bytes(&job.encode());
+    let len = wb_wasm::run_job(p, n);
+    // SAFETY: the export just wrote `len` bytes at `frame_ptr()`.
+    let report =
+        RunReport::decode(unsafe { std::slice::from_raw_parts(wb_wasm::frame_ptr(), len as usize) }).expect("a report");
+    assert!(report.views.is_some_and(|v| !v.is_empty()));
+    let shown = frame_at(wb_wasm::live_show(0));
+    let canvas = shown
+        .patches
+        .iter()
+        .find_map(|p| match p {
+            Patch::Create { id, tag, .. } | Patch::CreateBefore { id, tag, .. } if tag == "canvas" => Some(*id),
+            _ => None,
+        })
+        .expect("a canvas");
+    let mut ev = Vec::new();
+    wb_abi::Event {
+        node: canvas,
+        target: canvas,
+        kind: wb_abi::schema::event::RESIZE,
+        mods: 0,
+        pointer: 1,
+        x: 0.0,
+        y: 0.0,
+        box_w: 400.0,
+        box_h: 300.0,
+        value: String::new(),
+        under: vec![],
+    }
+    .encode(&mut ev);
+    let (p, n) = put_bytes(&ev);
+    let drawn = frame_at(wb_wasm::live_event(p, n));
+    let program = drawn
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::GpuProgram { id, .. } => Some(*id),
+            _ => None,
+        })
+        .expect("a program to build");
+    let failed = GpuAnswer {
+        tag: program,
+        outcome: GpuOutcome::CompileFailed("0:1: bad".into()),
+    };
+    let (p, n) = put_bytes(&failed.encode());
+    let said = frame_at(live_gpu_answered(p, n));
+    let bytes = said
+        .requests
+        .iter()
+        .find_map(|r| match r {
+            Request::Slots { bytes } => Some(bytes.clone()),
+            _ => None,
+        })
+        .expect("a SLOTS request");
+    let slots = RunSlots::decode(&bytes).expect("slots");
+    assert_eq!(slots.run.len(), 1);
+    assert_eq!(slots.run[0].code, "WB002");
+    // told once
+    let (p, n) = put_bytes(&failed.encode());
+    assert_eq!(live_gpu_answered(p, n), 0);
+}
+
+#[test]
 fn a_gpu_answer_is_taken_and_bytes_that_are_not_one_are_refused() {
     let a = GpuAnswer {
         tag: 4,

@@ -114,3 +114,35 @@ fn a_shader_refused_after_an_edit_draws_nothing_on_the_new_view() {
     let asked = next.take_gpu();
     assert!(asked.is_empty(), "{asked:?}");
 }
+
+#[test]
+fn a_finding_the_page_learned_of_goes_out_once_as_a_slots_request() {
+    let mut live = open();
+    let id = canvas_of(&live.show(0));
+    live.event(&resize(id));
+    let program = live
+        .take_gpu()
+        .iter()
+        .find_map(|r| match r {
+            Request::GpuProgram { id, .. } => Some(*id),
+            _ => None,
+        })
+        .expect("a program");
+    assert!(live.take_late().is_none(), "nothing late before the page answers");
+    let failed = GpuAnswer {
+        tag: program,
+        outcome: GpuOutcome::CompileFailed("0:12: syntax error".into()),
+    };
+    live.gpu_answered(&failed);
+    let Some(Request::Slots { bytes }) = live.take_late() else {
+        panic!("a late finding is a SLOTS request");
+    };
+    let slots = wb_abi::RunSlots::decode(&bytes).expect("slots");
+    assert_eq!(slots.run.len(), 1, "{slots:?}");
+    assert_eq!(slots.run[0].code, "WB002");
+    assert!(slots.halted.is_empty() && slots.tests.is_empty());
+    // once: the same failure told again is no news, and nothing is sent again
+    assert!(live.take_late().is_none());
+    live.gpu_answered(&failed);
+    assert!(live.take_late().is_none());
+}

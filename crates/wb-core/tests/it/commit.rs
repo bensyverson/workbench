@@ -32,7 +32,9 @@ fn a_commit_is_one_undo_step_whatever_was_typed_before_and_after() {
     s.edit(7, 7, &units("\n"), 100.0).unwrap();
     let text = text_of(&s);
     let at = text.find("1 }").unwrap();
-    let f = s.commit(at, 1, &units("27"), hash_of(&text), 101.0).expect("applied");
+    let f = s
+        .commit(at, 1, &units("27"), hash_of(&text), 0, 101.0)
+        .expect("applied");
     let step = f.edit.expect("the editor applies it as a step");
     assert_eq!((step.start as usize, step.del, step.text.clone()), (at, 1, units("27")));
     assert_eq!(step.caret, NO_CARET);
@@ -52,19 +54,47 @@ fn a_commit_against_text_that_changed_is_refused() {
     let mut s = opened();
     let old = hash_of(DOC);
     s.edit(7, 7, &units("\n"), 1.0).unwrap();
-    assert!(s.commit(30, 1, &units("2"), old, 2.0).is_none());
+    assert!(s.commit(30, 1, &units("2"), old, 0, 2.0).is_none());
     assert_eq!(text_of(&s), "bench 1\n\nfn one() -> int { return 1 }\n");
 }
 
 #[test]
 fn a_commit_outside_the_text_is_refused_not_a_panic() {
     let mut s = opened();
-    assert!(s.commit(9999, 1, &units("2"), hash_of(DOC), 2.0).is_none());
+    assert!(s.commit(9999, 1, &units("2"), hash_of(DOC), 0, 2.0).is_none());
+}
+
+#[test]
+fn a_commit_made_before_the_timeline_moved_is_dropped_and_listed_as_h012() {
+    let mut s = opened();
+    s.edit(7, 7, &units("\n"), 1.0).unwrap();
+    let id = s.step().expect("a step").id;
+    // the run worker moved the timeline twice: the editor core has heard of two moves
+    s.at_step(id, 2, 2.0).expect("at the step");
+    let text = text_of(&s);
+    let at = text.find("1 }").unwrap();
+    // a Grip released at the first move's count is described against a moment that is no longer shown
+    let f = s
+        .commit(at, 1, &units("7"), hash_of(&text), 1, 3.0)
+        .expect("a frame that lists the drop");
+    assert!(f.edit.is_none(), "nothing is written");
+    assert_eq!(text_of(&s), text);
+    let listed = s
+        .diagnostics()
+        .into_iter()
+        .filter(|e| e.code == wb_core::TIMELINE_DROPPED)
+        .count();
+    assert_eq!(listed, 1);
+    // at the move count the editor core heard, the same commit applies
+    assert!(
+        s.commit(at, 1, &units("7"), hash_of(&text), 2, 4.0)
+            .is_some_and(|f| f.edit.is_some())
+    );
 }
 
 #[test]
 fn a_commit_asks_for_a_new_settle_like_any_edit() {
     let mut s = opened();
-    let f = s.commit(29, 1, &units("2"), hash_of(DOC), 5.0).expect("applied");
+    let f = s.commit(29, 1, &units("2"), hash_of(DOC), 0, 5.0).expect("applied");
     assert!(f.requests.iter().any(|r| matches!(r, Request::Timer { .. })));
 }

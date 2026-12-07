@@ -439,6 +439,41 @@ fn a_run_on_the_demand_clock_shows_no_transport_and_sends_no_step() {
 }
 
 #[test]
+fn the_status_line_says_t_in_seconds_and_when_the_run_is_paused() {
+    let mut rig = Rig::open("synth.bench", SYNTH);
+    rig.play(60);
+    let said = rig.r.status_markup();
+    assert!(said.contains("T 1."), "{said}");
+    assert!(!said.contains("after") && !said.contains("paused"), "{said}");
+    assert!(
+        rig.r.pane_patches().is_empty(),
+        "nothing changed, so nothing is patched"
+    );
+    rig.r.pause();
+    rig.r.seek(0.5);
+    rig.r.pane_patches();
+    let said = rig.r.status_markup();
+    assert!(said.contains("T 0.50 s (paused)"), "{said}");
+}
+
+#[test]
+fn a_run_with_no_timeline_says_after_n_inputs_and_has_no_transport_or_scrubber() {
+    let mut rig = Rig::open("lens.bench", LENS);
+    rig.r.pane_patches();
+    let said = rig.r.status_markup();
+    assert!(said.contains("after 0 inputs"), "{said}");
+    assert!(!said.contains("T "), "{said}");
+    let pane = rig.r.pane_markup();
+    for gone in ["Pause", "Step", "Resume", "range", "scrub"] {
+        assert!(!pane.contains(gone), "{gone} in {pane}");
+    }
+    // no run: the half is empty
+    let mut none = SessionRun::new();
+    assert!(none.pane_patches().is_empty());
+    assert_eq!(none.status_markup(), "");
+}
+
+#[test]
 fn a_recovery_and_a_new_file_take_no_stale_check() {
     let mut rig = two_edits();
     let mut j = RunJob {

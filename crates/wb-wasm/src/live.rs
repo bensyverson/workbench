@@ -45,16 +45,27 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
         out.push(Request::Frames { on });
     }
     out.extend(s.take_routing());
+    out.extend(s.live_mut().and_then(Live::take_late));
     out
 }
 
-/// Gives the live views the page's answer to a GPU request: a program that did not build becomes a finding.
-pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) {
-    SESSION.with(|s| {
-        if let Some(live) = s.borrow_mut().live_mut() {
+/// Gives the live views the page's answer to a GPU request: a program that did not build becomes a finding, which goes to
+/// the editor core's findings list as a `SLOTS` request (WB002 arrives after the report). 0 when there is nothing to say.
+pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) -> i32 {
+    let frame = SESSION.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some(live) = s.live_mut() {
             live.gpu_answered(answer);
         }
+        Frame {
+            requests: session_requests(&mut s),
+            ..Frame::default()
+        }
     });
+    if frame.requests.is_empty() {
+        return 0;
+    }
+    with(|s| crate::answer(s, frame))
 }
 
 fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
@@ -84,8 +95,12 @@ fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
         let mut s = s.borrow_mut();
         // what an edit taken in place drew goes first: the view's later patches are made on it
         let pending = s.take_pending();
+        let moves = s.moves();
         let live = s.live_mut()?;
         let mut frame = f(live);
+        if frame.edit.is_some() {
+            frame.edit_moves = moves;
+        }
         frame.patches.splice(0..0, pending);
         frame.requests.extend(live.take_request());
         frame.requests.extend(live.take_gpu());
@@ -152,6 +167,9 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
         let mut s = s.borrow_mut();
         let reply = s.frame(wall_ms);
         let mut f = frame_of(Vec::new(), Some(reply));
+        if f.edit.is_some() {
+            f.edit_moves = s.moves();
+        }
         f.patches.extend(s.pane_patches());
         if let Some(l) = s.live_mut() {
             f.requests.extend(l.take_request());
@@ -225,14 +243,17 @@ pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8,
 /// The editor core's side of a Grip's release: applies `del` units at `start` as `text`, one undo step, if the text is
 /// still the one with `hash` (a frame with the step, or -2 when it is refused).
 #[unsafe(no_mangle)]
-pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, hash: u32, now: f64) -> i32 {
+pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, hash: u32, moves: u32, now: f64) -> i32 {
     let with_text = crate::units(text, len);
-    with(
-        |s| match s.session.commit(start as usize, del as usize, with_text, hash, now) {
+    with(|s| {
+        match s
+            .session
+            .commit(start as usize, del as usize, with_text, hash, moves, now)
+        {
             Some(f) => answer(s, f),
             None => crate::code::NOTHING,
-        },
-    )
+        }
+    })
 }
 
 /// The page's answer to a measure request (the encoded `wb_abi::MeasureAnswer`): the patches that draw the shown panel

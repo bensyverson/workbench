@@ -52,7 +52,9 @@ impl<'a> Inner<'a> {
     /// Adds a finding the page learned of while it ran, once.
     fn add_finding(&mut self, found: RunDiag) {
         if !self.findings.contains(&found) {
-            self.findings.push(found);
+            self.findings.push(found.clone());
+            self.late.push(found);
+            self.late_told = false;
         }
     }
 

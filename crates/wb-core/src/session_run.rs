@@ -12,6 +12,7 @@ mod log;
 pub use log::log_kind;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
+use crate::chrome::status_run::{RunStatus, StatusRun};
 use crate::live::{Live, OPEN_FAILED, Reply, Timeline};
 use crate::live_bench::LiveBench;
 use crate::run::run_job;
@@ -126,6 +127,8 @@ pub struct SessionRun {
     pane: RunPane,
     /// The Debugger pane: the calls, the trace of the one picked and the step in force.
     debug: debug::DebugPane,
+    /// The run's half of the status line.
+    status: StatusRun,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -728,6 +731,12 @@ impl SessionRun {
         out
     }
 
+    /// How many moves of the timeline the run has made: a Grip's commit carries it, and the editor core drops one made
+    /// before a move it has heard of.
+    pub fn moves(&self) -> u32 {
+        self.moves
+    }
+
     /// The `STEP` the editor core has not heard, once: the history step in force at T and the number of moves.
     pub fn take_step(&mut self) -> Option<(u32, u32)> {
         self.announce.take()
@@ -772,7 +781,7 @@ impl SessionRun {
         }
     }
 
-    /// What the Timeline pane shows now, drawn in its host (`page::TIMELINE_HOST`): the patches since it was last drawn.
+    /// What the Timeline pane and the status line's run half show now, drawn in their hosts (`page::TIMELINE_HOST`, `page::STATUS_RUN`): the patches since they were last drawn.
     pub fn pane_patches(&mut self) -> Vec<Patch> {
         let state = match self.timeline() {
             Some(tl) => PaneState::Timeline {
@@ -785,7 +794,22 @@ impl SessionRun {
         };
         let mut out = self.pane.draw(state);
         out.extend(self.debug_patches());
+        out.extend(self.status_patches());
         out
+    }
+
+    /// What the run's half of the status line says now, drawn in `page::STATUS_RUN`: the patches since it was last drawn.
+    pub fn status_patches(&mut self) -> Vec<Patch> {
+        let status = match (&self.live, &self.bench) {
+            (Some(l), _) => l.status(),
+            (None, Some(b)) => b.status(),
+            (None, None) => RunStatus::Idle,
+        };
+        self.status.draw(status)
+    }
+
+    pub fn status_markup(&self) -> String {
+        self.status.markup()
     }
 
     /// An event on a node the Timeline pane made: a button or the scrubber. `None` when the node is not the pane's. A

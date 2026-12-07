@@ -1,7 +1,8 @@
 // Starts the page: finds the wasm and the documents the page file carries, starts the core,
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
-import { REQUEST, VIEW_NODE_BASE, readFrame } from "./abi.js";
+import { REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
+import { openOfDocs } from "./docs.js";
 import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
@@ -350,7 +351,7 @@ async function applyLive(buf) {
       void live("livemeasured", [measuring.answer(f.blob.slice(r.a, r.a + r.b))]);
     }
   }
-  if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, now()]);
+  if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, f.editMoves, now()]);
 }
 
 /**
@@ -373,13 +374,8 @@ async function open(text, panicMessage) {
   text = normalizeText(text);
   await send("init", []);
   if (editor) editor.setText(text);
-  // a Program bundled with packages opens with them; its own text is the one the page holds now
-  if (docs.some((d) => d.package)) {
-    const held = docs.map((d) => (d.package || d.name !== docName ? d : { ...d, text }));
-    await send("loadDocs", [JSON.stringify(held), now()]);
-  } else {
-    await send("load", [docName, text, now()]);
-  }
+  // the Program and the packages' files open together, so the editor bar's picker lists each; the Program's text is the one the page holds now
+  await send("loadTexts", [encodeOpen(openOfDocs(docs, docName, text)), now()]);
   if (panicMessage) await send("notice", [panicMessage]);
 }
 
