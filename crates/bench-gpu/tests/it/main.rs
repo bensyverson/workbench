@@ -12,6 +12,7 @@ mod names;
 mod proof;
 mod refusals;
 mod review60f;
+mod review64_gpu;
 mod scalar;
 mod shade;
 mod swirl;
