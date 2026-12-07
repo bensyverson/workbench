@@ -14,9 +14,10 @@ pub(crate) struct Parsed<'a> {
     pub(crate) json: bool,
     deny_warnings: bool,
     pub(crate) help: bool,
-    steps: Option<u64>,
-    depth: Option<u32>,
-    cells: Option<u64>,
+    pub(crate) steps: Option<u64>,
+    pub(crate) cap: Option<u64>,
+    pub(crate) depth: Option<u32>,
+    pub(crate) cells: Option<u64>,
     engine: Engine,
 }
 
@@ -40,6 +41,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         deny_warnings: false,
         help: false,
         steps: None,
+        cap: None,
         depth: None,
         cells: None,
         engine: Engine::Tree,
@@ -60,9 +62,12 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
             "--help" | "-h" => p.help = true,
             "--json" if matches!(verb, "check" | "build" | "ir" | "lir") => p.json = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
-            "--steps" if verb == "run" => p.steps = Some(number("--steps")?),
-            "--depth" if verb == "run" => p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32),
-            "--cells" if verb == "run" => p.cells = Some(number("--cells")?),
+            "--steps" if matches!(verb, "run" | "trace") => p.steps = Some(number("--steps")?),
+            "--cap" if verb == "trace" => p.cap = Some(number("--cap")?),
+            "--depth" if matches!(verb, "run" | "trace") => {
+                p.depth = Some(number("--depth")?.min(u32::MAX as u64) as u32)
+            }
+            "--cells" if matches!(verb, "run" | "trace") => p.cells = Some(number("--cells")?),
             "--engine" if verb == "run" => {
                 p.engine = match it.next() {
                     Some("tree") => Engine::Tree,
@@ -292,6 +297,48 @@ fn run_ir(
     Ok(it.execute(func, vals, budget).result)
 }
 
+/// The arguments of a call from its JSON array text: one value per parameter, as the function's types read them. A
+/// malformed array or a count the signature does not take is a usage error.
+pub(crate) fn call_args(
+    c: &Checked,
+    func: &str,
+    sig: &bench_eval::Signature,
+    json: Option<&str>,
+) -> Result<Vec<bench_eval::Val>, Output> {
+    let given: Vec<Value> = match json {
+        None => Vec::new(),
+        Some(j) => match parse(j) {
+            Ok(Value::Array(a)) => a,
+            Ok(_) => {
+                return Err(Output::usage(
+                    "the arguments must be a JSON array, one item per parameter, e.g. '[1, 2]'.\n",
+                ));
+            }
+            Err(e) => {
+                return Err(Output::usage(format!(
+                    "the arguments are not JSON ({e:?}). Pass an array, e.g. '[1, 2]'.\n"
+                )));
+            }
+        },
+    };
+    if given.len() < sig.required || given.len() > sig.params.len() {
+        let n = sig.params.len();
+        return Err(Output::usage(format!(
+            "`{func}` takes {n} argument{}, got {}. Pass them as a JSON array.\n",
+            if n == 1 { "" } else { "s" },
+            given.len()
+        )));
+    }
+    let mut vals = Vec::new();
+    for (g, (name, ty)) in given.iter().zip(&sig.params) {
+        match json_to_val(c, *ty, g) {
+            Ok(v) => vals.push(v),
+            Err(e) => return Err(Output::usage(format!("argument `{name}`: {e}.\n"))),
+        }
+    }
+    Ok(vals)
+}
+
 pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
     let p = match parse_args(args, "run") {
         Ok(p) => p,
@@ -341,35 +388,10 @@ pub(crate) fn run_verb(args: &[&str], host: &dyn Host) -> Output {
         let names = program.functions().join(", ");
         return Output::usage(format!("`{file}` has no function `{func}`. Its functions: {names}.\n"));
     };
-    let given: Vec<Value> = match json {
-        None => Vec::new(),
-        Some(j) => match parse(j) {
-            Ok(Value::Array(a)) => a,
-            Ok(_) => {
-                return Output::usage("the arguments must be a JSON array, one item per parameter, e.g. '[1, 2]'.\n");
-            }
-            Err(e) => {
-                return Output::usage(format!(
-                    "the arguments are not JSON ({e:?}). Pass an array, e.g. '[1, 2]'.\n"
-                ));
-            }
-        },
+    let vals = match call_args(&c, func, &sig, json) {
+        Ok(v) => v,
+        Err(o) => return o,
     };
-    if given.len() < sig.required || given.len() > sig.params.len() {
-        let n = sig.params.len();
-        return Output::usage(format!(
-            "`{func}` takes {n} argument{}, got {}. Pass them as a JSON array.\n",
-            if n == 1 { "" } else { "s" },
-            given.len()
-        ));
-    }
-    let mut vals = Vec::new();
-    for (g, (name, ty)) in given.iter().zip(&sig.params) {
-        match json_to_val(&c, *ty, g) {
-            Ok(v) => vals.push(v),
-            Err(e) => return Output::usage(format!("argument `{name}`: {e}.\n")),
-        }
-    }
     let mut note = String::new();
     let ran = match p.engine {
         Engine::Tree => program.call(func, vals),

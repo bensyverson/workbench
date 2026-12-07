@@ -25,8 +25,10 @@ wb-workbench = { path = "../wb-workbench" }
 
 [features]
 # `wb gpu`: the shader and the interpreter's pixels. The page's core builds without it (about 70 KB gzipped of wasm).
-default = ["gpu"]
+default = ["gpu", "trace"]
 gpu = []
+# `wb bench trace`: the verb over the debugger library. The page leaves it out (the pane reads the library, not the verb).
+trace = []
 
 [lints]
 workspace = true

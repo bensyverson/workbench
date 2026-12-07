@@ -1,6 +1,8 @@
 #![doc = include_str!("../README.md")]
 
 pub mod chrome;
+pub mod debugger;
+mod debugger_view;
 pub mod diagnostics;
 pub mod history;
 pub mod keys;

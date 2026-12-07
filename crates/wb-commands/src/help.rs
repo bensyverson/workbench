@@ -201,7 +201,7 @@ example
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\
-wb bench: check, build, run, ir, lir, play, format and fix Bench programs.
+wb bench: check, build, run, trace, ir, lir, play, format and fix Bench programs.
 
 Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
@@ -209,6 +209,9 @@ Read verbs
                                                          its problems, or `built`; exit 1 on an error problem or a trap
   wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
                                                          call a function; the result is JSON on stdout
+  wb bench trace <file> <function> [<json args>] [--cap N]
+                                                         step one call on the IR interpreter: a row per node that ran, with its
+                                                         source, place and value (the debugger's rows)
   wb bench ir <file> <function> [--json]                 the function's IR (and what it reaches), with each function's local count
   wb bench lir <file> <function> [--json]                the same lowered to the memory LIR the compiler encodes
   wb bench play <file> <log.json> [--until T] [--record FILE] [--json]
@@ -222,7 +225,7 @@ Write verbs
   wb bench fix <file> [--suggested] [--dry-run]          apply the checker's fixes to the file and the files it `use`s
 
 Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
-Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench ir --help`, `wb bench lir --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
+Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench trace --help`, `wb bench ir --help`, `wb bench lir --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
@@ -280,6 +283,23 @@ wasm: the page's core; a program it cannot compile runs on ir and stderr says wh
 
 example
   wb bench run optics.bench sag '[50.0, 10.0]'
+";
+
+#[cfg(feature = "trace")]
+pub(crate) const TRACE_HELP: &str = "\
+wb bench trace <file> <function> [<json args>] [--cap N] [--steps N] [--depth N] [--cells N]
+
+Steps one call: runs it on the IR interpreter and prints a row for each node that ran, in order. Read verb:
+it changes nothing. <json args> is as for `wb bench run`. A row is the step's number, its kind (`expr` or
+`stmt`, indented one level per call deep), the function, the `file:line:column` of its source, the source,
+`= value` for what an expression computed or a `return` gave, and `[name = value]` for the locals it read or
+wrote. A branch not taken has no rows. At most --cap rows are kept (default 20000); the header says the cap and,
+when it cut, how many nodes ran in all, and the run still ends whole. The last line is `result <value>`
+(exit 0) or `failed <value>` (exit 1); a trap prints its rows, then its code and place on stderr (exit 1, or 3
+when a budget ran out). Exit 5 for a form the IR does not lower yet.
+
+example
+  wb bench trace optics.bench sag '[50.0, 10.0]'
 ";
 
 pub(crate) const IR_HELP: &str = "\

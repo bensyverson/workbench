@@ -26,6 +26,8 @@ pub struct Event<'a> {
     /// What an expression computed, or the value a `return` gave; none for other statements (their effect is in
     /// `touched`).
     pub value: Option<&'a Val>,
+    /// How many calls deep the node's function runs: 1 for the entry call.
+    pub depth: usize,
 }
 
 pub trait Tracer {
@@ -57,12 +59,14 @@ impl<T: Tracer> Interp<'_, T> {
             .filter_map(|l| fr.locals.get(l.index()).map(|v| (*l, v.clone())))
             .collect();
         let func = fr.func;
+        let depth = self.frames.len();
         self.tracer.node(&Event {
             func,
             node,
             span,
             touched: &touched,
             value,
+            depth,
         });
     }
 }

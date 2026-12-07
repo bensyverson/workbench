@@ -22,5 +22,6 @@ mod review52_probes;
 mod review53d_play;
 mod review56f_probes;
 mod stages;
+mod trace;
 mod warnings;
 mod workbench;

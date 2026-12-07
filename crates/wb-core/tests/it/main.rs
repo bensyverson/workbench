@@ -3,6 +3,7 @@
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
 mod commit;
+mod debugger;
 mod demo;
 mod dock;
 mod dock_model;

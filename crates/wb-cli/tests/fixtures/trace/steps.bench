@@ -1,0 +1,26 @@
+bench 1
+
+// A few calls to step: a branch, a callee, a loop and a trap.
+
+fn double(x: int) -> int {
+    return x * 2
+}
+
+fn pick(n: int) -> int {
+    if n > 0 {
+        return double(n)
+    }
+    return 1000 + 7
+}
+
+fn count() -> int {
+    var t = 0
+    for i in 0..<500 {
+        t += i
+    }
+    return t
+}
+
+fn boom(d: int) -> int {
+    return 10 / d
+}

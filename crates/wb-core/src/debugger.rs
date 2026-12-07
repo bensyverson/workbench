@@ -1,0 +1,199 @@
+//! The Debugger pane's model: one traced call (the steps [`wb_commands::debugger`] records), the step in force, and what
+//! moves it (Prev, Next, the slider, the arrow keys, a click on a row or a line group). The trace never crosses the
+//! boundary: the page gets this pane's patches ([`Debugger::render`], `debugger_view.rs`) and the mark request of the
+//! current step's span, which the editor core ignores when its text no longer hashes to `hash`.
+//!
+//! The pane holds a trace, not a run: the run worker makes the trace (a function with no parameters through
+//! [`Debugger::trace_function`]; a hook at the current instant or a view's render the same way from the state in force,
+//! through [`wb_commands::debugger::trace_ir`]) and hands it to [`Debugger::set_trace`].
+
+use wb_abi::Request;
+use wb_base::OffsetMap;
+use wb_commands::debugger::{MAX_STEPS, Step, Trace, trace_call};
+
+/// The dock pane's id: in the run worker's range with the view panes (`1 << 30` and up), below the ones a view's name
+/// hashes to.
+pub const PANE_ID: u32 = (1 << 30) - 1;
+
+/// The text of one file a trace's spans name, by its table index.
+#[derive(Clone, Debug)]
+pub struct FileText {
+    pub index: u32,
+    pub path: String,
+    pub text: String,
+}
+
+/// What the person picked to step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Call {
+    /// A function with no parameters, as the picker lists them.
+    Function(String),
+    /// A hook of the Program re-run at the current instant from the state in force.
+    Hook(String),
+    /// A view's render.
+    View(String),
+}
+
+impl Call {
+    pub fn label(&self) -> String {
+        match self {
+            Call::Function(n) => n.clone(),
+            Call::Hook(n) => format!("hook {n}"),
+            Call::View(n) => format!("view {n}"),
+        }
+    }
+}
+
+/// The pane's state.
+#[derive(Default)]
+pub struct Debugger {
+    pub(crate) calls: Vec<Call>,
+    pub(crate) chosen: Option<usize>,
+    pub(crate) trace: Option<Trace>,
+    pub(crate) failure: Option<String>,
+    /// Zero-based index of the step in force.
+    pub(crate) at: usize,
+    pub(crate) files: Vec<FileText>,
+    pub(crate) ids: crate::debugger_view::Ids,
+}
+
+/// What an input asks the run worker to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reaction {
+    /// Nothing moved.
+    None,
+    /// The pane changed: draw it again, and send the mark.
+    Moved,
+    /// Another call was picked: the run worker traces it and calls `set_trace`.
+    Trace(Call),
+}
+
+impl Debugger {
+    pub fn new() -> Debugger {
+        Debugger::default()
+    }
+
+    /// The calls the picker offers, in order; the choice stays when the call is still there.
+    pub fn set_calls(&mut self, calls: Vec<Call>) {
+        let was = self.chosen.and_then(|i| self.calls.get(i)).cloned();
+        self.chosen = was.and_then(|w| calls.iter().position(|c| *c == w));
+        self.calls = calls;
+    }
+
+    pub fn calls(&self) -> &[Call] {
+        &self.calls
+    }
+
+    pub fn chosen(&self) -> Option<&Call> {
+        self.chosen.and_then(|i| self.calls.get(i))
+    }
+
+    /// Shows `trace` of the chosen call, at its first step; `files` are the texts its spans name.
+    pub fn set_trace(&mut self, trace: Trace, files: Vec<FileText>) {
+        self.trace = Some(trace);
+        self.files = files;
+        self.failure = None;
+        self.at = 0;
+    }
+
+    /// Says the call could not be traced.
+    pub fn set_failure(&mut self, why: String) {
+        self.trace = None;
+        self.failure = Some(why);
+        self.at = 0;
+    }
+
+    /// Traces a function of `checked` that takes no parameters (the picker's) and shows it.
+    pub fn trace_function(&mut self, checked: &bench_check::Checked, func: &str, files: Vec<FileText>) {
+        let text_of = |f: u32| files.iter().find(|t| t.index == f).map(|t| t.text.clone());
+        match trace_call(
+            checked,
+            func,
+            Vec::new(),
+            bench_rt::Budget::default(),
+            MAX_STEPS,
+            &text_of,
+        ) {
+            Ok(t) => self.set_trace(t, files),
+            Err(why) => self.set_failure(why),
+        }
+    }
+
+    pub fn trace(&self) -> Option<&Trace> {
+        self.trace.as_ref()
+    }
+
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    /// The step in force.
+    pub fn current(&self) -> Option<&Step> {
+        self.trace.as_ref().and_then(|t| t.steps.get(self.at))
+    }
+
+    /// Its zero-based index.
+    pub fn position(&self) -> usize {
+        self.at
+    }
+
+    fn len(&self) -> usize {
+        self.trace.as_ref().map_or(0, |t| t.steps.len())
+    }
+
+    pub fn back(&mut self) -> Reaction {
+        self.go(self.at.saturating_sub(1))
+    }
+
+    pub fn forward(&mut self) -> Reaction {
+        self.go(self.at + 1)
+    }
+
+    /// Moves to step `i` (clamped to the last); `None` when there is no trace or it is already there.
+    pub fn go(&mut self, i: usize) -> Reaction {
+        let to = i.min(self.len().saturating_sub(1));
+        if self.len() == 0 || to == self.at {
+            return Reaction::None;
+        }
+        self.at = to;
+        Reaction::Moved
+    }
+
+    /// An arrow key: left and up step back, right and down step on, Home and End go to the ends. The names are
+    /// `KeyboardEvent.code`'s.
+    pub fn key(&mut self, code: &str) -> Reaction {
+        match code {
+            "ArrowLeft" | "ArrowUp" => self.back(),
+            "ArrowRight" | "ArrowDown" => self.forward(),
+            "Home" => self.go(0),
+            "End" => self.go(usize::MAX),
+            _ => Reaction::None,
+        }
+    }
+
+    /// A pick from the call picker.
+    pub fn pick(&mut self, index: usize) -> Reaction {
+        match self.calls.get(index) {
+            Some(c) => {
+                self.chosen = Some(index);
+                Reaction::Trace(c.clone())
+            }
+            None => Reaction::None,
+        }
+    }
+
+    /// The editor's mark for the current step: the span's range in UTF-16 units of its file's text, and the hash of that
+    /// text. The editor core drops it when its own text hashes to something else. `None` with no step, or a span whose
+    /// file's text is not held.
+    pub fn mark(&self) -> Option<Request> {
+        let s = self.current()?;
+        let f = self.files.iter().find(|f| f.index == s.file)?;
+        let map = OffsetMap::new(&f.text);
+        Some(Request::Mark {
+            file: f.path.clone(),
+            start: map.utf16(s.start)? as u32,
+            end: map.utf16(s.end)? as u32,
+            hash: wb_abi::text_hash(f.text.encode_utf16()),
+        })
+    }
+}

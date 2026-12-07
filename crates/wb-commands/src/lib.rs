@@ -7,7 +7,10 @@ mod bench_fix;
 mod bench_format;
 mod bench_play;
 mod bench_stages;
+#[cfg(feature = "trace")]
+mod bench_trace;
 mod bundle;
+pub mod debugger;
 #[cfg(feature = "gpu")]
 mod gpu;
 #[cfg(feature = "gpu")]
@@ -115,6 +118,12 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
         ["bench", "build", rest @ ..] => bench_build::build_verb(rest, host),
         ["bench", "run", rest @ ..] => bench::run_verb(rest, host),
+        #[cfg(feature = "trace")]
+        ["bench", "trace", rest @ ..] => bench_trace::trace_verb(rest, host),
+        #[cfg(not(feature = "trace"))]
+        ["bench", "trace", ..] => Output::usage(
+            "`wb bench trace` is not in this build: the page's core leaves it out to stay small. Run the `wb` binary (`cargo run -p wb-cli -- bench trace ...`).\n".to_owned(),
+        ),
         ["bench", "ir", rest @ ..] => bench_stages::run(rest, host, bench_stages::Stage::Ir),
         ["bench", "lir", rest @ ..] => bench_stages::run(rest, host, bench_stages::Stage::Lir),
         ["bench", "play", rest @ ..] => bench_play::play_verb(rest, host),
@@ -140,7 +149,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
-            help::near(other, &["check", "build", "run", "ir", "lir", "play", "format", "fix"])
+            help::near(other, &["check", "build", "run", "ir", "lir", "play", "format", "fix", "trace"])
                 .map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(
@@ -153,3 +162,6 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
     }
 }
+
+#[cfg(test)]
+mod debugger_tests;
