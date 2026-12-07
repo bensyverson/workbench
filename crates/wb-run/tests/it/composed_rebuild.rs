@@ -255,8 +255,8 @@ fn stage_focus(run: &mut WorkbenchRun) -> String {
 /// Found by leaf 4jWnye (the workbench in the page): after a rebuild in place on display pacing, the lens keeps the
 /// moved slider but the scene's lens input reverts to what it was at the start. Ignored until fixed (job filed).
 #[test]
-#[ignore = "known bug: a value wire's last value is not carried across a rebuild in place (leaf 4jWnye's probe)"]
-fn probe_4jwnye_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part() {
+#[ignore = "known bug: a value wire's last value is not carried across a rebuild in place (leaf zkfuhr)"]
+fn red_probe_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part() {
     let mut run = camera_run(RunOptions {
         pacing: wb_run::Pacing::Display,
         ..RunOptions::default()

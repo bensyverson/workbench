@@ -19,7 +19,7 @@
 
 ## Found
 
-- **wb-run: a rebuild in place drops a value wire's last value** on display pacing: after `objdist` moves to 2000 and an edit is taken in place, the lens keeps 2000 but the scene's lens input reverts to its start (focus 1.50 m). Probe: `crates/wb-run/tests/it/composed_rebuild.rs`, `probe_4jwnye_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part` (ignored until fixed).
+- **wb-run: a rebuild in place drops a value wire's last value** on display pacing: after `objdist` moves to 2000 and an edit is taken in place, the lens keeps 2000 but the scene's lens input reverts to its start (focus 1.50 m). Probe: `crates/wb-run/tests/it/composed_rebuild.rs`, `red_probe_a_slider_moved_at_zero_survives_a_rebuild_in_place_in_every_part` (ignored until leaf zkfuhr fixes it).
 
 ## Evidence
 
