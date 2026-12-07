@@ -616,3 +616,20 @@ fn a_resize_solves_again_and_a_same_size_does_nothing() {
         other => panic!("{other:?}"),
     }
 }
+
+/// A click while a new state waits for widths lands on what the page still shows: the old drawing.
+#[test]
+fn a_click_while_a_new_state_waits_sends_the_gesture_of_what_the_page_shows() {
+    let mut r = Rig::new();
+    r.show("state_a");
+    let dom = r.panel.view().dom().expect("shown");
+    let cell = with_text(dom, "N00").id;
+    // the next state is read, and its widths are not in (it has a string never measured)
+    let read = r.read("state_c");
+    assert!(matches!(r.panel.render(read, CELL, &mut r.m), Outcome::Waiting));
+    r.panel.down(cell);
+    let Click::Press(g) = r.panel.click(cell, true) else {
+        panic!("a press")
+    };
+    assert!(g.val.show().contains("{0}"), "sent {} for the row of N00", g.val.show());
+}

@@ -55,6 +55,8 @@ pub enum Click {
 
 struct Held {
     node: Node,
+    /// The gestures of `node`: the page's `gestures` are those of what it shows, until this is drawn.
+    gestures: Vec<PanelGesture>,
     cell: (f64, f64),
 }
 
@@ -101,8 +103,11 @@ impl Panel {
 
     /// A new state of the panel, solved in a cell of `width` by `height` px (the element's size).
     pub fn render(&mut self, read: Read, cell: (f64, f64), m: &mut Measurer) -> Outcome {
-        self.held = Some(Held { node: read.node, cell });
-        self.gestures = read.gestures;
+        self.held = Some(Held {
+            node: read.node,
+            gestures: read.gestures,
+            cell,
+        });
         self.rounds = 0;
         self.settle(m)
     }
@@ -148,6 +153,7 @@ impl Panel {
         if !solved.diagnostics.is_empty() {
             return self.failed(solved.diagnostics);
         }
+        self.gestures = held.gestures.clone();
         self.shown = Some(Shown { root: solved.root });
         self.redraw()
     }
