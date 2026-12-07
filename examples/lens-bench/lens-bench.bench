@@ -58,6 +58,7 @@ pub let lensBench = Workbench()
     ])),
     (2, .column(items: [
       (3, design.view.readouts),
+      (1, design.view.focusPlane),
       (2, .tabs(items: [design.view.catalog, stage.view.floor])),
       (1, .controls),
     ])),

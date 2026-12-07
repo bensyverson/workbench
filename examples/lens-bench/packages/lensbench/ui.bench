@@ -1,11 +1,13 @@
 bench 1
 // The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
 // is a function in its own module and one entry here (README.md, "Adding a view").
-use "view" { Node, Box, View, Extent }
+use "view" { Node, Box, View, Extent, col, row, label, heading }
 use "lens.bench" { LensBench, State }
 use "section.bench" { sectionExtent, sectionNodes }
 use "readouts.bench" { readoutsPanel, catalogPanel }
 use "prescription.bench" { prescriptionTable }
+use "setup.bench" { waveList }
+use "focus.bench" { focusReport, rmsText }
 
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
 frame section: 2
@@ -18,6 +20,14 @@ pub ui LensBench {
   /// Wavelengths
   /// The d line alone, or F, d and C so color shows.
   control waves = .choice(look: .tabs)
+
+  /// Image plane
+  /// How far the image plane sits past the paraxial focus, in mm.
+  control focus = .number(step: 0.01)
+
+  /// Best focus
+  /// Moves the image plane to where the spots over the whole field are smallest.
+  control bestFocus = .buttons()
 
   frame section(st: State, p: LensBench) -> Extent {
     return sectionExtent(st.solved, p)
@@ -40,6 +50,20 @@ pub ui LensBench {
   /// One row per surface: radius, thickness and semi-diameter to type into, and the glass with its nd and vd.
   fn prescription(st: State, p: LensBench, v: View) -> Node {
     return prescriptionTable(st.solved, p)
+  }
+
+  /// Focus
+  /// Where the image plane sits past the paraxial focus, and where the best focus is: the offset that gives the least
+  /// RMS spot over the three field points together, with each field's RMS spot in micrometers now and at the best. The
+  /// slider and the Best focus button are Controls (a panel's own send and play are not routed in a workbench yet).
+  fn focusPlane(st: State, p: LensBench, v: View) -> Box {
+    let r = focusReport(st.solved.setup, waveList(st.controls.bands))
+    return col(.(gap: 4.0, pad: 8.0), [
+      heading("Focus", "mm past the paraxial focus"),
+      row(.(gap: 8.0), [label("image plane", .(color: .dim, width: .px(n: 100.0))), label("{r.now:.3} mm", .())]),
+      row(.(gap: 8.0), [label("best focus", .(color: .dim, width: .px(n: 100.0))), label("{r.best:.3} mm", .())]),
+      row(.(gap: 8.0), [label("RMS spot, µm", .(color: .dim, width: .px(n: 100.0))), label(rmsText(r), .(wrap: true, width: .fill(weight: 1.0)))]),
+    ])
   }
 
   /// Catalog

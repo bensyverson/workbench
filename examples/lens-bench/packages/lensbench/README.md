@@ -30,8 +30,9 @@ the file that declares its builder). Lower first:
 | `setup.bench` | **what a solve works against**: the stop opened for the f-number, the image plane, field points, spots | `formatDiagonal`, `formatName`, `waveList(Bands) -> [int]`, `sensorSides(diag) -> vec2`; `Setup { sys, fo, objDist, ok, focus, half, sensor, fnumber, widest, fMax, fEff, zImg, epd }`, `setup(sys, sensor, fnumber, objdist, focus)`, `fieldCfg(s, f)`, `fieldDegrees(s, h)`; `Spot { w, x, y, sx, sy }`, `SpotField { pts, cx, cy, vign, traced }`, `chiefAt(s, f)`, `spotField(s, f, waves, rings)` |
 | `problems.bench` | what can be wrong, said where | `Problem` (the check's cases: `noStop`, `manyStops`, `curvedStop`, `missingThickness`, `tooFewSurfaces`, `tooManySurfaces`, `lastIntoGlass`, `unknownGlass`, `edgeUnreachable`, `surfacesCross`), `problemsOf(surfaces, sites)`, `reportOf(problem)`; `Geometry`, `geometryOf`; `Note { surface, message, bad }`, `designNotes(surfaces)` |
 | `solve.bench` | the solve: setup, readouts, the cross-section's rays, notes | `Readouts` (EFL, BFL, track, pupil, f-numbers, FOV, magnification, vignetting, axial color, …), `RayPath`, `Solved { controls, setup, readouts, rays, notes }`, `FAN_RAYS`, `solve(Design, Controls) -> Solved`, `rayPaths(setup, waves, count)` |
+| `focus.bench` | the best focus: where the image plane gives the least RMS spot over the field (a closed form, as the JS reference) | `FOCUS_RINGS`, `bestShift([[Spot]]) -> f64`, `rmsAfter([Spot], shift) -> f64` (µm), `FocusReport { now, best, rmsNow, rmsBest }`, `focusReport(Setup, waves)`, `rmsText` |
 | `lens.bench` | **the language**: builder, ports, state, hooks | `LensBench`, `Camera`, `FocusAt` (export); `State { out camera, controls, focusAt, askedAt, solved }`, `design(p) -> Design` |
-| `section.bench` | the cross-section view | `sectionExtent(solved, p)`, `sectionNodes(solved, p, extent)`, `fitted`, `fieldColor`, `waveColor` |
+| `section.bench` | the cross-section view, with its Grip handles (a radius, a semi-diameter and a gap each; one edit of the workbench file on release) | `sectionExtent(solved, p)`, `sectionNodes(solved, p, extent)`, `fitted`, `fieldColor`, `waveColor` |
 | `readouts.bench` | the readouts and catalog panels | `readoutsPanel(solved, p)`, `catalogPanel(solved, p)`, `distanceText` |
 | `prescription.bench` | the prescription table (number inputs bound to the text) | `prescriptionTable(solved, p)` |
 | `ui.bench` | **the `ui` block**: Controls (`format`, `waves`), the `section` frame, one line per view | (nothing to import) |
@@ -41,7 +42,7 @@ lists with their codes.
 
 ## Adding a module or a view
 
-The modules still to come (`plots`, `handles+focus`, `optimizer+export`) plug in the same way:
+The modules still to come (`plots`, `optimizer+export`) plug in the same way:
 
 1. **Optics a view needs** go in your own module and read `Setup` (`st.solved.setup`): `aimedRay`, `spotField`,
    `fieldCfg`, `chiefAt` and `pupilGrid` are what a ray fan, spot diagram, MTF, longitudinal aberration or field
@@ -67,4 +68,6 @@ Rehash the manifest after editing any file (the page and `wb` refuse a stale has
 ## Traps
 
 - **`use "lensbench"` refuses the package with K004 or K006 after an edit** → rehash: `wb package hash examples/lens-bench/packages/lensbench`. (confirmed 2026-12-07)
+- **A `send` or `play` in a panel (`-> Box`) does nothing on a workbench's page** → make the input a Control (`ui.bench`'s `focus`, `bestFocus`: the page's `.controls` cell draws them) and let the panel read the state. (confirmed 2026-12-07)
+- **A field `f64 in 0...5000 = nan` is refused (A056: the default is out of range)** → keep `Surface.t` unranged; a gap dragged below 0 is flagged by the `surfacesCross` note, not stopped. (confirmed 2026-12-07)
 - **A module's `pub` name is "not defined here" in another module of the package** → import it: `use "<file>.bench" { <name> }`; a package's files share `pub` names only through `use`. (confirmed 2026-12-07)

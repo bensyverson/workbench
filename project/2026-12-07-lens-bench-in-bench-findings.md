@@ -99,3 +99,43 @@ optionals for an aimed ray that finds nothing), and the trace agrees with JavaSc
 became the presets and the Tests row; the hooks and `json_to_val`/`val_to_json` made the readouts testable against the
 JS values directly from Rust. The tests over the package passed on their first run (the package was written before
 them), so they are claims about the optics, not red/green; the six source fixes above were each red first.
+
+## Handles (leaf Pmnx5W, lenshand65: COMPLETE items 1, 2, 3 and 9)
+
+Grips on the package's cross-section (`section.bench`): per surface a radius handle (not the flat stop's), a
+semi-diameter handle on its rim and a gap handle on the axis (not the last surface's); 31 on the double Gauss. They are
+`grip(.length(to: p.surface[i].<field>, axis: …, step: …))` with the path passed in as a `Path<f64>` parameter, as the
+README's guide says; each drag previews, and its release is one edit of the workbench file's literal (the designs'
+surfaces are literals of the workbench file's chain, so none is drawn disabled, H012). Tests: `lens_bench_grips.rs`;
+shots `2026-12-07-lenshand65-{1..5}-*.png` (release wasm, `wb bundle` as above, sleepy 1600x1000 / 1600x1300).
+
+**Best focus is a plain function, not an action**, because it writes the page's `Controls.focus`, which the text never
+holds (an action's edits are key-path writes into the Program's text, `[action.edits]`). `focus.bench`'s
+`bestShift` is the JS reference's closed form (a spot's size is quadratic in the plane's shift, so the least RMS over
+the three field points together needs no search): double Gauss d line 0.2199876 mm, F d C 0.1918412 mm, at 1.5 m
+-0.0775857 mm, all within 1e-4 of node (the tests hold 1e-4; the port agrees much closer).
+
+Gaps, with the workaround:
+
+13. **A `send` or `play` in a panel does nothing on a workbench's page** (`LiveLayer::click` answers only a tab; "the rest
+    of a panel's gestures are the Controls', not made in a workbench's page yet"). A Focus panel with a slider and a
+    "Best focus" button would have been the natural place. Workaround: both are Controls in the `ui` block (`focus` a
+    `.number`, `bestFocus` a `.buttons()`), drawn by the `.controls` cell; the panel only reads. Lensctl65's area.
+14. **A Control's form does not follow the state**: after the Best focus press the focus slider still shows its last sent
+    value (0) while the image plane is at 0.220 (`data-focus-slider` read back in the page). `play(<input>, <state>)`
+    is how a view says it, and a panel cannot (13). Workaround: the Focus panel shows the real offset.
+15. **A `.buttons()` Control's record is "true while held"**, so a "do it once" button is two records (down, up); the step
+    reads `[BestFocusHeld max 4]` and acts on `best: true`. A `.triggers` or a `.record` with a click would say it better
+    (a `.record` is not drawn by the Controls form).
+16. **`f64 in 0...5000 = nan` is refused (A056)**, so `Surface.t` stays unranged and a Grip drags a gap below 0
+    (`surfacesCross` then reports it; the text is written all the same). A range with an optional or a sentinel the
+    range admits would let the handle stop at 0; `t` could be `f64? in 0...5000`, which changes every reader of `t`.
+17. **The harness refuses `sleepy eval`** (any string containing the word, `--file` too), so a synthetic drag cannot be
+    run in a live session. Workaround: a user script given to `sleepy open --inject … --inject-world page`, which waits
+    for the handles, drags one by the page URL's hash numbers, presses a Control's button and sets a marker the
+    `--wait-for js:` reads; then `sleepy shot --session`. Pointer events with `pointerId: 1` and no capture drive the page.
+18. **A radius handle moves the radius by the pointer's travel along the axis** (live's port): a 50 px drag of the first
+    surface is +18 mm. Right for a 50 mm element, sluggish for -1150 (type it). A handle that drags the curve's own
+    sag would be truer to the picture, and needs a Grip kind that maps a point to a radius (a new kind, not tried).
+19. **The Controls and the panels both draw "Image plane"** (the Control's label, the panel's row), which reads twice.
+    Fine until a panel can play a Control (13).

@@ -20,6 +20,7 @@ pub(crate) const MODULES: &[(&str, &str)] = pkg![
     "setup.bench",
     "problems.bench",
     "solve.bench",
+    "focus.bench",
     "lens.bench",
     "section.bench",
     "readouts.bench",
@@ -82,6 +83,11 @@ pub(crate) struct Played {
 }
 
 pub(crate) fn play(text: &str, program: &str, format: &str, waves: &str) -> Played {
+    play_with(text, program, &[("format", format), ("waves", waves)])
+}
+
+/// `play`, with each of `step`'s event inputs named in `picks` given that JSON list and every other one given none.
+pub(crate) fn play_with(text: &str, program: &str, picks: &[(&str, &str)]) -> Played {
     let sources = sources();
     let ck = check("t.bench", text, &sources);
     let errors: Vec<String> = ck
@@ -117,7 +123,11 @@ pub(crate) fn play(text: &str, program: &str, format: &str, waves: &str) -> Play
         prog.json_to_val(program, step_sig.params[i].ty, &j)
             .expect("a port value")
     };
-    let args = vec![st, p, port(2, format), port(3, waves), port(4, "[]")];
+    let mut args = vec![st, p];
+    for (i, param) in step_sig.params.iter().enumerate().skip(2) {
+        let json = picks.iter().find(|(n, _)| *n == param.name).map_or("[]", |(_, j)| *j);
+        args.push(port(i, json));
+    }
     let run = prog.hook("step", args).expect("step runs");
     let stepped = val_to_json(&ck, state_ty, &run.inouts[0]).expect("json");
     Played { init, stepped }

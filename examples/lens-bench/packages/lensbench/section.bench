@@ -2,7 +2,7 @@ bench 1
 // The cross-section view: elements shaded by their index, the stop drawn at its current opening, the image plane with
 // the sensor's height and its three field points, and the ray fans of the three field points, blocked rays dashed.
 // Millimeters in frame `section`: x along the axis from the first vertex toward the image, y up from the axis.
-use "view" { Node, Color, View, Extent, YAxis, el, text }
+use "view" { Node, Color, Ink, View, Extent, YAxis, el, text, grip }
 use "lens.bench" { LensBench }
 use "optics.bench" { Surf, sag, FIELDS, WAVE_NAMES }
 use "solve.bench" { Solved, RayPath }
@@ -145,9 +145,34 @@ fn headline(st: Solved, ext: Extent) -> [Node] {
   return out
 }
 
+/// One handle: a dot at `at` that a drag moves along `axis`, writing the length `to` names (rounded to `step`) into the
+/// workbench's text when it lets go.
+fn handle(at: vec2, tone: Ink, to: Path<f64>, axis: vec2, step: f64) -> Node {
+  return el(.circle, .(at: at, r: 5.0, fill: .ink(of: tone), stroke: .ink(of: .ink), strokeWidth: 1.0, on: grip(.length(to: to, axis: axis, step: step))), [])
+}
+
+/// The handles that edit the prescription from the drawing, drawn last so they are on top of the rays: on each surface
+/// (but a flat stop's) one that bends it, dragged along the axis (the radius changes as far as the pointer moves); on
+/// its rim one that sets its semi-diameter, dragged up and down; and on the axis, halfway to the next surface, one that
+/// sets the distance to it (an air gap or an element's thickness). The text follows when a drag is let go.
+fn handles(st: Solved, p: LensBench) -> [Node] {
+  var out: [Node] = []
+  let surf = st.setup.sys.surf
+  for (i, s) in surf.indexed() {
+    if !s.stop {
+      out.push(handle(vec2(s.z + sag(s.r, -s.semi / 2), -s.semi / 2), .good, p.surface[i].radius, vec2(1.0, 0.0), 0.5))
+    }
+    out.push(handle(vec2(s.z + sag(s.r, s.semi), s.semi), .warn, p.surface[i].semi, vec2(0.0, 1.0), 0.5))
+    if i < surf.count - 1 {
+      out.push(handle(vec2(s.z + s.t / 2, 0.0), .bad, p.surface[i].t, vec2(1.0, 0.0), 0.05))
+    }
+  }
+  return out
+}
+
 /// The cross-section's nodes, in `ext`.
 pub fn sectionNodes(st: Solved, p: LensBench, ext: Extent) -> Node {
   var kids = [el(.line, .(x1: ext.min.x, y1: 0.0, x2: ext.max.x, y2: 0.0, stroke: .ink(of: .hair), strokeWidth: 1.0, dash: [6.0, 3.0]), [])]
-  kids = kids + elements(st) + outlines(st) + stopNodes(st) + rayNodes(st) + sensorNodes(st) + headline(st, ext)
+  kids = kids + elements(st) + outlines(st) + stopNodes(st) + rayNodes(st) + sensorNodes(st) + headline(st, ext) + handles(st, p)
   return el(.svg, .(), kids)
 }

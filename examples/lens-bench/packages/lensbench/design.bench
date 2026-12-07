@@ -30,6 +30,12 @@ export enum Bands { d, fdc }
 /// The wavelengths a person picked.
 export record BandsPick { value: Bands = .d }
 
+/// The image plane's distance past the paraxial focus a person set by hand, in mm.
+export record FocusPick { value: f64 in -5...5 = 0.0 }
+
+/// The "best focus" button, true while held: the press sends the image plane to where the spots over the field are smallest.
+export record BestFocusHeld { best: bool = false }
+
 /// What a person set on the page, which the Program does not say: the format, the wavelengths, the image plane's
 /// distance past the paraxial focus (mm; the focus Controls set it), and the object distance in force (mm).
 pub record Controls { format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0 }

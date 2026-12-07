@@ -18,6 +18,7 @@ mod gpu_findings;
 mod kit_core_invariants;
 mod lens_bench;
 mod lens_bench_fixture;
+mod lens_bench_grips;
 mod lens_bench_optics;
 mod live;
 mod live_actions;

@@ -3,7 +3,9 @@ bench 1
 // Program to the modules as plain data (`design(p)`) and keep what they return; `check` makes each surface's site,
 // since `site` is for build-time code in this file.
 use "units" { mm }
-use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick }
+use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick, FocusPick, BestFocusHeld }
+use "focus.bench" { focusReport }
+use "setup.bench" { waveList }
 use "problems.bench" { Problem, problemsOf, reportOf }
 use "solve.bench" { Solved, solve }
 use "optics.bench" { INFINITY_MM }
@@ -92,8 +94,9 @@ pub language LensBench {
     return State(camera: cameraOf(s), controls: s.controls, solved: s)
   }
 
-  /// A sensor format and the wavelengths picked; a scene's request to focus at a distance. The latest of each wins.
-  fn step(st: inout State, p: LensBench, format: [FormatPick last 1], waves: [BandsPick last 1], focusAt: [FocusAt last 1]) {
+  /// A sensor format and the wavelengths picked; a scene's request to focus at a distance; the image plane's offset set
+  /// by hand, or sent to the best focus. The latest of each wins.
+  fn step(st: inout State, p: LensBench, format: [FormatPick last 1], waves: [BandsPick last 1], focusAt: [FocusAt last 1], focus: [FocusPick last 1], bestFocus: [BestFocusHeld max 4]) {
     for f in format {
       st.controls.format = f.value
     }
@@ -104,7 +107,16 @@ pub language LensBench {
       st.focusAt = f.to
       st.askedAt = p.objdist.value
     }
+    for f in focus {
+      st.controls.focus = f.value
+    }
     st = resolved(st, p)
+    for b in bestFocus {
+      if b.best {
+        st.controls.focus = focusReport(st.solved.setup, waveList(st.controls.bands)).best
+        st = resolved(st, p)
+      }
+    }
   }
 
   fn text(st: State, p: LensBench) -> String {

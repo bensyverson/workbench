@@ -1,0 +1,100 @@
+bench 1
+// The focus: where the image plane should sit, found as the JS reference finds it. Past the last surface a ray is
+// straight, so a spot's size after moving the plane by `shift` is a quadratic in `shift` and its least value over every
+// field point together has a closed form; no search loop is needed. Plain functions of the Setup: the page's "best
+// focus" is a Control the `step` hook answers by setting `Controls.focus`, which the text never holds.
+use "optics.bench" { FIELDS }
+use "setup.bench" { Setup, Spot, spotField }
+
+/// The pupil rings the focus is measured over (the JS reference's `pupilGrid(4)`).
+pub let FOCUS_RINGS: int = 4
+
+/// How far to move the image plane from where `sets` (each field point's spots) were taken to minimize the RMS spot
+/// over all the fields together, in mm: the sum over fields of the covariance of position and slope, over the variance
+/// of the slope, negated.
+pub fn bestShift(sets: [[Spot]]) -> f64 {
+  var num = 0.0
+  var den = 0.0
+  for pts in sets {
+    if pts.count >= 2 {
+      let n = f64(pts.count)
+      var mx = 0.0
+      var my = 0.0
+      var msx = 0.0
+      var msy = 0.0
+      for p in pts {
+        mx += p.x
+        my += p.y
+        msx += p.sx
+        msy += p.sy
+      }
+      mx = mx / n
+      my = my / n
+      msx = msx / n
+      msy = msy / n
+      for p in pts {
+        num += (p.x - mx) * (p.sx - msx) + (p.y - my) * (p.sy - msy)
+        den += (p.sx - msx) * (p.sx - msx) + (p.sy - msy) * (p.sy - msy)
+      }
+    }
+  }
+  if den < 1e-18 {
+    return 0.0
+  }
+  return -num / den
+}
+
+/// The RMS spot radius about its centroid, in micrometers, after the image plane moves `shift` mm.
+pub fn rmsAfter(pts: [Spot], shift: f64) -> f64 {
+  if pts.count == 0 {
+    return 0.0
+  }
+  let n = f64(pts.count)
+  var cx = 0.0
+  var cy = 0.0
+  for p in pts {
+    cx += p.x + shift * p.sx
+    cy += p.y + shift * p.sy
+  }
+  cx = cx / n
+  cy = cy / n
+  var sum = 0.0
+  for p in pts {
+    let dx = p.x + shift * p.sx - cx
+    let dy = p.y + shift * p.sy - cy
+    sum += dx * dx + dy * dy
+  }
+  return 1000 * sqrt(sum / n)
+}
+
+/// What the focus is, and what it could be: the image plane's offset from the paraxial focus now and at the best focus
+/// (mm), and each field point's RMS spot (micrometers) at both.
+pub record FocusReport { now: f64, best: f64, rmsNow: [f64], rmsBest: [f64] }
+
+/// The RMS spots of the three field points as text, now and then at the best focus.
+pub fn rmsText(r: FocusReport) -> String {
+  if r.rmsNow.count < 3 {
+    return "no image"
+  }
+  var out: [String] = []
+  for (i, name) in ["axis", "0.7 field", "corner"].indexed() {
+    out.push("{name} {r.rmsNow[i]:.1} to {r.rmsBest[i]:.1}")
+  }
+  return out.join(", ")
+}
+
+/// The best focus for the lens `s` is set up as, over the wavelengths `waves` (indices into F, d, C) and the three
+/// field points. A lens with no image reports its offset as it is, and no spots.
+pub fn focusReport(s: Setup, waves: [int]) -> FocusReport {
+  if !s.ok {
+    return FocusReport(now: s.focus, best: s.focus, rmsNow: [], rmsBest: [])
+  }
+  let sets = FIELDS.map((f) => spotField(s, f, waves, FOCUS_RINGS).pts)
+  let shift = bestShift(sets)
+  return FocusReport(
+    now: s.focus,
+    best: s.focus + shift,
+    rmsNow: sets.map((pts) => rmsAfter(pts, 0.0)),
+    rmsBest: sets.map((pts) => rmsAfter(pts, shift)),
+  )
+}
