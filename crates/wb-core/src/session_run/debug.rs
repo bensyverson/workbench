@@ -73,8 +73,14 @@ impl SessionRun {
         }
     }
 
-    /// Traces `call` on the text in force and shows it.
+    /// Traces `call` on the text in force and shows it from its first step.
     fn debug_trace(&mut self, call: &Call) {
+        self.debug_trace_at(call, None);
+    }
+
+    /// Traces `call` on the text in force: from its first step, or as the window made for step `at` (a step the window
+    /// held did not reach; the call runs again from its start and keeps the steps around `at`).
+    fn debug_trace_at(&mut self, call: &Call, at: Option<usize>) {
         self.debug.mark_due = true;
         // The editor core drops a mark with the first edit and this side is not told, so a trace made again (a settle that
         // undid the edit, a pick again) asks for its mark whether or not it equals the last one asked for.
@@ -89,7 +95,10 @@ impl SessionRun {
                 let c = bench_check::check(&src.name, &src.text, &sources);
                 if c.ok() {
                     let files = file_texts(&c);
-                    self.debug.debugger.trace_function(&c, f, files);
+                    match at {
+                        Some(at) => self.debug.debugger.trace_function_at(&c, f, files, at),
+                        None => self.debug.debugger.trace_function(&c, f, files),
+                    }
                 } else {
                     self.debug
                         .debugger
@@ -98,12 +107,15 @@ impl SessionRun {
             }
             Call::Hook(h) => {
                 let traced = match (&self.live, hook_named(h)) {
-                    (Some(live), Some(hook)) => live.trace_hook(hook),
+                    (Some(live), Some(hook)) => live.trace_hook_from(hook, at.map_or(0, Debugger::window_start)),
                     (None, _) => Err("There is no run to step a hook of.".to_string()),
                     (_, None) => Err(format!("`{h}` is not a hook.")),
                 };
                 match traced {
-                    Ok((trace, files)) => self.debug.debugger.set_trace(trace, files),
+                    Ok((trace, files)) => match at {
+                        Some(at) => self.debug.debugger.set_window(trace, files, at),
+                        None => self.debug.debugger.set_trace(trace, files),
+                    },
                     Err(why) => self.debug.debugger.set_failure(why),
                 }
             }
@@ -132,6 +144,7 @@ impl SessionRun {
             Reaction::None => {}
             Reaction::Moved => self.debug.mark_due = true,
             Reaction::Trace(call) => self.debug_trace(&call),
+            Reaction::Window { call, at } => self.debug_trace_at(&call, Some(at)),
         }
         Some(self.debug_patches())
     }

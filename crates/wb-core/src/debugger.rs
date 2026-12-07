@@ -9,7 +9,7 @@
 
 use wb_abi::Request;
 use wb_base::OffsetMap;
-use wb_commands::debugger::{MAX_STEPS, Step, Trace, debug_budget, trace_call};
+use wb_commands::debugger::{MAX_STEPS, Step, Trace, debug_budget, trace_call, trace_call_from};
 
 /// The dock pane's id: in the run worker's range with the view panes (`1 << 30` and up), below the ones a view's name
 /// hashes to.
@@ -87,6 +87,8 @@ pub struct Debugger {
     /// Zero-based index of the step in force.
     pub(crate) at: usize,
     pub(crate) files: Vec<FileText>,
+    /// The function (an index of the trace's `funcs`) the call jumps walk, when one was chosen; else the step in force's.
+    pub(crate) jump: Option<usize>,
     pub(crate) ids: crate::debugger_view::Ids,
     pub(crate) pending: Draw,
     /// Nothing has been drawn yet: the first settled text's calls draw the pane even when they are none.
@@ -102,6 +104,7 @@ impl Default for Debugger {
             failure: None,
             at: 0,
             files: Vec::new(),
+            jump: None,
             ids: crate::debugger_view::Ids::default(),
             pending: Draw::Nothing,
             undrawn: true,
@@ -118,7 +121,14 @@ pub enum Reaction {
     Moved,
     /// Another call was picked: the run worker traces it and calls `set_trace`.
     Trace(Call),
+    /// The step asked for is outside the window the trace holds: the run worker traces `call` again from there
+    /// ([`Debugger::window_start`], then `trace_function_at` or the hook's) and the pane lands on step `at`.
+    Window { call: Call, at: usize },
 }
+
+/// Steps of a window kept before the step it was made for, a quarter of the window: stepping on is the common way, and
+/// the steps just before the one in force stay at hand for Prev.
+const WINDOW_BEFORE: usize = MAX_STEPS / 4;
 
 impl Debugger {
     pub fn new() -> Debugger {
@@ -149,7 +159,30 @@ impl Debugger {
         self.files = files;
         self.failure = None;
         self.at = 0;
+        self.jump = None;
         self.pending = Draw::Whole;
+    }
+
+    /// Shows `trace`, a window of the chosen call made for step `at`, and lands on `at`. The same call run again gives
+    /// the same steps, so a trace of the same length leaves the picker and the slider standing (only the body is drawn);
+    /// one that is not the same (a hook whose instant moved on) is shown from its first step, as a pick is.
+    pub fn set_window(&mut self, trace: Trace, files: Vec<FileText>, at: usize) {
+        let same = self
+            .trace
+            .as_ref()
+            .is_some_and(|t| t.total == trace.total && t.funcs == trace.funcs && t.end == trace.end);
+        if !same || !trace.holds(at) {
+            return self.set_trace(trace, files);
+        }
+        self.trace = Some(trace);
+        self.files = files;
+        self.at = at;
+        self.pending = self.pending.and(Draw::Body);
+    }
+
+    /// The first step of the window to trace for step `at`.
+    pub fn window_start(at: usize) -> usize {
+        at.saturating_sub(WINDOW_BEFORE)
     }
 
     /// Says the call could not be traced.
@@ -169,6 +202,16 @@ impl Debugger {
         }
     }
 
+    /// [`Self::trace_function`] again, as a window made for step `at` (the interpreter runs the call from its start).
+    pub fn trace_function_at(&mut self, checked: &bench_check::Checked, func: &str, files: Vec<FileText>, at: usize) {
+        let text_of = |f: u32| files.iter().find(|t| t.index == f).map(|t| t.text.clone());
+        let from = Debugger::window_start(at);
+        match trace_call_from(checked, func, Vec::new(), debug_budget(None), from, MAX_STEPS, &text_of) {
+            Ok(t) => self.set_window(t, files, at),
+            Err(why) => self.set_failure(why),
+        }
+    }
+
     pub fn trace(&self) -> Option<&Trace> {
         self.trace.as_ref()
     }
@@ -179,7 +222,7 @@ impl Debugger {
 
     /// The step in force.
     pub fn current(&self) -> Option<&Step> {
-        self.trace.as_ref().and_then(|t| t.steps.get(self.at))
+        self.trace.as_ref().and_then(|t| t.step(self.at))
     }
 
     /// Its zero-based index.
@@ -187,8 +230,9 @@ impl Debugger {
         self.at
     }
 
-    fn len(&self) -> usize {
-        self.trace.as_ref().map_or(0, |t| t.steps.len())
+    /// How many steps the call ran, held or not: what the slider spans.
+    pub(crate) fn len(&self) -> usize {
+        self.trace.as_ref().map_or(0, |t| t.total)
     }
 
     pub fn back(&mut self) -> Reaction {
@@ -199,15 +243,67 @@ impl Debugger {
         self.go(self.at + 1)
     }
 
-    /// Moves to step `i` (clamped to the last); `None` when there is no trace or it is already there.
+    /// Moves to step `i` (clamped to the last); `None` when there is no trace or it is already there. A step the window
+    /// held does not have is [`Reaction::Window`]: the pane stays where it was until the trace from there lands.
     pub fn go(&mut self, i: usize) -> Reaction {
         let to = i.min(self.len().saturating_sub(1));
         if self.len() == 0 || to == self.at {
             return Reaction::None;
         }
+        if !self.trace.as_ref().is_some_and(|t| t.holds(to)) {
+            return match self.chosen() {
+                Some(call) => Reaction::Window {
+                    call: call.clone(),
+                    at: to,
+                },
+                None => Reaction::None,
+            };
+        }
         self.at = to;
         self.pending = self.pending.and(Draw::Body);
         Reaction::Moved
+    }
+
+    /// The function the call jumps walk: the one chosen from the jump picker, else the one the step in force is in.
+    fn jump_func(&self) -> Option<usize> {
+        let t = self.trace.as_ref()?;
+        self.jump.filter(|&f| f < t.funcs.len()).or_else(|| {
+            let name = &t.step(self.at)?.func;
+            t.funcs.iter().position(|f| f.name == *name)
+        })
+    }
+
+    /// The next call of the function after the step in force (it begins on a later step).
+    pub fn next_call(&mut self) -> Reaction {
+        let to = self.jump_func().and_then(|f| {
+            let at = &self.trace.as_ref()?.funcs[f].at;
+            at.iter().copied().find(|&s| s > self.at)
+        });
+        to.map_or(Reaction::None, |s| self.go(s))
+    }
+
+    /// The last call of the function that began before the step in force: its own call's start when inside one.
+    pub fn prev_call(&mut self) -> Reaction {
+        let to = self.jump_func().and_then(|f| {
+            let at = &self.trace.as_ref()?.funcs[f].at;
+            at.iter().copied().rev().find(|&s| s < self.at)
+        });
+        to.map_or(Reaction::None, |s| self.go(s))
+    }
+
+    /// A pick from the jump picker: function `f` of the trace's `funcs` becomes the one the jumps walk, and the step moves
+    /// to its first call at or after the step in force, or its first when it has none after.
+    pub fn jump_to(&mut self, f: usize) -> Reaction {
+        let Some(calls) = self.trace.as_ref().and_then(|t| t.funcs.get(f)).map(|c| c.at.clone()) else {
+            return Reaction::None;
+        };
+        self.jump = Some(f);
+        let to = calls
+            .iter()
+            .copied()
+            .find(|&s| s >= self.at)
+            .or_else(|| calls.first().copied());
+        to.map_or(Reaction::None, |s| self.go(s))
     }
 
     /// An arrow key: left and up step back, right and down step on, Home and End go to the ends. The names are

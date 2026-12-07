@@ -89,14 +89,34 @@ pub enum End {
     Trap(bench_rt::Trap),
 }
 
+/// The most call starts a trace keeps the place of, over all its functions: a call is 8 bytes here, so a run that spent
+/// its whole budget keeps about 1 MB at most. Calls past it are still counted.
+pub const MAX_CALL_SITES: usize = 100_000;
+
+/// A function the traced call entered, with how often and where each call began.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CalledFn {
+    pub name: String,
+    /// How many times it was entered in the whole run.
+    pub count: usize,
+    /// The step index (counted from the call's first step, whatever the window holds) of the first step of each call, in
+    /// order; fewer than `count` only where [`MAX_CALL_SITES`] stopped the list.
+    pub at: Vec<usize>,
+}
+
 /// One traced call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trace {
+    /// The window of steps kept: the ones numbered `first` up to `first + steps.len()` of the run.
     pub steps: Vec<Step>,
+    /// The step number of `steps[0]`; 0 for a trace from the start.
+    pub first: usize,
     /// The count the trace keeps at most.
     pub cap: usize,
-    /// How many nodes ran in all (a count past the cap is still counted).
+    /// How many nodes ran in all (a count past the window is still counted).
     pub total: usize,
+    /// The functions the call entered, in the order first entered.
+    pub funcs: Vec<CalledFn>,
     pub end: End,
     /// The budget the call ran with: a trap of a budget kind says which one cut it.
     pub budget: Budget,
@@ -107,23 +127,83 @@ impl Trace {
     pub fn truncated(&self) -> bool {
         self.total > self.steps.len()
     }
+
+    /// Whether step `i` of the run is in the window.
+    pub fn holds(&self, i: usize) -> bool {
+        i >= self.first && i < self.first + self.steps.len()
+    }
+
+    /// Step `i` of the run, if the window holds it.
+    pub fn step(&self, i: usize) -> Option<&Step> {
+        i.checked_sub(self.first).and_then(|j| self.steps.get(j))
+    }
 }
 
-struct Recorder<'p> {
+struct Recorder<'p, 'c> {
     prog: &'p Program,
+    checked: Option<&'c Checked>,
+    from: usize,
     cap: usize,
     total: usize,
     steps: Vec<Step>,
+    /// The call last seen running at each depth (the interpreter's call numbers).
+    live: Vec<Option<u64>>,
+    funcs: Vec<(usize, CalledFn)>,
+    sites: usize,
 }
 
-impl Tracer for Recorder<'_> {
+impl Recorder<'_, '_> {
+    fn show(&self, v: &Val) -> String {
+        match self.checked {
+            Some(c) => v.show_in(c),
+            None => v.show(),
+        }
+    }
+
+    /// Notes the step just counted as the start of a call when it is the first of its call's.
+    fn call_start(&mut self, func: usize, name: &str, depth: usize, call: u64) {
+        // one call runs at a depth at a time, so a number new to its depth is a call that just began
+        if self.live.len() < depth {
+            self.live.resize(depth, None);
+        }
+        let begins = self.live[depth - 1] != Some(call);
+        self.live[depth - 1] = Some(call);
+        if !begins {
+            return;
+        }
+        let at = match self.funcs.iter().position(|(f, _)| *f == func) {
+            Some(i) => i,
+            None => {
+                self.funcs.push((
+                    func,
+                    CalledFn {
+                        name: name.to_string(),
+                        count: 0,
+                        at: Vec::new(),
+                    },
+                ));
+                self.funcs.len() - 1
+            }
+        };
+        let f = &mut self.funcs[at].1;
+        f.count += 1;
+        if self.sites < MAX_CALL_SITES {
+            self.sites += 1;
+            f.at.push(self.total - 1);
+        }
+    }
+}
+
+impl Tracer for Recorder<'_, '_> {
     fn node(&mut self, e: &Event<'_>) {
         // a core library body or a helper lowering made has no source of its own: its steps would all name the call site
         let Some(f) = self.prog.funcs.get(e.func.index()).filter(|f| f.counted) else {
             return;
         };
         self.total += 1;
-        if self.steps.len() >= self.cap {
+        self.call_start(e.func.index(), &f.name, e.depth, e.call);
+        let index = self.total - 1;
+        if index < self.from || self.steps.len() >= self.cap {
             return;
         }
         self.steps.push(Step {
@@ -138,11 +218,11 @@ impl Tracer for Recorder<'_> {
                 NodeRef::Expr(_) => StepKind::Expr,
                 NodeRef::Stmt(_) => StepKind::Stmt,
             },
-            value: e.value.map(Val::show),
+            value: e.value.map(|v| self.show(v)),
             locals: e
                 .touched
                 .iter()
-                .map(|(l, v)| (f.local(*l).map_or("?".to_string(), |l| l.name.clone()), v.show()))
+                .map(|(l, v)| (f.local(*l).map_or("?".to_string(), |l| l.name.clone()), self.show(v)))
                 .collect(),
             depth: e.depth,
         });
@@ -160,11 +240,33 @@ pub fn trace_ir(
     cap: usize,
     text_of: &dyn Fn(u32) -> Option<String>,
 ) -> Result<Trace, String> {
+    trace_ir_from(prog, checked, entry, args, budget, 0, cap, text_of)
+}
+
+/// [`trace_ir`] keeping the window of `cap` steps that begins at step `from` instead of the first: the call runs again
+/// from its start (the interpreter is deterministic) and counts every step, so the memory held is the window and
+/// the call sites, however far in `from` is.
+#[allow(clippy::too_many_arguments)]
+pub fn trace_ir_from(
+    prog: &Program,
+    checked: Option<&Checked>,
+    entry: &str,
+    args: Vec<Val>,
+    budget: Budget,
+    from: usize,
+    cap: usize,
+    text_of: &dyn Fn(u32) -> Option<String>,
+) -> Result<Trace, String> {
     let rec = Recorder {
         prog,
+        checked,
+        from,
         cap,
         total: 0,
         steps: Vec::new(),
+        live: Vec::new(),
+        funcs: Vec::new(),
+        sites: 0,
     };
     let mut it = Interp::with_tracer(prog, rec).map_err(|e| format!("the IR interpreter could not start: {e:?}"))?;
     if let Some(c) = checked {
@@ -173,8 +275,8 @@ pub fn trace_ir(
     let ran = it.execute(entry, args, budget).result;
     let rec = it.into_tracer();
     let end = match ran {
-        Ok(Outcome::Value(v)) => End::Value(v.show()),
-        Ok(Outcome::Failed(v)) => End::Failed(v.show()),
+        Ok(Outcome::Value(v)) => End::Value(rec_show(checked, &v)),
+        Ok(Outcome::Failed(v)) => End::Failed(rec_show(checked, &v)),
         Err(RunError::Trap(t)) => End::Trap(t),
         Err(e) => return Err(format!("the run did not finish: {e:?}")),
     };
@@ -182,8 +284,10 @@ pub fn trace_ir(
     place(&mut steps, text_of);
     Ok(Trace {
         steps,
+        first: from,
         cap,
         total: rec.total,
+        funcs: rec.funcs.into_iter().map(|(_, f)| f).collect(),
         end,
         budget,
     })
@@ -199,11 +303,31 @@ pub fn trace_call(
     cap: usize,
     text_of: &dyn Fn(u32) -> Option<String>,
 ) -> Result<Trace, String> {
+    trace_call_from(c, func, args, budget, 0, cap, text_of)
+}
+
+/// [`trace_call`] keeping the window of `cap` steps that begins at step `from` (see [`trace_ir_from`]).
+pub fn trace_call_from(
+    c: &Checked,
+    func: &str,
+    args: Vec<Val>,
+    budget: Budget,
+    from: usize,
+    cap: usize,
+    text_of: &dyn Fn(u32) -> Option<String>,
+) -> Result<Trace, String> {
     let prog = bench_ir::lower(c, &[func]).map_err(|e| e.to_string())?;
     if let Some(f) = bench_ir::verify(&prog).first() {
         return Err(format!("the lowered program fails its own verifier ({f})"));
     }
-    trace_ir(&prog, Some(c), func, args, budget, cap, text_of)
+    trace_ir_from(&prog, Some(c), func, args, budget, from, cap, text_of)
+}
+
+fn rec_show(checked: Option<&Checked>, v: &Val) -> String {
+    match checked {
+        Some(c) => v.show_in(c),
+        None => v.show(),
+    }
 }
 
 /// Fills each step's source text, line and column from its file's text.

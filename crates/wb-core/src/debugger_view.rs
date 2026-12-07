@@ -26,6 +26,11 @@ const SNIPPET: usize = 60;
 const VALUE_CHARS: usize = 120;
 /// What the picker's first option says while no call is chosen; the options after it are the calls, in order.
 const PLACEHOLDER: &str = "Pick a call";
+/// What the jump picker's first option says; the options after it are the functions the call entered, with their counts.
+const JUMP_PLACEHOLDER: &str = "Jump to a call of";
+/// Characters of the call's result the pane shows: more than a step's value, since the result is the one line that says
+/// what the call made, and a record with its field names is longer than without.
+const RESULT_CHARS: usize = 180;
 
 /// The nodes the pane listens on, from its last draw.
 #[derive(Default)]
@@ -34,6 +39,10 @@ pub struct Ids {
     prev: u32,
     next: u32,
     slider: u32,
+    /// The jump picker (the functions the call entered) and its Previous call and Next call buttons.
+    jump: u32,
+    prev_call: u32,
+    next_call: u32,
     /// The node the body is drawn in, and the first id its nodes take.
     body: u32,
     body_base: u32,
@@ -136,6 +145,36 @@ impl Debugger {
         );
         n.listen(slider, event::INPUT);
         self.ids.slider = slider;
+        let jumps = n.el(root, "div", &[("class", "debugger-bar")]);
+        let jump = n.el(
+            jumps,
+            "select",
+            &[("class", "debugger-jump"), ("aria-label", "Function to jump through")],
+        );
+        n.el_text(jump, "option", &[("value", ""), ("selected", "true")], JUMP_PLACEHOLDER);
+        for (i, f) in self.trace.iter().flat_map(|t| t.funcs.iter()).enumerate() {
+            let text = format!("{} ({} call{})", f.name, f.count, if f.count == 1 { "" } else { "s" });
+            n.el_text(jump, "option", &[("value", &i.to_string())], &text);
+        }
+        n.listen(jump, event::CHANGE_VALUE);
+        self.ids.jump = jump;
+        let pc = n.el_text(
+            jumps,
+            "button",
+            &[("class", "debugger-prev-call"), ("type", "button")],
+            "Previous call",
+        );
+        let nc = n.el_text(
+            jumps,
+            "button",
+            &[("class", "debugger-next-call"), ("type", "button")],
+            "Next call",
+        );
+        for id in [pc, nc] {
+            n.listen(id, event::ACTIVATE);
+        }
+        self.ids.prev_call = pc;
+        self.ids.next_call = nc;
         self.controls_state(n);
         self.ids.body = n.el(root, "div", &[("class", "debugger-body")]);
         self.ids.body_base = n.next_id();
@@ -144,7 +183,7 @@ impl Debugger {
 
     /// The controls' state at the step in force: what Prev and Next can do, and the slider's span and place.
     fn controls_state(&mut self, n: &mut Nodes) {
-        let len = self.trace.as_ref().map_or(0, |t| t.steps.len());
+        let len = self.len();
         for (id, off) in [(self.ids.prev, self.at == 0), (self.ids.next, self.at + 1 >= len)] {
             if off || len == 0 {
                 n.attr(id, "disabled", "true");
@@ -163,23 +202,27 @@ impl Debugger {
     fn render_body(&mut self, n: &mut Nodes) {
         self.ids.rows.clear();
         self.ids.groups.clear();
-        let (root, len) = (self.ids.body, self.trace.as_ref().map_or(0, |t| t.steps.len()));
+        let (root, len) = (self.ids.body, self.len());
         n.clear(root);
         let Some(t) = &self.trace else {
             let msg = self.failure.as_deref().unwrap_or("Pick a call to step it.");
             n.el_text(root, "p", &[("class", "debugger-note")], msg);
             return;
         };
-        let cut = if t.truncated() {
-            format!(", cut: {} ran in all", t.total)
+        let held = if t.truncated() {
+            format!(
+                " (holding steps {} to {}; the others are traced again when stepped to)",
+                t.first + 1,
+                t.first + t.steps.len()
+            )
         } else {
             String::new()
         };
-        let head = format!("step {} of {} (cap {}{cut})", self.at + 1, len, t.cap);
+        let head = format!("step {} of {len}{held}", self.at + 1);
         n.el_text(root, "p", &[("class", "debugger-count")], &head);
         let end = match &t.end {
-            wb_commands::debugger::End::Value(v) => format!("result {}", clip(v, VALUE_CHARS)),
-            wb_commands::debugger::End::Failed(v) => format!("failed {}", clip(v, VALUE_CHARS)),
+            wb_commands::debugger::End::Value(v) => format!("result {}", clip(v, RESULT_CHARS)),
+            wb_commands::debugger::End::Failed(v) => format!("failed {}", clip(v, RESULT_CHARS)),
             wb_commands::debugger::End::Trap(tr) => {
                 use bench_rt::TrapKind;
                 let b = t.budget;
@@ -200,9 +243,18 @@ impl Debugger {
             }
         };
         n.el_text(root, "p", &[("class", "debugger-end")], &end);
-        let from = self.at.saturating_sub(BEFORE);
+        // the rows are numbered by the run's steps, and the window held may begin after the first
+        let from = self.at.saturating_sub(BEFORE).max(t.first);
         let table = n.el(root, "div", &[("class", "debugger-steps"), ("role", "list")]);
-        for (i, s) in t.steps.iter().enumerate().skip(from).take(WINDOW) {
+        let shown: Vec<(usize, &Step)> = t
+            .steps
+            .iter()
+            .enumerate()
+            .map(|(j, s)| (t.first + j, s))
+            .skip(from - t.first)
+            .take(WINDOW)
+            .collect();
+        for &(i, s) in &shown {
             let class = if i == self.at {
                 "debugger-row current"
             } else {
@@ -238,19 +290,31 @@ impl Debugger {
             n.listen(row, event::ACTIVATE);
             self.ids.rows.push((row, i));
         }
-        // steps grouped by line: the first step of each (file, line) and how many ran there
+        // the rows drawn grouped by (file, line), in that order: the first step of each there and how many ran there. A
+        // table of several files names the file; the whole call's lines are not listed, the trace may be long and its
+        // lines far from the step in force.
         let mut groups: BTreeMap<(u32, usize), (usize, usize)> = BTreeMap::new();
-        for (i, s) in t.steps.iter().enumerate() {
+        for &(i, s) in &shown {
             groups.entry((s.file, s.line)).or_insert((i, 0)).1 += 1;
         }
-        let mut order: Vec<_> = groups.into_iter().collect();
-        order.sort_by_key(|(_, (first, _))| *first);
+        let several = shown.iter().any(|(_, s)| s.file != shown[0].1.file);
         n.el_text(root, "h3", &[("class", "debugger-by-line")], "By line");
         let list = n.el(root, "div", &[("class", "debugger-lines"), ("role", "list")]);
-        for ((_, line), (first, count)) in order.into_iter().take(MAX_GROUPS) {
+        for ((file, line), (first, count)) in groups.into_iter().take(MAX_GROUPS) {
             let g = n.el(list, "div", &[("class", "debugger-line"), ("role", "listitem")]);
-            n.el_text(g, "span", &[("class", "debugger-lineno")], &format!("line {line}"));
-            n.el_text(g, "span", &[("class", "debugger-src")], &snippet(&t.steps[first]));
+            let place = match self.files.iter().find(|f| f.index == file) {
+                Some(f) if several => {
+                    format!("{} line {line}", f.path.rsplit('/').next().unwrap_or(&f.path))
+                }
+                _ => format!("line {line}"),
+            };
+            n.el_text(g, "span", &[("class", "debugger-lineno")], &place);
+            n.el_text(
+                g,
+                "span",
+                &[("class", "debugger-src")],
+                &t.step(first).map(snippet).unwrap_or_default(),
+            );
             n.el_text(
                 g,
                 "span",
@@ -266,7 +330,17 @@ impl Debugger {
     pub fn owns(&self, node: u32) -> bool {
         let i = &self.ids;
         node != 0
-            && ([i.picker, i.prev, i.next, i.slider, i.body].contains(&node)
+            && ([
+                i.picker,
+                i.prev,
+                i.next,
+                i.slider,
+                i.body,
+                i.jump,
+                i.prev_call,
+                i.next_call,
+            ]
+            .contains(&node)
                 || i.rows.iter().chain(i.groups.iter()).any(|(id, _)| *id == node))
     }
 
@@ -278,6 +352,11 @@ impl Debugger {
         match kind {
             event::ACTIVATE if node == prev => self.back(),
             event::ACTIVATE if node == next => self.forward(),
+            event::ACTIVATE if node == self.ids.prev_call => self.prev_call(),
+            event::ACTIVATE if node == self.ids.next_call => self.next_call(),
+            event::CHANGE_VALUE if node == self.ids.jump => {
+                value.parse::<usize>().map_or(Reaction::None, |f| self.jump_to(f))
+            }
             event::ACTIVATE => {
                 let to = self
                     .ids

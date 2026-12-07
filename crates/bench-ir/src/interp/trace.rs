@@ -28,6 +28,8 @@ pub struct Event<'a> {
     pub value: Option<&'a Val>,
     /// How many calls deep the node's function runs: 1 for the entry call.
     pub depth: usize,
+    /// The running call's number: every step of one call carries the same one, and no two calls of the run share one.
+    pub call: u64,
 }
 
 pub trait Tracer {
@@ -60,6 +62,7 @@ impl<T: Tracer> Interp<'_, T> {
             .collect();
         let func = fr.func;
         let depth = self.frames.len();
+        let call = fr.serial;
         self.tracer.node(&Event {
             func,
             node,
@@ -67,6 +70,7 @@ impl<T: Tracer> Interp<'_, T> {
             touched: &touched,
             value,
             depth,
+            call,
         });
     }
 }

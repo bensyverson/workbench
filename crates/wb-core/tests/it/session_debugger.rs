@@ -263,3 +263,50 @@ fn a_runaway_function_is_cut_by_the_debugger_budget_and_the_pane_says_so() {
     );
     assert!(said, "the pane names the budget that cut it: {patches:?}");
 }
+
+#[test]
+fn a_slider_dragged_past_the_traced_window_lands_on_that_step_of_lens_benchs_init_and_marks_it() {
+    let mut r = opened("lens.bench", LENS);
+    r.pane_patches();
+    let init = r
+        .debugger()
+        .calls()
+        .iter()
+        .position(|c| *c == Call::Hook("init".into()))
+        .expect("init");
+    let first = r.debug_pick(init);
+    r.take_routing();
+    let t = r.debugger().trace().expect("trace");
+    assert!(t.total > t.cap, "init runs past the cap ({} steps)", t.total);
+    let total = t.total;
+    let slider = node_of(&first, "debugger-slider").expect("slider");
+    let moved = r
+        .pane_event(&event_on(slider, event::INPUT, &(total - 1).to_string()))
+        .expect("the slider");
+    assert_eq!(r.debugger().position(), total - 1, "the last step is reachable");
+    assert!(r.debugger().current().is_some());
+    assert!(
+        moved
+            .iter()
+            .any(|p| matches!(p, Patch::Text { text, .. } if text.starts_with(&format!("step {total} of {total}")))),
+        "{moved:?}"
+    );
+    assert_eq!(marks(&r.take_routing()).len(), 1, "the editor hears the step's span");
+    // the jump picker reaches a function by its calls
+    let jump = node_of(&first, "debugger-jump").expect("a jump picker");
+    let names: Vec<String> = r
+        .debugger()
+        .trace()
+        .expect("trace")
+        .funcs
+        .iter()
+        .map(|f| f.name.clone())
+        .collect();
+    let at = names
+        .iter()
+        .position(|n| n == "traceRay")
+        .unwrap_or_else(|| panic!("traceRay is entered: {names:?}"));
+    r.pane_event(&event_on(jump, event::CHANGE_VALUE, &at.to_string()))
+        .expect("the jump picker");
+    assert_eq!(r.debugger().current().expect("step").func, "traceRay");
+}

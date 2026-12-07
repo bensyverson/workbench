@@ -87,6 +87,9 @@ struct Frame {
     /// Where an uncounted function (a core body, an `apply`) stands: the call that entered it, or the
     /// site of the uncounted function that called it. Traps inside are reported there.
     site: Option<SrcSpan>,
+    /// The call's number among the calls this interpreter made (0 for the first), which a tracer tells calls of one
+    /// function apart by.
+    serial: u64,
 }
 
 /// An interpreter over one IR [`Program`]. `T` is the trace hook; the default [`NoTrace`] compiles
@@ -104,6 +107,8 @@ pub struct Interp<'p, T: Tracer = NoTrace> {
     tasks: Vec<Task>,
     vals: Vec<Val>,
     frames: Vec<Frame>,
+    /// The number the next call gets (`Frame::serial`).
+    calls_made: u64,
     /// Set by a call that ended in its failure; read by the `TryFin` that follows.
     failed: bool,
     outcome: Option<Result<Val, Val>>,
@@ -178,6 +183,7 @@ impl<'p, T: Tracer> Interp<'p, T> {
             tasks: Vec::new(),
             vals: Vec::new(),
             frames: Vec::new(),
+            calls_made: 0,
             failed: false,
             outcome: None,
             here: none,
@@ -304,6 +310,7 @@ impl Suspended {
             tasks: Vec::new(),
             vals: Vec::new(),
             frames: Vec::new(),
+            calls_made: 0,
             failed: false,
             outcome: None,
             here: SrcSpan::new(0, 0, 0),
@@ -439,7 +446,9 @@ impl<'p, T: Tracer> Interp<'p, T> {
             counted: f.counted,
             try_call,
             site,
+            serial: self.calls_made,
         });
+        self.calls_made += 1;
         self.tasks.push(Task::Block(f.body, 0));
         Ok(())
     }

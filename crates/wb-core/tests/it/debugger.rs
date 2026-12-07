@@ -428,7 +428,11 @@ fn the_pane_keeps_its_arrow_keys_and_the_chosen_call_is_the_selected_option() {
             .filter(|x| matches!(x, Patch::Attr { name, value, .. } if name == "selected" && value == "true"))
             .count()
     };
-    assert_eq!(selected(&p), 1, "with no call chosen the placeholder is the selection");
+    assert_eq!(
+        selected(&p),
+        2,
+        "with no call chosen each picker's placeholder is its selection"
+    );
     assert!(
         !p.iter()
             .any(|x| matches!(x, Patch::Attr { name, value, .. } if name == "selected" && value != "true")),
@@ -438,6 +442,305 @@ fn the_pane_keeps_its_arrow_keys_and_the_chosen_call_is_the_selected_option() {
     d.pick(0);
     d.trace_function(&bench_check::check("lens.bench", SRC, &NoFiles), "ray", files());
     let p = d.draw(5_000, 50);
-    assert_eq!(selected(&p), 1, "one option is selected, the chosen call");
+    assert_eq!(
+        selected(&p),
+        2,
+        "one option of each picker is selected: the chosen call, and the jump's placeholder"
+    );
     assert!(p.iter().any(|x| matches!(x, Patch::Text { text, .. } if text == "ray")));
+}
+
+/// The texts of the nodes of `class`, in the order the patches set them.
+fn texts_of(p: &[Patch], class: &str) -> Vec<String> {
+    let ids: Vec<u32> = p
+        .iter()
+        .filter_map(|x| match x {
+            Patch::Attr { id, name, value } if name == "class" && value.split(' ').any(|c| c == class) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    p.iter()
+        .filter_map(|x| match x {
+            Patch::Text { id, text } if ids.contains(id) => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn traced_src(src: &str, func: &str) -> Debugger {
+    let c = bench_check::check("t.bench", src, &NoFiles);
+    assert!(c.ok(), "{:?}", c.codes());
+    let mut d = Debugger::new();
+    d.set_calls(vec![Call::Function(func.into())]);
+    d.pick(0);
+    d.trace_function(
+        &c,
+        func,
+        vec![FileText {
+            index: 0,
+            path: "t.bench".into(),
+            text: src.into(),
+        }],
+    );
+    assert!(d.failure().is_none(), "{:?}", d.failure());
+    d
+}
+
+#[test]
+fn the_result_line_shows_a_record_with_its_field_names_cut_with_an_ellipsis() {
+    let src = "bench 1\nrecord Lens { focal: f64, back: f64, note: String }\n\
+fn mk() -> Lens {\n    return Lens(focal: 116.5, back: 113.25, note: \"a prescription note that runs on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on and on\")\n}\n";
+    let mut d = traced_src(src, "mk");
+    d.go(usize::MAX);
+    let p = d.draw(5_000, 50);
+    let result = p
+        .iter()
+        .find_map(|x| match x {
+            Patch::Text { text, .. } if text.starts_with("result ") => Some(text.clone()),
+            _ => None,
+        })
+        .expect("a result line");
+    assert!(
+        result.starts_with("result {focal: 116.5, back: 113.25, note: \"a prescription"),
+        "{result}"
+    );
+    assert!(result.ends_with("..."), "{result}");
+}
+
+const LOOP: &str =
+    "bench 1\nfn big() -> int {\n    var t = 0\n    for i in 0..<400 {\n        t += i\n    }\n    return t\n}\n";
+
+#[test]
+fn the_by_line_table_lists_only_the_lines_of_the_steps_shown_in_line_order() {
+    let mut d = traced_src(LOOP, "big");
+    d.go(500);
+    let p = d.draw(5_000, 50);
+    let lines = texts_of(&p, "debugger-lineno");
+    assert!(!lines.is_empty());
+    assert!(
+        lines.iter().all(|l| l == "line 4" || l == "line 5"),
+        "the loop is all that is in the table around step 501, not `var t` (line 3) or `return t` (line 7): {lines:?}"
+    );
+    assert_eq!(lines, {
+        let mut s = lines.clone();
+        s.sort();
+        s
+    });
+    let counts: u32 = texts_of(&p, "debugger-count")
+        .iter()
+        .filter_map(|t| t.strip_suffix(" steps").and_then(|n| n.parse::<u32>().ok()))
+        .sum();
+    assert_eq!(counts, 100, "the counts are of the 100 rows drawn");
+}
+
+#[test]
+fn by_line_names_the_file_when_the_rows_are_of_more_than_one() {
+    let mut d = traced_src(LOOP, "big");
+    let p = d.draw(5_000, 50);
+    assert!(
+        texts_of(&p, "debugger-lineno").iter().all(|l| l.starts_with("line ")),
+        "one file: no file name"
+    );
+    // two files: a step in each, the same line number in both
+    let step = |file: u32, line: usize| wb_commands::debugger::Step {
+        func: "f".into(),
+        file,
+        start: 0,
+        end: 1,
+        text: "x".into(),
+        line,
+        column: 1,
+        kind: wb_commands::debugger::StepKind::Expr,
+        value: None,
+        locals: Vec::new(),
+        depth: 1,
+    };
+    let trace = wb_commands::debugger::Trace {
+        steps: vec![step(1, 283), step(0, 3), step(0, 3)],
+        first: 0,
+        cap: 10,
+        total: 3,
+        funcs: Vec::new(),
+        end: wb_commands::debugger::End::Value("1".into()),
+        budget: bench_rt::Budget::default(),
+    };
+    let mut d = Debugger::new();
+    d.set_trace(
+        trace,
+        vec![
+            FileText {
+                index: 0,
+                path: "dir/main.bench".into(),
+                text: "x".into(),
+            },
+            FileText {
+                index: 1,
+                path: "dir/lens.bench".into(),
+                text: "x".into(),
+            },
+        ],
+    );
+    let lines = texts_of(&d.draw(5_000, 50), "debugger-lineno");
+    assert_eq!(
+        lines,
+        vec!["main.bench line 3", "lens.bench line 283"],
+        "by file, then line: the same line of two files is two groups"
+    );
+}
+
+const BIG: &str =
+    "bench 1\nfn big() -> int {\n    var t = 0\n    for i in 0..<12000 {\n        t += i\n    }\n    return t\n}\n";
+
+fn traced_big() -> (Debugger, bench_check::Checked) {
+    let d = traced_src(BIG, "big");
+    (d, bench_check::check("t.bench", BIG, &NoFiles))
+}
+
+fn files_of(src: &str) -> Vec<FileText> {
+    vec![FileText {
+        index: 0,
+        path: "t.bench".into(),
+        text: src.into(),
+    }]
+}
+
+#[test]
+fn a_step_past_the_held_window_asks_for_a_trace_from_there_and_the_slider_spans_the_whole_run() {
+    let (mut d, c) = traced_big();
+    let t = d.trace().expect("trace");
+    assert!(t.truncated() && t.total > t.cap, "the fixture runs past the cap");
+    let total = t.total;
+    let p = d.draw(5_000, 50);
+    let slider = node_with(&p, "debugger-slider").expect("a slider");
+    assert!(
+        p.iter().any(|x| matches!(x, Patch::Attr { id, name, value } if *id == slider && name == "max" && *value == (total - 1).to_string())),
+        "the slider reaches the last step that ran, not the last one held"
+    );
+    let want = total - 5;
+    assert_eq!(
+        d.go(want),
+        Reaction::Window {
+            call: Call::Function("big".into()),
+            at: want
+        }
+    );
+    d.trace_function_at(&c, "big", files_of(BIG), want);
+    assert_eq!(d.position(), want);
+    let t = d.trace().expect("trace");
+    assert_eq!(t.total, total);
+    assert!(t.steps.len() <= t.cap, "the memory held stays the window");
+    assert!(d.current().is_some(), "the step asked for is held");
+    assert!(d.mark().is_some(), "and marked in the editor");
+    // a move inside the window asks for nothing, and Prev back past its start does
+    assert_eq!(d.go(want - 1), Reaction::Moved);
+    let first = d.trace().expect("trace").first;
+    assert!(first > 0);
+    d.go(first);
+    assert!(matches!(d.back(), Reaction::Window { at, .. } if at == first - 1));
+    assert!(
+        texts_of(&d.draw(5_000, 50), "debugger-count")
+            .iter()
+            .any(|t| t.starts_with(&format!("step {} of {total}", first + 1)))
+    );
+}
+
+#[test]
+fn a_trace_from_a_step_is_drawn_as_a_body_so_a_slider_being_dragged_keeps_its_node() {
+    let (mut d, c) = traced_big();
+    let whole = d.draw(5_000, 50);
+    let total = d.trace().expect("trace").total;
+    assert!(created_tags(&whole).contains(&"input"));
+    assert!(matches!(d.go(total - 1), Reaction::Window { .. }));
+    d.trace_function_at(&c, "big", files_of(BIG), total - 1);
+    let moved = d.draw(5_000, 50);
+    assert!(
+        !created_tags(&moved).contains(&"input") && !created_tags(&moved).contains(&"select"),
+        "{moved:?}"
+    );
+    assert!(
+        texts_of(&moved, "debugger-count")
+            .iter()
+            .any(|t| t.starts_with(&format!("step {total} of {total}")))
+    );
+}
+
+const CALLS: &str = "bench 1\nfn double(x: int) -> int {\n    return x * 2\n}\n\
+fn other(x: int) -> int {\n    return x + 1\n}\n\
+fn many() -> int {\n    var t = 0\n    for i in 0..<5 {\n        t += double(i)\n    }\n    return t + other(1)\n}\n";
+
+#[test]
+fn the_jump_picker_lists_the_functions_entered_with_their_call_counts() {
+    let mut d = traced_src(CALLS, "many");
+    let p = d.draw(5_000, 50);
+    let options: Vec<String> = p
+        .iter()
+        .filter_map(|x| match x {
+            Patch::Text { text, .. } if text.ends_with(" call)") || text.ends_with(" calls)") => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(options, vec!["many (1 call)", "double (5 calls)", "other (1 call)"]);
+    assert!(node_with(&p, "debugger-jump").is_some());
+}
+
+#[test]
+fn choosing_a_function_jumps_to_its_next_call_and_the_call_buttons_walk_its_calls() {
+    let mut d = traced_src(CALLS, "many");
+    let p = d.draw(5_000, 50);
+    let jump = node_with(&p, "debugger-jump").expect("a jump picker");
+    let next = node_with(&p, "debugger-next-call").expect("Next call");
+    let prev = node_with(&p, "debugger-prev-call").expect("Previous call");
+    let starts = d.trace().expect("trace").funcs[1].at.clone();
+    assert_eq!(starts.len(), 5);
+    assert_eq!(d.event(jump, event::CHANGE_VALUE, "1"), Reaction::Moved);
+    assert_eq!(d.position(), starts[0], "the first call at or after the step in force");
+    assert_eq!(d.current().expect("step").func, "double");
+    assert_eq!(d.event(next, event::ACTIVATE, ""), Reaction::Moved);
+    assert_eq!(d.position(), starts[1]);
+    assert_eq!(d.event(next, event::ACTIVATE, ""), Reaction::Moved);
+    assert_eq!(d.position(), starts[2]);
+    assert_eq!(d.event(prev, event::ACTIVATE, ""), Reaction::Moved);
+    assert_eq!(d.position(), starts[1]);
+    d.go(usize::MAX);
+    assert_eq!(
+        d.event(next, event::ACTIVATE, ""),
+        Reaction::None,
+        "no call of it after the last"
+    );
+    assert_eq!(d.event(prev, event::ACTIVATE, ""), Reaction::Moved);
+    assert_eq!(d.position(), starts[4], "the last call before the end");
+    assert_eq!(d.event(jump, event::CHANGE_VALUE, "9"), Reaction::None);
+    assert_eq!(d.event(jump, event::CHANGE_VALUE, ""), Reaction::None);
+}
+
+#[test]
+fn with_no_function_chosen_the_call_buttons_walk_the_calls_of_the_step_in_forces_function() {
+    let mut d = traced_src(CALLS, "many");
+    let p = d.draw(5_000, 50);
+    let next = node_with(&p, "debugger-next-call").expect("Next call");
+    let starts = d.trace().expect("trace").funcs[1].at.clone();
+    d.go(starts[1] + 1);
+    assert_eq!(d.current().expect("step").func, "double");
+    assert_eq!(d.event(next, event::ACTIVATE, ""), Reaction::Moved);
+    assert_eq!(d.position(), starts[2]);
+}
+
+#[test]
+fn a_jump_to_a_call_past_the_window_asks_for_a_trace_from_it() {
+    let (mut d, c) = traced_big();
+    let p = d.draw(5_000, 50);
+    let jump = node_with(&p, "debugger-jump").expect("a jump picker");
+    let funcs = d.trace().expect("trace").funcs.clone();
+    assert_eq!(funcs.len(), 1, "one function entered");
+    d.go(d.trace().expect("trace").total - 1);
+    d.trace_function_at(&c, "big", files_of(BIG), d.trace().expect("trace").total - 1);
+    // no call of it after the end: the picker wraps to its first, which lies outside the window held
+    let back = d.event(jump, event::CHANGE_VALUE, "0");
+    assert_eq!(
+        back,
+        Reaction::Window {
+            call: Call::Function("big".into()),
+            at: 0
+        }
+    );
 }

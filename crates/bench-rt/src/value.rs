@@ -514,6 +514,14 @@ enum Piece<'a> {
     Owned(String),
 }
 
+/// Field `i`'s value, led by its name when the declaration's fields are at hand.
+fn named<'a>(names: Option<&Vec<bench_check::FieldSig>>, i: usize, v: &'a Val) -> Vec<Piece<'a>> {
+    match names.and_then(|n| n.get(i)) {
+        Some(f) => vec![Piece::Owned(format!("{}: ", f.name)), Piece::Val(v)],
+        None => vec![Piece::Val(v)],
+    }
+}
+
 /// Writes `open`, then each item's pieces with `, ` between.
 fn seq<'a>(parts: &mut Vec<Piece<'a>>, open: Piece<'a>, items: impl Iterator<Item = Vec<Piece<'a>>>) {
     parts.push(open);
@@ -538,17 +546,23 @@ impl Val {
     /// `enum<n>`, strings and characters quoted. Written with a stack of pieces, not by
     /// recursion, so a deep value prints.
     pub fn show(&self) -> String {
-        self.render(false)
+        self.render(false, None)
+    }
+
+    /// `show` with the names a checked program's declarations give: records `{x: 1, y: 2}`, union cases
+    /// `circle(r: 3)` and enum members by name. A declaration the program does not hold prints as `show` does.
+    pub fn show_in(&self, ck: &bench_check::Checked) -> String {
+        self.render(false, Some(ck))
     }
 
     /// `show`, except that a reference to a param (`Val::Param`) prints as the param it is
     /// (`{param#<n>}`), not as the value it copied: two builds' constants that hold the same
     /// param then compare equal when only the param's value moved.
     pub fn show_ids(&self) -> String {
-        self.render(true)
+        self.render(true, None)
     }
 
-    fn render(&self, ids: bool) -> String {
+    fn render(&self, ids: bool, ck: Option<&bench_check::Checked>) -> String {
         let mut out = String::new();
         let mut todo = vec![Piece::Val(self)];
         while let Some(piece) = todo.pop() {
@@ -607,19 +621,44 @@ impl Val {
                 Val::Param(id, _) if ids => parts.push(Piece::Owned(format!("{{param#{}}}", id.0))),
                 // `show` prints a reference as the record it copied.
                 Val::Record(r) | Val::Param(_, r) => {
+                    let names = ck.and_then(|c| match c.decl(r.decl) {
+                        Some(bench_check::DeclInfo::Record { fields }) => Some(fields),
+                        _ => None,
+                    });
                     seq(
                         &mut parts,
                         Piece::Text("{"),
-                        r.fields.iter().map(|x| vec![Piece::Val(x)]),
+                        r.fields.iter().enumerate().map(|(i, x)| named(names, i, x)),
                     );
                     parts.push(Piece::Text("}"));
                 }
                 Val::Case(r) => {
-                    let open = Piece::Owned(format!("case{}(", r.index));
-                    seq(&mut parts, open, r.fields.iter().map(|x| vec![Piece::Val(x)]));
+                    let case = ck.and_then(|c| match c.decl(r.decl) {
+                        Some(bench_check::DeclInfo::Union { cases }) => cases.get(r.index as usize),
+                        _ => None,
+                    });
+                    let open = Piece::Owned(match case {
+                        Some(c) => format!("{}(", c.name),
+                        None => format!("case{}(", r.index),
+                    });
+                    let names = case.map(|c| &c.fields);
+                    seq(
+                        &mut parts,
+                        open,
+                        r.fields.iter().enumerate().map(|(i, x)| named(names, i, x)),
+                    );
                     parts.push(Piece::Text(")"));
                 }
-                Val::Enum(_, i) => parts.push(Piece::Owned(format!("enum{i}"))),
+                Val::Enum(d, i) => {
+                    let member = ck.and_then(|c| match c.decl(*d) {
+                        Some(bench_check::DeclInfo::Enum { members }) => members.get(*i as usize),
+                        _ => None,
+                    });
+                    parts.push(Piece::Owned(match member {
+                        Some(m) => m.clone(),
+                        None => format!("enum{i}"),
+                    }));
+                }
                 Val::Func(_) => parts.push(Piece::Text("<fn>")),
             }
             todo.extend(parts.into_iter().rev());

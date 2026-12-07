@@ -1,7 +1,7 @@
 //! The debugger library over small programs: spans inside the function, values equal to the untraced run's, a branch
 //! not taken without steps, the cap, depth.
 
-use crate::debugger::{End, MAX_STEPS, StepKind, trace_call};
+use crate::debugger::{End, MAX_STEPS, StepKind, trace_call, trace_call_from};
 use bench_check::SourceProvider;
 use bench_rt::{Budget, Val};
 
@@ -114,4 +114,98 @@ fn a_text_not_at_hand_leaves_text_and_place_empty() {
     )
     .expect("traces");
     assert!(t.steps.iter().all(|s| s.text.is_empty() && s.line == 0));
+}
+
+const RECS: &str = "bench 1\n\
+record Pt { x: f64, y: f64 }\n\
+union Shape { circle(r: f64, at: Pt), dot }\n\
+enum Color { red, green }\n\
+fn mk() -> Pt {\n    return Pt(x: 1.5, y: 2.0)\n}\n\
+fn sh() -> Shape {\n    return .circle(r: 3.0, at: Pt(x: 3.0, y: 4.0))\n}\n\
+fn col() -> Color {\n    return .green\n}\n";
+
+fn rec_trace(func: &str) -> crate::debugger::Trace {
+    let c = bench_check::check("r.bench", RECS, &NoFiles);
+    assert!(c.ok(), "{:?}", c.codes());
+    trace_call(&c, func, Vec::new(), Budget::default(), MAX_STEPS, &|_| {
+        Some(RECS.to_string())
+    })
+    .expect("traces")
+}
+
+#[test]
+fn a_record_is_shown_with_its_field_names_in_the_result_and_in_a_step() {
+    let t = rec_trace("mk");
+    assert_eq!(t.end, End::Value("{x: 1.5, y: 2}".to_string()));
+    assert!(
+        t.steps.iter().any(|s| s.value.as_deref() == Some("{x: 1.5, y: 2}")),
+        "{:?}",
+        t.steps
+    );
+}
+
+#[test]
+fn a_union_case_and_an_enum_member_are_shown_by_name() {
+    assert_eq!(
+        rec_trace("sh").end,
+        End::Value("circle(r: 3, at: {x: 3, y: 4})".to_string())
+    );
+    assert_eq!(rec_trace("col").end, End::Value("green".to_string()));
+}
+
+#[test]
+fn a_call_that_follows_a_deeper_one_with_no_step_of_its_callers_between_is_still_a_call() {
+    // `inc(inc(inc(1)))`: each call of `inc` begins right after another one ended, at the same depth
+    let src = "bench 1\nfn inc(x: int) -> int {\n    return x + 1\n}\n\
+fn nest() -> int {\n    return inc(inc(inc(1)))\n}\n";
+    let c = bench_check::check("n.bench", src, &NoFiles);
+    assert!(c.ok());
+    let t = trace_call(&c, "nest", Vec::new(), Budget::default(), MAX_STEPS, &|_| {
+        Some(src.to_string())
+    })
+    .expect("traces");
+    let inc = t.funcs.iter().find(|f| f.name == "inc").expect("inc is entered");
+    assert_eq!(inc.count, 3);
+    assert_eq!(inc.at.len(), 3);
+}
+
+#[test]
+fn a_window_keeps_the_steps_from_a_start_and_counts_the_whole_run() {
+    let c = checked();
+    let all = trace("count", Vec::new(), MAX_STEPS);
+    let w = trace_call_from(&c, "count", Vec::new(), Budget::default(), 100, 50, &text).expect("traces");
+    assert_eq!(w.first, 100);
+    assert_eq!(w.steps.len(), 50);
+    assert_eq!(&w.steps[..], &all.steps[100..150]);
+    assert_eq!(w.total, all.total, "the count is of the whole run");
+    assert_eq!(w.end, all.end);
+    let tail = trace_call_from(&c, "count", Vec::new(), Budget::default(), all.total - 3, 50, &text).expect("traces");
+    assert_eq!(tail.steps.len(), 3, "a window past the end holds what is left");
+    assert_eq!(all.first, 0);
+}
+
+#[test]
+fn the_trace_lists_each_function_it_enters_with_its_call_count_and_where_each_call_began() {
+    let src = "bench 1\nfn double(x: int) -> int {\n    return x * 2\n}\n\
+fn many() -> int {\n    var t = 0\n    for i in 0..<5 {\n        t += double(i)\n    }\n    return t\n}\n";
+    let c = bench_check::check("m.bench", src, &NoFiles);
+    assert!(c.ok());
+    let all = |cap| {
+        trace_call(&c, "many", Vec::new(), Budget::default(), cap, &|_| {
+            Some(src.to_string())
+        })
+        .expect("traces")
+    };
+    let t = all(10);
+    let names: Vec<(&str, usize)> = t.funcs.iter().map(|f| (f.name.as_str(), f.count)).collect();
+    assert_eq!(names, vec![("many", 1), ("double", 5)], "in the order first entered");
+    let d = &t.funcs[1];
+    assert_eq!(d.at.len(), 5, "kept for every call, though the cap dropped the steps");
+    assert!(d.at.windows(2).all(|w| w[0] < w[1]));
+    let full = all(MAX_STEPS);
+    for &i in &d.at {
+        assert_eq!(full.steps[i].func, "double");
+        assert_eq!(full.steps[i].depth, 2);
+        assert!(full.steps[i - 1].depth < 2, "the step before a call is its caller's");
+    }
 }
