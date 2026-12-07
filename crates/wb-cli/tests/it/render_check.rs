@@ -58,6 +58,8 @@ fn each_remaining_code_is_listed_under_the_views_package_file() {
         ("G008", "twins"),
         ("W012", "lost"),
         ("W009", "wide"),
+        ("W009", "reach"),
+        ("W009", "hot"),
         ("G005", "loose"),
     ] {
         let found = rows(&text, c);
@@ -74,7 +76,34 @@ fn each_remaining_code_is_listed_under_the_views_package_file() {
         );
     }
     assert!(!text.contains("view `dial`"), "the dial is clean:\n{text}");
+    assert!(
+        !text.contains("view `snug`"),
+        "inputs inside their targets are clean:\n{text}"
+    );
     assert!(!text.contains("view `panel`"), "the panel is clean:\n{text}");
+}
+
+#[test]
+fn an_input_outside_its_targets_range_says_whose_range_it_is() {
+    let dir = setup("bound", str::to_string);
+    let text = out(&wb(&dir, &["check", "voice.bench"]));
+    let on = |view: &str| -> String {
+        rows(&text, "W009")
+            .into_iter()
+            .find(|l| l.contains(&format!("view `{view}` of part `voice`")))
+            .unwrap_or_else(|| panic!("no W009 on `{view}`:\n{text}"))
+            .to_string()
+    };
+    let reach = on("reach");
+    assert!(
+        reach.contains("voice.level[0]") && reach.contains("0...10"),
+        "the type's range: {reach}"
+    );
+    let hot = on("hot");
+    assert!(
+        hot.contains("voice.drive[0].value") && hot.contains("0...5"),
+        "the param's in: {hot}"
+    );
 }
 
 #[test]

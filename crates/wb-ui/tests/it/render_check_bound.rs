@@ -1,0 +1,137 @@
+//! The render check's W009 for a bound input (`on: bind(<target>)`) whose declared range lies outside its target's: the
+//! type's range (`target_bounds`) narrowed by a param's `in:` (`Program::param_range`), judged with no build.
+
+use bench_check::check_source;
+use bench_eval::{Budget, Outcome, Program, builds_on_this_thread};
+use wb_ui::render_check::{Found, RenderCheck, Situation};
+
+const SOURCE: &str = "bench 1
+use \"view\" { Node, View, el, bind }
+record Tweak { ratio: f64 in 0...10 }
+record Voice { tick: int }
+pub builder Fm { level: [f64 in 0...10], drive: [Param<f64>], free: [f64] }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(tick: 0) }
+  fn step(st: inout Voice, p: Fm, tweak: [Tweak max 4]) {}
+}
+pub ui Fm {
+  control tweak = .record
+  /// Each input stays inside its target's range: the type's, a param's `in:`, and none at all.
+  fn inside(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, min: 2.0, max: 10.0, step: 2.0, on: bind(p.level[0])), []),
+      el(.input, .(kind: .number, min: 1.0, max: 5.0, on: bind(p.drive[0].value)), []),
+      el(.input, .(kind: .number, min: -9000.0, max: 9000.0, on: bind(p.free[0])), []),
+      el(.input, .(kind: .number, on: bind(p.free[0])), []),
+    ])
+  }
+  /// Too high for the type's range.
+  fn high(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .range, min: 0.0, max: 20.0, on: bind(p.level[0])), [])])
+  }
+  /// Too low for the type's range.
+  fn low(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .number, min: -1.0, max: 10.0, on: bind(p.level[0])), [])])
+  }
+  /// Inside the type's range, past the param's.
+  fn hot(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, max: 9.0, on: bind(p.drive[0].value)), [])])
+  }
+  /// A range input with no min and max is 0 to 100 in a browser.
+  fn bare(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .range, on: bind(p.level[0])), [])])
+  }
+  /// A number input with no max can send any number.
+  fn open(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, on: bind(p.level[0])), [])])
+  }
+}
+fn make_st() -> Voice { return Voice(tick: 0) }
+pub let a = Fm().level(5.0).drive(param(1.0, in: 0.0...5.0)).free(0.0)
+";
+
+fn run() -> (Vec<Found>, usize) {
+    let c = check_source(SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "make_st".into(),
+        state,
+        program,
+    }];
+    let before = builds_on_this_thread();
+    let found = RenderCheck::new().check(&c, &mut p, [0; 32], c.uis[0].root, &s, None);
+    (found, builds_on_this_thread() - before)
+}
+
+fn codes(found: &[Found], view: &str) -> Vec<&'static str> {
+    found
+        .iter()
+        .filter(|f| f.view == view)
+        .map(|f| f.finding.code)
+        .collect()
+}
+
+#[test]
+fn a_bound_input_outside_its_targets_range_is_a_w009_and_inside_it_is_none() {
+    let (found, _) = run();
+    assert!(codes(&found, "inside").is_empty(), "{found:#?}");
+    for view in ["high", "low", "hot", "bare", "open"] {
+        assert_eq!(codes(&found, view), vec!["W009"], "{view}: {found:#?}");
+    }
+}
+
+#[test]
+fn the_finding_names_the_target_and_whose_range_it_is() {
+    let (found, _) = run();
+    let message = |view: &str| {
+        found
+            .iter()
+            .find(|f| f.view == view)
+            .expect(view)
+            .finding
+            .message
+            .clone()
+    };
+    let (high, hot) = (message("high"), message("hot"));
+    assert!(high.contains("a.level[0]") && high.contains("0...10"), "{high}");
+    assert!(hot.contains("a.drive[0].value") && hot.contains("0...5"), "{hot}");
+}
+
+#[test]
+fn the_range_is_judged_by_its_bounds_with_no_build() {
+    let (_, builds) = run();
+    assert_eq!(builds, 0, "a build per value is what the check retired");
+}
+
+/// The CLI's fixture (an FM voice): the views it breaks, and the build count over all of it.
+#[test]
+fn the_cli_fixture_is_judged_with_no_build() {
+    let text = include_str!("../../../wb-cli/tests/fixtures/check/fm.bench").replace("export ", "pub ")
+        + "\nfn make_st() -> Voice { return Voice(notes: [], tick: 0) }\npub let a = Fm().ratio(2.0).level(5.0).drive(param(1.0, in: 0.0...5.0))\n";
+    let c = check_source(&text);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "init".into(),
+        state,
+        program,
+    }];
+    let before = builds_on_this_thread();
+    let found = RenderCheck::new().check(&c, &mut p, [0; 32], c.uis[0].root, &s, None);
+    assert_eq!(builds_on_this_thread() - before, 0, "{found:#?}");
+    assert_eq!(codes(&found, "reach"), vec!["W009"]);
+    assert_eq!(codes(&found, "hot"), vec!["W009"]);
+    assert!(
+        codes(&found, "snug").is_empty() && codes(&found, "dial").is_empty(),
+        "{found:#?}"
+    );
+}

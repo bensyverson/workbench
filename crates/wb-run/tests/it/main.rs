@@ -24,6 +24,7 @@ mod each_port_log;
 mod engines;
 mod modules_run;
 mod param_fields;
+mod param_ranges;
 mod ports_each;
 mod rebuild;
 mod replay;

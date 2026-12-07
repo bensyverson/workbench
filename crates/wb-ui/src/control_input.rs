@@ -150,6 +150,12 @@ fn text_of(v: Option<&Val>) -> Option<String> {
     }
 }
 
+/// The address a `bind(<target>)` gesture writes to; `None` for any other gesture.
+pub fn bind_target(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
+    let (name, fields) = case(ck, &g.val)?;
+    (name == "bind").then(|| text_of(val_field(&fields, "target")))?
+}
+
 /// Reads what an event on a view's node sends: the nearest node at or above the target that holds an
 /// `on` gesture is the sender (senders nest, `[gesture.send]`). `controls` are the page's Controls, by
 /// which a record is read; a payload that is no well-typed record, or a Control the page lacks, is an

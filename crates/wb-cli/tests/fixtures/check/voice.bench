@@ -2,7 +2,7 @@ bench 1
 use "workbench" { Workbench }
 use "fm" { Fm }
 
-let voice = Fm().ratio(2.0)
+let voice = Fm().ratio(2.0).level(5.0).drive(param(1.0, in: 0.0...5.0))
 
 pub let synth = Workbench()
   .part(voice)

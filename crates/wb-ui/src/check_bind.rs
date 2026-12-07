@@ -1,0 +1,101 @@
+//! The render check of a view's bound inputs (`[render.check]`; VIEW-CODES.md's W009). A native range or number
+//! input holds the values from its `min` to its `max`; the host refuses one outside its target's range, so the
+//! input's range must lie inside it. The target's own range is the checker's type range
+//! ([`target_bounds`]) narrowed by a param's `in:` (`Program::param_range`), which the page lays the same way. Only
+//! the ends are judged: no value is sent and nothing is built.
+
+use crate::control_input::{Sends, bind_target, input_sends};
+use crate::dom::DomNode;
+use crate::findings::Finding;
+use crate::grip_math::Bounds;
+use crate::grip_target::target_bounds;
+use crate::view::View;
+use bench_check::{Checked, DeclRef};
+use bench_eval::Program;
+
+/// What a browser holds a range input to when it names no `min` and no `max`.
+const RANGE_MIN: f64 = 0.0;
+const RANGE_MAX: f64 = 100.0;
+/// A range input moves by this much when it names no `step`.
+const RANGE_STEP: f64 = 1.0;
+
+fn number(node: &DomNode, attr: &str) -> Option<f64> {
+    node.attrs
+        .get(attr)?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|x| x.is_finite())
+}
+
+/// The least and greatest value a person can leave a bound input at, as a browser models it
+/// (kit/view's `inputStates`): a range runs from its `min` to its last step before `max`, a number input has no
+/// limit where it names none. `None` for an input that sends no number.
+fn held_range(node: &DomNode) -> Option<(f64, f64)> {
+    let ty = node.attrs.get("type").map(String::as_str);
+    if input_sends(node.tag()?, ty) != Sends::Number {
+        return None;
+    }
+    let (min, max) = (number(node, "min"), number(node, "max"));
+    if ty.is_some_and(|t| t.eq_ignore_ascii_case("range")) {
+        let lo = min.unwrap_or(RANGE_MIN);
+        let hi = max.unwrap_or(RANGE_MAX).max(lo);
+        let step = number(node, "step").filter(|s| *s > 0.0).unwrap_or(RANGE_STEP);
+        Some((lo, lo + ((hi - lo) / step).floor() * step))
+    } else {
+        Some((min.unwrap_or(f64::NEG_INFINITY), max.unwrap_or(f64::INFINITY)))
+    }
+}
+
+fn show(x: f64) -> String {
+    if x.is_finite() {
+        x.to_string()
+    } else {
+        "no limit".into()
+    }
+}
+
+fn range_text(b: &Bounds) -> String {
+    let end = |x: Option<f64>| x.map_or("no limit".to_string(), |x| x.to_string());
+    format!("{}...{}", end(b.min), end(b.max))
+}
+
+fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, out: &mut Vec<Finding>) {
+    if node.holds.is_none()
+        && let Some(g) = node.gestures.as_ref().and_then(|g| g.on.as_ref())
+        && let Some(address) = bind_target(ck, g)
+        && let Some((lo, hi)) = held_range(node)
+    {
+        let mut target = target_bounds(ck, own, &address);
+        if let Ok(Some((a, b))) = program.param_range(&address) {
+            target = target.within(a, b);
+        }
+        let below = target.min.is_some_and(|m| lo < m);
+        let above = target.max.is_some_and(|m| hi > m);
+        if below || above {
+            out.push(Finding {
+                code: "W009",
+                message: format!(
+                    "an input bound to `{address}` can send {}...{}, outside the target's range {}, which the host refuses",
+                    show(lo),
+                    show(hi),
+                    range_text(&target)
+                ),
+                fix: "give the input a `min` and a `max` inside the target's range (a range input with none is 0 to 100)"
+                    .into(),
+            });
+        }
+    }
+    for k in &node.kids {
+        walk(ck, k, program, own, out);
+    }
+}
+
+/// Checks the bound inputs of one rendered view, whose Program's builder is `own`.
+pub fn check_binds(ck: &Checked, view: &View, program: &mut Program, own: DeclRef) -> Vec<Finding> {
+    let mut out = Vec::new();
+    if let Some(root) = view.dom() {
+        walk(ck, root, program, own, &mut out);
+    }
+    out
+}

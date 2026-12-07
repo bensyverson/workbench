@@ -11,6 +11,8 @@ record Voice { notes: [int], tick: int }
 
 export builder Fm {
   ratio: [f64],
+  level: [f64 in 0...10],
+  drive: [Param<f64>],
 }
 
 pub language Fm {
@@ -36,6 +38,14 @@ pub ui Fm {
   /// A dial whose range is its target's: a thousand values, and none of them is built to check it.
   fn dial(st: Voice, p: Fm, v: View) -> Node {
     return el(.div, .(), [el(.input, .(kind: .range, min: 0.0, max: 1000.0, step: 1.0, on: bind(p.ratio[0])), [])])
+  }
+
+  /// Inputs inside their targets' ranges: the type's (`level`) and a param's `in:` (`drive`).
+  fn snug(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, min: 0.0, max: 10.0, step: 1.0, on: bind(p.level[0])), []),
+      el(.input, .(kind: .number, min: 1.0, max: 5.0, on: bind(p.drive[0].value)), []),
+    ])
   }
 
   /// An attribute no div takes.
@@ -66,6 +76,16 @@ pub ui Fm {
     ])
   }
 
+  /// A dial that reaches 20 where its target stops at 10 (the type's range).
+  fn reach(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .range, min: 0.0, max: 20.0, step: 1.0, on: bind(p.level[0])), [])])
+  }
+
+  /// A dial that reaches 9 where its param stops at 5 (the param's `in:`, inside the type's, which has none).
+  fn hot(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, max: 9.0, on: bind(p.drive[0].value)), [])])
+  }
+
   /// A scrolling box with no height: it never scrolls (G005).
   fn loose(st: Voice, p: Fm, v: View) -> Box {
     return col(.(scroll: true), [label("ratio", .(bold: true))])
@@ -75,5 +95,5 @@ pub ui Fm {
     return col(.(pad: 2.0), [label("ratio", .(bold: true)), slider(.(on: bind(p.ratio[0])))])
   }
 
-  preview quiet() -> (Voice, Fm) { return (Voice(notes: [60], tick: 0), Fm().ratio(2.0)) }
+  preview quiet() -> (Voice, Fm) { return (Voice(notes: [60], tick: 0), Fm().ratio(2.0).level(5.0)) }
 }

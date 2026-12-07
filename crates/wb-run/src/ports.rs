@@ -5,7 +5,7 @@
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, LanguageInfo, TyId, TyKind};
 use bench_eval::Program;
 use bench_rt::Val;
-use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeId, TypeKind, UnaryOp};
+use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeId, TypeKind};
 
 /// One `step` parameter after `st` and `p` (`[port.params]`).
 #[derive(Clone, Debug)]
@@ -399,57 +399,9 @@ fn params_of(ck: &Checked, program: &Program) -> Vec<ParamInfo> {
                     index: di as u32,
                 },
                 int,
-                range: bounds_of(ck, program, FileId(fi as u32), *value),
+                range: program.param_call_bounds(FileId(fi as u32), *value),
             });
         }
     }
     out
-}
-
-/// The bounds of `param(<v>, in: <lo>...<hi>)`: number literals, or top-level constants of the
-/// file (read from the built program, as a list limit is).
-fn bounds_of(ck: &Checked, program: &Program, file: FileId, call: ExprId) -> Option<(f64, f64)> {
-    let ast = &ck.file(file).parsed.ast;
-    let ExprKind::Call { args, .. } = &ast[call].kind else {
-        return None;
-    };
-    let arg = args.iter().find(|a| a.label.as_deref() == Some("in"))?;
-    let ExprKind::Bounds { lo, hi } = &ast[arg.value].kind else {
-        return None;
-    };
-    let number = |e: ExprId| -> Option<f64> {
-        match &ast[e].kind {
-            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
-            ExprKind::Unary {
-                op: UnaryOp::Neg,
-                operand,
-            } => match &ast[*operand].kind {
-                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(-*value),
-                _ => None,
-            },
-            ExprKind::Paren(x) => match &ast[*x].kind {
-                ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
-                _ => None,
-            },
-            ExprKind::Ident(n) => {
-                let index = ck
-                    .file(file)
-                    .parsed
-                    .file
-                    .decls
-                    .iter()
-                    .position(|d| matches!(d, Decl::Const { head, .. } if &head.name == n))?;
-                match program.constant_value(DeclRef {
-                    file,
-                    index: index as u32,
-                })? {
-                    Val::Int(i) => Some(*i as f64),
-                    Val::F64(x) => Some(*x),
-                    _ => None,
-                }
-            }
-            _ => None,
-        }
-    };
-    Some((number(*lo)?, number(*hi)?))
 }

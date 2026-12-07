@@ -1,14 +1,15 @@
 //! The render check of a package's views and panels (`[render.check]`; kit/view's README for what each code
 //! means). Each view and panel of a `ui` block is run on each situation it is given (a part's `init` state and the
 //! first instants of a run, and every `preview`) and what is left after the checker's share is reported: a trap
-//! (W001), a misplaced attribute or a frame rule broken (W007), keys twice (G008), the drags' W009, W012 and W013,
+//! (W001), a misplaced attribute or a frame rule broken (W007), keys twice (G008), the drags' W009, W012 and W013, a bound input's W009 (its range outside its target's: `check_bind`),
 //! and a panel's G codes.
 //!
-//! **Nothing is built per value.** A send is judged by its declared type and range (`check_drag`), so this check
+//! **Nothing is built per value.** A send is judged by its declared type and range (`check_drag`, `check_bind`), so this check
 //! never builds a Program; whether a value builds is [`crate::send_judge`]'s, asked when it is sent. Results are
 //! cached by the hash of the texts, the view, the situation's state and Program and the cell, so a recheck of an
 //! unchanged text renders nothing (`RenderCheck::renders` counts what was rendered).
 
+use crate::check_bind::check_binds;
 use crate::check_drag::check_drags;
 use crate::controls::Control;
 use crate::findings::Finding;
@@ -233,6 +234,9 @@ fn run_one(
             format!("the view makes {} nodes, more than a view may hold", t.nodes),
             "",
         )),
+    }
+    if let Val::Record(r) = &s.program {
+        out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }
     out.extend(
         controls(ck, program)

@@ -17,6 +17,7 @@ mod measure;
 mod panel;
 mod read;
 mod render_check;
+mod render_check_bound;
 mod review_diff;
 mod table;
 mod view;
