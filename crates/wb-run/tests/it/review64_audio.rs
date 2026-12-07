@@ -82,8 +82,7 @@ fn a_rebuild_to_another_block_size_does_not_mix_sizes_in_one_pull() {
 }
 
 #[test]
-#[ignore = "red probe for T ahead of samples/rate after a rebuild to another block (a new clock's grid starts at the next multiple of its own period)"]
-fn red_probe_t_stays_samples_made_over_the_rate_across_a_rebuild_to_another_block() {
+fn t_stays_samples_made_over_the_rate_across_a_rebuild_to_another_block() {
     let mut run = Run::start_source(&source(text(256, 0)), "w", collecting()).unwrap();
     // what the page stamps an edit's rebuild at after block 2 (T = 512 samples): a millisecond on
     run.input(Input::rebuild(
@@ -115,4 +114,65 @@ fn five_keys_between_two_blocks_are_not_lost() {
     }
     let r = driver.pull(&mut run, 3);
     assert!(r.is_ok(), "{r:?}");
+}
+
+fn rebuilt_run<'a>(src: &Source<'a>, to: &str) -> Run<'a> {
+    let mut run = Run::start_source(src, "w", collecting()).unwrap();
+    run.input(Input::rebuild(s(2 * 256, 48000).plus(s(1, 1000)).unwrap(), to))
+        .unwrap();
+    run.run_until(s(1, 20)).unwrap();
+    run
+}
+
+fn at(v: &[wb_run::AudioBlock]) -> Vec<(wb_run::Seconds, usize)> {
+    v.iter().map(|b| (b.t, b.channels[0].len())).collect()
+}
+
+#[test]
+fn a_rebuild_to_the_same_format_does_not_move_the_grid() {
+    let src = source(text(256, 0));
+    let mut run = rebuilt_run(&src, &text(256, 0));
+    for (i, b) in run.take_audio().iter().enumerate() {
+        assert_eq!(b.t, s(i as i64 * 256, 48000));
+    }
+}
+
+#[test]
+fn a_rebuild_to_another_block_makes_the_same_blocks_and_hashes_on_every_engine() {
+    let src = source(text(256, 0));
+    let play = |engine: wb_run::EngineKind| {
+        let options = RunOptions { engine, ..collecting() };
+        let mut run = Run::start_source(&src, "w", options).unwrap();
+        assert_eq!(run.engine().used, engine, "{:?}", run.engine().reason);
+        run.input(Input::rebuild(
+            s(2 * 256, 48000).plus(s(1, 1000)).unwrap(),
+            &text(512, 0),
+        ))
+        .unwrap();
+        run.run_until(s(1, 20)).unwrap();
+        let blocks = at(&run.take_audio());
+        (run.hashes().to_vec(), blocks)
+    };
+    let want = play(wb_run::EngineKind::Tree);
+    assert!(want.1.contains(&(s(768, 48000), 512)), "{:?}", want.1);
+    for engine in [wb_run::EngineKind::Ir, wb_run::EngineKind::Lir] {
+        assert_eq!(play(engine), want, "{engine:?}");
+    }
+}
+
+#[test]
+fn a_rebuild_to_another_block_replays_and_rewinds_to_the_same_blocks() {
+    let src = source(text(256, 0));
+    let mut run = rebuilt_run(&src, &text(512, 0));
+    let first = at(&run.take_audio());
+    assert!(first.contains(&(s(768, 48000), 512)), "{first:?}");
+    let hashes = run.hashes().len();
+    let again = wb_run::replay_source(&src, &run.record(), collecting()).unwrap();
+    assert!(again.diverged.is_none(), "{:?}", again.diverged);
+    // back across the rebuild and forward again: the same blocks
+    run.rewind(s(256, 48000), wb_run::Later::Keep).unwrap();
+    run.run_until(s(1, 20)).unwrap();
+    let second = at(&run.take_audio());
+    assert_eq!(run.hashes().len(), hashes);
+    assert!(first.ends_with(&second[1..]), "{first:?} vs {second:?}");
 }

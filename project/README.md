@@ -12,6 +12,7 @@ Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktr
 
 ## Traps
 
+- **The disk fills, or the main `target/` passes 30 GB** → old unit folders pile up in `target/debug/build/<crate>/<hash>` (207 for bench-ir); delete those untouched for 12 h: `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +720 -exec rm -rf {} +` (and the same for `target/debug/incremental` at depth 1). Freed 23 GB. (confirmed 2026-12-07)
 - **`npm test` shows 50 to 106 failures ("older than the Rust sources", or a missing wasm) in a fresh worktree or after any Rust edit** → build and touch all three wasm-dev artifacts: `cargo build -p wb-wasm -p bench-wasm-check --target wasm32-unknown-unknown --profile wasm-dev`, `cargo build -p wb-run --example wasm_replay --target wasm32-unknown-unknown --profile wasm-dev`, then `touch` `wb_wasm.wasm`, `bench_wasm_check.wasm` and `examples/wasm_replay.wasm` under `target/wasm32-unknown-unknown/wasm-dev/` (the hook does this; a subagent's gate must too). (confirmed 2026-12-07)
 - **Job notes, claims and closes vanish after a `git reset --hard` or `git checkout .`** → `.jobs/log/*.jsonl` is the record and `.jobs.db` only a cache rebuilt from it: commit `.jobs` (a squash commit doesn't stage it) before any reset. (confirmed 2026-12-05)
 - **A worktree's `npm run typecheck` fails: no `node_modules`** → link it with `ln -sfn` (not `ln -s`: a second plain `ln -s` follows the first link and writes a self-link into the main checkout's real folder). (confirmed 2026-11-27)

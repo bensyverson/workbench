@@ -116,6 +116,21 @@ fn a_key_is_heard_in_the_next_block_pulled() {
 }
 
 #[test]
+fn a_key_is_heard_in_the_next_block_even_when_a_block_is_under_a_millisecond() {
+    // 16 samples at 48 kHz is a third of a millisecond: a stamp a millisecond on would land three blocks late
+    let mut live = Live::open("a.bench", &SOURCE.replace("block: 256", "block: 16"))
+        .expect("opens")
+        .expect("has views");
+    live.show(0);
+    live.event(&ev(event::GESTURE, ""));
+    assert!(!loud(&live.pull_audio(3)));
+    live.event(&ev(event::KEY_DOWN, "KeyA"));
+    let next = live.pull_audio(1);
+    assert_eq!(next.len(), 1);
+    assert!(loud(&next), "the very next block hears it");
+}
+
+#[test]
 fn a_paused_run_makes_no_block_and_resume_goes_on_from_where_it_stood() {
     let mut live = open();
     live.pull_audio(2);

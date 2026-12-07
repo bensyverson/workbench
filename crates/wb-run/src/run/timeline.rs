@@ -50,6 +50,7 @@ pub(super) struct Checkpoint {
     dropped: Vec<u64>,
     last_instant: Option<Seconds>,
     tick: i64,
+    origin: Seconds,
     carry_at: Option<Seconds>,
     hashes: usize,
     emitted: usize,
@@ -102,6 +103,7 @@ impl<'a> Run<'a> {
             dropped: self.dropped.clone(),
             last_instant: self.last_instant,
             tick: self.tick,
+            origin: self.origin,
             carry_at: self.carry_at,
             hashes: self.hashes.len(),
             emitted: self.emitted.len(),
@@ -151,6 +153,7 @@ impl<'a> Run<'a> {
         self.dropped = cp.dropped.clone();
         self.last_instant = cp.last_instant;
         self.tick = cp.tick;
+        self.origin = cp.origin;
         self.carry_at = cp.carry_at;
         self.hashes.truncate(cp.hashes);
         self.build_events.truncate(cp.build_events);

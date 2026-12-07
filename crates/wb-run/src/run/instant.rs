@@ -21,6 +21,11 @@ impl<'a> Run<'a> {
             .any(|&i| self.log[i].input.kind == InputKind::Rebuild)
     }
 
+    /// The next instant of a tick or audio clock's own grid: its origin plus the tick-th period.
+    pub fn grid_at(&self) -> Option<Seconds> {
+        self.cur.clock.period()?.times(self.tick)?.plus(self.origin)
+    }
+
     /// The next instant the Program is due at, not run; `None` when none is: a stopped run, a
     /// language with no `step`, or a demand clock with nothing waiting.
     pub fn next_instant(&self) -> Option<Seconds> {
@@ -36,7 +41,7 @@ impl<'a> Run<'a> {
             None
         } else {
             match self.cur.clock {
-                Clock::Tick(_) | Clock::Audio { .. } => self.cur.clock.period().and_then(|p| p.times(self.tick)),
+                Clock::Tick(_) | Clock::Audio { .. } => self.grid_at(),
                 Clock::Frame if self.pacing == Pacing::Display => match self.tick {
                     0 => Some(Seconds::ZERO),
                     _ => self.next_pending(|k| k == InputKind::Frame),
@@ -119,7 +124,7 @@ impl<'a> Run<'a> {
         self.last_instant = Some(t);
         // An instant of the clock's own grid steps; a rebuild's, between two of them, does not.
         let on_grid = match self.cur.clock {
-            Clock::Tick(_) | Clock::Audio { .. } => self.cur.clock.period().and_then(|p| p.times(self.tick)) == Some(t),
+            Clock::Tick(_) | Clock::Audio { .. } => self.grid_at() == Some(t),
             Clock::Frame if self.pacing == Pacing::Display => {
                 (self.tick == 0 && t == Seconds::ZERO)
                     || applied.iter().any(|&i| self.log[i].input.kind == InputKind::Frame)

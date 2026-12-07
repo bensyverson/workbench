@@ -224,13 +224,19 @@ impl Inner<'_> {
             return;
         };
         let now = self.run.t();
-        let t = now.plus(Seconds::MILLI).unwrap_or(now);
+        // an audio run steps on the device's pulls: the key is stamped at the next block the run has not made
+        // (`[audio.inputs]`), however short a block is; any other clock a millisecond on
+        let t = match self.run.clock() {
+            wb_run::Clock::Audio { .. } => self.run.grid_at(),
+            _ => None,
+        }
+        .or_else(|| now.plus(Seconds::MILLI))
+        .unwrap_or(now);
         let input = Input::event(t, control, value);
         // an input made from an earlier point discards the later history, once the run would take it
         if self.run.refusal(&input).is_none() {
             self.run.drop_later();
         }
-        // an audio run steps on the device's pulls: the key waits for the next block the run has not made
         let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
         if self.run.input(input).is_ok() && !paced {
             let _ = self.run.step();

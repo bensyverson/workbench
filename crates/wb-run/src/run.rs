@@ -200,6 +200,9 @@ pub struct Run<'a> {
     last_instant: Option<Seconds>,
     /// The next grid instant's index, for a tick or frame clock.
     tick: i64,
+    /// Where a tick or audio clock's grid starts: 0, until a rebuild to another audio format starts the new grid at
+    /// the instant the old one would have made next (`[audio.time]`: T is samples made over the rate).
+    origin: Seconds,
     /// On a demand clock, the instant made for records that waited past a max.
     carry_at: Option<Seconds>,
     /// A workbench part: a demand Program steps once at an instant at 0 (the composed run's,
@@ -296,6 +299,7 @@ impl<'a> Run<'a> {
             dropped: vec![0; n],
             last_instant: None,
             tick: 0,
+            origin: Seconds::ZERO,
             carry_at: None,
             zero: false,
             t: Seconds::ZERO,

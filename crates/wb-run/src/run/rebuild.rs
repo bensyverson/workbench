@@ -485,7 +485,24 @@ impl<'a> Run<'a> {
         for message in lost {
             self.note(N001, t, message, None);
         }
+        // An audio clock's T is samples made over the rate, exactly: a rebuild to another format starts its grid
+        // where the old one stands (the next block it would have made), not at a multiple of the new period. The
+        // origin follows from the log, so a replay lands on the same instants.
+        let carried = match (self.cur.clock, epoch.clock) {
+            (old @ super::Clock::Audio { .. }, new @ super::Clock::Audio { .. }) => {
+                if old != new {
+                    self.origin = self.grid_at().unwrap_or(t);
+                    self.tick = 0;
+                }
+                true
+            }
+            _ => {
+                self.origin = Seconds::ZERO;
+                false
+            }
+        };
         self.tick = match epoch.clock {
+            super::Clock::Audio { .. } if carried => self.tick,
             super::Clock::Tick(_) | super::Clock::Audio { .. } => epoch.clock.period().map_or(0, |p| t.grid_index(p)),
             super::Clock::Frame if self.pacing == super::Pacing::Display => {
                 i64::from(!(self.hashes.is_empty() && t == Seconds::ZERO))
