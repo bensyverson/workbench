@@ -1,10 +1,9 @@
-//! The live run's hooks as calls the Debugger pane steps: a hook at the current instant, re-run from the state in force
+//! The live run's hooks as calls the Debugger pane steps: a hook at the current instant, re-run from the state in force, under the Debugger budget (the run's own when smaller)
 //! (`wb_run::Run::hook_call`), on the IR interpreter whatever engine the run plays on.
 
 use super::Live;
 use crate::debugger::{FileText, file_texts};
-use bench_rt::Budget;
-use wb_commands::debugger::{MAX_STEPS, Trace, trace_ir};
+use wb_commands::debugger::{MAX_STEPS, Trace, debug_budget, trace_ir};
 use wb_run::HookName;
 
 impl Live {
@@ -25,7 +24,7 @@ impl Live {
             Some(ck),
             call.entry,
             call.args,
-            Budget::default(),
+            debug_budget(Some(call.budget)),
             MAX_STEPS,
             &text_of,
         )?;

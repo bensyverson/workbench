@@ -22,8 +22,7 @@ fn run() -> Run<'static> {
 /// The Debugger's `step` is "one instant more", but with the last instant's `t` and `rng`, so it
 /// is not the state the run reaches at the next instant.
 #[test]
-#[ignore = "red probe for the stepped hook's stale t and rng ports"]
-fn red_probe_the_stepped_step_hook_is_not_the_next_instant() {
+fn the_stepped_step_hook_is_the_next_instant() {
     let mut r = run();
     r.run_until(s(1, 1)).expect("played");
     let c = r.hook_call(HookName::Step).expect("call");

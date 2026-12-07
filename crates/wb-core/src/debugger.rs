@@ -9,7 +9,7 @@
 
 use wb_abi::Request;
 use wb_base::OffsetMap;
-use wb_commands::debugger::{MAX_STEPS, Step, Trace, trace_call};
+use wb_commands::debugger::{MAX_STEPS, Step, Trace, debug_budget, trace_call};
 
 /// The dock pane's id: in the run worker's range with the view panes (`1 << 30` and up), below the ones a view's name
 /// hashes to.
@@ -163,14 +163,7 @@ impl Debugger {
     /// Traces a function of `checked` that takes no parameters (the picker's) and shows it.
     pub fn trace_function(&mut self, checked: &bench_check::Checked, func: &str, files: Vec<FileText>) {
         let text_of = |f: u32| files.iter().find(|t| t.index == f).map(|t| t.text.clone());
-        match trace_call(
-            checked,
-            func,
-            Vec::new(),
-            bench_rt::Budget::default(),
-            MAX_STEPS,
-            &text_of,
-        ) {
+        match trace_call(checked, func, Vec::new(), debug_budget(None), MAX_STEPS, &text_of) {
             Ok(t) => self.set_trace(t, files),
             Err(why) => self.set_failure(why),
         }

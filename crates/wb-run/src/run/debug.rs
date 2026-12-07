@@ -32,8 +32,10 @@ pub struct HookCall {
     pub ir: bench_ir::Program,
     /// The entry to call (`HookName::word`).
     pub entry: &'static str,
-    /// The arguments: for `step` the state in force, the Program value and the ports of the last instant that stepped.
+    /// The arguments: for `step` the state in force, the Program value and the ports of the run's next instant.
     pub args: Vec<Val>,
+    /// The budget the run gives a hook call.
+    pub budget: bench_rt::Budget,
 }
 
 impl<'a> Run<'a> {
@@ -51,10 +53,9 @@ impl<'a> Run<'a> {
         .collect()
     }
 
-    /// `hook` of the build in force, lowered, with the arguments of a call made now from the state in force: `step` gets the
-    /// ports of the last instant that stepped (the inputs it was given then), so it runs one instant more from this state.
-    /// An error says why there is none: a form the lowering does not lower, a state the run lost, or no instant yet for a
-    /// `step`'s ports.
+    /// `hook` of the build in force, lowered, with the arguments of a call made now from the state in force: `step` gets
+    /// the ports the run's own next instant would pass (`next_ports`), so it makes the state that instant makes. An error
+    /// says why there is none: a form the lowering does not lower, a state the run lost, or no stepping instant next.
     pub fn hook_call(&self, hook: HookName) -> Result<HookCall, String> {
         let names = self.hooks();
         if !names.contains(&hook) {
@@ -84,14 +85,8 @@ impl<'a> Run<'a> {
             HookName::Clock | HookName::Init => vec![p],
             HookName::Text => vec![state()?, p],
             HookName::Step => {
-                let Some(last) = self.last_ports() else {
-                    return Err(
-                        "no instant has stepped since the run began or was rewound, so there are no ports to step with"
-                            .into(),
-                    );
-                };
                 let mut a = vec![state()?, p];
-                a.extend(last);
+                a.extend(self.next_ports()?);
                 a
             }
         };
@@ -99,6 +94,37 @@ impl<'a> Run<'a> {
             ir,
             entry: hook.word(),
             args,
+            budget: self.budget,
         })
+    }
+
+    /// The ports the run's next instant would pass `step`, built on copies of the queues and value inputs so the run is
+    /// not touched: the next stamp on its clock (`T` and `dt` from it), the next `Rng` record, the records ready then and
+    /// the value inputs the logged inputs due by then set. A param input due by then is not applied (it would rebuild),
+    /// so the call reads the params as lowered now. An error when no instant is due, a rebuild lands first, or a port has
+    /// no value at that instant.
+    fn next_ports(&self) -> Result<Vec<Val>, String> {
+        let t = self
+            .next_instant()
+            .ok_or("no instant is due, so there are no ports to step with")?;
+        if self
+            .pending
+            .iter()
+            .any(|&i| self.log[i].input.kind == crate::log::InputKind::Rebuild && self.log[i].input.t <= t)
+        {
+            return Err("a rebuild lands before the next instant, so its ports are not known yet".into());
+        }
+        let (mut queues, mut values) = (self.queues.clone(), self.values.clone());
+        let mut dropped = self.dropped.clone();
+        for &i in self.pending.iter().take_while(|&&i| self.log[i].input.t <= t) {
+            let input = &self.log[i].input;
+            if matches!(input.kind, crate::log::InputKind::Event | crate::log::InputKind::Value) {
+                // One that no longer reads is dropped by the run too.
+                let _ = self.apply_io(input, &mut queues, &mut values);
+            }
+        }
+        let dt = self.hashes.last().map_or(0.0, |prev| t.as_f64() - prev.t.as_f64());
+        self.ports_at(t, dt, &mut queues, &values, &mut dropped)
+            .map_err(|e| e.message)
     }
 }

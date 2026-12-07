@@ -4,7 +4,8 @@
 //! `bench_gpu::trace_pixel`, the same tracer over a lifted shader function.
 //!
 //! The interpreter is the reference engine every other engine is held to, so stepping it explains a run on any engine
-//! (a hook the session runs compiled is re-run here from the same state and gives the same values). Only branches
+//! (a hook the session runs compiled is re-run here from the same state and gives the same values; a `step` is the run's
+//! next instant: the state in force with the ports that instant would pass, built on copies, so the run is untouched). Only branches
 //! that ran have steps.
 
 use bench_check::Checked;
@@ -15,6 +16,28 @@ use wb_base::OffsetMap;
 
 /// How many steps a trace keeps before it is cut: a loop could run for the whole budget.
 pub const MAX_STEPS: usize = 20_000;
+
+/// The most steps and cells a stepped call may use. A run worker traces a pick on every settle, and the trace keeps
+/// only `MAX_STEPS`, so a loop that never ends is cut here (about 0.1 s native release) rather than at the default
+/// 10M steps (1 s native, near the watchdog in a page).
+pub const DEBUG_BUDGET: Budget = Budget {
+    steps: 1_000_000,
+    depth: 372,
+    cells: 1_000_000,
+};
+
+/// The budget a stepped call runs with: [`DEBUG_BUDGET`], and no larger than the run's own where the call is a hook of a
+/// run (so the Debugger never runs a hook longer than the run allows it).
+pub fn debug_budget(run: Option<Budget>) -> Budget {
+    match run {
+        None => DEBUG_BUDGET,
+        Some(b) => Budget {
+            steps: b.steps.min(DEBUG_BUDGET.steps),
+            depth: b.depth.min(DEBUG_BUDGET.depth),
+            cells: b.cells.min(DEBUG_BUDGET.cells),
+        },
+    }
+}
 
 /// A node's kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +98,8 @@ pub struct Trace {
     /// How many nodes ran in all (a count past the cap is still counted).
     pub total: usize,
     pub end: End,
+    /// The budget the call ran with: a trap of a budget kind says which one cut it.
+    pub budget: Budget,
 }
 
 impl Trace {
@@ -160,6 +185,7 @@ pub fn trace_ir(
         cap,
         total: rec.total,
         end,
+        budget,
     })
 }
 

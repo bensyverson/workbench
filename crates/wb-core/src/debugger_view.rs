@@ -180,7 +180,24 @@ impl Debugger {
         let end = match &t.end {
             wb_commands::debugger::End::Value(v) => format!("result {}", clip(v, VALUE_CHARS)),
             wb_commands::debugger::End::Failed(v) => format!("failed {}", clip(v, VALUE_CHARS)),
-            wb_commands::debugger::End::Trap(tr) => format!("trap {}: {}", tr.kind.code(), tr.kind.message()),
+            wb_commands::debugger::End::Trap(tr) => {
+                use bench_rt::TrapKind;
+                let b = t.budget;
+                // A budget trap here is the Debugger's own small budget, not necessarily the run's: say so.
+                let limit = match tr.kind {
+                    TrapKind::Steps => format!(
+                        " (the Debugger steps a call for at most {} steps; the run's own budget may be larger)",
+                        b.steps
+                    ),
+                    TrapKind::Cells => format!(
+                        " (the Debugger steps a call for at most {} cells; the run's own budget may be larger)",
+                        b.cells
+                    ),
+                    TrapKind::Depth => format!(" (the Debugger steps a call at most {} deep)", b.depth),
+                    _ => String::new(),
+                };
+                format!("trap {}: {}{limit}", tr.kind.code(), tr.kind.message())
+            }
         };
         n.el_text(root, "p", &[("class", "debugger-end")], &end);
         let from = self.at.saturating_sub(BEFORE);

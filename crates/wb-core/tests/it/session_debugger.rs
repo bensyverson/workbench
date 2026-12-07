@@ -216,7 +216,7 @@ fn a_text_that_does_not_build_keeps_the_calls_and_the_trace_it_had() {
 }
 
 #[test]
-fn a_hook_with_no_instant_yet_says_why_and_has_no_mark() {
+fn a_step_hook_of_a_run_with_no_instant_due_says_why_and_has_no_mark() {
     let mut r = opened("lens.bench", LENS);
     r.pane_patches();
     let step = r
@@ -227,7 +227,39 @@ fn a_hook_with_no_instant_yet_says_why_and_has_no_mark() {
         .expect("step");
     r.debug_pick(step);
     let why = r.debugger().failure().expect("a failure").to_string();
-    assert!(why.contains("no instant has stepped"), "{why}");
+    assert!(why.contains("no instant is due"), "{why}");
     assert!(r.debugger().trace().is_none());
     assert!(marks(&r.take_routing()).is_empty(), "no step, no mark");
+}
+
+#[test]
+fn a_mark_the_editor_dropped_is_asked_for_again_when_the_same_text_settles_again() {
+    let mut r = opened("funcs.bench", FUNCS);
+    r.debug_pick(0);
+    assert_eq!(marks(&r.take_routing()).len(), 1);
+    // an edit drops the mark in the editor core, and an undo settles the same text again
+    let edited = FUNCS.replace("bend(0.5)", "bend(0.75)");
+    r.take(&job("funcs.bench", &edited, 1), None);
+    r.take_routing();
+    r.take(&job("funcs.bench", FUNCS, 2), None);
+    assert_eq!(marks(&r.take_routing()).len(), 1, "the undone text is marked again");
+    // the same text settling twice in a row asks again too: the editor may have dropped the mark between
+    r.take(&job("funcs.bench", FUNCS, 3), None);
+    assert_eq!(marks(&r.take_routing()).len(), 1);
+}
+
+#[test]
+fn a_runaway_function_is_cut_by_the_debugger_budget_and_the_pane_says_so() {
+    let spin =
+        "bench 1\n\nfn spin() -> int {\n    var i = 0\n    while true {\n        i += 1\n    }\n    return i\n}\n";
+    let mut r = opened("spin.bench", spin);
+    r.pane_patches();
+    let patches = r.debug_pick(0);
+    let t = r.debugger().trace().expect("a trace of the cut call");
+    assert!(matches!(&t.end, wb_commands::debugger::End::Trap(tr) if tr.kind == bench_rt::TrapKind::Steps));
+    assert_eq!(t.budget, wb_commands::debugger::DEBUG_BUDGET);
+    let said = patches.iter().any(
+        |p| matches!(p, Patch::Text { text, .. } if text.contains("the Debugger steps a call for at most 1000000 steps")),
+    );
+    assert!(said, "the pane names the budget that cut it: {patches:?}");
 }

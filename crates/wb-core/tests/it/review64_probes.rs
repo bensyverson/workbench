@@ -16,8 +16,7 @@ fn job(name: &str, text: &str) -> RunJob {
 /// A runaway function picked in the pane runs the interpreter's whole default budget (10M steps) on the run worker: 8.9 s in
 /// a debug build, 1.0 s native release, and again on every settle while it stays picked.
 #[test]
-#[ignore = "red probe for the unbounded-feeling pick of a runaway function"]
-fn red_probe_a_runaway_function_pick_holds_the_worker() {
+fn a_runaway_function_pick_does_not_hold_the_worker() {
     let text =
         "bench 1\n\nfn spin() -> int {\n    var i = 0\n    while true {\n        i += 1\n    }\n    return i\n}\n";
     let mut r = SessionRun::new();

@@ -275,26 +275,14 @@ impl<'a> Run<'a> {
             InputKind::Rebuild => self.apply_rebuild(i, t, &input),
             InputKind::Param => self.apply_param(i, t, &input),
             InputKind::Frame => self.apply_frame(&input),
-            InputKind::Event | InputKind::Value => match self.resolve(&input) {
-                Ok((target, value)) if input.kind == InputKind::Event => {
-                    self.queues[target].push_back((input.t, value));
+            InputKind::Event | InputKind::Value => {
+                let (mut queues, mut values) = (std::mem::take(&mut self.queues), std::mem::take(&mut self.values));
+                let done = self.apply_io(&input, &mut queues, &mut values);
+                (self.queues, self.values) = (queues, values);
+                if let Err(e) = done {
+                    self.note(e.code, t, format!("an input is dropped: {}", e.message), None);
                 }
-                Ok((target, value)) if matches!(self.cur.lang.ports[target].kind, PortKind::ValueEach { .. }) => {
-                    // One declared name's entry, merged into the port's map.
-                    if let bench_rt::Val::Tuple(pair) = &value
-                        && let [name, v] = pair.as_slice()
-                    {
-                        let mut map = match &self.values[target] {
-                            Some(bench_rt::Val::Map(m)) => m.clone(),
-                            _ => std::rc::Rc::new(wb_base::OrderedMap::new()),
-                        };
-                        std::rc::Rc::make_mut(&mut map).insert(bench_rt::Key(name.clone()), v.clone());
-                        self.values[target] = Some(bench_rt::Val::Map(map));
-                    }
-                }
-                Ok((target, value)) => self.values[target] = Some(value),
-                Err(e) => self.note(e.code, t, format!("an input is dropped: {}", e.message), None),
-            },
+            }
         }
     }
 

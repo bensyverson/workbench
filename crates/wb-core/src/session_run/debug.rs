@@ -31,6 +31,7 @@ pub(super) struct DebugPane {
     source: Option<Source>,
     /// The step in force, or the trace, changed since the editor core was told where to mark.
     mark_due: bool,
+    /// The mark last asked of the editor core, so a move that lands on the same step asks nothing more.
     marked: Option<Request>,
 }
 
@@ -75,6 +76,9 @@ impl SessionRun {
     /// Traces `call` on the text in force and shows it.
     fn debug_trace(&mut self, call: &Call) {
         self.debug.mark_due = true;
+        // The editor core drops a mark with the first edit and this side is not told, so a trace made again (a settle that
+        // undid the edit, a pick again) asks for its mark whether or not it equals the last one asked for.
+        self.debug.marked = None;
         let Some(src) = &self.debug.source else {
             self.debug.debugger.set_failure("There is no text to step yet.".into());
             return;
