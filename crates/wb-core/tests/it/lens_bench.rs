@@ -229,3 +229,16 @@ fn a_designs_check_problems_reach_the_pages_findings_at_their_place() {
         "a warning, at its surface: {found:?}"
     );
 }
+
+/// A Grip's handle carries the axis it moves along, so the page can give it a cursor (leaf vZgdy2).
+#[test]
+fn the_sections_surface_handles_are_marked_with_their_axis() {
+    let mut b = open_workbench(WORKBENCH);
+    let shown = b.show();
+    let marks = attr_values(&shown, "wb-grip");
+    assert!(!marks.is_empty(), "the section has handles");
+    assert!(
+        marks.iter().all(|m| ["horizontal", "vertical", "free"].contains(m)),
+        "{marks:?}"
+    );
+}

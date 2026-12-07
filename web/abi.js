@@ -32,6 +32,7 @@ export const KEY_MARK = Object.freeze({ ATTR: "data-wb-keys", OWN: "own", SLIDER
 export const ENTER_MARK = Object.freeze({ ATTR: "data-wb-enter", SUBMIT: "submit" });
 export const SCROLL_MARK = Object.freeze({ ATTR: "data-wb-scroll", END: "end" });
 export const CLEAR_MARK = Object.freeze({ ATTR: "data-wb-clear" });
+export const GRIP_MARK = Object.freeze({ ATTR: "wb-grip", HORIZONTAL: "horizontal", VERTICAL: "vertical", FREE: "free", HELD: "wb-grip-held" });
 
 /**
  * A decoded frame. The arrays are views into the frame's buffer, not copies.

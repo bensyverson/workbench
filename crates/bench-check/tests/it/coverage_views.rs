@@ -86,6 +86,10 @@ const EXEMPT: &[(&str, &str)] = &[
         "wb-ui draws a handle disabled when write-back refuses (H011)",
     ),
     (
+        "grip.cue",
+        "wb-ui marks each handle with its axis and the page shows the cursor and the held ring",
+    ),
+    (
         "control.keys",
         "S121 is a warning of the composition; key routing is the page's",
     ),

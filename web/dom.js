@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { CLEAR_MARK, ENTER_MARK, EVENT, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -63,7 +63,7 @@ const deviceSize = (e) => {
 
 /**
  * @param {HTMLElement} root the element node id 0 names
- * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
+ * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
  *   `key`: a key the page routes to an instance (`INSTANCE`) as an encoded `KEY_DOWN`, `KEY_UP` or `BLUR` event; see `setKeys`.
  *   `event`: a click or change on a node the chrome listens to, as three numbers. `view`: every other kind, as an encoded `wb_abi::Event` (`encodeEvent` in abi.js), the core's to read, and for a pointer-up the second argument is the page's viewport (`encodeSeen`), which the core judges a release off the page by; the third is the node the event came from, which says whose it is (the editor core's chrome or a live view's).
  */
@@ -222,7 +222,9 @@ export function createDom(root, hooks) {
       const r = boxOf(el).getBoundingClientRect();
       Object.assign(out, { x: (ev.clientX ?? 0) - r.left, y: (ev.clientY ?? 0) - r.top, boxW: r.width, boxH: r.height });
     }
-    hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined, node);
+    // a newer value of a range's input, or of a Grip's pointer, is the whole state of its gesture: it replaces an older one the core has not begun on
+    const replaces = kind === EVENT.INPUT || (kind === EVENT.POINTER_MOVE && !!el.hasAttribute?.(GRIP_MARK.ATTR));
+    hooks.view?.(encodeEvent(out), kind === EVENT.POINTER_UP && what.point ? seenAt(node) : undefined, node, kind, replaces);
   };
 
   /** The page's viewport in the space of the box node `node` reports in, for the core to judge a release off the page by (`wb_abi::Seen`). @param {number} node @returns {Uint8Array | undefined} */
@@ -241,10 +243,16 @@ export function createDom(root, hooks) {
         // a canvas is drawn on a grid of device pixels, so that is the size it reports (the core draws that many)
         const device = String(e.target?.localName ?? "") === "canvas";
         const [boxW, boxH] = device ? deviceSize(e) : [e.contentRect.width, e.contentRect.height];
-        hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW, boxH }), undefined, id);
+        hooks.view?.(encodeEvent({ node: id, target: id, kind: EVENT.RESIZE, boxW, boxH }), undefined, id, EVENT.RESIZE, true);
       }
     });
     observer.observe(el);
+  };
+
+  /** A pointer let go: it no longer holds its handle, and a Grip's handle is no longer held. @param {number} pointer */
+  const unhold = (pointer) => {
+    captured.get(pointer)?.el.removeAttribute?.(GRIP_MARK.HELD);
+    captured.delete(pointer);
   };
 
   /**
@@ -259,6 +267,7 @@ export function createDom(root, hooks) {
       return; // not an active pointer (a synthetic one): the drag lasts while the pointer is over the handle
     }
     captured.set(ev.pointerId, { el, id });
+    if (el.hasAttribute?.(GRIP_MARK.ATTR)) el.setAttribute(GRIP_MARK.HELD, "");
     if (hearing) return;
     // a handle removed under its pointer loses the capture at the document, not at itself (and the event bubbles there
     // from a handle still in the page), so the document is where it is heard
@@ -268,11 +277,11 @@ export function createDom(root, hooks) {
     doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
       const held = captured.get(lost.pointerId);
       if (!held) return;
-      captured.delete(lost.pointerId);
+      unhold(lost.pointerId);
       if (ids.get(held.el) === held.id) return forward(held.el, held.id, EVENT.POINTER_CANCEL, lost, { point: true });
       // removed mid-drag: its box is gone, so the cancel carries no point
       const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(lost), pointer: lost.pointerId ?? 0, value: undefined };
-      hooks.view?.(encodeEvent(out), undefined, held.id);
+      hooks.view?.(encodeEvent(out), undefined, held.id, EVENT.POINTER_CANCEL);
     });
   };
 
@@ -309,7 +318,7 @@ export function createDom(root, hooks) {
       if (kind === EVENT.POINTER_MOVE || kind === EVENT.POINTER_CANCEL) draggable.add(el);
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
         if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !sent.get(ev)?.has(kind)) capture(el, id, ev);
-        if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId)?.el === el) captured.delete(ev.pointerId);
+        if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId)?.el === el) unhold(ev.pointerId);
         forward(el, id, kind, ev, { point: true });
       });
     } else if (kind === EVENT.ACTIVATE) {

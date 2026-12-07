@@ -13,7 +13,7 @@ use wb_base::Value;
 use wb_ui::control_input::{bind_target, play_shows};
 use wb_ui::controls::{Control, Field};
 use wb_ui::findings::{Finding, duplicate_keys};
-use wb_ui::grip_desk::mark_disabled;
+use wb_ui::grip_desk::{mark_disabled, mark_grips};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{GripDrag, GripHost, bound_range, bound_value, slider_state};
 use wb_ui::land::land;
@@ -209,6 +209,7 @@ pub(crate) fn show(
     let mut findings = landed.findings;
     findings.extend(duplicate_keys(&drawn.node));
     let mut dom = landed.dom;
+    mark_grips(&mut dom, &mut |g| read_move(ck, g).ok());
     mark_disabled(&mut dom, &mut |g| {
         let mv = read_move(ck, g).ok()?;
         GripDrag::disabled(host, &mv)

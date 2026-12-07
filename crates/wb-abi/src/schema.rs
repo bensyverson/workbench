@@ -347,6 +347,21 @@ strings! {
 }
 
 strings! {
+    /// A Grip handle's marks. `ATTR` names the axis the handle moves along (the page's stylesheet picks its cursor from it, and
+    /// the page coalesces its pointer moves); the page sets `HELD` on the handle, empty, from the press to the release.
+    grip_mark {
+        ATTR = "wb-grip",
+        /// The handle moves along x, or nearer x than y.
+        HORIZONTAL = "horizontal",
+        /// The handle moves along y, or nearer y than x.
+        VERTICAL = "vertical",
+        /// The handle moves both ways (a translate, a rotation, a scale), or has no direction.
+        FREE = "free",
+        HELD = "wb-grip-held",
+    }
+}
+
+strings! {
     /// The attribute that keeps a scrolling box at its end as its content grows, unless the person scrolled up, and its value.
     scroll_mark {
         ATTR = "data-wb-scroll",

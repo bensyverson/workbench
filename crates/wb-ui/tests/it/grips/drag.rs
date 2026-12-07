@@ -3,10 +3,11 @@
 //! matches; a drag whose record changed under it is dropped; a Grip with no literal is disabled.
 
 use super::rig::{BOX, Rig, TEXT, event, px};
+use wb_abi::schema::grip_mark;
 use wb_run::replay_source;
 use wb_ui::events::Phase::{Cancel, Down, Move, Up};
-use wb_ui::grip_desk::{GripDesk, Outcome, mark_disabled};
-use wb_ui::grip_target::read_move;
+use wb_ui::grip_desk::{GripDesk, Outcome, mark_disabled, mark_grips};
+use wb_ui::grip_target::{GripAxis, GripMove, read_move};
 use wb_ui::grips::{Flushed, GripDrag, Released};
 use wb_ui::release::Rect;
 
@@ -455,4 +456,63 @@ fn a_param_target_has_the_run_s_range_whatever_the_text_beside_it_says() {
     // a plain field keeps the checker's type range, with none of a param's
     let b = host.bounds(TEXT, "lens.gap");
     assert_eq!((b.min, b.max), (Some(0.0), Some(5.0)));
+}
+
+/// The `wb-grip` mark of each handle of the fixture's view, by its first target.
+fn marks(rig: &Rig) -> Vec<(String, Option<String>)> {
+    let mut dom = rig.view.dom().expect("shown").clone();
+    let ck = rig.dom_ck;
+    mark_grips(&mut dom, &mut |g| read_move(ck, g).ok());
+    fn walk(n: &wb_ui::dom::DomNode, ck: &bench_check::Checked, out: &mut Vec<(String, Option<String>)>) {
+        if let Some(g) = n.gestures.as_ref().and_then(|g| g.on.as_ref())
+            && let Ok(m) = read_move(ck, g)
+        {
+            out.push((m.targets[0].clone(), n.attrs.get(grip_mark::ATTR).cloned()));
+        }
+        n.kids.iter().for_each(|k| walk(k, ck, out));
+    }
+    let mut out = Vec::new();
+    walk(&dom, ck, &mut out);
+    out
+}
+
+#[test]
+fn each_handle_is_marked_with_the_axis_its_move_has() {
+    let rig = Rig::new();
+    let found = marks(&rig);
+    let of = |t: &str| {
+        found
+            .iter()
+            .find(|(a, _)| a == t)
+            .unwrap_or_else(|| panic!("{t}"))
+            .1
+            .as_deref()
+    };
+    assert_eq!(of("lens.surface[0].radius"), Some(grip_mark::HORIZONTAL), "axis (1, 0)");
+    assert_eq!(of("lens.gap"), Some(grip_mark::VERTICAL), "axis (0, 1)");
+    assert_eq!(of("lens.px"), Some(grip_mark::FREE), "a translate moves both ways");
+    assert_eq!(of("lens.angle"), Some(grip_mark::FREE));
+    assert_eq!(of("lens.zoom"), Some(grip_mark::FREE));
+    assert_eq!(found.len(), 8, "every handle carries a mark: {found:?}");
+    assert!(found.iter().all(|(_, m)| m.is_some()));
+}
+
+#[test]
+fn a_rotated_axis_is_marked_with_the_nearer_one() {
+    use wb_ui::grip_math::Kind;
+    let at = |axis: [f64; 2]| GripMove {
+        kind: Kind::Length { axis },
+        targets: vec!["a".into()],
+        step: None,
+    };
+    assert_eq!(at([1.0, 0.0]).axis(), GripAxis::Horizontal);
+    assert_eq!(at([-3.0, 1.0]).axis(), GripAxis::Horizontal);
+    assert_eq!(at([1.0, 2.0]).axis(), GripAxis::Vertical);
+    assert_eq!(at([0.0, -1.0]).axis(), GripAxis::Vertical);
+    assert_eq!(at([1.0, 1.0]).axis(), GripAxis::Horizontal, "a tie goes to horizontal");
+    assert_eq!(
+        at([0.0, 0.0]).axis(),
+        GripAxis::Free,
+        "no direction, no cursor to promise"
+    );
 }

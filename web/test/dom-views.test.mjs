@@ -406,3 +406,57 @@ test("a pointer event's `under` lists the core's elements painted under the poin
   assert.deepEqual(views.map((v) => v.value), ["", "", "", ""]);
   assert.deepEqual(asked, [[10, 20], [11, 21], [12, 22]]);
 });
+
+test("a grip handle wears wb-grip-held from its press to its release, cancel or removal; a plain drag handle does not", () => {
+  const { doc, root, dom } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], [O.ATTR, A + 1, "wb-grip", "horizontal"], GRIP, MOVE, [O.LISTEN, A + 1, EVENT.POINTER_UP], [O.CREATE, A + 2, A, 1, "circle"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN], [O.LISTEN, A + 2, EVENT.POINTER_MOVE]]));
+  const [grip, plain] = root.childNodes[0].childNodes;
+  grip.setPointerCapture = () => {};
+  plain.setPointerCapture = () => {};
+  grip.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  plain.dispatch("pointerdown", { pointerId: 5, clientX: 1, clientY: 1 });
+  assert.equal(grip.hasAttribute("wb-grip-held"), true, "held while the drag lasts");
+  assert.equal(plain.hasAttribute("wb-grip-held"), false, "only a grip is marked");
+  grip.dispatch("pointerup", { pointerId: 4, clientX: 1, clientY: 1 });
+  assert.equal(grip.hasAttribute("wb-grip-held"), false, "let go");
+  grip.dispatch("pointerdown", { pointerId: 6, clientX: 1, clientY: 1 });
+  assert.equal(grip.hasAttribute("wb-grip-held"), true);
+  doc.fire("lostpointercapture", { pointerId: 6 });
+  assert.equal(grip.hasAttribute("wb-grip-held"), false, "a lost capture ends it too");
+});
+
+test("only a grip's pointer moves, and any range's input, are sent as replacing the last", () => {
+  const { root, dom } = rig2();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], [O.ATTR, A + 1, "wb-grip", "free"], GRIP, MOVE, [O.CREATE, A + 2, A, 1, "circle"], [O.LISTEN, A + 2, EVENT.POINTER_DOWN], [O.LISTEN, A + 2, EVENT.POINTER_MOVE], [O.CREATE, A + 3, 0, 0, "input"], [O.ATTR, A + 3, "type", "range"], [O.LISTEN, A + 3, EVENT.INPUT]]));
+  const [grip, plain] = root.childNodes[0].childNodes;
+  const range = root.childNodes[1];
+  grip.dispatch("pointermove", { pointerId: 4, clientX: 1, clientY: 1 });
+  plain.dispatch("pointermove", { pointerId: 5, clientX: 1, clientY: 1 });
+  range.value = "3";
+  range.dispatch("input", {});
+  assert.deepEqual(calls.map(([kind, node, replaces]) => [kind, node, replaces]), [[EVENT.POINTER_MOVE, A + 1, true], [EVENT.POINTER_MOVE, A + 2, false], [EVENT.INPUT, A + 3, true]]);
+});
+
+const calls = [];
+function rig2() {
+  calls.length = 0;
+  const { root } = installViewDom();
+  const dom = createDom(root, { event: () => {}, mountEditor() {}, view: (b, _seen, node, kind, replaces) => calls.push([kind, node, replaces]) });
+  return { root, dom };
+}
+
+test("a box's resize reports are sent as replacing the last one waiting", () => {
+  const saved = globalThis.ResizeObserver;
+  let cb;
+  globalThis.ResizeObserver = class { constructor(f) { cb = f; } observe() {} disconnect() {} };
+  const sent = [];
+  try {
+    const { root } = installViewDom();
+    const d = createDom(root, { event: () => {}, mountEditor() {}, view: (_b, _s, _node, kind, replaces) => sent.push([kind, replaces]) });
+    d.apply(frame([[O.CREATE, A, 0, 1, "div"], [O.MARK_BOX, A]]));
+    cb([{ target: root.childNodes[0], contentRect: { width: 10, height: 5 } }]);
+  } finally {
+    globalThis.ResizeObserver = saved;
+  }
+  assert.deepEqual(sent, [[EVENT.RESIZE, true]]);
+});

@@ -19,6 +19,17 @@ test("a framed view's geometry keeps its strokes in pixels, and a lifted element
   assert.match(css, /\.wb-view \.wb-upright\s*\{[^}]*scale\(var\(--wb-flip-x, 1\), var\(--wb-flip-y, 1\)\)/);
 });
 
+test("a Grip's cursor follows its axis, and a held Grip shows a ring that reads on the light paper and the dark page", () => {
+  assert.match(css, /\[wb-grip="horizontal"\]\s*\{[^}]*cursor:\s*ew-resize/);
+  assert.match(css, /\[wb-grip="vertical"\]\s*\{[^}]*cursor:\s*ns-resize/);
+  assert.match(css, /\[wb-grip="free"\]\s*\{[^}]*cursor:\s*move/);
+  const held = css.match(/\[wb-grip-held\]\s*\{([^}]*)\}/);
+  assert.ok(held, "a [wb-grip-held] rule");
+  assert.match(held[1], /stroke-width/);
+  assert.match(held[1], /outline|drop-shadow/);
+  assert.ok(css.indexOf('[wb-grip="free"]') < css.indexOf("[wb-disabled]"), "a disabled Grip's not-allowed cursor comes later and wins");
+});
+
 test("the dark theme does not reach a view's paper", () => {
   const dark = css.slice(css.indexOf("prefers-color-scheme: dark"));
   assert.ok(!/wb-view/.test(dark.slice(0, dark.indexOf("}}") + 2)), "no theme rule names the view");

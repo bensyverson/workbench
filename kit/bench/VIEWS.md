@@ -211,6 +211,8 @@ p.<field>.value                    // a param the Program holds: Path<f64> or Pa
 - **[grip.drag]** **A drag previews, commits once and can be cancelled.** It previews at the press and at each move, at most once a frame, by a rebuild with the literal replaced (wb-run's Rebuilds); the release writes the literal into the text as one edit, one undo step; a cancel (a release off the page, `[gesture.release]`; Escape where keys arrive; a lost pointer) puts the value it began on back through the log and writes nothing. The kit drops a held drag, logging nothing, when the record in force changes under it (a new text, another rebuild) and on a scrub. All of it from one attribute: `on: grip(.<kind>(…))`.
 - **[grip.disabled]** **A Grip whose target cannot be written is drawn disabled** and sends nothing (H011, `[path.literal]`): the kit marks its handle, which the paper's style dims. A view need not know. `.<field>(<name>)` in the Program disables `grip(.<kind>(to: p.<field>, …))`.
 
+- **[grip.cue]** **The page shows which way a Grip moves and when it is held, and a view need not know.** The kit marks each handle `wb-grip` with `horizontal`, `vertical` or `free` from its move: a `length` by its `axis` (a rotated one is the nearer of x and y, a tie going to x; a zero axis is free), `translate`, `rotate` and `scale` free. The page's stylesheet gives the cursor (`ew-resize`, `ns-resize`, `move`), and from the press to the release, cancel or lost capture sets `wb-grip-held` on the handle, drawn as a ring. A view that wants another look styles those attributes itself.
+
 ## Controls
 
 ```

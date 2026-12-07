@@ -1,7 +1,7 @@
 // Starts the page: finds the wasm and the documents the page file carries, starts the core,
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
-import { REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
+import { EVENT, REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
 import { openOfDocs } from "./docs.js";
 import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
@@ -13,6 +13,7 @@ import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
 import { createCap } from "./cap.js";
+import { createQueues } from "./coalesce.js";
 import { createAgent } from "./agent.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
@@ -153,19 +154,26 @@ function say(text) {
   /** @type {any} */ (t).unref?.();
 }
 
+/** Every call a gesture makes, in order, one at a time: a slider drag's or a pointer drag's previews collapse while the core is busy (web/coalesce.js). */
+const queue = createQueues();
+
 const dom = createDom(root, {
   // a click or change on a node the chrome made is the editor core's; a node the run worker's live views made (an id from the
   // view range up) is heard through `view` below, never here
   event: (node, kind, value) => {
-    if (node < VIEW_NODE_BASE) void send("event", [node, kind, value, now()]);
+    if (node < VIEW_NODE_BASE) queue.core.submit({ node, kind, replaces: kind === EVENT.INPUT, run: () => send("event", [node, kind, value, now()]) });
   },
   // an event from a node the chrome made (a dock's tab, gutter or box) is the editor core's, as encoded bytes; every other is a live view's
-  view: (bytes, seen, node) => {
-    if (node !== undefined && node < VIEW_NODE_BASE) void send("chromeevent", [bytes, now()]);
-    else void (seen ? live("liveeventseen", [bytes, seen]) : live("liveevent", [bytes]));
+  view: (bytes, seen, node, kind = 0, replaces = false) => {
+    const chrome = node !== undefined && node < VIEW_NODE_BASE;
+    const run = chrome ? () => send("chromeevent", [bytes, now()]) : seen ? () => live("liveeventseen", [bytes, seen]) : () => live("liveevent", [bytes]);
+    (chrome ? queue.core : queue.run).submit({ node: node ?? 0, kind, replaces, run });
   },
   // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)
-  key: (instance, bytes) => { void (instance === INSTANCE.CORE ? send("chromeevent", [bytes, now()]) : live("liveevent", [bytes])); },
+  key: (instance, bytes) => {
+    if (instance === INSTANCE.CORE) queue.core.submit({ node: -1, kind: 0, run: () => send("chromeevent", [bytes, now()]) });
+    else queue.run.submit({ node: -2, kind: 0, run: () => live("liveevent", [bytes]) });
+  },
   mountEditor: (_id, el) => {
     editor = createEditor(el, {
       edit: async (s, e, t, t0) => (await send("edit", [s, e, t, now()], t0)).code,

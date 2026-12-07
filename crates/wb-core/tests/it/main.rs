@@ -24,6 +24,7 @@ mod lens_bench_grips;
 mod lens_bench_optics;
 mod lens_bench_plots;
 mod lens_controls_gaps;
+mod lens_preview_cost;
 mod live;
 mod live_actions;
 mod live_actions_gaps;

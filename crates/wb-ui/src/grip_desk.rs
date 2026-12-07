@@ -5,12 +5,13 @@
 
 use crate::dom::DomNode;
 use crate::events::{Phase, PointerEvent};
-use crate::grip_target::GripMove;
+use crate::grip_target::{GripAxis, GripMove};
 use crate::grips::{Flushed, GripDrag, GripHost, Refusal, Released};
 use crate::hold::ExtentHold;
 use crate::node::{Extent, Gesture, GestureKind};
 use crate::release::{Rect, released_off_page};
 use crate::view::View;
+use wb_abi::schema::grip_mark;
 
 /// What a pointer event did to the Grips.
 #[derive(Clone, Debug, PartialEq)]
@@ -173,6 +174,23 @@ pub fn grip_at(view: &View, target: u32, read: &dyn Fn(&Gesture) -> Option<GripM
     let holder = view.holders(target).into_iter().find(|h| h.gestures.on.is_some())?;
     let g = holder.gestures.on.as_ref().filter(|g| g.kind == GestureKind::Grip)?;
     read(g).map(|m| (holder.id, m))
+}
+
+/// Marks each Grip handle of `dom` with the axis its move has (`grip_mark::ATTR`), for the page's stylesheet to give it a cursor
+/// by, and for the page to know a handle whose pointer moves each replace the last. `mv` reads a handle's move.
+pub fn mark_grips(dom: &mut DomNode, mv: &mut dyn FnMut(&Gesture) -> Option<GripMove>) {
+    if let Some(g) = dom
+        .gestures
+        .as_ref()
+        .and_then(|g| g.on.as_ref())
+        .filter(|g| g.kind == GestureKind::Grip)
+    {
+        let axis = mv(g).map_or(GripAxis::Free, |m| m.axis());
+        dom.attrs.insert(grip_mark::ATTR.into(), axis.mark().into());
+    }
+    for k in &mut dom.kids {
+        mark_grips(k, mv);
+    }
 }
 
 /// Draws each Grip handle of `dom` whose target cannot be written disabled (`[grip.disabled]`): the

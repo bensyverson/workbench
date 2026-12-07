@@ -6,6 +6,7 @@ use crate::grip_math::{Bounds, Kind, Unit};
 use crate::node::{Gesture, GestureKind};
 use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, TyId, TyKind};
 use bench_rt::{Rec, Val};
+use wb_abi::schema::grip_mark;
 
 /// A Grip's move: its kind and geometry, the addresses it writes (a translate has two, the rest
 /// one) and its `step:`.
@@ -14,6 +15,38 @@ pub struct GripMove {
     pub kind: Kind,
     pub targets: Vec<String>,
     pub step: Option<f64>,
+}
+
+/// The way a Grip's handle moves, for the page to draw a cursor by (`wb_abi::schema::grip_mark`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GripAxis {
+    Horizontal,
+    Vertical,
+    Free,
+}
+
+impl GripAxis {
+    /// The value of the handle's `wb-grip` attribute.
+    pub fn mark(self) -> &'static str {
+        match self {
+            GripAxis::Horizontal => grip_mark::HORIZONTAL,
+            GripAxis::Vertical => grip_mark::VERTICAL,
+            GripAxis::Free => grip_mark::FREE,
+        }
+    }
+}
+
+impl GripMove {
+    /// A length moves along its axis (a rotated one counts as the nearer of x and y, a tie going to x); every other kind moves
+    /// both ways.
+    pub fn axis(&self) -> GripAxis {
+        match self.kind {
+            Kind::Length { axis: [x, y] } if x == 0.0 && y == 0.0 => GripAxis::Free,
+            Kind::Length { axis: [x, y] } if x.abs() >= y.abs() => GripAxis::Horizontal,
+            Kind::Length { .. } => GripAxis::Vertical,
+            _ => GripAxis::Free,
+        }
+    }
 }
 
 /// Why a gesture is no Grip's move.
