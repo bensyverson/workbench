@@ -90,18 +90,49 @@ enum Follows {
     Pane(usize),
 }
 
-struct Owned {
+/// One version of the package files: its name in the run's log (empty: the files the run opened with), the files a job
+/// brought (or a gesture wrote), and the sources they make.
+pub(super) struct Version {
+    label: String,
+    files: Vec<RunFile>,
     provider: MemorySources,
-    /// The version of the package files in force: its name in the run's log (empty: the files the run opened with) and
-    /// where they are (`None`: `provider`).
-    now: RefCell<(String, Option<*const MemorySources>)>,
-    /// The package files a later edit brought, one `MemorySources` for each version; kept until the run is gone,
-    /// since the parts' builds and a rewind across the edit read them.
+}
+
+impl Version {
+    fn of(label: String, files: Vec<RunFile>) -> Version {
+        let provider = crate::sources::sources_of(&files);
+        Version { label, files, provider }
+    }
+
+    /// The text of the file a job names `path` (`<package label>/<path in the package>`).
+    fn file(&self, path: &str) -> Option<&str> {
+        self.files.iter().find(|f| f.path == path).map(|f| f.text.as_str())
+    }
+
+    /// These files with the one at `path` holding `text`.
+    fn with_file(&self, path: &str, text: &str) -> Vec<RunFile> {
+        let mut files = self.files.clone();
+        for f in &mut files {
+            if f.path == path {
+                f.text = text.to_owned();
+            }
+        }
+        files
+    }
+}
+
+struct Owned {
+    /// The files the run opened with.
+    opened: Version,
+    /// The version in force (`None`: `opened`).
+    now: RefCell<Option<*const Version>>,
+    /// The versions a later edit or a gesture brought, each kept until the run is gone, since the parts' builds and a
+    /// rewind across the edit read them.
     #[allow(
         clippy::vec_box,
         reason = "the box keeps each version where it is while the list grows"
     )]
-    versions: RefCell<Vec<Box<MemorySources>>>,
+    versions: RefCell<Vec<Box<Version>>>,
     name: String,
     text: String,
     /// The page's compiled-code engine the parts play their hooks on (`EngineKind::Wasm`); `None` plays them on the
@@ -110,34 +141,51 @@ struct Owned {
 }
 
 impl Owned {
-    /// The name of the version in force.
-    fn version(&self) -> String {
-        self.now.borrow().0.clone()
-    }
-
-    /// The package files in force.
+    /// The version in force.
     #[allow(unsafe_code, reason = "reads a version `hold` keeps for as long as `self` lives")]
-    fn provider(&self) -> &MemorySources {
-        match self.now.borrow().1 {
+    fn now(&self) -> &Version {
+        match *self.now.borrow() {
             // SAFETY: only `hold`'s boxes are stored here, and the list keeps them until `self` drops.
-            Some(p) => unsafe { &*p },
-            None => &self.provider,
+            Some(v) => unsafe { &*v },
+            None => &self.opened,
         }
     }
 
-    fn set_version(&self, version: &str, files: &MemorySources) {
-        *self.now.borrow_mut() = (version.to_owned(), Some(files as *const MemorySources));
+    /// The name of the version in force.
+    fn version(&self) -> String {
+        self.now().label.clone()
     }
 
-    /// Holds the files of a new version for as long as `self` lives.
+    /// The package files in force.
+    fn provider(&self) -> &MemorySources {
+        &self.now().provider
+    }
+
+    fn set_version(&self, v: &Version) {
+        *self.now.borrow_mut() = (!std::ptr::eq(v, &self.opened)).then_some(v as *const Version);
+    }
+
+    /// The version `files` make, held for as long as `self` lives: the opened one when they are its files, one held
+    /// before when its name is theirs, else a new one.
     #[allow(
         unsafe_code,
         reason = "hands out a borrow of a boxed value the list keeps until `self` drops"
     )]
-    fn hold(&self, files: MemorySources) -> &MemorySources {
-        let boxed = Box::new(files);
-        let at: *const MemorySources = &*boxed;
-        self.versions.borrow_mut().push(boxed);
+    fn hold(&self, files: Vec<RunFile>) -> &Version {
+        if files == self.opened.files {
+            return &self.opened;
+        }
+        let label = version_label(&files);
+        let mut list = self.versions.borrow_mut();
+        let at: *const Version = match list.iter().find(|v| v.label == label) {
+            Some(v) => &**v,
+            None => {
+                let boxed = Box::new(Version::of(label, files));
+                let at: *const Version = &*boxed;
+                list.push(boxed);
+                at
+            }
+        };
         // SAFETY: the box is never removed or moved out of the list, and its contents stay where they are when the list
         // grows; the list drops with `self`.
         unsafe { &*at }
@@ -207,7 +255,7 @@ struct Inner<'a> {
     /// empty when there is none.
     fault: Option<(u32, String)>,
     /// The slider drag in flight: its preview is in force, its release commits it.
-    drag: Option<Drag>,
+    drag: Option<Drag<'a>>,
     /// The edit a release made, for the editor core.
     commit: pending_commit::PendingCommit,
     /// Why a slider's last write was refused, by slider.
@@ -224,10 +272,12 @@ enum DragBy {
     Control(String),
 }
 
-/// A slider's or a Control's gesture whose literal is written into the text in force, and the text it began on.
-struct Drag {
+/// A slider's or a Control's gesture whose literal is written into the text in force, and the text and package files it
+/// began on.
+struct Drag<'a> {
     by: DragBy,
     base: String,
+    files: &'a Version,
 }
 
 /// The composed run of a workbench file and its panes.
@@ -393,11 +443,12 @@ fn clip(tree: Option<PageCell>, names: &[String]) -> Option<PageCell> {
 }
 
 impl LiveBench {
-    /// Opens the workbench file `text` (named `name`, its packages in `provider`) if it checks and holds a workbench.
+    /// Opens the workbench file `text` (named `name`, its packages' files `files`, a job's) if it checks and holds a
+    /// workbench.
     /// `Ok(None)` when it holds none; the message when it holds one that does not compose or whose run will not start.
     /// Its parts play their hooks on the tree walker.
-    pub fn open(name: &str, text: &str, provider: MemorySources) -> Result<Option<LiveBench>, String> {
-        LiveBench::open_on(name, text, provider, None)
+    pub fn open(name: &str, text: &str, files: &[RunFile]) -> Result<Option<LiveBench>, String> {
+        LiveBench::open_on(name, text, files, None)
     }
 
     /// As [`open`](Self::open), with the parts' hooks played on `compiler` (the run worker's compiled-code engine):
@@ -409,13 +460,13 @@ impl LiveBench {
     pub fn open_on(
         name: &str,
         text: &str,
-        provider: MemorySources,
+        files: &[RunFile],
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<LiveBench>, String> {
         let owned = Box::into_raw(Box::new(Owned {
-            provider,
+            opened: Version::of(String::new(), files.to_vec()),
             versions: RefCell::new(Vec::new()),
-            now: RefCell::new((String::new(), None)),
+            now: RefCell::new(None),
             name: name.to_owned(),
             text: text.to_owned(),
             compiler,
@@ -502,6 +553,12 @@ impl LiveBench {
         &self.inner.text
     }
 
+    /// The text in force of the package file a job names `path` (`<package label>/<path in the package>`): a gesture's
+    /// preview of a package literal writes it, as an edit's files do.
+    pub fn package_file(&self, path: &str) -> Option<&str> {
+        self.inner.owned.now().file(path)
+    }
+
     /// Every pane drawn afresh in its host (`page::view_host(slot)`).
     pub fn show(&mut self) -> Vec<Patch> {
         self.inner.show()
@@ -530,8 +587,9 @@ impl LiveBench {
         self.inner.refused.get(name).map(String::as_str)
     }
 
-    /// The one edit a slider's release made for the editor core, once.
-    pub fn take_commit(&mut self) -> Option<Commit> {
+    /// The edits the releases made for the editor core, once: one per file (`Commit::file`), which the editor takes as
+    /// one undo step.
+    pub fn take_commits(&mut self) -> Vec<Commit> {
         self.inner.commit.take()
     }
 
@@ -635,33 +693,30 @@ impl LiveBench {
     /// The same refusals; the version is in force only when the edit is taken, and then a slider's or a Grip's preview
     /// rebuilds on it too.
     pub fn retext_files(&mut self, text: &str, files: &[RunFile]) -> Result<Vec<Patch>, String> {
-        let version = version_label(files);
-        if version == self.inner.owned.version() {
+        let owned: &'static Owned = self.inner.owned;
+        let v = owned.hold(files.to_vec());
+        if std::ptr::eq(v, owned.now()) {
             return self.retext(text);
         }
-        let owned: &'static Owned = self.inner.owned;
-        let provider = owned.hold(crate::sources::sources_of(files));
         let i = &mut *self.inner;
-        i.run.add_version(&version, provider);
         i.drag = None;
-        i.take_text_in(&version, provider, text)?;
+        i.take_text_in(v, text)?;
         i.settle(None);
         Ok(i.redraw())
     }
 }
 
-impl Inner<'_> {
+impl<'a> Inner<'a> {
     /// Puts `text` in force in the composed run, in place: nothing moves when it is refused (see [`LiveBench::retext`]).
     fn take_text(&mut self, text: &str) -> Result<(), String> {
-        let version = self.owned.version();
-        let provider = self.owned.provider();
-        self.take_text_in(&version, provider, text)
+        self.take_text_in(self.owned.now(), text)
     }
 
-    fn take_text_in(&mut self, version: &str, provider: &MemorySources, text: &str) -> Result<(), String> {
+    fn take_text_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
         let owned: &Owned = self.owned;
+        let (version, provider) = (v.label.as_str(), &v.provider);
         let c = compose_text(provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
-        let changed_files = version != owned.version();
+        let changed_files = !std::ptr::eq(v, owned.now());
         if changed_files {
             // the Controls form is drawn from the files once: one the new files change is a new run's
             let was = Cache::new(owned.provider(), &owned.name, &self.text)?;
@@ -680,6 +735,9 @@ impl Inner<'_> {
         }
         if c.composed.page_controls != self.composed.page_controls || c.composed.hidden != self.composed.hidden {
             return Err("the page's Controls changed".to_owned());
+        }
+        if changed_files && !version.is_empty() {
+            self.run.add_version(version, provider);
         }
         // the run's own refusal comes before anything moves: a refused edit leaves a drag and its preview alone
         match self.run.prepare_rebuild_in(version, text, &c.composed) {
@@ -700,7 +758,7 @@ impl Inner<'_> {
         self.sliders = sliders_of(&self.run, &self.composed);
         if changed_files {
             // the views' Programs are of the files now in force; the run's parts may hold the old ones
-            owned.set_version(version, provider);
+            owned.set_version(v);
             if let Ok(cache) = Cache::new(provider, &owned.name, text) {
                 self.cache = cache;
                 self.label_findings = PartControls::label_findings(&self.cache, &self.composed);
@@ -711,14 +769,19 @@ impl Inner<'_> {
     }
 }
 
-impl Inner<'_> {
+impl<'a> Inner<'a> {
     /// Puts `text`, a gesture's preview (a slider's, a Control's with `to:` or a Grip's), in force on the composition in
     /// force: the run rebuilds on it as on an edit, and it is not composed again. A gesture writes one literal of a part's
     /// chain, which the composition does not read as text; the commit is the editor's text, which the session takes as an
     /// edit (`LiveBench::retext`, composed afresh). Why not, with nothing moved, when the run refuses it.
-    /// (project/2026-12-07-incremental-preview-design.md)
-    fn preview_text(&mut self, text: &str) -> Result<(), String> {
-        let version = self.owned.version();
+    /// (project/2026-12-07-incremental-preview-design.md) It rebuilds on the package files `v`, which are put in force
+    /// with it: a gesture that wrote a literal of a package file previews that file's new version
+    /// (project/2026-12-07-package-file-writes-design.md).
+    fn preview_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
+        let version = v.label.clone();
+        if !std::ptr::eq(v, self.owned.now()) && !version.is_empty() {
+            self.run.add_version(&version, &v.provider);
+        }
         // the run's own refusal comes before anything moves: a refused preview leaves a drag in flight alone
         match self.run.prepare_rebuild_in(&version, text, &self.composed) {
             Ok(Taken::InPlace) => {}
@@ -733,6 +796,7 @@ impl Inner<'_> {
         }
         move_findings(&mut self.findings, &self.text, text);
         self.text = text.to_owned();
+        self.owned.set_version(v);
         self.sliders = sliders_of(&self.run, &self.composed);
         Ok(())
     }
@@ -827,10 +891,10 @@ fn number(v: f64) -> String {
 
 impl<'a> Inner<'a> {
     fn new(owned: &'a Owned) -> Result<Option<Inner<'a>>, String> {
-        let Some(c) = compose_text(&owned.provider, &owned.name, &owned.text)? else {
+        let Some(c) = compose_text(&owned.opened.provider, &owned.name, &owned.text)? else {
             return Ok(None);
         };
-        let source = Source::new(&owned.provider, &owned.name, &owned.text);
+        let source = Source::new(&owned.opened.provider, &owned.name, &owned.text);
         let options = RunOptions {
             pacing: Pacing::Display,
             engine: if owned.compiler.is_some() {
@@ -851,7 +915,7 @@ impl<'a> Inner<'a> {
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
-        let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
+        let cache = Cache::new(&owned.opened.provider, &owned.name, &owned.text)?;
         let label_findings = PartControls::label_findings(&cache, &c.composed);
         let mut findings = c.findings;
         findings.extend(label_findings.iter().cloned());

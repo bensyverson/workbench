@@ -107,7 +107,7 @@ fn the_files_always_hold_what_the_step_in_force_names() {
                 }
                 6 => {
                     let k = rng.next(t.len());
-                    let _ = t.edit_alone(k, 0, 0, "g", now);
+                    let _ = t.edit_files_alone(&[(k, 0, 0, "g".into())], now);
                 }
                 _ => {
                     if rng.next(2) == 0 {
@@ -208,7 +208,7 @@ fn a_read_only_file_is_changed_by_no_path() {
             Err(Refused::ReadOnly(_))
         ));
         assert!(matches!(
-            t.edit_alone(i, 0, 0, "x", 1.0),
+            t.edit_files_alone(&[(0, 0, 0, "z".into()), (i, 0, 0, "x".into())], 1.0),
             Err(Refused::Range | Refused::ReadOnly(_))
         ));
         assert_eq!(snapshot(&t), before, "{path}");

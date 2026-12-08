@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use wb_abi::schema::event;
 use wb_abi::{Event, Patch};
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
 const CAM_LENS: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
@@ -108,7 +107,7 @@ impl Dom {
 }
 
 fn lens_bench() -> LiveBench {
-    LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&run_files()))
+    LiveBench::open("lens-bench.bench", WORKBENCH, &run_files())
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -126,7 +125,7 @@ fn camera() -> LiveBench {
             text: CAM_SCENE.into(),
         },
     ];
-    LiveBench::open("camera.bench", CAMERA, sources_of(&files))
+    LiveBench::open("camera.bench", CAMERA, &files)
         .expect("composes")
         .expect("holds a workbench")
 }

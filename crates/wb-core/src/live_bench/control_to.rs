@@ -1,9 +1,11 @@
 //! A part's Control with `to:` on the workbench page (leaf m38qGl, `[control.to]`): its value is written as the literal of
 //! its target, as a slider's is. A move previews the composed run with the literal written; the release is one
 //! [`Commit`](crate::live::Commit) for the editor core. The slider and the Control share the one gesture the page holds
-//! (`Inner::drag`) and the one write (`Cache::write_at`, which a Grip's drag takes too).
+//! (`Inner::drag`) and the one write (`Cache::write_at`, which a Grip's drag takes too). A target whose literal is a package
+//! file's writes that file: the preview is a new version of the package files and the release is that file's edit
+//! (leaf vv4Gs1, project/2026-12-07-package-file-writes-design.md).
 
-use super::{Drag, DragBy, Inner, Owned};
+use super::{Drag, DragBy, Inner, Owned, Version};
 use crate::live_bench_views::Write;
 use crate::live_host::Cache;
 use bench_check::FileId;
@@ -11,7 +13,7 @@ use bench_eval::Written;
 use std::collections::BTreeMap;
 use wb_ui::grips::{Refusal, apply_edits};
 
-impl Inner<'_> {
+impl<'a> Inner<'a> {
     /// Puts what the parts' Controls wrote in the text, in order, each as the slider's moves are: a preview is in force
     /// until the release, which is the commit. A write the text refuses is said in `refused`, by address, and the Control
     /// plays nothing (it has no input to play into).
@@ -75,42 +77,69 @@ impl Inner<'_> {
         self.part_controls.as_mut().is_some_and(|pc| pc.set_targets(now))
     }
 
-    /// Writes into the text its gesture began on (or the text in force, for a new gesture) with `write`, and puts the
-    /// result in force. Why not, when it cannot be.
+    /// Writes into the text and package files its gesture began on (or those in force, for a new gesture) with `write`,
+    /// and puts the result in force: a literal of the workbench file changes the text, one of a package file a new
+    /// version of the files (project/2026-12-07-package-file-writes-design.md). Why not, when it cannot be.
     pub(super) fn put(
         &mut self,
         by: DragBy,
         what: &str,
         write: impl FnOnce(&Cache<'_>, &str) -> Result<Written, Refusal>,
     ) -> Result<(), String> {
-        let base = match &self.drag {
-            Some(d) => d.base.clone(),
-            None => self.text.clone(),
+        let owned: &'a Owned = self.owned;
+        let (base, files) = match &self.drag {
+            Some(d) => (d.base.clone(), d.files),
+            None => (self.text.clone(), owned.now()),
         };
-        let owned: &Owned = self.owned;
-        self.cache.on_text(owned.provider(), &owned.name, &base)?;
+        self.cache.on_text(&files.provider, &owned.name, &base)?;
         let written = write(&self.cache, &base).map_err(|r| format!("{} {}", r.code, r.message))?;
-        // a literal the workbench file does not hold is in a package file, which is not the run's text (as a Grip's is not)
-        if written.file != FileId(0) {
-            return Err(format!(
-                "H012 `{what}` is written in the package file `{}`, which the page does not take yet",
-                self.cache.checked().file(written.file).path
-            ));
+        let (text, now) = if written.file == FileId(0) {
+            (apply_edits(&base, &[written.edit]), files)
+        } else {
+            let (path, held) = self.package_file(written.file, files).map_err(|file| {
+                format!("H012 `{what}` is written in the file `{file}`, which is not a package file the page holds")
+            })?;
+            let changed = apply_edits(&held, &[written.edit]);
+            (base.clone(), owned.hold(files.with_file(&path, &changed)))
+        };
+        if text != self.text || !std::ptr::eq(now, owned.now()) {
+            self.preview_in(now, &text)?;
         }
-        let text = apply_edits(&base, &[written.edit]);
-        if text != self.text {
-            self.preview_text(&text)?;
-        }
-        self.drag = Some(Drag { by, base });
+        self.drag = Some(Drag { by, base, files });
         Ok(())
     }
 
-    /// Ends the gesture: its preview, if the text in force differs from the one it began on, is the commit.
+    /// The run path (`<package label>/<path in the package>`) and text of the package file `file` of the checked text the
+    /// cache is on, as the version `files` holds it; the file's path when it is no package file of theirs, or theirs moved
+    /// from the text that was checked.
+    fn package_file(&self, file: FileId, files: &Version) -> Result<(String, String), String> {
+        let ck = self.cache.checked();
+        let f = ck.file(file);
+        let path = f.pkg.as_ref().map(|label| format!("{label}/{}", f.path));
+        match path.as_deref().and_then(|p| Some((p, files.file(p)?))) {
+            Some((p, text)) if text == f.text => Ok((p.to_owned(), text.to_owned())),
+            _ => Err(f.path.clone()),
+        }
+    }
+
+    /// Ends the gesture: what its preview changed from the text and files it began on is the commit, one edit per file.
     pub(super) fn finish_drag(&mut self) {
-        if let Some(d) = self.drag.take()
-            && d.base != self.text
-        {
-            self.commit.record(&d.base, &self.text);
+        let Some(d) = self.drag.take() else {
+            return;
+        };
+        if d.base != self.text {
+            self.commit.record(None, &d.base, &self.text);
+        }
+        let now = self.owned.now();
+        if std::ptr::eq(d.files, now) {
+            return;
+        }
+        for f in &now.files {
+            if let Some(was) = d.files.file(&f.path)
+                && was != f.text
+            {
+                self.commit.record(Some(&f.path), was, &f.text);
+            }
         }
     }
 }

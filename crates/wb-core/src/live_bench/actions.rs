@@ -75,7 +75,7 @@ impl Inner<'_> {
             written_text(&mut p.host(), &base, edits)?
         };
         match compose_text(self.owned.provider(), &self.owned.name, &text) {
-            Ok(Some(_)) => Ok(commit_of(&base, &text)),
+            Ok(Some(_)) => Ok(commit_of(None, &base, &text)),
             Ok(None) => Err(vec![WHY.to_owned()]),
             Err(why) => Err(vec![format!("{WHY}: {why}")]),
         }

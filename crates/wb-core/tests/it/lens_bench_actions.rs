@@ -313,8 +313,8 @@ fn triplet_run(priority: &'static str, fresh: bool) -> (usize, Commit) {
     }
     let i = button(&s, "Optimize radii");
     let slices = run_action(&mut s, i);
-    let c = s.take_action_commit().expect("one commit");
-    assert!(s.take_action_commit().is_none(), "one edit");
+    let c = s.take_action_commits().pop().expect("one commit");
+    assert!(s.take_action_commits().pop().is_none(), "one edit");
     runs.push((priority, slices, c.clone()));
     (slices, c)
 }
@@ -358,9 +358,7 @@ fn the_optimizer_is_deterministic_and_one_undo_takes_its_edit_back() {
     let mut editor = Session::new();
     editor.init();
     editor.load(NAME, &units, 0.0);
-    let f = editor
-        .commit(a.start as usize, a.del as usize, &a.text, a.base_hash, 0, 1.0)
-        .expect("applied");
+    let f = editor.commit(std::slice::from_ref(&a), 0, 1.0).expect("applied");
     assert!(f.edit.is_some(), "the editor takes it");
     assert_eq!(f.undo_depth, 1, "one step");
     assert_ne!(editor.text_units(), units);
@@ -431,7 +429,7 @@ fn a_diverging_lens_says_it_has_no_focus_and_writes_nothing() {
     let i = button(&s, "Optimize radii");
     run_action(&mut s, i);
     s.pane_patches();
-    assert!(s.take_action_commit().is_none(), "nothing written");
+    assert!(s.take_action_commits().pop().is_none(), "nothing written");
     assert!(
         s.package_markup().contains("no focus to hold"),
         "{}",

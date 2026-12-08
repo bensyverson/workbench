@@ -100,7 +100,7 @@ fn a_drag_previews_with_the_literal_written_and_commits_nothing_until_the_releas
         held.contains("let objdist = param(2000.0, in: 150.0...1000000.0)"),
         "{held}"
     );
-    assert!(s.take_action_commit().is_none(), "a preview is not a commit");
+    assert!(s.take_action_commits().pop().is_none(), "a preview is not a commit");
 }
 
 #[test]
@@ -109,10 +109,10 @@ fn a_release_commits_one_edit_on_the_param_literal() {
     s.bench_event(&at(event::INPUT, objdist, "1800"));
     s.bench_event(&at(event::INPUT, objdist, "2000"));
     s.bench_event(&at(event::CHANGE_VALUE, objdist, "2000"));
-    let c = s.take_action_commit().expect("the release commits");
+    let c = s.take_action_commits().pop().expect("the release commits");
     assert_eq!(applied(CAMERA, &c), CAMERA.replace("param(1500.0,", "param(2000.0,"));
     assert_eq!(c.base_hash, wb_abi::text_hash(CAMERA.encode_utf16()));
-    assert!(s.take_action_commit().is_none(), "one edit");
+    assert!(s.take_action_commits().pop().is_none(), "one edit");
 }
 
 #[test]
@@ -120,7 +120,7 @@ fn the_edit_the_commit_makes_is_taken_in_place_and_keeps_the_slider_and_an_undo_
     let (mut s, objdist) = opened();
     s.bench_event(&at(event::INPUT, objdist, "2000"));
     s.bench_event(&at(event::CHANGE_VALUE, objdist, "2000"));
-    let c = s.take_action_commit().expect("commit");
+    let c = s.take_action_commits().pop().expect("commit");
     let edited = applied(CAMERA, &c);
     let a = s.take(&camera_job(2, &edited), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
@@ -140,11 +140,11 @@ fn a_release_after_the_text_moved_commits_against_the_text_then_in_force() {
     let moved = CAMERA.replace("size: 0.5)", "size: 0.6)");
     s.take(&camera_job(2, &moved), None);
     assert!(
-        s.take_action_commit().is_none(),
+        s.take_action_commits().pop().is_none(),
         "the older gesture's preview is not committed"
     );
     s.bench_event(&at(event::CHANGE_VALUE, objdist, "2000"));
-    let c = s.take_action_commit().expect("a release is its own gesture");
+    let c = s.take_action_commits().pop().expect("a release is its own gesture");
     assert_eq!(c.base_hash, wb_abi::text_hash(moved.encode_utf16()));
     assert_eq!(applied(&moved, &c), moved.replace("param(1500.0,", "param(2000.0,"));
 }
@@ -160,7 +160,7 @@ fn a_param_whose_argument_is_no_literal_plays_without_a_commit_and_says_why() {
     let after = texts(&s.bench_event(&at(event::INPUT, objdist, "2000")).expect("answers"));
     assert!(after.contains("focus 2000 mm"), "it still plays: {after}");
     s.bench_event(&at(event::CHANGE_VALUE, objdist, "2000"));
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     assert_eq!(s.bench().expect("bench").in_force(), computed);
     let why = s.bench().expect("bench").slider_refusal("objdist").expect("a reason");
     assert!(why.contains("H011") && why.contains("Computed"), "{why}");

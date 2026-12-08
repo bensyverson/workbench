@@ -98,16 +98,16 @@ test("a drag asks for a frame, and the release is one edit the editor core appli
   const preview = readFrame(send(runner, "liveframe", 1000));
   assert.ok(preview.patches.length > 0, "the preview redraws the view");
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
-  assert.ok(up.hasEdit, "the release carries the one edit");
-  const applied = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000));
+  assert.ok(up.commits.length > 0, "the release carries its commits, as bytes the page passes on");
+  const applied = readFrame(send(editor, "commit", up.commits, up.commitMoves, 1000));
   assert.ok(applied.hasEdit, "the editor applies it as a step, as for an undo");
-  const text = DOC.slice(0, up.editStart) + up.editText + DOC.slice(up.editStart + up.editDel);
+  const text = DOC.slice(0, applied.editStart) + applied.editText + DOC.slice(applied.editStart + applied.editDel);
   const was = DOC.split("\n");
   assert.deepEqual(text.split("\n").filter((l, i) => l !== was[i]).length, 1, "one literal on one line");
   assert.equal(applied.undoDepth, 1);
   const undone = readFrame(send(editor, "undo", 1100));
-  assert.equal(undone.editStart, up.editStart);
-  assert.equal(undone.editText, DOC.slice(up.editStart, up.editStart + up.editDel));
+  assert.equal(undone.editStart, applied.editStart);
+  assert.equal(undone.editText, DOC.slice(applied.editStart, applied.editStart + applied.editDel));
 });
 
 test("a Grip's release carries the timeline's move count, and one made before a move the editor heard of is dropped and listed", async () => {
@@ -117,11 +117,11 @@ test("a Grip's release carries the timeline's move count, and one made before a 
   send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500));
   send(runner, "liveframe", 1016);
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
-  assert.equal(up.editMoves, 0, "no move of the timeline yet");
+  assert.equal(up.commitMoves, 0, "no move of the timeline yet");
   // a release described against another move count than the editor core has heard of changes no text
-  const dropped = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves + 1, 1000));
+  const dropped = readFrame(send(editor, "commit", up.commits, up.commitMoves + 1, 1000));
   assert.equal(dropped.hasEdit, false);
-  const kept = readFrame(send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1001));
+  const kept = readFrame(send(editor, "commit", up.commits, up.commitMoves, 1001));
   assert.ok(kept.hasEdit, "the text was not touched, so the true release still applies");
 });
 
@@ -133,7 +133,7 @@ test("a commit for text that has changed since the drag began is refused, and th
   send(runner, "liveframe", 1016);
   const up = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 500, 500)));
   send(editor, "edit", 0, 0, "\n", 900);
-  const answer = send(editor, "commit", up.editStart, up.editDel, up.editText, up.textHash, up.editMoves, 1000);
+  const answer = send(editor, "commit", up.commits, up.commitMoves, 1000);
   assert.notEqual(answer, -2, "the refusal is a frame that lists it, not nothing");
   assert.equal(readFrame(answer).hasEdit, false, "nothing is written");
 });
@@ -145,7 +145,7 @@ test("a cancel for a handle the view no longer holds takes the preview back, and
   send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 600, 500));
   send(runner, "liveframe", 1032);
   const gone = readFrame(send(runner, "liveevent", encodeEvent({ node: 987654321, target: 987654321, kind: EVENT.POINTER_CANCEL, pointer: 1 })));
-  assert.ok(!gone.hasEdit);
+  assert.equal(gone.commits.length, 0);
   assert.ok(gone.patches.length > 0, "the view is drawn again as it was");
   assert.equal(send(runner, "liveframe", 1048), 0, "no drag is left to preview: the frame has nothing to say");
 });
@@ -155,7 +155,7 @@ test("another pointer's release neither commits nor ends the drag", async () => 
   const handle = listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN)[0];
   const pressed = readFrame(send(runner, "liveevent", down(handle, 400, 500)));
   const other = readFrame(send(runner, "liveevent", at(EVENT.POINTER_UP, handle, 900, 500, 2)));
-  assert.ok(!other.hasEdit);
+  assert.equal(other.commits.length, 0);
   const moved = readFrame(send(runner, "liveevent", at(EVENT.POINTER_MOVE, handle, 500, 500)));
   // FRAMES is said when the want changes: the drag still holds them on, and the other pointer's release turned none off
   const said = [pressed, other, moved].flatMap((f) => requestsOf(f)).filter((r) => r.kind === REQUEST.FRAMES);
@@ -217,9 +217,9 @@ test("a release the page says is off the page cancels; the same release with no 
     return readFrame(send(runner, op, ...release(handle)));
   };
   const up = (handle) => at(EVENT.POINTER_UP, handle, 900, 500);
-  assert.ok((await drag("liveevent", (h) => [up(h)])).hasEdit, "no viewport reported");
-  assert.ok((await drag("liveeventseen", (h) => [up(h), page(1000)])).hasEdit, "inside the 1000 pixel page");
-  assert.ok((await drag("liveeventseen", (h) => [up(h), page(800)])).hasEdit === false, "off the 800 pixel page");
+  assert.ok((await drag("liveevent", (h) => [up(h)])).commits.length > 0, "no viewport reported");
+  assert.ok((await drag("liveeventseen", (h) => [up(h), page(1000)])).commits.length > 0, "inside the 1000 pixel page");
+  assert.ok((await drag("liveeventseen", (h) => [up(h), page(800)])).commits.length === 0, "off the 800 pixel page");
 });
 
 // A release's Seen comes from the page: bytes that are short, not finite or backwards must be read as an event alone or

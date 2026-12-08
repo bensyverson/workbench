@@ -310,9 +310,12 @@ pub struct Frame {
     pub diags: Vec<Diag16>,
     pub patches: Vec<Patch>,
     pub requests: Vec<Request>,
+    /// The editor box's step: an undo, a redo, or the shown file's part of a commit.
     pub edit: Option<EditStep>,
-    /// The timeline's move count the `edit` of a Grip's commit was described against (0 on any other frame).
-    pub edit_moves: u32,
+    /// A live frame's own edits of the texts (a release, an action's edits), for the editor core as one step.
+    pub commits: Vec<crate::Commit>,
+    /// The timeline's move count the `commits` were described against (0 on any other frame).
+    pub commit_moves: u32,
     pub undo_depth: u32,
     pub redo_depth: u32,
     pub panic: Option<String>,
@@ -514,13 +517,20 @@ impl Frame {
             }
         }
         let (panic_off, panic_len) = self.panic.as_ref().map_or((0, 0), |m| blob.put(m.as_bytes()));
+        let (commits_off, commits_len) = if self.commits.is_empty() {
+            (0, 0)
+        } else {
+            blob.put(&crate::encode_commits(&self.commits))
+        };
         let edit_text: &[u16] = self.edit.as_ref().map_or(&[], |e| &e.text);
         let mut head = [0u32; h::WORDS as usize];
         head[h::VERSION as usize] = s::VERSION;
         head[h::FLAGS as usize] = self.flags | if self.edit.is_some() { s::flags::HAS_EDIT } else { 0 };
         head[h::TEXT_LEN as usize] = self.text_len;
         head[h::TEXT_HASH as usize] = self.text_hash;
-        head[h::EDIT_MOVES as usize] = self.edit_moves;
+        head[h::COMMIT_MOVES as usize] = self.commit_moves;
+        head[h::COMMITS_OFF as usize] = commits_off;
+        head[h::COMMITS_LEN as usize] = commits_len;
         head[h::NLINES as usize] = self.nlines;
         head[h::WIN_LO as usize] = self.window.lo;
         head[h::WIN_HI as usize] = self.window.hi;
@@ -734,7 +744,17 @@ impl Frame {
             patches,
             requests,
             edit,
-            edit_moves: g(h::EDIT_MOVES),
+            commits: match g(h::COMMITS_LEN) {
+                0 => Vec::new(),
+                len => {
+                    let off = g(h::COMMITS_OFF) as usize;
+                    let b = blob
+                        .get(off..off + len as usize)
+                        .ok_or(DecodeError::Corrupt("commits"))?;
+                    crate::decode_commits(b).ok_or(DecodeError::Corrupt("commits"))?
+                }
+            },
+            commit_moves: g(h::COMMIT_MOVES),
             undo_depth: g(h::UNDO_DEPTH),
             redo_depth: g(h::REDO_DEPTH),
             panic: (g(h::PANIC_LEN) > 0)

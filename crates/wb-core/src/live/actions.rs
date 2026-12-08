@@ -59,7 +59,7 @@ impl Inner<'_> {
         let base = self.in_force();
         let text = written_text(&mut self.host(), &base, edits)?;
         self.builds(&text)?;
-        Ok(commit_of(&base, &text))
+        Ok(commit_of(None, &base, &text))
     }
 
     /// Whether the edited text checks and builds, as the editor core will judge it: else one line per finding, so the

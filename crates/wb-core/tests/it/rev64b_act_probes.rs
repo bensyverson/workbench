@@ -70,13 +70,24 @@ fn listed_h012(commit: impl FnOnce(&mut wb_core::Session)) -> String {
 fn a_refused_commit_is_not_blamed_on_the_timeline() {
     let stale = listed_h012(|s| {
         let two: Vec<u16> = "2".encode_utf16().collect();
-        s.commit(30, 1, &two, 12345, 0, 2.0);
+        s.commit(&[program_edit(30, 1, two, 12345)], 0, 2.0);
     });
     assert!(!stale.contains("timeline moved"), "{stale}");
     let range = listed_h012(|s| {
         let two: Vec<u16> = "2".encode_utf16().collect();
         let h = wb_abi::text_hash("bench 1\nfn one() -> int { return 1 }\n".encode_utf16());
-        s.commit(9999, 1, &two, h, 0, 2.0);
+        s.commit(&[program_edit(9999, 1, two, h)], 0, 2.0);
     });
     assert!(!range.contains("timeline moved"), "{range}");
+}
+
+/// An edit of the Program, as a release hands it over.
+fn program_edit(start: u32, del: u32, text: Vec<u16>, base_hash: u32) -> wb_abi::Commit {
+    wb_abi::Commit {
+        file: None,
+        start,
+        del,
+        text,
+        base_hash,
+    }
 }

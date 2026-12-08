@@ -44,10 +44,19 @@ impl<'a> HostRun<'a> for Run<'a> {
 /// renders.
 const SLOTS: usize = 2;
 
-/// One text and the Program built from it.
+/// One text, the package files it was checked against, and the Program built from it.
 struct Slot<'a> {
     text: String,
+    /// Where the files are: only compared, never read. A gesture that writes a package file previews the same text over
+    /// other files, which is another Program.
+    files: *const MemorySources,
     program: HeldProgram<'a>,
+}
+
+impl Slot<'_> {
+    fn is(&self, provider: &MemorySources, text: &str) -> bool {
+        self.text == text && std::ptr::eq(self.files, provider)
+    }
 }
 
 /// The Programs of the last texts shown, the one it is on first.
@@ -58,17 +67,18 @@ pub(crate) struct Cache<'a> {
 impl<'a> Cache<'a> {
     /// A cache on `text`, checked here.
     pub fn new(provider: &MemorySources, name: &str, text: &str) -> Result<Cache<'a>, String> {
-        let slot = Cache::build(check(name, text, provider).into(), text)?;
+        let slot = Cache::build(check(name, text, provider).into(), provider, text)?;
         Ok(Cache { slots: vec![slot] })
     }
 
-    fn build(ck: CheckedRef<'a>, text: &str) -> Result<Slot<'a>, String> {
+    fn build(ck: CheckedRef<'a>, provider: &MemorySources, text: &str) -> Result<Slot<'a>, String> {
         if !ck.ok() {
             return Err(format!("the text does not check: {:?}", ck.codes()));
         }
         let program = HeldProgram::new(ck, Budget::default()).map_err(|e| format!("{e:?}"))?;
         Ok(Slot {
             text: text.to_owned(),
+            files: provider,
             program,
         })
     }
@@ -82,7 +92,7 @@ impl<'a> Cache<'a> {
         name: &str,
         text: &str,
     ) -> Result<(), String> {
-        if let Some(at) = self.slots.iter().position(|s| s.text == text) {
+        if let Some(at) = self.slots.iter().position(|s| s.is(provider, text)) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
             return Ok(());
@@ -90,20 +100,20 @@ impl<'a> Cache<'a> {
         let ck = run
             .checked_of(text)
             .unwrap_or_else(|| check(name, text, provider).into());
-        self.slots.insert(0, Cache::build(ck, text)?);
+        self.slots.insert(0, Cache::build(ck, provider, text)?);
         self.slots.truncate(SLOTS);
         Ok(())
     }
 
     /// Moves the cache to `text`, checked here (a composed run holds no single `Run` whose build could be shared).
     pub fn on_text(&mut self, provider: &MemorySources, name: &str, text: &str) -> Result<(), String> {
-        if let Some(at) = self.slots.iter().position(|s| s.text == text) {
+        if let Some(at) = self.slots.iter().position(|s| s.is(provider, text)) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
             return Ok(());
         }
         self.slots
-            .insert(0, Cache::build(check(name, text, provider).into(), text)?);
+            .insert(0, Cache::build(check(name, text, provider).into(), provider, text)?);
         self.slots.truncate(SLOTS);
         Ok(())
     }

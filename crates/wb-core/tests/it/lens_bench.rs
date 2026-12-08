@@ -10,12 +10,11 @@ use wb_abi::schema::event;
 use wb_abi::{Event, Patch};
 use wb_core::live::Commit;
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 // ---- the workbench plays ------------------------------------------------------------------------------------------
 
 fn open_workbench(text: &str) -> LiveBench {
-    LiveBench::open("lens-bench.bench", text, sources_of(&run_files()))
+    LiveBench::open("lens-bench.bench", text, &run_files())
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -181,7 +180,7 @@ fn a_number_typed_in_the_prescription_table_is_written_into_the_workbench_text()
     let boxes = radius_inputs(&shown);
     assert_eq!(boxes.len(), 11, "a radius for each surface");
     b.event(&change(boxes[0], "90"));
-    let commit = b.take_commit().expect("the typed radius is one edit");
+    let commit = b.take_commits().pop().expect("the typed radius is one edit");
     let after = apply(WORKBENCH, &commit);
     assert!(
         after.contains(".surface(radius: 90.0, t: 10.75, semi: 44.5, glass: \"642480\")"),
@@ -245,7 +244,7 @@ fn the_glass_behind_a_surface_is_picked_from_a_dropdown_and_written_into_the_tex
     assert_ne!(selected[0], first[0], "surface 1 is glass, not air");
     // the first option is air: picking it writes "air" into surface 1's `glass:`
     b.event(&change(selects[0], "0"));
-    let commit = b.take_commit().expect("the pick is one edit");
+    let commit = b.take_commits().pop().expect("the pick is one edit");
     let after = apply(WORKBENCH, &commit);
     assert!(
         after.contains(".surface(radius: 83.6, t: 10.75, semi: 44.5, glass: \"air\")"),
@@ -267,7 +266,7 @@ fn a_glass_picked_on_a_surface_with_no_glass_inserts_the_argument_and_undo_takes
         .collect();
     // surface 2 is the air gap behind the first element; option 7 is BK7 (air, then the catalog by rising nd)
     b.event(&change(selects[1], "7"));
-    let commit = b.take_commit().expect("the pick is one edit");
+    let commit = b.take_commits().pop().expect("the pick is one edit");
     let after = apply(WORKBENCH, &commit);
     assert!(
         after.contains(".surface(radius: 321.0, t: 1.65, semi: 41.0, glass: \"BK7\")"),
@@ -296,7 +295,7 @@ fn a_glass_picked_on_a_surface_with_no_glass_inserts_the_argument_and_undo_takes
         .filter(|s| options.iter().filter(|(_, p)| p == s).count() == 37)
         .collect();
     b.event(&change(selects[1], "0"));
-    let back = apply(&after, &b.take_commit().expect("the pick is one edit"));
+    let back = apply(&after, &b.take_commits().pop().expect("the pick is one edit"));
     assert!(
         back.contains(".surface(radius: 321.0, t: 1.65, semi: 41.0, glass: \"air\")"),
         "{back}"
@@ -385,7 +384,7 @@ fn a_trapping_label_function_keeps_the_control_and_is_a_finding() {
         at,
         &format!("{at}  let xs: [int] = []\n  if xs[0] == 1 {{ return \"never\" }}\n"),
     );
-    let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&files))
+    let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, &files)
         .expect("composes")
         .expect("holds a workbench");
     let shown = b.show();

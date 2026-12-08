@@ -275,20 +275,21 @@ fn the_frame_carries_the_devices_the_page_should_listen_to() {
 }
 
 #[test]
-fn a_report_or_frame_of_version_15_is_refused_not_misparsed() {
-    // Version 16 inserted `view_titles` mid-record, so a version-15 report would read its tail shifted.
-    assert_eq!(schema::VERSION, 16);
+fn a_report_or_frame_of_version_16_is_refused_not_misparsed() {
+    // Version 17 added the frame's commits to its header (`COMMITS_OFF`, `COMMITS_LEN`), so a version-16 frame would read
+    // its tables shifted.
+    assert_eq!(schema::VERSION, 17);
     let report = RunReport {
         job: 1,
         outcome: RunOutcome::Idle(String::new()),
         ..RunReport::default()
     };
     let mut old = report.encode();
-    old[..4].copy_from_slice(&15u32.to_le_bytes());
-    assert_eq!(RunReport::decode(&old), Err(RunDecodeError::Version(15)));
+    old[..4].copy_from_slice(&16u32.to_le_bytes());
+    assert_eq!(RunReport::decode(&old), Err(RunDecodeError::Version(16)));
     assert_eq!(RunReport::decode(&report.encode()), Ok(report));
     let mut frame = Vec::new();
     wb_abi::Frame::default().encode(&mut frame);
-    frame[..4].copy_from_slice(&15u32.to_le_bytes());
-    assert_eq!(wb_abi::Frame::decode(&frame), Err(wb_abi::DecodeError::Version(15)));
+    frame[..4].copy_from_slice(&16u32.to_le_bytes());
+    assert_eq!(wb_abi::Frame::decode(&frame), Err(wb_abi::DecodeError::Version(16)));
 }

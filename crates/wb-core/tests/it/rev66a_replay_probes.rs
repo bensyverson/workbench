@@ -171,13 +171,13 @@ fn camera_files() -> Vec<RunFile> {
 }
 
 fn camera() -> LiveBench {
-    LiveBench::open("camera.bench", &camera_text(), sources_of(&camera_files()))
+    LiveBench::open("camera.bench", &camera_text(), &camera_files())
         .expect("composes")
         .expect("holds a workbench")
 }
 
 fn lens_bench() -> LiveBench {
-    LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&run_files()))
+    LiveBench::open("lens-bench.bench", WORKBENCH, &run_files())
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -208,9 +208,9 @@ fn a_bound_text_input_shows_the_string_and_writes_what_is_typed() {
         "the literal the text holds"
     );
     b.event(&ev(event::INPUT, input, "hc"));
-    assert!(b.take_commit().is_none(), "typing writes nothing");
+    assert!(b.take_commits().pop().is_none(), "typing writes nothing");
     b.event(&ev(event::CHANGE_VALUE, input, "hc"));
-    let c = b.take_commit().expect("the left value is one edit");
+    let c = b.take_commits().pop().expect("the left value is one edit");
     let after = apply(&camera_text(), &c);
     assert!(after.contains("coat: \"hc\""), "{after}");
     assert!(after.contains("finish: .thin"), "nothing else moved");
@@ -239,7 +239,7 @@ fn a_bound_select_lists_the_enums_members_shows_the_one_in_force_and_writes_the_
     );
     assert_eq!(prop_of(&shown, options[0].0, "selected").as_deref(), Some("true"));
     b.event(&ev(event::CHANGE_VALUE, select, "thick"));
-    let c = b.take_commit().expect("one edit");
+    let c = b.take_commits().pop().expect("one edit");
     let after = apply(&camera_text(), &c);
     assert!(after.contains("finish: .thick"), "{after}");
 }
@@ -251,12 +251,12 @@ fn a_click_on_set_writes_its_string_or_member_into_the_text() {
     let mut b = camera();
     let shown = b.show();
     b.event(&ev(event::ACTIVATE, holder_of(&shown, "pick mc2"), ""));
-    let after = apply(&camera_text(), &b.take_commit().expect("one edit"));
+    let after = apply(&camera_text(), &b.take_commits().pop().expect("one edit"));
     assert!(after.contains("coat: \"mc2\""), "{after}");
     let mut b = camera();
     let shown = b.show();
     b.event(&ev(event::ACTIVATE, holder_of(&shown, "pick thick"), ""));
-    let after = apply(&camera_text(), &b.take_commit().expect("one edit"));
+    let after = apply(&camera_text(), &b.take_commits().pop().expect("one edit"));
     assert!(after.contains("finish: .thick"), "{after}");
 }
 
@@ -271,7 +271,7 @@ fn a_glass_is_picked_from_the_catalog_list_in_the_prescription_and_the_text_chan
     let shown = b.show();
     let row = holder_of(&shown, "SK16  nd 1.6204  vd 60.3");
     let patches = b.event(&ev(event::ACTIVATE, row, ""));
-    let c = b.take_commit().expect("the pick is one edit");
+    let c = b.take_commits().pop().expect("the pick is one edit");
     let after = apply(WORKBENCH, &c);
     assert!(
         after.contains(".surface(radius: 83.6, t: 10.75, semi: 44.5, glass: \"SK16\")"),
@@ -325,7 +325,7 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_lens_bench() {
         })
         .expect("a radius input");
     let after = b.event(&ev(event::CHANGE_VALUE, box_, "90"));
-    assert!(b.take_commit().is_some());
+    assert!(b.take_commits().pop().is_some());
     // the run keeps APS-C: its section is not drawn again at full frame
     assert!(
         diag(&after).is_none_or(|d| d.contains(before.trim_start_matches("image plane, sensor "))),
@@ -350,7 +350,7 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_the_camera() {
     b.event(&ev(event::CHANGE_VALUE, rs[1].0, "true"));
     let number = inputs(&shown, "number");
     let after = b.event(&ev(event::CHANGE_VALUE, number[0], "55"));
-    assert!(b.take_commit().is_some());
+    assert!(b.take_commits().pop().is_some());
     assert!(
         !texts(&after).contains(&"mode: fast"),
         "the run went back to the first mode: {:?}",
@@ -372,7 +372,7 @@ fn p9_replay_does_not_inflate_the_inputs_count() {
     for (n, v) in ["55", "56", "57"].into_iter().enumerate() {
         let before = b.t();
         b.event(&ev(event::CHANGE_VALUE, number[0], v));
-        b.take_commit();
+        b.take_commits().pop();
         let moved = b.t() - before;
         assert!(
             (moved - 0.001).abs() < 1e-9,

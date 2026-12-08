@@ -14,7 +14,7 @@ macro_rules! table {
 }
 
 /// Bumped when the layout changes; the page refuses a frame of another version.
-pub const VERSION: u32 = 16;
+pub const VERSION: u32 = 17;
 
 table! {
     /// Word indices of the fixed header. Every field is one little-endian `u32`.
@@ -47,10 +47,13 @@ table! {
         PANIC_LEN = 19,
         /// A hash of the document's UTF-16 units (`frame::text_hash`), so the page can compare content, not only length.
         TEXT_HASH = 20,
-        /// The timeline's move count a Grip's commit was described against (the page hands it back to the editor core's `commit`); 0 on any other frame.
-        EDIT_MOVES = 21,
+        /// The timeline's move count the frame's commits were described against (the page hands it back to the editor core's `commit`); 0 on any other frame.
+        COMMIT_MOVES = 21,
+        /// A live frame's commits (`commit::encode_commits`), as a blob offset and length (0, 0 when none): the page passes the bytes to the editor core's `commit` untouched.
+        COMMITS_OFF = 22,
+        COMMITS_LEN = 23,
         /// Wrapping words; one more than the last field.
-        WORDS = 22,
+        WORDS = 24,
     }
 }
 

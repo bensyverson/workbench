@@ -12,7 +12,6 @@ use super::lens_bench_fixture::{WORKBENCH, case, close, num, play_with, run_file
 use wb_abi::Patch;
 use wb_base::Value;
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 const GOLDEN: &str = include_str!("lens_bench_plots_golden.json");
 
@@ -309,7 +308,7 @@ fn count(patches: &[Patch], tag: &str) -> usize {
 /// COMPLETE 12 to 17: the workbench places each plot, and every plot's axes are titled with their unit in them.
 #[test]
 fn every_plot_is_placed_and_has_titled_unit_labeled_axes() {
-    let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&run_files()))
+    let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, &run_files())
         .expect("composes")
         .expect("holds a workbench");
     let views = b.views().to_vec();

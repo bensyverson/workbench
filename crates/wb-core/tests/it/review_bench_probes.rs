@@ -4,7 +4,6 @@ use wb_abi::schema::event;
 use wb_abi::{Event, Patch, RunFile};
 use wb_core::live::Commit;
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 const PAGE: &str = include_str!("../fixtures/plots-page/plots-page.bench");
 const PLOTS: &str = include_str!("../fixtures/plots-page/packages/plots/plots.bench");
@@ -39,7 +38,7 @@ fn open() -> LiveBench {
         path: "plots/plots.bench".into(),
         text: plots(),
     }];
-    LiveBench::open("plots-page.bench", &page(), sources_of(&files))
+    LiveBench::open("plots-page.bench", &page(), &files)
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -96,7 +95,7 @@ fn a_grip_pressed_during_a_slider_drag_commits_against_the_editor_text() {
     let (hs, sl) = (handles(&shown), slider(&shown));
     let mut editor = b.in_force().to_owned();
     let take = |b: &mut LiveBench, editor: &mut String| {
-        if let Some(c) = b.take_commit() {
+        if let Some(c) = b.take_commits().pop() {
             assert_eq!(
                 c.base_hash,
                 wb_abi::text_hash(editor.encode_utf16()),
@@ -140,7 +139,7 @@ fn a_slider_moved_during_a_grip_drag_leaves_the_run_on_the_text_the_editor_holds
     b.event(&ev(event::INPUT, sl, [0.0, 0.0], "5"));
     b.event(&ev(event::CHANGE_VALUE, sl, [0.0, 0.0], "5"));
     let mut editor = base.clone();
-    if let Some(c) = b.take_commit() {
+    if let Some(c) = b.take_commits().pop() {
         assert_eq!(
             c.base_hash,
             wb_abi::text_hash(editor.encode_utf16()),
@@ -149,7 +148,7 @@ fn a_slider_moved_during_a_grip_drag_leaves_the_run_on_the_text_the_editor_holds
         editor = apply(&editor, &c);
     }
     b.event(&ev(event::POINTER_UP, hs[0], [300.0, 500.0], ""));
-    if let Some(c) = b.take_commit() {
+    if let Some(c) = b.take_commits().pop() {
         assert_eq!(
             c.base_hash,
             wb_abi::text_hash(editor.encode_utf16()),

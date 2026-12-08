@@ -10,7 +10,6 @@ use wb_abi::schema::event;
 use wb_abi::{Event, MeasureAnswer, MeasureJob, Patch, Request, RunFile};
 use wb_core::live::Commit;
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 /// The page as the patches leave it: each node's tag, attributes, properties, text and children, by id.
 #[derive(Default)]
@@ -196,7 +195,7 @@ struct Shown {
 
 impl Shown {
     fn open(name: &str, text: &str, files: &[RunFile]) -> Shown {
-        let b = LiveBench::open(name, text, sources_of(files))
+        let b = LiveBench::open(name, text, files)
             .expect("composes")
             .expect("holds a workbench");
         let mut s = Shown {
@@ -335,7 +334,7 @@ fn a_sliders_preview_shows_what_the_committed_text_shows() {
     a.frame();
     let held = a.page.show();
     a.event(&ev(event::CHANGE_VALUE, sensor, "55.5"));
-    let commit = a.b.take_commit().expect("the release commits");
+    let commit = a.b.take_commits().pop().expect("the release commits");
     let after = a.page.show();
     equals_the_commit("lens-bench.bench", WORKBENCH, &files, held, after, &commit);
 }
@@ -387,7 +386,7 @@ fn a_to_controls_preview_shows_what_the_committed_text_shows() {
     a.frame();
     let held = a.page.show();
     a.event(&ev(event::CHANGE_VALUE, radius, "55"));
-    let commit = a.b.take_commit().expect("the release commits");
+    let commit = a.b.take_commits().pop().expect("the release commits");
     let after = a.page.show();
     equals_the_commit("camera.bench", CAMERA, &files, held, after, &commit);
 }
@@ -422,7 +421,7 @@ fn a_grips_preview_shows_what_the_committed_text_shows() {
     a.frame();
     let held = a.page.show();
     a.event(&at(event::POINTER_UP, h, 540.0, 500.0));
-    let commit = a.b.take_commit().expect("the release commits");
+    let commit = a.b.take_commits().pop().expect("the release commits");
     let after = a.page.show();
     equals_the_commit("lens-bench.bench", WORKBENCH, &files, held, after, &commit);
 }
@@ -506,7 +505,7 @@ fn a_package_edit_after_a_preview_draws_the_views_again() {
     let sensor = range_labeled(&a.all, "sensor");
     a.event(&ev(event::INPUT, sensor, "55.5"));
     a.event(&ev(event::CHANGE_VALUE, sensor, "55.5"));
-    let commit = a.b.take_commit().expect("the release commits");
+    let commit = a.b.take_commits().pop().expect("the release commits");
     let text = apply(WORKBENCH, &commit);
     let p =
         a.b.retext_files(&text, &edited)

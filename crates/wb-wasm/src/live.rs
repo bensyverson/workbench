@@ -6,8 +6,7 @@
 use crate::{answer, bytes, with};
 use bench_wasm::engine::Compiler;
 use std::cell::{Cell, RefCell};
-use wb_abi::schema::sentinel::NO_CARET;
-use wb_abi::{EditStep, Event, Frame, Patch, Request, RunJob, RunReport};
+use wb_abi::{Event, Frame, Patch, Request, RunJob, RunReport};
 use wb_core::live::{Live, Reply};
 use wb_core::session_run::SessionRun;
 
@@ -136,17 +135,13 @@ pub(crate) fn audio_underruns(total: f64) -> i32 {
     }
 }
 
-/// An action's finished edits go to the editor core as the frame's one edit, after the timeline moves they were made at.
+/// An action's finished edits, or a workbench's releases, go to the editor core as the frame's commits (one undo step),
+/// with the timeline moves they were made after.
 fn attach_commit(s: &mut SessionRun, f: &mut Frame) {
-    if let Some(c) = s.take_action_commit() {
-        f.text_hash = c.base_hash;
-        f.edit = Some(EditStep {
-            start: c.start,
-            del: c.del,
-            text: c.text,
-            caret: NO_CARET,
-        });
-        f.edit_moves = s.moves();
+    let commits = s.take_action_commits();
+    if !commits.is_empty() {
+        f.commits = commits;
+        f.commit_moves = s.moves();
     }
 }
 
@@ -171,15 +166,7 @@ fn frame_of(patches: Vec<Patch>, reply: Option<Reply>) -> Frame {
     };
     if let Some(r) = reply {
         f.patches = r.patches;
-        if let Some(c) = r.commit {
-            f.text_hash = c.base_hash;
-            f.edit = Some(EditStep {
-                start: c.start,
-                del: c.del,
-                text: c.text,
-                caret: NO_CARET,
-            });
-        }
+        f.commits.extend(r.commit);
     }
     f
 }
@@ -194,8 +181,8 @@ fn say(f: impl FnOnce(&mut Live) -> Frame) -> i32 {
         let moves = s.moves();
         let live = s.live_mut()?;
         let mut frame = f(live);
-        if frame.edit.is_some() {
-            frame.edit_moves = moves;
+        if !frame.commits.is_empty() {
+            frame.commit_moves = moves;
         }
         frame.patches.splice(0..0, pending);
         frame.requests.extend(live.take_request());
@@ -265,8 +252,8 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
         let mut s = s.borrow_mut();
         let reply = s.frame(wall_ms);
         let mut f = frame_of(Vec::new(), Some(reply));
-        if f.edit.is_some() {
-            f.edit_moves = s.moves();
+        if !f.commits.is_empty() {
+            f.commit_moves = s.moves();
         }
         f.patches.extend(s.pane_patches());
         if let Some(l) = s.live_mut() {
@@ -278,7 +265,7 @@ pub(crate) fn frame(wall_ms: f64) -> i32 {
         f.requests.extend(session_requests(&mut s));
         f
     });
-    if frame.patches.is_empty() && frame.requests.is_empty() && frame.edit.is_none() {
+    if frame.patches.is_empty() && frame.requests.is_empty() && frame.commits.is_empty() {
         return 0;
     }
     with(|s| answer(s, frame))
@@ -348,19 +335,17 @@ pub extern "C" fn live_event_seen(event: *const u8, len: usize, seen: *const u8,
     })
 }
 
-/// The editor core's side of a Grip's release: applies `del` units at `start` as `text`, one undo step, if the text is
-/// still the one with `hash` (a frame with the step, or -2 when it is refused).
+/// The editor core's side of a live frame's commits (the bytes `wb_abi::encode_commits` wrote, which the page passes on
+/// untouched): each file's edit applied, all of them one undo step, if each file is still the text it was made on (a
+/// frame with the shown file's step). -3 when the bytes are not commits.
 #[unsafe(no_mangle)]
-pub extern "C" fn commit(start: u32, del: u32, text: *const u16, len: usize, hash: u32, moves: u32, now: f64) -> i32 {
-    let with_text = crate::units(text, len);
-    with(|s| {
-        match s
-            .session
-            .commit(start as usize, del as usize, with_text, hash, moves, now)
-        {
-            Some(f) => answer(s, f),
-            None => crate::code::NOTHING,
-        }
+pub extern "C" fn commit(commits: *const u8, len: usize, moves: u32, now: f64) -> i32 {
+    let Some(list) = wb_abi::decode_commits(bytes(commits, len)) else {
+        return -3;
+    };
+    with(|s| match s.session.commit(&list, moves, now) {
+        Some(f) => answer(s, f),
+        None => crate::code::NOTHING,
     })
 }
 

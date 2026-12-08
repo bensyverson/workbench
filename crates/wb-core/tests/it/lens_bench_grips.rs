@@ -10,10 +10,9 @@ use wb_abi::schema::event;
 use wb_abi::{Event, MeasureAnswer, MeasureJob, Patch, Request};
 use wb_core::live::Commit;
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 fn open() -> LiveBench {
-    LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&run_files()))
+    LiveBench::open("lens-bench.bench", WORKBENCH, &run_files())
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -129,12 +128,12 @@ fn drag(surface: usize, kind: Kind, dx: f32, dy: f32) -> (String, String) {
     b.event(&pointer(event::POINTER_MOVE, h, [500.0 + dx, 500.0 + dy]));
     b.frame(0.016);
     assert_ne!(b.in_force(), base, "the preview is in force");
-    assert!(b.take_commit().is_none(), "a preview commits nothing");
+    assert!(b.take_commits().pop().is_none(), "a preview commits nothing");
     b.event(&pointer(event::POINTER_UP, h, [500.0 + dx, 500.0 + dy]));
-    let commit = b.take_commit().expect("a release commits");
+    let commit = b.take_commits().pop().expect("a release commits");
     let after = apply(&base, &commit);
     assert_eq!(after, b.in_force(), "what the editor will hold is what the run holds");
-    assert!(b.take_commit().is_none(), "the commit is given once");
+    assert!(b.take_commits().pop().is_none(), "the commit is given once");
     let (was, now): (Vec<&str>, Vec<&str>) = (base.lines().collect(), after.lines().collect());
     assert_eq!(was.len(), now.len());
     let lines: Vec<usize> = (0..was.len()).filter(|i| was[*i] != now[*i]).collect();
@@ -151,7 +150,7 @@ fn drag(surface: usize, kind: Kind, dx: f32, dy: f32) -> (String, String) {
 #[test]
 fn findings_track_the_previewed_text_during_a_held_drag() {
     let unknown = WORKBENCH.replace("glass: \"623569\"", "glass: \"N-SK99\"");
-    let mut b = LiveBench::open("lens-bench.bench", &unknown, sources_of(&run_files()))
+    let mut b = LiveBench::open("lens-bench.bench", &unknown, &run_files())
         .expect("composes")
         .expect("holds a workbench");
     let words = |b: &LiveBench| -> Vec<String> {
@@ -473,6 +472,6 @@ fn pressing_best_focus_in_the_pages_controls_moves_the_image_plane_and_writes_no
         words.contains("axis 100.7 to 100.7"),
         "the spots are the best focus's now: {words}"
     );
-    assert!(b.take_commit().is_none(), "the focus is no literal of the text");
+    assert!(b.take_commits().pop().is_none(), "the focus is no literal of the text");
     assert_eq!(b.in_force(), base);
 }

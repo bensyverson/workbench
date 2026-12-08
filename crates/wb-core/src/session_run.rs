@@ -407,7 +407,7 @@ impl SessionRun {
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        match LiveBench::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
+        match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 return Taken::Opened;
@@ -445,7 +445,7 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        match LiveBench::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
+        match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 report.diags.push(note(
@@ -784,9 +784,10 @@ impl SessionRun {
         Some(wb_abi::Request::Slots { bytes: slots.encode() })
     }
 
-    /// The edit a finished action made, for the editor core (one undo step), with the timeline moves it was made after.
-    pub fn take_action_commit(&mut self) -> Option<Commit> {
-        self.packages.act.commit.take()
+    /// The edits a finished action or a workbench's release made, for the editor core as one undo step (one per file),
+    /// with the timeline moves they were made after.
+    pub fn take_action_commits(&mut self) -> Vec<Commit> {
+        std::mem::take(&mut self.packages.act.commits)
     }
 
     /// The page's answer to a download this session asked for (an action's file); false when the tag is not its own.
@@ -1069,11 +1070,11 @@ impl SessionRun {
         self.pane.markup()
     }
 
-    /// A workbench's own edit of the text (a Grip's release) joins the one slot the editor core's edit is taken from
-    /// (`take_action_commit`).
+    /// A workbench's own edits of its texts (a release) join the list the editor core's one step is taken from
+    /// (`take_action_commits`).
     fn bench_commit(&mut self) {
-        if let Some(c) = self.bench.as_mut().and_then(LiveBench::take_commit) {
-            self.packages.act.commit = Some(c);
+        if let Some(b) = self.bench.as_mut() {
+            self.packages.act.commits.extend(b.take_commits());
         }
     }
 

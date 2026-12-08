@@ -1,10 +1,11 @@
 //! A workbench file's Grips and panels in its pane (leaf IZUU6t): a view's `grip(...)` gesture previews through the
 //! composed run, a rebuild of the workbench text with the literal replaced (`WorkbenchRun::rebuild_now`), and its release
-//! is one edit of that text, the [`Commit`] the page hands the editor core (`LiveBench::take_commit`). The drag is
+//! is one edit of that text, the [`Commit`] the page hands the editor core (`LiveBench::take_commits`). The drag is
 //! wb-ui's own (`GripDesk`, one drag at a time) over the same Grip host the single Program's views use
 //! (`live_host::RunHost`), made over the composed run by [`BenchRun`]. A literal the Program holds in a package file is
-//! not written: that file is not the run's text, so the handle is drawn disabled (`[grip.disabled]`). A panel's box is
-//! measured by the page and solved again at each answer, as the single Program's panel is.
+//! not written yet (the desk holds the workbench text alone; a Control with `to:` writes one, `control_to.rs`), so the
+//! handle is drawn disabled (`[grip.disabled]`). A panel's box is measured by the page and solved again at each answer,
+//! as the single Program's panel is.
 
 use super::{Inner, Owned};
 use crate::live::viewport_of;
@@ -247,7 +248,7 @@ impl<'a> Inner<'a> {
         }
         let done = match outcome {
             Outcome::Released(Released::Committed { text, .. }) => {
-                self.commit.record(&self.drag_base, &text);
+                self.commit.record(None, &self.drag_base, &text);
                 true
             }
             Outcome::Released(_) | Outcome::Cancelled => true,
@@ -307,7 +308,7 @@ impl<'a> Inner<'a> {
         if let Some(text) = written
             && text != base
         {
-            self.commit.record(&base, &text);
+            self.commit.record(None, &base, &text);
             self.refresh_sliders_of_text();
         }
         Some(self.redraw())

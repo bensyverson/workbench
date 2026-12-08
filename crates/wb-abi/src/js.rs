@@ -57,13 +57,14 @@ const DECODER: &str = r#"
  * @property {number} editStart
  * @property {number} editDel
  * @property {string} editText
- * @property {number} editMoves the timeline's move count a Grip's commit was described against
  * @property {number} caret
  * @property {number} undoDepth
  * @property {number} redoDepth
  * @property {string} windowText
  * @property {Uint8Array} blob
  * @property {string} panic
+ * @property {Uint8Array} commits a live frame's own edits of the texts (`wb_abi::encode_commits`), for the editor core's `commit` untouched; empty when none
+ * @property {number} commitMoves the timeline's move count the commits were described against
  * @property {(off: number, len: number) => string} str a blob string
  */
 
@@ -399,10 +400,11 @@ export function readFrame(buf) {
     flags: g(HEADER.FLAGS), textLen: g(HEADER.TEXT_LEN), textHash: g(HEADER.TEXT_HASH), nlines: g(HEADER.NLINES), winLo, winHi,
     lineStarts, spans, diags, requests, patches,
     hasEdit: (g(HEADER.FLAGS) & FLAGS.HAS_EDIT) !== 0,
-    editStart: g(HEADER.EDIT_START), editDel: g(HEADER.EDIT_DEL), editText, editMoves: g(HEADER.EDIT_MOVES), caret: g(HEADER.CARET),
+    editStart: g(HEADER.EDIT_START), editDel: g(HEADER.EDIT_DEL), editText, caret: g(HEADER.CARET),
     undoDepth: g(HEADER.UNDO_DEPTH), redoDepth: g(HEADER.REDO_DEPTH),
     windowText, blob, str,
     panic: g(HEADER.PANIC_LEN) ? str(g(HEADER.PANIC_OFF), g(HEADER.PANIC_LEN)) : "",
+    commits: blob.slice(g(HEADER.COMMITS_OFF), g(HEADER.COMMITS_OFF) + g(HEADER.COMMITS_LEN)), commitMoves: g(HEADER.COMMIT_MOVES),
   };
 }
 "#;

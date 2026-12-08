@@ -125,7 +125,7 @@ fn a_part_control_follows_the_literal_after_a_commit_and_an_undo() {
     let (mut s, node) = opened(&lens);
     s.bench_event(&at(event::INPUT, node, "55"));
     s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
-    let c = s.take_action_commit().expect("commit");
+    let c = s.take_action_commits().pop().expect("commit");
     let edited = applied(CAMERA, &c);
     s.take(&job(2, &edited, &lens), None);
     let back = s.take(&job(3, CAMERA, &lens), None);
@@ -143,7 +143,7 @@ fn a_part_control_with_to_previews_the_literal_and_writes_nothing_until_the_rele
     s.bench_event(&at(event::INPUT, node, "55"));
     let held = s.bench().expect("bench").in_force().to_owned();
     assert!(held.contains(".surface(radius: 55.0, t: 6, index: 1.5)"), "{held}");
-    assert!(s.take_action_commit().is_none(), "a preview is not a commit");
+    assert!(s.take_action_commits().pop().is_none(), "a preview is not a commit");
 }
 
 #[test]
@@ -152,10 +152,10 @@ fn a_release_commits_one_edit_on_the_literal_in_the_workbench_file() {
     s.bench_event(&at(event::INPUT, node, "50"));
     s.bench_event(&at(event::INPUT, node, "55"));
     s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
-    let c = s.take_action_commit().expect("the release commits");
+    let c = s.take_action_commits().pop().expect("the release commits");
     assert_eq!(applied(CAMERA, &c), CAMERA.replace("radius: 60,", "radius: 55.0,"));
     assert_eq!(c.base_hash, wb_abi::text_hash(CAMERA.encode_utf16()));
-    assert!(s.take_action_commit().is_none(), "one edit");
+    assert!(s.take_action_commits().pop().is_none(), "one edit");
 }
 
 #[test]
@@ -164,7 +164,7 @@ fn the_edit_is_taken_in_place_and_an_undo_puts_the_literal_back() {
     let (mut s, node) = opened(&lens);
     s.bench_event(&at(event::INPUT, node, "55"));
     s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
-    let c = s.take_action_commit().expect("commit");
+    let c = s.take_action_commits().pop().expect("commit");
     let edited = applied(CAMERA, &c);
     let a = s.take(&job(2, &edited, &lens), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
@@ -182,7 +182,7 @@ fn a_target_that_is_no_literal_commits_nothing_and_says_why() {
     let node = range_of(&mut s, "Sensor");
     s.bench_event(&at(event::INPUT, node, "30"));
     s.bench_event(&at(event::CHANGE_VALUE, node, "30"));
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     assert_eq!(s.bench().expect("bench").in_force(), CAMERA);
     let why = s
         .bench()
@@ -196,7 +196,7 @@ fn a_target_that_is_no_literal_commits_nothing_and_says_why() {
 fn a_controls_commit_leaves_the_sliders_literal_alone() {
     let (mut s, node) = opened(&lensbench(RADIUS));
     s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
-    let c = s.take_action_commit().expect("the Control's release");
+    let c = s.take_action_commits().pop().expect("the Control's release");
     let after_control = applied(CAMERA, &c);
     assert!(after_control.contains("radius: 55.0"), "{after_control}");
     assert!(

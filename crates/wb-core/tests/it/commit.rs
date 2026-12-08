@@ -15,6 +15,17 @@ fn hash_of(s: &str) -> u32 {
     wb_abi::text_hash(s.encode_utf16())
 }
 
+/// An edit of the Program: `del` units at `start` become `with`, made on the text with `base_hash`.
+fn edit(start: usize, del: u32, with: &str, base_hash: u32) -> wb_abi::Commit {
+    wb_abi::Commit {
+        file: None,
+        start: start as u32,
+        del,
+        text: units(with),
+        base_hash,
+    }
+}
+
 fn opened() -> Session {
     let mut s = Session::new();
     s.init();
@@ -33,7 +44,7 @@ fn a_commit_is_one_undo_step_whatever_was_typed_before_and_after() {
     let text = text_of(&s);
     let at = text.find("1 }").unwrap();
     let f = s
-        .commit(at, 1, &units("27"), hash_of(&text), 0, 101.0)
+        .commit(&[edit(at, 1, "27", hash_of(&text))], 0, 101.0)
         .expect("applied");
     let step = f.edit.expect("the editor applies it as a step");
     assert_eq!((step.start as usize, step.del, step.text.clone()), (at, 1, units("27")));
@@ -55,7 +66,7 @@ fn a_commit_against_text_that_changed_is_refused() {
     let old = hash_of(DOC);
     s.edit(7, 7, &units("\n"), 1.0).unwrap();
     let f = s
-        .commit(30, 1, &units("2"), old, 0, 2.0)
+        .commit(&[edit(30, 1, "2", old)], 0, 2.0)
         .expect("a frame that lists the refusal");
     assert!(f.edit.is_none(), "nothing is written");
     assert_eq!(text_of(&s), "bench 1\n\nfn one() -> int { return 1 }\n");
@@ -70,7 +81,7 @@ fn a_commit_against_text_that_changed_is_refused() {
 #[test]
 fn a_commit_outside_the_text_is_refused_not_a_panic() {
     let mut s = opened();
-    let f = s.commit(9999, 1, &units("2"), hash_of(DOC), 0, 2.0);
+    let f = s.commit(&[edit(9999, 1, "2", hash_of(DOC))], 0, 2.0);
     assert!(f.is_none_or(|f| f.edit.is_none()));
     assert_eq!(text_of(&s), DOC);
 }
@@ -86,7 +97,7 @@ fn a_commit_made_before_the_timeline_moved_is_dropped_and_listed_as_h012() {
     let at = text.find("1 }").unwrap();
     // a Grip released at the first move's count is described against a moment that is no longer shown
     let f = s
-        .commit(at, 1, &units("7"), hash_of(&text), 1, 3.0)
+        .commit(&[edit(at, 1, "7", hash_of(&text))], 1, 3.0)
         .expect("a frame that lists the drop");
     assert!(f.edit.is_none(), "nothing is written");
     assert_eq!(text_of(&s), text);
@@ -98,7 +109,7 @@ fn a_commit_made_before_the_timeline_moved_is_dropped_and_listed_as_h012() {
     assert_eq!(listed, 1);
     // at the move count the editor core heard, the same commit applies
     assert!(
-        s.commit(at, 1, &units("7"), hash_of(&text), 2, 4.0)
+        s.commit(&[edit(at, 1, "7", hash_of(&text))], 2, 4.0)
             .is_some_and(|f| f.edit.is_some())
     );
 }
@@ -106,6 +117,6 @@ fn a_commit_made_before_the_timeline_moved_is_dropped_and_listed_as_h012() {
 #[test]
 fn a_commit_asks_for_a_new_settle_like_any_edit() {
     let mut s = opened();
-    let f = s.commit(29, 1, &units("2"), hash_of(DOC), 0, 5.0).expect("applied");
+    let f = s.commit(&[edit(29, 1, "2", hash_of(DOC))], 0, 5.0).expect("applied");
     assert!(f.requests.iter().any(|r| matches!(r, Request::Timer { .. })));
 }

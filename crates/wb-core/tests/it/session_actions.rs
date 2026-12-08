@@ -116,7 +116,7 @@ fn edits_that_leave_a_text_that_does_not_build_send_no_commit_and_the_line_says_
     push(&mut s, 0);
     work_out(&mut s);
     s.pane_patches();
-    assert!(s.take_action_commit().is_none(), "nothing was sent");
+    assert!(s.take_action_commits().pop().is_none(), "nothing was sent");
     let m = s.package_markup();
     assert!(m.contains("nothing written") && m.contains("does not build"), "{m}");
 }
@@ -161,12 +161,12 @@ fn a_sliced_actions_edits_are_one_commit_and_cancel_writes_nothing() {
     assert!(s.package_markup().contains("50%"), "progress: {}", s.package_markup());
     assert!(s.action_node(1, true).is_some(), "Cancel while it runs");
     work_out(&mut s);
-    let c = s.take_action_commit().expect("one commit");
+    let c = s.take_action_commits().pop().expect("one commit");
     assert!(
         c.text.iter().any(|u| *u == u16::from(b'0')),
         "the new radius is in the edit"
     );
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     // cancelled: nothing written
     push(&mut s, 1);
     s.continue_work();
@@ -174,7 +174,7 @@ fn a_sliced_actions_edits_are_one_commit_and_cancel_writes_nothing() {
     let cancel = s.action_node(1, true).expect("Cancel");
     s.pane_event(&press(cancel));
     work_out(&mut s);
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     assert!(s.package_markup().contains("cancelled"), "{}", s.package_markup());
 }
 
@@ -187,14 +187,14 @@ fn edits_are_refused_when_the_text_moved_while_the_action_ran_and_every_refusal_
     let moved = lens_with_actions().replacen("bench 1", "bench 1\n", 1);
     s.take(&job(2, &moved), None);
     work_out(&mut s);
-    assert!(s.take_action_commit().is_none(), "nothing written");
+    assert!(s.take_action_commits().pop().is_none(), "nothing written");
     s.pane_patches();
     assert!(s.package_markup().contains("H012"), "{}", s.package_markup());
     // two edits to one place: the line says so
     push(&mut s, 2);
     work_out(&mut s);
     s.pane_patches();
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     assert!(s.package_markup().contains("H013"), "{}", s.package_markup());
 }
 
@@ -206,7 +206,7 @@ fn an_actions_edits_the_editor_refuses_are_listed_as_h012_and_the_line_does_not_
     let line = s.package_markup();
     assert!(!line.contains("edited"), "{line}");
     assert!(line.contains("H012"), "the line points at the editor's verdict: {line}");
-    let c = s.take_action_commit().expect("the run worker sends it");
+    let c = s.take_action_commits().pop().expect("the run worker sends it");
     // the editor's text moved (typing not yet settled) after the run's text was taken
     let mut editor = wb_core::Session::new();
     editor.init();
@@ -214,7 +214,7 @@ fn an_actions_edits_the_editor_refuses_are_listed_as_h012_and_the_line_does_not_
     editor.load("lens.bench", &units, 0.0);
     editor.edit(0, 0, &[u16::from(b'\n')], 1.0).unwrap();
     let f = editor
-        .commit(c.start as usize, c.del as usize, &c.text, c.base_hash, 0, 2.0)
+        .commit(std::slice::from_ref(&c), 0, 2.0)
         .expect("a frame that lists the refusal");
     assert!(f.edit.is_none(), "nothing is written");
     assert_eq!(editor.text_units().len(), units.len() + 1);

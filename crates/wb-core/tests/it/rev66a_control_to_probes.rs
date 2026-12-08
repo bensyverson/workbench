@@ -117,7 +117,8 @@ fn p7_a_refused_move_after_a_preview_leaves_the_drag_and_the_release_commits_the
     );
     s.bench_event(&at(event::CHANGE_VALUE, node, "1e999"));
     let c = s
-        .take_action_commit()
+        .take_action_commits()
+        .pop()
         .expect("the release commits the last good preview");
     let held = s.bench().expect("bench").in_force().to_owned();
     assert_eq!(
@@ -134,7 +135,7 @@ fn p7b_a_refused_first_move_commits_nothing() {
     let (mut s, node) = opened(&lens);
     s.bench_event(&at(event::INPUT, node, "1e999"));
     s.bench_event(&at(event::CHANGE_VALUE, node, "1e999"));
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
     assert_eq!(s.bench().expect("bench").in_force(), CAMERA);
 }
 
@@ -144,7 +145,7 @@ fn p8_negative_and_odd_values() {
         let lens = lensbench(RADIUS);
         let (mut s, node) = opened(&lens);
         s.bench_event(&at(event::CHANGE_VALUE, node, v));
-        let c = s.take_action_commit();
+        let c = s.take_action_commits().pop();
         eprintln!(
             "{v}: {:?}",
             c.map(|c| applied(CAMERA, &c)

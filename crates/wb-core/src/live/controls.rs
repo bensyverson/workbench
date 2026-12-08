@@ -205,7 +205,7 @@ impl Inner<'_> {
                 Op::Commit { to, value } => {
                     let base = self.control_base.take().unwrap_or_else(|| self.in_force());
                     if let Some(text) = self.written_from(&base, &to, value) {
-                        reply.commit = Some(commit_of(&base, &text));
+                        reply.commit = Some(commit_of(None, &base, &text));
                     }
                 }
             }

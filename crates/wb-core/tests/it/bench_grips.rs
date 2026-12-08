@@ -8,7 +8,6 @@ use wb_abi::{Event, MeasureAnswer, MeasureJob, Patch, Request, RunFile, RunJob};
 use wb_core::live::Commit;
 use wb_core::live_bench::LiveBench;
 use wb_core::session_run::SessionRun;
-use wb_core::sources::sources_of;
 
 const PAGE: &str = include_str!("../fixtures/plots-page/plots-page.bench");
 const PACKAGE_PART: &str = include_str!("../fixtures/plots-page/package-part.bench");
@@ -23,7 +22,7 @@ fn files() -> Vec<RunFile> {
 }
 
 fn open() -> LiveBench {
-    LiveBench::open("plots-page.bench", PAGE, sources_of(&files()))
+    LiveBench::open("plots-page.bench", PAGE, &files())
         .expect("composes")
         .expect("holds a workbench")
 }
@@ -130,9 +129,9 @@ fn a_drag_of_a_view_handle_previews_through_the_composed_run_and_commits_one_edi
     let tick = b.frame(0.016);
     assert!(!tick.is_empty(), "the preview redraws the view");
     assert_ne!(b.in_force(), base, "the preview is in force");
-    assert!(b.take_commit().is_none(), "a preview commits nothing");
+    assert!(b.take_commits().pop().is_none(), "a preview commits nothing");
     b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]));
-    let commit = b.take_commit().expect("a release commits");
+    let commit = b.take_commits().pop().expect("a release commits");
     let after = apply(&base, &commit);
     let lines = changed_lines(&base, &after);
     assert_eq!(lines.len(), 1, "one literal's line: {lines:?}");
@@ -140,7 +139,7 @@ fn a_drag_of_a_view_handle_previews_through_the_composed_run_and_commits_one_edi
     assert!(lines[0].1.contains("y: 30"), "{lines:?}");
     assert_eq!(after, b.in_force(), "what the editor will hold is what the run holds");
     assert_eq!(commit.base_hash, wb_abi::text_hash(base.encode_utf16()));
-    assert!(b.take_commit().is_none(), "the commit is given once");
+    assert!(b.take_commits().pop().is_none(), "the commit is given once");
     assert!(!b.wants_frames());
 }
 
@@ -155,7 +154,7 @@ fn a_grip_on_a_field_the_step_left_out_inserts_its_argument_on_release() {
         path: "plots/plots.bench".into(),
         text: plots,
     }];
-    let mut b = LiveBench::open("plots-page.bench", &page, sources_of(&files))
+    let mut b = LiveBench::open("plots-page.bench", &page, &files)
         .expect("composes")
         .expect("holds a workbench");
     let shown = b.show();
@@ -173,7 +172,7 @@ fn a_grip_on_a_field_the_step_left_out_inserts_its_argument_on_release() {
     b.event(&pointer(event::POINTER_MOVE, hs[0], [300.0, 400.0]));
     b.frame(0.016);
     b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 400.0]));
-    let commit = b.take_commit().expect("a release commits");
+    let commit = b.take_commits().pop().expect("a release commits");
     let after = apply(&base, &commit);
     let lines = changed_lines(&base, &after);
     assert_eq!(lines.len(), 1, "{lines:?}");
@@ -189,7 +188,7 @@ fn a_release_in_place_commits_nothing_and_a_cancel_puts_the_text_back_through_th
     let base = b.in_force().to_owned();
     b.event(&pointer(event::POINTER_DOWN, hs[0], [200.0, 500.0]));
     b.event(&pointer(event::POINTER_UP, hs[0], [200.0, 500.0]));
-    assert!(b.take_commit().is_none());
+    assert!(b.take_commits().pop().is_none());
     drag_first(&mut b, hs[0]);
     assert_ne!(b.in_force(), base);
     let c = b.event(&pointer(event::POINTER_CANCEL, hs[0], [300.0, 500.0]));
@@ -197,7 +196,7 @@ fn a_release_in_place_commits_nothing_and_a_cancel_puts_the_text_back_through_th
         !c.is_empty(),
         "the cancelled drag's view is drawn on the text it began on"
     );
-    assert!(b.take_commit().is_none());
+    assert!(b.take_commits().pop().is_none());
     assert_eq!(b.in_force(), base, "the text it began on is back");
     assert!(!b.wants_frames());
 }
@@ -224,7 +223,7 @@ fn a_handle_whose_literal_lives_in_a_package_file_is_drawn_disabled_and_takes_no
     b.event(&pointer(event::POINTER_MOVE, hs[3], [300.0, 500.0]));
     b.frame(0.016);
     b.event(&pointer(event::POINTER_UP, hs[3], [300.0, 500.0]));
-    assert!(b.take_commit().is_none());
+    assert!(b.take_commits().pop().is_none());
     assert_eq!(
         b.in_force(),
         base,
@@ -234,7 +233,7 @@ fn a_handle_whose_literal_lives_in_a_package_file_is_drawn_disabled_and_takes_no
 
 #[test]
 fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles_are_refused() {
-    let mut b = LiveBench::open("package-part.bench", PACKAGE_PART, sources_of(&files()))
+    let mut b = LiveBench::open("package-part.bench", PACKAGE_PART, &files())
         .expect("composes")
         .expect("holds a workbench");
     let shown = b.show();
@@ -255,7 +254,7 @@ fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles
     b.event(&pointer(event::POINTER_MOVE, hs[0], [300.0, 500.0]));
     b.frame(0.016);
     b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]));
-    assert!(b.take_commit().is_none());
+    assert!(b.take_commits().pop().is_none());
     assert_eq!(b.in_force(), base);
 }
 
@@ -269,11 +268,11 @@ fn a_release_off_the_page_cancels_and_one_in_it_commits() {
     let base = b.in_force().to_owned();
     drag_first(&mut b, hs[0]);
     b.event_seen(&pointer(event::POINTER_UP, hs[0], [-50.0, 500.0]), &seen);
-    assert!(b.take_commit().is_none(), "off the page is a cancel");
+    assert!(b.take_commits().pop().is_none(), "off the page is a cancel");
     assert_eq!(b.in_force(), base);
     drag_first(&mut b, hs[0]);
     b.event_seen(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]), &seen);
-    assert!(b.take_commit().is_some());
+    assert!(b.take_commits().pop().is_some());
 }
 
 #[test]
@@ -290,7 +289,7 @@ fn a_text_that_moved_under_a_drag_drops_the_drag_and_the_release_commits_nothing
     assert_eq!(b.in_force(), typed, "the typed text is in force, not the preview");
     assert!(!b.wants_frames(), "the drag is gone");
     b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]));
-    assert!(b.take_commit().is_none());
+    assert!(b.take_commits().pop().is_none());
     assert_eq!(b.in_force(), typed);
 }
 
@@ -382,9 +381,12 @@ fn the_session_hands_the_editor_core_the_commit_and_asks_for_frames_while_a_grip
     s.frame(16.0);
     s.bench_event(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]))
         .expect("the workbench answers");
-    let commit = s.take_action_commit().expect("the release is the editor core's edit");
+    let commit = s
+        .take_action_commits()
+        .pop()
+        .expect("the release is the editor core's edit");
     assert_eq!(commit.base_hash, wb_abi::text_hash(PAGE.encode_utf16()));
-    assert!(s.take_action_commit().is_none());
+    assert!(s.take_action_commits().pop().is_none());
 }
 
 /// Answers the page's measure requests until they stop, and says everything drawn meanwhile.

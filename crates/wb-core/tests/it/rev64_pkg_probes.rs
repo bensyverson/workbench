@@ -245,7 +245,7 @@ mod timeline_move {
         r.continue_work();
         r.pane_patches();
         assert!(
-            r.take_action_commit().is_none(),
+            r.take_action_commits().pop().is_none(),
             "the text moved under the action; its edits must not land"
         );
     }

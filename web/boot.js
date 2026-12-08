@@ -347,7 +347,7 @@ async function runLost() {
 
 /**
  * A call on the live views, and the frame it answers applied: patches to the page; a timer while a drag is in flight; and
- * for a Grip's release the one edit, which goes to the editor core so it is a step of the undo history.
+ * for a release its commits, which go to the editor core so they are one step of the undo history.
  * @param {string} op
  * @param {any[]} args
  */
@@ -386,7 +386,8 @@ async function applyLive(buf) {
       void live("livemeasured", [measuring.answer(f.blob.slice(r.a, r.a + r.b))]);
     }
   }
-  if (f.hasEdit) await send("commit", [f.editStart, f.editDel, f.editText, f.textHash, f.editMoves, now()]);
+  // a release's or an action's edits, one undo step in whichever files they name: the editor core reads the bytes
+  if (f.commits.length) await send("commit", [f.commits, f.commitMoves, now()]);
 }
 
 /**

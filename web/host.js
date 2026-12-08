@@ -185,8 +185,11 @@ export function makeCore(x) {
       try { return x.chrome_event(p, n, t); } finally { free(p, n); }
     },
     runlost: () => x.run_lost(),
-    commit: (/** @type {number} */ start, /** @type {number} */ del, /** @type {string} */ s, /** @type {number} */ hash, /** @type {number} */ moves, /** @type {number} */ t) =>
-      withUnits(s, (p, n) => x.commit(start, del, p, n, hash, moves, t)),
+    // a live frame's commits, as the bytes the run worker wrote (`wb_abi::encode_commits`): the page never reads them
+    commit: (/** @type {Uint8Array} */ bytes, /** @type {number} */ moves, /** @type {number} */ t) => {
+      const [p, n] = putBytes(bytes);
+      try { return x.commit(p, n, moves, t); } finally { free(p, n); }
+    },
     // The in-page agent (web/agent.js forwards): `sample`'s resolution, the model's call of the one tool (its code in; the core's
     // frame out, and the result text read after it), and how `sample` ended.
     agentenable: (/** @type {number} */ on) => x.agent_enable(on),

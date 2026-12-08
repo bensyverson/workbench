@@ -614,17 +614,48 @@ impl Texts {
         Ok(self.history.top())
     }
 
-    /// An edit of text `i` that is a step of its own: typing before and after it never merges into it
-    /// (a Grip's release). `with` is in the text's line endings already.
-    pub fn edit_alone(&mut self, i: usize, start16: usize, end16: usize, with: &str, now: f64) -> Result<(), Refused> {
-        let (s, e) = self
-            .items
-            .get(i)
-            .and_then(|t| t.model.locate(start16, end16))
-            .ok_or(Refused::Range)?;
-        self.history.close();
-        self.edit_at(i, s, e, with, now)?;
-        self.history.close();
+    /// The index of the package file a run job names `path` (`<package label>/<path in the package>`, as
+    /// [`run_files`](Self::run_files) writes it): the first package of that label that holds it. `None` for a path no
+    /// job carries.
+    pub fn run_file_index(&self, path: &str) -> Option<usize> {
+        let (label, rest) = path.split_once('/')?;
+        self.items.iter().position(|t| {
+            matches!(t.role, Role::Module | Role::Data | Role::Other)
+                && t.package.as_deref() == Some(label)
+                && t.path == rest
+        })
+    }
+
+    /// Edits of several texts (or one) as one step of their own, all or none: each is a text, a range in its UTF-16
+    /// units and the replacement, each text once. Typing before and after never merges into it (a workbench's release
+    /// that wrote the Program and a package file). Nothing moves when one is refused.
+    pub fn edit_files_alone(&mut self, edits: &[(usize, usize, usize, String)], now: f64) -> Result<(), Refused> {
+        let mut plan: Vec<(usize, usize, usize, String)> = Vec::new();
+        for (i, start16, end16, with) in edits {
+            let t = self.items.get(*i).ok_or(Refused::Range)?;
+            if plan.iter().any(|p| p.0 == *i) {
+                return Err(Refused::Range);
+            }
+            let (s, e) = t.model.locate(*start16, *end16).ok_or(Refused::Range)?;
+            let with = if t.is_package_file() { lf(with) } else { with.clone() };
+            self.check(*i, s, e, &with)?;
+            plan.push((*i, s, e, with));
+        }
+        let mut done = Vec::new();
+        let mut package = false;
+        for (i, s, e, with) in plan {
+            package |= self.items[i].is_package_file();
+            let m = &mut self.items[i].model;
+            let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
+            done.push(Edit {
+                file: i,
+                start: s,
+                removed: m.text[s..e].to_string(),
+                inserted: with.clone(),
+            });
+            m.splice(s, e, &with, now, r16);
+        }
+        self.history.record_step(done, package);
         Ok(())
     }
 

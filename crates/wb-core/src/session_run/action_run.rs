@@ -65,7 +65,7 @@ pub(super) struct ActionRun {
     downloads: Downloads,
     /// The save a file's line waits on: (tag's action, action index) is by tag order, so keep it per tag.
     saves: Vec<(u32, usize)>,
-    pub(super) commit: Option<Commit>,
+    pub(super) commits: Vec<Commit>,
     pub(super) asks: Vec<Request>,
 }
 
@@ -158,7 +158,7 @@ impl ActionRun {
             Gives::Edits(_) if stale => "H012 the text moved while the action ran; nothing was written".into(),
             Gives::Edits(e) => match target.commit(&e) {
                 Ok(c) => {
-                    self.commit = Some(c);
+                    self.commits.push(c);
                     // the editor core decides whether the text still fits: its H012 is the verdict, not this line
                     format!(
                         "sent {} edit{} to the editor; any refusal is listed there as H012",

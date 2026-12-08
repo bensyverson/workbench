@@ -7,7 +7,6 @@ use super::lens_bench_fixture::{WORKBENCH, run_files};
 use wb_abi::schema::event;
 use wb_abi::{Event, MeasureAnswer, MeasureJob, Patch, Request, RunFile};
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 fn ev(kind: u32, node: u32, value: &str) -> Event {
     Event {
@@ -49,7 +48,7 @@ fn drain(b: &mut LiveBench) -> Vec<Patch> {
 
 /// The workbench opened and shown: the patches of the page, then those the panels drew once each had a box.
 fn open_page(name: &str, text: &str, files: &[RunFile]) -> (LiveBench, Vec<Patch>, Vec<Patch>) {
-    let mut b = LiveBench::open(name, text, sources_of(files))
+    let mut b = LiveBench::open(name, text, files)
         .expect("composes")
         .expect("holds a workbench");
     let shown = b.show();

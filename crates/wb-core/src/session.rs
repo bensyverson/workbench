@@ -308,48 +308,65 @@ impl Session {
         self.frame(now, None)
     }
 
-    /// A Grip's release, as the live views made it: `del` units at `start` become `with`, as one undo step of its own.
-    /// Refused (`None`) when the text is no longer the one with `base_hash` (an edit came while the drag was out) or
-    /// the range is not on character boundaries. The frame carries the step for the editor to apply, as an undo does.
+    /// A workbench's own edit of its texts, as the live views made it (a release, an action's edits): each commit's `del`
+    /// units at `start` become its `text`, all of them one undo step of its own. The frame carries the shown file's part
+    /// for the editor to apply, as an undo does.
     /// `moves` is the timeline's move count the release was described against: when the editor core has heard of another
     /// (the timeline moved, so the text it was made on is not the moment shown) the write is dropped, listed as H012, and
     /// the frame says so. A write made against a text that is no longer the editor's (`base_hash`), or whose range is not in
     /// it, is dropped and listed the same way: the run worker's action line says only that the
     /// edits were sent, so this listing is the verdict. `None` only when no text is open.
-    pub fn commit(
-        &mut self,
-        start: usize,
-        del: usize,
-        with: &[u16],
-        base_hash: u32,
-        moves: u32,
-        now: f64,
-    ) -> Option<Frame> {
-        let entry = self.texts.entry()?;
+    ///
+    /// Each edit names its file (`None`: the Program; else a package file by its run path, `<label>/<path>`) and is
+    /// checked against that file's text: the edits are one step, all or none, so one that names no file the job sends, a
+    /// read-only one, a stale text or a range outside it drops the whole commit (project/2026-12-07-package-file-writes-design.md).
+    pub fn commit(&mut self, commits: &[wb_abi::Commit], moves: u32, now: f64) -> Option<Frame> {
+        self.texts.entry()?;
         if moves != self.moves {
             self.drop_note("the Grip was released after the run had moved to another moment");
             return Some(self.frame(now, None));
         }
-        if wb_abi::text_hash(entry.model.text.encode_utf16()) != base_hash {
-            self.drop_note_for("text", "the text in the editor is not the text the write was made against (typing not yet settled, or a text that did not build)");
+        let mut edits = Vec::new();
+        for c in commits {
+            let at = match &c.file {
+                None => Some(0),
+                Some(path) => self.texts.run_file_index(path),
+            };
+            let Some(i) = at else {
+                self.drop_note_for("text", "the write names a file the editor does not hold");
+                return Some(self.frame(now, None));
+            };
+            let text = &self.texts.get(i).expect("an index the texts gave").model.text;
+            if wb_abi::text_hash(text.encode_utf16()) != c.base_hash {
+                self.drop_note_for("text", "the text in the editor is not the text the write was made against (typing not yet settled, or a text that did not build)");
+                return Some(self.frame(now, None));
+            }
+            let (start, del) = (c.start as usize, c.del as usize);
+            edits.push((i, start, start + del, from_utf16(&c.text)));
+        }
+        if edits.is_empty() {
             return Some(self.frame(now, None));
         }
-        if self
-            .texts
-            .edit_alone(0, start, start + del, &from_utf16(with), now)
-            .is_err()
-        {
-            self.drop_note_for("text", "the write's range is not in the editor's text");
+        if self.texts.edit_files_alone(&edits, now).is_err() {
+            self.drop_note_for(
+                "text",
+                "the write's range is not in the editor's text, or the file is read only",
+            );
             return Some(self.frame(now, None));
         }
         self.edited(now);
-        // The editor applies the step only when it shows the Program.
-        let step = (self.texts.shown() == 0).then(|| EditStep {
-            start: start as u32,
-            del: del as u32,
-            text: with.to_vec(),
-            caret: wb_abi::schema::sentinel::NO_CARET,
-        });
+        // The box follows the file it shows: the step is that file's part of the commit, if it has one.
+        let shown = self.texts.shown();
+        let step = edits
+            .iter()
+            .zip(commits)
+            .find(|((i, ..), _)| *i == shown)
+            .map(|(_, c)| EditStep {
+                start: c.start,
+                del: c.del,
+                text: c.text.clone(),
+                caret: wb_abi::schema::sentinel::NO_CARET,
+            });
         Some(self.frame(now, step))
     }
 
@@ -1202,7 +1219,8 @@ impl Session {
             patches,
             requests,
             edit,
-            edit_moves: 0,
+            commits: Vec::new(),
+            commit_moves: 0,
             undo_depth: undo_depth as u32,
             redo_depth: redo_depth as u32,
             panic: None,

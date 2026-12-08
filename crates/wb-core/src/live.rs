@@ -123,15 +123,8 @@ pub struct ViewInfo {
     pub generated: bool,
 }
 
-/// A Grip's release, as the one text edit the editor core applies: `del` units at `start` become `text` (UTF-16, as the
-/// editor counts), if its text is still the one with `base_hash` (`wb_abi::text_hash`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Commit {
-    pub start: u32,
-    pub del: u32,
-    pub text: Vec<u16>,
-    pub base_hash: u32,
-}
+/// A release's edit of one file, as the editor core applies it (the one type both ends share, `wb_abi::Commit`).
+pub use wb_abi::Commit;
 
 /// What an event did.
 #[derive(Debug, Default)]
@@ -991,7 +984,7 @@ impl<'a> Inner<'a> {
         }
         match outcome {
             Outcome::Released(Released::Committed { text, .. }) => {
-                reply.commit = Some(commit_of(&self.drag_base, &text));
+                reply.commit = Some(commit_of(None, &self.drag_base, &text));
                 reply.patches = self.render_all(self.chosen);
             }
             Outcome::Released(Released::Refused(_)) | Outcome::Cancelled => {
@@ -1105,11 +1098,12 @@ pub(crate) fn viewport_of(s: &Seen) -> Rect {
     }
 }
 
-/// The one edit that turns `base` into `text`, in the editor's UTF-16 units.
-pub(crate) fn commit_of(base: &str, text: &str) -> Commit {
+/// The one edit of `file` (`None`: the Program) that turns `base` into `text`, in the editor's UTF-16 units.
+pub(crate) fn commit_of(file: Option<String>, base: &str, text: &str) -> Commit {
     let (start, old_end, new_end) = diff(base, text, 0);
     let units = |s: &str| s.encode_utf16().count() as u32;
     Commit {
+        file,
         start: units(&base[..start]),
         del: units(&base[start..old_end]),
         text: text[start..new_end].encode_utf16().collect(),

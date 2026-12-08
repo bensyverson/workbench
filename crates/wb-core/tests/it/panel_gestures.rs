@@ -9,7 +9,6 @@ use super::lens_bench_fixture::{WORKBENCH, run_files};
 use wb_abi::schema::event;
 use wb_abi::{Event, MeasureAnswer, MeasureJob, Patch, Request, RunFile};
 use wb_core::live_bench::LiveBench;
-use wb_core::sources::sources_of;
 
 fn ev(kind: u32, node: u32, value: &str) -> Event {
     Event {
@@ -51,7 +50,7 @@ fn drain(b: &mut LiveBench) -> Vec<Patch> {
 
 /// The workbench opened and shown: the patches of the page, then those the panels drew once each had a box.
 fn open_page(name: &str, text: &str, files: &[RunFile]) -> (LiveBench, Vec<Patch>, Vec<Patch>) {
-    let mut b = LiveBench::open(name, text, sources_of(files))
+    let mut b = LiveBench::open(name, text, files)
         .expect("composes")
         .expect("holds a workbench");
     let shown = b.show();
@@ -153,7 +152,7 @@ fn the_focus_panels_slider_plays_the_focus_control_and_the_panel_follows_it() {
         "the panel reads the new offset: {}",
         words(&after)
     );
-    assert!(b.take_commit().is_none(), "the focus is no literal of the text");
+    assert!(b.take_commits().pop().is_none(), "the focus is no literal of the text");
     assert_eq!(b.in_force(), base);
 }
 
@@ -272,7 +271,7 @@ fn a_click_on_a_panels_send_box_plays_the_record_into_the_parts_run() {
     after.extend(b.frame(0.016));
     after.extend(drain(&mut b));
     assert!(words(&after).contains("look -1.00"), "{}", words(&after));
-    assert!(b.take_commit().is_none(), "a record played writes no text");
+    assert!(b.take_commits().pop().is_none(), "a record played writes no text");
     assert_eq!(b.in_force(), base);
 }
 
