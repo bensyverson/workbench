@@ -43,6 +43,25 @@ while read -r want name; do
   if command -v sha256sum >/dev/null 2>&1; then have="$(sha256sum "$assets/$name" | cut -d' ' -f1)"; else have="$(shasum -a 256 "$assets/$name" | cut -d' ' -f1)"; fi
   [ "$have" = "$want" ] || die "$name does not match SHA256SUMS"
 done < "$assets/SHA256SUMS"
+# ... and the sums file must list every asset: install.sh refuses an asset it finds no sum for.
+for f in wb-darwin-arm64 wb-darwin-x86_64 wb-linux-x86_64 wb-linux-arm64 workbench.html; do
+  awk -v a="$f" '$2 == a || $2 == "*" a { n++ } END { exit !n }' "$assets/SHA256SUMS" || die "SHA256SUMS does not list $f"
+done
+# The docs and the binary pin one version (bootstrap Fork 3): a binary this machine can run must say the VERSION.
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) host_asset=wb-darwin-arm64 ;;
+  Darwin-x86_64) host_asset=wb-darwin-x86_64 ;;
+  Linux-x86_64) host_asset=wb-linux-x86_64 ;;
+  Linux-aarch64 | Linux-arm64) host_asset=wb-linux-arm64 ;;
+  *) host_asset="" ;;
+esac
+if [ -n "$host_asset" ] && [ -x "$assets/$host_asset" ]; then
+  reported="$("$assets/$host_asset" --version 2>&1)" || die "$host_asset --version failed: $reported"
+  reported="${reported%%$'\n'*}"
+  [ "$reported" = "wb $version" ] || die "$host_asset reports '$reported', not 'wb $version': rebuild the assets for this version"
+else
+  echo "note: no runnable wb for this machine in $assets, so its --version was not checked" >&2
+fi
 
 if [ "$real" = 1 ]; then
   if [ -n "$(git -C "$src" status --porcelain)" ]; then die "$src has uncommitted changes: tag a clean commit"; fi

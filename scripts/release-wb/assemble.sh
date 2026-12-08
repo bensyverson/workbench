@@ -28,7 +28,9 @@ warn() { echo "warning: $*" >&2; }
 # where <prefix> climbs from the file's folder to the tree's root.
 rewrite_links() {
   local file="$1" prefix="$2"
-  sed -E "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" "$file" > "$file.tmp"
+  # `guide/SETUP.md` is the repo's path; in the tree the playbook is at the root.
+  sed -E -e "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" \
+    -e "s#guide/SETUP\\.md#SETUP.md#g" "$file" > "$file.tmp"
   mv "$file.tmp" "$file"
 }
 
@@ -92,6 +94,20 @@ fi
 version="${version:-unknown}"
 echo "$version" > "$out/VERSION"
 
+# A reader who fetched SETUP.md alone (the README's curl) has no clone: say where every relative path lives, pinned
+# to this release's tag, and what the skeleton folder holds, since a folder cannot be fetched whole. It goes after
+# the opening paragraph (the second paragraph break: the first ends the title).
+if [ -f "$out/SETUP.md" ]; then
+  case "$version" in *+* | unknown) ref=main ;; *) ref="v$version" ;; esac
+  where="Every path in these pages is relative to this repo: fetch one whole with \`curl -fsSL https://raw.githubusercontent.com/bensyverson/wb/$ref/<path>\`."
+  if [ -d "$out/guide/skeleton" ]; then
+    files="$(cd "$out/guide/skeleton" && find . -type f | sed 's#^\./##' | awk -F/ '{ print NF "\t" $0 }' | LC_ALL=C sort | cut -f2 | awk 'BEGIN{ORS=""} { printf "%s`%s`", (NR>1 ? ", " : ""), $0 }')"
+    where="$where \`guide/skeleton/\` is these files: $files."
+  fi
+  awk -v w="$where" '$0 == "" && prev != "" && ++breaks == 2 { print; print w } { print; prev = $0 }' "$out/SETUP.md" > "$out/SETUP.md.tmp"
+  mv "$out/SETUP.md.tmp" "$out/SETUP.md"
+fi
+
 # install.sh pinned to this VERSION. A '+' (the dev build's hash suffix) is not a release tag: the publish step
 # wants a clean WB_VERSION.
 sed "s#@VERSION@#$version#g" "$here/install.sh.in" > "$out/install.sh"
@@ -110,6 +126,7 @@ Build an interactive workbench: a page where a small language, its editor, live 
 EOF
 
 # A link out of the tree is a dead end for a model that cannot fetch it.
-dead="$(grep -rEn '\]\((\.\./)+(project|kit|crates|web)/' "$out" 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/ or kit/): see grep -rEn '\\]\\((\\.\\./)+(project|kit|crates|web)/' $out"; fi
+dead_re='\]\(((\.\./)+(project|kit|crates|web)/|packages/)'
+dead="$(grep -rEoh "$dead_re" "$out" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/, crates/ or kit/bench/packages/): see grep -rEno '$dead_re' $out"; fi
 echo "$out"

@@ -123,9 +123,25 @@ pub(crate) fn expect(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Sta
             );
         }
     };
-    let number = |a: &str| cmd.get(a).and_then(|t| t.parse::<f64>().ok());
-    if let Some(want) = number("value") {
-        let within = number("within");
+    // a bound that is not a finite number is refused, never skipped: a skipped bound would let the line pass
+    let mut bad = None;
+    let mut number = |a: &str| {
+        let t = cmd.get(a)?;
+        let n = t.trim().parse::<f64>().ok().filter(|n| n.is_finite());
+        if n.is_none() && bad.is_none() {
+            bad = Some(Status::error(
+                crate::headless::codes::UNRESOLVED,
+                format!("`{a}={t}` is not a number"),
+                format!("write a number: `{a}=2.5`"),
+            ));
+        }
+        n
+    };
+    let (value, within, above, below) = (number("value"), number("within"), number("above"), number("below"));
+    if let Some(e) = bad {
+        return e;
+    }
+    if let Some(want) = value {
         let ok = if subject == "pitch" {
             // cents apart, so the tolerance means the same at every pitch
             let cents = 1200.0 * (got / want).log2();
@@ -144,16 +160,16 @@ pub(crate) fn expect(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Sta
             ))
         };
     }
-    if number("above").is_some() || number("below").is_some() {
+    if above.is_some() || below.is_some() {
         // a range holds only when both bounds do
-        if let Some(floor) = number("above")
+        if let Some(floor) = above
             && got <= floor
         {
             return fail(format!(
                 "expect audio={subject} failed: {got:.2} {unit}, wanted above {floor}"
             ));
         }
-        if let Some(ceil) = number("below")
+        if let Some(ceil) = below
             && got >= ceil
         {
             return fail(format!(

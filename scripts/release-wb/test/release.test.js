@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -225,4 +225,95 @@ test("publish with no --publish flag never publishes even with real-looking inpu
   const r = publish(w, ["--stage", w.st]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(readFileSync(w.log, "utf8"), "");
+});
+
+const HOST_ASSET = `wb-${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "x86_64"}`;
+
+/** Makes the host's asset an executable that prints `out`, and re-signs SHA256SUMS for it. */
+/** @param {ReturnType<typeof publishWorld>} w @param {string} out */
+function hostBinary(w, out) {
+  const text = `#!/bin/sh\n${out}\n`;
+  writeFileSync(join(w.assets, HOST_ASSET), text);
+  chmodSync(join(w.assets, HOST_ASSET), 0o755);
+  const sums = readFileSync(join(w.assets, "SHA256SUMS"), "utf8")
+    .split("\n")
+    .map((l) => (l.endsWith(HOST_ASSET) ? `${sha(text)}  ${HOST_ASSET}` : l))
+    .join("\n");
+  writeFileSync(join(w.assets, "SHA256SUMS"), sums);
+}
+
+test("publish refuses a SHA256SUMS that does not list every asset it uploads", () => {
+  const w = publishWorld();
+  const sums = join(w.assets, "SHA256SUMS");
+  const kept = readFileSync(sums, "utf8").split("\n").filter((l) => l && !l.endsWith("wb-linux-arm64"));
+  writeFileSync(sums, kept.join("\n") + "\n");
+  const r = publish(w, ["--publish"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /SHA256SUMS does not list wb-linux-arm64/);
+  assert.equal(readFileSync(w.log, "utf8"), "");
+});
+
+test("publish refuses a host binary whose --version is not the release's version, and accepts one that is", () => {
+  const bad = publishWorld("1.2.3");
+  hostBinary(bad, "echo wb 9.9.9");
+  const r = publish(bad, ["--publish"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /reports 'wb 9\.9\.9', not 'wb 1\.2\.3'/);
+  assert.equal(readFileSync(bad.log, "utf8"), "");
+  const ok = publishWorld("1.2.3");
+  hostBinary(ok, "echo wb 1.2.3; echo core: release");
+  assert.equal(publish(ok, ["--publish"]).status, 0);
+});
+
+test("publish --publish stops at the first failing step and says nothing was published", () => {
+  const w = publishWorld();
+  script(join(w.bin, "git"), `echo "git $*" >> "${w.log}"\ncase "$*" in *"push origin HEAD:main"*) exit 1 ;; esac\nexit 0`);
+  const r = publish(w, ["--publish"]);
+  assert.notEqual(r.status, 0);
+  assert.doesNotMatch(r.stdout, /^published /m);
+  const calls = readFileSync(w.log, "utf8");
+  assert.ok(!/tag wb-v1\.2\.3|release create/.test(calls), calls);
+});
+
+test("assemble points the artifact page's SETUP.md at the tree's root, and counts every link out of the tree", () => {
+  const guide = tmp();
+  writeFileSync(join(guide, "SETUP.md"), "router\n");
+  writeFileSync(join(guide, "start.md"), "start\n");
+  mkdirSync(join(guide, "places"));
+  writeFileSync(join(guide, "places/artifact.md"), "`guide/SETUP.md` will not send you here.\n");
+  const out = join(tmp(), "stage");
+  const r = spawnSync("bash", [join(dir, "assemble.sh"), out], { encoding: "utf8", env: { ...process.env, GUIDE_DIR: guide, WB_VERSION: "1.2.3" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(out, "guide/places/artifact.md"), "utf8"), "`SETUP.md` will not send you here.\n");
+  // every relative link in the references that leaves the tree is counted: links, not lines, and packages/ too
+  let broken = 0;
+  for (const f of readdirSync(join(out, "reference"))) {
+    const text = readFileSync(join(out, "reference", f), "utf8");
+    for (const m of text.matchAll(/\]\(([A-Za-z0-9_.][A-Za-z0-9_./-]*)(?:#[^)]*)?\)/g)) {
+      if (!existsSync(join(out, "reference", m[1]))) broken++;
+    }
+  }
+  const said = /(\d+) link\(s\) still point outside/.exec(r.stderr);
+  assert.equal(said ? Number(said[1]) : 0, broken, r.stderr);
+});
+
+test("assemble tells a reader of SETUP.md where every path is fetched from and lists the skeleton's files", () => {
+  const guide = tmp();
+  writeFileSync(join(guide, "SETUP.md"), "# wb: build a workbench\n\nA workbench is one page.\n\n    First: guide/places/shell.md\n");
+  writeFileSync(join(guide, "start.md"), "start\n");
+  mkdirSync(join(guide, "skeleton/packages/starter"), { recursive: true });
+  writeFileSync(join(guide, "skeleton/program.bench"), "x\n");
+  writeFileSync(join(guide, "skeleton/packages/starter/starter.bench"), "y\n");
+  const out = join(tmp(), "stage");
+  const r = spawnSync("bash", [join(dir, "assemble.sh"), out], {
+    encoding: "utf8",
+    env: { ...process.env, GUIDE_DIR: guide, WB_VERSION: "1.2.3" },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const setup = readFileSync(join(out, "SETUP.md"), "utf8");
+  const lines = setup.split("\n");
+  // after the opening paragraph, before the router
+  const at = lines.findIndex((l) => l.includes("https://raw.githubusercontent.com/bensyverson/wb/v1.2.3/<path>"));
+  assert.ok(at > 2 && at < lines.findIndex((l) => l.includes("First:")), setup);
+  assert.match(setup, /`guide\/skeleton\/` is these files: `program\.bench`, `packages\/starter\/starter\.bench`\./);
 });
