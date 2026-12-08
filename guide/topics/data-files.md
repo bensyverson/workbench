@@ -1,4 +1,4 @@
-# Data files: catalogs, tables and text
+# Data files: catalogs, tables, text, and saving a file
 
 A package may read files: a JSON catalog, a table, text in its own format. Each is a constant, read once when the workbench loads, and any function may read it (`reference/MODULES.md` "Files", `[file.*]`).
 
@@ -48,3 +48,49 @@ With `data/catalog.json` beside the file, `{"entries": [{"id": "<id>", "title": 
 ## Text a person writes
 
 For a source a person edits in the page (a grammar, a table they paste), keep it in the Program (`.source("…")`) or in the state through a `.text` Control, and parse it in `step` or a helper: see the text box in `guide/topics/views-and-controls.md`. A file is for what the package ships.
+
+## Save a file
+
+An action is a button the page draws in its Run pane; it returns a file (`reference/VIEWS.md` "Actions"):
+
+```bench
+bench 1
+use "view" { Node, View, Gives, el, text }
+
+export builder Table {
+  row: [f64 max 64],
+}
+
+record State { shown: bool = true }
+
+pub language Table {
+  fn init(p: Table) -> State {
+    return State()
+  }
+}
+
+fn csv(p: Table) -> String {
+  var out = "index,value\n"
+  for (i, v) in p.row.indexed() {
+    out = out + "{i},{v}\n"
+  }
+  return out
+}
+
+pub ui Table {
+  /// Rows
+  fn rows(st: State, p: Table, v: View) -> Node {
+    return el(.p, .(), [text("{p.row.count} rows")])
+  }
+
+  /// Save as CSV
+  action save(st: State, p: Table) -> Gives {
+    if p.row.count == 0 {
+      return .nothing(why: "there are no rows")
+    }
+    return .text(name: "{p.name}.csv", type: "text/csv", text: csv(p))
+  }
+}
+```
+
+Build the text in a plain `fn` you can test with `wb bench run`. `.nothing(why: "<reason>")` says why there is nothing to save. Work that is long returns `Step` and is done in slices (`[action.slices]`).

@@ -16,13 +16,17 @@ A run that never steps
            return `.tick(seconds: <n>)` or `.frame` from `clock`
   Docs     [lang.clock]
 
-Every edit starts the run over
-  Symptom  a slider or handle resets the state, stops sounding notes, loses a count
-  See it   a written literal rebuilds the Program, and a rebuild runs `init` again;
-           only each `last <n>` input's latest record is played back in
-  Fix      a value that changes while sound plays or a simulation runs is an Event
-           input played by a Control (no `to:`) or a top-level `param`, not a literal
-  Docs     [audio.inputs], [control.generated], [param.id]
+An edit that starts the run over
+  Symptom  typing, a `to:` slider or a handle resets a count, a swing or a pattern
+  See it   the clock: on every edit of the Program a `.demand` run runs `init` again;
+           a `.tick`, `.frame` or `.audio` run keeps its state and steps it on with the
+           edited Program, so a copy `init` made of a Program word goes stale
+  Fix      keep every word in the Program and read it from `p` in `step`, where an edit
+           lands at the next step. Never move a word into the state to dodge a restart.
+           A grid a person clicks is a copy in the state, written back
+           (guide/topics/recipes.md, `sequencer`). A restart is right, and cheap, when
+           `init` computes the whole result from the Program (a curve, a trace): `.demand`
+  Docs     [lang.clock], [control.generated]
 
 A computed value pinned to its edge
   Symptom  a click picks the last row, or a value sticks at its maximum

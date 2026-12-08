@@ -127,5 +127,4 @@ pub ui Sheet {
 - **Colors**: markup (`fill`, `stroke`, `color`, `background`) takes a `Color`: `.rgb(r:, g:, b:)` 0 to 1, `hex(0x<rrggbb>)`, `.ink(of: <Ink>)`, `.noPaint`, `.current`, and no other case (`.shade` is A033). A panel's props take a bare `Ink` name (`.shade`). Import `Color`, `hex`, `Anchor` from `"view"` when you write them (`anchor: .middle` needs none). On HTML, leave `background` out to paint nothing.
 - A leading-dot value needs a typed place: `let <c>: Color = if … { .ink(of: .accent) } else { … }`, else A034.
 - An attribute on the wrong tag is W007, seen by `wb preview` (`[attr.table]`). Give list items a `key:`.
-- A view that traps (index out of range) shows its text instead (W001): read with `<xs>.get(<i>) ?? <fallback>`.
 - A Program file may hold the `ui` block of a builder it imports (`[ui.block]`), but a package has one `ui` block at most.

@@ -26,13 +26,12 @@ The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (a
     topics/drawing.md                2,500    1,669
     topics/audio.md                  2,500    1,663
     topics/gpu.md                    2,500    1,681
-    topics/simulation.md             2,500    not measured; estimate 2,712 (no API key; 2026-12-08)
     topics/composing.md              2,500    1,639
     topics/testing.md                2,500    1,448
-    topics/data-files.md             2,500    1,010
-    topics/recipes.md                2,500    1,589
     topics/traps.md                  2,500    1,334
-    first read                       8,000    6,350 measured before the 2026-12-08 trial fixes; estimate now 7,966 (the test's), still under
+    first read                       8,000    6,350 measured before the 2026-12-08 trial fixes
+
+After the A/B trial's fixes (leaf Fe0yqy, 2026-12-08), not measured (the API counter could not run there); the test's estimates: `SKILL.md` 632, `start.md` 2,978, `places/shell.md` 1,508, `topics/views-and-controls.md` 2,872 (the largest), `topics/recipes.md` 2,768, `topics/simulation.md` 2,414, `topics/plots.md` 2,257, `topics/data-files.md` 1,853, `topics/traps.md` 1,853; the first read 7,990, under 8,000 again. Re-measure the table when a key is at hand.
 
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 

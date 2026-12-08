@@ -4,13 +4,13 @@ You write files, check them with `wb`, and hand back one HTML page that opens fr
 
 ## Install
 
-If `wb` is on your PATH (`command -v wb`), use it and skip this; use the `<core.wasm>` you were given. Otherwise build both (needs Rust). A release will embed the core and drop `--wasm`.
+If `wb` is on your PATH (`command -v wb`), use it and skip this: it holds the core the page runs on. Otherwise build it (needs Rust), the core first so `wb` embeds it.
 
 ```bench-shape
 git clone https://github.com/bensyverson/workbench <wbrepo>
 cd <wbrepo>
-cargo build --release -p wb-cli                                   # target/release/wb
-cargo build --release --target wasm32-unknown-unknown -p wb-wasm  # <core.wasm> = target/wasm32-unknown-unknown/release/wb_wasm.wasm
+cargo build --release --target wasm32-unknown-unknown -p wb-wasm  # the core
+cargo build --release -p wb-cli                                   # target/release/wb, holding it
 ```
 
 `wb <verb> --help` gives each verb's flags, output and exit codes. Read it instead of guessing.
@@ -42,7 +42,7 @@ Same inputs, same hashes. A `.demand` clock steps only on an input: with no log 
 
 **`wb check <workbench>.bench`** (composing only) prints `checked <file>: workbench <name>: <p> parts, <w> wires, …`.
 
-**`wb bundle <program>.bench --wasm <core.wasm> --out <page>.html`** prints `wrote <page>.html (…)`, about 10 MB. It checks first, as `wb bench check` does: an error prints the findings and refuses (exit 1, no page). A package it cannot find: `--package packages/<package>`.
+**`wb bundle <program>.bench --out <page>.html`** prints `wrote <page>.html (…)`, about 10 MB. It checks first, as `wb bench check` does: an error prints the findings and refuses (exit 1, no page). A package it cannot find: `--package packages/<package>`.
 
 ## Hand it back
 

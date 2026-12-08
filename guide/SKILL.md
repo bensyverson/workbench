@@ -14,7 +14,8 @@ A workbench is one page: a small language you design, its editor, live views and
               neither                                    guide/places/chat.md
     Then:   guide/start.md, whatever the place
     Learn:  guide/topics/recipes.md (goal, code, command), guide/topics/traps.md
-    Help:   a topic page only when the task needs it (start.md's last list);
+    Help:   `wb help`: these pages, and what a finding's code means;
+            a topic page only when the task needs it (start.md's last list);
             a reference only by the rule id a diagnostic or page cites
             ([gesture.send]): a few lines there, never the whole file
 

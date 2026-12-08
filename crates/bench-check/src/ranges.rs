@@ -181,7 +181,8 @@ impl Cx<'_> {
                 span,
                 codes::CLAMPED_PLACE,
                 "`.clamped()` needs a place with a range.".to_string(),
-                "Use it where a `f64 in <lo>...<hi>` or `int in <lo>...<hi>` is expected; elsewhere there is nothing to clamp to.",
+                "Use it where a `f64 in <lo>...<hi>` or `int in <lo>...<hi>` is expected; elsewhere there is nothing to clamp to. \
+                 For a computed value, give its `let` the range: `let <x>: f64 in <lo>...<hi> = (<value>).clamped()`.",
             );
             return Out::plain(t);
         };
@@ -281,7 +282,11 @@ impl Cx<'_> {
             span,
             codes::RANGE_PLACE,
             format!("A plain number does not fit `{shown}`."),
-            "Write `<x>.clamped()` to hold it to the range, or convert it with an alias, `type Unit = f64 in 0...1` then `Unit(<x>)`, which traps `conversion` when out of range.",
+            &format!(
+                "Write `<x>.clamped()` here, or give a computed value the range where it is made, \
+                 `let <x>: {shown} = (<value>).clamped()`: either holds it to the range. To trap `conversion` when \
+                 out of range instead, convert it with an alias, `type Unit = f64 in 0...1` then `Unit(<x>)`."
+            ),
         );
         false
     }

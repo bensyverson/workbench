@@ -58,4 +58,4 @@ pub let pair = Workbench()
 
 `.show(<cell>)` lays out the parts' views, in the same cells as a package's `page` (`guide/topics/drawing.md`, Layout), naming views as `<part>.view.<view>`. A part's own `page` is ignored here.
 
-`wb bundle <workbench>.bench --wasm <core.wasm> --out <page>.html` builds the page as for a Program.
+`wb bundle <workbench>.bench --out <page>.html` builds the page as for a Program.

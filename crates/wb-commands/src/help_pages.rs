@@ -65,9 +65,14 @@ pub(crate) const PAGES: &[Page] = &[
         "a drawing in your units, handles, tables, layout"
     ),
     page!(
+        "plots",
+        "topics/plots.md",
+        "a plot: a curve from the Program, a series as it runs"
+    ),
+    page!(
         "simulation",
         "topics/simulation.md",
-        "a plot, a button, a drag that sets a run"
+        "a button, a drag that sets a run, a fading trail"
     ),
     page!("audio", "topics/audio.md", "sound, or keys and MIDI that play notes"),
     page!("gpu", "topics/gpu.md", "a picture computed per pixel"),
@@ -77,7 +82,11 @@ pub(crate) const PAGES: &[Page] = &[
         "several packages or parts in one page"
     ),
     page!("testing", "topics/testing.md", "proof it works: logs, samples, presets"),
-    page!("data-files", "topics/data-files.md", "a catalog or data files"),
+    page!(
+        "data-files",
+        "topics/data-files.md",
+        "a catalog, data files, a button that saves a file"
+    ),
 ];
 
 /// The topics, one row each.

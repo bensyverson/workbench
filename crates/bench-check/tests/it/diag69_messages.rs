@@ -218,3 +218,48 @@ fn a_tuple_pattern_gets_a_tip_that_fits_it() {
     assert!(!hits[0].tip.contains("<name>"), "{}", hits[0].tip);
     assert!(!hits[0].message.contains("<name>"), "{}", hits[0].message);
 }
+
+// ---- A056 and A057 on a computed value (project/2026-12-08-guide-trial-ab-findings.md, gap 10; leaf Fe0yqy) ----
+// A leg computes a value and passes it to a ranged place (A056), moves `.clamped()` onto its `let` (A057), and neither
+// tip named the fix: a `let` typed with the range, its value clamped.
+
+const PUT: &str = "fn put(r: f64 in 0...1) {}\n";
+
+#[test]
+fn a_plain_number_into_a_ranged_place_names_the_typed_let() {
+    let c = refuses(
+        &format!("{PUT}fn f(i: int) {{\n  let a = 1.0 - f64(i) / 8.0\n  put(a)\n}}"),
+        codes::RANGE_PLACE,
+    );
+    let hits = findings(&c, codes::RANGE_PLACE);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert!(
+        hits[0].tip.contains("let <x>: f64 in 0...1 = (<value>).clamped()"),
+        "{}",
+        hits[0].tip
+    );
+}
+
+#[test]
+fn clamped_where_there_is_no_range_names_the_typed_let() {
+    let c = refuses(
+        &format!("{PUT}fn f(i: int) {{\n  let a = (1.0 - f64(i) / 8.0).clamped()\n  put(a)\n}}"),
+        codes::CLAMPED_PLACE,
+    );
+    let hits = findings(&c, codes::CLAMPED_PLACE);
+    assert!(!hits.is_empty(), "{}", describe(&c));
+    assert!(
+        hits[0]
+            .tip
+            .contains("let <x>: f64 in <lo>...<hi> = (<value>).clamped()"),
+        "{}",
+        hits[0].tip
+    );
+}
+
+#[test]
+fn the_typed_let_the_tips_name_checks() {
+    accepts(&format!(
+        "{PUT}fn f(i: int) {{\n  let a: f64 in 0...1 = (1.0 - f64(i) / 8.0).clamped()\n  put(a)\n}}"
+    ));
+}
