@@ -14,6 +14,10 @@
 //! On 2026-12-08 (iR9eAk) three test strings and 22 mutant hashes were changed by hand: E008's tip now
 //! quotes the author's own lines (`messages.rs`), where the JS parser's tip was one fixed sentence. Each
 //! new value is the Rust dump's, and each of those sources holds a line that starts with a binary operator.
+//! On 2026-12-08 (OBVmQg) three mutant hashes (1460, 1850, 2342) were changed by hand: E008's tip now falls
+//! back to the generic sentence when the operator is not first on its line or the line before holds `//`
+//! or ends with `;`, so those mutants' message text changed by design, nothing else. Each new hash is the
+//! Rust dump's, and each of those sources holds a line that starts with an operator.
 
 use crate::common;
 

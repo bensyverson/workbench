@@ -136,7 +136,7 @@ pub fn editor_bar(s: &BarState) -> DomNode {
     t.finish()
 }
 
-/// The tab's title: the pane's name and the number of findings.
+/// The tab's title: the pane's name and the number of errors and warnings (a note is listed, not counted).
 pub fn diagnostics_title(count: usize) -> String {
     if count == 0 {
         "Diagnostics".to_owned()

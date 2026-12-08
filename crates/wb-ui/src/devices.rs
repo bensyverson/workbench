@@ -42,7 +42,7 @@ fn scaled(f: f64, lo: f64, hi: f64, curve: Curve) -> f64 {
 
 fn value_record(c: &Control, v: f64) -> Record {
     let f = match c.schema.field("value").map(|f| &f.ty) {
-        Some(FieldTy::Int { .. }) => Field::Int(v.round() as i64),
+        Some(FieldTy::Int { .. }) => Field::Int(bench_math::round_half_up(v) as i64),
         _ => Field::Num(v),
     };
     Record::new().with("value", f)

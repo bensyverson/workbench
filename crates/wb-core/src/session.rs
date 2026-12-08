@@ -1044,15 +1044,9 @@ impl Session {
     /// Asks the page to print each row that is new since the last frame as a line of its console. A row that only moves
     /// (an edit above it) is the same row, so typing does not print it again; one that goes and comes back is new.
     fn tell_console(&mut self, list: &[Entry]) {
-        let key = |e: &Entry| {
-            format!(
-                "{} {} {} {}",
-                e.file.as_deref().unwrap_or(""),
-                e.code,
-                e.severity.as_str(),
-                e.message_and_fix()
-            )
-        };
+        // Not the text: a message names a pane width or a typed token, so it changes with no new finding. Not the
+        // place either: an edit above moves a row, and typing at an error moves it each key.
+        let key = |e: &Entry| format!("{} {} {}", e.file.as_deref().unwrap_or(""), e.code, e.severity.as_str());
         let mut pool = std::mem::take(&mut self.shown.told);
         for e in list {
             let k = key(e);
@@ -1113,9 +1107,11 @@ impl Session {
         let list = self.diag.list();
         if self.shown.list.as_ref() != Some(&list) {
             self.nodes.patches.extend(self.panes.show_diagnostics(&list));
-            if list.len() != self.shown.count {
-                self.shown.count = list.len();
-                let mut panes = page::panes_with(list.len(), &self.views, &self.view_titles);
+            // a note is listed but not counted: it is information, not a defect
+            let count = list.iter().filter(|e| e.severity != Severity::Note).count();
+            if count != self.shown.count {
+                self.shown.count = count;
+                let mut panes = page::panes_with(count, &self.views, &self.view_titles);
                 if self.agent.requests.enabled() {
                     panes = page::with_ask(panes);
                 }

@@ -172,7 +172,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A031 | a constant that depends on itself or calls a failing function |
 | A032 | a generic or overloaded function used by name without a place, or a function stored or returned |
 | A033 | a field, member or case the type does not have |
-| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type; the tip for a lambda also gives `let <f>: gpu (vec2f) -> vec4f = ...` where `surface` is in scope. Nothing follows an unknown lambda parameter: arithmetic on it and a core call of it are unknown too); a `let` whose value holds leading-dot cases no place types is one finding at the `let`, with the tip `let <name>: <Type> = ...` |
+| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type; the tip for a lambda also gives `let <f>: gpu (vec2f) -> vec4f = ...` where `surface` is in scope. Nothing follows an unknown lambda parameter: arithmetic on it and a core call of it are unknown too); a `let` whose value holds leading-dot cases no place types is one finding at the `let`, with the tip `let <name>: <Type> = ...` (a tuple pattern: `let (<a>, <b>): (<Type>, <Type>) = ...`); it says "its value holds N leading-dot cases", never that the value is one (a call may hold them) |
 | A035 | `?.` or `??` on a value that is not optional |
 | A036 | an operator on a type it does not take |
 | A037 | a pattern that does not fit what is matched |

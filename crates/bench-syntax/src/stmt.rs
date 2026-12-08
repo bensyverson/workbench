@@ -41,7 +41,10 @@ fn leading_operator_tip(src: &str, start: usize, end: usize, op: &str) -> String
     let prev = before[..line_start].trim_end().rsplit('\n').next().unwrap_or("").trim();
     let rest_end = src[end..].find('\n').map_or(src.len(), |i| end + i);
     let rest = src[end..rest_end].trim();
-    if prev.is_empty() || rest.is_empty() {
+    // Quoting is only right when the operator opens its line and the line before is code that continues: a comment
+    // would swallow the operator, and `;` ends a statement.
+    let first_on_line = before[line_start..].trim().is_empty();
+    if !first_on_line || prev.is_empty() || rest.is_empty() || prev.contains("//") || prev.ends_with(';') {
         return format!("End the previous line with `{op}` and continue the expression on this line.");
     }
     format!(

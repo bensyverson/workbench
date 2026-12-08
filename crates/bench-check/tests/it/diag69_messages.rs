@@ -181,3 +181,40 @@ fn a_typed_let_of_leading_dot_cases_and_a_single_dot_keep_their_findings() {
     );
     assert_eq!(findings(&c, codes::NEEDS_TYPE).len(), 1, "{}", describe(&c));
 }
+
+#[test]
+fn a_call_holding_a_leading_dot_case_is_not_called_one() {
+    let c = refuses(
+        &format!("{INK}fn f() -> int {{\n  let a = nope(.plain)\n  return 1\n}}"),
+        codes::NEEDS_TYPE,
+    );
+    let hits = findings(&c, codes::NEEDS_TYPE);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert!(
+        hits[0].message.contains("its value holds 1 leading-dot case"),
+        "{}",
+        hits[0].message
+    );
+    assert!(
+        !hits[0].message.contains("is a leading-dot case"),
+        "{}",
+        hits[0].message
+    );
+}
+
+#[test]
+fn a_tuple_pattern_gets_a_tip_that_fits_it() {
+    let c = refuses(
+        &format!("{INK}fn f() -> int {{\n  let (a, b) = (.plain, .plain)\n  return 1\n}}"),
+        codes::NEEDS_TYPE,
+    );
+    let hits = findings(&c, codes::NEEDS_TYPE);
+    assert_eq!(hits.len(), 1, "{}", describe(&c));
+    assert!(
+        hits[0].message.contains("its value holds 2 leading-dot cases"),
+        "{}",
+        hits[0].message
+    );
+    assert!(!hits[0].tip.contains("<name>"), "{}", hits[0].tip);
+    assert!(!hits[0].message.contains("<name>"), "{}", hits[0].message);
+}

@@ -188,24 +188,33 @@ impl Cx<'_> {
     /// The one finding for the leading-dot cases of a `let`'s value that no place types (`A034`): the local
     /// has no type, so every `.case` in its value follows from that one place.
     fn untyped_dots_finding(&mut self, pattern: &BindingPattern, dots: &[Span]) {
-        let (at, name) = match pattern {
-            BindingPattern::Name(b) => (b.span, b.name.clone()),
-            BindingPattern::Tuple { span, .. } => (*span, "<name>".to_string()),
+        let (at, who, tip) = match pattern {
+            BindingPattern::Name(b) => (
+                b.span,
+                format!("`{}`", b.name),
+                format!("Give the local a type: `let {}: <Type> = ...`.", b.name),
+            ),
+            BindingPattern::Tuple { span, items } => {
+                let names: Vec<&str> = items.iter().map(|b| b.name.as_str()).collect();
+                (
+                    *span,
+                    format!("`({})`", names.join(", ")),
+                    format!(
+                        "Give the locals a type: `let ({}): ({}) = ...`.",
+                        names.join(", "),
+                        vec!["<Type>"; names.len()].join(", ")
+                    ),
+                )
+            }
         };
-        let count = dots.len();
-        let message = if count == 1 {
-            format!("`{name}` has no type: its value is a leading-dot case, which needs a place that says its type.")
-        } else {
-            format!(
-                "`{name}` has no type: its value holds {count} leading-dot cases, which need a place that says their type."
-            )
+        // The cases may sit anywhere in the value (an argument of a call, a tuple member), so the value is not
+        // called a case itself.
+        let holds = match dots.len() {
+            1 => "1 leading-dot case, which needs".to_string(),
+            n => format!("{n} leading-dot cases, which need"),
         };
-        self.err(
-            at,
-            codes::NEEDS_TYPE,
-            message,
-            &format!("Give the local a type: `let {name}: <Type> = ...`."),
-        );
+        let message = format!("{who} has no type: its value holds {holds} a place that says its type.");
+        self.err(at, codes::NEEDS_TYPE, message, &tip);
     }
 
     fn let_stmt(

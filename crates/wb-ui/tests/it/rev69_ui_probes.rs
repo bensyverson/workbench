@@ -76,7 +76,6 @@ pub let a = Synth().title(\"s\")
 /// The gamepad path of an int `.number` Control meets a tie at rest (axis 0 is the middle of -3...2, -0.5) and the
 /// docs say "a tie rounds up, as everywhere else": the typed-input path gives 0, the device path -1.
 #[test]
-#[ignore = "device path ties away from zero"]
 fn red_probe_a_tie_rounds_the_same_from_a_gamepad_as_from_a_typed_input() {
     use wb_ui::control_input::fit;
     use wb_ui::controls::{Control, Field};

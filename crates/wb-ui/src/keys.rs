@@ -325,7 +325,7 @@ impl<'a> KeyState<'a> {
                 let now = self.values[n].as_ref().and_then(Field::as_f64).unwrap_or(0.0);
                 let v = (now + if t == KeyTarget::Up { step } else { -step }).max(lo).min(hi);
                 let f = if matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. })) {
-                    Field::Int(v.round() as i64)
+                    Field::Int(bench_math::round_half_up(v) as i64)
                 } else {
                     Field::Num(v)
                 };
