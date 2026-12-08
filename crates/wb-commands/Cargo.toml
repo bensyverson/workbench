@@ -23,6 +23,7 @@ wb-package = { path = "../wb-package" }
 wb-panel = { path = "../wb-panel" }
 wb-ui = { path = "../wb-ui" }
 wb-run = { path = "../wb-run" }
+wb-verbs = { path = "../wb-verbs" }
 wb-workbench = { path = "../wb-workbench" }
 
 [features]

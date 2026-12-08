@@ -32,8 +32,8 @@ checked first, as `wb bundle` checks it (findings print, an error stops: exit 1)
 as `wb bundle` finds them. Blank lines and `#` comments are skipped. A line is `[@<T>] <verb> <arg>=<value>...`
 (`names` lists the targets; a wrong verb lists the verbs); `@<T>` runs the command at that time of the run.
 Not a terminal (a script piped or redirected): every line is read, run by the batch rule, and the answer ends with
-`<n> ok, <n> failed, <n> cascaded`. A failed assertion (`expect`, `diagnostics` with an error row) changes nothing, so the
-next lines run. A failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the
+`<n> ok, <n> failed, <n> cascaded`. A failed assertion (`expect`, `diagnostics` with an error row; an `expect` refused for its arguments too: an
+unknown subject, a bad comparator value, comparators that conflict) changes nothing, so the next lines run. A failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the
 script did not mean, so each later act and assertion is reported `cascaded: not run (line <n> failed)`.
 A terminal: each line runs when typed and a failure does not end the session.
 --json           one JSON object per command (its canonical line, its rows by kind, its status), then a summary
@@ -43,9 +43,10 @@ A terminal: each line runs when typed and a failure does not end the session.
 --book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
+Each verb's arguments, units and windows (what `press` and `hold` hold, `within=`, which audio an `expect` reads): `wb help run-verbs`.
 A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.
 Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not
-check or build; 2 usage, or a script line that does not parse (reported by its line number; wins over 1); 3 a budget ran
+check or build; 2 usage, or a script line that does not parse (bad grammar, reported by its line number; wins over 1; an `expect` refused for its arguments is exit 1); 3 a budget ran
 out; 4 the file or a package cannot be read, or a file a command makes cannot be written; 5 setup (no core to run).
 
 example

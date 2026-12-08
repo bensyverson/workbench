@@ -22,13 +22,14 @@ A line is `[@<T>] <verb> <arg>=<value>...`: every argument named, in any order; 
 | `parse_url(url, surface)`, `parse_url_with(url, surface, fence_args)` | the URL form; `#<id>` is a fence reference only for `fence_args` (the book's rule, given by the book) |
 | `Command::to_line()`, `to_url()`, `Display` | the canonical forms; `parse(print(c)) == c` in both |
 | `decode(s)` | `decodeURIComponent` |
-| `VerbError { code, message, tip }`, `CODES` | every refusal teaches: an unknown verb or argument names the nearest |
+| `VerbError { code, message, tip, refused_by }`, `CODES` | every refusal teaches: an unknown verb or argument names the nearest. `refused_by` names the verb whose argument rules refused it; `is_assertion_refusal()` is true for an `expect` (a script reports that as a failed assertion, not a line that does not parse) |
+| `docs::{ARG_DOCS, VERB_NOTES, page}` | what each verb and argument means (units, windows, naming); `page()` is `wb help run-verbs`, generated from `VERBS` plus these. A test fails for a verb or an argument with no words, or words for what the table lacks |
 
 ## The verbs
 
 The book's thirteen, arguments unchanged: `open name`, `set value` + `param`|`path`, `control name` + one of `value`, `press`, `index`+`hold`, `show pane`, `reveal file` + `name`|`find`, `book page [at]`, `edit file find with`, `action name`, `seek t`, `pause`, `resume`, `play log`, `ask q`. The run verbs: `wait for`; `press`, `hold [for]`, `release`, `drag` (an element, and for `drag` one of `to`, `by`, `path`; `steps`); `key code [for]`; `print [pane]`; `diagnostics`; `layouts [size]`; `audio`; `shot file [pane]`; `expect`; `names`; `record file`.
 
-An element is one of `el=<view>/<key>/...`, `label=`, `grip=<key.path>` or `at=<x>,<y>` (which needs `view=`; `view=` also qualifies `label=`). `expect` takes one subject (`out`, `text`, `pane`, `path`, `audio`, `diag`) and at most one comparator (`value` with `within`, `above`, `below`, `has`, `lacks`, `changed=yes|no`); every subject but `audio` and `diag` needs one.
+An element is one of `el=<view>/<key>/...`, `label=`, `grip=<key.path>` or `at=<x>,<y>` (which needs `view=`; `view=` also qualifies `label=`). `expect` takes one subject (`out`, `text`, `pane`, `path`, `audio`, `diag`) and at most one comparator (`value` with `within`; `above` and `below`, which together are a range; `has`; `lacks`; `changed=yes|no`); every subject but `audio` and `diag` needs one.
 
 Surfaces: a link never sends `shot`, `expect` or `record`; the agent never sends `ask` (it is the one asked), `shot` or `record` (no files); headless and the bridge carry every verb (headless answers `ask` with a note).
 

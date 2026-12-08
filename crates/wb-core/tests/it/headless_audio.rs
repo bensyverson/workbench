@@ -5,7 +5,7 @@ use wb_core::headless::{AudioRow, Batch, Page, Row, Status, batch_text};
 use wb_core::texts::Open;
 
 /// A one-voice sine at `AMP` of full scale, always sounding, a block of 256 at 48000.
-fn synth(amp: &str) -> Open {
+pub(super) fn synth(amp: &str) -> Open {
     let source = format!(
         r#"bench 1
 use view {{ Node, View, el, text }}

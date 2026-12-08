@@ -96,6 +96,9 @@ fn topics() -> String {
     for p in PAGES {
         out.push_str(&format!("  {:width$}  {}\n", p.topic, p.about));
     }
+    for (topic, about) in GENERATED {
+        out.push_str(&format!("  {topic:width$}  {about}\n"));
+    }
     out.push_str(
         "\n  recipes <key>   one recipe (keys: the list at the top of `wb help recipes`)\n  traps <word>    the traps that mention a word\n  <CODE>          what a finding's code means, its usual cause and its fix (A056, E001, WB007)\n  codes [<letter>]  every code, one row each\n  <verb>          the verb's own help: `wb help check` is `wb check --help`\n",
     );
@@ -187,6 +190,9 @@ fn one_word(word: &str, host: &dyn Host) -> Output {
     if let Some(p) = PAGES.iter().find(|p| p.topic == word) {
         return Output::ok(p.text);
     }
+    if word == "run-verbs" {
+        return Output::ok(wb_verbs::docs::page());
+    }
     if help_codes::is_code(&word.to_ascii_uppercase()) {
         return match help_codes::explain(word) {
             Some(t) => Output::ok(t),
@@ -198,12 +204,23 @@ fn one_word(word: &str, host: &dyn Host) -> Output {
     if VERBS.contains(&word) {
         return run_cli(&[word.to_owned(), "--help".to_owned()], host);
     }
-    let names: Vec<&str> = PAGES.iter().map(|p| p.topic).chain(VERBS.iter().copied()).collect();
+    let names: Vec<&str> = PAGES
+        .iter()
+        .map(|p| p.topic)
+        .chain(GENERATED.iter().map(|g| g.0))
+        .chain(VERBS.iter().copied())
+        .collect();
     Output::usage(format!(
         "`{word}` is no help topic, code or verb.{} Run `wb help topics` to list them.\n",
         help::near(word, &names).map_or(String::new(), |n| format!(" Did you mean `wb help {n}`?"))
     ))
 }
+
+/// The topics that are not a guide file: generated from a table that cannot drift from the code.
+const GENERATED: &[(&str, &str)] = &[(
+    "run-verbs",
+    "every `wb run` verb: arguments, units, windows (from the verb table)",
+)];
 
 /// The verbs whose own `--help` `wb help <verb>` shows. A topic of the same name (`gpu`) wins: `wb gpu --help` is the verb's.
 const VERBS: [&str; 9] = [
@@ -355,5 +372,26 @@ mod tests {
         );
         assert_eq!(help_of(&["a", "b", "c"]).exit, crate::Exit::Usage);
         assert_eq!(help_of(&[]).stdout, help::PRIMER);
+    }
+
+    #[test]
+    fn run_verbs_is_the_generated_verb_page_and_the_topics_and_run_help_point_to_it() {
+        let page = help_of(&["run-verbs"]);
+        assert_eq!(page.exit, crate::Exit::Ok, "{}", page.stderr);
+        assert_eq!(page.stdout, wb_verbs::docs::page());
+        for spec in wb_verbs::VERBS {
+            assert!(page.stdout.contains(&format!("\n{}  ", spec.name)), "{}", spec.name);
+        }
+        assert!(
+            help_of(&["topics"])
+                .stdout
+                .lines()
+                .any(|l| l.trim_start().starts_with("run-verbs")),
+            "listed in the topics"
+        );
+        assert!(
+            help_of(&["run"]).stdout.contains("wb help run-verbs"),
+            "`wb run --help` points to the page"
+        );
     }
 }

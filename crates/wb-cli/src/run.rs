@@ -5,7 +5,9 @@
 use crate::book_run;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
-use wb_core::headless::{Batch, Block, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes};
+use wb_core::headless::{
+    Batch, Block, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes, refused_block,
+};
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
@@ -261,6 +263,11 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                     unwritten |= !write_files(std::slice::from_mut(&mut b));
                     say(&out.block(&b));
                 }
+                // an `expect` refused for its arguments is an assertion that failed: a block, exit 1, no usage error
+                Err(e) if e.is_assertion_refusal() => {
+                    failed_any = true;
+                    say(&out.block(&refused_block(i + 1, &raw, &e)));
+                }
                 Err(e) => {
                     unparsed = true;
                     complain(&refusal(&e, i + 1));
@@ -274,7 +281,9 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return Exit::Target as i32;
         }
         for (i, raw) in script.lines().enumerate() {
-            if let Err(e) = parse_line(raw, Surface::Headless) {
+            if let Err(e) = parse_line(raw, Surface::Headless)
+                && !e.is_assertion_refusal()
+            {
                 unparsed = true;
                 complain(&refusal(&e, i + 1));
             }

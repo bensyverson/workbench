@@ -182,19 +182,23 @@ fn judge(cmd: &wb_verbs::Command, label: &str, r: &Reading, before: Option<&Stri
         };
         return Ok((!holds).then(|| reads(&format!("value={want}{tolerance}"))));
     }
-    for (name, above) in [("above", true), ("below", false)] {
-        if cmd.has(name) {
-            let b = number_arg(name)?;
-            let Some(a) = r.number() else {
-                return Ok(Some(format!(
-                    "{label} reads {}, which is no number to compare",
-                    short(&r.text)
-                )));
-            };
-            return Ok(if above { a > b } else { a < b }
-                .then_some(())
-                .map_or_else(|| Some(reads(&format!("{name}={}", number(b)))), |()| None));
+    if cmd.has("above") || cmd.has("below") {
+        let Some(a) = r.number() else {
+            return Ok(Some(format!(
+                "{label} reads {}, which is no number to compare",
+                short(&r.text)
+            )));
+        };
+        // a range holds only when both bounds do; the first that does not is the verdict
+        for (name, above) in [("above", true), ("below", false)] {
+            if cmd.has(name) {
+                let b = number_arg(name)?;
+                if !(if above { a > b } else { a < b }) {
+                    return Ok(Some(reads(&format!("{name}={}", number(b)))));
+                }
+            }
         }
+        return Ok(None);
     }
     if let Some(words) = cmd.get("has") {
         return Ok((!r.text.contains(words)).then(|| reads(&format!("having \"{words}\""))));
@@ -226,9 +230,10 @@ fn judge(cmd: &wb_verbs::Command, label: &str, r: &Reading, before: Option<&Stri
         .map_or_else(|| Some(format!("{label} lists rows: {}", short(&r.text))), |()| None))
 }
 
-/// A reading for a message: one line, cut short.
+/// A reading for a message: one line, cut short. Its lines are joined by `\n` as `has=` writes a newline, so the text
+/// shown can be pasted back into a `has=`.
 fn short(text: &str) -> String {
-    let one = text.lines().collect::<Vec<_>>().join(" / ");
+    let one = text.lines().collect::<Vec<_>>().join("\\n");
     if one.chars().count() > 100 {
         format!("\"{}...\"", one.chars().take(100).collect::<String>())
     } else {

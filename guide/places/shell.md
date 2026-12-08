@@ -4,7 +4,7 @@ You write files, check them with `wb`, and hand back one HTML page that opens fr
 
 ## Install
 
-If `wb` is on your PATH (`command -v wb`), use it and skip this: it holds the core the page runs on. Otherwise install the build these docs describe (`<VERSION>` is the `VERSION` file at the repo root, so docs and binary match), after the person says yes:
+If `wb` is on your PATH (`command -v wb`), use it and skip this: it holds the core the page runs on. Otherwise install the build these docs describe (`<VERSION>` is the repo's `VERSION` file), after the person says yes:
 
 ```bench-shape
 curl -fsSL https://github.com/bensyverson/wb/releases/download/v<VERSION>/install.sh | sh
@@ -31,11 +31,12 @@ Copy `guide/skeleton/` and work from inside it. `use <package>` finds `packages/
 
 **`wb bench play <program>.bench [<log>.json]`** prints `init` (hash, your `text` hook, outputs), then each `@ <T>` step. Same inputs, same hashes. A `.demand` clock steps only on an input; `--until <seconds>` runs a ticking one. A trap exits 1. A workbench file: `wb play`. Logs: `guide/topics/testing.md`.
 
-**`wb run <program>.bench < <script>.txt`** opens the file as the page does, with no browser, and runs a script piped in, on a clock only a command moves: a line is `[@<T>] <verb> <arg>=<value>`, `#` comments. `names` lists what you can address; a wrong verb lists the verbs. It ends `<n> ok, <n> failed, <n> cascaded` (exit 1 on a failure; a failed gesture makes the rest `cascaded`: fix the first). `--diagnostics --layouts` add the page's own checks (layout findings are information).
+**`wb run <program>.bench < <script>.txt`** opens the file as the page does, with no browser, and runs a script piped in, on a clock only a command moves: a line is `[@<T>] <verb> <arg>=<value>`, `#` comments. `names` lists what you can address; a wrong verb lists the verbs. It ends `<n> ok, <n> failed, <n> cascaded` (exit 1 on a failure; a failed gesture makes the rest `cascaded`: fix the first). `--diagnostics --layouts` add the page's own checks (layout findings are information). Each verb's arguments, units and windows: `wb help run-verbs`.
 
 ```bench-shape
 names
-@<T> press el=<element from names>
+@<T> hold el=<element from names>
+release
 wait for=<seconds>
 expect out=<output> value=<json>
 expect text=<part> has="<words>"
@@ -53,6 +54,6 @@ diagnostics
 
 ## Hand it back
 
-Open the page from disk (`open`, `xdg-open`) or give its full path. The editor holds the Program text; sliders and handles write numbers into it. Sound starts after the first click or key.
+Open the page from disk or give its full path. The editor holds the Program text; sliders and handles write numbers into it. Sound starts after the first click or key.
 
 Done when: `check --deny-warnings` is `ok`, one `wb run` script with a gesture, an `expect` and `diagnostics` exits 0 (`guide/topics/testing.md`), `wb preview` exits 0, and the page is written.

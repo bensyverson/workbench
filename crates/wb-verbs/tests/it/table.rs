@@ -184,6 +184,8 @@ fn expect_names_one_subject_and_one_comparator() {
     ok(Verb::Expect, &[("pane", "readouts"), ("lacks", "error")]);
     ok(Verb::Expect, &[("path", "design.k"), ("above", "1")]);
     ok(Verb::Expect, &[("out", "peak"), ("below", "9")]);
+    ok(Verb::Expect, &[("out", "peak"), ("above", "1"), ("below", "9")]);
+    assert!(refused(Verb::Expect, &[("out", "a"), ("above", "1"), ("value", "1")]).contains("not both"));
     ok(Verb::Expect, &[("out", "peak"), ("changed", "yes")]);
     ok(Verb::Expect, &[("audio", "pitch"), ("value", "440"), ("within", "10")]);
     ok(Verb::Expect, &[("audio", "sound")]);

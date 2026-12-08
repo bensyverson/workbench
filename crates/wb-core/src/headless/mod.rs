@@ -294,6 +294,22 @@ pub fn effect(verb: Verb) -> Effect {
     }
 }
 
+/// The block of a line that was refused: bad grammar keeps the refusal's own code (and cascades); an `expect` refused for
+/// its arguments is `WB026`, an assertion that failed.
+pub fn refused_block(line: usize, raw: &str, e: &VerbError) -> Block {
+    let status = if e.is_assertion_refusal() {
+        Status::error(codes::EXPECT_FAILED, e.message.clone(), e.tip.clone())
+    } else {
+        Status::of_verb_error(e)
+    };
+    Block {
+        line: Some(line),
+        command: raw.trim().to_owned(),
+        rows: Vec::new(),
+        status,
+    }
+}
+
 /// The headless page: a workbench opened as the page opens it, on a clock that moves only on command.
 pub struct Page {
     host: host::Host,
@@ -331,13 +347,11 @@ impl Page {
                 Ok(None) => continue,
                 Ok(Some(c)) => c,
                 Err(e) => {
-                    batch.blocks.push(Block {
-                        line: Some(n),
-                        command: raw.trim().to_owned(),
-                        rows: Vec::new(),
-                        status: Status::of_verb_error(&e),
-                    });
-                    failed_act.get_or_insert(n);
+                    batch.blocks.push(refused_block(n, raw, &e));
+                    // an `expect` refused for its arguments is an assertion that failed, and changes no state
+                    if !e.is_assertion_refusal() {
+                        failed_act.get_or_insert(n);
+                    }
                     continue;
                 }
             };

@@ -400,8 +400,8 @@ pub const VERBS: &[VerbSpec] = &[
         "expect",
         "an assertion about a subject: its failure fails the command",
         &[],
-        &[one(SUBJECTS), at_most_one(COMPARATORS)],
-        &["within"],
+        &[one(SUBJECTS)],
+        &["value", "within", "above", "below", "has", "lacks", "changed"],
         NO_LINK,
         Some(expect_rule),
     ),
@@ -448,6 +448,10 @@ fn arg_list(names: &[&str]) -> String {
 impl VerbSpec {
     /// Whether an argument named `name` may be added to `have`: it must be new and the verb's own.
     pub(crate) fn admit(&self, have: &[crate::command::Arg], name: &str) -> Result<(), VerbError> {
+        self.admit_arg(have, name).map_err(|e| e.of_verb(self.verb))
+    }
+
+    fn admit_arg(&self, have: &[crate::command::Arg], name: &str) -> Result<(), VerbError> {
         if have.iter().any(|a| a.name == name) {
             return Err(VerbError::new(
                 U003,
@@ -476,6 +480,10 @@ impl VerbSpec {
 
     /// The counts and the verb's own rule, once every argument is in.
     pub(crate) fn check(&self, cmd: &Command) -> Result<(), VerbError> {
+        self.check_args(cmd).map_err(|e| e.of_verb(self.verb))
+    }
+
+    fn check_args(&self, cmd: &Command) -> Result<(), VerbError> {
         for r in self.required {
             if !cmd.has(r) {
                 return Err(VerbError::new(
@@ -557,6 +565,20 @@ fn expect_rule(c: &Command) -> Result<(), VerbError> {
                 COMPARATORS.join("=, ") + "="
             ),
             "say what to compare it with: value=<x>, above=<x>, has=<words>, changed=yes",
+        );
+    }
+    // above= with below= is a range, one comparator; every other pair contradicts or repeats
+    let kinds = [
+        c.has("value"),
+        c.has("above") || c.has("below"),
+        c.has("has"),
+        c.has("lacks"),
+        c.has("changed"),
+    ];
+    if kinds.iter().filter(|k| **k).count() > 1 {
+        return rule_error(
+            "expect takes one comparator, not both: value=, above= (with below= for a range), has=, lacks= or changed=",
+            "keep one; above=<x> below=<y> together is a range, and both must hold",
         );
     }
     if c.has("within") && !c.has("value") {

@@ -1,5 +1,6 @@
 //! The one error of this crate: a code, what is wrong, and what to write instead.
 
+use crate::verb::Verb;
 use wb_base::{Code, Severity};
 
 pub const U001: &str = "U001";
@@ -47,6 +48,8 @@ pub struct VerbError {
     pub code: &'static str,
     pub message: String,
     pub tip: String,
+    /// The verb whose argument rules refused the command, when they did: a line that did not parse at all has none.
+    pub refused_by: Option<Verb>,
 }
 
 impl VerbError {
@@ -55,7 +58,19 @@ impl VerbError {
             code,
             message: message.into(),
             tip: tip.into(),
+            refused_by: None,
         }
+    }
+
+    pub(crate) fn of_verb(mut self, verb: Verb) -> VerbError {
+        self.refused_by = Some(verb);
+        self
+    }
+
+    /// Whether an `expect` was refused for its arguments (an unknown subject, a bad comparator value, comparators that
+    /// conflict). A script treats that as an assertion that failed, not as a line that does not parse.
+    pub fn is_assertion_refusal(&self) -> bool {
+        self.refused_by == Some(Verb::Expect)
     }
 
     /// `<code> <message> (<tip>)`, the one line a console prints.

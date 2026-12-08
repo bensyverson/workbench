@@ -144,23 +144,23 @@ pub(crate) fn expect(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Sta
             ))
         };
     }
-    if let Some(floor) = number("above") {
-        return if got > floor {
-            Status::Ok
-        } else {
-            fail(format!(
+    if number("above").is_some() || number("below").is_some() {
+        // a range holds only when both bounds do
+        if let Some(floor) = number("above")
+            && got <= floor
+        {
+            return fail(format!(
                 "expect audio={subject} failed: {got:.2} {unit}, wanted above {floor}"
-            ))
-        };
-    }
-    if let Some(ceil) = number("below") {
-        return if got < ceil {
-            Status::Ok
-        } else {
-            fail(format!(
+            ));
+        }
+        if let Some(ceil) = number("below")
+            && got >= ceil
+        {
+            return fail(format!(
                 "expect audio={subject} failed: {got:.2} {unit}, wanted below {ceil}"
-            ))
-        };
+            ));
+        }
+        return Status::Ok;
     }
     fail(format!(
         "expect audio={subject} needs value=<x> (with within=), above=<x> or below=<x>"

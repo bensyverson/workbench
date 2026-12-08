@@ -126,6 +126,31 @@ fn a_line_that_does_not_parse_exits_2_by_line_number_and_cascades() {
 }
 
 #[test]
+fn an_expect_refused_for_its_arguments_exits_1_and_cascades_nothing() {
+    let f = counter();
+    let o = run(
+        &[&f],
+        "expect text=counter changed=true\nexpect text=counter above=1 value=2\nwait for=1\nexpect text=counter has=\"n = \"\n",
+    );
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains("error WB026: expect changed= is yes or no"), "{text}");
+    assert!(
+        text.ends_with("2 ok, 2 failed, 0 cascaded\n"),
+        "the later lines ran: {text}"
+    );
+    assert!(err(&o).is_empty(), "no usage complaint: {}", err(&o));
+}
+
+#[test]
+fn bad_grammar_beside_a_refused_expect_still_exits_2() {
+    let f = counter();
+    let o = run(&[&f], "expect text=counter changed=true\nnot-a-verb\n");
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("line 2"), "{}", err(&o));
+}
+
+#[test]
 fn a_usage_error_in_the_script_wins_over_a_failed_command() {
     let f = counter();
     let o = run(&[&f], "wait for=soon\nnot-a-verb\n");
