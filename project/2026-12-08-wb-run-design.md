@@ -113,6 +113,8 @@ Passed over: a second, JSON form (every other `wb` verb has `--json`, but the br
 
 **What fails a command:** an argument that does not parse or does not resolve (an unknown element, with did-you-mean), a refusal by the core (a Control refused in this state), a trap in a hook, a failing `expect`, and `diagnostics` showing an error-severity row (`V4YhK9`'s exit 1). **What never does:** a note, a warning, a layout finding (Ben's ruling, 2026-12-08), a silent audio run (a warning: `audio` and `expect audio=...` are how a script makes silence fail).
 
+> **Corrected (session 73):** the stop at the first failure below was overturned by the house batch rule (Taste call 2's correction, below): a script runs every line, a failed act cascades the lines after it, and a summary line ends the run. Built that way; `wb run --help` is the authority.
+
 **Script and interactive.** When stdin is not a terminal (a script), the first failed command stops the run: it prints `stopped at line <n>: <k> lines not run` and exits 1. At a terminal, a failed command prints its error and the next line is read. Same commands, same output; only the stop differs.
 
 **Exit codes**, the house table: 0 every command ran clean (notes and warnings allowed); 1 a command failed (above), or the file does not check or build (its findings print first, as `wb bench check` does); 2 usage (a bad flag; in a script, a line that does not parse, named by number); 3 a budget ran out; 4 a file unreadable; 5 the environment.
@@ -164,7 +166,7 @@ print pane=<view>
 diagnostics
 ```
 
-`wb run <workbench>.bench < <workbench>.wbrun` prints the blocks and exits 0, or stops at the first failed line and exits 1. `check.sh` step 3 becomes `wb run <entry> --diagnostics --layouts < /dev/null` (no error row; layout rows are information), and `sleepy` is kept only for console errors and the screenshot. The guide's "done when" asks for one script with a gesture, an `expect` and `diagnostics`.
+`wb run <workbench>.bench < <workbench>.wbrun` prints the blocks and exits 0, or stops at the first failed line and exits 1. *(Corrected, session 73: it runs every line by the batch rule and exits 1 if any failed; see section 5's correction.)* `check.sh` step 3 becomes `wb run <entry> --diagnostics --layouts < /dev/null` (no error row; layout rows are information), and `sleepy` is kept only for console errors and the screenshot. The guide's "done when" asks for one script with a gesture, an `expect` and `diagnostics`.
 
 ## The workbenches it must serve
 

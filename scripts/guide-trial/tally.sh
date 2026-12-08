@@ -3,7 +3,7 @@
 # Columns: run (the trial dir's name), arm (arm.txt; "-" when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
 # (wall.txt, "TIMEOUT" on exit 124), difficulty (the first digit 1-5 under the report's "Difficulty"
 # heading, "-" when none), guess lines (non-empty lines under the heading that mentions "guess"),
-# the blind judge's reads, words and learn scores and the rubric version that gave them (judge.txt; 1 when it names none), REPORT.md's size in bytes ("none" when the leg
+# the blind judge's reads, words and learn scores (median of three calls, shown <median>~<spread>; a single-call record shows the score alone) and the rubric version that gave them (judge.txt; 1 when it names none), REPORT.md's size in bytes ("none" when the leg
 # wrote no report), then the measured metrics from transcript.jsonl (metrics.js): input tokens summed over turns
 # (cache reads and writes included), the last turn's context size, output tokens (thinking included), `wb` shell calls
 # that exited nonzero and 0, and the error percentage ("-" with no transcript or no wb call; a trailing + on out marks a
@@ -62,6 +62,13 @@ for leg in "$dir"/*/; do
     learn="$(sed -n 's/^LEARN: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
     rub="$(sed -n 's/^RUBRIC: \([0-9][0-9]*\)$/\1/p' "$run/judge.txt" | head -1)"
     [ -n "$rub" ] || rub=1
+    # A record of three calls carries `| spread <n> [...] |`: show the median as <median>~<spread>.
+    for k in READS WORDS LEARN; do
+      sp="$(sed -n "s/^$k: [1-5] | spread \([0-9]*\) .*/\1/p" "$run/judge.txt" | head -1)"
+      if [ -n "$sp" ]; then
+        case "$k" in READS) reads="$reads~$sp";; WORDS) words="$words~$sp";; LEARN) learn="$learn~$sp";; esac
+      fi
+    done
     [ -n "$reads" ] || reads="-"; [ -n "$words" ] || words="-"; [ -n "$learn" ] || learn="-"
   fi
   # Seven tab-separated fields: in ctx out wb-err wb-ok err% dream; "-" when the transcript is missing.

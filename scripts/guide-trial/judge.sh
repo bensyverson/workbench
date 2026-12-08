@@ -4,16 +4,19 @@
 # with a `pub let`, else every .bench outside packages/), then its packages under a "Supporting machinery" heading,
 # the task's request, and a fixed rubric. Legs are judged one call each, in a shuffled order across arms,
 # under opaque ids. Output: <leg>.run/judge.txt, three lines `READS|WORDS|LEARN: <1-5> | <reason>` and a fourth,
-# `RUBRIC: <n>`; a judge.txt with no RUBRIC line is version 1. A judge.txt of an older version is moved to
+# `RUBRIC: <n>`. Each leg is judged JUDGE_CALLS (3) times; each line holds the median, the spread (max - min) and the
+# sorted scores: `READS: 4 | spread 2 [2,4,4] | reason` (an older record `READS: 4 | reason` still reads, with no
+# spread). A judge.txt with no RUBRIC line is version 1. A judge.txt of an older version is moved to
 # judge.v<n>.txt and the leg rejudged.
 # Usage: judge.sh <trial dir> [<trial dir> ...]     (several dirs, e.g. both arms, are shuffled together)
-# Env:   JUDGE_MODEL (default sonnet), JUDGE_MAX_BYTES (per leg, default 60000; longer is cut, with a note).
+# Env:   JUDGE_MODEL (default sonnet), JUDGE_CALLS (calls per leg, default 3), JUDGE_MAX_BYTES (per leg, default 60000; longer is cut, with a note).
 # Needs `claude` with the sandbox off. Never rejudges a leg whose judge.txt is of the current rubric version.
 set -u
 [ "$#" -ge 1 ] || { echo "usage: judge.sh <trial dir> [<trial dir> ...]"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
 model="${JUDGE_MODEL:-sonnet}"
 max="${JUDGE_MAX_BYTES:-60000}"
+calls="${JUDGE_CALLS:-3}"
 . "$here/lib.sh"
 
 # The rubric is fixed: change it between trials and the scores are not comparable. Any change to the rubric text
@@ -30,6 +33,26 @@ Answer with exactly three lines and nothing else, in this form, one reason sente
 READS: <1-5> | <one-line reason>
 WORDS: <1-5> | <one-line reason>
 LEARN: <1-5> | <one-line reason>'
+
+# aggregate <answer file> ...: each file holds one call's three `KEY: <1-5> | <reason>` lines. Prints three lines
+# `KEY: <median> | spread <max-min> [<scores, ascending>] | <reason of a call that scored the median>`
+# (an even count takes the lower middle).
+aggregate() {
+  awk -F' [|] ' '
+    { split($1, k, ": "); key = k[1]; n[key]++; s[key, n[key]] = k[2]; r[key, n[key]] = $2 }
+    END {
+      split("READS WORDS LEARN", order, " ")
+      for (o = 1; o <= 3; o++) {
+        key = order[o]; m = n[key]
+        for (i = 1; i <= m; i++) v[i] = s[key, i] + 0
+        for (i = 2; i <= m; i++) { x = v[i]; j = i - 1; while (j >= 1 && v[j] > x) { v[j + 1] = v[j]; j-- } v[j + 1] = x }
+        med = v[int((m + 1) / 2)]
+        list = v[1]; for (i = 2; i <= m; i++) list = list "," v[i]
+        why = ""; for (i = 1; i <= m; i++) if (s[key, i] + 0 == med) { why = r[key, i]; break }
+        printf "%s: %d | spread %d [%s] | %s\n", key, med, v[m] - v[1], list, why
+      }
+    }' "$@"
+}
 
 # Collect the legs of every trial dir, then shuffle.
 list="$(mktemp)"
@@ -106,16 +129,27 @@ while IFS= read -r leg; do
     cat "$src"
   } > "$work/prompt.txt"
 
-  # A scratch cwd, no tools, no settings, no session: the judge reads the prompt and answers.
-  raw="$(cd "$work" && claude -p --model "$model" --output-format text --tools "" --setting-sources project \
-    --strict-mcp-config --disable-slash-commands --no-session-persistence -- "$(cat "$work/prompt.txt")" 2>"$work/err.txt" < /dev/null)"
-  lines="$(printf '%s\n' "$raw" | grep -E '^(READS|WORDS|LEARN): ([1-5]|-) \|' | head -3)"
-  if [ "$(printf '%s\n' "$lines" | grep -c .)" != 3 ]; then
-    echo "$name: the judge did not answer in the three-line form: $(printf '%s' "$raw" | head -c 200)"
-    continue
-  fi
+  # A scratch cwd, no tools, no settings, no session: the judge reads the prompt and answers. Each leg is judged
+  # JUDGE_CALLS times (default 3): one call moves a score 1 to 2 points between runs on an unchanged leg.
+  rm -f "$work"/answer.*
+  got=0
+  c=0
+  while [ "$c" -lt "$calls" ]; do
+    c=$((c + 1))
+    raw="$(cd "$work" && claude -p --model "$model" --output-format text --tools "" --setting-sources project \
+      --strict-mcp-config --disable-slash-commands --no-session-persistence -- "$(cat "$work/prompt.txt")" 2>"$work/err.txt" < /dev/null)"
+    lines="$(printf '%s\n' "$raw" | grep -E '^(READS|WORDS|LEARN): [1-5] \|' | head -3)"
+    if [ "$(printf '%s\n' "$lines" | grep -c .)" = 3 ]; then
+      got=$((got + 1))
+      printf '%s\n' "$lines" > "$work/answer.$got"
+    else
+      echo "$name: call $c did not answer in the three-line form: $(printf '%s' "$raw" | head -c 200)"
+    fi
+  done
+  [ "$got" -gt 0 ] || continue
+  lines="$(aggregate "$work"/answer.*)"
   [ -z "$rejudged" ] || mv "$out" "$run/judge.v$have.txt"
   printf '%s\nRUBRIC: %s\n' "$lines" "$RUBRIC_VERSION" > "$out"
-  echo "$name: $(printf '%s\n' "$lines" | cut -d'|' -f1 | tr '\n' ' ')$rejudged"
+  echo "$name: $(printf '%s\n' "$lines" | cut -d'|' -f1,2 | tr '\n' ' ')($got call(s): median, spread)$rejudged"
 done <<< "$shuffled"
 exit 0

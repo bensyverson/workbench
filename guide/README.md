@@ -33,6 +33,8 @@ The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (a
 
 After the A/B trial's fixes (leaf Fe0yqy, 2026-12-08), not measured (the API counter could not run there); the test's estimates: `SKILL.md` 632, `start.md` 2,978, `places/shell.md` 1,508, `topics/views-and-controls.md` 2,872 (the largest), `topics/recipes.md` 2,768, `topics/simulation.md` 2,414, `topics/plots.md` 2,257, `topics/data-files.md` 1,853, `topics/traps.md` 1,853; the first read 7,990, under 8,000 again. Re-measure the table when a key is at hand.
 
+After `places/shell.md` gained its `wb run` section (leaf o6ByIY, 2026-12-08) the estimates are `places/shell.md` 1,619 (over its 1,500 target: a warning) and the first read 8,099, one token under the 8,100 gate (`views-and-controls.md` still the largest topic page at 2,870); it kept the first read there by cutting the `wb bench play` output block and a few clauses. Computed by the test's own proxy (bytes / 2.0, a run of spaces as one), by a script because the Rust test could not be run in that worktree.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 Measure with `node scripts/api-pilot/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

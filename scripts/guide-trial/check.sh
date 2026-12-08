@@ -4,8 +4,9 @@
 #   1. every entry .bench (any .bench outside a packages/ folder, wb/ and bin/) passes `wb bench check`;
 #      one that holds a `workbench` block also passes `wb check`
 #   2. page.html exists, or `wb bundle` makes one from the entry file
-#   3. a headless load (sleepy): no console error or warning, no Diagnostics row but notes (a layout
-#      finding is a note, information only); shot.png is written
+#   3. `wb run <entry> --diagnostics --layouts < /dev/null` exits 0: no error row (a layout finding is
+#      information only and never fails a leg); and a headless load (sleepy, kept for what a browser
+#      shows): no console error or warning; shot.png is written
 # Prints PASS/FAIL per step and a last line `RESULT: <n>/<m> steps passed`; exit 1 when any failed.
 # Usage: check.sh <leg folder>      Needs `sleepy` (headless WebKit) with the sandbox off.
 #        check.sh --recheck <leg folder> [<leg folder> ...]
@@ -108,6 +109,27 @@ else
   step FAIL "page.html missing and no entry file to bundle"
 fi
 
+# The page's own diagnostics, as `wb run` computes them with no browser: an error row fails the leg, a layout
+# finding (information, Ben 2026-12-08) never does. wb run exits 0 on notes, warnings and layout findings, 1 on a
+# failed command (here the diagnostics' error rows) or a file that does not check, 5 with no core to run.
+run_entry=""
+if [ "${#entries[@]}" -gt 0 ]; then
+  run_entry="$(program_files "$bench_root" | head -1)"
+  [ -n "$run_entry" ] || run_entry="$entry"
+fi
+if [ -z "$run_entry" ]; then
+  step FAIL "page diagnostics: no entry file for wb run"
+else
+  run_rel="${run_entry#"$bench_root"/}"
+  run_status=0
+  run_out="$("$wb" run "$run_entry" --diagnostics --layouts < /dev/null 2>&1)" || run_status=$?
+  if [ "$run_status" = 0 ]; then
+    step PASS "page diagnostics: wb run $run_rel --diagnostics --layouts: no error rows ($(printf '%s\n' "$run_out" | grep -c 'note' || true) note line(s))"
+  else
+    step FAIL "page diagnostics: wb run $run_rel exited $run_status: $(printf '%s\n' "$run_out" | grep -E '(^|[[:space:]])(error|[A-Z][0-9]{3})' | head -4 | tr -s ' \n' ' ' | cut -c1-300)"
+  fi
+fi
+
 if [ -n "$page" ]; then
   if ! command -v sleepy >/dev/null 2>&1; then
     step FAIL "headless load: sleepy is not installed"
@@ -126,15 +148,6 @@ if [ -n "$page" ]; then
       fi
     else
       step FAIL "console: sleepy failed: $(printf '%s' "$con" | head -2 | tr '\n' ' ' | cut -c1-200)"
-    fi
-    if dg="$(sleepy query "$url" --selector '.wb-diag:not(.note)' "${wait[@]}" --format text 2>&1)"; then
-      if [ -z "$dg" ]; then
-        step PASS "page diagnostics: none"
-      else
-        step FAIL "page diagnostics: $(printf '%s' "$dg" | tr -s ' \n' ' ' | cut -c1-300)"
-      fi
-    else
-      step FAIL "page diagnostics: sleepy failed: $(printf '%s' "$dg" | head -2 | tr '\n' ' ' | cut -c1-200)"
     fi
     if sleepy shot "$url" "${wait[@]}" --size 1280x800 --out "$leg/shot.png" >/dev/null 2>&1; then
       step PASS "screenshot shot.png"

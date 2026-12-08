@@ -30,7 +30,7 @@ so, and drives it with commands read from stdin, one a line. It prints the `name
 each command's block: `> <command>`, its rows, and `ok`, `note:` or `error <code>: <message>` with a tip. The file is
 checked first, as `wb bundle` checks it (findings print, an error stops: exit 1), and the packages it uses are found
 as `wb bundle` finds them. Blank lines and `#` comments are skipped. A line is `[@<T>] <verb> <arg>=<value>...`
-(`wb help play` lists the verbs of the shared table); `@<T>` runs the command at that time of the run.
+(`names` lists the targets; a wrong verb lists the verbs); `@<T>` runs the command at that time of the run.
 Not a terminal (a script piped or redirected): every line is read, run by the batch rule, and the answer ends with
 `<n> ok, <n> failed, <n> cascaded`. A failed assertion (`expect`, `diagnostics` with an error row) changes nothing, so the
 next lines run. A failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the

@@ -31,6 +31,7 @@ function world() {
   /** @type {Record<string, string | undefined>} */
   const env = { ...process.env, WB_MAIN: main, HOME: root, PATH: `${fake}:${process.env.PATH}` };
   delete env.ARM;
+  env.JUDGE_CALLS = "1"; // one call per leg unless a test asks for the three
   return { root, main, env, trial: join(root, "trial") };
 }
 
@@ -154,7 +155,7 @@ test("the judge scores each leg blind, skips wb/, and tally shows its columns an
   fakeLeg(w.trial, "epidemic-qwen", null);
   const r = sh("judge.sh", [w.trial, t2], w.env);
   assert.equal(r.status, 0, r.stderr + r.stdout);
-  assert.equal(readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").split("\n")[0], "READS: 4 | fine");
+  assert.equal(readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").split("\n")[0], "READS: 4 | spread 0 [4] | fine");
   assert.match(readFileSync(join(w.trial, "epidemic-qwen.run/judge.txt"), "utf8"), /^READS: - \| no \.bench/);
   // the prompt the judge saw: the source, the task, never the arm, the model or a leg name, never wb/
   const prompts = execFileSync("ls", [w.root], { encoding: "utf8" })
@@ -174,7 +175,7 @@ test("the judge scores each leg blind, skips wb/, and tally shows its columns an
   const tally = sh("tally.sh", [w.trial, t2], w.env).stdout.split("\n");
   assert.match(tally[0], /^run\s+arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+rub\s+report/);
   const drums = tally.find((l) => l.includes("drums"));
-  assert.match(drums ?? "", /^trial\s+a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+3\s+none/);
+  assert.match(drums ?? "", /^trial\s+a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4~0\s+3~0\s+5~0\s+3\s+none/);
   const pend = tally.find((l) => l.includes("pendulum"));
   assert.match(pend ?? "", /^trial2\s+b\s+sonnet\s+pendulum/);
 });
@@ -234,6 +235,43 @@ test("check.sh runs wb check on a file holding the guide's workbench form, `use 
   assert.match(log, /PASS wb check pair\.bench/);
   assert.doesNotMatch(log, /wb check plain\.bench/, "a Program file is only bench-checked");
   assert.match(log, /PASS bench check plain\.bench/);
+});
+
+/**
+ * A leg whose `wb` stub answers `wb run` with the given output and exit status (every other verb: exit 0).
+ * @param {string} trial
+ * @param {string} runOut what `wb run` prints
+ * @param {number} runCode its exit status
+ */
+function runLeg(trial, runOut, runCode) {
+  const leg = legWith(trial, "drums-haiku", { "main.bench": "bench 1\n", "page.html": "<html></html>" });
+  mkdirSync(join(leg, "bin"), { recursive: true });
+  writeFileSync(
+    join(leg, "bin/wb"),
+    `#!/bin/sh\nif [ "$1" = run ]; then echo "$*" > "${leg}.run/run-args.txt"; cat <<'OUT'\n${runOut}\nOUT\nexit ${runCode}\nfi\nexit 0\n`,
+  );
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  return leg;
+}
+
+test("check.sh step 3 runs wb run --diagnostics --layouts: a layout note passes, an error row fails", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const note = runLeg(w.trial, "> layouts\n  panel board at 320x200: overflows 4px\nnote: layout finding\nok\n1 ok, 0 failed, 0 cascaded", 0);
+  sh("check.sh", [note], w.env);
+  const noteLog = readFileSync(`${note}.run/check.txt`, "utf8");
+  assert.match(noteLog, /PASS page diagnostics: wb run main\.bench/, noteLog);
+  assert.doesNotMatch(noteLog, /FAIL page diagnostics/);
+  const args = readFileSync(`${note}.run/run-args.txt`, "utf8").trim();
+  assert.match(args, /^run .*main\.bench --diagnostics --layouts$/, "the entry, then both flags; stdin is /dev/null");
+
+  const t2 = join(w.root, "trial2");
+  mkdirSync(t2);
+  const bad = runLeg(t2, "> diagnostics\nerror WB022: bad thing\n  tip: fix it\n0 ok, 1 failed, 0 cascaded", 1);
+  sh("check.sh", [bad], w.env);
+  const badLog = readFileSync(`${bad}.run/check.txt`, "utf8");
+  assert.match(badLog, /FAIL page diagnostics: wb run main\.bench exited 1: .*WB022/, badLog);
+  assert.match(badLog, /PASS bench check main\.bench/, "the other steps are unaffected");
 });
 
 test("a leg with neither .bench nor a page's sources is still reported as having none", () => {
@@ -441,7 +479,7 @@ test("the rubric says machinery beside the Program is not marked down, and judge
   assert.equal(lines[3], "RUBRIC: 3");
   const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n");
   assert.match(rows[0], /learn\s+rub\s+report/);
-  assert.match(rows.find((l) => l.includes("drums")) ?? "", /\s4\s+3\s+5\s+3\s+none/);
+  assert.match(rows.find((l) => l.includes("drums")) ?? "", /\s4~0\s+3~0\s+5~0\s+3\s+none/);
 });
 
 test("a judge.txt from an older rubric is archived and rejudged; one from this rubric is left", () => {
@@ -456,7 +494,7 @@ test("a judge.txt from an older rubric is archived and rejudged; one from this r
   const r = sh("judge.sh", [w.trial], w.env);
   assert.equal(readFileSync(join(w.trial, "drums-haiku.run/judge.v2.txt"), "utf8"), old);
   assert.match(readFileSync(`${v1}.run/judge.v1.txt`, "utf8"), /^READS: 1 \| old/, "no RUBRIC line means version 1");
-  assert.match(readFileSync(out, "utf8"), /^READS: 4 \| fine/);
+  assert.match(readFileSync(out, "utf8"), /^READS: 4 \| spread 0 \[4\] \| fine/);
   assert.match(r.stdout, /rejudged/);
   assert.match(sh("judge.sh", [w.trial], w.env).stdout, /judged already/);
   assert.equal(loggedPrompts(w.root).length, 2);
@@ -468,4 +506,69 @@ test("tally shows rubric 1 for a judge.txt written before versions", () => {
   const leg = legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
   writeFileSync(`${leg}.run/judge.txt`, "READS: 2 | old\nWORDS: 2 | old\nLEARN: 2 | old\n");
   assert.match(sh("tally.sh", [w.trial], w.env).stdout, /\s2\s+2\s+2\s+1\s+none/);
+});
+
+/**
+ * Replaces the fake `claude` with one that answers from a script: call n (1-based) prints the n-th block,
+ * a block being three `KEY: score | reason` lines (or any text, for a call that does not answer in form).
+ * @param {string} root
+ * @param {string[]} blocks
+ */
+function scriptedJudge(root, blocks) {
+  const body = blocks.map((b, i) => `  ${i + 1}) printf '%b\\n' ${JSON.stringify(b)} ;;`).join("\n");
+  writeFileSync(
+    join(root, "fakebin/claude"),
+    `#!/bin/bash\nprintf '%s\\n' "$@" > "${root}/claude-args-$$.txt"\nn=$(($(cat "${root}/count" 2>/dev/null || echo 0) + 1))\necho $n > "${root}/count"\ncase $n in\n${body}\nesac\n`,
+  );
+}
+
+test("judge.sh calls the judge three times by default and records the median and the spread per score", () => {
+  const w = world();
+  delete w.env.JUDGE_CALLS;
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  scriptedJudge(w.root, [
+    "READS: 4 | call one\nWORDS: 5 | call one\nLEARN: 3 | call one",
+    "READS: 2 | call two\nWORDS: 1 | call two\nLEARN: 3 | call two",
+    "READS: 4 | call three\nWORDS: 3 | call three\nLEARN: 3 | call three",
+  ]);
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(loggedPrompts(w.root).length, 3);
+  const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").trim().split("\n");
+  assert.deepEqual(lines, [
+    "READS: 4 | spread 2 [2,4,4] | call one",
+    "WORDS: 3 | spread 4 [1,3,5] | call three",
+    "LEARN: 3 | spread 0 [3,3,3] | call one",
+    "RUBRIC: 3",
+  ]);
+  assert.match(r.stdout, /3 call\(s\)/);
+  assert.match(r.stdout, /READS: 4 \| spread 2/);
+  const row = sh("tally.sh", [w.trial], w.env).stdout.split("\n").find((l) => l.includes("drums")) ?? "";
+  assert.match(row, /\s4~2\s+3~4\s+3~0\s+3\s+none/);
+});
+
+test("judge.sh takes the median of the calls that answered, and a leg where none did is left unjudged", () => {
+  const w = world();
+  delete w.env.JUDGE_CALLS;
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  scriptedJudge(w.root, [
+    "READS: 5 | a\nWORDS: 2 | a\nLEARN: 4 | a",
+    "no scores today",
+    "READS: 2 | c\nWORDS: 2 | c\nLEARN: 3 | c",
+  ]);
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.match(r.stdout, /call 2 did not answer/);
+  const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").trim().split("\n");
+  assert.equal(lines[0], "READS: 2 | spread 3 [2,5] | c", "two answers: the lower middle");
+  assert.match(r.stdout, /2 call\(s\)/);
+
+  const w2 = world();
+  mkdirSync(w2.trial);
+  legWith(w2.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  scriptedJudge(w2.root, ["garbage"]);
+  const r2 = sh("judge.sh", [w2.trial], w2.env);
+  assert.match(r2.stdout, /did not answer/);
+  assert.ok(!existsSync(join(w2.trial, "drums-haiku.run/judge.txt")), "no answer, no record");
 });
