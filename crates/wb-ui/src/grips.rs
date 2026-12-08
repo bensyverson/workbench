@@ -87,7 +87,7 @@ pub trait GripHost {
         }
         let plain: Vec<Edit> = edits.iter().map(|e| e.edit.clone()).collect();
         Ok(Basis {
-            text: apply_edits(&base.text, &plain),
+            text: apply_edits(&base.text, &bench_eval::join_inserts(&plain)),
             version: base.version.clone(),
         })
     }

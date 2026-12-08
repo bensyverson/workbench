@@ -43,6 +43,7 @@ mod rev64_msgs_probes;
 mod rev65al_probes;
 mod rev66a_probes;
 mod rev67b_wprobes;
+mod rev68b_probes;
 mod review47_probes;
 mod review50_bt_probes;
 mod review51_probes;

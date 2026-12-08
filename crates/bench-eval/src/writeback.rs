@@ -82,6 +82,29 @@ pub struct Written {
     pub edit: Edit,
 }
 
+/// `edits`, each written alone against one text, made one batch that applies together: the inserts of several omitted
+/// fields at one position (`.op()` or `.op(a: 1.0)` left them all out) become one insert, their fields joined by `, `.
+/// Written apart, each carries the lead it would have as the only insert, so an empty call's would run together.
+pub fn join_inserts(edits: &[Edit]) -> Vec<Edit> {
+    let mut out: Vec<Edit> = Vec::new();
+    for e in edits {
+        let at = (e.range.start == e.range.end)
+            .then(|| {
+                out.iter()
+                    .position(|o| o.range.start == o.range.end && o.range.start == e.range.start)
+            })
+            .flatten();
+        match at {
+            Some(i) => {
+                let part = e.text.strip_prefix(", ").unwrap_or(&e.text);
+                out[i].text = format!("{}, {part}", out[i].text);
+            }
+            None => out.push(e.clone()),
+        }
+    }
+    out
+}
+
 /// One part of an address.
 enum Seg {
     Field(String),
@@ -524,8 +547,11 @@ impl<'a> Program<'a> {
             }
             Literal::Bool(b) if matches!(at, Val::Bool(_)) => Ok(b.to_string()),
             Literal::Str(s) if matches!(at, Val::Str(_)) => {
-                let named = ty
-                    .is_some_and(|t| matches!(types.kind(types.decay(t)), TyKind::NameKind(_) | TyKind::TypedName(..)));
+                // an optional name's inner type is the name's: `Op?` written over `none` is a bare name
+                let named = ty.is_some_and(|t| {
+                    let t = types.optional_inner(t).unwrap_or(t);
+                    matches!(types.kind(types.decay(t)), TyKind::NameKind(_) | TyKind::TypedName(..))
+                });
                 if !named {
                     return quoted(s);
                 }

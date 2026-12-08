@@ -403,7 +403,7 @@ impl GripHost for RunHost<'_, '_> {
                 },
             }
         }
-        let text = apply_edits(&base.text, &text_edits);
+        let text = apply_edits(&base.text, &bench_eval::join_inserts(&text_edits));
         if files.is_empty() {
             return Ok(Basis {
                 text,
@@ -417,7 +417,7 @@ impl GripHost for RunHost<'_, '_> {
         let mut changed = Vec::new();
         for (path, es) in files {
             let held = self.run.file_text(&base.version, &path).ok_or_else(|| refused(&path))?;
-            changed.push((path, apply_edits(held, &es)));
+            changed.push((path, apply_edits(held, &bench_eval::join_inserts(&es))));
         }
         let version = self
             .run

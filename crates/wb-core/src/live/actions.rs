@@ -173,7 +173,7 @@ pub(crate) fn written_text(host: &mut impl GripHost, base: &str, edits: &[Edit])
     if !refused.is_empty() {
         return Err(refused);
     }
-    Ok(apply_edits(base, &written))
+    Ok(apply_edits(base, &bench_eval::join_inserts(&written)))
 }
 
 impl Live {

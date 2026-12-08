@@ -28,7 +28,7 @@ pub use build::{BuildError, Built, HookRun, Level, Problem, find_programs};
 pub use build_count::builds_on_this_thread;
 pub use held::{CheckedRef, HeldProgram};
 pub use ui::{ControlDecl, ControlTarget, LabelTrap, PageTree, UiItem};
-pub use writeback::{Literal, WriteRefusal, Written};
+pub use writeback::{Literal, WriteRefusal, Written, join_inserts};
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId};
 use bench_rt::Flow;
