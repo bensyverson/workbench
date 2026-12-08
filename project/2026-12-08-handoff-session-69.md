@@ -37,6 +37,13 @@ Arm A of the guide trial was read and turned into fixes across the guide, the ch
 2. **`label: &x`**: should a label before an inout argument ever be legal? Noted on `8Nsqmz`.
 3. **The heartbeat's cost**: a bare interpreter tick went 1.11 to about 1.65 ns. Only the interpreter fallback pays per tick; measure a real workload on the M1 if it matters.
 
+## Ben's answers after wrap-up (2026-12-08)
+
+- **The environment vision:** paint layers over the current editor (yes); the margin of values on in the caret's function only (the recommendation); "keep this as a test" was explained (a session's log saved as a package test with pinned values; replay on each edit; a failure opens paused at the first difference) and proposed as a fast-follow to v1 after the position query and fix-its: not yet ruled.
+- **`label: &x`:** stays refused. Functions take arguments by position only (`[settle.construct]`), and labels exist only on construction and builder steps, which take no `inout`. Reopen only if functions gain labels.
+- **The heartbeat's cost:** accepted (a watchdog restart mid-recovery loses work; the live run is compiled).
+- **Qwen, read early:** every check passed in both new runs; arm B was faster with half the guesses (102 to 219 s, 7 to 10 guesses, against 246 to 264 s and 12 to 16). Guide gaps it named: a plot computed once from parameters (not a scrolling history), axes and ticks, a fading trail, the A056 tip omitting the typed `let`, A003 (a frame and a constant of one name) not in the first diagnostics, and the pendulum recipe's lifted `r: 14.0` read as frame units (say that `at:` makes it pixels).
+
 ## Review first
 
 **89605799..2aa66114 is unreviewed** (about seven code commits, well past 1,500 lines). Highest stakes: the wire change in 6f447a54 (`Request::Console` = 27, `severity::NOTE` = 2, `Severity::Note` in wb-base, all additive), the replay's unjudged inputs in 2aa66114 (does a forged record get through?), the heartbeat's thread-local, and `wb-cli/build.rs` (which core a debug vs release `wb` embeds). One reviewer per surface: (a) checker and parser, 47abcc0c; (b) CLI, help and bundle, 47abcc0c + c3644700; (c) page and ABI, 6f447a54; (d) wb-ui 33c184ac; (e) wb-run and bench-rt, 2aa66114. Then label the leaves `reviewed`.
