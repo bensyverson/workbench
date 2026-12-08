@@ -88,7 +88,8 @@ impl Inner<'_> {
         match written {
             Ok(text) if release => {
                 self.control_base = None;
-                reply.commit = Some(commit_of(None, &base, &text));
+                // a release on the value the text already holds is no edit
+                reply.commit = (text != base).then(|| commit_of(None, &base, &text));
             }
             Ok(_) => {}
             Err(_) => {
