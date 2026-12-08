@@ -94,21 +94,26 @@ fn unknown_type_help(
             }
             let edits = import_edits(src, file, f, name);
             let uses = &src.files[file.0 as usize];
-            let braced = uses
+            let used: Vec<_> = uses
                 .parsed
                 .file
                 .uses
                 .iter()
                 .zip(&uses.uses)
-                .find(|(u, t)| **t == Some(f) && u.names.is_some());
-            let tip = match braced {
-                Some((u, _)) => format!(
+                .filter(|(_, t)| **t == Some(f))
+                .map(|(u, _)| u)
+                .collect();
+            let braced = used.iter().find(|u| u.names.is_some());
+            let tip = match (braced, used.first()) {
+                (Some(u), _) => format!(
                     "`{name}` is exported by `{q}`: add it to `use \"{}\" {{ ... }}`, or write `{q}.{name}`.",
                     u.path
                 ),
-                None => format!(
-                    "`{name}` is exported by `{q}`: write `{q}.{name}`, or import it with `use \"{q}\" {{ {name} }}`."
+                (None, Some(u)) => format!(
+                    "`{name}` is exported by `{q}`: write `{q}.{name}`, or import it with `use \"{}\" {{ {name} }}`.",
+                    u.path
                 ),
+                (None, None) => format!("`{name}` is exported by `{q}`: write `{q}.{name}`."),
             };
             return Some((tip, edits));
         }

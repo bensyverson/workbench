@@ -127,6 +127,18 @@ fn a_type_the_used_package_exports_says_to_add_it_to_that_use() {
 }
 
 #[test]
+fn an_unbraced_use_tip_names_the_path_written_in_the_use() {
+    let files = MemorySources::new().with_file("lib/pend.bench", "bench 1\npub record Color { r: int }\n");
+    let c = check(
+        "main.bench",
+        "bench 1\nuse \"lib/pend.bench\"\nfn f(c: Color) -> int { return 1 }\n",
+        &files,
+    );
+    let d = findings(&c, codes::UNKNOWN_TYPE)[0];
+    assert!(d.tip.contains("use \"lib/pend.bench\" { Color }"), "{}", d.tip);
+}
+
+#[test]
 fn a_type_no_used_package_exports_keeps_the_plain_tip() {
     let c = refuses(
         "use \"view\" { Node, el }\nfn f(c: Bogus) -> int { return 1 }",

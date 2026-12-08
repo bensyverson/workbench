@@ -71,3 +71,28 @@ fn a_line_that_starts_with_an_operator_shows_the_continued_spelling() {
     let ok = parse("bench 1\nfn f() {\n  let v = a +\n    b\n}\n");
     assert!(ok.ok(), "{:?}", ok.diagnostics);
 }
+
+// The fix (generic tip when the previous line holds a comment or ends a statement, or the operator is not
+// first on its line) changes mutant hashes in tests/golden/mutants.json: whoever fixes it re-records them
+// with a reason in golden.rs's header.
+#[test]
+#[ignore = "E008 tip quotes a comment line"]
+fn the_operator_tip_never_quotes_a_comment_or_another_line() {
+    // A comment on the previous line would swallow the operator, and an operator that is not first
+    // on its line has a different previous line than the one quoted.
+    for src in [
+        "bench 1\nfn f() {\n  let v = a // c\n  + b\n}\n",
+        "bench 1\nfn f() {\n  // note\n  + b\n}\n",
+        "bench 1\nfn f() {\n  let v = a; + b\n}\n",
+    ] {
+        let p = parse(src);
+        let d = p.diagnostics.iter().find(|d| d.code == "E008").expect("E008");
+        assert!(!d.tip.contains("//"), "{src:?}: {}", d.tip);
+        assert!(!d.tip.contains("fn f()"), "{src:?}: {}", d.tip);
+        assert!(
+            d.tip.starts_with("End the previous line with `+`"),
+            "{src:?}: {}",
+            d.tip
+        );
+    }
+}
