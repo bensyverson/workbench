@@ -50,6 +50,7 @@ mod lower_slice;
 mod lower_strings;
 mod pass_runner;
 mod print;
+mod rebase;
 mod reuse_locals;
 mod rev58f_probe;
 mod rev59_probes;

@@ -19,9 +19,9 @@ use bench_lir::run_block as rb;
 use bench_lir::{FuncId, Mem};
 use bench_rt::{Budget, Counts, Engine, Execution, Internal, Outcome, ParamId, RunError, Trap, Val};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use wb_base::{Span, sha256_hex};
+use wb_base::Span;
 
 /// The emitter's version: part of every cache key, so a changed lowering or encoder never serves
 /// an older module. Bump it with any change to either.
@@ -179,11 +179,13 @@ pub(crate) struct Module {
     abi: bench_lir::lower::EntryAbi,
     /// The most locals any function of the module has: the widest frame.
     pub(crate) locals: u32,
-    used: u64,
+    pub(crate) used: u64,
+    /// The spans of the shape of the program whose tables `prog` holds now (`cache.rs`).
+    pub(crate) spans: Vec<bench_ir::SrcSpan>,
     /// The primitive bridge, when the module imports `rt_prim`.
     pub(crate) bridge: Option<Rc<Bridge>>,
     /// What the constants' initializers give per budget (see `InitMemo`).
-    inits: bench_lir::lower::InitMemo,
+    pub(crate) inits: bench_lir::lower::InitMemo,
     /// How many entry wrappers the module exports before `rt_alloc` and `rt_drop`.
     pub(crate) entries: u32,
     /// The session whose run block bytes are in the module's block now, if any (`session.rs`).
@@ -207,21 +209,15 @@ pub struct Compiler {
     pub(crate) next_session: u32,
     /// Programs that could not be compiled or instantiated, so a rerun does not lower and encode
     /// them again just to fail; cleared when full.
-    refused: HashMap<String, Why>,
-    strip: Strip,
-    tick: u64,
-    stats: CacheStats,
+    pub(crate) refused: HashMap<String, Why>,
+    /// Shape keys whose modules hold the params' build-time values in their code: such a module
+    /// is cached under its values too (`cache.rs`).
+    pub(crate) pinned: HashSet<String>,
+    pub(crate) strip: Strip,
+    pub(crate) tick: u64,
+    pub(crate) stats: CacheStats,
     pub(crate) ceiling: u32,
     pub(crate) stack: u64,
-}
-
-/// The cache key of an entry of a program: the emitter's version and the printed IR with every
-/// expression's span, which covers everything the module depends on: a trap site is an expression's
-/// place, so two programs that print alike without spans must not share a module. `wb-run`'s build
-/// key replaces it when it lands.
-pub fn cache_key(ir: &Program, entry: &str) -> String {
-    let printed = bench_ir::print_program_with(ir, &bench_ir::PrintOptions { expr_spans: true });
-    sha256_hex(format!("{EMITTER_VERSION}\n{entry}\n{printed}").as_bytes())
 }
 
 pub(crate) fn internal() -> RunError {
@@ -274,6 +270,7 @@ impl Compiler {
             sessions: HashMap::new(),
             next_session: 1,
             refused: HashMap::new(),
+            pinned: HashSet::new(),
             strip: Strip::NONE,
             tick: 0,
             stats: CacheStats::default(),
@@ -286,16 +283,6 @@ impl Compiler {
     /// the budget (see [`Strip`]); the cache keeps each variant apart. Never set in the product.
     pub fn set_strip(&mut self, strip: Strip) {
         self.strip = strip;
-    }
-
-    /// The cache key of an entry under the current emitter switches.
-    pub(crate) fn key(&self, ir: &Program, entry: &str) -> String {
-        let key = cache_key(ir, entry);
-        if self.strip == Strip::NONE {
-            key
-        } else {
-            format!("{key}+{:?}", self.strip)
-        }
     }
 
     /// Runs compiled code only while the depth budget times the widest frame fits `bytes` of stack.
@@ -382,10 +369,10 @@ impl Compiler {
                 },
             );
         }
-        let key = self.key(ir, entry);
-        if let Err(why) = self.ensure(&key, ir, entry) {
-            return interpret(c, ir, entry, args, budget, why);
-        }
+        let key = match self.ensure(ir, entry) {
+            Ok(key) => key,
+            Err(why) => return interpret(c, ir, entry, args, budget, why),
+        };
         let Some(m) = self.cache.get_mut(&key) else {
             let why = Why::Instantiate("the module was evicted".into());
             return interpret(c, ir, entry, args, budget, why);
@@ -407,65 +394,15 @@ impl Compiler {
         }
     }
 
-    fn ensure(&mut self, key: &str, ir: &Program, entry: &str) -> Result<(), Why> {
-        self.ensure_with(key, ir, &[entry])
-    }
-
-    /// The module of `entries` (all exported, in order), made and cached under `key` if it is not.
-    pub(crate) fn ensure_with(&mut self, key: &str, ir: &Program, entries: &[&str]) -> Result<(), Why> {
-        if self.cache.contains_key(key) {
-            self.stats.hits += 1;
-            self.touch(key);
-            return Ok(());
-        }
-        if let Some(why) = self.refused.get(key) {
-            self.stats.hits += 1;
-            return Err(why.clone());
-        }
-        self.stats.misses += 1;
-        let module = self.make(ir, entries).inspect_err(|why| {
-            // Only a fact about the program is remembered: a refusal for room (eviction frees it) is tried again.
-            if matches!(why, Why::Resources(_)) {
-                return;
-            }
-            if self.refused.len() >= CACHE_SIZE {
-                self.refused.clear();
-            }
-            self.refused.insert(key.to_string(), why.clone());
-        })?;
-        while self.cache.len() >= CACHE_SIZE {
-            // A module a session uses is not evicted: its run block is the session's.
-            let oldest = self
-                .cache
-                .iter()
-                .filter(|(k, _)| !self.module_in_use(k))
-                .min_by_key(|(_, m)| m.used)
-                .map(|(k, _)| k.clone());
-            let Some(m) = oldest.and_then(|k| self.cache.remove(&k)) else {
-                self.backend.release(module.first, module.slots);
-                self.backend.state_free(module.state);
-                return Err(Why::Resources("every cached module is held by a session".into()));
-            };
-            self.backend.release(m.first, m.slots);
-            self.backend.state_free(m.state);
-            self.stats.evicted += 1;
-        }
-        self.cache.insert(key.to_string(), module);
-        self.touch(key);
-        Ok(())
-    }
-
-    /// Marks the module used now: eviction takes the least recently used one nothing holds.
-    pub(crate) fn touch(&mut self, key: &str) {
-        self.tick += 1;
-        if let Some(m) = self.cache.get_mut(key) {
-            m.used = self.tick;
-        }
+    /// Gives back a module's table slots and state chunk.
+    pub(crate) fn release(&mut self, m: &Module) {
+        self.backend.release(m.first, m.slots);
+        self.backend.state_free(m.state);
     }
 
     /// Lowers, encodes and instantiates. The constants image is the core's to write: the
     /// lowering is told where, a chunk this module owns with the run block ahead of the image.
-    fn make(&mut self, ir: &Program, entries: &[&str]) -> Result<Module, Why> {
+    pub(crate) fn make(&mut self, ir: &Program, entries: &[&str]) -> Result<Module, Why> {
         let not = |n: NotCompiled| Why::NotCompiled(n.to_string());
         // The image's size does not depend on its base, so the first lowering finds it out.
         let first = lower_at(ir, entries, 0).map_err(not)?;
@@ -545,6 +482,7 @@ impl Compiler {
             session: None,
             locals: widest_frame(prog),
             used: 0,
+            spans: Vec::new(),
             inits: Default::default(),
             bridge: (!prog.prims.is_empty())
                 .then(|| Rc::new(Bridge::new(ir, prog).with_image(state + head, prog.data.len() as u32))),
@@ -555,9 +493,8 @@ impl Compiler {
 impl Drop for Compiler {
     fn drop(&mut self) {
         self.close_all_sessions();
-        for (_, m) in self.cache.drain() {
-            self.backend.release(m.first, m.slots);
-            self.backend.state_free(m.state);
+        for (_, m) in std::mem::take(&mut self.cache) {
+            self.release(&m);
         }
     }
 }
@@ -749,7 +686,7 @@ fn run_module(
         }
     }
     let mut mm = Mem2 { b: &mut *b, alloc: 0 };
-    if write_params(&mut mm, &m.prog.params, &live).is_none() {
+    if write_params(&mut mm, &m.prog, &live).is_none() {
         return Some(fail(internal()));
     }
     let res_off = align_up(abi.args_size, 16);
@@ -1021,8 +958,13 @@ mod tests {
             }
             let fresh = format!("session:new{round}");
             compiler.ensure_with(&fresh, &ir, &["n"]).expect("made");
+            let shape = bench_ir::print_shape(&ir, &["n"]);
             assert!(
-                !compiler.cache.contains_key(&stale),
+                compiler.cache.contains_key(&crate::cache::cache_key(&shape, &fresh)),
+                "round {round}: the fresh module is in"
+            );
+            assert!(
+                !compiler.cache.contains_key(&crate::cache::cache_key(&shape, &stale)),
                 "round {round}: the stale module goes"
             );
             assert_eq!(compiler.cache.len(), CACHE_SIZE);
@@ -1053,11 +995,11 @@ mod tests {
     #[test]
     fn a_refusal_for_lack_of_memory_is_not_remembered() {
         let (mut compiler, instantiated, ir) = scarce(1, -1);
-        let key = compiler.key(&ir, "n");
-        assert!(matches!(compiler.ensure(&key, &ir, "n"), Err(Why::Resources(_))));
+
+        assert!(matches!(compiler.ensure(&ir, "n"), Err(Why::Resources(_))));
         assert_eq!(instantiated.get(), 0, "the first try never reached the instantiator");
         // Room is back: the second try gets as far as the instantiator, which refuses on its own.
-        assert!(compiler.ensure(&key, &ir, "n").is_err());
+        assert!(compiler.ensure(&ir, "n").is_err());
         assert_eq!(instantiated.get(), 1, "the second try was made");
     }
 
@@ -1065,9 +1007,9 @@ mod tests {
     #[test]
     fn a_refusal_of_the_instantiator_is_asked_again() {
         let (mut compiler, instantiated, ir) = scarce(0, -1);
-        let key = compiler.key(&ir, "n");
+
         for n in 1..=2 {
-            assert!(compiler.ensure(&key, &ir, "n").is_err());
+            assert!(compiler.ensure(&ir, "n").is_err());
             assert_eq!(instantiated.get(), n, "try {n} reached the instantiator");
         }
     }
@@ -1077,14 +1019,14 @@ mod tests {
     #[test]
     fn a_refusal_that_is_a_fact_about_the_program_is_remembered() {
         let (mut compiler, instantiated, ir) = scarce(0, -2);
-        let key = compiler.key(&ir, "n");
-        assert!(compiler.ensure(&key, &ir, "n").is_err());
-        assert!(compiler.ensure(&key, &ir, "n").is_err());
+
+        assert!(compiler.ensure(&ir, "n").is_err());
+        assert!(compiler.ensure(&ir, "n").is_err());
         assert_eq!(instantiated.get(), 1, "the second try was answered from the cache");
         let (mut compiler, _, ir) = scarce(0, -1);
         let key = compiler.key(&ir, "no_such_entry");
         assert!(matches!(
-            compiler.ensure(&key, &ir, "no_such_entry"),
+            compiler.ensure(&ir, "no_such_entry"),
             Err(Why::NotCompiled(_))
         ));
         assert!(compiler.refused.contains_key(&key), "a lowering refusal is cached");

@@ -11,6 +11,7 @@ mod run_common;
 #[macro_use]
 #[path = "../common/mod.rs"]
 mod common;
+mod cache_shape;
 mod fixture;
 mod lowered_corpus;
 mod names;

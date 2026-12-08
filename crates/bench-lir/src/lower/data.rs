@@ -4,7 +4,7 @@
 
 use super::{Lowerer, NotCompiled, R};
 use crate::layout::{Shape, align_up};
-use crate::lir::{HeapId, Mem, ParamSlot};
+use crate::lir::{HeapId, Mem, ParamCopy, ParamSlot};
 use bench_ir::{SrcSpan, Ty, TypeId, Value};
 
 /// The bytes of one param's entry in the param table: room for any `value` form (`f64`, `i32`).
@@ -181,6 +181,14 @@ impl Lowerer<'_> {
                 };
                 let r = self.param_ref(*id)?;
                 self.put(at + offset, *mem, u64::from(r));
+                let Some(Shape::Scalar { offset: v, mem, .. }) = parts.first() else {
+                    return None;
+                };
+                self.out.param_copies.push(ParamCopy {
+                    param: r - 1,
+                    at: self.data_base + at + v,
+                    mem: *mem,
+                });
                 Some(())
             }
             (Ty::Vec(vt), Shape::Fields(parts), Value::Vec(xs)) => {
@@ -238,20 +246,25 @@ impl Lowerer<'_> {
                 Some(())
             }
             (t, Shape::Scalar { offset, mem, .. }, v) => {
-                let bits = match (t, v) {
-                    (Ty::Bool, Value::Bool(b)) => u64::from(*b),
-                    (Ty::Int(_), Value::Int(i)) => *i as u64,
-                    (Ty::Char, Value::Char(c)) => u64::from(*c as u32),
-                    (Ty::Enum { .. }, Value::Enum(i)) => u64::from(*i),
-                    (Ty::Float(bench_ir::FloatTy::F64), Value::F64(x)) => x.to_bits(),
-                    (Ty::Float(bench_ir::FloatTy::F32), Value::F32(x)) => u64::from(x.to_bits()),
-                    (Ty::Float(bench_ir::FloatTy::F32), Value::F64(x)) => u64::from((*x as f32).to_bits()),
-                    _ => return None,
-                };
-                self.put(at + offset, *mem, bits);
+                self.put(at + offset, *mem, scalar_bits(t, v)?);
                 Some(())
             }
             _ => None,
         }
     }
+}
+
+/// The bits of the scalar `v` of type `t` as the image holds them (before they are cut to the
+/// memory form's width).
+pub(crate) fn scalar_bits(t: &Ty, v: &Value) -> Option<u64> {
+    Some(match (t, v) {
+        (Ty::Bool, Value::Bool(b)) => u64::from(*b),
+        (Ty::Int(_), Value::Int(i)) => *i as u64,
+        (Ty::Char, Value::Char(c)) => u64::from(*c as u32),
+        (Ty::Enum { .. }, Value::Enum(i)) => u64::from(*i),
+        (Ty::Float(bench_ir::FloatTy::F64), Value::F64(x)) => x.to_bits(),
+        (Ty::Float(bench_ir::FloatTy::F32), Value::F32(x)) => u64::from(x.to_bits()),
+        (Ty::Float(bench_ir::FloatTy::F32), Value::F64(x)) => u64::from((*x as f32).to_bits()),
+        _ => return None,
+    })
 }

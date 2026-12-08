@@ -229,7 +229,7 @@ if (cmd === "steps") {
     perStep(`fm 4-op, ${block} samples per step`, fmProgram(block, seconds), "synth", 1, 5, steps(1), steps(5));
   }
 } else if (cmd === "compile") {
-  // The compiler caches by the printed IR, so a second run in the same runner instance skips
+  // The compiler caches by the program's shape (bench-wasm's README, "Cache"), so a second run in the same runner instance skips
   // everything after IR lowering (LIR lowering, encoding, instantiating); cold minus warm prices those.
   console.log("program | tree run | wasm cold | wasm warm | cold - warm (LIR lowering + encode + instantiate) | of it instantiate | modules, bytes | IR-run (ir engine, cold)");
   for (const prog of hookPrograms()) {

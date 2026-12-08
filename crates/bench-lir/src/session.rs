@@ -437,7 +437,7 @@ impl Resident {
         ] {
             h.store(Mem::I32, block + at, v).ok_or(())?;
         }
-        write_params(h, &self.lir.params, &self.params).ok_or(())?;
+        write_params(h, &self.lir, &self.params).ok_or(())?;
         let (args_at, res_at) = (self.hooks[i].args_at, self.hooks[i].res_at);
         let abi = self.hooks[i].abi.clone();
         let (state_pos, p_pos) = (self.hooks[i].state, self.hooks[i].p);

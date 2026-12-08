@@ -29,6 +29,7 @@ mod driver;
 mod each_port_log;
 mod engines;
 mod held_texts;
+mod lens_shape;
 mod modules_run;
 mod package_reload;
 mod param_fields;

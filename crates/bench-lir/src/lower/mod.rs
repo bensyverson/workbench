@@ -39,6 +39,7 @@ mod memo;
 mod own;
 mod param;
 mod place;
+mod rebase;
 mod rng;
 mod shape;
 mod slice;
@@ -54,6 +55,7 @@ pub use entry::{EntryAbi, entry_abi};
 pub use equal::probe_eq;
 #[doc(hidden)]
 pub use hash::probe_key_hash;
+pub use rebase::{build_bits, rebase};
 
 use crate::layout::{Layout, layout};
 use crate::lir::{self, Import, ImportId, ScalarTy, Site, SiteId};
@@ -109,6 +111,7 @@ pub fn lower_with(
 ) -> Result<lir::Program, NotCompiled> {
     let mut lw = Lowerer::new(p);
     lw.data_base = data_base;
+    lw.out.data_base = data_base;
     lw.param_table()?;
     for name in entries {
         lw.entry(name)?;

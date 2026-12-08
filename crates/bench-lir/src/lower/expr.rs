@@ -159,9 +159,14 @@ impl Fx<'_, '_> {
         let mut out = super::shape::zeros(&lay.flat);
         let ir = self.lw.ir;
         let ids: Vec<bench_rt::ParamId> = self.lw.out.params.iter().map(|p| p.id).collect();
-        let param = |id: bench_rt::ParamId| ids.iter().position(|p| *p == id).map(|i| i as u32 + 1);
+        // A reference flattened here puts its copy of the build-time value in the code.
+        let flattened = std::cell::Cell::new(false);
+        let param = |id: bench_rt::ParamId| {
+            flattened.set(true);
+            ids.iter().position(|p| *p == id).map(|i| i as u32 + 1)
+        };
         let lw = &mut *self.lw;
-        match fill(
+        let filled = fill(
             &ir.types,
             ty,
             &lay.shape,
@@ -169,7 +174,11 @@ impl Fx<'_, '_> {
             &mut out,
             &mut |t, x| lw.data_block(t, x),
             &param,
-        ) {
+        );
+        if flattened.get() {
+            self.lw.out.param_immediates = true;
+        }
+        match filled {
             Some(()) => Ok(out),
             None => self.err("literal", span),
         }

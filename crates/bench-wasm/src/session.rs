@@ -150,8 +150,7 @@ impl Compiler {
             });
         }
         let label = format!("session:{}", hooks.join(","));
-        let key = self.key(&ir, &label);
-        self.ensure_with(&key, &ir, hooks)?;
+        let key = self.ensure_with(&label, &ir, hooks)?;
         self.park_current(&key);
         let m = self
             .cache

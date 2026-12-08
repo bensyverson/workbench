@@ -538,8 +538,28 @@ pub struct Program {
     /// call (`codec::Codec::write_params`). A lowered read of a param, and `value` on a reference to
     /// one, loads it there; a reference's slot holds one more than its param's place here.
     pub params: Vec<ParamSlot>,
+    /// Where each param reference in the image keeps its copy of the param's build-time value
+    /// (the copy's `value` field), which the host writes before a call with the table, so two
+    /// programs that differ only in a param's build-time value can share a module
+    /// (`crate::rebase`).
+    pub param_copies: Vec<ParamCopy>,
+    /// Whether a param reference's copy was written into the code as constants (a flat constant
+    /// that holds one): the code then holds the build-time value, so a module of it serves only
+    /// those values.
+    pub param_immediates: bool,
+    /// The absolute address the lowering placed `data` at (`lower_at`).
+    pub data_base: u32,
     /// The primitive table: what the bridge's `prim` operand numbers.
     pub prims: Vec<PrimEntry>,
+}
+
+/// A param reference's copy of its param's build-time value in the image: the param's place in
+/// [`Program::params`], the copy's absolute address and its memory form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ParamCopy {
+    pub param: u32,
+    pub at: u32,
+    pub mem: Mem,
 }
 
 /// One param's place in the table: whose value it is, its `Param` record type, where its value

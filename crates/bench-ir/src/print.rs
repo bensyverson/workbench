@@ -15,7 +15,9 @@
 //! ```
 
 use crate::ir::*;
+use crate::span::SrcSpan;
 use crate::types::Ty;
+use std::cell::RefCell;
 use std::fmt::Write;
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -45,7 +47,9 @@ pub fn print_program_with(p: &Program, opts: &PrintOptions) -> String {
             "  c{i} {}: {} = {}",
             c.name,
             p.types.show(c.ty),
-            c.value.as_ref().map_or_else(|| "<traps>".to_string(), value)
+            c.value
+                .as_ref()
+                .map_or_else(|| "<traps>".to_string(), |v| value(v, Mask::None))
         );
     }
     if !p.params.is_empty() {
@@ -70,12 +74,12 @@ pub fn print_program_with(p: &Program, opts: &PrintOptions) -> String {
     }
     for (i, f) in p.funcs.iter().enumerate() {
         out.push('\n');
-        function(p, FuncId(i as u32), f, opts, &mut out);
+        function(p, FuncId(i as u32), f, opts, None, &mut out);
     }
     out
 }
 
-fn type_def(p: &Program, id: crate::types::TypeId, ty: &Ty) -> String {
+pub(crate) fn type_def(p: &Program, id: crate::types::TypeId, ty: &Ty) -> String {
     let fields = |fs: &[crate::types::Field]| {
         fs.iter()
             .map(|f| format!("{}: {}", f.name, p.types.show(f.ty)))
@@ -105,8 +109,18 @@ fn type_def(p: &Program, id: crate::types::TypeId, ty: &Ty) -> String {
     }
 }
 
+/// Which of a value's params' build-time values its text leaves out (as `?`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mask {
+    None,
+    /// Each param reference's copy's value.
+    Refs,
+    /// A param's own constant (a `Param` record, its value first) and every reference's.
+    ParamConst,
+}
+
 /// A constant's text, built with an explicit stack so a deeply nested value cannot overflow.
-fn value(v: &Value) -> String {
+pub(crate) fn value(v: &Value, mask: Mask) -> String {
     enum Item<'a> {
         Val(&'a Value),
         Text(&'static str),
@@ -127,8 +141,25 @@ fn value(v: &Value) -> String {
             stack.push(Item::Text(o));
         }
     }
+    /// A `Param` record with its value (the first field) left out.
+    fn masked<'a>(stack: &mut Vec<Item<'a>>, x: &'a Value) {
+        match x {
+            Value::Record(xs) if !xs.is_empty() => {
+                let items = std::iter::once(Item::Text("?"))
+                    .chain(xs[1..].iter().map(Item::Val))
+                    .collect();
+                seq(stack, Some("record("), items, ")");
+            }
+            other => stack.push(Item::Val(other)),
+        }
+    }
     let mut out = String::new();
-    let mut stack = vec![Item::Val(v)];
+    let mut stack = Vec::new();
+    if mask == Mask::ParamConst {
+        masked(&mut stack, v);
+    } else {
+        stack.push(Item::Val(v));
+    }
     while let Some(item) = stack.pop() {
         let v = match item {
             Item::Text(t) => {
@@ -191,15 +222,23 @@ fn value(v: &Value) -> String {
             Value::Param(id, x) => {
                 let _ = write!(out, "param#{}(", id.0);
                 stack.push(Item::Text(")"));
-                stack.push(Item::Val(x));
+                if mask == Mask::None {
+                    stack.push(Item::Val(x));
+                } else {
+                    masked(&mut stack, x);
+                }
             }
         }
     }
     out
 }
 
-fn place(pl: &Place) -> String {
+fn place(pl: &Place, shape: Option<&RefCell<Vec<SrcSpan>>>) -> String {
     let mut s = format!("l{}", pl.local.0);
+    if let (Some(spans), Some(at)) = (shape, pl.span) {
+        spans.borrow_mut().push(at);
+        s.push('@');
+    }
     for step in &pl.path {
         match step {
             Step::Field(i) => {
@@ -233,9 +272,31 @@ struct Printer<'a> {
     p: &'a Program,
     f: &'a Function,
     opts: &'a PrintOptions,
+    /// A shape's print (`print_shape`): each span goes here and a `@` in the text, and a param's
+    /// build-time value is left out.
+    shape: Option<&'a RefCell<Vec<SrcSpan>>>,
 }
 
 impl Printer<'_> {
+    /// A span's text: itself, or in a shape's print `@`, the span kept aside.
+    fn span(&self, at: SrcSpan) -> String {
+        match self.shape {
+            Some(spans) => {
+                spans.borrow_mut().push(at);
+                "@".into()
+            }
+            None => at.to_string(),
+        }
+    }
+
+    fn place(&self, pl: &Place) -> String {
+        place(pl, self.shape)
+    }
+
+    fn value(&self, v: &Value) -> String {
+        value(v, if self.shape.is_some() { Mask::Refs } else { Mask::None })
+    }
+
     /// An expression's text, built with an explicit stack. The number of nodes expanded is capped
     /// at the arena's size, so a cycle or a shared node ends in `...` and not a hang.
     fn expr(&self, root: ExprId) -> String {
@@ -256,8 +317,8 @@ impl Printer<'_> {
                     }
                     budget -= 1;
                     let mut pieces = self.pieces(e);
-                    if self.opts.expr_spans {
-                        pieces.push(Piece::Text(e.span.to_string()));
+                    if self.shape.is_some() || self.opts.expr_spans {
+                        pieces.push(Piece::Text(self.span(e.span)));
                     }
                     stack.extend(pieces.into_iter().rev());
                 }
@@ -270,11 +331,11 @@ impl Printer<'_> {
     fn pieces(&self, e: &Expr) -> Vec<Piece> {
         let ty = |t| self.p.types.show(t);
         let (head, kids): (String, Vec<Piece>) = match &e.kind {
-            ExprKind::Lit(v) => (format!("{}:{}", value(v), ty(e.ty)), vec![]),
+            ExprKind::Lit(v) => (format!("{}:{}", self.value(v), ty(e.ty)), vec![]),
             ExprKind::Const(c) => (format!("c{}", c.0), vec![]),
             ExprKind::Local(l) => (format!("l{}", l.0), vec![]),
-            ExprKind::Read(pl) => (format!("read {}", place(pl)), vec![]),
-            ExprKind::KeyMissing { place: pl, key } => (format!("missing {} key l{}", place(pl), key.0), vec![]),
+            ExprKind::Read(pl) => (format!("read {}", self.place(pl)), vec![]),
+            ExprKind::KeyMissing { place: pl, key } => (format!("missing {} key l{}", self.place(pl), key.0), vec![]),
             ExprKind::Int { op, ity, a, b } => (
                 format!("int.{}.{}", op.name(), ity.name()),
                 [Some(*a), *b].into_iter().flatten().map(Piece::Expr).collect(),
@@ -347,7 +408,7 @@ impl Printer<'_> {
                 args.iter()
                     .map(|a| match a {
                         Arg::Value(e) => Piece::Expr(*e),
-                        Arg::Place(pl) => Piece::Text(format!("&{}", place(pl))),
+                        Arg::Place(pl) => Piece::Text(format!("&{}", self.place(pl))),
                     })
                     .collect(),
             ),
@@ -387,8 +448,15 @@ enum Out {
     Block(BlockId, usize),
 }
 
-fn function(p: &Program, id: FuncId, f: &Function, opts: &PrintOptions, out: &mut String) {
-    let pr = Printer { p, f, opts };
+pub(crate) fn function(
+    p: &Program,
+    id: FuncId,
+    f: &Function,
+    opts: &PrintOptions,
+    shape: Option<&RefCell<Vec<SrcSpan>>>,
+    out: &mut String,
+) {
+    let pr = Printer { p, f, opts, shape };
     let params: Vec<String> = f
         .params
         .iter()
@@ -411,7 +479,13 @@ fn function(p: &Program, id: FuncId, f: &Function, opts: &PrintOptions, out: &mu
     out.push_str(if f.counted { " counted" } else { " uncounted" });
     out.push_str(if f.core { " core\n" } else { "\n" });
     for (i, l) in f.locals.iter().enumerate() {
-        let _ = writeln!(out, "  local l{i} {}: {} {}", l.name, p.types.show(l.ty), l.span);
+        let _ = writeln!(
+            out,
+            "  local l{i} {}: {} {}",
+            l.name,
+            p.types.show(l.ty),
+            pr.span(l.span)
+        );
     }
     out.push_str("  body {\n");
     let mut budget = 2 * (f.stmts.len() + f.blocks.len()) + 16;
@@ -458,14 +532,14 @@ fn function(p: &Program, id: FuncId, f: &Function, opts: &PrintOptions, out: &mu
 
 /// Pushes what a statement prints, in reverse (the stack pops the first line first).
 fn stmt(pr: &Printer, st: &Stmt, n: usize, work: &mut Vec<Out>) {
-    let at = format!(" {}", st.span);
+    let at = format!(" {}", pr.span(st.span));
     let line = |text: String| Out::Line(n, text);
     // Lines and blocks in reading order; reversed onto the stack at the end.
     let mut seq: Vec<Out> = Vec::new();
     let e = |id: &ExprId| pr.expr(*id);
     match &st.kind {
         StmtKind::Let(l, x) => seq.push(line(format!("let l{} = {}{at}", l.0, e(x)))),
-        StmtKind::Set(pl, x) => seq.push(line(format!("set {} = {}{at}", place(pl), e(x)))),
+        StmtKind::Set(pl, x) => seq.push(line(format!("set {} = {}{at}", pr.place(pl), e(x)))),
         StmtKind::Change {
             place: pl,
             op,
@@ -476,7 +550,7 @@ fn stmt(pr: &Printer, st: &Stmt, n: usize, work: &mut Vec<Out>) {
             let dst = dst.map(|d| format!(" -> l{}", d.0)).unwrap_or_default();
             seq.push(line(format!(
                 "change {}.{}({}){dst}{at}",
-                place(pl),
+                pr.place(pl),
                 op.name(),
                 args.join(", ")
             )));

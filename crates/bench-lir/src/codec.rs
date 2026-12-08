@@ -311,15 +311,20 @@ pub struct Codec<'a> {
     pub params: &'a [ParamDecl],
 }
 
-/// The live value of each param of `table` (`lir::Program::params`), by id, for the host to write
-/// before a call; a param not in `live` gets its build-time value.
-pub fn write_params<M: CodecMem>(m: &mut M, table: &[ParamSlot], live: &[(ParamId, u64)]) -> Option<()> {
-    for slot in table {
+/// The live value of each param of `prog`'s table (`lir::Program::params`), by id, for the host to
+/// write before a call; a param not in `live` gets its build-time value. Each reference's copy of
+/// a build-time value (`lir::Program::param_copies`) gets its param's too: a module made for
+/// another build-time value holds that one in its image (`crate::rebase`).
+pub fn write_params<M: CodecMem>(m: &mut M, prog: &crate::lir::Program, live: &[(ParamId, u64)]) -> Option<()> {
+    for slot in &prog.params {
         let bits = live
             .iter()
             .find(|(id, _)| *id == slot.id)
             .map_or(slot.build, |(_, b)| *b);
         m.store(slot.mem, slot.at, bits)?;
+    }
+    for c in &prog.param_copies {
+        m.store(c.mem, c.at, prog.params.get(c.param as usize)?.build)?;
     }
     Some(())
 }

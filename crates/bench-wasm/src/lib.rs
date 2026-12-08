@@ -2,6 +2,7 @@
 //! near one-to-one with the LIR, whose lowering already decided everything. See the README and
 //! [the design](../../../project/2026-12-05-bench-wasm-design.md), sections 1, 3 and 5.
 
+pub mod cache;
 mod code;
 mod emit;
 pub mod engine;

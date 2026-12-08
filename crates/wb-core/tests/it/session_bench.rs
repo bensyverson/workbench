@@ -311,5 +311,11 @@ fn a_session_on_a_compiler_plays_a_workbenchs_parts_through_it_and_shows_the_sam
         .expect("the workbench answers");
     assert!(texts(&moved).contains("focus 2000 mm"), "{}", texts(&moved));
     assert_eq!(texts(&moved), texts(&tree_moved));
-    assert!(asked.get() > before, "the rebuilt part asked the compiled engine again");
+    // the param's literal is no part of the program's shape (bench_ir::print_shape), so the compiled engine's cache
+    // answers the rebuild: the instantiator is not asked again
+    assert_eq!(
+        asked.get(),
+        before,
+        "the rebuilt part's module came from the shape cache"
+    );
 }

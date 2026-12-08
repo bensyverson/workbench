@@ -184,7 +184,7 @@ impl<'p> LirEngine<'p> {
         self.live = None;
         let mut m = Machine::new(&self.lir);
         m.begin(budget);
-        if crate::codec::write_params(&mut m, &self.lir.params, &self.params).is_none() {
+        if crate::codec::write_params(&mut m, &self.lir, &self.params).is_none() {
             return fail(Self::internal(), none);
         }
         let res_off = align_up(abi.args_size, 16);
