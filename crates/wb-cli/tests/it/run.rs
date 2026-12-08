@@ -1,0 +1,279 @@
+//! `wb run` on real files with a script on stdin (never a terminal here): the exit table, the batch rule's cascade,
+//! the summary line, `--json`, the shorthands and the help.
+
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn counter() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/run/counter.bench")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// `wb run <args>` with `script` on a stdin that is a pipe.
+fn run(args: &[&str], script: &str) -> Output {
+    let mut child = Command::new(WB)
+        .arg("run")
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn wb");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(script.as_bytes())
+        .expect("write script");
+    child.wait_with_output().expect("wait")
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+fn err(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+fn code(o: &Output) -> i32 {
+    o.status.code().expect("exit code")
+}
+
+fn scratch(name: &str, text: &str) -> String {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-run-tests");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let p = dir.join(name);
+    std::fs::write(&p, text).expect("write");
+    p.to_string_lossy().into_owned()
+}
+
+#[test]
+fn a_clean_script_prints_the_names_then_each_block_and_exits_0() {
+    let f = counter();
+    let o = run(&[&f], "wait for=0.5\nprint\n");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.starts_with("> names\n"), "names first: {text}");
+    assert!(text.contains("> wait for=0.5\n"), "{text}");
+    assert!(text.contains("> print\n"), "{text}");
+    assert!(text.ends_with("2 ok, 0 failed, 0 cascaded\n"), "{text}");
+}
+
+#[test]
+fn comments_at_lines_and_a_wb_line_make_a_script() {
+    let f = counter();
+    let script =
+        "# the counter, a second in\n\n@0.5 print # at a time\nwb:wait?for=0.25\n   # indented comment\nprint\n";
+    let o = run(&[&f], script);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains("> @0.5 print\n"), "{text}");
+    assert!(
+        text.contains("> wait for=0.25\n"),
+        "the wb: line runs as its line form: {text}"
+    );
+    assert!(
+        text.ends_with("3 ok, 0 failed, 0 cascaded\n"),
+        "comments make no block: {text}"
+    );
+}
+
+#[test]
+fn a_failed_assertion_exits_1_and_the_next_lines_run() {
+    let f = counter();
+    let o = run(&[&f], "expect text=counter has=\"zzz never\"\nprint\n");
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains("error "), "{text}");
+    assert!(text.contains("> print\n"), "{text}");
+    assert!(text.ends_with("1 ok, 1 failed, 0 cascaded\n"), "{text}");
+}
+
+#[test]
+fn a_failed_act_cascades_the_later_acts_but_not_a_look() {
+    let f = counter();
+    let o = run(&[&f], "wait for=soon\nwait for=1\nprint\ndiagnostics\n");
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(
+        text.contains("cascaded: not run (line 1 failed)"),
+        "the later act is cascaded: {text}"
+    );
+    assert!(
+        text.ends_with("1 ok, 1 failed, 2 cascaded\n"),
+        "print runs (a look), `diagnostics` is an assertion and is cascaded: {text}"
+    );
+}
+
+#[test]
+fn a_line_that_does_not_parse_exits_2_by_line_number_and_cascades() {
+    let f = counter();
+    let o = run(&[&f], "print\nnot-a-verb\nwait for=1\n");
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("line 2"), "{}", err(&o));
+    assert!(
+        out(&o).ends_with("1 ok, 1 failed, 1 cascaded\n"),
+        "it cascades like a failed act: {}",
+        out(&o)
+    );
+}
+
+#[test]
+fn a_usage_error_in_the_script_wins_over_a_failed_command() {
+    let f = counter();
+    let o = run(&[&f], "wait for=soon\nnot-a-verb\n");
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn json_prints_an_object_a_command_then_the_summary() {
+    let f = counter();
+    let o = run(&[&f, "--json"], "wait for=0.5\nexpect text=counter has=\"zzz never\"\n");
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let lines: Vec<wb_base::Value> = out(&o)
+        .lines()
+        .map(|l| wb_base::parse(l).unwrap_or_else(|e| panic!("{l}: {e:?}")))
+        .collect();
+    let commands: Vec<&str> = lines
+        .iter()
+        .filter_map(|v| v.get("command").and_then(|c| c.as_str()))
+        .collect();
+    assert_eq!(commands[0], "names", "{commands:?}");
+    assert_eq!(commands[1], "wait for=0.5");
+    let last = lines.last().expect("a summary");
+    assert_eq!(last.get("ok").and_then(|n| n.as_f64()), Some(1.0));
+    assert_eq!(last.get("failed").and_then(|n| n.as_f64()), Some(1.0));
+    assert_eq!(last.get("cascaded").and_then(|n| n.as_f64()), Some(0.0));
+}
+
+#[test]
+fn a_file_that_does_not_exist_exits_4() {
+    let o = run(&["no/such/file.bench"], "print\n");
+    assert_eq!(code(&o), 4, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("no/such/file.bench"), "{}", err(&o));
+}
+
+#[test]
+fn a_file_that_does_not_check_exits_1_with_its_findings_first_and_runs_nothing() {
+    let bad = scratch("bad.bench", "bench 1\nfn one() -> int { return nope }\n");
+    let o = run(&[&bad], "print\n");
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains("bad.bench:2"), "the finding prints: {text}");
+    assert!(!text.contains("> print"), "nothing runs: {text}");
+}
+
+#[test]
+fn usage_errors_exit_2() {
+    let f = counter();
+    for args in [
+        vec![],
+        vec!["--json"],
+        vec![f.as_str(), "--nope"],
+        vec![f.as_str(), "--size", "10x10"],
+        vec![f.as_str(), "--layouts", "--size", "wide"],
+        vec![f.as_str(), "--layouts", "--size"],
+        vec![f.as_str(), "other.bench"],
+    ] {
+        let o = run(&args, "");
+        assert_eq!(code(&o), 2, "{args:?}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("wb run --help"), "{args:?}: {}", err(&o));
+    }
+}
+
+#[test]
+fn diagnostics_and_layouts_run_before_stdin_and_layout_findings_never_fail() {
+    let f = counter();
+    let o = run(&[&f, "--diagnostics", "--layouts", "--size", "320x200"], "print\n");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    let at = |needle: &str| text.find(needle).unwrap_or_else(|| panic!("no {needle}: {text}"));
+    assert!(at("> diagnostics") < at("> print"), "{text}");
+    assert!(at("> layouts") < at("> print"), "{text}");
+    assert!(text.contains("layouts size=320x200"), "{text}");
+}
+
+#[test]
+fn book_is_accepted_and_says_it_is_not_built_yet() {
+    let f = counter();
+    let o = run(&[&f, "--book"], "");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("not built yet"), "{}", out(&o));
+}
+
+#[test]
+fn an_empty_script_is_clean() {
+    let f = counter();
+    let o = run(&[&f], "");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).ends_with("0 ok, 0 failed, 0 cascaded\n"), "{}", out(&o));
+}
+
+#[test]
+fn help_shows_an_example_script_and_the_exit_codes_and_the_primer_lists_run() {
+    let o = Command::new(WB).args(["run", "--help"]).output().expect("run wb");
+    assert_eq!(code(&o), 0);
+    let help = out(&o);
+    assert!(help.contains("example"), "{help}");
+    assert!(help.contains("# "), "the example has comments: {help}");
+    assert!(help.contains("\n  @"), "and an @T line: {help}");
+    assert!(help.contains("\n  wb:"), "and a wb: line: {help}");
+    assert!(help.contains("Exit 0"), "{help}");
+    assert!(help.contains("4 the file"), "{help}");
+    let via = Command::new(WB).args(["help", "run"]).output().expect("run wb");
+    assert_eq!(out(&via), help, "wb help run is the same page");
+    let primer = Command::new(WB).output().expect("run wb");
+    assert!(out(&primer).contains("  wb run "), "{}", out(&primer));
+}
+
+#[test]
+fn the_example_script_of_the_help_runs() {
+    let help = out(&Command::new(WB).args(["run", "--help"]).output().expect("run wb"));
+    let script: String = help
+        .lines()
+        .skip_while(|l| !l.starts_with("  # session.txt"))
+        .skip(1)
+        .map(|l| format!("{}\n", l.trim_start()))
+        .collect();
+    let o = run(&[&counter()], &script);
+    // `expect` is built by its own leaf: until then it fails as WB020 (not built), which is no parse failure.
+    assert_ne!(
+        code(&o),
+        2,
+        "every line of the example parses: {script}\n{}{}",
+        out(&o),
+        err(&o)
+    );
+    assert!(!out(&o).contains("cascaded:"), "{}", out(&o));
+}
+
+#[test]
+fn a_package_folder_named_with_package_is_opened_as_wb_bundle_carries_it() {
+    let main = scratch(
+        "uses_lang.bench",
+        "bench 1\nuse lang { pi }\nfn tau() -> f64 { return pi() }\n",
+    );
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-run-tests").join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("lang.bench"),
+        "bench 1\nexport fn pi() -> f64 { return 3.0 }\n",
+    )
+    .expect("write");
+    let manifest = r#"{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"], "files": {"lang.bench": "sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g="}}"#;
+    std::fs::write(dir.join("wb-package.json"), manifest).expect("write");
+    let folder = dir.to_str().expect("a path");
+    let o = run(&[&main, "--package", folder], "");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let without = run(&[&main], "");
+    assert_eq!(code(&without), 4, "no packages/lang/ is found: {}", err(&without));
+    assert!(err(&without).contains("--package"), "{}", err(&without));
+    let missing = run(&[&main, "--package", "/no/such/dir"], "");
+    assert_eq!(code(&missing), 4, "{}", err(&missing));
+    let bare = run(&[&main, "--package"], "");
+    assert_eq!(code(&bare), 2, "{}", err(&bare));
+}

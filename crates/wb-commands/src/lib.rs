@@ -41,6 +41,7 @@ mod wb_play_rows;
 mod wb_show;
 mod wb_views;
 
+pub use bundle::{Gathered, check_gathered, gather};
 pub use gpu_check::gpu_findings;
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
 pub use preview_view::view_rows;
@@ -171,6 +172,12 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
                 .to_owned(),
         ),
         ["bundle", rest @ ..] => bundle::run(rest, host),
+        ["run", "--help" | "-h"] => Output::ok(help::WB_RUN_HELP),
+        // `wb run` opens the page's cores (wb-core), which depends on this crate: the `wb` binary runs it.
+        ["run", ..] => Output::usage(
+            "`wb run` is not in this build: it needs the page's core. Run the `wb` binary (`cargo run -p wb-cli -- run ...`).\n"
+                .to_owned(),
+        ),
         ["package"] | ["package", "help" | "--help" | "-h"] => Output::ok(help::PACKAGE_PRIMER),
         ["package", "hash", rest @ ..] => package_hash::run(rest, host),
         ["package", other, ..] => Output::usage(format!(
@@ -186,7 +193,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
             "`wb {other}` is not a command.{} Run `wb` to list them.\n",
             help::near(
                 other,
-                &["check", "play", "show", "preview", "gpu", "bench", "bundle", "package"]
+                &["check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "package"]
             )
             .map_or(String::new(), |n| format!(" Did you mean `wb {n}`?"))
         )),

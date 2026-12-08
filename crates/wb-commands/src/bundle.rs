@@ -117,28 +117,13 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             ),
         );
     }
-    let mut texts = Vec::new();
-    for f in &files {
-        match host.read_entry(f) {
-            Ok(t) => texts.push((file_name(f), t)),
-            Err(e) => {
-                return Output::fail(
-                    Exit::Target,
-                    format!("cannot read `{f}`: {e}. Check the path, then run `wb bundle` again.\n"),
-                );
-            }
-        }
-    }
-    let mut package_files: Vec<(String, String, String)> = Vec::new();
-    for dir in &packages {
-        match package_docs(dir, host) {
-            Ok(mut d) => package_files.append(&mut d),
-            Err(o) => return o,
-        }
-    }
-    if let Err(o) = carry_found_packages(&files, &texts, &mut package_files, host) {
-        return o;
-    }
+    let Gathered {
+        texts,
+        packages: package_files,
+    } = match gather(&files, &packages, host, "wb bundle") {
+        Ok(g) => g,
+        Err(o) => return o,
+    };
     // The book: the named folder, else `book/` beside the first file; a named one must be there.
     let entry_book_dir = crate::book_check::book_dir(files[0]);
     let book_dir = book_folder.map_or_else(|| entry_book_dir.clone(), str::to_owned);
@@ -208,6 +193,42 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
+/// The files a page carries: the Program files by name and text, and each package's files as (label, path, text).
+pub struct Gathered {
+    pub texts: Vec<(String, String)>,
+    pub packages: Vec<(String, String, String)>,
+}
+
+/// Reads `files` and the packages they use (the named `package_dirs`, then every `packages/<name>/` found as `wb check`
+/// finds them), exactly as `wb bundle` carries them; `wb run` opens the same set. An unreadable file or a package not
+/// found is a refusal (exit 4) whose advice says to run `command` again.
+pub fn gather(files: &[&str], package_dirs: &[&str], host: &dyn Host, command: &str) -> Result<Gathered, Output> {
+    let mut texts = Vec::new();
+    for f in files {
+        match host.read_entry(f) {
+            Ok(t) => texts.push((file_name(f), t)),
+            Err(e) => {
+                return Err(Output::fail(
+                    Exit::Target,
+                    format!("cannot read `{f}`: {e}. Check the path, then run `{command}` again.\n"),
+                ));
+            }
+        }
+    }
+    let mut packages: Vec<(String, String, String)> = Vec::new();
+    for dir in package_dirs {
+        packages.append(&mut package_docs(dir, host, command)?);
+    }
+    carry_found_packages(files, &texts, &mut packages, host, command)?;
+    Ok(Gathered { texts, packages })
+}
+
+/// The check `wb bundle` runs over what it gathered (`wb bench check` per file, `wb check` for one that uses
+/// `"workbench"`): warnings come back as text to print; an error is the refusal, its findings on stdout and exit 1.
+pub fn check_gathered(files: &[&str], gathered: &Gathered, host: &dyn Host) -> Result<String, Output> {
+    check_all(files, &gathered.packages, None, host)
+}
+
 /// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:
 /// found as `wb check` finds it (`packages/<name>/` in the first file's folder or the first folder above it with
 /// one) and carried along, or refused with where it looked. A page opened on a lone file would otherwise say A005.
@@ -216,6 +237,7 @@ fn carry_found_packages(
     texts: &[(String, String)],
     package_files: &mut Vec<(String, String, String)>,
     host: &dyn Host,
+    command: &str,
 ) -> Result<(), Output> {
     let Some(first) = files.first() else {
         return Ok(());
@@ -244,7 +266,7 @@ fn carry_found_packages(
                     ),
                 ));
             };
-            let mut found = package_docs(&dir, host)?;
+            let mut found = package_docs(&dir, host, command)?;
             carried.insert(u.path.clone());
             pending.extend(
                 found
@@ -267,11 +289,11 @@ fn file_name(path: &str) -> String {
 
 /// A package folder's documents: its manifest, then every file the manifest lists, each as (label, path, text). The
 /// label is the manifest's name, which `use <name>` finds.
-fn package_docs(dir: &str, host: &dyn Host) -> Result<Vec<(String, String, String)>, Output> {
+fn package_docs(dir: &str, host: &dyn Host, command: &str) -> Result<Vec<(String, String, String)>, Output> {
     let unreadable = |path: &str, e: &str| {
         Output::fail(
             Exit::Target,
-            format!("cannot read `{path}`: {e}. Check that `{dir}` is a package folder, then run `wb bundle` again.\n"),
+            format!("cannot read `{path}`: {e}. Check that `{dir}` is a package folder, then run `{command}` again.\n"),
         )
     };
     let manifest_path = format!("{dir}/{}", wb_package::MANIFEST_PATH);

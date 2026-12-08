@@ -206,7 +206,9 @@ fn one_word(word: &str, host: &dyn Host) -> Output {
 }
 
 /// The verbs whose own `--help` `wb help <verb>` shows. A topic of the same name (`gpu`) wins: `wb gpu --help` is the verb's.
-const VERBS: [&str; 8] = ["check", "play", "show", "preview", "gpu", "bench", "bundle", "package"];
+const VERBS: [&str; 9] = [
+    "check", "play", "show", "preview", "gpu", "bench", "bundle", "run", "package",
+];
 
 #[cfg(test)]
 mod tests {

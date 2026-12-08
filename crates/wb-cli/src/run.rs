@@ -1,0 +1,248 @@
+//! `wb run`: a workbench opened on the headless page (`wb_core::headless`) and driven by commands read from stdin.
+//! The page decides everything (what a command does, the batch rule, the text and JSON forms); this file gathers the
+//! files as `wb bundle` does, reads stdin and picks the exit code.
+
+use std::io::{BufRead, IsTerminal, Read, Write};
+use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
+use wb_core::headless::{Batch, Block, Page, Status, batch_json, batch_text, block_json, block_text, codes};
+use wb_core::texts::{Doc, Open, PackageDoc};
+use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
+
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... See `wb run --help`.\n";
+
+/// What the command line asked for.
+struct Args<'a> {
+    file: &'a str,
+    json: bool,
+    layouts: bool,
+    sizes: Vec<&'a str>,
+    diagnostics: bool,
+    book: bool,
+    packages: Vec<&'a str>,
+}
+
+fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
+    let mut file = None;
+    let mut a = Args {
+        file: "",
+        json: false,
+        layouts: false,
+        sizes: Vec::new(),
+        diagnostics: false,
+        book: false,
+        packages: Vec::new(),
+    };
+    let mut it = args.iter().map(String::as_str);
+    while let Some(w) = it.next() {
+        match w {
+            "--json" => a.json = true,
+            "--layouts" => a.layouts = true,
+            "--diagnostics" => a.diagnostics = true,
+            "--book" => a.book = true,
+            "--package" => match it.next() {
+                Some(dir) => a.packages.push(dir),
+                None => return Err(format!("`--package` needs a folder. {USAGE}")),
+            },
+            "--size" => match it.next() {
+                Some(s) if is_size(s) => a.sizes.push(s),
+                Some(s) => return Err(format!("`--size {s}` is not <w>x<h> in whole pixels. {USAGE}")),
+                None => return Err(format!("`--size` needs <w>x<h>. {USAGE}")),
+            },
+            f if f.starts_with("--") => return Err(format!("`{f}` is not a flag of `wb run`. {USAGE}")),
+            w if file.is_none() => file = Some(w),
+            w => return Err(format!("`wb run` takes one file; `{w}` is a second. {USAGE}")),
+        }
+    }
+    a.file = file.ok_or_else(|| format!("`wb run` needs a file. {USAGE}"))?;
+    if !a.sizes.is_empty() && !a.layouts {
+        return Err(format!("`--size` goes with `--layouts`. {USAGE}"));
+    }
+    Ok(a)
+}
+
+fn is_size(s: &str) -> bool {
+    let whole = |n: &str| n.parse::<u32>().is_ok_and(|n| n > 0);
+    s.split_once('x').is_some_and(|(w, h)| whole(w) && whole(h))
+}
+
+/// The files the page opens: the first Program and each package's files, grouped by label.
+fn open_of(g: Gathered) -> Open {
+    let mut packages: Vec<PackageDoc> = Vec::new();
+    for (label, path, text) in g.packages {
+        let doc = Doc {
+            path,
+            bytes: text.into_bytes(),
+        };
+        match packages.iter_mut().find(|p| p.label == label) {
+            Some(p) => p.files.push(doc),
+            None => packages.push(PackageDoc {
+                label,
+                files: vec![doc],
+            }),
+        }
+    }
+    Open {
+        program: g.texts.into_iter().next(),
+        packages,
+    }
+}
+
+/// A shorthand's block: a verb the page does not run yet is a note, never a failure.
+fn shorthand(page: &mut Page, verb: Verb, args: &[(&str, &str)]) -> Result<Block, VerbError> {
+    let mut block = page.exec(&Command::new(verb, args)?);
+    if let Status::Error { code, message, .. } = &block.status
+        && code == codes::NOT_BUILT
+    {
+        block.status = Status::Note(message.clone());
+    }
+    Ok(block)
+}
+
+struct Out {
+    json: bool,
+}
+
+impl Out {
+    fn block(&self, b: &Block) -> String {
+        if self.json {
+            format!("{}\n", block_json(b))
+        } else {
+            block_text(b)
+        }
+    }
+    fn batch(&self, b: &Batch) -> String {
+        if self.json { batch_json(b) } else { batch_text(b) }
+    }
+}
+
+fn say(text: &str) {
+    let mut o = std::io::stdout().lock();
+    let _ = o.write_all(text.as_bytes());
+    let _ = o.flush();
+}
+
+fn complain(text: &str) {
+    let _ = std::io::stderr().write_all(text.as_bytes());
+}
+
+fn refusal(why: &VerbError, line: usize) -> String {
+    let tip = if why.tip.is_empty() {
+        String::new()
+    } else {
+        format!(" (tip: {})", why.tip)
+    };
+    format!("line {line}: {} {}{tip}\n", why.code, why.message)
+}
+
+/// Runs `wb run <args>` and answers the exit code.
+pub fn run(args: &[String], host: &dyn Host) -> i32 {
+    let a = match parse_args(args) {
+        Ok(a) => a,
+        Err(why) => {
+            complain(&why);
+            return Exit::Usage as i32;
+        }
+    };
+    let gathered = match gather(&[a.file], &a.packages, host, "wb run") {
+        Ok(g) => g,
+        Err(o) => {
+            complain(&o.stderr);
+            return o.exit as i32;
+        }
+    };
+    match check_gathered(&[a.file], &gathered, host) {
+        Ok(warnings) => say(&warnings),
+        Err(o) => {
+            say(&o.stdout);
+            complain(&format!(
+                "`{}` did not check, so nothing ran. Fix the findings above, then run `wb run` again.\n",
+                a.file
+            ));
+            return o.exit as i32;
+        }
+    }
+    let mut page = Page::open(open_of(gathered));
+    let out = Out { json: a.json };
+
+    let mut failed = false;
+    let mut pre = Vec::new();
+    let names = page.exec(&Command::new(Verb::Names, &[]).expect("`names` takes no argument"));
+    failed |= names.status.failed();
+    say(&out.block(&names));
+    let mut shorthands: Vec<Result<Block, VerbError>> = Vec::new();
+    if a.diagnostics {
+        shorthands.push(shorthand(&mut page, Verb::Diagnostics, &[]));
+    }
+    if a.layouts {
+        if a.sizes.is_empty() {
+            shorthands.push(shorthand(&mut page, Verb::Layouts, &[]));
+        }
+        for s in &a.sizes {
+            shorthands.push(shorthand(&mut page, Verb::Layouts, &[("size", s)]));
+        }
+    }
+    for s in shorthands {
+        match s {
+            Ok(b) => pre.push(b),
+            Err(e) => {
+                complain(&format!("{} {}\n", e.code, e.message));
+                return Exit::Usage as i32;
+            }
+        }
+    }
+    if a.book {
+        pre.push(Block {
+            line: None,
+            command: "book".to_owned(),
+            rows: Vec::new(),
+            status: Status::Note("`--book` is not built yet: the book's `wb:` links are not run".to_owned()),
+        });
+    }
+
+    let stdin = std::io::stdin();
+    let (mut unparsed, mut failed_any) = (false, failed || pre.iter().any(|b| b.status.failed()));
+    if stdin.is_terminal() {
+        for b in &pre {
+            say(&out.block(b));
+        }
+        for (i, raw) in stdin.lock().lines().map_while(Result::ok).enumerate() {
+            match parse_line(&raw, Surface::Headless) {
+                Ok(None) => {}
+                Ok(Some(cmd)) => {
+                    let b = page.exec(&cmd);
+                    failed_any |= b.status.failed();
+                    say(&out.block(&b));
+                }
+                Err(e) => {
+                    unparsed = true;
+                    complain(&refusal(&e, i + 1));
+                }
+            }
+        }
+    } else {
+        let mut script = String::new();
+        if let Err(e) = stdin.lock().read_to_string(&mut script) {
+            complain(&format!("cannot read stdin: {e}. Send the script as UTF-8 text.\n"));
+            return Exit::Target as i32;
+        }
+        for (i, raw) in script.lines().enumerate() {
+            if let Err(e) = parse_line(raw, Surface::Headless) {
+                unparsed = true;
+                complain(&refusal(&e, i + 1));
+            }
+        }
+        let mut batch = page.run_script(&script);
+        let mut blocks = pre;
+        blocks.append(&mut batch.blocks);
+        let batch = Batch { blocks };
+        failed_any |= batch.failed();
+        say(&out.batch(&batch));
+    }
+    if unparsed {
+        Exit::Usage as i32
+    } else if failed_any {
+        Exit::No as i32
+    } else {
+        Exit::Ok as i32
+    }
+}

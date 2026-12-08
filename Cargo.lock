@@ -159,7 +159,9 @@ dependencies = [
  "bench-check",
  "wb-base",
  "wb-commands",
+ "wb-core",
  "wb-package",
+ "wb-verbs",
 ]
 
 [[package]]

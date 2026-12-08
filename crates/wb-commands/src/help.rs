@@ -11,6 +11,7 @@ Commands
   wb gpu        a surface's GLSL and the interpreter's pixels, and whether a GPU readback agrees (read)
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
+  wb run        open a workbench with no browser and drive it with commands on stdin (a script, or typed)
   wb package    work with packages: fill a manifest's file hashes
   wb help       the guide's pages, a recipe, a trap, or what a finding's code means: `wb help topics`
 
@@ -19,6 +20,43 @@ Start here
   wb check <workbench.bench>       does the workbench compose?
   wb preview <file.bench> [<view>]   does a panel fit its sample situations?
   wb help A056                     what a finding's code means, its usual cause and its fix
+";
+
+pub(crate) const WB_RUN_HELP: &str = "\
+wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]...
+
+Opens a Program or workbench as the page opens it, with no browser, on a clock that moves only when a command says
+so, and drives it with commands read from stdin, one a line. It prints the `names` of everything addressable first, then
+each command's block: `> <command>`, its rows, and `ok`, `note:` or `error <code>: <message>` with a tip. The file is
+checked first, as `wb bundle` checks it (findings print, an error stops: exit 1), and the packages it uses are found
+as `wb bundle` finds them. Blank lines and `#` comments are skipped. A line is `[@<T>] <verb> <arg>=<value>...`
+(`wb help play` lists the verbs of the shared table); `@<T>` runs the command at that time of the run.
+Not a terminal (a script piped or redirected): every line is read, run by the batch rule, and the answer ends with
+`<n> ok, <n> failed, <n> cascaded`. A failed assertion (`expect`, `diagnostics` with an error row) changes nothing, so the
+next lines run. A failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the
+script did not mean, so each later act and assertion is reported `cascaded: not run (line <n> failed)`.
+A terminal: each line runs when typed and a failure does not end the session.
+--json           one JSON object per command (its canonical line, its rows by kind, its status), then a summary
+                 object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints
+--diagnostics    run `diagnostics` before stdin
+--layouts        run `layouts` before stdin; with --size <w>x<h> (repeat for each), at those sizes. Findings are information
+--book           run the book's `wb:` links before stdin (not built yet: prints a note)
+--package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
+                 without it `packages/<name>/` is found beside the file or above it
+Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not
+check or build; 2 usage, or a script line that does not parse (reported by its line number; wins over 1); 3 a budget ran
+out; 4 the file or a package cannot be read; 5 setup (no core to run).
+
+example
+  wb run counter.bench < session.txt
+  # session.txt
+  # the counter: print a view at 1 s, let time pass, assert its text, check the page
+  @1 print pane=board
+  wait for=0.5
+  expect text=counter has=\"n = \"
+  diagnostics
+  # a link of the book, as its `wb:` line says
+  wb:print?pane=board
 ";
 
 pub(crate) const WB_CHECK_HELP: &str = "\

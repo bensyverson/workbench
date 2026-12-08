@@ -7,6 +7,8 @@ use std::io::Write;
 use std::path::Path;
 use wb_commands::{CoreWasm, Host, run_cli};
 
+mod run;
+
 mod disk_packages;
 use disk_packages::DiskPackages;
 
@@ -166,6 +168,13 @@ fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // `run` opens the page's cores (wb-core), which wb-commands cannot reach; its `--help` is wb-commands' page.
+    if let [verb, rest @ ..] = args.as_slice()
+        && verb == "run"
+        && !rest.iter().any(|a| a == "--help" || a == "-h")
+    {
+        std::process::exit(run::run(rest, &DiskHost::default()));
+    }
     let out = run_cli(&args, &DiskHost::default());
     let _ = std::io::stdout().write_all(out.stdout.as_bytes());
     let _ = std::io::stderr().write_all(out.stderr.as_bytes());
