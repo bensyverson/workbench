@@ -380,7 +380,7 @@ fn each_choice_control_is_one_radio_group() {
 fn a_choice_controls_labels_are_readable_forms_of_its_members() {
     let shown = lens_bench().show();
     let words = texts(&shown);
-    for label in ["custom", "full frame", "Micro Four Thirds", "1 inch"] {
+    for label in ["full frame", "Micro Four Thirds", "1 inch", "medium format"] {
         assert!(words.contains(&label), "`{label}` in {words:?}");
     }
     assert!(

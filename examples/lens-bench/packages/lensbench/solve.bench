@@ -72,7 +72,7 @@ pub let FAN_RAYS: int = 7
 
 /// Solves a design against the page's controls.
 pub fn solve(d: Design, c: Controls) -> Solved {
-  let diag = formatDiagonal(c.format, d.sensor)
+  let diag = d.sensor ?? formatDiagonal(c.format)
   let sys = buildSystem(d.surface)
   let s = setup(sys, diag, d.fnumber, c.objdist, c.focus)
   let sides = sensorSides(diag)

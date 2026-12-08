@@ -14,15 +14,16 @@ export record Surface {
   stop: bool = false,
 }
 
-/// The lens as the optics read it: the surfaces, the sensor's diagonal (the custom format), the f-number asked for and
-/// the object distance (at or past 1000000 mm is infinity), all in mm. lens.bench makes one from a Program.
-pub record Design { surface: [Surface], sensor: f64, fnumber: f64, objdist: f64 }
+/// The lens as the optics read it: the surfaces, the sensor's diagonal if the Program overrides its format (`none`
+/// leaves it to the format a person picked), the f-number asked for and the object distance (at or past 1000000 mm is
+/// infinity), all in mm. lens.bench makes one from a Program.
+pub record Design { surface: [Surface], sensor: f64?, fnumber: f64, objdist: f64 }
 
-/// The standard sensor formats, by diagonal; `custom` takes the Program's `sensor` param.
-export enum Format { custom, fullFrame, apsC, microFourThirds, oneInch, medium }
+/// The standard sensor formats, by diagonal. A diagonal the Program sets (its `sensor`) overrides the format.
+export enum Format { fullFrame, apsC, microFourThirds, oneInch, medium }
 
 /// The sensor format a person picked.
-export record FormatPick { value: Format = .custom }
+export record FormatPick { value: Format = .fullFrame }
 
 /// How many wavelengths are traced: the d line alone, or F, d and C so axial and lateral color show.
 export enum Bands { d, fdc }
@@ -62,7 +63,7 @@ export record PriorityPick { value: Priority = .spotFocalCompact }
 /// distance past the paraxial focus (mm; the focus Controls set it), the object distance in force (mm), the ray
 /// fans' field point and the MTF's frequency range (lp/mm).
 pub record Controls {
-  format: Format = .custom, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0,
+  format: Format = .fullFrame, bands: Bands = .d, focus: f64 = 0.0, objdist: f64 = 1000000.0,
   field: Field = .axis,
   mtfMax: f64 = 100.0,
 }

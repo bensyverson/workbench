@@ -47,7 +47,7 @@ fn the_double_gauss_readouts_match_the_js_optics_at_infinity() {
 /// (f/1.5956 at infinity), and the working f-number at close focus is the effective one, with the magnification.
 #[test]
 fn the_double_gauss_at_close_focus_and_too_wide_an_f_number_matches_the_js_optics_and_says_so() {
-    let text = with_params(case("examples/double-gauss.bench"), 43.27, 1.4, 1500.0);
+    let text = with_params(case("examples/double-gauss.bench"), None, 1.4, 1500.0);
     let r = play(&text, "doubleGauss", "[]", "[]").init;
     // node: efl 99.91349033645375, bfl 72.0892149508668, epd 62.61626922842093, fnum 1.5956474502173623,
     // fEff 1.7036149498907789, widest true, mag -0.0676637559623268, fovD 22.929772200764283,
@@ -81,7 +81,7 @@ fn the_double_gauss_at_close_focus_and_too_wide_an_f_number_matches_the_js_optic
     );
     // asked for f/2 instead, it opens as asked and says nothing about it
     let r = play(
-        &with_params(case("examples/double-gauss.bench"), 43.27, 2.0, 1500.0),
+        &with_params(case("examples/double-gauss.bench"), None, 2.0, 1500.0),
         "doubleGauss",
         "[]",
         "[]",
@@ -127,7 +127,7 @@ fn the_triplet_readouts_match_the_js_optics_on_a_picked_format_and_at_infinity()
     // node, sensor 28.35, f/3.5, 400 mm: bfl 49.320128969689094, fEff 3.982629921090596, mag -0.13789426316874165,
     // fovD 27.978362193793885, fovH 23.421592899271882, fovV 15.735864274385774, axial -0.1100672237554079,
     // vign [1, 1, 0.8918918918918919]
-    let near = with_params(case("examples/triplet.bench"), 43.27, 3.5, 400.0);
+    let near = with_params(case("examples/triplet.bench"), None, 3.5, 400.0);
     let r = play(&near, "triplet", r#"[{"value": "apsC"}]"#, "[]").stepped;
     for (k, want) in [
         ("sensorDiag", 28.35),
@@ -143,8 +143,8 @@ fn the_triplet_readouts_match_the_js_optics_on_a_picked_format_and_at_infinity()
     }
 }
 
-/// COMPLETE 6: each standard format by its pick, and any diagonal by the `sensor` param under `custom`; the field of
-/// view follows.
+/// COMPLETE 6: each standard format by its pick, and any diagonal by the Program's `sensor`, which overrides the pick
+/// (there is no `custom` format: a diagonal of the Program's own is the custom one); the field of view follows.
 #[test]
 fn a_sensor_format_pick_sets_the_diagonal_and_the_field_of_view_follows() {
     let text = case("examples/double-gauss.bench");
@@ -163,13 +163,17 @@ fn a_sensor_format_pick_sets_the_diagonal_and_the_field_of_view_follows() {
         last = fov;
     }
     let custom = play(
-        &with_params(text, 30.0, 2.0, 1000000.0),
+        &with_params(text, Some(30.0), 2.0, 1000000.0),
         "doubleGauss",
-        r#"[{"value": "custom"}]"#,
+        r#"[{"value": "apsC"}]"#,
         "[]",
     )
     .stepped;
-    close(readout(&custom, "sensorDiag"), 30.0, "custom");
+    close(
+        readout(&custom, "sensorDiag"),
+        30.0,
+        "a diagonal the Program sets overrides the format picked",
+    );
 }
 
 /// COMPLETE 7: from close focus to infinity the image plane moves back and the magnification grows; at the param's
@@ -177,7 +181,7 @@ fn a_sensor_format_pick_sets_the_diagonal_and_the_field_of_view_follows() {
 #[test]
 fn the_object_distance_moves_the_image_plane_and_sets_the_magnification() {
     let text = case("examples/double-gauss.bench");
-    let at = |d: f64| play(&with_params(text, 43.27, 2.0, d), "doubleGauss", "[]", "[]").init;
+    let at = |d: f64| play(&with_params(text, None, 2.0, d), "doubleGauss", "[]", "[]").init;
     let far = at(1000000.0);
     close(readout(&far, "objDist"), 0.0, "infinity");
     close(readout(&far, "mag"), 0.0, "no magnification at infinity");

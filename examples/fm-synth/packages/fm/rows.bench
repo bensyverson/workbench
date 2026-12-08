@@ -13,6 +13,18 @@ pub fn knob(name: String, shown: String, target: Path<f64>) -> Box {
   ])
 }
 
+/// A slider for an optional number of the Program, with an auto button: lit while the number is `none` (the Program
+/// picks it); pressing it then fixes the number at `start`, and pressing it while the number is fixed sets it back to
+/// `none`. The slider moves a fixed number, and moving it while auto fixes it at the value moved to.
+pub fn knobAuto(name: String, shown: String, target: Path<f64?>, now: f64?, start: f64) -> Box {
+  return row(.(gap: 8.0, align: .center), [
+    label(name, .(width: .px(n: 82.0), color: .dim, maxLines: 1)),
+    slider(.(on: bind(target), width: .fill(weight: 1.0))),
+    label(shown, .(width: .px(n: 64.0), textAlign: .right, maxLines: 1)),
+    button("auto", if now == none { .(on: set(target, start), tone: .accent) } else { .(on: set(target, none)) }),
+  ])
+}
+
 /// The same for a whole number.
 pub fn whole(name: String, shown: String, target: Path<int>) -> Box {
   return row(.(gap: 8.0, align: .center), [

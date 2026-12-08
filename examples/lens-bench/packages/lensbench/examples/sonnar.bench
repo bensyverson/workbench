@@ -4,7 +4,7 @@ use "lensbench" { LensBench }
 // L. Bertele, US 1,998,704 (1935), Example I: a Sonnar, f = 100, f/2, its glasses by six-digit code. radius is in mm
 // (0 is flat), t the distance to the next surface, semi the clear aperture's radius, glass what follows the surface.
 pub let sonnar = LensBench()
-  .sensor(param(43.27, in: 5.0...120.0))
+  .sensor(none)
   .fnumber(param(2.0, in: 0.7...22.0))
   .objdist(param(1000000.0, in: 150.0...1000000.0))
   .surface(radius: 57.0, t: 8.0, semi: 34.5, glass: "619605")

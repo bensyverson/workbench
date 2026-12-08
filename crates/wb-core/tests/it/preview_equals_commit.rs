@@ -327,13 +327,13 @@ fn range_labeled(all: &[Patch], label: &str) -> u32 {
 fn a_sliders_preview_shows_what_the_committed_text_shows() {
     let files = run_files();
     let mut a = Shown::open("lens-bench.bench", WORKBENCH, &files);
-    let sensor = range_labeled(&a.all, "sensor");
-    for v in ["30", "55.5"] {
-        a.event(&ev(event::INPUT, sensor, v));
+    let fnumber = range_labeled(&a.all, "fnumber");
+    for v in ["2.8", "5.6"] {
+        a.event(&ev(event::INPUT, fnumber, v));
     }
     a.frame();
     let held = a.page.show();
-    a.event(&ev(event::CHANGE_VALUE, sensor, "55.5"));
+    a.event(&ev(event::CHANGE_VALUE, fnumber, "5.6"));
     let commit = a.b.take_commits().pop().expect("the release commits");
     let after = a.page.show();
     equals_the_commit("lens-bench.bench", WORKBENCH, &files, held, after, &commit);
@@ -441,8 +441,8 @@ fn reference(base: &str, files: &[RunFile], preview: &str, then: impl FnOnce(&mu
 fn a_resize_after_a_preview_solves_the_panels_again() {
     let files = run_files();
     let mut a = Shown::open("lens-bench.bench", WORKBENCH, &files);
-    let sensor = range_labeled(&a.all, "sensor");
-    a.event(&ev(event::INPUT, sensor, "55.5"));
+    let fnumber = range_labeled(&a.all, "fnumber");
+    a.event(&ev(event::INPUT, fnumber, "5.6"));
     a.frame();
     a.size = (640.0, 260.0);
     assert!(a.size_panels() > 0, "a new size solves the panels again");
@@ -463,9 +463,9 @@ fn a_resize_after_a_preview_solves_the_panels_again() {
 fn a_measure_answer_after_a_preview_draws_the_panels_it_waited_for() {
     let files = run_files();
     let mut a = Shown::open("lens-bench.bench", WORKBENCH, &files);
-    let sensor = range_labeled(&a.all, "sensor");
+    let fnumber = range_labeled(&a.all, "fnumber");
     // the event's patches, with its measure requests left unanswered
-    let p = a.b.event(&ev(event::INPUT, sensor, "61.25"));
+    let p = a.b.event(&ev(event::INPUT, fnumber, "11.5"));
     a.page.apply(&p);
     a.all.extend(p);
     let mut answered = 0;
@@ -502,9 +502,9 @@ fn a_package_edit_after_a_preview_draws_the_views_again() {
         })
         .collect();
     let mut a = Shown::open("lens-bench.bench", WORKBENCH, &files);
-    let sensor = range_labeled(&a.all, "sensor");
-    a.event(&ev(event::INPUT, sensor, "55.5"));
-    a.event(&ev(event::CHANGE_VALUE, sensor, "55.5"));
+    let fnumber = range_labeled(&a.all, "fnumber");
+    a.event(&ev(event::INPUT, fnumber, "5.6"));
+    a.event(&ev(event::CHANGE_VALUE, fnumber, "5.6"));
     let commit = a.b.take_commits().pop().expect("the release commits");
     let text = apply(WORKBENCH, &commit);
     let p =

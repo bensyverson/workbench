@@ -197,7 +197,7 @@ h2.wb-section-title { margin: 0 0 6px; }
    control and its value (wb-ui's `controls_view`, wb-core's `live_bench`). A row and the Controls' own wrapper take no box of their own, so
    a param's row and a part's Control's row share the pane's columns; buttons and triggers are held, not clicked. */
 .wb-view-pane .wb-controls { padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
-.wb-form { display: grid; grid-template-columns: fit-content(12em) minmax(5em, 1fr) 10.5em; align-content: start; align-items: center; gap: 10px 12px; font-size: 13px; }
+.wb-form { display: grid; grid-template-columns: fit-content(12em) minmax(5em, 1fr) 14em; align-content: start; align-items: center; gap: 10px 12px; font-size: 13px; }
 .wb-bench-pane.wb-form { padding: 12px; }
 .wb-row, .wb-part-controls, .wb-part-controls > .wb-form { display: contents; }
 .wb-label { color: var(--muted); overflow-wrap: break-word; }

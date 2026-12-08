@@ -310,7 +310,7 @@ impl<'a> Cx<'a> {
             (_, TyKind::Handle(Handle::Value)) => !matches!(ty.kind(from), TyKind::Unit),
             // A path to a ranged place is a path to its base (`[path.target]`): the range is the
             // place's, and a bound input or a Grip reads it from the path's own type.
-            (TyKind::Path(a), TyKind::Path(b)) => a == b || ty.decay(*a) == *b,
+            (TyKind::Path(a), TyKind::Path(b)) => a == b || ty.decay(*a) == *b || self.optional_of_base(*a, *b),
             (TyKind::Control(a), TyKind::Control(b)) => a == b || *a == ERROR || *b == ERROR,
             // A typed name is a name of its kind (`[typed.is-a-name]`); not the other way.
             (TyKind::TypedName(a, _), TyKind::NameKind(b)) => a == b,
@@ -318,6 +318,7 @@ impl<'a> Cx<'a> {
             (_, TyKind::Range { .. }) => false,
             // A ranged element is a copy of its base (`[settle.range-containers]`).
             (TyKind::Range { base, .. }, _) => *base == to,
+            (TyKind::Optional(_), TyKind::Optional(_)) => self.optional_of_base(from, to),
             (_, TyKind::Optional(inner)) => {
                 !matches!(ty.kind(from), TyKind::Optional(_)) && self.assignable(from, *inner)
             }
@@ -343,6 +344,16 @@ impl<'a> Cx<'a> {
                     ..
                 },
             ) => p1 == p2 && r1 == r2 && (*f1 == Fails::No || f1 == f2),
+            _ => false,
+        }
+    }
+
+    /// `from` is `to`'s optional made of a ranged base: `f64 in 1...12000?` for `f64?`, as a ranged place is its
+    /// base's.
+    fn optional_of_base(&self, from: TyId, to: TyId) -> bool {
+        let ty = &self.sema.types;
+        match (ty.kind(from), ty.kind(to)) {
+            (TyKind::Optional(a), TyKind::Optional(b)) => ty.decay(*a) == *b,
             _ => false,
         }
     }

@@ -20,6 +20,7 @@ pub builder Lens {
   on: bool?,
   label: String?,
   osc: [Osc],
+  ops: [Op: Osc max 4],
 }
 pub language Lens {
   fn init(p: Lens) -> State { return State(n: 0) }
@@ -151,4 +152,28 @@ fn the_value_at_an_optional_place_is_none_or_the_value() {
     let (_, c) = build(SET);
     let mut p = Program::build(&c, Budget::default()).unwrap().program;
     assert!(matches!(p.value_at("a.hz"), Some(Val::F64(v)) if v == 440.0));
+}
+
+/// A map step's record leaves a field out the same way: its first argument is the key, the rest are labeled (the FM
+/// package's `.op(a, ratio: 1.0)`), and the write goes after the last labeled argument.
+#[test]
+fn a_map_steps_record_field_left_out_takes_a_value_or_none() {
+    let left_out = "pub let a = Lens().title(\"a\").hz(none).ops(x, ratio: 2.0).ops(y, ratio: 1.0, fixed: 300.0)\n";
+    has(
+        &write(left_out, "a.ops[\"x\"].fixed", Literal::F64(440.0)).unwrap(),
+        ".ops(x, ratio: 2.0, fixed: 440.0)",
+    );
+    has(
+        &write(left_out, "a.ops[\"x\"].fixed", Literal::None).unwrap(),
+        ".ops(x, ratio: 2.0, fixed: none)",
+    );
+    // the other entry is untouched, and one that has the field is replaced, as before
+    has(
+        &write(left_out, "a.ops[\"x\"].fixed", Literal::F64(440.0)).unwrap(),
+        ".ops(y, ratio: 1.0, fixed: 300.0)",
+    );
+    has(
+        &write(left_out, "a.ops[\"y\"].fixed", Literal::None).unwrap(),
+        ".ops(y, ratio: 1.0, fixed: none)",
+    );
 }

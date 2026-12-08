@@ -10,7 +10,7 @@ use "draw.bench" { GROUND, PLATE, DIM, SOFT, GREEN, RED, GOLD, EDGE, label, opCo
 pub record OpView {
   name: String,
   ratio: f64,
-  fixed: f64,
+  fixed: f64?,
   level: f64,
   feedback: f64,
   vel: f64,
@@ -88,7 +88,7 @@ fn cableNodes(c: CableView, a: vec2, b: vec2) -> [Node] {
 
 fn boxNodes(o: OpView, i: int, at: vec2) -> [Node] {
   let color = opColor(i)
-  let pitch = if o.fixed > 0.0 { "{o.fixed:.0} Hz" } else { "x{o.ratio:.2}" }
+  let pitch = if o.fixed != none { "{o.fixed ?? 0.0:.0} Hz" } else { "x{o.ratio:.2}" }
   let vel = if o.vel > 0.0 { " vel {o.vel:.2}" } else { "" }
   var kids: [Node] = [
     el(.rect, .(x: at.x, y: at.y, width: BW, height: BH, rx: 6.0, fill: PLATE, stroke: color, strokeWidth: 2.0), []),

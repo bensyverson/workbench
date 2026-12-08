@@ -17,10 +17,11 @@ type Length = f64 @ mm
 /// A place in mm ahead of the first vertex, on a port.
 type Ahead = point1 @ ahead
 
-/// A lens design. `sensor` is the sensor's diagonal in mm (the custom format), `fnumber` the working f-number asked
+/// A lens design. `sensor` is the sensor's diagonal in mm when the Program overrides the format a person picked
+/// (`none`: the format's own), `fnumber` the working f-number asked
 /// for, `objdist` the object's distance in mm in front of the first vertex (1000000 stands for infinity).
 export builder LensBench {
-  sensor: Param<f64>,
+  sensor: f64 in 5.0...120.0?,
   fnumber: Param<f64>,
   objdist: Param<f64>,
   surface: [Surface max 32],
@@ -50,7 +51,7 @@ pub record State {
 
 /// The Program as the modules read it.
 pub fn design(p: LensBench) -> Design {
-  return Design(surface: p.surface, sensor: p.sensor.value, fnumber: p.fnumber.value, objdist: p.objdist.value)
+  return Design(surface: p.surface, sensor: p.sensor, fnumber: p.fnumber.value, objdist: p.objdist.value)
 }
 
 /// The object distance in force: the scene's request while the param has not moved since, else the param.

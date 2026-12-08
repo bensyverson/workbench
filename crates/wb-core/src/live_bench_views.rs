@@ -418,7 +418,13 @@ impl PartControls {
             .iter()
             .filter_map(|c| {
                 let path = c.shows.clone()?;
-                let part = self.targets.get(&c.name)?.first()?.split_once('.')?.0.to_owned();
+                // a Control that plays an input names its part by the input's address; one with `to:` plays none, so
+                // by the target's (`<part>.<field>…`, `[control.auto]`)
+                let place = match c.to.as_deref() {
+                    Some(to) => to,
+                    None => self.targets.get(&c.name)?.first()?,
+                };
+                let part = place.split_once('.')?.0.to_owned();
                 Some((c.name.clone(), part, path))
             })
             .collect()

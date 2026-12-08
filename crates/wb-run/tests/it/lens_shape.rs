@@ -1,4 +1,4 @@
-//! A Lens Bench slider's preview edits a param's literal (`sensor`), which changes its build-time
+//! A Lens Bench slider's preview edits a param's literal (`fnumber`), which changes its build-time
 //! value and moves every later span of the workbench file. The design part's hooks, lowered from
 //! either text, have one shape (`bench_ir::print_shape`), so the compiled engine's cache finds the
 //! module the last text made, and the lowering of the first text carried over to the second
@@ -52,9 +52,9 @@ fn design_hooks(text: &str) -> (bench_ir::Program, Vec<&'static str>) {
 }
 
 #[test]
-fn a_sensor_preview_lowers_to_the_shape_and_code_of_the_text_before() {
+fn a_param_preview_lowers_to_the_shape_and_code_of_the_text_before() {
     let a = std::fs::read_to_string(format!("{ROOT}lens-bench.bench")).expect("the workbench");
-    let b = a.replace("param(43.27,", "param(43.2789,");
+    let b = a.replace("param(2.0,", "param(2.0789,");
     assert_ne!(a, b);
     let ((ia, hooks), (ib, _)) = (design_hooks(&a), design_hooks(&b));
     let (sa, sb) = (bench_ir::print_shape(&ia, &hooks), bench_ir::print_shape(&ib, &hooks));

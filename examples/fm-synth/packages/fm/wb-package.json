@@ -4,21 +4,21 @@
   "description": "An FM synthesizer: operators, envelopes, cables, voices, a scope and an analyzer.",
   "modules": ["fm.bench", "types.bench", "pitch.bench", "env.bench", "graph.bench", "voice.bench", "phrase.bench", "player.bench", "fft.bench", "scope.bench", "draw.bench", "plots.bench", "diagram.bench", "envpic.bench", "rows.bench", "wav.bench"],
   "files": {
-    "diagram.bench": "sha256-TeGH5gnjMC3sQXn+xI+ktJ488g5O7o8cgxHGKJo+anU=",
+    "diagram.bench": "sha256-aCRnu6HQ15VpO/CRAgR2Yu9Vg2V0tfb1WfCM1ZlqNSg=",
     "draw.bench": "sha256-2iRGFcpIjkwPysogBdzDrHqp4KiQjuFSJnV1jp5BRq4=",
     "env.bench": "sha256-Xa1F3h6U+RdhEjAJZwx2UVM9ngmADFYDoV6GiqB3yj4=",
     "envpic.bench": "sha256-d076GBSI9l2hzygm8fGDAAWEZyEjr0f1SXt0rdwQ4vc=",
     "fft.bench": "sha256-fOaIaLp995Uf8o1NY6bMsSv9hyVOupbtzPOH/jTPSvU=",
-    "fm.bench": "sha256-vso3YBY6WCC+FCyw+vg9b8PE0Gineb3o0Ng+s+oLRXg=",
+    "fm.bench": "sha256-0eYicV3fO+yCirt6DcZmB9i61iNc3vjP6AaiBSpSaIw=",
     "graph.bench": "sha256-1Wed6JwHSYz2Wn362AWvsp6KTqPCjaXrk2LAL8hofj8=",
     "phrase.bench": "sha256-wu4Z26DTcHJFyxOH6i5L/ic2kZK7Shgrc84v8OhPyvY=",
-    "pitch.bench": "sha256-H61E9ZAyLQErLqbELb7s70kEOltx/yQT2l5mPcK72QA=",
+    "pitch.bench": "sha256-dk8ALzHNYAN9hB0VZlzhppYGSC1L2bpO1VBSR7f93/I=",
     "player.bench": "sha256-zCh2rjJn/mqD8mufO/THrBSku/VPFAHdYmS4J4rz6qk=",
     "plots.bench": "sha256-0LHoCiiZQWJas846F2sK4HjmXi4WC5CPd9UyQ13vFuY=",
-    "rows.bench": "sha256-3mkjTyrgP39K+dMn0KHoDusPGlunNAQ78noinUOb/8g=",
+    "rows.bench": "sha256-+lFW6L8OJeEQldgVopjXPiZCizNZqQRqbwT/zFFopWo=",
     "scope.bench": "sha256-VPZ6CSMAfv6c2aUQo+K2tJEdv2xOlLeNU4Y7FSitouc=",
-    "types.bench": "sha256-YcTrGkNJamL+n5/jwsyCpC93ox98o2PBcCHu/Jd1WUI=",
-    "voice.bench": "sha256-o/cwJmGfagd6yswalqxUozQQUBct5NjP89kqMR46lHA=",
+    "types.bench": "sha256-ady9JMs7uEMmlFvRhGBBlcy+rST5yK7N0i656LfvyYY=",
+    "voice.bench": "sha256-ePlhljmWZWmmmZy5WvnaZJmYeLG5Oieff8i/L+c5ZPQ=",
     "wav.bench": "sha256-S+j2n3fpnaY+0FGoMhiKn9+Fyub//bAwdkuLqzM6pJc="
   }
 }

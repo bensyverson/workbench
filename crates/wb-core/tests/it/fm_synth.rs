@@ -380,7 +380,7 @@ fn more_notes_than_voices_steal_the_oldest_and_the_voices_are_counted_on_the_pag
     // COMPLETE 8 (polyphony, a voice limit, oldest first)
     let text = patch(
         "sampleRate: 44100, voices: 2, bits: 16, gain: 0.3, transpose: 0.0, stretch: 1.0, window: 20.0",
-        "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.2)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.0, env: e)\n  .heard(a)\n  .phrase(note: 60.0, velocity: 0.8, start: 0.0, duration: 0.5)",
+        "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.2)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.0, env: e)\n  .heard(a)\n  .phrase(note: 60.0, velocity: 0.8, start: 0.0, duration: 0.5)",
     );
     let mut live = open_text(&text).expect("opens");
     for key in ["KeyZ", "KeyX", "KeyC"] {
@@ -428,7 +428,7 @@ fn the_wav_action_writes_a_riff_file_of_the_phrase_at_the_patch_s_rate_and_depth
     // 8 and 24 bits: the container follows the depth
     let text = patch(
         "sampleRate: 8000, voices: 2, bits: 8, gain: 0.5, transpose: 0.0, stretch: 1.0, window: 20.0",
-        "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.1)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.0, env: e)\n  .heard(a)\n  .phrase(note: 69.0, velocity: 1.0, start: 0.0, duration: 0.2)",
+        "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.1)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.0, env: e)\n  .heard(a)\n  .phrase(note: 69.0, velocity: 1.0, start: 0.0, duration: 0.2)",
     );
     let mut small = open_text(&text).expect("opens");
     let (_, wav) = export(&mut small);
@@ -509,7 +509,7 @@ fn solo(settings_bits: u32, env: &str, op_extra: &str, phrase: &str) -> String {
             "sampleRate: 22050, voices: 4, bits: {settings_bits}, gain: 1.0, transpose: 0.0, stretch: 1.0, window: 20.0"
         ),
         &format!(
-            "  .env(e, {env})\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.0, env: e{op_extra})\n  .heard(a)\n{phrase}"
+            "  .env(e, {env})\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.0, env: e{op_extra})\n  .heard(a)\n{phrase}"
         ),
     )
 }
@@ -540,7 +540,7 @@ fn detuned_twins_beat_and_a_fixed_frequency_ignores_the_note() {
         let text = patch(
             "sampleRate: 22050, voices: 4, bits: 16, gain: 0.4, transpose: 0.0, stretch: 1.0, window: 20.0",
             &format!(
-                "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.1)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.0, env: e)\n  .op(b, ratio: 1.0, level: 1.0, feedback: 0.0, detune: {detune:.1}, fixed: 0.0, vel: 0.0, env: e)\n  .heard(a)\n  .heard(b)\n  .phrase(note: 57.0, velocity: 1.0, start: 0.0, duration: 3.0)"
+                "  .env(e, attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.1)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.0, env: e)\n  .op(b, ratio: 1.0, level: 1.0, feedback: 0.0, detune: {detune:.1}, vel: 0.0, env: e)\n  .heard(a)\n  .heard(b)\n  .phrase(note: 57.0, velocity: 1.0, start: 0.0, duration: 3.0)"
             ),
         );
         let s = rendered(&text);
@@ -564,10 +564,9 @@ fn detuned_twins_beat_and_a_fixed_frequency_ignores_the_note() {
         let t = solo(
             16,
             "attack: 0.001, decay: 0.1, sustain: 1.0, release: 0.1",
-            "",
+            ", fixed: 440.0",
             &format!("  .phrase(note: {note}, velocity: 1.0, start: 0.0, duration: 0.2)"),
-        )
-        .replace("fixed: 0.0", "fixed: 440.0");
+        );
         rendered(&t)
     };
     assert_eq!(
@@ -711,7 +710,7 @@ fn six_operators_build_and_render_and_nine_are_refused() {
     let six: String = (0..6)
         .map(|i| {
             format!(
-                "  .op(o{i}, ratio: {}.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.5, env: e)\n",
+                "  .op(o{i}, ratio: {}.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.5, env: e)\n",
                 i + 1
             )
         })
@@ -731,9 +730,7 @@ fn six_operators_build_and_render_and_nine_are_refused() {
     let s = rendered(&text);
     assert!(s.iter().any(|x| x.abs() > 0.01), "six operators render");
     let nine: String = (0..9)
-        .map(|i| {
-            format!("  .op(o{i}, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.5, env: e)\n")
-        })
+        .map(|i| format!("  .op(o{i}, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.5, env: e)\n"))
         .collect();
     let (exit, said) = build_report(&patch("sampleRate: 22050", &body(&nine, "")));
     assert_eq!(exit, Exit::No, "{said}");
@@ -743,7 +740,7 @@ fn six_operators_build_and_render_and_nine_are_refused() {
 #[test]
 fn a_cable_cycle_no_carrier_and_an_out_of_range_value_are_refused_with_the_reason() {
     // COMPLETE 2 (a cycle is refused), 21 (no carrier, a cycle, out of range), 20 (a bad edit says what and how)
-    let ops = "  .env(e, attack: 0.01, decay: 0.2, sustain: 0.5, release: 0.2)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.5, env: e)\n  .op(b, ratio: 2.0, level: 1.0, feedback: 0.0, detune: 0.0, fixed: 0.0, vel: 0.5, env: e)\n";
+    let ops = "  .env(e, attack: 0.01, decay: 0.2, sustain: 0.5, release: 0.2)\n  .op(a, ratio: 1.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.5, env: e)\n  .op(b, ratio: 2.0, level: 1.0, feedback: 0.0, detune: 0.0, vel: 0.5, env: e)\n";
     let phrase = "  .phrase(note: 60.0, velocity: 0.8, start: 0.0, duration: 0.3)";
     let cycle = patch(
         "sampleRate: 22050",
@@ -944,6 +941,116 @@ fn a_slider_of_the_patch_panel_writes_its_number_into_the_programs_text() {
         after.contains("ratio: 24.0,") || after.contains("ratio: 1.0,"),
         "held to the range: {after}"
     );
+}
+
+/// The "auto" buttons of the panel, in the order it made them: one per operator, after the fixed Hz slider. A button is
+/// the nearest ancestor of its text that listens (a value label that reads "auto" has none within two levels).
+fn auto_buttons(patches: &[Patch]) -> Vec<u32> {
+    let listening: Vec<u32> = patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Listen { id, .. } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let parent_of = |id: u32| {
+        patches.iter().find_map(|p| match p {
+            Patch::Create { id: i, parent, .. } | Patch::CreateBefore { id: i, parent, .. } if *i == id => {
+                Some(*parent)
+            }
+            _ => None,
+        })
+    };
+    patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::TextNode { parent, text, .. } if text == "auto" => {
+                let mut at = *parent;
+                for _ in 0..2 {
+                    if listening.contains(&at) {
+                        return Some(at);
+                    }
+                    at = parent_of(at)?;
+                }
+                None
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Clicks `node`: the text after the edit it commits.
+fn click(live: &mut Live, node: u32) -> String {
+    let base = live.in_force();
+    let done = live.event(&input(node, event::ACTIVATE, ""));
+    let c = done.commit.expect("a click on a set commits one edit");
+    let units: Vec<u16> = base.encode_utf16().collect();
+    let mut out: Vec<u16> = units[..c.start as usize].to_vec();
+    out.extend(&c.text);
+    out.extend(&units[(c.start + c.del) as usize..]);
+    String::from_utf16(&out).expect("text")
+}
+
+/// The line of `text` that holds `needle`.
+fn line_of<'a>(text: &'a str, needle: &str) -> &'a str {
+    text.lines()
+        .find(|l| l.contains(needle))
+        .unwrap_or_else(|| panic!("no `{needle}` in {text}"))
+}
+
+#[test]
+fn the_panels_auto_button_writes_none_over_a_fixed_hz_and_a_number_over_none() {
+    // `fixed: f64 in 1...12000? = none` (leaf vbO7WN): the panel's `set(target, none)` over a `Path<f64?>` reaches
+    // `Literal::None` through write-back, and a number goes back over it
+    let mut live = open_preset("hat");
+    let autos = auto_buttons(&drawn_panel(&mut live));
+    assert!(autos.len() >= 2, "an auto button for each operator: {autos:?}");
+    // the hat's first operator has a fixed 340 Hz: its auto button writes `none` over the literal
+    let after = click(&mut live, autos[0]);
+    assert!(line_of(&after, ".op(a,").contains("fixed: none,"), "{after}");
+    assert!(
+        line_of(&after, ".op(m,").contains("fixed: 570.0,"),
+        "the other is unchanged"
+    );
+    // with the `none` in force the button is lit, and pressing it fixes the operator at the button's start
+    let mut live = open_text(&after).expect("the text with none opens");
+    let autos = auto_buttons(&drawn_panel(&mut live));
+    let again = click(&mut live, autos[0]);
+    assert!(line_of(&again, ".op(a,").contains("fixed: 440.0,"), "{again}");
+}
+
+#[test]
+fn a_fixed_hz_slider_writes_over_a_literal_over_none_and_into_an_omitted_field() {
+    // `bind` over a `Path<f64?>`: a literal is replaced, `none` is replaced, and an operator that leaves `fixed` out
+    // follows the note and takes `fixed: <number>` when the slider moves
+    let mut live = open_preset("hat");
+    let knobs = sliders(&drawn_panel(&mut live));
+    let after = drag_to(&mut live, knobs[4], "1000");
+    assert!(line_of(&after, ".op(a,").contains("fixed: 1000.0,"), "{after}");
+    let none = after.replace("fixed: 1000.0,", "fixed: none,");
+    let mut live = open_text(&none).expect("opens");
+    let knobs = sliders(&drawn_panel(&mut live));
+    let after = drag_to(&mut live, knobs[4], "880");
+    assert!(line_of(&after, ".op(a,").contains("fixed: 880.0,"), "{after}");
+    let mut live = open_preset("epiano");
+    assert!(
+        !live.in_force().contains("fixed"),
+        "the patch says nothing of a fixed Hz"
+    );
+    let knobs = sliders(&drawn_panel(&mut live));
+    let before = live.in_force();
+    let after = drag_to(&mut live, knobs[4], "880");
+    assert!(line_of(&after, ".op(a,").contains("fixed: 880.0"), "{after}");
+    assert_eq!(
+        line_of(&after, ".op(m,"),
+        line_of(&before, ".op(m,"),
+        "the others are as they were"
+    );
+    // an operator that leaves it out takes the auto button's value the same way
+    let mut live = open_preset("epiano");
+    let autos = auto_buttons(&drawn_panel(&mut live));
+    let after = click(&mut live, autos[0]);
+    assert!(line_of(&after, ".op(a,").contains("fixed: 440.0"), "{after}");
 }
 
 #[test]

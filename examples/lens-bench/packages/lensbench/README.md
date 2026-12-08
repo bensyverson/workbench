@@ -8,7 +8,7 @@ A Program is a chain of `LensBench`:
 
 ```
 pub let <name> = LensBench()
-  .sensor(param(<diagonal mm>, in: <lo>...<hi>))
+  .sensor(none)                                 // or a diagonal in mm (5 to 120) that overrides the format picked on the page
   .fnumber(param(<f-number>, in: <lo>...<hi>))
   .objdist(param(<mm>, in: <lo>...<hi>))        // at or past 1000000 is infinity
   .surface(radius: <mm>, t: <mm>, semi: <mm>, glass: "<name or code>")

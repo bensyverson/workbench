@@ -24,8 +24,12 @@ frame plot: 2
 
 pub ui LensBench {
   /// Sensor format
-  /// A standard sensor by one click; custom takes the `sensor` param's diagonal.
+  /// A standard sensor by one click. Its diagonal is in force until a diagonal of your own overrides it.
   control format = .choice(label: formatName)
+
+  /// Sensor diagonal
+  /// The sensor's diagonal. Auto uses the format's own; set a number to override it, and check auto to go back.
+  control sensor = .number(to: (p) => p.sensor, shows: (st) => st.solved.readouts.sensorDiag, step: 0.01, unit: "mm")
 
   /// Wavelengths
   /// The d line alone, or F, d and C so color shows.

@@ -32,7 +32,7 @@ pub record OpPlan {
   level: f64,
   vel: f64,
   ratio: f64,
-  fixed: f64,
+  fixed: f64?,
   detune: f64,
   env: EnvPlan,
 }

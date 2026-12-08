@@ -7,10 +7,7 @@ use "scene" { Scene }
 // `lensbench` package (packages/lensbench/README.md maps its modules); the scene is a stand-in that shows where the
 // lens focuses. Its presets (the Run pane) open the package's five starting designs alone.
 
-// The lens's three sliders. Each is one `let`, named by it ([wb.params]).
-/// Sensor diagonal
-/// The diagonal of the custom format: it counts only while Sensor format is custom, since a standard format has its own (full frame is 43.27).
-let sensor = param(43.27, in: 5.0...120.0, unit: "mm")
+// The lens's two sliders. Each is one `let`, named by it ([wb.params]).
 /// F-number
 /// The working f-number asked for.
 let fnumber = param(2.0, in: 0.7...22.0)
@@ -22,7 +19,8 @@ let objdist = param(1000000.0, in: 150.0...1000000.0, curve: .log, unit: "mm")
 // radius is in mm (0 is flat), t the distance to the next surface, semi the clear aperture's radius, glass what
 // follows the surface; the surface with `stop: true` is the iris.
 let design = LensBench()
-  .sensor(sensor)
+  // none: the sensor format picked on the page sets the diagonal; a number overrides it (the Sensor diagonal control).
+  .sensor(none)
   .fnumber(fnumber)
   .objdist(objdist)
   .surface(radius: 83.6, t: 10.75, semi: 44.5, glass: "642480")

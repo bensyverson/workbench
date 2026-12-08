@@ -61,7 +61,7 @@ fn noteRow(n: Note) -> Box {
 /// The readouts panel.
 pub fn readoutsPanel(st: Solved, p: LensBench) -> Box {
   let r = st.readouts
-  let sensor = "{formatName(st.controls.format)}, {r.sensorDiag:.2} mm diagonal ({r.sensorW:.1} × {r.sensorH:.1})"
+  let sensor = "{if p.sensor != none { "custom" } else { formatName(st.controls.format) }}, {r.sensorDiag:.2} mm diagonal ({r.sensorW:.1} × {r.sensorH:.1})"
   var kids = [heading("Readouts", "mm and degrees, d line")]
   if st.setup.ok {
     kids = kids + [

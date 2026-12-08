@@ -207,7 +207,7 @@ fn every_slider_has_its_value_in_an_editable_field_with_its_range() {
             seen += 1;
         }
     }
-    // sensor, fnumber, objdist; Image plane, MTF range, Look
+    // fnumber, objdist; Sensor diagonal, Image plane, MTF range, Look
     assert_eq!(seen, 6);
 }
 
@@ -215,10 +215,11 @@ fn every_slider_has_its_value_in_an_editable_field_with_its_range() {
 fn a_params_title_is_the_first_line_of_its_doc_and_the_rest_is_its_tooltip() {
     let mut lb = lens_bench();
     let d = Dom::of(&pane(&mut lb));
-    let row = d.row("Sensor diagonal");
+    let row = d.row("Object distance");
     let label = d.kids[&row][0];
     assert!(
-        d.attr(label, "title").is_some_and(|t| t.contains("custom format")),
+        d.attr(label, "title")
+            .is_some_and(|t| t.contains("stands for infinity")),
         "{:?}",
         d.attr(label, "title")
     );
@@ -411,13 +412,105 @@ fn a_log_params_slider_travels_the_curve_and_its_field_keeps_the_range() {
 fn a_linear_params_slider_does_not_snap_a_value_to_a_grid_from_its_minimum() {
     let mut lb = lens_bench();
     let d = Dom::of(&pane(&mut lb));
-    let row = d.row("Sensor diagonal");
+    // the F-number is the one linear param left (the sensor's diagonal is a Control with its own step)
+    let row = d.row("F-number");
     let (range, field) = (d.inputs(row, "range")[0], d.inputs(row, "number")[0]);
     assert_eq!(d.attr(range, "step"), Some("any"));
-    assert_eq!(d.attr(range, "value"), Some("43.27"));
+    assert_eq!(d.attr(range, "value"), Some("2"));
     // a drag lands on a float with noise; what it writes is a number of five digits of the range
-    let after = Dom::of(&lb.event(&change(range, "59.97312345")));
-    assert_eq!(after.attr(field, "value"), Some("59.97"));
-    let after = Dom::of(&lb.event(&change(range, "43.27")));
-    assert_eq!(after.attr(field, "value"), Some("43.27"));
+    let after = Dom::of(&lb.event(&change(range, "5.97312345")));
+    assert_eq!(after.attr(field, "value"), Some("5.973"));
+    let after = Dom::of(&lb.event(&change(range, "2")));
+    assert_eq!(after.attr(field, "value"), Some("2"));
+}
+
+/// The pane as a person sees it: what was drawn at open, and every patch an event has made since. (`show` again would
+/// draw the page afresh and forget what the form holds, as a reopened page does.)
+struct Page {
+    lb: LiveBench,
+    all: Vec<Patch>,
+}
+
+impl Page {
+    fn open() -> Page {
+        let mut lb = lens_bench();
+        let all = pane(&mut lb);
+        Page { lb, all }
+    }
+
+    fn dom(&self) -> Dom {
+        Dom::of(&self.all)
+    }
+
+    /// Plays an event, then the next frame (where a rebuilt run takes up the picks again); the text it committed.
+    fn play(&mut self, node: u32, value: &str) -> Option<String> {
+        self.all.extend(self.lb.event(&change(node, value)));
+        let committed = !self.lb.take_commits().is_empty();
+        self.all.extend(self.lb.frame(0.016));
+        committed.then(|| self.lb.in_force().to_owned())
+    }
+
+    /// The row's slider, number field and auto box.
+    fn sensor(&self) -> (u32, u32, u32) {
+        let d = self.dom();
+        let row = d.row("Sensor diagonal");
+        (
+            d.inputs(row, "range")[0],
+            d.inputs(row, "number")[0],
+            d.inputs(row, "checkbox")[0],
+        )
+    }
+
+    fn format_menu(&self) -> u32 {
+        let d = self.dom();
+        let row = d.row("Sensor format");
+        *d.tag
+            .iter()
+            .find(|(i, t)| *t == "select" && d.up(**i, "wb-row") == Some(row))
+            .map(|(i, _)| i)
+            .expect("the format menu")
+    }
+
+    /// What the row shows: its field's value and whether the auto box is checked.
+    fn shows(&self) -> (String, bool) {
+        let d = self.dom();
+        let (_, field, auto) = self.sensor();
+        (
+            d.attr(field, "value").unwrap_or_default().to_owned(),
+            d.attr(auto, "checked") == Some("true"),
+        )
+    }
+}
+
+/// `[control.auto]` on Lens Bench's sensor: the diagonal is `none` (the format's own) until a person sets one, which
+/// overrides the format, and the auto box returns to the format's.
+#[test]
+fn the_sensor_diagonal_is_auto_until_a_person_sets_one_and_overrides_the_format() {
+    let mut page = Page::open();
+    let (_, field, _) = page.sensor();
+    let d = page.dom();
+    assert_eq!((d.attr(field, "min"), d.attr(field, "max")), (Some("5"), Some("120")));
+    assert_eq!(
+        page.shows(),
+        ("43.27".to_owned(), true),
+        "auto at open: the full frame's own"
+    );
+    // a format picked while auto changes the diagonal shown
+    page.play(page.format_menu(), "apsC");
+    assert_eq!(page.shows(), ("28.35".to_owned(), true));
+    // dragging the slider under a preset writes a diagonal of the person's own, and auto turns off
+    let text = page.play(page.sensor().0, "30").expect("the release commits");
+    assert!(text.contains(".sensor(30.0)"), "{text}");
+    assert_eq!(page.shows(), ("30".to_owned(), false));
+    // a format picked now leaves the override alone
+    page.play(page.format_menu(), "oneInch");
+    assert_eq!(page.shows(), ("30".to_owned(), false), "the override beats the format");
+    // checking auto writes none, and the format's diagonal shows again
+    let text = page.play(page.sensor().2, "true").expect("checking auto commits");
+    assert!(text.contains(".sensor(none)"), "{text}");
+    assert_eq!(page.shows(), ("15.86".to_owned(), true), "the 1 inch format's own");
+    // unchecking writes the diagonal in force
+    let text = page.play(page.sensor().2, "false").expect("unchecking commits");
+    assert!(text.contains(".sensor(15.86)"), "{text}");
+    assert_eq!(page.shows(), ("15.86".to_owned(), false));
 }

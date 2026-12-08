@@ -4,7 +4,7 @@ use "lensbench" { LensBench }
 // A cemented achromatic doublet, f about 100: a BK7 crown and an F2 flint, with the stop in front. Pick F, d, C in the
 // Wavelengths Control to see the color correction, and compare the axial color with the singlet's.
 pub let achromat = LensBench()
-  .sensor(param(21.64, in: 5.0...120.0))
+  .sensor(21.64)
   .fnumber(param(5.6, in: 0.7...22.0))
   .objdist(param(1000000.0, in: 150.0...1000000.0))
   .surface(radius: 0, t: 8.0, semi: 12.0, stop: true)

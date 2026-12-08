@@ -94,9 +94,9 @@ fn a_slider_preview_costs_what_it_costs() {
     let sliders = ranges(&shown);
     eprintln!("form ranges: {sliders:?}");
     for (name, node, lo, hi) in [
-        ("sensor", sliders[0], 10.0f64, 100.0f64),
-        ("fnumber", sliders[1], 1.0, 16.0),
-        ("objdist", sliders[2], 200.0, 5000.0),
+        ("fnumber", sliders[0], 1.0f64, 16.0f64),
+        ("objdist", sliders[1], 200.0, 5000.0),
+        ("sensor", sliders[2], 10.0, 100.0),
     ] {
         for pass in 0..2 {
             let n = 15;

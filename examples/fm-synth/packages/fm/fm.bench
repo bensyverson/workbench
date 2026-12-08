@@ -1,11 +1,11 @@
 bench 1
 use "view" { Node, Box, View, Extent, Step, el, tabs, label }
-use "rows.bench" { knob, whole, presets, presetsWhole, help, page }
+use "rows.bench" { knob, knobAuto, whole, presets, presetsWhole, help, page }
 use "plots.bench" { SOUND_W, SOUND_H, soundNodes }
 use "diagram.bench" { OpView, CableView, diagramSize, diagramNodes }
 use "envpic.bench" { EnvView, ENV_W, ENV_H, ROLL_W, ROLL_H, envelopeNodes, rollNodes }
 use "types.bench" { Op, Env, Adsr, OpSpec, Cable, Note, Settings, Key, Transport, Problem }
-use "pitch.bench" { noteHz, noteName, opHz, clampTo }
+use "pitch.bench" { noteHz, noteName, opHz, clampTo, fixedText }
 use "graph.bench" { order }
 use "voice.bench" { Plan, OpPlan, Feed, MAX_VOICES, liveCount }
 use "player.bench" { Player, newPlayer, playPhrase, stopPhrase, keyOn, keyOff, tick, settle }
@@ -207,8 +207,8 @@ fn opPage(p: Fm, name: Op, o: OpSpec) -> Box {
     help("How much of its own output it modulates itself with: from a sawtooth toward noise."),
     knob("detune", "{o.detune:.2}", p.op[name].detune),
     help("Cents off the ratio's pitch; two operators a few cents apart beat."),
-    knob("fixed Hz", "{o.fixed:.0}", p.op[name].fixed),
-    help("A frequency that ignores the note (0 uses the ratio): noisy or metallic partials."),
+    knobAuto("fixed Hz", fixedText(o.fixed), p.op[name].fixed, o.fixed, 440.0),
+    help("A frequency that ignores the note: noisy or metallic partials. Auto follows the note by the ratio."),
     knob("velocity", "{o.vel:.3}", p.op[name].vel),
     help("How much the key's velocity scales the level."),
   ])

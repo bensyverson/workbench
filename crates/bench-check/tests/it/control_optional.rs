@@ -5,7 +5,7 @@
 use crate::common::*;
 use bench_check::*;
 
-const HEAD: &str = "use \"view\" { Node, View, Value, Gesture, ControlKind, el, send, play }
+const HEAD: &str = "use \"view\" { Node, View, Value, Gesture, ControlKind, el, send, play, set }
 enum Mode { fast, slow }
 record Op { ratio: f64 in 0...24 = 1.0, fixed: f64 in 1...12000? = none }
 record State { level: f64, chosen: int, mode: Mode, flag: bool }
@@ -117,6 +117,24 @@ fn an_optional_fields_step_takes_none() {
     refuses(&format!("{HEAD}pub let a = Lens().title(none)\n"), codes::MISMATCH);
     refuses(
         &format!("{HEAD}pub let a = Lens().title(\"a\").hz(\"x\")\n"),
+        codes::MISMATCH,
+    );
+}
+
+/// A ranged optional place is an optional of its base, as a ranged place is its base's: a function that takes an
+/// `f64?` or a `Path<f64?>` accepts `hz: f64 in 1...12000?` (the FM package's `fixed`); the other way, a plain `f64?`
+/// into a ranged optional place, still refuses, as a plain `f64` into a ranged place does.
+#[test]
+fn a_ranged_optional_goes_where_its_plain_optional_is_wanted() {
+    let head = |tail: &str| {
+        format!(
+            "{HEAD}fn hzOf(x: f64?) -> f64 {{ return x ?? 0.0 }}\nfn aim(t: Path<f64?>) -> Node {{ return el(.button, .(on: set(t, none)), []) }}\n{tail}"
+        )
+    };
+    accepts(&head("fn a(p: Lens) -> f64 { return hzOf(p.hz) }\n"));
+    accepts(&head("fn a(p: Lens) -> Node { return aim(p.hz) }\n"));
+    refuses(
+        &head("fn a(p: Lens) -> f64 { var r: f64 in 1...12000? = none\n r = p.free\n return 0.0 }\n"),
         codes::MISMATCH,
     );
 }

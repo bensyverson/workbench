@@ -7,10 +7,9 @@ use "optics.bench" {
   System, FirstOrder, FieldCfg, Traced, Fate, firstOrder, aimedRay, atPlane, pupilGrid, FIELDS, INFINITY_MM, WAVE_D,
 }
 
-/// A sensor format's diagonal in mm; `custom` is the Program's `sensor` param.
-pub fn formatDiagonal(f: Format, custom: f64) -> f64 {
+/// A sensor format's diagonal in mm.
+pub fn formatDiagonal(f: Format) -> f64 {
   return match f {
-    .custom => custom
     .fullFrame => 43.27
     .apsC => 28.35
     .microFourThirds => 21.64
@@ -22,7 +21,6 @@ pub fn formatDiagonal(f: Format, custom: f64) -> f64 {
 /// A format's name as a person reads it.
 pub fn formatName(f: Format) -> String {
   return match f {
-    .custom => "custom"
     .fullFrame => "full frame"
     .apsC => "APS-C"
     .microFourThirds => "Micro Four Thirds"

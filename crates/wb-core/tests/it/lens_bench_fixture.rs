@@ -166,12 +166,12 @@ pub(crate) fn close(got: f64, want: f64, what: &str) {
     );
 }
 
-/// A starting design's text with its params' values replaced: `sensor`, `fnumber`, `objdist`.
-pub(crate) fn with_params(text: &str, sensor: f64, fnumber: f64, objdist: f64) -> String {
+/// A starting design's text with its sensor diagonal (`none`: the format picked sets it), f-number and object distance replaced.
+pub(crate) fn with_params(text: &str, sensor: Option<f64>, fnumber: f64, objdist: f64) -> String {
     let mut out = Vec::new();
     for line in text.lines() {
-        let line = if line.contains(".sensor(param(") {
-            format!("  .sensor(param({sensor:?}, in: 5.0...120.0))")
+        let line = if line.contains(".sensor(") {
+            format!("  .sensor({})", sensor.map_or("none".to_owned(), |d| format!("{d:?}")))
         } else if line.contains(".fnumber(param(") {
             format!("  .fnumber(param({fnumber:?}, in: 0.7...22.0))")
         } else if line.contains(".objdist(param(") {
@@ -187,7 +187,7 @@ pub(crate) fn with_params(text: &str, sensor: f64, fnumber: f64, objdist: f64) -
 /// A Program of the given surfaces, at full frame, f/4, infinity.
 pub(crate) fn design(name: &str, surfaces: &str) -> String {
     format!(
-        "bench 1\nuse \"lensbench\" {{ LensBench }}\npub let {name} = LensBench()\n  .sensor(param(43.27, in: 5.0...120.0))\n  \
+        "bench 1\nuse \"lensbench\" {{ LensBench }}\npub let {name} = LensBench()\n  .sensor(none)\n  \
          .fnumber(param(4.0, in: 0.7...22.0))\n  .objdist(param(1000000.0, in: 150.0...1000000.0))\n{surfaces}"
     )
 }

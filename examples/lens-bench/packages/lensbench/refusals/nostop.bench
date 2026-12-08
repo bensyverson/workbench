@@ -3,7 +3,7 @@ use "lensbench" { LensBench }
 
 // Refused (noStop): a lens needs an aperture stop, one flat surface with `stop: true`.
 pub let nostop = LensBench()
-  .sensor(param(43.27, in: 5.0...120.0))
+  .sensor(none)
   .fnumber(param(4.0, in: 0.7...22.0))
   .objdist(param(1000000.0, in: 150.0...1000000.0))
   .surface(radius: 60.0, t: 5.0, semi: 12.0, glass: "BK7")

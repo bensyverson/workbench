@@ -344,7 +344,7 @@ fn the_best_focus_is_found_from_any_start_and_at_close_focus() {
     );
     assert!((num(&from_far, &["controls", "focus"]) - 0.2199876196725382).abs() < 1e-4);
     // node, the object at 1500 mm: shift -0.07758567459916181
-    let near = with_params(text, 43.27, 2.0, 1500.0);
+    let near = with_params(text, None, 2.0, 1500.0);
     let at = stepped(&near, &[("bestFocus", "[{\"best\":true},{\"best\":false}]")]);
     assert!(
         (num(&at, &["controls", "focus"]) + 0.07758567459916181).abs() < 1e-4,

@@ -6,7 +6,7 @@ use "lensbench" { LensBench }
 // f/1.6 (the patent states f/1.4). radius is in mm (0 is flat), t the distance to the next surface, semi the clear
 // aperture's radius, glass what follows the surface.
 pub let doubleGauss = LensBench()
-  .sensor(param(43.27, in: 5.0...120.0))
+  .sensor(none)
   .fnumber(param(2.0, in: 0.7...22.0))
   .objdist(param(1000000.0, in: 150.0...1000000.0))
   .surface(radius: 83.6, t: 10.75, semi: 44.5, glass: "642480")

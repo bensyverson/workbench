@@ -45,7 +45,7 @@ pub language <B> { <hooks> }
 
 **[range.type]** `f64 in <lo>...<hi>` and `int in <lo>...<hi>` are number types that hold only values from `<lo>` to `<hi>`, both included. Either bound may be negative (`f64 in -<n>...<n>`). Use them for fields a person sets: the bounds become the checker's rule, a slider's ends and a drag's limits. *(For the GPU: `f32 in <lo>...<hi>` too, the same in every way, so a float can be clamped before it becomes an integer, `[gpu.whole]` in "GPU functions".)*
 
-- **[range.subtype]** **A ranged number is still a number:** it goes anywhere its base type (`f64` or `int`) goes, with no conversion.
+- **[range.subtype]** **A ranged number is still a number:** it goes anywhere its base type (`f64` or `int`) goes, with no conversion. **So is its optional:** `f64 in 1...12000?` goes where `f64?` is wanted, as a value and as a `Path<f64?>`; the other way, a plain `f64?` into a ranged optional place, is refused as a plain `f64` into a ranged place is.
 - **[range.default]** A ranged field may have a default, `<field>: f64 in <lo>...<hi> = <default>`, and so may an `int in` field. The default is checked against the range.
 - **[range.function-types]** **A range may stand in a function type:** `(f64 in <lo>...<hi>) -> f64 in <lo>...<hi>`. A lambda's result is a return like any other: into a ranged return type it needs `.clamped()` or a conversion (`[range.into]`).
 - **[range.literal]** A number literal written for a ranged place is checked where it is written: out of range, it is refused when checked, never a trap.

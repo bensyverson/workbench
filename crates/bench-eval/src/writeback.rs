@@ -855,7 +855,12 @@ fn omitted_slot(
     }
     let args = split_args(inner, is);
     let labeled = |a: &Vec<&SourceToken>| a.len() >= 2 && a[0].kind == TokenKind::Ident && is(a[1], ":");
-    if !args.iter().all(labeled) || args.iter().any(|a| &text[a[0].start..a[0].end] == field) {
+    // a map step's first argument is the entry's key, the rest are labeled (`.op(a, ratio: 1.0)`)
+    let labels = match args.split_first() {
+        Some((key, rest)) if !labeled(key) && !key.is_empty() => rest,
+        _ => &args[..],
+    };
+    if !labels.iter().all(labeled) || labels.iter().any(|a| &text[a[0].start..a[0].end] == field) {
         return None;
     }
     match args.last().and_then(|a| a.last()) {
