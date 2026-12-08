@@ -48,7 +48,7 @@ pub ui Synth {
   control notes = .triggers(count: 4, first: 60, keys: [.keyA, .keyS, .keyD, .keyF], midi: .(channel: 1))
   /// Tempo
   control tempo = .number(step: 50.0, keys: .(down: [.minus], up: [.equal]))
-  control wave = .choice(keys: .(prev: [.bracketLeft], next: [.bracketRight]))
+  control wave = .choice(look: .menu, keys: .(prev: [.bracketLeft], next: [.bracketRight]))
   control mute = .toggle(keys: [.keyM])
   control word = .text(max: 3)
   control gap = .number(step: 0.25)
@@ -881,7 +881,7 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     view.render(&node, None, &opts).unwrap();
     let markup = view.dom().unwrap().markup();
     assert!(
-        markup.contains("<button>hold</button>") && markup.contains("<button>latch</button>"),
+        markup.contains("<button>Hold</button>") && markup.contains("<button>Latch</button>"),
         "{markup}"
     );
     assert!(
@@ -893,7 +893,7 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         "{markup}"
     );
     assert!(
-        markup.contains("sine") && markup.contains("square"),
+        markup.contains("Sine") && markup.contains("Square"),
         "a choice lists its options: {markup}"
     );
     assert!(markup.contains("maxlength=\"3\""), "a text takes its max: {markup}");
@@ -913,7 +913,7 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         })
     };
     assert_eq!(
-        view.node(at("button", "latch")).unwrap().listens,
+        view.node(at("button", "Latch")).unwrap().listens,
         vec![event::POINTER_DOWN, event::POINTER_UP, event::POINTER_CANCEL],
         "a held button hears the press, the release and a lost pointer"
     );
@@ -929,12 +929,12 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         sent.pop()
     };
     assert_eq!(
-        go(at("button", "latch"), event::ACTIVATE, ""),
+        go(at("button", "Latch"), event::ACTIVATE, ""),
         None,
         "a click alone sends nothing"
     );
     let Some(Routed::Control { record, phase, control }) =
-        at_pointer(&mut held, at("button", "latch"), event::POINTER_DOWN, 1)
+        at_pointer(&mut held, at("button", "Latch"), event::POINTER_DOWN, 1)
     else {
         panic!()
     };
@@ -943,12 +943,12 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         ("pads", r#"{"hold":false,"latch":true}"#.to_owned(), Phase::Commit)
     );
     // a second button held at once keeps the first (a chord)
-    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "hold"), event::POINTER_DOWN, 2)
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "Hold"), event::POINTER_DOWN, 2)
     else {
         panic!()
     };
     assert_eq!(rec(&record), r#"{"hold":true,"latch":true}"#);
-    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "latch"), event::POINTER_UP, 1)
+    let Some(Routed::Control { record, .. }) = at_pointer(&mut held, at("button", "Latch"), event::POINTER_UP, 1)
     else {
         panic!()
     };
@@ -1035,16 +1035,20 @@ fn a_keyed_controls_generated_form_is_one_for_each_instance_and_sends_its_key() 
     )
     .unwrap();
     let markup = view.dom().unwrap().markup();
-    assert!(markup.contains("gap [a]") && markup.contains("gap [b]"), "{markup}");
+    assert!(markup.contains("Gap [a]") && markup.contains("Gap [b]"), "{markup}");
     let mut seen = Vec::new();
     fn walk(n: &wb_ui::dom::DomNode, out: &mut Vec<(u32, Option<String>)>) {
-        if n.tag() == Some("input") {
+        if n.tag() == Some("input") && n.attrs.get("type").map(String::as_str) == Some("range") {
             out.push((n.id, n.props.get("value").cloned()));
         }
         n.kids.iter().for_each(|k| walk(k, out));
     }
     walk(view.dom().unwrap(), &mut seen);
-    assert_eq!(seen.len(), 2);
+    assert_eq!(
+        seen.len(),
+        2,
+        "a slider for each instance (its number field sits beside it)"
+    );
     assert_eq!(seen[1].1.as_deref(), Some("2"), "an instance shows its own value");
     let Some(Routed::Control { record, .. }) = route(&c, &view, &cs, &ev(seen[1].0, event::INPUT, "1.5")).unwrap()
     else {
@@ -1185,7 +1189,7 @@ mod review_probes {
         .unwrap();
         let mut id = None;
         fn walk(n: &wb_ui::dom::DomNode, out: &mut Option<u32>) {
-            if n.tag() == Some("input") {
+            if n.tag() == Some("input") && n.attrs.get("type").map(String::as_str) == Some("range") {
                 *out = Some(n.id);
             }
             n.kids.iter().for_each(|k| walk(k, out));

@@ -142,7 +142,8 @@ impl Kind {
                     look: match enum_name("look").as_deref() {
                         Some("tabs") => ChoiceLook::Tabs,
                         Some("radio") => ChoiceLook::Radio,
-                        _ => ChoiceLook::Menu,
+                        Some("menu") => ChoiceLook::Menu,
+                        _ => ChoiceLook::Auto,
                     },
                     prev,
                     next,
@@ -191,7 +192,21 @@ impl Control {
         let names: Vec<String> = schema.fields.iter().map(|f| f.name.clone()).collect();
         let kind = Kind::read(ck, &d.kind, &names)?;
         let mut c = Control::new(&d.item.entry.name, kind, schema);
-        c.label = d.item.label.clone();
+        // a Control with no doc is titled by its name read as words
+        c.label = if d.item.label == d.item.entry.name {
+            crate::controls_multi::readable(&d.item.entry.name)
+        } else {
+            d.item.label.clone()
+        };
+        c.note = d.item.note.clone();
+        if let Val::Case(rec) = &d.kind
+            && let Some(DeclInfo::Union { cases }) = ck.decl(rec.decl)
+            && let Some(case) = cases.get(rec.index as usize)
+            && let Some(Val::Str(u)) = field(&rec.fields, &case.fields, "unit")
+        {
+            c.unit = Some((**u).clone());
+        }
+        c.labels = d.labels.clone();
         if let Some(t) = &d.target {
             c.to = Some(t.address.clone());
             c.input = false;

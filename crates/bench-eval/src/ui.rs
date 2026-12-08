@@ -32,6 +32,8 @@ pub struct ControlDecl {
     pub record: TyId,
     /// Where a Control with `to:` writes (`[control.to]`); `None` for one that plays an Event input.
     pub target: Option<ControlTarget>,
+    /// A choice's `label: <fn>` called for each member of its enum: the member and the text its option shows.
+    pub labels: Vec<(String, String)>,
 }
 
 /// The place a Control's `to:` names: the address of a path in one built Program, and the type the
@@ -182,12 +184,68 @@ impl Program<'_> {
             };
             target = Some(ControlTarget { address, ty });
         }
+        let labels = self.option_labels(&kind, record, target.as_ref().map(|t| t.ty))?;
         Ok(Some(ControlDecl {
             item,
             kind,
             record,
             target,
+            labels,
         }))
+    }
+
+    /// The text a choice's `label:` function gives each member of the enum it plays (`[gesture.options]`); none without one.
+    fn option_labels(
+        &mut self,
+        kind: &Val,
+        record: TyId,
+        target: Option<TyId>,
+    ) -> Result<Vec<(String, String)>, RunError> {
+        let ck = self.m.ck;
+        let Val::Case(rec) = kind else { return Ok(Vec::new()) };
+        let Some(DeclInfo::Union { cases }) = ck.decl(rec.decl) else {
+            return Ok(Vec::new());
+        };
+        let Some(at) = cases
+            .get(rec.index as usize)
+            .and_then(|c| c.fields.iter().position(|f| f.name == "label"))
+        else {
+            return Ok(Vec::new());
+        };
+        let Some(f @ Val::Func(_)) = rec.fields.get(at).cloned() else {
+            return Ok(Vec::new());
+        };
+        let played = target.or_else(|| match ck.types.kind(record) {
+            bench_check::TyKind::Record(d) => match ck.decl(*d) {
+                Some(DeclInfo::Record { fields }) => fields.iter().find(|x| x.name == "value").map(|x| x.ty),
+                _ => None,
+            },
+            _ => None,
+        });
+        let Some(played) = played else { return Ok(Vec::new()) };
+        let bench_check::TyKind::Enum(ed) = ck.types.kind(ck.types.decay(played)).clone() else {
+            return Ok(Vec::new());
+        };
+        let Some(DeclInfo::Enum { members }) = ck.decl(ed) else {
+            return Ok(Vec::new());
+        };
+        let budget = self.budget;
+        let bytes = self.stack_bytes();
+        let mut out = Vec::new();
+        for (i, m) in members.iter().enumerate() {
+            let r = with_stack(bytes, || {
+                self.m.reset(budget);
+                self.m.set_stack_bytes(bytes);
+                self.m
+                    .call_value(&f, vec![Val::Enum(ed, i as u32)], (FileId(0), Span::new(0, 0)))
+            });
+            match r {
+                Ok(Val::Str(ref t)) => out.push((m.clone(), (**t).clone())),
+                Err(Flow::Trap(t)) => return Err(self.named(RunError::Trap(*t))),
+                _ => {}
+            }
+        }
+        Ok(out)
     }
 
     /// The address a Control's `to:` lambda gives when called with the Program `program` (else the

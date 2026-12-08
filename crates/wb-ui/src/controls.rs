@@ -265,7 +265,9 @@ pub enum NumberLook {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum ChoiceLook {
+    /// No look written: a menu past three members, else radios.
     #[default]
+    Auto,
     Menu,
     Tabs,
     Radio,
@@ -375,6 +377,12 @@ pub struct Instance {
 pub struct Control {
     pub name: String,
     pub label: String,
+    /// The rest of its doc comment after the title line: the row's tooltip.
+    pub note: Option<String>,
+    /// What a number measures (`.number(unit: "mm")`), shown after its value field.
+    pub unit: Option<String>,
+    /// A choice's `label: <fn>`, evaluated for each member it names: the member and the text its option shows.
+    pub labels: Vec<(String, String)>,
     pub kind: Kind,
     pub schema: Schema,
     /// Where a commit writes (`"param.<name>"` or `"arg.<address>"`).
@@ -404,6 +412,9 @@ impl Control {
         Control {
             name: name.to_owned(),
             label: name.to_owned(),
+            note: None,
+            unit: None,
+            labels: Vec::new(),
             kind,
             schema,
             to: None,
@@ -412,6 +423,14 @@ impl Control {
             first: None,
             latency: Latency::Frame,
             rows: Vec::new(),
+        }
+    }
+
+    /// What a choice's option for `member` shows: the label function's text, else the member read as words.
+    pub fn option_text(&self, member: &str) -> String {
+        match self.labels.iter().find(|(m, _)| m == member) {
+            Some((_, t)) => t.clone(),
+            None => crate::controls_multi::readable(member),
         }
     }
 

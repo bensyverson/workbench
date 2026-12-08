@@ -8,12 +8,15 @@ use "scene" { Scene }
 // lens focuses. Its presets (the Run pane) open the package's five starting designs alone.
 
 // The lens's three sliders. Each is one `let`, named by it ([wb.params]).
-/// The sensor's diagonal in mm, for the custom format (full frame is 43.27).
-let sensor = param(43.27, in: 5.0...120.0)
+/// Sensor diagonal
+/// The sensor's diagonal, for the custom format (full frame is 43.27).
+let sensor = param(43.27, in: 5.0...120.0, unit: "mm")
+/// F-number
 /// The working f-number asked for.
 let fnumber = param(2.0, in: 0.7...22.0)
-/// The object's distance in mm in front of the first vertex; 1000000 stands for infinity.
-let objdist = param(1000000.0, in: 150.0...1000000.0)
+/// Object distance
+/// How far in front of the first vertex the object is; 1000000 stands for infinity.
+let objdist = param(1000000.0, in: 150.0...1000000.0, unit: "mm")
 
 // W. Merté, US 1,786,916 (1930), Example 2: a Biotar-type double Gauss, f = 100 (its glasses by six-digit code).
 // radius is in mm (0 is flat), t the distance to the next surface, semi the clear aperture's radius, glass what

@@ -24,6 +24,8 @@ pub(crate) struct ControlTo {
     pub read: Option<TyId>,
     /// Whether a `to:` was written, read or not: the Control plays no Event input then.
     pub given: bool,
+    /// The enum a choice's `label:` function takes, once read (`[gesture.options]`).
+    pub label: Option<TyId>,
 }
 
 impl Cx<'_> {
@@ -31,6 +33,9 @@ impl Cx<'_> {
     /// block's builder and its body read as a key path, whose type goes to `Sema::control_to`.
     /// `false` when `label` is not that `to:`, so the ordinary rules judge the field.
     pub(crate) fn control_target(&mut self, label: &str, e: ExprId) -> bool {
+        if label == "label" && self.sema.control_to.is_some() {
+            return self.control_label(e);
+        }
         if label != "to" {
             return false;
         }
@@ -71,6 +76,39 @@ impl Cx<'_> {
                 TyKind::Path(x) => Some(*x),
                 _ => None,
             };
+        }
+        true
+    }
+}
+
+impl Cx<'_> {
+    /// `label: <fn>` of a choice (`[gesture.options]`): a function of the choice's enum that returns the `String` each
+    /// option shows. Read here as an ordinary function value; the enum goes to `ControlTo::label` for the kind's check.
+    fn control_label(&mut self, e: ExprId) -> bool {
+        let t = self.expr(e, None);
+        let t = self.sema.types.decay(t);
+        let span = self.span(e);
+        let found = match self.sema.types.kind(t).clone() {
+            TyKind::Func { params, ret, .. } if params.len() == 1 => {
+                let p = self.sema.types.decay(params[0]);
+                (matches!(self.sema.types.kind(p), TyKind::Enum(_)) && self.sema.types.decay(ret) == STRING)
+                    .then_some(p)
+            }
+            _ => None,
+        };
+        match found {
+            Some(p) => {
+                if let Some(c) = self.sema.control_to.as_mut() {
+                    c.label = Some(p);
+                }
+            }
+            None if t != ERROR => self.err(
+                span,
+                codes::CONTROL,
+                "A choice's `label:` is a function from its enum that returns a `String`.".to_string(),
+                "Write `label: <name>` for a `fn <name>(<member>: <Enum>) -> String`.",
+            ),
+            None => {}
         }
         true
     }
@@ -140,6 +178,7 @@ pub(crate) fn check_control(
         root,
         read: None,
         given: false,
+        label: None,
     });
     if let Some(kd) = kit_decl(src, "ControlKind") {
         let kind_ty = sema.types.intern(TyKind::Union(kd));
@@ -148,7 +187,23 @@ pub(crate) fn check_control(
         });
     }
     // `[control.to]`: with a target the Control plays it, not an Event input, and its kind must fit the target.
+    let label = sema.control_to.as_ref().and_then(|t| t.label);
+    let wrong_enum = |sema: &mut Sema, want: Option<TyId>| {
+        if let (Some(l), Some(w)) = (label, want)
+            && sema.types.decay(w) != l
+        {
+            let (a, b) = (sema.types.show(l), sema.types.show(sema.types.decay(w)));
+            sema.err(
+                file,
+                codes::CONTROL,
+                ast[value].span,
+                format!("The `label:` function takes `{a}`, and the choice plays `{b}`."),
+                "Write a `label:` function of the choice's own enum.",
+            );
+        }
+    };
     if let Some(ControlTo { read, .. }) = sema.control_to.take().filter(|t| t.given) {
+        wrong_enum(sema, read);
         if let (Some(target), ExprKind::Dot { name: kind, .. }) = (read, &ast[value].kind) {
             let (fits, plays, tip) = kind_target(sema, kind, target);
             if !fits {
@@ -263,6 +318,7 @@ pub(crate) fn check_control(
             }
         }
         "choice" => {
+            wrong_enum(sema, field);
             if !only_value(sema, &|k| matches!(k, TyKind::Enum(_))) {
                 bad(
                     sema,

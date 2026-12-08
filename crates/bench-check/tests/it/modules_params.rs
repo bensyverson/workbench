@@ -213,3 +213,28 @@ bad!(
     "let LO: f64 = 0.0\nlet HI: f64 = 8.0\nlet n: Param<int> = param(3, in: LO...HI)",
     "match the param's type"
 );
+
+// ---- [param.unit] an optional `unit: "<text>"` names what the number measures, for a person's form ----
+ok!(
+    param_unit_ok,
+    "param.unit",
+    "let len = param(43.27, in: 5.0...120.0, unit: \"mm\")\nlet steps = param(4, in: 1...16, unit: \"steps\")"
+);
+bad!(
+    param_unit_not_text_bad,
+    "param.unit",
+    codes::MISMATCH,
+    "let len = param(1.0, in: 0.0...2.0, unit: 3)"
+);
+bad!(
+    param_unit_interpolated_bad,
+    "param.unit",
+    codes::BAD_OPERAND,
+    "let u = \"mm\"\nlet len = param(1.0, in: 0.0...2.0, unit: \"{u}\")"
+);
+bad!(
+    param_unit_wrong_label_bad,
+    "param.unit",
+    codes::ARITY,
+    "let len = param(1.0, in: 0.0...2.0, units: \"mm\")"
+);

@@ -14,6 +14,7 @@ mod dock;
 mod dock_model;
 mod downloads;
 mod fm_synth;
+mod form_pane;
 mod frame_cost;
 mod gpu_findings;
 mod kit_core_invariants;

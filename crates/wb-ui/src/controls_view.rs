@@ -19,6 +19,9 @@ use std::rc::Rc;
 /// The marker that tells a kit-made gesture from a view's own.
 const GENERATED: &str = "wb-controls";
 
+/// A choice with no look written is a menu past this many members, else radios.
+const MENU_PAST: usize = 3;
+
 /// A kit-made gesture: the Control, the element's role, the instance's key and the Control's value as
 /// the view showed it (the whole vector or list an edit of one component sends the rest of).
 pub(crate) fn gesture(kind: GestureKind, control: &str, role: &str, key: Option<&str>, now: &str) -> Value {
@@ -75,6 +78,10 @@ impl Cx<'_> {
     }
 }
 
+fn class(names: &str) -> (&'static str, Value) {
+    ("class", Value::Str(names.to_owned()))
+}
+
 fn text(s: &str) -> Node {
     Node::text(s)
 }
@@ -109,14 +116,22 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Some(k) => format!("{} [{k}]", c.label),
         None => c.label.clone(),
     };
+    // a number's value is a field of its own, in the value column; every other body spans it
+    let mut value_cell = None;
     let body = match &c.kind {
         Kind::Buttons { buttons, .. } => buttons
             .iter()
             .map(|b| {
+                // a lone button is the Control: its title names it, else its member does
+                let name = if buttons.len() == 1 {
+                    c.label.clone()
+                } else {
+                    multi::readable(b)
+                };
                 Node::el(
                     "button",
                     vec![on(GestureKind::Hold, &format!("button:{b}"))],
-                    vec![text(b)],
+                    vec![text(&name)],
                 )
             })
             .collect(),
@@ -139,7 +154,19 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Kind::Number { look, .. } => {
             let mut a = vec![on(GestureKind::Play, "value")];
             num_attrs(c, &mut a);
-            vec![input(if *look == NumberLook::Field { "number" } else { "range" }, a)]
+            if *look == NumberLook::Field {
+                vec![input("number", a)]
+            } else {
+                // the slider and its field play one value: either moves the other
+                // the unit's slot is always there, so every value column is as wide
+                let unit = Node::el("span", vec![class("wb-unit")], c.unit.iter().map(|u| text(u)).collect());
+                value_cell = Some(Node::el(
+                    "div",
+                    vec![class("wb-val")],
+                    vec![input("number", a.clone()), unit],
+                ));
+                vec![input("range", a)]
+            }
         }
         Kind::Color => vec![input("color", vec![on(GestureKind::Play, "value")])],
         Kind::Text { max, lines } => {
@@ -151,34 +178,49 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                 vec![input("text", a)]
             }
         }
-        Kind::Choice {
-            look: ChoiceLook::Menu, ..
-        } => {
-            c.schema.field("value").filter(|f| matches!(f.ty, FieldTy::Member(_)))?;
-            multi::menu(&cx)
-        }
-        Kind::Choice { .. } => {
+        Kind::Choice { look, .. } => {
             let Some(FieldTy::Member(opts)) = c.schema.field("value").map(|f| &f.ty) else {
                 return None;
             };
-            opts.iter()
-                .map(|o| {
-                    let mut a = vec![on(GestureKind::Play, &format!("option:{o}"))];
-                    if matches!(shown, Some(Field::Member(m)) if m == o) {
-                        a.push(("checked", Value::Bool(true)));
-                    }
-                    Node::el("label", vec![], vec![input("radio", a), text(&multi::readable(o))])
-                })
-                .collect()
+            let menu = match look {
+                ChoiceLook::Menu => true,
+                ChoiceLook::Auto => opts.len() > MENU_PAST,
+                ChoiceLook::Tabs | ChoiceLook::Radio => false,
+            };
+            if menu {
+                multi::menu(&cx)
+            } else {
+                opts.iter()
+                    .map(|o| {
+                        let mut a = vec![on(GestureKind::Play, &format!("option:{o}"))];
+                        if matches!(shown, Some(Field::Member(m)) if m == o) {
+                            a.push(("checked", Value::Bool(true)));
+                        }
+                        Node::el("label", vec![], vec![input("radio", a), text(&c.option_text(o))])
+                    })
+                    .collect()
+            }
         }
         Kind::Vector => multi::vector(&cx, shown),
         Kind::Points { .. } => multi::points(&cx, shown),
         Kind::Pick => multi::pick(&cx),
         Kind::Record => return None,
     };
-    let mut kids = vec![Node::el("span", vec![], vec![text(&label)])];
-    kids.extend(body);
-    Some(Node::el("div", vec![], kids))
+    let mut label_attrs = vec![class("wb-label")];
+    if let Some(note) = &c.note {
+        label_attrs.push(("title", Value::Str(note.clone())));
+    }
+    let ctl = if value_cell.is_some() {
+        "wb-ctl"
+    } else {
+        "wb-ctl wb-wide"
+    };
+    let mut kids = vec![
+        Node::el("span", label_attrs, vec![text(&label)]),
+        Node::el("div", vec![class(ctl)], body),
+    ];
+    kids.extend(value_cell);
+    Some(Node::el("div", vec![class("wb-row")], kids))
 }
 
 /// What a Control (and instance) shows: the state's value now.
@@ -199,7 +241,7 @@ pub fn controls_view(controls: &[Control], shown: Shown) -> Node {
             None => kids.extend(form(c, None, shown(&c.name, None).or_else(|| c.first_value()).as_ref())),
         }
     }
-    Node::el("div", vec![], kids)
+    Node::el("div", vec![class("wb-form")], kids)
 }
 
 /// The `value` a native control of the generated view shows (a range's or a text's; `Options::value_of`).

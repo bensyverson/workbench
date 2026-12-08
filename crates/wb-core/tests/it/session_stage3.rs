@@ -142,8 +142,8 @@ fn a_parts_control_is_one_form_in_the_controls_pane_and_plays_into_its_input() {
     let mut s = SessionRun::new();
     s.take(&camera_job(1, CAMERA), None);
     let shown = s.show(0);
-    let forms = made(&shown, "input");
-    // the three sliders, then the lens's `slide` and the scene's `look`
+    let forms = inputs_of(&shown);
+    // the three sliders, then the lens's `slide` and the scene's `look` (each slider's number field is left out)
     assert!(forms.len() >= 5, "{} inputs: {shown:?}", forms.len());
     let before = attrs(&shown, "x1");
     // `design.slide` is the form's first Control: its input moves the lens along its axis
@@ -285,9 +285,17 @@ fn pads_job(n: u32, steps: &str) -> RunJob {
     }
 }
 
-/// The ids of the `input` elements of the controls form: past the workbench's sliders (it has none).
+/// The ids of the `input` elements of the controls form that play a Control: past the workbench's sliders (it has none).
+/// A number's value field, beside its slider, plays the same Control and is left out.
 fn inputs_of(patches: &[Patch]) -> Vec<u32> {
     made(patches, "input")
+        .into_iter()
+        .filter(|id| {
+            !patches.iter().any(
+                |p| matches!(p, Patch::Attr { id: i, name, value } if i == id && name == "type" && value == "number"),
+            )
+        })
+        .collect()
 }
 
 #[test]

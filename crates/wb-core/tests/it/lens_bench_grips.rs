@@ -414,10 +414,12 @@ fn pressing_best_focus_in_the_pages_controls_moves_the_image_plane_and_writes_no
     };
     let mut at = drawn
         .iter()
-        .find_map(|p| match p {
-            Patch::TextNode { id, text, .. } if text == "best" => Some(*id),
+        .filter_map(|p| match p {
+            Patch::TextNode { id, text, .. } if text == "Best focus" => Some(*id),
             _ => None,
         })
+        // the row's label has the same words; the button follows it
+        .next_back()
         .expect("the Best focus button's label");
     while !listens(at) {
         at = parent_of(at).expect("a button above the label");

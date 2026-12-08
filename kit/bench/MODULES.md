@@ -223,6 +223,7 @@ pub let <program> = <B>()
 
 ## Params
 
+- **[param.unit]** **`param(<value>, in: <lo>...<hi>, unit: "<text>")` names what the number measures.** `unit:` is optional and a plain text literal: a non-text is refused as a mismatch, an interpolated text as a bad operand. It changes nothing the Program computes. The workbench page shows it after the slider's value field (`mm`, `lp/mm`), and a `///` doc above the `let` titles the slider: its first line is the label and the rest the tooltip.
 - **[param.make]** A param is a number a person can change while the Program plays, with a slider. `param(<value>, in: <lo>...<hi>)` makes one, at build time, as a top-level `let` in a Program file or as the argument of a `Param< <T> >` field.
 - **[param.slider]** **A top-level param is a slider by itself**, named by its `let`: no builder field needs to list it, and the Program's lambdas use it by that name.
 - **[param.type]** Its type is `Param<f64>` or `Param<int>`. `<param>.value` is its value now: read it in a lambda or in `step`.

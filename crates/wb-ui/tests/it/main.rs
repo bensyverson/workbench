@@ -6,6 +6,7 @@
 mod common;
 mod controls;
 mod controls_forms;
+mod controls_grid;
 mod controls_int;
 mod controls_to;
 mod diff;

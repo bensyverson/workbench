@@ -299,11 +299,11 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_lens_bench() {
     let rs = radios(&shown);
     assert_eq!(
         rs.len(),
-        11,
-        "six formats, two sets of wavelengths and three fan field points"
+        5,
+        "two sets of wavelengths and three fan field points: the six formats are a menu"
     );
-    let apsc = rs[2].0;
-    let picked = b.event(&ev(event::CHANGE_VALUE, apsc, "true"));
+    let formats = created(&shown, "select")[0];
+    let picked = b.event(&ev(event::CHANGE_VALUE, formats, "apsC"));
     let diag = |ps: &[Patch]| {
         texts(ps)
             .into_iter()
@@ -362,19 +362,14 @@ fn each_choice_control_is_one_radio_group() {
         .map(|r| r.1.as_deref().expect("every radio has a name"))
         .collect();
     assert!(
-        names[..6].iter().all(|n| *n == names[0]),
-        "the formats share one group: {names:?}"
+        names[..2].iter().all(|n| *n == names[0]),
+        "the wavelengths share one group: {names:?}"
     );
     assert!(
-        names[6..8].iter().all(|n| *n == names[6]),
-        "the wavelengths share one: {names:?}"
-    );
-    assert!(
-        names[8..].iter().all(|n| *n == names[8]),
+        names[2..].iter().all(|n| *n == names[2]),
         "the fan field points share one: {names:?}"
     );
-    assert_ne!(names[0], names[6], "two Controls, two groups");
-    assert_ne!(names[6], names[8], "three Controls, three groups");
+    assert_ne!(names[0], names[2], "two Controls, two groups");
     let cam = camera().show();
     let rs = radios(&cam);
     assert_eq!(rs.len(), 2);
@@ -386,7 +381,7 @@ fn each_choice_control_is_one_radio_group() {
 fn a_choice_controls_labels_are_readable_forms_of_its_members() {
     let shown = lens_bench().show();
     let words = texts(&shown);
-    for label in ["Custom", "Full frame", "Micro four thirds", "One inch"] {
+    for label in ["custom", "full frame", "Micro Four Thirds", "1 inch"] {
         assert!(words.contains(&label), "`{label}` in {words:?}");
     }
     assert!(

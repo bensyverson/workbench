@@ -170,26 +170,47 @@ pub(crate) fn menu(cx: &Cx) -> Vec<Node> {
     vec![Node::el("select", vec![cx.on(GestureKind::Play, "value")], vec![])]
 }
 
-/// A member's name as a person reads it: words split where a capital starts (and at `_`), the first capitalized, the
-/// rest lower case (`microFourThirds` is "Micro four thirds"). The name stays what is played and written.
-pub fn readable(member: &str) -> String {
-    let mut out = String::new();
-    for c in member.chars() {
-        if c == '_' {
-            out.push(' ');
-        } else if c.is_uppercase() {
-            if !out.is_empty() && !out.ends_with(' ') {
-                out.push(' ');
+/// A name read as words (a choice's member, a view's or a param's name; the name stays what is played and written): the leading dot of a page word dropped, `-` and `_` and a lower-to-upper step splitting words, the
+/// first word capitalized and the others lowercase (an all-capitals word of two letters or more, an acronym, is kept).
+pub fn readable(name: &str) -> String {
+    let mut words: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut prev: Option<char> = None;
+    for c in name.trim_start_matches('.').chars() {
+        if c == '-' || c == '_' || c == '.' || c.is_whitespace() {
+            if !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
             }
-            out.extend(c.to_lowercase());
         } else {
-            out.push(c);
+            if c.is_uppercase() && prev.is_some_and(char::is_lowercase) && !cur.is_empty() {
+                words.push(std::mem::take(&mut cur));
+            }
+            cur.push(c);
+        }
+        prev = Some(c);
+    }
+    if !cur.is_empty() {
+        words.push(cur);
+    }
+    let mut out = String::new();
+    for (i, w) in words.iter().enumerate() {
+        if i > 0 {
+            out.push(' ');
+        }
+        let acronym = w.chars().count() > 1 && w.chars().all(char::is_uppercase);
+        if acronym {
+            out.push_str(w);
+        } else if i == 0 {
+            let mut cs = w.chars();
+            if let Some(f) = cs.next() {
+                out.extend(f.to_uppercase());
+                out.push_str(&cs.as_str().to_lowercase());
+            }
+        } else {
+            out.push_str(&w.to_lowercase());
         }
     }
-    let mut cs = out.chars();
-    cs.next()
-        .map(|f| f.to_uppercase().chain(cs).collect())
-        .unwrap_or_default()
+    out
 }
 
 /// The options of the `select` of a choice or a pick, one for each member or row; `shown` selects one.
@@ -204,7 +225,7 @@ pub(crate) fn options(c: &Control, shown: Option<&Field>) -> Option<Vec<OptionSp
                     .iter()
                     .map(|m| OptionSpec {
                         value: m.clone(),
-                        text: readable(m),
+                        text: c.option_text(m),
                         selected: matches!(shown, Some(Field::Member(s)) if s == m),
                     })
                     .collect(),

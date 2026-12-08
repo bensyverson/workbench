@@ -115,6 +115,37 @@ fn param_kind(cx: &Cx, d: DeclRef) -> &'static str {
     }
 }
 
+/// The `///` doc above a declaration.
+fn decl_doc(cx: &Cx, d: DeclRef) -> Option<String> {
+    cx.ck
+        .file(d.file)
+        .parsed
+        .file
+        .decls
+        .get(d.index as usize)
+        .and_then(|x| x.head().doc.clone())
+}
+
+/// The `unit:` text of the `param(…)` a constant is made by.
+fn decl_unit(cx: &Cx, d: DeclRef) -> Option<String> {
+    let file = cx.ck.file(d.file);
+    let Some(bench_syntax::ast::Decl::Const { value, .. }) = file.parsed.file.decls.get(d.index as usize) else {
+        return None;
+    };
+    let ast = &file.parsed.ast;
+    let bench_syntax::ast::ExprKind::Call { args, .. } = &ast[*value].kind else {
+        return None;
+    };
+    let unit = args.iter().find(|a| a.label.as_deref() == Some("unit"))?;
+    match &ast[unit.value].kind {
+        bench_syntax::ast::ExprKind::String(parts) => match parts.as_slice() {
+            [bench_syntax::ast::StringPart::Text { value, .. }] => Some(value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn decl_name(cx: &Cx, d: DeclRef) -> String {
     cx.ck
         .file(d.file)
@@ -194,6 +225,8 @@ pub fn assemble(
         .map(|d| ParamRec {
             name: decl_name(cx, *d),
             kind: param_kind(cx, *d),
+            doc: decl_doc(cx, *d),
+            unit: decl_unit(cx, *d),
             read_by: cx
                 .parts
                 .iter()

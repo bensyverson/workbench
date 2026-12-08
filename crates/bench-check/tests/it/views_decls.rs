@@ -673,3 +673,37 @@ bad!(
     &ui("  control choose = .choice()\n"),
     "<Enum>"
 );
+
+// ---- [gesture.options] `label: <fn>` names each option: a function of the enum that returns the text ----
+const MODE_NAME: &str = "fn modeName(m: Mode) -> String { return \"a mode\" }\nfn count(m: Mode) -> int { return 1 }\nrecord Other { n: int }\nenum Shade { light, dark }\nfn shadeName(s: Shade) -> String { return \"s\" }\n";
+ok!(
+    option_label_ok,
+    "gesture.options",
+    &ui_after(MODE_NAME, "  control pick = .choice(label: modeName)\n")
+);
+ok!(
+    option_label_on_a_target_ok,
+    "gesture.options",
+    &ui_after(MODE_NAME, "  control m = .choice(to: (p) => p.mode, label: modeName)\n")
+);
+bad!(
+    option_label_returns_a_number_bad,
+    "gesture.options",
+    codes::CONTROL,
+    &ui_after(MODE_NAME, "  control pick = .choice(label: count)\n"),
+    "String"
+);
+bad!(
+    option_label_of_another_enum_bad,
+    "gesture.options",
+    codes::CONTROL,
+    &ui_after(MODE_NAME, "  control pick = .choice(label: shadeName)\n"),
+    "Mode"
+);
+bad!(
+    option_label_not_a_function_bad,
+    "gesture.options",
+    codes::CONTROL,
+    &ui_after(MODE_NAME, "  control pick = .choice(label: \"x\")\n"),
+    "function"
+);

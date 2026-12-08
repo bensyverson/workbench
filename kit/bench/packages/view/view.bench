@@ -227,7 +227,7 @@ export enum Key {
 
 export enum Curve { linear, log }
 export enum NumberLook { slider, knob, field }
-export enum ChoiceLook { menu, tabs, radio }
+export enum ChoiceLook { menu, tabs, radio, auto }
 export enum PointsLook { curve, list }
 
 /// A number Control's keys: held down, the value moves by its step ([control.keys]).
@@ -246,10 +246,10 @@ export record Notes { channel: int in 1...16? = none }
 export union ControlKind {
   buttons(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame),
   toggle(keys: [Key] = [], to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  number(step: f64? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  number(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   vector(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   color(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  choice(look: ChoiceLook = .menu, keys: Cycle? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  choice(look: ChoiceLook = .auto, label: String? = none, keys: Cycle? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   pick(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
   points(look: PointsLook = .curve, to: String? = none, perFrame: int? = none, latency: Latency = .frame),

@@ -81,9 +81,9 @@
     "refusals/nothickness.bench": "sha256-6jqnm+Ga5kaGQB/XPMRCw1ss9ZcMYDcXcxqHOI6djG0=",
     "refusals/toomany.bench": "sha256-onk/NzHmrStcNwjwv4PeeRuvLIObGCBGgpVfGfo9Hyc=",
     "section.bench": "sha256-tKICU9TeP+UtCE9Pp9z/zTdNPrkF0jTk0H3h6yrBub8=",
-    "setup.bench": "sha256-azRKSe/Jx4Q6XrXEmkM0qDfKyG5KHtmk8Dg9znSON+w=",
+    "setup.bench": "sha256-ImbwD2zkycLgpqARA6JJSUKnB7oSw2x2ND3ElNr1y6M=",
     "solve.bench": "sha256-a0e5LhwgIGlYUB3hOriFdhL34uJLYx5Mr0JKho73UeQ=",
     "spotplot.bench": "sha256-2MzLYcyl0DDLUTkHwLd+fNAO+K9q06tL4QxKoToafcc=",
-    "ui.bench": "sha256-c7mWcGVO+VYyqkRHfSTuGaXva+0+wsJJYz3yTM3gyWA="
+    "ui.bench": "sha256-3R6cNgaFgBO1dcLxTiEcFMdxzNitQAwIFsmq4vzrod4="
   }
 }

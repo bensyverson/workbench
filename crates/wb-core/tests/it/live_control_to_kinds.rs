@@ -26,7 +26,7 @@ pub let dev = Dev().shape(.disc).title("a").on(false).pos(vec2(1.0, 2.0)).tint(v
 
 pub ui Dev {
   /// Shape
-  control shapec = .choice(to: (p) => p.shape)
+  control shapec = .choice(look: .menu, to: (p) => p.shape)
   /// Title
   control titlec = .text(to: (p) => p.title)
   /// On

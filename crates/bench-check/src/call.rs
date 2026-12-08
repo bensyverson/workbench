@@ -210,7 +210,7 @@ impl Cx<'_> {
     /// `param(<value>, in: <lo>...<hi>)`: a number a person can change while the Program plays
     /// (`[param.make]`). It is made at build time only: a top-level `let` or a `Param< <T> >` field.
     fn param_call(&mut self, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
-        let shape_ok = args.len() == 2
+        let shape_ok = (args.len() == 2 || (args.len() == 3 && args[2].label.as_deref() == Some("unit")))
             && args[0].label.is_none()
             && args[1].label.as_deref() == Some("in")
             && matches!(self.ast()[args[1].value].kind, ExprKind::Bounds { .. });
@@ -219,10 +219,13 @@ impl Cx<'_> {
             self.err(
                 span,
                 codes::ARITY,
-                "`param` takes a value and an `in:` range.".to_string(),
-                "Write `param(<value>, in: <lo>...<hi>)`.",
+                "`param` takes a value, an `in:` range and an optional `unit:`.".to_string(),
+                "Write `param(<value>, in: <lo>...<hi>)`, or `param(<value>, in: <lo>...<hi>, unit: \"<text>\")`.",
             );
             return Out::plain(ERROR);
+        }
+        if let Some(unit) = args.get(2) {
+            self.param_unit(unit.value);
         }
         if matches!(self.ctx, crate::cx::Ctx::Fn) {
             self.loose_args(args);
@@ -284,6 +287,32 @@ impl Cx<'_> {
                 }),
             ),
             _ => Out::plain(ty),
+        }
+    }
+
+    /// A param's `unit:` is a plain text (`[param.unit]`): what it measures, shown beside its slider's value.
+    fn param_unit(&mut self, e: ExprId) {
+        let t = self.expr(e, Some(STRING));
+        let t = self.sema.types.decay(t);
+        if t == ERROR {
+            return;
+        }
+        if t != STRING {
+            let found = self.show(t);
+            self.err(
+                self.span(e),
+                codes::MISMATCH,
+                format!("A param's `unit:` is a `String`, found `{found}`."),
+                "Write the unit as a text, `unit: \"mm\"`.",
+            );
+        } else if !matches!(&self.ast()[e].kind, ExprKind::String(parts) if parts.iter().all(|p| matches!(p, bench_syntax::ast::StringPart::Text { .. })))
+        {
+            self.err(
+                self.span(e),
+                codes::BAD_OPERAND,
+                "A param's `unit:` is a plain text with nothing interpolated.".to_string(),
+                "Write the unit as a literal, `unit: \"mm\"`.",
+            );
         }
     }
 

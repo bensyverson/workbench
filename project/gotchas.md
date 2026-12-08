@@ -25,3 +25,4 @@ The 40% line in a brief sends a subagent to `contextfill`, which with no argumen
 ## 2026-12-01: rule: a `cd` into an agent's worktree to read its diff moves the main thread's cwd there
 
 The next calls then run in the worktree, and the harness announces it as the primary directory. Read an agent's work with `git -C <worktree>` and absolute paths, never `cd`. If it happens, finish with `git -C /abs/main …` and remove the worktree only once the cwd is back (a later call reset it). `delegation.md` ▸ Traps names a `cd` into the main checkout, not this one.
+- rule: delegation.md asks the integrator to tell a running agent to merge main when main moves, but a subagent may neither commit nor stash, so it cannot merge over its dirty tree. The integrator merges at squash time instead (session 66, form66).

@@ -2,7 +2,7 @@ bench 1
 // What a solve works against: the lens and its first-order facts, the stop opened for the working f-number, the image
 // plane, the sensor and its field points, the wavelengths traced; and the rays through a field point's pupil that
 // spots, vignetting and focus are measured from. Ported from the JS reference's setup.js and spots.js.
-use "design.bench" { Format, Bands }
+use "design.bench" { Format, Bands, Field, Priority }
 use "optics.bench" {
   System, FirstOrder, FieldCfg, Traced, Fate, firstOrder, aimedRay, atPlane, pupilGrid, FIELDS, INFINITY_MM, WAVE_D,
 }
@@ -28,6 +28,35 @@ pub fn formatName(f: Format) -> String {
     .microFourThirds => "Micro Four Thirds"
     .oneInch => "1 inch"
     .medium => "medium format"
+  }
+}
+
+/// A wavelength set's name as a person reads it.
+pub fn bandsName(b: Bands) -> String {
+  return match b {
+    .d => "d line"
+    .fdc => "F, d, C"
+  }
+}
+
+/// A field point's name as a person reads it.
+pub fn fieldName(f: Field) -> String {
+  return match f {
+    .axis => "On axis"
+    .mid => "0.7 of the field"
+    .corner => "Corner"
+  }
+}
+
+/// A ranking's name as a person reads it, most important first.
+pub fn priorityName(p: Priority) -> String {
+  return match p {
+    .spotFocalCompact => "Spot, focal length, compactness"
+    .spotCompactFocal => "Spot, compactness, focal length"
+    .focalSpotCompact => "Focal length, spot, compactness"
+    .focalCompactSpot => "Focal length, compactness, spot"
+    .compactSpotFocal => "Compactness, spot, focal length"
+    .compactFocalSpot => "Compactness, focal length, spot"
   }
 }
 

@@ -65,6 +65,12 @@ enum Shows {
 #[derive(Clone, Debug)]
 struct Slider {
     name: String,
+    /// The first line of its `///` doc, else its name read as words.
+    title: String,
+    /// The rest of the doc: the row's tooltip.
+    note: Option<String>,
+    /// What it measures, shown after its field.
+    unit: Option<String>,
     /// A part that reads it, whose run gives its value and range.
     part: String,
     range: (f64, f64),
@@ -75,7 +81,6 @@ struct Slider {
 #[derive(Clone, Debug)]
 enum Follows {
     Pane(usize),
-    Slider(usize),
 }
 
 struct Owned {
@@ -151,8 +156,10 @@ struct Inner<'a> {
     /// The slider nodes, by slider.
     slider_nodes: Vec<u32>,
     owned: &'a Owned,
-    /// What each slider's input element was last given: its min, max, step and value.
-    slider_attrs: Vec<[String; 4]>,
+    /// The number field beside each slider, by slider.
+    slider_fields: Vec<u32>,
+    /// What each slider's input element was last given: its min, max, step and value; and what its field shows.
+    slider_attrs: Vec<[String; 5]>,
     /// The Programs of the text in force, which the parts' views and Controls are called on.
     cache: Cache<'a>,
     /// The Grips of the views: one drag at a time over the whole page, the layer it began in, the text in force when it
@@ -663,14 +670,48 @@ fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
         .filter_map(|p| {
             let part = p.read_by.first()?.clone();
             let info = run.part(&part)?.params().iter().find(|i| i.name == p.name)?.clone();
+            let (title, note) = split_doc(p.doc.as_deref(), &p.name);
             Some(Slider {
                 name: p.name.clone(),
+                title,
+                note,
+                unit: p.unit.clone(),
                 part,
                 range: info.range.unwrap_or((0.0, 1.0)),
                 int: info.int,
             })
         })
         .collect()
+}
+
+/// A doc comment as a title and a note: its first line, and the rest (the convention of a Control or a view). With no
+/// doc the title is the name read as words.
+fn split_doc(doc: Option<&str>, name: &str) -> (String, Option<String>) {
+    let Some(doc) = doc.map(str::trim).filter(|d| !d.is_empty()) else {
+        return (readable(name), None);
+    };
+    match doc.split_once('\n') {
+        Some((first, rest)) => (
+            first.trim().to_owned(),
+            Some(rest.trim().to_owned()).filter(|r| !r.is_empty()),
+        ),
+        None => (doc.to_owned(), None),
+    }
+}
+
+/// A number as a field shows it: whole numbers plain, others to four decimals with no trailing zeros, so a long
+/// fraction a drag leaves never overflows the value column.
+fn shown_number(v: f64) -> String {
+    if v.fract() == 0.0 || !v.is_finite() {
+        return format!("{v}");
+    }
+    let t = format!("{v:.4}");
+    let t = t.trim_end_matches('0').trim_end_matches('.');
+    if t == "-0" || t.is_empty() {
+        "0".to_owned()
+    } else {
+        t.to_owned()
+    }
 }
 
 /// A number as the page shows it: an integer without a point, others as Rust writes them shortest.
@@ -723,6 +764,7 @@ impl<'a> Inner<'a> {
             page,
             sliders,
             slider_nodes: Vec::new(),
+            slider_fields: Vec::new(),
             following: Vec::new(),
             nodes: Nodes::new(CHROME_BASE),
             driver: Driver::new(),
@@ -744,6 +786,7 @@ impl<'a> Inner<'a> {
         self.fault = None;
         self.following.clear();
         self.slider_nodes = vec![0; self.sliders.len()];
+        self.slider_fields = vec![0; self.sliders.len()];
         self.slider_attrs = vec![Default::default(); self.sliders.len()];
         self.layers = (0..self.shows.len()).map(|_| Vec::new()).collect();
         self.part_controls = None;
@@ -751,7 +794,12 @@ impl<'a> Inner<'a> {
         for (slot, shows) in self.shows.clone().iter().enumerate() {
             let host = page::view_host(slot);
             self.nodes.clear(host);
-            let pane = self.nodes.el(host, "div", &[("class", "wb-bench-pane")]);
+            // the params and the parts' Controls are rows of one grid
+            let class = match shows {
+                Shows::Sliders | Shows::Controls => "wb-bench-pane wb-form",
+                _ => "wb-bench-pane",
+            };
+            let pane = self.nodes.el(host, "div", &[("class", class)]);
             match shows {
                 Shows::Sliders => self.slider_form(pane),
                 Shows::Controls => {
@@ -788,8 +836,12 @@ impl<'a> Inner<'a> {
                 .el_text(pane, "p", &[("class", "wb-stopped")], "This workbench has no sliders.");
         }
         for (k, s) in self.sliders.clone().iter().enumerate() {
-            let row = self.nodes.el(pane, "div", &[("class", "wb-slider")]);
-            self.nodes.el_text(row, "span", &[("class", "wb-slider-name")], &s.name);
+            let row = self.nodes.el(pane, "div", &[("class", "wb-row")]);
+            let mut label = vec![("class", "wb-label")];
+            if let Some(note) = &s.note {
+                label.push(("title", note));
+            }
+            self.nodes.el_text(row, "span", &label, &s.title);
             let (lo, hi) = (number(s.range.0), number(s.range.1));
             let step = if s.int {
                 "1".to_owned()
@@ -797,8 +849,9 @@ impl<'a> Inner<'a> {
                 number((s.range.1 - s.range.0) / 1000.0)
             };
             let value = number(self.slider_value(k));
+            let cell = self.nodes.el(row, "div", &[("class", "wb-ctl")]);
             let input = self.nodes.el(
-                row,
+                cell,
                 "input",
                 &[
                     ("type", "range"),
@@ -806,16 +859,33 @@ impl<'a> Inner<'a> {
                     ("max", &hi),
                     ("step", &step),
                     ("value", &value),
-                    ("aria-label", &s.name),
+                    ("aria-label", &s.title),
                     ("data-slider", &s.name),
                 ],
             );
             self.nodes.listen(input, event::INPUT);
             self.nodes.listen(input, event::CHANGE_VALUE);
             self.slider_nodes[k] = input;
-            self.slider_attrs[k] = [lo.clone(), hi.clone(), step.clone(), value.clone()];
-            let out = self.nodes.el(row, "output", &[("class", "wb-slider-value")]);
-            self.following.push((out, Follows::Slider(k), String::new()));
+            // the value is a field of its own: typing settles on change, as the slider's release does
+            let shown = shown_number(self.slider_value(k));
+            let val = self.nodes.el(row, "div", &[("class", "wb-val")]);
+            let field = self.nodes.el(
+                val,
+                "input",
+                &[
+                    ("type", "number"),
+                    ("min", &lo),
+                    ("max", &hi),
+                    ("step", if s.int { "1" } else { "any" }),
+                    ("value", &shown),
+                    ("aria-label", &s.title),
+                ],
+            );
+            self.nodes
+                .el_text(val, "span", &[("class", "wb-unit")], s.unit.as_deref().unwrap_or(""));
+            self.nodes.listen(field, event::CHANGE_VALUE);
+            self.slider_fields[k] = field;
+            self.slider_attrs[k] = [lo.clone(), hi.clone(), step.clone(), value.clone(), shown];
         }
     }
 
@@ -900,11 +970,20 @@ impl<'a> Inner<'a> {
             } else {
                 number((s.range.1 - s.range.0) / 1000.0)
             };
-            let now = [number(s.range.0), number(s.range.1), step, number(self.slider_value(k))];
+            let v = self.slider_value(k);
+            let now = [number(s.range.0), number(s.range.1), step, number(v), shown_number(v)];
+            let field = self.slider_fields.get(k).copied().unwrap_or(0);
             for (i, name) in ["min", "max", "step", "value"].iter().enumerate() {
                 if self.slider_attrs[k][i] != now[i] {
                     self.nodes.attr(node, name, &now[i]);
+                    // the field has the range, not the slider's step
+                    if field != 0 && i < 2 {
+                        self.nodes.attr(field, name, &now[i]);
+                    }
                 }
+            }
+            if field != 0 && self.slider_attrs[k][4] != now[4] {
+                self.nodes.attr(field, "value", &now[4]);
             }
             self.slider_attrs[k] = now;
         }
@@ -1013,7 +1092,6 @@ impl<'a> Inner<'a> {
         for k in 0..self.following.len() {
             let text = match self.following[k].1 {
                 Follows::Pane(slot) => self.pane_text(slot),
-                Follows::Slider(s) => number(self.slider_value(s)),
             };
             if text != self.following[k].2 {
                 self.nodes.text(self.following[k].0, &text);
@@ -1065,7 +1143,9 @@ impl<'a> Inner<'a> {
         if !matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
             return Vec::new();
         }
-        let Some(k) = self.slider_nodes.iter().position(|&n| n == ev.node && n != 0) else {
+        let Some(k) = (self.slider_nodes.iter().position(|&n| n == ev.node && n != 0))
+            .or_else(|| self.slider_fields.iter().position(|&n| n == ev.node && n != 0))
+        else {
             return Vec::new();
         };
         let Ok(v) = ev.value.trim().parse::<f64>() else {
@@ -1074,6 +1154,10 @@ impl<'a> Inner<'a> {
         let (lo, hi) = self.sliders[k].range;
         let v = if self.sliders[k].int { v.round() } else { v }.clamp(lo.min(hi), hi.max(lo));
         self.slide(k, v, ev.kind == event::CHANGE_VALUE);
+        // a typed value the run held to its range is shown as held, whatever the field was last given
+        if self.slider_fields.get(k) == Some(&ev.node) {
+            self.slider_attrs[k][4].clear();
+        }
         self.redraw()
     }
 

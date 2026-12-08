@@ -217,7 +217,7 @@ fn button(patches: &[Patch], text: &str) -> u32 {
 fn a_button_held_when_the_view_changes_is_let_go_first_so_the_run_is_not_left_pressed() {
     let mut live = open();
     let shown = live.show(index_of(&live, "controls"));
-    let fire = button(&shown, "fire");
+    let fire = button(&shown, "Pads");
     live.event(&ev(fire, event::POINTER_DOWN, ""));
     // the pointer is still down when the person picks another entry: its release will never reach the view
     let back = live.show(index_of(&live, "readout"));
@@ -231,7 +231,7 @@ fn a_button_held_when_the_view_changes_is_let_go_first_so_the_run_is_not_left_pr
 fn a_button_pressed_and_released_on_the_controls_view_leaves_the_run_released() {
     let mut live = open();
     let shown = live.show(index_of(&live, "controls"));
-    let fire = button(&shown, "fire");
+    let fire = button(&shown, "Pads");
     live.event(&ev(fire, event::POINTER_DOWN, ""));
     live.event(&ev(fire, event::POINTER_UP, ""));
     let back = live.show(index_of(&live, "readout"));

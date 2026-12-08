@@ -5,7 +5,7 @@ use "view" { Node, Box, View, Extent, col, row, label, heading, slider, play, Gi
 use "lens.bench" { LensBench, State }
 use "export.bench" { prescriptionCsv, prescriptionZmx }
 use "optimize.bench" { OptWork, Context, weightsOf, begin, advance, progressOf }
-use "setup.bench" { waveList }
+use "setup.bench" { waveList, formatName, bandsName, fieldName, priorityName }
 use "section.bench" { sectionExtent, sectionNodes }
 use "readouts.bench" { readoutsPanel, catalogPanel }
 use "prescription.bench" { prescriptionTable }
@@ -26,27 +26,27 @@ frame plot: 2
 pub ui LensBench {
   /// Sensor format
   /// A standard sensor by one click; custom takes the `sensor` param's diagonal.
-  control format = .choice(look: .tabs)
+  control format = .choice(label: formatName)
 
   /// Wavelengths
   /// The d line alone, or F, d and C so color shows.
-  control waves = .choice(look: .tabs)
+  control waves = .choice(look: .tabs, label: bandsName)
 
   /// Image plane
   /// How far the image plane sits past the paraxial focus, in mm. The Focus panel holds the same slider, which reads the
   /// state, so it follows the Best focus button as this form does not.
-  control focus = .number(step: 0.01)
+  control focus = .number(step: 0.01, unit: "mm")
 
   /// Best focus
   /// Moves the image plane to where the spots over the whole field are smallest.
   control bestFocus = .buttons()
   /// Ray fan field point
   /// The field point the ray fans show: on the axis, 0.7 of the way to the corner, or the corner.
-  control fanField = .choice(look: .tabs)
+  control fanField = .choice(look: .tabs, label: fieldName)
 
-  /// MTF range (lp/mm)
+  /// MTF range
   /// The top of the MTF plot's spatial-frequency axis, in line pairs per mm.
-  control mtfMax = .number(curve: .log, step: 5.0)
+  control mtfMax = .number(curve: .log, step: 5.0, unit: "lp/mm")
 
   frame plot(st: State, p: LensBench) -> Extent {
     return plotExtent()
@@ -54,7 +54,7 @@ pub ui LensBench {
 
   /// Priorities
   /// What the optimizer works toward, most important first: the spot's size, holding the focal length, compactness.
-  control priority = .choice(look: .menu)
+  control priority = .choice(look: .menu, label: priorityName)
 
   frame section(st: State, p: LensBench) -> Extent {
     return sectionExtent(st.solved, p)

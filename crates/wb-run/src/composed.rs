@@ -179,6 +179,10 @@ pub struct ParamRec {
     pub kind: &'static str,
     /// The parts whose chains hold it.
     pub read_by: Vec<String>,
+    /// The `///` doc above its `let`: a title line, then a description (a Control's or a view's convention).
+    pub doc: Option<String>,
+    /// What it measures: the `unit:` of its `param(…)` (`[param.unit]`).
+    pub unit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

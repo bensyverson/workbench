@@ -176,10 +176,12 @@ fn the_panels_slider_shows_the_runs_value_after_the_best_focus_button_set_it() {
     // the button of the Controls form
     let best = shown
         .iter()
-        .find_map(|p| match p {
-            Patch::TextNode { id, text, .. } if text == "best" => Some(*id),
+        .filter_map(|p| match p {
+            Patch::TextNode { id, text, .. } if text == "Best focus" => Some(*id),
             _ => None,
         })
+        // the row's label has the same words; the button follows it
+        .next_back()
         .expect("the button's label");
     let mut at = best;
     let listens = |id: u32| {

@@ -147,7 +147,6 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-hits-marked select, .wb-hits-marked textarea, .wb-hits-marked a[href], .wb-hits-marked [tabindex],
 .wb-hits-marked [contenteditable] { pointer-events: auto; }
 .wb-hits-none, .wb-hits-none * { pointer-events: none; }
-.wb-part-controls { margin-top: 10px; }
 .wb-table { border-collapse: collapse; font-size: 13px; }
 .wb-table th, .wb-table td { border: 1px solid var(--line); padding: 3px 8px; text-align: left; }
 .wb-table th { background: var(--panel); }
@@ -184,12 +183,29 @@ h2.wb-section-title { margin: 0 0 6px; }
 /* A framed view's svg is sized 100% by 100%, so its box needs a height of its own; any other view (a table, text) is as tall as its content. */
 .wb-view-pane .wb-view:has(svg[wb-layer="frame"]) { aspect-ratio: 2 / 1; }
 
-/* The generated controls view: one form for each Control, drawn by the core as plain markup; buttons and triggers are held, not clicked. */
-.wb-view-pane .wb-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
+/* The controls form, one for the generated `controls` view and a composed page's `.controls` pane: a grid of rows, each a label, its
+   control and its value (wb-ui's `controls_view`, wb-core's `live_bench`). A row and the Controls' own wrapper take no box of their own, so
+   a param's row and a part's Control's row share the pane's columns; buttons and triggers are held, not clicked. */
+.wb-view-pane .wb-controls { padding: 10px; border: 1px solid var(--line); border-radius: 4px; user-select: none; -webkit-user-select: none; }
+.wb-form { display: grid; grid-template-columns: fit-content(12em) minmax(5em, 1fr) 10.5em; align-content: start; align-items: center; gap: 10px 12px; font-size: 13px; }
+.wb-bench-pane.wb-form { padding: 12px; }
+.wb-row, .wb-part-controls, .wb-part-controls > .wb-form { display: contents; }
+.wb-label { color: var(--muted); overflow-wrap: break-word; }
+.wb-ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.wb-ctl.wb-wide { grid-column: 2 / -1; }
+.wb-ctl label { display: inline-flex; align-items: center; gap: 5px; }
+.wb-ctl input[type="range"] { flex: 1 1 100%; min-width: 0; margin: 0; accent-color: var(--accent); }
+.wb-ctl select, .wb-ctl input[type="text"], .wb-ctl textarea { font: inherit; max-width: 100%; }
 /* a held button keeps its pointer: no pan or zoom takes it, while the form around it still scrolls */
-.wb-controls button { touch-action: none; }
-.wb-controls > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.wb-controls > div > span:first-child { min-width: 7em; color: var(--muted); }
+.wb-ctl button { font: inherit; padding: 5px 16px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--fg); cursor: pointer; touch-action: none; }
+.wb-ctl button:hover { border-color: var(--muted); }
+.wb-ctl button:active { background: var(--line); }
+/* the value column is a fixed width: a number never stretches the grid, and its digits stay in line */
+.wb-val { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wb-unit { flex: none; width: 3.4em; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wb-val input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.wb-val input::-webkit-inner-spin-button, .wb-val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.wb-val input { flex: 1 1 auto; min-width: 0; width: 100%; font: inherit; font-variant-numeric: tabular-nums; text-align: right; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
 
 /* A panel (a `Box` the core solved with the browser's own text widths). Its static style is `wb_ui::panel_draw::panel_style()`, pasted
    verbatim (a test holds the two together); the colors it draws with follow the theme. */
