@@ -19,12 +19,15 @@ export const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const FALLBACK = "/opt/homebrew/bin/sleepy";
 
 /**
- * The `wb` binary, built from this checkout: `WB` names one, else `cargo build --release -p wb-cli` and the target folder's release build.
+ * The `wb` binary, built from this checkout: `WB` names one, else the release core, then `cargo build --release -p wb-cli`, and the target folder's release build.
  * @returns {string}
  */
 export function findWb() {
   if (process.env.WB) return process.env.WB;
   // Release: the interpreter's reference of the fields sketches takes about 17 minutes in a debug build.
+  // The core first: a release wb refuses to embed a core whose source stamp is stale (crates/wb-cli/build.rs).
+  const core = spawnSync("cargo", ["build", "--release", "--quiet", "--target", "wasm32-unknown-unknown", "-p", "wb-wasm"], { cwd: ROOT, encoding: "utf8" });
+  if (core.status !== 0) throw new Error(`cargo build of the release core failed (exit ${core.status}): ${core.stderr.slice(0, 500)}`);
   const built = spawnSync("cargo", ["build", "--release", "--quiet", "-p", "wb-cli"], { cwd: ROOT, encoding: "utf8" });
   if (built.status !== 0) throw new Error(`cargo build --release -p wb-cli failed (exit ${built.status}): ${built.stderr.slice(0, 500)}`);
   return join(process.env.CARGO_TARGET_DIR ?? join(ROOT, "target"), "release", "wb");

@@ -21,7 +21,7 @@ leg="$(leg_dir "$task" "$model")"
 if [ -e "$leg" ]; then echo "$leg exists already: a leg starts from an empty folder"; exit 2; fi
 wbbin="$(main_wb)"
 wasm="$(main_wasm)"
-[ -x "$wbbin" ] || { echo "no $wbbin: cargo build --release -p wb-cli in the main checkout"; exit 2; }
+[ -x "$wbbin" ] || { echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
 [ -f "$wasm" ] || { echo "no $wasm: cargo build --release --target wasm32-unknown-unknown -p wb-wasm in the main checkout"; exit 2; }
 
 mkdir -p "$leg/bin"
