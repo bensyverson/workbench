@@ -51,7 +51,7 @@ All are recorded in the docs named.
 
 ## For Ben
 
-1. **Qwen via pi has no permission system.** Its trial legs would run with full shell access. They have not run, and they wait on his yes.
+1. **Qwen via pi**: Ben said yes (2026-12-08). The three legs started at wrap-up (log `/private/tmp/claude-501/s/902902433136/scratchpad/trial68-qwen.log`).
 2. **The bootstrap forks** (leaf `NLtPjI`). Fork 1 is a Claude.ai user outside his org: the page cannot be published unread, and artifact types are org-only. The recommendation is the public page's in-page agent plus paste or drop. Also: whether he can set up an artifact as a type in his org.
 3. **The triage's "for Ben" list** ([the triage doc](2026-12-08-v1-triage.md)). The gallery (v1.5) is the largest item and was never planned: seven rewrites, two of them founding. Item 2 has no performance budget. The book has no scope yet. `wCaxl0` and `0U1UjY` were closed as superseded, not decided.
 4. **Budget numbers** (600, 3,000, 1,500, 2,500) are the main thread's. LoadHigh held its primer to 1,500.
@@ -65,9 +65,10 @@ All are recorded in the docs named.
 
 1. Tally and read the guide trial: it is **arm A**, the help read up front. Then run **arm B, dream code first** (leaf `NN5lWK`, Ben's question, 2026-12-08): the same tasks and models, with the leg first writing its dream code in JavaScript before opening the docs: a fluent builder of composable parts, customized with lambdas, and example Programs, as Manuel's original prompt asked (in our own words: no verbatim reuse). Then it migrates the design to Bench (Ben, 2026-12-08; the leaf's note has the full arm). A blind judge scores each arm's language for its domain. The verdict decides whether guide/start.md teaches examples first. Then fix the guide from the findings and rerun.
 2. **vVX6Pa** (`wb help` from the binary) and **8PvqKb** (CLI messages cite `kit/bench/` paths). These are best done together.
-3. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
-4. The book's design (`8CrETp`, a decision: Opus, then Ben).
-5. **K89DIy**: a bundled page shows a false `page.bench` E005 for about 4 s at load. A person sees it.
+3. **The CDN loader** (leaf `7I6SDe`, Ben: "let's figure it out"; [design](2026-12-08-wb-bootstrap-design.md), "The CDN loader"). The runtime goes on npm, and the artifact is a small loader Claude writes whole, loading by `<script src>` from jsDelivr as artifacts load Three.js. Probe a ~10 MB script and the blob worker in a real artifact first. Ask Ben before any npm publish. It likely replaces `c2okgM` and Fork 1's workarounds.
+4. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
+5. The book's design (`8CrETp`, a decision: Opus, then Ben).
+6. **K89DIy**: a bundled page shows a false `page.bench` E005 for about 4 s at load. A person sees it.
 
 ## Open
 

@@ -97,6 +97,21 @@ The fast suite holds each file to its budget by a byte proxy calibrated so it ne
 5a. **`wb help`** (LoadHigh's pattern, leaf `vVX6Pa`): `wb help <topic>`, `wb help traps`, `wb help recipes <word>` and `wb help <CODE>` print the guide's pages from the binary, so in the shell place the docs always match the `wb` that runs, with no fetch. The pages are written to read as plain text in a terminal. Traps use LoadHigh's shape (Symptom, See it, Fix, Docs), and recipes are goal, code and command under a one-word key.
 6. **Dogfood**: blind legs given only "Make a <thing> using bensyverson/wb" and the copied tree (a local mirror), at least one leg non-musical and non-optical. **Models (Ben, 2026-12-08):** Haiku above all, plus Sonnet, DeepSeek v4.1 through OpenCode (`opencode run -m opencode-go/deepseek-v4.1-flash`) and Qwen4 35B-A3B through pi (`pi -p --provider splash --model qwen4-35b-a3b`, Ben's local server). The same tasks run on each, so a guide change is an A/B across models.
 
+## The CDN loader (Ben, 2026-12-08, "let's figure it out")
+
+Ben pointed out that his artifacts include Three.js without Claude reading its source. They load it by `<script src>` from an allowed CDN; Claude writes only the tag. The artifact CSP allows scripts from `cdn.jsdelivr.net/npm/` and `unpkg.com`, which serve any npm package. So:
+
+- **The page's runtime ships as a versioned npm package**: the page's JS and the core. The core is wrapped as a `.js` file (base64 bytes assigned in a script), because `fetch()` to another host is blocked and scripts are not.
+- **The artifact Claude writes is a small loader** that Claude writes and reads whole: one `<script src="https://cdn.jsdelivr.net/npm/<package>@<exact version>/...">`, plus the person's `.bench` files inline, as `#wb-docs` holds them today.
+- **This needs no type and no unreadable file**, so it works for every Claude.ai user and for Claude Code's artifacts server. It likely dissolves Fork 1 and makes the type optional.
+- **Download still makes the one self-contained file**: the page holds the core's bytes at run time, and the Rust download already inlines them.
+- **It reverses the 2026-11-23 ruling** "Rejected: a loader page that pulls the kit from a CDN", whose premise (fetch the page, publish it unchanged) the publish tools' read-every-file rule broke. Ben has ruled to pursue it ("let's figure it out").
+- **To check first:**
+  - that a real Claude.ai artifact runs a large script (about 10 MB) from jsDelivr, within jsDelivr's package-size limits;
+  - that the worker starts from a blob URL there;
+  - who owns the npm name.
+  - Publishing to npm is outward-facing: Ben's account and his yes. Leaf `7I6SDe`.
+
 ## Forks for Ben
 
 - **Fork 1: a Claude.ai user outside Ben's org.** They can't make an artifact from his type, and Claude can't publish the page. Options:
