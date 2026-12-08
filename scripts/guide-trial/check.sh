@@ -72,7 +72,7 @@ else
     else
       step FAIL "bench check $rel: $(printf '%s' "$out" | head -3 | tr '\n' ' ' | cut -c1-240)"
     fi
-    if grep -qE '^[[:space:]]*(pub[[:space:]]+)?workbench[[:space:]]+[A-Za-z_]' "$f"; then
+    if is_workbench_file "$f"; then
       if out="$("$wb" check "$f" 2>&1)"; then
         step PASS "wb check $rel"
       else

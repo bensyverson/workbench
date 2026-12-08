@@ -172,9 +172,9 @@ test("the judge scores each leg blind, skips wb/, and tally shows its columns an
   const again = sh("judge.sh", [w.trial, t2], w.env);
   assert.match(again.stdout, /judged already/);
   const tally = sh("tally.sh", [w.trial, t2], w.env).stdout.split("\n");
-  assert.match(tally[0], /^run\s+arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+report/);
+  assert.match(tally[0], /^run\s+arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+rub\s+report/);
   const drums = tally.find((l) => l.includes("drums"));
-  assert.match(drums ?? "", /^trial\s+a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+none/);
+  assert.match(drums ?? "", /^trial\s+a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+3\s+none/);
   const pend = tally.find((l) => l.includes("pendulum"));
   assert.match(pend ?? "", /^trial2\s+b\s+sonnet\s+pendulum/);
 });
@@ -208,7 +208,7 @@ test("judge.sh and check.sh recover the Bench sources from a bundled page.html w
   const args = execFileSync("ls", [w.root], { encoding: "utf8" }).split("\n").filter((f) => f.startsWith("claude-args-"));
   const prompt = readFileSync(join(w.root, args[0]), "utf8");
   assert.match(prompt, /RECOVERED-SOURCE a < b/, "the page's source reaches the judge, unescaped");
-  assert.match(prompt, /PACKAGE-SOURCE/, "packages are judged too");
+  assert.ok(prompt.indexOf("PACKAGE-SOURCE") > prompt.indexOf("RECOVERED-SOURCE"), "the package follows the Program");
   assert.ok(!existsSync(join(leg, "recovered")), "nothing is written into the leg folder");
 
   const c = sh("check.sh", [leg], w.env);
@@ -217,6 +217,23 @@ test("judge.sh and check.sh recover the Bench sources from a bundled page.html w
   assert.match(log, /PASS bench check recovered\/program\.bench/);
   assert.doesNotMatch(log, /packages\/epi/, "a package file is not an entry");
   assert.match(log, /PASS page\.html exists/);
+});
+
+test("check.sh runs wb check on a file holding the guide's workbench form, `use workbench` and `= Workbench()`", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "drums-haiku", {
+    "pair.bench": "bench 1\nuse workbench { Workbench }\n\npub let pair = Workbench()\n  .part(a)\n",
+    "plain.bench": "bench 1\npub let x = Thing()\n",
+  });
+  mkdirSync(join(leg, "bin"), { recursive: true });
+  writeFileSync(join(leg, "bin/wb"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  sh("check.sh", [leg], w.env);
+  const log = readFileSync(`${leg}.run/check.txt`, "utf8");
+  assert.match(log, /PASS wb check pair\.bench/);
+  assert.doesNotMatch(log, /wb check plain\.bench/, "a Program file is only bench-checked");
+  assert.match(log, /PASS bench check plain\.bench/);
 });
 
 test("a leg with neither .bench nor a page's sources is still reported as having none", () => {
@@ -331,4 +348,124 @@ test("tally shows arm b's dream seconds in its own column and '-' for arm a", ()
   assert.match(rows[0], /err%\s+dream$/);
   assert.match(rows.find((l) => l.includes("drums")) ?? "", /\s180$/);
   assert.match(rows.find((l) => l.includes("epidemic")) ?? "", /\s-$/);
+});
+
+/**
+ * The prompts the fake `claude` logged, one per call.
+ * @param {string} root
+ */
+function loggedPrompts(root) {
+  return execFileSync("ls", [root], { encoding: "utf8" })
+    .split("\n")
+    .filter((f) => f.startsWith("claude-args-"))
+    .map((f) => readFileSync(join(root, f), "utf8"));
+}
+
+/**
+ * A leg folder with the given files (path relative to the leg folder to text).
+ * @param {string} trial
+ * @param {string} name
+ * @param {Record<string, string>} files
+ */
+function legWith(trial, name, files) {
+  const leg = fakeLeg(trial, name, null);
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(leg, rel)), { recursive: true });
+    writeFileSync(join(leg, rel), text);
+  }
+  return leg;
+}
+
+test("judge.sh gives a leg's Program file first, then its packages under a supporting-machinery heading", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", {
+    "main.bench": "MAIN-PROGRAM",
+    "extra.bench": "SCRATCH-FILE",
+    "packages/p/p.bench": "PACKAGE-MACHINERY",
+  });
+  legWith(w.trial, "epidemic-haiku", {
+    "main.bench": "NOT-THE-WORKBENCH",
+    "pair.bench": "bench 1\nuse workbench { Workbench }\npub let pair = Workbench()\n  .part(a)\n// WORKBENCH-FILE",
+    "packages/p/p.bench": "PACKAGE-MACHINERY",
+  });
+  legWith(w.trial, "pendulum-haiku", { "a.bench": "ALONE" });
+  legWith(w.trial, "pendulum-sonnet", {
+    "scratch.bench": "bench 1\nlet x = 1 // SCRATCH-LET",
+    "swing.bench": "bench 1\npub let swing = Double()\n// PUBLET-PROGRAM",
+    "packages/p/p.bench": "PACKAGE-MACHINERY",
+  });
+  legWith(w.trial, "drums-sonnet", { "x.bench": "FIRST-OF-TWO", "y.bench": "SECOND-OF-TWO", "packages/p/p.bench": "PACKAGE-MACHINERY" });
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const prompts = loggedPrompts(w.root);
+  const by = (/** @type {string} */ s) => prompts.find((p) => p.includes(s)) ?? "";
+  assert.equal(prompts.length, 5);
+  const main = by("MAIN-PROGRAM");
+  assert.ok(main && !main.includes("SCRATCH-FILE"));
+  assert.match(main, /=== file: main\.bench ===/);
+  assert.ok(main.indexOf("PACKAGE-MACHINERY") > main.indexOf("MAIN-PROGRAM"), "packages come after the Program");
+  assert.match(main, /Supporting machinery[^\n]*\n(?:[^\n]*\n)*=== file: packages\/p\/p\.bench ===/);
+  const wbk = by("WORKBENCH-FILE");
+  assert.ok(wbk && !wbk.includes("NOT-THE-WORKBENCH"));
+  assert.ok(wbk.indexOf("PACKAGE-MACHINERY") > wbk.indexOf("WORKBENCH-FILE"));
+  const alone = by("ALONE");
+  assert.ok(alone && !alone.includes("Supporting machinery:"), "no packages, no heading");
+  const pub = by("PUBLET-PROGRAM");
+  assert.ok(pub && !pub.includes("SCRATCH-LET"), "no workbench block or main.bench: the file with a pub let");
+  assert.ok(pub.indexOf("PACKAGE-MACHINERY") > pub.indexOf("PUBLET-PROGRAM"));
+  const two = by("FIRST-OF-TWO");
+  assert.ok(two.includes("SECOND-OF-TWO"), "no named Program: every file outside packages/");
+});
+
+test("a leg whose only .bench files sit in packages/ is still judged on them", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "packages/p/p.bench": "ONLY-PACKAGE" });
+  sh("judge.sh", [w.trial], w.env);
+  const prompt = loggedPrompts(w.root)[0] ?? "";
+  assert.equal(prompt.split("ONLY-PACKAGE").length, 2, "once, as the Program, not again as machinery");
+  assert.doesNotMatch(prompt, /Supporting machinery:/);
+});
+
+test("the rubric says machinery beside the Program is not marked down, and judge.txt records the rubric version", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  sh("judge.sh", [w.trial], w.env);
+  const prompt = loggedPrompts(w.root)[0] ?? "";
+  assert.match(prompt, /machinery in the same file as the Program is not marked down/);
+  assert.match(prompt, /READS and WORDS judge the Program file only; LEARN may use the supporting files/);
+  const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").trim().split("\n");
+  assert.equal(lines.length, 4);
+  assert.equal(lines[3], "RUBRIC: 3");
+  const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n");
+  assert.match(rows[0], /learn\s+rub\s+report/);
+  assert.match(rows.find((l) => l.includes("drums")) ?? "", /\s4\s+3\s+5\s+3\s+none/);
+});
+
+test("a judge.txt from an older rubric is archived and rejudged; one from this rubric is left", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  const old = "READS: 2 | old\nWORDS: 2 | old\nLEARN: 2 | old\nRUBRIC: 2\n";
+  const out = join(w.trial, "drums-haiku.run/judge.txt");
+  writeFileSync(out, old);
+  const v1 = legWith(w.trial, "drums-qwen", { "main.bench": "PROGRAM" });
+  writeFileSync(`${v1}.run/judge.txt`, "READS: 1 | old\nWORDS: 1 | old\nLEARN: 1 | old\n");
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.equal(readFileSync(join(w.trial, "drums-haiku.run/judge.v2.txt"), "utf8"), old);
+  assert.match(readFileSync(`${v1}.run/judge.v1.txt`, "utf8"), /^READS: 1 \| old/, "no RUBRIC line means version 1");
+  assert.match(readFileSync(out, "utf8"), /^READS: 4 \| fine/);
+  assert.match(r.stdout, /rejudged/);
+  assert.match(sh("judge.sh", [w.trial], w.env).stdout, /judged already/);
+  assert.equal(loggedPrompts(w.root).length, 2);
+});
+
+test("tally shows rubric 1 for a judge.txt written before versions", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  writeFileSync(`${leg}.run/judge.txt`, "READS: 2 | old\nWORDS: 2 | old\nLEARN: 2 | old\n");
+  assert.match(sh("tally.sh", [w.trial], w.env).stdout, /\s2\s+2\s+2\s+1\s+none/);
 });

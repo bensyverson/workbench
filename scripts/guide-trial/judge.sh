@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # The blind judge: a Sonnet `claude -p`, not told the arm, the model or the leg, scores the language a leg
-# delivered for its domain. Input: every .bench file the leg wrote (outside wb/ and bin/, packages included),
+# delivered for its domain. Input: the leg's Program file(s) (lib.sh program_files: the file with the workbench block, else main.bench, else the file
+# with a `pub let`, else every .bench outside packages/), then its packages under a "Supporting machinery" heading,
 # the task's request, and a fixed rubric. Legs are judged one call each, in a shuffled order across arms,
-# under opaque ids. Output: <leg>.run/judge.txt, three lines `READS|WORDS|LEARN: <1-5> | <reason>`.
+# under opaque ids. Output: <leg>.run/judge.txt, three lines `READS|WORDS|LEARN: <1-5> | <reason>` and a fourth,
+# `RUBRIC: <n>`; a judge.txt with no RUBRIC line is version 1. A judge.txt of an older version is moved to
+# judge.v<n>.txt and the leg rejudged.
 # Usage: judge.sh <trial dir> [<trial dir> ...]     (several dirs, e.g. both arms, are shuffled together)
 # Env:   JUDGE_MODEL (default sonnet), JUDGE_MAX_BYTES (per leg, default 60000; longer is cut, with a note).
-# Needs `claude` with the sandbox off. Never judges a leg that has judge.txt already.
+# Needs `claude` with the sandbox off. Never rejudges a leg whose judge.txt is of the current rubric version.
 set -u
 [ "$#" -ge 1 ] || { echo "usage: judge.sh <trial dir> [<trial dir> ...]"; exit 2; }
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -13,8 +16,11 @@ model="${JUDGE_MODEL:-sonnet}"
 max="${JUDGE_MAX_BYTES:-60000}"
 . "$here/lib.sh"
 
-# The rubric is fixed: change it between trials and the scores are not comparable.
-rubric='You are reviewing a small domain-specific language that a programmer designed and used to build one program. You are given the request the programmer was working from, then every source file they wrote in the language (files ending in .bench). You do not know who wrote it, and you cannot run it; judge from the text. Score three criteria from 1 (poor) to 5 (excellent):
+# The rubric is fixed: change it between trials and the scores are not comparable. Any change to the rubric text
+# or to the files the judge is given (program_files) bumps RUBRIC_VERSION. 1: every .bench file; 2: the Program file
+# alone; 3: the Program file, then the packages as supporting machinery that only LEARN may use.
+RUBRIC_VERSION=3
+rubric='You are reviewing a small domain-specific language that a programmer designed and used to build one program. You are given the request the programmer was working from, then the source file of their Program (a file ending in .bench) and, after it under the heading "Supporting machinery", any package files the Program uses. You do not know who wrote it, and you cannot run it; judge from the text. Judge the Program, not the machinery around it: the language may put machinery (frames, handlers, state) in the same file as the Program, and machinery in the same file as the Program is not marked down; only what the Program itself says, and how it says it, is scored. READS and WORDS judge the Program file only; LEARN may use the supporting files to see how a new Program would be written. Score three criteria from 1 (poor) to 5 (excellent):
 
 READS: Does a Program (the top-level file that says what to build) read like the domain? Would a person who knows the domain but not programming follow what it describes?
 WORDS: Are the builder steps, the names a Program is made of, the domain'"'"'s own words, rather than the words of the machinery underneath (frames, buffers, handlers, state plumbing)?
@@ -45,7 +51,13 @@ while IFS= read -r leg; do
   run="$leg.run"
   out="$run/judge.txt"
   name="$(basename "$leg")"
-  [ ! -e "$out" ] || { echo "$name: judged already"; continue; }
+  rejudged=""
+  if [ -e "$out" ]; then
+    have="$(sed -n 's/^RUBRIC: \([0-9][0-9]*\)$/\1/p' "$out" | head -1)"
+    [ -n "$have" ] || have=1
+    [ "$have" -lt "$RUBRIC_VERSION" ] || { echo "$name: judged already"; continue; }
+    rejudged=" (rejudged, was rubric $have)"
+  fi
   task="${name%-*}"
   [ -f "$here/tasks/$task.md" ] || { echo "$name: no task file for $task"; continue; }
   mkdir -p "$run"
@@ -62,10 +74,20 @@ while IFS= read -r leg; do
     printf '=== file: %s ===\n' "${f#"$root"/}" >> "$src"
     cat "$f" >> "$src"
     printf '\n' >> "$src"
-  done < <(find "$root" \( -path "$root/wb" -o -path "$root/bin" \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
+  done < <(program_files "$root")
+  supporting="$(supporting_files "$root")"
+  if [ -s "$src" ] && [ -n "$supporting" ]; then
+    printf 'Supporting machinery: the package files the Program uses. READS and WORDS ignore them; LEARN may use them.\n\n' >> "$src"
+    while IFS= read -r f; do
+      printf '=== file: %s ===\n' "${f#"$root"/}" >> "$src"
+      cat "$f" >> "$src"
+      printf '\n' >> "$src"
+    done <<< "$supporting"
+  fi
 
   if [ ! -s "$src" ]; then
-    printf 'READS: - | no .bench file delivered\nWORDS: - | no .bench file delivered\nLEARN: - | no .bench file delivered\n' > "$out"
+    [ -z "$rejudged" ] || mv "$out" "$run/judge.v$have.txt"
+    printf 'READS: - | no .bench file delivered\nWORDS: - | no .bench file delivered\nLEARN: - | no .bench file delivered\nRUBRIC: %s\n' "$RUBRIC_VERSION" > "$out"
     echo "$name: no .bench"
     continue
   fi
@@ -92,7 +114,8 @@ while IFS= read -r leg; do
     echo "$name: the judge did not answer in the three-line form: $(printf '%s' "$raw" | head -c 200)"
     continue
   fi
-  printf '%s\n' "$lines" > "$out"
-  echo "$name: $(printf '%s\n' "$lines" | cut -d'|' -f1 | tr '\n' ' ')"
+  [ -z "$rejudged" ] || mv "$out" "$run/judge.v$have.txt"
+  printf '%s\nRUBRIC: %s\n' "$lines" "$RUBRIC_VERSION" > "$out"
+  echo "$name: $(printf '%s\n' "$lines" | cut -d'|' -f1 | tr '\n' ' ')$rejudged"
 done <<< "$shuffled"
 exit 0

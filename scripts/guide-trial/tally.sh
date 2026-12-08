@@ -3,7 +3,7 @@
 # Columns: run (the trial dir's name), arm (arm.txt; "-" when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
 # (wall.txt, "TIMEOUT" on exit 124), difficulty (the first digit 1-5 under the report's "Difficulty"
 # heading, "-" when none), guess lines (non-empty lines under the heading that mentions "guess"),
-# the blind judge's reads, words and learn scores (judge.txt), REPORT.md's size in bytes ("none" when the leg
+# the blind judge's reads, words and learn scores and the rubric version that gave them (judge.txt; 1 when it names none), REPORT.md's size in bytes ("none" when the leg
 # wrote no report), then the measured metrics from transcript.jsonl (metrics.js): input tokens summed over turns
 # (cache reads and writes included), the last turn's context size, output tokens (thinking included), `wb` shell calls
 # that exited nonzero and 0, and the error percentage ("-" with no transcript or no wb call; a trailing + on out marks a
@@ -14,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 [ "$#" -ge 1 ] || { echo "usage: tally.sh <trial dir> [<trial dir> ...]"; exit 2; }
 for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
-printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn report in ctx out wb-err wb-ok err% dream
+printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn rub report in ctx out wb-err wb-ok err% dream
 for dir in "$@"; do
 for leg in "$dir"/*/; do
   [ -d "$leg/wb" ] || continue
@@ -55,11 +55,13 @@ for leg in "$dir"/*/; do
     ' "$leg/REPORT.md")"
   fi
   # The blind judge's scores (judge.sh), "-" when it has not run.
-  reads="-"; words="-"; learn="-"
+  reads="-"; words="-"; learn="-"; rub="-"
   if [ -f "$run/judge.txt" ]; then
     reads="$(sed -n 's/^READS: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
     words="$(sed -n 's/^WORDS: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
     learn="$(sed -n 's/^LEARN: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
+    rub="$(sed -n 's/^RUBRIC: \([0-9][0-9]*\)$/\1/p' "$run/judge.txt" | head -1)"
+    [ -n "$rub" ] || rub=1
     [ -n "$reads" ] || reads="-"; [ -n "$words" ] || words="-"; [ -n "$learn" ] || learn="-"
   fi
   # Seven tab-separated fields: in ctx out wb-err wb-ok err% dream; "-" when the transcript is missing.
@@ -72,6 +74,6 @@ for leg in "$dir"/*/; do
   [ -f "$run/arm.txt" ] && arm="$(cat "$run/arm.txt")"
   # The dream phase is arm B's: an arm A leg reads the help first, so its figure would be the time to open a file.
   [ "$arm" = b ] || metrics="${metrics% *} -"
-  printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size" $metrics
+  printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$rub" "$size" $metrics
 done
 done

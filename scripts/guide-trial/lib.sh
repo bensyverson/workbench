@@ -56,5 +56,56 @@ recover_sources() {
   return 0
 }
 
+# True when the file holds a workbench block: `use workbench { ... }`, a `= Workbench()` chain, or the older
+# `workbench <Name>` form. Shared by check.sh (which then runs `wb check`) and program_files.
+is_workbench_file() {
+  grep -qE '^[[:space:]]*(use[[:space:]]+workbench[[:space:]]*\{|(pub[[:space:]]+)?workbench[[:space:]]+[A-Za-z_]|.*=[[:space:]]*Workbench\(\))' "$1"
+}
+
+# Every .bench in a leg's source root, one path per line, sorted; wb/, bin/ and .claude/ are never read.
+bench_files() {
+  local root="$1"
+  find "$root" \( -path "$root/wb" -o -path "$root/bin" -o -path "$root/.claude" \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort
+}
+
+# True for a path (relative to the root) inside a packages/ folder.
+in_packages() {
+  case "$1" in packages/*|*/packages/*) return 0 ;; esac
+  return 1
+}
+
+# The Program file(s) of a leg's source root, one path per line: the file holding a workbench block, else
+# main.bench, else the files holding a `pub let` (the Program a builder chain ends in), else every .bench outside
+# packages/; a leg of nothing but packages/ gets those.
+program_files() {
+  local root="$1" f all=() top=() wbk=() main=() pub=()
+  while IFS= read -r f; do all+=("$f"); done < <(bench_files "$root")
+  for f in ${all[@]+"${all[@]}"}; do
+    in_packages "${f#"$root"/}" && continue
+    top+=("$f")
+    is_workbench_file "$f" && wbk+=("$f")
+    [ "$(basename "$f")" = main.bench ] && main+=("$f")
+    grep -qE '^pub[[:space:]]+let[[:space:]]' "$f" && pub+=("$f")
+  done
+  if [ "${#wbk[@]}" -gt 0 ]; then printf '%s\n' "${wbk[@]}"
+  elif [ "${#main[@]}" -gt 0 ]; then printf '%s\n' "${main[0]}"
+  elif [ "${#pub[@]}" -gt 0 ]; then printf '%s\n' "${pub[@]}"
+  elif [ "${#top[@]}" -gt 0 ]; then printf '%s\n' "${top[@]}"
+  elif [ "${#all[@]}" -gt 0 ]; then printf '%s\n' "${all[@]}"
+  fi
+  return 0
+}
+
+# The leg's supporting files: its packages/ .bench files that program_files did not name.
+supporting_files() {
+  local root="$1" prog f
+  prog="$(program_files "$root")"
+  while IFS= read -r f; do
+    in_packages "${f#"$root"/}" || continue
+    printf '%s\n' "$prog" | grep -qxF -- "$f" || printf '%s\n' "$f"
+  done < <(bench_files "$root")
+  return 0
+}
+
 # A leg's run files (prompt, transcript, timing, checks) live beside the leg folder, never in it.
 run_dir() { echo "$1.run"; }
