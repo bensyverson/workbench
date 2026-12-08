@@ -1,10 +1,10 @@
 # Bench workbench files: putting packages together
 
-**This is the spec for stage 4's surface**: how a workbench file is written in Bench, and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md) and [MODULES.md](MODULES.md), whose rules all still hold. bench-check, `crates/wb-workbench` and `crates/wb-run` are to be built to it, and their tests and diagnostics will cite its rules by id. It was written from [the stage 4 design](../../project/2026-12-05-workbench-files-in-bench-design.md) and Ben's two rulings in it (section 5). **Built** (leaf `sm4O4Z`, session 55): the built-in `workbench` and `units` packages, the typed handles, frames and tags, and the port per declared name; bench-check checks a workbench file like any Bench file. **Built** (leaf `3UM9Wl`, session 55): the composition check, `crates/wb-workbench` (the last section). **Built** (leaves `8PaaPx` and `cTZfFJ`): the composed run in wb-run and `wb check`, `wb play` and `wb show` over a workbench file. **Built** (leaf `4jWnye`, session 62): a workbench file runs in the page, each cell of its page tree a dock pane and the tree their default arrangement (`[wb.page]`, `[wb.page-text]`; the sliders in `.controls`). **Built** (leaf `4jWnye`, session 63): view cells, stacks with `hits`, the page's Controls (`page.out.<control>` shared, `.hide`) and their codes S111, S119 and the S102 cases (`[wb.views]`, `[wb.stack]`, `[wb.page-controls]`). **Built** (leaf `4jWnye`, session 63, part 3): keys on the page's Controls (S121, S129, S130, and the run's key routing), `page.out["<part>.<control>"]`, the extent words `fit`, `stretch` and anchors (S256), and a part with views and no `text` as its views (S405). **Built** (leaf `qlewTM`, session 64): a slider previews with its literal written and its release commits one edit to the entry file (`crates/wb-core/src/live_bench.rs`). **Built** (leaf `bZwztV`, session 67): a composed run plays the sound of its audio part (`[wb.audio]`; S122 retired). **Not built yet:** Controls with `to:` (a language feature in the checker, the evaluator and wb-ui, not a refusal alone: see VIEWS.md's last section), panels and Grips in the workbench page.
+**This is the spec for a workbench file's surface**: how a workbench file is written in Bench, and what the kit checks of it. It adds to [LANGUAGE.md](LANGUAGE.md) and [MODULES.md](MODULES.md), whose rules all still hold. bench-check, `crates/wb-workbench` and `crates/wb-run` are built to it, and their tests and diagnostics cite its rules by id. **Built:** the built-in `workbench` and `units` packages, the typed handles, frames and tags, and the port per declared name (bench-check checks a workbench file like any Bench file); the composition check, `crates/wb-workbench` (the last section); the composed run in wb-run, and `wb check`, `wb play` and `wb show` over a workbench file; a workbench file in the page, each cell of its page tree a dock pane and the tree their default arrangement (`[wb.page]`, `[wb.page-text]`; the sliders in `.controls`); view cells, stacks with `hits`, the page's Controls (`page.out.<control>` shared, `.hide`) and their codes S111, S119 and the S102 cases (`[wb.views]`, `[wb.stack]`, `[wb.page-controls]`); keys on the page's Controls (S121, S129, S130, and the run's key routing), `page.out["<part>.<control>"]`, the extent words `fit`, `stretch` and anchors (S256), and a part with views and no `text` as its views (S405); a slider that previews with its literal written and whose release commits one edit to the entry file; and the sound of a composed run's audio part (`[wb.audio]`). **Not built yet:** panels and Grips in the workbench page.
 
 **Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, and **unique across LANGUAGE.md, MODULES.md and this file**. Syntax shown as `<name>` is a placeholder (`[guarantee.placeholders]`): take names and numbers from your packages and your task, never from a snippet.
 
-**[wb.serves]** A workbench runs Programs of several packages together. Its rules are checked against workbenches that are not the founding three: **the designed camera** (a lens design wired into a scene photographed through it: a record value whose fields are in millimeters on one side and meters on the other, two edges, a delayed focus request back) and **the survey** (three packages: a rover's position into a site's probe per declared name, each sample the site takes into a tally as an Event with a field renamed, and 2-D frames placed by offsets; under exact matching, `[wb.wire-fit]`, the tally's input must also take the site's position field, since the wire no longer drops it). The kit hardcodes no workbench's vocabulary: every part, port, field and frame is a package's own, named by a handle.
+**[wb.serves]** A workbench runs Programs of several packages together. Its rules are checked against workbenches that are not the founding three: **the designed camera** (a lens design wired into a scene photographed through it: a record value whose fields are in millimeters on one side and meters on the other, two edges, a delayed focus request back) and **the survey** (three packages: a rover's position into a site's probe per declared name, each sample the site takes into a tally as an Event with a field renamed, and 2-D frames placed by offsets; under exact matching, `[wb.wire-fit]`, the tally's input must also take the site's position field, since the wire does not drop it). The kit hardcodes no workbench's vocabulary: every part, port, field and frame is a package's own, named by a handle.
 
 ## The file
 
@@ -52,7 +52,7 @@ pub let <workbench> = Workbench()
   | `<part>.in.<port>` | `In` | an event input or a value input: a `step` port parameter (`[port.params]`) |
   | `<part>.in.<case>` | `In` | the event input of one case of a union input (`[port.union]`) |
   | `<part>.in.<port>.<name>` | `In` | the input of one declared name, of a port per declared name (`[port.each]`, `[port.each-events]`) |
-  | `<part>.out.<port>` | `Out` | an event output (`[port.event-out]`), a value output, a state's `out` field (`[port.out]`), or (drafted) an audio output, the `inout Mono` or `Stereo` parameter of `step` under its own name (MODULES.md `[audio.output]`), which `.clock(.audio(play: …))` takes (`[wb.audio]`) |
+  | `<part>.out.<port>` | `Out` | an event output (`[port.event-out]`), a value output, a state's `out` field (`[port.out]`), or an audio output, the `inout Mono` or `Stereo` parameter of `step` under its own name (MODULES.md `[audio.output]`) (`[wb.audio]`) |
   | `<part>.in.<port>.<field>`, `<part>.out.<port>.<field>` | `Field< <T> >` | a top-level field of the port's record: an Event's record, a record value, or a list's item. `<T>` is the field's type. Of a port per declared name, the name comes first: `<part>.in.<port>.<name>.<field>` |
   | `<part>.frame.<frame>` | `Frame` | a frame the part's language declares (`[frame.decl]`), or a unit its package imports, by name or qualified (`[frame.unit]`), under its bare spelling; whether or not a port is tagged with it |
 
@@ -81,7 +81,7 @@ pub let <workbench> = Workbench()
 ```
 
 - **[wb.wire]** **`.wire(from:, to:)` connects an output to an input.** `from:` takes any `Out`, `to:` any `In` or a slider (`[wb.param-wire]`). Whether the two fit is not a type question: the composition compares them structurally (`[wb.wire-fit]`), printing both sides.
-- **[wb.wire-fit]** **Two ports fit when their types match exactly, both ways**: the same fields with the same types, whatever each package calls its record, in any field order (`[port.shape]`, `[settle.port-shape]`), after the wire's `.rename`s and `.set`s are applied. Nothing is dropped, filled or widened, since that would lose or invent data. Refused, each with both sides printed in Bench's type syntax (wb-run's `seam` codes): kinds that differ, such as an Event into a value input (S201); a field one side has and the other lacks, a field of another type, or `<T>?` against `<T>` (S202), so **a producer's extra field is refused, not dropped, and a consumer's defaulted field the producer lacks is refused, not filled**; enums or unions whose member or case names differ (S203); lists whose `max` differs, or one with none (S204), so a list into a larger `max` is refused; ranged numbers with other bounds, or a range against a plain number (S209); a name kind against anything but itself (S210); a type a seam cannot carry, a function or a type parameter (S211). A value that is not of its type is S212, a run's error, never a panic. A field the consumer takes and the producer lacks is given by `.set` (`[wb.set]`); one named differently, by `.rename`. Tagged numbers convert along their frames' path (`[wb.frames]`). *(Exact matching is wb-run's decision, session 53; kit/seam's leniencies are parked in the backlog.)*
+- **[wb.wire-fit]** **Two ports fit when their types match exactly, both ways**: the same fields with the same types, whatever each package calls its record, in any field order (`[port.shape]`, `[settle.port-shape]`), after the wire's `.rename`s and `.set`s are applied. Nothing is dropped, filled or widened, since that would lose or invent data. Refused, each with both sides printed in Bench's type syntax (wb-run's `seam` codes): kinds that differ, such as an Event into a value input (S201); a field one side has and the other lacks, a field of another type, or `<T>?` against `<T>` (S202), so **a producer's extra field is refused, not dropped, and a consumer's defaulted field the producer lacks is refused, not filled**; enums or unions whose member or case names differ (S203); lists whose `max` differs, or one with none (S204), so a list into a larger `max` is refused; ranged numbers with other bounds, or a range against a plain number (S209); a name kind against anything but itself (S210); a type a seam cannot carry, a function or a type parameter (S211). A value that is not of its type is S212, a run's error, never a panic. A field the consumer takes and the producer lacks is given by `.set` (`[wb.set]`); one named differently, by `.rename`. Tagged numbers convert along their frames' path (`[wb.frames]`).
 - **[wb.one-wire]** **An input takes one wire** (S112), an event input as a value input; an output may feed any number of inputs, one `.wire` each (there is no list in `to:`):
 
   ```
@@ -101,7 +101,7 @@ pub let <workbench> = Workbench()
 - **[wb.wire-options]** **`delay:` and `overflow:` are labeled on `.wire`**, both optional: `delay: bool = false`, and `overflow: .keepLast | .keepFirst` on an Event wire only (S102 on a value wire), saying which records a step that cannot take them all keeps, the newest or the first. **An Event wire whose queue can overflow** is refused unless it says `overflow:` (S116, a warning with it): its size comes from the two parts' clocks and the producer's `max`, against the consumer's `max` (records past it wait for the next step, `[decide.event-overflow]`). Into a union input, a case with its own limit (`[port.case-max]`) is held to that limit, and **the wires into a union input's cases share its one queue**: their sizes together are held to the port's `max` (S116 at the group's last wire; a warning only when every wire in the group says `overflow:`). **A wire into a `last <n>` input cannot overflow** (`[port.last]`): the input keeps the latest `<n>` by its own declaration, so it takes no `overflow:` (S102). Where one is needed, choose by what the consumer does with the records: **`.keepLast` when the latest state matters** (a position, a request or a setting that a newer record replaces), **`.keepFirst` when the order of work matters** (each record is a job done in turn, so the queue keeps those that came first and drops what arrives while it is full). When no record may be lost, neither fits: raise the consumer's `max`, or ask its package for a faster clock.
 - **[wb.rename]** **`.rename(<from field>, <to field>)` renames one field of a wire's record**, as data: a field handle of the producer's output and one of the consumer's input. An input takes one wire, so the consumer's field names the wire. A `.rename` on an input no wire feeds, of a field the producer lacks or the consumer does not take, two renames into one field, or one into a field the producer already sends, is refused (S205, with the nearest).
 - **[wb.set]** **`.set(<to field>, <value>)` gives a field of a wire's record a constant**, as data: `<value>` is the field's type `<T>` (the handle is a `Field< <T> >`), checked where it is written. A `.set` on an input no wire feeds, or on a field the producer also sends (a set never overrides), is refused (S207, S208).
-- **[wb.no-compute]** **A wire does not compute.** It moves, renames, sets and converts, all of it data that `wb show` prints, and nothing else: no lambda, no formula, no merge of two wires. A rule of the composer's own goes in a small package of its own, wired in between. *(Ben, 2026-12-05, Call 2: "no, a wire does not compute, for now.")*
+- **[wb.no-compute]** **A wire does not compute.** It moves, renames, sets and converts, all of it data that `wb show` prints, and nothing else: no lambda, no formula, no merge of two wires. A rule of the composer's own goes in a small package of its own, wired in between.
 
 ## Params
 
@@ -120,7 +120,7 @@ let <part1> = <B1>().<field>(<slider>)
 
 - **[wb.clock]** **`.clock(.display | .none)`**, at most once (A064, B006's meaning), `.display` when left out: `.display` steps the run on display frames; `.none` is a workbench with nothing to animate, which steps only when an input arrives. `.none` beside a part whose clock is `.tick` or `.frame` is refused, once per such part (S123). There is no audio case: the sound is a part's own clock (`[wb.audio]`).
 
-- **[wb.audio]** **A composed run plays the sound of its part with an audio output**, as a Program run alone plays its own (MODULES.md "Audio out", `[audio.pull]`; built, leaf `bZwztV`). The part's `.audio` clock (`[audio.clock]`) is its grid: the run steps as the device pulls the blocks of that output, T moves by blocks and nothing is logged for a pull, and every other part steps on the same T by its own clock (a `.tick` part at its ticks, a `.frame` part at the display's frames, a `.demand` part when an input reaches it); the page draws views at the display's own pace from the latest instant. **One output is heard**: the first part in `.part` order that has one; another audio part runs on its grid and is not played, since a mix of several is a package of its own wired in between (`[wb.no-compute]`; an audio output cannot be wired yet, S201, backlog 2026-12-07 "audio wires, inputs and more channels"). A Control that plays an input of the heard part is heard in the next block the run has not made (`[audio.inputs]`), however short a block is. The page waits for its first gesture before any sound starts, as it does for a Program. *(This replaces the draft `.clock(.audio(play: <part>.out.<port>))`, ruled out by Ben's smaller-API-surface rule: the part's own clock already says it, and S122, its refusal, is retired.)*
+- **[wb.audio]** **A composed run plays the sound of its part with an audio output**, as a Program run alone plays its own (MODULES.md "Audio out", `[audio.pull]`). The part's `.audio` clock (`[audio.clock]`) is its grid: the run steps as the device pulls the blocks of that output, T moves by blocks and nothing is logged for a pull, and every other part steps on the same T by its own clock (a `.tick` part at its ticks, a `.frame` part at the display's frames, a `.demand` part when an input reaches it); the page draws views at the display's own pace from the latest instant. **One output is heard**: the first part in `.part` order that has one; another audio part runs on its grid and is not played, since a mix of several is a package of its own wired in between (`[wb.no-compute]`; an audio output cannot be wired yet, S201). A Control that plays an input of the heard part is heard in the next block the run has not made (`[audio.inputs]`), however short a block is. The page waits for its first gesture before any sound starts, as it does for a Program.
 - **[wb.part-clock]** **A part's own clock is its language's `clock(p)` hook** (`[lang.clock]`, `.demand` when there is none, `[decide.default-clock]`). One that traps, or a `.tick` that is no simple fraction of a second, is refused at the part's `.part` (S128).
 - **[wb.instant-zero]** **A composed run has an instant at 0 at which every part steps once**, in wire order, so a value output reaches its consumer before anyone acts (the lens's output reaches the scene before its first picture). Under `.none` this is the run's only instant until an input arrives. One Program run alone (`wb bench play`) keeps its own rule: a `.demand` Program has no instant at 0.
 - **[wb.order]** **Within an instant, parts step in wire order**: a producer before its consumer, a delayed wire read from the instant before. The order of the calls in the file does not matter.
@@ -147,7 +147,7 @@ let <part1> = <B1>().<field>(<slider>)
 - **[wb.untagged]** **A tagged port wired to an untagged one is refused** (S252), whichever way, with a fix-it naming the two ways out: tag the other side in its package, or relate the frames with an edge. Two untagged ports connect as they always have.
 - **[wb.frame-path]** **Tagged on both sides with no path between the frames** is refused (S251), with the `.edge` that would join them. A second path between two frames must agree with the first (S253, naming both). A point into a vector or a vector into a point is refused (S255), and so is a quantity across an edge whose scale differs per axis (S254).
 
-## The page tree before stage 3
+## The page tree
 
 ```
 .show(<part>)
@@ -158,9 +158,9 @@ let <part1> = <B1>().<field>(<slider>)
 ```
 
 - **[wb.page]** **`.show(<cell>)` says what the page shows**: required, once (A064: B005 and B006's meanings). A `<cell>` is a part, a generated view (`.editor`, `.diagnostics`, `.controls`, `.book`, `.params`, `.readouts`, `.traces`, `.state`, `.text`), or a split of cells: `.row` (left to right) or `.column` (top to bottom), each item a `(<share>, <cell>)` pair whose share is a positive number, or `.tabs`, one tab per cell. A split's cases take their field with its label, `items:`, as any case outside a step does (`[settle.construct]`).
-- **[wb.page-book]** **`.book` is the workbench's book as a pane** (BOOK.md, `[book.cell]`): the Quick Start and the pages beside it, read in the page, their links acting on it. It is a generated view like `.editor`, written with its dot, placed once, and needs a `book/` folder beside the file (the check will refuse a `.book` with none). With no placement, a workbench that has a book puts the Book pane in the editor's tile; a person's first visit opens it at the Quick Start. *(Drawn by the Book pane: the word is the rule; the pane itself is not built yet.)*
+- **[wb.page-book]** **`.book` is the workbench's book as a pane** (BOOK.md, `[book.cell]`): the Quick Start and the pages beside it, read in the page, their links acting on it. It is a generated view like `.editor`, written with its dot, placed once, and needs a `book/` folder beside the file (the check will refuse a `.book` with none). With no placement, a workbench that has a book puts the Book pane in the editor's tile; a person's first visit opens it at the Quick Start.
 - **[wb.bare-handles]** **A handle or a slider written bare picks its case**: a part in a `<cell>` place is the part's cell, and in `to:` an `In` is an input and a slider a param, as a name picks its case in a name union (`[arg.name-union]`, widened from names to the kit's handle types). A generated view is always written with its dot, `.<view>`, so a part may share its spelling.
-- **[wb.page-text]** **Before stage 3 a part's cell shows its `text` hook** (`[lang.text]`). **A part need not be placed**: one left out of the tree still runs and is wired like any other; it only shows nothing. A part with no `text` placed in the tree, and a part or a generated view placed twice, are refused (S405's meaning); nothing else is. A split may hold a split, each item with its share:
+- **[wb.page-text]** **A part's cell shows its `text` hook** (`[lang.text]`). **A part need not be placed**: one left out of the tree still runs and is wired like any other; it only shows nothing. A part with no `text` placed in the tree, and a part or a generated view placed twice, are refused (S405's meaning); nothing else is. A split may hold a split, each item with its share:
 
   ```
   .show(.column(items: [
@@ -168,62 +168,58 @@ let <part1> = <B1>().<field>(<slider>)
     (<share>, .row(items: [(<share>, <part1>), (<share>, <part2>)])),
   ]))
   ```
-- **[wb.views]** **`<part>.view.<view>` is a cell: one view or panel its package's `ui` block declares** (`[ui.view]`, `[ui.panel]`), drawn from that part's run (leaf `4jWnye`). The handle's type is `PartView`, written bare in a `<cell>` place. A view the part's package lacks is refused with the nearest and the list (B003). **Every view the tree places is a pane of its own in the page's dock** (Ben, 2026-12-07): the tree is the default arrangement of those panes, not a fixed layout inside one pane. A view is placed once (S405's meaning).
+- **[wb.views]** **`<part>.view.<view>` is a cell: one view or panel its package's `ui` block declares** (`[ui.view]`, `[ui.panel]`), drawn from that part's run. The handle's type is `PartView`, written bare in a `<cell>` place. A view the part's package lacks is refused with the nearest and the list (B003). **Every view the tree places is a pane of its own in the page's dock**: the tree is the default arrangement of those panes, not a fixed layout inside one pane. A view is placed once (S405's meaning).
 - **[wb.page-controls]** **The page plays every Control without a wire for it**: an Event input a part's `ui` block declares a Control for (`[control.decl]`) is played from the page as `<part>.<control>`. Write a wire only to share one: `.wire(from: page.out.<control>, to: <part>.in.<input>)` makes one Control `<control>` (declared by the first part, in `.part` order, whose `ui` block declares it) that plays every input a `page.out.<control>` wire names, and a part so wired loses its own Control for that input. `.hide(<part>.in.<control>)` takes a Control away, with no wire (a hidden input reads what its language gives an unwired one). `page` is no part and `page.out.<control>` is written only as a wire's `from:` (S301 elsewhere); a Control no part declares is S111, one declared two ways by the parts it plays is S119, hiding an input no Control plays, a hidden input a page wire feeds, or one input twice is S102, and a page wire into a slider is S102. **`page.out["<part>.<control>"]` names a part's own Control** (the Control the page plays as `<part>.<control>`), so a wire can feed another part from it: `.wire(from: page.out["<part1>.<control>"], to: <part2>.in.<input>)` plays `<part1>`'s input and `<part2>`'s with one record; `<part2>.in.<input>` has no Control of its own. The index is a plain string (B003 otherwise); a name no part declares is S111, which lists each part's own. Hiding `<part1>`'s own input leaves the Control on the page, playing only the wire's targets.
-  **Keys.** A Control's keys (`[control.keys]`) are the page's: a code goes down and up as a held button, trigger or nudge, once the page has had its first gesture (the page waits behind a cover, as for a device). Two Controls claiming one code are **S129, an error, when the clash is the file's to answer** (between parts, or a part's own Control and its share of one name) **and either is played automatically**: the kit picks for nobody who has said nothing, and the finding offers sharing them, `.hide` of one, or writing each one's own wire. With every claimant written, or both one part's own (its package's choice), it is **S121, a warning**: the Control declared first takes the key (`.part` order; a shared Control is declared by the first part that declares it). A wire that only repeats the automatic one (a part's own Control into its own input, or a shared name that reaches that one input) is **S130, a warning: delete it**, unless a key clash asked for it. *(Built, leaf `4jWnye`.)*
+  **Keys.** A Control's keys (`[control.keys]`) are the page's: a code goes down and up as a held button, trigger or nudge, once the page has had its first gesture (the page waits behind a cover, as for a device). Two Controls claiming one code are **S129, an error, when the clash is the file's to answer** (between parts, or a part's own Control and its share of one name) **and either is played automatically**: the kit picks for nobody who has said nothing, and the finding offers sharing them, `.hide` of one, or writing each one's own wire. With every claimant written, or both one part's own (its package's choice), it is **S121, a warning**: the Control declared first takes the key (`.part` order; a shared Control is declared by the first part that declares it). A wire that only repeats the automatic one (a part's own Control into its own input, or a shared name that reaches that one input) is **S130, a warning: delete it**, unless a key clash asked for it.
 - **[wb.stack]** **`.stack(items: [<layer>, …])` is a cell of views laid in one box**, the first at the bottom: a layer is a view, or `.over(view: <part>.view.<view>, hits: .marked | .all | .none)` (`Hits`; `.marked`, the default, takes only the view's marked elements). A stack is **one pane**, since its views are one picture; it is the one cell that holds several views. The page's Controls are `[wb.page-controls]`; the extent words are `[wb.edge]`.
-- **[wb.log]** **Until stage 3, an unwired event input is fed only from a run's log**, addressed `<part>.<input>` (`<part>.<input>.<name>` for a port per declared name), and a slider as `<slider>`.
+- **[wb.log]** **An unwired event input is fed only from a run's log**, addressed `<part>.<input>` (`<part>.<input>.<name>` for a port per declared name), and a slider as `<slider>`.
 
 ## Codes
 
-**[wb.codes]** Each of kit/workbench's codes, and what it is in Bench. **Kept** codes keep their number and meaning; **changed** ones keep their number with the meaning the note gives; **retired** numbers are not reused; **stage 3** codes arrive with views and Controls; **parked** ones wait for a backlog item; **new** ones are Bench's own (S209 to S212 are wb-run's seam codes). Further new codes take the next free numbers.
+**[wb.codes]** Each code and its meaning. S209 to S212 are wb-run's seam codes. A number once used is not reused.
 
-| Code | In Bench | Meaning, and what changed |
-|---|---|---|
-| B002 | changed: the checker's own | two parts of one name is a duplicate `let`; a Program handed to `.part` twice stays a composition error |
-| B003 | changed: the checker's own | a handle member the part lacks, with the nearest (`[wb.handle-miss]`); a handle of a Program that is no part |
-| B004 | changed: the checker's own | a wrong type where a handle, an option, an edge or a cell goes; "text where a handle goes" cannot be written |
-| B005 | changed: the checker's own | no `.show`: the builder's own required rule, A064 "never called" |
-| B006 | changed: the checker's own | a second `.show` or `.clock`: the builder's own once rule, A064 "called 2 times" |
-| B017 | retired | a file returns nothing: it has `pub let`s |
-| B020 | kept | a Program `let` no workbench parts (`[wb.every-part]`) |
-| S102 | changed | kept: a part that is a workbench, an option on a param wire, `overflow:` on a value wire; new: `overflow:` on a wire into a `last <n>` input (`[wb.wire-options]`). Retired: the workbench name's spelling (it is a `let`), a part named as a generated view is (those are dotted). Stage 3: a part named `page`, the `.hide` cases. Parked: a second `.wireEach` |
-| S111 | built | a page Control there is none of: no part declares it |
-| S112 | kept | an input or a slider wired twice |
-| S113 | kept | a required input with no wire, now also an input of a `[<Name>: <T>]` port per declared name |
-| S114 | kept | a part wired to itself |
-| S115 | kept | a loop of wires with no delayed wire |
-| S116 | kept | an Event wire whose queue can overflow |
-| S117 | kept | a param wire from the part that reads the slider, or a loop of param wires |
-| S118 | kept | a warning: a param wire fed at a rate |
-| S119 | built | one shared Control declared two ways |
-| S121 | built | a warning: one key bound by two Controls |
-| S122 | retired | the workbench's audio clock, `.clock(.audio)`: `audio` is no member of `Pace`, a part's own audio clock paces the run (`[wb.audio]`), so the checker's A033 refuses the member and there is nothing for the composition to say |
-| S123 | kept | `.clock(.none)` beside a part that must tick |
-| S124 to S127 | parked | `to` port families, `.wireEach`, `.leave` (backlog) |
-| S128 | kept | a part's `clock(p)` cannot be read |
-| S129 | built | one key claimed by two parts' Controls |
-| S130 | built | a warning: a page wire that repeats the automatic one |
-| S201 | kept | port types of different kinds, both sides printed in Bench's type syntax |
-| S202 | changed | a field one side has and the other lacks, or of another type: a producer's extra field is refused, not dropped, and a consumer's defaulted field is not filled (`[wb.wire-fit]`) |
-| S203 | changed | enums or unions whose member or case names differ, either way (an enum the consumer does not accept, and the reverse) |
-| S204 | changed | lists whose `max` differs, or one with none: a list into a larger `max` is refused |
-| S205 | kept | `.rename` |
-| S206 | retired | a warning that a dropped field could fill a defaulted one: exact matching neither drops nor fills, so it has no case |
-| S207, S208 | kept | `.set` |
-| S209 (new) | new | ranged numbers with other bounds, or a range against a plain number (wb-run's `seam`) |
-| S210 (new) | new | a name kind against anything but itself |
-| S211 (new) | new | a type a seam cannot carry: a function, a type parameter, nesting deeper than 256 levels |
-| S212 (new) | new | a value that is not of the type it was given with (a run's error) |
-| S251 | changed | kept: no frame path; the stack case is stage 3 |
-| S252 | changed | a tagged port into an untagged one, now with a fix-it (`[wb.untagged]`) |
-| S253 | kept | two frame paths disagree |
-| S254 | kept | a quantity across a per-axis scale |
-| S255 | kept | a point into a vector, or the reverse |
-| S256 | built | `fit`, `stretch` and anchors, which read extents: a frame with none (or a 3-D one, since an extent is 2-D), a word between frames of different dims, a word with an anchor, an anchor side with no place or more than two |
-| S257 | changed | an edge that is still wrong, now also an offset on a unit, or an edge between two units of one module (`[wb.edge]`) |
-| S301 | changed: the checker's own | a handle read as a value (`[wb.handle-use]`) |
-| S405 | changed | kept: a part with no `text` in the tree, a part or a generated view placed twice. Built: a part with neither a `text` hook nor a view (a part with views and no `text` shows its views, each a cell, so it and its own `view` cell are placed twice together), a stacked view with no frame or one that is not 2-D |
+| Code | Meaning |
+|---|---|
+| B002 | two parts of one name is a duplicate `let`; a Program handed to `.part` twice stays a composition error |
+| B003 | a handle member the part lacks, with the nearest (`[wb.handle-miss]`); a handle of a Program that is no part |
+| B004 | a wrong type where a handle, an option, an edge or a cell goes; "text where a handle goes" cannot be written |
+| B005 | no `.show`: the builder's own required rule, A064 "never called" |
+| B006 | a second `.show` or `.clock`: the builder's own once rule, A064 "called 2 times" |
+| B020 | a Program `let` no workbench parts (`[wb.every-part]`) |
+| S102 | a part that is a workbench, an option on a param wire, `overflow:` on a value wire or on a wire into a `last <n>` input (`[wb.wire-options]`), a part named `page`, the `.hide` cases |
+| S111 | a page Control there is none of: no part declares it |
+| S112 | an input or a slider wired twice |
+| S113 | a required input with no wire, also an input of a `[<Name>: <T>]` port per declared name |
+| S114 | a part wired to itself |
+| S115 | a loop of wires with no delayed wire |
+| S116 | an Event wire whose queue can overflow |
+| S117 | a param wire from the part that reads the slider, or a loop of param wires |
+| S118 | a warning: a param wire fed at a rate |
+| S119 | one shared Control declared two ways |
+| S121 | a warning: one key bound by two Controls |
+| S123 | `.clock(.none)` beside a part that must tick |
+| S128 | a part's `clock(p)` cannot be read |
+| S129 | one key claimed by two parts' Controls |
+| S130 | a warning: a page wire that repeats the automatic one |
+| S201 | port types of different kinds, both sides printed in Bench's type syntax |
+| S202 | a field one side has and the other lacks, or of another type: a producer's extra field is refused, not dropped, and a consumer's defaulted field is not filled (`[wb.wire-fit]`) |
+| S203 | enums or unions whose member or case names differ, either way (an enum the consumer does not accept, and the reverse) |
+| S204 | lists whose `max` differs, or one with none: a list into a larger `max` is refused |
+| S205 | `.rename` |
+| S207, S208 | `.set` |
+| S209 | ranged numbers with other bounds, or a range against a plain number (wb-run's `seam`) |
+| S210 | a name kind against anything but itself |
+| S211 | a type a seam cannot carry: a function, a type parameter, nesting deeper than 256 levels |
+| S212 | a value that is not of the type it was given with (a run's error) |
+| S251 | no frame path |
+| S252 | a tagged port into an untagged one, with a fix-it (`[wb.untagged]`) |
+| S253 | two frame paths disagree |
+| S254 | a quantity across a per-axis scale |
+| S255 | a point into a vector, or the reverse |
+| S256 | `fit`, `stretch` and anchors, which read extents: a frame with none (or a 3-D one, since an extent is 2-D), a word between frames of different dims, a word with an anchor, an anchor side with no place or more than two |
+| S257 | an edge that is wrong, an offset on a unit, or an edge between two units of one module (`[wb.edge]`) |
+| S301 | a handle read as a value (`[wb.handle-use]`) |
+| S405 | a part with no `text` in the tree, a part or a generated view placed twice, a part with neither a `text` hook nor a view (a part with views and no `text` shows its views, each a cell, so it and its own `view` cell are placed twice together), a stacked view with no frame or one that is not 2-D |
 
 ## What the composition checks
 
