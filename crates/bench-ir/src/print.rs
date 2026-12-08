@@ -353,7 +353,6 @@ impl Printer<'_> {
                 args.iter().map(|a| Piece::Expr(*a)).collect(),
             ),
             ExprKind::Cmp { op, a, b } => (format!("cmp.{}", op.name()), vec![Piece::Expr(*a), Piece::Expr(*b)]),
-            ExprKind::CmpNum { op, a, b } => (format!("cmpnum.{}", op.name()), vec![Piece::Expr(*a), Piece::Expr(*b)]),
             ExprKind::Eq(a, b) => ("eq".into(), vec![Piece::Expr(*a), Piece::Expr(*b)]),
             ExprKind::Ne(a, b) => ("ne".into(), vec![Piece::Expr(*a), Piece::Expr(*b)]),
             ExprKind::And(a, b) => ("and".into(), vec![Piece::Expr(*a), Piece::Expr(*b)]),

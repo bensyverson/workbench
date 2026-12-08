@@ -778,20 +778,20 @@ fn assignment_hazards_and_nested_shapes() {
             "fn main() -> (f32, f64) { let a: f32 = 16777216.0\nreturn (a + 1.0, f64(a) + 1.0) }",
             "fn main() -> int { return int(f32(2.5) * 2.0) }",
             "fn main() -> bool { let a: f32 = 0.1\nlet b: f64 = 0.1\nreturn f64(a) == b }",
-            "fn main() -> bool { let a: f32 = 0.1\nlet b: f64 = 0.1\nreturn a < b || a > b }",
-            "fn main() -> (bool, bool, bool, bool) { let a: u32 = 4294967295\nlet b: int = -1\nlet c: u8 = 255\nlet d: i16 = -1\nreturn (a > b, c > d, a == 4294967295, d < c) }",
-            "fn main() -> (bool, bool) { let a: u32 = 4000000000\nlet b: f64 = 4000000000.0\nreturn (a == b, a < b + 1.0) }",
-            "fn main() -> bool { let a: int = 16777217\nlet b: f32 = 16777216.0\nreturn a == b }",
-            "fn main() -> bool { let a: u32 = 4294967295\nlet b: f32 = f32(4294967296.0)\nreturn a < b }",
+            "fn main() -> bool { let a: f32 = 0.1\nlet b: f64 = 0.1\nreturn f64(a) < b || f64(a) > b }",
+            "fn main() -> (bool, bool, bool, bool) { let a: u32 = 4294967295\nlet b: int = -1\nlet c: u8 = 255\nlet d: i16 = -1\nreturn (f64(a) > f64(b), i16(c) > d, a == 4294967295, d < i16(c)) }",
+            "fn main() -> (bool, bool) { let a: u32 = 4000000000\nlet b: f64 = 4000000000.0\nreturn (f64(a) == b, f64(a) < b + 1.0) }",
+            "fn main() -> bool { let a: int = 16777217\nlet b: f32 = 16777216.0\nreturn f64(a) == f64(b) }",
+            "fn main() -> bool { let a: u32 = 4294967295\nlet b: f32 = f32(4294967296.0)\nreturn f64(a) < f64(b) }",
         ],
     );
 }
 
 #[test]
-fn mixed_type_ne_with_nan_is_true() {
-    // `1 != nan` is true in bench-eval (IEEE: `!=` is the negation of `==`); the IR lowering
-    // makes it `CmpNum Ne` and both the IR interpreter and the LIR give false.
-    let src = "fn main() -> (bool, bool, bool, bool) { let a: int = 1\nlet b: f64 = nan\nlet c: f32 = f32(nan)\nlet d: u8 = 1\nreturn (a != b, b != a, c != a, d != c) }";
+fn converted_ne_with_nan_is_true() {
+    // `1 != nan` is true (IEEE: `!=` is the negation of `==`). The operands were of two types
+    // before the ruling that a comparison takes one number type; they are converted now.
+    let src = "fn main() -> (bool, bool, bool, bool) { let a: int = 1\nlet b: f64 = nan\nlet c: f32 = f32(nan)\nlet d: u8 = 1\nreturn (f64(a) != b, b != f64(a), f64(c) != f64(a), f64(d) != f64(c)) }";
     let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
     assert!(c.ok(), "{:?}", c.diagnostics);
     let p = lowered(&c, "main").unwrap();
@@ -804,7 +804,9 @@ fn mixed_type_ne_with_nan_is_true() {
 
 #[test]
 #[ignore = "prerelease"]
-fn mixed_type_comparisons() {
+/// Every pair of number types, each side converted to `f64` before it is compared (a comparison
+/// takes one number type, `[num.compare-types]`; these compared across types before the ruling).
+fn converted_comparisons() {
     let ints: Vec<(&str, Vec<&str>)> = vec![
         ("int", vec!["-2147483648", "-1", "0", "1", "16777217", "2147483647"]),
         ("u8", vec!["0", "1", "255"]),
@@ -838,10 +840,10 @@ fn mixed_type_comparisons() {
                     };
                     for op in ["<", "<=", "==", "!=", ">", ">="] {
                         srcs.push(format!(
-                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {ft} = {y}\nreturn a {op} b }}"
+                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {ft} = {y}\nreturn f64(a) {op} f64(b) }}"
                         ));
                         srcs.push(format!(
-                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {ft} = {y}\nreturn b {op} a }}"
+                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {ft} = {y}\nreturn f64(b) {op} f64(a) }}"
                         ));
                     }
                 }
@@ -853,19 +855,14 @@ fn mixed_type_comparisons() {
                 for y in ys {
                     for op in ["<", "<=", "==", "!=", ">", ">="] {
                         srcs.push(format!(
-                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {t2} = {y}\nreturn a {op} b }}"
+                            "fn main() -> bool {{ let a: {t} = {x}\nlet b: {t2} = {y}\nreturn f64(a) {op} f64(b) }}"
                         ));
                     }
                 }
             }
         }
     }
-    // `!=` of a number and a NaN of another type is the red probe below.
-    let srcs = srcs
-        .into_iter()
-        .filter(|s| !(s.contains(" != ") && (s.contains("= nan") || s.contains("(nan)"))))
-        .collect();
-    report("mixed comparisons", sweep(srcs));
+    report("converted comparisons", sweep(srcs));
 }
 
 #[test]

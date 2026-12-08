@@ -34,17 +34,17 @@ fn set(keys: Vec<Val>) -> Val {
     Val::Set(Rc::new(m))
 }
 
-/// Equal under SameValueZero implies equal hash, over nested maps, sets, NaN, -0 and int/float.
+/// Equal under SameValueZero implies equal hash, over nested maps, sets, NaN and -0. An int and a
+/// float are never equal (`[num.compare-types]`; they were before Ben's 2026-12-05 ruling).
 #[test]
 fn equal_values_hash_alike() {
     let nan2 = f64::from_bits(0x7ff8_0000_0000_0001);
     let pairs: Vec<(Val, Val)> = vec![
         (Val::F64(-0.0), Val::F64(0.0)),
-        (Val::Int(3), Val::F64(3.0)),
         (Val::F64(f64::NAN), Val::F64(nan2)),
         (
             list(vec![Val::F64(f64::NAN), map(vec![(Val::Int(1), Val::F64(-0.0))])]),
-            list(vec![Val::F64(nan2), map(vec![(Val::F64(1.0), Val::Int(0))])]),
+            list(vec![Val::F64(nan2), map(vec![(Val::Int(1), Val::F64(0.0))])]),
         ),
         (
             map(vec![
@@ -53,7 +53,7 @@ fn equal_values_hash_alike() {
             ]),
             map(vec![
                 (Val::str("b"), list(vec![])),
-                (Val::str("a"), set(vec![Val::F64(nan2), Val::Int(2), Val::F64(1.0)])),
+                (Val::str("a"), set(vec![Val::F64(nan2), Val::Int(2), Val::Int(1)])),
             ]),
         ),
         (
@@ -75,6 +75,7 @@ fn equal_values_hash_alike() {
         assert!(same_value_zero(a, b), "{} vs {}", a.show(), b.show());
         assert_eq!(h(a), h(b), "{} vs {}", a.show(), b.show());
     }
+    assert!(!same_value_zero(&Val::Int(3), &Val::F64(3.0)));
     // Distinct structures hash apart (a collision would still be correct, but it would be new).
     let a = list(vec![Val::Int(1), list(vec![Val::Int(2)])]);
     let b = list(vec![list(vec![Val::Int(1)]), Val::Int(2)]);

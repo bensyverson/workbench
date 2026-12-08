@@ -276,6 +276,9 @@ impl Cx<'_> {
                 if value.is_none() {
                     self.locals[id.0 as usize].late_init = true;
                 }
+                if !mutable && let Some(c) = value.and_then(|v| self.read_key(v)) {
+                    self.name_reads.insert(id, c);
+                }
                 locals.push(id);
             }
             BindingPattern::Tuple { span: ps, items } => {

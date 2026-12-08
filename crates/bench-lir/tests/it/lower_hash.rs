@@ -189,7 +189,7 @@ fn records_optionals_and_unions_hash_by_their_fields() {
 }
 
 #[test]
-fn a_typed_names_int_and_float_hash_as_the_number_they_are() {
+fn a_typed_names_int_and_float_are_different_keys() {
     let n = probe(|t| {
         let (i, fl, st, b, c) = (t.int(IntTy::I32), t.float(FloatTy::F64), t.str_(), t.bool_(), t.char_());
         let u = t.declare_union(decl(2), "name.Value");
@@ -205,9 +205,12 @@ fn a_typed_names_int_and_float_hash_as_the_number_they_are() {
         );
         u
     });
-    // bench-rt holds the payload itself: an int and an equal float are one key.
-    n.agrees(&Val::Int(1), &f(1.0));
-    n.agrees(&Val::Int(0), &f(-0.0));
+    // An int and a float of one value are never equal (`[typed.value]`), so they are two keys;
+    // they may hash alike, as bench-rt's do.
+    assert!(!same_value_zero(&Val::Int(1), &f(1.0)));
+    assert!(!same_value_zero(&Val::Int(0), &f(-0.0)));
+    n.agrees(&Val::Int(1), &Val::Int(1));
+    n.agrees(&f(0.0), &f(-0.0));
     n.agrees(&f(f64::NAN), &f(-f64::NAN));
     n.agrees(&s("x"), &s("x"));
     n.differs(&Val::Int(1), &f(2.0));

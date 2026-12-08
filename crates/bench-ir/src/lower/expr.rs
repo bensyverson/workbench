@@ -622,8 +622,6 @@ impl Fx<'_, '_> {
             (_, Ty::Opt(i)) if i == ta => (self.coerce(a, tb), b),
             _ => (a, b),
         };
-        let (ta, tb) = (self.ety(a), self.ety(b));
-        let numeric = |fx: &Self, x: TypeId| matches!(fx.kind(x), Ty::Int(_) | Ty::Float(_));
         let cmp = match op {
             B::Eq => CmpOp::Eq,
             B::Ne => CmpOp::Ne,
@@ -632,9 +630,6 @@ impl Fx<'_, '_> {
             B::Gt => CmpOp::Gt,
             _ => CmpOp::Ge,
         };
-        if ta != tb && numeric(self, ta) && numeric(self, tb) {
-            return Ok(self.e(t, ExprKind::CmpNum { op: cmp, a, b }));
-        }
         Ok(match op {
             B::Eq => self.e(t, ExprKind::Eq(a, b)),
             B::Ne => self.e(t, ExprKind::Ne(a, b)),

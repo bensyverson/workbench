@@ -79,24 +79,32 @@ fn a_nan_inside_makes_a_value_unequal_to_itself_even_through_one_shared_pointer(
 }
 
 #[test]
-fn equal_values_hash_alike_across_shared_and_unshared_builds_and_int_and_float() {
+fn equal_values_hash_alike_across_shared_and_unshared_builds() {
     // The same structure built with sharing and without.
     let shared = {
         let x = Val::list(vec![Val::Int(1), Val::F64(-0.0)]);
         pair(x.clone(), x)
     };
     let fresh = pair(
-        Val::list(vec![Val::F64(1.0), Val::Int(0)]),
+        Val::list(vec![Val::Int(1), Val::F64(0.0)]),
         Val::list(vec![Val::Int(1), Val::F64(0.0)]),
     );
     assert!(same_value_zero(&shared, &fresh));
     assert_eq!(h(&shared), h(&fresh));
+    // An int and a float of one value are never equal (`[num.compare-types]`; they were before
+    // Ben's 2026-12-05 ruling), inside a structure too.
+    assert!(!same_value_zero(&Val::Int(7), &Val::F64(7.0)));
+    assert!(!same_value_zero(
+        &Val::list(vec![Val::Int(1)]),
+        &Val::list(vec![Val::F64(1.0)])
+    ));
     // Equal as SameValueZero inside map keys and set members that are themselves shared.
-    let key = dag(30, Val::Int(7));
+    let key = dag(30, Val::F64(7.0));
     let mut m: OrderedMap<Key, Val> = OrderedMap::new();
     m.insert(Key(key.clone()), Val::Int(1));
     let t = Instant::now();
     assert!(m.contains_key(&Key(dag(30, Val::F64(7.0)))));
+    assert!(!m.contains_key(&Key(dag(30, Val::Int(7)))));
     assert!(t.elapsed() < FAST, "{:?}", t.elapsed());
     // Different structure hashes apart.
     assert_ne!(

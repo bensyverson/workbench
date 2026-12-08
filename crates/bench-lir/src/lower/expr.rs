@@ -110,9 +110,9 @@ impl Fx<'_, '_> {
                 let vs = self.exprs(args)?;
                 self.vec_op(*op, *vty, vs)
             }
-            ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b } => {
+            ExprKind::Cmp { op, a, b } => {
                 let vs = self.exprs(&[*a, *b])?;
-                vec![self.compare(*op, self.ty_of(*a), self.ty_of(*b), vs[0][0], vs[1][0])]
+                vec![self.compare(*op, self.ty_of(*a), vs[0][0], vs[1][0])]
             }
             ExprKind::And(a, b) | ExprKind::Or(a, b) => {
                 let is_and = matches!(x.kind, ExprKind::And(..));
@@ -185,13 +185,13 @@ impl Fx<'_, '_> {
     }
 
     /// An ordered comparison of two numbers (or characters), exact across types.
-    fn compare(&mut self, op: CmpOp, ta: TypeId, tb: TypeId, a: Operand, b: Operand) -> Operand {
+    /// `a <op> b` on two values of the one type `ty` (the checker refuses two number types).
+    fn compare(&mut self, op: CmpOp, ty: TypeId, a: Operand, b: Operand) -> Operand {
         let types = &self.lw.ir.types;
-        let fa = matches!(types.get(ta), Some(Ty::Float(_)));
-        let fb = matches!(types.get(tb), Some(Ty::Float(_)));
-        let signed = |t: TypeId| matches!(types.get(t), Some(Ty::Int(i)) if i.signed());
-        if fa || fb {
-            let (a, b) = (self.widen_f64(a, ta), self.widen_f64(b, tb));
+        let float = matches!(types.get(ty), Some(Ty::Float(_)));
+        let signed = matches!(types.get(ty), Some(Ty::Int(i)) if i.signed());
+        if float {
+            let (a, b) = (self.widen_f64(a, ty), self.widen_f64(b, ty));
             let t = ScalarTy::F64;
             return match op {
                 CmpOp::Eq => self.cmp(BinKind::Eq, t, a, b),
@@ -203,8 +203,8 @@ impl Fx<'_, '_> {
                 CmpOp::Ne => self.cmp(BinKind::Ne, t, a, b),
             };
         }
-        // Integers and characters: both sides extended to 64 bits by their own signedness.
-        let (a, b) = (self.ext(a, signed(ta)), self.ext(b, signed(tb)));
+        // Integers and characters: both sides extended to 64 bits by the type's signedness.
+        let (a, b) = (self.ext(a, signed), self.ext(b, signed));
         let k = match op {
             CmpOp::Eq => BinKind::Eq,
             CmpOp::Ne => BinKind::Ne,

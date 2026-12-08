@@ -204,15 +204,67 @@ bad!(
 );
 
 // ---- [num.compare-types], [settle.compare-example] ----
-ok!(
-    compare_across_types_ok,
+// Ben's ruling (2026-12-05): no comparison across types without an explicit conversion. These
+// held the old rule (any two numbers compared) as `ok!`; each pair is now refused.
+bad!(
+    compare_int_u8_bad,
     "num.compare-types",
-    &f("let a = i < b\nlet d = u == i\nlet e = x >= y\nlet g = -1 < u\nlet h = w != s\nlet k = x == 1\nlet m = 2 < y")
+    codes::NUM_MIX,
+    &f("let a = i < b")
+);
+bad!(
+    compare_u32_int_bad,
+    "num.compare-types",
+    codes::NUM_MIX,
+    &f("let a = u == i")
+);
+bad!(
+    compare_f64_f32_bad,
+    "num.compare-types",
+    codes::NUM_MIX,
+    &f("let a = x >= y")
+);
+bad!(
+    compare_u16_i16_bad,
+    "num.compare-types",
+    codes::NUM_MIX,
+    &f("let a = w != s")
+);
+bad!(
+    compare_int_f64_bad,
+    "num.compare-types",
+    codes::NUM_MIX,
+    &f("let a = i > x")
+);
+bad!(
+    compare_optional_across_types_bad,
+    "num.compare-types",
+    codes::NUM_MIX,
+    "fn f(a: int?, x: f64) -> bool { return a == x }"
+);
+bad!(
+    compare_example_negative_unsigned_bad,
+    "settle.compare-example",
+    codes::NUM_MIX,
+    &f("let a = -1 < u")
+);
+bad!(
+    compare_example_floats_bad,
+    "settle.compare-example",
+    codes::NUM_MIX,
+    &f("let a = x == y")
 );
 ok!(
-    compare_example_ok,
+    compare_same_type_and_literals_ok,
+    "num.compare-types",
+    &f(
+        "let a = i < i\nlet d = u == u\nlet e = x >= x\nlet g = y != y\nlet h = b <= b\nlet k = x == 1\nlet m = 2 < y\nlet n = 0 < u\nlet o = f64(i) < x\nlet p = i < int(b)"
+    )
+);
+ok!(
+    compare_example_converted_ok,
     "settle.compare-example",
-    &f("let a = -1 < u\nlet d = x == y\nlet e = b <= w")
+    &f("let a = -1 < int(u)\nlet d = x == f64(y)\nlet e = u16(b) <= w")
 );
 bad!(
     compare_number_string_bad,

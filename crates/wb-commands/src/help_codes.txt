@@ -9,7 +9,7 @@ A004 | two `use`d files or packages export the same name and the code uses it ba
 A005 | a `use` path that is no file beside this one, no package under `packages/`, and no name its file exports | check the path and the name; a package lives at `packages/<name>/` with a `wb-package.json`
 A006 | file `a` uses `b` and `b` uses `a`, directly or through others | move the shared part into a third file both use
 A007 | a value of the wrong type: an `f64` where an `int` goes, a record of another shape, a `Param<int>` used as a number | convert (`f64(<i>)`, `int(<x>)`) or change the declared type; the message prints both types
-A008 | an `int` and an `f64` in one operation | convert one side: `f64(<i>)`
+A008 | two number types in one operation, a comparison included: an `int` and an `f64`, a `u8` and an `int` | convert one side: `f64(<i>)`; `wb bench fix` applies the exact conversion
 A009 | a literal larger or smaller than its type or range allows, for example `300` for a range of 0 to 255 | use a value in range; the tip gives the bounds
 A010 | a call whose function name no type or module offers for that first argument | check the name and the receiver's type; a method is spelled `<x>.<name>(...)`
 A011 | too few or too many arguments, or parameters, in a call or a declaration | match the declaration's parameters; the message names how many are expected

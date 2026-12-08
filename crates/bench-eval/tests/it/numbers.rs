@@ -46,16 +46,18 @@ rt!(
     "fn main() -> String { let a: f64 = 0.1\nlet b = f32(a)\nreturn \"{b}\" }",
     "\"0.1\""
 );
+// No comparison across types (Ben, 2026-12-05): one side is converted first. These compared
+// across types before the ruling.
 rt!(
-    compare_across_types,
+    compare_after_converting,
     "num.compare-types",
-    "fn main() -> bool { let a: int = -1\nlet b: u32 = 5\nreturn a < b }",
+    "fn main() -> bool { let a: int = -1\nlet b: u32 = 5\nreturn a < int(b) }",
     "true"
 );
 rt!(
     compare_f64_f32_exact_value,
     "settle.compare-example",
-    "fn main() -> (bool, bool) { let a: f64 = 0.1\nlet b = f32(a)\nlet c: f64 = 0.5\nlet d = f32(c)\nreturn (a == b, c == d) }",
+    "fn main() -> (bool, bool) { let a: f64 = 0.1\nlet b = f32(a)\nlet c: f64 = 0.5\nlet d = f32(c)\nreturn (a == f64(b), c == f64(d)) }",
     "(false, true)"
 );
 

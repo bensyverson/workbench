@@ -96,6 +96,9 @@ pub(crate) struct Cx<'a> {
     /// The calls where `param(...)` may stand: a top-level `let`'s whole value, or the argument of
     /// a `Param` field (`[settle.param-call]`).
     pub param_allowed: Vec<ExprId>,
+    /// Each `let` that holds a read by an unchanging name, `let <x> = <m>[<c>]`: `<x>` to `<c>`
+    /// (`compare.rs`).
+    pub name_reads: std::collections::HashMap<crate::checked::LocalId, crate::checked::LocalId>,
 }
 
 /// What a lambda's first try changed, to be put back before the second.
@@ -143,6 +146,7 @@ impl<'a> Cx<'a> {
             declared: Vec::new(),
             union_names: Vec::new(),
             param_allowed: Vec::new(),
+            name_reads: std::collections::HashMap::new(),
             declared_ty: Vec::new(),
             name_types: Vec::new(),
             used: Vec::new(),

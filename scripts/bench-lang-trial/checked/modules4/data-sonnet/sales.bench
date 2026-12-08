@@ -9,7 +9,7 @@ pub let sales = DataB()
     number: [units: .(), price: .()],
     flag: [returned: .()])
   .table(big, start: orders)
-  .filter((r) => (r[units] ?? 0) >= minUnits.value)
+  .filter((r) => (r[units] ?? 0) >= f64(minUnits.value))
   .filter((r) => !(r[returned] ?? false))
   .derive(revenue, f: (r) => (r[units] ?? 0) * (r[price] ?? 0))
   .derive(month, f: (r) => (r[date] ?? "").slice(0, 7))

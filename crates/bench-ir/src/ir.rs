@@ -532,12 +532,6 @@ pub enum ExprKind {
         a: ExprId,
         b: ExprId,
     },
-    /// Two numeric types, compared exactly.
-    CmpNum {
-        op: CmpOp,
-        a: ExprId,
-        b: ExprId,
-    },
     /// Deep `==` on any one type, IEEE inside.
     Eq(ExprId, ExprId),
     Ne(ExprId, ExprId),
@@ -611,7 +605,7 @@ impl ExprKind {
             Lit(_) | Const(_) | Local(_) | Read(_) | KeyMissing { .. } | None | Member(_) => Vec::new(),
             Int { a, b, .. } | Float { a, b, .. } => std::iter::once(*a).chain(*b).collect(),
             Vector { args, .. } => args.clone(),
-            Cmp { a, b, .. } | CmpNum { a, b, .. } => vec![*a, *b],
+            Cmp { a, b, .. } => vec![*a, *b],
             Eq(a, b) | Ne(a, b) | And(a, b) | Or(a, b) | Index(a, b) => vec![*a, *b],
             Not(a) | Wrap(a) | Clamp { a, .. } | IsNone(a) | Unwrap(a) | Retype(a) => vec![*a],
             Convert { a, .. } => vec![*a],

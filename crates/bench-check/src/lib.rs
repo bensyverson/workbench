@@ -7,6 +7,7 @@ mod call;
 mod chain;
 pub mod checked;
 pub mod codes;
+mod compare;
 mod core_table;
 mod corecall;
 mod ctor;

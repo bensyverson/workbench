@@ -106,7 +106,7 @@ impl<T: Tracer> Interp<'_, T> {
                 t.push(Task::Expr(*a));
             }
             Vector { args, .. } | Prim { args, .. } => t.extend(args.iter().rev().map(|a| Task::Expr(*a))),
-            Cmp { a, b, .. } | CmpNum { a, b, .. } | Eq(a, b) | Ne(a, b) | Index(a, b) => {
+            Cmp { a, b, .. } | Eq(a, b) | Ne(a, b) | Index(a, b) => {
                 t.push(Task::Expr(*b));
                 t.push(Task::Expr(*a));
             }
@@ -186,7 +186,7 @@ impl<T: Tracer> Interp<'_, T> {
                 let xs = self.pop_n(args.len())?;
                 self.vec_op(*op, *vty, xs)?
             }
-            ExprKind::Cmp { op, .. } | ExprKind::CmpNum { op, .. } => {
+            ExprKind::Cmp { op, .. } => {
                 let b = self.pop()?;
                 let a = self.pop()?;
                 // `[num.ieee]`: `!=` is the negation of `==`, so a NaN is unequal to everything.

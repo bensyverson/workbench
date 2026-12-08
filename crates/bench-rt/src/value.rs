@@ -243,7 +243,7 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
     match v {
         Val::Unit | Val::None => 0u8.hash(hh),
         Val::Bool(b) => b.hash(hh),
-        // An integer and an equal float must hash alike: numbers compare across types.
+        // An integer and a float are never equal, so hashing them alike costs at most a collision.
         Val::Int(i) => hash_f64(*i as f64, hh),
         Val::F64(f) => hash_f64(*f, hh),
         Val::Char(c) => c.hash(hh),
@@ -456,7 +456,6 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
         (Val::Bool(x), Val::Bool(y)) => x == y,
         (Val::Int(x), Val::Int(y)) => x == y,
         (Val::F64(x), Val::F64(y)) => num_eq(*x, *y, z),
-        (Val::Int(x), Val::F64(y)) | (Val::F64(y), Val::Int(x)) => *x as f64 == *y,
         (Val::Char(x), Val::Char(y)) => x == y,
         (Val::Str(x), Val::Str(y)) => x == y,
         (Val::List(x), Val::List(y)) | (Val::Tuple(x), Val::Tuple(y)) => {
@@ -493,13 +492,14 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
     }
 }
 
-/// The order of two numbers, strings or characters; `None` when a `nan` is involved.
+/// The order of two numbers, strings, characters or bools (`false` first, as a typed name's value
+/// orders); `None` when a `nan` is involved, and for two values of different types, which are never
+/// compared (`[num.compare-types]`, `[typed.value]`).
 pub fn val_cmp(a: &Val, b: &Val) -> Option<Ordering> {
     match (a, b) {
         (Val::Int(x), Val::Int(y)) => Some(x.cmp(y)),
         (Val::F64(x), Val::F64(y)) => x.partial_cmp(y),
-        (Val::Int(x), Val::F64(y)) => (*x as f64).partial_cmp(y),
-        (Val::F64(x), Val::Int(y)) => x.partial_cmp(&(*y as f64)),
+        (Val::Bool(x), Val::Bool(y)) => Some(x.cmp(y)),
         // UTF-8 byte order is code point order (`[str.order]`).
         (Val::Str(x), Val::Str(y)) => Some(x.as_str().cmp(y.as_str())),
         (Val::Char(x), Val::Char(y)) => Some(x.cmp(y)),

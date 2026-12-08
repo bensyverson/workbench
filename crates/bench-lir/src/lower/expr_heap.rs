@@ -64,9 +64,7 @@ impl Fx<'_, '_> {
                 self.release(&evs[1], aty, span)?;
                 Ev::borrowed(vec![r])
             }
-            ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b }
-                if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) =>
-            {
+            ExprKind::Cmp { op, a, b } if matches!(ir.types.get(self.ty_of(*a)), Some(Ty::Str)) => {
                 let evs = self.evs(&[*a, *b])?;
                 let f = self.lw.str_cmp_func();
                 let c = self.em.local(I32);
@@ -88,9 +86,7 @@ impl Fx<'_, '_> {
                 self.release(&evs[1], self.ty_of(*b), span)?;
                 Ev::borrowed(vec![r])
             }
-            ExprKind::Cmp { op, a, b } | ExprKind::CmpNum { op, a, b }
-                if ir.types.get(self.ty_of(*a)).is_some_and(Ty::is_name_value) =>
-            {
+            ExprKind::Cmp { op, a, b } if ir.types.get(self.ty_of(*a)).is_some_and(Ty::is_name_value) => {
                 let evs = self.evs(&[*a, *b])?;
                 let r = self.name_value_cmp(*op, self.ty_of(*a), &evs[0].vals, &evs[1].vals, span)?;
                 self.release(&evs[0], self.ty_of(*a), span)?;
@@ -401,8 +397,8 @@ impl Fx<'_, '_> {
 
 impl Fx<'_, '_> {
     /// `a < b` and the rest on two typed names' values, as bench-rt's `val_cmp` orders what the
-    /// payloads are: numbers (an `int` and a `float` by value), two strings, two characters; any
-    /// other pair is not ordered (false).
+    /// payloads are: two of one number type, two strings, two characters, two bools (`false`
+    /// first); a pair of two cases is not ordered (false).
     fn name_value_cmp(
         &mut self,
         op: bench_ir::CmpOp,
@@ -420,7 +416,7 @@ impl Fx<'_, '_> {
             Some(Shape::Scalar { slot, .. } | Shape::Pointer { slot, .. }) => Some(*slot as usize),
             _ => None,
         };
-        let (Some(si), Some(sf), Some(ss), Some(sc)) = (at(0), at(1), at(2), at(4)) else {
+        let (Some(si), Some(sf), Some(ss), Some(sb), Some(sc)) = (at(0), at(1), at(2), at(3), at(4)) else {
             return self.err("name value", span);
         };
         let (ta, tb) = (a[*slot as usize], b[*slot as usize]);
@@ -432,7 +428,7 @@ impl Fx<'_, '_> {
             CmpOp::Eq => (BinKind::Eq, BinKind::Eq, BinKind::Eq),
             CmpOp::Ne => (BinKind::Ne, BinKind::Ne, BinKind::Ne),
         };
-        // Numbers: an `int` widens to the `float` it equals.
+        // Numbers of one case: an `int` widens exactly, so both compare as `f64`s.
         let widen = |fx: &mut Self, x: Operand| {
             fx.em.tmp(
                 ScalarTy::F64,
@@ -458,11 +454,8 @@ impl Fx<'_, '_> {
         };
         let (xa, xb) = (num(self, ta, a), num(self, tb, b));
         let numeric = {
-            let (na, nb) = (
-                self.bin32(BinKind::LtU, ta, c32(2)),
-                self.bin32(BinKind::LtU, tb, c32(2)),
-            );
-            self.bin32(BinKind::And, na, nb)
+            let (na, same) = (self.bin32(BinKind::LtU, ta, c32(2)), self.bin32(BinKind::Eq, ta, tb));
+            self.bin32(BinKind::And, na, same)
         };
         let fres = self.em.tmp(I32, Op::Bin(k_f, ScalarTy::F64, xa, xb));
         let num_hit = self.bin32(BinKind::And, numeric, fres);
@@ -496,7 +489,15 @@ impl Fx<'_, '_> {
         };
         let cres = self.bin32(k_i, a[sc], b[sc]);
         let chr_hit = self.bin32(BinKind::And, both_chr, cres);
+        // Bools: `false` (0) first.
+        let both_bool = {
+            let (x, y) = (self.bin32(BinKind::Eq, ta, c32(3)), self.bin32(BinKind::Eq, tb, c32(3)));
+            self.bin32(BinKind::And, x, y)
+        };
+        let bres = self.bin32(k_i, a[sb], b[sb]);
+        let bool_hit = self.bin32(BinKind::And, both_bool, bres);
         let either = self.bin32(BinKind::Or, num_hit, Operand::Local(sres));
-        Ok(self.bin32(BinKind::Or, either, chr_hit))
+        let either = self.bin32(BinKind::Or, either, chr_hit);
+        Ok(self.bin32(BinKind::Or, either, bool_hit))
     }
 }

@@ -64,7 +64,7 @@ impl Cx<'_> {
                 Out::plain(BOOL)
             }
             BinaryOp::Coalesce => self.coalesce(l, r, span, exp),
-            BinaryOp::Eq | BinaryOp::Ne => self.equality(l, r, span),
+            BinaryOp::Eq | BinaryOp::Ne => self.equality(op, l, r, span),
             BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => self.ordering(op, l, r, span),
             _ => self.arithmetic(op, l, r, span, exp),
         }
@@ -153,7 +153,7 @@ impl Cx<'_> {
         }
     }
 
-    fn equality(&mut self, l: ExprId, r: ExprId, span: Span) -> Out {
+    fn equality(&mut self, op: BinaryOp, l: ExprId, r: ExprId, span: Span) -> Out {
         let is_none = |cx: &Self, e: ExprId| matches!(cx.ast()[e].kind, ExprKind::None);
         if is_none(self, l) || is_none(self, r) {
             let (other, none) = if is_none(self, r) { (l, r) } else { (r, l) };
@@ -175,19 +175,21 @@ impl Cx<'_> {
         if lt == ERROR || rt == ERROR || lt == NEVER || rt == NEVER {
             return Out::plain(BOOL);
         }
+        if self.number_mix(l, r, lt, rt, span) {
+            return Out::plain(BOOL);
+        }
         if !self.comparable(lt, rt) {
             let (a, b) = (self.show(lt), self.show(rt));
-            let code = if self.sema.types.is_numeric(lt) && self.sema.types.is_numeric(rt) {
-                codes::NUM_MIX
-            } else {
-                codes::MISMATCH
-            };
             self.err(
                 span,
-                code,
+                codes::MISMATCH,
                 format!("Cannot compare `{a}` with `{b}`."),
-                "Both sides of `==` have one type (numbers of any type may be compared with each other).",
+                "Both sides of `==` have one type.",
             );
+        } else if let Some(kind) = self.mixed_name_value(lt)
+            && !self.reads_by_one_name(l, r)
+        {
+            self.mixed_name_value_refused(span, op.as_str(), kind);
         } else if matches!(self.kind(lt), TyKind::Func { .. }) {
             self.err(
                 span,
@@ -226,9 +228,6 @@ impl Cx<'_> {
         {
             return true;
         }
-        if ty.is_numeric(a) && ty.is_numeric(b) {
-            return true;
-        }
         if let Some(x) = ty.optional_inner(a) {
             return self.comparable(x, b) || ty.optional_inner(b).is_some_and(|y| self.comparable(x, y));
         }
@@ -243,9 +242,19 @@ impl Cx<'_> {
         if [lt, rt].iter().any(|t| *t == ERROR || *t == NEVER) {
             return Out::plain(BOOL);
         }
+        if self.number_mix(l, r, lt, rt, span) {
+            return Out::plain(BOOL);
+        }
+        if lt == rt
+            && let Some(kind) = self.mixed_name_value(lt)
+            && !self.reads_by_one_name(l, r)
+        {
+            self.mixed_name_value_refused(span, op.as_str(), kind);
+            return Out::plain(BOOL);
+        }
         let ok = {
             let ty = &self.sema.types;
-            (ty.is_numeric(lt) && ty.is_numeric(rt))
+            (ty.is_numeric(lt) && lt == rt)
                 || (lt == rt && (lt == STRING || lt == CHAR || matches!(ty.kind(lt), TyKind::NameValue(_))))
         } || (lt == rt && self.entry_param_orders(lt));
         if !ok {

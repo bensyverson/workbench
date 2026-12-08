@@ -160,23 +160,12 @@ impl<'a> Walk<'a> {
                 }
                 if let (Some(ta), Some(tb)) = (self.child_ty(*a), self.child_ty(*b)) {
                     self.same(at, "the second operand", tb, ta);
-                    // A typed name's value orders as its payload does (values of two forms by the
-                    // order the kind lists its types).
+                    // A typed name's value orders as its payload does; values of two forms are
+                    // not ordered (`[typed.value]`: the checker refuses comparing them).
                     if !matches!(self.ty(ta), Some(Ty::Int(_) | Ty::Float(_) | Ty::Char | Ty::Str))
                         && !self.ty(ta).is_some_and(Ty::is_name_value)
                     {
                         let msg = format!("{} has no order", self.show(ta));
-                        self.report(Rule::BadOperand, at, msg);
-                    }
-                }
-                self.result_is(at, t, Ty::Bool);
-            }
-            ExprKind::CmpNum { a, b, .. } => {
-                for c in [a, b] {
-                    if let Some(tc) = self.child_ty(*c)
-                        && !matches!(self.ty(tc), Some(Ty::Int(_) | Ty::Float(_)))
-                    {
-                        let msg = format!("{} is not a number", self.show(tc));
                         self.report(Rule::BadOperand, at, msg);
                     }
                 }

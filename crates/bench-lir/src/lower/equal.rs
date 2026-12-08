@@ -1,6 +1,6 @@
 //! Equality on values of any type the lowering lays out, written once and used for `==`, `contains`,
-//! `indexOf`, map keys and sets. The walk follows the *type* and the layout's shape together, so
-//! it knows what a shape alone does not (a typed name's value compares across `int` and `float`).
+//! `indexOf`, map keys and sets. The walk follows the *type* and the layout's shape together. A
+//! typed name's value of one case never equals one of another (`[typed.value]`).
 //!
 //! Two modes (`Z`): IEEE (`==`: a `nan` is unequal to everything) and SameValueZero (keys,
 //! `contains`: a `nan` equals a `nan`; `-0 == 0` holds in both). The code is the bar of bench-rt's
@@ -227,7 +227,7 @@ impl Lowerer<'_> {
                     Ok(and_all(em, xs))
                 };
                 let same_tag = bin(em, BinKind::Eq, I32, a[i], b[i]);
-                let r = if shape.has_pointers() {
+                if shape.has_pointers() {
                     let r = em.local(I32);
                     em.open();
                     em.set(r, Op::Move(c32(1)));
@@ -263,13 +263,6 @@ impl Lowerer<'_> {
                         xs.push(bin(em, BinKind::Or, I32, other, all));
                     }
                     and_all(em, xs)
-                };
-                if ir.types.get(ty).is_some_and(Ty::is_name_value) {
-                    // bench-rt compares the payloads, and an `int` equals a `float` of its value.
-                    let cross = name_cross(em, cases, a, b, i);
-                    bin(em, BinKind::Or, I32, r, cross)
-                } else {
-                    r
                 }
             }
         })
@@ -557,43 +550,6 @@ impl Lowerer<'_> {
         b.emit(Stmt::Return(vec![c32(1)]));
         self.out.funcs[id.0 as usize] = b.finish();
     }
-}
-
-/// An `int` and a `float` of a typed name's value that are numerically equal: bench-rt's `eq_one`
-/// compares `Int(x)` and `F64(y)` as `x as f64 == y`. The int sits in case 0's slot, the float in
-/// case 1's.
-fn name_cross(em: &mut Emit, cases: &[Vec<Shape>], a: &[Operand], b: &[Operand], tag: usize) -> Operand {
-    let slot = |k: usize| match cases.get(k).and_then(|c| c.first()) {
-        Some(Shape::Scalar { slot, .. }) => Some(*slot as usize),
-        _ => None,
-    };
-    let (Some(si), Some(sf)) = (slot(0), slot(1)) else {
-        return c32(0);
-    };
-    let widen = |em: &mut Emit, x: Operand| {
-        em.tmp(
-            ScalarTy::F64,
-            Op::Convert {
-                from: I32,
-                to: ScalarTy::F64,
-                signed: true,
-                a: x,
-            },
-        )
-    };
-    let (wa, wb) = (widen(em, a[si]), widen(em, b[si]));
-    let is = |em: &mut Emit, x: Operand, k: i32| bin(em, BinKind::Eq, I32, x, c32(k));
-    let (a0, a1, b0, b1) = (
-        is(em, a[tag], 0),
-        is(em, a[tag], 1),
-        is(em, b[tag], 0),
-        is(em, b[tag], 1),
-    );
-    let e1 = em.tmp(I32, Op::Bin(BinKind::Eq, ScalarTy::F64, wa, b[sf]));
-    let e2 = em.tmp(I32, Op::Bin(BinKind::Eq, ScalarTy::F64, a[sf], wb));
-    let c1 = and_all(em, vec![a0, b1, e1]);
-    let c2 = and_all(em, vec![a1, b0, e2]);
-    bin(em, BinKind::Or, I32, c1, c2)
 }
 
 /// A program of one function `eq$probe(a, b) -> i32` that compares the values of `ty` stored at the

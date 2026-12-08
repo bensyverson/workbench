@@ -362,3 +362,59 @@ fn a_constant_of_another_value_gets_no_type_edit() {
     // The tip says why a top-level constant needs its type written when a local `let` does not.
     refuses_with(body, codes::NEEDS_TYPE, "local");
 }
+
+// ---- [num.compare-types]: a comparison across number types converts one side ----
+
+#[test]
+fn a_comparison_across_types_widens_the_int_side_exactly() {
+    let body = "fn f(a: int, b: f64) -> bool { return a < b }";
+    let fixed = fixes(body, codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return f64(a) < b"), "{fixed}");
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Safe]);
+}
+
+#[test]
+fn a_comparison_widens_whichever_side_converts_exactly() {
+    let fixed = fixes("fn f(a: f64, b: int) -> bool { return a == b }", codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return a == f64(b)"), "{fixed}");
+    let fixed = fixes("fn f(a: u8, b: int) -> bool { return a >= b }", codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return int(a) >= b"), "{fixed}");
+    let fixed = fixes("fn f(a: f64, b: f32) -> bool { return a != b }", codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return a != f64(b)"), "{fixed}");
+    let body = "fn f(a: u16, b: f32) -> bool { return a <= b }";
+    assert!(fixes(body, codes::NUM_MIX, &[]).contains("return f32(a) <= b"));
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Safe]);
+}
+
+#[test]
+fn a_comparison_with_no_exact_conversion_is_suggested() {
+    // Neither `int` nor `u32` holds every value of the other: the edit may trap, so it is a suggestion.
+    let body = "fn f(a: int, b: u32) -> bool { return a < b }";
+    let fixed = fixes(body, codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return a < int(b)"), "{fixed}");
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Suggested]);
+    // An `int` into an `f32` rounds past 2^24; the integer side converts to the float.
+    let body = "fn f(a: f32, b: int) -> bool { return a > b }";
+    assert!(fixes(body, codes::NUM_MIX, &[]).contains("return a > f32(b)"));
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Suggested]);
+}
+
+#[test]
+fn a_literal_that_does_not_fit_converts_the_other_side() {
+    // `-1` cannot be a `u32`, so it stays an `int`; wrapping it in `u32(...)` would always trap.
+    let body = "fn f(u: u32) -> bool { return -1 < u }";
+    let fixed = fixes(body, codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return -1 < int(u)"), "{fixed}");
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Suggested]);
+}
+
+#[test]
+fn a_comparison_with_an_optional_converts_the_plain_side() {
+    let fixed = fixes("fn f(a: f64?, b: int) -> bool { return a == b }", codes::NUM_MIX, &[]);
+    assert!(fixed.contains("return a == f64(b)"), "{fixed}");
+    // The optional side is never wrapped (`f64(<int?>)` takes no optional); the plain side
+    // converts, here inexactly.
+    let body = "fn f(a: int?, b: f64) -> bool { return a == b }";
+    assert!(fixes(body, codes::NUM_MIX, &[]).contains("return a == int(b)"));
+    assert_eq!(applicability_of(body, codes::NUM_MIX), [Suggested]);
+}

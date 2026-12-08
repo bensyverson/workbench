@@ -177,8 +177,10 @@ fn a_form_that_is_not_compiled_is_named_with_its_span() {
 }
 
 #[test]
-fn not_equal_between_a_nan_and_a_number_of_another_type_is_true() {
-    let a =
-        same("fn main() -> (bool, bool, bool) { let x: f64 = 0.0 / 0.0\nlet i = 1\nreturn (x != i, x == i, i != x) }");
+fn not_equal_between_a_nan_and_a_converted_number_is_true() {
+    // Compared across types before the ruling that a comparison takes one number type.
+    let a = same(
+        "fn main() -> (bool, bool, bool) { let x: f64 = 0.0 / 0.0\nlet i = 1\nreturn (x != f64(i), x == f64(i), f64(i) != x) }",
+    );
     assert!(a.contains("true, false, true"), "{a}");
 }

@@ -128,6 +128,8 @@ The core table in bench-check declares about 150 signatures. In the IR they spli
 
 ### Comparisons
 
+> **Corrected 2026-12-08:** `CmpNum` is retired. Ben ruled on 2026-12-05 that no comparison crosses number types without an explicit conversion (LANGUAGE.md `[num.compare-types]`), so the checker refuses `-1 < <u32>` and `<f64> == <f32>` (A008, with an edit that converts one side), and every `Cmp` takes one type. The table row above and item 8 below describe the design as it was.
+
 Every Bench number is exactly an `f64`: an integer of at most 32 bits is, and an `f32` widens exactly. So `CmpNum` (`-1 < <u32>`, `<f64> == <f32>`) is "widen both to `f64` and compare", exact by construction, and `nan` compares false as IEEE says. `Cmp` on strings orders by code point (`[str.order]`), which on UTF-8 is byte order: no decoding needed. `Eq` is deep and IEEE at the leaves (`[nan] == [nan]` is false); map keys, sets, `contains` and `indexOf` use SameValueZero (`nan` equals `nan`, `-0` equals `0`), which is the primitives' business, not a node.
 
 ## Traps

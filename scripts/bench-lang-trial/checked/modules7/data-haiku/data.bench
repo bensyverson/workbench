@@ -184,9 +184,17 @@ fn groupRows(rows: [Cells], by: [Col], make: [Col<T>: (Group) -> T?]) -> [Cells]
 fn sortRows(rows: [Cells], by: Col, descending: bool) -> [Cells] {
   let present = rows.filter((r) => r[by] != none)
   let absent = rows.filter((r) => r[by] == none)
-  // GUESS: unwrap with two optionals and an else: for the comparator of an any-type column
-  let ordered = present.sorted((a, b) => unwrap(a[by], b[by], (x, y) => if descending { y < x } else { x < y }, else: false))
+  let ordered = present.sorted((a, b) => cellBefore(a, b, by, descending))
   return ordered + absent
+}
+
+// Two reads by one name compare: both are of that column's type ([typed.value]).
+fn cellBefore(a: Cells, b: Cells, by: Col, descending: bool) -> bool {
+  let x = a[by]
+  let y = b[by]
+  if x == none { return false }
+  if y == none { return false }
+  return if descending { y < x } else { x < y }
 }
 
 fn rowsOf(p: Data, t: Table, left: int) -> [Cells] {

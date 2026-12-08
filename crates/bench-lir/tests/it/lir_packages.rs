@@ -356,6 +356,78 @@ fn data_hooks_trap_alike_under_cut_budgets() {
     }
 }
 
+/// `[typed.value]`: two values a kind of five types holds, read by one name from two rows, order as
+/// their type does (`false` first for bools) on the LIR engine as on bench-eval.
+#[test]
+fn typed_name_values_of_every_form_order_alike_compiled() {
+    let module = "name Col<T in int, f64, Char, bool, String> shared
+pub type Cells = [Col<T>: T]
+pub union Decl { a(c: new Col<int>), b(c: new Col<bool>), f(c: new Col<String>), g(c: new Col<f64>), h(c: new Col<Char>) }
+record State { row: Cells, two: Cells, n: String }
+pub builder Sheet { column: [Decl min 1] }
+fn declared(d: Decl) -> Col {
+  return match d {
+    .a(c) => c
+    .b(c) => c
+    .f(c) => c
+    .g(c) => c
+    .h(c) => c
+  }
+}
+pub language Sheet {
+  fn init(p: Sheet) -> State {
+    var row: Cells = []
+    var two: Cells = []
+    for d in p.column {
+      match d {
+        .a(c) => { row[c] = 7
+          two[c] = 9 }
+        .b(c) => { row[c] = true
+          two[c] = false }
+        .f(c) => { row[c] = \"s\"
+          two[c] = \"r\" }
+        .g(c) => { row[c] = 7.0
+          two[c] = -1.5 }
+        .h(c) => { row[c] = 'z'
+          two[c] = 'a' }
+      }
+    }
+    return State(row: row, two: two, n: \"\")
+  }
+  fn step(st: inout State, p: Sheet, ks: [int max 8]) {
+    let cols = p.column.map(declared)
+    var out = \"\"
+    for i in ks {
+      let c = cols[i]
+      let a = st.row[c]
+      let b = st.two[c]
+      if a != none && b != none {
+        out += \"{i}:{a == b}{a < b}{a <= b}{b < a}{b <= a}{a == a} \"
+      }
+    }
+    st.n = out
+  }
+  fn text(st: State, p: Sheet) -> String { return st.n }
+}
+";
+    let progs = "use \"m.bench\" { Sheet }\npub let a = Sheet().a(w).b(x).f(y).g(z).h(q)\n";
+    let mut rig = Rig::source(progs, &[("m.bench", module)]);
+    rig.name = "a".to_string();
+    let p = rig.p();
+    let Outcome::Value(st) = run(&mut rig, "init", vec![p.clone()]).outcome else {
+        panic!("init failed")
+    };
+    let ks = Val::List(Rc::new((0..5).map(Val::Int).collect()));
+    let h = run(&mut rig, "step", vec![st, p.clone(), ks]);
+    let st = h.inouts.into_iter().next().expect("state");
+    let Outcome::Value(out) = run(&mut rig, "text", vec![st, p]).outcome else {
+        panic!("text failed")
+    };
+    let text = out.show();
+    assert!(text.contains("1:falsefalsefalsetruetruetrue"), "{text}");
+    assert!(text.contains("0:falsetruetruefalsefalsetrue"), "{text}");
+}
+
 /// Runs last by name: what the other tests in this binary compiled and refused is printed (run
 /// the binary with `--nocapture --test-threads=1` for the whole count).
 #[test]

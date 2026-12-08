@@ -174,7 +174,7 @@ fn main(a: int, b: f64, o: int?, name: String?) -> int fails {
   let w = v + v
   let d = dot(v, w)
   let lt = a < 3
-  let mixed = a < b
+  let mixed = f64(a) < b
   let same = a == 1
   let both = lt && same || !same
   let pick = if both { sum } else { 0 }

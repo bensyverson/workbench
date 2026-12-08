@@ -35,3 +35,4 @@ Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in o
 ## Runs
 
 - **2026-12-05 (session 52), round 1:** four legs, all passing with no correction; [findings](../../project/2026-12-05-stage2-dogfood-findings.md).
+- **2026-12-08, one correction to round 1:** both data legs' `sales.bench` compared an `f64` cell with a `Param<int>`'s value; Ben's ruling that a comparison takes one number type (`[num.compare-types]`) refuses it, and `wb bench fix` converted the param side (`f64(minUnits.value)`), one line in each.

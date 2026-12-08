@@ -16,7 +16,6 @@ pub const EXPR_KINDS: &[&str] = &[
     "Float",
     "Vector",
     "Cmp",
-    "CmpNum",
     "Eq",
     "Ne",
     "And",
@@ -213,11 +212,6 @@ pub fn every_node() -> Program {
         op: CmpOp::Lt,
         a: rd(b, i32_, pa),
         b: li(b, 3),
-    });
-    bind(&mut b, &mut s, "mixed", bool_, |b| E::CmpNum {
-        op: CmpOp::Lt,
-        a: rd(b, i32_, pa),
-        b: rd(b, f64_, prod),
     });
     let eq = bind(&mut b, &mut s, "eq", bool_, |b| E::Eq(rd(b, i32_, pa), li(b, 1)));
     let ne = bind(&mut b, &mut s, "ne", bool_, |b| E::Ne(rd(b, i32_, pa), li(b, 2)));

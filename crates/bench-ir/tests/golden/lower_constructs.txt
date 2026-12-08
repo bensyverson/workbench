@@ -40,48 +40,48 @@ fn f0 main(l0, l1, l2, l3) -> i32 fails string counted
   local l9 d: f64 @0:794..795
   local l10 lt: bool @0:814..816
   local l11 mixed: bool @0:831..836
-  local l12 same: bool @0:851..855
-  local l13 both: bool @0:871..875
-  local l14 c: bool @0:878..897
-  local l15 pick: i32 @0:904..908
-  local l16 wide: f64 @0:944..948
-  local l17 narrowed: u8 @0:964..972
-  local l18 rounded: f32 @0:987..994
-  local l19 p: Pt @0:1010..1011
-  local l20 moved: Pt @0:1037..1042
-  local l21 r: Pt @0:1045..1059
-  local l22 color: Color @0:1066..1071
-  local l23 area1: f64 @0:1092..1097
-  local l24 t: (i32, f64) @0:1128..1129
-  local l25 xs: [i32] @0:1145..1147
-  local l26 ys: [i32] @0:1166..1168
-  local l27 k: i32 @0:1196..1201
-  local l28 m: [string: i32] @0:1212..1213
-  local l29 k: string @0:1236..1254
-  local l30 miss: bool @0:1236..1254
-  local l31 d: i32? @0:1236..1254
-  local l32 got: i32? @0:1266..1269
-  local l33 dflt: i32 @0:1285..1289
-  local l34 g: i32? @0:1292..1310
-  local l35 coalesced: i32 @0:1317..1326
-  local l36 t: i32? @0:1329..1330
-  local l37 chained: i32? @0:1342..1349
-  local l38 o: string? @0:1352..1363
-  local l39 o: [char]? @0:1352..1369
-  local l40 text: string @0:1376..1380
-  local l41 total: i32 @0:1403..1408
-  local l42 i: i32 @0:1419..1420
-  local l43 x: i32 @0:1453..1454
-  local l44 item: (string, i32) @0:1492..1493
-  local l45 k: string @0:1483..1484
-  local l46 n: i32 @0:1486..1487
-  local l47 tg: Tag @0:1550..1552
-  local l48 counter: i32 @0:1570..1577
-  local l49 r: i32 @0:1625..1626
-  local l50 err: string @0:1629..1641
-  local l51 ok: i32 @0:1629..1641
-  local l52 v: i32 @0:1669..1670
-  local l53 e: string @0:1702..1703
+  local l12 same: bool @0:856..860
+  local l13 both: bool @0:876..880
+  local l14 c: bool @0:883..902
+  local l15 pick: i32 @0:909..913
+  local l16 wide: f64 @0:949..953
+  local l17 narrowed: u8 @0:969..977
+  local l18 rounded: f32 @0:992..999
+  local l19 p: Pt @0:1015..1016
+  local l20 moved: Pt @0:1042..1047
+  local l21 r: Pt @0:1050..1064
+  local l22 color: Color @0:1071..1076
+  local l23 area1: f64 @0:1097..1102
+  local l24 t: (i32, f64) @0:1133..1134
+  local l25 xs: [i32] @0:1150..1152
+  local l26 ys: [i32] @0:1171..1173
+  local l27 k: i32 @0:1201..1206
+  local l28 m: [string: i32] @0:1217..1218
+  local l29 k: string @0:1241..1259
+  local l30 miss: bool @0:1241..1259
+  local l31 d: i32? @0:1241..1259
+  local l32 got: i32? @0:1271..1274
+  local l33 dflt: i32 @0:1290..1294
+  local l34 g: i32? @0:1297..1315
+  local l35 coalesced: i32 @0:1322..1331
+  local l36 t: i32? @0:1334..1335
+  local l37 chained: i32? @0:1347..1354
+  local l38 o: string? @0:1357..1368
+  local l39 o: [char]? @0:1357..1374
+  local l40 text: string @0:1381..1385
+  local l41 total: i32 @0:1408..1413
+  local l42 i: i32 @0:1424..1425
+  local l43 x: i32 @0:1458..1459
+  local l44 item: (string, i32) @0:1497..1498
+  local l45 k: string @0:1488..1489
+  local l46 n: i32 @0:1491..1492
+  local l47 tg: Tag @0:1555..1557
+  local l48 counter: i32 @0:1575..1582
+  local l49 r: i32 @0:1630..1631
+  local l50 err: string @0:1634..1646
+  local l51 ok: i32 @0:1634..1646
+  local l52 v: i32 @0:1674..1675
+  local l53 e: string @0:1707..1708
   body {
     let l4 = int.add.i32(l0, 2:i32) @0:692..707
     let l5 = int.neg.i32(l0) @0:710..722
@@ -90,76 +90,76 @@ fn f0 main(l0, l1, l2, l3) -> i32 fails string counted
     let l8 = vec.add.vec3(l7, l7) @0:774..787
     let l9 = prim dot(l7, l8):f64 @0:790..807
     let l10 = cmp.lt(l0, 3:i32) @0:810..824
-    let l11 = cmpnum.lt(l0, l1) @0:827..844
-    let l12 = eq(l0, 1:i32) @0:847..864
-    let l14 = select(l10, l12, false:bool) @0:878..897
-    let l13 = select(l14, true:bool, not(l12)) @0:867..897
-    let l15 = select(l13, l4, 0:i32) @0:900..937
-    let l16 = convert.widen to f64(l0) @0:940..957
-    let l17 = convert.checked to u8(l0) @0:960..980
-    let l18 = convert.round to f32(l1) @0:983..1003
-    let l19 = make Pt(1.0:f64, l1) @0:1006..1030
-    let l21 = l19 @0:1045..1059
-    let l20 = make Pt(field.0(l21), 3.0:f64) @0:1033..1059
-    let l22 = member Color.1 @0:1062..1085
-    let l23 = call f1(makecase Shape.0(2.0:f64)) @0:1088..1121
-    let l24 = tuple(l0, l1):(i32, f64) @0:1124..1138
-    let l25 = makelist [i32](1:i32, 2:i32, 3:i32) @0:1141..1159
-    let l26 = makelist [i32] @0:1162..1180
-    change l26.push(4:i32) @0:1183..1193
-    let l27 = 0:i32 @0:1196..1201
-    set l26[l27] = 9:i32 @0:1196..1205
-    let l28 = {}:[string: i32] @0:1208..1233
-    let l29 = "k":string @0:1236..1254
-    let l30 = missing l28 key l29 @0:1236..1254
-    let l31 = select(l30, wrap(0:i32), none i32?) @0:1236..1254
-    set l28[l29] = int.add.i32(select(l30, unwrap(l31), read l28[l29]), 1:i32) @0:1236..1259
-    let l32 = prim get(l28, "k":string):i32? @0:1262..1278
-    let l34 = prim get(l28, "z":string):i32? @0:1292..1310
-    let l33 = select(isnone(l34), l0, unwrap(l34)) @0:1281..1310
-    let l36 = l2 @0:1329..1330
-    let l35 = select(isnone(l36), 5:i32, unwrap(l36)) @0:1313..1335
-    let l38 = l3 @0:1352..1363
-    let l39 = select(isnone(l38), none [char]?, wrap(prim chars(unwrap(l38)):[char])) @0:1352..1369
-    let l37 = select(isnone(l39), none i32?, wrap(prim count(unwrap(l39)):i32)) @0:1338..1369
-    let l40 = prim concat("a":string, prim show(l0):string, "b":string, prim format(l1, ".2":string):string):string @0:1372..1396
-    let l41 = 0:i32 @0:1399..1412
-    for l42 in 0:i32 ..< l0 label 0 { @0:1415..1446
-      set l41 = int.add.i32(l41, l42) @0:1434..1444
+    let l11 = cmp.lt(convert.widen to f64(l0), l1) @0:827..849
+    let l12 = eq(l0, 1:i32) @0:852..869
+    let l14 = select(l10, l12, false:bool) @0:883..902
+    let l13 = select(l14, true:bool, not(l12)) @0:872..902
+    let l15 = select(l13, l4, 0:i32) @0:905..942
+    let l16 = convert.widen to f64(l0) @0:945..962
+    let l17 = convert.checked to u8(l0) @0:965..985
+    let l18 = convert.round to f32(l1) @0:988..1008
+    let l19 = make Pt(1.0:f64, l1) @0:1011..1035
+    let l21 = l19 @0:1050..1064
+    let l20 = make Pt(field.0(l21), 3.0:f64) @0:1038..1064
+    let l22 = member Color.1 @0:1067..1090
+    let l23 = call f1(makecase Shape.0(2.0:f64)) @0:1093..1126
+    let l24 = tuple(l0, l1):(i32, f64) @0:1129..1143
+    let l25 = makelist [i32](1:i32, 2:i32, 3:i32) @0:1146..1164
+    let l26 = makelist [i32] @0:1167..1185
+    change l26.push(4:i32) @0:1188..1198
+    let l27 = 0:i32 @0:1201..1206
+    set l26[l27] = 9:i32 @0:1201..1210
+    let l28 = {}:[string: i32] @0:1213..1238
+    let l29 = "k":string @0:1241..1259
+    let l30 = missing l28 key l29 @0:1241..1259
+    let l31 = select(l30, wrap(0:i32), none i32?) @0:1241..1259
+    set l28[l29] = int.add.i32(select(l30, unwrap(l31), read l28[l29]), 1:i32) @0:1241..1264
+    let l32 = prim get(l28, "k":string):i32? @0:1267..1283
+    let l34 = prim get(l28, "z":string):i32? @0:1297..1315
+    let l33 = select(isnone(l34), l0, unwrap(l34)) @0:1286..1315
+    let l36 = l2 @0:1334..1335
+    let l35 = select(isnone(l36), 5:i32, unwrap(l36)) @0:1318..1340
+    let l38 = l3 @0:1357..1368
+    let l39 = select(isnone(l38), none [char]?, wrap(prim chars(unwrap(l38)):[char])) @0:1357..1374
+    let l37 = select(isnone(l39), none i32?, wrap(prim count(unwrap(l39)):i32)) @0:1343..1374
+    let l40 = prim concat("a":string, prim show(l0):string, "b":string, prim format(l1, ".2":string):string):string @0:1377..1401
+    let l41 = 0:i32 @0:1404..1417
+    for l42 in 0:i32 ..< l0 label 0 { @0:1420..1451
+      set l41 = int.add.i32(l41, l42) @0:1439..1449
     }
-    for l43 in l25 label 1 { @0:1449..1475
-      set l41 = int.add.i32(l41, l43) @0:1463..1473
+    for l43 in l25 label 1 { @0:1454..1480
+      set l41 = int.add.i32(l41, l43) @0:1468..1478
     }
-    for l44 in l28 label 2 { @0:1478..1508
-      let l45 = item.0(l44) @0:1478..1508
-      let l46 = item.1(l44) @0:1478..1508
-      set l41 = int.add.i32(l41, l46) @0:1496..1506
+    for l44 in l28 label 2 { @0:1483..1513
+      let l45 = item.0(l44) @0:1483..1513
+      let l46 = item.1(l44) @0:1483..1513
+      set l41 = int.add.i32(l41, l46) @0:1501..1511
     }
-    while cmp.lt(l41, 100:i32) label 3 { @0:1511..1543
-      set l41 = int.mul.i32(l41, 2:i32) @0:1531..1541
+    while cmp.lt(l41, 100:i32) label 3 { @0:1516..1548
+      set l41 = int.mul.i32(l41, 2:i32) @0:1536..1546
     }
-    let l47 = call f2("x":string, 7:i32) @0:1546..1563
-    let l48 = 0:i32 @0:1566..1581
-    eval call f3(&l48, 1:i32) @0:1584..1598
-    eval call f3(&l48, 2:i32) @0:1601..1618
-    try call f4(l0) (ok l51, err l50) { @0:1629..1641
+    let l47 = call f2("x":string, 7:i32) @0:1551..1568
+    let l48 = 0:i32 @0:1571..1586
+    eval call f3(&l48, 1:i32) @0:1589..1603
+    eval call f3(&l48, 2:i32) @0:1606..1623
+    try call f4(l0) (ok l51, err l50) { @0:1634..1646
       ok {
       }
       fail {
-        fail l50 @0:1629..1641
+        fail l50 @0:1634..1646
       }
     }
-    let l49 = l51 @0:1621..1641
-    try call f4(l0) (ok l52, err l53) { @0:1644..1738
+    let l49 = l51 @0:1626..1646
+    try call f4(l0) (ok l52, err l53) { @0:1649..1743
       ok {
-        set l41 = int.add.i32(l41, l52) @0:1677..1687
+        set l41 = int.add.i32(l41, l52) @0:1682..1692
       }
       fail {
-        set l41 = int.add.i32(l41, prim count(prim chars(l53):[char]):i32) @0:1710..1732
+        set l41 = int.add.i32(l41, prim count(prim chars(l53):[char]):i32) @0:1715..1737
       }
     }
-    eval call f5(l0) @0:1741..1753
-    return int.add.i32(int.add.i32(int.add.i32(l41, call f6(l2)), l4), l5) @0:1756..1792
+    eval call f5(l0) @0:1746..1758
+    return int.add.i32(int.add.i32(int.add.i32(l41, call f6(l2)), l4), l5) @0:1761..1797
   }
 
 fn f1 area(l0) -> f64 counted
@@ -207,21 +207,21 @@ fn f4 risky(l0) -> i32 fails string counted
   }
 
 fn f5 switch_on(l0) -> unit counted
-  local l0 x: i32 @0:1809..1815
-  local l1 out: i32 @0:1825..1828
-  local l2 m: i32 @0:1841..1842
+  local l0 x: i32 @0:1814..1820
+  local l1 out: i32 @0:1830..1833
+  local l2 m: i32 @0:1846..1847
   body {
-    let l1 = 0:i32 @0:1821..1832
-    let l2 = l0 @0:1841..1842
-    switch l2 { @0:1835..1911
+    let l1 = 0:i32 @0:1826..1837
+    let l2 = l0 @0:1846..1847
+    switch l2 { @0:1840..1916
       case int 1 {
-        set l1 = 1:i32 @0:1856..1863
+        set l1 = 1:i32 @0:1861..1868
       }
       case int 2 {
-        set l1 = 2:i32 @0:1877..1884
+        set l1 = 2:i32 @0:1882..1889
       }
       default {
-        set l1 = 3:i32 @0:1898..1905
+        set l1 = 3:i32 @0:1903..1910
       }
     }
   }

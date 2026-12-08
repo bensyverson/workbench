@@ -322,8 +322,8 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/data.bench",
-        &["A001", "A005", "A048", "A090"],
-        "[decide.plain-read] `Table` is declared by two fields (`source` and `table`), so a read by a name is `T?`: test it; the correction is not done",
+        &["A001", "A005", "A036", "A048", "A090"],
+        "[decide.plain-read] `Table` is declared by two fields (`source` and `table`), so a read by a name is `T?`: test it; the correction is not done; [typed.value] `unwrap(a[by], b[by], (x, y) => x < y)` compares two `Col.Value`s a lambda took, not two reads by one name",
     ),
     (
         "modules7/data-haiku/sales.bench",

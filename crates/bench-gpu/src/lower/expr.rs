@@ -33,7 +33,7 @@ impl<'p> Lowering<'p> {
             Ik::Int { op, ity, a, b } => self.int_op(*op, *ity, *a, *b, span, proven),
             Ik::Float { op, fty, a, b } => self.float_op(*op, *fty, *a, *b, span),
             Ik::Vector { op, vty, args } => self.vector_op(*op, *vty, args, span),
-            Ik::Cmp { op, a, b } | Ik::CmpNum { op, a, b } => self.compare(cmp_op(*op), *a, *b, span),
+            Ik::Cmp { op, a, b } => self.compare(cmp_op(*op), *a, *b, span),
             Ik::Eq(a, b) => self.compare(BinOp::Eq, *a, *b, span),
             Ik::Ne(a, b) => self.compare(BinOp::Ne, *a, *b, span),
             Ik::And(a, b) => self.binary(BinOp::And, GType::Bool, *a, *b, span),

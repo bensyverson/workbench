@@ -28,11 +28,12 @@ fn drive(progs: &str, module: &str, name: &str, events: Vec<Vec<i64>>) -> Vec<St
     out
 }
 
-/// Names that list several int widths, f32 and f64: stored, read untyped, compared, printed.
+/// A kind that lists five types: two rows hold a value of every form, read untyped and compared
+/// column by column, two reads by one name (`[typed.value]`).
 const NUMS: &str = "name Col<T in int, f64, Char, bool, String> shared
 pub type Cells = [Col<T>: T]
 pub union Decl { a(c: new Col<int>), b(c: new Col<bool>), f(c: new Col<String>), g(c: new Col<f64>), h(c: new Col<Char>) }
-record State { row: Cells, n: String }
+record State { row: Cells, two: Cells, n: String }
 pub builder Sheet { column: [Decl min 1] }
 fn declared(d: Decl) -> Col {
   return match d {
@@ -46,30 +47,33 @@ fn declared(d: Decl) -> Col {
 pub language Sheet {
   fn init(p: Sheet) -> State {
     var row: Cells = []
+    var two: Cells = []
     for d in p.column {
       match d {
-        .a(c) => { row[c] = 7 }
-        .b(c) => { row[c] = true }
-        .f(c) => { row[c] = \"s\" }
-        .g(c) => { row[c] = 7.0 }
-        .h(c) => { row[c] = 'z' }
+        .a(c) => { row[c] = 7
+          two[c] = 9 }
+        .b(c) => { row[c] = true
+          two[c] = false }
+        .f(c) => { row[c] = \"s\"
+          two[c] = \"r\" }
+        .g(c) => { row[c] = 7.0
+          two[c] = -1.5 }
+        .h(c) => { row[c] = 'z'
+          two[c] = 'a' }
       }
     }
-    return State(row: row, n: \"\")
+    return State(row: row, two: two, n: \"\")
   }
   fn step(st: inout State, p: Sheet, ks: [int max 8]) {
     let cols = p.column.map(declared)
     var out = \"\"
     for i in ks {
-      for j in ks {
-        let a = st.row[cols[i]]
-        let b = st.row[cols[j]]
-        if a != none && b != none {
-          out += \"{i}{j}:{a == b}{a < b}{a <= b} \"
-        }
+      let c = cols[i]
+      let a = st.row[c]
+      let b = st.two[c]
+      if a != none && b != none {
+        out += \"{i}:{a == b}{a < b}{a <= b}{b < a}{a == a} [{a}]\"
       }
-      let v = st.row[cols[i]]
-      if v != none { out += \"[{v}]\" }
     }
     st.n = out
   }
@@ -81,27 +85,51 @@ const FORMS_PROGS: &str = "use \"m.bench\" { Sheet }
 pub let a = Sheet().a(w).b(x).f(y).g(z).h(q)
 ";
 
-/// Values of all five forms, stored, read untyped, compared pairwise and printed: both engines
-/// agree (the rig compares value and counts).
+/// Values of all five forms, stored, read untyped, compared by one name and printed: both engines
+/// agree (the rig compares value and counts), and each form orders as its type does (`false` first).
 #[test]
 fn name_values_of_every_form_compare_alike_on_both_engines() {
     let got = drive(FORMS_PROGS, NUMS, "a", vec![vec![0, 1, 2, 3, 4]]);
     assert_eq!(got.len(), 1);
+    let text = &got[0];
+    for want in [
+        "0:falsetruetruefalsetrue [7]",
+        "1:falsefalsefalsetruetrue [true]",
+        "2:falsefalsefalsetruetrue [s]",
+        "3:falsefalsefalsetruetrue [7]",
+        "4:falsefalsefalsetruetrue [z]",
+    ] {
+        assert!(text.contains(want), "{want} in {text}");
+    }
 }
 
-/// `[typed.value]`: values of two different types are never equal and order by the listing order
-/// (`int` before `f64`). bench-rt's `eq_one` and `val_cmp` compare an `Int` with an `F64` by
-/// magnitude, and mixed forms of other kinds do not order at all, in both engines (the shared code).
-/// Not a disagreement between engines; a deviation from MODULES.md, so it stays ignored.
+/// `[typed.value]`, `[num.compare-types]`: values of two different types are never compared. The
+/// checker refuses comparing two `Col.Value`s read by two names (their forms may differ), and the
+/// engines' shared code holds an `int` and an `f64` of one value unequal and unordered.
 #[test]
-#[ignore = "red probe for the typed-value mixed-form equality and order"]
-fn red_probe_mixed_form_name_values_never_equal_and_order_by_listing() {
-    let got = drive(FORMS_PROGS, NUMS, "a", vec![vec![0, 1, 2, 3, 4]]);
-    let text = &got[0];
-    // i = 0 (int 7), j = 3 (f64 7.0): not equal, int < f64.
-    assert!(text.contains("03:falsetruetrue"), "{text}");
-    // i = 0 (int), j = 1 (bool): int listed before bool.
-    assert!(text.contains("01:falsetruetrue"), "{text}");
+fn mixed_form_name_values_are_never_compared() {
+    let module = NUMS.replace(
+        "let a = st.row[c]\n      let b = st.two[c]",
+        "let a = st.row[c]\n      let b = st.row[cols[0]]",
+    );
+    let ck = bench_check::check(
+        "main.bench",
+        &format!("bench 1\n{FORMS_PROGS}\n"),
+        &bench_check::MemorySources::new().with_file("m.bench", &format!("bench 1\n{module}\n")),
+    );
+    assert!(
+        ck.codes().contains(&bench_check::codes::BAD_OPERAND),
+        "{:?}",
+        ck.diagnostics
+            .iter()
+            .map(|d| d.diagnostic.message.clone())
+            .collect::<Vec<_>>()
+    );
+    let (i, x) = (Val::Int(7), Val::F64(7.0));
+    assert!(!bench_rt::val_eq(&i, &x) && !bench_rt::val_eq(&x, &i));
+    assert!(!bench_rt::same_value_zero(&i, &x));
+    assert_eq!(bench_rt::val_cmp(&i, &x), None);
+    assert_eq!(bench_rt::val_cmp(&Val::Int(0), &Val::Bool(true)), None);
 }
 
 /// A kind that lists a type narrower than `int` (or `f32`) has no case in `<Name>.Value` for it:

@@ -140,7 +140,80 @@ ok!(
     "typed.value",
     concat!(
         module!(),
-        "fn lt(b: Bag, c: Key, d: Key) -> bool {\n if b[c] != none && b[d] != none { return b[c] < b[d] && b[c] != b[d] }\n return false }\nfn show(v: Key.Value) -> String { return \"{v}\" }\nfn keyed(m: [Key.Value: int], v: Key.Value) -> bool { return m[v] != none }"
+        "fn show(v: Key.Value) -> String { return \"{v}\" }\nfn keyed(m: [Key.Value: int], v: Key.Value) -> bool { return m[v] != none }\n",
+        "fn typed(b: Bag, c: Key<f64>, d: Key<f64>) -> bool {\n let x = b[c]\n let y = b[d]\n if x != none && y != none { return x < y && x != y }\n return false }"
+    )
+);
+// A kind that lists one type: its values are all of that type, so they compare directly.
+ok!(
+    typed_value_one_type_compares_ok,
+    "typed.value",
+    "name One<T in f64> shared\ntype Row = [One<T>: T]\nfn lt(b: Row, c: One, d: One) -> bool {\n if b[c] != none && b[d] != none { return b[c] < b[d] && b[c] != b[d] }\n return false }\nfn eq(a: One.Value, z: One.Value) -> bool { return a == z }"
+);
+// Ben's ruling (2026-12-05): no comparison across types without an explicit conversion. A
+// `<Name>.Value` of a kind that lists several types may hold any of them, so comparing two is
+// refused where it is written; `typed_value_ok` compared them before the ruling.
+bad!(
+    typed_value_order_several_types_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(
+        module!(),
+        "fn lt(b: Bag, c: Key, d: Key) -> bool {\n if b[c] != none && b[d] != none { return b[c] < b[d] }\n return false }"
+    ),
+    "typed read"
+);
+bad!(
+    typed_value_equality_several_types_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(module!(), "fn eq(a: Key.Value, z: Key.Value) -> bool { return a == z }")
+);
+bad!(
+    typed_value_optional_equality_several_types_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(
+        module!(),
+        "fn ne(b: Bag, c: Key, d: Key) -> bool { return b[c] != b[d] }"
+    )
+);
+bad!(
+    typed_value_list_equality_several_types_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(
+        module!(),
+        "fn eq(a: [Key.Value], z: [Key.Value]) -> bool { return a == z }"
+    )
+);
+// Two reads by one name are of that name's type, whichever it is: they compare (a group's key).
+ok!(
+    typed_value_reads_by_one_name_compare_ok,
+    "typed.value",
+    concat!(
+        module!(),
+        "fn same(a: Bag, b: Bag, by: [Key]) -> bool {\n for c in by { if a[c] != b[c] { return false } }\n return true }\n",
+        "fn lt(a: Bag, b: Bag, c: Key) -> bool {\n if a[c] != none && b[c] != none { return (a[c]) < b[c] }\n return false }\n",
+        "fn before(a: Bag, b: Bag, c: Key) -> bool {\n let x = a[c]\n let y = b[c]\n if x == none { return false }\n if y == none { return true }\n return x < y }"
+    )
+);
+bad!(
+    typed_value_reads_by_a_var_name_bad,
+    "typed.value",
+    codes::BAD_OPERAND,
+    concat!(
+        module!(),
+        "fn same(a: Bag, b: Bag, c: Key) -> bool {\n var k = c\n let x = a[k]\n k = c\n return x == b[k] }"
+    )
+);
+// What is not a comparison of two values stays: `== none`, a map key, printing.
+ok!(
+    typed_value_several_types_none_test_ok,
+    "typed.value",
+    concat!(
+        module!(),
+        "fn has(b: Bag, c: Key) -> bool { return b[c] != none && b[c] == none }"
     )
 );
 bad!(
