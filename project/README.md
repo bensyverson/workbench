@@ -12,6 +12,8 @@ Rust: each worktree builds into its own `target/` (gitignored, so a fresh worktr
 
 ## Traps
 
+- **A squash merges clean but main fails to compile (two agents changed one type in different files)** → read the backgrounded commit's `exit` line and `git log -1` before `job done` or removing the worktree; the staged squash survives a failed hook. (confirmed 2026-12-08)
+
 - **`npm test` fails 57 to 125 web tests in a fresh worktree** → they need the `wasm-dev` artifacts a worktree lacks: `cargo build --target wasm32-unknown-unknown --profile wasm-dev -p wb-wasm`, the same for `-p bench-wasm-check`, and `-p wb-run --example wasm_replay`; tell an agent in its brief. (confirmed 2026-12-08)
 - **An agent's worktree holds a staged merge of main, and its squash would revert later main commits** → snapshot with `-p` set to the worktree's `MERGE_HEAD` (`git -C <wt> rev-parse MERGE_HEAD`), never to main's current HEAD; if main moved since, have the agent merge again. (confirmed 2026-12-07)
 - **The disk fills, or the main `target/` passes 30 GB** → old unit folders pile up in `target/debug/build/<crate>/<hash>` (207 for bench-ir); delete those untouched for 12 h: `find target/debug/build -mindepth 2 -maxdepth 2 -type d -mmin +720 -exec rm -rf {} +` (and the same for `target/debug/incremental` at depth 1). Freed 23 GB. (confirmed 2026-12-07)

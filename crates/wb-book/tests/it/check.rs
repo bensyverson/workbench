@@ -398,7 +398,7 @@ fn probe_repeated_open_brackets_are_not_quadratic() {
 
 #[test]
 #[ignore = "to file: equal heading texts give equal anchors"]
-fn probe_two_headings_of_one_text_have_distinct_anchors() {
+fn red_probe_two_headings_of_one_text_have_distinct_anchors() {
     let md = "# T\n\nS.\n\n## Try it\n\na\n\n## Try it\n\nb\n";
     let b = book(&[("book/quick-start.md", md)]);
     let h = &b.pages()[0].headings;

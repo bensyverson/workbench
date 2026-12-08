@@ -397,7 +397,7 @@ fn a_nested_book_file_is_bundled_once() {
 
 #[test]
 #[ignore = "to file: a book page that is not UTF-8 is dropped from the bundle (and the check) with no word"]
-fn a_book_page_that_is_not_utf8_is_not_silently_dropped() {
+fn red_probe_a_book_page_that_is_not_utf8_is_not_silently_dropped() {
     let dir = project("bundle-utf8", GOOD);
     std::fs::write(dir.join("book/bad.md"), [0xff, 0xfe, b'x']).expect("write");
     let page = dir.join("page.html");
