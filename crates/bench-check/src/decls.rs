@@ -64,9 +64,30 @@ pub(crate) fn resolve_decl(src: &Sources, sema: &mut Sema, d: DeclRef) {
     let file = d.file;
     let info = match decl_of(src, d) {
         Decl::Fn(f) => DeclInfo::Fn(resolve_fn_sig(src, sema, file, f)),
-        Decl::Record { head, fields } => {
+        Decl::Record {
+            head,
+            type_params,
+            fields,
+        } => {
             sema.types.name_nominal(d, &head.name);
-            let mut sigs = field_sigs(src, sema, file, fields);
+            // `[gen.functions-only]`: one generic record, the kit `view` package's `Value<T>`.
+            let in_view = src.files[file.0 as usize].pkg.as_deref() == Some("view");
+            if !type_params.is_empty() && !(in_view && type_params.len() == 1) {
+                sema.err(
+                    file,
+                    codes::GENERIC_RECORD,
+                    head.span,
+                    format!("`{}` declares a type parameter: only functions are generic.", head.name),
+                    "Write the record for the type it holds, or a generic function that takes and returns it.",
+                );
+                sema.set_slot(d, Slot::Done(DeclInfo::Invalid));
+                return;
+            }
+            let tparams: Vec<(String, TyId)> = type_params
+                .iter()
+                .map(|n| (n.clone(), sema.types.fresh_param(n)))
+                .collect();
+            let mut sigs = field_sigs(src, sema, file, &tparams, fields);
             resolve_out_paths(src, sema, d, fields, &mut sigs);
             DeclInfo::Record { fields: sigs }
         }
@@ -301,7 +322,13 @@ pub(crate) fn resolve_fn_sig(src: &Sources, sema: &mut Sema, file: FileId, f: &F
     }
 }
 
-fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<FieldSig> {
+fn field_sigs(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    tparams: crate::typeres::TParams,
+    fields: &[Field],
+) -> Vec<FieldSig> {
     let mut out: Vec<FieldSig> = Vec::new();
     for f in fields {
         if out.iter().any(|o| o.name == f.name) {
@@ -328,7 +355,7 @@ fn field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) ->
             });
             continue;
         }
-        let mut ty = resolve_type(src, sema, file, &[], f.field_type);
+        let mut ty = resolve_type(src, sema, file, tparams, f.field_type);
         if crate::typeres::holds_function(src, sema, ty) {
             let span = src.files[file.0 as usize].parsed.ast[f.field_type].span;
             ty = crate::typeres::func_stored(sema, file, span);
@@ -438,6 +465,22 @@ fn case_field_sigs(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field
             _ if list_of_new.is_some() => {
                 let e = crate::typeres::resolve_type(src, sema, file, &binders, list_of_new.expect("some"));
                 (true, if e == ERROR { ERROR } else { sema.types.list(e) })
+            }
+            // `[case.type-var]`: a Control kind of the kit `view` package holds its `to:` key path and a
+            // choice's `label:` function, or none; elsewhere a function is never optional.
+            TypeKind::Optional(inner)
+                if src.files[file.0 as usize].pkg.as_deref() == Some("view")
+                    && matches!(ast[*inner].kind, TypeKind::Func { .. }) =>
+            {
+                let t = crate::typeres::resolve_type(src, sema, file, &binders, *inner);
+                (
+                    false,
+                    if t == ERROR {
+                        ERROR
+                    } else {
+                        sema.types.optional(t).unwrap_or(ERROR)
+                    },
+                )
             }
             _ => {
                 let t = crate::typeres::resolve_type(src, sema, file, &binders, f.field_type);

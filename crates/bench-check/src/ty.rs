@@ -112,6 +112,9 @@ pub enum TyKind {
         gpu: bool,
     },
     Record(DeclRef),
+    /// `Value<T>`: the one generic record, the kit `view` package's (`[gen.functions-only]`), with its
+    /// type argument. Its fields are the declaration's with the type parameter replaced.
+    RecordOf(DeclRef, TyId),
     Enum(DeclRef),
     Union(DeclRef),
     /// A type parameter of a generic function, unique across the program.
@@ -365,7 +368,9 @@ impl Types {
         match self.kind(t) {
             TyKind::Param(_) => which(t),
             TyKind::TypedName(_, x) => self.any_param(*x, which),
-            TyKind::Handle(Handle::Field(Some(x))) | TyKind::Path(x) | TyKind::Control(x) => self.any_param(*x, which),
+            TyKind::Handle(Handle::Field(Some(x))) | TyKind::Path(x) | TyKind::Control(x) | TyKind::RecordOf(_, x) => {
+                self.any_param(*x, which)
+            }
             TyKind::List { elem, .. } | TyKind::Set(elem) | TyKind::Optional(elem) => self.any_param(*elem, which),
             TyKind::Map(k, v) => self.any_param(*k, which) || self.any_param(*v, which),
             TyKind::Tuple(items) => items.iter().any(|i| self.any_param(*i, which)),
@@ -375,6 +380,50 @@ impl Types {
                     || matches!(fails, Fails::Of(f) if self.any_param(*f, which))
             }
             _ => false,
+        }
+    }
+
+    /// `t` with every type parameter replaced by `with`: a field type of a generic record, whose one
+    /// parameter is the only one its fields may hold, read at a type argument.
+    pub fn replace_params(&mut self, t: TyId, with: TyId) -> TyId {
+        let k = self.kind(t).clone();
+        match k {
+            TyKind::Param(_) => with,
+            TyKind::List { elem, max } => {
+                let e = self.replace_params(elem, with);
+                self.intern(TyKind::List { elem: e, max })
+            }
+            TyKind::Set(e) => {
+                let e = self.replace_params(e, with);
+                self.set(e)
+            }
+            TyKind::Optional(e) => {
+                let e = self.replace_params(e, with);
+                self.optional(e).unwrap_or(e)
+            }
+            TyKind::Map(a, b) => {
+                let (a, b) = (self.replace_params(a, with), self.replace_params(b, with));
+                self.map(a, b)
+            }
+            TyKind::Tuple(items) => {
+                let items = items.iter().map(|i| self.replace_params(*i, with)).collect();
+                self.tuple(items)
+            }
+            TyKind::Path(x) => {
+                let x = self.replace_params(x, with);
+                self.intern(TyKind::Path(x))
+            }
+            TyKind::Func {
+                params,
+                ret,
+                fails,
+                gpu,
+            } => {
+                let params = params.iter().map(|p| self.replace_params(*p, with)).collect();
+                let ret = self.replace_params(ret, with);
+                self.func_gpu(params, ret, fails, gpu)
+            }
+            _ => t,
         }
     }
 
@@ -503,6 +552,11 @@ impl Types {
             TyKind::Entry(_) => "T".into(),
             TyKind::Path(x) => format!("Path<{}>", self.show(*x)),
             TyKind::Control(x) => format!("Control<{}>", self.show(*x)),
+            TyKind::RecordOf(d, x) => format!(
+                "{}<{}>",
+                self.names.get(d).cloned().unwrap_or_else(|| "<type>".into()),
+                self.show(*x)
+            ),
             TyKind::Handle(h) => match h {
                 Handle::Part => "Part".into(),
                 Handle::In => "In".into(),

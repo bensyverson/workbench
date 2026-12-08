@@ -716,11 +716,21 @@ impl Cx<'_> {
         for (p, ty) in params.iter().zip(&ptys) {
             locals.push(self.declare(&p.name, *ty, LocalKind::LambdaParam, false, p.span));
         }
+        // A result `Path<T>` with `T` still open: the body is a key path, and `T` is what it reads as
+        // (`[path.target]`, as a generic `Path<T>` argument is read in `unify_arg`).
+        let open_path = declared_ret.is_none()
+            && expected
+                .as_ref()
+                .is_some_and(|(_, r, _)| matches!(self.kind(*r), TyKind::Path(_)) && self.has_free_param(*r));
         let body_ret = match body {
             Body::Expr(x) => match ret_known {
                 Some(r) => {
                     self.expr_as(x, r);
                     r
+                }
+                None if open_path => {
+                    self.expr(x, None);
+                    self.generic_path(x).unwrap_or(ERROR)
                 }
                 None => self.expr(x, None),
             },

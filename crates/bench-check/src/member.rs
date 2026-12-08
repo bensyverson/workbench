@@ -312,6 +312,13 @@ impl Cx<'_> {
     /// A field, tuple item, vector component or property of a value of type `base`.
     pub(crate) fn value_member(&mut self, base: TyId, name: &str, span: Span) -> Option<(TyId, Res)> {
         match self.kind(base).clone() {
+            TyKind::RecordOf(..) => {
+                if let Some((_, fields)) = self.record_fields(base)
+                    && let Some(i) = fields.iter().position(|f| f.name == name)
+                {
+                    return Some((fields[i].ty, Res::Field(i as u32)));
+                }
+            }
             TyKind::Record(d) => {
                 let kit = decl_of(self.src, d).head().name.clone();
                 if crate::ctor::opaque_kit(self.sema.is_core(d), &kit).is_some()
@@ -326,7 +333,7 @@ impl Cx<'_> {
                     );
                     return None;
                 }
-                if let Some(DeclInfo::Record { fields }) = self.sema.info(d)
+                if let Some((_, fields)) = self.record_fields(base)
                     && let Some(i) = fields.iter().position(|f| f.name == name)
                 {
                     return Some((fields[i].ty, Res::Field(i as u32)));

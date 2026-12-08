@@ -58,7 +58,10 @@ const EXEMPT: &[(&str, &str)] = &[
         "decide.precedence",
         "parser: E009 to E011; the operator table is the parser's",
     ),
-    ("gen.functions-only", "parser: a generic record or alias does not parse"),
+    (
+        "gen.functions-only",
+        "parser: a generic union or alias does not parse; a generic record outside the view package is A089 (views_decls.rs)",
+    ),
     (
         "decide.function-type-unit",
         "parser parses `()`; this crate resolves it (tested through fail.function-types and the lambda tests)",

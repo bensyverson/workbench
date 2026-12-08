@@ -1,6 +1,19 @@
 # Typed Control `to:`: design (2026-12-07, leaf B7gMem)
 
-**Status (typed66, session 66): Ben ruled (E), Control kinds as generic functions; the build stopped again before code, at two name clashes (E) cannot get past without a spelling change, which is Ben's call.** Nothing in the checker changed. The section *(E): Control kinds as generic functions* below is the current design: the declarations, what (E) needs from the language beyond what the ruling assumed, the clashes and their options, and the build once they are decided. Everything after it (*What exists* onward) is path65's earlier note, kept as the record of options A to D.
+**Status (typed66b, session 66): Ben chose option (A) after typed66 showed (E) needs labeled and leading-dot function calls and two renames; (A) is built.** The section *(A): as built* below is the current design. *Ben's ruling* and *(E)* record the option he first chose and why the build stopped; *What exists* onward is path65's note, the record of options A to D.
+
+## (A): as built
+
+Writers keep one spelling, unchanged: `control <name> = .<kind>(<key>: <value>, to: (p) => p.<path>)`.
+
+- **The view package declares `to` in Bench.** Each kind with a value has `to: ((B) -> Path<T>)? = none`, and a choice has `label: ((T) -> String)? = none` (`kit/bench/packages/view/view.bench`). `B` and `T` are the case's binders: MODULES.md `[case.type-var]` now lets a key-path field `(<B>) -> Path<<T>>` introduce them (`typeres.rs` `case_binders`); only the view package declares one, and there alone a function field may be optional.
+- **The place fixes them.** A Control entry is the place its case is made in (`Cx::case_place`, set by `modcontrol.rs` `check_control`): `B` is the `ui` block's builder, so `p` needs no type; for a Control of an Event input, `T` is the input record's `value`. With `to:`, the lambda fixes `T`: a lambda whose expected result is an open `Path<T>` reads its body as a key path (`sigcall.rs` `lambda_expr`, as `unify_arg` reads a generic `Path<T>` argument), and the path's type, range included, binds `T` (`ctor.rs` `make_key_path_case`). The other fields are then checked as written with `T` replaced, so `label:` over another enum is the ordinary A007.
+- **`record Value<T> { value: T }`** is the one generic record (LANGUAGE.md `[gen.functions-only]`, `[none.list]`): `TyKind::RecordOf(<decl>, T)`, read through `Cx::record_fields`; a writer may name `Value<f64>` and call `Value(value: <v>)`; a generic record anywhere else is A089. A to-Control is `Control<Value<T>>`: `check_ui` checks the Control entries before the views and puts their types in `Sema::ui_controls`, so `send(<it>, .(value: <v>))` and `play(<it>, <v>)` check `<v>` against `T`, range included.
+- **`[control.kinds]` is one function**, `kind_fits`, judged once per entry on the record the Control plays (the input's, or `Value<T>`), A086. An input's number must be ranged (the range is the slider's); a target's need not be. For a target the message names what fits: "`.number` plays a number (`f64` or `int`), and the target of `to:` is `String`." with "Use `.text` for a `String` target, or point `to:` at a number (`f64` or `int`)."
+- **The writer's bar** ("an int slider on a float parameter just works"): the target decides. A `.number` on an `int` target is `Value<int>` and steps in whole numbers (wb-ui reads the target's type, as before); on an `f64` target `step: 1` makes a whole-number slider of a float parameter; `send(<f64 control>, .(value: 2))` is accepted (an `int` literal in an `f64` place); a fraction to an `int` target is refused; a `.number` on a `String` target is refused naming `.text`.
+- **Retired:** `Cx::control_target`, `Cx::control_label`, `Sema::control_to`, `ControlTo`, `kind_target`, `ctor.rs`'s hook, A087 (now A011 for two parameters, A007 for a block body or a non-lambda, A082 for a computed body) and A088 (now A086).
+- **Unchanged:** bench-eval's `target_address` still replaces the lambda with the address string `<program>.<field>…` that wb-ui and the write-back read; `UiEntryInfo::target` still holds the path's type. bench-ir refuses a `Value<T>` (a view's value, never lowered).
+- **Not done:** an `int` *expression* (not a literal) given where an `f64` goes is still refused, as everywhere in Bench (`[none.list]`: no implicit conversions); widening that is a language question, not this leaf's. A name that reads a to-Control from outside its `ui` block before the block is checked sees `Control<error>` (VIEWS.md "What does not check yet").
 
 ## Ben's ruling (session 66)
 
@@ -8,7 +21,7 @@
 
 The main thread's rules from his ask: the target decides the value type (a number Control on an `int` target steps in whole numbers by itself, on an `f64` one in fractions, with nothing declared); an `int` value written to an `f64` place is accepted; refuse only what cannot be made sensible (a number on a `String` target), with a message that says what would work; and writers keep writing `control <name> = .number(look: .slider, to: (p) => p.<path>)`, one spelling.
 
-## (E): Control kinds as generic functions
+## (E): Control kinds as generic functions (superseded by (A))
 
 ### The declarations
 

@@ -33,6 +33,15 @@ struct Frame {
     names: Vec<(String, LocalId)>,
 }
 
+/// What the place a union case is made in fixes of a key-path case's binders (`[case.type-var]`): a
+/// `ui <B>` block's Control entry gives `<B>` its builder and, for a Control that plays an Event
+/// input, `<T>` the type of that input's `value`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct CasePlace {
+    pub root: TyId,
+    pub value: Option<TyId>,
+}
+
 pub(crate) struct Cx<'a> {
     pub src: &'a Sources,
     pub sema: &'a mut Sema,
@@ -40,6 +49,8 @@ pub(crate) struct Cx<'a> {
     pub decl: DeclRef,
     pub ctx: Ctx,
     pub tparams: Vec<(String, TyId)>,
+    /// The place of the next union case made, taken by that case (`[case.type-var]`).
+    pub case_place: Option<CasePlace>,
     pub locals: Vec<LocalInfo>,
     /// For each local, the index into `fns` of the function that declares it.
     pub(crate) owners: Vec<usize>,
@@ -104,6 +115,7 @@ impl<'a> Cx<'a> {
             decl,
             ctx,
             tparams: Vec::new(),
+            case_place: None,
             locals: Vec::new(),
             owners: Vec::new(),
             frames: vec![Frame { names: Vec::new() }],

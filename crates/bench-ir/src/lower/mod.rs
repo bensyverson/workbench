@@ -553,6 +553,15 @@ impl<'a> Lowerer<'a> {
                 None => return Err(bad("parameter with no argument")),
             },
             TyKind::Record(d) | TyKind::Enum(d) | TyKind::Union(d) => self.nominal_ty(d, at)?,
+            // The view package's `Value<T>` is what a view gives a Control with `to:` (`[control.to]`):
+            // a value of the `ui` block's render, which bench-eval runs and no backend lowers.
+            TyKind::RecordOf(..) => {
+                return Err(LowerError {
+                    internal: false,
+                    message: "a `Value<T>` record, which only a view makes".into(),
+                    span: at,
+                });
+            }
         })
     }
 

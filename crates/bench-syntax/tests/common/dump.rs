@@ -428,7 +428,12 @@ impl Dump<'_> {
                 props.push(("body", self.block(f.body)));
                 "FnDecl"
             }
-            Decl::Record { fields, .. } => {
+            Decl::Record {
+                type_params, fields, ..
+            } => {
+                if !type_params.is_empty() {
+                    props.push(("typeParams", Value::Array(type_params.iter().map(|t| s(t)).collect())));
+                }
                 props.push(("fields", self.list(fields, Self::field)));
                 "RecordDecl"
             }

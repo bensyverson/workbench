@@ -118,7 +118,7 @@ fn parentheses_stay_in_the_tree_and_a_leading_minus_folds_into_a_number() {
 #[test]
 fn declarations_carry_pub_and_doc_comments() {
     let p = parsed_ok("bench 1\n/// One line.\n/// Two lines.\npub record P { x: int, y: int = 0 }\nenum E { a, b }\n");
-    let Decl::Record { head, fields } = &p.file.decls[0] else {
+    let Decl::Record { head, fields, .. } = &p.file.decls[0] else {
         panic!()
     };
     assert!(head.public);

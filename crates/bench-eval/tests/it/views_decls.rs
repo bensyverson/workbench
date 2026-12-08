@@ -185,3 +185,53 @@ ok!(control_to_decl_for_a_program_ok, "control.to", {
     assert_eq!(d.target.expect("target").address, "b.gap");
     assert!(p.control_decl_for("gapc", "nobody").unwrap().is_none());
 });
+ok!(control_to_record_is_value_ok, "control.to", {
+    // B7gMem: a to-Control plays `Value<T>`, `T` its target's type with its range.
+    let c = checked();
+    let mut p = built(&c);
+    let d = p.control_decl("gapc").unwrap().unwrap();
+    assert_eq!(c.types.show(d.record), "Value<f64 in 0...5>");
+});
+
+/// A non-founding workbench, an FM synth's settings: an int slider on a float parameter, a whole-number
+/// target and a choice whose labels name the target's enum.
+const FM: &str = "bench 1
+use \"view\" { Node, View, el }
+enum Wave { sine, saw }
+fn waveName(w: Wave) -> String {
+  if w == .sine { return \"Sine\" }
+  return \"Saw\"
+}
+record Settings { transpose: f64 in -24...24 = 0.0, sampleRate: int in 8000...96000 = 44100, wave: Wave = .sine }
+record Voice { level: f64 }
+pub builder Fm { settings: Settings }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(level: 0.0) }
+  fn step(st: inout Voice, p: Fm) { st.level = p.settings.transpose }
+}
+pub ui Fm {
+  control transpose = .number(to: (p) => p.settings.transpose, step: 1)
+  control rate = .number(to: (p) => p.settings.sampleRate)
+  control wave = .choice(label: waveName, to: (p) => p.settings.wave)
+}
+pub let patch = Fm().settings(transpose: 2.0, sampleRate: 48000, wave: .saw)
+";
+
+ok!(control_to_fm_settings_ok, "control.to", {
+    let c = check_source(FM);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = built(&c);
+    let t = p.control_decl("transpose").unwrap().unwrap();
+    assert_eq!(t.target.expect("target").address, "patch.settings.transpose");
+    let r = p.control_decl("rate").unwrap().unwrap();
+    assert_eq!(c.types.show(r.record), "Value<int in 8000...96000>");
+    let w = p.control_decl("wave").unwrap().unwrap();
+    assert_eq!(w.target.expect("target").address, "patch.settings.wave");
+    assert_eq!(
+        w.labels,
+        vec![
+            ("sine".to_string(), "Sine".to_string()),
+            ("saw".to_string(), "Saw".to_string())
+        ]
+    );
+});

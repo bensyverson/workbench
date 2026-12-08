@@ -518,6 +518,19 @@ pub(crate) fn decl_type(
 ) -> TyId {
     let decl = decl_of(src, d);
     match decl {
+        Decl::Record { type_params, .. } if !type_params.is_empty() => {
+            sema.err(
+                use_file,
+                codes::UNKNOWN_TYPE,
+                span,
+                format!(
+                    "`{name}` takes the type it holds: `{name}<{}>`.",
+                    type_params.join(", ")
+                ),
+                &format!("Write `{name}<f64>`, or the type its value is."),
+            );
+            ERROR
+        }
         Decl::Record { head, .. } => {
             sema.types.name_nominal(d, &head.name);
             sema.types.intern(TyKind::Record(d))
@@ -669,6 +682,23 @@ fn resolve_param_type(
 }
 
 /// The declaration of a kind of name that carries a type, written `<Name>` (maybe qualified).
+/// The generic record `name` names (`record <Name><T>`, the kit `view` package's `Value<T>`).
+fn generic_record(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
+    let scope = &src.scopes[file.0 as usize];
+    let d = match qualifier {
+        None => match scope.lookup(name) {
+            Lookup::One(d) => d,
+            _ => return None,
+        },
+        Some(q) => {
+            let files = scope.qualifiers.get(q)?;
+            let [f] = files.as_slice() else { return None };
+            crate::scope::exported(&src.files, &src.scopes, file, *f, name)?
+        }
+    };
+    matches!(decl_of(src, d), Decl::Record { type_params, .. } if !type_params.is_empty()).then_some(d)
+}
+
 pub(crate) fn typed_kind(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
     let scope = &src.scopes[file.0 as usize];
     let d = match qualifier {
@@ -754,6 +784,24 @@ fn resolve_generic(
             return ERROR;
         }
         return sema.types.intern(TyKind::Handle(Handle::Field(Some(t))));
+    }
+    if let Some(d) = generic_record(src, file, name, qualifier) {
+        sema.types.name_nominal(d, &decl_of(src, d).head().name);
+        let [x] = args else {
+            sema.err(
+                file,
+                codes::UNKNOWN_TYPE,
+                span,
+                format!("`{name}<...>` takes one type."),
+                &format!("Write `{name}<f64>`: the type its value is."),
+            );
+            return ERROR;
+        };
+        let t = resolve_type(src, sema, file, tparams, *x);
+        if t == ERROR {
+            return ERROR;
+        }
+        return sema.types.intern(TyKind::RecordOf(d, t));
     }
     let Some(d) = typed_kind(src, file, name, qualifier) else {
         let plain = qualifier.is_none()
@@ -860,6 +908,43 @@ pub(crate) fn resolve_map_parts(
 pub(crate) fn case_binders(src: &Sources, sema: &mut Sema, file: FileId, fields: &[Field]) -> Vec<(String, TyId)> {
     let ast = &src.files[file.0 as usize].parsed.ast;
     let mut out: Vec<(String, TyId)> = Vec::new();
+    // A name no declaration and no built-in type takes: a binder the case's own fields introduce.
+    let free = |n: &str, out: &[(String, TyId)]| {
+        builtin(n).is_none()
+            && !matches!(src.scopes[file.0 as usize].lookup(n), Lookup::One(_))
+            && !out.iter().any(|(m, _)| m == n)
+    };
+    // `<f>: ((<B>) -> Path<<T>>)?`: a key path from `<B>` to a place of type `<T>`; the place the case
+    // is made in fixes `<B>`, and the path the lambda returns fixes `<T>` (`[case.type-var]`). Only the
+    // kit `view` package's Control kinds declare one (`[decide.case-type-var]`).
+    let in_view = src.files[file.0 as usize].pkg.as_deref() == Some("view");
+    for f in fields.iter().filter(|_| in_view) {
+        let mut node = f.field_type;
+        if let TypeKind::Optional(inner) = &ast[node].kind {
+            node = *inner;
+        }
+        if let TypeKind::Func {
+            params, ret: Some(r), ..
+        } = &ast[node].kind
+            && let [b] = params.as_slice()
+            && let TypeKind::Generic {
+                name,
+                qualifier: None,
+                args,
+            } = &ast[*r].kind
+            && name == "Path"
+            && let [x] = args.as_slice()
+        {
+            for n in [*b, *x] {
+                if let TypeKind::Named { name, qualifier: None } = &ast[n].kind
+                    && free(name, &out)
+                {
+                    let p = sema.types.fresh_param(name);
+                    out.push((name.clone(), p));
+                }
+            }
+        }
+    }
     for f in fields {
         let mut node = f.field_type;
         loop {

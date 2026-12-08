@@ -24,7 +24,7 @@ pub struct UiItem {
 }
 
 /// A Control as declared: its name, label, the value of its `.<kind>(…)` (a case of the kit's
-/// `ControlKind`) and the record type of the Event input it plays.
+/// `ControlKind`) and the record type it plays: its Event input's, or `Value<T>` for a `to:`.
 #[derive(Clone, Debug)]
 pub struct ControlDecl {
     pub item: UiItem,

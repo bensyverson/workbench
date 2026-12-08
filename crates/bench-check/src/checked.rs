@@ -650,10 +650,10 @@ pub struct UiEntryInfo {
     pub first_local: u32,
     /// The frame a view draws in (`-> Node @ <F>`).
     pub frame: Option<String>,
-    /// A Control's type, `Control<R>`.
+    /// A Control's type, `Control<R>`: `R` its Event input's record, or `Value<T>` for a `to:`.
     pub control: Option<TyId>,
-    /// The type of a Control's `to:` target, as the path reads (`[control.to]`); such a Control plays
-    /// no Event input, so `control` is `Control<error>` for it.
+    /// The type of a Control's `to:` target, as the path reads (`[control.to]`): the `T` of its
+    /// `Value<T>`; such a Control plays no Event input.
     pub target: Option<TyId>,
 }
 

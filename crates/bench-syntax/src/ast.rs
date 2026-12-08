@@ -578,6 +578,8 @@ pub enum Decl {
     Fn(FnDecl),
     Record {
         head: Head,
+        /// `record <Name><T>`: only the kit's `view` package may declare one (`[gen.functions-only]`).
+        type_params: Vec<String>,
         fields: Vec<Field>,
     },
     Enum {

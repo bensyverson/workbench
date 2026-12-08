@@ -246,10 +246,12 @@ impl Parser<'_> {
             "record" => {
                 self.next();
                 let name = self.expect_ident("a record name")?.text.to_string();
+                let type_params = self.type_params()?;
                 self.expect_p("{")?;
                 let fields = self.list("}", |p| p.parse_field())?;
                 Ok(Decl::Record {
                     head: prefix.head(self, name),
+                    type_params,
                     fields,
                 })
             }
@@ -619,9 +621,8 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_fn(&mut self, prefix: &Prefix) -> R<Decl> {
-        self.next();
-        let name = self.expect_ident("a function name")?.text.to_string();
+    /// `<T, U>` after a declaration's name, or nothing.
+    fn type_params(&mut self) -> R<Vec<String>> {
         let mut type_params: Vec<String> = Vec::new();
         if self.is_p("<") {
             self.next();
@@ -635,6 +636,13 @@ impl Parser<'_> {
             }
             self.expect_p(">")?;
         }
+        Ok(type_params)
+    }
+
+    fn parse_fn(&mut self, prefix: &Prefix) -> R<Decl> {
+        self.next();
+        let name = self.expect_ident("a function name")?.text.to_string();
+        let type_params = self.type_params()?;
         self.expect_p("(")?;
         let mut params: Vec<Param> = Vec::new();
         self.within(false, false, |p| {

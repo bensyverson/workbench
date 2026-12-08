@@ -295,7 +295,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 
 - **[gen.inference]** **A call never names the types:** they come from the arguments, and from the place for an argument such as `[]` or `none`. A call whose types its arguments don't settle is refused.
 - **[gen.opaque]** **Inside, a `<T>` can only be moved and compared for equality:** copied, passed, returned, stored in a list, map, set, optional, tuple or record field of type `<T>`, and compared with `==` and `!=`. Nothing else: no arithmetic, no `<`, no fields. For more, take a function as a parameter, as `sorted` takes `<less>`: `fn <least><T>(<xs>: [<T>], <less>: (<T>, <T>) -> bool) -> <T>?`.
-- **[gen.functions-only]** Only functions are generic: records, unions and aliases are not. (One exception, in defining a language: a union used as a builder's field may have a case that uses a `<T>` its own fields fix together; [MODULES.md](MODULES.md) says how, in `[case.type-var]`.)
+- **[gen.functions-only]** Only functions are generic: records, unions and aliases are not. (Two exceptions. In defining a language: a union used as a builder's field may have a case that uses a `<T>` its own fields fix together; [MODULES.md](MODULES.md) says how, in `[case.type-var]`. In the kit: the `view` package declares the one generic record, `record Value<T> { value: T }`, what a Control with `to:` plays ([VIEWS.md](VIEWS.md) `[control.to]`); a writer names it `Value<f64>`, and `Value(value: <v>)` takes its `T` from `<v>`. A record that declares a type parameter anywhere else is refused, A089.)
 - **[gen.monomorphic]** Each type a function is called with gets its own copy, so a generic function costs nothing at run time.
 
 ## Coming from JavaScript
@@ -335,7 +335,7 @@ fn <name><K, V>(<m>: [<K>: <V>], <f>: (<V>) -> <V>) -> [<K>: <V>] { … }
 
 ## Not in the language
 
-**[none.list]** Classes, methods, `this`, references, `null`, `undefined`, exceptions (`throw`, `catch`), inheritance, overloading, implicit conversions, truthiness, regular expressions, mutable globals, `async`, threads, the clock and random numbers (both are passed in), generic records and unions, and constraints on a type parameter (traits, interfaces, protocols).
+**[none.list]** Classes, methods, `this`, references, `null`, `undefined`, exceptions (`throw`, `catch`), inheritance, overloading, implicit conversions, truthiness, regular expressions, mutable globals, `async`, threads, the clock and random numbers (both are passed in), generic records and unions (the kit `view` package's `Value<T>` aside, `[gen.functions-only]`), and constraints on a type parameter (traits, interfaces, protocols).
 
 ## Settled at promotion
 

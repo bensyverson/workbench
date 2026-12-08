@@ -46,9 +46,16 @@ impl Fmt<'_> {
         let limit = head.span.end;
         match d {
             Decl::Fn(f) => self.fn_decl(f, public),
-            Decl::Record { fields, .. } => {
+            Decl::Record {
+                type_params, fields, ..
+            } => {
                 let list = self.fields(("{", "}"), true, fields, limit);
-                concat(vec![text(format!("{public}record {} ", head.name)), list])
+                let tps = if type_params.is_empty() {
+                    String::new()
+                } else {
+                    format!("<{}>", type_params.join(", "))
+                };
+                concat(vec![text(format!("{public}record {}{tps} ", head.name)), list])
             }
             Decl::Enum { members, .. } => {
                 let list = self.list(

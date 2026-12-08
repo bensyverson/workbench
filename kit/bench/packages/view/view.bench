@@ -239,20 +239,27 @@ export record Midi { cc: int in 0...127, channel: int in 1...16? = none }
 /// A triggers Control's MIDI: notes, from `first` ([control.devices]).
 export record Notes { channel: int in 1...16? = none }
 
+/// What a Control with `to:` plays: one value, of its target's type ([control.to]). The one generic
+/// record ([gen.functions-only]): a to-Control is a `Control<Value<T>>`, so `send` and `play` hold
+/// what they give it to `T`.
+export record Value<T> { value: T }
+
 /// The Control kinds ([control.kinds]). A Control's record, its range and its first value are its
 /// Event input's record type: the kind adds only how a person plays it. A kind with a `value` takes
-/// `to: (p) => <key path>` ([control.to]): the checker reads the lambda as a path over the `ui`
-/// block's builder, and a built Control holds its address as the text this field says.
+/// `to: (p) => <key path>` ([control.to]), a key path from `B`, the `ui` block's builder, to a place
+/// of type `T`: the target then decides what the Control plays, `Value<T>`. A choice's `label:`
+/// names each member of the enum `T` it plays ([gesture.options]). A built Control holds the
+/// target's address, `<program>.<field>…`, where the lambda was.
 export union ControlKind {
   buttons(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame),
-  toggle(keys: [Key] = [], to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  number(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  vector(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  color(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  choice(look: ChoiceLook = .auto, label: String? = none, keys: Cycle? = none, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  pick(to: String? = none, perFrame: int? = none, latency: Latency = .frame),
-  points(look: PointsLook = .curve, to: String? = none, perFrame: int? = none, latency: Latency = .frame),
+  toggle(keys: [Key] = [], to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  number(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  vector(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  color(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  choice(look: ChoiceLook = .auto, label: ((T) -> String)? = none, keys: Cycle? = none, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  pick(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  points(look: PointsLook = .curve, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
   triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none, perFrame: int? = none, latency: Latency = .frame),
   record(perFrame: int? = none, latency: Latency = .frame),
 }

@@ -24,6 +24,15 @@ fn a_function_gets_spaces_indent_and_a_blank_line_after_the_header() {
 }
 
 #[test]
+fn a_generic_record_keeps_its_type_parameter() {
+    // The kit `view` package's `Value<T>` (`[gen.functions-only]`); the checker refuses one elsewhere.
+    assert_eq!(
+        fmt("bench 1\nexport record Value<T>{value:T}\n"),
+        "bench 1\n\nexport record Value<T> { value: T }\n"
+    );
+}
+
+#[test]
 fn an_empty_block_is_braces_and_function_bodies_always_break() {
     assert_eq!(
         fmt("bench 1\nfn f(x: int) { return }\nfn g() {}\n"),

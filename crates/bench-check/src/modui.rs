@@ -94,7 +94,9 @@ pub(crate) fn event_inputs(src: &Sources, sema: &mut Sema, file: FileId, root: &
 }
 
 /// The Controls a `ui` block declares, each typed `Control<R>` (`[ui.names]`); a name that is no
-/// Event input has the type `Control<error>`, which the block's check refuses.
+/// Event input has the type `Control<error>`, which the block's check refuses. A Control with `to:` is
+/// `Control<Value<T>>`, known once its entry is checked: `check_ui` checks the Controls first and puts
+/// their types here, so the block's views read them; read before that, it is `Control<error>`.
 pub(crate) fn controls_of(src: &Sources, sema: &mut Sema, d: DeclRef) -> Vec<(String, TyId)> {
     if let Some(c) = sema.ui_controls.get(&d) {
         return c.clone();
@@ -197,8 +199,21 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
     let mut frames_declared: Vec<(String, wb_base::Span)> = Vec::new();
     let mut frames_used: Vec<String> = Vec::new();
     let mut infos: Vec<UiEntryInfo> = Vec::new();
-    let controls = controls_of(src, sema, d);
     let inputs = event_inputs(src, sema, file, &head.name);
+    // The Controls first: a Control's type is known once its entry is checked (`[control.to]`).
+    let mut checked: Vec<(usize, TyId, Option<TyId>)> = Vec::new();
+    let mut controls: Vec<(String, TyId)> = Vec::new();
+    for (index, entry) in entries.iter().enumerate() {
+        if let UiEntry::Control { head: h, value } = entry
+            && !controls.iter().any(|(n, _)| *n == h.name)
+        {
+            let (rec, target) = crate::modcontrol::check_control(src, sema, d, h, *value, &inputs, root_ty);
+            let ty = sema.types.intern(TyKind::Control(rec));
+            controls.push((h.name.clone(), ty));
+            checked.push((index, ty, target));
+        }
+    }
+    sema.ui_controls.insert(d, controls);
 
     for (index, entry) in entries.iter().enumerate() {
         let (name, kind, span) = match entry {
@@ -302,9 +317,11 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     target: None,
                 });
             }
-            UiEntry::Control { head: h, value } => {
-                let ty = controls.iter().find(|(n, _)| *n == h.name).map(|(_, t)| *t);
-                let target = crate::modcontrol::check_control(src, sema, d, h, *value, &inputs, root_ty);
+            UiEntry::Control { .. } => {
+                let (ty, target) = checked
+                    .iter()
+                    .find(|(i, _, _)| *i == index)
+                    .map_or((None, None), |(_, t, target)| (Some(*t), *target));
                 infos.push(UiEntryInfo {
                     name,
                     kind: UiEntryKind::Control,
@@ -615,11 +632,7 @@ impl crate::cx::Cx<'_> {
     /// `play(<input>, <value>)`: `<value>` is of the type of the Control's record's `value`
     /// (`[gesture.play]`), which the generic signature cannot say.
     pub(crate) fn check_play_value(&mut self, args: &[Arg], rec: TyId, shown: TyId) {
-        let TyKind::Record(rd) = self.sema.types.kind(rec).clone() else {
-            return;
-        };
-        resolve_decl(self.src, self.sema, rd);
-        let Some(DeclInfo::Record { fields }) = self.sema.info(rd).cloned() else {
+        let Some((_, fields)) = self.record_fields(rec) else {
             return;
         };
         let span = args

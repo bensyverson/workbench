@@ -167,6 +167,11 @@ impl Cx<'_> {
     fn call_decl(&mut self, callee: ExprId, d: DeclRef, name: &str, args: &[Arg], span: Span, cspan: Span) -> Out {
         match decl_of(self.src, d) {
             Decl::Fn(_) => self.call_user_fn(callee, d, None, args, span),
+            Decl::Record { type_params, .. } if !type_params.is_empty() => {
+                let out = self.generic_record_call(d, args, span);
+                self.record(callee, out.ty, Res::Ctor);
+                out
+            }
             Decl::Record { .. } | Decl::Alias { .. } | Decl::Union { .. } | Decl::Enum { .. } | Decl::Frame { .. } => {
                 let t = crate::typeres::decl_type(self.src, self.sema, d, self.file, name, cspan);
                 self.record(callee, t, Res::Ctor);

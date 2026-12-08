@@ -1,13 +1,14 @@
 //! A Control entry of the `ui` block (VIEWS.md `[control.decl]`, `[control.kinds]`,
-//! `[control.record]`): `control <input> = .<kind>(<key>: <value>, …)` plays the Event input
-//! `<input>`, and its kind says what record that input must take. A Control with `to:`
-//! (`[control.to]`) plays a target instead: `to: (p) => p.<field>.value`, a key path over the
-//! block's builder, whose type is the one its kind plays.
+//! `[control.record]`, `[control.to]`): `control <name> = .<kind>(<key>: <value>, …)`, a case of the
+//! view package's `ControlKind`, checked as any case is. The entry is its place: it fixes the case's
+//! `<B>` to the block's builder and, for a Control that plays the Event input `<name>`, `<T>` to that
+//! input's `value` (`[case.type-var]`). A Control with `to:` plays its target instead, `Value<T>` with
+//! `T` the type the path reads as. Which records a kind plays is one rule, `kind_fits`, judged once.
 
 use crate::chain::nearest_tip;
 use crate::checked::*;
 use crate::codes;
-use crate::cx::{Ctx, Cx};
+use crate::cx::{CasePlace, Ctx};
 use crate::decls::{resolve_decl, with_cx};
 use crate::modui::kit_decl;
 use crate::sema::Sema;
@@ -15,153 +16,118 @@ use crate::source::Sources;
 use crate::ty::*;
 use bench_syntax::ast::*;
 
-/// What a Control's `to:` is being read as while its kind is checked (`[control.to]`).
-#[derive(Clone, Debug)]
-pub(crate) struct ControlTo {
-    /// The `ui` block's builder: the type of the lambda's parameter.
-    pub root: TyId,
-    /// The type of the path the lambda returns, once read.
-    pub read: Option<TyId>,
-    /// Whether a `to:` was written, read or not: the Control plays no Event input then.
-    pub given: bool,
-    /// The enum a choice's `label:` function takes, once read (`[gesture.options]`).
-    pub label: Option<TyId>,
+/// What a Control's record is held to: an Event input's (its range and first value are the Control's)
+/// or a target's (`to:`), whose range and whole-number rule are the target's own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Plays {
+    Input,
+    Target,
 }
 
-impl Cx<'_> {
-    /// `to: (p) => <path>` of a Control's kind (`[control.to]`): the lambda is checked with `p` the
-    /// block's builder and its body read as a key path, whose type goes to `Sema::control_to`.
-    /// `false` when `label` is not that `to:`, so the ordinary rules judge the field.
-    pub(crate) fn control_target(&mut self, label: &str, e: ExprId) -> bool {
-        if label == "label" && self.sema.control_to.is_some() {
-            return self.control_label(e);
-        }
-        if label != "to" {
-            return false;
-        }
-        let Some(ControlTo { root, given: false, .. }) = self.sema.control_to.clone() else {
-            return false;
-        };
-        if let Some(t) = self.sema.control_to.as_mut() {
-            t.given = true;
-        }
-        let ast = self.ast();
-        let span = self.span(e);
-        let shape = |cx: &mut Cx| {
-            cx.err(
-                span,
-                codes::CONTROL_TO,
-                "A Control's `to:` is a lambda of the builder that returns a key path.".to_string(),
-                "Write `to: (p) => p.<field>.value`: one parameter, the path as the body, no block.",
-            );
-        };
-        let ExprKind::Lambda { params, ret, body } = &ast[e].kind else {
-            shape(self);
-            self.expr(e, None);
-            return true;
-        };
-        let body = *body;
-        let plain = params.len() == 1 && ret.is_none() && matches!(body, Body::Expr(_));
-        if !plain {
-            shape(self);
-        }
-        let want = self.sema.types.fresh_param("T");
-        let func = self.sema.types.func(vec![root; params.len()], want, Fails::No);
-        self.lambda_arg(e, func, false);
-        if let (true, Body::Expr(b)) = (plain, body)
-            && let Some(have) = self.generic_path(b)
-            && let Some(ControlTo { read, .. }) = self.sema.control_to.as_mut()
-        {
-            *read = match self.sema.types.kind(have) {
-                TyKind::Path(x) => Some(*x),
-                _ => None,
-            };
-        }
-        true
-    }
+/// The kind that plays a value of type `t`, for a tip.
+fn kind_for(sema: &Sema, t: TyId) -> Option<&'static str> {
+    Some(match sema.types.kind(sema.types.decay(t)) {
+        TyKind::Float(_) | TyKind::Int(_) => "`.number`",
+        TyKind::Bool => "`.toggle`",
+        TyKind::Vec(2) => "`.vector`",
+        TyKind::Vec(3) => "`.vector` or `.color`",
+        TyKind::Enum(_) => "`.choice`",
+        TyKind::String => "`.text`",
+        TyKind::NameKind(_) | TyKind::TypedName(..) => "`.pick`",
+        TyKind::List { elem, max: Some(_) } if *elem == VEC2 => "`.points`",
+        _ => return None,
+    })
 }
 
-impl Cx<'_> {
-    /// `label: <fn>` of a choice (`[gesture.options]`): a function of the choice's enum that returns the `String` each
-    /// option shows. Read here as an ordinary function value; the enum goes to `ControlTo::label` for the kind's check.
-    fn control_label(&mut self, e: ExprId) -> bool {
-        let t = self.expr(e, None);
-        let t = self.sema.types.decay(t);
-        let span = self.span(e);
-        let found = match self.sema.types.kind(t).clone() {
-            TyKind::Func { params, ret, .. } if params.len() == 1 => {
-                let p = self.sema.types.decay(params[0]);
-                (matches!(self.sema.types.kind(p), TyKind::Enum(_)) && self.sema.types.decay(ret) == STRING)
-                    .then_some(p)
-            }
-            _ => None,
-        };
-        match found {
-            Some(p) => {
-                if let Some(c) = self.sema.control_to.as_mut() {
-                    c.label = Some(p);
-                }
-            }
-            None if t != ERROR => self.err(
-                span,
-                codes::CONTROL,
-                "A choice's `label:` is a function from its enum that returns a `String`.".to_string(),
-                "Write `label: <name>` for a `fn <name>(<member>: <Enum>) -> String`.",
-            ),
-            None => {}
-        }
-        true
-    }
-}
-
-/// Whether a Control of `kind` plays a target of type `t`, what it plays and a tip (`[control.to]`).
-fn kind_target(sema: &Sema, kind: &str, t: TyId) -> (bool, &'static str, &'static str) {
-    let k = sema.types.kind(sema.types.decay(t)).clone();
-    match kind {
-        "number" => (
-            matches!(k, TyKind::Float(_) | TyKind::Int(_)),
-            "a number (`f64` or `int`)",
-            "Point `to:` at a number: `(p) => p.<field>.value`.",
-        ),
+/// `[control.kinds]`: whether a Control of `kind` plays a record of `fields` (`shown` its type), or the
+/// message and tip that say why not. One rule for an Event input's record and a target's `Value<T>`;
+/// an input's record also carries the slider's range, so its number must be ranged.
+fn kind_fits(sema: &Sema, kind: &str, fields: &[FieldSig], shown: &str, plays: Plays) -> Result<(), (String, String)> {
+    let one = fields.len() == 1 && fields[0].name == "value";
+    let value = fields.first().map_or(ERROR, |f| f.ty);
+    let k = sema.types.kind(sema.types.decay(value)).clone();
+    let (fits, wants, declare): (bool, &str, &str) = match kind {
+        "record" | "buttons" | "triggers" => return Ok(()),
         "toggle" => (
-            matches!(k, TyKind::Bool),
-            "a `bool`",
-            "Point `to:` at a `bool` place, or play a number with `.number`.",
+            one && matches!(k, TyKind::Bool),
+            "`{ value: bool }`",
+            "Declare `record <Rec> { value: bool }`.",
         ),
+        "number" => {
+            let ranged = matches!(sema.types.kind(value), TyKind::Range { base, .. }
+                if *base == F64 || matches!(sema.types.kind(*base), TyKind::Int(_)));
+            let number = matches!(k, TyKind::Float(_) | TyKind::Int(_));
+            (
+                one && if plays == Plays::Input { ranged } else { number },
+                "`{ value: f64 in <lo>...<hi> }` or `{ value: int in <lo>...<hi> }`",
+                "Declare `record <Rec> { value: f64 in <lo>...<hi> = <first> }` (or `int in`, for a whole-number knob): the range is the slider's.",
+            )
+        }
         "vector" => (
-            matches!(k, TyKind::Vec(2 | 3)),
-            "a `vec2` or `vec3`",
-            "Point `to:` at a `vec2` or `vec3` place.",
+            one && matches!(k, TyKind::Vec(2 | 3)),
+            "`{ value: vec2 }` or `vec3`",
+            "Declare `record <Rec> { value: vec2 }`.",
         ),
         "color" => (
-            matches!(k, TyKind::Vec(3)),
-            "a `vec3`",
-            "Point `to:` at a `vec3` place.",
+            one && matches!(k, TyKind::Vec(3)),
+            "`{ value: vec3 }`",
+            "Declare `record <Rec> { value: vec3 }`.",
         ),
         "choice" => (
-            matches!(k, TyKind::Enum(_)),
-            "an enum",
-            "Point `to:` at an enum place: its members are the options.",
+            one && matches!(k, TyKind::Enum(_)),
+            "`{ value: <Enum> }`",
+            "Declare `record <Rec> { value: <Enum> }`: its members are the options.",
         ),
         "text" => (
-            matches!(k, TyKind::String),
-            "a `String`",
-            "Point `to:` at a `String` place.",
+            one && matches!(k, TyKind::String),
+            "`{ value: String }`",
+            "Declare `record <Rec> { value: String }`.",
         ),
         "pick" => (
-            matches!(k, TyKind::NameKind(_) | TyKind::TypedName(..)),
-            "a name of a kind",
-            "Point `to:` at a place that holds a name.",
+            one && matches!(k, TyKind::NameKind(_) | TyKind::TypedName(..)),
+            "`{ value: <Name> }` of a kind of name",
+            "Declare `record <Rec> { value: <Name> }`.",
         ),
         "points" => (
-            matches!(k, TyKind::List { elem, max: Some(_) } if elem == VEC2),
-            "`[vec2 max <n>]`",
-            "Point `to:` at a `[vec2 max <n>]` place.",
+            one && matches!(sema.types.kind(value), TyKind::List { elem, max: Some(_) } if *elem == VEC2),
+            "`{ value: [vec2 max <n>] }`",
+            "Declare `record <Rec> { value: [vec2 max <n>] }`.",
         ),
-        _ => (true, "", ""),
+        _ => return Ok(()),
+    };
+    if fits {
+        return Ok(());
     }
+    if plays == Plays::Target {
+        let target = sema.types.show(sema.types.decay(value));
+        let plays = match kind {
+            "number" => "a number (`f64` or `int`)",
+            "toggle" => "a `bool`",
+            "vector" => "a `vec2` or `vec3`",
+            "color" => "a `vec3`",
+            "choice" => "an enum",
+            "text" => "a `String`",
+            "pick" => "a name of a kind",
+            _ => "`[vec2 max <n>]`",
+        };
+        let tip = match kind_for(sema, value) {
+            Some(k) => format!("Use {k} for a `{target}` target, or point `to:` at {plays}."),
+            None => format!("Point `to:` at {plays}."),
+        };
+        return Err((
+            format!("`.{kind}` plays {plays}, and the target of `to:` is `{target}`."),
+            tip,
+        ));
+    }
+    Err((
+        format!("`.{kind}` plays {wants}, and `{shown}` is not that."),
+        declare.to_string(),
+    ))
 }
 
+/// Checks the Control entry `control <head> = <value>` of the `ui` block `d` whose builder is `root`.
+/// Gives the record the Control plays (`Control<R>`'s `R`: the Event input's, or `Value<T>` for a
+/// `to:`), `ERROR` when there is none, and the target's type for a Control with `to:`.
 pub(crate) fn check_control(
     src: &Sources,
     sema: &mut Sema,
@@ -170,57 +136,87 @@ pub(crate) fn check_control(
     value: ExprId,
     inputs: &[(String, TyId)],
     root: TyId,
-) -> Option<TyId> {
+) -> (TyId, Option<TyId>) {
     let file = d.file;
     let ast = &src.files[file.0 as usize].parsed.ast;
-    // [control.decl]: the kind's keys are checked against the kit's `ControlKind`.
-    sema.control_to = Some(ControlTo {
-        root,
-        read: None,
-        given: false,
-        label: None,
-    });
-    if let Some(kd) = kit_decl(src, "ControlKind") {
-        let kind_ty = sema.types.intern(TyKind::Union(kd));
-        with_cx(src, sema, d, Ctx::Const, |cx| {
-            cx.expr_as(value, kind_ty);
-        });
-    }
-    // `[control.to]`: with a target the Control plays it, not an Event input, and its kind must fit the target.
-    let label = sema.control_to.as_ref().and_then(|t| t.label);
-    let wrong_enum = |sema: &mut Sema, want: Option<TyId>| {
-        if let (Some(l), Some(w)) = (label, want)
-            && sema.types.decay(w) != l
-        {
-            let (a, b) = (sema.types.show(l), sema.types.show(sema.types.decay(w)));
-            sema.err(
-                file,
-                codes::CONTROL,
-                ast[value].span,
-                format!("The `label:` function takes `{a}`, and the choice plays `{b}`."),
-                "Write a `label:` function of the choice's own enum.",
-            );
-        }
+    let Some(kd) = kit_decl(src, "ControlKind") else {
+        return (ERROR, None);
     };
-    if let Some(ControlTo { read, .. }) = sema.control_to.take().filter(|t| t.given) {
-        wrong_enum(sema, read);
-        if let (Some(target), ExprKind::Dot { name: kind, .. }) = (read, &ast[value].kind) {
-            let (fits, plays, tip) = kind_target(sema, kind, target);
-            if !fits {
-                let shown = sema.types.show(sema.types.decay(target));
-                sema.err(
-                    file,
-                    codes::CONTROL_TO_TYPE,
-                    ast[value].span,
-                    format!("`.{kind}` plays {plays}, and the target of `to:` is `{shown}`."),
-                    tip,
-                );
+    let (kind, args) = match &ast[value].kind {
+        ExprKind::Dot { name, args } => (Some(name.clone()), args.clone().unwrap_or_default()),
+        _ => (None, Vec::new()),
+    };
+    let to_arg = args.iter().find(|a| a.label.as_deref() == Some("to")).map(|a| a.value);
+    // `[control.to]`: with a target the Control's name is its own, not one of `step`'s inputs.
+    let input = match to_arg {
+        Some(_) => None,
+        None => inputs.iter().find(|(n, _)| *n == head.name).map(|(_, r)| *r),
+    };
+    let input_fields: Option<Vec<FieldSig>> = input.and_then(|r| match sema.types.kind(r).clone() {
+        TyKind::Record(rd) => {
+            resolve_decl(src, sema, rd);
+            match sema.info(rd) {
+                Some(DeclInfo::Record { fields }) => Some(fields.clone()),
+                _ => None,
             }
         }
-        return read;
+        _ => None,
+    });
+    let input_value = input_fields
+        .as_ref()
+        .and_then(|fs| fs.iter().find(|f| f.name == "value").map(|f| f.ty));
+    // [control.decl]: the kind is a case of the kit's `ControlKind`, made in this place.
+    let kind_ty = sema.types.intern(TyKind::Union(kd));
+    with_cx(src, sema, d, Ctx::Const, |cx| {
+        cx.case_place = Some(CasePlace {
+            root,
+            value: input_value,
+        });
+        cx.expr_as(value, kind_ty);
+        cx.case_place = None;
+    });
+    let span = ast[value].span;
+    if let Some(e) = to_arg {
+        // The target: the type the lambda's path reads as, its range included.
+        let target = sema.files[file.0 as usize]
+            .exprs
+            .get(e.index())
+            .and_then(|i| i.as_ref())
+            .and_then(|i| match sema.types.kind(i.ty) {
+                TyKind::Func { ret, .. } => match sema.types.kind(*ret) {
+                    TyKind::Path(x) if *x != ERROR => Some(*x),
+                    _ => None,
+                },
+                _ => None,
+            });
+        let Some(target) = target else {
+            return (ERROR, None);
+        };
+        let rec = match kit_decl(src, "Value") {
+            Some(vd) => {
+                resolve_decl(src, sema, vd);
+                sema.types.name_nominal(vd, "Value");
+                sema.types.intern(TyKind::RecordOf(vd, target))
+            }
+            None => ERROR,
+        };
+        let fields = vec![FieldSig {
+            name: "value".to_string(),
+            ty: target,
+            default: None,
+            declares: false,
+            derived: None,
+        }];
+        if let Some(kind) = &kind {
+            let shown = sema.types.show(rec);
+            if let Err((msg, tip)) = kind_fits(sema, kind, &fields, &shown, Plays::Target) {
+                sema.err(file, codes::CONTROL, span, msg, &tip);
+            }
+        }
+        return (rec, Some(target));
     }
     // The input: an Event input of `step`, the nearest named when it is not.
-    let Some((_, rec)) = inputs.iter().find(|(n, _)| *n == head.name) else {
+    let Some(rec) = input else {
         let names: Vec<String> = inputs.iter().map(|(n, _)| n.clone()).collect();
         sema.err(
             file,
@@ -229,28 +225,20 @@ pub(crate) fn check_control(
             format!("`control {}` plays no Event input of `step`.", head.name),
             &nearest_tip(&head.name, &names),
         );
-        return None;
+        return (ERROR, None);
     };
-    let ExprKind::Dot { name: kind, args } = &ast[value].kind else {
-        return None;
+    let (Some(kind), Some(fields)) = (kind, input_fields) else {
+        return (rec, None);
     };
-    let span = ast[value].span;
+    let shown = sema.types.show(rec);
     let bad = |sema: &mut Sema, msg: String, tip: &str| sema.err(file, codes::CONTROL, span, msg, tip);
-    let TyKind::Record(rd) = sema.types.kind(*rec).clone() else {
-        return None;
-    };
-    resolve_decl(src, sema, rd);
-    let Some(DeclInfo::Record { fields }) = sema.info(rd).cloned() else {
-        return None;
-    };
-    let shown = sema.types.show(*rec);
-    let one = |name: &str| fields.len() == 1 && fields[0].name == name;
-    let only_value = |sema: &Sema, accept: &dyn Fn(&TyKind) -> bool| {
-        one("value") && accept(&sema.types.kind(sema.types.decay(fields[0].ty)).clone())
-    };
-    let field = fields.first().map(|f| f.ty);
+    if let Err((msg, tip)) = kind_fits(sema, &kind, &fields, &shown, Plays::Input) {
+        bad(sema, msg, &tip);
+        return (rec, None);
+    }
+    // What only an Event input's record is held to: one button or trigger per field and key.
+    let arg = |l: &str| args.iter().find(|x| x.label.as_deref() == Some(l));
     match kind.as_str() {
-        "record" => {}
         "buttons" => {
             if fields.is_empty() || fields.iter().any(|f| sema.types.decay(f.ty) != BOOL) {
                 bad(
@@ -258,9 +246,7 @@ pub(crate) fn check_control(
                     format!("`.buttons` plays a record of `bool` fields, one per button, and `{shown}` is not one."),
                     "Declare `record <Rec> { <button>: bool, ... }`.",
                 );
-            } else if let Some(keys) = args
-                .as_ref()
-                .and_then(|a| a.iter().find(|a| a.label.as_deref() == Some("keys")))
+            } else if let Some(keys) = arg("keys")
                 && let ExprKind::List(items) = &ast[keys.value].kind
                 && items.len() != fields.len()
             {
@@ -272,89 +258,6 @@ pub(crate) fn check_control(
                         items.len()
                     ),
                     "Write one `[.<key>, ...]` for each field of the record.",
-                );
-            }
-        }
-        "toggle" => {
-            if !only_value(sema, &|k| matches!(k, TyKind::Bool)) {
-                bad(
-                    sema,
-                    format!("`.toggle` plays `{{ value: bool }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: bool }`.",
-                );
-            }
-        }
-        "number" => {
-            let ranged = field.is_some_and(|t| {
-                matches!(sema.types.kind(t), TyKind::Range { base, .. }
-                    if *base == F64 || matches!(sema.types.kind(*base), TyKind::Int(_)))
-            });
-            if !(one("value") && ranged) {
-                bad(
-                    sema,
-                    format!(
-                        "`.number` plays `{{ value: f64 in <lo>...<hi> }}` or `{{ value: int in <lo>...<hi> }}`, and `{shown}` is not that."
-                    ),
-                    "Declare `record <Rec> { value: f64 in <lo>...<hi> = <first> }` (or `int in`, for a whole-number knob): the range is the slider's.",
-                );
-            }
-        }
-        "vector" => {
-            if !only_value(sema, &|k| matches!(k, TyKind::Vec(2 | 3))) {
-                bad(
-                    sema,
-                    format!("`.vector` plays `{{ value: vec2 }}` or `vec3`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: vec2 }`.",
-                );
-            }
-        }
-        "color" => {
-            if !only_value(sema, &|k| matches!(k, TyKind::Vec(3))) {
-                bad(
-                    sema,
-                    format!("`.color` plays `{{ value: vec3 }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: vec3 }`.",
-                );
-            }
-        }
-        "choice" => {
-            wrong_enum(sema, field);
-            if !only_value(sema, &|k| matches!(k, TyKind::Enum(_))) {
-                bad(
-                    sema,
-                    format!("`.choice` plays `{{ value: <Enum> }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: <Enum> }`: its members are the options.",
-                );
-            }
-        }
-        "text" => {
-            if !only_value(sema, &|k| matches!(k, TyKind::String)) {
-                bad(
-                    sema,
-                    format!("`.text` plays `{{ value: String }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: String }`.",
-                );
-            }
-        }
-        "pick" => {
-            if !only_value(sema, &|k| matches!(k, TyKind::NameKind(_) | TyKind::TypedName(..))) {
-                bad(
-                    sema,
-                    format!("`.pick` plays `{{ value: <Name> }}` of a kind of name, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: <Name> }`.",
-                );
-            }
-        }
-        "points" => {
-            let ok = one("value")
-                && field.is_some_and(
-                    |t| matches!(sema.types.kind(t), TyKind::List { elem, max: Some(_) } if *elem == VEC2),
-                );
-            if !ok {
-                bad(
-                    sema,
-                    format!("`.points` plays `{{ value: [vec2 max <n>] }}`, and `{shown}` is not that."),
-                    "Declare `record <Rec> { value: [vec2 max <n>] }`.",
                 );
             }
         }
@@ -384,26 +287,23 @@ pub(crate) fn check_control(
                     ),
                     "Declare `record <Rec> { index: int, on: bool, velocity: f64 in 0...1 }`.",
                 );
-            } else if let Some(a) = args.as_ref() {
+            } else if let (Some(k), Some(c)) = (arg("keys"), arg("count"))
+                && let ExprKind::List(items) = &ast[k.value].kind
+                && let ExprKind::Int { value, .. } = &ast[c.value].kind
+                && items.len() as f64 > *value
+            {
                 // kit/page: at most one key per trigger; fewer bind the first triggers.
-                let arg = |l: &str| a.iter().find(|x| x.label.as_deref() == Some(l));
-                if let (Some(k), Some(c)) = (arg("keys"), arg("count"))
-                    && let ExprKind::List(items) = &ast[k.value].kind
-                    && let ExprKind::Int { value, .. } = &ast[c.value].kind
-                    && items.len() as f64 > *value
-                {
-                    bad(
-                        sema,
-                        format!(
-                            "`.triggers` takes at most one key per trigger: `count` is {value}, `keys` has {}.",
-                            items.len()
-                        ),
-                        "Give at most `count` keys, or raise `count`.",
-                    );
-                }
+                bad(
+                    sema,
+                    format!(
+                        "`.triggers` takes at most one key per trigger: `count` is {value}, `keys` has {}.",
+                        items.len()
+                    ),
+                    "Give at most `count` keys, or raise `count`.",
+                );
             }
         }
         _ => {}
     }
-    None
+    (rec, None)
 }

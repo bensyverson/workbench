@@ -144,7 +144,12 @@ impl Cx<'_> {
         };
         // A field left out takes its default, which may name a constant.
         self.sema.note_dep(self.decl, d);
-        let fields = self.make_fields(&cases[i].fields, args, &format!("The case `{name}`"), span);
+        let place = self.case_place.take();
+        let what = format!("The case `{name}`");
+        let fields = match self.key_path_binders(&cases[i].fields) {
+            Some(vars) => self.make_key_path_case(&cases[i].fields, vars, place, args, &what, span),
+            None => self.make_fields(&cases[i].fields, args, &what, span),
+        };
         Out::new(
             t,
             Res::Make(Make {
@@ -154,15 +159,71 @@ impl Cx<'_> {
         )
     }
 
+    /// A record type's declaration and fields: a record's own, or the generic record's (`Value<T>`)
+    /// with its type parameter read as the type argument.
+    pub(crate) fn record_fields(&mut self, t: TyId) -> Option<(DeclRef, Vec<FieldSig>)> {
+        let (d, arg) = match self.kind(t).clone() {
+            TyKind::Record(d) => (d, None),
+            TyKind::RecordOf(d, x) => (d, Some(x)),
+            _ => return None,
+        };
+        crate::decls::resolve_decl(self.src, self.sema, d);
+        let Some(DeclInfo::Record { fields }) = self.sema.info(d).cloned() else {
+            return None;
+        };
+        let Some(x) = arg else { return Some((d, fields)) };
+        let fields = fields
+            .into_iter()
+            .map(|f| FieldSig {
+                ty: self.sema.types.replace_params(f.ty, x),
+                ..f
+            })
+            .collect();
+        Some((d, fields))
+    }
+
+    /// `<Generic>(field: v, ...)`: the generic record (`Value<T>`) called by name; its type argument is
+    /// the type of the value given for the field its parameter types (`[gen.functions-only]`).
+    pub(crate) fn generic_record_call(&mut self, d: DeclRef, args: &[Arg], span: Span) -> Out {
+        crate::decls::resolve_decl(self.src, self.sema, d);
+        let Some(DeclInfo::Record { fields }) = self.sema.info(d).cloned() else {
+            self.loose_args(args);
+            return Out::plain(ERROR);
+        };
+        let by = fields
+            .iter()
+            .find(|f| matches!(self.kind(f.ty), TyKind::Param(_)))
+            .and_then(|f| args.iter().find(|a| a.label.as_deref() == Some(f.name.as_str())));
+        let arg = match by {
+            Some(a) => {
+                let snap = self.snapshot();
+                let t = self.expr(a.value, None);
+                self.restore(&snap);
+                self.sema.types.decay(t)
+            }
+            None => ERROR,
+        };
+        if arg == ERROR {
+            self.loose_args(args);
+            let name = decl_name(self.src, d).to_string();
+            self.err(
+                span,
+                codes::CANNOT_INFER,
+                format!("`{name}(...)` takes its type from its value, and none is given."),
+                &format!("Give the value: `{name}(value: <v>)`, or write `.(value: <v>)` where a `{name}<T>` goes."),
+            );
+            return Out::plain(ERROR);
+        }
+        let t = self.sema.types.intern(TyKind::RecordOf(d, arg));
+        self.record_call(t, args, span)
+    }
+
     /// `.(field: v, ...)`: a record of the type the place gives.
     pub(crate) fn anon_record(&mut self, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
         let target = exp.map(|t| self.sema.types.optional_inner(t).unwrap_or(t));
         if let Some(t) = target
-            && let TyKind::Record(d) = self.kind(t).clone()
+            && let Some((d, fields)) = self.record_fields(t)
         {
-            let Some(DeclInfo::Record { fields }) = self.sema.info(d).cloned() else {
-                return Out::plain(ERROR);
-            };
             let name = self.show(t);
             self.sema.note_dep(self.decl, d);
             let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
@@ -198,10 +259,13 @@ impl Cx<'_> {
 
     /// `<Record>(field: v, ...)`.
     pub(crate) fn record_call(&mut self, t: TyId, args: &[Arg], span: Span) -> Out {
-        let TyKind::Record(d) = self.kind(t).clone() else {
+        let Some(d) = (match self.kind(t) {
+            TyKind::Record(d) | TyKind::RecordOf(d, _) => Some(*d),
+            _ => None,
+        }) else {
             return Out::plain(ERROR);
         };
-        let Some(DeclInfo::Record { fields }) = self.sema.info(d).cloned() else {
+        let Some((_, fields)) = self.record_fields(t) else {
             for a in args {
                 self.expr(a.value, None);
             }
@@ -229,6 +293,90 @@ impl Cx<'_> {
         )
     }
 
+    /// A case's key-path field, `<f>: ((<B>) -> Path<<T>>)?` (`[case.type-var]`): its index and the
+    /// binders `<B>` and `<T>`.
+    fn key_path_binders(&self, fields: &[FieldSig]) -> Option<(usize, TyId, TyId)> {
+        fields.iter().enumerate().find_map(|(i, f)| {
+            let t = self.sema.types.optional_inner(f.ty).unwrap_or(f.ty);
+            let TyKind::Func { params, ret, .. } = self.kind(t) else {
+                return None;
+            };
+            let (&[b], TyKind::Path(x)) = (params.as_slice(), self.kind(*ret)) else {
+                return None;
+            };
+            (matches!(self.kind(b), TyKind::Param(_)) && matches!(self.kind(*x), TyKind::Param(_)))
+                .then_some((i, b, *x))
+        })
+    }
+
+    /// A case whose fields hold a key path `((<B>) -> Path<<T>>)?` (`[case.type-var]`): the place fixes
+    /// `<B>` (and `<T>`, when it knows it); otherwise the lambda's path fixes `<T>` by the type it reads
+    /// as, so the target decides it. The other fields are then checked as written, `<T>` replaced.
+    fn make_key_path_case(
+        &mut self,
+        fields: &[FieldSig],
+        (at, root, value): (usize, TyId, TyId),
+        place: Option<crate::cx::CasePlace>,
+        args: &[Arg],
+        what: &str,
+        span: Span,
+    ) -> Vec<(u32, ExprId)> {
+        let mut s = crate::infer::Subst::new(&[root, value]);
+        if let Some(p) = place {
+            s.set(root, p.root);
+            if let Some(v) = p.value {
+                s.set(value, v);
+            }
+        }
+        let mut done: Vec<usize> = Vec::new();
+        let path_arg = args
+            .iter()
+            .position(|a| a.label.as_deref() == Some(fields[at].name.as_str()));
+        if let Some(n) = path_arg {
+            let e = args[n].value;
+            let mut nested = false;
+            let place_ty = self.apply(&s, fields[at].ty, &mut nested);
+            let inner = self.sema.types.optional_inner(place_ty).unwrap_or(place_ty);
+            let have = if self.is_lambda(e) {
+                self.lambda_arg(e, inner, false)
+            } else {
+                self.expr(e, Some(place_ty))
+            };
+            if !self.unify(fields[at].ty, have, &mut s) {
+                let want = self.apply(&s, fields[at].ty, &mut nested);
+                let espan = self.span(e);
+                self.mismatch(espan, want, have);
+            }
+            done.push(n);
+        }
+        // A field `<T>` is still open in (a `label:` with no target and no input's value) takes it from its value.
+        for (n, a) in args.iter().enumerate() {
+            let Some(f) = a.label.as_deref().and_then(|l| fields.iter().find(|f| f.name == l)) else {
+                continue;
+            };
+            let mut nested = false;
+            let want = self.apply(&s, f.ty, &mut nested);
+            if done.contains(&n) || !self.has_free_param(want) {
+                continue;
+            }
+            let snap = self.snapshot();
+            let have = self.expr(a.value, None);
+            self.restore(&snap);
+            self.unify(f.ty, have, &mut s);
+        }
+        let fixed: Vec<FieldSig> = fields
+            .iter()
+            .map(|f| {
+                let mut nested = false;
+                FieldSig {
+                    ty: self.apply(&s, f.ty, &mut nested),
+                    ..f.clone()
+                }
+            })
+            .collect();
+        self.make_fields_in(&fixed, args, what, span, &done)
+    }
+
     /// Checks labeled arguments against a record's or case's fields: each label names a field,
     /// at most once; a field left out needs a default or an optional type.
     pub(crate) fn make_fields(
@@ -237,6 +385,18 @@ impl Cx<'_> {
         args: &[Arg],
         what: &str,
         span: Span,
+    ) -> Vec<(u32, ExprId)> {
+        self.make_fields_in(fields, args, what, span, &[])
+    }
+
+    /// [`Self::make_fields`], the arguments at `checked` already checked against their fields.
+    fn make_fields_in(
+        &mut self,
+        fields: &[FieldSig],
+        args: &[Arg],
+        what: &str,
+        span: Span,
+        checked: &[usize],
     ) -> Vec<(u32, ExprId)> {
         let mut out: Vec<(u32, ExprId)> = Vec::new();
         // A case that declares a name takes it first, by position (`[case.new-name]`).
@@ -341,7 +501,7 @@ impl Cx<'_> {
                     "Write the new name first: `.<step>(<name>, <field>: <value>)`.",
                 );
             }
-            if fixed != Some(i) && !self.control_target(label, a.value) {
+            if fixed != Some(i) && !checked.contains(&n) {
                 self.case_field_value(&fields[i], a.value);
             }
             out.push((i as u32, a.value));

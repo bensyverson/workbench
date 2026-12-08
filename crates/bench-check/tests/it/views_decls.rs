@@ -474,6 +474,10 @@ bad!(
 );
 
 // ---- [control.to] a Control with `to:` plays a target, written as a lambda over the builder ----
+// B7gMem (A), project/2026-12-07-typed-control-to-design.md: the field is typed `((B) -> Path<T>)?` in the
+// view package, `B` the block's builder and `T` what the target reads as; the Control is `Control<Value<T>>`.
+// A wrong lambda is the ordinary lambda check (A011, A007), a computed body A082, a kind that does not
+// play the target's type `[control.kinds]`'s A086.
 ok!(
     control_to_number_ok,
     "control.to",
@@ -494,23 +498,23 @@ ok!(
 bad!(
     control_to_two_params_bad,
     "control.to",
-    codes::CONTROL_TO,
+    codes::ARITY,
     &ui("  control gapc = .number(to: (p, q) => p.gap)\n"),
-    "(p) =>"
+    "expects 1"
 );
 bad!(
     control_to_block_bad,
     "control.to",
-    codes::CONTROL_TO,
+    codes::MISMATCH,
     &ui("  control gapc = .number(to: (p) => { return p.gap })\n"),
-    "(p) =>"
+    "Path"
 );
 bad!(
     control_to_not_a_lambda_bad,
     "control.to",
-    codes::CONTROL_TO,
+    codes::MISMATCH,
     &ui("  control gapc = .number(to: 2.0)\n"),
-    "(p) =>"
+    "Path"
 );
 bad!(
     control_to_computed_bad,
@@ -528,22 +532,22 @@ bad!(
 );
 bad!(
     control_to_type_bad,
-    "control.to",
-    codes::CONTROL_TO_TYPE,
+    "control.kinds",
+    codes::CONTROL,
     &ui("  control gapc = .number(to: (p) => p.title)\n"),
     "`String`"
 );
 bad!(
     control_to_choice_of_a_number_bad,
-    "control.to",
-    codes::CONTROL_TO_TYPE,
+    "control.kinds",
+    codes::CONTROL,
     &ui("  control m = .choice(to: (p) => p.gap)\n"),
     "enum"
 );
 bad!(
     control_to_toggle_of_a_number_bad,
-    "control.to",
-    codes::CONTROL_TO_TYPE,
+    "control.kinds",
+    codes::CONTROL,
     &ui("  control t = .toggle(to: (p) => p.gap)\n"),
     "bool"
 );
@@ -555,13 +559,8 @@ bad!(
     "to"
 );
 
-// ---- B7gMem (E): Control kinds as generic functions (project/2026-12-07-typed-control-to-design.md) ----
-// Red until (E) lands; ignored so the suite stays green while two name clashes wait for Ben.
-// Each replaces a special-case test above: A088 folds into `[control.kinds]`'s A086, A087 and
-// the label-function check into the ordinary function mismatch.
-
+/// A number Control on a `String` target names the kind that would fit.
 #[test]
-#[ignore = "B7gMem (E): red until Control kinds are generic functions"]
 fn control_to_number_on_text_names_the_kind_that_fits() {
     let _rule: &str = "control.kinds";
     crate::common::refuses_with(
@@ -571,37 +570,70 @@ fn control_to_number_on_text_names_the_kind_that_fits() {
     );
 }
 
+/// A to-Control is `Control<Value<T>>`: `send` builds `.(value: …)` against the target's type, its range included.
 #[test]
-#[ignore = "B7gMem (E): red until a to-Control is typed `Control<{ value: T }>`"]
 fn control_to_send_checks_the_value() {
     let _rule: &str = "gesture.send";
     let tail = "  control gapc = .number(to: (p) => p.gap)\n";
-    crate::common::accepts(&ui(&format!(
-        "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send(gapc, .(value: 2.0))), []) }}\n"
-    )));
-    crate::common::refuses(
-        &ui(&format!(
-            "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send(gapc, .(value: \"x\"))), []) }}\n"
-        )),
-        codes::MISMATCH,
-    );
+    let button = |rec: &str| {
+        ui(&format!(
+            "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send(gapc, {rec})), []) }}\n"
+        ))
+    };
+    crate::common::accepts(&button(".(value: 2.0)"));
+    crate::common::refuses(&button(".(value: \"x\")"), codes::MISMATCH);
+    crate::common::refuses(&button(".(value: 9.0)"), codes::LITERAL_RANGE);
 }
 
+/// The target decides the value type: an int literal goes to an `f64` target; a fraction to an `int` one is refused.
 #[test]
-#[ignore = "B7gMem (E): red until `to:` is an ordinary function argument"]
-fn control_to_two_params_is_the_ordinary_mismatch() {
+fn control_to_send_int_and_f64() {
+    let _rule: &str = "gesture.send";
+    let tail = "  control gapc = .number(to: (p) => p.gap)\n  control cnt = .number(to: (p) => p.count)\n";
+    let button = |c: &str, rec: &str| {
+        ui(&format!(
+            "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send({c}, {rec})), []) }}\n"
+        ))
+    };
+    crate::common::accepts(&button("gapc", ".(value: 2)"));
+    crate::common::accepts(&button("cnt", ".(value: 3)"));
+    let c = crate::common::run(&button("cnt", ".(value: 2.5)"));
+    assert!(!c.ok(), "a fraction sent to an int target is refused");
+}
+
+/// `play` on a to-Control shows a value of the target's type, as on any one-value Control.
+#[test]
+fn control_to_play_checks_the_value() {
+    let _rule: &str = "gesture.play";
+    let tail = "  control gapc = .number(to: (p) => p.gap)\n";
+    let input = |shows: &str| {
+        ui(&format!(
+            "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.input, .(kind: .range, on: play(gapc, {shows})), []) }}\n"
+        ))
+    };
+    crate::common::accepts(&input("p.gap"));
+    crate::common::refuses(&input("\"x\""), codes::MISMATCH);
+}
+
+/// The view package's `Value<T>` is a type a writer may name, and `Value(value: …)` takes its `T` from the value.
+#[test]
+fn value_record_ok() {
     let _rule: &str = "control.to";
-    crate::common::refuses(&ui("  control gapc = .number(to: (p, q) => p.gap)\n"), codes::MISMATCH);
+    let pre = "fn twice(v: Value<f64>) -> f64 { return v.value * 2.0 }\nlet one: f64 = twice(Value(value: 1.5))\n";
+    crate::common::accepts(&ui_after(pre, VIEW).replacen("{ Node,", "{ Value, Node,", 1));
+    let bare = "fn twice(v: Value) -> f64 { return 1.0 }\n";
+    crate::common::refuses_with(
+        &ui_after(bare, VIEW).replacen("{ Node,", "{ Value, Node,", 1),
+        codes::UNKNOWN_TYPE,
+        "Value<",
+    );
 }
 
+/// Only the kit's `view` package declares a generic record (`[gen.functions-only]`).
 #[test]
-#[ignore = "B7gMem (E): red until `label:` is an ordinary function argument"]
-fn option_label_of_another_enum_is_the_ordinary_mismatch() {
-    let _rule: &str = "gesture.options";
-    crate::common::refuses(
-        &ui_after(MODE_NAME, "  control pick = .choice(label: shadeName)\n"),
-        codes::MISMATCH,
-    );
+fn generic_record_outside_the_view_package_bad() {
+    let _rule: &str = "gen.functions-only";
+    crate::common::refuses_with("record Pair<T> { a: T, b: T }\n", "A089", "functions");
 }
 
 #[test]
@@ -611,6 +643,52 @@ fn control_to_int_and_f64_targets_ok() {
     crate::common::accepts(&ui(
         "  control cnt = .number(to: (p) => p.count, step: 1.0)\n  control gapc = .number(to: (p) => p.gap, step: 1)\n",
     ));
+}
+
+/// A non-founding workbench (an FM synth's patch settings): an int slider on a float parameter, a
+/// whole-number target, a choice with labels on an enum target, and a panel button sending a value.
+const FM: &str = "use \"view\" { Node, Box, View, el, text, send, button }
+enum Wave { sine, saw, square }
+fn waveName(w: Wave) -> String { return \"wave\" }
+record Settings { transpose: f64 in -24...24 = 0.0, sampleRate: int in 8000...96000 = 44100, wave: Wave = .sine }
+record Voice { level: f64 }
+pub builder Fm { settings: Settings, gain: f64 = 1.0 }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(level: 0.0) }
+  fn step(st: inout Voice, p: Fm) { st.level = p.gain }
+}
+pub ui Fm {
+  control transpose = .number(to: (p) => p.settings.transpose, step: 1, unit: \"st\")
+  control rate = .number(to: (p) => p.settings.sampleRate, look: .field)
+  control wave = .choice(look: .tabs, label: waveName, to: (p) => p.settings.wave)
+  fn master(st: Voice, p: Fm, v: View) -> Box { return button(\"up an octave\", .(on: send(transpose, .(value: 12)))) }
+}
+";
+
+#[test]
+fn fm_synth_controls_to_settings_ok() {
+    let _rule: &str = "control.to";
+    crate::common::accepts(FM);
+}
+
+#[test]
+fn fm_synth_number_on_an_enum_target_bad() {
+    let _rule: &str = "control.kinds";
+    let src = FM.replace(".choice(look: .tabs, label: waveName, to:", ".number(to:");
+    crate::common::refuses_with(&src, codes::CONTROL, ".choice");
+}
+
+/// A choice's `label:` takes the target's enum: a function of another enum is the ordinary mismatch.
+#[test]
+fn option_label_of_another_enum_on_a_target_is_the_ordinary_mismatch() {
+    let _rule: &str = "gesture.options";
+    crate::common::refuses(
+        &ui_after(
+            MODE_NAME,
+            "  control m = .choice(to: (p) => p.mode, label: shadeName)\n",
+        ),
+        codes::MISMATCH,
+    );
 }
 
 // ---- [drag.record] a drag sends a record Control, checked where written ----
@@ -747,21 +825,21 @@ ok!(
 bad!(
     option_label_returns_a_number_bad,
     "gesture.options",
-    codes::CONTROL,
+    codes::MISMATCH,
     &ui_after(MODE_NAME, "  control pick = .choice(label: count)\n"),
     "String"
 );
 bad!(
     option_label_of_another_enum_bad,
     "gesture.options",
-    codes::CONTROL,
+    codes::MISMATCH,
     &ui_after(MODE_NAME, "  control pick = .choice(label: shadeName)\n"),
     "Mode"
 );
 bad!(
     option_label_not_a_function_bad,
     "gesture.options",
-    codes::CONTROL,
+    codes::MISMATCH,
     &ui_after(MODE_NAME, "  control pick = .choice(label: \"x\")\n"),
-    "function"
+    "Mode"
 );
