@@ -171,7 +171,7 @@ fn judge(cmd: &wb_verbs::Command, label: &str, r: &Reading, before: Option<&Stri
         let holds = match (r.number(), want.trim().parse::<f64>()) {
             (Some(a), Ok(b)) => (a - b).abs() <= within + 1e-9 * b.abs().max(1.0),
             _ => match (&r.json, wb_base::parse(want)) {
-                (Some(j), Ok(w)) => canonical(j) == canonical(&w),
+                (Some(j), Ok(w)) => canonical(j) == canonical(&w) || r.text.trim() == want.trim(),
                 _ => r.text.trim() == want.trim(),
             },
         };

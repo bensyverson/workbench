@@ -26,6 +26,7 @@ mod gpu_findings;
 mod headless_audio;
 mod headless_book_verbs;
 mod headless_gestures;
+mod headless_gestures_review;
 mod headless_layouts;
 mod headless_page;
 mod headless_shot;
