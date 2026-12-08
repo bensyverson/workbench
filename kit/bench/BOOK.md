@@ -1,6 +1,6 @@
 # Bench workbench books: Markdown pages whose links act on the workbench
 
-**This is the reference for a workbench's book**: the `book/` folder beside a workbench's entry file, the links in it, and what `wb check` holds of them. Built: the reader and the link resolver (`crates/wb-book`), `wb check`, `wb bench check` and `wb bundle` over `book/`, `wb show`'s links. **Not built yet:** the Book pane that draws a page and acts on a click, and the `.book` cell word (`[book.cell]`), and `wb check --book-run`. It adds to [WORKBENCH.md](WORKBENCH.md) and [VIEWS.md](VIEWS.md), whose rules all still hold. This file is the rules.
+**This is the reference for a workbench's book**: the `book/` folder beside a workbench's entry file, the links in it, and what `wb check` holds of them. Built: the reader and the link resolver (`crates/wb-book`), `wb check`, `wb bench check` and `wb bundle` over `book/`, `wb show`'s links, `wb run <file> --book`. **Not built yet:** the Book pane that draws a page and acts on a click, and the `.book` cell word (`[book.cell]`). It adds to [WORKBENCH.md](WORKBENCH.md) and [VIEWS.md](VIEWS.md), whose rules all still hold. This file is the rules.
 
 **Rule ids** work as in LANGUAGE.md: an area and a name in bold brackets, stable, never reused, **unique across LANGUAGE.md, MODULES.md, VIEWS.md, WORKBENCH.md and this file**. Syntax shown as `<name>` is a placeholder: take names and numbers from your workbench (`wb show` prints them as ready links), never from a snippet.
 
@@ -72,4 +72,4 @@
 | M017 | warning | the workbench does not build, so the book was not checked |
 | M018 | warning | a `.md` or `.json` file of `book/` is not UTF-8 text, so it is left out of the book (and of `wb bundle`'s page) |
 
-What the check cannot know is what a link does when played: it resolves names and types, not outcomes, so a claim in the prose ("the spots shrink") is the author's to verify by playing the link (`wb check --book-run` will do so once `wb run` lands).
+What the check cannot know is what a link does when played: it resolves names and types, not outcomes, so a claim in the prose ("the spots shrink") is the author's to verify by playing the links: `wb run <file> --book` runs each page of `book/` on a fresh headless session, its links in order as `wb run` lines, and prints each link's block. A link refused or trapping at run time fails the run (exit 1) naming the page, line and link, which catches a link that is fine alone and refused in the state the page before it reached. An `ask` link is shown as a note, not run. Run it before you hand the book over.

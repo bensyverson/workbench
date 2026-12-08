@@ -2,6 +2,7 @@
 //! The page decides everything (what a command does, the batch rule, the text and JSON forms); this file gathers the
 //! files as `wb bundle` does, reads stdin and picks the exit code.
 
+use crate::book_run;
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
 use wb_core::headless::{Batch, Block, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes};
@@ -66,9 +67,9 @@ fn is_size(s: &str) -> bool {
 }
 
 /// The files the page opens: the first Program and each package's files, grouped by label.
-fn open_of(g: Gathered) -> Open {
+fn open_of(g: &Gathered) -> Open {
     let mut packages: Vec<PackageDoc> = Vec::new();
-    for (label, path, text) in g.packages {
+    for (label, path, text) in g.packages.iter().cloned() {
         let doc = Doc {
             path,
             bytes: text.into_bytes(),
@@ -82,7 +83,7 @@ fn open_of(g: Gathered) -> Open {
         }
     }
     Open {
-        program: g.texts.into_iter().next(),
+        program: g.texts.first().cloned(),
         packages,
     }
 }
@@ -192,7 +193,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             return o.exit as i32;
         }
     }
-    let mut page = Page::open(open_of(gathered));
+    let mut page = Page::open(open_of(&gathered));
     let out = Out { json: a.json };
 
     let mut failed = false;
@@ -221,17 +222,32 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             }
         }
     }
+    let mut book_failed = false;
     if a.book {
-        pre.push(Block {
-            line: None,
-            command: "book".to_owned(),
-            rows: Vec::new(),
-            status: Status::Note("`--book` is not built yet: the book's `wb:` links are not run".to_owned()),
-        });
+        match wb_commands::read_book(host, &wb_commands::book_dir(a.file)) {
+            Some(book) => {
+                let files = book.files;
+                let failures = book_run::run_pages(&files, &|| open_of(&gathered), a.json, &say);
+                for f in &failures {
+                    complain(&f.text());
+                }
+                book_failed = !failures.is_empty();
+            }
+            None => {
+                complain(
+                    "`--book` found no `book/` folder beside the file. Write the book's pages there, then run `wb run` again.\n",
+                );
+                return Exit::Target as i32;
+            }
+        }
     }
 
     let stdin = std::io::stdin();
-    let (mut unparsed, mut unwritten, mut failed_any) = (false, false, failed || pre.iter().any(|b| b.status.failed()));
+    let (mut unparsed, mut unwritten, mut failed_any) = (
+        false,
+        false,
+        failed || book_failed || pre.iter().any(|b| b.status.failed()),
+    );
     if stdin.is_terminal() {
         for b in &pre {
             say(&out.block(b));

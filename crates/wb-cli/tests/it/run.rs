@@ -201,14 +201,6 @@ fn diagnostics_and_layouts_run_before_stdin_and_layout_findings_never_fail() {
 }
 
 #[test]
-fn book_is_accepted_and_says_it_is_not_built_yet() {
-    let f = counter();
-    let o = run(&[&f, "--book"], "");
-    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
-    assert!(out(&o).contains("not built yet"), "{}", out(&o));
-}
-
-#[test]
 fn an_empty_script_is_clean() {
     let f = counter();
     let o = run(&[&f], "");

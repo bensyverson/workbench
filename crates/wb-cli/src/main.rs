@@ -7,6 +7,7 @@ use std::io::Write;
 use std::path::Path;
 use wb_commands::{CoreWasm, Host, run_cli};
 
+mod book_run;
 mod run;
 
 mod disk_packages;

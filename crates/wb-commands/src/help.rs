@@ -40,7 +40,7 @@ A terminal: each line runs when typed and a failure does not end the session.
                  object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints
 --diagnostics    run `diagnostics` before stdin
 --layouts        run `layouts` before stdin; with --size <w>x<h> (repeat for each), at those sizes. Findings are information
---book           run the book's `wb:` links before stdin (not built yet: prints a note)
+--book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
 A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.

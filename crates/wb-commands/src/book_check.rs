@@ -12,7 +12,7 @@ use wb_book::names::{ControlName, KIT_PANES, Names, ProbeError, ProbeKind, Value
 use wb_book::{Book, Finding, Probe, Value};
 
 /// The folder of the book, beside the entry.
-pub(crate) fn book_dir(entry: &str) -> String {
+pub fn book_dir(entry: &str) -> String {
     match entry.rsplit_once('/') {
         Some((dir, _)) => format!("{dir}/{}", wb_book::FOLDER),
         None => wb_book::FOLDER.to_owned(),
@@ -20,7 +20,7 @@ pub(crate) fn book_dir(entry: &str) -> String {
 }
 
 /// The files of a book folder: the ones read, and the names of the pages left out because they are not UTF-8.
-pub(crate) struct BookFiles {
+pub struct BookFiles {
     /// (`book/<path>`, text), sorted.
     pub files: Vec<(String, String)>,
     /// `book/<path>` of each `.md` or `.json` file that is not UTF-8 text.
@@ -29,7 +29,7 @@ pub(crate) struct BookFiles {
 
 impl BookFiles {
     /// One warning (M018) per file left out, so a page is never dropped without a word.
-    pub(crate) fn findings(&self) -> Vec<Finding> {
+    pub fn findings(&self) -> Vec<Finding> {
         self.unreadable
             .iter()
             .map(|path| Finding {
@@ -45,7 +45,7 @@ impl BookFiles {
 }
 
 /// The book's files from `dir`; `None` when there is no such folder.
-pub(crate) fn read_book(host: &dyn Host, dir: &str) -> Option<BookFiles> {
+pub fn read_book(host: &dyn Host, dir: &str) -> Option<BookFiles> {
     let found = host.read_folder(dir).ok()?;
     let mut files = Vec::new();
     let mut unreadable = Vec::new();
