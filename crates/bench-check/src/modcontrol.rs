@@ -146,7 +146,11 @@ pub(crate) fn check_control(
         ExprKind::Dot { name, args } => (Some(name.clone()), args.clone().unwrap_or_default()),
         _ => (None, Vec::new()),
     };
-    let to_arg = args.iter().find(|a| a.label.as_deref() == Some("to")).map(|a| a.value);
+    // `to: none` is the field's own default: the Control plays the input of its name.
+    let to_arg = args
+        .iter()
+        .find(|a| a.label.as_deref() == Some("to") && !matches!(ast[a.value].kind, ExprKind::None))
+        .map(|a| a.value);
     // `[control.to]`: with a target the Control's name is its own, not one of `step`'s inputs.
     let input = match to_arg {
         Some(_) => None,
