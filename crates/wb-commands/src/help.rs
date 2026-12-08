@@ -12,11 +12,13 @@ Commands
   wb bench      work with Bench programs (a small language that gives the same answer everywhere)
   wb bundle     write the single-file page: the core and your Bench files in one HTML file
   wb package    work with packages: fill a manifest's file hashes
+  wb help       the guide's pages, a recipe, a trap, or what a finding's code means: `wb help topics`
 
 Start here
   wb bench check <file.bench>      does it check?
   wb check <workbench.bench>       does the workbench compose?
   wb preview <file.bench> [<view>]   does a panel fit its sample situations?
+  wb help A056                     what a finding's code means, its usual cause and its fix
 ";
 
 pub(crate) const WB_CHECK_HELP: &str = "\
@@ -48,8 +50,8 @@ name of one of its panels or views. A sample is a `preview <sample>() -> (<State
 entry of the same block: a state and a Program, with no view and no size; every one is used, or the one `--state` names.
 A file with no previews cannot be previewed.
 A panel prints, per sample, `<view> · state <name> · <w>x<h>`, its boxes as `<type> <x>,<y> <w>x<h>` with their text
-and props, its mistakes (G codes) and its problems (overflow, clipped, empty, squeezed, unmeasured), each with its
-path and a fix that was tried on a copy and works. Text widths are the monospace bound, never narrower than a real
+and props, its mistakes (G codes, which fail the run) and its problems (overflow, clipped, empty, squeezed,
+unmeasured: information, never a failing exit), each with its path and a fix that was tried on a copy and works. Text widths are the monospace bound, never narrower than a real
 face, so a panel that fits here fits in the page. A view prints one summary row of its nodes (elements by tag, text
 nodes, characters), its gestures as written in a view (`on: send(pick, {node: 2})`, `on: hold(keys, 60)`,
 `drag: ...`, `over: ...`) and what the render check finds (W007, G008). A sample has no run, so no place is held.
@@ -62,7 +64,8 @@ nodes, characters), its gestures as written in a view (`on: send(pick, {node: 2}
                  several views), -<state> (where several samples) and -tab<n> before .png. Files there are replaced.
                  It shows where things are, not how the page looks
 --json           {\"ok\", \"target\", \"view\" (null for every view), \"states\": [{view, name, header, clean, lines, pictures}]}
-Exit 0 every sample fits, 1 a problem or mistake remains, 2 usage (the message lists the views or samples there are),
+Exit 0 no mistake or finding fails (layout problems are printed and do not fail), 1 a panel's mistake or a view's
+render finding remains, 2 usage (the message lists the views or samples there are),
 4 the target cannot be read, does not check, or a picture cannot be written, 5 wb itself failed.
 
 example
@@ -419,6 +422,16 @@ Exit 0 when no error remains (warnings left over do not count), 1 when one does,
 example
   wb bench fix optics.bench --dry-run
 ";
+
+/// `wb --version`: the version (the core is built from the same workspace, so one number names both) and the core this
+/// `wb` holds.
+pub(crate) fn version(core: Option<crate::CoreWasm>) -> String {
+    let core = match core {
+        Some(c) => format!("{} ({} bytes)", c.build, c.bytes.len()),
+        None => "none (built without it: `wb bundle` needs --wasm)".to_owned(),
+    };
+    format!("wb {}\ncore: {core}\n", env!("CARGO_PKG_VERSION"))
+}
 
 /// The candidate within two edits of `word`, if any.
 pub(crate) fn near<'a>(word: &str, candidates: &[&'a str]) -> Option<&'a str> {

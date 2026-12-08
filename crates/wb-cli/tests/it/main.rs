@@ -4,6 +4,7 @@
 
 mod build;
 mod bundle;
+mod bundle_core;
 mod cli;
 mod data;
 mod fix;
@@ -11,6 +12,7 @@ mod format;
 mod gpu;
 mod gpu_check;
 mod guide;
+mod help;
 mod kit_packages;
 mod package_hash;
 mod packages;

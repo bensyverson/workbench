@@ -21,6 +21,8 @@ mod gpu_pixel;
 #[cfg(feature = "gpu")]
 mod gpu_reference;
 mod help;
+mod help_codes;
+mod help_pages;
 mod package_hash;
 mod packages;
 mod play_args;
@@ -88,6 +90,13 @@ impl Output {
     }
 }
 
+/// The page's wasm core as a host holds it: the bytes and the build they came from (`release`, `wasm-dev`, `custom`).
+#[derive(Clone, Copy, Debug)]
+pub struct CoreWasm<'a> {
+    pub bytes: &'a [u8],
+    pub build: &'a str,
+}
+
 /// Where a command's files come from. The one place a disk is touched is whatever implements
 /// this (the `wb` binary's disk host, an in-memory host in tests).
 pub trait Host: SourceProvider {
@@ -108,6 +117,10 @@ pub trait Host: SourceProvider {
     }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;
+    /// The page's wasm core, when this host carries one (the `wb` binary embeds it, so `wb bundle` needs no `--wasm`).
+    fn embedded_core(&self) -> Option<CoreWasm<'_>> {
+        None
+    }
     /// The host's compiled-code engine, when it can instantiate wasm (the page's core and the wasm
     /// runner do; a native host says none and `--engine wasm` answers so).
     fn compiler(&self) -> Option<&std::cell::RefCell<bench_wasm::engine::Compiler>> {
@@ -119,7 +132,9 @@ pub trait Host: SourceProvider {
 pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
-        [] | ["help" | "--help" | "-h"] => Output::ok(help::PRIMER),
+        [] | ["--help" | "-h"] => Output::ok(help::PRIMER),
+        ["--version" | "-V" | "version"] => Output::ok(help::version(host.embedded_core())),
+        ["help", rest @ ..] => help_pages::run(rest, host),
         ["bench"] | ["bench", "help" | "--help" | "-h"] => Output::ok(help::BENCH_PRIMER),
         ["bench", "check", rest @ ..] => bench::check_verb(rest, host),
         ["bench", "build", rest @ ..] => bench_build::build_verb(rest, host),

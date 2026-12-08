@@ -23,7 +23,11 @@ struct Shown {
     name: String,
     header: String,
     lines: Vec<String>,
+    /// No finding of any kind: a panel with no problem and no mistake, a view with no render finding.
     clean: bool,
+    /// A finding that fails the run: a panel's own mistake or a view's render finding. A panel's layout problems
+    /// (overflow, clipped, squeezed, empty, unmeasured) are information and never set it (Ben, 2026-12-08).
+    failing: bool,
     pictures: Vec<Picture>,
 }
 
@@ -258,9 +262,9 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
             }
         }
     }
-    let clean = states.iter().all(|s| s.clean);
+    let ok = states.iter().all(|s| !s.failing);
     let stdout = if a.json {
-        json(&a, &states, &names, clean)
+        json(&a, &states, &names, ok)
     } else {
         let blocks: Vec<String> = states
             .iter()
@@ -278,11 +282,11 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
     Output {
         stdout,
         stderr: String::new(),
-        exit: if clean { Exit::Ok } else { Exit::No },
+        exit: if ok { Exit::Ok } else { Exit::No },
     }
 }
 
-fn json(a: &Args, states: &[Shown], names: &[Vec<String>], clean: bool) -> String {
+fn json(a: &Args, states: &[Shown], names: &[Vec<String>], ok: bool) -> String {
     let rows = |lines: &[String]| Value::Array(lines.iter().cloned().map(Value::string).collect());
     let shown = states.iter().zip(names).map(|(s, paths)| {
         let pictures = s.pictures.iter().zip(paths).map(|(p, path)| {
@@ -305,7 +309,7 @@ fn json(a: &Args, states: &[Shown], names: &[Vec<String>], clean: bool) -> Strin
         ])
     });
     canonical(&Value::object([
-        ("ok", Value::Bool(clean)),
+        ("ok", Value::Bool(ok)),
         ("target", Value::string(a.target)),
         ("view", a.view.map_or(Value::Null, Value::string)),
         ("states", Value::Array(shown.collect())),
@@ -335,6 +339,7 @@ fn lay(
             name,
             lines: r.lines,
             clean: r.clean,
+            failing: !r.clean,
             pictures: Vec::new(),
         });
     }
@@ -356,6 +361,7 @@ fn lay(
         name,
         lines,
         clean,
+        failing: !inspected.solved.diagnostics.is_empty(),
         pictures,
     })
 }

@@ -67,7 +67,7 @@ problems:
 ";
 
 #[test]
-fn a_panel_that_does_not_fit_prints_each_problem_with_its_fix_and_exits_1() {
+fn a_panel_that_does_not_fit_prints_each_problem_with_its_fix_and_still_exits_0() {
     let dir = setup("report");
     let o = wb(
         &dir,
@@ -82,7 +82,20 @@ fn a_panel_that_does_not_fit_prints_each_problem_with_its_fix_and_exits_1() {
         ],
     );
     assert_eq!(out(&o), NARROW_REPORT, "{}", err(&o));
-    assert_eq!(code(&o), 1);
+    // a layout finding is information, not a defect (Ben, 2026-12-08): it never fails the run
+    assert_eq!(code(&o), 0);
+}
+
+/// What must still fail: a layout problem is information, but a panel's own mistake (a G code) is not.
+#[test]
+fn a_panels_own_mistake_still_exits_1_while_layout_problems_do_not() {
+    let dir = setup("mistake");
+    std::fs::copy(here("tests/fixtures/preview/broken.bench"), dir.join("broken.bench")).expect("copy");
+    let o = wb(&dir, &["preview", "broken.bench", "gauge", "--json"]);
+    let text = out(&o);
+    assert!(text.starts_with("{\"ok\":false,"), "{text}{}", err(&o));
+    assert!(text.contains("G003"), "the mistake is named: {text}");
+    assert_eq!(code(&o), 1, "{text}");
 }
 
 #[test]
@@ -106,7 +119,7 @@ fn its_picture_matches_the_reviewed_golden() {
         out(&o),
         format!("{NARROW_REPORT}picture   narrow.png  (problems 1, 2)\n")
     );
-    assert_eq!(code(&o), 1);
+    assert_eq!(code(&o), 0);
     let png = std::fs::read(dir.join("narrow.png")).expect("the picture is written");
     assert_eq!(&png[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
     let golden = here("tests/golden/preview-readout-narrow.png");
@@ -175,7 +188,7 @@ fn every_state_is_laid_out_and_each_scrolling_box_and_tab_gets_a_named_picture()
     ] {
         assert!(text.contains(head), "{text}");
     }
-    assert_eq!(code(&o), 1, "a cell this small has problems");
+    assert_eq!(code(&o), 0, "a cell this small has problems, which are notes");
     for file in [
         "shot-few.png",
         "shot-few-tab2.png",
@@ -207,7 +220,7 @@ fn no_view_lays_every_view_on_every_sample_and_names_each_picture_by_both() {
     }
     assert!(text.contains("picture   all-tally-few.png"), "{text}");
     assert!(dir.join("all-readout-empty.png").exists(), "{text}");
-    assert_eq!(code(&o), 1);
+    assert_eq!(code(&o), 0);
     let o = wb(&dir, &["preview", "tally.bench", "--json", "--state", "empty"]);
     let json = out(&o);
     assert!(
@@ -316,13 +329,16 @@ fn json_is_one_document_with_the_rows() {
         ],
     );
     let text = out(&o);
-    assert!(text.starts_with("{\"ok\":false,"), "{text}");
+    assert!(
+        text.starts_with("{\"ok\":true,"),
+        "layout problems do not make the run not ok: {text}"
+    );
     assert!(
         text.contains("\"clean\":false") && text.contains("\"name\":\"few\""),
-        "{text}"
+        "the state still says it is not clean: {text}"
     );
     assert_eq!(text.lines().count(), 1);
-    assert_eq!(code(&o), 1);
+    assert_eq!(code(&o), 0);
 }
 
 #[test]

@@ -151,6 +151,8 @@ Against:
 
 ## Recommendation: Shape A, with `play` links from C, and D's live figures parked
 
+> **Ruled (Ben, 2026-12-08):** Shape A, with interactive components inline as a fast-follow; see "Ben's rulings" at the end.
+
 The recommendation, point by point against the doc's six questions.
 
 ### 1. Where a book lives
@@ -418,3 +420,13 @@ Findings go in a dated findings doc, and design changes go back into this doc as
 3. **What opens first.** On a workbench's first visit, is the Book pane in front at the Quick Start (recommended: the person meets the guide before the editor), or the Editor, with the book one tab behind?
 4. **How hard "every workbench gets a Quick Start" is held.** A `wb check` warning when it is missing (recommended), an error (no page ships without one), or only taught by the guide.
 5. **Maths and live figures in v1.** Lens Bench's book wants both. Recommended: links only in v1, with maths (TeX subset to MathML, in Rust) as the first addition if the Lens Bench book is in v1's gallery bar, and live figures parked.
+
+## Ben's rulings (2026-12-08)
+
+1. **The shape: A, Markdown,** on the condition that a book can include interactive components. The format must leave room for an inline component from the start (a fenced block naming a view of the workbench, drawn live in the page), even though the component itself ships later (item 5).
+2. **The link spelling: the URL form** (`wb:<verb>?k=v`), as recommended.
+3. **First visit: the Quick Start, in a Book tab of its own,** separate from the file browser. Opening a book `.md` from the file browser shows it in a plain Markdown text editor, as source is shown, not rendered.
+4. **A missing Quick Start is a `wb check` warning.**
+5. **Maths and live figures are parked as fast-follows**, not dropped. Ben: "one of the magic things in Manuel's books is having a little interactive visualization inline in the book." They are the first additions after v1's book.
+
+Criterion CT4 is met by this section.

@@ -36,7 +36,7 @@ ran to <T>: <n> steps
 
 Same inputs, same hashes. A `.demand` clock steps only on an input: with no log you see `init` alone (`--program <name>` picks the Program; with a log, the log's `"program"` does). `--until <seconds>` runs a ticking clock. A trap prints its place and exits 1. For a workbench file use `wb play`. Logs: `guide/topics/testing.md`.
 
-**`wb preview <program>.bench [<view>]`** lays out each view and panel on each `preview` sample. A view prints a summary, its gestures and render findings (W007, G008), and its markup with `--markup`; a panel its boxes and `problems: none`, or each problem with a fix that was tried. Needs a `preview` entry.
+**`wb preview <program>.bench [<view>]`** lays out each view and panel on each `preview` sample. A view prints a summary, its gestures and render findings (W007, G008), and its markup with `--markup`; a panel its boxes and `problems: none`, or each problem with a fix that was tried (a note: exit 0). Needs a `preview` entry.
 
 **`wb check <workbench>.bench`** (composing only) prints `checked <file>: workbench <name>: <p> parts, <w> wires, …`.
 

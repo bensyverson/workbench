@@ -28,10 +28,24 @@ function fromBase64(b64) {
   return out;
 }
 
-/** The core's bytes: inlined in the page file, or a sibling core.wasm next to a served page. */
+/** The attribute that says how the inlined core is encoded; absent means the base64 is the wasm itself. */
+const ENCODING_ATTRIBUTE = "data-encoding";
+/** The one encoding a page carries its core in besides none: gzip (a bundled page's core is most of its weight). */
+const GZIP = "gzip";
+
+/** @param {Uint8Array} gzipped @returns {Promise<Uint8Array>} */
+async function gunzip(gzipped) {
+  const stream = new Blob([gzipped.slice()]).stream().pipeThrough(new DecompressionStream(GZIP));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/** The core's bytes: inlined in the page file (base64, gzipped when the element says so), or a sibling core.wasm next to a served page. */
 async function readWasm() {
   const inline = document.getElementById("wb-wasm");
-  if (inline && inline.textContent && inline.textContent.trim()) return fromBase64(inline.textContent.trim());
+  if (inline && inline.textContent && inline.textContent.trim()) {
+    const bytes = fromBase64(inline.textContent.trim());
+    return inline.getAttribute(ENCODING_ATTRIBUTE) === GZIP ? gunzip(bytes) : bytes;
+  }
   return new Uint8Array(await (await fetch("core.wasm")).arrayBuffer());
 }
 

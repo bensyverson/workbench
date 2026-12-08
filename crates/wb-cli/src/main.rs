@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
-use wb_commands::{Host, run_cli};
+use wb_commands::{CoreWasm, Host, run_cli};
 
 mod disk_packages;
 use disk_packages::DiskPackages;
@@ -116,6 +116,23 @@ impl Host for DiskHost {
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
         write_atomically(Path::new(path), bytes).map_err(|e| e.to_string())
     }
+    fn embedded_core(&self) -> Option<CoreWasm<'_>> {
+        embedded_core::EMBEDDED.map(|e| CoreWasm {
+            bytes: e.bytes,
+            build: e.build,
+        })
+    }
+}
+
+/// The wasm core `build.rs` found when this binary was built (`None` when the core was built after it).
+mod embedded_core {
+    /// A core and the build it came from.
+    #[derive(Clone, Copy)]
+    pub struct Embedded {
+        pub build: &'static str,
+        pub bytes: &'static [u8],
+    }
+    include!(concat!(env!("OUT_DIR"), "/embedded_core.rs"));
 }
 
 /// Writes a temp file beside `path` and renames it over, so a crash or a full disk leaves the old

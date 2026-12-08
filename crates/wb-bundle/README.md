@@ -1,6 +1,6 @@
 # wb-bundle: the single-file page
 
-Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64, and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`).
+Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64 (a `<script id="wb-wasm">`; when it carries `data-encoding="gzip"` the page inflates it with `DecompressionStream` before it instantiates, `web/boot.js`; `build` does not write that yet, see the leaf `f4Up83`), and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`).
 
 ```rust,ignore
 let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n", package: None }], None);

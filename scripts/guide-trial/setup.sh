@@ -79,7 +79,7 @@ case "$model" in
       "Glob(/$leg_real/**)",
       "Grep(/$leg_real/**)"
     ],
-    "deny": ["WebFetch", "WebSearch", "Read(/$main_real/**)"]
+    "deny": ["WebFetch", "WebSearch", "Read(/$main_real/**)", "Bash(open:*)", "Bash(xdg-open:*)"]
   }
 }
 JSON

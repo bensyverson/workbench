@@ -43,3 +43,5 @@
 | N012 | kept | a record outside its type's range or a text past its `max`, refused, never clamped (`[control.refused]`) |
 | N013 | checker | a Control the view's part lacks (`[ui.names]`) |
 
+
+**[views.layout-notes]** **A panel's layout problems are information, not defects** (Ben, 2026-12-08): an overflow, a clipped or squeezed box, an empty or unmeasured one is a note. `wb preview` prints each with the fix that was tried and still exits 0, and the page shows WB007 (a panel that has such a problem at its pane's real size) as a note (`Severity::Note`), never a failure. A mistake of the panel itself (a G code) is an error as before. A warning for a box the author declared must fit is not built.

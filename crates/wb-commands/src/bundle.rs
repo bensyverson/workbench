@@ -7,15 +7,18 @@ use std::path::Path;
 use wb_bundle::{Doc, build};
 
 pub(crate) const HELP: &str = "\
-wb bundle <file.bench>... [--package <folder>]... --wasm <core.wasm> --out <page.html>
+wb bundle <file.bench>... [--package <folder>]... --out <page.html> [--wasm <core.wasm>]
 
 Writes the single-file page: the page's code, the core (the wasm, as base64) and the named
 Bench files, in one HTML file that opens from disk (file://) and in a published artifact.
-The first file is the one the page opens. Writes only --out.
+The first file is the one the page opens. Writes only --out. The core is the one this wb holds
+(`wb --version` says which); no --wasm is needed.
 
 It checks first, as `wb bench check` does (`wb check` for a file that uses \"workbench\"), over every
 file it bundles and the packages they use. An error refuses: the findings are printed, the exit is 1
 and nothing is written. Warnings are printed and do not refuse.
+
+--wasm <core.wasm>  use this core instead of the one this wb holds (a wb built without one needs it).
 
 --title <text>      the page's title (the browser tab). Without it, the first file's name without its extension.
 
@@ -28,15 +31,18 @@ and nothing is written. Warnings are printed and do not refuse.
                     one; the kit's own (view, units, workbench, shade) need none. One that is not
                     found is refused, with where it looked.
 
-The core is built with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`;
+A core of your own is built with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`;
 the file is target/wasm32-unknown-unknown/release/wb_wasm.wasm.
 
 example
-  wb bundle optics.bench --wasm target/wasm32-unknown-unknown/release/wb_wasm.wasm --out page.html
+  wb bundle optics.bench --out page.html
 ";
 
+/// What a `wb` built before the core says when `wb bundle` has no `--wasm`: the build order, and the way out.
+pub(crate) const NO_CORE: &str = "this `wb` was built without the wasm core, and no --wasm was given. Build the core first: `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then rebuild `wb` (`cargo build --release -p wb-cli`), or pass --wasm <core.wasm>.\n";
+
 pub(crate) const USAGE: &str =
-    "usage: wb bundle <file.bench>... --wasm <core.wasm> --out <page.html>. See `wb bundle --help`.\n";
+    "usage: wb bundle <file.bench>... --out <page.html> [--wasm <core.wasm>]. See `wb bundle --help`.\n";
 
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut files: Vec<&str> = Vec::new();
@@ -48,7 +54,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         match a {
             "--help" | "-h" => return Output::ok(HELP),
             "--allow-errors" => allow_errors = true,
-            "--wasm" => wasm = it.next(),
+            "--wasm" => match it.next() {
+                Some(w) => wasm = Some(w),
+                None => return Output::usage(format!("`--wasm` needs a file. {USAGE}")),
+            },
             "--out" => out_path = it.next(),
             "--title" => match it.next() {
                 Some(t) => title = Some(t),
@@ -64,22 +73,28 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             w => files.push(w),
         }
     }
-    let (Some(wasm), Some(out_path)) = (wasm, out_path) else {
-        return Output::usage(format!("`wb bundle` needs --wasm and --out. {USAGE}"));
+    let Some(out_path) = out_path else {
+        return Output::usage(format!("`wb bundle` needs --out. {USAGE}"));
     };
     if files.is_empty() {
         return Output::usage(USAGE);
     }
-    let bytes = match host.read_bytes(wasm) {
-        Ok(b) => b,
-        Err(e) => {
-            return Output::fail(
-                Exit::Target,
-                format!(
-                    "cannot read `{wasm}`: {e}. Build it with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`.\n"
-                ),
-            );
-        }
+    let bytes: Vec<u8> = match wasm {
+        Some(wasm) => match host.read_bytes(wasm) {
+            Ok(b) => b,
+            Err(e) => {
+                return Output::fail(
+                    Exit::Target,
+                    format!(
+                        "cannot read `{wasm}`: {e}. Build it with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, or leave --wasm out to use the core this wb holds.\n"
+                    ),
+                );
+            }
+        },
+        None => match host.embedded_core() {
+            Some(core) => core.bytes.to_vec(),
+            None => return Output::fail(Exit::Env, NO_CORE.to_owned()),
+        },
     };
     let mut texts = Vec::new();
     for f in &files {
@@ -340,4 +355,52 @@ fn check_all(files: &[&str], package_files: &[(String, String, String)], host: &
         ),
         exit: Exit::No,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A host with no files and no core: what a page's host or a `wb` built before the core is.
+    struct Bare;
+    impl SourceProvider for Bare {
+        fn file(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn package(&self, _: &str) -> Option<String> {
+            None
+        }
+    }
+    impl Host for Bare {
+        fn read_entry(&self, _: &str) -> Result<String, String> {
+            Ok("bench 1\n".to_owned())
+        }
+        fn read_bytes(&self, p: &str) -> Result<Vec<u8>, String> {
+            Err(format!("no {p}"))
+        }
+        fn write_file(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn no_wasm_and_no_embedded_core_is_an_environment_error_that_says_how_to_build_one() {
+        let o = run(&["a.bench", "--out", "p.html"], &Bare);
+        assert_eq!(o.exit, Exit::Env);
+        assert!(o.stdout.is_empty());
+        assert!(
+            o.stderr
+                .contains("cargo build --release --target wasm32-unknown-unknown -p wb-wasm")
+                && o.stderr.contains("--wasm"),
+            "{}",
+            o.stderr
+        );
+    }
+
+    #[test]
+    fn a_wasm_flag_without_a_file_is_a_usage_error_not_the_embedded_core() {
+        let o = run(&["a.bench", "--out", "p.html", "--wasm"], &Bare);
+        assert_eq!(o.exit, Exit::Usage);
+        assert!(o.stderr.contains("--wasm"), "{}", o.stderr);
+    }
 }

@@ -8622,3 +8622,18 @@
 {"v":1,"rep":"OddpJO","seq":8622,"ts":1796740519110,"actor":"claude","type":"done","task":"1JGPZJ","data":{"note":"Landed in 47abcc0c (cli69).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":8623,"ts":1796740519132,"actor":"claude","type":"done","task":"8PvqKb","data":{"note":"Landed in 47abcc0c (cli69).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":8624,"ts":1796740519155,"actor":"claude","type":"noted","task":"8Nsqmz","data":{"text":"Ben to rule (diag69, 2026-12-08): should a label before an inout argument (`f(label: \u0026x)`) ever be legal? Today the rules ([settle.lex-misc], [settle.construct]) refuse it and 47abcc0c only clarifies the message."}}
+{"v":1,"rep":"OddpJO","seq":8625,"ts":1796740689789,"actor":"claude","type":"done","task":"K89DIy","data":{"note":"Landed in 6f447a54 (page69).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8626,"ts":1796740689816,"actor":"claude","type":"done","task":"OTFyKs","data":{"note":"Landed in 6f447a54 (page69).","cascade":false,"criteria_bulk_state":"passed","was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8627,"ts":1796740689838,"actor":"claude","type":"noted","task":"xrDBNB","data":{"text":"Page part landed in 6f447a54 (page69): Severity::Note, WB007 a note. Left: wb preview problems as notes (wb-commands), with help69."}}
+{"v":1,"rep":"OddpJO","seq":8628,"ts":1796740699833,"actor":"claude","type":"criterion_state","task":"8CrETp","data":{"label":"A dated design doc in project/ settles where a book lives, what it is written in, what a live link does, the full book against the Quick Start, and how wb check holds its links","state":"passed","prior":"pending","short_id":"70a"}}
+{"v":1,"rep":"OddpJO","seq":8629,"ts":1796740699866,"actor":"claude","type":"criterion_state","task":"8CrETp","data":{"label":"Ben has ruled on the design, recorded in the doc","state":"passed","prior":"pending","short_id":"CT4"}}
+{"v":1,"rep":"OddpJO","seq":8630,"ts":1796740760091,"actor":"run69","type":"claimed","task":"xmwtPq","data":{"duration":"2h","expires_at":1796747960}}
+{"v":1,"rep":"OddpJO","seq":8631,"ts":1796740767673,"actor":"help69","type":"claimed","task":"vVX6Pa","data":{"duration":"3h","expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8632,"ts":1796740767755,"actor":"help69","type":"claimed","task":"anSWom","data":{"duration":"3h","expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8633,"ts":1796740767834,"actor":"help69","type":"claimed","task":"f4Up83","data":{"duration":"3h","expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8634,"ts":1796740767907,"actor":"help69","type":"claimed","task":"xrDBNB","data":{"duration":"3h","expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8635,"ts":1796741852831,"actor":"help69","type":"released","task":"vVX6Pa","data":{"was_claimed_by":"help69","was_expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8636,"ts":1796741852935,"actor":"help69","type":"released","task":"anSWom","data":{"was_claimed_by":"help69","was_expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8637,"ts":1796741853036,"actor":"help69","type":"released","task":"f4Up83","data":{"was_claimed_by":"help69","was_expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8638,"ts":1796741853134,"actor":"help69","type":"released","task":"xrDBNB","data":{"was_claimed_by":"help69","was_expires_at":1796751567}}
+{"v":1,"rep":"OddpJO","seq":8639,"ts":1796741892069,"actor":"run69","type":"released","task":"xmwtPq","data":{"was_claimed_by":"run69","was_expires_at":1796747960}}

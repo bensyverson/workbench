@@ -1,0 +1,22 @@
+bench 1
+use "view" { Box, View, col, meter }
+
+record Pick { node: int in 0...1000 }
+pub builder Cfg { size: [f64] }
+pub language Cfg {
+  fn init(p: Cfg) -> Pick { return Pick(node: 0) }
+  fn step(st: inout Pick, p: Cfg, pick: [Pick max 4]) {}
+}
+pub let cfg = Cfg().size(1.0)
+
+pub ui Cfg {
+  /// pick
+  control pick = .record
+
+  /// A meter whose maximum is under its minimum: the panel's own mistake, not a layout finding.
+  fn gauge(st: Pick, p: Cfg, v: View) -> Box {
+    return col(.(pad: 4.0), [meter(3.0, 8.0, 2.0, .(tone: .good))])
+  }
+
+  preview only() -> (Pick, Cfg) { return (Pick(node: 0), Cfg().size(1.0)) }
+}

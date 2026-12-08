@@ -1,0 +1,70 @@
+//! `wb help`: the guide's pages and the code catalog, served by the binary with no file and no network.
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+const WB: &str = env!("CARGO_BIN_EXE_wb");
+
+fn wb(args: &[&str]) -> Output {
+    // from an empty folder: help has no preconditions
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-help-empty");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    Command::new(WB).current_dir(dir).args(args).output().expect("run wb")
+}
+
+fn out(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+#[test]
+fn a_topic_prints_the_guide_page_it_was_built_from() {
+    let o = wb(&["help", "start"]);
+    assert_eq!(o.status.code(), Some(0));
+    let page =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../guide/start.md")).expect("page");
+    assert_eq!(out(&o), page);
+}
+
+#[test]
+fn the_primer_and_the_topics_point_at_help() {
+    let primer = out(&wb(&[]));
+    assert!(primer.contains("wb help"), "{primer}");
+    assert_eq!(out(&wb(&["help"])), primer);
+    let topics = out(&wb(&["help", "topics"]));
+    for t in ["start", "shell", "traps", "recipes", "views-and-controls"] {
+        assert!(topics.contains(t), "{topics}");
+    }
+}
+
+#[test]
+fn a_code_prints_its_meaning_cause_and_fix() {
+    let o = wb(&["help", "A056"]);
+    assert_eq!(o.status.code(), Some(0));
+    let text = out(&o);
+    assert!(text.starts_with("A056  error\n"), "{text}");
+    assert!(
+        text.contains("cause") && text.contains("fix") && text.contains("clamped"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_recipe_and_a_trap_by_word() {
+    let r = out(&wb(&["help", "recipes", "pick"]));
+    assert!(r.starts_with("## pick, drag, mistake"), "{r}");
+    let t = out(&wb(&["help", "traps", "clock"]));
+    assert!(t.contains("A run that never steps"), "{t}");
+}
+
+#[test]
+fn an_unknown_word_is_a_usage_error_that_names_the_way_on() {
+    let o = wb(&["help", "recipez"]);
+    assert_eq!(o.status.code(), Some(2));
+    let e = String::from_utf8_lossy(&o.stderr).into_owned();
+    assert!(
+        e.contains("Did you mean `wb help recipes`?") && e.contains("wb help topics"),
+        "{e}"
+    );
+    let c = wb(&["help", "Z999"]);
+    assert_eq!(c.status.code(), Some(2));
+}

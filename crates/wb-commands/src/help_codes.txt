@@ -1,0 +1,222 @@
+# The catalog `wb help <CODE>` serves: one line per diagnostic code, `CODE | usual cause | fix`, and a fourth
+# field, `| meaning`, only for a code no registry holds a title for (a registry's title is the meaning, so the two
+# cannot differ). The tests in help_codes.rs hold the list to the codes the crates can emit: a new code with no line
+# here, or a line for a code nothing emits, fails them. A tip beside a finding is more exact than this; read it first.
+A001 | a name spelled wrong, defined in another file or package and not imported, or a gesture (send, grip) missing from the `use "view" { ... }` braces | add the name to the `use` braces, or fix the spelling; the tip names the nearest name
+A002 | a type that is neither built in (`int`, `f64`, `String`, `bool`, `Char`), declared in this file, nor imported | write `int` or `f64`, declare the record or enum, or import it with `use`
+A003 | the same record, enum, fn or let written twice in one file | rename or delete one
+A004 | two `use`d files or packages export the same name and the code uses it bare | import only one of them, or name the one you mean
+A005 | a `use` path that is no file beside this one, no package under `packages/`, and no name its file exports | check the path and the name; a package lives at `packages/<name>/` with a `wb-package.json`
+A006 | file `a` uses `b` and `b` uses `a`, directly or through others | move the shared part into a third file both use
+A007 | a value of the wrong type: an `f64` where an `int` goes, a record of another shape, a `Param<int>` used as a number | convert (`f64(<i>)`, `int(<x>)`) or change the declared type; the message prints both types
+A008 | an `int` and an `f64` in one operation | convert one side: `f64(<i>)`
+A009 | a literal larger or smaller than its type or range allows, for example `300` for a range of 0 to 255 | use a value in range; the tip gives the bounds
+A010 | a call whose function name no type or module offers for that first argument | check the name and the receiver's type; a method is spelled `<x>.<name>(...)`
+A011 | too few or too many arguments, or parameters, in a call or a declaration | match the declaration's parameters; the message names how many are expected
+A012 | an argument label the record or case does not declare, one left out, or one repeated | use the declared field names, each once; a one-value step takes its value bare
+A013 | a call to a function with an `inout` parameter that does not write `&<place>`, or `&` on an ordinary parameter | write `f(&x)` for an `inout` parameter and `f(x)` for any other
+A014 | `fail` or `try` in a function whose signature does not allow that failure | declare the function as failing with that type, or handle the failure with `match`
+A015 | `<x> == none` where `<x>` is a plain value | drop the comparison, or make the type optional (`T?`)
+A016 | a type such as `T??` | use one level of optional
+A017 | `.length` on a string: the unit is ambiguous | use `.count` for characters or the unit the tip names
+A018 | `xs.count()` where `count` is a property | drop the parentheses: `xs.count`
+A019 | interpolating a type such as a function or a map in `"{...}"`, or a format the value does not take | interpolate a number, string, bool or enum; use a format only on numbers (`:.2`)
+A020 | `m[k] += v` on a map, which has no value at a missing key | read with `default:` first, or write the entry with `m[k] = <v>`
+A021 | an `if` or `while` condition that is a number, a string or an optional | write a comparison: `x > 0`
+A022 | a `match` without an arm for every case | add the missing cases, or end with `_ =>`
+A023 | the same case matched twice, or an arm after `_` | delete the second arm or the arm after `_`
+A024 | a generic function called with arguments that do not fix every type parameter | annotate a value's type or pass an argument that fixes it
+A025 | arithmetic or ordering on a type parameter `T` that only allows moving and `==` | use a concrete type, or restructure so the operation is on a known type
+A026 | assigning to a `let`, a parameter that is not `inout`, or a value that is no place | declare it with `var`, or make the parameter `inout`
+A027 | `for x in <value>` over a number, string or record | loop over a list, map, or a range `0 ..< <n>`
+A028 | a list type `[T max <n>]` whose `max` is not a literal or a top-level constant, or a larger list put into a smaller place | write a literal or constant `max`; match the capacity of source and place
+A029 | `x ** -1` with an `int` base | use an `f64`, or a non-negative literal exponent
+A030 | a record whose field has its own type, directly or through others | store a list with a `max` or an index instead of a value of the same type
+A031 | a top-level `let` that reads itself or calls a failing function, or a default that breaks a rule | break the cycle; use plain constants and non-failing functions at top level
+A032 | passing a generic or overloaded function by name where the place does not say its type | wrap it in a lambda or annotate the place's function type
+A033 | a field, enum member or case the type does not have, often a typo | check the type's declaration; the tip names the nearest
+A034 | a top-level `let`, an empty `[]`, `none`, or `.<case>` alone, where nothing tells the type | write the type: `let x: [int max 4] = []`
+A035 | `?.` or `??` applied to a value that cannot be `none` | drop the operator, or make the value optional
+A036 | an operator such as `+` on a record, `<` on a bool, `!` on a number | use an operator the type takes, or compare fields
+A037 | a `match` pattern of another shape than the scrutinee, for example `.low` against an `int` | pattern the type you match: a case, a literal or `_`
+A038 | two `let` or `var` of one name in the same block | rename one, or reuse the first
+A039 | `break` or `continue` outside `for` or `while` | move it inside a loop, or `return`
+A040 | declaring `int`, `String`, `core` or another built-in's name | choose another name
+A041 | calling a failing function from a place that cannot fail, or two different failure types | declare the caller failing with the same type, or handle it with `match`
+A042 | a lambda that assigns a `var` declared outside it | return the new value and assign it in the caller
+A043 | one expression or block nested over 150 levels | split it into helper functions
+A044 | a generic function that calls itself with a type that grows each call | make the recursion use one fixed type
+A045 | `inout x: T = <default>` | remove the default; an `inout` parameter is always passed
+A046 | a statement such as `x + 1` that does nothing | assign it, return it, or delete it
+A047 | two entries with the same literal key in one map literal | delete the repeat
+A048 | using an optional where a plain value goes, without `??` or `match` | open it with `?? <fallback>` or a `match`
+A049 | a call to a failing function with no `try` and no `match` | write `try <call>` or `match <call> { ... }`
+A050 | a `fn` that returns a value but one branch ends without `return` | return on every path, for example an `else` branch
+A051 | `f(&x, x.y)`: a place changed by a call and read again in it | copy the read into a `let` first
+A052 | `let x: T` read before every path has assigned it | assign it on every path before use, or give it a value where declared
+A053 | a `let x: T` assigned twice, or inside a loop | use `var`, or assign once
+A054 | `export` in a file the check treats as outside its package: a package module checked alone, or a lone Program file | check the Program file that uses the package, not the package file
+A055 | `in <lo>...<hi>` whose bounds are not literals or constants, or are infinite, reversed or fractional for an `int` | use ordered literal bounds of the base type
+A056 | a plain number put where a ranged type (`f64 in 0...1`) is expected | add `.clamped()`, or convert; the tip says which
+A057 | `.clamped()` where the place has no range | drop `.clamped()`
+A058 | `new` where no name is declared: only builder fields, case fields and parameters take one | remove `new` or declare the place as a name
+A059 | a module feature the checker does not check yet | use another form; this is a kit limit
+A060 | a `file` declaration whose type does not match the data, or whose path does not match | match the declared type to the JSON file; check the path
+A061 | a `file` path that climbs out of the package, or a glob not shaped `<dir>/*.<ext>` | keep data files inside the package; write `data/*.json`
+A062 | a `name` declaration that lists no types or an unusable data source | list the type's cases, or point at a data file that decodes to names
+A063 | a Program's chain that does not start with `<Builder>()`, or calls a step the builder does not declare | start with the builder's constructor; use only its declared fields as steps
+A064 | a builder step called more or fewer times than its field allows (a required field never called, a single-use one twice) | call it exactly as the field's declaration says
+A065 | two Programs or names of one name, or a name that is not a bare identifier | rename; a name is a plain identifier
+A066 | `.name(...)` of a name no field of the Program declares | use the nearest declared name the message gives
+A067 | a `language` block whose hooks (`clock`, `init`, `step`, `text`, `check`, `describe`) are missing or have the wrong shape | write the hooks as the start page shows them; the message names the hook
+A068 | a bare name two kinds of name both have | write it with its kind or the full path
+A069 | a union-of-names case written inconsistently | write a bare name where the union is of names; write the case where it is not
+A070 | `reads` called from code that `check` does not run | call `reads` only from the `check` hook
+A071 | `site(...)` given something that is not a path from a builder value | pass a path such as `p.items[0].x`
+A072 | a `step` parameter or `out` field that is not a legal port: an event input with no `max`, a function-typed port, the same name twice | give event inputs `[T max <n>]` or `last <n>`; use plain data and unique names
+A073 | writing a `Site`, `Rng` or param by hand | use `site(...)`, take `rng` as a `step` parameter, and `param(...)` for a param
+A074 | `step` reading a builder field marked required, which may not have been called | give the field a default, or read it where the check knows it was set
+A075 | a data file that is not valid JSON, or does not decode into its declared type | fix the file; the message names the path inside it
+A076 | a string reached by `name ... from` that is not an identifier, is reserved, or repeats | clean the data so every entry is a unique identifier
+A077 | a frame, unit or tag misused: a wrong axis count, a tag on a type that cannot carry it, a unit tagging a point | follow the `frame` and `unit` shapes in `guide/topics/composing.md`
+A078 | a package folder named `workbench` or `units` with other text than the kit's | rename your package; those names are the kit's
+A079 | `language`, `builder`, `name`, `frame`, `file` or `export` in a workbench file | move them into a package; a workbench file only composes parts
+A080 | writing `p.value` of a `param` | read it into a `var` and change the copy
+A081 | an event input `[T max 0]` | give it room: `max 1` or more
+A082 | a `Path<T>` built from something that is not a builder value's field and index path | start at the builder value and go down by fields and indexes
+A083 | a `Path<T>` in a top-level `let` or a Program's state | build the path inside a view, from the Program `p`
+A084 | a `ui` entry the checker cannot read: not `pub`, a second `ui` block, no `language` named, an unknown entry word, or a view with the wrong signature (also a view with no `use "view"`) | write `fn <view>(st: <State>, p: <B>, v: View) -> Node`; add `use "view" { ... }`
+A085 | a `control` naming an input `step` does not have | name an Event input of `step`; the tip names the nearest
+A086 | a `control` of a kind that does not fit the record it plays or the `to:` target | use the kind the tip names, for example a `.slider` for a number
+A089 | a record declared `record R<T>` | make it a function generic over `T`; records are not generic
+B003 | a `.in(...)`, `.out(...)` or `.frame(...)` handle of a name the part does not declare | use the nearest name the message lists
+B004 | a value that is not a part passed to `.part(...)` | pass a top-level `let` holding a Program
+B020 | a Program `let` in the file that no `.part(...)` takes | add the `.part(...)` or delete the `let`
+S102 | an option wired where it does not apply, a workbench passed to `.part(...)`, a `.hide` of an input no Control plays, or a page wire into a slider | read the message: it names the option and the place it does not fit
+S301 | a handle (`part.in.x`) used as a value, in a function or let | use handles only in the workbench's own steps
+E001 | a misplaced or missing token: `=> return`, a missing comma between fields, `?:`, a `;` | read what was expected in the message; Bench has no `?:`, use `if` as an expression
+E002 | a string, `Char` or `{` interpolation never closed | add the closing quote or `}`
+E003 | a character the language does not use, a bad escape, or a lone `}` inside a string | remove it, or escape it as `\}`
+E004 | a number like `1_000`, `10f` or `0x` | write plain digits; hex needs digits after `0x`
+E005 | the file does not start with `bench 1` | make `bench 1` the first line (a placeholder in a snippet is the author's to fill)
+E006 | `...` where no ranged type is declared: `for i in 0...9` | use `..<` for a loop; `...` only bounds a type: `f64 in 0...1`
+E007 | `throw`, `catch`, `do`, `guard` or `if let` | use `fail`/`try`/`match`, `if` and `match`
+E008 | a line that starts with `+`, `&&`, `||` and so on | end the previous line with the operator
+E009 | `a < b < c` or `a == b == c` | parenthesize, or split with `&&`
+E010 | `x ?? a + b` | parenthesize: `x ?? (a + b)`
+E011 | `-x ** 2` | write `-(x ** 2)` or `(-x) ** 2`
+E012 | an interpolation format other than `:.<n>`, `:,` or `:,.<n>` | use one of those
+E013 | a `;` | delete it; lines end with a newline
+E014 | `0 .. 5` | write `0 ..< 5`
+E015 | a nested, guarded, tuple or range pattern in `match` | match one case or literal per arm; nest another `match`
+E016 | a `use` after another declaration | move all `use` lines directly under `bench 1`
+E017 | `/* ... */` | use `//` line comments
+E018 | `}` then `else` on the next line | write `} else {` on one line
+E019 | `..<` outside a `for` | use it only as `for i in 0 ..< <n>`
+E020 | a top-level `var` | use `let` with a type, or hold the state in a `State` record
+E021 | a file or expression too deep or big for the checker | split it into smaller functions or files
+G001 | a ui box called with the wrong arguments: a text with no string, a grid with no columns, a meter or slider without min, max or value | give the arguments the box takes; the message names which
+G002 | a prop the box kind does not take | remove it
+G003 | a prop value that is wrong: `max` at or under `min`, a value outside them, `maxLines` above 1 with no `wrap` | fix the numbers
+G004 | a color written as a literal | use one of the theme's names
+G005 | `scroll` on a box whose height is `fit` | give the box a fixed or stretching height, or drop `scroll`
+G006 | a gesture's send missing or not one of the shapes | write one of the send forms in `guide/topics/views-and-controls.md`
+G007 | a bad child or grid row: a row outside a grid, a row of the wrong length, a header after a body row | keep each row as long as the grid's columns, headers first
+G008 | two siblings given the same key (`key:`) | make each key unique within its box
+G009 | boxes nested more than 200 deep | flatten the tree
+H004 | a frame of the run threw while the page drew it | read the message: it is the run's own trap; fix its code | A run's step or view stopped while the page was drawing a frame
+H011 | a Grip or Control `to:` target with no literal to write: the path's argument is computed, or the step was left out of the Program | write the step in the Program file with a literal: `.<field>(<literal>)` | A target that cannot be written: the page disables its Control or Grip
+H012 | a write-back that cannot apply: the text changed since, or the edit would not build | drag again after the text settles; check that the literal is still in the Program file | An edit a Control or Grip made to the text that the page could not apply
+I001 | the formatter's own output would not parse to the same tree: a kit bug | report it; do not rely on the formatted file | A formatter bug refused: the file is untouched
+K001 | no `wb-package.json`, or one that is not a JSON object with unique keys | create it: `name`, `version`, `modules`, then run `wb package hash <dir>`
+K002 | a manifest field missing, unknown, or malformed (a bad name, version, path, hash, or a module that does not end in `.bench`) | read the message: it names the field; fix its shape
+K004 | the manifest names a file that `files` does not list or the folder does not hold | run `wb package hash <dir>`, or remove the name
+K005 | a file in the folder that `files` does not list | run `wb package hash <dir>`
+K006 | a file edited after the package was hashed | run `wb package hash packages/<package>` after every edit
+K007 | a `.bench` module that is not UTF-8 text | save the file as UTF-8
+K010 | a bundle file that is not `{"format": "wb-bundle", "files": {...}}` | export it again from the page
+K023 | a `.bench` file in the package that the manifest's `modules` does not list | list it in `modules`, or move it out
+N001 | a rebuild dropped records the new Program could not carry over | no action; edit again if it mattered
+N004 | the interpreter met a tree it cannot run | report it: a kit bug
+N005 | `--replay` ran the record again and a state hash differed | the Program or the kit changed since the record; record again if the change is intended
+N006 | a `clock` returning `.tick(seconds: <n>)` with zero, a negative number or under a microsecond | return a positive period of at least 1e-6 seconds, or `.demand`/`.frame`
+N008 | an input to a `param` that is not a number, is not whole for a `Param<int>`, or lies outside its `in:` range | send a value in the param's range
+N009 | `--program <name>` or a log's `"program"` that no checked file declares | use a name from the list the message prints
+N011 | a log input naming something `step` does not take, or of the wrong kind | use the input names the error lists
+N012 | a log input value that does not read as the input's type | write the JSON for that type
+N015 | a hook trapped: out of range index, overflow, capacity, or budget | the message gives the place; fix the code
+N016 | a `.tick` or `.frame` Program played where no clock runs | only a `.demand` Program plays there; use `wb bench play` on the Program
+N017 | a param value that the constants reading it refuse | send a value they accept
+N021 | an input stamped at or before the last instant that ran | stamp inputs in time order
+N022 | a Program that does not build, has no `init`, or a workbench wire naming no port or part | run `wb bench build <file>` and fix what it prints
+N023 | a `step` value input with no default and no value yet | give the input a default, or send one first
+N024 | a rebuild input in a run started from a checked program | the run has no text to rebuild from; start it from the file
+N025 | a `step` that left an audio output list not exactly `block` samples long | fill the list to the block size with zeros
+R001 | an `f64` in a `gpu` function other than a narrowed param or a literal | use `f32(...)` of a param, or an `f32`-friendly type | An `f64` a `gpu` function depends on, other than a narrowed param read or a literal
+R002 | a string, map, list without `max`, recursive type, `while`, `u8`, `u16` or `i16` in a `gpu` function | use fixed lists, `int`, `f32`; use `for` with a bound | A value, type or statement with no form on the GPU
+R003 | a core function with no GLSL form such as `trim` or `show` | use a numeric function | A core function with no GLSL form
+R004 | recursion or a helper the shader does not hold | unroll it with a loop | Recursion, or a call of a function the program does not hold
+R005 | retired: no longer emitted | none | Retired: this number is no longer emitted
+R006 | a float `%` | write `x - n * floor(x / n)` | A float `%`: GLSL cannot reproduce Bench's truncating remainder
+R007 | an integer operation that can trap and nothing proves it cannot | use the wrapping form (`+%`, `*%`), `.clamped()`, or bound the index with a loop | An operation that can trap, with nothing proving it cannot
+R008 | more captured values than a fragment shader is promised (224 `vec4` rows) | hold fewer values or a smaller `max` | More captured values and params than a fragment shader is promised
+R009 | a function value the check cannot follow to its definition: a local, a call's result, a generic function | pass a top-level `fn` by name | A function value in a `gpu` place the check cannot follow to a definition
+S111 | `page.out.<control>` that no part declares | use a Control name from the list the message prints | A page Control that no part declares
+S112 | one input or slider wired twice | keep one wire per input | An input or a slider wired twice
+S113 | a required input of a part with no wire and no default | wire it, or give the input a default | A required input with no wire
+S114 | a part wired to itself | wire it to another part, or use `delay: true` in a loop | A part wired to itself
+S115 | a loop of wires with no delayed wire | add `delay: true` to one wire of the loop | A loop of wires with no delayed wire
+S116 | an Event wire whose queue can hold more records than the consumer takes a step | raise the consumer's `max`, or add `overflow: .keepLast` or `.keepFirst` to the wire | An Event wire whose queue can overflow
+S117 | a param wire from the part that reads the slider, or a loop of param wires | break the loop; feed the param from another part | A param wire from the part that reads the slider, or a loop of param wires
+S118 | a param wire fed by a producer that steps at a rate | accept it, or feed the param from a value that changes rarely | A warning: a param wire fed at a rate
+S119 | one shared Control declared two ways by different parts | declare it the same way in each | One shared Control declared two ways
+S121 | two Controls bound to one key | give one a different key | A warning: one key bound by two Controls
+S123 | `.clock(.none)` with a part that must tick | use `.clock(.display)`, or give every part a `.demand` clock | `.clock(.none)` beside a part that must tick
+S128 | a part whose `clock` cannot be read | fix the part's `clock` hook; run `wb bench build` on its package | A part's `clock` cannot be read
+S129 | one key claimed by two parts' Controls where an answer is wanted | give each a different key | One key claimed by two parts' Controls
+S130 | a page wire that repeats the automatic one | delete the wire | A warning: a page wire that repeats the automatic one
+S201 | wired ports of different kinds, or a type the other side does not carry, both printed | make both sides one type; the message prints them | Wired ports of different kinds, both sides printed in Bench's type syntax
+S202 | a record field one side has and the other lacks, or of another type | add or remove the field, or `.rename` / `.set` on the wire | A field one side has and the other lacks, or of another type
+S203 | enums or unions whose case names differ | make the cases match, or map with a part in between | Enums or unions whose member or case names differ
+S204 | lists whose `max` differs, or one with none | make the `max` of both sides equal, or the consumer's larger | Lists whose `max` differs, or one with none
+S205 | a `.rename` on no wire, two renames into one field, or one into a field the producer already sends | rename onto a field the consumer has and the producer does not send | A `.rename` that does not fit its wire
+S207 | a `.set` on an input no wire feeds, an output's field, or a list's items | `.set` only a field of a wired input the producer does not send | A `.set` that does not fit its wire
+S208 | a `.set` constant that does not fit the field | give a constant of the field's type | A `.set` constant of the wrong type for its field
+S209 | ranged numbers with other bounds, or a range against a plain number | make both ranges equal, or `.clamped()` in a converting part | Ranged numbers with other bounds, or a range against a plain number
+S210 | a name kind wired to anything but the same kind | use the same `name` type on both sides | A name kind wired against anything but itself
+S211 | a type a wire cannot carry: a function, a type parameter, or nesting beyond 256 levels | use plain data | A type a wire cannot carry: a function, a type parameter, nesting deeper than 256 levels
+S212 | a value that is not of the type it was given with (a run's own error) | report it with the log that produced it | A value that is not of the type it was given with (a run's own error)
+S251 | tagged values wired with no frame path between the frames | add the `.edge(...)` the message shows | Tagged values with no frame path between their frames
+S252 | a tagged port wired into an untagged one | tag the other side, or convert with a fix the tip offers | A tagged port wired into an untagged one
+S253 | two different paths between two frames that disagree | remove an `.edge` | Two frame paths that disagree
+S254 | a quantity converted across a per-axis scale | use one scale for all axes, or convert the parts separately | A quantity across a per-axis scale
+S255 | a point wired into a vector, or the reverse | make both a point or both a vector | A point wired into a vector, or the reverse
+S256 | `fit`, `stretch` or an anchor on an edge whose frame has no 2-D extent, or a word with an anchor | give the frame an extent; use one of `fit`, `stretch` or an anchor | `fit`, `stretch` or an anchor on an edge whose frame has no extent, or a word with an anchor
+S257 | an `.edge` with scale 0, the wrong number of numbers, frames of different dimensions or an offset on a unit | write a non-zero scale with one number per axis; units take no offset | An `.edge` that is still wrong: a scale of 0, the wrong number of numbers, an offset on a unit
+S405 | a part with no `text` hook and no view in the page tree, or a part or view placed twice, or a stack with under two views | place each part or view once; give it a `text` hook or a view | A part with no `text` hook and no view in the page tree, a part or view placed twice, or a bad stack
+W001 | an `inout` parameter the function never changes (a warning), or a view that trapped on a preview state (an error) | make the parameter plain, or write to it; for a trapped view fix the view's code
+W002 | a private failing function whose every caller ignores the reason | make it return an optional instead
+W003 | a `frame` entry of a `ui` block that no view draws in | use it in a view's `frame:`, or delete it
+W007 | a view's markup that cannot land: a Grip or `at` with no frame, an attribute on a tag that does not take it, `.option` outside a `.select`, a `send` on an `.input`, a `hold` on an input | read the message: it names the node; `wb preview` shows the view's markup | A finding on a view's markup: a part that cannot be placed or an attribute or gesture in the wrong place
+W009 | a bound control whose range lies past its target's range, or a computed `hold` index outside its Control's places | narrow the control's `min` and `max` to the target's range | A send the host would refuse, judged by type and range with no build
+W012 | a drag whose target type no `over` in the view gives | add an `over:` that gives the target's type | A drag that can never send: no `over` in the view gives its target's type
+W013 | a view whose drags can send more than 2,000 records, so only a sample was judged | accept it, or narrow the ranges | A warning: a view's drags can send more than 2,000 records
+W014 | a `match` statement whose arms only assign one place or only return | write it as a `match` expression
+WB001 | a Program with views whose run did not start | read the other findings; fix the Program's build | The page's warning: a Program with views could not open its run
+WB002 | a surface's shader that could not become a draw, or the browser could not build it | read the `R` findings of the same file; fix the `gpu` function | A surface's shader is not drawn
+WB003 | an edit the running Program could not take in place, so a new run started | no action; the timeline restarted | The page's warning: the settled text needed a new run, so the timeline restarted
+WB004 | more views than the page has panes for | declare fewer views, or compose them into one | The page's warning: views past the limit have no pane
+WB005 | a recovered run replayed an earlier text, not the one the editor holds | edit again, or restart the run | The page's warning: a recovered run plays the text its log ends on
+WB006 | a package test that did not run: the build stopped | run `wb bench build` on the package; fix what it prints | A package test failed to run because its build stopped
+WB007 | a panel that overflows, clips, squeezes or is empty at the size its pane really has | information, not a failure; widen the pane or shrink the content; `wb preview <file>` shows each at a sample size | A note: a panel has a layout problem at its pane's real size
+WB008 | a choice's `label:` function trapped for one member | fix the `label:` function; the option reads as words meanwhile | A warning: a choice's `label:` trapped for a member of its enum
+Y001 | the lowering's own verifier found a node whose type disagrees with its operands | report it with the program: a kit bug | The GPU lowering's verifier: a kit bug, never your code
+Y002 | a vector of a size outside 2 to 4, or a component past it | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y003 | a variable, uniform, helper or field that does not exist in the lowered shader | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y004 | a `let` or store of the wrong type, or a store to a loop counter | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y005 | `break` or `continue` outside a loop in the lowered shader | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y006 | a helper called before it is listed, or a function that calls itself | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y007 | an identifier illegal in GLSL ES 3.00 or taken twice | rename the author's name that lowered to it; report it if the name was fine | The GPU lowering's verifier: an identifier that is not legal GLSL or is taken twice
+Y008 | a span that ends before it starts | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y009 | a function that can reach its end without returning | report it: a kit bug | The GPU lowering's verifier: a kit bug
+Y010 | a variable read outside the block that binds it | report it: a kit bug | The GPU lowering's verifier: a kit bug
