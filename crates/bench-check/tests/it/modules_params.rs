@@ -238,3 +238,34 @@ bad!(
     codes::ARITY,
     "let len = param(1.0, in: 0.0...2.0, units: \"mm\")"
 );
+
+// ---- [param.curve] an optional `curve: .log` or `.linear` is how the slider maps its travel to the range ----
+ok!(
+    param_curve_ok,
+    "param.curve",
+    "let d = param(1000.0, in: 150.0...1000000.0, curve: .log, unit: \"mm\")\nlet e = param(2.0, in: 1.0...8.0, unit: \"mm\", curve: .linear)\nlet n = param(4, in: 1...16, curve: .log)"
+);
+bad!(
+    param_curve_unknown_member_bad,
+    "param.curve",
+    codes::ARITY,
+    "let d = param(1.0, in: 1.0...2.0, curve: .sqrt)"
+);
+bad!(
+    param_curve_not_member_bad,
+    "param.curve",
+    codes::ARITY,
+    "let d = param(1.0, in: 1.0...2.0, curve: 3)"
+);
+bad!(
+    param_curve_twice_bad,
+    "param.curve",
+    codes::ARITY,
+    "let d = param(1.0, in: 1.0...2.0, curve: .log, curve: .linear)"
+);
+bad!(
+    param_log_range_through_zero_bad,
+    "param.curve",
+    codes::BAD_OPERAND,
+    "let d = param(1.0, in: 0.0...2.0, curve: .log)"
+);

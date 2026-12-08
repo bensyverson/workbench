@@ -146,6 +146,23 @@ fn decl_unit(cx: &Cx, d: DeclRef) -> Option<String> {
     }
 }
 
+/// The `curve:` of the `param(…)` a constant is made by (`[param.curve]`).
+fn decl_curve(cx: &Cx, d: DeclRef) -> ParamCurve {
+    let file = cx.ck.file(d.file);
+    let Some(bench_syntax::ast::Decl::Const { value, .. }) = file.parsed.file.decls.get(d.index as usize) else {
+        return ParamCurve::Linear;
+    };
+    let ast = &file.parsed.ast;
+    let bench_syntax::ast::ExprKind::Call { args, .. } = &ast[*value].kind else {
+        return ParamCurve::Linear;
+    };
+    let curve = args.iter().find(|a| a.label.as_deref() == Some("curve"));
+    match curve.map(|a| &ast[a.value].kind) {
+        Some(bench_syntax::ast::ExprKind::Dot { name, .. }) if name == "log" => ParamCurve::Log,
+        _ => ParamCurve::Linear,
+    }
+}
+
 fn decl_name(cx: &Cx, d: DeclRef) -> String {
     cx.ck
         .file(d.file)
@@ -227,6 +244,7 @@ pub fn assemble(
             kind: param_kind(cx, *d),
             doc: decl_doc(cx, *d),
             unit: decl_unit(cx, *d),
+            curve: decl_curve(cx, *d),
             read_by: cx
                 .parts
                 .iter()

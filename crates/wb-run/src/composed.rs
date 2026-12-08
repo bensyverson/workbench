@@ -183,6 +183,17 @@ pub struct ParamRec {
     pub doc: Option<String>,
     /// What it measures: the `unit:` of its `param(…)` (`[param.unit]`).
     pub unit: Option<String>,
+    /// How its slider maps travel to the range: the `curve:` of its `param(…)` (`[param.curve]`).
+    pub curve: ParamCurve,
+}
+
+/// A param's slider curve (`[param.curve]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ParamCurve {
+    #[default]
+    Linear,
+    /// Equal travel is an equal ratio: for a range that spans decades.
+    Log,
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -215,22 +215,36 @@ impl Cx<'_> {
     /// `param(<value>, in: <lo>...<hi>)`: a number a person can change while the Program plays
     /// (`[param.make]`). It is made at build time only: a top-level `let` or a `Param< <T> >` field.
     fn param_call(&mut self, args: &[Arg], span: Span, exp: Option<TyId>) -> Out {
-        let shape_ok = (args.len() == 2 || (args.len() == 3 && args[2].label.as_deref() == Some("unit")))
+        let shape_ok = args.len() >= 2
+            && args.len() <= 4
             && args[0].label.is_none()
             && args[1].label.as_deref() == Some("in")
-            && matches!(self.ast()[args[1].value].kind, ExprKind::Bounds { .. });
+            && matches!(self.ast()[args[1].value].kind, ExprKind::Bounds { .. })
+            && self.param_options_ok(&args[2..]);
         if !shape_ok {
             self.loose_args(args);
             self.err(
                 span,
                 codes::ARITY,
-                "`param` takes a value, an `in:` range and an optional `unit:`.".to_string(),
-                "Write `param(<value>, in: <lo>...<hi>)`, or `param(<value>, in: <lo>...<hi>, unit: \"<text>\")`.",
+                "`param` takes a value, an `in:` range and optionally a `unit:` and a `curve:`.".to_string(),
+                "Write `param(<value>, in: <lo>...<hi>)`, with `unit: \"<text>\"` and `curve: .log` after the range if wanted, each once.",
             );
             return Out::plain(ERROR);
         }
-        if let Some(unit) = args.get(2) {
-            self.param_unit(unit.value);
+        for a in &args[2..] {
+            if a.label.as_deref() == Some("unit") {
+                self.param_unit(a.value);
+            } else {
+                // the curve member is a word of the call, not a value: it has no type of its own
+                self.record(a.value, UNIT, Res::None);
+            }
+        }
+        if let (Some(c), ExprKind::Bounds { lo, hi }) = (
+            args[2..].iter().find(|a| a.label.as_deref() == Some("curve")),
+            self.ast()[args[1].value].kind.clone(),
+        ) && matches!(&self.ast()[c.value].kind, ExprKind::Dot { name, .. } if name == "log")
+        {
+            self.param_log_range(lo, hi);
         }
         if matches!(self.ctx, crate::cx::Ctx::Fn) {
             self.loose_args(args);
@@ -292,6 +306,41 @@ impl Cx<'_> {
                 }),
             ),
             _ => Out::plain(ty),
+        }
+    }
+
+    /// The labeled arguments after `in:`: `unit:` and `curve:` (`.log` or `.linear`), each at most once (`[param.curve]`).
+    fn param_options_ok(&self, rest: &[Arg]) -> bool {
+        let mut seen: Vec<&str> = Vec::new();
+        rest.iter().all(|a| {
+            let Some(label) = a.label.as_deref() else { return false };
+            let fine = match label {
+                "unit" => true,
+                "curve" => matches!(
+                    &self.ast()[a.value].kind,
+                    ExprKind::Dot { name, args: None } if name == "log" || name == "linear"
+                ),
+                _ => false,
+            };
+            let fresh = !seen.contains(&label);
+            seen.push(label);
+            fine && fresh
+        })
+    }
+
+    /// A log slider's range stays above zero, where a ratio means something (`[param.curve]`). Only literal bounds are seen.
+    fn param_log_range(&mut self, lo: ExprId, hi: ExprId) {
+        let num = |s: &Self, e: ExprId| match &s.ast()[e].kind {
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Some(*value),
+            _ => None,
+        };
+        if num(self, lo).is_some_and(|l| l <= 0.0) || num(self, hi).is_some_and(|h| h <= 0.0) {
+            self.err(
+                self.span(lo),
+                codes::BAD_OPERAND,
+                "A `curve: .log` param's range lies above zero.".to_string(),
+                "Write `in: <lo>...<hi>` with `<lo>` greater than 0, or use the linear curve.",
+            );
         }
     }
 

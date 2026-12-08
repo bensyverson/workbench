@@ -191,11 +191,18 @@ fn every_slider_has_its_value_in_an_editable_field_with_its_range() {
             assert_eq!(fields.len(), 1, "one field for the slider of {:?}", d.text.get(&row));
             let f = fields[0];
             assert!(d.up(f, "wb-val").is_some(), "the field is in the value column");
+            // a log slider's travel is not the range (`[param.curve]`: its own test), so only the field's range is held
+            let log =
+                d.text.values().any(|t| t == "Object distance") && d.up(f, "wb-row") == Some(d.row("Object distance"));
             for a in ["min", "max"] {
-                assert_eq!(d.attr(range, a), d.attr(f, a), "{a}");
+                if !log {
+                    assert_eq!(d.attr(range, a), d.attr(f, a), "{a}");
+                }
                 assert!(d.attr(f, a).is_some());
             }
-            assert_eq!(d.attr(range, "value"), d.attr(f, "value"), "both show the value");
+            if !log {
+                assert_eq!(d.attr(range, "value"), d.attr(f, "value"), "both show the value");
+            }
             seen += 1;
         }
     }
@@ -355,4 +362,61 @@ fn a_choices_label_function_names_its_options_where_the_package_has_one() {
         .unwrap();
     let after = lb.event(&change(sel, "apsC"));
     assert!(!after.is_empty());
+}
+
+fn input(node: u32, value: &str) -> Event {
+    Event {
+        kind: event::INPUT,
+        ..change(node, value)
+    }
+}
+
+// `[param.curve]`: a slider whose range spans decades travels a log curve, and the value it writes reads as a number.
+#[test]
+fn a_log_params_slider_travels_the_curve_and_its_field_keeps_the_range() {
+    let mut lb = lens_bench();
+    let d = Dom::of(&pane(&mut lb));
+    let row = d.row("Object distance");
+    let (range, field) = (d.inputs(row, "range")[0], d.inputs(row, "number")[0]);
+    // the slider's travel is 0 to 1000 along the curve; the field is in mm
+    assert_eq!(d.attr(range, "min"), Some("0"));
+    assert_eq!(d.attr(range, "max"), Some("1000"));
+    assert_eq!(d.attr(range, "value"), Some("1000"), "infinity is the far end");
+    assert_eq!(d.attr(field, "min"), Some("150"));
+    assert_eq!(d.attr(field, "max"), Some("1000000"));
+    // one end is the close focus; a quarter of the way is a distance of the lens's own order, not 250 000
+    let after = Dom::of(&lb.event(&input(range, "0")));
+    assert_eq!(after.attr(field, "value"), Some("150"));
+    let after = Dom::of(&lb.event(&input(range, "250")));
+    let shown = after.attr(field, "value").unwrap().to_owned();
+    let v: f64 = shown.parse().unwrap();
+    assert!((v - 1355.0).abs() < 1.0, "a quarter of the travel: {v}");
+    // the value it settles on is a readable number: four significant digits
+    let digits = shown.replace('.', "");
+    assert!(digits.trim_end_matches('0').len() <= 4, "{shown}");
+    let after = Dom::of(&lb.event(&change(range, "1000")));
+    assert_eq!(after.attr(field, "value"), Some("1000000"));
+    // a typed distance moves the slider along the curve
+    let after = Dom::of(&lb.event(&change(field, "500")));
+    assert_eq!(after.attr(field, "value"), Some("500"));
+    let t: f64 = after.attr(range, "value").unwrap().parse().unwrap();
+    assert!(
+        (t - 1000.0 * (500.0f64 / 150.0).ln() / (1e6f64 / 150.0).ln()).abs() < 1.0,
+        "{t}"
+    );
+}
+
+#[test]
+fn a_linear_params_slider_does_not_snap_a_value_to_a_grid_from_its_minimum() {
+    let mut lb = lens_bench();
+    let d = Dom::of(&pane(&mut lb));
+    let row = d.row("Sensor diagonal");
+    let (range, field) = (d.inputs(row, "range")[0], d.inputs(row, "number")[0]);
+    assert_eq!(d.attr(range, "step"), Some("any"));
+    assert_eq!(d.attr(range, "value"), Some("43.27"));
+    // a drag lands on a float with noise; what it writes is a number of five digits of the range
+    let after = Dom::of(&lb.event(&change(range, "59.97312345")));
+    assert_eq!(after.attr(field, "value"), Some("59.97"));
+    let after = Dom::of(&lb.event(&change(range, "43.27")));
+    assert_eq!(after.attr(field, "value"), Some("43.27"));
 }

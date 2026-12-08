@@ -18,6 +18,7 @@ use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
+use crate::param_slider;
 use crate::tab_title::{readable, title_of, told_apart};
 use bench_check::{FileId, MemorySources, UiEntryKind, check};
 use bench_eval::{Budget, Literal, Program};
@@ -29,7 +30,7 @@ use std::ptr::NonNull;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
 use wb_base::{Severity, Value};
-use wb_run::composed::{Cell, Hits};
+use wb_run::composed::{Cell, Hits, ParamCurve};
 use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun};
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::measure::Measurer;
@@ -76,6 +77,8 @@ struct Slider {
     part: String,
     range: (f64, f64),
     int: bool,
+    /// How its range input's travel maps to the range (`[param.curve]`).
+    curve: ParamCurve,
 }
 
 /// A node whose text follows the run: what it shows.
@@ -159,8 +162,9 @@ struct Inner<'a> {
     owned: &'a Owned,
     /// The number field beside each slider, by slider.
     slider_fields: Vec<u32>,
-    /// What each slider's input element was last given: its min, max, step and value; and what its field shows.
-    slider_attrs: Vec<[String; 5]>,
+    /// What each slider's input element was last given: its min, max, step and value; what its field shows; and the field's
+    /// min and max (the param's own range, which a log slider's travel is not).
+    slider_attrs: Vec<[String; 7]>,
     /// The Programs of the text in force, which the parts' views and Controls are called on.
     cache: Cache<'a>,
     /// The Grips of the views: one drag at a time over the whole page, the layer it began in, the text in force when it
@@ -741,6 +745,7 @@ fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
                 part,
                 range: info.range.unwrap_or((0.0, 1.0)),
                 int: info.int,
+                curve: p.curve,
             })
         })
         .collect()
@@ -909,20 +914,16 @@ impl<'a> Inner<'a> {
             }
             self.nodes.el_text(row, "span", &label, &s.title);
             let (lo, hi) = (number(s.range.0), number(s.range.1));
-            let step = if s.int {
-                "1".to_owned()
-            } else {
-                number((s.range.1 - s.range.0) / 1000.0)
-            };
-            let value = number(self.slider_value(k));
+            let [slo, shi, step] = param_slider::input_attrs(s.range, s.curve, s.int);
+            let value = number(self.slider_position(k));
             let cell = self.nodes.el(row, "div", &[("class", "wb-ctl")]);
             let input = self.nodes.el(
                 cell,
                 "input",
                 &[
                     ("type", "range"),
-                    ("min", &lo),
-                    ("max", &hi),
+                    ("min", &slo),
+                    ("max", &shi),
                     ("step", &step),
                     ("value", &value),
                     ("aria-label", &s.title),
@@ -951,7 +952,7 @@ impl<'a> Inner<'a> {
                 .el_text(val, "span", &[("class", "wb-unit")], s.unit.as_deref().unwrap_or(""));
             self.nodes.listen(field, event::CHANGE_VALUE);
             self.slider_fields[k] = field;
-            self.slider_attrs[k] = [lo.clone(), hi.clone(), step.clone(), value.clone(), shown];
+            self.slider_attrs[k] = [slo, shi, step, value, shown, lo, hi];
         }
     }
 
@@ -1032,28 +1033,41 @@ impl<'a> Inner<'a> {
                 continue;
             };
             let s = self.sliders[k].clone();
-            let step = if s.int {
-                "1".to_owned()
-            } else {
-                number((s.range.1 - s.range.0) / 1000.0)
-            };
+            let [slo, shi, step] = param_slider::input_attrs(s.range, s.curve, s.int);
             let v = self.slider_value(k);
-            let now = [number(s.range.0), number(s.range.1), step, number(v), shown_number(v)];
+            let now = [
+                slo,
+                shi,
+                step,
+                number(self.slider_position(k)),
+                shown_number(v),
+                number(s.range.0),
+                number(s.range.1),
+            ];
             let field = self.slider_fields.get(k).copied().unwrap_or(0);
             for (i, name) in ["min", "max", "step", "value"].iter().enumerate() {
                 if self.slider_attrs[k][i] != now[i] {
                     self.nodes.attr(node, name, &now[i]);
-                    // the field has the range, not the slider's step
-                    if field != 0 && i < 2 {
+                }
+            }
+            if field != 0 {
+                for (i, name) in [(5, "min"), (6, "max")] {
+                    if self.slider_attrs[k][i] != now[i] {
                         self.nodes.attr(field, name, &now[i]);
                     }
                 }
-            }
-            if field != 0 && self.slider_attrs[k][4] != now[4] {
-                self.nodes.attr(field, "value", &now[4]);
+                if self.slider_attrs[k][4] != now[4] {
+                    self.nodes.attr(field, "value", &now[4]);
+                }
             }
             self.slider_attrs[k] = now;
         }
+    }
+
+    /// What the range input of slider `k` holds: the value's place along its curve.
+    fn slider_position(&self, k: usize) -> f64 {
+        let s = &self.sliders[k];
+        param_slider::position(self.slider_value(k), s.range, s.curve)
     }
 
     fn slider_value(&self, k: usize) -> f64 {
@@ -1218,8 +1232,18 @@ impl<'a> Inner<'a> {
         let Ok(v) = ev.value.trim().parse::<f64>() else {
             return Vec::new();
         };
-        let (lo, hi) = self.sliders[k].range;
-        let v = if self.sliders[k].int { v.round() } else { v }.clamp(lo.min(hi), hi.max(lo));
+        let s = &self.sliders[k];
+        let (lo, hi) = s.range;
+        // the range input's value is a place along its curve, and what a drag lands on is rounded to a readable number;
+        // a typed value is what was typed
+        let v = if self.slider_nodes[k] == ev.node {
+            param_slider::value_at(v, s.range, s.curve, s.int)
+        } else if s.int {
+            v.round()
+        } else {
+            v
+        }
+        .clamp(lo.min(hi), hi.max(lo));
         self.slide(k, v, ev.kind == event::CHANGE_VALUE);
         // a typed value the run held to its range is shown as held, whatever the field was last given
         if self.slider_fields.get(k) == Some(&ev.node) {
