@@ -4,7 +4,7 @@ use crate::{Exit, Host, Output};
 use bench_check::{PackageNote, SourceProvider};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use wb_bundle::{Doc, build};
+use wb_bundle::Doc;
 
 pub(crate) const HELP: &str = "\
 wb bundle <file.bench>... [--package <folder>]... --out <page.html> [--wasm <core.wasm>]
@@ -23,6 +23,10 @@ and nothing is written. Warnings are printed and do not refuse.
 --title <text>      the page's title (the browser tab). Without it, the first file's name without its extension.
 
 --allow-errors      skip the check and write the page anyway; it shows its own diagnostics.
+
+--book <folder>     the book to carry: its .md pages and .json logs, as `book/<file>` in the page. Without it the
+                    `book/` folder beside the first file is carried, when there is one. The book is checked
+                    with the files (every link resolved; see `wb help codes M`): a book error refuses.
 
 --package <folder>  a package the first file uses: its wb-package.json and every file it lists,
                     opened beside the Program (a workbench file's parts). Repeat for each.
@@ -51,7 +55,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut files: Vec<&str> = Vec::new();
     let mut packages: Vec<&str> = Vec::new();
     let mut allow_errors = false;
-    let (mut wasm, mut out_path, mut title) = (None, None, None);
+    let (mut wasm, mut out_path, mut title, mut book_folder) = (None, None, None, None);
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
         match a {
@@ -65,6 +69,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             "--title" => match it.next() {
                 Some(t) => title = Some(t),
                 None => return Output::usage(format!("`--title` needs the text of the page's title. {USAGE}")),
+            },
+            "--book" => match it.next() {
+                Some(dir) => book_folder = Some(dir),
+                None => return Output::usage(format!("`--book` needs a folder. {USAGE}")),
             },
             "--package" => match it.next() {
                 Some(dir) => packages.push(dir),
@@ -153,15 +161,57 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         text,
         package: Some(label),
     }));
-    let page = build(&bytes, &docs, title);
+    // The book: the named folder, else `book/` beside the first file; a named one must be there.
+    let book_dir = book_folder.map_or_else(|| crate::book_check::book_dir(files[0]), str::to_owned);
+    let book_files = match (crate::book_check::read_book(host, &book_dir), book_folder) {
+        (Some(f), _) => f,
+        (None, Some(dir)) => {
+            return Output::fail(
+                Exit::Target,
+                format!("cannot read the book folder `{dir}`. Check the path, then run `wb bundle` again.\n"),
+            );
+        }
+        (None, None) => Vec::new(),
+    };
+    if let (false, Some(dir), Some(report)) = (
+        allow_errors,
+        book_folder,
+        book_override_report(&files, book_folder, host),
+    ) {
+        if report.errors > 0 {
+            return Output {
+                stdout: report.rows,
+                stderr: format!(
+                    "refusing to bundle: the book in `{dir}` has {} that do not resolve. Fix the findings above, or pass `--allow-errors` to write the page anyway.\n",
+                    crate::bench::plural(report.errors, "link")
+                ),
+                exit: Exit::No,
+            };
+        }
+        notes.stdout.push_str(&report.rows);
+    }
+    let book: Vec<Doc> = book_files
+        .iter()
+        .map(|(name, text)| Doc {
+            name,
+            text,
+            package: None,
+        })
+        .collect();
+    let page = wb_bundle::build_with_book(&bytes, &docs, &book, title);
     match host.write_file(out_path, page.as_bytes()) {
         Ok(()) => {
             notes.stdout.push_str(&format!(
-                "wrote {out_path} ({} bytes: core {} bytes, {} file{})\n",
+                "wrote {out_path} ({} bytes: core {} bytes, {} file{}{})\n",
                 page.len(),
                 bytes.len(),
                 docs.len(),
-                if docs.len() == 1 { "" } else { "s" }
+                if docs.len() == 1 { "" } else { "s" },
+                if book.is_empty() {
+                    String::new()
+                } else {
+                    format!(", {} in the book", book.len())
+                }
             ));
             notes
         }
@@ -170,6 +220,22 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
+}
+
+/// The check of the book `--book` names, which `wb check` of the entry does not read (it reads the one beside the entry).
+fn book_override_report(files: &[&str], folder: Option<&str>, host: &dyn Host) -> Option<crate::book_check::Report> {
+    let first = files.first()?;
+    let text = host.read_entry(first).ok()?;
+    let c = bench_check::check(first, &text, host);
+    if !c.ok() {
+        return None;
+    }
+    let workbench = bench_syntax::parse(&text)
+        .file
+        .uses
+        .iter()
+        .any(|u| !u.is_file && u.path == "workbench");
+    crate::book_check::check(first, &c, host, workbench, folder)
 }
 
 /// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:

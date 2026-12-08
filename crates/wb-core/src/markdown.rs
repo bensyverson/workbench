@@ -1,232 +1,225 @@
-//! A small markdown reader for the Ask transcript: paragraphs, headings, bulleted and numbered lists, tables, fenced blocks, and
-//! inline code, bold and italic, made into a tree of elements. Safe by construction: the only elements are the ones named here,
-//! the only attribute is the wrapper's own `class`, and every piece of model text enters as a text node, so markup in a reply
-//! (a `<script>`, an `<img onerror>`, a link) is shown as the characters it is. No dependency, no links, no raw HTML.
-//! A mark with no closing partner stays as typed, so a reply that is still arriving does not flicker into markup.
+//! Markdown as elements, for the Ask transcript and for a book page: `wb_book::reader`'s blocks made into a tree of wb-ui
+//! nodes. Safe by construction: the only elements are the ones named here, every piece of text enters as a text node, and
+//! the only attributes are the ones this file sets, so markup in a reply (a `<script>`, an `<img onerror>`) is shown as
+//! the characters it is. No raw HTML and no images.
+//!
+//! A link is made by its scheme and nothing else (`wb_book::link::classify`): `wb:` is a `button` carrying the target in
+//! [`LINK_ATTR`] and an `ACTIVATE` listener, so a click is an event routed to the core and never an `href`; `https:` is an
+//! anchor that opens a new tab; any other scheme (and a `wb:` link that does not parse) is shown as its text.
+//! The transcript draws no links at all ([`Style::TRANSCRIPT`]); a book page draws them ([`Style::BOOK`]).
 
 use crate::chrome::tree::Tree;
+use bench_syntax::lexer::TokenKind;
+use wb_abi::schema::event;
+use wb_book::link::{Target, classify};
+use wb_book::reader::{Block, Fence, Inline, parse, plain, slug};
 use wb_ui::dom::DomNode;
 
 /// The wrapper's class.
 pub const CLASS: &str = "wb-md";
+/// The attribute a live link's button carries its `wb:` target in.
+pub const LINK_ATTR: &str = "data-wb-link";
+/// The attribute a heading carries its anchor in (`wb:book?page=...&at=<anchor>`).
+pub const ANCHOR_ATTR: &str = "data-wb-anchor";
 
-/// `text` as a `div.wb-md` of block elements.
+/// How a document is drawn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Style {
+    /// `#` to `###` are `h1` to `h3`; otherwise every level is one small `h4`.
+    pub heading_levels: bool,
+    /// Links are drawn (by scheme); otherwise a link is its text.
+    pub links: bool,
+    /// A `bench` fence is highlighted; otherwise every fence is plain source.
+    pub highlight: bool,
+}
+
+impl Style {
+    /// The Ask transcript: one small heading, no links.
+    pub const TRANSCRIPT: Style = Style {
+        heading_levels: false,
+        links: false,
+        highlight: false,
+    };
+    /// A book page.
+    pub const BOOK: Style = Style {
+        heading_levels: true,
+        links: true,
+        highlight: true,
+    };
+}
+
+/// `text` as a `div.wb-md` of block elements, as the Ask transcript draws it.
 pub fn render(text: &str) -> DomNode {
+    render_styled(text, Style::TRANSCRIPT)
+}
+
+/// `text` as a `div.wb-md`, drawn in `style`.
+pub fn render_styled(text: &str, style: Style) -> DomNode {
     let mut t = Tree::new("div", &[("class", CLASS)]);
-    fill(&mut t, 0, text);
+    fill(&mut t, 0, text, style);
     t.finish()
 }
 
-/// Adds `text`'s elements to `t` under a new `div.wb-md` in `parent`; its id.
+/// Adds `text`'s elements to `t` under a new `div.wb-md` in `parent`, as the Ask transcript draws them; its id.
 pub fn render_into(t: &mut Tree, parent: usize, text: &str) -> usize {
+    render_styled_into(t, parent, text, Style::TRANSCRIPT)
+}
+
+/// The same, drawn in `style`.
+pub fn render_styled_into(t: &mut Tree, parent: usize, text: &str, style: Style) -> usize {
     let root = t.el(parent, "div", &[("class", CLASS)]);
-    fill(t, root, text);
+    fill(t, root, text, style);
     root
 }
 
-fn fill(t: &mut Tree, root: usize, text: &str) {
-    let lines: Vec<&str> = text.lines().collect();
-    let mut i = 0;
-    while i < lines.len() {
-        let line = lines[i];
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            i += 1;
-        } else if trimmed.starts_with("```") {
-            i = fenced(t, root, &lines, i);
-        } else if let Some(rest) = heading(trimmed) {
-            let h = t.el(root, "h4", &[]);
-            inline(t, h, rest);
-            i += 1;
-        } else if is_table_start(&lines, i) {
-            i = table(t, root, &lines, i);
-        } else if item(trimmed).is_some() {
-            i = list(t, root, &lines, i);
-        } else {
-            i = paragraph(t, root, &lines, i);
+fn fill(t: &mut Tree, root: usize, text: &str, style: Style) {
+    blocks(t, root, &parse(text), style);
+}
+
+fn blocks(t: &mut Tree, root: usize, bs: &[Block], style: Style) {
+    for b in bs {
+        match b {
+            Block::Heading { level, inlines, .. } => {
+                let tag = if style.heading_levels && *level <= 3 {
+                    ["h1", "h2", "h3"][*level as usize - 1]
+                } else {
+                    "h4"
+                };
+                let h = if style.heading_levels {
+                    t.el(root, tag, &[(ANCHOR_ATTR, &slug(&plain(inlines)))])
+                } else {
+                    t.el(root, tag, &[])
+                };
+                spans(t, h, inlines, style);
+            }
+            Block::Paragraph { inlines, .. } => {
+                let p = t.el(root, "p", &[]);
+                spans(t, p, inlines, style);
+            }
+            Block::List { numbered, items, .. } => {
+                let list = t.el(root, if *numbered { "ol" } else { "ul" }, &[]);
+                for item in items {
+                    let li = t.el(list, "li", &[]);
+                    spans(t, li, item, style);
+                }
+            }
+            Block::Quote { blocks: inner } => {
+                let q = t.el(root, "blockquote", &[]);
+                blocks(t, q, inner, style);
+            }
+            Block::Table { head, rows, .. } => {
+                let table = t.el(root, "table", &[]);
+                let thead = t.el(table, "thead", &[]);
+                let row = t.el(thead, "tr", &[]);
+                for c in head {
+                    let th = t.el(row, "th", &[]);
+                    spans(t, th, c, style);
+                }
+                let tbody = t.el(table, "tbody", &[]);
+                for r in rows {
+                    let row = t.el(tbody, "tr", &[]);
+                    for c in r {
+                        let td = t.el(row, "td", &[]);
+                        spans(t, td, c, style);
+                    }
+                }
+            }
+            Block::Fence(f) => fence(t, root, f, style),
         }
     }
 }
 
-/// Whether a line begins a block of its own, ending a paragraph above it.
-fn starts_block(lines: &[&str], i: usize) -> bool {
-    let l = lines[i].trim();
-    l.is_empty() || l.starts_with("```") || heading(l).is_some() || is_table_start(lines, i) || item(l).is_some()
-}
-
-fn paragraph(t: &mut Tree, root: usize, lines: &[&str], from: usize) -> usize {
-    let mut i = from;
-    let mut words: Vec<&str> = Vec::new();
-    while i < lines.len() && (i == from || !starts_block(lines, i)) {
-        words.push(lines[i].trim());
-        i += 1;
-    }
-    let p = t.el(root, "p", &[]);
-    inline(t, p, &words.join(" "));
-    i
-}
-
-/// The text of a `#` heading line; every level is one small heading in a transcript.
-fn heading(line: &str) -> Option<&str> {
-    let hashes = line.chars().take_while(|&c| c == '#').count();
-    let rest = line[hashes..].strip_prefix(' ')?;
-    (1..=6).contains(&hashes).then_some(rest.trim())
-}
-
-fn fenced(t: &mut Tree, root: usize, lines: &[&str], from: usize) -> usize {
-    let mut i = from + 1;
-    let mut body: Vec<&str> = Vec::new();
-    while i < lines.len() && !lines[i].trim().starts_with("```") {
-        body.push(lines[i]);
-        i += 1;
-    }
+/// A fenced block as `pre > code`. A `bench` fence is highlighted by the lexer's tokens, one `span.k-<kind>` each; every
+/// other fence (`text`, the reserved `view` component fence, no word) is shown as the source it is.
+fn fence(t: &mut Tree, root: usize, f: &Fence, style: Style) {
     let pre = t.el(root, "pre", &[]);
-    t.el_text(pre, "code", &[], &body.join("\n"));
-    // past the closing fence, when there is one
-    (i + 1).min(lines.len())
-}
-
-/// A list item's kind (`true` for numbered) and its text.
-fn item(line: &str) -> Option<(bool, &str)> {
-    for mark in ["- ", "* ", "+ "] {
-        if let Some(rest) = line.strip_prefix(mark) {
-            return Some((false, rest.trim()));
-        }
+    let body = f.body.strip_suffix('\n').unwrap_or(&f.body);
+    if f.lang != "bench" || !style.highlight {
+        t.el_text(pre, "code", &[], body);
+        return;
     }
-    let digits = line.chars().take_while(char::is_ascii_digit).count();
-    if digits > 0 && digits <= 9 {
-        let rest = line[digits..]
-            .strip_prefix(". ")
-            .or_else(|| line[digits..].strip_prefix(") "))?;
-        return Some((true, rest.trim()));
-    }
-    None
-}
-
-fn list(t: &mut Tree, root: usize, lines: &[&str], from: usize) -> usize {
-    let numbered = item(lines[from].trim()).is_some_and(|(n, _)| n);
-    let ul = t.el(root, if numbered { "ol" } else { "ul" }, &[]);
-    let mut i = from;
-    while i < lines.len() {
-        let Some((n, first)) = item(lines[i].trim()) else { break };
-        if n != numbered {
-            break;
-        }
-        i += 1;
-        // an indented line under an item carries on its text
-        let mut text = first.to_owned();
-        while i < lines.len()
-            && lines[i].starts_with("  ")
-            && !lines[i].trim().is_empty()
-            && item(lines[i].trim()).is_none()
+    let code = t.el(pre, "code", &[]);
+    let tokens = bench_syntax::parse(body).tokens;
+    let mut at = 0;
+    for tok in &tokens {
+        let class = match tok.kind {
+            TokenKind::Keyword => "k-kw",
+            TokenKind::Int | TokenKind::Float => "k-num",
+            TokenKind::Str => "k-str",
+            TokenKind::Char => "k-chr",
+            TokenKind::Comment => "k-com",
+            TokenKind::DocComment => "k-doc",
+            TokenKind::Ident | TokenKind::Punct => continue,
+        };
+        if tok.start < at
+            || tok.end > body.len()
+            || !body.is_char_boundary(tok.start)
+            || !body.is_char_boundary(tok.end)
         {
-            text.push(' ');
-            text.push_str(lines[i].trim());
-            i += 1;
-        }
-        let li = t.el(ul, "li", &[]);
-        inline(t, li, &text);
-    }
-    i
-}
-
-/// A table row's cells: split on `|` outside backticks, the outer bars dropped.
-fn cells(line: &str) -> Vec<String> {
-    let line = line.trim();
-    let line = line.strip_prefix('|').unwrap_or(line);
-    let line = line.strip_suffix('|').unwrap_or(line);
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    let mut code = false;
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '`' => {
-                code = !code;
-                cur.push(c);
-            }
-            '\\' if chars.peek() == Some(&'|') => {
-                cur.push('|');
-                chars.next();
-            }
-            '|' if !code => out.push(std::mem::take(&mut cur).trim().to_owned()),
-            c => cur.push(c),
-        }
-    }
-    out.push(cur.trim().to_owned());
-    out
-}
-
-fn is_separator(line: &str) -> bool {
-    let cs = cells(line);
-    !cs.is_empty()
-        && line.contains('-')
-        && cs.iter().all(|c| {
-            let c = c.trim_matches(':');
-            !c.is_empty() && c.chars().all(|ch| ch == '-')
-        })
-}
-
-fn is_table_start(lines: &[&str], i: usize) -> bool {
-    lines[i].trim().starts_with('|')
-        && lines
-            .get(i + 1)
-            .is_some_and(|l| l.trim().starts_with('|') && is_separator(l))
-}
-
-fn table(t: &mut Tree, root: usize, lines: &[&str], from: usize) -> usize {
-    let table = t.el(root, "table", &[]);
-    let head = t.el(table, "thead", &[]);
-    let row = t.el(head, "tr", &[]);
-    for c in cells(lines[from]) {
-        let th = t.el(row, "th", &[]);
-        inline(t, th, &c);
-    }
-    let body = t.el(table, "tbody", &[]);
-    let mut i = from + 2;
-    while i < lines.len() && lines[i].trim().starts_with('|') {
-        let row = t.el(body, "tr", &[]);
-        for c in cells(lines[i]) {
-            let td = t.el(row, "td", &[]);
-            inline(t, td, &c);
-        }
-        i += 1;
-    }
-    i
-}
-
-/// Inline marks in `s`: `` `code` ``, `**bold**` and `*italic*`; a mark with no partner is text.
-fn inline(t: &mut Tree, parent: usize, s: &str) {
-    let mut plain = String::new();
-    let mut rest = s;
-    while let Some(c) = rest.chars().next() {
-        let marked = match c {
-            '`' => rest[1..].find('`').filter(|&n| n > 0).map(|n| ("code", 1, n, 1)),
-            '*' if rest.starts_with("**") => rest[2..].find("**").filter(|&n| n > 0).map(|n| ("strong", 2, n, 2)),
-            '*' => rest[1..]
-                .find('*')
-                .filter(|&n| n > 0 && !rest[1..].starts_with(' '))
-                .map(|n| ("em", 1, n, 1)),
-            _ => None,
-        };
-        let Some((tag, open, len, close)) = marked else {
-            plain.push(c);
-            rest = &rest[c.len_utf8()..];
             continue;
-        };
-        if !plain.is_empty() {
-            t.text(parent, &std::mem::take(&mut plain));
         }
-        let inner = &rest[open..open + len];
-        let el = t.el(parent, tag, &[]);
-        if tag == "code" {
-            t.text(el, inner);
-        } else {
-            inline(t, el, inner);
+        if tok.start > at {
+            t.text(code, &body[at..tok.start]);
         }
-        rest = &rest[open + len + close..];
+        t.el_text(code, "span", &[("class", class)], &body[tok.start..tok.end]);
+        at = tok.end;
     }
-    if !plain.is_empty() {
-        t.text(parent, &plain);
+    if at < body.len() {
+        t.text(code, &body[at..]);
+    }
+}
+
+fn spans(t: &mut Tree, parent: usize, inlines: &[Inline], style: Style) {
+    for i in inlines {
+        match i {
+            Inline::Text(s) => t.text(parent, s),
+            Inline::Code(s) => {
+                t.el_text(parent, "code", &[], s);
+            }
+            Inline::Strong(x) => {
+                let el = t.el(parent, "strong", &[]);
+                spans(t, el, x, style);
+            }
+            Inline::Em(x) => {
+                let el = t.el(parent, "em", &[]);
+                spans(t, el, x, style);
+            }
+            Inline::Link { text, target, .. } => link(t, parent, text, target, style),
+        }
+    }
+}
+
+fn link(t: &mut Tree, parent: usize, text: &[Inline], target: &str, style: Style) {
+    if !style.links {
+        return spans(t, parent, text, style);
+    }
+    match classify(target) {
+        Target::Wb(Ok(_)) => {
+            let b = t.el(
+                parent,
+                "button",
+                &[("type", "button"), ("class", "wb-link"), (LINK_ATTR, target)],
+            );
+            t.node(b).listens = vec![event::ACTIVATE];
+            spans(t, b, text, style);
+        }
+        Target::Wb(Err(why)) => {
+            let s = t.el(parent, "span", &[("class", "wb-link-dead"), ("title", &why)]);
+            spans(t, s, text, style);
+        }
+        Target::Https(url) => {
+            let a = t.el(
+                parent,
+                "a",
+                &[
+                    ("class", "wb-ext"),
+                    ("href", &url),
+                    ("target", "_blank"),
+                    ("rel", "noopener noreferrer"),
+                ],
+            );
+            spans(t, a, text, style);
+        }
+        Target::Text => spans(t, parent, text, style),
     }
 }

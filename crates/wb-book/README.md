@@ -1,0 +1,30 @@
+# wb-book: a workbench's book
+
+A book is Markdown pages in `book/` beside the entry file (`quick-start.md`, and chapters), whose links act on the page: `[stop down](wb:set?param=fnumber&value=8)`. This crate reads the pages and checks every link against the built workbench. It has no rendering, no checker and no page: the page's renderer (`wb-core`'s `markdown`) and `wb check` both read the one tree here, so the check sees what the page will do. Design and rulings: [the book design](../../project/2026-12-08-book-design.md) and [the trial findings](../../project/2026-12-08-book-trial-findings.md). The reference an author reads is [kit/bench/BOOK.md](../../kit/bench/BOOK.md).
+
+```rust,ignore
+let book = wb_book::Book::new(&[("book/quick-start.md".into(), text)]);
+let findings = wb_book::check_book(&book, &names, &probe);
+```
+
+## API
+
+| Item | Does |
+|---|---|
+| `reader::parse(text)` | Markdown into `Block`s and `Inline`s: h1 to h6, paragraphs, lists, block quotes, tables, fences (with `id=`, `file=`, `name=`), links. No HTML, no images |
+| `link::classify(target)` | `Target::Wb(Ok(WbLink))`, `Target::Wb(Err(why))`, `Target::Https`, or `Target::Text` (every other scheme and every relative target). The renderer asks this and nothing else |
+| `link::VERBS` | the verb table: each verb's required, one-of and optional arguments |
+| `Book::new(files)` | pages in reading order (Quick Start, `contents`, then file name) and the `book/*.json` logs |
+| `Page` | `title`, `summary` (the paragraph right after the title), `headings` (anchors), `blocks`, `links()`, `fences()`, `words()` |
+| `names::Names` | the addressable names, as plain data, spelled as the page spells them |
+| `names::Probe` | the questions that need the built workbench: a write's result, an edited file's check, a declaration's count |
+| `check_book(book, names, probe)` | every finding of the book |
+| `CODES` | the `M` family (M001 to M016) |
+
+## Invariants
+
+- **Safe by construction.** Only `wb:` and `https:` are ever links (`link::classify`); a leading space or control character, `http:`, `javascript:`, `data:`, `//host` and a relative target are text.
+- **A value is `decodeURIComponent`'d**; one written `#<id>` (raw) names a fence of the same page, whose body is the value.
+- **Names are the page's names.** The adapter (in `wb-commands`) spells them: bare in a single Program, `<part>.<name>` in a workbench file. The resolver only tests membership.
+- **No writes.** A `Probe` answers "would this work"; the resolver never changes a file.
+- **`view` is reserved** as a fence word for the inline component fast-follow; it is shown as source for now and not checked.

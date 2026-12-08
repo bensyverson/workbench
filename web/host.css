@@ -298,3 +298,9 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-md table { border-collapse: collapse; display: block; overflow-x: auto; }
 .wb-md th, .wb-md td { border: 1px solid var(--line); padding: 2px 6px; text-align: left; }
 .wb-md th { font-weight: 600; }
+.wb-md h1 { font-size: 22px; } .wb-md h2 { font-size: 17px; } .wb-md h3 { font-size: 14px; }
+.wb-md h1, .wb-md h2, .wb-md h3 { margin: 6px 0 0; }
+.wb-md blockquote { margin: 0; padding: 2px 10px; border-left: 3px solid var(--line); color: var(--muted); }
+.wb-md .wb-link { font: inherit; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.wb-md .wb-link-dead { text-decoration: line-through; color: var(--muted); }
+.wb-md a.wb-ext { color: var(--accent); }

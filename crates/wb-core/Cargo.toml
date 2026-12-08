@@ -16,6 +16,7 @@ bench-syntax = { path = "../bench-syntax" }
 wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-bundle = { path = "../wb-bundle" }
+wb-book = { path = "../wb-book" }
 wb-commands = { path = "../wb-commands", default-features = false }
 wb-package = { path = "../wb-package" }
 wb-panel = { path = "../wb-panel" }

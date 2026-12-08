@@ -5,7 +5,7 @@ Builds the tree that goes into `bensyverson/wb` (the docs a model reads to build
 | File | What |
 |---|---|
 | `build.sh` | builds the wasm core, then `wb` (release), always in that order, and prints the binary's path. A release `wb` also refuses a core built from other sources (`crates/wb-cli/README.md`, "A core is stamped"), so skipping the first step fails loudly |
-| `assemble.sh <out-dir>` | writes into a missing or empty folder: `SKILL.md` (from `guide/SKILL.md`), `guide/` (`start.md`, `places/`, `topics/`, `skeleton/`; not `guide/README.md`, which is for writers), `reference/` (copies of `kit/bench/` LANGUAGE, MODULES, VIEWS, WORKBENCH, VIEW-CODES), `README.md` (one paragraph and the agent paragraph) and `VERSION` (the workspace version plus `+<git short hash>`) |
+| `assemble.sh <out-dir>` | writes into a missing or empty folder: `SKILL.md` (from `guide/SKILL.md`), `guide/` (`start.md`, `places/`, `topics/`, `skeleton/`; not `guide/README.md`, which is for writers), `reference/` (copies of `kit/bench/` LANGUAGE, MODULES, VIEWS, WORKBENCH, VIEW-CODES, BOOK), `README.md` (one paragraph and the agent paragraph) and `VERSION` (the workspace version plus `+<git short hash>`) |
 
 `GUIDE_DIR=<folder>` points the script at another guide (the trial's tests use a stub); `WB_VERSION=<text>` fixes the VERSION.
 

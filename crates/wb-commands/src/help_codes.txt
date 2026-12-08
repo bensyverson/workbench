@@ -220,3 +220,20 @@ Y007 | an identifier illegal in GLSL ES 3.00 or taken twice | rename the author'
 Y008 | a span that ends before it starts | report it: a kit bug | The GPU lowering's verifier: a kit bug
 Y009 | a function that can reach its end without returning | report it: a kit bug | The GPU lowering's verifier: a kit bug
 Y010 | a variable read outside the block that binds it | report it: a kit bug | The GPU lowering's verifier: a kit bug
+M001 | a `wb:` link with a verb or argument the table lacks, a required argument left out, two of a one-of, an argument twice, or a `%` that is not two hex digits | write the link as `wb:<verb>?<arg>=<value>&...`; reference/BOOK.md lists the verbs and `wb show` prints ready links
+M002 | a name that is not the workbench's: mistyped, a bare name in a workbench file (a part's names are `<part>.<name>`), a button the Control's record lacks, or a file the Editor does not list | copy the link from `wb show`; the tip names the nearest and the finding lists what is known
+M003 | a value written another way than Bench writes it (`8`, `0.25`, `true`, `.case`), outside the range, or a Control played in a form its kind does not take; or `value=#<id>` with no fence of that id on the page | write the typed value, `press=` for buttons, `index=&hold=` for triggers; for a long value add a fence ```` ```text id=<id> ```` to the page
+M004 | `seek`, `pause` or `resume` in a workbench whose `.clock(.none)` gives it no timeline, or `t=` that is not a number of 0 or more | drop the link, or give the workbench a clock
+M005 | a `find=` text that is missing or occurs more than once (or `name=` declared twice, or a name that is both a Program and an example) | quote enough text that it occurs exactly once; `wb show` lists the declarations
+M006 | an `edit` or a `set` whose result the checker refuses: the finding quotes its first error | change what the link writes until the edited workbench checks; try it in the Editor first
+M007 | a `play?log=` that is not a file of the book (`book/<story>.json`) or is not JSON | record the run with `wb play` and save the log under `book/`
+M008 | a ```` ```bench ```` fence that is not a whole file (it must start with `bench 1`) or does not check | make it a whole file, or quote part of a real one with ```` ```bench file=<path> ````
+M009 | a quoted fence whose lines are not in the file it names, or not in that order | copy the lines from the file as they are written there; the book is checked against the file so it cannot drift
+M010 | a `wb:book?page=` with no such page (the page is the file's name without `.md`) or an `at=` with no such heading (lower case, hyphens for spaces) | name a page that is in `book/` and a heading it has
+M011 | no `book/quick-start.md` beside the workbench file | write it: a title, one paragraph, and three to seven numbered steps that each hold a live link
+M012 | a Quick Start with fewer than three live links or over 400 words | make each step do something with a link; move the rest to a chapter
+M013 | a chapter with no `wb:` link | add a `Try it` step: a link and what the reader will see
+M014 | a title not directly followed by a paragraph | write a one-paragraph summary under the title: it is what the contents list shows
+M015 | a link whose scheme is not `wb:` or `https:`, a relative path or a `#anchor`: the page shows it as text | use `https:` for an outside page and `wb:book?page=` to turn to another page
+M016 | two fences of one page with the same `id=` | give each its own id
+M017 | the workbench did not build, so its names could not be read | fix the workbench; `wb play` or `wb bench play` shows the failure

@@ -95,6 +95,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         }
     }
     warnings += composed.warnings.len();
+    // The book beside the file, resolved against the checked workbench: its findings count with the composition's.
+    let book = crate::book_check::check(file, c, host, true, None);
+    if let Some(b) = &book {
+        rows.push_str(&b.rows);
+        errors += b.errors;
+        warnings += b.warnings;
+    }
     let ok = errors == 0;
     let exit = if ok { Exit::Ok } else { Exit::No };
     if a.json {
@@ -111,7 +118,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             ("problems", Value::Array(problems)),
         ]);
         return Output {
-            stdout: canonical(&doc) + "\n",
+            stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),
             stderr: String::new(),
             exit,
         };

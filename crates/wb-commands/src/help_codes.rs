@@ -48,6 +48,7 @@ pub(crate) fn registered(code: &str) -> Option<Code> {
         .or_else(|| find(wb_panel::codes::CODES))
         .or_else(|| find(wb_package::CODES))
         .or_else(|| find(wb_run::CODES))
+        .or_else(|| find(wb_book::CODES))
 }
 
 /// Whether a word is shaped like a code: one or two capital letters then three digits.
@@ -109,7 +110,7 @@ pub(crate) fn list(letter: Option<&str>) -> Output {
     }
     if out.is_empty() {
         return Output::usage(format!(
-            "`{}` is no family of codes. The letters are A B E G H I K L N R S V W WB Y; run `wb help codes` to list every code.\n",
+            "`{}` is no family of codes. The letters are A B E G H I K L M N R S V W WB Y; run `wb help codes` to list every code.\n",
             letter.unwrap_or_default()
         ));
     }
@@ -134,7 +135,7 @@ mod tests {
     /// The letters a code starts with that this catalog covers. V and L are the IR and LIR verifiers' own (a kit bug,
     /// answered as one family); the others are the families the checker, parser, panel, package, run, page and render
     /// checks give.
-    const LETTERS: [&str; 13] = ["A", "B", "E", "G", "H", "I", "K", "N", "R", "S", "W", "WB", "Y"];
+    const LETTERS: [&str; 14] = ["A", "B", "E", "G", "H", "I", "K", "M", "N", "R", "S", "W", "WB", "Y"];
 
     fn crates_dir() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -192,6 +193,7 @@ mod tests {
         all.extend(wb_panel::codes::CODES.iter().copied());
         all.extend(wb_package::CODES.iter().copied());
         all.extend(wb_run::CODES.iter().copied());
+        all.extend(wb_book::CODES.iter().copied());
         all
     }
 

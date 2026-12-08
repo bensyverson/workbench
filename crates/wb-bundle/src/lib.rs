@@ -95,7 +95,13 @@ fn page_title(docs: &[Doc], title: Option<&str>) -> String {
 /// The single-file page: opens from disk with no sibling files. `title` is the page's `<title>`;
 /// `None` takes the Program's file stem.
 pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
-    let list: Vec<String> = docs
+    build_with_book(wasm, docs, &[], title)
+}
+
+/// [`build`] with a book: each of `book` is listed in `wb-docs` after the documents, with `"role":"book"` (its name is
+/// its path, `book/<file>`). The page reads them as the workbench's book, not as Programs or package files.
+pub fn build_with_book(wasm: &[u8], docs: &[Doc], book: &[Doc], title: Option<&str>) -> String {
+    let mut list: Vec<String> = docs
         .iter()
         .map(|d| match d.package {
             None => format!("{{\"name\":{},\"text\":{}}}", json_string(d.name), json_string(d.text)),
@@ -107,6 +113,13 @@ pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
             ),
         })
         .collect();
+    list.extend(book.iter().map(|d| {
+        format!(
+            "{{\"name\":{},\"text\":{},\"role\":\"book\"}}",
+            json_string(d.name),
+            json_string(d.text)
+        )
+    }));
     let data = format!(
         "<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
         wb_base::base64::encode(&gzip::gzip(wasm)),
@@ -220,5 +233,27 @@ mod tests {
         for (name, _) in MODULES {
             assert!(page.contains(&format!("// ---- {name}")));
         }
+    }
+
+    #[test]
+    fn a_books_files_ride_wb_docs_after_the_documents_with_the_role_book() {
+        let doc = Doc {
+            name: "a.bench",
+            text: "bench 1\n",
+            package: None,
+        };
+        let page = |book: &[Doc]| build_with_book(&[1], &[doc], book, None);
+        assert_eq!(page(&[]), build(&[1], &[doc], None), "no book, no change");
+        let with = page(&[Doc {
+            name: "book/quick-start.md",
+            text: "# T\n\n</script>\n",
+            package: None,
+        }]);
+        assert!(
+            with.contains(
+                "{\"name\":\"a.bench\",\"text\":\"bench 1\\n\"},{\"name\":\"book/quick-start.md\",\"text\":\"# T\\n\\n\\u003c/script>\\n\",\"role\":\"book\"}"
+            ),
+            "the book follows the Program and is escaped as any text is"
+        );
     }
 }

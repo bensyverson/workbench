@@ -1,0 +1,12 @@
+[package]
+name = "wb-book"
+description = "A workbench's book: reads Markdown pages into blocks and links, and checks every link against the built workbench."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

@@ -10,6 +10,7 @@ mod ask_markdown;
 mod bench_audio;
 mod bench_grips;
 mod bench_hold;
+mod book_markdown;
 mod bound_inputs;
 mod commit;
 mod console_lines;

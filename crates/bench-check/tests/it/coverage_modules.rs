@@ -209,6 +209,10 @@ fn the_spec_has_the_ids_this_test_expects() {
 /// rules are wb-run's.
 const WB_EXEMPT: &[(&str, &str)] = &[
     (
+        "wb.page-book",
+        "the .book cell is drawn by the Book pane, not built yet (AdtNby, second half)",
+    ),
+    (
         "wb.serves",
         "which workbenches the rules serve: the dogfood legs and the review",
     ),

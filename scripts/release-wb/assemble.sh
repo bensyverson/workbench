@@ -13,7 +13,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 guide="${GUIDE_DIR:-$repo/guide}"
 refs="$repo/kit/bench"
-ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md)
+ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md BOOK.md)
 
 if [ -e "$out" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
   echo "$out is not empty: assemble into a fresh folder"
@@ -28,7 +28,7 @@ warn() { echo "warning: $*" >&2; }
 # where <prefix> climbs from the file's folder to the tree's root.
 rewrite_links() {
   local file="$1" prefix="$2"
-  sed -E "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES)\\.md#${prefix}reference/\\2.md#g" "$file" > "$file.tmp"
+  sed -E "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" "$file" > "$file.tmp"
   mv "$file.tmp" "$file"
 }
 

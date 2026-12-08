@@ -51,3 +51,5 @@ Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are i
 ## Traps
 
 - **`wb package hash` is refused in an isolated agent worktree** ("runs a string through hash") → the harness reads `hash` as the shell builtin; call `wb package hash <dir>` from a one-line script file. (confirmed 2026-12-06)
+
+[`BOOK.md`](BOOK.md) is the reference for a workbench's book (the `book/` folder beside the entry: the Quick Start, its live `wb:` links, the fences, and the `M` codes `wb check` gives). Its ids are unique across the five files.

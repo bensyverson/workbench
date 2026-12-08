@@ -112,6 +112,9 @@ impl Host for DiskHost {
         disk_packages::read_folder(Path::new(dir), "", &mut files).map_err(|(path, why)| format!("`{path}`: {why}"))?;
         Ok(files)
     }
+    fn lists_folders(&self) -> bool {
+        true
+    }
     fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
         std::fs::read(Path::new(path)).map_err(|e| e.to_string())
     }

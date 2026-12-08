@@ -4,7 +4,14 @@
 
 use std::path::Path;
 
-const REFERENCES: [&str; 5] = ["LANGUAGE.md", "MODULES.md", "VIEWS.md", "WORKBENCH.md", "VIEW-CODES.md"];
+const REFERENCES: [&str; 6] = [
+    "LANGUAGE.md",
+    "MODULES.md",
+    "VIEWS.md",
+    "WORKBENCH.md",
+    "VIEW-CODES.md",
+    "BOOK.md",
+];
 
 fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     for e in std::fs::read_dir(dir).expect("read_dir") {

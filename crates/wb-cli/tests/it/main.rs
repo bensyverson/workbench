@@ -3,6 +3,7 @@
 //! `mod <name>;` below (a file left in `tests/` still runs, as its own binary).
 
 mod at;
+mod book;
 mod build;
 mod bundle;
 mod bundle_core;

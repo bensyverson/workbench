@@ -119,3 +119,7 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-core --t
 - **A package file with a CRLF in a line that is not all-CRLF changed on the first keystroke** → a box hands back LF text; `replace_text` and `apply_drafts` diff with each CRLF as one LF (`diff_in_model`), so keep that when touching them. (confirmed 2026-12-07)
 
 - **Findings from the checker vanish on the next keystroke** → by design: they describe the text they were computed for; the parser's findings show immediately and the checker's return when the page settles. (confirmed 2026-12-04)
+
+## Markdown (`src/markdown.rs`)
+
+`markdown::render(text)` (the Ask transcript: one small heading, no links) and `render_styled(text, Style::BOOK)` (a book page) draw `wb_book::reader`'s blocks as wb-ui nodes: `#` to `###` as `h1` to `h3` with a `data-wb-anchor`, block quotes, `bench` fences highlighted by the lexer's tokens (`span.k-kw`, `k-num`, ...), and links by their scheme alone (`wb_book::link::classify`): `wb:` a `button.wb-link` with the target in `data-wb-link` and an `ACTIVATE` listener (a click is an event for the core, never an `href`), `https:` an anchor with `target="_blank" rel="noopener noreferrer"`, any other scheme text, a `wb:` link that does not parse a struck `span.wb-link-dead` titled with its reason. No raw HTML and no image. `texts::book_from_docs(json)` reads the files a bundled page carries with `"role":"book"` (`open_from_docs` leaves them out of the Program and packages).

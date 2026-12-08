@@ -138,6 +138,13 @@ name = "wb-base"
 version = "0.1.0"
 
 [[package]]
+name = "wb-book"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
+]
+
+[[package]]
 name = "wb-bundle"
 version = "0.1.0"
 dependencies = [
@@ -169,6 +176,7 @@ dependencies = [
  "bench-wasm",
  "wb-abi",
  "wb-base",
+ "wb-book",
  "wb-bundle",
  "wb-package",
  "wb-panel",
@@ -190,6 +198,7 @@ dependencies = [
  "wb-abi",
  "wb-agent",
  "wb-base",
+ "wb-book",
  "wb-bundle",
  "wb-commands",
  "wb-package",

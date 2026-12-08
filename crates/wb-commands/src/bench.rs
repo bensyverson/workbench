@@ -231,22 +231,38 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
         c.diagnostics.extend(gpu);
         c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
     }
-    let warnings = c.warnings().count();
-    // Warnings are findings only when asked (`--deny-warnings`); errors always are.
-    let ok = c.ok() && !(p.deny_warnings && warnings > 0);
-    let stdout = if p.json {
-        findings_json(&c, host, &text, ok)
-    } else if c.diagnostics.is_empty() {
-        format!("ok {file}\n")
-    } else if ok {
-        // Only advice: the rows, then `ok`, so the first word says the program checks.
-        format!(
-            "{}ok {file}, {}\n",
-            finding_rows(&c, host, &text),
-            plural(warnings, "warning")
-        )
+    // The book beside the file: its findings count with the checker's.
+    // A missing Quick Start is `wb check`'s warning, not this verb's: a file that is no workbench has no book to write.
+    let book = if c.ok() {
+        crate::book_check::check(file, &c, host, false, None)
     } else {
-        findings_text(&c, host, &text, file)
+        None
+    };
+    let (book_errors, book_warnings) = book.as_ref().map_or((0, 0), |b| (b.errors, b.warnings));
+    let warnings = c.warnings().count() + book_warnings;
+    // Warnings are findings only when asked (`--deny-warnings`); errors always are.
+    let ok = c.ok() && book_errors == 0 && !(p.deny_warnings && warnings > 0);
+    let stdout = if p.json {
+        crate::book_check::with_book_json(findings_json(&c, host, &text, ok), book.as_ref())
+    } else if c.diagnostics.is_empty() && book.as_ref().is_none_or(|b| b.rows.is_empty()) {
+        format!("ok {file}\n")
+    } else {
+        let rows = format!(
+            "{}{}",
+            finding_rows(&c, host, &text),
+            book.as_ref().map_or("", |b| b.rows.as_str())
+        );
+        if ok {
+            // Only advice: the rows, then `ok`, so the first word says the program checks.
+            format!("{rows}ok {file}, {}\n", plural(warnings, "warning"))
+        } else {
+            let errors = c.diagnostics.len() - c.warnings().count() + book_errors;
+            let mut s = format!("{rows}{} in {file}", plural(errors, "finding"));
+            if warnings > 0 {
+                s.push_str(&format!(", {}", plural(warnings, "warning")));
+            }
+            s + "\n"
+        }
     };
     let exit = if ok { Exit::Ok } else { Exit::No };
     Output {

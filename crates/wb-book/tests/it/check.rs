@@ -1,0 +1,292 @@
+use wb_base::Severity;
+use wb_book::names::{ControlName, Names, Probe, ProbeError, ProbeKind, ValueTy};
+use wb_book::{Book, Finding, check_book};
+
+struct Fake;
+
+const MAIN: &str = "bench 1\nlet design = 1\nlet x = 2\nlet x = 2\nlet gain = 3\n";
+
+impl Probe for Fake {
+    fn file_text(&self, path: &str) -> Option<String> {
+        (path == "main.bench").then(|| MAIN.to_owned())
+    }
+    fn declaration_count(&self, file: &str, name: &str) -> usize {
+        if file != "main.bench" {
+            return 0;
+        }
+        MAIN.lines().filter(|l| l.starts_with(&format!("let {name} "))).count()
+    }
+    fn set_param(&self, name: &str, value: &wb_book::Value) -> Result<(), ProbeError> {
+        match value {
+            wb_book::Value::Number(n) if (0.7..=22.0).contains(n) => Ok(()),
+            wb_book::Value::Number(_) => Err(ProbeError::new(ProbeKind::Value, format!("{name}: outside 0.7...22"))),
+            _ => Err(ProbeError::new(ProbeKind::Value, "not a number")),
+        }
+    }
+    fn set_path(&self, address: &str, _: &wb_book::Value) -> Result<(), ProbeError> {
+        match address {
+            "design.f" => Ok(()),
+            "design.bad" => Err(ProbeError::new(ProbeKind::Check, "A007 after the write")),
+            _ => Err(ProbeError::new(ProbeKind::Name, format!("no place {address}"))),
+        }
+    }
+    fn check_edit(&self, _file: &str, text: &str) -> Result<(), String> {
+        if text.contains("BAD") {
+            Err("A002 unknown type".into())
+        } else {
+            Ok(())
+        }
+    }
+    fn check_source(&self, text: &str) -> Result<(), String> {
+        if text.contains("BAD") {
+            Err("A002 unknown type".into())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn names() -> Names {
+    let c = |name: &str, kind: &str, buttons: &[&str], triggers: usize, value: ValueTy| ControlName {
+        name: name.into(),
+        kind: kind.into(),
+        buttons: buttons.iter().map(|s| (*s).to_owned()).collect(),
+        triggers,
+        value,
+    };
+    Names {
+        programs: vec!["main".into(), "alt".into()],
+        examples: vec!["preset".into()],
+        params: vec!["fnumber".into()],
+        roots: vec!["design".into()],
+        controls: vec![
+            c("gain", "number", &[], 0, ValueTy::Number { lo: 0.0, hi: 1.0 }),
+            c(
+                "mode",
+                "choice",
+                &[],
+                0,
+                ValueTy::Member(vec!["sine".into(), "saw".into()]),
+            ),
+            c("pad", "triggers", &[], 4, ValueTy::Any),
+            c("transport", "buttons", &["play", "stop"], 0, ValueTy::Any),
+            c("label", "text", &[], 0, ValueTy::Text),
+            c("flag", "toggle", &[], 0, ValueTy::Bool),
+            c("sel", "record", &[], 0, ValueTy::Any),
+        ],
+        actions: vec!["optimize".into()],
+        panes: vec!["spots".into(), "editor".into(), "book".into()],
+        files: vec!["main.bench".into()],
+        has_clock: true,
+    }
+}
+
+fn book(pages: &[(&str, &str)]) -> Book {
+    let files: Vec<(String, String)> = pages.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned())).collect();
+    Book::new(&files)
+}
+
+/// Findings for one Quick Start made of `body` after a title and a summary.
+fn qs(body: &str) -> Vec<Finding> {
+    let md = format!("# T\n\nSummary.\n\n{body}\n");
+    check_book(&book(&[("book/quick-start.md", &md)]), &names(), &Fake)
+}
+
+fn codes(body: &str) -> Vec<&'static str> {
+    qs(body).iter().map(|f| f.code).filter(|c| *c != "M012").collect()
+}
+
+#[test]
+fn every_good_link_form_passes() {
+    for l in [
+        "wb:open?name=main",
+        "wb:open?name=preset",
+        "wb:set?param=fnumber&value=8",
+        "wb:set?path=design.f&value=3.5",
+        "wb:control?name=gain&value=0.5",
+        "wb:control?name=mode&value=.saw",
+        "wb:control?name=flag&value=true",
+        "wb:control?name=label&value=any%20raw%20text",
+        "wb:control?name=transport&press=play",
+        "wb:control?name=pad&index=3&hold=0.5",
+        "wb:action?name=optimize",
+        "wb:show?pane=spots",
+        "wb:show?pane=editor",
+        "wb:reveal?file=main.bench&name=design",
+        "wb:reveal?file=main.bench&find=let%20gain",
+        "wb:edit?file=main.bench&find=let%20gain&with=let%20gain%20%3D%209",
+        "wb:book?page=quick-start",
+        "wb:seek?t=2",
+        "wb:pause",
+        "wb:resume",
+        "wb:ask?q=why%20is%20it%20soft",
+    ] {
+        assert_eq!(codes(&format!("1. [x]({l})")), Vec::<&str>::new(), "{l}");
+    }
+}
+
+#[test]
+fn a_bad_link_has_the_one_code_of_its_kind() {
+    for (l, code) in [
+        ("wb:frobnicate", "M001"),
+        ("wb:open", "M001"),
+        ("wb:open?name=nosuch", "M002"),
+        ("wb:set?param=nosuch&value=1", "M002"),
+        ("wb:set?path=nosuch.f&value=1", "M002"),
+        ("wb:control?name=nosuch&value=1", "M002"),
+        ("wb:control?name=transport&press=nosuch", "M002"),
+        ("wb:action?name=nosuch", "M002"),
+        ("wb:show?pane=nosuch", "M002"),
+        ("wb:reveal?file=nofile.bench&name=x", "M002"),
+        ("wb:reveal?file=main.bench&name=nosuch", "M002"),
+        ("wb:set?param=fnumber&value=99", "M003"),
+        ("wb:set?param=fnumber&value=fast", "M003"),
+        ("wb:control?name=gain&value=2", "M003"),
+        ("wb:control?name=gain&value=loud", "M003"),
+        ("wb:control?name=mode&value=.square", "M003"),
+        ("wb:control?name=mode&value=saw", "M003"),
+        ("wb:control?name=flag&value=yes", "M003"),
+        ("wb:control?name=pad&index=9&hold=1", "M003"),
+        ("wb:control?name=gain&press=play", "M003"),
+        ("wb:control?name=transport&value=1", "M003"),
+        ("wb:control?name=sel&value=1", "M003"),
+        ("wb:edit?file=main.bench&find=let%20gain&with=#nofence", "M003"),
+        ("wb:seek?t=-1", "M004"),
+        ("wb:seek?t=soon", "M004"),
+        ("wb:reveal?file=main.bench&find=nowhere", "M005"),
+        ("wb:reveal?file=main.bench&find=let%20x", "M005"),
+        ("wb:reveal?file=main.bench&name=x", "M005"),
+        ("wb:edit?file=main.bench&find=nowhere&with=a", "M005"),
+        ("wb:edit?file=main.bench&find=let%20gain&with=BAD", "M006"),
+        ("wb:set?path=design.bad&value=1", "M006"),
+        ("wb:play?log=book/none.json", "M007"),
+        ("wb:play?log=book/bad.json", "M007"),
+        ("wb:book?page=nosuch", "M010"),
+        ("wb:book?page=quick-start&at=nosuch", "M010"),
+    ] {
+        let md = format!("# T\n\nSummary.\n\n1. [x]({l})\n");
+        let b = book(&[("book/quick-start.md", &md), ("book/bad.json", "{not json")]);
+        let got: Vec<&str> = check_book(&b, &names(), &Fake)
+            .iter()
+            .filter(|f| f.severity == Severity::Error)
+            .map(|f| f.code)
+            .collect();
+        assert_eq!(got, [code], "{l}");
+    }
+}
+
+#[test]
+fn a_clockless_workbench_refuses_seek_pause_and_resume() {
+    for l in ["wb:seek?t=1", "wb:pause", "wb:resume"] {
+        let mut n = names();
+        n.has_clock = false;
+        let md = format!("# T\n\nS.\n\n1. [x]({l})\n");
+        let f = check_book(&book(&[("book/quick-start.md", &md)]), &n, &Fake);
+        assert!(f.iter().any(|f| f.code == "M004"), "{l}: {f:?}");
+    }
+}
+
+#[test]
+fn a_finding_names_its_page_line_and_a_did_you_mean() {
+    let f = qs("1. [a](wb:open?name=main)\n2. [b](wb:open?name=mian)");
+    let m = f.iter().find(|f| f.code == "M002").expect("M002");
+    assert_eq!((m.path.as_str(), m.line), ("book/quick-start.md", 6));
+    assert!(m.message.contains("mian") && m.fix.contains("main"), "{m:?}");
+}
+
+#[test]
+fn a_book_link_finds_a_heading_by_its_slug_and_a_page_by_its_stem() {
+    let a = "# A\n\nSummary [b](wb:book?page=02-b&at=the-second-part).\n";
+    let b = "# B\n\nSummary.\n\n## The second part\n";
+    let f = check_book(
+        &book(&[("book/quick-start.md", a), ("book/02-b.md", b)]),
+        &names(),
+        &Fake,
+    );
+    assert!(f.iter().all(|f| f.code != "M010"), "{f:?}");
+}
+
+#[test]
+fn a_fence_can_carry_a_value_that_is_too_long_to_read_in_a_link() {
+    let body = "1. [x](wb:edit?file=main.bench&find=let%20gain&with=#fix)\n\n```text id=fix\nlet gain = 9\n```";
+    assert_eq!(codes(body), Vec::<&str>::new());
+    let bad = "1. [x](wb:edit?file=main.bench&find=let%20gain&with=#fix)\n\n```text id=fix\nBAD\n```";
+    assert_eq!(codes(bad), ["M006"]);
+    let twice = "1. [x](wb:pause)\n\n```text id=a\n1\n```\n\n```text id=a\n2\n```";
+    assert!(codes(twice).contains(&"M016"));
+}
+
+#[test]
+fn a_bench_fence_checks_as_a_whole_file_and_a_quoted_fence_must_occur_in_its_file() {
+    assert_eq!(codes("```bench\nbench 1\nlet a = 1\n```"), Vec::<&str>::new());
+    assert_eq!(codes("```bench\nBAD\n```"), ["M008"]);
+    assert_eq!(
+        codes("```bench file=main.bench\nlet design = 1\nlet gain = 3\n```"),
+        Vec::<&str>::new()
+    );
+    assert_eq!(
+        codes("```bench file=main.bench\nlet gain = 3\nlet design = 1\n```"),
+        ["M009"],
+        "in order"
+    );
+    assert_eq!(codes("```bench file=main.bench\nlet nope = 1\n```"), ["M009"]);
+    assert_eq!(codes("```bench file=nofile.bench\nlet a = 1\n```"), ["M002"]);
+    // shown as source for now: the reserved component fence is not checked
+    assert_eq!(codes("```view name=spots\n```"), Vec::<&str>::new());
+}
+
+#[test]
+fn the_quick_start_is_a_warning_when_missing_short_of_links_or_long() {
+    let none = check_book(&book(&[]), &names(), &Fake);
+    assert_eq!(
+        none.iter().map(|f| (f.code, f.severity)).collect::<Vec<_>>(),
+        [("M011", Severity::Warning)]
+    );
+    let few = qs("1. [x](wb:pause)");
+    assert!(few.iter().any(|f| f.code == "M012" && f.severity == Severity::Warning));
+    let three = qs("1. [a](wb:pause)\n2. [b](wb:resume)\n3. [c](wb:seek?t=1)");
+    assert!(three.is_empty(), "{three:?}");
+    let long = format!(
+        "1. [a](wb:pause) [b](wb:resume) [c](wb:seek?t=1) {}",
+        "word ".repeat(420)
+    );
+    assert!(
+        qs(&long)
+            .iter()
+            .any(|f| f.code == "M012" && f.message.contains("words"))
+    );
+}
+
+#[test]
+fn a_chapter_wants_a_live_link_and_a_summary_and_an_outside_link_is_shown_as_text() {
+    let qs_md = "# Q\n\nS.\n\n1. [a](wb:pause) [b](wb:resume) [c](wb:seek?t=1)\n";
+    let chapter = "# C\n\n## Part\n\n[o](http://example.org) and [g](https://example.org).\n";
+    let f = check_book(
+        &book(&[("book/quick-start.md", qs_md), ("book/01-c.md", chapter)]),
+        &names(),
+        &Fake,
+    );
+    let cs: Vec<&str> = f.iter().map(|f| f.code).collect();
+    assert!(
+        cs.contains(&"M013") && cs.contains(&"M014") && cs.contains(&"M015"),
+        "{cs:?}"
+    );
+    assert!(f.iter().all(|f| f.severity == Severity::Warning), "{f:?}");
+    assert_eq!(f.iter().filter(|f| f.code == "M015").count(), 1, "https is fine");
+}
+
+#[test]
+fn pages_read_in_order_with_a_title_and_a_summary() {
+    let b = book(&[
+        ("book/02-b.md", "# Bee\n\nAbout bees.\n\n## Sting\n"),
+        ("book/quick-start.md", "# Q\n\nFirst.\n"),
+        ("book/contents.md", "# Contents\n\nThe list.\n"),
+        ("book/01-a.md", "# Ay\n\nAbout a.\n"),
+        ("book/story.json", "[]"),
+    ]);
+    let stems: Vec<&str> = b.pages().iter().map(|p| p.stem.as_str()).collect();
+    assert_eq!(stems, ["quick-start", "contents", "01-a", "02-b"]);
+    let p = &b.pages()[3];
+    assert_eq!((p.title.as_str(), p.summary.as_deref()), ("Bee", Some("About bees.")));
+    assert_eq!(p.headings, ["bee", "sting"]);
+}

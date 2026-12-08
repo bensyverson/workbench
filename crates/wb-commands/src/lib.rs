@@ -10,6 +10,7 @@ mod bench_play;
 mod bench_stages;
 #[cfg(feature = "trace")]
 mod bench_trace;
+mod book_check;
 mod bundle;
 pub mod debugger;
 #[cfg(feature = "gpu")]
@@ -115,6 +116,11 @@ pub trait Host: SourceProvider {
     /// searches no folders says none.
     fn package_dir(&self, _name: &str) -> Option<String> {
         None
+    }
+    /// Whether `read_folder` answers for the folders beside an entry file (a disk does): a workbench with no `book/`
+    /// folder then lacks a Quick Start, where a host with no folders says nothing about one.
+    fn lists_folders(&self) -> bool {
+        false
     }
     /// Writes a file; the only verbs that call it are the ones that say they write.
     fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String>;

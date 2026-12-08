@@ -28,3 +28,5 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 - **The page shows a blank screen after a `web/` edit** → a module broke the join rules (a multi-line import, or two modules sharing a top-level name); run `wb bundle` and `node --check` the module script (the `wb-cli` bundle test does). (confirmed 2026-12-04)
 - **The bundled page says "The page could not start: Can't find variable: <name>"** → a `web/` module imports a file that `MODULES` in `src/lib.rs` does not list (a new module must be added there, before its importers; a test now checks it). (confirmed 2026-12-06)
 - **A bundled page's tab says `Bench`** → `build`'s third argument is the title: `Some(text)`, or `None` for the first Program document's file stem (`Bench` only with no Program). It is HTML-escaped. `wb bundle --title` and the page's download both go through it. (confirmed 2026-12-08)
+
+`build_with_book(wasm, docs, book, title)` is `build` with a book: each file of `book` is listed in `wb-docs` after the documents as `{"name":"book/<file>","text":...,"role":"book"}`; `build` is the same with none.

@@ -123,8 +123,12 @@ fn check_the_designed_camera_composes() {
     let o = wb(&["check", &file]);
     assert_eq!(code(&o), 0, "{}", all(&o));
     let s = out(&o);
-    assert!(s.starts_with("checked "), "{s}");
+    // the fixture has no book: its one finding is the missing Quick Start's warning (M011), which does not fail the check
     assert!(s.contains("workbench camera: 2 parts, 2 wires"), "{s}");
+    assert!(
+        s.lines().filter(|l| l.contains(" M0")).all(|l| l.contains("M011")),
+        "{s}"
+    );
     assert!(err(&o).is_empty(), "{}", err(&o));
 }
 
@@ -141,9 +145,12 @@ fn check_json_names_the_workbench_and_has_no_findings() {
     let (_, file) = camera("check-json");
     let o = wb(&["check", &file, "--json"]);
     assert_eq!(code(&o), 0, "{}", all(&o));
-    assert_eq!(
-        out(&o),
-        "{\"diagnostics\":[],\"ok\":true,\"problems\":[],\"workbenches\":[\"camera\"]}\n"
+    // the fixture has no book, so the one finding is the missing Quick Start's warning (M011)
+    let doc = out(&o);
+    assert!(
+        doc.starts_with("{\"book\":[{\"code\":\"M011\"")
+            && doc.ends_with("],\"diagnostics\":[],\"ok\":true,\"problems\":[],\"workbenches\":[\"camera\"]}\n"),
+        "{doc}"
     );
 }
 

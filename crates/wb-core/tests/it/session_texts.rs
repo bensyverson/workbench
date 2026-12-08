@@ -325,6 +325,30 @@ fn a_program_that_uses_a_package_checks_and_runs_with_the_jobs_files() {
 }
 
 #[test]
+fn a_book_in_a_pages_docs_is_neither_a_program_nor_a_package_file_and_is_read_apart() {
+    let docs = r##"[
+        {"name": "main.bench", "text": "bench 1\n"},
+        {"name": "book/quick-start.md", "text": "# T\n", "role": "book"},
+        {"name": "book/story.json", "text": "[]", "role": "book"}
+    ]"##;
+    let open = wb_core::texts::open_from_docs(docs).expect("docs");
+    assert_eq!(open.program, Some(("main.bench".to_owned(), "bench 1\n".to_owned())));
+    assert!(open.packages.is_empty());
+    assert_eq!(
+        wb_core::texts::book_from_docs(docs),
+        Some(vec![
+            ("book/quick-start.md".to_owned(), "# T\n".to_owned()),
+            ("book/story.json".to_owned(), "[]".to_owned())
+        ])
+    );
+    assert_eq!(
+        wb_core::texts::book_from_docs(r#"[{"name": "a", "text": "b"}]"#),
+        Some(Vec::new())
+    );
+    assert_eq!(wb_core::texts::book_from_docs("not json"), None);
+}
+
+#[test]
 fn a_single_file_pages_docs_open_as_the_program_and_its_packages() {
     let docs = r#"[
         {"name": "main.bench", "text": "bench 1\n"},

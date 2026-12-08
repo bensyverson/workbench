@@ -146,5 +146,6 @@ pub(crate) fn show_verb(args: &[&str], host: &dyn Host) -> Output {
         &composed.warnings,
         &file_warnings(&loaded.checked),
     );
-    Output::ok(format!("{findings}{}", rows(record)))
+    let links = crate::book_check::link_rows(file, &loaded.checked, host);
+    Output::ok(format!("{findings}{}{links}", rows(record)))
 }

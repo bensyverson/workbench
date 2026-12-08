@@ -1,0 +1,177 @@
+//! A book read from its files: the pages in reading order, each as blocks with its title, summary and headings.
+
+use crate::reader::{Block, Fence, Inline, parse, plain, slug};
+
+/// The Quick Start's stem: every workbench has one.
+pub const QUICK_START: &str = "quick-start";
+/// The folder a book lives in, beside the entry file.
+pub const FOLDER: &str = "book";
+
+/// One Markdown page of the book.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Page {
+    /// `book/<file>.md`.
+    pub path: String,
+    /// The file name without `.md`: what `wb:book?page=` names.
+    pub stem: String,
+    /// The first heading's text, else the stem.
+    pub title: String,
+    /// The paragraph that directly follows the title.
+    pub summary: Option<String>,
+    /// Every heading's anchor, in order (`wb:book?page=<stem>&at=<slug>`).
+    pub headings: Vec<String>,
+    pub blocks: Vec<Block>,
+}
+
+impl Page {
+    pub fn read(path: &str, text: &str) -> Page {
+        let blocks = parse(text);
+        let stem = path
+            .rsplit('/')
+            .next()
+            .unwrap_or(path)
+            .trim_end_matches(".md")
+            .to_owned();
+        let mut headings = Vec::new();
+        let mut title = None;
+        for b in &blocks {
+            if let Block::Heading { inlines, .. } = b {
+                let t = plain(inlines);
+                headings.push(slug(&t));
+                title.get_or_insert(t);
+            }
+        }
+        let summary = match (blocks.first(), blocks.get(1)) {
+            (Some(Block::Heading { .. }), Some(Block::Paragraph { inlines, .. })) => Some(plain(inlines)),
+            _ => None,
+        };
+        Page {
+            path: path.to_owned(),
+            title: title.unwrap_or_else(|| stem.clone()),
+            stem,
+            summary,
+            headings,
+            blocks,
+        }
+    }
+
+    /// Every link of the page in order: its inlines, with the line each starts on.
+    pub fn links(&self) -> Vec<(&str, usize)> {
+        let mut out = Vec::new();
+        for_each_inline(&self.blocks, &mut |i| {
+            if let Inline::Link { target, line, .. } = i {
+                out.push((target.as_str(), *line));
+            }
+        });
+        out
+    }
+
+    /// Every fence of the page.
+    pub fn fences(&self) -> Vec<&Fence> {
+        let mut out = Vec::new();
+        fn walk<'a>(blocks: &'a [Block], out: &mut Vec<&'a Fence>) {
+            for b in blocks {
+                match b {
+                    Block::Fence(f) => out.push(f),
+                    Block::Quote { blocks } => walk(blocks, out),
+                    _ => {}
+                }
+            }
+        }
+        walk(&self.blocks, &mut out);
+        out
+    }
+
+    /// The words of the prose: headings, paragraphs, items, quotes and tables, not fences or link targets.
+    pub fn words(&self) -> usize {
+        let mut n = 0;
+        for_each_text_run(&self.blocks, &mut |t| n += t.split_whitespace().count());
+        n
+    }
+}
+
+fn for_each_text_run(blocks: &[Block], f: &mut dyn FnMut(&str)) {
+    for b in blocks {
+        match b {
+            Block::Heading { inlines, .. } | Block::Paragraph { inlines, .. } => f(&plain(inlines)),
+            Block::List { items, .. } => items.iter().for_each(|i| f(&plain(i))),
+            Block::Quote { blocks } => for_each_text_run(blocks, f),
+            Block::Table { head, rows, .. } => {
+                head.iter().for_each(|c| f(&plain(c)));
+                rows.iter().flatten().for_each(|c| f(&plain(c)));
+            }
+            Block::Fence(_) => {}
+        }
+    }
+}
+
+fn for_each_inline<'a>(blocks: &'a [Block], f: &mut dyn FnMut(&'a Inline)) {
+    fn spans<'a>(inlines: &'a [Inline], f: &mut dyn FnMut(&'a Inline)) {
+        for i in inlines {
+            f(i);
+            if let Inline::Strong(x) | Inline::Em(x) | Inline::Link { text: x, .. } = i {
+                spans(x, f);
+            }
+        }
+    }
+    for b in blocks {
+        match b {
+            Block::Heading { inlines, .. } | Block::Paragraph { inlines, .. } => spans(inlines, f),
+            Block::List { items, .. } => items.iter().for_each(|i| spans(i, f)),
+            Block::Quote { blocks } => for_each_inline(blocks, f),
+            Block::Table { head, rows, .. } => {
+                head.iter().for_each(|c| spans(c, f));
+                rows.iter().flatten().for_each(|c| spans(c, f));
+            }
+            Block::Fence(_) => {}
+        }
+    }
+}
+
+/// A workbench's book: the pages of `book/*.md` in reading order (the Quick Start, `contents`, then by file name) and
+/// the run logs (`book/*.json`) a `play` link can name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Book {
+    pages: Vec<Page>,
+    logs: Vec<(String, String)>,
+}
+
+impl Book {
+    /// From files as (path, text); a path is `book/<file>`. Other files are not the book's.
+    pub fn new(files: &[(String, String)]) -> Book {
+        let mut pages: Vec<Page> = files
+            .iter()
+            .filter(|(p, _)| p.starts_with("book/") && p.ends_with(".md") && p.matches('/').count() == 1)
+            .map(|(p, t)| Page::read(p, t))
+            .collect();
+        let rank = |p: &Page| match p.stem.as_str() {
+            QUICK_START => 0,
+            "contents" => 1,
+            _ => 2,
+        };
+        pages.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.path.cmp(&b.path)));
+        let logs = files
+            .iter()
+            .filter(|(p, _)| p.starts_with("book/") && p.ends_with(".json"))
+            .cloned()
+            .collect();
+        Book { pages, logs }
+    }
+
+    pub fn pages(&self) -> &[Page] {
+        &self.pages
+    }
+
+    pub fn page(&self, stem: &str) -> Option<&Page> {
+        self.pages.iter().find(|p| p.stem == stem)
+    }
+
+    /// A run log of the book by its path (`book/<story>.json`).
+    pub fn log(&self, path: &str) -> Option<&str> {
+        self.logs.iter().find(|(p, _)| p == path).map(|(_, t)| t.as_str())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty() && self.logs.is_empty()
+    }
+}

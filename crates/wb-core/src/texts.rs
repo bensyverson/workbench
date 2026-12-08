@@ -90,6 +90,9 @@ pub fn open_from_docs(json: &str) -> Option<Open> {
     for d in list.as_array()? {
         let name = d.get("name")?.as_str()?;
         let text = d.get("text")?.as_str()?;
+        if is_book_doc(d) {
+            continue;
+        }
         match d.get("package").map(|p| p.as_str()) {
             None => {
                 if open.program.is_none() {
@@ -113,6 +116,23 @@ pub fn open_from_docs(json: &str) -> Option<Open> {
         }
     }
     Some(open)
+}
+
+fn is_book_doc(d: &wb_base::Value) -> bool {
+    d.get("role").and_then(|r| r.as_str()) == Some("book")
+}
+
+/// The book a page's documents carry (`wb bundle` writes each file with `"role":"book"`): each as its path
+/// (`book/<file>`) and text, in document order. `None` when the text is not a documents list.
+pub fn book_from_docs(json: &str) -> Option<Vec<(String, String)>> {
+    let list = wb_base::parse(json).ok()?;
+    let mut out = Vec::new();
+    for d in list.as_array()? {
+        if is_book_doc(d) {
+            out.push((d.get("name")?.as_str()?.to_owned(), d.get("text")?.as_str()?.to_owned()));
+        }
+    }
+    Some(out)
 }
 
 /// One text of the set.
