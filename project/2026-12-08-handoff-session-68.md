@@ -63,7 +63,7 @@ All are recorded in the docs named.
 
 ## Next, in order
 
-1. Tally and read the guide trial: it is **arm A**, the help read up front. Then run **arm B, dream code first** (leaf `NN5lWK`, Ben's question, 2026-12-08): the same tasks and models, with the leg writing example Programs in the language it wishes it had before opening the docs, as the original proposal's phase 1 did. A blind judge scores each arm's language for its domain. The verdict decides whether guide/start.md teaches examples first. Then fix the guide from the findings and rerun.
+1. Tally and read the guide trial: it is **arm A**, the help read up front. Then run **arm B, dream code first** (leaf `NN5lWK`, Ben's question, 2026-12-08): the same tasks and models, with the leg first writing its dream code in JavaScript before opening the docs: a fluent builder of composable parts, customized with lambdas, and example Programs, as Manuel's original prompt asked (in our own words: no verbatim reuse). Then it migrates the design to Bench (Ben, 2026-12-08; the leaf's note has the full arm). A blind judge scores each arm's language for its domain. The verdict decides whether guide/start.md teaches examples first. Then fix the guide from the findings and rerun.
 2. **vVX6Pa** (`wb help` from the binary) and **8PvqKb** (CLI messages cite `kit/bench/` paths). These are best done together.
 3. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
 4. The book's design (`8CrETp`, a decision: Opus, then Ben).
