@@ -11,12 +11,17 @@
 #[cfg(not(target_arch = "wasm32"))]
 use {
     bench_check as _, bench_eval as _, bench_ir as _, bench_lir as _, bench_rt as _, bench_syntax as _,
-    bench_wasm as _, wb_base as _, wb_commands as _, wb_run as _, wb_wasm as _,
+    bench_wasm as _, wb_abi as _, wb_base as _, wb_commands as _, wb_core as _, wb_run as _, wb_wasm as _,
 };
 
 // wb-run's scenarios, shared with its native tests by path.
 #[cfg(target_arch = "wasm32")]
 mod host;
+#[cfg(target_arch = "wasm32")]
+mod live_program;
+#[cfg(target_arch = "wasm32")]
+#[path = "../../wb-core/tests/live_script/mod.rs"]
+mod live_script;
 #[cfg(target_arch = "wasm32")]
 #[path = "../../wb-run/tests/parity/mod.rs"]
 mod parity;

@@ -60,6 +60,8 @@ pub enum OpenError {
     Memory(String),
     /// The lowering refuses a form of the program (the per-program fallback).
     NotCompiled(crate::lower::NotCompiled),
+    /// The lowered program does not verify (`crate::verify`): a lowering bug, refused before it runs.
+    Unverified(Vec<crate::verify::Finding>),
 }
 
 impl std::fmt::Display for OpenError {
@@ -67,6 +69,17 @@ impl std::fmt::Display for OpenError {
         match self {
             OpenError::Program(s) | OpenError::Memory(s) => write!(f, "{s}"),
             OpenError::NotCompiled(n) => write!(f, "{n}"),
+            OpenError::Unverified(found) => match found.first() {
+                Some(first) => write!(
+                    f,
+                    "the lowered LIR does not verify ({} findings), first {} in function {:?}: {}",
+                    found.len(),
+                    first.rule.code(),
+                    first.func,
+                    first.message
+                ),
+                None => write!(f, "the lowered LIR does not verify"),
+            },
         }
     }
 }

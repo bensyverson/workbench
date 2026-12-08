@@ -124,6 +124,9 @@ pub fn parity_case(req: &Value) -> String {
             Err(why) => format!("DIFF {why}"),
         };
     }
+    if scenario == "live-program" {
+        return crate::live_program::live_program(COMPILER.with(|c| *c));
+    }
     let all = [EngineKind::Ir, EngineKind::Lir, EngineKind::Wasm];
     if scenario == "rebuild-same" {
         let host = Host {

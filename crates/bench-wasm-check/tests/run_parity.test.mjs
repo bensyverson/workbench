@@ -88,3 +88,7 @@ test("a build the compiler refuses falls back, and the parity check says so inst
 test("rev59b probe: the compiled engine Rng draws are the trees at the sign bit, 0 and the wrap", () => {
   assert.equal(askParity(load(), { scenario: "rng-seeds" }), "ok");
 });
+
+test("a single Program's live run plays on the compiled engine and shows, sounds and commits what the tree walker does", () => {
+  assert.equal(askParity(load(), { scenario: "live-program" }), "ok");
+});

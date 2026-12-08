@@ -9,6 +9,13 @@ node scripts/preview-cost/preview-cost.mjs [--wasm <path>] [--n <previews per sl
 
 The native twin is `cargo test --release -p wb-core --test it a_slider_preview_costs -- --ignored --nocapture`.
 
+`program-cost.mjs` (leaf `vQIVVL`) does the same for a single Program's live run: the FM synth (`examples/fm-synth`, one Program of it, `--program`, default `epiano`) opened as the page opens it, then the audio the run worker makes with `--keys` keys held (`liveaudiopull`, ms of work per second of audio, three passes of 2 s), a Patch slider's previews (`--slider K`, the K-th slider with no `aria-label`; `liveevent` INPUT, `--n` per pass) and three commits (the release, its commits handed to the editor core as the page hands them, and the run job that takes the committed text in place: the recompile). The run worker plays on the compiled engine (`SessionRun::with_compiler`), as the page's does.
+
+```
+cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev
+node scripts/preview-cost/program-cost.mjs [--wasm <path>] [--program <name>] [--keys N] [--n <previews>]
+```
+
 ## Traps
 
 - **It prints nothing, or says no slider matches** → a slider is found by its `aria-label`, the param's first `///` line (`Sensor diagonal`), mapped to its name in the script's `named` table: keep that table in step with `examples/lens-bench/lens-bench.bench`. (confirmed 2026-12-07)

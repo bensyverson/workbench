@@ -104,7 +104,18 @@ impl LirSession {
     /// entries of one module and opens a session over them. `p` is the Program's value as the IR
     /// holds it.
     pub fn open(ir: Rc<Program>, hooks: &[&str]) -> Result<LirSession, OpenError> {
-        let lir = Rc::new(lower::lower(&ir, hooks).map_err(OpenError::NotCompiled)?);
+        let lir = lower::lower(&ir, hooks).map_err(OpenError::NotCompiled)?;
+        LirSession::open_lowered(ir, lir, hooks)
+    }
+
+    /// As [`open`](Self::open), over `lir`, the hooks of `ir` already lowered (`lower::lower`). A program that does not
+    /// verify is refused (`OpenError::Unverified`): a lowering bug falls back with its rule rather than running.
+    pub fn open_lowered(ir: Rc<Program>, lir: lir::Program, hooks: &[&str]) -> Result<LirSession, OpenError> {
+        let found = crate::verify::verify(&lir);
+        if !found.is_empty() {
+            return Err(OpenError::Unverified(found));
+        }
+        let lir = Rc::new(lir);
         let p = bench_ir::interp::Interp::new(&ir)
             .ok()
             .and_then(|it| it.program_value())

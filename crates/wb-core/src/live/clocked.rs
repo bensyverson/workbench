@@ -7,7 +7,7 @@ use super::{Derived, Inner, Live, Reply, derive};
 use crate::chrome::status_run::RunStatus;
 use bench_check::check;
 use wb_abi::Patch;
-use wb_run::{Clock, Input, InputKind, Later, Note, Pacing, RunError, Seconds};
+use wb_run::{Clock, EngineUse, Input, InputKind, Later, Note, Pacing, RunError, Seconds, StepHash};
 
 /// Where a run in time stands on its timeline, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,6 +50,16 @@ impl Live {
                 paused,
             },
         }
+    }
+
+    /// The engine the hooks play on: the one asked for, the one that ran, and why they differ.
+    pub fn engine(&self) -> &EngineUse {
+        self.inner.run.engine()
+    }
+
+    /// The state's hash at each step so far (the run's record).
+    pub fn hashes(&self) -> &[StepHash] {
+        self.inner.run.hashes()
     }
 
     /// The run's T, exactly.

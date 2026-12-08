@@ -34,7 +34,7 @@ use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag, Seen};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
-use wb_run::{Driver, Pacing, Run, RunOptions, Source, language_of};
+use wb_run::{CompilerRef, Driver, EngineKind, Pacing, Run, RunOptions, Source, language_of};
 use wb_ui::controls::{Control, Field, Kind};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
@@ -139,6 +139,9 @@ struct Owned {
     provider: MemorySources,
     name: String,
     text: String,
+    /// The run worker's compiled-code engine the hooks play on (`EngineKind::Wasm`); `None` plays them on the tree
+    /// walker.
+    compiler: Option<CompilerRef<'static>>,
 }
 
 struct Inner<'a> {
@@ -385,16 +388,30 @@ impl Live {
         Live::open_in(name, text, MemorySources::new())
     }
 
-    /// [`Live::open`] with the packages `provider` holds (the run job's files, `crate::sources::sources_of`).
+    /// [`Live::open`] with the packages `provider` holds (the run job's files, `crate::sources::sources_of`). The hooks
+    /// play on the tree walker.
+    pub fn open_in(name: &str, text: &str, provider: MemorySources) -> Result<Option<Live>, String> {
+        Live::open_on(name, text, provider, None)
+    }
+
+    /// As [`open_in`](Self::open_in), with the hooks played on `compiler` (the run worker's compiled-code engine): a
+    /// build it cannot run falls back along the chain (`wb_run::EngineUse`, [`engine`](Self::engine) says which ran
+    /// and why), with the same record.
     #[allow(
         unsafe_code,
         reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
     )]
-    pub fn open_in(name: &str, text: &str, provider: MemorySources) -> Result<Option<Live>, String> {
+    pub fn open_on(
+        name: &str,
+        text: &str,
+        provider: MemorySources,
+        compiler: Option<CompilerRef<'static>>,
+    ) -> Result<Option<Live>, String> {
         let owned = Box::into_raw(Box::new(Owned {
             provider,
             name: name.to_owned(),
             text: text.to_owned(),
+            compiler,
         }));
         // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on every
         // early return below, until the end of this function, which frees it after the borrower is gone).
@@ -571,6 +588,12 @@ impl<'a> Inner<'a> {
             pacing: Pacing::Display,
             // a Program with sound keeps its blocks for the page to pull (`Live::pull_audio`); one without makes none
             collect_audio: true,
+            engine: if owned.compiler.is_some() {
+                EngineKind::Wasm
+            } else {
+                EngineKind::Tree
+            },
+            compiler: owned.compiler,
             ..RunOptions::default()
         };
         let run = Run::start_source(&source, &part, options).map_err(|e| format!("{} {}", e.code, e.message))?;

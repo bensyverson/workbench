@@ -380,3 +380,43 @@ fn a_failed_checkpoint_write_discards_the_session_instead_of_leaking_blocks() {
         assert!(next.set_state(&v), "seed {seed}: a good state still writes");
     }
 }
+
+/// A lowering bug must not reach the interpreter: an LIR program that does not verify is refused
+/// at open with the rule it breaks, so wb-run falls back along the chain with that as the reason
+/// (the compiled engine verifies before it encodes).
+#[test]
+fn a_lowered_program_that_does_not_verify_is_refused_at_open_with_the_rule_it_breaks() {
+    use bench_lir::session::OpenError;
+    use bench_lir::verify::Rule;
+    use bench_lir::{Callee, FuncId, Stmt};
+    let rig = rig();
+    let hooks = hooks_of(&rig);
+    let ir = Rc::new(lower_program_with(rig.ck, &rig.name, &hooks, &rig.eval).expect("the hooks lower"));
+    let lir = bench_lir::lower::lower(&ir, &hooks).expect("the hooks lower to LIR");
+    assert!(
+        LirSession::open_lowered(ir.clone(), lir.clone(), &hooks).is_ok(),
+        "the program as lowered opens"
+    );
+    // a lowering bug, made by hand: the entry wrapper calls a function the program does not hold
+    let mut bad = lir;
+    let entry = bad.find_func("entry$init").expect("an entry wrapper");
+    let f = &mut bad.funcs[entry.0 as usize];
+    let body = f.body.0 as usize;
+    f.blocks[body].insert(
+        0,
+        Stmt::Call {
+            dsts: vec![],
+            callee: Callee::Func(FuncId(u32::MAX)),
+            args: vec![],
+        },
+    );
+    match LirSession::open_lowered(ir, bad, &hooks) {
+        Err(OpenError::Unverified(found)) => {
+            assert!(found.iter().any(|f| f.rule == Rule::BadId), "{found:?}");
+            let why = OpenError::Unverified(found).to_string();
+            assert!(why.contains("does not verify"), "{why}");
+        }
+        Err(other) => panic!("refused for another reason: {other}"),
+        Ok(_) => panic!("an unverifiable program opened"),
+    }
+}

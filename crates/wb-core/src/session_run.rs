@@ -139,7 +139,8 @@ pub struct SessionRun {
     status: StatusRun,
     /// The package half of the Run pane: Presets, Tests and what they send the editor core.
     packages: package::Packages,
-    /// The compiled-code engine a workbench's parts play their hooks on (`with_compiler`); `None`: the tree walker.
+    /// The compiled-code engine a run plays its hooks on, a single Program's or a workbench's parts (`with_compiler`);
+    /// `None`: the tree walker.
     hooks: Option<CompilerRef<'static>>,
 }
 
@@ -165,8 +166,8 @@ impl SessionRun {
         SessionRun::default()
     }
 
-    /// A session whose workbench runs play their parts' hooks on `compiler` (the run worker's compiled-code engine);
-    /// a part it cannot run falls back along the chain with the same record.
+    /// A session whose runs play their hooks on `compiler` (the run worker's compiled-code engine), a single
+    /// Program's and a workbench's parts alike; a build it cannot run falls back along the chain with the same record.
     pub fn with_compiler(mut self, compiler: &'static RefCell<Compiler>) -> SessionRun {
         self.hooks = Some(CompilerRef(compiler));
         self
@@ -420,7 +421,7 @@ impl SessionRun {
                 return Taken::NoRun;
             }
         }
-        match Live::open_in(&job.name, &job.text, sources_of(&job.files)) {
+        match Live::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 Taken::Opened
@@ -463,7 +464,7 @@ impl SessionRun {
                 return Taken::Refused;
             }
         }
-        match Live::open_in(&job.name, &job.text, sources_of(&job.files)) {
+        match Live::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 report.diags.push(note(
@@ -532,7 +533,7 @@ impl SessionRun {
             }
             None => (job.name.clone(), job.text.clone()),
         };
-        match Live::open(&name, &text) {
+        match Live::open_on(&name, &text, bench_check::MemorySources::new(), self.hooks) {
             Ok(Some(live)) => {
                 self.replace(live, &name);
                 // the editor core holds this log: only what follows it is sent

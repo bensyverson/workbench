@@ -17,8 +17,10 @@ bench-lir = { path = "../bench-lir" }
 bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 bench-wasm = { path = "../bench-wasm" }
+wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
 wb-commands = { path = "../wb-commands" }
+wb-core = { path = "../wb-core" }
 wb-run = { path = "../wb-run" }
 wb-wasm = { path = "../wb-wasm" }
 

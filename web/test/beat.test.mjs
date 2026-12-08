@@ -33,17 +33,17 @@ test("the real core beats in compiled code: a function's loop past four beat per
   assert.ok(beats >= 4, `300,000 loop passes are more than four beat periods: ${beats} beats`);
 });
 
-test("the real core beats in the interpreter: a Program's init, run as its views open, beats", async () => {
-  const text = `bench 1
+/** A Spin Program whose `init` loops `p.k` times before it returns, with `extra` lines in its file and `init`'s state. */
+const spin = (records, field) => `bench 1
 use "view" { Node, View, el, text }
 pub builder Spin { k: int in 0...1000000 = 300000 }
-record State { s: int }
+${records}
 pub language Spin {
   fn clock(p: Spin) -> Clock { return .demand }
   fn init(p: Spin) -> State {
     var i = 0
     while i < p.k { i += 1 }
-    return State(s: i)
+    return State(s: i${field})
   }
 }
 pub let spin = Spin()
@@ -53,8 +53,23 @@ pub ui Spin {
   fn count(st: State, p: Spin, v: View) -> Node { return el(.div, .(), [text("{st.s}")]) }
 }
 `;
-  const { beats, counters } = await beatsOfJob("spin.bench", text);
-  assert.equal(counters.call, 0, "nothing ran compiled: the live views' engine is the interpreter");
+
+// A Program's live run plays its hooks on the run worker's compiled engine (leaf vQIVVL), so its init beats from
+// compiled code; one the compiler refuses falls back to the interpreter, whose loop beats too.
+test("the real core beats in a Program's live run: its init, run compiled as its views open, beats", async () => {
+  const { beats, counters } = await beatsOfJob("spin.bench", spin("record State { s: int }", ""));
+  assert.ok(counters.call > 0, "the live views' hooks ran compiled");
+  assert.ok(beats >= 4, `300,000 loop passes are more than four beat periods: ${beats} beats`);
+});
+
+test("the real core beats in the interpreter: a Program the compiler refuses falls back, and its init beats", async () => {
+  // `==` on a Param is a form the compiler refuses (bench-wasm-check's `refused` scenario)
+  const records = `record Cfg { speed: Param<f64> }
+let boost = param(1.0, in: 0.0...10.0)
+let cfg: Cfg = Cfg(speed: boost)
+record State { s: int, same: bool }`;
+  const { beats, counters } = await beatsOfJob("spin.bench", spin(records, ", same: cfg.speed == boost"));
+  assert.equal(counters.call, 0, "nothing ran compiled: the run fell back to the interpreter");
   assert.ok(beats >= 4, `300,000 loop passes are more than four beat periods: ${beats} beats`);
 });
 
