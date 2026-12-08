@@ -37,8 +37,10 @@ export const UPDATING_MS = 250;
  * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, onReplaced?: () => void, onBusy?: (busy: boolean) => void, watchdogMs?: number, updatingMs?: number }} [hooks]
  *   `onFrame`: a frame the worker made unasked, doing the work a call left (`MORE`); `onLost`: the watchdog replaced the
  *   worker; `onReplaced`: any worker was thrown away (a trap, the watchdog), so what it told the page (its key table, its
- *   lock) is no longer true; `onBusy`: true once the worker has owed an answer for `UPDATING_MS`, false
- *   once it owes none (the page marks the views the worker draws); `watchdogMs` and `updatingMs` override the defaults (tests)
+ *   lock) is no longer true; `onBusy`: true once one call has waited `UPDATING_MS` for its answer, false
+ *   once none has (the page marks the views the worker draws): calls that overlap, each answered quickly, keep the worker
+ *   owing something at every moment while a Program plays (a display frame and an audio pull), and that is not a view
+ *   waiting (leaf loRuJ5); `watchdogMs` and `updatingMs` override the defaults (tests)
  */
 export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const now = () => performance.timeOrigin + performance.now();
@@ -56,10 +58,12 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   let pumping = false;
   const watchdogMs = hooks.watchdogMs ?? WATCHDOG_MS;
   const updatingMs = hooks.updatingMs ?? UPDATING_MS;
-  /** The calls posted and not answered, by message id: the worker owes the page each. @type {Set<number>} */
-  const owed = new Set();
+  /** The calls posted and not answered, by message id, each with when it was posted: the worker owes the page each. @type {Map<number, number>} */
+  const owed = new Map();
   /** Whether the worker said a slice of work a call left (`MORE`) is still to come: it owes that slice's frame. */
   let sliceOwed = false;
+  /** When the work a call left began to be owed (its first `again`): the views wait on it from then until a slice says no more. */
+  let sliceSince = 0;
   /** The watchdog: one timer, armed while the worker owes anything and restarted by every word it says (an answer, a
    * slice's frame, a heartbeat), so it fires on `watchdogMs` of silence, however long a healthy call runs. @type {ReturnType<typeof setTimeout> | null} */
   let silence = null;
@@ -113,8 +117,10 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
         owed.delete(m.id);
         // the worker says in each message whether it has a slice still to do (`again`); a slice's frame that says no
         // more ends what it owes
-        if (m.again) sliceOwed = true;
-        else if (m.more) sliceOwed = false;
+        if (m.again) {
+          if (!sliceOwed) sliceSince = performance.now();
+          sliceOwed = true;
+        } else if (m.more) sliceOwed = false;
         // any word is a sign of life: the watchdog counts from here
         watch(w);
         if (m.beat) return;
@@ -198,20 +204,29 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     silence = null;
     const due = w !== null && owing();
     if (due) silence = setTimeout(() => { if (w === worker) lost(); }, watchdogMs);
-    if (due && busyTimer === null && !saidBusy) {
-      busyTimer = setTimeout(() => {
-        busyTimer = null;
-        saidBusy = true;
-        hooks.onBusy?.(true);
-      }, updatingMs);
-    } else if (!due) {
-      if (busyTimer !== null) clearTimeout(busyTimer);
-      busyTimer = null;
-      if (saidBusy) {
-        saidBusy = false;
-        hooks.onBusy?.(false);
-      }
+    mark(due);
+  }
+
+  /**
+   * The busy mark follows the oldest thing owed, not whether anything is: it is said once that one has waited
+   * `updatingMs`, and unsaid once nothing owed has (the late answer came, whatever quick calls are out beside it).
+   * @param {boolean} due
+   */
+  function mark(due) {
+    if (busyTimer !== null) clearTimeout(busyTimer);
+    busyTimer = null;
+    let oldest = Infinity;
+    if (due) {
+      for (const at of owed.values()) oldest = Math.min(oldest, at);
+      if (sliceOwed) oldest = Math.min(oldest, sliceSince);
     }
+    const left = oldest + updatingMs - performance.now();
+    const late = left <= 0;
+    if (late !== saidBusy) {
+      saidBusy = late;
+      hooks.onBusy?.(late);
+    }
+    if (!late && oldest !== Infinity) busyTimer = setTimeout(() => mark(owing()), left);
   }
 
   /**
@@ -221,7 +236,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
    */
   function post(m) {
     const w = /** @type {Worker} */ (worker);
-    owed.add(m.id);
+    owed.set(m.id, performance.now());
     watch(w);
     w.postMessage(m);
   }

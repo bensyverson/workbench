@@ -16,6 +16,12 @@ cargo build -p wb-wasm --target wasm32-unknown-unknown --profile wasm-dev
 node scripts/preview-cost/program-cost.mjs [--wasm <path>] [--program <name>] [--keys N] [--n <previews>]
 ```
 
+`cadence.mjs` (leaf `loRuJ5`) splits what the page's live run costs while it plays: the whole `fm-synth.bench` opened as the bundled page opens it (or `--program`), `--keys` keys held, then `--frames` display frames at 60 Hz, each with the audio pull the device's ring would ask for. It times `liveframe` (the views drawn again as the run moves: the scope's and the analyzer's) apart from `liveaudiopull` (the sound). On the release build, 2026-12-07 (M5 Pro), a frame costs about 10 ms of work (60% of a 16.7 ms frame; about 120% on an M1, half the speed) and the sound about 50 ms per second of audio.
+
+```
+node scripts/preview-cost/cadence.mjs [--wasm <path>] [--program <name>] [--keys N] [--frames N] [--dump]
+```
+
 ## Traps
 
 - **It prints nothing, or says no slider matches** → a slider is found by its `aria-label`, the param's first `///` line (`Sensor diagonal`), mapped to its name in the script's `named` table: keep that table in step with `examples/lens-bench/lens-bench.bench`. (confirmed 2026-12-07)

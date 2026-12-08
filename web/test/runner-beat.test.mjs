@@ -119,6 +119,44 @@ test("onBusy says when the worker has owed an answer past UPDATING_MS, and when 
   runner.stop();
 });
 
+test("steady playback draws no mark: calls that overlap so something is always owed, each answered quickly (loRuJ5)", async () => {
+  // the page's cadence while a Program plays: a display frame and an audio pull out at once, each posted before the other
+  // is answered, so the worker owes something at every moment, though no answer is ever late
+  /** @type {boolean[]} */
+  const busy = [];
+  // generous against a loaded machine: each call is out for one 8 ms sleep, and a mark needs one out past this
+  const updatingMs = 100;
+  const N = 70;
+  const { runner, worker } = await booted({ onBusy: (/** @type {boolean} */ on) => busy.push(on), updatingMs });
+  let prev = runner.call("liveframe", [0]);
+  let answered = 0;
+  for (let k = 1; k <= N; k++) {
+    await sleep(8);
+    const next = runner.call(k % 2 ? "liveaudiopull" : "liveframe", [k]);
+    worker.say({ id: worker.posted[k - 1].id, buf: new ArrayBuffer(8) });
+    await prev;
+    answered++;
+    prev = next;
+  }
+  assert.ok(answered * 8 >= 5 * updatingMs, "the overlap lasted several updating times");
+  assert.deepEqual(busy, [], "no call waited past the updating time, so no view is marked");
+  // a call that is late among quick ones still marks the views, at its own age
+  const late = runner.call("liveframe", [99]);
+  worker.say({ id: worker.posted[N].id, buf: new ArrayBuffer(8) });
+  await prev;
+  for (let k = 0; k < 20; k++) {
+    await sleep(8);
+    const quick = runner.call("liveaudiopull", [k]);
+    worker.say({ id: worker.posted.at(-1).id, buf: new ArrayBuffer(8) });
+    await quick;
+  }
+  assert.deepEqual(busy, [true], "the late call marked the views once it had waited past the time");
+  worker.say({ id: worker.posted[N + 1].id, buf: new ArrayBuffer(8) });
+  await late;
+  assert.deepEqual(busy, [true, false], "and its answer clears the mark");
+  runner.stop();
+});
+
 test("the defaults: a quarter second before a view is marked, and the watchdog well past a beat's interval", () => {
   assert.equal(UPDATING_MS, 250);
   assert.ok(WATCHDOG_MS >= 10 * 250, "many beats fit in one watchdog");
