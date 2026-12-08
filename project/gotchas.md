@@ -26,3 +26,7 @@ The 40% line in a brief sends a subagent to `contextfill`, which with no argumen
 
 The next calls then run in the worktree, and the harness announces it as the primary directory. Read an agent's work with `git -C <worktree>` and absolute paths, never `cd`. If it happens, finish with `git -C /abs/main …` and remove the worktree only once the cwd is back (a later call reset it). `delegation.md` ▸ Traps names a `cd` into the main checkout, not this one.
 - rule: delegation.md asks the integrator to tell a running agent to merge main when main moves, but a subagent may neither commit nor stash, so it cannot merge over its dirty tree. The integrator merges at squash time instead (session 66, form66).
+
+## 2026-12-08: rule: an agent cannot merge main into its branch, and the integrator's squash then meets every conflict alone
+
+Extends the session 66 line above. When main moves under a running agent's files, the squash at integration conflicts in many files the integrator never read (session 72: 9 files). What worked: the integrator snapshots the agent's tree onto its branch with no hook (`git -C <wt> add -A`, `write-tree`, `commit-tree -p HEAD`, `update-ref refs/heads/<branch>`), then tells the agent to `git merge --no-commit main`, resolve, and leave the merge uncommitted for the squash. The agent holds the context; the agent refused to make the snapshot itself, rightly. Worth a step in delegation.md's Workflow.

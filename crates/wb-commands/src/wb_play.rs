@@ -14,6 +14,7 @@ use bench_check::Checked;
 use wb_base::{Value, canonical};
 use wb_run::{
     Composed, EngineUse, Input, RunError, RunLog, RunOptions, Seconds, WorkbenchRecord, WorkbenchRun, replay_workbench,
+    replay_workbench_source,
 };
 
 /// Instants one play prints at most: a delayed loop that never settles, or a frame clock run for
@@ -182,7 +183,17 @@ fn replay_record(
         ..RunOptions::default()
     };
     let name = &record.workbench;
-    match replay_workbench(c, rec, record, options) {
+    // A record that holds an edit of the text (a rebuild: a slider's release, a literal set at T) is replayed from the
+    // source, composing each rebuilt text again; one with none replays on the composition in hand.
+    let replayed = if record.inputs.iter().any(|i| i.kind == wb_run::InputKind::Rebuild) {
+        let entry = c.file(bench_check::FileId(0)).text.as_str();
+        let source = wb_run::Source::new(host, file, entry);
+        let compose = |version: &str, text: &str| compose_rebuilt(file, name, version, text, host);
+        replay_workbench_source(&source, rec, record, options, &compose)
+    } else {
+        replay_workbench(c, rec, record, options)
+    };
+    match replayed {
         Err(e) => failure(
             json,
             &e,
@@ -248,6 +259,33 @@ fn replay_record(
             }
         }
     }
+}
+
+/// The composition of workbench `name` of `file` on the text a rebuild of the record put in force, for the replay to rebuild
+/// on. Only a rebuild of the file's own text is composed here: one of a package file's versions has no text to read.
+fn compose_rebuilt(
+    file: &str,
+    name: &str,
+    version: &str,
+    text: &str,
+    host: &dyn Host,
+) -> Result<wb_run::Composed, wb_run::RunError> {
+    let fail = |message: String| wb_run::RunError {
+        code: wb_run::codes::N005,
+        message,
+        t: None,
+    };
+    if !version.is_empty() {
+        return Err(fail(format!(
+            "the record's rebuild is of package files (version `{version}`), which `wb play --replay` cannot compose again"
+        )));
+    }
+    let ck = bench_check::check(file, text, host);
+    let mut built = bench_eval::Program::build(&ck, bench_eval::Budget::default())
+        .map_err(|_| fail("the rebuilt text does not build".to_owned()))?;
+    wb_workbench::compose(&ck, &mut built.program, name)
+        .record
+        .ok_or_else(|| fail(format!("the rebuilt text does not compose workbench `{name}`")))
 }
 
 /// One instant that stepped: its stamp and what each stepped part left.

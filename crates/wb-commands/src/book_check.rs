@@ -167,6 +167,13 @@ pub(crate) fn with_book_json(doc: String, book: Option<&Report>) -> String {
     wb_base::canonical(&Json::Object(o)) + "\n"
 }
 
+/// Builds `entry`'s workbench (`ck` is its check) and hands `f` the resolver's world, or `None` when it does not build.
+pub fn with_book_world<R>(entry: &str, ck: &Checked, host: &dyn Host, f: impl FnOnce(&World<'_>) -> R) -> Option<R> {
+    let built = Program::build(ck, Budget::default()).ok()?;
+    let world = World::new(entry, ck, host, built.program);
+    Some(f(&world))
+}
+
 /// The names of the entry's file and, in a package, `<package>/<path>`.
 fn file_names(ck: &Checked) -> Vec<(String, FileId)> {
     let mut out = Vec::new();
@@ -186,7 +193,9 @@ fn file_names(ck: &Checked) -> Vec<(String, FileId)> {
     out
 }
 
-struct World<'a> {
+/// The workbench as the book's resolver asks about it: its names (`Names`), and what a write would make (`Probe`). `wb run`
+/// feeds the same resolver the page's current texts, so a script line and a book link are refused by one set of rules.
+pub struct World<'a> {
     entry: String,
     ck: &'a Checked,
     host: &'a dyn Host,
@@ -195,7 +204,7 @@ struct World<'a> {
 }
 
 impl<'a> World<'a> {
-    fn new(entry: &str, ck: &'a Checked, host: &'a dyn Host, program: Program<'a>) -> World<'a> {
+    pub(crate) fn new(entry: &str, ck: &'a Checked, host: &'a dyn Host, program: Program<'a>) -> World<'a> {
         World {
             entry: entry.to_owned(),
             ck,
@@ -209,7 +218,8 @@ impl<'a> World<'a> {
         &self.ck.file(FileId(0)).parsed.file.decls
     }
 
-    fn names(&self) -> Names {
+    /// Every name a link can address, spelled as the page spells it.
+    pub fn names(&self) -> Names {
         let ck = self.ck;
         let decls = self.entry_decls();
         let lets: Vec<(&str, bool)> = decls
@@ -405,12 +415,29 @@ impl<'a> World<'a> {
         first_error(&c)
     }
 
-    /// A write's text edit, as a slider release or a Control with `to:` makes it, then the edited entry checks.
+    /// The text a param's slider release would leave in its file (`(file name, whole new text)`), once it checks.
+    pub fn param_text(&self, name: &str, value: &Value) -> Result<(String, String), ProbeError> {
+        let ck = self.ck;
+        self.write(value, |p, lit| {
+            p.write_param_let(name, lit, &|id| Some(ck.file(id).text.clone()))
+        })
+    }
+
+    /// The text a builder literal at `address` (`<root>.<key path>`) would leave in its file, once it checks.
+    pub fn path_text(&self, address: &str, value: &Value) -> Result<(String, String), ProbeError> {
+        let ck = self.ck;
+        self.write(value, |p, lit| {
+            p.write_back(address, lit, &|id| Some(ck.file(id).text.clone()))
+        })
+    }
+
+    /// A write's text edit, as a slider release or a Control with `to:` makes it, then the edited entry checks: the file's
+    /// name and its new text.
     fn write(
         &self,
         value: &Value,
         mut put: impl FnMut(&mut Program<'a>, Literal) -> Result<bench_eval::Written, bench_eval::WriteRefusal>,
-    ) -> Result<(), ProbeError> {
+    ) -> Result<(String, String), ProbeError> {
         let literals: Vec<Literal> = match value {
             Value::Number(n) => {
                 let mut v = vec![Literal::F64(*n)];
@@ -437,12 +464,13 @@ impl<'a> World<'a> {
                         .find(|(_, id)| *id == w.file)
                         .map(|(n, _)| n.clone())
                         .unwrap_or_default();
-                    return self.check_with(&name, &text).map_err(|e| {
-                        ProbeError::new(
+                    return match self.check_with(&name, &text) {
+                        Ok(()) => Ok((name, text)),
+                        Err(e) => Err(ProbeError::new(
                             ProbeKind::Check,
                             format!("after the write the workbench does not check: {e}"),
-                        )
-                    });
+                        )),
+                    };
                 }
                 Err(r) => last = Some(r),
             }
@@ -493,17 +521,11 @@ impl Probe for World<'_> {
     }
 
     fn set_param(&self, name: &str, value: &Value) -> Result<(), ProbeError> {
-        let ck = self.ck;
-        self.write(value, |p, lit| {
-            p.write_param_let(name, lit, &|id| Some(ck.file(id).text.clone()))
-        })
+        self.param_text(name, value).map(|_| ())
     }
 
     fn set_path(&self, address: &str, value: &Value) -> Result<(), ProbeError> {
-        let ck = self.ck;
-        self.write(value, |p, lit| {
-            p.write_back(address, lit, &|id| Some(ck.file(id).text.clone()))
-        })
+        self.path_text(address, value).map(|_| ())
     }
 
     fn check_edit(&self, file: &str, text: &str) -> Result<(), String> {

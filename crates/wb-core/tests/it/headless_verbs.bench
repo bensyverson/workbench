@@ -1,0 +1,44 @@
+bench 1
+use view { Node, View, Gives, edit, el, text }
+
+record Pads { fire: bool, jump: bool }
+record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
+record State { v: f64, fire: bool, held: int }
+enum Shape { disc, ring, cone }
+pub builder Dev { rate: f64 in 0...9 = 1.0, shape: Shape = .disc }
+pub language Dev {
+  fn clock(p: Dev) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Dev) -> State { return State(v: 0.0, fire: false, held: 0) }
+  fn step(st: inout State, p: Dev, pads: [Pads max 4], notes: [Notes max 8]) {
+    st.v += p.rate * gain.value
+    for q in pads { st.fire = q.fire }
+    for x in notes {
+      if x.on { st.held += 1 } else { st.held -= 1 }
+    }
+  }
+  fn text(st: State, p: Dev) -> String {
+    return "v = {st.v:.1} rate {p.rate:.1} fire {st.fire} held {st.held}"
+  }
+}
+
+/// Gain
+let gain = param(1.0, in: 0.0...2.0)
+pub let dev = Dev().rate(1.0).shape(.disc)
+pub let other = Dev().rate(2.0).shape(.ring)
+
+pub ui Dev {
+  /// Rate
+  control rate = .number(to: (p) => p.rate, step: 0.5)
+  /// Shape
+  control shape = .choice(look: .radio, to: (p) => p.shape)
+  control pads = .buttons()
+  control notes = .triggers(count: 2, first: 60)
+  /// Rate to five
+  action rateFive(st: State, p: Dev) -> Gives {
+    return .edits(changes: [edit(p.rate, 5.0)])
+  }
+  /// Board
+  fn board(st: State, p: Dev, v: View) -> Node {
+    return el(.div, .(), [text("v {st.v:.1}")])
+  }
+}

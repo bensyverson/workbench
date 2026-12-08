@@ -20,6 +20,7 @@ let findings = wb_book::check_book(&book, &names, &probe);
 | `names::Names` | the addressable names, as plain data, spelled as the page spells them |
 | `names::Probe` | the questions that need the built workbench: a write's result, an edited file's check, a declaration's count |
 | `check_book(book, names, probe)` | every finding of the book |
+| `check_command(book, command, names, probe)` | the findings for one `wb_verbs::Command`, as a link of a page would get them: `wb run` asks it before it acts |
 | `CODES` | the `M` family (M001 to M018; the adapter gives M017 and M018) |
 
 ## Invariants

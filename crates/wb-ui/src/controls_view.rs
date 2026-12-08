@@ -41,7 +41,7 @@ pub(crate) fn gesture(kind: GestureKind, control: &str, role: &str, key: Option<
 }
 
 /// What a kit-made gesture is.
-pub(crate) struct Generated {
+pub struct Generated {
     pub control: String,
     pub role: String,
     pub key: Option<String>,
@@ -50,7 +50,7 @@ pub(crate) struct Generated {
     pub now: String,
 }
 
-pub(crate) fn read_generated(g: &Gesture) -> Option<Generated> {
+pub fn read_generated(g: &Gesture) -> Option<Generated> {
     let Val::Tuple(t) = &g.val else { return None };
     let text = |i: usize| match t.get(i) {
         Some(Val::Str(s)) => Some((**s).clone()),

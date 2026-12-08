@@ -1,20 +1,20 @@
 // The Control half of the control-to dogfood's check (check.sh calls it after the checker has passed the leg's file).
-// It plays every Control of the leg's generated `controls` form with `play_controls` (a wb-core example: the page's own
-// Live, the form's own inputs) and reads from the text the page would commit WHERE each write landed and in WHAT FORM
+// It plays every Control of the leg's generated `controls` form with `wb run` (the headless page: the form's own inputs,
+// through the page's own routing) and reads from the `edit` rows the page prints WHERE each write landed and in WHAT FORM
 // (an f64 target gets an f64 literal, an int target an int one, an enum member, a bool, a text, a vec2's component).
 // Then it calls each of the leg's views on two states and reads the `send`s: a click that plays a Control with a value
 // computed from state must send the right number (not a constant), at the Control whose `to:` is the place the task names.
 //
-// Usage: node run-controls.mjs <wb binary> <play_controls binary> <leg folder> <task>      (a .mjs: not in the typecheck)
+// Usage: node run-controls.mjs <wb binary> <leg folder> <task>      (a .mjs: not in the typecheck)
 // Prints PLAY lines (one per control input and value: the place and the literal written), FINDING lines (each fails),
 // NOTE lines and RESULT. Exit 0 when there are no findings, 1 otherwise.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-const [wb, play, leg, task] = process.argv.slice(2);
-if (!wb || !play || !leg || !task) {
-  console.error("usage: node run-controls.mjs <wb binary> <play_controls binary> <leg folder> <task>");
+const [wb, leg, task] = process.argv.slice(2);
+if (!wb || !leg || !task) {
+  console.error("usage: node run-controls.mjs <wb binary> <leg folder> <task>");
   process.exit(2);
 }
 
@@ -92,20 +92,66 @@ for (const m of source.matchAll(/^[ \t]*control\s+(\w+)\s*=.*?to:\s*\(\s*(\w+)\s
 if (toOf.size === 0) finding("no Control with `to:` found (`control <name> = .<kind>(to: (p) => p.<field>, …)`): the task asks for Controls that write the Program");
 
 // ---- play the form
-const packagesDir = join(leg, "packages");
-const r = spawnSync(play, [join(leg, file), packagesDir], { cwd: leg, encoding: "utf8", maxBuffer: 1 << 28 });
-const lines = r.stdout.split("\n").filter((l) => l.trim().startsWith("{"));
-/** @type {any[]} */ const probes = [];
-let texts = [];
-let nControls = 0;
-for (const l of lines) {
-  let j;
-  try { j = JSON.parse(l); } catch { continue; }
-  if (j.error) { finding(`the form did not open: ${j.error}`); continue; }
-  if (j.controls !== undefined) { nControls = j.controls; texts = j.texts ?? []; continue; }
-  probes.push(j);
+/** `wb run` on the leg's file with a script on stdin: the packages beside it (`packages/<name>/`) are opened as a bundle carries them. */
+function wbRun(/** @type {string} */ script) {
+  return spawnSync(wb, ["run", file], { cwd: leg, input: script, encoding: "utf8", maxBuffer: 1 << 28 });
 }
-if (r.status !== 0 && lines.length === 0) finding(`play_controls failed (exit ${r.status}): ${(r.stderr || r.stdout).trim().split("\n").slice(0, 4).join(" | ")}`);
+/** The text a form's markup shows: what a person reads between its tags. */
+const shownText = (/** @type {string} */ markup) => [...markup.matchAll(/>([^<>]+)</g)].map((m) => m[1].trim()).filter(Boolean);
+
+// `wb run` prints `names` when it opens a file, so the script asks only for the form's text
+const first = wbRun("print pane=controls\n");
+if (first.status !== 0) finding(`wb run could not open ${file} (exit ${first.status}): ${(first.stderr || first.stdout).trim().split("\n").slice(0, 4).join(" | ")}`);
+/** @type {{name: string, kind: string, about: string}[]} */ const controls = [];
+let texts = [];
+for (const l of first.stdout.split("\n")) {
+  const c = /^  control control name=(\S+)  # (\S+)(.*)$/.exec(l);
+  if (c) controls.push({ name: c[1], kind: c[2], about: c[3] });
+  const v = /^  view controls  (.*)$/.exec(l);
+  if (v) texts.push(...shownText(v[1]));
+}
+const nControls = controls.length;
+if (nControls === 0) finding("the form draws no Control: no generated `controls` view (the file declares no Control that has a form)");
+
+/** The values `control` is played with, as the probes of the old driver chose them: a number three quarters up its range (to
+ * its step), a toggle both ways, each member of a choice, a text a probe, a vector one component at a time. */
+function valuesOf(/** @type {{kind: string, about: string}} */ c) {
+  const range = /range (\S+)\.\.\.(\S+)/.exec(c.about);
+  const step = /step (\S+)/.exec(c.about);
+  switch (c.kind) {
+    case "toggle": return ["true", "false"];
+    case "color": return ["#ff0000"];
+    case "text": return ["probe"];
+    case "choice": return [...(/members (.*?)(?: whole| step \S+)?$/.exec(c.about)?.[1].split(", ") ?? [])].map((m) => `.${m}`);
+    case "vector": return Array.from({ length: Number(/components (\d+)/.exec(c.about)?.[1] ?? 0) }, (_, i) => Array.from({ length: Number(/components (\d+)/.exec(c.about)?.[1]) }, (_, k) => (k === i ? "0.75" : "")).join(","));
+    case "number": {
+      const lo = range ? Number(range[1]) : 0;
+      const hi = range ? Number(range[2]) : lo + 10;
+      let v = lo + 0.75 * (hi - lo);
+      if (step && Number(step[1]) > 0) v = lo + Math.round((v - lo) / Number(step[1])) * Number(step[1]);
+      return [String(v)];
+    }
+    default: return [];
+  }
+}
+/** The file's text after the `edit` rows of a `wb run`: each row replaces its line. */
+function applyEdits(/** @type {string} */ out) {
+  const lines = source.split("\n");
+  for (const m of out.matchAll(/^  edit (\S+):(\d+)  (.*)  ->  (.*)$/gm)) {
+    if (m[1] === file) lines[Number(m[2]) - 1] = m[4];
+  }
+  return lines.join("\n");
+}
+/** @type {any[]} */ const probes = [];
+for (const c of controls) {
+  for (const sent of valuesOf(c)) {
+    const r = wbRun(`control name=${c.name} value=${sent}\n`);
+    const after = applyEdits(r.stdout);
+    const err = /^error (\S+): (.*)$/m.exec(r.stdout);
+    if (err) finding(`\`control name=${c.name} value=${sent}\` failed: ${err[1]} ${err[2]}`);
+    probes.push({ control: { title: c.name }, sent, before: source, after });
+  }
+}
 
 // ---- where a write landed
 const tokenChar = (/** @type {string} */ c) => /[A-Za-z0-9_.\-"]/.test(c);

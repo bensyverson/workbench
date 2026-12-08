@@ -234,7 +234,7 @@ pub(crate) fn names(host: &mut Host, rows: &mut Vec<Row>) -> Status {
         name(
             NameKind::Control,
             format!("control name={}", quoted(&c.name)),
-            c.kind.name().to_owned(),
+            control_about(c),
         );
     }
     for s in &sliders {
@@ -272,6 +272,28 @@ pub(crate) fn names(host: &mut Host, rows: &mut Vec<Row>) -> Status {
         });
     }
     Status::Ok
+}
+
+/// What a Control takes, so a line is written without guessing: its kind, a number's range and step, a choice's members, a
+/// vector's component count.
+fn control_about(c: &wb_ui::controls::Control) -> String {
+    use wb_ui::controls::FieldTy;
+    let mut s = c.kind.name().to_owned();
+    match c.schema.field("value").map(|f| &f.ty) {
+        Some(FieldTy::F64 { lo, hi }) | Some(FieldTy::Int { lo, hi }) if lo.is_finite() && hi.is_finite() => {
+            s.push_str(&format!(" range {}...{}", number(*lo), number(*hi)));
+        }
+        Some(FieldTy::Member(members)) => s.push_str(&format!(" members {}", members.join(", "))),
+        Some(FieldTy::Vec(n)) => s.push_str(&format!(" components {n}")),
+        _ => {}
+    }
+    if matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. })) {
+        s.push_str(" whole");
+    }
+    if let Some(step) = c.step() {
+        s.push_str(&format!(" step {}", number(step)));
+    }
+    s
 }
 
 /// A value as a line writes it: bare, or quoted when it holds a space, `=`, a quote or a backslash.

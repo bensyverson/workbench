@@ -2,7 +2,8 @@
 //! from a file of its own in this folder (`book_verbs.rs`, `gestures.rs`, `audio.rs`, `shot.rs`, `layouts.rs`); until then
 //! each answers `not built yet`.
 
-use super::codes::{NO_RUN, NOT_BUILT, UNRESOLVED};
+use super::book_verbs;
+use super::codes::{NO_RUN, UNRESOLVED};
 use super::host::Host;
 use super::{Block, Row, Status, print};
 use super::{expect, gestures};
@@ -76,7 +77,7 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Verb::Names => print::names(host, rows),
         Verb::Record => record(host, cmd, rows),
         Verb::Ask => Status::Note("not run headless: there is no model to ask".into()),
-        // the book's verbs (leaf "The book's verbs headless"): book_verbs.rs
+        // the book's verbs: book_verbs.rs
         Verb::Open
         | Verb::Set
         | Verb::Control
@@ -85,7 +86,7 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         | Verb::Book
         | Verb::Edit
         | Verb::Action
-        | Verb::Play => not_built(cmd.verb),
+        | Verb::Play => book_verbs::exec(host, cmd, rows),
         // gestures on views (leaf "Gestures on views"): gestures.rs
         Verb::Press => gestures::press(host, cmd, rows),
         Verb::Hold => gestures::hold(host, cmd, rows),
@@ -99,17 +100,6 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Verb::Expect if cmd.has("audio") => super::audio::expect(host, cmd, rows),
         Verb::Expect => expect::expect(host, cmd, rows),
     }
-}
-
-fn not_built(verb: Verb) -> Status {
-    Status::error(
-        NOT_BUILT,
-        format!(
-            "`{}` is in the command table but not built yet in wb run",
-            verb.spec().name
-        ),
-        "use `print`, `wait`, `seek`, `pause`, `resume`, `diagnostics`, `names`, `record`, `audio` and `shot` for now",
-    )
 }
 
 /// A number of seconds an argument names, or the refusal that says so.

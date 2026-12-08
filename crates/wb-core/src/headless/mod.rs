@@ -10,6 +10,8 @@
 
 mod addressing;
 mod audio;
+mod book_verbs;
+mod book_world;
 mod clock;
 mod exec;
 mod expect;
@@ -119,7 +121,8 @@ pub enum Row {
     File { path: String, bytes: Vec<u8> },
     /// A view's nodes the command changed.
     Changed { pane: String, count: usize },
-    /// A line of a file a command edited, as it was and as it is (a Grip's release writes its literal).
+    /// A line of a file a command changed (`file:line`), as it was and as it is: the edit a `set`, a Control with `to:`, an
+    /// `edit`, an action's edits or a Grip's release made.
     Edit {
         file: String,
         line: usize,
@@ -300,6 +303,12 @@ impl Page {
         Page {
             host: host::Host::open(open),
         }
+    }
+
+    /// Gives the page the workbench's book (its `book/` files as (`book/<file>`, text)), which `book` and `play` read.
+    pub fn with_book(mut self, files: &[(String, String)]) -> Page {
+        self.host.book = wb_book::Book::new(files);
+        self
     }
 
     /// Runs one command and answers its block.

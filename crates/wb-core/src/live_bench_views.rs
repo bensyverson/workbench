@@ -455,6 +455,11 @@ impl PartControls {
         self.player.controls()
     }
 
+    /// The form's rendered tree, as last drawn.
+    pub fn dom(&self) -> Option<&wb_ui::dom::DomNode> {
+        self.ui.dom()
+    }
+
     /// The Controls with `shows:`: the page's name, the part whose state they read and the fields they read there.
     pub fn shows_sources(&self) -> Vec<(String, String, Vec<String>)> {
         self.player

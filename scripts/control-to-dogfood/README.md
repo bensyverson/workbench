@@ -20,10 +20,10 @@ Two non-game tasks, neither naming syntax nor giving example code:
 | `kits/<task>/kit-check.bench` | `use`s the kit's `view` and the fixture: check.sh checks it, so both load |
 | `setup.sh <task> <model>` | makes `legs/<task>-<model>/` from the kit and writes `.kit.sha256` |
 | `check.sh <leg folder>` | the kit's files unchanged (sha256); every other top-level `.bench` checks; `<task>.bench` checks clean; then `run-controls.mjs` |
-| `run-controls.mjs` | plays every Control of the generated form with `play_controls` and reads, from the committed text, where each write landed (the Program's call, which repeat of it, its label, a vec2's component) and the literal's form against the place (f64 `62.0`, int `6`, bool, member `.sf11`, text); that the choice shows no readable member name (its `label:` is used); then runs each view on two states (the state's count field set to 2 and 5) and reads the `send`s: the click must reach the Control whose `to:` is the named place with the computed value. Prints `PLAY`, `NOTE`, `FINDING` and a `RESULT` with the GUESS and STRAIN counts |
+| `run-controls.mjs` | plays every Control of the generated form with `wb run` and reads, from the `edit` rows, where each write landed (the Program's call, which repeat of it, its label, a vec2's component) and the literal's form against the place (f64 `62.0`, int `6`, bool, member `.sf11`, text); that the choice shows no readable member name (its `label:` is used); then runs each view on two states (the state's count field set to 2 and 5) and reads the `send`s: the click must reach the Control whose `to:` is the named place with the computed value. Prints `PLAY`, `NOTE`, `FINDING` and a `RESULT` with the GUESS and STRAIN counts |
 | `rehash.sh` | refills the fixtures' manifests after an edit |
 | `reference/lens.bench`, `reference/synth.bench` | the builder's reference solutions that check.sh passes. **Kept out of every leg's reading list**; copy one into a leg folder to test the kit, and delete the folder |
-| `crates/wb-core/examples/play_controls.rs` | the driver's Rust half: opens the file in the page's own `Live`, finds each input of the generated `controls` form, sends it a value in its range (a number three quarters up, a checkbox both ways, each option of a choice) and prints the text before and after the commit as JSON lines. Build: `cargo build -p wb-core --example play_controls` |
+| `wb run <leg file>` | the driver's Rust half, the headless page: `names` lists each Control with its kind, range, step and members, `print pane=controls` shows the form, and `control name=<n> value=<v>` plays a Control through the form's own input (a vector takes `value=<x>,<y>`, an empty component left as the form shows it); the `edit` rows it prints are the text the page commits. `run-controls.mjs` runs one `wb run` per probe (a number three quarters up its range to its step, a toggle both ways, each member of a choice, a text a probe, a vector one component at a time) |
 | `legs/<task>-<model>/` | each leg's file and `REPORT.md`; the folder does not exist until `setup.sh` makes it |
 
 ## What check.sh checks
@@ -37,7 +37,7 @@ Per run, in order: the kit's files; every other `.bench` of the folder; `wb benc
 
 ## Dispatch
 
-1. `cargo build -p wb-cli --release` and `cargo build -p wb-core --example play_controls` in the main checkout (the legs share `target/release/wb` and `target/debug/examples/play_controls`; `$WB` and `$PLAY` override them).
+1. `cargo build -p wb-cli --release` in the main checkout (the legs share `target/release/wb`; `$WB` overrides it).
 2. `scripts/control-to-dogfood/setup.sh <task> <model>` for each leg: Sonnet and Haiku on each task, never Opus.
 3. Start each agent with this pointer: "You are a blind leg of the control-to dogfood. Open /Users/ben/git/workbench/scripts/control-to-dogfood/LEG-PROMPT.md, copy the fenced prompt with `<leg>` replaced by `lens-sonnet` and `<task>` by `lens`, and follow it exactly. Read nothing else in the repository that it does not list." (For `synth-haiku`, `<leg>` is `synth-haiku` and `<task>` is `synth`.)
 4. Save each final message as `legs/<leg>/REPORT.md`. Run `check.sh` on each folder yourself: a leg that says it passed and did not is a finding.
@@ -55,7 +55,7 @@ Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in o
 
 ## Traps
 
-- **check.sh says "building play_controls" and takes minutes** → the example is not built in this checkout: `CARGO_BUILD_JOBS=2 cargo build -p wb-core --example play_controls` once, or set `$PLAY`. (confirmed 2026-12-07)
+- **check.sh says "building wb" and takes minutes** → `wb` is not built in this checkout: `CARGO_BUILD_JOBS=2 cargo build -p wb-cli --release` once, or set `$WB`. (confirmed 2026-12-08)
 - **`wb package hash` is refused for a worktree-isolated agent** → run it through `rehash.sh`, which the harness lets through; give `WB=<main checkout>/target/release/wb` when the worktree has no `target/`. (confirmed 2026-12-07)
 - **check.sh fails K006 or K004 after an edit to a fixture** → run `rehash.sh`; the manifests hold each file's sha256. (confirmed 2026-12-07)
 - **A Control's literal in a package file is not written** → the fixtures export no Program: the leg's own file holds `design` or `patch`, and `run-controls.mjs` names it when it drives the views. (confirmed 2026-12-07)

@@ -4,7 +4,7 @@
 
 use std::io::{BufRead, IsTerminal, Read, Write};
 use wb_commands::{Exit, Gathered, Host, check_gathered, gather};
-use wb_core::headless::{Batch, Block, Page, Status, batch_json, batch_text, block_json, block_text, codes};
+use wb_core::headless::{Batch, Block, Page, Row, Status, batch_json, batch_text, block_json, block_text, codes};
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
@@ -121,6 +121,22 @@ fn say(text: &str) {
     let _ = o.flush();
 }
 
+/// Writes the files a command made (`record`'s): the page's library writes none. False when one could not be written.
+fn write_files(blocks: &[Block]) -> bool {
+    let mut all = true;
+    for row in blocks.iter().flat_map(|b| &b.rows) {
+        if let Row::File { path, bytes } = row
+            && let Err(e) = std::fs::write(path, bytes)
+        {
+            complain(&format!(
+                "cannot write `{path}`: {e}. Name a file in a folder that exists.\n"
+            ));
+            all = false;
+        }
+    }
+    all
+}
+
 fn complain(text: &str) {
     let _ = std::io::stderr().write_all(text.as_bytes());
 }
@@ -200,7 +216,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
     }
 
     let stdin = std::io::stdin();
-    let (mut unparsed, mut failed_any) = (false, failed || pre.iter().any(|b| b.status.failed()));
+    let (mut unparsed, mut unwritten, mut failed_any) = (false, false, failed || pre.iter().any(|b| b.status.failed()));
     if stdin.is_terminal() {
         for b in &pre {
             say(&out.block(b));
@@ -211,6 +227,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                 Ok(Some(cmd)) => {
                     let b = page.exec(&cmd);
                     failed_any |= b.status.failed();
+                    unwritten |= !write_files(std::slice::from_ref(&b));
                     say(&out.block(&b));
                 }
                 Err(e) => {
@@ -236,10 +253,13 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         blocks.append(&mut batch.blocks);
         let batch = Batch { blocks };
         failed_any |= batch.failed();
+        unwritten |= !write_files(&batch.blocks);
         say(&out.batch(&batch));
     }
     if unparsed {
         Exit::Usage as i32
+    } else if unwritten {
+        Exit::Target as i32
     } else if failed_any {
         Exit::No as i32
     } else {

@@ -24,6 +24,7 @@ mod form_pane;
 mod frame_cost;
 mod gpu_findings;
 mod headless_audio;
+mod headless_book_verbs;
 mod headless_gestures;
 mod headless_layouts;
 mod headless_page;

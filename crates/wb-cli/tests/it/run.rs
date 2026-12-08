@@ -273,3 +273,37 @@ fn a_package_folder_named_with_package_is_opened_as_wb_bundle_carries_it() {
     let bare = run(&[&main, "--package"], "");
     assert_eq!(code(&bare), 2, "{}", err(&bare));
 }
+
+/// Lens Bench, a workbench whose inputs are its sliders and Grips: a literal set at T = 2 is an edit the run takes in
+/// place, so the next read shows the outputs moved, and the record `wb run` writes replays clean with `wb play`.
+#[test]
+fn a_literal_set_at_t_moves_a_slider_only_workbenchs_outputs_and_its_record_replays_clean() {
+    let lens = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/lens-bench/lens-bench.bench")
+        .to_string_lossy()
+        .into_owned();
+    let rec = scratch("slider_only_record.json", "");
+    let _ = std::fs::remove_file(&rec);
+    let script = format!(
+        "@2 print pane=design\nset path=design.surface[0].radius value=70\n@3 print pane=design\nrecord file={rec}\n"
+    );
+    let o = run(&[&lens], &script);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains("EFL 99.91 mm"), "{text}");
+    assert!(text.contains("EFL 96.54 mm"), "the outputs moved: {text}");
+    assert!(
+        text.contains("edit lens-bench.bench:") && text.contains("radius: 70.0"),
+        "{text}"
+    );
+    assert!(
+        std::fs::metadata(&rec).is_ok_and(|m| m.len() > 0),
+        "the record was written: {text}"
+    );
+    let r = Command::new(WB)
+        .args(["play", &lens, "--replay", &rec])
+        .output()
+        .expect("run wb play");
+    assert_eq!(code(&r), 0, "{}{}", out(&r), err(&r));
+    assert!(out(&r).contains("same part hashes"), "{}", out(&r));
+}

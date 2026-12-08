@@ -79,6 +79,18 @@ impl LiveBench {
         self.inner.sliders.iter().map(SliderInfo::of).collect()
     }
 
+    /// The generated Controls form as it was last drawn: the rendered tree a person plays, `None` while it is not drawn.
+    pub fn controls_dom(&self) -> Option<&DomNode> {
+        self.inner.part_controls.as_ref().and_then(|c| c.dom())
+    }
+
+    /// The nodes of slider `name`'s row in the `.params` or `.controls` pane: its range input and its number field.
+    pub fn slider_nodes(&self, name: &str) -> Option<(u32, u32)> {
+        let k = self.inner.sliders.iter().position(|s| s.name == name)?;
+        let row = self.inner.slider_rows.get(k)?;
+        Some((row.input, row.field))
+    }
+
     /// A part's value output, named `<part>.<output>`, as JSON, or why it has none.
     pub fn output(&self, name: &str) -> Result<wb_base::Value, String> {
         let (part, out) = name.split_once('.').ok_or_else(|| {

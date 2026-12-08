@@ -519,13 +519,13 @@ fn control_rule(c: &Command) -> Result<(), VerbError> {
     if forms.iter().filter(|f| **f).count() != 1 {
         return rule_error(
             "control takes one of value=, press= or index=&hold=",
-            "value= sets a slider or field, press= taps a button, index= with hold= holds one of a pad's inputs",
+            "value= sets a slider or field, press= taps a button, index= with hold= holds one of a pad's inputs for hold= seconds",
         );
     }
     if c.has("index") != c.has("hold") {
         return rule_error(
             "control index= and hold= go together",
-            "write both: index=<n> hold=<yes|no>",
+            "write both: index=<n> hold=<seconds>",
         );
     }
     Ok(())

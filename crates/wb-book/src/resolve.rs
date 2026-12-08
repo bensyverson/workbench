@@ -52,6 +52,16 @@ pub fn check_book(book: &Book, names: &Names, probe: &dyn Probe) -> Vec<Finding>
     out
 }
 
+/// Checks one command against the workbench as a link of a page would be: the resolver's own findings for it, none when it
+/// would work. `wb run` checks a line with this before it acts, so a script and a link refuse the same things in the same
+/// words. A command has no fences, so a `value=#<id>` is never here.
+pub fn check_command(book: &Book, cmd: &wb_verbs::Command, names: &Names, probe: &dyn Probe) -> Vec<Finding> {
+    let page = Page::read(&format!("{FOLDER}/run.md"), "");
+    let mut out = Vec::new();
+    link_findings(book, &page, &WbLink::from(cmd.clone()), 0, names, probe, &mut out);
+    out
+}
+
 /// The links the page draws as live: a `wb:` link that parses (one that does not is drawn as struck text).
 fn live_links(page: &Page) -> usize {
     page.links()

@@ -128,6 +128,12 @@ fn set_takes_param_or_path() {
 }
 
 #[test]
+fn control_index_without_hold_says_hold_is_seconds() {
+    let e = Command::new(Verb::Control, &[("name", "c"), ("index", "1")]).expect_err("refused");
+    assert!(e.tip.contains("hold=<seconds>"), "{}", e.tip);
+}
+
+#[test]
 fn control_takes_one_of_three_forms() {
     ok(Verb::Control, &[("name", "c"), ("value", "1")]);
     ok(Verb::Control, &[("name", "c"), ("press", "yes")]);

@@ -8,7 +8,7 @@
 
 mod action_run;
 mod debug;
-mod log;
+pub(crate) mod log;
 mod package;
 
 pub use log::log_kind;

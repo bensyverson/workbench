@@ -11,6 +11,7 @@ mod bench_stages;
 #[cfg(feature = "trace")]
 mod bench_trace;
 mod book_check;
+pub use book_check::{World as BookWorld, with_book_world};
 mod bundle;
 pub mod debugger;
 #[cfg(feature = "gpu")]

@@ -10,4 +10,4 @@ pub mod resolve;
 pub use book::{Book, FOLDER, Page, QUICK_START};
 pub use codes::CODES;
 pub use names::{Names, Probe, Value};
-pub use resolve::{Finding, check_book};
+pub use resolve::{Finding, check_book, check_command};

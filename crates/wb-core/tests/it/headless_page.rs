@@ -351,16 +351,8 @@ fn a_failed_act_cascades_the_acts_and_assertions_after_it_but_a_failed_assertion
 }
 
 #[test]
-fn verbs_of_later_leaves_answer_not_built_yet_and_ask_is_a_note() {
+fn ask_is_a_note_not_run_headless() {
     let mut page = Page::open(program(&counter_text()));
-    for line in ["control name=x value=1", "set param=x value=1", "book page=a"] {
-        let b = page.run_script(line);
-        assert!(
-            matches!(&b.blocks[0].status, Status::Error { code, message, .. } if code == "WB020" && message.contains("not built yet")),
-            "{line}: {:?}",
-            b.blocks[0]
-        );
-    }
     let b = page.run_script("ask q=why");
     assert!(matches!(&b.blocks[0].status, Status::Note(n) if n.contains("not run headless")));
 }

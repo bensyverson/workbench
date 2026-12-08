@@ -84,6 +84,14 @@ impl Live {
         self.inner.sliders.iter().map(SliderInfo::of).collect()
     }
 
+    /// The nodes of slider `name`'s row in the params form: its range input and its number field (0 for a part the row does
+    /// not draw, the range input of a param whose bounds are not literals).
+    pub fn slider_nodes(&self, name: &str) -> Option<(u32, u32)> {
+        let k = self.inner.sliders.iter().position(|s| s.name == name)?;
+        let row = self.inner.slider_rows.get(k)?;
+        Some((row.input, row.field))
+    }
+
     /// What a replay of the run compares: its log, hashes and T (`wb play --replay` reads it).
     pub fn record(&self) -> wb_run::RunRecord {
         self.inner.run.record()

@@ -67,6 +67,8 @@ pub(crate) struct Host {
     pub(crate) time: f64,
     /// How many frames were carried, to stop a loop.
     carried: usize,
+    /// The workbench's book, for `book` and `play`.
+    pub(crate) book: wb_book::Book,
     /// The pointers held on views (`gestures.rs`).
     pub(crate) gestures: super::gestures::State,
     /// What each `expect` subject read last (`expect.rs`), for `changed=`.
@@ -99,6 +101,7 @@ impl Host {
             audio_owed: 0,
             time: 0.0,
             carried: 0,
+            book: wb_book::Book::default(),
             gestures: Default::default(),
             readings: Default::default(),
         };
@@ -498,6 +501,48 @@ impl Host {
             f.commit_moves = moves;
         }
         self.finish_live(f)
+    }
+
+    /// A frame the editor core made (a call the caller made on it), carried and settled.
+    fn carry_editor(&mut self, f: Frame) {
+        self.queue.push_back(Carry::Core(f));
+        self.settle();
+    }
+
+    /// An event on a node of the editor core's own chrome (a tab, the function picker), as the page forwards it.
+    pub(crate) fn editor_event(&mut self, node: u32, kind: u32, value: u32) {
+        let f = self.editor.event(node, kind, value, self.editor_ms);
+        self.carry_editor(f);
+    }
+
+    /// Edits the editor core's text as a commit does (a Control's release, a Grip's): one undo step, then settled, so the
+    /// run takes the new text in place at its T.
+    pub(crate) fn commit_edit(&mut self, commits: &[wb_abi::Commit]) {
+        if let Some(f) = self.editor.commit(commits, self.run.moves(), self.editor_ms) {
+            self.carry_editor(f);
+        }
+    }
+
+    /// The page's recovery of a lost run worker, which replays the editor core's copy of the log (the run's, or one a caller
+    /// put there with `Session::log_tail`) on a fresh run.
+    pub(crate) fn recover(&mut self) {
+        if let Some(f) = self.editor.run_lost(self.editor_ms) {
+            self.carry_editor(f);
+        }
+    }
+
+    /// The editor core's text becomes `text`, as the box hands over a whole text: one edit, settled.
+    pub(crate) fn set_editor_text(&mut self, text: &str) {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        let f = self.editor.replace_text(&units, units.len(), self.editor_ms);
+        self.carry_editor(f);
+    }
+
+    /// The editor core shows text `i` (the Editor's picker).
+    pub(crate) fn show_text(&mut self, i: usize) {
+        if let Some(f) = self.editor.show_text(i, self.editor_ms) {
+            self.carry_editor(f);
+        }
     }
 
     /// A frame the caller made on the run worker (a later leaf's call), carried and settled.
