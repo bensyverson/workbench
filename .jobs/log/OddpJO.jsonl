@@ -9133,3 +9133,26 @@
 {"v":1,"rep":"OddpJO","seq":9133,"ts":1796767764441,"actor":"claude","type":"created","task":"Mv3Gyf","data":{"short_id":"Mv3Gyf","parent_id":"16Hu0V","title":"Release hardening: Rosetta picks the Intel build, publish.sh checks HEAD is the assembled and pushed commit, install.sh in a main() wrapper","description":"Found in review o9yHJX (rev73c). (1) install.sh under Rosetta: uname -m says x86_64 on Apple silicon; check sysctl -n hw.optional.arm64. (2) publish.sh pushes main before the rest; it checks the src tree is clean but not that HEAD is the commit the stage and assets were built from, or that HEAD is pushed. (3) curl|sh truncation: wrap install.sh's body in main \"$@\". (4) ${HOME:?} errors even for --print-asset.","sort_key":"V0000s"}}
 {"v":1,"rep":"OddpJO","seq":9134,"ts":1796767764450,"actor":"claude","type":"found_in_set","task":"Mv3Gyf","data":{"task_id":"Mv3Gyf","source_id":"o9yHJX"}}
 {"v":1,"rep":"OddpJO","seq":9135,"ts":1796767768738,"actor":"claude","type":"noted","task":"MC3UkA","data":{"text":"SUSPECTED, not filed (rev73b): SessionRun::measured_frame (session_run/frames.rs) drops the frame on a bad measure answer after live_frame has already take_*'d the log tail, report and step requests. Pre-move wb-wasm returned BAD_RUN_MESSAGE the same way; needs a malformed measure answer. File if seen."}}
+{"v":1,"rep":"OddpJO","seq":9136,"ts":1796768100568,"actor":"claude","type":"done","task":"IAwPMQ","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9137,"ts":1796768100569,"actor":"claude","type":"done","task":"MC3UkA","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9138,"ts":1796768100570,"actor":"claude","type":"done","task":"o9yHJX","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9139,"ts":1796768100571,"actor":"claude","type":"done","task":"fsXvEW","data":{"was_status":"available","auto_closed":true,"trigger_kind":"done","triggered_by":"o9yHJX","cascade_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":9140,"ts":1796768107586,"actor":"claude","type":"labeled","task":"ddF8J6","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9141,"ts":1796768107587,"actor":"claude","type":"labeled","task":"Y8GmX9","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9142,"ts":1796768107588,"actor":"claude","type":"labeled","task":"o6ByIY","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9143,"ts":1796768107589,"actor":"claude","type":"labeled","task":"RlenCK","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9144,"ts":1796768107590,"actor":"claude","type":"labeled","task":"poT0Vw","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9145,"ts":1796768107591,"actor":"claude","type":"labeled","task":"UWngXD","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9146,"ts":1796768107592,"actor":"claude","type":"labeled","task":"llw3rt","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9147,"ts":1796768107593,"actor":"claude","type":"labeled","task":"CkayRv","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9148,"ts":1796768107594,"actor":"claude","type":"labeled","task":"fHpOpW","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9149,"ts":1796768107595,"actor":"claude","type":"labeled","task":"eqNPAX","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9150,"ts":1796768107596,"actor":"claude","type":"labeled","task":"w9yhPe","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9151,"ts":1796768107597,"actor":"claude","type":"labeled","task":"Vapghi","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9152,"ts":1796768107598,"actor":"claude","type":"labeled","task":"6OJZNQ","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9153,"ts":1796768107599,"actor":"claude","type":"labeled","task":"6bFsHf","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9154,"ts":1796768107600,"actor":"claude","type":"labeled","task":"pIvkKc","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9155,"ts":1796768107601,"actor":"claude","type":"labeled","task":"IAwPMQ","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9156,"ts":1796768107602,"actor":"claude","type":"labeled","task":"MC3UkA","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9157,"ts":1796768107603,"actor":"claude","type":"labeled","task":"o9yHJX","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9158,"ts":1796768107604,"actor":"claude","type":"labeled","task":"fsXvEW","data":{"names":["reviewed"],"existing":[]}}

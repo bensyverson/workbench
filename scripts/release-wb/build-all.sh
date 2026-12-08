@@ -55,10 +55,14 @@ for entry in $all_targets; do
 done
 
 # The empty page: any bundled page with its documents emptied, as `wb bundle` has no form for no files.
-host_asset=""
-for entry in $all_targets; do
-  [ "${entry#*:}" = "$host" ] && host_asset="${entry%%:*}"
-done
+# The asset this machine runs: by system and machine, since a Linux host is a gnu triple and its asset is musl.
+case "$host" in
+  aarch64-apple-darwin) host_asset=darwin-arm64 ;;
+  x86_64-apple-darwin) host_asset=darwin-x86_64 ;;
+  x86_64-unknown-linux-*) host_asset=linux-x86_64 ;;
+  aarch64-unknown-linux-*) host_asset=linux-arm64 ;;
+  *) host_asset="" ;;
+esac
 if [ -n "$host_asset" ] && [ -x "$out/wb-$host_asset" ]; then
   tmp="$(mktemp -d)"
   (cd "$repo/guide/skeleton" && "$out/wb-$host_asset" bundle program.bench --title workbench --out "$tmp/page.html")

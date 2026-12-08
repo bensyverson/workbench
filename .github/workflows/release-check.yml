@@ -1,7 +1,11 @@
-# Builds the wb release assets on macOS and proves the Linux ones on Linux: install.sh from the
-# built assets (file://), wb --version, then wb bundle and wb bench check on the guide's skeleton.
-# The uploaded "release" artifact is what publish.sh ships, so the bits tested here are the bits released
-# (scripts/release-wb/README.md, "Releasing").
+# Run by hand when cutting a release, never on a push (Ben, 2026-12-08):
+#   gh workflow run release-check.yml -f version=<x.y.z>
+# Builds and proves the Linux release binaries on Linux, each on its own architecture: build-all.sh for that
+# asset, install.sh from the built assets (file://, /bin/sh is dash, empty environment), wb --version, then
+# wb bundle and wb bench check on the guide's skeleton. Each job uploads its binary as an artifact, and those
+# are the Linux binaries a release ships, so the bits tested here are the bits released. The macOS binaries
+# are built and run on a Mac (scripts/release-wb/README.md, "Releasing"): GitHub's macOS arm64 runners could
+# not be had (2026-12-08, "not acquired ... even after multiple attempts").
 name: release-check
 
 on:
@@ -11,67 +15,51 @@ on:
         description: "Release version for assemble.sh (WB_VERSION), e.g. 0.1.0"
         required: true
         default: "0.1.0"
-  push:
-    branches: [main]
-    paths:
-      - "scripts/release-wb/**"
-      - ".github/workflows/release-check.yml"
 
 jobs:
-  build:
-    runs-on: macos-latest
-    env:
-      WB_VERSION: ${{ inputs.version || '0.1.0' }}
-    steps:
-      - uses: actions/checkout@v4
-      - name: Toolchain and targets
-        run: |
-          rustup show active-toolchain
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-      - name: Build the assets
-        run: scripts/release-wb/build-all.sh "$RUNNER_TEMP/release/assets"
-      - name: Assemble the docs tree
-        run: scripts/release-wb/assemble.sh "$RUNNER_TEMP/release/stage"
-      - name: Install and run on macOS (arm64)
-        run: |
-          home="$(mktemp -d)"
-          env -i PATH=/usr/bin:/bin HOME="$home" WB_RELEASE_BASE="file://$RUNNER_TEMP/release/assets" \
-            sh "$RUNNER_TEMP/release/stage/install.sh"
-          "$home/.local/bin/wb" --version | tee /dev/stderr | grep -q "^wb $WB_VERSION$"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release
-          path: ${{ runner.temp }}/release
-          if-no-files-found: error
-
   linux:
-    needs: build
     strategy:
       fail-fast: false
       matrix:
-        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        include:
+          - runner: ubuntu-latest
+            asset: linux-x86_64
+            triple: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            asset: linux-arm64
+            triple: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
     env:
       WB_VERSION: ${{ inputs.version || '0.1.0' }}
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: release
-          path: release
+      - uses: actions/checkout@v4
+      - name: Toolchain and target
+        run: |
+          rustup show active-toolchain
+          rustup target add ${{ matrix.triple }}
+      - name: Build the asset
+        run: WB_TARGETS=${{ matrix.asset }} scripts/release-wb/build-all.sh "$RUNNER_TEMP/release/assets"
+      - name: Assemble the docs tree
+        run: scripts/release-wb/assemble.sh "$RUNNER_TEMP/release/stage"
       - name: Install with install.sh (dash, empty environment)
         run: |
           home="$(mktemp -d)"
           echo "WBHOME=$home" >> "$GITHUB_ENV"
-          env -i PATH=/usr/bin:/bin HOME="$home" WB_RELEASE_BASE="file://$PWD/release/assets" \
-            /bin/sh release/stage/install.sh
+          env -i PATH=/usr/bin:/bin HOME="$home" WB_RELEASE_BASE="file://$RUNNER_TEMP/release/assets" \
+            /bin/sh "$RUNNER_TEMP/release/stage/install.sh"
       - name: wb --version
         run: |
           file "$WBHOME/.local/bin/wb"
           "$WBHOME/.local/bin/wb" --version | tee /dev/stderr | grep -q "^wb $WB_VERSION$"
       - name: Bundle and check the guide's skeleton
         run: |
-          cp -R release/stage/guide/skeleton "$RUNNER_TEMP/skeleton"
+          cp -R "$RUNNER_TEMP/release/stage/guide/skeleton" "$RUNNER_TEMP/skeleton"
           cd "$RUNNER_TEMP/skeleton"
           "$WBHOME/.local/bin/wb" bench check program.bench
           "$WBHOME/.local/bin/wb" bundle program.bench --out page.html
           test -s page.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wb-${{ matrix.asset }}
+          path: ${{ runner.temp }}/release/assets/wb-${{ matrix.asset }}
+          if-no-files-found: error
