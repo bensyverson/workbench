@@ -293,3 +293,27 @@ fn a_report_or_frame_of_version_16_is_refused_not_misparsed() {
     frame[..4].copy_from_slice(&16u32.to_le_bytes());
     assert_eq!(wb_abi::Frame::decode(&frame), Err(wb_abi::DecodeError::Version(16)));
 }
+
+#[test]
+fn a_note_diag_survives_a_slots_and_a_report_round_trip() {
+    let note = RunDiag {
+        start: 0,
+        end: 0,
+        severity: schema::severity::NOTE,
+        code: "WB007".into(),
+        message: "m".into(),
+        tip: String::new(),
+    };
+    let slots = wb_abi::RunSlots {
+        run: vec![note.clone()],
+        ..Default::default()
+    };
+    assert_eq!(wb_abi::RunSlots::decode(&slots.encode()), Ok(slots));
+    let report = RunReport {
+        job: 1,
+        diags: vec![note],
+        outcome: RunOutcome::Idle(String::new()),
+        ..RunReport::default()
+    };
+    assert_eq!(RunReport::decode(&report.encode()), Ok(report));
+}

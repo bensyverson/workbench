@@ -112,7 +112,8 @@ pub(crate) fn write_diag(w: &mut Writer, d: &RunDiag) {
 
 pub(crate) fn read_diag(r: &mut Reader<'_>) -> Result<RunDiag, RunDecodeError> {
     let (start, end, severity) = (r.word()?, r.word()?, r.word()?);
-    if severity != schema::severity::ERROR && severity != schema::severity::WARNING {
+    use schema::severity::{ERROR, NOTE, WARNING};
+    if !matches!(severity, ERROR | WARNING | NOTE) {
         return Err(RunDecodeError::Corrupt("severity"));
     }
     Ok(RunDiag {
