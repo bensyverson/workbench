@@ -5,6 +5,9 @@
 // an answer that took `d` ms the next frame waits `d` ms more, so frames hold at most about half the worker and a slow
 // machine draws less often rather than starving the sound. A frame that is cheap goes at every browser frame.
 
+/** The longest rest after an answer: one that waited behind a build is not what a frame costs, and must not freeze the display as long again. */
+export const MAX_REST_MS = 250;
+
 /**
  * @param {{
  *   requestFrame: (cb: (wallMs: number) => void) => void,
@@ -40,7 +43,7 @@ export function createFramePace({ requestFrame, now, send }) {
       console.error("a display frame failed", err);
     }
     const answered = now();
-    readyAt = answered + (answered - sent);
+    readyAt = answered + Math.min(answered - sent, MAX_REST_MS);
     inFlight = false;
   }
 

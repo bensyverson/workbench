@@ -30,11 +30,12 @@ pub(crate) struct Inputs<'i> {
 }
 
 impl DrawnOn {
-    /// What the view `view` of `ck` (the text `inputs.text` checked) reads now, on `state`. `last`, the key it was drawn
-    /// on before, lends what it found the view reads when the text is the same.
+    /// What the view `view` of `ck` (the text `inputs.text` checked against the files `inputs.files`) reads now, on
+    /// `state`. `last`, the key it was drawn on before, lends what it found the view reads when the text and the files
+    /// are the same (a package's `ui` block edited alone changes what a view reads under the same text).
     pub fn new(ck: &Checked, view: &str, inputs: Inputs<'_>, state: &Val, last: Option<&DrawnOn>) -> DrawnOn {
         let reads = match last {
-            Some(l) if l.text == inputs.text => l.reads.clone(),
+            Some(l) if l.text == inputs.text && l.files == inputs.files => l.reads.clone(),
             _ => ck.view_reads(view),
         };
         let parts = match &reads {
@@ -76,4 +77,52 @@ fn part_at(state: &Val, path: &[u32]) -> Val {
         }
     }
     at.clone()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Review probe (rev68c): what a key says a view reads must be what the files in force say.
+    use super::*;
+
+    /// A one-view file reading the field `field` of its state.
+    fn checked(field: &str) -> Checked {
+        bench_check::check_source(&format!(
+            "bench 1
+use \"view\" {{ Node, View, el, text }}
+record State {{ a: int, b: int }}
+pub builder Synth {{ title: String }}
+pub language Synth {{
+  fn init(p: Synth) -> State {{ return State(a: 0, b: 0) }}
+  fn step(st: inout State, p: Synth) {{ st.a += 1 }}
+}}
+pub ui Synth {{
+  fn v(st: State, p: Synth, w: View) -> Node {{ return text(\"{{st.{field}}}\") }}
+}}
+"
+        ))
+    }
+
+    fn inputs<'a>(files: &'a str) -> Inputs<'a> {
+        Inputs {
+            text: "same text",
+            files,
+            cell: (0.0, 0.0),
+            canvases: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_new_version_of_the_package_files_finds_what_the_view_reads_again() {
+        let (before, after) = (checked("a"), checked("b"));
+        assert!(before.ok() && after.ok(), "{:?}", before.codes());
+        assert_ne!(
+            before.view_reads("v"),
+            after.view_reads("v"),
+            "the two files read different fields"
+        );
+        let state = Val::Unit;
+        let was = DrawnOn::new(&before, "v", inputs("files-1"), &state, None);
+        let now = DrawnOn::new(&after, "v", inputs("files-2"), &state, Some(&was));
+        assert_eq!(now.reads, after.view_reads("v"), "the key lent the old files' reads");
+    }
 }

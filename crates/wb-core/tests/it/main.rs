@@ -76,6 +76,7 @@ mod rev66a_control_to_probes;
 mod rev66a_replay_probes;
 mod rev66b_probes;
 mod rev67c_probes;
+mod rev68c_probes;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;

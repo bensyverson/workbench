@@ -59,6 +59,7 @@ mod rev59_probes;
 mod rev61c_probes;
 mod rev64_msgs_probes;
 mod rev67a_probes;
+mod rev68c_probes;
 mod review47_flow_probes;
 mod review47_probes;
 mod review50_probes;
