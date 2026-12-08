@@ -105,8 +105,8 @@ fn shown_value(s: &mut SessionRun, node: u32) -> String {
 }
 
 #[test]
-#[ignore = "review 66a finding: a refused move after a preview leaves the preview uncommitted (to file)"]
-fn p7_a_refused_move_after_a_preview_leaves_a_preview_no_commit_will_take() {
+#[ignore = "review 66a finding: a refused move after a preview leaves the preview uncommitted (leaf RLUfC1)"]
+fn red_probe_p7_a_refused_move_after_a_preview_leaves_a_preview_no_commit_will_take() {
     let lens = lensbench(RADIUS);
     let (mut s, node) = opened(&lens);
     s.bench_event(&at(event::INPUT, node, "55"));

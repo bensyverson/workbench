@@ -359,8 +359,8 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_the_camera() {
 }
 
 #[test]
-#[ignore = "review 66a finding: replay_picks advances the inputs count (to file)"]
-fn p9_replay_does_not_inflate_the_inputs_count() {
+#[ignore = "review 66a finding: replay_picks advances the inputs count (leaf RLUfC1)"]
+fn red_probe_p9_replay_does_not_inflate_the_inputs_count() {
     let mut b = camera();
     let shown = b.show();
     let rs = radios(&shown);
