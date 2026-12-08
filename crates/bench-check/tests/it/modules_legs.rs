@@ -202,7 +202,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules1/langplay-haiku/playground.bench",
-        &["A063"],
+        &[],
         "cascade of langplay.bench",
     ),
     (
@@ -212,7 +212,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules1/langplay-sonnet/playground.bench",
-        &["A063"],
+        &[],
         "cascade of langplay.bench",
     ),
     (
@@ -247,7 +247,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules2/langplay-haiku/playground.bench",
-        &["A031", "A063"],
+        &["A031"],
         "cascade of langplay.bench",
     ),
     (
@@ -257,7 +257,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules2/langplay-sonnet/playground.bench",
-        &["A031", "A063"],
+        &["A031"],
         "cascade of langplay.bench",
     ),
     (
@@ -277,7 +277,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules4/data-sonnet/sales.bench",
-        &["A031", "A063"],
+        &["A031"],
         "cascade of data.bench; [arg.one-field] labels on `filter` and `limit`; [arg.name-union]; [settle.param-call]",
     ),
     (
@@ -335,11 +335,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
         &["A005", "E001"],
         "[settle.keywords] `guard` as a parameter name",
     ),
-    (
-        "modules7/data-sonnet/sales.bench",
-        &["A031", "A063"],
-        "cascade of data.bench",
-    ),
+    ("modules7/data-sonnet/sales.bench", &["A031"], "cascade of data.bench"),
 ];
 
 /// The corrected copies that still do not check clean, each with the codes and the rule it waits on.

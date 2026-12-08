@@ -185,6 +185,29 @@ impl Cx<'_> {
         v.found
     }
 
+    /// The one finding for the leading-dot cases of a `let`'s value that no place types (`A034`): the local
+    /// has no type, so every `.case` in its value follows from that one place.
+    fn untyped_dots_finding(&mut self, pattern: &BindingPattern, dots: &[Span]) {
+        let (at, name) = match pattern {
+            BindingPattern::Name(b) => (b.span, b.name.clone()),
+            BindingPattern::Tuple { span, .. } => (*span, "<name>".to_string()),
+        };
+        let count = dots.len();
+        let message = if count == 1 {
+            format!("`{name}` has no type: its value is a leading-dot case, which needs a place that says its type.")
+        } else {
+            format!(
+                "`{name}` has no type: its value holds {count} leading-dot cases, which need a place that says their type."
+            )
+        };
+        self.err(
+            at,
+            codes::NEEDS_TYPE,
+            message,
+            &format!("Give the local a type: `let {name}: <Type> = ...`."),
+        );
+    }
+
     fn let_stmt(
         &mut self,
         s: StmtId,
@@ -202,7 +225,12 @@ impl Cx<'_> {
             }
             (Some(d), None) => d,
             (None, Some(v)) => {
+                let outer = self.untyped_dots.replace(Vec::new());
                 let t = self.expr(v, None);
+                let dots = std::mem::replace(&mut self.untyped_dots, outer).unwrap_or_default();
+                if !dots.is_empty() {
+                    self.untyped_dots_finding(pattern, &dots);
+                }
                 if t == UNIT {
                     let vs = self.span(v);
                     self.err(

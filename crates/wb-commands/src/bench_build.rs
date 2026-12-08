@@ -43,7 +43,7 @@ pub(crate) fn problem_json(c: &Checked, host: &dyn Host, entry: &str, p: &Proble
         ("level", Value::string(level_name(p.level))),
         ("message", Value::string(p.message.clone())),
         ("tip", p.tip.clone().map_or(Value::Null, Value::string)),
-        ("file", Value::string(c.file(p.file).path.clone())),
+        ("file", Value::string(crate::bench::shown_path(c, host, p.file))),
         ("line", pos.map_or(Value::Null, |(l, _)| Value::Number(f64::from(l)))),
         ("column", pos.map_or(Value::Null, |(_, k)| Value::Number(f64::from(k)))),
     ])
@@ -67,7 +67,7 @@ fn trap_json(c: &Checked, host: &dyn Host, entry: &str, t: &Trap) -> Value {
     Value::object([
         ("kind", Value::string(t.kind.code())),
         ("message", Value::string(t.kind.message())),
-        ("file", Value::string(c.file(t.file).path.clone())),
+        ("file", Value::string(crate::bench::shown_path(c, host, t.file))),
         ("line", pos.map_or(Value::Null, |(l, _)| Value::Number(f64::from(l)))),
         ("column", pos.map_or(Value::Null, |(_, k)| Value::Number(f64::from(k)))),
     ])

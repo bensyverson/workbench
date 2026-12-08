@@ -119,7 +119,7 @@ pub(crate) fn trace_verb(args: &[&str], host: &dyn Host) -> Output {
         let own = if step.file == 0 {
             file.to_string()
         } else {
-            c.file(FileId(step.file)).path.clone()
+            crate::bench::shown_path(&c, host, FileId(step.file))
         };
         s.push_str(&row(i + 1, &own, step));
         s.push('\n');

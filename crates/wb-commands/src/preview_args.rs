@@ -2,7 +2,7 @@
 
 use crate::Output;
 
-pub(crate) const USAGE: &str = "usage: wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--json]\nSee `wb preview --help`.\n";
+pub(crate) const USAGE: &str = "usage: wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--markup] [--json]\nSee `wb preview --help`.\n";
 
 /// What a `wb preview` line asks.
 pub(crate) struct Args<'a> {
@@ -13,6 +13,8 @@ pub(crate) struct Args<'a> {
     /// The cell, in whole pixels, from 1 to 4000 a side.
     pub(crate) size: Option<(f64, f64)>,
     pub(crate) png: Option<&'a str>,
+    /// A view's markup is printed in full, not summarized.
+    pub(crate) markup: bool,
     pub(crate) json: bool,
 }
 
@@ -45,7 +47,8 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
     if args.is_empty() || args.iter().any(|a| matches!(*a, "--help" | "-h")) {
         return Ok(Parsed::Help);
     }
-    let (mut words, mut state, mut size_text, mut png, mut json) = (Vec::new(), None, None, None, false);
+    let (mut words, mut state, mut size_text, mut png, mut json, mut markup) =
+        (Vec::new(), None, None, None, false, false);
     let mut it = args.iter().copied().peekable();
     while let Some(a) = it.next() {
         let mut value = |name: &str, what: &str| match it.peek() {
@@ -54,6 +57,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         };
         match a {
             "--json" => json = true,
+            "--markup" => markup = true,
             "--state" => state = Some(value("--state", "a preview state's name")?),
             "--size" => size_text = Some(value("--size", "a size, <width>x<height>")?),
             "--png" => png = Some(value("--png", "a file, <file>.png")?),
@@ -87,6 +91,7 @@ pub(crate) fn parse<'a>(args: &[&'a str]) -> Result<Parsed<'a>, Output> {
         state,
         size,
         png,
+        markup,
         json,
     }))
 }

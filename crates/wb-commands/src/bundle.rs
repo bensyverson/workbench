@@ -17,6 +17,8 @@ It checks first, as `wb bench check` does (`wb check` for a file that uses \"wor
 file it bundles and the packages they use. An error refuses: the findings are printed, the exit is 1
 and nothing is written. Warnings are printed and do not refuse.
 
+--title <text>      the page's title (the browser tab). Without it, the first file's name without its extension.
+
 --allow-errors      skip the check and write the page anyway; it shows its own diagnostics.
 
 --package <folder>  a package the first file uses: its wb-package.json and every file it lists,
@@ -40,7 +42,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut files: Vec<&str> = Vec::new();
     let mut packages: Vec<&str> = Vec::new();
     let mut allow_errors = false;
-    let (mut wasm, mut out_path) = (None, None);
+    let (mut wasm, mut out_path, mut title) = (None, None, None);
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
         match a {
@@ -48,6 +50,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             "--allow-errors" => allow_errors = true,
             "--wasm" => wasm = it.next(),
             "--out" => out_path = it.next(),
+            "--title" => match it.next() {
+                Some(t) => title = Some(t),
+                None => return Output::usage(format!("`--title` needs the text of the page's title. {USAGE}")),
+            },
             "--package" => match it.next() {
                 Some(dir) => packages.push(dir),
                 None => return Output::usage(format!("`--package` needs a folder. {USAGE}")),
@@ -119,7 +125,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         text,
         package: Some(label),
     }));
-    let page = build(&bytes, &docs);
+    let page = build(&bytes, &docs, title);
     match host.write_file(out_path, page.as_bytes()) {
         Ok(()) => {
             notes.stdout.push_str(&format!(

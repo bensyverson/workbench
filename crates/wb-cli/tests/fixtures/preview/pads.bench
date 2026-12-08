@@ -1,0 +1,29 @@
+bench 1
+use "view" { View, Node, el, text, hold, send, drag, over }
+
+record Note { index: int, on: bool, velocity: f64 in 0...1 }
+record Pick { node: int in 0...9 }
+record St { n: int }
+pub builder Cfg { title: String = "a" }
+pub language Cfg {
+  fn init(p: Cfg) -> St { return St(n: 0) }
+  fn step(st: inout St, p: Cfg, keys: [Note max 8], pick: [Pick max 4]) {}
+}
+pub ui Cfg {
+  /// keys
+  control keys = .triggers(count: 4, first: 60)
+  /// pick
+  control pick = .record
+
+  /// A row of pads, one more cell, and a drop target.
+  fn board(st: St, p: Cfg, v: View) -> Node {
+    return el(.div, .(), [
+      el(.div, .(key: "c", on: hold(keys, 60)), [text("c")]),
+      el(.div, .(key: "d", on: hold(keys, 61)), [text("d")]),
+      el(.div, .(key: "cell", on: send(pick, Pick(node: 2)), drag: drag(pick, Pick(node: 3)), over: over(4)), [text("cell")]),
+    ])
+  }
+
+  preview rest() -> (St, Cfg) { return (St(n: 0), Cfg()) }
+}
+pub let cfg = Cfg()

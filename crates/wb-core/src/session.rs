@@ -678,6 +678,7 @@ impl Session {
                 text,
                 package: None,
             }],
+            None,
         );
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         self.requests.push(Request::Download {

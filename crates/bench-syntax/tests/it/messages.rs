@@ -46,3 +46,28 @@ fn builder_fields_with_commas_still_parse() {
     let p = parse("bench 1\npub builder B {\n  a: int,\n  b: int,\n}\n");
     assert!(p.ok(), "{:?}", p.diagnostics);
 }
+
+#[test]
+fn an_inout_mark_after_a_label_says_where_it_goes() {
+    let (message, tip) = refusal("fn f() {\n  var x = 1\n  grow(label: &x)\n}");
+    assert!(message.contains("label"), "{message}");
+    assert!(tip.contains("`&x`") && tip.contains("no label"), "{tip}");
+    for ok in ["grow(&x)", "grow(label: x)", "grow(a, &x)"] {
+        let p = parse(&format!("bench 1\nfn f() {{\n  var x = 1\n  {ok}\n}}\n"));
+        assert!(p.ok(), "{ok}: {:?}", p.diagnostics);
+    }
+}
+
+#[test]
+fn a_line_that_starts_with_an_operator_shows_the_continued_spelling() {
+    for op in ["+", "*", "&&", "||"] {
+        let p = parse(&format!("bench 1\nfn f() {{\n  let v = a\n  {op} b\n}}\n"));
+        assert_eq!(p.diagnostics.len(), 1, "{op}: {:?}", p.diagnostics);
+        let d = &p.diagnostics[0];
+        assert_eq!(d.code, "E008", "{op}");
+        assert!(d.tip.contains(&format!("`let v = a {op}`")), "{op}: {}", d.tip);
+        assert!(d.tip.contains("`b`"), "{op}: {}", d.tip);
+    }
+    let ok = parse("bench 1\nfn f() {\n  let v = a +\n    b\n}\n");
+    assert!(ok.ok(), "{:?}", ok.diagnostics);
+}

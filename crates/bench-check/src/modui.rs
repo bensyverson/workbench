@@ -76,6 +76,15 @@ pub(crate) fn language_of(src: &Sources, file: FileId, name: &str) -> Option<(De
 /// The Event inputs of a language's `step`, each with its record type: the names a Control may
 /// play (`[control.decl]`, `[port.events]`).
 pub(crate) fn event_inputs(src: &Sources, sema: &mut Sema, file: FileId, root: &str) -> Vec<(String, TyId)> {
+    list_inputs(src, sema, file, root)
+        .into_iter()
+        .filter(|(_, elem)| matches!(sema.types.kind(*elem), TyKind::Record(_)))
+        .collect()
+}
+
+/// Every list parameter of a language's `step`, with its element type, whether or not a Control can
+/// play it: the refusal of a Control over a non-record element names that type.
+pub(crate) fn list_inputs(src: &Sources, sema: &mut Sema, file: FileId, root: &str) -> Vec<(String, TyId)> {
     let Some((lang, hooks)) = language_of(src, file, root) else {
         return Vec::new();
     };
@@ -86,9 +95,7 @@ pub(crate) fn event_inputs(src: &Sources, sema: &mut Sema, file: FileId, root: &
     sig.params
         .iter()
         .filter_map(|p| match sema.types.kind(p.ty).clone() {
-            TyKind::List { elem, .. } if matches!(sema.types.kind(elem), TyKind::Record(_)) => {
-                Some((p.name.clone(), elem))
-            }
+            TyKind::List { elem, .. } => Some((p.name.clone(), elem)),
             _ => None,
         })
         .collect()

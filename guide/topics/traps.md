@@ -47,7 +47,7 @@ Records that arrive late, or vanish
 
 A drawing upside down
   Symptom  a plot's high values are at the bottom
-  See it   wb preview <program>.bench: the frame's markup has no `scale(1 -1)`
+  See it   wb preview <program>.bench --markup: the frame's markup has no `scale(1 -1)`
   Fix      a frame's y runs down unless its extent says `y: .up`
   Docs     [land.y]
 

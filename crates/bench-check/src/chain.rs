@@ -261,6 +261,12 @@ impl<'a> Cx<'a> {
                 continue;
             }
             let Some(i) = sigs.iter().position(|s| s.name == step.name) else {
+                // The builder's file did not parse, so its steps were never read (`Sources::is_broken`):
+                // the parse finding is the one to fix, and every step would read as undeclared.
+                if self.src.is_broken(chain.builder.file) {
+                    self.loose_args(step.args);
+                    continue;
+                }
                 let span = self.span(step.callee);
                 let names: Vec<String> = sigs.iter().map(|s| s.name.clone()).collect();
                 self.err(

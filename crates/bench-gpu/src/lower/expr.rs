@@ -487,7 +487,7 @@ impl<'p> Lowering<'p> {
                     Code::R007,
                     span,
                     format!(
-                        "`{shown}(<x>)` can trap (not whole or out of range), and the GPU cannot trap; take a float to a whole number in three steps: `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in MODULES.md; the proof that lets `{shown}(<x>)` stand alone is not built yet)"
+                        "`{shown}(<x>)` can trap (not whole or out of range), and the GPU cannot trap; take a float to a whole number in three steps: `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in reference/MODULES.md; the proof that lets `{shown}(<x>)` stand alone is not built yet)"
                     ),
                 );
                 None

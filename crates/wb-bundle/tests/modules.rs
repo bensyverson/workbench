@@ -6,7 +6,7 @@ use std::path::Path;
 #[test]
 fn every_module_the_page_imports_is_in_the_bundle() {
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web");
-    let page = wb_bundle::build(&[], &[]);
+    let page = wb_bundle::build(&[], &[], None);
     let mut missing = Vec::new();
     for name in [
         "boot.js",

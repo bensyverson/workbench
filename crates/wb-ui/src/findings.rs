@@ -39,7 +39,7 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
                 out.push(Finding::w007(
                     format!("`{}` is not an attribute of `.{}`", a.name, e.tag.name()),
                     format!(
-                        "write `{}` only on the tags its row of the attribute table names (VIEWS.md, `[attr.table]`)",
+                        "write `{}` only on the tags its row of the attribute table names (reference/VIEWS.md, `[attr.table]`)",
                         a.name
                     ),
                 ));
@@ -116,7 +116,7 @@ fn option_rules(n: &Node, in_select: bool, out: &mut Vec<Finding>) {
         Some(Value::Gesture(g)) => Some(g.kind),
         _ => None,
     };
-    let rows = "write `el(.select, .(), [el(.option, .(checked: <bool>, on: set(<target>, <value>)), [text(<label>)]), …])` (VIEWS.md, `[gesture.options]`)";
+    let rows = "write `el(.select, .(), [el(.option, .(checked: <bool>, on: set(<target>, <value>)), [text(<label>)]), …])` (reference/VIEWS.md, `[gesture.options]`)";
     match e.tag.name() {
         "option" if !in_select => out.push(Finding::w007("an `.option` is written only inside a `.select`", rows)),
         "option" if gesture.is_some_and(|k| k != GestureKind::Set) => out.push(Finding::w007(

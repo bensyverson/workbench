@@ -73,8 +73,26 @@ fn json_string(s: &str) -> String {
     out
 }
 
-/// The single-file page: opens from disk with no sibling files.
-pub fn build(wasm: &[u8], docs: &[Doc]) -> String {
+/// `text` as HTML text: the characters that could open or close markup are escaped.
+fn escape_html(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+/// The page's title: `title` when given, else the stem of the Program (the first document, when it is not a
+/// package's), else `Bench`. Neither the page model nor a Program declares a title, so the file name is what
+/// the author already chose.
+fn page_title(docs: &[Doc], title: Option<&str>) -> String {
+    let stem = docs
+        .first()
+        .filter(|d| d.package.is_none())
+        .map(|d| d.name.rsplit_once('.').map_or(d.name, |(s, _)| s))
+        .filter(|s| !s.is_empty());
+    escape_html(title.or(stem).unwrap_or("Bench"))
+}
+
+/// The single-file page: opens from disk with no sibling files. `title` is the page's `<title>`;
+/// `None` takes the Program's file stem.
+pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
     let list: Vec<String> = docs
         .iter()
         .map(|d| match d.package {
@@ -94,6 +112,10 @@ pub fn build(wasm: &[u8], docs: &[Doc]) -> String {
     );
     let script = format!("<script type=\"module\">\n{}</script>", join_modules(&MODULES));
     INDEX
+        .replace(
+            "<title>Bench</title>",
+            &format!("<title>{}</title>", page_title(docs, title)),
+        )
         .replace("<!--wb:css-->", &format!("<style>\n{CSS}</style>"))
         .replace("<!--wb:data-->", &data)
         .replace("<!--wb:script-->", &script)
@@ -140,6 +162,34 @@ mod tests {
         assert_eq!(s, "\"a\\u003c/script>\\u2028\\\"q\\\"\\n\\\\\"");
     }
 
+    fn titled(docs: &[Doc], title: Option<&str>) -> String {
+        let page = build(&[], docs, title);
+        let start = page.find("<title>").expect("a title") + 7;
+        page[start..start + page[start..].find("</title>").expect("closed")].to_string()
+    }
+
+    #[test]
+    fn the_title_is_the_given_one_else_the_first_programs_stem_else_bench() {
+        let a = Doc {
+            name: "pendulum.bench",
+            text: "",
+            package: None,
+        };
+        assert_eq!(titled(&[a], None), "pendulum");
+        assert_eq!(titled(&[a], Some("Swing")), "Swing");
+        assert_eq!(titled(&[], None), "Bench");
+        let pkg = Doc {
+            package: Some("geo"),
+            ..a
+        };
+        assert_eq!(titled(&[pkg], None), "Bench", "a package file does not title the page");
+    }
+
+    #[test]
+    fn a_title_cannot_close_its_element() {
+        assert_eq!(titled(&[], Some("a</title><b>&")), "a&lt;/title&gt;&lt;b&gt;&amp;");
+    }
+
     #[test]
     fn the_built_page_holds_the_wasm_the_docs_and_every_module() {
         let page = build(
@@ -149,6 +199,7 @@ mod tests {
                 text: "bench 1\n",
                 package: None,
             }],
+            None,
         );
         assert!(page.contains(">AQID</script>"));
         assert!(page.contains("{\"name\":\"a.bench\",\"text\":\"bench 1\\n\"}"));

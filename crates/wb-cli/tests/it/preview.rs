@@ -235,15 +235,68 @@ fn a_sample_with_a_size_is_refused_by_the_checker_with_a_tip() {
 }
 
 #[test]
-fn a_render_view_prints_its_nodes_as_markup_and_lists_its_gestures() {
+fn a_render_view_with_markup_prints_its_nodes_as_markup_and_lists_its_gestures() {
     let dir = setup("view");
-    let o = wb(&dir, &["preview", "tally.bench", "dot", "--state", "few"]);
+    let o = wb(&dir, &["preview", "tally.bench", "dot", "--state", "few", "--markup"]);
     let text = out(&o);
     assert!(text.starts_with("dot · state few\n"), "{text}");
     assert!(text.contains("<circle"), "{text}");
     assert!(text.contains("<svg"), "{text}");
-    assert!(text.contains("gestures:\n  svg/circle[0]  on send "), "{text}");
+    assert!(
+        text.contains("gestures:\n  svg/circle[0]  on: send(pick, {node: 7})\n"),
+        "{text}"
+    );
     assert_eq!(code(&o), 0, "{}", err(&o));
+}
+
+/// A view with two holds, a send, a drag and a drop target, beside the kit's `view` package.
+fn pads(test: &str) -> PathBuf {
+    let dir = setup(test);
+    std::fs::copy(here("tests/fixtures/preview/pads.bench"), dir.join("pads.bench")).expect("copy");
+    dir
+}
+
+#[test]
+fn a_render_view_prints_a_summary_not_its_markup_unless_asked() {
+    let dir = pads("summary");
+    let o = wb(&dir, &["preview", "pads.bench", "board"]);
+    let text = out(&o);
+    assert_eq!(code(&o), 0, "{}{text}", err(&o));
+    assert!(text.starts_with("board · state rest\n"), "{text}");
+    assert!(
+        text.contains("markup: 4 elements (div 4), 3 text nodes, ") && text.contains("--markup"),
+        "{text}"
+    );
+    assert!(!text.contains("<div"), "the markup is behind --markup: {text}");
+    let o = wb(&dir, &["preview", "pads.bench", "board", "--markup"]);
+    assert!(out(&o).contains("<div"), "{}", out(&o));
+    assert!(!out(&o).contains("markup: "), "{}", out(&o));
+    let j = wb(&dir, &["preview", "pads.bench", "board", "--json"]);
+    assert!(!out(&j).contains("<div"), "--json follows the same rows: {}", out(&j));
+    let j = wb(&dir, &["preview", "pads.bench", "board", "--json", "--markup"]);
+    assert!(out(&j).contains("<div"), "{}", out(&j));
+}
+
+#[test]
+fn gestures_print_as_an_author_writes_them_and_a_sample_holds_nothing() {
+    let dir = pads("spelling");
+    let o = wb(&dir, &["preview", "pads.bench", "board", "--markup"]);
+    let text = out(&o);
+    assert_eq!(code(&o), 0, "{}{text}", err(&o));
+    for spelling in [
+        "div/div[0]  on: hold(keys, 60)\n",
+        "div/div[1]  on: hold(keys, 61)\n",
+        "div/div[2]  on: send(pick, {node: 2})\n",
+        "div/div[2]  drag: drag(pick, {node: 3})\n",
+        "div/div[2]  over: over(4)\n",
+    ] {
+        assert!(text.contains(spelling), "missing {spelling:?} in {text}");
+    }
+    assert!(!text.contains("case1") && !text.contains("wb-controls"), "{text}");
+    assert!(
+        !text.contains("data-hold"),
+        "a sample has no run, so no place is held; the page's own marker is not the author's: {text}"
+    );
 }
 
 #[test]

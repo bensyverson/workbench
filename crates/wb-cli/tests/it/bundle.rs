@@ -46,6 +46,24 @@ fn bundle_writes_one_html_file_with_the_wasm_and_the_documents_inside() {
 }
 
 #[test]
+fn bundle_titles_the_page_by_the_programs_stem_and_title_overrides_it() {
+    let wasm = scratch("core-title.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
+    let doc = scratch("pendulum.bench", b"bench 1\nfn one() -> int { return 1 }\n");
+    let page = scratch("title-page.html", b"stale");
+    let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", &page]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(html.contains("<title>pendulum</title>"), "{}", &html[..200]);
+    let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", &page, "--title", "Swing <1>"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(html.contains("<title>Swing &lt;1&gt;</title>"), "{}", &html[..200]);
+    let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", &page, "--title"]);
+    assert_eq!(code(&o), 2, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("--title"), "{}", err(&o));
+}
+
+#[test]
 fn bundle_output_is_the_same_bytes_every_time() {
     let wasm = scratch("core2.wasm", &[0, 97, 115, 109]);
     let doc = scratch("b.bench", b"bench 1\n");

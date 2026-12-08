@@ -296,3 +296,33 @@ fn a_package_and_the_entry_folder_each_read_their_own_file_at_one_path() {
     assert_eq!(code(&o), 0, "{}", all(&o));
     assert_eq!(out(&o).trim(), "13", "{}", all(&o));
 }
+
+/// A Program and a package module of one name (`geo.bench`) with one error each.
+fn same_named(name: &str) -> PathBuf {
+    let d = root(name);
+    let bad = "bench 1\nexport fn dist() -> f64 { return true }\n";
+    package(&d, "geo", &["geo.bench"], &[("geo.bench", bad)]);
+    put(
+        &d.join("geo.bench"),
+        "bench 1\nuse \"geo\"\nfn f() -> f64 { return true }\n",
+    );
+    d
+}
+
+fn wb_in(dir: &Path, args: &[&str]) -> Output {
+    Command::new(WB).current_dir(dir).args(args).output().expect("run wb")
+}
+
+#[test]
+fn a_diagnostic_in_a_package_file_names_the_path_from_the_working_folder() {
+    let d = same_named("diag-path");
+    let text = out(&wb_in(&d, &["bench", "check", "geo.bench"]));
+    assert!(text.lines().any(|l| l.starts_with("packages/geo/geo.bench:")), "{text}");
+    assert!(
+        text.lines().any(|l| l.starts_with("geo.bench:")),
+        "the Program keeps its own name: {text}"
+    );
+    let json = out(&wb_in(&d, &["bench", "check", "geo.bench", "--json"]));
+    assert!(json.contains("\"file\":\"packages/geo/geo.bench\""), "{json}");
+    assert!(json.contains("\"file\":\"geo.bench\""), "{json}");
+}

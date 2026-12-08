@@ -92,10 +92,25 @@ fn unknown_type_help(
             if !crate::scope::is_type_decl(decl_of(src, d)) {
                 continue;
             }
-            return Some((
-                format!("`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`."),
-                import_edits(src, file, f, name),
-            ));
+            let edits = import_edits(src, file, f, name);
+            let uses = &src.files[file.0 as usize];
+            let braced = uses
+                .parsed
+                .file
+                .uses
+                .iter()
+                .zip(&uses.uses)
+                .find(|(u, t)| **t == Some(f) && u.names.is_some());
+            let tip = match braced {
+                Some((u, _)) => format!(
+                    "`{name}` is exported by `{q}`: add it to `use \"{}\" {{ ... }}`, or write `{q}.{name}`.",
+                    u.path
+                ),
+                None => format!(
+                    "`{name}` is exported by `{q}`: write `{q}.{name}`, or import it with `use \"{q}\" {{ {name} }}`."
+                ),
+            };
+            return Some((tip, edits));
         }
     }
     None

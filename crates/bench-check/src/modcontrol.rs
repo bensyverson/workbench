@@ -10,8 +10,9 @@ use crate::checked::*;
 use crate::codes;
 use crate::cx::{CasePlace, Ctx};
 use crate::decls::{resolve_decl, with_cx};
-use crate::modui::kit_decl;
+use crate::modui::{kit_decl, list_inputs};
 use crate::sema::Sema;
+use crate::sema::decl_of;
 use crate::source::Sources;
 use crate::ty::*;
 use bench_syntax::ast::*;
@@ -237,6 +238,25 @@ pub(crate) fn check_control(
     }
     // The input: an Event input of `step`, the nearest named when it is not.
     let Some(rec) = input else {
+        // A step input of that name whose elements are no record: its type is the problem, not its name.
+        if let Decl::Ui { head: ui, .. } = decl_of(src, d)
+            && let Some((_, elem)) = list_inputs(src, sema, file, &ui.name)
+                .into_iter()
+                .find(|(n, _)| *n == head.name)
+        {
+            let shown = sema.types.show(elem);
+            sema.err(
+                file,
+                codes::CONTROL_NAME,
+                head.span,
+                format!(
+                    "`control {}` plays a record, and `step`'s input `{}` holds `{shown}`, which is not one.",
+                    head.name, head.name
+                ),
+                "Declare `record <Rec> { ... }` for the input's elements (a `union` input cannot be played): `<input>: [<Rec> max <n>]`.",
+            );
+            return (ERROR, None);
+        }
         let names: Vec<String> = inputs.iter().map(|(n, _)| n.clone()).collect();
         sema.err(
             file,

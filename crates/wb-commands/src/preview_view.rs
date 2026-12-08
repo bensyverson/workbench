@@ -1,8 +1,9 @@
 //! `wb preview` of a render view: its nodes as markup, the gestures they carry and what the render check says of them.
 
-use bench_check::Checked;
+use bench_check::{Checked, DeclInfo};
 use bench_rt::Val;
-use wb_abi::schema::VIEW_NODE_BASE;
+use std::collections::BTreeMap;
+use wb_abi::schema::{VIEW_NODE_BASE, hold_mark};
 use wb_ui::dom::{DomNode, Kind};
 use wb_ui::lower::Options;
 use wb_ui::read::Reader;
@@ -51,33 +52,99 @@ fn shorten(s: String) -> String {
     }
 }
 
-/// Each node that holds a gesture: where it is, and the gesture as the run made it.
-fn gestures(n: &DomNode, path: &str, out: &mut Vec<String>) {
+/// A gesture value as an author writes it: `send(pick, {7})`, not the kit's `Gesture` case or tuple. A record a
+/// gesture carries is already text (`{7}`), so its field names are not at hand.
+fn spelled(c: &Checked, kind: &str, val: &Val) -> String {
+    let arg = |v: &Val| match v {
+        Val::Str(s) => s.to_string(),
+        other => other.show_in(c),
+    };
+    let call =
+        |name: &str, fields: &[Val]| format!("{name}({})", fields.iter().map(arg).collect::<Vec<_>>().join(", "));
+    match val {
+        Val::Case(r) => {
+            let name = match c.decl(r.decl) {
+                Some(DeclInfo::Union { cases }) => cases.get(r.index as usize).map(|k| k.name.to_string()),
+                _ => None,
+            };
+            call(&name.unwrap_or_else(|| kind.to_string()), &r.fields)
+        }
+        Val::Record(r) => call(kind, &r.fields),
+        // what the page's own marks make for a hold (`controls_view::gesture`): the Control, then `hold:<index>`
+        Val::Tuple(t) => match t.as_slice() {
+            [_, control, Val::Str(role), ..] => match role.strip_prefix("hold:") {
+                Some(index) => call("hold", &[control.clone(), Val::str(index)]),
+                None => call(kind, &[control.clone(), Val::str(role)]),
+            },
+            _ => val.show_in(c),
+        },
+        other => other.show_in(c),
+    }
+}
+
+/// Each node that holds a gesture: where it is, and the gesture as the author writes it.
+fn gestures(c: &Checked, n: &DomNode, path: &str, out: &mut Vec<String>) {
     if n.holds.is_none()
         && let Some(g) = &n.gestures
     {
         if let Some(on) = &g.on {
-            out.push(format!(
-                "  {path}  on {} {}",
-                format!("{:?}", on.kind).to_lowercase(),
-                shorten(on.val.show())
-            ));
+            let kind = format!("{:?}", on.kind).to_lowercase();
+            out.push(format!("  {path}  on: {}", shorten(spelled(c, &kind, &on.val))));
         }
         for (what, v) in [("drag", &g.drag), ("over", &g.over)] {
             if let Some(v) = v {
-                out.push(format!("  {path}  {what} {}", shorten(v.show())));
+                out.push(format!("  {path}  {what}: {}", shorten(spelled(c, what, v))));
             }
         }
     }
     for (i, k) in n.kids.iter().enumerate() {
         if let Some(tag) = k.tag() {
-            gestures(k, &format!("{path}/{tag}[{i}]"), out);
+            gestures(c, k, &format!("{path}/{tag}[{i}]"), out);
         }
     }
 }
 
+/// The tree without the page's own mark on a hold element (`data-hold`): it says "this element is a hold", which the
+/// gestures list says better, and read in markup it looks like a pad that is down, which a sample (no run) never has.
+fn without_marks(n: &DomNode) -> DomNode {
+    let mut m = n.clone();
+    m.attrs.remove(hold_mark::ATTR);
+    m.kids = n.kids.iter().map(without_marks).collect();
+    m
+}
+
+/// What the tree holds, as one row: its elements by tag, its text nodes and the size of its markup.
+fn summary(dom: &DomNode) -> String {
+    fn walk(n: &DomNode, tags: &mut BTreeMap<String, usize>, text: &mut usize) {
+        match &n.kind {
+            Kind::Text(_) => *text += 1,
+            Kind::Element { tag, .. } => *tags.entry(tag.clone()).or_default() += 1,
+        }
+        for k in &n.kids {
+            walk(k, tags, text);
+        }
+    }
+    let (mut tags, mut text) = (BTreeMap::new(), 0);
+    walk(dom, &mut tags, &mut text);
+    let mut by_count: Vec<(&String, &usize)> = tags.iter().collect();
+    by_count.sort_by(|a, b| b.1.cmp(a.1).then(a.0.cmp(b.0)));
+    let census: Vec<String> = by_count.iter().take(6).map(|(t, n)| format!("{t} {n}")).collect();
+    let more = by_count.len().saturating_sub(6);
+    format!(
+        "markup: {} elements ({}{}), {text} text nodes, {} characters; `--markup` prints it",
+        tags.values().sum::<usize>(),
+        census.join(", "),
+        if more > 0 {
+            format!(", {more} more kinds")
+        } else {
+            String::new()
+        },
+        dom.markup().chars().count()
+    )
+}
+
 /// A view's result drawn as the page draws it (read, landed in its frame, lowered), then written as rows.
-pub(crate) fn render(c: &Checked, val: &Val, extent: Option<&Val>) -> Result<Rendered, String> {
+pub(crate) fn render(c: &Checked, val: &Val, extent: Option<&Val>, markup_rows: bool) -> Result<Rendered, String> {
     let reader = Reader::new(c);
     let node = reader
         .node(val)
@@ -104,10 +171,14 @@ pub(crate) fn render(c: &Checked, val: &Val, extent: Option<&Val>) -> Result<Ren
     }
     match view.dom() {
         Some(dom) => {
-            markup(dom, 0, &mut lines);
+            if markup_rows {
+                markup(&without_marks(dom), 0, &mut lines);
+            } else {
+                lines.push(summary(dom));
+            }
             let mut held = Vec::new();
             let root = dom.tag().map_or(String::new(), str::to_string);
-            gestures(dom, &root, &mut held);
+            gestures(c, dom, &root, &mut held);
             if held.is_empty() {
                 lines.push("gestures: none".to_string());
             } else {

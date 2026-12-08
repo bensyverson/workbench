@@ -11,6 +11,9 @@
 //! mutant hashes were changed by hand: a keyword may label an argument or a record literal field
 //! (`[lines.keyword-fields]`), where the JS parser gave E001. Each new hash is the Rust dump's, and each of
 //! those mutants holds a `<keyword>:` label (checked by scanning the sources).
+//! On 2026-12-08 (iR9eAk) three test strings and 22 mutant hashes were changed by hand: E008's tip now
+//! quotes the author's own lines (`messages.rs`), where the JS parser's tip was one fixed sentence. Each
+//! new value is the Rust dump's, and each of those sources holds a line that starts with a binary operator.
 
 use crate::common;
 

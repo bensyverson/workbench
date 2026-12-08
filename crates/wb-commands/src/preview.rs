@@ -206,14 +206,14 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     if item_views.is_empty() {
         return Output::usage(format!(
-            "`{}`'s `ui` block has no view or panel to preview.\nAdd one (VIEWS.md `[ui.view]`, `[ui.panel]`).\n",
+            "`{}`'s `ui` block has no view or panel to preview.\nAdd one (reference/VIEWS.md `[ui.view]`, `[ui.panel]`).\n",
             a.target
         ));
     }
     let previews: Vec<&UiItem> = items.iter().filter(|i| i.entry.kind == UiEntryKind::Preview).collect();
     if previews.is_empty() {
         return Output::usage(format!(
-            "`{}` has no previews, so its views have no sample state to be laid out on.\nAdd one to the `ui` block: `preview <sample>() -> (<State>, <B>) {{ return (<state>, <B>()) }}` (VIEWS.md `[ui.preview]`).\n",
+            "`{}` has no previews, so its views have no sample state to be laid out on.\nAdd one to the `ui` block: `preview <sample>() -> (<State>, <B>) {{ return (<state>, <B>()) }}` (reference/VIEWS.md `[ui.preview]`).\n",
             a.target
         ));
     }
@@ -328,7 +328,7 @@ fn lay(
     let (st, p) = sample(program, &name).map_err(failed)?;
     let (val, extent) = call_view(c, program, items, item, &st, &p)?;
     if item.entry.kind == UiEntryKind::View {
-        let r = render(c, &val, extent.as_ref()).map_err(failed)?;
+        let r = render(c, &val, extent.as_ref(), a.markup).map_err(failed)?;
         return Ok(Shown {
             header: format!("{view_name} · state {name}"),
             view: view_name.to_string(),

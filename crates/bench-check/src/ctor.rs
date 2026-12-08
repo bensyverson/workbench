@@ -111,6 +111,10 @@ impl Cx<'_> {
                 self.expr(x.value, None);
             }
         }
+        if let Some(dots) = &mut self.untyped_dots {
+            dots.push(span);
+            return Out::plain(ERROR);
+        }
         self.err(
             span,
             codes::NEEDS_TYPE,

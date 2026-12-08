@@ -178,7 +178,7 @@ fn is_conversion_call(text: &str) -> bool {
     false
 }
 
-const CONVERSION_TIP: &str = "A GPU cannot trap, and `int(<x>)` or `u32(<x>)` traps when `<x>` is not whole or out of range: take a float to a whole number in three steps, `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in MODULES.md).";
+const CONVERSION_TIP: &str = "A GPU cannot trap, and `int(<x>)` or `u32(<x>)` traps when `<x>` is not whole or out of range: take a float to a whole number in three steps, `floor(<x>)`, held to a range with `.clamped()` into a `f32 in <lo>...<hi>`, then the conversion (`[gpu.whole]` in reference/MODULES.md).";
 
 /// A need's code, what it names in a sentence, and the way out.
 fn describe(n: Need) -> (&'static str, &'static str, &'static str) {

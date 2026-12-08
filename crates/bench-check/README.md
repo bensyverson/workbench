@@ -140,7 +140,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | Code | Meaning |
 |---|---|
 | A001 | a name that is not in scope (the tip names a qualifier that exports it) |
-| A002 | an undeclared type name (the tip offers the built-in spelled with other capitals, or says a used package exports it, with the import as the edit) |
+| A002 | an undeclared type name (the tip offers the built-in spelled with other capitals, or says a used package exports it: `<T>` is exported by `<pkg>`, add it to that `use`'s braces, with the import as the edit) |
 | A003 | two declarations of one name in a file (types, functions, constants share one namespace) |
 | A004 | a name two of your sources give, used without saying which |
 | A005 | a `use` of a file, package or name that is missing, or private (`Gives`, `Step`, `Edit` and `edit` of `view` say they are drafted in VIEWS.md and not built) |
@@ -172,7 +172,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A031 | a constant that depends on itself or calls a failing function |
 | A032 | a generic or overloaded function used by name without a place, or a function stored or returned |
 | A033 | a field, member or case the type does not have |
-| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type; the tip for a lambda also gives `let <f>: gpu (vec2f) -> vec4f = ...` where `surface` is in scope. Nothing follows an unknown lambda parameter: arithmetic on it and a core call of it are unknown too) |
+| A034 | an expression whose type the place does not give (`[]`, `none`, `.case`, an untyped lambda, a constant with no type; the tip for a lambda also gives `let <f>: gpu (vec2f) -> vec4f = ...` where `surface` is in scope. Nothing follows an unknown lambda parameter: arithmetic on it and a core call of it are unknown too); a `let` whose value holds leading-dot cases no place types is one finding at the `let`, with the tip `let <name>: <Type> = ...` |
 | A035 | `?.` or `??` on a value that is not optional |
 | A036 | an operator on a type it does not take |
 | A037 | a pattern that does not fit what is matched |
@@ -201,7 +201,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A060 | a `file` whose type cannot be decoded from the file, or does not match its path (`[settle.file-types]`, `[file.text]`) |
 | A061 | a `file` path that leaves the package, or a glob that is not `<dir>/*.<ext>` (`[settle.file-paths]`) |
 | A062 | a `name` declaration whose listed types or data source do not make a kind of name (`[settle.typed-list]`, `[dataname.kind]`, `[settle.data-entry]`) |
-| A063 | a call in a builder chain that is no step of the builder, a chain not starting `<B>()`, or a builder field called `name` (`[settle.builder-start]`, `[settle.builder-names]`), or a union-list field called by its own name, whose tip names its cases (`[builder.union-list]`) |
+| A063 | a call in a builder chain that is no step of the builder (silent when the builder's file did not parse: `Sources::is_broken`), a chain not starting `<B>()`, or a builder field called `name` (`[settle.builder-start]`, `[settle.builder-names]`), or a union-list field called by its own name, whose tip names its cases (`[builder.union-list]`) |
 | A064 | a step called more or less often than its field allows, or a required step never called (`[settle.required-missing]`); a workbench's `.show` and `.clock` are such steps (WORKBENCH.md's B005 and B006) |
 | A065 | a name declared twice in a Program, or written other than as a bare identifier (`[name.once]`, `[arg.name-first]`) |
 | A066 | a name no field of the Program declares, with the nearest (`[decide.did-you-mean]`) |
@@ -216,7 +216,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A082 | a `Path<T>` place given what is no key path (a `Path<T>` parameter or local is one already and passes on, `[path.each]`): a computed value, a local that is not a builder value, a read through a union item, a tuple or a kit record, a whole param (`[path.roots]`, `[path.param]`) |
 | A083 | a `Path<T>` kept in a top-level `let` or a Program's state (`[path.value]`) |
 | A084 | the `ui` block or one of its entries is wrong: not `pub`, a second block, no `language` for its root builder, a word that is no entry (with the nearest; `action` says it is drafted and its body was not checked), no `view` package (the tip offers a bare `use "view"` and the edit), a view that is not `fn (st, p, v: View) -> Node` or `Box`, a panel with a frame, a view in a frame with no `frame <F>` entry, a frame entry that is a unit or not 2-D, a Step action whose work record has a field with no default (`[action.slices]`), a preview that names a size, which it no longer has (`preview <sample>()`: a cell size is `wb preview --size`; the parser keeps the old arguments so this finding can point at them) (`[ui.block]`, `[ui.view]`, `[ui.panel]`, `[ui.frame]`, `[ui.preview]`; kit/view's W002, W008, W011) |
-| A085 | a `control` that plays no Event input of `step`, with the nearest input (`[control.decl]`, `[ui.names]`; N013) |
+| A085 | a `control` that plays no Event input of `step`, with the nearest input (`[control.decl]`, `[ui.names]`; N013); a `step` list input whose elements are no record (a `union` Event) is named by its type, not its name |
 | A086 | a `control` whose kind does not fit the record it plays: its input's (`.number` plays `{ value: f64 in <lo>...<hi> }` or `{ value: int in <lo>...<hi> }`) or its `to:` target's `Value<T>` (`.number` an `f64` or `int`, `.toggle` a `bool`, `.vector` a `vec2` or `vec3`, `.color` a `vec3`, `.choice` an enum, `.text` a `String`, `.pick` a name, `.points` a `[vec2 max <n>]`; the tip names the kind that fits the target), `.buttons` keys that do not number its fields, or `.triggers` with an unranged or wider-than-0...1 velocity or more keys than `count`; one rule, `kind_fits` in `src/modcontrol.rs` (`[control.kinds]`, `[control.record]`, `[control.to]`); also a `shows:` that reads a type other than the record's `value` (the tip names the state field type to point it at) and a Control with both `to:` and `shows:` (`[control.shows]`, `Cx::check_shows` in `src/ctor.rs`: the view package's `shows: ((S) -> T)?`, `S` the state `init` makes, fixed by `CasePlace::state`; a body that is no field path on the state is A082) |
 | A087, A088 | retired (B7gMem, 2026-12-07): a Control's `to:` is typed `((B) -> Path<T>)?` in the view package, so a wrong lambda is the ordinary A011 or A007, a computed body A082, and a target the kind does not play A086 |
 | A089 | a record that declares a type parameter: only functions are generic, the kit `view` package's `Value<T>` aside (`[gen.functions-only]`) |

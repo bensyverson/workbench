@@ -20,6 +20,7 @@ mod corpus;
 mod coverage;
 mod coverage_modules;
 mod coverage_views;
+mod diag69_messages;
 mod fix;
 mod fix_review;
 mod fixits;

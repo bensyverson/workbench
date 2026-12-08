@@ -17,6 +17,7 @@ mod packages;
 mod play;
 mod play_input;
 mod preview;
+mod release_paths;
 mod render_check;
 mod rev60a_probes;
 mod review51c_probes;

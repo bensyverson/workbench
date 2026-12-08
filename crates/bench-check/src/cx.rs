@@ -53,6 +53,9 @@ pub(crate) struct Cx<'a> {
     pub tparams: Vec<(String, TyId)>,
     /// The place of the next union case made, taken by that case (`[case.type-var]`).
     pub case_place: Option<CasePlace>,
+    /// While an untyped `let`'s value is checked: the leading-dot cases that found no place to type them.
+    /// They are one finding at the `let`, not one each (`let_stmt`).
+    pub untyped_dots: Option<Vec<Span>>,
     pub locals: Vec<LocalInfo>,
     /// For each local, the index into `fns` of the function that declares it.
     pub(crate) owners: Vec<usize>,
@@ -118,6 +121,7 @@ impl<'a> Cx<'a> {
             ctx,
             tparams: Vec::new(),
             case_place: None,
+            untyped_dots: None,
             locals: Vec::new(),
             owners: Vec::new(),
             frames: vec![Frame { names: Vec::new() }],

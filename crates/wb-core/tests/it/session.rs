@@ -243,8 +243,13 @@ fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
                 name: "a.bench",
                 text: DOC,
                 package: None
-            }]
+            }],
+            None
         )
+    );
+    assert!(
+        html.contains("<title>a</title>"),
+        "the page is titled by the file's stem"
     );
 }
 

@@ -179,7 +179,9 @@ const KIT: &str = "use \"view\" { Node }\nfn g(e: Extent) -> int { return 1 }";
 fn an_unimported_type_a_used_package_exports_says_so_and_offers_the_import() {
     let c = refuses(KIT, codes::UNKNOWN_TYPE);
     let d = findings(&c, codes::UNKNOWN_TYPE)[0];
-    assert!(d.tip.contains("`view` exports it"), "{}", d.tip);
+    // tgRyi4 (2026-12-08): the tip names the type and the use's braces it goes in, not only the qualifier.
+    assert!(d.tip.contains("`Extent` is exported by `view`"), "{}", d.tip);
+    assert!(d.tip.contains("add it to `use \"view\" { ... }`"), "{}", d.tip);
     assert!(!d.edits.is_empty(), "{}", describe(&c));
 }
 

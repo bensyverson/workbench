@@ -98,7 +98,7 @@ pub(crate) fn compose_file(
         return Err(Output::fail(
             Exit::No,
             format!(
-                "no workbench in `{file}`: a workbench file has `use \"workbench\" {{ Workbench }}` and a `pub let <name> = Workbench()` chain that `.part`s its parts. See kit/bench/WORKBENCH.md.\n"
+                "no workbench in `{file}`: a workbench file has `use \"workbench\" {{ Workbench }}` and a `pub let <name> = Workbench()` chain that `.part`s its parts. See reference/WORKBENCH.md (`[wb.file]`).\n"
             ),
         ));
     }

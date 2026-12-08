@@ -33,6 +33,22 @@ fn is_leading_operator(op: &str) -> bool {
     )
 }
 
+/// The tip for a refused leading operator, written with the author's own lines: the previous line
+/// ends with the operator and the operand moves to the line after it.
+fn leading_operator_tip(src: &str, start: usize, end: usize, op: &str) -> String {
+    let before = &src[..start];
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let prev = before[..line_start].trim_end().rsplit('\n').next().unwrap_or("").trim();
+    let rest_end = src[end..].find('\n').map_or(src.len(), |i| end + i);
+    let rest = src[end..rest_end].trim();
+    if prev.is_empty() || rest.is_empty() {
+        return format!("End the previous line with `{op}` and continue the expression on this line.");
+    }
+    format!(
+        "End the previous line with the operator: `{prev} {op}`, then start the next line with the operand: `{rest}`."
+    )
+}
+
 impl Parser<'_> {
     /// A block is a tree level of its own, so it counts toward the depth cap.
     pub fn parse_block(&mut self) -> R<BlockId> {
@@ -164,10 +180,11 @@ impl Parser<'_> {
                 }
             }
             if t.kind == Kind::Punct && is_leading_operator(t.text) {
+                let tip = leading_operator_tip(p.src, t.start, t.end, t.text);
                 return p.fail(
                     LEADING_OPERATOR,
                     format!("A line cannot start with `{}`.", t.text),
-                    "End the previous line with the operator to continue the expression.",
+                    &tip,
                     t.start,
                     t.end,
                 );

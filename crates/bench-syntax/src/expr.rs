@@ -366,6 +366,21 @@ impl Parser<'_> {
                     label = Some(t.text.to_string());
                     p.next();
                     p.next();
+                    if p.is_p("&") {
+                        let amp = p.tok().clone();
+                        let next = p.peek(1).clone();
+                        let place = if next.kind == Kind::Ident { next.text } else { "<place>" };
+                        return p.fail(
+                            UNEXPECTED,
+                            format!(
+                                "Unexpected `&` after the label `{}:`; `&` marks an `inout` argument only at the start of an argument.",
+                                t.text
+                            ),
+                            &format!("An `inout` argument takes no label: write `&{place}` alone, as in `<f>(&{place})`."),
+                            amp.start,
+                            amp.end,
+                        );
+                    }
                 }
                 // The argument is a tree level between the call and its value.
                 let value = if label.as_deref() == Some("in") {

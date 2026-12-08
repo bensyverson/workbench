@@ -113,8 +113,22 @@ pub(crate) fn text_of(c: &Checked, host: &dyn Host, entry: &str, file: FileId) -
     of_package.or_else(|| host.file(path)).or_else(|| host.package(path))
 }
 
+/// The name a finding shows for a file: the path as the person typed it for the entry, and for a manifest package's
+/// file its place on disk (`packages/<name>/<file>` from the working folder), so a Program and a package module of one
+/// name tell apart.
+pub(crate) fn shown_path(c: &Checked, host: &dyn Host, file: FileId) -> String {
+    let f = c.file(file);
+    match f.pkg.as_deref() {
+        Some(pkg) => {
+            let dir = host.package_dir(pkg).unwrap_or_else(|| format!("packages/{pkg}"));
+            format!("{}/{}", dir.trim_end_matches('/'), f.path)
+        }
+        None => f.path.clone(),
+    }
+}
+
 pub(crate) fn place(c: &Checked, host: &dyn Host, entry: &str, file: FileId, span: Span) -> String {
-    let path = &c.file(file).path;
+    let path = shown_path(c, host, file);
     let pos = text_of(c, host, entry, file).and_then(|t| OffsetMap::new(&t).position(span.start));
     match pos {
         Some(p) => format!("{path}:{}:{}", p.line, p.column + 1),
@@ -185,7 +199,7 @@ pub(crate) fn diagnostics_json(
                 let map = OffsetMap::new(&text_of(c, host, entry, d.file).unwrap_or_default());
                 let mut v = d.diagnostic.to_json_with_applicability(&map).unwrap_or(Value::Null);
                 if let Value::Object(o) = &mut v {
-                    o.insert("file".to_string(), Value::string(c.file(d.file).path.clone()));
+                    o.insert("file".to_string(), Value::string(shown_path(c, host, d.file)));
                 }
                 v
             })

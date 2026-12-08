@@ -97,7 +97,13 @@ impl Host for DiskHost {
         std::fs::read_to_string(Path::new(path)).map_err(|e| e.to_string())
     }
     fn package_dir(&self, name: &str) -> Option<String> {
-        self.packages.dir_of(name).map(|d| d.display().to_string())
+        self.packages.dir_of(name).map(|d| {
+            // Shown in findings: from the working folder when the package lies under it, as compilers print paths.
+            let under = std::env::current_dir()
+                .ok()
+                .and_then(|cwd| d.strip_prefix(&cwd).ok().map(Path::to_path_buf));
+            under.unwrap_or(d).display().to_string()
+        })
     }
     fn read_folder(&self, dir: &str) -> Result<wb_package::Files, String> {
         let mut files = wb_package::Files::new();

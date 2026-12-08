@@ -39,7 +39,7 @@ example
 ";
 
 pub(crate) const PREVIEW_HELP: &str = "\
-wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--json]
+wb preview <target> [<view>] [--state <name>] [--size <w>x<h>] [--png <file>] [--markup] [--json]
 
 Lays out a panel or view of a Bench file's `ui` block on its sample situations, with no browser; with no <view>, every
 panel and view on every sample. Read verb: it changes nothing but the picture files you ask for. <target> is a Bench
@@ -50,10 +50,12 @@ A file with no previews cannot be previewed.
 A panel prints, per sample, `<view> · state <name> · <w>x<h>`, its boxes as `<type> <x>,<y> <w>x<h>` with their text
 and props, its mistakes (G codes) and its problems (overflow, clipped, empty, squeezed, unmeasured), each with its
 path and a fix that was tried on a copy and works. Text widths are the monospace bound, never narrower than a real
-face, so a panel that fits here fits in the page. A view prints its nodes as markup, its gestures, and what the
-render check finds (W007, G008).
+face, so a panel that fits here fits in the page. A view prints one summary row of its nodes (elements by tag, text
+nodes, characters), its gestures as written in a view (`on: send(pick, {node: 2})`, `on: hold(keys, 60)`,
+`drag: ...`, `over: ...`) and what the render check finds (W007, G008). A sample has no run, so no place is held.
 --state <name>   only this sample
 --size <w>x<h>   a panel's cell in whole pixels, 1 to 4000 a side (default: 360x240, the default cell of wb-panel)
+--markup         print a view's nodes as indented markup too (it can be many KB; the default is the summary row)
 --png <file>     write the picture of each panel sample: the cell as first seen, then each scrolling box that holds
                  more than it shows, problems outlined and numbered as the text numbers them (at most 32 pictures a
                  sample; the tabs past that are named). One picture is <file>; else <file> with -<view> (where

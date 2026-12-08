@@ -3,14 +3,14 @@
 Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64, and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`).
 
 ```rust,ignore
-let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n" }]);
+let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n", package: None }], None);
 ```
 
 ## API
 
 | Item | Does |
 |---|---|
-| `build(wasm, docs) -> String` | `web/index.html` with its three markers filled: the stylesheet, the data (`#wb-wasm` base64, `#wb-docs` JSON) and one module script |
+| `build(wasm, docs, title) -> String` | `web/index.html` with its three markers filled (the stylesheet, the data (`#wb-wasm` base64, `#wb-docs` JSON) and one module script) and its `<title>` set: `title`, else the first Program document's stem, else `Bench` |
 | `join_modules(files)` | concatenates the modules in dependency order, dropping each one-line `import` and a leading `export ` |
 | `Doc { name, text }` | a document; the first is the one the page opens |
 
@@ -25,3 +25,4 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 
 - **The page shows a blank screen after a `web/` edit** → a module broke the join rules (a multi-line import, or two modules sharing a top-level name); run `wb bundle` and `node --check` the module script (the `wb-cli` bundle test does). (confirmed 2026-12-04)
 - **The bundled page says "The page could not start: Can't find variable: <name>"** → a `web/` module imports a file that `MODULES` in `src/lib.rs` does not list (a new module must be added there, before its importers; a test now checks it). (confirmed 2026-12-06)
+- **A bundled page's tab says `Bench`** → `build`'s third argument is the title: `Some(text)`, or `None` for the first Program document's file stem (`Bench` only with no Program). It is HTML-escaped. `wb bundle --title` and the page's download both go through it. (confirmed 2026-12-08)

@@ -60,7 +60,8 @@ fn record_type_member_tip_names_the_type() {
 fn tips_print_the_name_not_a_placeholder() {
     let c = run("record R { a: int }\nfn f() { let x = .red }");
     let text = describe(&c);
-    assert!(!text.contains("{name}") && text.contains("<Type>.red"), "{text}");
+    // fVLRCw (2026-12-08): a leading dot with no place is one finding at the `let`, whose tip types the local.
+    assert!(!text.contains("{name}") && text.contains("let x: <Type>"), "{text}");
     let m =
         MemorySources::new().with_package_files("geo", &[("geo.bench", "bench 1\npub fn d() -> int { return 1 }\n")]);
     let c = check("main.bench", "bench 1\nuse \"geo\"\nfn f() -> int { return geo }\n", &m);
