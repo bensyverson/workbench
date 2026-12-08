@@ -141,6 +141,11 @@ impl<'a> Cache<'a> {
         })
     }
 
+    /// The text it is on.
+    pub fn text(&self) -> &str {
+        &self.slots[0].text
+    }
+
     /// The checked text it is on.
     pub fn checked(&self) -> CheckedRef<'a> {
         self.slots[0].program.checked().clone()

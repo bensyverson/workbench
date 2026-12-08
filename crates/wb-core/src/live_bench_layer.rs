@@ -9,6 +9,7 @@ use crate::live_render::{draw, draw_panel, show};
 use crate::nodes::Nodes;
 use bench_check::{Checked, UiEntryKind};
 use bench_eval::Val;
+use bench_rt::value::same_value_zero;
 use wb_abi::Patch;
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::Control;
@@ -40,6 +41,29 @@ pub(crate) struct LayerPane {
     style: String,
     /// Why the view is not drawn, while it is not.
     failed: Option<String>,
+    /// What the view was last drawn on, which a refresh on the same skips (it would patch nothing): see [`Drawn`].
+    drawn_on: Option<Drawn>,
+}
+
+/// Everything a layer's draw reads: the text in force (its Program value, its Controls and its Grips' marks are the
+/// text's, and the Controls' picks are played into the state), the version of the package files (the hash
+/// `live_bench::version_label` names, so a new set of files never takes an old one's key), the panel's size and the
+/// part's state. The page's widths are not in it: an answer re-solves the panel's held tree in `settle`, as a new size
+/// does in `resize`, neither through `refresh`, and the held tree is the last one drawn.
+struct Drawn {
+    text: String,
+    files: String,
+    cell: (f64, f64),
+    state: Val,
+}
+
+impl Drawn {
+    fn same(&self, other: &Drawn) -> bool {
+        self.text == other.text
+            && self.files == other.files
+            && self.cell == other.cell
+            && same_value_zero(&self.state, &other.state)
+    }
 }
 
 impl LayerPane {
@@ -66,6 +90,7 @@ impl LayerPane {
             extent: None,
             style: String::new(),
             failed: None,
+            drawn_on: None,
         }
     }
 
@@ -210,14 +235,31 @@ impl LayerPane {
     pub fn refresh(
         &mut self,
         host: &mut RunHost<'_, '_>,
+        files: &str,
         state: Option<Val>,
         m: &mut Measurer,
         nodes: &mut Nodes,
     ) -> Vec<Patch> {
+        let on = state.as_ref().map(|s| Drawn {
+            text: host.cache.text().to_owned(),
+            files: files.to_owned(),
+            cell: self.cell,
+            state: s.clone(),
+        });
+        if self.failed.is_none()
+            && let (Some(now), Some(was)) = (&on, &self.drawn_on)
+            && now.same(was)
+        {
+            return Vec::new();
+        }
+        self.drawn_on = None;
         let drawn = match &state {
             Some(s) => self.draw(host, s, m, nodes),
             None => Err(format!("no part `{}`", self.part)),
         };
+        if drawn.is_ok() {
+            self.drawn_on = on;
+        }
         match drawn {
             Ok(patches) if self.failed.is_none() => patches,
             Ok(_) => {

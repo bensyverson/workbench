@@ -49,6 +49,7 @@ mod panes;
 mod playground;
 mod playground_complete;
 mod playground_page;
+mod preview_equals_commit;
 mod remote;
 mod rev61c_probes;
 mod rev62a_probes;

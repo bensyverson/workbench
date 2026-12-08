@@ -663,6 +663,32 @@ impl Inner<'_> {
     }
 }
 
+impl Inner<'_> {
+    /// Puts `text`, a gesture's preview (a slider's, a Control's with `to:` or a Grip's), in force on the composition in
+    /// force: the run rebuilds on it as on an edit, and it is not composed again. A gesture writes one literal of a part's
+    /// chain, which the composition does not read as text; the commit is the editor's text, which the session takes as an
+    /// edit (`LiveBench::retext`, composed afresh). Why not, with nothing moved, when the run refuses it.
+    /// (project/2026-12-07-incremental-preview-design.md)
+    fn preview_text(&mut self, text: &str) -> Result<(), String> {
+        let version = self.owned.version();
+        // the run's own refusal comes before anything moves: a refused preview leaves a drag in flight alone
+        match self.run.prepare_rebuild_in(&version, text, &self.composed) {
+            Ok(Taken::InPlace) => {}
+            Ok(Taken::NewRun(why)) => return Err(why),
+            Err(e) => return Err(format!("{} {}", e.code, e.message)),
+        }
+        self.cancel_drag();
+        match self.run.rebuild_now_in(&version, text, &self.composed) {
+            Ok(Taken::InPlace) => {}
+            Ok(Taken::NewRun(why)) => return Err(why),
+            Err(e) => return Err(format!("{} {}", e.code, e.message)),
+        }
+        self.text = text.to_owned();
+        self.sliders = sliders_of(&self.run, &self.composed);
+        Ok(())
+    }
+}
+
 fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
     composed
         .params
@@ -940,6 +966,7 @@ impl<'a> Inner<'a> {
     /// Every view drawn again on the parts' state now, each stacked layer placed in the bottom one's extent.
     fn draw_layers(&mut self) -> Vec<Patch> {
         let mut out = Vec::new();
+        let files = self.owned.version();
         for slot in 0..self.layers.len() {
             for l in 0..self.layers[slot].len() {
                 let layer = &mut self.layers[slot][l];
@@ -947,7 +974,7 @@ impl<'a> Inner<'a> {
                 let mut p = parts!(self);
                 // a text that does not check leaves the views on the last one that did
                 p.sync();
-                out.extend(layer.refresh(&mut p.host(), state, &mut self.measurer, &mut self.nodes));
+                out.extend(layer.refresh(&mut p.host(), &files, state, &mut self.measurer, &mut self.nodes));
             }
             let bottom = self.layers[slot].first().and_then(LayerPane::extent);
             for layer in self.layers[slot].iter_mut().skip(1) {

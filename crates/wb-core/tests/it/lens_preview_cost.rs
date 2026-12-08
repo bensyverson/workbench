@@ -1,6 +1,7 @@
-//! What one slider preview costs on Lens Bench's workbench page (leaf yI5GHq): the event (a whole-workbench rebuild) and the
-//! frame and measure answers after it. A measurement, not a check: `cargo test --release -p wb-core --test it
-//! a_slider_preview_costs -- --ignored --nocapture`.
+//! What one slider preview costs on Lens Bench's workbench page (leaf yI5GHq): the event (the run rebuilt on the text with
+//! the literal written, on the composition in force, leaf 7ifUxY) and the frame and measure answers after it. A
+//! measurement, not a check: `cargo test --release -p wb-core --test it a_slider_preview_costs -- --ignored --nocapture`;
+//! the wasm's is `scripts/preview-cost`.
 
 use super::lens_bench_fixture::{WORKBENCH, run_files};
 use wb_abi::schema::event;

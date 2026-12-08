@@ -96,7 +96,7 @@ impl Inner<'_> {
         }
         let text = apply_edits(&base, &[written.edit]);
         if text != self.text {
-            self.take_text(&text)?;
+            self.preview_text(&text)?;
         }
         self.drag = Some(Drag { by, base });
         Ok(())

@@ -6,13 +6,12 @@
 //! not written: that file is not the run's text, so the handle is drawn disabled (`[grip.disabled]`). A panel's box is
 //! measured by the page and solved again at each answer, as the single Program's panel is.
 
-use super::{Inner, Owned, compose_text};
+use super::{Inner, Owned};
 use crate::live::{commit_of, viewport_of};
 use crate::live_host::{Cache, HostRun, RunHost};
-use bench_check::MemorySources;
 use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
-use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
+use wb_abi::{Event, MeasureDecodeError, Patch};
 use wb_base::Literal;
 use wb_run::{Composed, Taken, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
@@ -21,17 +20,16 @@ use wb_ui::grip_desk::{Outcome, grip_at};
 use wb_ui::grip_target::read_move;
 use wb_ui::grips::{GripHost, Released, apply_edits};
 
-/// The composed run as a Grip host's run: its text in force, a build of a text it can share, and a rebuild that composes
-/// the new text first and keeps `Inner`'s own record of what is in force (`text`, `composed`, `findings`) with it.
+/// The composed run as a Grip host's run: its text in force, a build of a text it can share, and a rebuild on the
+/// composition in force that keeps `Inner`'s record of the text in force with it. A Grip writes a literal of a part's
+/// chain, so its preview is not composed again; the session composes the commit when it takes the editor's text
+/// (project/2026-12-07-incremental-preview-design.md).
 pub(super) struct BenchRun<'r, 'a> {
     run: &'r mut WorkbenchRun<'a>,
-    composed: &'r mut Composed,
+    composed: &'r Composed,
     text: &'r mut String,
-    findings: &'r mut Vec<RunDiag>,
-    provider: &'a MemorySources,
     /// The version of the package files in force: a preview rebuilds on them, not the files the run opened with.
     version: String,
-    name: &'a str,
 }
 
 impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
@@ -50,14 +48,11 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
     }
 
     fn rebuild_now(&mut self, text: &str) -> Result<(), String> {
-        let c = compose_text(self.provider, self.name, text)?.ok_or("the text holds no workbench")?;
-        match self.run.rebuild_now_in(&self.version, text, &c.composed) {
+        match self.run.rebuild_now_in(&self.version, text, self.composed) {
             Ok(Taken::InPlace) => {}
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
-        *self.composed = c.composed;
-        *self.findings = c.findings;
         *self.text = text.to_owned();
         Ok(())
     }
@@ -89,9 +84,8 @@ macro_rules! parts {
     ($s:expr) => {
         $crate::live_bench::grips::HostParts::new(
             &mut $s.run,
-            &mut $s.composed,
+            &$s.composed,
             &mut $s.text,
-            &mut $s.findings,
             &mut $s.cache,
             $s.owned,
             &mut $s.rebuilds,
@@ -103,9 +97,8 @@ pub(super) use parts;
 impl<'r, 'a> HostParts<'r, 'a> {
     pub fn new(
         run: &'r mut WorkbenchRun<'a>,
-        composed: &'r mut Composed,
+        composed: &'r Composed,
         text: &'r mut String,
-        findings: &'r mut Vec<RunDiag>,
         cache: &'r mut Cache<'a>,
         owned: &'a Owned,
         rebuilds: &'r mut usize,
@@ -115,10 +108,7 @@ impl<'r, 'a> HostParts<'r, 'a> {
                 run,
                 composed,
                 text,
-                findings,
-                provider: owned.provider(),
                 version: owned.version(),
-                name: &owned.name,
             },
             cache,
             owned,
