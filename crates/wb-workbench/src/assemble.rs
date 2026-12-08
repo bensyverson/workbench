@@ -126,43 +126,6 @@ fn decl_doc(cx: &Cx, d: DeclRef) -> Option<String> {
         .and_then(|x| x.head().doc.clone())
 }
 
-/// The `unit:` text of the `param(…)` a constant is made by.
-fn decl_unit(cx: &Cx, d: DeclRef) -> Option<String> {
-    let file = cx.ck.file(d.file);
-    let Some(bench_syntax::ast::Decl::Const { value, .. }) = file.parsed.file.decls.get(d.index as usize) else {
-        return None;
-    };
-    let ast = &file.parsed.ast;
-    let bench_syntax::ast::ExprKind::Call { args, .. } = &ast[*value].kind else {
-        return None;
-    };
-    let unit = args.iter().find(|a| a.label.as_deref() == Some("unit"))?;
-    match &ast[unit.value].kind {
-        bench_syntax::ast::ExprKind::String(parts) => match parts.as_slice() {
-            [bench_syntax::ast::StringPart::Text { value, .. }] => Some(value.clone()),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
-/// The `curve:` of the `param(…)` a constant is made by (`[param.curve]`).
-fn decl_curve(cx: &Cx, d: DeclRef) -> ParamCurve {
-    let file = cx.ck.file(d.file);
-    let Some(bench_syntax::ast::Decl::Const { value, .. }) = file.parsed.file.decls.get(d.index as usize) else {
-        return ParamCurve::Linear;
-    };
-    let ast = &file.parsed.ast;
-    let bench_syntax::ast::ExprKind::Call { args, .. } = &ast[*value].kind else {
-        return ParamCurve::Linear;
-    };
-    let curve = args.iter().find(|a| a.label.as_deref() == Some("curve"));
-    match curve.map(|a| &ast[a.value].kind) {
-        Some(bench_syntax::ast::ExprKind::Dot { name, .. }) if name == "log" => ParamCurve::Log,
-        _ => ParamCurve::Linear,
-    }
-}
-
 fn decl_name(cx: &Cx, d: DeclRef) -> String {
     cx.ck
         .file(d.file)
@@ -243,8 +206,8 @@ pub fn assemble(
             name: decl_name(cx, *d),
             kind: param_kind(cx, *d),
             doc: decl_doc(cx, *d),
-            unit: decl_unit(cx, *d),
-            curve: decl_curve(cx, *d),
+            unit: wb_run::param_unit(cx.ck, *d),
+            curve: wb_run::param_curve(cx.ck, *d),
             read_by: cx
                 .parts
                 .iter()

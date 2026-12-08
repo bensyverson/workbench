@@ -26,6 +26,7 @@ pub mod result;
 pub mod run;
 pub mod session;
 pub mod session_run;
+mod slider_row;
 pub mod sources;
 pub mod tab_title;
 pub mod texts;

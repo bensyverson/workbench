@@ -19,12 +19,14 @@ mod device_gesture;
 mod gpu_findings;
 pub(crate) mod key_play;
 mod panel_findings;
+mod params;
 
 use crate::drawn_on::{DrawnOn, Inputs};
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
 use crate::model::diff;
 use crate::nodes::Nodes;
+use crate::slider_row::{Drawn, Slider};
 use bench_check::{FileId, MemorySources, UiEntryKind};
 use bench_eval::{Budget, PageTree, Program, find_programs};
 use std::collections::BTreeMap;
@@ -122,6 +124,8 @@ pub struct ViewInfo {
     pub kind: UiEntryKind,
     /// The kit's own entry (the generated controls view), which no `ui` block declares.
     pub generated: bool,
+    /// The kit's other own entry (the generated params view, `[param.slider]`): a slider for each top-level param.
+    pub params: bool,
 }
 
 /// A release's edit of one file, as the editor core applies it (the one type both ends share, `wb_abi::Commit`).
@@ -164,6 +168,10 @@ struct Inner<'a> {
     measurer: Measurer,
     cell: (f64, f64),
     controls: Vec<Control>,
+    /// The sliders of the generated params view, and the elements of each row (drawn once per box: `params::render`).
+    sliders: Vec<Slider>,
+    slider_rows: Vec<Drawn>,
+    params_drawn: bool,
     /// The Controls' player, whose decisions `controls.rs` applies to the run.
     player: Player<controls::Recorder>,
     /// What the generated controls view shows of each Control (and instance): the last value played.
@@ -240,6 +248,7 @@ fn page_cell(tree: &PageTree, views: &[ViewInfo]) -> Option<wb_abi::PageCell> {
                 .iter()
                 .find(|v| v.generated)
                 .map(|v| PageCell::Pane(v.name.clone())),
+            "params" => views.iter().find(|v| v.params).map(|v| PageCell::Pane(v.name.clone())),
             other => Some(PageCell::Pane(format!(".{other}"))),
         },
         PageTree::Row(xs) => Some(items(xs)).filter(|v| !v.is_empty()).map(PageCell::Row),
@@ -259,6 +268,8 @@ struct Derived {
     /// The package's `page` as the dock's tree over the views' names (`[ui.page]`); `None` when it has none.
     page: Option<wb_abi::PageCell>,
     controls: Vec<Control>,
+    /// The top-level params of the entry file, a slider each.
+    sliders: Vec<Slider>,
     findings: Vec<RunDiag>,
     /// The `gpu` slot check refused a surface (its findings are among `findings`).
     slot_refused: bool,
@@ -268,12 +279,12 @@ struct Derived {
 fn derive(ck: &bench_check::Checked) -> Option<Derived> {
     let mut built = Program::build(ck, Budget::default()).ok()?;
     // the first Program whose language has views
-    let (part, root) = find_programs(ck).into_iter().find_map(|(name, _)| {
+    let (part, root, sliders) = find_programs(ck).into_iter().find_map(|(name, _)| {
         let lang = language_of(ck, &built.program, &name)?;
         ck.uis
             .iter()
             .any(|u| u.root == lang.info.root)
-            .then_some((name, lang.info.root))
+            .then(|| (name, lang.info.root, params::sliders_of(&lang.params)))
     })?;
     let mut views: Vec<ViewInfo> = built
         .program
@@ -288,6 +299,7 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
             label: i.label,
             kind: i.entry.kind,
             generated: false,
+            params: false,
         })
         .collect();
     let mut findings = findings_of(ck, &mut built.program, &part);
@@ -309,6 +321,21 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
             label: "Controls".to_owned(),
             kind: UiEntryKind::View,
             generated: true,
+            params: false,
+        });
+    }
+    // the kit's own form of the top-level params, which every Program with one has (`[param.slider]`)
+    if !sliders.is_empty() {
+        let name = match views.iter().any(|v| v.name == params::GENERATED_NAME) {
+            true => format!("{} (form)", params::GENERATED_NAME),
+            false => params::GENERATED_NAME.to_owned(),
+        };
+        views.push(ViewInfo {
+            name,
+            label: "Params".to_owned(),
+            kind: UiEntryKind::View,
+            generated: false,
+            params: true,
         });
     }
     // a `ui` of Controls alone (a keyboard for a sound) opens as its generated form; one of actions alone opens with no
@@ -349,6 +376,7 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
         views,
         page,
         controls,
+        sliders,
         findings,
         slot_refused,
     })
@@ -586,6 +614,7 @@ impl<'a> Inner<'a> {
             views,
             page,
             controls,
+            sliders,
             findings,
             slot_refused,
         }) = derive(&cache.checked())
@@ -643,6 +672,9 @@ impl<'a> Inner<'a> {
             pad: None,
             clock_ms: 0.0,
             controls,
+            slider_rows: vec![Drawn::default(); sliders.len()],
+            sliders,
+            params_drawn: false,
             nodes: Nodes::new(CHROME_BASE),
             surfaces: Surfaces::new(),
             canvas_sizes: BTreeMap::new(),
@@ -739,6 +771,10 @@ impl<'a> Inner<'a> {
         self.views.get(self.chosen).is_some_and(|v| v.generated)
     }
 
+    fn is_params(&self) -> bool {
+        self.views.get(self.chosen).is_some_and(|v| v.params)
+    }
+
     fn is_panel(&self) -> bool {
         self.views
             .get(self.chosen)
@@ -752,7 +788,7 @@ impl<'a> Inner<'a> {
             let host = self.nodes.el(parent, "div", &[("class", "wb-panel")]);
             self.nodes.mark_box(host);
             host
-        } else if self.is_controls() {
+        } else if self.is_controls() || self.is_params() {
             self.nodes.el(parent, "div", &[("class", "wb-controls")])
         } else {
             self.nodes.el(parent, "div", &[("class", "wb-view")])
@@ -771,6 +807,9 @@ impl<'a> Inner<'a> {
         }
         if self.is_controls() {
             self.held = Held::new();
+        }
+        if self.is_params() {
+            self.params_drawn = false;
         }
         // the canvases of the last box are gone with it
         self.surfaces.forget_draws(self.chosen as u32);
@@ -796,6 +835,9 @@ impl<'a> Inner<'a> {
     /// Renders the chosen entry on the state in force, `state`; a view or panel whose inputs are those it was last drawn
     /// on is not drawn again (it would patch nothing: [`DrawnOn`]).
     fn render(&mut self, state: &bench_eval::Val) -> Vec<Patch> {
+        if self.is_params() {
+            return self.render_params();
+        }
         let base = self.in_force();
         let Some(name) = self.views.get(self.chosen).map(|v| v.name.clone()) else {
             return Vec::new();
@@ -1001,6 +1043,9 @@ impl<'a> Inner<'a> {
         }
         if matches!(ev.kind, event::KEY_DOWN | event::KEY_UP | event::BLUR) {
             return self.key_event(ev);
+        }
+        if let Some(reply) = self.params_event(ev) {
+            return reply;
         }
         // the view the node belongs to is the one the event is for; a pointer that holds a drag, whose release names a node
         // no view knows, stays with the view that began it

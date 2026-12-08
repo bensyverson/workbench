@@ -5,6 +5,7 @@
 
 use super::{Derived, Inner, Live, Reply, derive};
 use crate::chrome::status_run::RunStatus;
+use crate::slider_row::sliders_alike;
 use bench_check::check;
 use wb_abi::Patch;
 use wb_run::{Clock, EngineUse, Input, InputKind, Later, Note, Pacing, RunError, Seconds, StepHash};
@@ -274,6 +275,7 @@ impl Inner<'_> {
             views,
             page,
             controls,
+            sliders,
             findings,
             slot_refused,
         } = derive(&ck).ok_or("the text holds no Program whose language declares views")?;
@@ -289,6 +291,10 @@ impl Inner<'_> {
         if controls != self.controls {
             return Err("its Controls are not the ones the run plays".into());
         }
+        // a slider's range follows the edit; what its row says is drawn once
+        if !sliders_alike(&sliders, &self.sliders) {
+            return Err("its sliders are not the ones the run draws".into());
+        }
         // the run's own refusal comes before anything moves: a refused edit leaves a drag and its previews alone
         self.run
             .prepare_rebuild(text)
@@ -299,6 +305,7 @@ impl Inner<'_> {
         self.run
             .rebuild_now(text)
             .map_err(|e| format!("{} {}", e.code, e.message))?;
+        self.sliders = sliders;
         self.findings = findings;
         self.slot_refused = slot_refused;
         self.late.clear();

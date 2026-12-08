@@ -285,6 +285,9 @@ mod tests {
             },
             int,
             range,
+            doc: None,
+            unit: None,
+            curve: Default::default(),
         }
     }
 

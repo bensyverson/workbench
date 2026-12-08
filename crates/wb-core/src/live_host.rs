@@ -349,6 +349,15 @@ impl<'a> RunHost<'_, 'a> {
     }
 }
 
+impl RunHost<'_, '_> {
+    /// The edit that writes `literal` as the `param(...)` of the entry text's top-level `let <slider>` (the write a
+    /// workbench's slider makes, `Cache::write_slider`) over the package files in force.
+    pub(crate) fn write_slider(&mut self, base: &str, slider: &str, literal: Literal) -> Result<Edit, Refusal> {
+        self.on(base)?;
+        Ok(self.cache.write_slider(base, slider, literal)?.edit)
+    }
+}
+
 impl GripHost for RunHost<'_, '_> {
     fn in_force(&self) -> Basis {
         self.basis_of(self.run.edited().unwrap_or(self.original))

@@ -2,10 +2,11 @@
 //! block" and "Ports"): which hooks it has, each `step` parameter after the state and the Program
 //! as a port, the state's value outputs, and the top-level params.
 
+use crate::composed::ParamCurve;
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, LanguageInfo, TyId, TyKind};
 use bench_eval::Program;
 use bench_rt::Val;
-use bench_syntax::ast::{Decl, ExprId, ExprKind, TypeId, TypeKind};
+use bench_syntax::ast::{Decl, ExprId, ExprKind, StringPart, TypeId, TypeKind};
 
 /// One `step` parameter after `st` and `p` (`[port.params]`).
 #[derive(Clone, Debug)]
@@ -88,6 +89,12 @@ pub struct ParamInfo {
     pub int: bool,
     /// The `in:` bounds, when they are written as number literals.
     pub range: Option<(f64, f64)>,
+    /// The `///` doc above its `let`: a title line, then a description.
+    pub doc: Option<String>,
+    /// What it measures: the `unit:` of its `param(…)` (`[param.unit]`).
+    pub unit: Option<String>,
+    /// How its slider maps travel to the range: the `curve:` of its `param(…)` (`[param.curve]`).
+    pub curve: ParamCurve,
 }
 
 /// What the run reads of a Program's language.
@@ -399,16 +406,55 @@ fn params_of(ck: &Checked, program: &Program) -> Vec<ParamInfo> {
                 Some("ParamF64") => false,
                 _ => continue,
             };
+            let decl_ref = DeclRef {
+                file: FileId(fi as u32),
+                index: di as u32,
+            };
             out.push(ParamInfo {
                 name: head.name.clone(),
-                decl: DeclRef {
-                    file: FileId(fi as u32),
-                    index: di as u32,
-                },
+                decl: decl_ref,
                 int,
                 range: program.param_call_bounds(FileId(fi as u32), *value),
+                doc: head.doc.clone(),
+                unit: param_unit(ck, decl_ref),
+                curve: param_curve(ck, decl_ref),
             });
         }
     }
     out
+}
+
+/// The labeled argument `label` of the `param(…)` call the constant `d` is made by.
+fn param_arg<'a>(ck: &'a Checked, d: DeclRef, label: &str) -> Option<(&'a bench_syntax::ast::Ast, ExprId)> {
+    let file = ck.file(d.file);
+    let Some(Decl::Const { value, .. }) = file.parsed.file.decls.get(d.index as usize) else {
+        return None;
+    };
+    let ast = &file.parsed.ast;
+    let ExprKind::Call { args, .. } = &ast[*value].kind else {
+        return None;
+    };
+    args.iter()
+        .find(|a| a.label.as_deref() == Some(label))
+        .map(|a| (ast, a.value))
+}
+
+/// The `unit:` text of the `param(…)` a constant is made by (`[param.unit]`).
+pub fn param_unit(ck: &Checked, d: DeclRef) -> Option<String> {
+    let (ast, unit) = param_arg(ck, d, "unit")?;
+    match &ast[unit].kind {
+        ExprKind::String(parts) => match parts.as_slice() {
+            [StringPart::Text { value, .. }] => Some(value.clone()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The `curve:` of the `param(…)` a constant is made by (`[param.curve]`).
+pub fn param_curve(ck: &Checked, d: DeclRef) -> ParamCurve {
+    match param_arg(ck, d, "curve").map(|(ast, c)| &ast[c].kind) {
+        Some(ExprKind::Dot { name, .. }) if name == "log" => ParamCurve::Log,
+        _ => ParamCurve::Linear,
+    }
 }

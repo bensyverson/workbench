@@ -29,7 +29,9 @@ pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
 pub use log::{Input, InputKind, LOG_FORMAT, RECORD_FORMAT, RunLog, RunRecord, StepHash, hex};
-pub use ports::{Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of};
+pub use ports::{
+    Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of, param_curve, param_unit,
+};
 pub use replay::{Replay, replay, replay_source};
 pub use run::{
     AudioBlock, AudioFormat, Clock, CompilerRef, Emitted, HookCall, HookName, Later, Note, Pacing, Run, RunError,

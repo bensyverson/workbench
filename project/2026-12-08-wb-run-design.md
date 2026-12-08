@@ -185,6 +185,12 @@ Per AGENTS.md ("Dogfood our own designs"), and run by the main thread (subagents
 > 4. **`.fit` and `.px(n)` suffice** to say "must fit"; no minimum word.
 > 5. Calls 3 (`expect` in the shared set), 5 (an `.svg` shot) and 6 (`wb play` and `wb bench play` stay while `--input` retires) were not put to Ben; the main thread takes the recommendations, and Ben can overturn them.
 
+> **Correction (2026-12-08, session 71): the paper dogfood** ([findings](2026-12-08-wb-run-paper-dogfood-findings.md)). No grammar change. Added to sections 2 and 3:
+> - `expect` subjects: `out=`, `text=` (a part's hook), `pane=` (what `print` shows for a view or panel), `path=` (a literal read back from the source), `audio=`, `diag=`; comparators `value=` (with `within=`), `above=`, `below=`, `has=`, `lacks=`, and `changed=yes|no` against the subject at its previous `expect` or `print`. A failed `expect` exits 1.
+> - `audio` also reports the strongest partial in Hz and the nearest note; `expect audio=pitch value=<Hz> within=<cents>`. `expect audio=` reads the window since the last `audio` or audio `expect`.
+> - `names` lists every element that takes a gesture, keyed or not: an unkeyed one gets a positional segment (`el=<view>/2/1`), and each row gives the element's landed point and label. A Grip is also addressed by the literal it edits, `grip=<key.path>`. `drag` takes `by=<dx>,<dy>` beside `to=` and `path=`, and ends with the pointer up (a Grip commits then).
+> - The help shows a sample `names` block for a Program and for a workbench, says a Program's part is its open `pub let`, and says `control` plays a Control through the form while `set` writes a literal by name or path; the wrong one is an error whose tip names the other. `hold` without `for=` stays down until `release`. The first `pub let` opens.
+
 ## Taste calls for Ben
 
 1. **The line grammar: G2** (`<verb> <arg>=<value>`, every argument named, the URL form accepted), over the URL form everywhere (G1) or Bench calls (G3).

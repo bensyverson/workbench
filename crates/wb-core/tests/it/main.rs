@@ -53,6 +53,7 @@ mod live_hold;
 mod live_keys;
 mod live_panel;
 mod live_panel_findings;
+mod live_params;
 mod live_redraw;
 mod live_review;
 #[path = "../live_script/mod.rs"]
