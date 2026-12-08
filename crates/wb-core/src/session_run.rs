@@ -8,9 +8,11 @@
 
 mod action_run;
 mod debug;
+mod frames;
 pub(crate) mod log;
 mod package;
 
+pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
 
 use crate::chrome::run_pane::{Ask, PaneAct, PaneState, RunPane};
@@ -142,6 +144,8 @@ pub struct SessionRun {
     /// The compiled-code engine a run plays its hooks on, a single Program's or a workbench's parts (`with_compiler`);
     /// `None`: the tree walker.
     hooks: Option<CompilerRef<'static>>,
+    /// What the page was last told of the run's want of frames and its audio format (`requests`).
+    told: frames::Told,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.

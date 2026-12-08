@@ -165,6 +165,31 @@ impl Owned {
         self.find(&label).expect("held just now")
     }
 
+    /// Each version a rebuild in `log` names, with its files that differ from those the run opened with
+    /// (`WorkbenchRecord::versions`).
+    fn record_versions(&self, log: &[wb_run::Input]) -> Vec<wb_run::RecordVersion> {
+        let mut out: Vec<wb_run::RecordVersion> = Vec::new();
+        for i in log {
+            if i.kind != wb_run::InputKind::Rebuild || out.iter().any(|v| v.version == i.name) {
+                continue;
+            }
+            let Some(v) = self.find(&i.name).filter(|v| v.label != self.opened.label) else {
+                continue;
+            };
+            let files = v
+                .files
+                .iter()
+                .filter(|f| self.opened.file(&f.path) != Some(f.text.as_str()))
+                .map(|f| (f.path.clone(), f.text.clone()))
+                .collect();
+            out.push(wb_run::RecordVersion {
+                version: i.name.clone(),
+                files,
+            });
+        }
+        out
+    }
+
     /// The version named `label`, if one is held: the opened one by its name (empty), or one `hold` keeps.
     #[allow(
         unsafe_code,
@@ -461,10 +486,14 @@ impl LiveBench {
         // return, until the end of this function, which frees it after the borrower is gone).
         let r: &'static Owned = unsafe { &*owned };
         match Inner::new(r) {
-            Ok(Some(inner)) => Ok(Some(LiveBench {
-                inner: ManuallyDrop::new(inner),
-                owned: NonNull::new(owned).expect("a box is not null"),
-            })),
+            Ok(Some(inner)) => {
+                let mut b = LiveBench {
+                    inner: ManuallyDrop::new(inner),
+                    owned: NonNull::new(owned).expect("a box is not null"),
+                };
+                b.open_instant();
+                Ok(Some(b))
+            }
             other => {
                 // SAFETY: nothing of `inner` survived the match, so nothing borrows the allocation.
                 drop(unsafe { Box::from_raw(owned) });
@@ -543,6 +572,16 @@ impl LiveBench {
     /// preview of a package literal writes it, as an edit's files do.
     pub fn package_file(&self, path: &str) -> Option<&str> {
         self.inner.owned.now().file(path)
+    }
+
+    /// The run's instant at 0 (`[wb.instant-zero]`), made as the page opens when nothing else would make it: a run the
+    /// page sends no display frames (`.clock(.none)`, or no part clocked) and that plays no sound. Every part steps once,
+    /// so a wire's value reaches its consumer before anyone acts, as `wb play` steps at 0; a clocked run makes it at its
+    /// first frame, one with sound at the device's first pull.
+    fn open_instant(&mut self) {
+        if !self.wants_frames() && self.inner.run.audio_format().is_none() {
+            self.inner.run.run_until(wb_run::Seconds::ZERO);
+        }
     }
 
     /// Every pane drawn afresh in its host (`page::view_host(slot)`).

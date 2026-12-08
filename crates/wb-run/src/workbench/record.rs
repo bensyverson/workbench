@@ -16,9 +16,19 @@ pub struct InstantHash {
     pub parts: Vec<(String, [u8; 32])>,
 }
 
+/// The package files a rebuild of the log names by version (`Input::rebuild_in`): each file that
+/// differs from those the run opened with, by its path (`<package>/<path in the package>`), and its
+/// text. A replay builds the version from them over its own package files, so a record carries what
+/// it rebuilt on, as a rebuild input carries the entry text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordVersion {
+    pub version: String,
+    pub files: Vec<(String, String)>,
+}
+
 /// What a replay compares: the log (inputs addressed `<part>.<input>` or `<slider>`, in the order
 /// logged), the seed, each part's `init` hash, every instant's part hashes, where each stopped part
-/// stopped, and the T the run reached.
+/// stopped, and the T the run reached; and the package files' versions its rebuilds name.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkbenchRecord {
     pub workbench: String,
@@ -30,6 +40,8 @@ pub struct WorkbenchRecord {
     pub instants: Vec<InstantHash>,
     pub stopped: Vec<(String, Seconds)>,
     pub t: Seconds,
+    /// Left out of the JSON when empty, so a record with no package edit reads as it always has.
+    pub versions: Vec<RecordVersion>,
 }
 
 fn s(x: &str) -> Value {
@@ -42,7 +54,7 @@ fn pair(part: &str, h: &[u8; 32]) -> Value {
 
 impl WorkbenchRecord {
     pub fn to_json(&self) -> Value {
-        Value::object([
+        let mut out = Value::object([
             ("format", s(WORKBENCH_RECORD_FORMAT)),
             ("workbench", s(&self.workbench)),
             ("seed", Value::Number(f64::from(self.seed))),
@@ -76,7 +88,15 @@ impl WorkbenchRecord {
                 ),
             ),
             ("T", s(&self.t.text())),
-        ])
+        ]);
+        if let (Value::Object(fields), false) = (&mut out, self.versions.is_empty()) {
+            let versions = self.versions.iter().map(|v| {
+                let files = v.files.iter().map(|(path, text)| Value::Array(vec![s(path), s(text)]));
+                Value::object([("version", s(&v.version)), ("files", Value::Array(files.collect()))])
+            });
+            fields.insert("versions".to_owned(), Value::Array(versions.collect()));
+        }
+        out
     }
 
     /// The record as canonical JSON text, a newline after it.
@@ -154,6 +174,27 @@ impl WorkbenchRecord {
                 .ok_or(format!("{at}: expected [part, T]"))?;
             stopped.push((text(p.first(), &at)?, time(p.get(1), &at)?));
         }
+        // a record written before records carried the package files has none
+        let mut versions = Vec::new();
+        for (i, x) in array(j.get("versions").or(Some(&Value::Array(Vec::new()))), "$.versions")?
+            .iter()
+            .enumerate()
+        {
+            let at = format!("$.versions[{i}]");
+            let mut files = Vec::new();
+            for (k, f) in array(x.get("files"), &format!("{at}.files"))?.iter().enumerate() {
+                let at = format!("{at}.files[{k}]");
+                let f = f
+                    .as_array()
+                    .filter(|f| f.len() == 2)
+                    .ok_or(format!("{at}: expected [path, text]"))?;
+                files.push((text(f.first(), &at)?, text(f.get(1), &at)?));
+            }
+            versions.push(RecordVersion {
+                version: text(x.get("version"), &format!("{at}.version"))?,
+                files,
+            });
+        }
         Ok(WorkbenchRecord {
             workbench: text(j.get("workbench"), "$.workbench")?,
             seed,
@@ -163,6 +204,7 @@ impl WorkbenchRecord {
             instants,
             stopped,
             t: time(j.get("T"), "$.T")?,
+            versions,
         })
     }
 }

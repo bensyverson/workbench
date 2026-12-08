@@ -40,6 +40,6 @@ pub use run::{
 pub use seconds::Seconds;
 pub use source::Source;
 pub use workbench::{
-    Compose, InstantHash, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay, WorkbenchRun,
-    replay_workbench, replay_workbench_source,
+    Compose, InstantHash, RecordVersion, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay,
+    WorkbenchRun, replay_workbench, replay_workbench_source,
 };

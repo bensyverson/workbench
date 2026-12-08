@@ -300,6 +300,54 @@ fn a_literal_set_at_t_moves_a_slider_only_workbenchs_outputs_and_its_record_repl
     assert!(out(&r).contains("same part hashes"), "{}", out(&r));
 }
 
+/// `wb play --replay <record>` on Lens Bench.
+fn replay_lens(rec: &str) -> Output {
+    Command::new(WB)
+        .args(["play", &lens_bench(), "--replay", rec])
+        .output()
+        .expect("run wb play")
+}
+
+fn lens_bench() -> String {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/lens-bench/lens-bench.bench")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// A record of an edit of a package file carries the file's text, so it replays with no other file than the workbench
+/// (leaf CkayRv); a record that names a version of the package files and holds no text for it says what it lacks.
+#[test]
+fn a_record_that_edits_a_package_file_carries_its_text_and_replays_clean() {
+    let rec = scratch("package_edit_record.json", "");
+    let _ = std::fs::remove_file(&rec);
+    let script = format!(
+        "edit file=scene/scene.bench find=\"st.blur = blur\" with=\"st.blur = blur * 2.0\"\n@1 print pane=stage\nrecord file={rec}\n"
+    );
+    let o = run(&[&lens_bench()], &script);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let r = replay_lens(&rec);
+    assert_eq!(code(&r), 0, "{}{}", out(&r), err(&r));
+    assert!(out(&r).contains("same part hashes"), "{}", out(&r));
+    // the text the replay rebuilds on is the record's, not the folder's: another text there diverges
+    let text = std::fs::read_to_string(&rec).expect("the record");
+    assert!(text.contains("blur * 2.0"), "the record holds the edited file: {text}");
+    let other = scratch("package_edit_other.json", &text.replace("blur * 2.0", "blur * 3.0"));
+    let r = replay_lens(&other);
+    assert_eq!(code(&r), 1, "{}{}", out(&r), err(&r));
+    assert!(err(&r).contains("diverged"), "{}", err(&r));
+    // a record from before records carried the texts names the version it lacks, not an input the source refuses
+    let mut old = wb_base::parse(&text).expect("JSON");
+    if let wb_base::Value::Object(fields) = &mut old {
+        fields.remove("versions");
+    }
+    let old = scratch("package_edit_old.json", &wb_base::canonical(&old));
+    let r = replay_lens(&old);
+    assert_eq!(code(&r), 1, "{}{}", out(&r), err(&r));
+    assert!(err(&r).contains("holds no text"), "{}", err(&r));
+    assert!(!err(&r).contains("an input this source refuses"), "{}", err(&r));
+}
+
 #[test]
 fn json_keeps_stdout_to_json_lines_when_the_check_has_warnings() {
     // the playground has no Quick Start: the check warns (M011), and the warning is not a JSON line

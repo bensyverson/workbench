@@ -6,6 +6,7 @@ use crate::bench::plural;
 use crate::bench_play::read_json;
 use crate::help;
 use crate::play_print::{Snapshot, at, error_json, failure};
+use crate::record_files::{Overlay, missing_version};
 use crate::wb_args::{Args, Verb, parse};
 use crate::wb_file::{Pick, compose_file, file_warnings, finding_rows, load, refused};
 use crate::wb_play_rows::{part_json, part_rows, snapshot};
@@ -183,12 +184,43 @@ fn replay_record(
         ..RunOptions::default()
     };
     let name = &record.workbench;
-    // A record that holds an edit of the text (a rebuild: a slider's release, a literal set at T) is replayed from the
-    // source, composing each rebuilt text again; one with none replays on the composition in hand.
+    if let Some(i) = missing_version(&record.inputs, &record.versions) {
+        let e = RunError {
+            code: wb_run::codes::N005,
+            message: format!(
+                "the record's rebuild at {} is of package files (version `{}`), and the record holds no text for them",
+                i.t.text(),
+                i.name
+            ),
+            t: Some(i.t),
+        };
+        let remedy = format!(
+            "The record was written before records carried the package files they rebuild on: write it again (`record file=` in `wb run {file}`), or play its log with `wb play {file} <log.json>`."
+        );
+        return failure(json, &e, &remedy, None, Exit::No);
+    }
+    // Each version of the package files a rebuild names: the folder's files with the record's texts over them.
+    let overlays: Vec<Overlay> = record.versions.iter().map(|v| Overlay::new(host, v)).collect();
+    let versions: Vec<(&str, &dyn bench_check::SourceProvider)> = record
+        .versions
+        .iter()
+        .zip(&overlays)
+        .map(|(v, o)| (v.version.as_str(), o as &dyn bench_check::SourceProvider))
+        .collect();
+    // A record that holds an edit of the text (a rebuild: a slider's release, a literal set at T, an edit of a package
+    // file) is replayed from the source, composing each rebuilt text again; one with none replays on the composition in
+    // hand.
     let replayed = if record.inputs.iter().any(|i| i.kind == wb_run::InputKind::Rebuild) {
         let entry = c.file(bench_check::FileId(0)).text.as_str();
-        let source = wb_run::Source::new(host, file, entry);
-        let compose = |version: &str, text: &str| compose_rebuilt(file, name, version, text, host);
+        let source = versions
+            .iter()
+            .fold(wb_run::Source::new(host, file, entry), |s, (v, p)| {
+                s.with_version(v, *p)
+            });
+        let compose = |version: &str, text: &str| {
+            let files = versions.iter().find(|(v, _)| *v == version).map(|(_, p)| *p);
+            compose_rebuilt(file, name, version, text, files.unwrap_or(host))
+        };
         replay_workbench_source(&source, rec, record, options, &compose)
     } else {
         replay_workbench(c, rec, record, options)
@@ -261,31 +293,31 @@ fn replay_record(
     }
 }
 
-/// The composition of workbench `name` of `file` on the text a rebuild of the record put in force, for the replay to rebuild
-/// on. Only a rebuild of the file's own text is composed here: one of a package file's versions has no text to read.
+/// The composition of workbench `name` of `file` on the text a rebuild of the record put in force, checked against
+/// `files` (the version of the package files the rebuild names, or the folder's own), for the replay to rebuild on.
 fn compose_rebuilt(
     file: &str,
     name: &str,
     version: &str,
     text: &str,
-    host: &dyn Host,
+    files: &dyn bench_check::SourceProvider,
 ) -> Result<wb_run::Composed, wb_run::RunError> {
     let fail = |message: String| wb_run::RunError {
         code: wb_run::codes::N005,
         message,
         t: None,
     };
-    if !version.is_empty() {
-        return Err(fail(format!(
-            "the record's rebuild is of package files (version `{version}`), which `wb play --replay` cannot compose again"
-        )));
-    }
-    let ck = bench_check::check(file, text, host);
+    let on = if version.is_empty() {
+        String::new()
+    } else {
+        format!(" on package files version `{version}`")
+    };
+    let ck = bench_check::check(file, text, files);
     let mut built = bench_eval::Program::build(&ck, bench_eval::Budget::default())
-        .map_err(|_| fail("the rebuilt text does not build".to_owned()))?;
+        .map_err(|_| fail(format!("the rebuilt text does not build{on}")))?;
     wb_workbench::compose(&ck, &mut built.program, name)
         .record
-        .ok_or_else(|| fail(format!("the rebuilt text does not compose workbench `{name}`")))
+        .ok_or_else(|| fail(format!("the rebuilt text does not compose workbench `{name}`{on}")))
 }
 
 /// One instant that stepped: its stamp and what each stepped part left.

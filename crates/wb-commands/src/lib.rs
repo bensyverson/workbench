@@ -33,6 +33,7 @@ mod play_print;
 mod preview;
 mod preview_args;
 mod preview_view;
+mod record_files;
 mod view_call;
 mod wb_args;
 mod wb_check;

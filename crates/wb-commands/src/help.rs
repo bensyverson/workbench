@@ -203,7 +203,10 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
 --record FILE   also write the run's record (log, init hashes, each instant's part hashes) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when the same,
                 exit 1 (N005, with the instant) when not. A part that trapped in the run is named (and listed
-                under "stopped" in --json), still exit 0. Takes no other run flags.
+                under "stopped" in --json), still exit 0. Takes no other run flags. The hashes are of the parts'
+                state, so an edit of a text that leaves every state as it was (a `text` hook's wording) replays
+                the same. A record carries each package file an edit in it rebuilt on (`wb run`'s `record`), and
+                the replay rebuilds on those texts, not the folder's.
 --engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir` or `wasm` (compiled, state resident); the hashes are the same
                 (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,

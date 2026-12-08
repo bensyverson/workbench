@@ -183,10 +183,12 @@ fn a_workbench_with_clock_none_says_after_n_inputs_and_one_on_a_display_clock_sa
         !s.pane_markup().contains("range"),
         "no scrubber for a run with no timeline"
     );
-    // a param moved by a slider is no input: T stays, and the line is not patched again
+    // the run opened on its instant at 0 ([wb.instant-zero]), so a param moved by a slider, an edit of the text, is a
+    // rebuild a millisecond on, as every edit after an instant is (T moves a millisecond per input)
     let objdist = slider(&shown, "objdist");
     s.bench_event(&input(objdist, "2000")).expect("the workbench answers");
-    assert!(s.pane_patches().is_empty());
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 1 input"), "{}", s.status_markup());
     let mut survey = SessionRun::new();
     survey.take(&survey_job(), None);
     for k in 0..=32 {

@@ -3,13 +3,11 @@
 //! is about where a request goes, never about what it means; where the page asks the browser (a timer, a width, the
 //! storage, the GPU, the sound device) the answer is the headless one, said in the branch.
 //!
-//! The run worker's frames are made as `crates/wb-wasm/src/live.rs` makes them (the requests a session answer carries:
-//! `session_requests`); the two are kept the same by the tests of each, not by sharing code, because wb-wasm sits above
-//! wb-core.
+//! The run worker's frames are the session's own (`session_run/frames.rs`), the ones `crates/wb-wasm/src/live.rs`
+//! encodes for the page, so the two cannot drift.
 
 use super::mirror::Mirror;
 use crate::Session;
-use crate::live::Reply;
 use crate::session_run::SessionRun;
 use crate::texts::Open;
 use std::collections::VecDeque;
@@ -40,12 +38,9 @@ pub(crate) struct Host {
     editor_ms: f64,
     /// The timer the editor core asked for last (`clearTimeout` then `setTimeout` in boot.js: the latest wins).
     timer: Option<u32>,
-    /// Whether the run worker asked for display frames (`FRAMES`), and whether it was told that it gets them (the
-    /// session's own `FRAMES_ON` in wb-wasm).
+    /// Whether the run worker asked for display frames (`FRAMES`).
     pub(crate) frames_on: bool,
-    frames_told: bool,
-    /// The audio format the run worker was last told of, and the one it plays.
-    audio_told: (u32, u32, u32),
+    /// The audio format the run worker plays (`AUDIO_FORMAT`).
     pub(crate) audio_format: Option<(u32, u32, u32)>,
     /// The blocks the clock pulled, folded into the numbers `audio` reads (the samples are not kept).
     pub(crate) meter: super::meter::Meter,
@@ -87,8 +82,6 @@ impl Host {
             editor_ms: 0.0,
             timer: None,
             frames_on: false,
-            frames_told: false,
-            audio_told: (0, 0, 0),
             audio_format: None,
             meter: super::meter::Meter::default(),
             run_keys: Vec::new(),
@@ -134,7 +127,8 @@ impl Host {
             }
             if self.more {
                 self.more = false;
-                let f = self.continue_frame();
+                // `live_continue`: the next slice of the work a call left
+                let f = self.run.continue_frame();
                 self.queue.push_back(Carry::Run(f));
                 continue;
             }
@@ -210,7 +204,8 @@ impl Host {
         match self.editor.apply_report(bytes) {
             Ok(Some(f)) => {
                 self.queue.push_back(Carry::Core(f));
-                let f = self.show_frame();
+                // `live_show(0)`: a new run's views drawn afresh, a kept run's patched
+                let f = self.run.show_frame(0);
                 self.queue.push_back(Carry::Run(f));
             }
             Ok(None) => {}
@@ -270,12 +265,7 @@ impl Host {
                 Request::AudioBlocks { .. } => {}
                 // an action's file: the headless page saves nothing itself, so the save is refused and the run told
                 Request::Download { tag, .. } => {
-                    if self.run.saved(tag, save_outcome::REFUSED, "headless") {
-                        let mut f = Frame {
-                            patches: self.run.pane_patches(),
-                            ..Frame::default()
-                        };
-                        f.requests.extend(self.session_requests());
+                    if let Some(f) = self.run.saved_frame(tag, save_outcome::REFUSED, "headless") {
                         self.queue.push_back(Carry::Run(f));
                     }
                 }
@@ -331,176 +321,34 @@ impl Host {
             .map(|a| wb_panel::Monospace.width(&a.text) as f32)
             .collect();
         let answer = MeasureAnswer { job: job.job, widths }.encode();
-        // a workbench's panels ask for their own widths; a single Program's views ask through the live views
-        let patches = match self.run.bench_measured(&answer) {
-            Some(r) => r.unwrap_or_default(),
-            None => self
-                .run
-                .live_mut()
-                .and_then(|l| l.measured(&answer).ok())
-                .unwrap_or_default(),
-        };
-        let mut f = Frame {
-            patches,
-            ..Frame::default()
-        };
-        f.requests.extend(self.run.bench_request());
-        let f = self.finish_live(f);
-        self.queue.push_back(Carry::Run(f));
-    }
-
-    /// What every answer of the run worker carries (wb-wasm's `session_requests`): the log's tail, a waiting report,
-    /// `MORE`, the step, `FRAMES` when its want changed, the routing, the slots and the audio format when it changed.
-    pub(crate) fn session_requests(&mut self) -> Vec<Request> {
-        let s = &mut self.run;
-        let mut out = Vec::new();
-        if let Some(tail) = s.take_log_tail() {
-            out.push(Request::Log { bytes: tail.encode() });
-        }
-        if let Some(report) = s.take_report() {
-            out.push(Request::Report { bytes: report.encode() });
-        }
-        if s.has_more() {
-            out.push(Request::More);
-        }
-        if let Some((step, moves)) = s.take_step() {
-            out.push(Request::Step { step, moves });
-        }
-        let on = s.wants_frames();
-        if std::mem::replace(&mut self.frames_told, on) != on {
-            out.push(Request::Frames { on });
-        }
-        out.extend(s.take_routing());
-        out.extend(s.take_slots());
-        let format = s.audio_format().map_or((0, 0, 0), |f| (f.rate, f.channels, f.block));
-        if std::mem::replace(&mut self.audio_told, format) != format {
-            out.push(Request::AudioFormat {
-                rate: format.0,
-                channels: format.1,
-                block: format.2,
-            });
-        }
-        out
-    }
-
-    /// wb-wasm's `say` without its call: the patches an edit taken in place drew first, the live views' measure and GPU
-    /// requests, the panes and the session's requests, added to `f`.
-    fn finish_live(&mut self, mut f: Frame) -> Frame {
-        let pending = self.run.take_pending();
-        f.patches.splice(0..0, pending);
-        if let Some(l) = self.run.live_mut() {
-            f.requests.extend(l.take_request());
-            f.requests.extend(l.take_gpu());
-        }
-        f.patches.extend(self.run.pane_patches());
-        f.requests.extend(self.session_requests());
-        f
-    }
-
-    /// `live_show(0)`: a new run's views drawn afresh, a kept run's patched.
-    fn show_frame(&mut self) -> Frame {
-        let mut f = Frame {
-            patches: self.run.show(0),
-            ..Frame::default()
-        };
-        if let Some(l) = self.run.live_mut() {
-            f.requests.extend(l.devices());
-            f.requests.extend(l.take_gpu());
-        }
-        if self.run.live().is_some() || self.run.bench().is_some() {
-            f.patches.extend(self.run.pane_patches());
-        } else {
-            f.patches.extend(self.run.debug_patches());
-        }
-        f.requests.extend(self.session_requests());
-        f
-    }
-
-    /// `live_continue`: the next slice of the work a call left.
-    fn continue_frame(&mut self) -> Frame {
-        let mut f = Frame {
-            patches: self.run.continue_work(),
-            ..Frame::default()
-        };
-        self.attach_commits(&mut f);
-        f.patches.extend(self.run.pane_patches());
-        f.requests.extend(self.session_requests());
-        f
-    }
-
-    /// An action's or a workbench release's edits, as the frame's commits for the editor core.
-    fn attach_commits(&mut self, f: &mut Frame) {
-        let commits = self.run.take_action_commits();
-        if !commits.is_empty() {
-            f.commits = commits;
-            f.commit_moves = self.run.moves();
+        if let Ok(Some(f)) = self.run.measured_frame(&answer) {
+            self.queue.push_back(Carry::Run(f));
         }
     }
 
     /// `live_frame(wall_ms)`: a display frame, carried.
     pub(crate) fn display_frame(&mut self, wall_ms: f64) {
-        let reply = self.run.frame(wall_ms);
-        let mut f = reply_frame(reply);
-        if !f.commits.is_empty() {
-            f.commit_moves = self.run.moves();
-        }
-        f.patches.extend(self.run.pane_patches());
-        if let Some(l) = self.run.live_mut() {
-            f.requests.extend(l.take_request());
-            f.requests.extend(l.take_gpu());
-        }
-        f.requests.extend(self.run.bench_request());
-        f.requests.extend(self.session_requests());
+        let f = self.run.display_frame(wall_ms);
         self.queue.push_back(Carry::Run(f));
         self.settle();
     }
 
     /// `live_audio_pull(blocks)`: the device's pull, its blocks kept for the audio leaf.
     pub(crate) fn pull_audio(&mut self, blocks: usize) -> usize {
-        let made = self.run.pull_audio(blocks);
-        let n = made.len();
+        let Some((f, made)) = self.run.audio_pull_frame(blocks) else {
+            return 0;
+        };
         for b in &made {
             self.meter.push(b);
         }
-        let f = Frame {
-            requests: self.session_requests(),
-            ..Frame::default()
-        };
         self.queue.push_back(Carry::Run(f));
-        n
+        made.len()
     }
 
     /// `live_event(bytes)`: an event on a node the run worker made (or none, as `GESTURE`), routed as wb-wasm routes it: the
     /// Timeline and package panes first, then a workbench's panes, else the single Program's views.
     pub(crate) fn live_event(&mut self, ev: &Event) -> Frame {
-        if let Some(patches) = self.run.pane_event(ev) {
-            let mut f = Frame {
-                patches,
-                ..Frame::default()
-            };
-            self.attach_commits(&mut f);
-            f.requests.extend(self.session_requests());
-            return f;
-        }
-        if let Some(patches) = self.run.bench_event(ev) {
-            let mut f = Frame {
-                patches,
-                ..Frame::default()
-            };
-            self.attach_commits(&mut f);
-            f.requests.extend(self.run.bench_request());
-            f.requests.extend(self.session_requests());
-            return f;
-        }
-        let moves = self.run.moves();
-        let Some(live) = self.run.live_mut() else {
-            return Frame::default();
-        };
-        let mut f = reply_frame(live.event(ev));
-        if !f.commits.is_empty() {
-            f.commit_moves = moves;
-        }
-        self.finish_live(f)
+        self.run.event_frame(ev).unwrap_or_default()
     }
 
     /// A frame the editor core made (a call the caller made on it), carried and settled.
@@ -558,20 +406,12 @@ impl Host {
             patches,
             ..Frame::default()
         };
-        f.requests.extend(self.session_requests());
+        f.requests.extend(self.run.requests());
         self.carry_run(f);
     }
 
     /// Seconds of display time since the page opened.
     pub(crate) fn clock_seconds(&self) -> f64 {
         self.frame as f64 / super::clock::FPS as f64
-    }
-}
-
-fn reply_frame(r: Reply) -> Frame {
-    Frame {
-        patches: r.patches,
-        commits: r.commit.into_iter().collect(),
-        ..Frame::default()
     }
 }

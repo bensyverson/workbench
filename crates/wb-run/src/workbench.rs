@@ -27,7 +27,7 @@ mod replay;
 mod timeline;
 
 pub use rebuild::Taken;
-pub use record::{InstantHash, WORKBENCH_RECORD_FORMAT, WorkbenchRecord};
+pub use record::{InstantHash, RecordVersion, WORKBENCH_RECORD_FORMAT, WorkbenchRecord};
 pub use replay::{Compose, WorkbenchReplay, replay_workbench, replay_workbench_source};
 
 use crate::codes::*;
@@ -423,6 +423,8 @@ impl<'a> WorkbenchRun<'a> {
                 .filter_map(|(n, e)| e.as_ref().and_then(|e| e.t).map(|t| (n.clone(), t)))
                 .collect(),
             t: self.t,
+            // the run holds its versions' sources, not their texts: the host that made them fills these
+            versions: Vec::new(),
         }
     }
 }

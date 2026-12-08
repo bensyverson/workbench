@@ -207,11 +207,14 @@ fn lens_bench_waits_a_second_and_prints_the_text_hooks_wb_play_prints_then() {
             "--last",
             "--json",
         ],
-        // the page's run made no instant (a `.clock(.none)` workbench steps on inputs alone), where `wb play` steps once
-        // at T = 0: the page's state is `wb play`'s init
-        rec.get("instants")
+        // both make the instant at 0 ([wb.instant-zero]), a `.clock(.none)` workbench's only one before an input
+        false,
+    );
+    assert!(
+        !rec.get("instants")
             .and_then(|i| i.as_array())
-            .is_some_and(|i| i.is_empty()),
+            .is_none_or(|i| i.is_empty()),
+        "the page's record holds the instant at 0: {record}"
     );
     assert!(!want.is_empty(), "wb play shows text for Lens Bench");
     assert_eq!(text_rows(&b), want, "{}", batch_text(&b));

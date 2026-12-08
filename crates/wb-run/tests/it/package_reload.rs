@@ -191,6 +191,34 @@ fn a_replay_of_a_log_with_a_code_edit_matches_on_the_tree_and_ir_engines() {
     }
 }
 
+/// A record carries the texts of the package files its rebuilds name (leaf CkayRv), and reads back with them; one with
+/// none writes no `versions` field, so a record from before them and one with no package edit read as they always have.
+#[test]
+fn a_records_package_versions_read_back_and_a_record_without_them_is_unchanged() {
+    let mut run = pair_run(EngineKind::Tree);
+    run.run_until(s(1, 1));
+    let plain = run.record();
+    assert!(plain.versions.is_empty());
+    assert!(!plain.to_text().contains("versions"), "{}", plain.to_text());
+    let mut record = plain.clone();
+    record.versions = vec![wb_run::RecordVersion {
+        version: "v2".into(),
+        files: vec![("pair/pair.bench".into(), "bench 1\n".into())],
+    }];
+    let back = wb_run::WorkbenchRecord::from_json(&record.to_json()).expect("reads back");
+    assert_eq!(back, record);
+    let old = wb_run::WorkbenchRecord::from_json(&plain.to_json()).expect("reads back");
+    assert_eq!(old, plain);
+    let mut bad = record.to_json();
+    if let wb_base::Value::Object(o) = &mut bad {
+        o.insert(
+            "versions".into(),
+            wb_base::Value::Array(vec![wb_base::Value::string("v2")]),
+        );
+    }
+    assert!(wb_run::WorkbenchRecord::from_json(&bad).is_err());
+}
+
 const PADS: &str = r#"bench 1
 use view { Node, View, el, text }
 

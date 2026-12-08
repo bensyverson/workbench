@@ -131,8 +131,11 @@ impl LiveBench {
         wb_ui::grips::bound_value(&mut host, address)
     }
 
-    /// What a replay of the composed run compares (`wb play --replay` reads it).
+    /// What a replay of the composed run compares (`wb play --replay` reads it), with the text of each package file a
+    /// rebuild of its log was made on, so the record replays with no other file than the workbench's own.
     pub fn record(&self) -> wb_run::WorkbenchRecord {
-        self.inner.run.record()
+        let mut r = self.inner.run.record();
+        r.versions = self.inner.owned.record_versions(&r.inputs);
+        r
     }
 }

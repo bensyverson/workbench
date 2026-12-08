@@ -68,6 +68,17 @@ fn the_workbench_composes_and_shows_the_lens_views_and_the_scene() {
 }
 
 #[test]
+fn the_scene_shows_the_lens_focus_the_wire_delivered_at_the_instant_at_zero() {
+    // [wb.instant-zero]: a composed run has an instant at 0 at which every part steps once, so the lens's camera reaches
+    // the scene before anyone acts, `.clock(.none)` too (then it is the only instant until an input arrives). The lens
+    // focuses at its object distance, 1000000 mm, which the scene reads as 1000 m: its own default is 1.5 m.
+    let mut b = open_workbench(WORKBENCH);
+    b.show();
+    let stage = b.text_hook("stage").expect("the scene has a text hook");
+    assert!(stage.contains("focus 1000.00 m"), "{stage}");
+}
+
+#[test]
 fn each_pane_has_a_tab_title_beside_its_name() {
     let b = open_workbench(WORKBENCH);
     let titles = b.view_titles();
