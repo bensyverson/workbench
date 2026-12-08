@@ -122,6 +122,14 @@ impl LayerPane {
         &self.ui
     }
 
+    /// The rendered tree the layer last drew: its panel's, or its view's.
+    pub fn dom(&self) -> Option<&wb_ui::dom::DomNode> {
+        match &self.panel {
+            Some(p) => p.view().dom(),
+            None => self.ui.dom(),
+        }
+    }
+
     /// Whether the layer draws a panel.
     pub fn is_panel(&self) -> bool {
         self.panel.is_some()

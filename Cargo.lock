@@ -206,6 +206,7 @@ dependencies = [
  "wb-panel",
  "wb-run",
  "wb-ui",
+ "wb-verbs",
  "wb-workbench",
 ]
 

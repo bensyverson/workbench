@@ -1084,6 +1084,11 @@ impl SessionRun {
         self.bench.as_ref()
     }
 
+    /// The workbench's composed run, to read what needs it mutably (a part's `text` hook, its actions).
+    pub fn bench_mut(&mut self) -> Option<&mut LiveBench> {
+        self.bench.as_mut()
+    }
+
     /// An event on a node a workbench's pane made, and the patches that draw what it did (what an edit taken in place drew
     /// first). `None` when the session holds no workbench.
     pub fn bench_event(&mut self, ev: &Event) -> Option<Vec<Patch>> {

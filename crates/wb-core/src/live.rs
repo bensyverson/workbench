@@ -21,6 +21,8 @@ mod gpu_findings;
 pub(crate) mod key_play;
 mod panel_findings;
 mod params;
+mod query;
+pub use query::SliderInfo;
 
 use crate::drawn_on::{DrawnOn, Inputs};
 use crate::live_host::{Cache, RunHost};

@@ -211,6 +211,11 @@ WB005 | a recovered run replayed an earlier text, not the one the editor holds |
 WB006 | a package test that did not run: the build stopped | run `wb bench build` on the package; fix what it prints | A package test failed to run because its build stopped
 WB007 | a panel that overflows, clips, squeezes or is empty at the size its pane really has | information, not a failure; widen the pane or shrink the content; `wb preview <file>` shows each at a sample size | A note: a panel has a layout problem at its pane's real size
 WB008 | a choice's `label:` function trapped for one member | fix the `label:` function; the option reads as words meanwhile | A warning: a choice's `label:` trapped for a member of its enum
+WB020 | a `wb run` line whose verb is in the command table but not built headless yet | use the verbs `wb run --help` lists as built; the tip names them | A verb `wb run` does not run yet
+WB021 | `diagnostics` found an error row in the page's Diagnostics list | fix each error row it printed; `wb help <code>` explains each | `wb run`'s diagnostics failed: the page lists an error
+WB022 | a `wb run` argument that names no pane, or a value that is no number | use a name `names` prints, or write seconds as `1.5` or `3/4` | A `wb run` argument did not resolve against the open workbench
+WB023 | a line's `@<T>` before where the headless clock already is | write a later time, or `wait for=<seconds>` | A `wb run` line named a time already passed
+WB024 | a `wb run` command that needs a run, on a file that opened none | run `diagnostics` to see why the file did not build or holds no Program with views | `wb run` has no run to act on
 Y001 | the lowering's own verifier found a node whose type disagrees with its operands | report it with the program: a kit bug | The GPU lowering's verifier: a kit bug, never your code
 Y002 | a vector of a size outside 2 to 4, or a component past it | report it: a kit bug | The GPU lowering's verifier: a kit bug
 Y003 | a variable, uniform, helper or field that does not exist in the lowered shader | report it: a kit bug | The GPU lowering's verifier: a kit bug

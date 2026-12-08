@@ -8,6 +8,7 @@ mod debugger_view;
 pub mod diagnostics;
 pub mod downloads;
 mod drawn_on;
+pub mod headless;
 pub mod history;
 pub mod keys;
 pub mod live;

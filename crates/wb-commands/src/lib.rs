@@ -43,6 +43,7 @@ mod wb_views;
 
 pub use gpu_check::gpu_findings;
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
+pub use preview_view::view_rows;
 pub use wb_views::{RenderCheck, part_findings, text_hash};
 
 use bench_check::SourceProvider;

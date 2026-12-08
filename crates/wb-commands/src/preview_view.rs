@@ -113,6 +113,14 @@ fn without_marks(n: &DomNode) -> DomNode {
     m
 }
 
+/// A rendered tree as `wb preview --markup` writes it: a line a node where it is short, else its tag, its children and its
+/// closing tag, without the page's hold marks. `wb run`'s `print` uses it for a view drawn on the run's state.
+pub fn view_rows(dom: &DomNode) -> Vec<String> {
+    let mut out = Vec::new();
+    markup(&without_marks(dom), 0, &mut out);
+    out
+}
+
 /// What the tree holds, as one row: its elements by tag, its text nodes and the size of its markup.
 fn summary(dom: &DomNode) -> String {
     fn walk(n: &DomNode, tags: &mut BTreeMap<String, usize>, text: &mut usize) {

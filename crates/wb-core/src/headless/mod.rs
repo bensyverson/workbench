@@ -1,0 +1,288 @@
+//! The headless page (leaf E01FCf): the page's two cores in one process, with no browser, on a virtual clock, driven by
+//! `wb-verbs` commands. It is the base of `wb run` (project/2026-12-08-wb-run-design.md, sections 4, 5 and 8, and its
+//! rulings): the editor core (`Session::with_remote_runs`) and the run worker (`SessionRun`) are joined as
+//! `web/relay.js` and `web/boot.js` join them (`host.rs`), the clock moves only on command (`clock.rs`), the patches are
+//! kept as a DOM without a browser (`mirror.rs`), and each command answers a [`Block`] of typed rows (`exec.rs`), printed
+//! as text or as one JSON object (`print.rs`). Its decisions are all here, in Rust; the CLI only reads stdin and writes
+//! the files a block names.
+//!
+//! A later leaf adds its verbs in a file of its own here and one arm in `exec.rs`'s dispatch.
+
+mod clock;
+mod exec;
+mod host;
+mod mirror;
+mod print;
+
+use crate::Session;
+use crate::session_run::SessionRun;
+use crate::texts::Open;
+use wb_verbs::{Command, Surface, Verb, VerbError};
+
+/// The page's own codes for a command `wb run` refused or that failed.
+pub mod codes {
+    /// A verb of the table that the headless page does not run yet.
+    pub const NOT_BUILT: &str = "WB020";
+    /// `diagnostics` listed an error.
+    pub const DIAGNOSTIC_ERROR: &str = "WB021";
+    /// An argument that does not resolve against the open workbench: no such pane, a value that is not a number.
+    pub const UNRESOLVED: &str = "WB022";
+    /// `@<T>` names a time the clock has passed.
+    pub const PAST: &str = "WB023";
+    /// The command needs a run and the page has none (the file does not build, or holds no Program with views).
+    pub const NO_RUN: &str = "WB024";
+}
+
+/// Every code the headless page gives, for the registry.
+pub const CODES: &[wb_base::Code] = &[
+    wb_base::Code {
+        code: codes::NOT_BUILT,
+        severity: wb_base::Severity::Error,
+        title: "A verb of the command table that `wb run` does not run yet",
+    },
+    wb_base::Code {
+        code: codes::DIAGNOSTIC_ERROR,
+        severity: wb_base::Severity::Error,
+        title: "`diagnostics` found an error-severity row in the page's Diagnostics list",
+    },
+    wb_base::Code {
+        code: codes::UNRESOLVED,
+        severity: wb_base::Severity::Error,
+        title: "A command's argument does not resolve against the open workbench (no such pane, not a number)",
+    },
+    wb_base::Code {
+        code: codes::PAST,
+        severity: wb_base::Severity::Error,
+        title: "A line's `@<T>` names a time the headless clock has already passed",
+    },
+    wb_base::Code {
+        code: codes::NO_RUN,
+        severity: wb_base::Severity::Error,
+        title: "The command needs a run and the page has none: the file does not build or holds no Program with views",
+    },
+];
+
+/// One row of a command's answer. Each starts with its kind when printed, so a script greps it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    /// Where the run stands after a command that moved the clock: the run's T, in seconds.
+    At(f64),
+    /// A line of part `part`'s `text` hook.
+    Text { part: String, line: String },
+    /// A line of a view's outline (`wb preview --markup`'s rows) or a panel's.
+    View { pane: String, line: String },
+    /// A line of what a pane the kit draws shows (the Timeline, the params form, a workbench's text pane).
+    Pane { pane: String, line: String },
+    /// A row of the Diagnostics list, as the page prints it to the console (`Entry::console_line`).
+    Diag(String),
+    /// One addressable thing, as a line ready to run: its kind, the line, and what to know of it (a range, a place).
+    Name {
+        kind: NameKind,
+        line: String,
+        about: String,
+    },
+    /// A file the command made, for the executable to write (the library writes none).
+    File { path: String, bytes: Vec<u8> },
+    /// A view's nodes the command changed.
+    Changed { pane: String, count: usize },
+    /// Something the page set aside and says once (a GPU surface not drawn headless).
+    Note(String),
+}
+
+/// What a `names` row names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameKind {
+    Pane,
+    Program,
+    Control,
+    Param,
+    Action,
+    Element,
+}
+
+impl NameKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            NameKind::Pane => "pane",
+            NameKind::Program => "program",
+            NameKind::Control => "control",
+            NameKind::Param => "param",
+            NameKind::Action => "action",
+            NameKind::Element => "element",
+        }
+    }
+}
+
+/// How a command ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Status {
+    Ok,
+    /// Done, or not done for a reason that is no failure (a verb not run headless).
+    Note(String),
+    Error {
+        code: String,
+        message: String,
+        tip: String,
+    },
+    /// Not run: an act on an earlier line failed (`line`, 1-based), so the run is not in the state this line means.
+    Cascaded {
+        line: usize,
+    },
+}
+
+impl Status {
+    fn error(code: &str, message: impl Into<String>, tip: impl Into<String>) -> Status {
+        Status::Error {
+            code: code.to_owned(),
+            message: message.into(),
+            tip: tip.into(),
+        }
+    }
+
+    fn of_verb_error(e: &VerbError) -> Status {
+        Status::error(e.code, e.message.clone(), e.tip.clone())
+    }
+
+    pub fn failed(&self) -> bool {
+        matches!(self, Status::Error { .. })
+    }
+}
+
+/// One command's answer: the command in its canonical form, its rows and how it ended.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// The script line it came from (1-based), when it came from a script.
+    pub line: Option<usize>,
+    /// The canonical line (`Command::to_line`), or the line as written when it did not parse.
+    pub command: String,
+    pub rows: Vec<Row>,
+    pub status: Status,
+}
+
+/// A script's answers, a block per command line (blank lines and comments make none).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Batch {
+    pub blocks: Vec<Block>,
+}
+
+impl Batch {
+    /// How many blocks ended ok (a note counts), failed and were cascaded.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let mut c = (0, 0, 0);
+        for b in &self.blocks {
+            match b.status {
+                Status::Ok | Status::Note(_) => c.0 += 1,
+                Status::Error { .. } => c.1 += 1,
+                Status::Cascaded { .. } => c.2 += 1,
+            }
+        }
+        c
+    }
+
+    pub fn failed(&self) -> bool {
+        self.counts().1 > 0
+    }
+}
+
+/// What a verb does to the run, for the batch rule (project/agents/cli-design.md ▸ Batches, as the wb run design's
+/// rulings read it): a failed act leaves the run in a state the script did not mean, so the acts and assertions after it
+/// are cascaded; a failed assertion or look changes nothing, so the next lines run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Effect {
+    Act,
+    Assert,
+    Look,
+}
+
+pub fn effect(verb: Verb) -> Effect {
+    match verb {
+        Verb::Expect | Verb::Diagnostics => Effect::Assert,
+        Verb::Print
+        | Verb::Names
+        | Verb::Record
+        | Verb::Layouts
+        | Verb::Audio
+        | Verb::Shot
+        | Verb::Book
+        | Verb::Ask => Effect::Look,
+        _ => Effect::Act,
+    }
+}
+
+/// The headless page: a workbench opened as the page opens it, on a clock that moves only on command.
+pub struct Page {
+    host: host::Host,
+}
+
+impl Page {
+    /// Opens `open` (the Program and its packages' files, as the page's `loadTexts` does) and settles it: the run is
+    /// asked for, taken and shown before this returns, with the clock at 0.
+    pub fn open(open: Open) -> Page {
+        Page {
+            host: host::Host::open(open),
+        }
+    }
+
+    /// Runs one command and answers its block.
+    pub fn exec(&mut self, cmd: &Command) -> Block {
+        exec::exec(&mut self.host, cmd, None)
+    }
+
+    /// Runs a script, a command a line, by the house batch rule: a failed act cascades every later act and assertion
+    /// (each reported, not run); a failed assertion or look lets the next lines run. A line that does not parse is a failed
+    /// act.
+    pub fn run_script(&mut self, script: &str) -> Batch {
+        let mut batch = Batch::default();
+        let mut failed_act: Option<usize> = None;
+        for (i, raw) in script.lines().enumerate() {
+            let n = i + 1;
+            let cmd = match wb_verbs::parse_line(raw, Surface::Headless) {
+                Ok(None) => continue,
+                Ok(Some(c)) => c,
+                Err(e) => {
+                    batch.blocks.push(Block {
+                        line: Some(n),
+                        command: raw.trim().to_owned(),
+                        rows: Vec::new(),
+                        status: Status::of_verb_error(&e),
+                    });
+                    failed_act.get_or_insert(n);
+                    continue;
+                }
+            };
+            let kind = effect(cmd.verb);
+            if let (Some(at), Effect::Act | Effect::Assert) = (failed_act, kind) {
+                batch.blocks.push(Block {
+                    line: Some(n),
+                    command: cmd.to_line(),
+                    rows: Vec::new(),
+                    status: Status::Cascaded { line: at },
+                });
+                continue;
+            }
+            let block = exec::exec(&mut self.host, &cmd, Some(n));
+            if block.status.failed() && kind == Effect::Act {
+                failed_act.get_or_insert(n);
+            }
+            batch.blocks.push(block);
+        }
+        batch
+    }
+
+    /// The clock: seconds of display time since the page opened.
+    pub fn clock(&self) -> f64 {
+        self.host.clock_seconds()
+    }
+
+    /// The editor core, as the page holds it.
+    pub fn session(&self) -> &Session {
+        &self.host.editor
+    }
+
+    /// The run worker's session.
+    pub fn run(&self) -> &SessionRun {
+        &self.host.run
+    }
+}
+
+pub use print::{batch_json, batch_text, block_json, block_text};

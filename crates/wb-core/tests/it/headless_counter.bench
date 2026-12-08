@@ -1,0 +1,41 @@
+bench 1
+use view { Node, View, el, text, send, hold }
+
+record Bump { by: int in 0...9 }
+record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
+record State { n: int, held: int }
+pub builder Counter { step: int in 1...5 = 1 }
+pub language Counter {
+  fn clock(p: Counter) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Counter) -> State { return State(n: 0, held: 0) }
+  fn step(st: inout State, p: Counter, bump: [Bump last 1], notes: [Notes max 8]) {
+    st.n += p.step
+    for b in bump {
+      st.n += b.by
+    }
+    for x in notes {
+      if x.on { st.held += 1 } else { st.held -= 1 }
+    }
+  }
+  fn text(st: State, p: Counter) -> String {
+    return "n = {st.n}"
+  }
+}
+
+/// Speed
+let speed = param(1.0, in: 0.0...4.0)
+pub let counter = Counter().step(1)
+
+pub ui Counter {
+  /// Bump the count
+  control bump = .record
+  control notes = .triggers(count: 2, first: 60, keys: [.keyA, .keyS])
+  /// Board
+  fn board(st: State, p: Counter, v: View) -> Node {
+    return el(.div, .(), [
+      el(.button, .(key: "bump", on: send(bump, Bump(by: 1))), [text("Bump")]),
+      el(.div, .(on: hold(notes, 60)), [text("hold")]),
+      el(.div, .(key: "r"), [text("n {st.n} speed {speed.value:.1}")]),
+    ])
+  }
+}
