@@ -7,7 +7,7 @@ use bench_wasm::engine::{Compiler, DEPTH_CEILING, STACK_BYTES, Used};
 use std::cell::RefCell;
 use wb_base::{Value, parse};
 
-pub use wb_wasm::compiled::{WasmBackend, rt_chunk, rt_prim};
+pub use wb_wasm::compiled::{WasmBackend, rt_beat, rt_chunk, rt_prim};
 
 /// `wb` with one file and the page's compiled-code engine: what `--engine wasm` runs on.
 struct OneFile(String, &'static RefCell<Compiler>);

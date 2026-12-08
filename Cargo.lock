@@ -239,6 +239,7 @@ version = "0.1.0"
 dependencies = [
  "bench-lir",
  "bench-math",
+ "bench-rt",
  "bench-wasm",
  "wb-abi",
  "wb-agent",

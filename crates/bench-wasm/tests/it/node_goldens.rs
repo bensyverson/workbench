@@ -481,7 +481,7 @@ fn code_of_n(p: &Program, i: usize) -> Vec<u8> {
 }
 
 #[test]
-fn tick_decrements_the_steps_and_traps_when_it_was_zero() {
+fn tick_decrements_the_steps_traps_when_it_was_zero_and_beats_on_a_multiple() {
     let p = status_prog(&[], |b, s| b.emit(Stmt::Tick(s)));
     let b = body(&p, 0);
     // Scratch locals after the (zero) LIR ones: two i64 and one i32.
@@ -493,7 +493,10 @@ fn tick_decrements_the_steps_and_traps_when_it_was_zero() {
         &[0x20, 0, 0x42, 1, 0x7d, 0x37, 3, 0], // store a - 1
         &[0x20, 0, 0x50, 0x04, 0x40],          // if a == 0
         &trap(7, 0, &[]),
-        &[END, 0x41, 0, END],
+        &[END],
+        // if a & (BEAT_STEPS - 1) == 0, call the heartbeat (the program's one function import, index 0)
+        &[0x20, 0, 0x42, 0xff, 0xff, 0x03, 0x83, 0x50, 0x04, 0x40, 0x10, 0, END],
+        &[0x41, 0, END],
     ]);
     assert_eq!(hex(&b.code), hex(&want));
 }

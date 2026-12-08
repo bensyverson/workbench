@@ -1,13 +1,18 @@
 // The run worker: a second instance of the core's wasm that holds the session (one run across settles), so a long run
 // never stalls the worker that serves typing. An edit never terminates it (leaf uE2G9V): every call it answers is
 // bounded, and long work runs in slices (`MORE`). Of the jobs not yet posted, the latest wins. The one termination left
-// is the watchdog: a call with no answer after `WATCHDOG_MS` replaces the worker, and the page's `onLost` asks the editor
-// core for a recovery job. Every branch here is about the browser; what a job or a report holds is the core's business
+// is the watchdog: a worker that owes an answer and says nothing for `WATCHDOG_MS` (no answer, no slice's frame, no
+// heartbeat) is replaced, and the page's `onLost` asks the editor core for a recovery job. A long healthy call beats, so
+// it is never taken for a hang (leaf UMQGmf's design doc). Every branch here is about the browser; what a job or a report holds is the core's business
 // (the page forwards both unread).
 
-/** How long a call may go unanswered before the worker is replaced: about six times the slowest budget-exhausting hook
- * measured natively (design61, question 2). */
+/** How long a worker that owes an answer may say nothing before it is replaced: forty heartbeats (`BEAT_MS` in host.js),
+ * and about six times the slowest budget-exhausting hook measured natively (design61, question 2), so a host that does not beat
+ * is still served. */
 export const WATCHDOG_MS = 10_000;
+
+/** How long the worker may owe the page an answer before the page marks the views it draws as updating (`onBusy`). */
+export const UPDATING_MS = 250;
 
 /**
  * One run, as the page saw it, in absolute milliseconds.
@@ -29,10 +34,11 @@ export const WATCHDOG_MS = 10_000;
 /**
  * @param {() => string} makeSource the Worker's source (the same driver the editor core runs)
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, onReplaced?: () => void, watchdogMs?: number }} [hooks]
+ * @param {{ onFrame?: (buf: ArrayBuffer) => void, onLost?: () => void, onReplaced?: () => void, onBusy?: (busy: boolean) => void, watchdogMs?: number, updatingMs?: number }} [hooks]
  *   `onFrame`: a frame the worker made unasked, doing the work a call left (`MORE`); `onLost`: the watchdog replaced the
  *   worker; `onReplaced`: any worker was thrown away (a trap, the watchdog), so what it told the page (its key table, its
- *   lock) is no longer true; `watchdogMs` overrides `WATCHDOG_MS` (tests)
+ *   lock) is no longer true; `onBusy`: true once the worker has owed an answer for `UPDATING_MS`, false
+ *   once it owes none (the page marks the views the worker draws); `watchdogMs` and `updatingMs` override the defaults (tests)
  */
 export function createRunner(makeSource, wasmBytes, hooks = {}) {
   const now = () => performance.timeOrigin + performance.now();
@@ -49,10 +55,17 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   let next = null;
   let pumping = false;
   const watchdogMs = hooks.watchdogMs ?? WATCHDOG_MS;
-  /** The watchdog's timer for each call posted and not answered, by message id. @type {Map<number, ReturnType<typeof setTimeout>>} */
-  const watched = new Map();
-  /** The timer on the next slice of work a call left (`MORE`): armed by every message that says more is coming, ended by a slice that says no more, so a slice after the first that hangs is lost as a call is. @type {ReturnType<typeof setTimeout> | null} */
-  let sliceWatch = null;
+  const updatingMs = hooks.updatingMs ?? UPDATING_MS;
+  /** The calls posted and not answered, by message id: the worker owes the page each. @type {Set<number>} */
+  const owed = new Set();
+  /** Whether the worker said a slice of work a call left (`MORE`) is still to come: it owes that slice's frame. */
+  let sliceOwed = false;
+  /** The watchdog: one timer, armed while the worker owes anything and restarted by every word it says (an answer, a
+   * slice's frame, a heartbeat), so it fires on `watchdogMs` of silence, however long a healthy call runs. @type {ReturnType<typeof setTimeout> | null} */
+  let silence = null;
+  /** The timer that says the worker has owed an answer past `updatingMs`, and whether `onBusy(true)` was said. @type {ReturnType<typeof setTimeout> | null} */
+  let busyTimer = null;
+  let saidBusy = false;
   /** Milliseconds from starting a worker to its being ready, one per start. @type {number[]} */
   const startMs = [];
   /** @type {RunTrace[]} */
@@ -97,17 +110,14 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
       w.onmessage = (e) => {
         const m = e.data;
         if (w !== worker) return;
-        const answered = watched.has(m.id);
-        if (answered) {
-          clearTimeout(watched.get(m.id));
-          watched.delete(m.id);
-        }
-        // the worker says in each message whether it has a slice still to do; it must come within the watchdog's time
-        if (m.again) armSlices(w);
-        else if (m.more) disarmSlices();
-        // the worker ran this call before the slice it owes, so the slice's time counts from the answer too; a dead
-        // loop is still caught, one watchdog later
-        else if (answered && sliceWatch !== null) armSlices(w);
+        owed.delete(m.id);
+        // the worker says in each message whether it has a slice still to do (`again`); a slice's frame that says no
+        // more ends what it owes
+        if (m.again) sliceOwed = true;
+        else if (m.more) sliceOwed = false;
+        // any word is a sign of life: the watchdog counts from here
+        watch(w);
+        if (m.beat) return;
         if (m.ready) {
           up = true;
           booted = true;
@@ -170,29 +180,49 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   function drain() {
     for (const res of asks.values()) res({});
     asks.clear();
-    for (const t of watched.values()) clearTimeout(t);
-    watched.clear();
-    disarmSlices();
+    owed.clear();
+    sliceOwed = false;
+    watch(null);
   }
 
-  /** Watches for the next slice's frame, as a call is watched. @param {Worker} w */
-  function armSlices(w) {
-    disarmSlices();
-    sliceWatch = setTimeout(() => { if (w === worker) lost(); }, watchdogMs);
+  /** Whether the worker owes the page anything: an answer to a call or job, or a slice's frame. */
+  const owing = () => owed.size > 0 || sliceOwed;
+
+  /**
+   * The worker `w` was heard from (or a call was posted to it): the watchdog starts over while it owes anything and
+   * stops when it owes nothing, and the busy mark follows what is owed. `null`: the worker is going away.
+   * @param {Worker | null} w
+   */
+  function watch(w) {
+    if (silence !== null) clearTimeout(silence);
+    silence = null;
+    const due = w !== null && owing();
+    if (due) silence = setTimeout(() => { if (w === worker) lost(); }, watchdogMs);
+    if (due && busyTimer === null && !saidBusy) {
+      busyTimer = setTimeout(() => {
+        busyTimer = null;
+        saidBusy = true;
+        hooks.onBusy?.(true);
+      }, updatingMs);
+    } else if (!due) {
+      if (busyTimer !== null) clearTimeout(busyTimer);
+      busyTimer = null;
+      if (saidBusy) {
+        saidBusy = false;
+        hooks.onBusy?.(false);
+      }
+    }
   }
 
-  function disarmSlices() {
-    if (sliceWatch !== null) clearTimeout(sliceWatch);
-    sliceWatch = null;
-  }
-
-  /** Posts `m` to the worker and starts the watchdog on it: no answer in time replaces the worker. @param {any} m */
+  /**
+   * Posts `m` to the worker, which then owes its answer; the watchdog counts from the later of this post and the worker's
+   * last word, as the worker runs this call before a slice it owes. Safe: the page has at most a few calls out at once
+   * (one a queue, one frame, one job), so posts cannot keep a silent worker alive. @param {any} m
+   */
   function post(m) {
     const w = /** @type {Worker} */ (worker);
-    watched.set(m.id, setTimeout(() => { if (w === worker) lost(); }, watchdogMs));
-    // the worker runs this call before the slice it owes: the slice's time is counted from the later of the post and
-    // the call's answer
-    if (sliceWatch !== null) armSlices(w);
+    owed.add(m.id);
+    watch(w);
     w.postMessage(m);
   }
 
@@ -292,7 +322,7 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
     run,
     call,
     reset,
-    stop: () => { off = true; if (worker) worker.terminate(); worker = null; },
+    stop: () => { off = true; drain(); if (worker) worker.terminate(); worker = null; },
     busy: () => pending !== null,
     ready: () => ready,
     startMs,

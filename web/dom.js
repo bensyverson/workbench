@@ -605,7 +605,35 @@ export function createDom(root, hooks) {
     ids.set(root, ROOT_NODE);
   }
 
-  return { apply, reset, setKeys, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
+  /** The hosts marked updating, to clear. @type {Set<Element>} */
+  const updatingHosts = new Set();
+
+  /**
+   * Marks (`on`) or clears the hosts of the run worker's drawings while it owes the page an answer: each node the editor
+   * core made (below `VIEW_NODE_BASE`, never the page's root) that holds a node the run worker made is set
+   * `data-wb-updating`, which host.css dims and labels; the drawing is left as it is. The host holding `keep` (the node of
+   * the gesture in flight) is left unmarked: it is not stale, and the person is using it.
+   * @param {boolean} on
+   * @param {number=} keep
+   */
+  function updating(on, keep) {
+    for (const h of updatingHosts) h.removeAttribute("data-wb-updating");
+    updatingHosts.clear();
+    if (!on) return;
+    const held = keep === undefined ? null : nodes.get(keep) ?? null;
+    for (const [id, el] of nodes) {
+      if (id < VIEW_NODE_BASE) continue;
+      const host = el.parentNode;
+      const hostId = host ? ids.get(host) : undefined;
+      if (hostId === undefined || hostId >= VIEW_NODE_BASE || hostId === ROOT_NODE) continue;
+      const h = /** @type {Element} */ (host);
+      if (held && h.contains(held)) continue;
+      h.setAttribute("data-wb-updating", "");
+      updatingHosts.add(h);
+    }
+  }
+
+  return { apply, reset, setKeys, updating, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
 }
 
 /**

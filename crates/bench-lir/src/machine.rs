@@ -412,6 +412,10 @@ impl<'p> Machine<'p> {
                 if left == 0 {
                     return Err(self.trap(TrapKind::Steps, *site));
                 }
+                // the heartbeat, on the steps left as compiled code counts them (bench-wasm's `tick`)
+                if left & (bench_rt::BEAT_STEPS - 1) == 0 {
+                    bench_rt::beat();
+                }
             }
             Stmt::Enter(site) => {
                 self.last_enter = Some(*site);

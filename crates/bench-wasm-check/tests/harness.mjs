@@ -76,6 +76,7 @@ export function load() {
     },
     call: (...a) => real.call(...a),
     release(first, n) { counters.release++; counters.codes.push(first); return real.release(first, n); },
+    beat: () => real.beat(),
   };
   const inst = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(WASM)), imports);
   box.x = inst.exports;

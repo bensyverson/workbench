@@ -26,6 +26,7 @@ mod lir_common;
 #[macro_use]
 #[path = "../../../bench-rt/tests/common/mod.rs"]
 mod rt_common;
+mod beat;
 mod borrow58;
 mod heap;
 mod interp;

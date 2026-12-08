@@ -20,6 +20,9 @@ pub const ENV: &str = "env";
 pub const MEMORY: &str = "memory";
 /// An immutable `i32` global holding the run block's address.
 pub const BLOCK: &str = "block";
+/// The heartbeat, `() -> ()`: a tick calls it every `bench_rt::BEAT_STEPS` steps, so the page hears that a long run is
+/// working (the core exports it; project/2026-12-07-slow-workbench-design.md).
+pub const RT_BEAT: &str = "rt_beat";
 
 /// Why a program was not encoded.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,8 +37,8 @@ pub enum EncodeError {
     Malformed(String),
 }
 
-/// The module's bytes. Imports, in order: the core's `memory`, the `block` global, then each of
-/// the program's imports under its own module and name. Exports: one per entry, named by the
+/// The module's bytes. Imports, in order: the core's `memory`, the `block` global, each of
+/// the program's imports under its own module and name, then [`RT_BEAT`] when it ticks. Exports: one per entry, named by the
 /// function, in `entries` order. No memory, table, data, element or start section.
 pub fn encode(prog: &Program, entries: &[FuncId]) -> Result<Vec<u8>, EncodeError> {
     module::encode(prog, entries, Strip::NONE, Names::Omit)

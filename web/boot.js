@@ -154,6 +154,9 @@ function say(text) {
   /** @type {any} */ (t).unref?.();
 }
 
+/** The node of the last gesture on a live view: its host is not marked updating while the run worker works (`dom.updating`). @type {number | undefined} */
+let gestureNode;
+
 /** Every call a gesture makes, in order, one at a time: a slider drag's or a pointer drag's previews collapse while the core is busy (web/coalesce.js). */
 const queue = createQueues();
 
@@ -167,6 +170,7 @@ const dom = createDom(root, {
   view: (bytes, seen, node, kind = 0, replaces = false) => {
     const chrome = node !== undefined && node < VIEW_NODE_BASE;
     const run = chrome ? () => send("chromeevent", [bytes, now()]) : seen ? () => live("liveeventseen", [bytes, seen]) : () => live("liveevent", [bytes]);
+    if (!chrome && node !== undefined) gestureNode = node;
     (chrome ? queue.core : queue.run).submit({ node: node ?? 0, kind, replaces, run });
   },
   // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)
@@ -482,6 +486,8 @@ async function main() {
     onLive: (buf) => { void applyLive(buf); },
     onRunLost: () => { void runLost(); },
     onRunReplaced: forgetRun,
+    // a run worker that owes an answer past a quarter second: the views it drew show their last drawing, marked updating
+    onRunBusy: (busy) => dom.updating(busy, gestureNode),
   });
   await host.start();
   if (location.search.includes("trace")) traceView();

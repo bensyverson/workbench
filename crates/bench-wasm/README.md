@@ -28,6 +28,7 @@ Sections in standard order, each only when used: type, import, function, export,
 | `env.memory` | memory, minimum 0 | the core's one linear memory |
 | `env.block` | immutable `i32` global | the run block's address |
 | each `Program::imports` entry, in order | function | under its own module and name: `env.rt_chunk`, `env.rt_prim` (the primitive bridge, only in a module that bridges a primitive; a status import, so its wasm type returns an `i32` status first), bench-math's as `bench_math.<name>` (`sin`, `hypot3`, `roundHalfUp`, ...), the host's. The thin layer resolves a function import generically: module `env` is the core's export `<name>`, any other module the core's export `<module>_<name>` (`bench_math_sin`) |
+| `env.rt_beat` | function `() -> ()` | last, in a module that ticks (and does not strip charges): a tick calls it when the steps left before it are a multiple of `bench_rt::BEAT_STEPS`, after the steps check, as bench-lir's machine beats; the core's `rt_beat` is `bench_rt::beat` (the page's heartbeat, leaf `UMQGmf`) |
 
 Function index space: function imports first, then the program's functions, so LIR function `f` is index `imports.len() + f`. The module's instance never grows memory; the core's memory is shared, so a core-side grow is seen by the module.
 

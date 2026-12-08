@@ -22,6 +22,7 @@ thread_local! {
 
 /// The run worker's session: in the page's wasm, a workbench's parts play their hooks compiled.
 fn new_session() -> SessionRun {
+    crate::install_beat();
     #[cfg(target_arch = "wasm32")]
     return crate::RUNNER.with(|c| SessionRun::new().with_compiler(c));
     #[cfg(not(target_arch = "wasm32"))]

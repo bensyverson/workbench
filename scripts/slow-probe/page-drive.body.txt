@@ -1,0 +1,76 @@
+// Runs inside the bundled page (a sleepy script body). It starts the drive and returns at once, since one sleepy call may
+// last at most 60 s and a drive of slow updates lasts minutes: the drive waits for the first update, drags the slider
+// through several values and releases it, then waits for the released value to be shown, recording what the page showed
+// meanwhile (toasts, whether any view was marked updating, the longest gap the main thread's timer saw). It leaves its
+// report in `window.wbSlowProbe` (`{ done, report }`), which page-poll.body.txt reads. The driver replaces the
+// `const args` line with `{ drag, release, budgetMs }`.
+const args = __ARGS__;
+const t0 = performance.now();
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const shown = () => {
+  const m = /updated for n (\d+\.\d\d)/.exec(document.body.textContent || "");
+  return m ? Number(m[1]) : null;
+};
+const until = async (ok, ms, what) => {
+  const end = performance.now() + ms;
+  while (!ok()) {
+    if (performance.now() > end) throw new Error(`timed out after ${ms} ms waiting for ${what} (shown: ${shown()})`);
+    await sleep(50);
+  }
+};
+const report = { firstUpdateMs: 0, previewMs: 0, toasts: [], sawUpdating: false, updatingOnSlider: false, maxGapMs: 0, shownAfter: [], finalShown: null, textHasFinal: false, releaseToFinalMs: 0, totalMs: 0 };
+window.wbSlowProbe = { done: false, report };
+(async () => {
+  try {
+    await until(() => shown() !== null, args.budgetMs, "the first update");
+    report.firstUpdateMs = Math.round(performance.now() - t0);
+    // the views may be drawn again just after the first update: let them settle, and find the slider afresh at each use
+    await sleep(1000);
+    const slider = () => {
+      const el = document.querySelector('input[type="range"]');
+      if (!el) throw new Error("no slider on the page");
+      return el;
+    };
+    slider();
+    // what the page shows while the run works: toasts, the updating mark, the main thread's longest gap
+    let last = performance.now();
+    let dragged = 0;
+    const gaps = setInterval(() => {
+      const t = performance.now();
+      report.maxGapMs = Math.max(report.maxGapMs, Math.round(t - last));
+      last = t;
+      for (const el of document.querySelectorAll(".wb-toast")) if (!report.toasts.includes(el.textContent)) report.toasts.push(el.textContent);
+      const marked = document.querySelectorAll("[data-wb-updating]");
+      if (marked.length) report.sawUpdating = true;
+      const held = document.querySelector('input[type="range"]');
+      for (const h of marked) if (held && h.contains(held)) report.updatingOnSlider = true;
+      const s = shown();
+      if (s !== null && report.shownAfter.at(-1) !== s) report.shownAfter.push(s);
+      if (!report.previewMs && s === args.drag[0]) report.previewMs = Math.round(t - dragged);
+    }, 20);
+    dragged = performance.now();
+    for (const v of args.drag) {
+      slider().value = String(v);
+      slider().dispatchEvent(new Event("input", { bubbles: true }));
+      await sleep(150);
+    }
+    slider().value = String(args.release);
+    slider().dispatchEvent(new Event("input", { bubbles: true }));
+    slider().dispatchEvent(new Event("change", { bubbles: true }));
+    const released = performance.now();
+    await until(() => shown() === args.release, args.budgetMs, `the released value ${args.release}`);
+    report.releaseToFinalMs = Math.round(performance.now() - released);
+    await sleep(300);
+    clearInterval(gaps);
+    report.finalShown = shown();
+    const box = document.querySelector("textarea");
+    report.textHasFinal = !!box && box.value.includes(`.n(${args.release}`);
+  } catch (e) {
+    report.error = String(e && e.message ? e.message : e);
+    // what the page said, for the reader: its findings, status and views
+    report.page = (document.body.innerText || "").replace(/\s+/g, " ").slice(0, 2000);
+  }
+  report.totalMs = Math.round(performance.now() - t0);
+  window.wbSlowProbe = { done: true, report };
+})();
+return "started";

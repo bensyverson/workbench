@@ -3,12 +3,12 @@
 use std::collections::HashMap;
 
 use bench_lir::verify::verify;
-use bench_lir::{Func, FuncId, Import, Program, ScalarTy};
+use bench_lir::{Func, FuncId, Import, Program, ScalarTy, Stmt};
 
 use crate::code::{Ctx, function_body};
 use crate::leb;
 use crate::opcodes::val_type;
-use crate::{BLOCK, ENV, EncodeError, MEMORY, Names, Strip};
+use crate::{BLOCK, ENV, EncodeError, MEMORY, Names, RT_BEAT, Strip};
 
 const MAGIC_AND_VERSION: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 const SECTION_TYPE: u8 = 1;
@@ -117,6 +117,20 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
             types.of(types_of(&i.params), results)
         })
         .collect();
+    // The heartbeat, last of the function imports, in a module that ticks: a tick calls it (`Ctx::beat`).
+    let ticks = !strip.charges
+        && prog
+            .funcs
+            .iter()
+            .any(|f| f.blocks.iter().flatten().any(|s| matches!(s, Stmt::Tick(_))));
+    let beat = Import {
+        module: ENV.into(),
+        name: RT_BEAT.into(),
+        params: vec![],
+        results: vec![],
+        status: false,
+    };
+    let beat_type = ticks.then(|| types.of(vec![], vec![]));
 
     let mut out = MAGIC_AND_VERSION.to_vec();
 
@@ -144,8 +158,11 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
     for (i, ty) in prog.imports.iter().zip(&import_types) {
         import_entry(&mut body, i, *ty);
     }
+    if let Some(ty) = beat_type {
+        import_entry(&mut body, &beat, ty);
+    }
     let mut s = Vec::new();
-    write_vec(&mut s, 2 + prog.imports.len(), &body);
+    write_vec(&mut s, 2 + usize::from(ticks) + prog.imports.len(), &body);
     section(&mut out, SECTION_IMPORT, &s);
 
     if !prog.funcs.is_empty() {
@@ -158,7 +175,7 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
         section(&mut out, SECTION_FUNCTION, &s);
     }
 
-    let func_imports = prog.imports.len() as u32;
+    let func_imports = prog.imports.len() as u32 + u32::from(ticks);
     if !entries.is_empty() {
         let mut body = Vec::new();
         for e in entries {
@@ -176,6 +193,7 @@ pub fn encode(prog: &Program, entries: &[FuncId], strip: Strip, names: Names) ->
         let ctx = Ctx {
             prog,
             func_imports,
+            beat: prog.imports.len() as u32,
             strip,
         };
         let mut body = Vec::new();

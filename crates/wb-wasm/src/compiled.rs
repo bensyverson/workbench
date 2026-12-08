@@ -126,6 +126,13 @@ pub extern "C" fn rt_chunk(min: u32) -> u32 {
     region_chunk(min.max(bench_lir::region::MIN_CHUNK)).unwrap_or(0)
 }
 
+/// The module's `rt_beat()`: a compiled tick's heartbeat, the same as an interpreter's (`bench_rt::beat`, which the
+/// page's hook turns into a word to the page; project/2026-12-07-slow-workbench-design.md).
+#[unsafe(no_mangle)]
+pub extern "C" fn rt_beat() {
+    bench_rt::beat();
+}
+
 /// The module's `rt_prim(prim, site, args, result) -> status`: the primitive bridge (bench-lir's
 /// one implementation, through bench-wasm's engine) over this core's memory and table, for a
 /// bench-rt primitive compiled code does not lower natively. It reaches the running module only

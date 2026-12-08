@@ -29,6 +29,26 @@ export function framesAskMore(buf) {
   return false;
 }
 
+/** The least time between two heartbeats a worker posts to the page: a few a second, far inside the runner's watchdog. */
+export const BEAT_MS = 250;
+
+/**
+ * The worker's side of the core's `beat` import: posts `{ beat: true }` at most once a `BEAT_MS`, so a run's heartbeat
+ * (every `BEAT_STEPS` steps, however fast they go) reaches the page a few times a second. Stringified into the Worker.
+ * @param {(m: { beat: true }) => void} post
+ * @param {() => number} now milliseconds
+ */
+export function makeBeat(post, now) {
+  const every = BEAT_MS;
+  let last = -Infinity;
+  return () => {
+    const t = now();
+    if (t - last < every) return;
+    last = t;
+    post({ beat: true });
+  };
+}
+
 /**
  * The core's driver. It is stringified into the Worker, so it must stay one self-contained
  * function: no names from outside, no imports.
@@ -254,7 +274,9 @@ export function makeCore(x) {
 /** The Worker's whole source: the driver and a message loop. */
 function workerSource() {
   return `const MORE_ABI = ${JSON.stringify(MORE_ABI)};
+const BEAT_MS = ${BEAT_MS};
 ${framesAskMore.toString()}
+${makeBeat.toString()}
 ${makeCore.toString()}
 ${coreImports.toString()}
 let core = null;
@@ -263,7 +285,9 @@ onmessage = async (e) => {
   try {
     if (m.op === "boot") {
       let exports = null;
-      const { instance } = await WebAssembly.instantiate(m.bytes, coreImports(() => exports));
+      // the run's heartbeat: the page's watchdog counts silence, and a working run is never silent long
+      const beat = makeBeat((msg) => postMessage(msg), () => performance.now());
+      const { instance } = await WebAssembly.instantiate(m.bytes, coreImports(() => exports, beat));
       exports = instance.exports;
       core = makeCore(instance.exports);
       postMessage({ id: m.id, ready: true });
@@ -305,9 +329,10 @@ onmessage = async (e) => {
 
 /**
  * @param {ArrayBuffer} wasmBytes
- * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void, onRunLost?: () => void, onRunReplaced?: () => void }} hooks `onLive`: a frame the
+ * @param {{ onPanic: (message: string) => void, onLive?: (buf: ArrayBuffer) => void, onRunLost?: () => void, onRunReplaced?: () => void, onRunBusy?: (busy: boolean) => void }} hooks `onLive`: a frame the
  *   live views made on their own, from work a call left (`MORE`), for the page to apply as it does the answer to a call;
- *   `onRunLost`: the run worker's watchdog replaced it, so the page asks the editor core for a recovery job; `onRunReplaced`: it was replaced for any reason, so what it told the page is stale
+ *   `onRunLost`: the run worker's watchdog replaced it, so the page asks the editor core for a recovery job; `onRunReplaced`: it was replaced for any reason, so what it told the page is stale;
+ *   `onRunBusy`: the run worker has owed an answer past `UPDATING_MS` (true) or owes none (false), for the views' updating mark
  */
 export function createHost(wasmBytes, hooks) {
   const now = () => performance.timeOrigin + performance.now();
@@ -326,7 +351,7 @@ export function createHost(wasmBytes, hooks) {
   let starting = false;
 
   /** The run worker: it starts beside the core so a settle finds it warm. */
-  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf), onLost: () => hooks.onRunLost?.(), onReplaced: () => hooks.onRunReplaced?.() });
+  const runner = createRunner(workerSource, wasmBytes, { onFrame: (buf) => hooks.onLive?.(buf), onLost: () => hooks.onRunLost?.(), onReplaced: () => hooks.onRunReplaced?.(), onBusy: (on) => hooks.onRunBusy?.(on) });
 
   async function start() {
     generation++;

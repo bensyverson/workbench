@@ -1,0 +1,5 @@
+// Runs inside the page (a sleepy script body): waits up to 45 s for the drive page-drive.body.txt started, and returns its
+// state as JSON text: `{ done, report }`, `done` false when it is still running.
+const end = performance.now() + 45_000;
+while (!(window.wbSlowProbe && window.wbSlowProbe.done) && performance.now() < end) await new Promise((r) => setTimeout(r, 200));
+return JSON.stringify(window.wbSlowProbe ?? { done: false, report: null });

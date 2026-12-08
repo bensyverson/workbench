@@ -5,6 +5,7 @@
 #[macro_use]
 #[path = "../common/mod.rs"]
 mod common;
+mod beat;
 mod encodings;
 mod names;
 mod param_values;

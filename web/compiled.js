@@ -1,4 +1,5 @@
-// The three imports the core's wasm may call to run compiled code: `instantiate`, `release` and `call`.
+// The imports of the core's wasm: the three it calls to run compiled code, `instantiate`, `release` and `call`, and
+// `beat`, the core's word every `BEAT_STEPS` steps of any run that it is still working (leaf UMQGmf's design doc).
 // Generic on purpose: it knows no language, no program and no function name. The core hands
 // over the bytes of a module it made; this compiles and instantiates them against the core's own
 // exports and puts the module's exports in the core's function table, where the core calls them
@@ -9,9 +10,10 @@
 /**
  * @param {() => any} getExports the core instance's exports, read at call time (the core is
  *   instantiated after its imports are made)
- * @returns {{ env: { instantiate(ptr: number, len: number, block: number): number, release(first: number, n: number): void, call(slot: number, args: number, result: number): number } }}
+ * @param {() => void} [onBeat] what a heartbeat does (the run worker tells the page; elsewhere nothing)
+ * @returns {{ env: { instantiate(ptr: number, len: number, block: number): number, release(first: number, n: number): void, call(slot: number, args: number, result: number): number, beat(): void } }}
  */
-export function coreImports(getExports) {
+export function coreImports(getExports, onBeat = () => {}) {
   /** Cleared ranges of the table, by length, ready to be set again. @type {Map<number, number[]>} */
   const free = new Map();
   return {
@@ -55,6 +57,13 @@ export function coreImports(getExports) {
           /** @type {number[]} */ (free.get(n)).push(first);
         } catch {
           // A table that cannot clear a slot keeps the module alive; nothing else depends on it.
+        }
+      },
+      beat() {
+        try {
+          onBeat();
+        } catch {
+          // a heartbeat that cannot be told is a missed word, never a fault in the run
         }
       },
     },

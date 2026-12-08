@@ -142,6 +142,29 @@ pub fn default_stack_bytes(budget: &Budget) -> usize {
     }
 }
 
+/// How many steps pass between two heartbeats: every engine calls [`beat`] when its step count reaches a multiple of
+/// this (the interpreters through [`Meter::tick`], compiled code through its `rt_beat` import). A power of two, so the
+/// test is a mask; about 10 ms of the wasm interpreter's tightest loop, so the call costs nothing measurable.
+pub const BEAT_STEPS: u64 = 1 << 16;
+
+/// The host's heartbeat, if it installed one. Process-wide, as a panic hook is: a beat says the process is working,
+/// whichever program ran the step.
+static BEAT: std::sync::Mutex<Option<fn()>> = std::sync::Mutex::new(None);
+
+/// Installs `f` as the heartbeat (`None` removes it). The page's core installs one that tells the page the run is
+/// alive, so a long healthy call is not taken for a hang (project/2026-12-07-slow-workbench-design.md).
+pub fn set_beat(f: Option<fn()>) {
+    *BEAT.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = f;
+}
+
+/// Calls the heartbeat the host installed; nothing when there is none.
+pub fn beat() {
+    let f = *BEAT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(f) = f {
+        f();
+    }
+}
+
 impl Budget {
     /// The stack, in bytes, that holds this budget's whole call depth: run the interpreter on a
     /// thread of this size (`run_on_stack`), or link a wasm build with at least this stack.
@@ -204,11 +227,14 @@ impl Meter {
         }
     }
 
-    /// One step: a loop pass or a call.
+    /// One step: a loop pass or a call. Every [`BEAT_STEPS`] steps it beats.
     pub fn tick(&mut self) -> Result<(), TrapKind> {
         self.steps += 1;
         if self.steps > self.budget.steps {
             return Err(TrapKind::Steps);
+        }
+        if self.steps & (BEAT_STEPS - 1) == 0 {
+            beat();
         }
         Ok(())
     }

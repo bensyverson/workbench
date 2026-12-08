@@ -39,6 +39,7 @@ pub const I32_GT_U: u8 = 0x4b;
 pub const I32_GE_S: u8 = 0x4e;
 pub const I32_GE_U: u8 = 0x4f;
 pub const I64_EQZ: u8 = 0x50;
+pub const I64_AND: u8 = 0x83;
 pub const I64_GT_U: u8 = 0x56;
 pub const I32_ADD: u8 = 0x6a;
 pub const I32_SUB: u8 = 0x6b;

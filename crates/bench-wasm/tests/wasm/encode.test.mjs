@@ -22,9 +22,11 @@ const PAGE = 65536;
 const MIN_CHUNK = 64 << 10;
 const align16 = (n) => (n + 15) & ~15;
 
-// What a module may import: the core's memory and run block, the runtime's chunk, and the host's
-// functions of the fixture.
-const ALLOWED = new Set(["env.memory", "env.block", "env.rt_chunk", "env.host_mix", "env.host_pair"]);
+// What a module may import: the core's memory and run block, the runtime's chunk, the heartbeat, and
+// the host's functions of the fixture.
+const ALLOWED = new Set(["env.memory", "env.block", "env.rt_chunk", "env.rt_beat", "env.host_mix", "env.host_pair"]);
+// bench_rt::BEAT_STEPS: a tick beats when the steps left before it are a positive multiple of this.
+const BEAT_STEPS = 1n << 16n;
 // Sections an encoder module may have: types, imports, functions, exports, code.
 const SECTIONS = new Set([1, 2, 3, 7, 10]);
 
@@ -120,10 +122,19 @@ function core(budget) {
     memory,
     block: new WebAssembly.Global({ value: "i32", mutable: false }, BLOCK),
     rt_chunk,
+    rt_beat: () => { world.beats++; },
     host_mix: (a, b) => a * 2 + b,
     host_pair: (x) => [(x + 1) | 0, Math.imul(x, 2)],
   };
-  return { memory, env, dv };
+  const world = { memory, env, dv, beats: 0 };
+  return world;
+}
+
+/** The beats a run of `steps` ticks from `budget` steps left makes: the positive multiples of `BEAT_STEPS` it ticked from. */
+function beatsOf(budget, steps) {
+  const top = BigInt(budget);
+  const low = top - BigInt(steps);
+  return Number(top / BEAT_STEPS - (low > 0n ? low : 0n) / BEAT_STEPS);
 }
 
 for (const c of fixture.cases) {
@@ -169,6 +180,7 @@ for (const c of fixture.cases) {
       assert.equal(dv.getUint32(BLOCK + PEAK, true), e.peak, `${where}: peak depth`);
       assert.equal(dv.getUint32(BLOCK + LIVE, true), e.live, `${where}: live blocks`);
       assert.equal(dv.getUint32(BLOCK + COPIES, true), e.copies, `${where}: copies`);
+      assert.equal(world.beats, beatsOf(call.budget.steps, e.steps), `${where}: heartbeats`);
     });
   });
 }

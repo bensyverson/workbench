@@ -42,7 +42,7 @@ export function checkWasmVersion(bytes, expected) {
  * @param {Uint8Array} bytes
  */
 function coreInstance(bytes) {
-  const counters = { instantiate: 0, call: 0 };
+  const counters = { instantiate: 0, call: 0, beat: 0 };
   /** @type {{ x: any }} */
   const box = { x: null };
   const imports = coreImports(() => box.x);
@@ -51,6 +51,7 @@ function coreInstance(bytes) {
     instantiate: (...a) => (counters.instantiate++, real.instantiate(...a)),
     call: (...a) => (counters.call++, real.call(...a)),
     release: (...a) => real.release(...a),
+    beat: () => (counters.beat++, real.beat()),
   };
   const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), imports);
   box.x = instance.exports;

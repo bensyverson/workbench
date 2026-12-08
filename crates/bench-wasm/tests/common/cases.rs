@@ -674,6 +674,10 @@ fn budgets() -> Case {
         call_at("held", &[i(-1)], 10, 10, 1000),
         call("trap_if", &[i(0)]),
         call("trap_if", &[i(3)]),
+        // past several heartbeats (`bench_rt::BEAT_STEPS`): the node test counts the module's `rt_beat` calls
+        call_at("count", &[i(3 << 16)], 1 << 20, 100, 1 << 21),
+        call_at("count", &[i(3 << 16)], (1 << 20) + 12_345, 100, 1 << 21),
+        call_at("count", &[i(3 << 16)], 3 << 15, 100, 1 << 21),
     ];
     Case {
         name: "budgets",

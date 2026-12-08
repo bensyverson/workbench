@@ -68,6 +68,17 @@ impl Body<'_> {
         self.if_unlabeled(|b| {
             b.trap(TrapKind::Steps, site);
             Ok(())
+        })?;
+        // the heartbeat, when the steps left were a multiple of `BEAT_STEPS` (bench-lir's machine beats on the same count)
+        self.local_get(a);
+        self.i64_const((bench_rt::BEAT_STEPS - 1) as i64);
+        self.op(I64_AND);
+        self.op(I64_EQZ);
+        let beat = self.ctx.beat;
+        self.if_unlabeled(|b| {
+            b.op(CALL);
+            b.u(u64::from(beat));
+            Ok(())
         })
     }
 

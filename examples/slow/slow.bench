@@ -1,0 +1,106 @@
+bench 1
+// A deliberately slow Program (leaf UMQGmf): every change of `n` runs `init` again, a loop of `work` passes, so one
+// update takes as long as `work` says. The page must stay interactive while it runs: the slider drags, the views
+// show the last good drawing marked as updating, and the release lands. scripts/slow-probe drives it in a browser.
+use "view" { Node, Box, View, el, text, col, slider, bind }
+
+pub builder Slow {
+  /// The value the slider moves.
+  n: f64 in 0...10 = 1.0,
+  /// Loop passes per update: about 95,000 a second in the page's wasm interpreter (WebKit), so 500,000 is about 5 s and 5,700,000 about a minute (scripts/slow-probe/README.md).
+  work: int in 0...9000000 = 500000,
+}
+
+record State { n: f64, sum: f64 }
+
+/// The slow part of every update: a loop whose passes each do a little arithmetic.
+fn grind(n: f64, work: int) -> f64 {
+  var acc = 0.0
+  var x = n
+  var i = 0
+  while i < work {
+    // one step (a loop pass) of many operations, so a minute of work fits in a hook's 10,000,000 steps
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    x = x * 0.999 + 0.001 * n
+    acc = acc + x * x - x * 0.5 + 1.0
+    i += 1
+  }
+  return acc
+}
+
+pub language Slow {
+  fn clock(p: Slow) -> Clock { return .demand }
+  fn init(p: Slow) -> State { return State(n: p.n, sum: grind(p.n, p.work)) }
+}
+
+pub let slow = Slow().n(1.0)
+
+pub ui Slow {
+  /// Readout
+  /// The value the last finished update was made for.
+  fn readout(st: State, p: Slow, v: View) -> Node { return el(.div, .(), [text("updated for n {st.n:.2} (sum {st.sum:.1})")]) }
+  /// Tune
+  /// A slider over n.
+  fn tune(st: State, p: Slow, v: View) -> Box { return col(.(pad: 4.0), [slider(.(on: bind(p.n)))]) }
+}

@@ -13,6 +13,8 @@ pub struct Ctx<'a> {
     pub prog: &'a Program,
     /// Function imports come first in wasm's function index space.
     pub func_imports: u32,
+    /// The function index of the heartbeat import (`crate::RT_BEAT`), which a tick calls.
+    pub beat: u32,
     /// What a measurement leaves out of the code (nothing, in the product).
     pub strip: crate::Strip,
 }

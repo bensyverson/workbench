@@ -11,6 +11,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 bench-lir = { path = "../bench-lir" }
 bench-math = { path = "../bench-math" }
+bench-rt = { path = "../bench-rt" }
 bench-wasm = { path = "../bench-wasm" }
 wb-abi = { path = "../wb-abi" }
 wb-agent = { path = "../wb-agent" }

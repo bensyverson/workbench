@@ -48,7 +48,28 @@ thread_local! {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = RefCell::new(State { session: new_session(), out: Vec::new() });
+    static STATE: RefCell<State> = RefCell::new(State { session: { install_beat(); new_session() }, out: Vec::new() });
+}
+
+#[cfg(target_arch = "wasm32")]
+#[link(wasm_import_module = "env")]
+unsafe extern "C" {
+    /// The page's heartbeat (`web/compiled.js` `coreImports`): the core says it is still working. The worker posts at
+    /// most a few a second to the page, whose watchdog fires only on silence.
+    fn beat();
+}
+
+/// Makes every engine's heartbeat (`bench_rt::beat`, each `BEAT_STEPS` steps) the page's `beat` import. Installed when
+/// either instance's session is first made; natively there is no page, and nothing is installed.
+pub(crate) fn install_beat() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        fn to_page() {
+            // SAFETY: the page's import takes nothing, returns nothing and touches no memory of the core.
+            unsafe { beat() }
+        }
+        bench_rt::set_beat(Some(to_page));
+    }
 }
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {

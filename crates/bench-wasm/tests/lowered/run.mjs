@@ -39,6 +39,7 @@ for (const c of cases) {
       memory,
       block: new WebAssembly.Global({ value: "i32", mutable: false }, BLOCK),
       rt_chunk: chunk,
+      rt_beat: () => {},
     };
     const bench_math = { fmod: (x, y) => x % y };
     const inst = new WebAssembly.Instance(mod, { env, bench_math });
