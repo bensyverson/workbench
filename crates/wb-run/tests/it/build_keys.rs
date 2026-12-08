@@ -158,7 +158,7 @@ fn a_key_is_plain_text_in_two_spellings_of_one_digest() {
     assert_eq!((k.as_str(), k.hex()), (again.as_str(), again.hex()));
     assert_eq!(wb_base::base64::decode(&k.as_str()[7..]).unwrap().len(), 32);
     // the key's digest is a sha256 of text, so a known world keeps its key across releases of the kit
-    // only while KEY_FORMAT and the crate version stay: pinned in the golden test below
+    // only while KEY_FORMAT stays (the crate version is part of it too): pinned in the golden test below
 }
 
 #[test]
@@ -527,10 +527,19 @@ fn a_key_is_the_same_across_separate_builds_of_one_text() {
 
 /// A key pinned for one world, so a change to what the key reads or how it is hashed is seen: it is
 /// the same text natively and in wasm (no float, no platform order). A deliberate change updates it
-/// and bumps `KEY_FORMAT`.
+/// and bumps `KEY_FORMAT`. The kit string is pinned too (the one the key was recorded under), so a release's version
+/// bump does not move it: that the version moves a key is `the_key_changes_with_the_kit_version`'s.
 #[test]
 fn a_known_world_keeps_its_key() {
-    let b = walker_build(seeded::SOURCE);
+    let text = seeded::SOURCE;
+    let m = MemorySources::new();
+    let rec = RecordingSources::new(&m);
+    let _ = check("main.bench", text, &rec);
+    let spec = BuildSpec {
+        kit: "wb-build-key/1+0.1.0",
+        ..BuildSpec::new("walker", "main.bench", text)
+    };
+    let b = Build::new(&spec, &rec.reads());
     assert_eq!(b.key.as_str(), PINNED, "update with KEY_FORMAT");
 }
 

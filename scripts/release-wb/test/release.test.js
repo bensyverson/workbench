@@ -50,11 +50,13 @@ function release(asset, { sumsFor = asset, body = "echo wb 1.2.3" } = {}) {
 }
 
 /** Runs the staged install.sh as a fresh shell would: no inherited environment, a temp HOME, a fake uname. */
-/** @param {string} st @param {{ uname?: string[], base?: string, args?: string[], extraEnv?: Record<string, string>, onPath?: string }} [o] */
-function install(st, { uname = ["Darwin", "arm64"], base, args = [], extraEnv = {}, onPath = "" } = {}) {
+/** @param {string} st @param {{ uname?: string[], base?: string, args?: string[], extraEnv?: Record<string, string>, onPath?: string, sandboxedTemp?: boolean }} [o] */
+function install(st, { uname = ["Darwin", "arm64"], base, args = [], extraEnv = {}, onPath = "", sandboxedTemp = false } = {}) {
   const home = tmp();
   const bin = tmp();
   script(join(bin, "uname"), `case "$1" in -s) echo ${uname[0]} ;; -m) echo ${uname[1]} ;; esac`);
+  // A sandbox (Claude Code's) refuses the system temp folder: macOS `mktemp -d` with no template ignores TMPDIR.
+  if (sandboxedTemp) script(join(bin, "mktemp"), `for a in "$@"; do case "$a" in *XXX*) exec /usr/bin/mktemp "$@" ;; esac; done\necho "mktemp: mkdtemp failed: Operation not permitted" >&2; exit 1`);
   const r = spawnSync("sh", [join(st, "install.sh"), ...args], {
     encoding: "utf8",
     env: { PATH: `${onPath ? onPath + ":" : ""}${bin}:${BASIC_PATH}`, HOME: home, WB_RELEASE_BASE: base ? `file://${base}` : "file:///nonexistent", ...extraEnv },
@@ -316,4 +318,11 @@ test("assemble tells a reader of SETUP.md where every path is fetched from and l
   const at = lines.findIndex((l) => l.includes("https://raw.githubusercontent.com/bensyverson/wb/v1.2.3/<path>"));
   assert.ok(at > 2 && at < lines.findIndex((l) => l.includes("First:")), setup);
   assert.match(setup, /`guide\/skeleton\/` is these files: `program\.bench`, `packages\/starter\/starter\.bench`\./);
+});
+
+test("install.sh works where the system temp folder is refused, and leaves nothing beside wb", () => {
+  const r = install(stage(), { base: release("wb-darwin-arm64"), sandboxedTemp: true });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(r.installed));
+  assert.deepEqual(readdirSync(join(r.home, ".local/bin")), ["wb"]);
 });

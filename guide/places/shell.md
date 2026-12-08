@@ -39,7 +39,7 @@ names
 release
 wait for=<seconds>
 expect out=<output> value=<json>
-expect text=<part> has="<words>"
+expect text=<pub let> has="<text hook words>"
 set path=<program>.<key path> value=<literal>
 diagnostics
 ```

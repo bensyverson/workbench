@@ -41,7 +41,10 @@ else
   fail "needs sha256sum or shasum to verify the download"
 fi
 
-tmp="$(mktemp -d)"
+# The download folder sits in the install folder, which must be writable anyway: a sandbox may refuse the system temp
+# folder, and macOS `mktemp -d` with no template ignores TMPDIR.
+mkdir -p "$DIR" || fail "cannot create $DIR (set WB_INSTALL_DIR to a folder you can write)"
+tmp="$(mktemp -d "$DIR/.wb-install.XXXXXX")" || fail "cannot make a download folder in $DIR"
 trap 'rm -rf "$tmp"' EXIT
 
 get "$BASE/SHA256SUMS" "$tmp/SHA256SUMS" || fail "could not download $BASE/SHA256SUMS"
@@ -51,7 +54,6 @@ get "$BASE/$asset" "$tmp/wb" || fail "could not download $BASE/$asset"
 have="$(sum "$tmp/wb")"
 [ "$have" = "$want" ] || fail "checksum mismatch for $asset (wanted $want, got $have): nothing was installed"
 
-mkdir -p "$DIR"
 chmod 755 "$tmp/wb"
 mv "$tmp/wb" "$DIR/wb.new"
 mv "$DIR/wb.new" "$DIR/wb"
