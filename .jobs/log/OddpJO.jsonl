@@ -8973,3 +8973,8 @@
 {"v":1,"rep":"OddpJO","seq":8973,"ts":1796755156813,"actor":"cli72","type":"done","task":"3fqMo7","data":{"cascade":false,"criteria_waived":["Binary tests in crates/wb-cli/tests/it/run.rs cover each exit code, the stop in script mode, and a script of comments, @T lines and a wb: line","wb run --help shows an example script and the exit codes"],"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":8974,"ts":1796755156814,"actor":"cli72","type":"unblocked","task":"ddF8J6","data":{"blocked_id":"ddF8J6","blocker_id":"3fqMo7","reason":"blocker_done"}}
 {"v":1,"rep":"OddpJO","seq":8975,"ts":1796755156815,"actor":"cli72","type":"unblocked","task":"o6ByIY","data":{"blocked_id":"o6ByIY","blocker_id":"3fqMo7","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":8976,"ts":1796755378804,"actor":"claude","type":"noted","task":"16Hu0V","data":{"text":"Roster add (session 72): verbs72 -\u003e Fl5SWS; gest72 -\u003e Qbg9Gf; audio72 -\u003e ZpO3pY, uIN1DL; lay72 -\u003e MkqxVX."}}
+{"v":1,"rep":"OddpJO","seq":8977,"ts":1796755388837,"actor":"book72","type":"done","task":"3DurQH","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8978,"ts":1796755388838,"actor":"book72","type":"done","task":"AdtNby","data":{"was_status":"available","auto_closed":true,"trigger_kind":"done","triggered_by":"3DurQH","cascade_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":8979,"ts":1796755388839,"actor":"book72","type":"done","task":"iXhF5k","data":{"was_status":"available","auto_closed":true,"trigger_kind":"done","triggered_by":"3DurQH","cascade_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":8980,"ts":1796755388840,"actor":"book72","type":"unblocked","task":"EMGRQ2","data":{"blocked_id":"EMGRQ2","blocker_id":"iXhF5k","reason":"blocker_done"}}

@@ -52,10 +52,11 @@ pub fn check_book(book: &Book, names: &Names, probe: &dyn Probe) -> Vec<Finding>
     out
 }
 
+/// The links the page draws as live: a `wb:` link that parses (one that does not is drawn as struck text).
 fn live_links(page: &Page) -> usize {
     page.links()
         .iter()
-        .filter(|(t, _)| matches!(classify(t), Target::Wb(_)))
+        .filter(|(t, _)| matches!(classify(t), Target::Wb(Ok(_))))
         .count()
 }
 

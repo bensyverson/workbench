@@ -78,7 +78,7 @@ pub fn plain(inlines: &[Inline]) -> String {
     s
 }
 
-/// A heading's anchor: lower case, only letters, digits, spaces and hyphens, spaces made hyphens.
+/// A heading's anchor on its own: lower case, only letters, digits, spaces and hyphens, spaces made hyphens.
 pub fn slug(text: &str) -> String {
     text.to_lowercase()
         .chars()
@@ -86,6 +86,29 @@ pub fn slug(text: &str) -> String {
         .collect::<String>()
         .trim()
         .replace(' ', "-")
+}
+
+/// The anchors of one page's headings, in document order: [`slug`], and on a repeat GitHub's `-1`, `-2` suffix (the
+/// first `Try it` is `try-it`, the next `try-it-1`), so no two headings of a page share an anchor.
+#[derive(Default)]
+pub struct Anchors {
+    seen: std::collections::HashSet<String>,
+    repeats: std::collections::HashMap<String, usize>,
+}
+
+impl Anchors {
+    /// The anchor of the next heading, whose text is `text`.
+    pub fn next(&mut self, text: &str) -> String {
+        let base = slug(text);
+        let mut anchor = base.clone();
+        while self.seen.contains(&anchor) {
+            let n = self.repeats.entry(base.clone()).or_insert(0);
+            *n += 1;
+            anchor = format!("{base}-{n}");
+        }
+        self.seen.insert(anchor.clone());
+        anchor
+    }
 }
 
 /// Reads `text` into blocks.
@@ -356,9 +379,13 @@ fn inline(s: &str, line: usize) -> Vec<Inline> {
 /// `[text](target)` at the start of `rest`: the link and the bytes it takes. The target runs to its balanced `)`, so a
 /// path such as `f(1)` survives; a link with no closing partner is not one.
 fn link(rest: &str, line: usize) -> Option<(Inline, usize)> {
-    let close = rest.find(']')?;
+    // stop at the first bracket of either kind: a run of `[` must not each scan to a far `]`
+    let close = 1 + rest[1..].find(['[', ']'])?;
+    if !rest[close..].starts_with(']') {
+        return None;
+    }
     let text = &rest[1..close];
-    if text.contains('[') || !rest[close + 1..].starts_with('(') {
+    if !rest[close + 1..].starts_with('(') {
         return None;
     }
     let start = close + 2;

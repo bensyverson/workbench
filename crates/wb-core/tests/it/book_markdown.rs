@@ -23,6 +23,17 @@ fn all<'a>(n: &'a DomNode, tag: &str) -> Vec<&'a DomNode> {
 }
 
 #[test]
+fn repeated_heading_texts_get_a_numbered_anchor_as_the_check_counts_them() {
+    let t = book("# T\n## Try it\n> ## Try it\n## Try it");
+    let anchors: Vec<_> = ["h1", "h2"]
+        .iter()
+        .flat_map(|tag| all(&t, tag))
+        .filter_map(|h| h.attrs.get(ANCHOR_ATTR).cloned())
+        .collect();
+    assert_eq!(anchors, ["t", "try-it", "try-it-1", "try-it-2"]);
+}
+
+#[test]
 fn headings_one_to_three_are_their_own_levels_with_an_anchor_and_deeper_ones_are_small() {
     let t = book("# One two\n## Two\n### Three\n#### Four");
     assert_eq!(

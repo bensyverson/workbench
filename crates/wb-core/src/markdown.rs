@@ -1,7 +1,7 @@
 //! Markdown as elements, for the Ask transcript and for a book page: `wb_book::reader`'s blocks made into a tree of wb-ui
 //! nodes. Safe by construction: the only elements are the ones named here, every piece of text enters as a text node, and
-//! the only attributes are the ones this file sets, so markup in a reply (a `<script>`, an `<img onerror>`) is shown as
-//! the characters it is. No raw HTML and no images.
+//! the only attributes are the ones this file sets, so raw HTML in a reply (a `<script>`, an `<img onerror>`) is shown as
+//! the characters it is, while Markdown's own marks (`**`, `[text](target)`) are read into elements. No images.
 //!
 //! A link is made by its scheme and nothing else (`wb_book::link::classify`): `wb:` is a `button` carrying the target in
 //! [`LINK_ATTR`] and an `ACTIVATE` listener, so a click is an event routed to the core and never an `href`; `https:` is an
@@ -12,7 +12,7 @@ use crate::chrome::tree::Tree;
 use bench_syntax::lexer::TokenKind;
 use wb_abi::schema::event;
 use wb_book::link::{Target, classify};
-use wb_book::reader::{Block, Fence, Inline, parse, plain, slug};
+use wb_book::reader::{Anchors, Block, Fence, Inline, parse, plain};
 use wb_ui::dom::DomNode;
 
 /// The wrapper's class.
@@ -73,10 +73,10 @@ pub fn render_styled_into(t: &mut Tree, parent: usize, text: &str, style: Style)
 }
 
 fn fill(t: &mut Tree, root: usize, text: &str, style: Style) {
-    blocks(t, root, &parse(text), style);
+    blocks(t, root, &parse(text), style, &mut Anchors::default());
 }
 
-fn blocks(t: &mut Tree, root: usize, bs: &[Block], style: Style) {
+fn blocks(t: &mut Tree, root: usize, bs: &[Block], style: Style, anchors: &mut Anchors) {
     for b in bs {
         match b {
             Block::Heading { level, inlines, .. } => {
@@ -86,7 +86,7 @@ fn blocks(t: &mut Tree, root: usize, bs: &[Block], style: Style) {
                     "h4"
                 };
                 let h = if style.heading_levels {
-                    t.el(root, tag, &[(ANCHOR_ATTR, &slug(&plain(inlines)))])
+                    t.el(root, tag, &[(ANCHOR_ATTR, &anchors.next(&plain(inlines)))])
                 } else {
                     t.el(root, tag, &[])
                 };
@@ -105,7 +105,7 @@ fn blocks(t: &mut Tree, root: usize, bs: &[Block], style: Style) {
             }
             Block::Quote { blocks: inner } => {
                 let q = t.el(root, "blockquote", &[]);
-                blocks(t, q, inner, style);
+                blocks(t, q, inner, style, anchors);
             }
             Block::Table { head, rows, .. } => {
                 let table = t.el(root, "table", &[]);

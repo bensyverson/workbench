@@ -258,7 +258,10 @@ fn copy_dir(from: &Path, to: &Path) {
 fn stub_wasm() -> PathBuf {
     let wasm = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-book-tests/core.wasm");
     std::fs::create_dir_all(wasm.parent().expect("dir")).expect("mkdir");
-    std::fs::write(&wasm, [0, 97, 115, 109, 1, 0, 0, 0]).expect("write");
+    // written beside and renamed in, so a test reading it while another writes it never sees it empty
+    let part = wasm.with_extension(format!("{:?}.part", std::thread::current().id()).replace(['(', ')'], ""));
+    std::fs::write(&part, [0, 97, 115, 109, 1, 0, 0, 0]).expect("write");
+    std::fs::rename(&part, &wasm).expect("rename");
     wasm
 }
 
@@ -396,8 +399,7 @@ fn a_nested_book_file_is_bundled_once() {
 }
 
 #[test]
-#[ignore = "to file: a book page that is not UTF-8 is dropped from the bundle (and the check) with no word"]
-fn red_probe_a_book_page_that_is_not_utf8_is_not_silently_dropped() {
+fn a_book_page_that_is_not_utf8_is_not_silently_dropped() {
     let dir = project("bundle-utf8", GOOD);
     std::fs::write(dir.join("book/bad.md"), [0xff, 0xfe, b'x']).expect("write");
     let page = dir.join("page.html");
@@ -416,4 +418,77 @@ fn red_probe_a_book_page_that_is_not_utf8_is_not_silently_dropped() {
         out(&o),
         err(&o)
     );
+}
+
+#[test]
+fn a_book_page_that_is_not_utf8_is_a_warning_in_check_naming_the_file_and_leaves_the_exit_alone() {
+    let dir = project("check-utf8", GOOD);
+    std::fs::write(dir.join("book/bad.md"), [0xff, 0xfe, b'x']).expect("write");
+    let o = wb(&["bench", "check", &s(&dir.join("p.bench"))]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(
+        out(&o).contains("book/bad.md") && out(&o).contains("M018"),
+        "{}",
+        out(&o)
+    );
+}
+
+#[test]
+fn a_bundle_with_allow_errors_still_names_a_book_page_that_is_not_utf8() {
+    let dir = project("bundle-utf8-allow", GOOD);
+    std::fs::write(dir.join("book/bad.md"), [0xff, 0xfe, b'x']).expect("write");
+    let page = dir.join("page.html");
+    let o = wb(&[
+        "bundle",
+        &s(&dir.join("p.bench")),
+        "--wasm",
+        &s(&stub_wasm()),
+        "--allow-errors",
+        "--out",
+        &s(&page),
+    ]);
+    assert!(err(&o).contains("book/bad.md"), "{}{}", out(&o), err(&o));
+}
+
+/// The Lens Bench workbench with `edit` applied to its text, and a book of one Quick Start made of `steps`.
+fn lens_with(name: &str, edit: impl Fn(&str) -> String, steps: &str) -> PathBuf {
+    let dir = lens_copy(name);
+    let text = std::fs::read_to_string(dir.join("lens-bench.bench")).expect("read");
+    std::fs::write(dir.join("lens-bench.bench"), edit(&text)).expect("write");
+    std::fs::create_dir_all(dir.join("book")).expect("mkdir");
+    std::fs::write(dir.join("book/quick-start.md"), format!("# T\n\nS.\n\n{steps}\n")).expect("write");
+    dir
+}
+
+#[test]
+fn a_comment_that_says_clock_none_does_not_take_the_clock_away() {
+    let dir = lens_with(
+        "wb-clock-comment",
+        |t| {
+            t.replace("  .clock(.none)\n", "  .clock(.display)\n").replace(
+                "// The scene, in meters",
+                "// it was .clock(.none) once\n// The scene, in meters",
+            )
+        },
+        "1. [pause](wb:pause)\n2. [seek](wb:seek?t=0)\n3. [resume](wb:resume)",
+    );
+    let o = wb(&["check", &s(&dir.join("lens-bench.bench"))]);
+    assert!(
+        !out(&o).contains("M004"),
+        "the workbench has a clock: {}{}",
+        out(&o),
+        err(&o)
+    );
+}
+
+#[test]
+fn a_part_is_read_from_the_workbench_not_from_how_its_call_is_spelled() {
+    let dir = lens_with(
+        "wb-part-spacing",
+        |t| t.replace("  .part(stage)\n", "  .part(\n    stage,\n  )\n"),
+        "1. [design](wb:control?name=design.bestFocus&press=best)\n2. [stage](wb:control?name=stage.look&value=0.5)",
+    );
+    let o = wb(&["check", &s(&dir.join("lens-bench.bench"))]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(!out(&o).contains("M002"), "{}", out(&o));
 }

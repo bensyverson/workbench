@@ -243,3 +243,4 @@ M014 | a title not directly followed by a paragraph | write a one-paragraph summ
 M015 | a link whose scheme is not `wb:` or `https:`, a relative path or a `#anchor`: the page shows it as text | use `https:` for an outside page and `wb:book?page=` to turn to another page
 M016 | two fences of one page with the same `id=` | give each its own id
 M017 | the workbench did not build, so its names could not be read | fix the workbench; `wb play` or `wb bench play` shows the failure
+M018 | a `.md` or `.json` file of `book/` is not UTF-8 text, so it is left out of the book | save it as UTF-8

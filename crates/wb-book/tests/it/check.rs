@@ -389,16 +389,24 @@ fn probe_a_four_backtick_fence_can_quote_a_three_backtick_fence() {
 
 #[test]
 fn probe_repeated_open_brackets_are_not_quadratic() {
-    let md = format!("# T\n\nS.\n\n{}]\n", "[".repeat(300_000));
-    let t = std::time::Instant::now();
-    let b = book(&[("book/quick-start.md", &md)]);
-    let _ = check_book(&b, &names(), &Fake);
-    assert!(t.elapsed().as_secs_f64() < 2.0, "took {:?}", t.elapsed());
+    // scaling, not wall time, so a loaded machine does not fail it: four times the input must not cost 16 times
+    let best = |n: usize| {
+        let md = format!("# T\n\nS.\n\n{}]\n", "[".repeat(n));
+        (0..3)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                let b = book(&[("book/quick-start.md", &md)]);
+                let _ = check_book(&b, &names(), &Fake);
+                t.elapsed().as_secs_f64()
+            })
+            .fold(f64::MAX, f64::min)
+    };
+    let (small, large) = (best(25_000), best(100_000));
+    assert!(large < small * 10.0, "4x the input took {:.1}x as long", large / small);
 }
 
 #[test]
-#[ignore = "to file: equal heading texts give equal anchors"]
-fn red_probe_two_headings_of_one_text_have_distinct_anchors() {
+fn two_headings_of_one_text_have_distinct_anchors() {
     let md = "# T\n\nS.\n\n## Try it\n\na\n\n## Try it\n\nb\n";
     let b = book(&[("book/quick-start.md", md)]);
     let h = &b.pages()[0].headings;
@@ -406,6 +414,14 @@ fn red_probe_two_headings_of_one_text_have_distinct_anchors() {
     u.sort();
     u.dedup();
     assert_eq!(u.len(), h.len(), "{h:?}");
+    assert_eq!(h, &["t", "try-it", "try-it-1"]);
+}
+
+#[test]
+fn a_repeat_suffix_that_is_already_a_heading_is_skipped() {
+    let md = "# T\n\n## A\n\n## A-1\n\n## A\n";
+    let b = book(&[("book/quick-start.md", md)]);
+    assert_eq!(b.pages()[0].headings, ["t", "a", "a-1", "a-2"]);
 }
 
 #[test]
@@ -418,4 +434,87 @@ fn probe_a_heading_in_a_quote_is_not_an_anchor_but_the_page_draws_one() {
         "{:?}",
         b.pages()[0].headings
     );
+}
+
+/// A probe whose `main.bench` holds `text`; every other answer is `Fake`'s.
+struct Text(&'static str);
+
+impl Probe for Text {
+    fn file_text(&self, path: &str) -> Option<String> {
+        (path == "main.bench").then(|| self.0.to_owned())
+    }
+    fn declaration_count(&self, file: &str, name: &str) -> usize {
+        Fake.declaration_count(file, name)
+    }
+    fn set_param(&self, name: &str, value: &wb_book::Value) -> Result<(), ProbeError> {
+        Fake.set_param(name, value)
+    }
+    fn set_path(&self, address: &str, value: &wb_book::Value) -> Result<(), ProbeError> {
+        Fake.set_path(address, value)
+    }
+    fn check_edit(&self, file: &str, text: &str) -> Result<(), String> {
+        Fake.check_edit(file, text)
+    }
+    fn check_source(&self, text: &str) -> Result<(), String> {
+        Fake.check_source(text)
+    }
+}
+
+fn found(file: &'static str, body: &str) -> Vec<&'static str> {
+    let md = format!("# T\n\nSummary.\n\n{body}\n");
+    check_book(&book(&[("book/quick-start.md", &md)]), &names(), &Text(file))
+        .iter()
+        .map(|f| f.code)
+        .filter(|c| *c != "M012")
+        .collect()
+}
+
+#[test]
+fn a_find_text_is_counted_without_overlap_as_the_agents_edit_verb_counts_it() {
+    // `aa` in `aaa` is one occurrence to `str::matches`, which is what the agent's `edit` verb (wb-agent snippet.rs) and
+    // `replacen` use: the resolver and the run agree, so the one occurrence is accepted.
+    assert!(found("aaa", "1. [r](wb:reveal?file=main.bench&find=aa)").is_empty());
+    assert_eq!(
+        found("aa aa", "1. [r](wb:reveal?file=main.bench&find=aa)"),
+        ["M005"],
+        "two separate ones are two"
+    );
+}
+
+#[test]
+fn a_bench_fence_with_an_id_and_no_file_is_a_whole_file_even_as_a_value_source() {
+    let md = "1. [e](wb:edit?file=main.bench&find=let%20gain&with=#frag)\n\n```bench id=frag\nBAD\n```\n";
+    assert!(
+        found(MAIN, md).contains(&"M008"),
+        "a bench fence is checked as a file whatever its id"
+    );
+    let ok = "1. [e](wb:edit?file=main.bench&find=let%20gain&with=#frag)\n\n```text id=frag\nlet gain = 9\n```\n";
+    assert!(found(MAIN, ok).is_empty());
+}
+
+#[test]
+fn a_link_that_does_not_parse_is_not_a_live_link() {
+    // the page draws it as struck text (`wb-link-dead`), so it must not hold a chapter or a Quick Start up
+    let md = "# T\n\nSummary.\n\n[a](wb:nosuchverb)\n";
+    let got: Vec<&str> = check_book(&book(&[("book/chapter.md", md)]), &names(), &Fake)
+        .iter()
+        .map(|f| f.code)
+        .collect();
+    assert!(got.contains(&"M001") && got.contains(&"M013"), "{got:?}");
+    let q = qs("1. [a](wb:nosuchverb)\n2. [b](wb:nosuchverb)\n3. [c](wb:nosuchverb)");
+    assert!(q.iter().any(|f| f.code == "M012"), "{q:?}");
+}
+
+#[test]
+fn a_number_is_written_as_bench_writes_one() {
+    use wb_book::names::parse_number;
+    for good in ["8", "-8", "0.25", "-0.25", "1e5", "1.5E-3", "007"] {
+        assert!(parse_number(good).is_some(), "{good}");
+    }
+    // Bench has no trailing dot, no digit separators and no padding in a number
+    for bad in [
+        " 8 ", "5.", "1_000", "8 ", "-", "+5", ".5", "1e", "1e+", "--1", "1.2.3", "1-2", "0x10", "NaN", "inf", "",
+    ] {
+        assert_eq!(parse_number(bad), None, "{bad:?}");
+    }
 }

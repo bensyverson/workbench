@@ -1,6 +1,6 @@
 //! A book read from its files: the pages in reading order, each as blocks with its title, summary and headings.
 
-use crate::reader::{Block, Fence, Inline, parse, plain, slug};
+use crate::reader::{Anchors, Block, Fence, Inline, parse, plain};
 
 /// The Quick Start's stem: every workbench has one.
 pub const QUICK_START: &str = "quick-start";
@@ -35,20 +35,20 @@ impl Page {
         let mut headings = Vec::new();
         let mut title = None;
         // a quoted heading is drawn with its anchor too, so it is one
-        fn walk(blocks: &[Block], headings: &mut Vec<String>, title: &mut Option<String>) {
+        fn walk(blocks: &[Block], headings: &mut Vec<String>, anchors: &mut Anchors, title: &mut Option<String>) {
             for b in blocks {
                 match b {
                     Block::Heading { inlines, .. } => {
                         let t = plain(inlines);
-                        headings.push(slug(&t));
+                        headings.push(anchors.next(&t));
                         title.get_or_insert(t);
                     }
-                    Block::Quote { blocks } => walk(blocks, headings, title),
+                    Block::Quote { blocks } => walk(blocks, headings, anchors, title),
                     _ => {}
                 }
             }
         }
-        walk(&blocks, &mut headings, &mut title);
+        walk(&blocks, &mut headings, &mut Anchors::default(), &mut title);
         let summary = match (blocks.first(), blocks.get(1)) {
             (Some(Block::Heading { .. }), Some(Block::Paragraph { inlines, .. })) => Some(plain(inlines)),
             _ => None,

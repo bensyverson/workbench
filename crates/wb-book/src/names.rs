@@ -81,18 +81,24 @@ pub enum Value {
     Text(String),
 }
 
-/// A number as Bench writes one (`8`, `-0.25`, `1_000`); `None` for any other text.
+/// A number as Bench writes one (`8`, `-0.25`, `1.5e-3`): digits, an optional `.` with digits after it, an optional
+/// exponent, an optional leading `-`, and no padding, separators or trailing dot; `None` for any other text.
 pub fn parse_number(text: &str) -> Option<f64> {
-    let t = text.trim();
-    let digits = t.strip_prefix('-').unwrap_or(t);
-    if !digits.starts_with(|c: char| c.is_ascii_digit())
-        || !digits
-            .chars()
-            .all(|c| c.is_ascii_digit() || matches!(c, '.' | '_' | 'e' | 'E' | '-' | '+'))
-    {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let t = text.strip_prefix('-').unwrap_or(text);
+    let (mantissa, exponent) = match t.find(['e', 'E']) {
+        Some(i) => (&t[..i], Some(t[i + 1..].trim_start_matches(['+', '-']))),
+        None => (t, None),
+    };
+    // the exponent's sign is at most one character
+    if exponent.is_some_and(|e| !digits(e) || t.len() - mantissa.len() - 1 - e.len() > 1) {
         return None;
     }
-    t.replace('_', "").parse::<f64>().ok().filter(|v| v.is_finite())
+    let (whole, fraction) = mantissa.split_once('.').map_or((mantissa, None), |(w, f)| (w, Some(f)));
+    if !digits(whole) || fraction.is_some_and(|f| !digits(f)) {
+        return None;
+    }
+    text.parse::<f64>().ok().filter(|v| v.is_finite())
 }
 
 impl Value {

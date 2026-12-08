@@ -19,19 +19,49 @@ pub(crate) fn book_dir(entry: &str) -> String {
     }
 }
 
-/// The book's files as (`book/<path>`, text), from `dir`; `None` when there is no such folder.
-pub(crate) fn read_book(host: &dyn Host, dir: &str) -> Option<Vec<(String, String)>> {
-    let files = host.read_folder(dir).ok()?;
-    let mut out = Vec::new();
-    for (path, bytes) in files.iter() {
-        if (path.ends_with(".md") || path.ends_with(".json"))
-            && let Ok(text) = String::from_utf8(bytes.clone())
-        {
-            out.push((format!("{}/{path}", wb_book::FOLDER), text));
+/// The files of a book folder: the ones read, and the names of the pages left out because they are not UTF-8.
+pub(crate) struct BookFiles {
+    /// (`book/<path>`, text), sorted.
+    pub files: Vec<(String, String)>,
+    /// `book/<path>` of each `.md` or `.json` file that is not UTF-8 text.
+    pub unreadable: Vec<String>,
+}
+
+impl BookFiles {
+    /// One warning (M018) per file left out, so a page is never dropped without a word.
+    pub(crate) fn findings(&self) -> Vec<Finding> {
+        self.unreadable
+            .iter()
+            .map(|path| Finding {
+                code: wb_book::codes::M018,
+                severity: Severity::Warning,
+                path: path.clone(),
+                line: 0,
+                message: "the file is not UTF-8 text, so it is left out of the book".to_owned(),
+                fix: "save it as UTF-8".to_owned(),
+            })
+            .collect()
+    }
+}
+
+/// The book's files from `dir`; `None` when there is no such folder.
+pub(crate) fn read_book(host: &dyn Host, dir: &str) -> Option<BookFiles> {
+    let found = host.read_folder(dir).ok()?;
+    let mut files = Vec::new();
+    let mut unreadable = Vec::new();
+    for (path, bytes) in found.iter() {
+        if !(path.ends_with(".md") || path.ends_with(".json")) {
+            continue;
+        }
+        let name = format!("{}/{path}", wb_book::FOLDER);
+        match String::from_utf8(bytes.clone()) {
+            Ok(text) => files.push((name, text)),
+            Err(_) => unreadable.push(name),
         }
     }
-    out.sort();
-    Some(out)
+    files.sort();
+    unreadable.sort();
+    Some(BookFiles { files, unreadable })
 }
 
 /// A book's findings as rows and counts, for a command to print.
@@ -98,22 +128,32 @@ pub(crate) fn check(
     if files.is_none() && !(workbench && host.lists_folders()) {
         return None;
     }
-    let book = Book::new(&files.unwrap_or_default());
+    let (files, skipped) = match files {
+        Some(f) => {
+            let skipped = f.findings();
+            (f.files, skipped)
+        }
+        None => (Vec::new(), Vec::new()),
+    };
+    let book = Book::new(&files);
     let built = match Program::build(ck, Budget::default()) {
         Ok(b) => b,
         Err(_) => {
-            return Some(Report::of(&[Finding {
+            let mut findings = vec![Finding {
                 code: wb_book::codes::M017,
                 severity: Severity::Warning,
                 path: format!("{}/{}.md", wb_book::FOLDER, wb_book::QUICK_START),
                 line: 0,
                 message: "the book was not checked: the workbench does not build".to_owned(),
                 fix: "fix the workbench first (`wb play` shows why it does not build)".to_owned(),
-            }]));
+            }];
+            findings.extend(skipped);
+            return Some(Report::of(&findings));
         }
     };
     let world = World::new(entry, ck, host, built.program);
-    let findings = wb_book::check_book(&book, &world.names(), &world);
+    let mut findings = wb_book::check_book(&book, &world.names(), &world);
+    findings.extend(skipped);
     Some(Report::of(&findings))
 }
 
@@ -180,9 +220,22 @@ impl<'a> World<'a> {
             })
             .collect();
         let entry_text = &ck.file(FileId(0)).text;
+        let mut program = self.program.borrow_mut();
+        // The parts and the clock are the composed workbenches' own, not a search of the text: a comment, a string or
+        // another spelling of the call must not change them. The book describes the file's workbenches as one, so a
+        // name is a part of any of them and the clock is there if any workbench has one.
+        let mut part_names: Vec<String> = Vec::new();
+        let mut clocks: Vec<bool> = Vec::new();
+        for name in wb_workbench::workbenches(ck, &program) {
+            if let Some(rec) = wb_workbench::compose(ck, &mut program, &name).record {
+                part_names.extend(rec.parts.into_iter().map(|p| p.name));
+                clocks.push(rec.clock != "none");
+            }
+        }
+        let has_clock = clocks.is_empty() || clocks.contains(&true);
         let parts: Vec<String> = lets
             .iter()
-            .filter(|(n, _)| entry_text.contains(&format!(".part({n})")))
+            .filter(|(n, _)| part_names.iter().any(|p| p == n))
             .map(|(n, _)| (*n).to_owned())
             .collect();
         let ast = &ck.file(FileId(0)).parsed.ast;
@@ -198,7 +251,6 @@ impl<'a> World<'a> {
             })
             .collect();
         let scoped = !parts.is_empty();
-        let mut program = self.program.borrow_mut();
         let items = program.ui_items();
         // A part is its `let`'s builder (`<Builder>()`); a name belongs to the parts whose builder's `ui` block declares
         // it. A part whose builder cannot be read takes every name.
@@ -299,7 +351,7 @@ impl<'a> World<'a> {
             actions: of_kind(&[bench_check::UiEntryKind::Action]),
             panes,
             files: self.files.iter().map(|(n, _)| n.clone()).collect(),
-            has_clock: !entry_text.contains(".clock(.none)"),
+            has_clock,
         }
     }
 
@@ -498,7 +550,8 @@ impl SourceProvider for Overlay<'_> {
     }
 }
 
-/// A name as a link value: the characters `encodeURIComponent` leaves alone, the rest percent-encoded.
+/// A name as a link value: the characters `encodeURIComponent` leaves alone, except `(` and `)`, which are percent-encoded
+/// too because an unencoded parenthesis ends the Markdown link; every other byte is percent-encoded.
 fn enc(s: &str) -> String {
     let mut out = String::new();
     for b in s.bytes() {

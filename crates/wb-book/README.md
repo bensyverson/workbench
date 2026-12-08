@@ -15,11 +15,12 @@ let findings = wb_book::check_book(&book, &names, &probe);
 | `link::classify(target)` | `Target::Wb(Ok(WbLink))`, `Target::Wb(Err(why))`, `Target::Https`, or `Target::Text` (every other scheme and every relative target). The renderer asks this and nothing else |
 | `link::BOOK_VERBS` | the thirteen verbs a link may name; the table, the URL parser and `Verb` are [`wb-verbs`](../wb-verbs/README.md)' (`link::Verb` re-exports it), and this crate adds the fence references (`link::FENCE_ARGS`) |
 | `Book::new(files)` | pages in reading order (Quick Start, `contents`, then file name) and the `book/*.json` logs |
-| `Page` | `title`, `summary` (the paragraph right after the title), `headings` (anchors), `blocks`, `links()`, `fences()`, `words()` |
+| `Page` | `title`, `summary` (the paragraph right after the title), `headings` (anchors in document order; a repeated text gets `-1`, `-2` from `reader::Anchors`, which wb-core's renderer uses too, so the check and the page agree), `blocks`, `links()`, `fences()`, `words()` |
+| `names::parse_number(text)` | a number as Bench writes it: no padding, no `_`, no trailing `.` |
 | `names::Names` | the addressable names, as plain data, spelled as the page spells them |
 | `names::Probe` | the questions that need the built workbench: a write's result, an edited file's check, a declaration's count |
 | `check_book(book, names, probe)` | every finding of the book |
-| `CODES` | the `M` family (M001 to M017; the adapter gives M017) |
+| `CODES` | the `M` family (M001 to M018; the adapter gives M017 and M018) |
 
 ## Invariants
 

@@ -35,6 +35,7 @@ pub const M014: &str = "M014";
 pub const M015: &str = "M015";
 pub const M016: &str = "M016";
 pub const M017: &str = "M017";
+pub const M018: &str = "M018";
 
 /// Every code this crate gives.
 pub const CODES: &[Code] = &[
@@ -79,4 +80,5 @@ pub const CODES: &[Code] = &[
     warning(M015, "A link that is neither wb: nor https:, shown as text"),
     error(M016, "Two fences of one page with the same id"),
     warning(M017, "The book was not checked because the workbench does not build"),
+    warning(M018, "A book page that is not UTF-8 text, left out of the book"),
 ];

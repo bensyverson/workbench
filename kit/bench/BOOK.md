@@ -6,7 +6,7 @@
 
 ## What a book is
 
-- **[book.where]** **A book is the Markdown files of `book/` beside the entry file** (the workbench file, or the Program run alone), and the run logs (`book/<story>.json`) its `play` links name. `book/quick-start.md` is the book's first page and every workbench has one; a full book adds `book/contents.md` and chapters `book/NN-<slug>.md` in file-name order. The book belongs to the workbench, not to a package. There is no front matter: a page's first `#` heading is its title, the paragraph directly under it is its summary, and `wb:book?page=<file stem>&at=<heading anchor>` turns to a page (an anchor is the heading in lower case with only letters, digits and hyphens, spaces made hyphens).
+- **[book.where]** **A book is the Markdown files of `book/` beside the entry file** (the workbench file, or the Program run alone), and the run logs (`book/<story>.json`) its `play` links name. `book/quick-start.md` is the book's first page and every workbench has one; a full book adds `book/contents.md` and chapters `book/NN-<slug>.md` in file-name order. The book belongs to the workbench, not to a package. There is no front matter: a page's first `#` heading is its title, the paragraph directly under it is its summary, and `wb:book?page=<file stem>&at=<heading anchor>` turns to a page (an anchor is the heading in lower case with only letters, digits and hyphens, spaces made hyphens; a heading whose anchor an earlier heading of the page already has gets GitHub's `-1`, `-2` suffix, so the second `## Try it` is `try-it-1`).
 - **[book.markdown]** **A page is Markdown, this subset**: `#` to `###` headings (deeper levels draw small), paragraphs, bold, italic and `code`, bulleted and numbered lists, block quotes, tables, links and fenced code. There is no raw HTML and no image: both are shown as the characters written. The page's reader and the check read one tree (`crates/wb-book`'s `reader`), so the check sees what the page draws.
 - **[book.cell]** **`.book` is the workbench's book as a pane** (`[wb.page-book]`, `[ui.page]`): the Book pane lists the pages, draws the page, and turns it. With no placement a workbench with a book puts it in the editor's tile; a person's first visit opens it at the Quick Start. *(Drawn by the Book pane: not built yet.)* Opening a `book/*.md` file in the Editor's picker shows its source, as any file is shown.
 
@@ -70,5 +70,6 @@
 | M015 | warning | a link that is neither `wb:` nor `https:` (shown as text) |
 | M016 | error | two fences of one page with one id |
 | M017 | warning | the workbench does not build, so the book was not checked |
+| M018 | warning | a `.md` or `.json` file of `book/` is not UTF-8 text, so it is left out of the book (and of `wb bundle`'s page) |
 
 What the check cannot know is what a link does when played: it resolves names and types, not outcomes, so a claim in the prose ("the spots shrink") is the author's to verify by playing the link (`wb check --book-run` will do so once `wb run` lands).

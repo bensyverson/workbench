@@ -135,11 +135,19 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                 format!("cannot read the book folder `{dir}`. Check the path, then run `wb bundle` again.\n"),
             );
         }
-        (None, None) => Vec::new(),
+        (None, None) => crate::book_check::BookFiles {
+            files: Vec::new(),
+            unreadable: Vec::new(),
+        },
     };
     let mut notes = Output::ok("");
     if allow_errors {
         notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
+        for f in book_files.findings() {
+            notes
+                .stderr
+                .push_str(&format!("{} {} {}: {}\n", f.path, f.code, f.message, f.fix));
+        }
     } else {
         // `--book` stands in for the `book/` beside the first file, so the check reads (and only reads) the one carried
         let book = book_folder.map(|dir| (entry_book_dir.as_str(), dir));
@@ -162,6 +170,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         package: Some(label),
     }));
     let book: Vec<Doc> = book_files
+        .files
         .iter()
         .map(|(name, text)| Doc {
             name,
