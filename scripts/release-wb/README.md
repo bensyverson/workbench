@@ -23,6 +23,8 @@ scripts/release-wb/publish.sh --stage <stage> --assets <assets>             # dr
 scripts/release-wb/publish.sh --stage <stage> --assets <assets> --publish   # real: needs Ben's yes
 ```
 
+Or let CI build them, so the binaries shipped are the ones proved on Linux: `.github/workflows/release-check.yml` (run it with `gh workflow run release-check.yml -f version=<x.y.z>`; it also runs on a push to `main` that touches this folder) builds on macOS, installs and runs `wb` there, then installs with `/bin/sh` (dash) on `ubuntu-latest` and `ubuntu-24.04-arm` and bundles and checks the guide's skeleton. Its `release` artifact holds `assets/` and `stage/`: `gh run download <run-id> -n release -D <dir>`, then `publish.sh --stage <dir>/stage --assets <dir>/assets`. Tag the commit the run built.
+
 The release is a clean `x.y.z` (tag `v<x.y.z>`; a `+hash` VERSION is a dev tree). The docs and the binary pin it together (bootstrap Fork 3). `build-all.sh` takes about 4 minutes cold.
 
 ## Dry run proof (2026-12-08; `test/release.test.js` covers the pieces)
