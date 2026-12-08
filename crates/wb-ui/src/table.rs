@@ -22,7 +22,7 @@ pub enum TagGroup {
     HtmlBlock,
     HtmlText,
     HtmlList,
-    /// `label`, `input`, `select`, `textarea`, `button`.
+    /// `label`, `input`, `select`, `option`, `textarea`, `button`.
     HtmlNative,
 }
 
@@ -79,7 +79,7 @@ tags! {
     "sup" Html HtmlText, "br" Html HtmlText,
     "ul" Html HtmlList, "ol" Html HtmlList, "li" Html HtmlList, "table" Html HtmlList,
     "thead" Html HtmlList, "tbody" Html HtmlList, "tr" Html HtmlList, "th" Html HtmlList, "td" Html HtmlList,
-    "label" Html HtmlNative, "input" Html HtmlNative, "select" Html HtmlNative,
+    "label" Html HtmlNative, "input" Html HtmlNative, "select" Html HtmlNative, "option" Html HtmlNative,
     "textarea" Html HtmlNative, "button" Html HtmlNative,
 }
 
@@ -163,7 +163,7 @@ pub enum Dom {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TagSel {
     Any,
-    /// Any but `input`, `select`, `textarea` and `button`.
+    /// Any but `input`, `select`, `option`, `textarea` and `button`.
     NotNative,
     Only(&'static [&'static str]),
     SvgShapes,
@@ -181,7 +181,7 @@ impl TagSel {
     pub fn takes(self, t: &TagInfo) -> bool {
         match self {
             TagSel::Any => true,
-            TagSel::NotNative => !matches!(t.name, "input" | "select" | "textarea" | "button"),
+            TagSel::NotNative => !matches!(t.name, "input" | "select" | "option" | "textarea" | "button"),
             TagSel::Only(names) => names.contains(&t.name),
             TagSel::SvgShapes => t.group == TagGroup::SvgShape,
             TagSel::SvgShapesAndText => matches!(t.group, TagGroup::SvgShape | TagGroup::SvgText),
@@ -265,7 +265,7 @@ attrs! {
     17: "min" Num Same, TagSel::Only(&["input"]);
     17: "max" Num Same, TagSel::Only(&["input"]);
     17: "step" Num Same, TagSel::Only(&["input"]);
-    18: "checked" Bool Presence, TagSel::Only(&["input"]);
+    18: "checked" Bool Presence, TagSel::Only(&["input", "option"]);
     18: "disabled" Bool Presence, TagSel::Only(&["input", "select", "textarea", "button"]);
     18: "open" Bool Presence, TagSel::Only(&["details"]);
     19: "placeholder" Str Same, TagSel::Only(&["input", "textarea"]);

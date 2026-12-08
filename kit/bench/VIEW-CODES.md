@@ -12,7 +12,7 @@
 | W004 | retired | an enabled Grip with no handle: a Grip is its handle (`[grip.handle]`) |
 | W005 | checker | a gesture naming what the part lacks: a Control is a typed name (`[ui.names]`), a target a checked path (`[path.roots]`), a record a typed value (`[gesture.send]`) |
 | W006 | retired | an impure render: a Bench function has no clock or random number (`[ui.functions]`) |
-| W007 | kept, narrowed | framed markup that cannot land (`[land.root]`, `[land.at]`), a Grip in a view with no frame, an attribute on a tag that does not take it (`[attr.misplaced]`). Retired: an attribute that cannot be read or written in two letter cases, an HTML name in upper case (attributes are typed fields, tags enum members) |
+| W007 | kept, narrowed | framed markup that cannot land (`[land.root]`, `[land.at]`), a Grip in a view with no frame, an attribute on a tag that does not take it (`[attr.misplaced]`), an `.option` outside a `.select` of set rows or sending other than a `set`, and a bound `.select` holding `.option`s (`[gesture.options]`). Retired: an attribute that cannot be read or written in two letter cases, an HTML name in upper case (attributes are typed fields, tags enum members) |
 | W008 | checker | no render export: a view is a `ui` entry whose shape the checker holds (`[ui.view]`) |
 | W009 | kept, narrowed | a send the host refuses, judged by type and range with no build: a bound control narrowed outside its target, a number target with no range and no `min`/`max`, a text past its Control's `max` (`[gesture.range]`, `[control.refused]`). What a literal or a type rules out is the checker's |
 | W010 | retired | a bound input whose values cannot be listed: such inputs cannot be written (`[attr.input]`) |
@@ -31,7 +31,7 @@
 | H004 | kept | a frame threw: the run's, not a view's |
 | H005 | retired | a JavaScript Program file made no Program: a Bench Program is a checked `pub let` |
 | H006 to H008 | kept | a package test's expectation, error or failure to run: package tests, not views |
-| H011 | kept | a target that cannot be written: a path whose argument is computed or whose call is reached twice; its gestures are disabled (`[path.literal]`, `[grip.disabled]`); `wb gpu --set` says which of these it was, and what to write |
+| H011 | kept | a target that cannot be written: a path whose argument is computed, whose call is reached twice, or that names a once field with no step in the chain (a record item's omitted field is written by inserting its argument); its gestures are disabled (`[path.literal]`, `[grip.disabled]`); `wb gpu --set` says which of these it was, and what to write |
 | H012 | kept | a write-back that cannot apply: the text changed, or the edit does not build (leaf `paths`) |
 | H013 | kept | an action that trapped, gave a file with a bad name, or gave two edits to one place (VIEWS.md, "Actions (draft)": `[action.edits]`, `[action.failures]`) |
 | H014 | kept | a device adapter absent or refused (`[control.devices]`) |

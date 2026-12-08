@@ -19,13 +19,14 @@ bench 1
 // Nodes: web markup, laid out by the browser ([node.surface])
 
 /// The elements a view may make ([node.tags]). An element that is not here cannot be written:
-/// no script, style, link, image or canvas element.
+/// no script, style, link, image or canvas element. An `option` is written only inside a `select` that lists its own:
+/// `el(.option, .(checked: <bool>, on: set(<target>, <value>)), [text(<label>)])` ([gesture.options]).
 export enum Tag {
   // SVG
   svg, g, rect, circle, ellipse, line, polyline, polygon, path, text, tspan, foreignObject,
   // HTML
   div, span, p, b, i, em, strong, code, pre, small, sub, sup, br, hr, h1, h2, h3, h4,
-  ul, ol, li, table, thead, tbody, tr, th, td, label, input, select, textarea, button,
+  ul, ol, li, table, thead, tbody, tr, th, td, label, input, select, option, textarea, button,
   details, summary, section,
 }
 

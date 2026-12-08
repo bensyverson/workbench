@@ -36,6 +36,11 @@ pub trait GripHost {
     /// Puts `text` in force, through the run's log (a rebuild input), all or none: the message when
     /// the text does not build.
     fn rebuild(&mut self, text: &str) -> Result<(), String>;
+    /// The number the Program holds at `address` of `base`: what a field its step left out holds (its default), which
+    /// the text has no literal of (`[path.literal]`). `None` where the host cannot say.
+    fn held(&mut self, _base: &str, _address: &str) -> Option<f64> {
+        None
+    }
 }
 
 /// `base` with `edits` applied (each is a span of `base`; they do not overlap).
@@ -103,7 +108,13 @@ fn probe_literal(host: &mut dyn GripHost, base: &str, address: &str, bounds: &Bo
         .max(bounds.min.unwrap_or(f64::NEG_INFINITY))
         .min(bounds.max.unwrap_or(f64::INFINITY));
     let probe = host.write(base, address, at, bounds.whole)?;
-    literal_of(base, &probe).ok_or_else(|| Refusal {
+    // an insertion writes a field its step left out: the value now is the default the Program holds
+    let now = if probe.range.start == probe.range.end {
+        host.held(base, address)
+    } else {
+        literal_of(base, &probe)
+    };
+    now.ok_or_else(|| Refusal {
         code: "H011",
         message: format!("the literal at {address} is not a number"),
     })

@@ -204,7 +204,17 @@ pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Res
         event::CHANGE_VALUE => Some(Phase::Commit),
         _ => return Ok(None),
     };
-    let Some(holder) = view.holders(ev.target).into_iter().find(|h| h.gestures.on.is_some()) else {
+    // a pick on a select that lists its own options is the picked option's `set` (`[gesture.options]`)
+    let picked = match view.node(ev.target) {
+        Some(sel) if ev.kind == event::CHANGE_VALUE && sel.tag() == Some("select") && sel.gestures.is_none() => {
+            match crate::lower::picked_option(sel, &ev.value).and_then(|o| Some((o.id, o.gestures.as_ref()?))) {
+                Some((id, g)) => Some(crate::view::Holder { id, gestures: g }),
+                None => return Ok(None),
+            }
+        }
+        _ => None,
+    };
+    let Some(holder) = picked.or_else(|| view.holders(ev.target).into_iter().find(|h| h.gestures.on.is_some())) else {
         return Ok(None);
     };
     let Some(g) = &holder.gestures.on else { return Ok(None) };

@@ -209,12 +209,29 @@ bad!(path_literal_computed_bad, "path.literal", {
     let r = write(program, "a.gap", Literal::F64(3.0));
     assert!(matches!(r, Err(WriteRefusal::Computed)), "{r:?}");
     assert_eq!(r.unwrap_err().code(), "H011");
-    // A field left to its default has no argument to write either.
+    // A once field with no step in the chain has no call to write into (a record item's omitted field does: below).
     let program = "pub let a = Lens().title(\"a\").speed(param(1.0, in: 0...2)).surface(radius: 4.0)\n";
-    let r = write(program, "a.surface[0].thickness", Literal::F64(3.0));
-    assert!(matches!(r, Err(WriteRefusal::Computed)), "{r:?}");
     let r = write(program, "a.count", Literal::Int(3));
     assert!(matches!(r, Err(WriteRefusal::Computed)), "{r:?}");
+});
+ok!(path_literal_omitted_field_inserted_ok, "path.literal", {
+    // A record item's field its step left out is written by inserting `<field>: <literal>` after the last argument,
+    // and a second write edits that literal as any other.
+    let program = "pub let a = Lens().title(\"a\").speed(param(1.0, in: 0...2)).surface(radius: 4.0).surface(radius: 5.0, thickness: 2.0)\n";
+    let out = write(program, "a.surface[0].thickness", Literal::F64(3.0)).unwrap();
+    assert!(
+        out.contains(".surface(radius: 4.0, thickness: 3.0).surface(radius: 5.0, thickness: 2.0)"),
+        "{out}"
+    );
+    let again = write(&out, "a.surface[0].thickness", Literal::F64(7.5)).unwrap();
+    assert!(again.contains(".surface(radius: 4.0, thickness: 7.5)"), "{again}");
+    // a trailing comma stays after the inserted argument
+    let trailing = "pub let a = Lens().title(\"a\").speed(param(1.0, in: 0...2)).surface(radius: 4.0,)\n";
+    let out = write(trailing, "a.surface[0].thickness", Literal::F64(3.0)).unwrap();
+    assert!(out.contains(".surface(radius: 4.0, thickness: 3.0,)"), "{out}");
+    // the inserted literal is held to the place as a written one is: another type is refused
+    let r = write(program, "a.surface[0].thickness", Literal::Str("x".into()));
+    assert!(matches!(r, Err(WriteRefusal::WrongType)), "{r:?}");
 });
 bad!(path_literal_reached_twice_bad, "path.literal", {
     let program = "let sp = param(1.0, in: 0...2)\nfn make() -> Lens { return Lens().title(\"a\").speed(sp).surface(radius: 10.0) }\npub let a: Lens = make()\npub let b: Lens = make()\n";

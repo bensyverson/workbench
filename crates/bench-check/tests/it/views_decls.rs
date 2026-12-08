@@ -652,6 +652,20 @@ ok!(
         "  control pick = .choice(look: .tabs)\n  fn rows(st: State, p: Lens, v: View) -> Node { return el(.select, .(on: bind(p.mode)), []) }\n"
     )
 );
+// a select that lists its own options: one `.option` per choice, each a `set` of the target, `checked:` the one in force
+ok!(
+    gesture_options_rows_ok,
+    "gesture.options",
+    &view(
+        "el(.select, .(), [el(.option, .(checked: true, on: set(p.title, \"a\")), [text(\"a\")]), el(.option, .(checked: false, on: set(p.title, \"b\")), [text(\"b\")])])"
+    )
+);
+bad!(
+    gesture_options_row_type_bad,
+    "gesture.options",
+    codes::MISMATCH,
+    &view("el(.select, .(), [el(.option, .(checked: true, on: set(p.title, 2.0)), [text(\"a\")])])")
+);
 bad!(
     gesture_options_not_an_enum_bad,
     "gesture.options",

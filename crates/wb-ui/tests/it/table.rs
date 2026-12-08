@@ -161,7 +161,7 @@ fn phrase(p: &str) -> BTreeSet<&'static str> {
     let set: Vec<&'static str> = match p.trim() {
         "any" | "any element of a framed view" => all().collect(),
         "any but a native control" => all()
-            .filter(|n| !["input", "select", "textarea", "button"].contains(n))
+            .filter(|n| !["input", "select", "option", "textarea", "button"].contains(n))
             .collect(),
         "HTML elements" => TAGS
             .iter()

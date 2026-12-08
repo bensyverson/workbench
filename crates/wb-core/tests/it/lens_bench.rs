@@ -189,6 +189,120 @@ fn a_number_typed_in_the_prescription_table_is_written_into_the_workbench_text()
     );
 }
 
+/// The ids of the elements made with `tag`, in creation order.
+fn made(patches: &[Patch], tag: &str) -> Vec<(u32, u32)> {
+    patches
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Create { id, parent, tag: t, .. } | Patch::CreateBefore { id, parent, tag: t, .. } if t == tag => {
+                Some((*id, *parent))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// The glass behind each surface is a dropdown (VIEWS.md `[gesture.options]`): air and every catalog glass with its nd
+/// and vd, the glass in force selected; a pick writes the glass's name into the surface's `glass:` as one edit.
+#[test]
+fn the_glass_behind_a_surface_is_picked_from_a_dropdown_and_written_into_the_text() {
+    let mut b = open_workbench(WORKBENCH);
+    let shown = b.show();
+    let options = made(&shown, "option");
+    let options_of = |select: u32| -> Vec<u32> {
+        options
+            .iter()
+            .filter(|(_, parent)| *parent == select)
+            .map(|(id, _)| *id)
+            .collect()
+    };
+    // the page's other selects (the Controls' menus) list fewer: a glass dropdown lists air and the catalog's 36
+    let selects: Vec<u32> = made(&shown, "select")
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|s| options_of(*s).len() == 37)
+        .collect();
+    assert_eq!(selects.len(), 11, "a glass dropdown for each surface");
+    assert_eq!(created(&shown, "details"), 0, "no disclosure list is left");
+    let first = options_of(selects[0]);
+    let words = texts(&shown);
+    assert!(words.contains("air"), "{words}");
+    assert!(
+        words
+            .lines()
+            .any(|l| l.starts_with("BK7") && l.contains("nd 1.5168") && l.contains("vd 64.2")),
+        "a glass shows its nd and vd: {words}"
+    );
+    // surface 1 names its glass by its six-digit code, and the option of that glass is the one selected
+    let selected: Vec<u32> = shown
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Prop { id, name, value } if name == "selected" && value == "true" && first.contains(id) => Some(*id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(selected.len(), 1, "one glass is in force");
+    assert_ne!(selected[0], first[0], "surface 1 is glass, not air");
+    // the first option is air: picking it writes "air" into surface 1's `glass:`
+    b.event(&change(selects[0], "0"));
+    let commit = b.take_commit().expect("the pick is one edit");
+    let after = apply(WORKBENCH, &commit);
+    assert!(
+        after.contains(".surface(radius: 83.6, t: 10.75, semi: 44.5, glass: \"air\")"),
+        "{after}"
+    );
+}
+
+/// A surface that leaves `glass:` out (air by default) takes a pick too: the write inserts `glass: "<name>"` after its last
+/// argument (`[path.literal]`), picking air again writes `glass: "air"`, and the editor's undo takes the argument out.
+#[test]
+fn a_glass_picked_on_a_surface_with_no_glass_inserts_the_argument_and_undo_takes_it_out() {
+    let mut b = open_workbench(WORKBENCH);
+    let shown = b.show();
+    let options = made(&shown, "option");
+    let selects: Vec<u32> = made(&shown, "select")
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|s| options.iter().filter(|(_, p)| p == s).count() == 37)
+        .collect();
+    // surface 2 is the air gap behind the first element; option 7 is BK7 (air, then the catalog by rising nd)
+    b.event(&change(selects[1], "7"));
+    let commit = b.take_commit().expect("the pick is one edit");
+    let after = apply(WORKBENCH, &commit);
+    assert!(
+        after.contains(".surface(radius: 321.0, t: 1.65, semi: 41.0, glass: \"BK7\")"),
+        "{after}"
+    );
+    let mut editor = wb_core::model::Model::default();
+    editor.set_text(WORKBENCH.to_owned());
+    editor
+        .edit(
+            commit.start as usize,
+            (commit.start + commit.del) as usize,
+            &String::from_utf16(&commit.text).expect("text"),
+            0.0,
+        )
+        .expect("the edit applies");
+    assert_eq!(editor.text, after);
+    editor.undo(1.0).expect("an undo step");
+    assert_eq!(editor.text, WORKBENCH, "undo restores the text without the argument");
+    // on the edited text, air picked again is written as a literal: the argument stays
+    let mut b = open_workbench(&after);
+    let shown = b.show();
+    let options = made(&shown, "option");
+    let selects: Vec<u32> = made(&shown, "select")
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|s| options.iter().filter(|(_, p)| p == s).count() == 37)
+        .collect();
+    b.event(&change(selects[1], "0"));
+    let back = apply(&after, &b.take_commit().expect("the pick is one edit"));
+    assert!(
+        back.contains(".surface(radius: 321.0, t: 1.65, semi: 41.0, glass: \"air\")"),
+        "{back}"
+    );
+}
+
 // ---- a design's problems reach the page ----------------------------------------------------------------------------
 
 fn job_of(name: &str, text: &str) -> wb_abi::RunJob {

@@ -164,6 +164,9 @@ pub(crate) struct Place {
     pub ty: Option<TyId>,
     /// The calls that wrote a list field, one per item, when the address is that field itself.
     pub steps: Vec<(FileId, Span)>,
+    /// The name of the record field the address ends at, when it ends at one: a step that left it out takes it as an
+    /// inserted `<field>: <literal>` ([path.literal]).
+    pub field: Option<String>,
 }
 
 impl<'a> Program<'a> {
@@ -172,7 +175,7 @@ impl<'a> Program<'a> {
     pub(crate) fn place(&mut self, address: &str) -> Result<Place, WriteRefusal> {
         let (program, segs) = parse_address(address).ok_or(WriteRefusal::NoPlace)?;
         let root = self.program_value(program).cloned().ok_or(WriteRefusal::NoPlace)?;
-        let (projs, map_value, ty) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
+        let (projs, map_value, ty, field) = self.projections(&root, &segs).ok_or(WriteRefusal::NoPlace)?;
         let walked = self
             .m
             .site_walk(None, root.clone(), &projs)
@@ -208,6 +211,7 @@ impl<'a> Program<'a> {
             at,
             ty,
             steps,
+            field,
         })
     }
 }
@@ -298,6 +302,7 @@ impl<'a> Program<'a> {
             at,
             ty: None,
             steps: Vec::new(),
+            field: None,
         };
         self.write_place(place, range, value, text_of)
     }
@@ -318,12 +323,27 @@ impl<'a> Program<'a> {
             at,
             ty,
             steps,
+            field,
         } = place;
         let checked = self.m.ck.file(file);
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
             return Err(WriteRefusal::Changed);
         }
         let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &checked.text[t.start..t.end] == s;
+        // A record field the step left out takes its default: the write inserts `<field>: <literal>` after the step's
+        // last argument ([path.literal]).
+        if let Some(field) = field.filter(|_| !param && !map_value)
+            && let Some((at_pos, lead)) = omitted_slot(&checked.parsed.tokens, &checked.text, span, &field, &is)
+        {
+            let literal = self.fresh_literal(&at, ty, &value)?;
+            return Ok(Written {
+                file,
+                edit: Edit {
+                    range: Span::new(at_pos, at_pos),
+                    text: format!("{lead}{field}: {literal}"),
+                },
+            });
+        }
         if let Literal::Points(ps) = &value {
             let (range, text) = self.points_literal(&checked.text, file, &steps, &at, ty, ps, &is)?;
             return Ok(Written {
@@ -364,6 +384,29 @@ impl<'a> Program<'a> {
                 .find(|t| t.start == num_at)
                 .is_some_and(|t| t.kind == TokenKind::Float),
         };
+        let digits = self.number_literal(&value, float_place, ty, param_range)?;
+        // A minus and its number may have a comment between them: the comment stays.
+        let gap = &checked.text[range.start..num_at];
+        let gap = gap.strip_prefix('-').filter(|g| !g.trim().is_empty()).unwrap_or("");
+        let text = match digits.strip_prefix('-') {
+            Some(abs) => format!("-{gap}{abs}"),
+            None => format!("{gap}{digits}"),
+        };
+        Ok(Written {
+            file,
+            edit: Edit { range, text },
+        })
+    }
+
+    /// A number's literal for a place: a float's digits (`2.0`) or a whole number's, held to the place's range and its
+    /// integer type's width.
+    fn number_literal(
+        &self,
+        value: &Literal,
+        float_place: bool,
+        ty: Option<TyId>,
+        param_range: Option<(f64, f64)>,
+    ) -> Result<String, WriteRefusal> {
         if float_place && matches!(value, Literal::Int(i) if i.unsigned_abs() > 1 << 53) {
             return Err(WriteRefusal::OutOfRange);
         }
@@ -381,25 +424,72 @@ impl<'a> Program<'a> {
             _ => unreachable!("the number path holds a number"),
         };
         let number = match value {
-            Literal::F64(v) => v,
-            Literal::Int(i) => i as f64,
+            Literal::F64(v) => *v,
+            Literal::Int(i) => *i as f64,
             _ => unreachable!("the number path holds a number"),
         };
         let (lo, hi) = self.holds(ty, param_range);
         if number < lo || number > hi {
             return Err(WriteRefusal::OutOfRange);
         }
-        // A minus and its number may have a comment between them: the comment stays.
-        let gap = &checked.text[range.start..num_at];
-        let gap = gap.strip_prefix('-').filter(|g| !g.trim().is_empty()).unwrap_or("");
-        let text = match digits.strip_prefix('-') {
-            Some(abs) => format!("-{gap}{abs}"),
-            None => format!("{gap}{digits}"),
-        };
-        Ok(Written {
-            file,
-            edit: Edit { range, text },
-        })
+        Ok(digits)
+    }
+
+    /// The literal of `value` for a place the text does not write yet (a field its step left out), held to the place
+    /// as a written one is: the place's own type (the default the Program holds there) and its range.
+    fn fresh_literal(&self, at: &Val, ty: Option<TyId>, value: &Literal) -> Result<String, WriteRefusal> {
+        let types = &self.m.ck.types;
+        match value {
+            Literal::F64(_) | Literal::Int(_) => {
+                let float_place = match at {
+                    Val::F64(_) => true,
+                    Val::Int(_) => false,
+                    _ => return Err(WriteRefusal::WrongType),
+                };
+                self.number_literal(value, float_place, ty, None)
+            }
+            Literal::Bool(b) if matches!(at, Val::Bool(_)) => Ok(b.to_string()),
+            Literal::Str(s) if matches!(at, Val::Str(_)) => {
+                let named = ty
+                    .is_some_and(|t| matches!(types.kind(types.decay(t)), TyKind::NameKind(_) | TyKind::TypedName(..)));
+                if !named {
+                    return quoted(s);
+                }
+                let ident = !s.is_empty()
+                    && !s.starts_with(|c: char| c.is_ascii_digit())
+                    && s.chars().all(|c| c.is_alphanumeric() || c == '_');
+                if ident {
+                    Ok(s.clone())
+                } else {
+                    Err(WriteRefusal::OutOfRange)
+                }
+            }
+            Literal::Member(m) => {
+                let Val::Enum(d, _) = at else {
+                    return Err(WriteRefusal::WrongType);
+                };
+                match self.m.ck.decl(*d) {
+                    Some(DeclInfo::Enum { members }) if members.contains(m) => Ok(format!(".{m}")),
+                    Some(DeclInfo::Enum { .. }) => Err(WriteRefusal::OutOfRange),
+                    _ => Err(WriteRefusal::WrongType),
+                }
+            }
+            Literal::Vec(c) => {
+                if c.iter().any(|x| !x.is_finite()) {
+                    return Err(WriteRefusal::NotFinite);
+                }
+                let ctor = match at {
+                    Val::Vec(n, _) if *n as usize == c.len() => format!("vec{n}"),
+                    Val::VecF(n, _) if *n as usize == c.len() => format!("vec{n}f"),
+                    _ => return Err(WriteRefusal::WrongType),
+                };
+                let parts: Vec<String> = c.iter().map(|x| number_text(*x)).collect();
+                Ok(format!("{ctor}({})", parts.join(", ")))
+            }
+            // a list of points is written as one call per point, never inserted as an argument
+            Literal::Points(_) => Err(WriteRefusal::Computed),
+            Literal::Bool(_) | Literal::Str(_) => Err(WriteRefusal::WrongType),
+        }
     }
 
     /// The edit for a whole list of points: the field's calls (`.<field>(vec2(…))`, one per point, written together)
@@ -572,13 +662,14 @@ impl<'a> Program<'a> {
     /// builder or record, an index as the key it names (a whole number is a list position, any
     /// other text a map's name), and whether the last is a key of a map step, whose call is
     /// `.<field>(<name>, <value>)`. `None` when a field is not one the type has.
-    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<(Vec<Proj>, bool, Option<TyId>)> {
+    fn projections(&self, root: &Val, segs: &[Seg]) -> Option<Projected> {
         let ck = self.m.ck;
         let Val::Record(r) = root else { return None };
         let mut decl: Option<DeclRef> = Some(r.decl);
         let mut out = Vec::new();
         let mut in_map = false;
         let mut ty = None;
+        let mut field = None;
         for seg in segs {
             match seg {
                 Seg::Field(name) => {
@@ -587,11 +678,13 @@ impl<'a> Program<'a> {
                     if let Some(steps) = ck.builders.get(&d) {
                         let i = steps.iter().position(|s| &s.name == name)?;
                         in_map = steps[i].form == StepForm::Map;
+                        field = None;
                         out.push(Proj::Field(i));
                         ty = steps[i].item;
                         decl = steps[i].item.and_then(|t| record_of(ck, t));
                     } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
                         let i = fields.iter().position(|f| &f.name == name)?;
+                        field = Some(name.clone());
                         out.push(Proj::Field(i));
                         ty = Some(fields[i].ty);
                         decl = record_of(ck, fields[i].ty);
@@ -607,7 +700,47 @@ impl<'a> Program<'a> {
             }
         }
         let keyed = matches!(segs.last(), Some(Seg::Key(_) | Seg::Name(_)));
-        Some((out, in_map && keyed, ty))
+        if !matches!(segs.last(), Some(Seg::Field(_))) {
+            field = None;
+        }
+        Some((out, in_map && keyed, ty, field))
+    }
+}
+
+/// An address as the site walk's projections, whether its last is a map step's key, the type of the place, and the
+/// record field it ends at, if it ends at one.
+type Projected = (Vec<Proj>, bool, Option<TyId>, Option<String>);
+
+/// Where `<field>: <literal>` goes in a step the site spans when the step left `field` out: after its last argument
+/// (`, ` leads it) or, in an empty call, after its `(`. `None` when the site is no step call of labeled arguments that
+/// lacks the field: the argument is there, or the step's argument is no list of labels.
+fn omitted_slot(
+    tokens: &[SourceToken],
+    text: &str,
+    site: Span,
+    field: &str,
+    is: &dyn Fn(&SourceToken, &str) -> bool,
+) -> Option<(usize, &'static str)> {
+    let from = tokens.partition_point(|t| t.start < site.start);
+    let ts: Vec<&SourceToken> = tokens[from..]
+        .iter()
+        .take_while(|t| t.end <= site.end)
+        .filter(|t| !matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
+        .collect();
+    let [dot, name, open, inner @ .., close] = ts.as_slice() else {
+        return None;
+    };
+    if !(is(dot, ".") && name.kind == TokenKind::Ident && is(open, "(") && is(close, ")")) {
+        return None;
+    }
+    let args = split_args(inner, is);
+    let labeled = |a: &Vec<&SourceToken>| a.len() >= 2 && a[0].kind == TokenKind::Ident && is(a[1], ":");
+    if !args.iter().all(labeled) || args.iter().any(|a| &text[a[0].start..a[0].end] == field) {
+        return None;
+    }
+    match args.last().and_then(|a| a.last()) {
+        Some(last) => Some((last.end, ", ")),
+        None => Some((open.end, "")),
     }
 }
 

@@ -37,7 +37,7 @@ the file that declares its builder). Lower first:
 | `lens.bench` | **the language**: builder, ports, state, hooks | `LensBench`, `Camera`, `FocusAt` (export); `State { out camera, controls, focusAt, askedAt, solved }`, `design(p) -> Design` |
 | `section.bench` | the cross-section view, with its Grip handles (a radius, a semi-diameter and a gap each; one edit of the workbench file on release) | `sectionExtent(solved, p)`, `sectionNodes(solved, p, extent)`, `fitted`, `fieldColor`, `waveColor` |
 | `readouts.bench` | the readouts and catalog panels | `readoutsPanel(solved, p)`, `catalogPanel(solved, p)`, `distanceText` |
-| `prescription.bench` | the prescription table (number inputs bound to the text) | `prescriptionTable(solved, p)` |
+| `prescription.bench` | the prescription table (number inputs bound to the text, a glass dropdown per surface) | `prescriptionTable(solved, p)` |
 | `export.bench` | the prescription as files: a CSV and a Zemax-style `.zmx` | `prescriptionCsv(solved, p)`, `prescriptionZmx(solved, p)` |
 | `ui.bench` | **the `ui` block**: Controls (`format`, `waves`, `priority`), the `section` frame, one line per view, the actions (`exportCsv`, `exportZmx`, `optimize`) | (nothing to import) |
 | `plot.bench` | **shared plot drawing**: a labeled plot area (grid, ticks, title, a titled and unit-labeled axis each way), a polyline per series, dots, a key; the canvas the `plot` frame is | `CANVAS_W/H`, `AREA_TOP/H`, `KEY_Y`, `NOTE_Y`, `plotExtent()`, `Area`, `at(area, p)`, `ticks`, `tickText`, `rangeOf`, `axes`, `curve`, `dot`, `Key`, `legend`, `words`, `heading`, `nothing`, `canvas` |
@@ -67,7 +67,7 @@ and `plot.bench` are examples):
 4. **A gesture's target** (a Grip's, a bound input's) is a `Path<f64>` from the view's `p`, such as
    `p.surface[i].radius`; pass it into your module as a `Path<f64>` parameter (`prescription.bench` writes
    `bind(p.surface[i].radius)` there). A Grip or input writes only literals in the text the run opened: the workbench
-   file's chain, not a package file. Strings and enum members cannot be written yet (a glass is typed in the text).
+   file's chain, not a package file. A text or a member is written as a number is: the glass dropdown is a `.select` of `.option`s, each `set(p.surface[i].glass, <name>)` (VIEWS.md `[gesture.options]`); a pick on a surface with no `glass:` inserts `glass: "<name>"` into its step (VIEWS.md `[path.literal]`).
 5. **Show it**: the workbench file's `.show(...)` places `design.view.<view>` as a cell (one dock pane each); add yours
    to a `.column`, `.row` or `.tabs` there.
 6. **An action** (export, optimize) is an `action` entry in the `ui` block (VIEWS.md `[action.*]`); an edit it gives is

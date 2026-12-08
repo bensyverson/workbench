@@ -65,7 +65,36 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
             }
         }
     });
+    option_rules(n, false, &mut out);
     out
+}
+
+/// A select a view lists itself (`[gesture.options]`): an option sits in a `.select` and sends only a `set`, and a
+/// select either binds a target (the kit lists its options) or lists its own, never both.
+fn option_rules(n: &Node, in_select: bool, out: &mut Vec<Finding>) {
+    let Node::El(e) = n else { return };
+    let gesture = match e.attrs.get("on") {
+        Some(Value::Gesture(g)) => Some(g.kind),
+        _ => None,
+    };
+    let rows = "write `el(.select, .(), [el(.option, .(checked: <bool>, on: set(<target>, <value>)), [text(<label>)]), …])` (VIEWS.md, `[gesture.options]`)";
+    match e.tag.name() {
+        "option" if !in_select => out.push(Finding::w007("an `.option` is written only inside a `.select`", rows)),
+        "option" if gesture.is_some_and(|k| k != GestureKind::Set) => out.push(Finding::w007(
+            "an `.option` sends only a `set`: its pick writes its value to the target",
+            rows,
+        )),
+        "select" if gesture.is_some() && e.kids.iter().any(|k| matches!(k, Node::El(o) if o.tag.name() == "option")) => {
+            out.push(Finding::w007(
+                "a `.select` with `on:` lists its target's options itself, so it holds no `.option` of its own",
+                "write `el(.select, .(on: bind(<target>)), [])` for an enum or `int in` target, or the options with no `on:` on the select",
+            ))
+        }
+        _ => {}
+    }
+    for k in &e.kids {
+        option_rules(k, e.tag.name() == "select", out);
+    }
 }
 
 /// Every surface of the tree, parents first.

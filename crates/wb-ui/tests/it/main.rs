@@ -22,6 +22,7 @@ mod render_check_bound;
 mod rev60a_probes;
 mod rev61c_probes;
 mod review_diff;
+mod select;
 mod surface;
 mod surface_aggregates;
 mod table;

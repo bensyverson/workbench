@@ -280,6 +280,14 @@ impl GripHost for RunHost<'_, '_> {
         })
     }
 
+    fn held(&mut self, base: &str, address: &str) -> Option<f64> {
+        match self.field_at(base, address)? {
+            wb_ui::controls::Field::Num(x) => Some(x),
+            wb_ui::controls::Field::Int(i) => Some(i as f64),
+            _ => None,
+        }
+    }
+
     fn rebuild(&mut self, text: &str) -> Result<(), String> {
         *self.rebuilds += 1;
         self.run.rebuild_now(text)

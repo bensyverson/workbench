@@ -54,7 +54,7 @@
     }
   ],
   "files": {
-    "README.md": "sha256-y46GO7VTy/yzabLrLsuMv3p7daAkL/5jnwim55ey4X8=",
+    "README.md": "sha256-Od6np1SbCwynGvmmvAORWcp+HGoD7xysP3c1hk16d5E=",
     "aberr.bench": "sha256-Kcm7wfD5ORtoewY9UQ0KHstrt08EhPY9IyTjQH2ukw4=",
     "aberrplot.bench": "sha256-EkoRwbAeXYRJln71DiJ4j6uEnq9raQr3SgxVEXzEFJg=",
     "design.bench": "sha256-5rCsjaCh/1i680us4tWi4f5orMSeV3XND9AvGUnjWUs=",
@@ -72,7 +72,7 @@
     "optics.bench": "sha256-MIU0XNYzOhD73Rg4w0n0U+2MxFWkXAOdHIhjcUmuzxs=",
     "optimize.bench": "sha256-ujpi30wQIayZyZIM/yxNwtngZzysA1Pg5Cx5U+ZvXNk=",
     "plot.bench": "sha256-t/S/C4MwY6GIgxPyEGmNqxvo3YoQMC1qBhRK8KUcZeE=",
-    "prescription.bench": "sha256-rkx8GtJEKHyTCqPRjSxkDKEnH24vlfrlgtGKDckzoOc=",
+    "prescription.bench": "sha256-nBvSv3mNGurguWrTd6jb7aBk7xJmMJ0O7qkfDMf2OtQ=",
     "problems.bench": "sha256-uZkLJS4hU89lHNAxqcdWR9hF/sirb/SbRpew360aYbk=",
     "readouts.bench": "sha256-BpUngQocuUFHY2TVH11mkhO4qMQh+i94t908Z1NPVeE=",
     "refusals/curvedstop.bench": "sha256-55ZvMWkHBoy90LrZtnWYqwbu/eFbJZm2UXp+m7Z4Nqs=",

@@ -1,8 +1,9 @@
 bench 1
 // The prescription table: one row per surface, as a patent prints it. Radius, thickness and semi-diameter are number
-// inputs bound to the Program's literals, so a typed number is written into the text; the glass shows its catalog nd
-// and vd, and opens the catalog as a list to pick another from (a click writes the glass's name into the surface's
-// `glass:`). A surface that names no glass (air) has no literal to write, so it shows "air" alone.
+// inputs bound to the Program's literals, so a typed number is written into the text; the glass is a dropdown of air
+// and the catalog with each glass's nd and vd (VIEWS.md `[gesture.options]`), and a pick writes the glass's name into
+// the surface's `glass:`. On a surface that leaves `glass:` out (air by default) the pick inserts the argument
+// (VIEWS.md `[path.literal]`).
 use "view" { Node, el, text, bind, set }
 use "lens.bench" { LensBench }
 use "design.bench" { Surface }
@@ -17,35 +18,26 @@ fn head(word: String) -> Node {
   return el(.th, .(style: "text-align: left; font-weight: normal; color: #666; padding: 2px 6px"), [text(word)])
 }
 
-fn glassText(s: Surface) -> String {
-  if s.glass == AIR {
-    return "air"
-  }
-  let g = glassNamed(s.glass)
-  if g == none {
-    return "{s.glass} (not in the catalog)"
-  }
-  return glassLine(g)
-}
-
-/// One catalog glass as the list shows it: its name, nd and vd.
+/// One catalog glass as the dropdown lists it: its name, nd and vd.
 fn glassLine(g: Glass) -> String {
   return "{g.name}  nd {g.nd:.4}  vd {g.vd:.1}"
 }
 
-/// A catalog row of surface `i`'s list: a click writes the glass's name, and the row of the glass in force is bold.
-fn glassRow(p: LensBench, i: int, s: Surface, g: Glass) -> Node {
-  let now = if g.name == s.glass || g.code == s.glass { "font-weight: bold; " } else { "" }
-  return el(.div, .(style: "{now}white-space: pre; cursor: pointer; padding: 1px 6px", on: set(p.surface[i].glass, g.name)), [text(glassLine(g))])
+/// A catalog glass of surface `i`'s dropdown: a pick writes the glass's name; the glass in force (by name or code) is
+/// the one selected.
+fn glassOption(p: LensBench, i: int, s: Surface, g: Glass) -> Node {
+  return el(.option, .(checked: g.name == s.glass || g.code == s.glass, on: set(p.surface[i].glass, g.name)), [text(glassLine(g))])
 }
 
-/// The glass cell: the glass in force, which opens the catalog to pick another; air is a word.
+/// The glass cell: a dropdown of air and the catalog, the glass in force selected. A name the catalog lacks is listed
+/// too, so the dropdown still shows what the surface says.
 fn glassCell(p: LensBench, i: int, s: Surface) -> Node {
-  if s.glass == AIR {
-    return cell("air")
+  var options = [el(.option, .(checked: s.glass == AIR, on: set(p.surface[i].glass, AIR)), [text("air")])]
+  if s.glass != AIR && glassNamed(s.glass) == none {
+    options.push(el(.option, .(checked: true, on: set(p.surface[i].glass, s.glass)), [text("{s.glass} (not in the catalog)")]))
   }
-  let list = el(.div, .(style: "max-height: 14em; overflow: auto; border: 1px solid #ccc; background: #fff"), GLASSES.map((g) => glassRow(p, i, s, g)))
-  return el(.td, .(), [el(.details, .(), [el(.summary, .(style: "cursor: pointer; white-space: pre"), [text(glassText(s))]), list])])
+  let glasses = GLASSES.map((g) => glassOption(p, i, s, g))
+  return el(.td, .(), [el(.select, .(style: "font: inherit"), options + glasses)])
 }
 
 fn number(n: Node) -> Node {

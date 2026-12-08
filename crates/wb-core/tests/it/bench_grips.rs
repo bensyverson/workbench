@@ -144,6 +144,44 @@ fn a_drag_of_a_view_handle_previews_through_the_composed_run_and_commits_one_edi
     assert!(!b.wants_frames());
 }
 
+/// A Grip whose target is a field the step left out (`y` takes its default) is live: the release writes `x` in place and
+/// inserts `y: <literal>` after the last argument (`[path.literal]`), one edit.
+#[test]
+fn a_grip_on_a_field_the_step_left_out_inserts_its_argument_on_release() {
+    let plots = PLOTS.replace("  y: f64 in 0...100,\n", "  y: f64 in 0...100 = 50.0,\n");
+    let page = PAGE.replace(".spot(x: 20, y: 30)", ".spot(x: 20)");
+    let files = vec![RunFile {
+        pkg: 0,
+        path: "plots/plots.bench".into(),
+        text: plots,
+    }];
+    let mut b = LiveBench::open("plots-page.bench", &page, sources_of(&files))
+        .expect("composes")
+        .expect("holds a workbench");
+    let shown = b.show();
+    let disabled = shown
+        .iter()
+        .filter(|p| matches!(p, Patch::Attr { name, .. } if name == "wb-disabled"))
+        .count();
+    assert_eq!(
+        disabled, 1,
+        "only the datum's handle (a once field with no step) is refused"
+    );
+    let hs = handles(&shown);
+    let base = b.in_force().to_owned();
+    b.event(&pointer(event::POINTER_DOWN, hs[0], [200.0, 500.0]));
+    b.event(&pointer(event::POINTER_MOVE, hs[0], [300.0, 400.0]));
+    b.frame(0.016);
+    b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 400.0]));
+    let commit = b.take_commit().expect("a release commits");
+    let after = apply(&base, &commit);
+    let lines = changed_lines(&base, &after);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].1.contains(".spot(x: 30"), "{lines:?}");
+    assert_eq!(lines[0].1.matches("y: ").count(), 1, "{lines:?}");
+    assert_eq!(after, b.in_force(), "what the editor will hold is what the run holds");
+}
+
 #[test]
 fn a_release_in_place_commits_nothing_and_a_cancel_puts_the_text_back_through_the_log() {
     let mut b = open();

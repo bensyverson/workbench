@@ -28,8 +28,8 @@ pub struct InputRange {
 /// What a bound input's range is, from its element (`Options::range_of`).
 pub type RangeOf<'a> = &'a dyn Fn(&Element) -> Option<InputRange>;
 
-/// One option of a native `select` the kit fills (`[gesture.options]`): the `option` element is the
-/// kit's, never a node a view writes.
+/// One option of a native `select` the kit fills (`[gesture.options]`): a select bound to an enum target or played by
+/// a choice Control, which a view writes with no children; a select a view lists itself holds its own `option`s.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OptionSpec {
     pub value: String,
@@ -95,6 +95,8 @@ impl<'a> Lowering<'a> {
                     && let Some(options) = self.opts.options_of.and_then(|f| f(e))
                 {
                     d.kids = options.into_iter().map(option_node).collect();
+                } else if e.tag.name() == "select" {
+                    own_options(&mut d);
                 }
                 d
             }
@@ -186,12 +188,18 @@ impl<'a> Lowering<'a> {
                     _ => {}
                 },
                 Dom::Presence => {
-                    if matches!(v, Value::Bool(true)) {
-                        d.attrs.insert(a.name.to_owned(), String::new());
+                    let on = matches!(v, Value::Bool(true));
+                    // an option's `checked` is the DOM's `selected` (`[gesture.options]`)
+                    let name = if a.name == "checked" && e.tag.name() == "option" {
+                        "selected"
+                    } else {
+                        a.name
+                    };
+                    if on {
+                        d.attrs.insert(name.to_owned(), String::new());
                     }
                     if a.name == "checked" {
-                        let on = matches!(v, Value::Bool(true));
-                        d.props.insert("checked".into(), on.to_string());
+                        d.props.insert(name.to_owned(), on.to_string());
                     }
                 }
                 Dom::Css(prop) => css.push((prop.to_owned(), text_of(a.ty, v, true))),
@@ -245,6 +253,26 @@ impl<'a> Lowering<'a> {
     }
 }
 
+/// A `select` that lists its own options (`[gesture.options]`): each option's `value` is its place among them, which a
+/// pick reports and [`picked_option`] reads back, each is selected or not, and the select forwards the pick.
+fn own_options(select: &mut DomNode) {
+    let mut any = false;
+    for (i, o) in select.kids.iter_mut().filter(|k| k.tag() == Some("option")).enumerate() {
+        o.attrs.insert("value".into(), i.to_string());
+        o.props.entry("selected".into()).or_insert_with(|| "false".into());
+        any = true;
+    }
+    if any && select.gestures.is_none() {
+        select.listens = vec![event::CHANGE_VALUE];
+    }
+}
+
+/// The option a pick on a `select` that lists its own options names by its `value` (`own_options`), if there is one.
+pub fn picked_option<'d>(select: &'d DomNode, value: &str) -> Option<&'d DomNode> {
+    let i: usize = value.parse().ok()?;
+    select.kids.iter().filter(|k| k.tag() == Some("option")).nth(i)
+}
+
 fn option_node(o: OptionSpec) -> DomNode {
     let mut d = DomNode::element("option", false)
         .with_attr("value", &o.value)
@@ -272,6 +300,8 @@ pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
             // a click is held to its press (kit/view's press.js), so the press is forwarded too
             GestureKind::Send => out.extend([event::POINTER_DOWN, event::ACTIVATE]),
             GestureKind::Set if is_choice_input(e) => out.push(event::CHANGE_VALUE),
+            // an option's pick is its select's `change` (`own_options`)
+            GestureKind::Set if e.tag.name() == "option" => {}
             GestureKind::Set => out.extend([event::POINTER_DOWN, event::ACTIVATE]),
             // a release outside the view puts the control's old value back (`[gesture.release]`)
             GestureKind::Bind | GestureKind::Play => {

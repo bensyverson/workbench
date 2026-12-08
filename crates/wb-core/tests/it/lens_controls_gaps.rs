@@ -252,23 +252,32 @@ fn a_click_on_set_writes_its_string_or_member_into_the_text() {
 
 // ---- Lens Bench's glass list --------------------------------------------------------------------------------------------
 
-/// COMPLETE 4: each element's glass is chosen from the catalog list, which shows name, nd and vd; the text changes.
+/// COMPLETE 4: each element's glass is chosen from the catalog's dropdown, which shows name, nd and vd; the text changes.
 #[test]
 fn a_glass_is_picked_from_the_catalog_list_in_the_prescription_and_the_text_changes() {
     let mut b = lens_bench();
     let shown = b.show();
-    let row = holder_of(&shown, "SK16  nd 1.6204  vd 60.3");
-    let patches = b.event(&ev(event::ACTIVATE, row, ""));
+    // the first surface's dropdown, and its SK16 option: a pick is the select's change, naming the option by its value
+    let option = holder_of(&shown, "SK16  nd 1.6204  vd 60.3");
+    let select = shown
+        .iter()
+        .find_map(|p| match p {
+            Patch::Create { id, parent, .. } if *id == option => Some(*parent),
+            _ => None,
+        })
+        .expect("the option's select");
+    let value = attr_of(&shown, option, "value").expect("an option is valued by its place");
+    let patches = b.event(&ev(event::CHANGE_VALUE, select, &value));
     let c = b.take_commit().expect("the pick is one edit");
     let after = apply(WORKBENCH, &c);
     assert!(
         after.contains(".surface(radius: 83.6, t: 10.75, semi: 44.5, glass: \"SK16\")"),
         "the first element's glass: {after}"
     );
-    assert!(
-        texts(&patches).iter().any(|t| t.contains("SK16  nd 1.6204  vd 60.3")),
-        "the table shows the new glass: {:?}",
-        texts(&patches)
+    assert_eq!(
+        prop_of(&patches, option, "selected").as_deref(),
+        Some("true"),
+        "the dropdown shows the new glass"
     );
     assert!(b.findings().is_empty(), "{:?}", b.findings());
 }
