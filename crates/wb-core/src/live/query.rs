@@ -88,4 +88,39 @@ impl Live {
     pub fn record(&self) -> wb_run::RunRecord {
         self.inner.run.record()
     }
+
+    /// A value output of the state in force as JSON, or why it has none.
+    pub fn output(&self, name: &str) -> Result<wb_base::Value, String> {
+        self.inner.run.output_value(name)
+    }
+
+    /// The Grips of view `i` as it was last drawn: each handle's node id and the addresses its move writes.
+    pub fn grip_targets(&self, i: usize) -> Vec<(u32, Vec<String>)> {
+        let Some(dom) = self.view_dom(i) else {
+            return Vec::new();
+        };
+        let ck = self.inner.cache.checked();
+        let mut out = Vec::new();
+        wb_ui::grip_desk::grip_nodes(dom, &mut |id, g| {
+            if let Ok(m) = wb_ui::grip_target::read_move(&ck, g) {
+                out.push((id, m.targets));
+            }
+        });
+        out
+    }
+
+    /// The number the text holds at `address`, read as a native input bound to it reads it; `None` where the target
+    /// cannot be written or holds no number.
+    pub fn literal_at(&mut self, address: &str) -> Option<f64> {
+        let i = &mut *self.inner;
+        let mut host = crate::live_host::RunHost {
+            run: &mut i.run,
+            cache: &mut i.cache,
+            provider: &i.owned.provider,
+            name: &i.owned.name,
+            original: &i.owned.text,
+            rebuilds: &mut i.rebuilds,
+        };
+        wb_ui::grips::bound_value(&mut host, address)
+    }
 }

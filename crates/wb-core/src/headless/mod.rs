@@ -8,9 +8,12 @@
 //!
 //! A later leaf adds its verbs in a file of its own here and one arm in `exec.rs`'s dispatch.
 
+mod addressing;
 mod audio;
 mod clock;
 mod exec;
+mod expect;
+mod gestures;
 mod host;
 mod layouts;
 mod mirror;
@@ -34,6 +37,10 @@ pub mod codes {
     pub const PAST: &str = "WB023";
     /// The command needs a run and the page has none (the file does not build, or holds no Program with views).
     pub const NO_RUN: &str = "WB024";
+    /// A gesture's element has no node at or above it that listens to the pointer events the gesture sends.
+    pub const NOTHING_HEARS: &str = "WB030";
+    /// `key` names a code the run's key table does not route.
+    pub const KEY_UNBOUND: &str = "WB031";
     /// A `wait` or `@<T>` that asks the clock to move further than one move may.
     pub const TOO_FAR: &str = "WB025";
     /// An `expect` whose subject did not hold.
@@ -66,6 +73,16 @@ pub const CODES: &[wb_base::Code] = &[
         code: codes::NO_RUN,
         severity: wb_base::Severity::Error,
         title: "The command needs a run and the page has none: the file does not build or holds no Program with views",
+    },
+    wb_base::Code {
+        code: codes::NOTHING_HEARS,
+        severity: wb_base::Severity::Error,
+        title: "A gesture's element, or what holds it, listens to none of the pointer events the gesture sends",
+    },
+    wb_base::Code {
+        code: codes::KEY_UNBOUND,
+        severity: wb_base::Severity::Error,
+        title: "`key` names a code the run's key table does not route",
     },
     wb_base::Code {
         code: codes::TOO_FAR,
@@ -102,6 +119,15 @@ pub enum Row {
     File { path: String, bytes: Vec<u8> },
     /// A view's nodes the command changed.
     Changed { pane: String, count: usize },
+    /// A line of a file a command edited, as it was and as it is (a Grip's release writes its literal).
+    Edit {
+        file: String,
+        line: usize,
+        old: String,
+        new: String,
+    },
+    /// What an `expect` read of its subject.
+    Read { subject: String, value: String },
     /// Something the page set aside and says once (a GPU surface not drawn headless).
     Note(String),
     /// The sound since the last read: `audio`'s answer, and the look after a command that moved the clock.

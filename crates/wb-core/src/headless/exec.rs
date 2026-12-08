@@ -5,6 +5,7 @@
 use super::codes::{NO_RUN, NOT_BUILT, UNRESOLVED};
 use super::host::Host;
 use super::{Block, Row, Status, print};
+use super::{expect, gestures};
 use wb_verbs::{Command, Verb};
 
 pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block {
@@ -66,7 +67,11 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
             rows.push(Row::At(run_t(host)));
             Status::Ok
         }
-        Verb::Print => print::print(host, cmd.get("pane"), rows),
+        Verb::Print => {
+            let status = print::print(host, cmd.get("pane"), rows);
+            expect::remember_printed(host, cmd.get("pane"));
+            status
+        }
         Verb::Diagnostics => print::diagnostics(host, rows),
         Verb::Names => print::names(host, rows),
         Verb::Record => record(host, cmd, rows),
@@ -82,13 +87,17 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         | Verb::Action
         | Verb::Play => not_built(cmd.verb),
         // gestures on views (leaf "Gestures on views"): gestures.rs
-        Verb::Press | Verb::Hold | Verb::Release | Verb::Drag | Verb::Key => not_built(cmd.verb),
+        Verb::Press => gestures::press(host, cmd, rows),
+        Verb::Hold => gestures::hold(host, cmd, rows),
+        Verb::Release => gestures::release(host, cmd, rows),
+        Verb::Drag => gestures::drag(host, cmd, rows),
+        Verb::Key => gestures::key(host, cmd, rows),
         Verb::Audio => super::audio::audio(host, rows),
         Verb::Shot => super::shot::shot(host, cmd, rows),
         Verb::Layouts => super::layouts::layouts(host, cmd.get("size"), rows),
-        // `expect audio=` is audio.rs's; the other subjects come with the gestures
+        // `expect audio=` is audio.rs's; the other subjects are expect.rs's
         Verb::Expect if cmd.has("audio") => super::audio::expect(host, cmd, rows),
-        Verb::Expect => not_built(cmd.verb),
+        Verb::Expect => expect::expect(host, cmd, rows),
     }
 }
 

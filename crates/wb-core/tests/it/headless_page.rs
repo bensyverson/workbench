@@ -12,7 +12,7 @@ fn examples() -> PathBuf {
 }
 
 /// An example's entry and every file of each package beside it, as a bundled page carries them.
-fn example(dir: &str, entry: &str) -> Open {
+pub(super) fn example(dir: &str, entry: &str) -> Open {
     let root = examples().join(dir);
     let text = std::fs::read_to_string(root.join(entry)).expect("the entry");
     let mut packages = Vec::new();
@@ -45,7 +45,7 @@ fn example(dir: &str, entry: &str) -> Open {
     }
 }
 
-fn program(text: &str) -> Open {
+pub(super) fn program(text: &str) -> Open {
     Open {
         program: Some(("main.bench".into(), text.into())),
         packages: Vec::new(),
@@ -353,13 +353,7 @@ fn a_failed_act_cascades_the_acts_and_assertions_after_it_but_a_failed_assertion
 #[test]
 fn verbs_of_later_leaves_answer_not_built_yet_and_ask_is_a_note() {
     let mut page = Page::open(program(&counter_text()));
-    for line in [
-        "press el=view/a",
-        "control name=x value=1",
-        "set param=x value=1",
-        "expect out=n value=1",
-        "book page=a",
-    ] {
+    for line in ["control name=x value=1", "set param=x value=1", "book page=a"] {
         let b = page.run_script(line);
         assert!(
             matches!(&b.blocks[0].status, Status::Error { code, message, .. } if code == "WB020" && message.contains("not built yet")),
@@ -393,7 +387,7 @@ fn names_lists_panes_params_programs_and_every_element_that_takes_a_gesture() {
     // each with its landed point and label
     assert!(text.contains("element press el=board/bump"), "{text}");
     assert!(text.contains("label \"Bump\""), "{text}");
-    assert!(text.contains("element press el=board/1"), "{text}");
+    assert!(text.contains("element hold el=board/1"), "{text}");
 }
 
 #[test]

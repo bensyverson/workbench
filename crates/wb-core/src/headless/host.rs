@@ -67,6 +67,10 @@ pub(crate) struct Host {
     pub(crate) time: f64,
     /// How many frames were carried, to stop a loop.
     carried: usize,
+    /// The pointers held on views (`gestures.rs`).
+    pub(crate) gestures: super::gestures::State,
+    /// What each `expect` subject read last (`expect.rs`), for `changed=`.
+    pub(crate) readings: super::expect::Readings,
 }
 
 impl Host {
@@ -95,6 +99,8 @@ impl Host {
             audio_owed: 0,
             time: 0.0,
             carried: 0,
+            gestures: Default::default(),
+            readings: Default::default(),
         };
         let f = h.editor.init();
         h.queue.push_back(Carry::Core(f));

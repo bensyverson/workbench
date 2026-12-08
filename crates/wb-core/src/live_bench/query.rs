@@ -79,6 +79,46 @@ impl LiveBench {
         self.inner.sliders.iter().map(SliderInfo::of).collect()
     }
 
+    /// A part's value output, named `<part>.<output>`, as JSON, or why it has none.
+    pub fn output(&self, name: &str) -> Result<wb_base::Value, String> {
+        let (part, out) = name.split_once('.').ok_or_else(|| {
+            format!(
+                "name a part's output as `<part>.<output>`; the parts are {}",
+                self.part_names().join(", ")
+            )
+        })?;
+        let run = self
+            .inner
+            .run
+            .part(part)
+            .ok_or_else(|| format!("no part `{part}`; the parts are {}", self.part_names().join(", ")))?;
+        run.output_value(out)
+    }
+
+    /// The Grips of pane `i` as it was last drawn: each handle's node id and the addresses its move writes.
+    pub fn grip_targets(&self, i: usize) -> Vec<(u32, Vec<String>)> {
+        let ck = self.inner.cache.checked();
+        let mut out = Vec::new();
+        for l in self.inner.layers.get(i).into_iter().flatten() {
+            let Some(dom) = l.dom() else { continue };
+            wb_ui::grip_desk::grip_nodes(dom, &mut |id, g| {
+                if let Ok(m) = wb_ui::grip_target::read_move(&ck, g) {
+                    out.push((id, m.targets));
+                }
+            });
+        }
+        out
+    }
+
+    /// The number the text holds at `address`, read as a native input bound to it reads it; `None` where the target
+    /// cannot be written or holds no number.
+    pub fn literal_at(&mut self, address: &str) -> Option<f64> {
+        let s = &mut *self.inner;
+        let mut p = super::grips::parts!(s);
+        let mut host = p.host();
+        wb_ui::grips::bound_value(&mut host, address)
+    }
+
     /// What a replay of the composed run compares (`wb play --replay` reads it).
     pub fn record(&self) -> wb_run::WorkbenchRecord {
         self.inner.run.record()

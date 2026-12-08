@@ -7,7 +7,7 @@ use super::{Batch, Block, NameKind, Row, Status};
 use crate::live_bench::PaneShows;
 use crate::page;
 use wb_base::{Severity, Value, canonical};
-use wb_ui::dom::{DomNode, Kind};
+use wb_ui::dom::DomNode;
 
 /// The panes the kit draws in every page, by the name `print pane=` and `show pane=` take, and their hosts.
 pub(crate) const FIXED: &[(&str, u32)] = &[
@@ -19,7 +19,7 @@ pub(crate) const FIXED: &[(&str, u32)] = &[
 ];
 
 /// What one view pane of the run shows, for `print` and `names`.
-enum Shown<'a> {
+pub(super) enum Shown<'a> {
     /// Rendered trees (a view, a panel, a stack's layers).
     Trees(Vec<&'a DomNode>),
     /// A part's `text` hook (a workbench's text pane), or every part's (`.text`).
@@ -29,7 +29,7 @@ enum Shown<'a> {
 }
 
 /// The run's view panes, in the page's order: each one's name, its host and what it shows.
-fn panes(host: &Host) -> Vec<(String, u32, Shown<'_>)> {
+pub(super) fn panes(host: &Host) -> Vec<(String, u32, Shown<'_>)> {
     if let Some(live) = host.run.live() {
         return live
             .views()
@@ -264,113 +264,30 @@ pub(crate) fn names(host: &mut Host, rows: &mut Vec<Row>) -> Status {
         };
         name(NameKind::Action, format!("action name={}", quoted(&n)), a.label);
     }
-    for (pane, _, shown) in panes(host) {
-        if let Shown::Trees(trees) = shown {
-            for t in trees {
-                elements(t, &pane, &mut |line, about| {
-                    rows.push(Row::Name {
-                        kind: NameKind::Element,
-                        line,
-                        about,
-                    })
-                });
-            }
-        }
+    for (line, about) in super::addressing::element_names(host) {
+        rows.push(Row::Name {
+            kind: NameKind::Element,
+            line,
+            about,
+        });
     }
     Status::Ok
 }
 
-/// Every element of a view's tree that takes a gesture: addressed by its key path, an unkeyed one by its place among its
-/// siblings, with its landed point when its attributes give one and its label.
-fn elements(root: &DomNode, view: &str, out: &mut dyn FnMut(String, String)) {
-    fn walk(n: &DomNode, path: &str, out: &mut dyn FnMut(String, String)) {
-        let mut place = 0;
-        for k in &n.kids {
-            if k.tag().is_none() {
-                continue;
-            }
-            let seg = k.key.clone().unwrap_or_else(|| place.to_string());
-            place += 1;
-            let p = format!("{path}/{seg}");
-            if k.holds.is_none()
-                && let Some(g) = &k.gestures
-            {
-                let verb = if g.drag.is_some() { "drag" } else { "press" };
-                let el = format!("el={}", quoted(&p));
-                let line = match verb {
-                    "drag" => format!("drag {el} by=0,0"),
-                    _ => format!("press {el}"),
-                };
-                let mut about = Vec::new();
-                if let Some(at) = landed(k) {
-                    about.push(format!("at {at}"));
-                }
-                if let Some(l) = label(k) {
-                    about.push(format!("label {}", quote_always(&l)));
-                }
-                out(line, about.join(" "));
-            }
-            walk(k, &p, out);
-        }
-    }
-    walk(root, view, out);
-}
-
-/// Where an element landed, from the attributes its landing wrote: an SVG shape's center, or a box's left and top.
-fn landed(n: &DomNode) -> Option<String> {
-    let num = |k: &str| {
-        n.attrs
-            .get(k)
-            .and_then(|v| v.trim_end_matches("px").parse::<f64>().ok())
-    };
-    if let (Some(x), Some(y)) = (num("cx"), num("cy")) {
-        return Some(format!("{},{}", number(x), number(y)));
-    }
-    if let (Some(x), Some(y)) = (num("x"), num("y")) {
-        let (w, h) = (num("width").unwrap_or(0.0), num("height").unwrap_or(0.0));
-        return Some(format!("{},{}", number(x + w / 2.0), number(y + h / 2.0)));
-    }
-    let style = n.attrs.get("style")?;
-    let read = |k: &str| {
-        style.split(';').find_map(|d| {
-            let (name, v) = d.split_once(':')?;
-            (name.trim() == k).then(|| v.trim().trim_end_matches("px").parse::<f64>().ok())?
-        })
-    };
-    Some(format!("{},{}", number(read("left")?), number(read("top")?)))
-}
-
-/// What a person reads on an element: its own text, else its `aria-label` or `title`.
-fn label(n: &DomNode) -> Option<String> {
-    fn text(n: &DomNode, out: &mut String) {
-        match &n.kind {
-            Kind::Text(t) => out.push_str(t),
-            Kind::Element { .. } => n.kids.iter().for_each(|k| text(k, out)),
-        }
-    }
-    let mut t = String::new();
-    text(n, &mut t);
-    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-    if !t.is_empty() {
-        return Some(t);
-    }
-    n.attrs.get("aria-label").or_else(|| n.attrs.get("title")).cloned()
-}
-
 /// A value as a line writes it: bare, or quoted when it holds a space, `=`, a quote or a backslash.
-fn quoted(v: &str) -> String {
+pub(super) fn quoted(v: &str) -> String {
     if !v.is_empty() && !v.contains([' ', '=', '"', '\\', '#']) {
         return v.to_owned();
     }
     quote_always(v)
 }
 
-fn quote_always(v: &str) -> String {
+pub(super) fn quote_always(v: &str) -> String {
     format!("\"{}\"", v.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// A number as a person writes it: no trailing zeros.
-fn number(x: f64) -> String {
+pub(super) fn number(x: f64) -> String {
     let s = format!("{x:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
@@ -388,6 +305,8 @@ fn row_text(r: &Row) -> String {
         Row::Name { kind, line, about } => format!("  {} {line}  # {about}", kind.word()),
         Row::File { path, bytes } => format!("  wrote {path} ({} bytes)", bytes.len()),
         Row::Changed { pane, count } => format!("  view {pane}  {count} nodes changed"),
+        Row::Edit { file, line, old, new } => format!("  edit {file}:{line}  {old}  ->  {new}"),
+        Row::Read { subject, value } => format!("  read {subject}  {value}"),
         Row::Note(n) => format!("  note {n}"),
         Row::Audio(a) => format!("  audio {}", a.text()),
         Row::Layout(l) => format!("  layout {l}"),
@@ -420,6 +339,16 @@ fn row_json(r: &Row) -> Value {
             "changed",
             vec![("pane", s(pane)), ("count", Value::Number(*count as f64))],
         ),
+        Row::Edit { file, line, old, new } => o(
+            "edit",
+            vec![
+                ("file", s(file)),
+                ("line", Value::Number(*line as f64)),
+                ("old", s(old)),
+                ("new", s(new)),
+            ],
+        ),
+        Row::Read { subject, value } => o("read", vec![("subject", s(subject)), ("value", s(value))]),
         Row::Note(n) => o("note", vec![("text", s(n))]),
         Row::Audio(a) => {
             let mut f = vec![

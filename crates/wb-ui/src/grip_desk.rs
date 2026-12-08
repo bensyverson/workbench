@@ -176,6 +176,21 @@ pub fn grip_at(view: &View, target: u32, read: &dyn Fn(&Gesture) -> Option<GripM
     read(g).map(|m| (holder.id, m))
 }
 
+/// Calls `f` with the id and gesture of each Grip handle of `dom`, in document order.
+pub fn grip_nodes(dom: &DomNode, f: &mut dyn FnMut(u32, &Gesture)) {
+    if let Some(g) = dom
+        .gestures
+        .as_ref()
+        .and_then(|g| g.on.as_ref())
+        .filter(|g| g.kind == GestureKind::Grip)
+    {
+        f(dom.id, g);
+    }
+    for k in &dom.kids {
+        grip_nodes(k, f);
+    }
+}
+
 /// Marks each Grip handle of `dom` with the axis its move has (`grip_mark::ATTR`), for the page's stylesheet to give it a cursor
 /// by, and for the page to know a handle whose pointer moves each replace the last. `mv` reads a handle's move.
 pub fn mark_grips(dom: &mut DomNode, mv: &mut dyn FnMut(&Gesture) -> Option<GripMove>) {

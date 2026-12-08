@@ -1,0 +1,46 @@
+bench 1
+use view { Node, View, el, text, hold }
+
+record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
+record State { out last: int, held: int }
+pub builder Drums { gain: int in 1...5 = 1 }
+fn voice(i: int) -> String {
+  if i == 36 { return "kick" }
+  if i == 37 { return "snare" }
+  if i == 38 { return "hat" }
+  if i == 39 { return "clap" }
+  return "none"
+}
+pub language Drums {
+  fn clock(p: Drums) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Drums) -> State { return State(last: 0, held: 0) }
+  fn step(st: inout State, p: Drums, notes: [Notes max 8]) {
+    for x in notes {
+      if x.on {
+        st.last = x.index
+        st.held += 1
+      } else {
+        st.held -= 1
+      }
+    }
+  }
+  fn text(st: State, p: Drums) -> String {
+    return "voice: {voice(st.last)}, held {st.held}"
+  }
+}
+
+pub let drums = Drums()
+
+pub ui Drums {
+  control notes = .triggers(count: 4, first: 36, keys: [.keyA, .keyS, .keyD, .keyF])
+  /// Pads
+  fn pads_view(st: State, p: Drums, v: View) -> Node {
+    return el(.div, .(), [
+      el(.div, .(key: "kick", on: hold(notes, 36)), [text("Kick")]),
+      el(.div, .(key: "snare", on: hold(notes, {{SNARE}})), [text("Snare")]),
+      el(.div, .(key: "hat", on: hold(notes, 38)), [text("Hat")]),
+      el(.div, .(key: "clap", on: hold(notes, 39)), [text("Clap")]),
+      el(.div, .(key: "clap2", on: hold(notes, 39)), [text("Clap")]),
+    ])
+  }
+}

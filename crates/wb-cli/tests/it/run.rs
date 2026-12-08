@@ -88,7 +88,10 @@ fn a_failed_assertion_exits_1_and_the_next_lines_run() {
     let o = run(&[&f], "expect text=counter has=\"zzz never\"\nprint\n");
     assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
     let text = out(&o);
-    assert!(text.contains("error "), "{text}");
+    assert!(
+        text.contains("error WB026: text=counter reads \"n = ") && text.contains("not having \"zzz never\""),
+        "a real mismatch, not a verb that is not built: {text}"
+    );
     assert!(text.contains("> print\n"), "{text}");
     assert!(text.ends_with("1 ok, 1 failed, 0 cascaded\n"), "{text}");
 }
@@ -240,14 +243,7 @@ fn the_example_script_of_the_help_runs() {
         .map(|l| format!("{}\n", l.trim_start()))
         .collect();
     let o = run(&[&counter()], &script);
-    // `expect` is built by its own leaf: until then it fails as WB020 (not built), which is no parse failure.
-    assert_ne!(
-        code(&o),
-        2,
-        "every line of the example parses: {script}\n{}{}",
-        out(&o),
-        err(&o)
-    );
+    assert_eq!(code(&o), 0, "the example passes: {script}\n{}{}", out(&o), err(&o));
     assert!(!out(&o).contains("cascaded:"), "{}", out(&o));
 }
 

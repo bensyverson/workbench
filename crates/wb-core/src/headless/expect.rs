@@ -1,0 +1,282 @@
+//! `expect`: an assertion about what a person could read, so a script can fail on what a gesture did (the wb run design,
+//! section 5 and its correction). One subject (`out=`, `text=`, `pane=`, `path=`, `diag=`; `audio=` is audio.rs's) and
+//! one comparator (`value=` with `within=`, `above=`, `below=`, `has=`, `lacks=`, `changed=yes|no`). A failed `expect`
+//! fails the command (`WB026`) and changes nothing, so the script's next lines run (the batch rule).
+//!
+//! `changed=` compares with what the same subject read at its previous `expect` or `print`; each reading is kept here.
+
+use super::codes::{EXPECT_FAILED, NOT_BUILT, UNRESOLVED};
+use super::host::Host;
+use super::print::{self, number};
+use super::{Row, Status};
+use std::collections::HashMap;
+use wb_base::{Severity, Value, canonical};
+
+/// What each subject read last, by its `<subject>=<name>`.
+#[derive(Default)]
+pub(crate) struct Readings(HashMap<String, String>);
+
+/// What a subject reads: its text, and its value when it has a typed one.
+struct Reading {
+    text: String,
+    json: Option<Value>,
+}
+
+impl Reading {
+    fn number(&self) -> Option<f64> {
+        match &self.json {
+            Some(Value::Number(n)) => Some(*n),
+            Some(_) => None,
+            None => self.text.trim().parse().ok(),
+        }
+    }
+}
+
+const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "audio", "diag"];
+
+fn unresolved(message: String, tip: impl Into<String>) -> Status {
+    Status::error(UNRESOLVED, message, tip)
+}
+
+/// The part names of the run: a Program's single part is its open `pub let`.
+fn parts(host: &Host) -> Vec<String> {
+    match (host.run.live(), host.run.bench()) {
+        (Some(l), _) => vec![l.program().to_owned()],
+        (None, Some(b)) => b.part_names().to_vec(),
+        (None, None) => Vec::new(),
+    }
+}
+
+/// The lines `print pane=<name>` prints for a pane or a part.
+fn printed(host: &mut Host, name: &str) -> Result<String, Status> {
+    let mut rows = Vec::new();
+    match print::print(host, Some(name), &mut rows) {
+        Status::Error { code, message, tip } => Err(Status::Error { code, message, tip }),
+        _ => Ok(rows
+            .into_iter()
+            .filter_map(|r| match r {
+                Row::Text { line, .. } | Row::View { line, .. } | Row::Pane { line, .. } => Some(line),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n")),
+    }
+}
+
+fn read(host: &mut Host, subject: &str, arg: &str) -> Result<Reading, Status> {
+    match subject {
+        "out" => {
+            let found = match (host.run.live(), host.run.bench()) {
+                (Some(l), _) => l.output(arg),
+                (None, Some(b)) => b.output(arg),
+                (None, None) => Err("there is no run".to_owned()),
+            };
+            let v = found.map_err(|why| {
+                unresolved(
+                    format!("no output `{arg}`: {why}"),
+                    "an output is a state field marked `out`; a workbench's is `<part>.<output>`",
+                )
+            })?;
+            let text = match &v {
+                Value::String(s) => s.clone(),
+                v => canonical(v),
+            };
+            Ok(Reading { text, json: Some(v) })
+        }
+        "text" => {
+            let known = parts(host);
+            if !known.iter().any(|p| p == arg) {
+                return Err(unresolved(
+                    format!("no part `{arg}`"),
+                    format!("the parts are {}", known.join(", ")),
+                ));
+            }
+            Ok(Reading {
+                text: printed(host, arg)?,
+                json: None,
+            })
+        }
+        "pane" => Ok(Reading {
+            text: printed(host, arg)?,
+            json: None,
+        }),
+        "path" => {
+            let n = match host.run.live_mut() {
+                Some(l) => l.literal_at(arg),
+                None => host.run.bench_mut().and_then(|b| b.literal_at(arg)),
+            };
+            let n = n.ok_or_else(|| {
+                unresolved(
+                    format!("no number is written at `{arg}`"),
+                    "name a literal as `set path=` does, or a Grip's address (`names` lists them)",
+                )
+            })?;
+            Ok(Reading {
+                text: number(n),
+                json: Some(Value::Number(n)),
+            })
+        }
+        "diag" => {
+            let want = match arg {
+                "all" | "any" | "" => None,
+                "error" => Some(Severity::Error),
+                "warning" => Some(Severity::Warning),
+                "note" => Some(Severity::Note),
+                other => {
+                    return Err(unresolved(
+                        format!("`diag={other}` is not a severity"),
+                        "write diag=error, diag=warning, diag=note or diag=all",
+                    ));
+                }
+            };
+            let lines: Vec<String> = host
+                .editor
+                .diagnostics()
+                .iter()
+                .filter(|e| want.is_none_or(|w| e.severity == w))
+                .map(|e| e.console_line())
+                .collect();
+            Ok(Reading {
+                text: lines.join("\n"),
+                json: None,
+            })
+        }
+        // audio.rs (the audio leaf) builds this subject and wires it here: the window since the last `audio` read
+        _ => Err(Status::error(
+            NOT_BUILT,
+            "`expect audio=` is not built yet in wb run",
+            "audio.rs builds it; use `expect out=`, `text=`, `pane=`, `path=` or `diag=` for now",
+        )),
+    }
+}
+
+/// What the comparator says of the reading: `None` when it holds, else why it does not.
+fn judge(cmd: &wb_verbs::Command, label: &str, r: &Reading, before: Option<&String>) -> Result<Option<String>, Status> {
+    let number_arg = |name: &str| -> Result<f64, Status> {
+        let text = cmd.get(name).unwrap_or("");
+        text.trim()
+            .parse::<f64>()
+            .ok()
+            .filter(|n| n.is_finite())
+            .ok_or_else(|| {
+                unresolved(
+                    format!("`{name}={text}` is not a number"),
+                    format!("write a number: `{name}=2.5`"),
+                )
+            })
+    };
+    let reads = |what: &str| format!("{label} reads {}, not {what}", short(&r.text));
+    if let Some(want) = cmd.get("value") {
+        let within = if cmd.has("within") { number_arg("within")? } else { 0.0 };
+        let holds = match (r.number(), want.trim().parse::<f64>()) {
+            (Some(a), Ok(b)) => (a - b).abs() <= within + 1e-9 * b.abs().max(1.0),
+            _ => match (&r.json, wb_base::parse(want)) {
+                (Some(j), Ok(w)) => canonical(j) == canonical(&w),
+                _ => r.text.trim() == want.trim(),
+            },
+        };
+        let tolerance = if cmd.has("within") {
+            format!(" within {}", cmd.get("within").unwrap_or(""))
+        } else {
+            String::new()
+        };
+        return Ok((!holds).then(|| reads(&format!("value={want}{tolerance}"))));
+    }
+    for (name, above) in [("above", true), ("below", false)] {
+        if cmd.has(name) {
+            let b = number_arg(name)?;
+            let Some(a) = r.number() else {
+                return Ok(Some(format!(
+                    "{label} reads {}, which is no number to compare",
+                    short(&r.text)
+                )));
+            };
+            return Ok(if above { a > b } else { a < b }
+                .then_some(())
+                .map_or_else(|| Some(reads(&format!("{name}={}", number(b)))), |()| None));
+        }
+    }
+    if let Some(words) = cmd.get("has") {
+        return Ok((!r.text.contains(words)).then(|| reads(&format!("having \"{words}\""))));
+    }
+    if let Some(words) = cmd.get("lacks") {
+        return Ok(r
+            .text
+            .contains(words)
+            .then(|| format!("{label} has \"{words}\": {}", short(&r.text))));
+    }
+    if let Some(want) = cmd.get("changed") {
+        let Some(was) = before else {
+            return Err(unresolved(
+                format!("{label} has no earlier reading to compare with"),
+                "`print` or `expect` it once first; `changed=` compares with that",
+            ));
+        };
+        let changed = *was != r.text;
+        return Ok(match (want, changed) {
+            ("yes", false) => Some(format!("{label} did not change: still {}", short(&r.text))),
+            ("no", true) => Some(format!("{label} changed: was {}, now {}", short(was), short(&r.text))),
+            _ => None,
+        });
+    }
+    // a `diag=` with no comparator asserts the list holds no such row
+    Ok(r.text
+        .is_empty()
+        .then_some(())
+        .map_or_else(|| Some(format!("{label} lists rows: {}", short(&r.text))), |()| None))
+}
+
+/// A reading for a message: one line, cut short.
+fn short(text: &str) -> String {
+    let one = text.lines().collect::<Vec<_>>().join(" / ");
+    if one.chars().count() > 100 {
+        format!("\"{}...\"", one.chars().take(100).collect::<String>())
+    } else {
+        format!("\"{one}\"")
+    }
+}
+
+/// `expect <subject> <comparator>`.
+pub(crate) fn expect(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Status {
+    let subject = SUBJECTS.iter().find(|s| cmd.has(s)).copied().unwrap_or_default();
+    let arg = cmd.get(subject).unwrap_or("").to_owned();
+    let label = format!("{subject}={arg}");
+    let reading = match read(host, subject, &arg) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    let before = host.readings.0.insert(label.clone(), reading.text.clone());
+    let verdict = match judge(cmd, &label, &reading, before.as_ref()) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    if let Some(why) = verdict {
+        return Status::error(EXPECT_FAILED, why, "`print` shows what the run holds now");
+    }
+    if subject != "pane" && !reading.text.contains('\n') && reading.text.chars().count() <= 100 {
+        rows.push(Row::Read {
+            subject: label,
+            value: reading.text,
+        });
+    }
+    Status::Ok
+}
+
+/// What a `print` showed is what `changed=` compares with later: the text of each part and pane it printed.
+pub(crate) fn remember_printed(host: &mut Host, pane: Option<&str>) {
+    let mut subjects: Vec<(&str, String)> = Vec::new();
+    let known = parts(host);
+    match pane {
+        Some(name) if known.iter().any(|p| p == name) => subjects.push(("text", name.to_owned())),
+        Some(name) => subjects.push(("pane", name.to_owned())),
+        None => {
+            subjects.extend(known.into_iter().map(|p| ("text", p)));
+            subjects.extend(print::panes(host).into_iter().map(|(n, _, _)| ("pane", n)));
+        }
+    }
+    for (subject, name) in subjects {
+        if let Ok(r) = read(host, subject, &name) {
+            host.readings.0.insert(format!("{subject}={name}"), r.text);
+        }
+    }
+}
