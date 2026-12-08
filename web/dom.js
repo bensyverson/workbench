@@ -607,6 +607,8 @@ export function createDom(root, hooks) {
 
   /** The hosts marked updating, to clear. @type {Set<Element>} */
   const updatingHosts = new Set();
+  /** Whether the mark is on (`updating`). */
+  let updatingOn = false;
 
   /**
    * Marks (`on`) or clears the hosts of the run worker's drawings while it owes the page an answer: each node the editor
@@ -617,6 +619,7 @@ export function createDom(root, hooks) {
    * @param {number=} keep
    */
   function updating(on, keep) {
+    updatingOn = on;
     for (const h of updatingHosts) h.removeAttribute("data-wb-updating");
     updatingHosts.clear();
     if (!on) return;
@@ -633,7 +636,16 @@ export function createDom(root, hooks) {
     }
   }
 
-  return { apply, reset, setKeys, updating, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
+  /**
+   * The gesture in flight moved to the node `keep` while the mark may be on: its host is the one in use now, so the marks
+   * are drawn again around it. Nothing while the mark is off.
+   * @param {number} keep
+   */
+  function holdUpdating(keep) {
+    if (updatingOn) updating(true, keep);
+  }
+
+  return { apply, reset, setKeys, updating, holdUpdating, nodeOf: (/** @type {number} */ id) => nodes.get(id) ?? null, clearKeys: (/** @type {number} */ instance) => { tables[instance] = []; }, count: () => nodes.size, viewportOf };
 }
 
 /**

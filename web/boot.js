@@ -170,7 +170,11 @@ const dom = createDom(root, {
   view: (bytes, seen, node, kind = 0, replaces = false) => {
     const chrome = node !== undefined && node < VIEW_NODE_BASE;
     const run = chrome ? () => send("chromeevent", [bytes, now()]) : seen ? () => live("liveeventseen", [bytes, seen]) : () => live("liveevent", [bytes]);
-    if (!chrome && node !== undefined) gestureNode = node;
+    if (!chrome && node !== undefined && node !== gestureNode) {
+      gestureNode = node;
+      // a gesture that starts while the run worker is busy: its host is not stale, whatever was marked a moment ago
+      dom.holdUpdating(node);
+    }
     (chrome ? queue.core : queue.run).submit({ node: node ?? 0, kind, replaces, run });
   },
   // a key a table matched goes to the instance whose table it was (the page's routing rule is in dom.js)

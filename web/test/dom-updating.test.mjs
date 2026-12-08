@@ -67,3 +67,15 @@ test("with no gesture in flight (a settled text's run), every run-drawn host is 
   dom.updating(false);
   assert.deepEqual(marked(), []);
 });
+
+test("a gesture that moves to another host while the mark is on leaves that host unmarked (rev67d)", () => {
+  const { dom, marked } = page();
+  dom.updating(true, A + 3);
+  assert.deepEqual(marked(), [10]);
+  // the person lets go of the slider in host 11 and grabs the drawing in host 10: it is now the one in use
+  dom.holdUpdating(A + 1);
+  assert.deepEqual(marked(), [11], "the host being dragged is not dimmed, the one let go is again");
+  dom.updating(false);
+  dom.holdUpdating(A + 1);
+  assert.deepEqual(marked(), [], "with the mark off a gesture marks nothing");
+});
