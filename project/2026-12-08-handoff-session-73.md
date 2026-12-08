@@ -35,7 +35,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 1. **Review 56fefa31..HEAD** (review.md; Sonnet reviewers by area: headless/wb run; frames + record; release scripts).
 2. **The first release** (zP1KTH): needs **Ben's yes** and one run of the Linux binaries on Linux (or a CI ubuntu runner). Then `scripts/release-wb/publish.sh --stage <s> --assets <a> --publish` (README "Releasing"; dry run first).
 3. **End-to-end trial from the release**: a fresh shell told "Make a <thing> using bensyverson/wb" (SETUP.md via curl, install.sh): Sonnet, Haiku, DeepSeek (OpenCode) and **Qwen via pi (pre-authorized, no ask; Ben's local server)**. Then the arm A rerun with the three-call judge.
-4. **CDN loader** (7I6SDe): Ben is recovering his npm account; then package name, his yes to publish.
+4. **CDN loader** (7I6SDe): npm is logged in and the name is ruled, `@bensyverson/wb` (version = release VERSION); build it, then Ben's yes to publish.
 5. Then: `Pwfq8T`, `Z6tc9c`, `ohaYF2`, the book's second half (`AdtNby`), `ypfWEI`, the page pass on the M1 (6y6R0U: send Ben an artifact URL), the gallery (Ben may trim it to 2 or 3 for v1), the JS kit's retirement (r5jDw0).
 
 ## Open

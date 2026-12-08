@@ -122,6 +122,7 @@ Ben pointed out that his artifacts include Three.js without Claude reading its s
 > - **Fork 1: the CDN loader for Claude.ai** ("give me a bensyverson/wb for photo editing"); the artifact type is not needed (the CDN loader needs no unreadable file). Plus **a separate hosted public page** (place 1 of [Five places](2026-12-01-environments-and-use-cases.md)) as a demo people can use at once, the agent on their own API key; clunky as a work surface by design. Claude Code stays on `wb` installed and `wb bundle`.
 > - **Fork 4: the guide does not direct people to the in-page agent.** It may teach a model to put suggested questions or follow-ups on the page as buttons (the book's `ask` link verb).
 > - **Probe (session 72, [findings](2026-12-08-claude-ai-probe-findings.md)):** in Claude.ai, WebFetch returns a summary of a raw playbook while `curl` in the chat's sandbox returns it whole, so the README says `curl`. Both chat and published artifacts allow `<script src>` from `cdn.jsdelivr.net/npm/` (a 9 MB script loads) and block every `fetch` to it: the CDN loader ships the core as a base64 script in an npm package, and `/gh/` is not allowed.
+> - **npm name (Ben, session 73): `@bensyverson/wb`**, matching the GitHub repo; its version follows the release `VERSION`. Publishing still asks his yes.
 > - **Fork 3: pinned** (Ben trusted the main thread's recommendation): the docs and the binary pin `VERSION` together.
 
 - **Fork 1: a Claude.ai user outside Ben's org.** They can't make an artifact from his type, and Claude can't publish the page. Options:
