@@ -14,6 +14,7 @@ mod kit_packages;
 mod package_hash;
 mod packages;
 mod play;
+mod play_input;
 mod preview;
 mod render_check;
 mod rev60a_probes;

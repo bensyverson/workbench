@@ -4,6 +4,7 @@
 mod failure;
 mod flow;
 mod ledger;
+mod play_input;
 mod prompt;
 mod requests;
 mod snippet;

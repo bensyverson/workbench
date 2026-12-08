@@ -8,48 +8,48 @@ use wb_package::hash_bytes;
 
 const WB: &str = env!("CARGO_BIN_EXE_wb");
 
-fn wb(args: &[&str]) -> Output {
+pub(super) fn wb(args: &[&str]) -> Output {
     Command::new(WB).args(args).output().expect("run wb")
 }
-fn out(o: &Output) -> String {
+pub(super) fn out(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
-fn err(o: &Output) -> String {
+pub(super) fn err(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
-fn code(o: &Output) -> i32 {
+pub(super) fn code(o: &Output) -> i32 {
     o.status.code().expect("exit code")
 }
-fn all(o: &Output) -> String {
+pub(super) fn all(o: &Output) -> String {
     format!("{}{}", out(o), err(o))
 }
 
-fn playground() -> String {
+pub(super) fn playground() -> String {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../scripts/bench-pkg-dogfood/legs/langplay-sonnet/playground.bench")
         .to_string_lossy()
         .into_owned()
 }
 
-fn dir(name: &str) -> PathBuf {
+pub(super) fn dir(name: &str) -> PathBuf {
     let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-play-tests").join(name);
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).expect("mkdir");
     d
 }
 
-fn put(path: &Path, text: &str) -> String {
+pub(super) fn put(path: &Path, text: &str) -> String {
     std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
     std::fs::write(path, text).expect("write");
     path.to_string_lossy().into_owned()
 }
 
 /// A log of the run-log format (`wb-run`'s `RunLog`), `inputs` the JSON text of its array.
-fn log(program: &str, seed: u32, inputs: &str) -> String {
+pub(super) fn log(program: &str, seed: u32, inputs: &str) -> String {
     format!("{{\"format\": \"wb-run-log\", \"program\": \"{program}\", \"seed\": {seed}, \"inputs\": {inputs}}}")
 }
 
-const PICK_JSON: &str = r#"[{"T": "1/1", "kind": "event", "name": "pick", "value": {"language": "json", "example": 99}},
+pub(super) const PICK_JSON: &str = r#"[{"T": "1/1", "kind": "event", "name": "pick", "value": {"language": "json", "example": 99}},
   {"T": "3/2", "kind": "event", "name": "select", "value": {"node": 3}}]"#;
 
 fn is_hash(s: &str) -> bool {
@@ -57,7 +57,7 @@ fn is_hash(s: &str) -> bool {
 }
 
 /// The 64-hex words in the text, in order.
-fn hashes(text: &str) -> Vec<String> {
+pub(super) fn hashes(text: &str) -> Vec<String> {
     text.split(|c: char| !c.is_ascii_hexdigit())
         .filter(|w| is_hash(w))
         .map(String::from)

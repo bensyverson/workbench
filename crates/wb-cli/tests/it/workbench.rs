@@ -8,19 +8,19 @@ use std::process::{Command, Output};
 
 const WB: &str = env!("CARGO_BIN_EXE_wb");
 
-fn wb(args: &[&str]) -> Output {
+pub(super) fn wb(args: &[&str]) -> Output {
     Command::new(WB).args(args).output().expect("run wb")
 }
-fn out(o: &Output) -> String {
+pub(super) fn out(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).into_owned()
 }
-fn err(o: &Output) -> String {
+pub(super) fn err(o: &Output) -> String {
     String::from_utf8_lossy(&o.stderr).into_owned()
 }
-fn code(o: &Output) -> i32 {
+pub(super) fn code(o: &Output) -> i32 {
     o.status.code().expect("exit code")
 }
-fn all(o: &Output) -> String {
+pub(super) fn all(o: &Output) -> String {
     format!("{}{}", out(o), err(o))
 }
 
@@ -62,21 +62,21 @@ fn setup(test: &str, file: &str, kit: &str, packages: &[&str]) -> (PathBuf, Stri
 const CAMERA_FILE: &str = "crates/bench-check/tests/fixtures/workbench/camera/camera.bench";
 const SURVEY_FILE: &str = "crates/bench-check/tests/fixtures/workbench/survey/survey.bench";
 
-fn camera(test: &str) -> (PathBuf, String) {
+pub(super) fn camera(test: &str) -> (PathBuf, String) {
     setup(test, CAMERA_FILE, "camera", &["lensbench", "scene"])
 }
 fn survey(test: &str) -> (PathBuf, String) {
     setup(test, SURVEY_FILE, "survey", &["site", "rover", "tally"])
 }
 
-fn put(dir: &Path, name: &str, text: &str) -> String {
+pub(super) fn put(dir: &Path, name: &str, text: &str) -> String {
     let p = dir.join(name);
     std::fs::write(&p, text).expect("write");
     p.to_string_lossy().into_owned()
 }
 
 /// The scenarios wb-run's goldens pin (`crates/wb-run/tests/composed/mod.rs`), as logs.
-const CAMERA_LOG: &str = r#"{"format": "wb-run-log", "program": "camera", "seed": 7, "inputs": [
+pub(super) const CAMERA_LOG: &str = r#"{"format": "wb-run-log", "program": "camera", "seed": 7, "inputs": [
   {"T": "0", "kind": "param", "name": "objdist", "value": 2000},
   {"T": "1", "kind": "event", "name": "stage.tap", "value": {"x": 0.2}},
   {"T": "2", "kind": "event", "name": "stage.tap", "value": {"x": 0.9}}]}"#;

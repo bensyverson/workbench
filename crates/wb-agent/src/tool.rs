@@ -7,7 +7,7 @@ pub const TOOL_NAME: &str = "wb";
 pub const MAX_RESULT_BYTES: usize = 16 * 1024;
 
 const DESCRIPTION: &str = "Runs a Bench snippet in the workbench page: the body of a function that returns a String, in which the functions \
-`source()`, `report()`, `check()`, `show()`, `build()`, `play()`, `apply()`, `edit()` and `editAll()` are the workbench's own \
+`source()`, `report()`, `check()`, `show()`, `build()`, `play(until, inputs)`, `apply()`, `edit()` and `editAll()` are the workbench's own \
 commands, and the open file's own records and functions are in scope. Answers with the String the snippet returns. A bare command line (`check`, `edit \"find\" \"replace\"`) is accepted as shorthand.";
 
 /// `text` as a JSON string literal.

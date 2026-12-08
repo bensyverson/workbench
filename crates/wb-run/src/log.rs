@@ -117,7 +117,7 @@ impl Input {
         ])
     }
 
-    pub(crate) fn from_json(j: &Value, at: &str) -> Result<Input, String> {
+    pub fn from_json(j: &Value, at: &str) -> Result<Input, String> {
         let text = |k: &str| {
             j.get(k)
                 .and_then(Value::as_str)

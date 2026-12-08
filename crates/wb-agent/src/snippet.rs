@@ -20,7 +20,7 @@ pub const VERBS: &[(&str, &str)] = &[
     ("check", ""),
     ("show", ""),
     ("build", ""),
-    ("play", "until: String = \"\""),
+    ("play", "until: String = \"\", inputs: [String] = []"),
     ("apply", "text: String"),
     ("edit", "find: String, replace: String"),
     ("editAll", "pairs: [[String]]"),
@@ -113,11 +113,16 @@ impl Verbs<'_> {
         format!("{head}{}", self.world.borrow_mut().report())
     }
 
-    fn play(&self, until: &str) -> String {
+    fn play(&self, until: &str, inputs: &[String]) -> String {
         let mut time: Vec<String> = Vec::new();
         if !until.is_empty() {
             time.push("--until".into());
             time.push(until.to_owned());
+        }
+        // each row is a log input, as the command line takes it
+        for row in inputs {
+            time.push("--input".into());
+            time.push(row.clone());
         }
         // the last instant only: a run prints a block per step
         time.push("--last".into());
@@ -135,6 +140,9 @@ impl Verbs<'_> {
                     out.push_str(&self.cli(&["bench", "play"], &rest));
                 }
                 out
+            }
+            FileKind::Library(_) if !inputs.is_empty() => {
+                "this file has no Program to play, so there is nothing to send an input row to. Call its functions in your code, with their own values.".into()
             }
             FileKind::Library(fns) if fns.is_empty() => {
                 "this file has no Program to play and no function without parameters. Call its functions in your code, with their own values.".into()
@@ -198,6 +206,19 @@ fn string(args: &[Val], i: usize) -> String {
     }
 }
 
+fn strings(args: &[Val], i: usize) -> Vec<String> {
+    match args.get(i) {
+        Some(Val::List(items)) => items
+            .iter()
+            .filter_map(|v| match v {
+                Val::Str(s) => Some((**s).clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 impl HostCalls for Verbs<'_> {
     fn handles(&self, name: &str) -> bool {
         VERBS.iter().any(|(n, _)| *n == name)
@@ -210,7 +231,7 @@ impl HostCalls for Verbs<'_> {
             "check" => self.check(),
             "show" => self.show(),
             "build" => self.cli(&["bench", "build"], &[]),
-            "play" => self.play(&string(args, 0)),
+            "play" => self.play(&string(args, 0), &strings(args, 1)),
             "apply" => {
                 if self.world.borrow_mut().moved() {
                     "changed nothing: the text has changed since you read it (the person may have typed). Call `source()` again and apply on that, or use `edit` or `editAll`, which read the text again themselves.".to_owned()

@@ -383,7 +383,7 @@ const SCENE_MANIFEST: &str =
     include_str!("../../../../scripts/bench-wb-dogfood/kits/camera/packages/scene/wb-package.json");
 
 /// A workbench file of two packages, the Program the agent edits.
-fn camera() -> Session {
+pub(super) fn camera() -> Session {
     use wb_core::texts::{Doc, Open, PackageDoc};
     let package = |label: &str, text: &str, manifest: &str| PackageDoc {
         label: label.into(),
