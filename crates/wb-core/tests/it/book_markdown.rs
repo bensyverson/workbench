@@ -148,3 +148,11 @@ fn flat(n: &DomNode) -> String {
         _ => n.kids.iter().map(flat).collect(),
     }
 }
+
+#[test]
+fn a_rule_of_stars_above_an_emphasis_line_stays_as_typed_in_the_transcript() {
+    assert_eq!(
+        render("***\n*em*").markup(),
+        "<div class=\"wb-md\"><p>*** <em>em</em></p></div>"
+    );
+}

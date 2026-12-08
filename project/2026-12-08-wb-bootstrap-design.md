@@ -117,6 +117,12 @@ Ben pointed out that his artifacts include Three.js without Claude reading its s
 
 ## Forks for Ben
 
+> **Rulings (Ben, 2026-12-08, session 71).**
+> - **Fork 2: no skill and no plugin.** The `bensyverson/bootstrap` pattern instead: the person types "Make me a synth using bensyverson/wb" (or pastes the link); the agent fetches the README, whose agent paragraph says to `curl` a playbook (`SETUP.md`, today's SKILL.md router without frontmatter) whole, tell the person what will happen, and wait for their OK. Triggering without naming the repo is given up. `.claude-plugin/` and SKILL.md's description go.
+> - **Fork 1: the CDN loader for Claude.ai** ("give me a bensyverson/wb for photo editing"); the artifact type is not needed (the CDN loader needs no unreadable file). Plus **a separate hosted public page** (place 1 of [Five places](2026-12-01-environments-and-use-cases.md)) as a demo people can use at once, the agent on their own API key; clunky as a work surface by design. Claude Code stays on `wb` installed and `wb bundle`.
+> - **Fork 4: the guide does not direct people to the in-page agent.** It may teach a model to put suggested questions or follow-ups on the page as buttons (the book's `ask` link verb).
+> - **Fork 3: pinned** (Ben trusted the main thread's recommendation): the docs and the binary pin `VERSION` together.
+
 - **Fork 1: a Claude.ai user outside Ben's org.** They can't make an artifact from his type, and Claude can't publish the page. Options:
   - **(a) A public Workbench artifact whose in-page agent builds the workbench.** Claude's reply is the link, plus the request to paste into the page's Ask box. That works for anyone today, but the in-page model (`claude.use("sample")`) is weaker than the chat model and has a smaller budget.
   - **(b) The same public page takes files by paste or drop.** Claude writes the `.bench` files in chat, and the person drops them in. The chat model does the work, but it is clunky and the files can't be checked before the person drops them in.

@@ -325,7 +325,7 @@ fn inline(s: &str, line: usize) -> Vec<Inline> {
                 .map(|n| (Inline::Strong(inline(&rest[2..2 + n], at)), n + 4)),
             '*' => rest[1..]
                 .find('*')
-                .filter(|&n| n > 0 && !rest[1..].starts_with(' '))
+                .filter(|&n| n > 0 && !rest[1..].starts_with(char::is_whitespace))
                 .map(|n| (Inline::Em(inline(&rest[1..1 + n], at)), n + 2)),
             '[' => link(rest, at),
             _ => None,

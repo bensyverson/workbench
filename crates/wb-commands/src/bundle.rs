@@ -139,11 +139,26 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     if let Err(o) = carry_found_packages(&files, &texts, &mut package_files, host) {
         return o;
     }
+    // The book: the named folder, else `book/` beside the first file; a named one must be there.
+    let entry_book_dir = crate::book_check::book_dir(files[0]);
+    let book_dir = book_folder.map_or_else(|| entry_book_dir.clone(), str::to_owned);
+    let book_files = match (crate::book_check::read_book(host, &book_dir), book_folder) {
+        (Some(f), _) => f,
+        (None, Some(dir)) => {
+            return Output::fail(
+                Exit::Target,
+                format!("cannot read the book folder `{dir}`. Check the path, then run `wb bundle` again.\n"),
+            );
+        }
+        (None, None) => Vec::new(),
+    };
     let mut notes = Output::ok("");
     if allow_errors {
         notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
     } else {
-        match check_all(&files, &package_files, host) {
+        // `--book` stands in for the `book/` beside the first file, so the check reads (and only reads) the one carried
+        let book = book_folder.map(|dir| (entry_book_dir.as_str(), dir));
+        match check_all(&files, &package_files, book, host) {
             Ok(printed) => notes.stdout = printed,
             Err(o) => return o,
         }
@@ -161,35 +176,6 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
         text,
         package: Some(label),
     }));
-    // The book: the named folder, else `book/` beside the first file; a named one must be there.
-    let book_dir = book_folder.map_or_else(|| crate::book_check::book_dir(files[0]), str::to_owned);
-    let book_files = match (crate::book_check::read_book(host, &book_dir), book_folder) {
-        (Some(f), _) => f,
-        (None, Some(dir)) => {
-            return Output::fail(
-                Exit::Target,
-                format!("cannot read the book folder `{dir}`. Check the path, then run `wb bundle` again.\n"),
-            );
-        }
-        (None, None) => Vec::new(),
-    };
-    if let (false, Some(dir), Some(report)) = (
-        allow_errors,
-        book_folder,
-        book_override_report(&files, book_folder, host),
-    ) {
-        if report.errors > 0 {
-            return Output {
-                stdout: report.rows,
-                stderr: format!(
-                    "refusing to bundle: the book in `{dir}` has {} that do not resolve. Fix the findings above, or pass `--allow-errors` to write the page anyway.\n",
-                    crate::bench::plural(report.errors, "link")
-                ),
-                exit: Exit::No,
-            };
-        }
-        notes.stdout.push_str(&report.rows);
-    }
     let book: Vec<Doc> = book_files
         .iter()
         .map(|(name, text)| Doc {
@@ -220,22 +206,6 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
-}
-
-/// The check of the book `--book` names, which `wb check` of the entry does not read (it reads the one beside the entry).
-fn book_override_report(files: &[&str], folder: Option<&str>, host: &dyn Host) -> Option<crate::book_check::Report> {
-    let first = files.first()?;
-    let text = host.read_entry(first).ok()?;
-    let c = bench_check::check(first, &text, host);
-    if !c.ok() {
-        return None;
-    }
-    let workbench = bench_syntax::parse(&text)
-        .file
-        .uses
-        .iter()
-        .any(|u| !u.is_file && u.path == "workbench");
-    crate::book_check::check(first, &c, host, workbench, folder)
 }
 
 /// Every package a bundled file or a carried package `use`s that no `--package` named and the kit does not hold:
@@ -322,6 +292,8 @@ fn package_docs(dir: &str, host: &dyn Host) -> Result<Vec<(String, String, Strin
 /// folder is no `packages/<name>/` the host would find).
 struct Bundled<'a> {
     host: &'a dyn Host,
+    /// A folder the check reads as another: (the `book/` beside the entry, the one `--book` names).
+    book: Option<(&'a str, &'a str)>,
     /// Per package name, its `.bench` modules as (path, text).
     modules: HashMap<String, Vec<(String, String)>>,
 }
@@ -368,7 +340,13 @@ impl Host for Bundled<'_> {
         self.host.read_bytes(path)
     }
     fn read_folder(&self, dir: &str) -> Result<wb_package::Files, String> {
-        self.host.read_folder(dir)
+        match self.book {
+            Some((beside, named)) if dir == beside => self.host.read_folder(named),
+            _ => self.host.read_folder(dir),
+        }
+    }
+    fn lists_folders(&self) -> bool {
+        self.host.lists_folders()
     }
     fn package_dir(&self, name: &str) -> Option<String> {
         self.host.package_dir(name)
@@ -383,7 +361,12 @@ impl Host for Bundled<'_> {
 
 /// The check of every bundled file, as `wb bench check` runs it (`wb check` for a file that uses `"workbench"`); the
 /// packages are checked through the files that use them. Warnings come back as text to print; an error refuses (exit 1).
-fn check_all(files: &[&str], package_files: &[(String, String, String)], host: &dyn Host) -> Result<String, Output> {
+fn check_all(
+    files: &[&str],
+    package_files: &[(String, String, String)],
+    book: Option<(&str, &str)>,
+    host: &dyn Host,
+) -> Result<String, Output> {
     // What `use "<name>"` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
     let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
     for (label, name, text) in package_files {
@@ -401,7 +384,7 @@ fn check_all(files: &[&str], package_files: &[(String, String, String)], host: &
         };
         modules.insert(label.clone(), m.modules.iter().filter_map(held).collect());
     }
-    let bundled = Bundled { host, modules };
+    let bundled = Bundled { host, book, modules };
     let (mut printed, mut rows, mut bad) = (String::new(), String::new(), 0);
     for f in files {
         // `read_entry` also tells the host which folder to search for `packages/<name>/`
