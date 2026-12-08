@@ -25,6 +25,7 @@ mod render_check;
 mod render_check_bound;
 mod rev60a_probes;
 mod rev61c_probes;
+mod rev69_ui_probes;
 mod review_diff;
 mod select;
 mod send_native;
