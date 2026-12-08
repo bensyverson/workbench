@@ -4,7 +4,7 @@
 
 use crate::file_kind::{Document, FileKind};
 use crate::shorthand::command_to_snippet;
-use bench_check::{MemorySources, check_with_core};
+use bench_check::{FixOptions, MemorySources, check_with_core};
 use bench_eval::{Budget, HostCalls, Outcome, Program, RunError, Val};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -20,10 +20,12 @@ pub const VERBS: &[(&str, &str)] = &[
     ("check", ""),
     ("show", ""),
     ("build", ""),
+    ("at", "place: String"),
     ("play", "until: String = \"\", inputs: [String] = []"),
     ("apply", "text: String"),
     ("edit", "find: String, replace: String"),
     ("editAll", "pairs: [[String]]"),
+    ("fix", ""),
 ];
 
 /// The verbs' signatures as the core file's own are written, for [`bench_check::check_with_core`].
@@ -169,6 +171,57 @@ impl Verbs<'_> {
         }
     }
 
+    /// `fix()`: the checker's safe fixes to the file in force, by `bench_check::fix` (the engine `wb bench fix` runs),
+    /// written as one text through the same build-first path as `edit`. Only the open file is written.
+    fn fix(&self) -> String {
+        let doc = self.world.borrow_mut().document();
+        let Some(doc) = doc else {
+            return "changed nothing: no file is open to fix.".to_owned();
+        };
+        let fixed = bench_check::fix(&doc.name, &doc.text, &doc.sources, &FixOptions::default());
+        let mine: Vec<String> = fixed
+            .applied
+            .iter()
+            .filter(|a| a.file == doc.name)
+            .map(|a| format!("{} line {}", a.code, a.line))
+            .collect();
+        let elsewhere = fixed.applied.len() - mine.len();
+        let mut notes = String::new();
+        if elsewhere > 0 {
+            notes.push_str(&format!(
+                "\n{elsewhere} fix{} in other files {} left: you can change only this file.",
+                if elsewhere == 1 { "" } else { "es" },
+                if elsewhere == 1 { "is" } else { "are" }
+            ));
+        }
+        if fixed.skipped_suggested > 0 {
+            let n = fixed.skipped_suggested;
+            notes.push_str(&format!(
+                "\n{n} suggested fix{} left: {} may change what the program means, so judge {} yourself (`check()` lists {}).",
+                if n == 1 { " is" } else { "es are" },
+                if n == 1 { "it" } else { "they" },
+                if n == 1 { "it" } else { "them" },
+                if n == 1 { "it" } else { "them" },
+            ));
+        }
+        let after = fixed.files.iter().find(|f| f.path == doc.name).map(|f| f.after.clone());
+        match after {
+            Some(text) if !mine.is_empty() => {
+                let wrote = self.put(&text);
+                if wrote.starts_with("changed nothing") {
+                    return format!("{wrote}{notes}");
+                }
+                format!(
+                    "fixed {} in {}: {}\n{wrote}{notes}",
+                    mine.len(),
+                    doc.name,
+                    mine.join(", ")
+                )
+            }
+            _ => format!("nothing to fix: the checker has no safe fix for {}.{notes}", doc.name),
+        }
+    }
+
     /// The pairs in order, each `find` occurring exactly once in the text the pairs before it left; all or none.
     fn edits(&self, pairs: &[(String, String)]) -> String {
         let mut text = self.world.borrow_mut().source();
@@ -231,6 +284,8 @@ impl HostCalls for Verbs<'_> {
             "check" => self.check(),
             "show" => self.show(),
             "build" => self.cli(&["bench", "build"], &[]),
+            "at" => self.cli(&["bench", "at"], &[string(args, 0)]),
+            "fix" => self.fix(),
             "play" => self.play(&string(args, 0), &strings(args, 1)),
             "apply" => {
                 if self.world.borrow_mut().moved() {

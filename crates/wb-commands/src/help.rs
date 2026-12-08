@@ -207,10 +207,12 @@ example
 ";
 
 pub(crate) const BENCH_PRIMER: &str = "\
-wb bench: check, build, run, trace, ir, lir, play, format and fix Bench programs.
+wb bench: check, build, run, trace, ir, lir, play, format and fix Bench programs, and say what is at a place.
 
 Read verbs
   wb bench check <file> [--json] [--deny-warnings]       the findings, or `ok`; exit 1 when there are findings
+  wb bench at <file> <place> [--json]                    what is at a place (<line>:<col> or a name): its type, range,
+                                                         unit, doc, declaration, what fits there, the findings and their edits
   wb bench build <file> [--json]                         build time: run every top-level `let`, then each Program's `check`;
                                                          its problems, or `built`; exit 1 on an error problem or a trap
   wb bench run <file> <function> [<json args>] [--steps N] [--depth N] [--cells N] [--engine tree|ir|lir|wasm]
@@ -231,7 +233,7 @@ Write verbs
   wb bench fix <file> [--suggested] [--dry-run]          apply the checker's fixes to the file and the files it `use`s
 
 Exit codes: 0 ok, 1 the answer is no (findings, a failure, a trap), 2 usage, 3 a budget ran out, 4 file not found.
-Run `wb bench check --help`, `wb bench build --help`, `wb bench run --help`, `wb bench trace --help`, `wb bench ir --help`, `wb bench lir --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
+Run `wb bench check --help`, `wb bench at --help`, `wb bench build --help`, `wb bench run --help`, `wb bench trace --help`, `wb bench ir --help`, `wb bench lir --help`, `wb bench play --help`, `wb bench format --help` or `wb bench fix --help` for an example.
 ";
 
 pub(crate) const CHECK_HELP: &str = "\
@@ -403,6 +405,33 @@ untouched, with or without --check: exit 4, as for a file that cannot be read or
 
 example
   wb bench format optics.bench && wb bench format --check optics.bench
+";
+
+pub(crate) const AT_HELP: &str = "\
+wb bench at <file> <place> [--json]
+
+Says what is at a place of a Bench file, from the checker: the node and its type, the parameter, field or
+builder step a value fills (with its declared type and default), its range and unit, its `///` doc, where it
+is declared (a package's file, `kit:<package>.bench` for a kit package's Bench source built into wb, or `core`), the step of a builder chain it is
+inside, the rule ids its findings cite, what fits there (an enum's members, the names of a kind, a record's
+fields not given, a chain's steps still open) and each finding there with its machine-applicable edits.
+Read verb: it changes nothing; `wb bench fix` applies the safe edits.
+<place> is one of:
+  <line>:<col>             in <file>, both from 1 (a column just past a word is on it)
+  <path>:<line>:<col>      in a file it uses, by the path a finding prints for it
+  <name>, <name>.<member>  a top-level declaration, or its field, member, case or parameter
+  <path>:<name>            a name in one file, when several declare it
+Rows: `at <place>  <kind>  <source>`, then `type`, `slot`, `range`, `unit`, `doc`, `declared`, `step`, `rule`,
+`fits <what> of <type>` with one indented row per item, `finding <CODE> <severity> <message>` with `  tip:` and
+`  edit <line>:<col>-<line>:<col> \"<text>\"  safe|suggested`. A row with nothing to say is left out.
+--json  one line: place, kind, text, type, slot, range, unit, doc, declared, step, rules, fits, findings
+        (wb-base's diagnostic shape, as `wb bench check --json`)
+Exit 0 something is there, 1 nothing is (blank, a comment) or no declaration has the name (the nearest are
+named), 2 usage (a line past the end, a name several files declare), 4 the file cannot be read.
+
+example
+  wb bench at patch.bench 19:17
+  wb bench at patch.bench Settings.gain --json
 ";
 
 pub(crate) const FIX_HELP: &str = "\

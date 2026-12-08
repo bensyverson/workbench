@@ -1,6 +1,7 @@
 #![doc = include_str!("../README.md")]
 
 mod bench;
+mod bench_at;
 mod bench_build;
 mod bench_engines;
 mod bench_fix;
@@ -150,6 +151,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         ["bench", "play", rest @ ..] => bench_play::play_verb(rest, host),
         ["bench", "format", rest @ ..] => bench_format::run(rest, host),
         ["bench", "fix", rest @ ..] => bench_fix::fix_verb(rest, host),
+        ["bench", "at", rest @ ..] => bench_at::at_verb(rest, host),
         ["check", rest @ ..] => wb_check::check_verb(rest, host),
         ["play", rest @ ..] => wb_play::play_verb(rest, host),
         ["show", rest @ ..] => wb_show::show_verb(rest, host),
@@ -170,7 +172,7 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
         )),
         ["bench", other, ..] => Output::usage(format!(
             "`wb bench {other}` is not a verb.{} Run `wb bench` to list them.\n",
-            help::near(other, &["check", "build", "run", "ir", "lir", "play", "format", "fix", "trace"])
+            help::near(other, &["check", "build", "run", "ir", "lir", "play", "format", "fix", "trace", "at"])
                 .map_or(String::new(), |n| format!(" Did you mean `wb bench {n}`?"))
         )),
         [other, ..] => Output::usage(format!(

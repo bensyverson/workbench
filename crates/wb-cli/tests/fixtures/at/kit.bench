@@ -1,0 +1,11 @@
+bench 1
+use "shade" { smoothstep }
+
+// A file that calls a kit function, and one call written with a property's parentheses.
+fn edge(x: f32) -> f32 {
+  return smoothstep(0.0, 1.0, x)
+}
+
+fn size(xs: [int]) -> int {
+  return xs.count()
+}

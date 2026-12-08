@@ -7,6 +7,7 @@ version.workspace = true
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+bench-query = { path = "../bench-query" }
 bench-eval = { path = "../bench-eval" }
 bench-gpu = { path = "../bench-gpu" }
 bench-ir = { path = "../bench-ir" }

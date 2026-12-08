@@ -63,6 +63,15 @@ name = "bench-math"
 version = "0.1.0"
 
 [[package]]
+name = "bench-query"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-syntax",
+ "wb-base",
+]
+
+[[package]]
 name = "bench-rt"
 version = "0.1.0"
 dependencies = [
@@ -154,6 +163,7 @@ dependencies = [
  "bench-gpu",
  "bench-ir",
  "bench-lir",
+ "bench-query",
  "bench-rt",
  "bench-syntax",
  "bench-wasm",

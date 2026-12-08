@@ -13,7 +13,7 @@
 
 ## Budgets
 
-Token budgets are targets, not a reason to cut quality (Ben, 2026-12-08): a page may go over when it must to stay usable, and is listed here with its count. The test warns on a page over its target and fails only when the first read (`SKILL.md` + `places/shell.md` + `start.md` + the largest topic page) passes 8,000 tokens, the retired JS kit's `START.md` plus `API.md`. The constants are at the top of the budget test in `crates/wb-cli/tests/it/guide.rs`; raising one is one edit with a why.
+Token budgets are targets, not a reason to cut quality (Ben, 2026-12-08): a page may go over when it must to stay usable, and is listed here with its count. The test warns on a page over its target and fails only when the first read (`SKILL.md` + `places/shell.md` + `start.md` + the largest topic page) passes 8,100 tokens: 8,000, the retired JS kit's `START.md` plus `API.md`, plus the line for `wb bench at` (2026-12-08), which the first read had no room for. The constants are at the top of the budget test in `crates/wb-cli/tests/it/guide.rs`; raising one is one edit with a why.
 
 The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (alignment costs few tokens). Measured ratios on these pages, so counted, run from 2.11 bytes per token (`topics/gpu.md`, code-heavy) to 3.14 (`places/artifact.md`, prose), so 2.0 never under-counts them; the estimate runs 5 to 50% over the real count.
 

@@ -38,6 +38,8 @@ Same inputs, same hashes. A `.demand` clock steps only on an input: with no log 
 
 **`wb preview <program>.bench [<view>]`** lays out each view and panel on each `preview` sample. A view prints a summary, its gestures and render findings (W007, G008), and its markup with `--markup`; a panel its boxes and `problems: none`, or each problem with a fix that was tried (a note: exit 0). Needs a `preview` entry.
 
+**`wb bench at <program>.bench <line>:<col>`** (or a `<name>`): its type, range, doc, declaration and what fits there.
+
 **`wb check <workbench>.bench`** (composing only) prints `checked <file>: workbench <name>: <p> parts, <w> wires, …`.
 
 **`wb bundle <program>.bench --wasm <core.wasm> --out <page>.html`** prints `wrote <page>.html (…)`, about 10 MB. It checks first, as `wb bench check` does: an error prints the findings and refuses (exit 1, no page). A package it cannot find: `--package packages/<package>`.

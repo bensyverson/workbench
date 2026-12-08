@@ -1,0 +1,14 @@
+[package]
+name = "bench-query"
+description = "What is at a place of a checked Bench program: the node, its type with range and unit, its doc, where it was declared, the builder step it fills, what fits there and the findings on it. Reads a bench-check result; no I/O."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-check = { path = "../bench-check" }
+bench-syntax = { path = "../bench-syntax" }
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

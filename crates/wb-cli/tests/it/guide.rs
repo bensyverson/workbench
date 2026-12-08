@@ -199,7 +199,9 @@ const SKILL_BUDGET: usize = 600;
 const START_BUDGET: usize = 3_000;
 const PLACE_BUDGET: usize = 1_500;
 const TOPIC_BUDGET: usize = 2_500;
-const FIRST_READ_BUDGET: usize = 8_000;
+// 8,100 since 2026-12-08 (leaf PnQ1lk): the first read was at 8,000 to within a line, and places/shell.md gained the one
+// line for `wb bench at`, the verb that answers what a name is instead of a guess.
+const FIRST_READ_BUDGET: usize = 8_100;
 
 fn tokens(path: &Path) -> usize {
     let text = std::fs::read(path).expect("read guide page");

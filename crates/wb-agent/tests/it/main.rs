@@ -2,6 +2,7 @@
 //! and add `mod <name>;` below.
 
 mod failure;
+mod fix;
 mod flow;
 mod ledger;
 mod play_input;

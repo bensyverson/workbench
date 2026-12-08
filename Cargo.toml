@@ -7,6 +7,7 @@ members = [
     "crates/wb-package",
     "crates/bench-syntax",
     "crates/bench-check",
+    "crates/bench-query",
     "crates/bench-rt",
     "crates/bench-ir",
     "crates/bench-eval",

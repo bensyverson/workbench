@@ -60,7 +60,7 @@ pub(crate) fn parse_args<'a>(args: &[&'a str], verb: &str) -> Result<Parsed<'a>,
         };
         match a {
             "--help" | "-h" => p.help = true,
-            "--json" if matches!(verb, "check" | "build" | "ir" | "lir") => p.json = true,
+            "--json" if matches!(verb, "check" | "build" | "ir" | "lir" | "at") => p.json = true,
             "--deny-warnings" if verb == "check" => p.deny_warnings = true,
             "--steps" if matches!(verb, "run" | "trace") => p.steps = Some(number("--steps")?),
             "--cap" if verb == "trace" => p.cap = Some(number("--cap")?),
