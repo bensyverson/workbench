@@ -3,7 +3,7 @@
 // Claude Code `--output-format stream-json`, OpenCode `--format json`, pi `--mode json`. See README.md ("What tally
 // measures") for each column's meaning and limits.
 // Usage: node metrics.js <transcript.jsonl> [--json]
-//   default: one tab-separated line `inputTotal finalContext output wbErr wbOk errPercent`, "-" for what is unknown.
+//   default: one tab-separated line `inputTotal finalContext output wbErr wbOk errPercent dreamSeconds`, "-" for what is unknown.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
  * @property {number} wbErr `wb` shell calls that exited nonzero
  * @property {number} wbOk `wb` shell calls that exited 0
  * @property {number} wbNotRun `wb` calls the harness refused or that gave no status (neither ok nor error)
+ * @property {number | null} dreamSeconds seconds from the transcript's first timestamp to the first tool call that reads a `wb/` guide file (arm B's dream phase); null when no such call
  * @property {boolean} complete false when the totals are a lower bound (a Claude leg with no `result` event: still running)
  */
 
@@ -104,7 +105,7 @@ function okStatus(command, output) {
 
 /** @returns {Metrics} */
 function blank() {
-  return { harness: "unknown", inputFresh: 0, cacheRead: 0, cacheWrite: 0, inputTotal: 0, finalContext: 0, output: 0, wbErr: 0, wbOk: 0, wbNotRun: 0, complete: true };
+  return { harness: "unknown", inputFresh: 0, cacheRead: 0, cacheWrite: 0, inputTotal: 0, finalContext: 0, output: 0, wbErr: 0, wbOk: 0, wbNotRun: 0, dreamSeconds: null, complete: true };
 }
 
 /**
@@ -234,6 +235,46 @@ function pi(events) {
   return m;
 }
 
+/** A tool call's own words (a command or a path) that open a file of the assembled guide tree. Written content is not scanned. */
+const GUIDE_READ = /(^|[^\w.-])wb\/(SKILL\.md|guide\/|reference\/)/;
+const INPUT_FIELDS = ["command", "file_path", "path", "filePath", "pattern"];
+
+/** @param {unknown} v a Claude or pi timestamp (ISO text) or an OpenCode or pi one (epoch ms) */
+function toMs(v) {
+  const t = typeof v === "number" ? v : typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? t : null;
+}
+
+/** @param {any} input a tool call's input */
+function readsGuide(input) {
+  return INPUT_FIELDS.some((f) => typeof input?.[f] === "string" && GUIDE_READ.test(input[f]));
+}
+
+/**
+ * Arm B's dream phase: seconds from the first timestamp to the first tool call that reads `wb/SKILL.md`, `wb/guide/` or
+ * `wb/reference/` (a call is stamped when the harness records it; pi's at the end of the turn that issued it).
+ * @param {any[]} events
+ * @returns {number | null}
+ */
+function dreamSeconds(events) {
+  let start = null;
+  let issued = null;
+  for (const o of events) {
+    const t = toMs(o.timestamp);
+    if (start === null && t !== null) start = t;
+    let at = null;
+    if (o.type === "assistant") {
+      if ((o.message?.content ?? []).some((/** @type {any} */ b) => b.type === "tool_use" && readsGuide(b.input))) at = t;
+    } else if (o.type === "tool_use" && readsGuide(o.part?.state?.input)) at = t;
+    else if (o.type === "message_end" && o.message?.role === "assistant") {
+      const s = toMs(o.message.timestamp);
+      issued = s === null ? issued : s + (typeof o.message.durationMs === "number" ? o.message.durationMs : 0);
+    } else if (o.type === "tool_execution_start" && readsGuide(o.args)) at = issued;
+    if (at !== null && start !== null) return Math.round((at - start) / 1000);
+  }
+  return null;
+}
+
 /**
  * Parses a transcript's text; a half-written last line (a leg still running) is skipped.
  * @param {string} text
@@ -260,6 +301,7 @@ export function parseTranscript(text) {
         ? claude(events)
         : blank();
   m.inputTotal = m.inputFresh + m.cacheRead + m.cacheWrite;
+  m.dreamSeconds = dreamSeconds(events);
   return m;
 }
 
@@ -271,12 +313,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const m = parseTranscript(readFileSync(file, "utf8"));
   if (flag === "--json") console.log(JSON.stringify(m));
-  else if (m.harness === "unknown") console.log(["-", "-", "-", "-", "-", "-"].join("\t"));
+  else if (m.harness === "unknown") console.log(["-", "-", "-", "-", "-", "-", "-"].join("\t"));
   else {
     const calls = m.wbErr + m.wbOk;
     const rate = calls ? `${Math.round((100 * m.wbErr) / calls)}%` : "-";
     // A Claude leg with no `result` event is a lower bound: mark its output with a trailing "+".
     const out = m.complete ? String(m.output) : `${m.output}+`;
-    console.log([m.inputTotal, m.finalContext, out, m.wbErr, m.wbOk, rate].join("\t"));
+    console.log([m.inputTotal, m.finalContext, out, m.wbErr, m.wbOk, rate, m.dreamSeconds ?? "-"].join("\t"));
   }
 }

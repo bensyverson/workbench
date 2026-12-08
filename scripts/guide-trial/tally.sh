@@ -7,14 +7,14 @@
 # wrote no report), then the measured metrics from transcript.jsonl (metrics.js): input tokens summed over turns
 # (cache reads and writes included), the last turn's context size, output tokens (thinking included), `wb` shell calls
 # that exited nonzero and 0, and the error percentage ("-" with no transcript or no wb call; a trailing + on out marks a
-# lower bound, a Claude leg still running). Several trial dirs may be given (both arms): one table, the arm column apart.
+# lower bound, a Claude leg still running).  The last column is arm B's dream phase in seconds (metrics.js), "-" for arm A. Several trial dirs may be given (both arms): one table, the arm column apart.
 # Usage: tally.sh <trial dir> [<trial dir> ...]
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 [ "$#" -ge 1 ] || { echo "usage: tally.sh <trial dir> [<trial dir> ...]"; exit 2; }
 for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
-printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn report in ctx out wb-err wb-ok err%
+printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn report in ctx out wb-err wb-ok err% dream
 for dir in "$@"; do
 for leg in "$dir"/*/; do
   [ -d "$leg/wb" ] || continue
@@ -62,14 +62,16 @@ for leg in "$dir"/*/; do
     learn="$(sed -n 's/^LEARN: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
     [ -n "$reads" ] || reads="-"; [ -n "$words" ] || words="-"; [ -n "$learn" ] || learn="-"
   fi
-  # Six tab-separated fields: in ctx out wb-err wb-ok err%; "-" when the transcript is missing.
-  metrics="- - - - - -"
+  # Seven tab-separated fields: in ctx out wb-err wb-ok err% dream; "-" when the transcript is missing.
+  metrics="- - - - - - -"
   if [ -s "$run/transcript.jsonl" ]; then
     metrics="$(node "$here/metrics.js" "$run/transcript.jsonl" 2>/dev/null | tr '\t' ' ')"
-    [ -n "$metrics" ] || metrics="- - - - - -"
+    [ -n "$metrics" ] || metrics="- - - - - - -"
   fi
   arm="-"
   [ -f "$run/arm.txt" ] && arm="$(cat "$run/arm.txt")"
-  printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size" $metrics
+  # The dream phase is arm B's: an arm A leg reads the help first, so its figure would be the time to open a file.
+  [ "$arm" = b ] || metrics="${metrics% *} -"
+  printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size" $metrics
 done
 done

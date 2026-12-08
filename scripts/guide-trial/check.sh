@@ -8,9 +8,28 @@
 #      finding is a note, information only); shot.png is written
 # Prints PASS/FAIL per step and a last line `RESULT: <n>/<m> steps passed`; exit 1 when any failed.
 # Usage: check.sh <leg folder>      Needs `sleepy` (headless WebKit) with the sandbox off.
+#        check.sh --recheck <leg folder> [<leg folder> ...]
+#   reruns the checks on legs that were checked already (say, before their sources were recoverable) and rewrites only
+#   what a check writes: <leg>.run/check.txt (and recovered/), shot.png and page-made.html. Prints each leg's old and
+#   new RESULT line; a leg with no check.txt is refused (check it plainly), and exit 1 when any still fails.
 set -u
-leg="${1:?usage: check.sh <leg folder>}"
 here="$(cd "$(dirname "$0")" && pwd)"
+if [ "${1:-}" = --recheck ]; then
+  shift
+  [ "$#" -ge 1 ] || { echo "usage: check.sh --recheck <leg folder> [<leg folder> ...]"; exit 2; }
+  for l in "$@"; do
+    [ -f "$l.run/check.txt" ] || { echo "$l: no $l.run/check.txt: it was never checked; run check.sh $l"; exit 2; }
+  done
+  rc=0
+  for l in "$@"; do
+    echo "== $(basename "$l")"
+    echo "was: $(grep '^RESULT:' "$l.run/check.txt" | tail -1 | cut -c1-40)"
+    bash "$0" "$l" > /dev/null || rc=1
+    echo "now: $(grep '^RESULT:' "$l.run/check.txt" | tail -1 | cut -c1-40)"
+  done
+  exit "$rc"
+fi
+leg="${1:?usage: check.sh <leg folder>}"
 . "$here/lib.sh"
 leg="$(cd "$leg" && pwd)"
 wb="$leg/bin/wb"

@@ -213,3 +213,30 @@ test("a wb line that echoes its own status ($?) reports that status, though the 
   assert.equal(m.wbErr, 1);
   assert.equal(m.wbOk, 2, "no $? in the command: the output is not read for a status");
 });
+
+test("dreamSeconds: the time from the first event to the first read of a wb/ guide file, in all three harnesses", () => {
+  const claude = jsonl([
+    { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "a", usage: {}, content: [{ type: "tool_use", id: "1", name: "Write", input: { file_path: "/l/dream/x.js", content: "see wb/SKILL.md later" } }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:01:10.000Z", message: { id: "b", usage: {}, content: [{ type: "tool_use", id: "2", name: "Bash", input: { command: "ls wb/" } }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:02:30.000Z", message: { id: "c", usage: {}, content: [{ type: "tool_use", id: "3", name: "Read", input: { file_path: "/Users/x/leg/wb/SKILL.md" } }] } },
+  ]);
+  assert.equal(parseTranscript(claude).dreamSeconds, 150);
+  const opencode = jsonl([
+    { type: "step_start", timestamp: 1000000, sessionID: "s" },
+    { type: "tool_use", timestamp: 1045000, sessionID: "s", part: { tool: "shell", state: { status: "completed", input: { command: "cat wb/guide/start.md" }, output: "" } } },
+  ]);
+  assert.equal(parseTranscript(opencode).dreamSeconds, 45);
+  const pi = jsonl([
+    { type: "session", timestamp: "2026-12-08T10:00:00.000Z" },
+    { type: "message_end", message: { role: "assistant", timestamp: Date.parse("2026-12-08T10:00:20.000Z"), durationMs: 5000, usage: {}, content: [] } },
+    { type: "tool_execution_start", toolCallId: "p", toolName: "read", args: { path: "wb/SKILL.md" } },
+  ]);
+  assert.equal(parseTranscript(pi).dreamSeconds, 25);
+});
+
+test("dreamSeconds is null with no read of wb/, and the default line ends with it", () => {
+  const t = jsonl([
+    { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "a", usage: {}, content: [{ type: "tool_use", id: "1", name: "Bash", input: { command: "ls wb/" } }] } },
+  ]);
+  assert.equal(parseTranscript(t).dreamSeconds, null);
+});

@@ -260,7 +260,75 @@ test("tally adds in, ctx, out, wb-err, wb-ok and err% from each leg's transcript
   const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n");
   rmSync(`${a}.run/arm.txt`);
   assert.match(sh("tally.sh", [w.trial], w.env).stdout.split("\n").find((l) => l.includes("drums")) ?? "", /^trial\s+-\s+qwen\s+drums/, "no arm.txt: arm is -");
-  assert.match(rows[0], /report\s+in\s+ctx\s+out\s+wb-err\s+wb-ok\s+err%$/);
-  assert.match(rows.find((l) => l.includes("drums")) ?? "", /none\s+1000\s+1000\s+40\s+1\s+2\s+33%$/);
-  assert.match(rows.find((l) => l.includes("epidemic")) ?? "", /none\s+-\s+-\s+-\s+-\s+-\s+-$/);
+  assert.match(rows[0], /report\s+in\s+ctx\s+out\s+wb-err\s+wb-ok\s+err%\s+dream$/);
+  assert.match(rows.find((l) => l.includes("drums")) ?? "", /none\s+1000\s+1000\s+40\s+1\s+2\s+33%\s+-$/);
+  assert.match(rows.find((l) => l.includes("epidemic")) ?? "", /none\s+-\s+-\s+-\s+-\s+-\s+-\s+-$/);
+});
+
+test("setup pins one binary, core and guide per trial dir: a later leg gets the first leg's copies, and the run folder records which", () => {
+  const w = world();
+  assert.equal(sh("setup.sh", ["drums", "deepseek"], w.env, { WB_TRIAL_DIR: w.trial }).status, 0);
+  // a newer build appears mid-trial
+  writeFileSync(join(w.main, "target/release/wb"), "#!/bin/sh\necho NEWER\n");
+  writeFileSync(join(w.main, "target/wasm32-unknown-unknown/release/wb_wasm.wasm"), "\0asm-newer");
+  const guide = join(w.root, "guide2");
+  mkdirSync(guide);
+  writeFileSync(join(guide, "start.md"), "newer guide\n");
+  const r = sh("setup.sh", ["pendulum", "deepseek"], w.env, { WB_TRIAL_DIR: w.trial, GUIDE_DIR: guide });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const first = join(w.trial, "drums-deepseek");
+  const second = join(w.trial, "pendulum-deepseek");
+  assert.equal(readFileSync(join(second, "bin/wb.bin"), "utf8"), readFileSync(join(first, "bin/wb.bin"), "utf8"));
+  assert.doesNotMatch(readFileSync(join(second, "bin/wb.bin"), "utf8"), /NEWER/);
+  assert.equal(readFileSync(join(second, "bin/core.wasm"), "utf8"), "\0asm");
+  assert.ok(!existsSync(join(second, "wb/guide/start.md")) || !/newer guide/.test(readFileSync(join(second, "wb/guide/start.md"), "utf8")));
+  assert.equal(readFileSync(join(second, "wb/VERSION"), "utf8"), readFileSync(join(first, "wb/VERSION"), "utf8"));
+  const rec = readFileSync(`${second}.run/pinned.txt`, "utf8");
+  assert.equal(rec, readFileSync(`${first}.run/pinned.txt`, "utf8"), "both legs record the same pin");
+  assert.match(rec, /^wb\.bin sha256: [0-9a-f]{64}$/m);
+  assert.match(rec, /^core\.wasm sha256: [0-9a-f]{64}$/m);
+  assert.match(rec, /^guide: /m);
+  assert.match(rec, /^pinned: /m);
+  // the pin lives in a dot folder, so tally and judge never take it for a leg
+  assert.ok(existsSync(join(w.trial, ".pinned")));
+  const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n").filter((l) => l.trim());
+  assert.equal(rows.length, 3, "header and two legs");
+});
+
+test("check.sh --recheck rewrites only the named legs' check records", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = pageOnlyLeg(w.trial, "epidemic-haiku");
+  const other = pageOnlyLeg(w.trial, "pendulum-haiku");
+  for (const l of [leg, other]) writeFileSync(`${l}.run/check.txt`, "FAIL no .bench file written\nRESULT: 0/1 steps passed\n");
+  writeFileSync(`${leg}.run/judge.txt`, "READS: 4 | fine\n");
+  writeFileSync(join(leg, "REPORT.md"), "report\n");
+  const r = sh("check.sh", ["--recheck", leg], w.env);
+  assert.match(r.stdout, /epidemic-haiku/);
+  const log = readFileSync(`${leg}.run/check.txt`, "utf8");
+  assert.doesNotMatch(log, /no \.bench file written/);
+  assert.match(log, /PASS bench check recovered\/program\.bench/);
+  assert.equal(readFileSync(`${other}.run/check.txt`, "utf8"), "FAIL no .bench file written\nRESULT: 0/1 steps passed\n", "an unnamed leg is untouched");
+  assert.equal(readFileSync(`${leg}.run/judge.txt`, "utf8"), "READS: 4 | fine\n");
+  assert.equal(readFileSync(join(leg, "REPORT.md"), "utf8"), "report\n");
+  const bad = sh("check.sh", ["--recheck", join(w.trial, "nonesuch-haiku")], w.env);
+  assert.equal(bad.status, 2);
+});
+
+test("tally shows arm b's dream seconds in its own column and '-' for arm a", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const b = fakeLeg(w.trial, "drums-qwen", null, { arm: "b" });
+  const a = fakeLeg(w.trial, "epidemic-qwen", null);
+  const ev = [
+    { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "m1", usage: {}, content: [{ type: "text", text: "x" }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:03:00.000Z", message: { id: "m2", usage: {}, content: [{ type: "tool_use", id: "t", name: "Read", input: { file_path: "/l/wb/SKILL.md" } }] } },
+  ];
+  const text = ev.map((e) => JSON.stringify(e)).join("\n") + "\n";
+  writeFileSync(`${b}.run/transcript.jsonl`, text);
+  writeFileSync(`${a}.run/transcript.jsonl`, text);
+  const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n");
+  assert.match(rows[0], /err%\s+dream$/);
+  assert.match(rows.find((l) => l.includes("drums")) ?? "", /\s180$/);
+  assert.match(rows.find((l) => l.includes("epidemic")) ?? "", /\s-$/);
 });

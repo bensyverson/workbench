@@ -25,12 +25,36 @@ wasm="$(main_wasm)"
 [ -f "$wasm" ] || { echo "no $wasm: cargo build --release --target wasm32-unknown-unknown -p wb-wasm in the main checkout"; exit 2; }
 
 mkdir -p "$leg/bin"
-"$trial_repo/scripts/release-wb/assemble.sh" "$leg/wb" >/dev/null
 
-# The leg gets its own copy of the binary and the core, so nothing under bin/ names the main checkout.
-# The wrapper gives `bundle` --wasm unless the leg did.
-cp "$wbbin" "$leg/bin/wb.bin"
-cp "$wasm" "$leg/bin/core.wasm"
+# One binary, core and guide per trial dir: the first leg set up there assembles and copies them into <trial dir>/.pinned
+# (a dot folder, so tally and judge skip it) and records which; every later leg copies the pinned ones, even when a newer
+# build or guide exists by then. Delete .pinned to re-pin.
+pin="$(dirname "$leg")/.pinned"
+# Legs set up at once race for the pin: mkdir is atomic, so one leg builds it and the others wait for its pinned.txt.
+if [ ! -d "$pin" ] && ! mkdir "$pin.lock" 2>/dev/null; then
+  for _ in $(seq 120); do [ -f "$pin/pinned.txt" ] && break; sleep 1; done
+  [ -f "$pin/pinned.txt" ] || { echo "$pin.lock is held but no pin appeared in 120 s: remove $pin.lock and set up again"; exit 5; }
+fi
+if [ ! -d "$pin" ]; then
+  rm -rf "$pin.tmp"
+  mkdir -p "$pin.tmp"
+  "$trial_repo/scripts/release-wb/assemble.sh" "$pin.tmp/wb" >/dev/null
+  cp "$wbbin" "$pin.tmp/wb.bin"
+  cp "$wasm" "$pin.tmp/core.wasm"
+  sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
+  {
+    echo "wb.bin sha256: $(sha "$pin.tmp/wb.bin")"
+    echo "wb.bin version: $("$pin.tmp/wb.bin" --version 2>/dev/null | head -1 || true)"
+    echo "core.wasm sha256: $(sha "$pin.tmp/core.wasm")"
+    echo "guide: $(cat "$pin.tmp/wb/VERSION")"
+    echo "pinned: $(date -u +%FT%TZ) from $(main_checkout)"
+  } > "$pin.tmp/pinned.txt"
+  mv "$pin.tmp" "$pin"
+  rmdir "$pin.lock" 2>/dev/null || true
+fi
+cp -R "$pin/wb" "$leg/wb"
+cp "$pin/wb.bin" "$leg/bin/wb.bin"
+cp "$pin/core.wasm" "$leg/bin/core.wasm"
 cat > "$leg/bin/wb" <<'WRAP'
 #!/usr/bin/env bash
 d="$(cd "$(dirname "$0")" && pwd)"
@@ -46,6 +70,7 @@ if [ "$model" = deepseek ]; then cp "$here/opencode.json" "$leg/opencode.json"; 
 run="$(run_dir "$leg")"
 mkdir -p "$run"
 trial_arm > "$run/arm.txt"
+cp "$pin/pinned.txt" "$run/pinned.txt"
 
 # A Claude leg's settings live in the run folder, never the leg's: Claude Code's OS sandbox confines every
 # Bash line (any shell syntax) to writing the leg folder, with no network and no read of the home folder
