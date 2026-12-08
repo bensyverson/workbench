@@ -1,0 +1,33 @@
+{
+  "permission": {
+    "edit": "allow",
+    "webfetch": "deny",
+    "external_directory": "deny",
+    "bash": {
+      "*": "deny",
+      "wb *": "allow",
+      "ls": "allow",
+      "ls *": "allow",
+      "cat *": "allow",
+      "head *": "allow",
+      "tail *": "allow",
+      "grep *": "allow",
+      "find *": "allow",
+      "mkdir *": "allow",
+      "cp *": "allow",
+      "mv *": "allow",
+      "wc *": "allow",
+      "sed *": "allow",
+      "node *": "allow",
+      "python3 *": "allow",
+      "echo *": "allow",
+      "cd *": "allow",
+      "pwd": "allow",
+      "which *": "allow",
+      "sort *": "allow",
+      "tr *": "allow",
+      "cut *": "allow",
+      "diff *": "allow"
+    }
+  }
+}

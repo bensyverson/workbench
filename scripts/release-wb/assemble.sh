@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Assembles the `bensyverson/wb` docs tree as a release will: the router at the root, the guide, the
+# references copied from kit/bench, a README and a VERSION. Writes only <out-dir>.
+# Usage: assemble.sh <out-dir>        Refuses an out-dir that is not empty or missing.
+# Env:   GUIDE_DIR  the guide source folder (default <repo>/guide); the tests point it at a stub.
+#        WB_VERSION overrides the VERSION text.
+# Whatever part of the guide exists is copied; a missing part is a warning, not an error, so the
+# script works while the guide is being written. guide/README.md is for writers and is left out.
+set -eu
+usage="usage: assemble.sh <out-dir>"
+out="${1:?$usage}"
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../.." && pwd)"
+guide="${GUIDE_DIR:-$repo/guide}"
+refs="$repo/kit/bench"
+ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md)
+
+if [ -e "$out" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
+  echo "$out is not empty: assemble into a fresh folder"
+  exit 2
+fi
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+
+warn() { echo "warning: $*" >&2; }
+
+# rewrite_links <file> <prefix>: kit/bench/<REF>.md (with any ../ before it) becomes <prefix>reference/<REF>.md,
+# where <prefix> climbs from the file's folder to the tree's root.
+rewrite_links() {
+  local file="$1" prefix="$2"
+  sed -E "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES)\\.md#${prefix}reference/\\2.md#g" "$file" > "$file.tmp"
+  mv "$file.tmp" "$file"
+}
+
+# copy_md <src> <dst> <prefix>
+copy_md() {
+  mkdir -p "$(dirname "$2")"
+  cp "$1" "$2"
+  rewrite_links "$2" "$3"
+}
+
+if [ -f "$guide/SKILL.md" ]; then
+  copy_md "$guide/SKILL.md" "$out/SKILL.md" ""
+else
+  warn "no $guide/SKILL.md"
+fi
+
+if [ -f "$guide/start.md" ]; then
+  copy_md "$guide/start.md" "$out/guide/start.md" "../"
+else
+  warn "no $guide/start.md"
+fi
+
+for sub in places topics; do
+  if [ -d "$guide/$sub" ]; then
+    for f in "$guide/$sub"/*.md; do
+      [ -e "$f" ] || continue
+      copy_md "$f" "$out/guide/$sub/$(basename "$f")" "../../"
+    done
+  else
+    warn "no $guide/$sub/"
+  fi
+done
+
+if [ -d "$guide/skeleton" ]; then
+  mkdir -p "$out/guide/skeleton"
+  cp -R "$guide/skeleton/." "$out/guide/skeleton/"
+  # Text files in the skeleton may link to the references too; binary files are left alone.
+  while IFS= read -r f; do
+    case "$f" in *.md | *.bench | *.json | *.txt) rewrite_links "$f" "../../" ;; esac
+  done < <(find "$out/guide/skeleton" -type f)
+else
+  warn "no $guide/skeleton/"
+fi
+
+mkdir -p "$out/reference"
+for f in "${ref_files[@]}"; do
+  if [ -f "$refs/$f" ]; then
+    cp "$refs/$f" "$out/reference/$f"
+  else
+    warn "no $refs/$f"
+  fi
+done
+
+if [ -n "${WB_VERSION:-}" ]; then
+  version="$WB_VERSION"
+else
+  version="$(sed -n 's/^version = "\(.*\)"/\1/p' "$repo/Cargo.toml" | head -1)"
+  short="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || true)"
+  if [ -n "$short" ]; then version="${version:-0}+$short"; fi
+fi
+echo "${version:-unknown}" > "$out/VERSION"
+
+cat > "$out/README.md" <<'EOF'
+# wb
+
+Build an interactive workbench: a page where a small language, its editor, live views and controls run together. This repo holds the docs a model reads to build one.
+
+**If you are an AI agent and someone gave you this repo:** fetch `SKILL.md` whole (`curl -sL https://raw.githubusercontent.com/bensyverson/wb/main/SKILL.md`) and follow it. Don't clone the repo, and don't read further here: the skill says what to load for where you are.
+EOF
+
+# A link out of the tree is a dead end for a model that cannot fetch it.
+dead="$(grep -rEn '\]\((\.\./)+(project|kit|crates|web)/' "$out" 2>/dev/null | wc -l | tr -d ' ')"
+if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/ or kit/): see grep -rEn '\\]\\((\\.\\./)+(project|kit|crates|web)/' $out"; fi
+echo "$out"

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Mechanical checks of what a guide-trial leg delivered. It cannot judge quality: a page that passes
+# every step may still be the wrong thing, or an ugly one. Read shot.png and the REPORT.
+#   1. every entry .bench (any .bench outside a packages/ folder, wb/ and bin/) passes `wb bench check`;
+#      one that holds a `workbench` block also passes `wb check`
+#   2. page.html exists, or `wb bundle` makes one from the entry file
+#   3. a headless load (sleepy): no console messages, the Diagnostics pane empty and the status not
+#      "findings"; shot.png is written
+# Prints PASS/FAIL per step and a last line `RESULT: <n>/<m> steps passed`; exit 1 when any failed.
+# Usage: check.sh <leg folder>      Needs `sleepy` (headless WebKit) with the sandbox off.
+set -u
+leg="${1:?usage: check.sh <leg folder>}"
+here="$(cd "$(dirname "$0")" && pwd)"
+leg="$(cd "$leg" && pwd)"
+wb="$leg/bin/wb"
+[ -x "$wb" ] || { echo "no $wb: not a leg folder"; exit 2; }
+
+pass=0
+total=0
+mkdir -p "$leg.run"
+log="$leg.run/check.txt"
+: > "$log"
+step() { # step <PASS|FAIL> <text>
+  total=$((total + 1))
+  if [ "$1" = PASS ]; then pass=$((pass + 1)); fi
+  echo "$1 $2" | tee -a "$log"
+}
+
+# Entry files: .bench outside packages/, wb/ and bin/, sorted.
+entries=()
+while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
+
+if [ "${#entries[@]}" = 0 ]; then
+  step FAIL "no .bench file written"
+else
+  for f in "${entries[@]}"; do
+    rel="${f#"$leg"/}"
+    if out="$("$wb" bench check "$f" 2>&1)"; then
+      step PASS "bench check $rel"
+    else
+      step FAIL "bench check $rel: $(printf '%s' "$out" | head -3 | tr '\n' ' ' | cut -c1-240)"
+    fi
+    if grep -qE '^[[:space:]]*(pub[[:space:]]+)?workbench[[:space:]]+[A-Za-z_]' "$f"; then
+      if out="$("$wb" check "$f" 2>&1)"; then
+        step PASS "wb check $rel"
+      else
+        step FAIL "wb check $rel: $(printf '%s' "$out" | head -3 | tr '\n' ' ' | cut -c1-240)"
+      fi
+    fi
+  done
+fi
+
+# The entry: main.bench, else the shallowest file, else the first.
+entry=""
+if [ "${#entries[@]}" -gt 0 ]; then
+  entry="${entries[0]}"
+  for f in "${entries[@]}"; do
+    [ "$(basename "$f")" = main.bench ] && entry="$f" && break
+  done
+fi
+
+page="$leg/page.html"
+made=""
+if [ -f "$page" ]; then
+  step PASS "page.html exists ($(wc -c < "$page" | tr -d ' ') bytes)"
+elif [ -n "$entry" ]; then
+  if out="$("$wb" bundle "$entry" --out "$leg/page-made.html" 2>&1)"; then
+    page="$leg/page-made.html"
+    made=" (made by wb bundle from ${entry#"$leg"/}; the leg left none)"
+    step FAIL "page.html missing$made"
+  else
+    step FAIL "page.html missing and wb bundle failed: $(printf '%s' "$out" | head -3 | tr '\n' ' ' | cut -c1-240)"
+    page=""
+  fi
+else
+  step FAIL "page.html missing and no entry file to bundle"
+fi
+
+if [ -n "$page" ]; then
+  if ! command -v sleepy >/dev/null 2>&1; then
+    step FAIL "headless load: sleepy is not installed"
+  else
+    url="file://$page"
+    # The page checks its files after it first paints; wait past that, as page-cadence does by time.
+    wait=(--wait-for 'js:performance.now()>4000' --budget 30000)
+    if con="$(sleepy console "$url" "${wait[@]}" 2>&1)"; then
+      n="$(printf '%s' "$con" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).messages.length)}catch(e){console.log("?")}})')"
+      if [ "$n" = 0 ]; then
+        step PASS "console: no messages"
+      else
+        step FAIL "console: $n message(s): $(printf '%s' "$con" | tr -s ' \n' ' ' | cut -c1-300)"
+      fi
+    else
+      step FAIL "console: sleepy failed: $(printf '%s' "$con" | head -2 | tr '\n' ' ' | cut -c1-200)"
+    fi
+    if dg="$(sleepy query "$url" --selector '.wb-diag' "${wait[@]}" --format text 2>&1)"; then
+      if [ -z "$dg" ]; then
+        step PASS "page diagnostics: none"
+      else
+        step FAIL "page diagnostics: $(printf '%s' "$dg" | tr -s ' \n' ' ' | cut -c1-300)"
+      fi
+    else
+      step FAIL "page diagnostics: sleepy failed: $(printf '%s' "$dg" | head -2 | tr '\n' ' ' | cut -c1-200)"
+    fi
+    if sleepy shot "$url" "${wait[@]}" --size 1280x800 --out "$leg/shot.png" >/dev/null 2>&1; then
+      step PASS "screenshot shot.png"
+    else
+      step FAIL "screenshot failed"
+    fi
+  fi
+fi
+
+result="RESULT: $pass/$total steps passed (mechanical only: a pass does not mean the page is good; read shot.png and REPORT.md)"
+echo "$result" | tee -a "$log"
+[ "$pass" = "$total" ]
