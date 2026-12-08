@@ -4,7 +4,8 @@
 //! result in force (a preview); the release is the one edit for the editor core, described against the text the gesture
 //! began on. A param whose literal cannot be written plays into the run as an input, as a wire's would.
 
-use super::{Inner, Reply, commit_of};
+use super::gesture::{Made, Owner};
+use super::{Inner, Reply};
 use crate::slider_row::Slider;
 use bench_check::FileId;
 use wb_abi::Event;
@@ -56,7 +57,7 @@ impl Inner<'_> {
             Some(bench_rt::Val::Record(r)) => r.fields.first().map(bench_rt::Val::as_f64),
             _ => None,
         }
-        .unwrap_or(s.range.0)
+        .unwrap_or_else(|| s.floor())
     }
 
     /// An input or change on a slider's range input or number field: `None` for an event that is not one.
@@ -81,20 +82,25 @@ impl Inner<'_> {
     /// Slider `k` moved to `v` (`release`: its gesture ended).
     fn slide(&mut self, k: usize, v: f64, release: bool, reply: &mut Reply) {
         let (name, literal) = (self.sliders[k].name.clone(), self.sliders[k].literal(v));
+        let (owner, mut made) = (Owner::Slider(k), Made::default());
+        // a Control's gesture in flight ends first, committed as its own edit
+        self.take_gesture(&owner, reply, &mut made);
         let in_force = self.in_force();
         // the text the gesture began on, which its commit is described against (a Control's preview keeps it the same way)
-        let base = self.control_base.get_or_insert_with(|| in_force.clone()).clone();
+        let base = self.gesture_base(&owner);
         let written = self.written_param(&in_force, &name, literal);
         match written {
             Ok(text) if release => {
                 self.control_base = None;
                 // a release on the value the text already holds is no edit
-                reply.commit = (text != base).then(|| commit_of(None, &base, &text));
+                made.record(reply, &base, &text);
             }
             Ok(_) => {}
             Err(_) => {
                 if release {
+                    // the last good preview is what the gesture made: committed, so the editor holds what is in force
                     self.control_base = None;
+                    made.record(reply, &base, &in_force);
                 }
                 self.play_param(&name, v);
             }

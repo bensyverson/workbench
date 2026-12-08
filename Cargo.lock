@@ -213,6 +213,7 @@ dependencies = [
 name = "wb-package"
 version = "0.1.0"
 dependencies = [
+ "bench-syntax",
  "wb-base",
 ]
 

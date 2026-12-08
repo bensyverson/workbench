@@ -8922,3 +8922,23 @@
 {"v":1,"rep":"OddpJO","seq":8922,"ts":1796751682062,"actor":"claude","type":"created","task":"PKOQdp","data":{"short_id":"PKOQdp","parent_id":"16Hu0V","title":"A package named by a reserved word cannot be imported: the manifest refuses such names","description":"rev71-check finding 3 (review of da1fb41d): a package named by a reserved word (`record`, `type`, `core`; the manifest allows lowercase letters and digits) cannot be imported: bare it does not parse, quoted it is A090. Decided (main thread, session 71): the manifest refuses a reserved-word package name (wb-package, with the keyword list from bench_syntax::lexer::is_reserved), so one spelling stays; un-ignore the probe as a refusal test. Probe (ignored): crates/bench-check/tests/it/rev71_probes.rs a_package_named_by_a_reserved_word_can_be_imported (rewrite it to the ruled behavior). Also: the stale `use \"\u003cname\u003e\"` doc comments at crates/wb-commands/src/bundle.rs:269 and :370.","sort_key":"V0000l"}}
 {"v":1,"rep":"OddpJO","seq":8923,"ts":1796751682080,"actor":"claude","type":"found_in_set","task":"PKOQdp","data":{"task_id":"PKOQdp","source_id":"LuZAVq"}}
 {"v":1,"rep":"OddpJO","seq":8924,"ts":1796751705019,"actor":"head71","type":"claimed","task":"E01FCf","data":{"duration":"4h","expires_at":1796766105}}
+{"v":1,"rep":"OddpJO","seq":8925,"ts":1796751860481,"actor":"claude","type":"noted","task":"Osq4lu","data":{"text":"Roster addition (session 71): cmp71 (Opus) -\u003e MKqGjz; head71 (Opus) -\u003e E01FCf headless page; fix71 (Sonnet) -\u003e 8nL8ni, D9J4J3, PKOQdp. Main thread at 30% context: no new dispatches after these; integrate and hand off."}}
+{"v":1,"rep":"OddpJO","seq":8926,"ts":1796751861655,"actor":"fix71","type":"claimed","task":"8nL8ni","data":{"duration":"2h","expires_at":1796759061}}
+{"v":1,"rep":"OddpJO","seq":8927,"ts":1796751861686,"actor":"fix71","type":"claimed","task":"D9J4J3","data":{"duration":"2h","expires_at":1796759061}}
+{"v":1,"rep":"OddpJO","seq":8928,"ts":1796751861709,"actor":"fix71","type":"claimed","task":"PKOQdp","data":{"duration":"2h","expires_at":1796759061}}
+{"v":1,"rep":"OddpJO","seq":8929,"ts":1796752019295,"actor":"claude","type":"done","task":"wwESUx","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8930,"ts":1796752019296,"actor":"claude","type":"done","task":"LuZAVq","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8931,"ts":1796752019297,"actor":"claude","type":"done","task":"clcpZ9","data":{"was_status":"available","auto_closed":true,"trigger_kind":"done","triggered_by":"LuZAVq","cascade_status":"done"}}
+{"v":1,"rep":"OddpJO","seq":8932,"ts":1796752019333,"actor":"claude","type":"labeled","task":"wwESUx","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8933,"ts":1796752019334,"actor":"claude","type":"labeled","task":"LuZAVq","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8934,"ts":1796752019335,"actor":"claude","type":"labeled","task":"9qVy8A","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8935,"ts":1796752019336,"actor":"claude","type":"labeled","task":"tGdPim","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8936,"ts":1796752019337,"actor":"claude","type":"labeled","task":"9paduC","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8937,"ts":1796752019338,"actor":"claude","type":"labeled","task":"JjiZUP","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8938,"ts":1796752019339,"actor":"claude","type":"labeled","task":"1fldqC","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8939,"ts":1796752019340,"actor":"claude","type":"labeled","task":"8Nsqmz","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8940,"ts":1796752019341,"actor":"claude","type":"labeled","task":"X5UfYV","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8941,"ts":1796752027373,"actor":"claude","type":"canceled","task":"c2okgM","data":{"reason":"Parked in project/backlog.md (Ben, Fork 1 ruling, session 71).","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8942,"ts":1796752417179,"actor":"fix71","type":"released","task":"8nL8ni","data":{"was_claimed_by":"fix71","was_expires_at":1796759061}}
+{"v":1,"rep":"OddpJO","seq":8943,"ts":1796752417202,"actor":"fix71","type":"released","task":"D9J4J3","data":{"was_claimed_by":"fix71","was_expires_at":1796759061}}
+{"v":1,"rep":"OddpJO","seq":8944,"ts":1796752417221,"actor":"fix71","type":"released","task":"PKOQdp","data":{"was_claimed_by":"fix71","was_expires_at":1796759061}}

@@ -12,6 +12,9 @@ use wb_run::composed::ParamCurve;
 use wb_ui::controls::Curve;
 use wb_ui::param_slider;
 
+/// Said in a row's field when the param's `in:` bounds are not number literals, so no slider is drawn.
+const NO_RANGE: &str = "No slider: this param's range is not a pair of number literals, so the page cannot read it. The field takes any value.";
+
 /// A slider: a param read off the checked file.
 #[derive(Clone, Debug)]
 pub(crate) struct Slider {
@@ -24,7 +27,9 @@ pub(crate) struct Slider {
     pub unit: Option<String>,
     /// A workbench's part whose run gives its value; empty on a Program's page.
     pub part: String,
-    pub range: (f64, f64),
+    /// The param's `in:` bounds when they are number literals; `None` when the page cannot read them: the row is then its
+    /// number field alone, and nothing clamps a value.
+    pub range: Option<(f64, f64)>,
     pub int: bool,
     /// How its range input's travel maps to the range (`[param.curve]`).
     pub curve: Curve,
@@ -47,7 +52,7 @@ impl Slider {
             note,
             unit,
             part: String::new(),
-            range: range.unwrap_or((0.0, 1.0)),
+            range,
             int,
             curve: match curve {
                 ParamCurve::Linear => Curve::Linear,
@@ -69,33 +74,35 @@ impl Slider {
     /// on a readable number) or the number field (what was typed), held to the range.
     pub fn value_of(&self, from_range: bool, raw: &str) -> Option<f64> {
         let v = raw.trim().parse::<f64>().ok()?;
-        let (lo, hi) = self.range;
-        let v = if from_range {
-            param_slider::value_at(v, self.range, self.curve, self.int)
-        } else if self.int {
-            v.round()
-        } else {
-            v
+        let v = match self.range {
+            Some(range) if from_range => param_slider::value_at(v, range, self.curve, self.int),
+            _ if self.int => v.round(),
+            _ => v,
         };
-        Some(v.clamp(lo.min(hi), hi.max(lo)))
+        Some(self.range.map_or(v, |(lo, hi)| v.clamp(lo.min(hi), hi.max(lo))))
     }
 
-    /// What the range input holds for `value`: its place along the curve.
-    fn position(&self, value: f64) -> f64 {
-        param_slider::position(value, self.range, self.curve)
+    /// The value an unwritable literal or an unread run leaves a row: the range's start, else 0.
+    pub fn floor(&self) -> f64 {
+        self.range.map_or(0.0, |r| r.0)
     }
 
     /// What the elements hold for `value`: the range input's min, max, step and place; the field's text; its min and max.
     fn attrs(&self, value: f64) -> [String; 7] {
-        let [slo, shi, step] = param_slider::input_attrs(self.range, self.curve, self.int);
+        // a row with no readable range has no range input and no bounds: those entries stay empty, so nothing patches them
+        let Some(range) = self.range else {
+            let none = String::new;
+            return [none(), none(), none(), none(), shown_number(value), none(), none()];
+        };
+        let [slo, shi, step] = param_slider::input_attrs(range, self.curve, self.int);
         [
             slo,
             shi,
             step,
-            number(self.position(value)),
+            number(param_slider::position(value, range, self.curve)),
             shown_number(value),
-            number(self.range.0),
-            number(self.range.1),
+            number(range.0),
+            number(range.1),
         ]
     }
 }
@@ -104,8 +111,8 @@ impl Slider {
 pub(crate) fn sliders_alike(a: &[Slider], b: &[Slider]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
-            (&x.name, &x.title, &x.note, &x.unit, x.int, x.curve)
-                == (&y.name, &y.title, &y.note, &y.unit, y.int, y.curve)
+            (&x.name, &x.title, &x.note, &x.unit, x.int, x.curve, x.range.is_some())
+                == (&y.name, &y.title, &y.note, &y.unit, y.int, y.curve, y.range.is_some())
         })
 }
 
@@ -142,35 +149,38 @@ impl Slider {
         let attrs = self.attrs(value);
         let [slo, shi, step, place, shown, lo, hi] = &attrs;
         let cell = nodes.el(row, "div", &[("class", "wb-ctl")]);
-        let input = nodes.el(
-            cell,
-            "input",
-            &[
-                ("type", "range"),
-                ("min", slo),
-                ("max", shi),
-                ("step", step),
-                ("value", place),
-                ("aria-label", &self.title),
-                ("data-slider", &self.name),
-            ],
-        );
-        nodes.listen(input, event::INPUT);
-        nodes.listen(input, event::CHANGE_VALUE);
+        let mut input = 0;
+        if self.range.is_some() {
+            input = nodes.el(
+                cell,
+                "input",
+                &[
+                    ("type", "range"),
+                    ("min", slo),
+                    ("max", shi),
+                    ("step", step),
+                    ("value", place),
+                    ("aria-label", &self.title),
+                    ("data-slider", &self.name),
+                ],
+            );
+            nodes.listen(input, event::INPUT);
+            nodes.listen(input, event::CHANGE_VALUE);
+        }
         // the value is a field of its own: typing settles on change, as the slider's release does
         let val = nodes.el(row, "div", &[("class", "wb-val")]);
-        let field = nodes.el(
-            val,
-            "input",
-            &[
-                ("type", "number"),
-                ("min", lo),
-                ("max", hi),
-                ("step", if self.int { "1" } else { "any" }),
-                ("value", shown),
-                ("aria-label", &self.title),
-            ],
-        );
+        let mut field_attrs = vec![
+            ("type", "number"),
+            ("step", if self.int { "1" } else { "any" }),
+            ("value", shown),
+            ("aria-label", &self.title),
+        ];
+        if self.range.is_some() {
+            field_attrs.extend([("min", lo.as_str()), ("max", hi.as_str())]);
+        } else {
+            field_attrs.push(("title", NO_RANGE));
+        }
+        let field = nodes.el(val, "input", &field_attrs);
         nodes.el_text(val, "span", &[("class", "wb-unit")], self.unit.as_deref().unwrap_or(""));
         nodes.listen(field, event::CHANGE_VALUE);
         Drawn { input, field, attrs }
@@ -178,12 +188,12 @@ impl Slider {
 
     /// Brings the row's elements to `value` and the range as an edit left it, patching only what differs.
     pub fn refresh(&self, nodes: &mut Nodes, drawn: &mut Drawn, value: f64) {
-        if drawn.input == 0 {
+        if drawn.field == 0 && drawn.input == 0 {
             return;
         }
         let now = self.attrs(value);
         for (i, name) in ["min", "max", "step", "value"].iter().enumerate() {
-            if drawn.attrs[i] != now[i] {
+            if drawn.input != 0 && drawn.attrs[i] != now[i] {
                 nodes.attr(drawn.input, name, &now[i]);
             }
         }

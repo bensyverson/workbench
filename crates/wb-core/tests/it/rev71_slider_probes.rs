@@ -116,35 +116,94 @@ fn log_ends_and_int_round_trip() {
     assert!(live.in_force().contains("param(9, in: 1...9"), "{}", live.in_force());
 }
 
-/// A params release while a Control's gesture is in flight (a number field's change arrives after the next
-/// pointerdown) must not take the Control's base: the Control's own release is then described against the text the
-/// editor holds.
+/// One gesture owns the text at a time. A params release in the middle of a Control's gesture ends the Control's first:
+/// the one commit the event makes carries both edits, described against the text the editor holds, and the Control's own
+/// release after it is no second edit.
 #[test]
-#[ignore = "rev71 F1: a params release mid-Control gesture takes the Control's control_base"]
 fn a_params_release_in_the_middle_of_a_control_gesture_keeps_the_controls_base() {
     let mut live = open(SOURCE);
     let controls = live.show(index_of(&live, "controls"));
-    let shown = controls.clone();
     let level = nodes_with(&controls, "type", "range")[0];
-    let gain = nodes_with(&shown, "data-slider", "gain")[0];
     let editor = live.in_force();
     // the Control's drag begins
     live.event(&ev(level, event::INPUT, "2"));
     live.tick();
     assert_ne!(live.in_force(), editor);
     // a number field's change lands mid-drag
-    let fields = nodes_with(&shown, "aria-label", "Gain");
-    live.event(&ev(fields[1], event::CHANGE_VALUE, "1.25"));
-    let _ = gain;
-    // the Control's release
+    let fields = nodes_with(&controls, "aria-label", "Gain");
+    let r = live.event(&ev(fields[1], event::CHANGE_VALUE, "1.25"));
+    let c = r.commit.expect("the params release commits");
+    assert_eq!(c.base_hash, wb_abi::text_hash(editor.encode_utf16()));
+    let held = apply(&editor, &c);
+    assert_eq!(held, live.in_force());
+    assert!(held.contains("1.25") && held.contains(".n(2"), "{held}");
+    // the Control's release: its value is in the text already
+    let r = live.event(&ev(level, event::CHANGE_VALUE, "2"));
+    assert!(r.commit.is_none(), "{:?}", r.commit);
+    assert_eq!(live.in_force(), held);
+}
+
+/// The Control's gesture ends first when a param slider moves mid-drag (not a release): its preview is committed as its
+/// own edit, against the editor's text; then the slider's release is described against the text that edit left.
+#[test]
+fn a_slider_drag_in_the_middle_of_a_control_gesture_ends_the_controls_first() {
+    let mut live = open(SOURCE);
+    let controls = live.show(index_of(&live, "controls"));
+    let level = nodes_with(&controls, "type", "range")[0];
+    let gain = nodes_with(&controls, "data-slider", "gain")[0];
+    let editor = live.in_force();
+    live.event(&ev(level, event::INPUT, "2"));
+    live.tick();
+    let with_control = live.in_force();
+    let r = live.event(&ev(gain, event::INPUT, "1.5"));
+    let c = r.commit.expect("the Control's gesture ends with its own edit");
+    assert_eq!(c.base_hash, wb_abi::text_hash(editor.encode_utf16()));
+    assert_eq!(apply(&editor, &c), with_control);
+    let r = live.event(&ev(gain, event::CHANGE_VALUE, "1.5"));
+    let c = r.commit.expect("the slider's release commits");
+    assert_eq!(c.base_hash, wb_abi::text_hash(with_control.encode_utf16()));
+    assert_eq!(apply(&with_control, &c), live.in_force());
+}
+
+/// The reverse order: a Control that begins while a slider drags ends the slider's gesture first.
+#[test]
+fn a_control_gesture_in_the_middle_of_a_slider_drag_ends_the_sliders_first() {
+    let mut live = open(SOURCE);
+    let controls = live.show(index_of(&live, "controls"));
+    let level = nodes_with(&controls, "type", "range")[0];
+    let gain = nodes_with(&controls, "data-slider", "gain")[0];
+    let editor = live.in_force();
+    let r = live.event(&ev(gain, event::INPUT, "1.5"));
+    assert!(r.commit.is_none());
+    let with_slider = live.in_force();
+    assert_ne!(with_slider, editor);
+    live.event(&ev(level, event::INPUT, "2"));
+    let r = live.tick();
+    let c = r.commit.expect("the slider's gesture ends with its own edit");
+    assert_eq!(c.base_hash, wb_abi::text_hash(editor.encode_utf16()));
+    assert_eq!(apply(&editor, &c), with_slider);
+    let before_release = live.in_force();
     let r = live.event(&ev(level, event::CHANGE_VALUE, "2"));
     let c = r.commit.expect("the Control's release commits");
-    assert_eq!(
-        c.base_hash,
-        wb_abi::text_hash(editor.encode_utf16()),
-        "the Control's commit must be described against the text the editor holds"
-    );
-    assert_eq!(apply(&editor, &c), live.in_force());
+    assert_eq!(c.base_hash, wb_abi::text_hash(with_slider.encode_utf16()));
+    assert_eq!(apply(&with_slider, &c), live.in_force());
+    assert_ne!(before_release, with_slider);
+}
+
+/// A Control released on the value the text already holds is no edit (no empty undo step).
+#[test]
+fn a_control_released_on_the_held_value_commits_nothing() {
+    let mut live = open(SOURCE);
+    let controls = live.show(index_of(&live, "controls"));
+    let level = nodes_with(&controls, "type", "range")[0];
+    let r = live.event(&ev(level, event::CHANGE_VALUE, "1"));
+    assert!(r.commit.is_none(), "{:?}", r.commit);
+    live.event(&ev(level, event::INPUT, "2"));
+    live.tick();
+    live.event(&ev(level, event::INPUT, "1"));
+    live.tick();
+    let r = live.event(&ev(level, event::CHANGE_VALUE, "1"));
+    assert!(r.commit.is_none(), "{:?}", r.commit);
 }
 
 /// A param whose default is not a literal cannot be written: its slider plays into the run, and a release commits nothing.
@@ -196,35 +255,78 @@ fn a_retext_follows_a_range_and_refuses_other_changes() {
     }
 }
 
-/// A param whose bounds are not number literals has no range the page can read: the slider must not clamp a drag to an
-/// invented 0...1.
+/// A param whose bounds are not number literals has no range the page can read: its row is the number field alone (no
+/// range input to clamp a drag to an invented 0...1), the tooltip says why, and a typed value is written as it is.
 #[test]
-#[ignore = "rev71 F3: a param with no readable range is clamped to an invented 0...1"]
-fn a_param_with_non_literal_bounds_is_not_clamped_to_zero_one() {
+fn a_param_with_non_literal_bounds_draws_the_field_alone_and_is_not_clamped() {
     let text = SOURCE.replace("in: 0.0...2.0", "in: 0.0...(1.0 + 1.0)");
     let mut live = open(&text);
     let drawn = live.show(index_of(&live, "params"));
-    let Some(&gain) = nodes_with(&drawn, "data-slider", "gain").first() else {
-        return;
-    };
-    live.event(&ev(gain, event::INPUT, "1.5"));
-    assert!(live.in_force().contains("param(1.5,"), "{}", live.in_force());
+    assert!(nodes_with(&drawn, "data-slider", "gain").is_empty(), "no range input");
+    let fields = nodes_with(&drawn, "aria-label", "Gain");
+    assert_eq!(fields.len(), 1, "the number field alone");
+    let tip = attr_of(&drawn, fields[0], "title").expect("the field says why there is no slider");
+    assert!(tip.contains("range"), "{tip}");
+    assert_eq!(attr_of(&drawn, fields[0], "max"), None);
+    live.event(&ev(fields[0], event::CHANGE_VALUE, "7.5"));
+    assert!(live.in_force().contains("param(7.5,"), "{}", live.in_force());
+    // the params with a readable range still draw both
+    let mut live = open(SOURCE);
+    let drawn = live.show(index_of(&live, "params"));
+    assert_eq!(nodes_with(&drawn, "data-slider", "gain").len(), 1);
+    assert_eq!(nodes_with(&drawn, "aria-label", "Gain").len(), 2);
 }
 
-/// A played param is what the Program's own views read too, not only `step`.
+/// A retext that makes a range readable or unreadable changes the row's shape, so it is refused (a new run draws it).
 #[test]
-#[ignore = "rev71 F4: a played (unwritable) param is not what the Program's views read"]
-fn a_played_param_is_read_by_a_view_too() {
+fn a_retext_that_changes_whether_a_range_is_readable_is_refused() {
+    let mut live = open(SOURCE);
+    live.show(index_of(&live, "params"));
+    assert!(
+        live.retext(&SOURCE.replace("in: 0.0...2.0", "in: 0.0...(1.0 + 1.0)"))
+            .is_err()
+    );
+}
+
+/// A played param (one whose literal cannot be written) reaches the run and the slider row, not the Program's own views:
+/// they read the build's constants, which a played value does not rebuild (`[param.slider]` says so).
+#[test]
+fn a_played_param_reaches_the_run_but_not_the_views_the_documented_limit() {
     let text = SOURCE.replace("param(0.5, in: 0.0...2.0)", "param(0.25 + 0.25, in: 0.0...2.0)");
     let mut live = open(&text);
     let drawn = live.show(index_of(&live, "params"));
     let gain = nodes_with(&drawn, "data-slider", "gain")[0];
     live.event(&ev(gain, event::INPUT, "1.5"));
     let readout = live.show(index_of(&live, "readout"));
-    let shown = readout
-        .iter()
-        .any(|p| matches!(p, Patch::Text { text, .. } | Patch::TextNode { text, .. } if text.contains("gain 1.50")));
-    assert!(shown, "{readout:?}");
+    let says = |want: &str| {
+        readout
+            .iter()
+            .any(|p| matches!(p, Patch::Text { text, .. } | Patch::TextNode { text, .. } if text.contains(want)))
+    };
+    assert!(says("st 1.50"), "the run took the played value: {readout:?}");
+    assert!(says("gain 0.50"), "a view still reads the build's value: {readout:?}");
+}
+
+/// A drag whose rebuild is refused after an earlier preview was put in force: the release commits that last good preview
+/// (as the workbench page's does), so the editor holds what the run is on.
+#[test]
+fn a_release_whose_rebuild_is_refused_after_earlier_previews_commits_the_last_good_one() {
+    let text = SOURCE.replace(
+        "pub let dev",
+        "let ratio: int = 10 / (count.value - 5)
+pub let dev",
+    );
+    let mut live = open(&text);
+    let drawn = live.show(index_of(&live, "params"));
+    let count = nodes_with(&drawn, "data-slider", "count")[0];
+    let editor = live.in_force();
+    live.event(&ev(count, event::INPUT, "4"));
+    assert_ne!(live.in_force(), editor, "the first preview is in force");
+    live.event(&ev(count, event::INPUT, "5"));
+    let r = live.event(&ev(count, event::CHANGE_VALUE, "5"));
+    let c = r.commit.expect("the last good preview is committed");
+    assert_eq!(apply(&editor, &c), live.in_force());
+    assert!(live.in_force().contains("param(4,"));
 }
 
 /// Typing the value a param already holds changes no text: it must not commit an empty edit (an empty undo step).

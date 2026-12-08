@@ -8,8 +8,8 @@ use wb_base::{OrderedMap, Value, parse};
 
 pub const MANIFEST_PATH: &str = "wb-package.json";
 
-/// Names no package may take: the built-in page's, which the workbench and the hosts tell its part and
-/// its wires by.
+/// Names no package may take, besides a reserved word (`bench_syntax::lexer::is_reserved`): the built-in page's, which
+/// the workbench and the hosts tell its part and its wires by.
 const RESERVED_NAMES: &[&str] = &["page"];
 const KEYS: &[&str] = &[
     "name",
@@ -443,6 +443,12 @@ pub fn check_manifest(text: &str) -> Result<Manifest, Vec<PackageDiagnostic>> {
                 c.bad(
                     format!("\"name\" is \"{s}\", which no package may take"),
                     &format!("rename the package: '{s}' is the built-in page's name"),
+                );
+            }
+            if bench_syntax::lexer::is_reserved(s) {
+                c.bad(
+                    format!("\"name\" is \"{s}\", a reserved word"),
+                    &format!("rename the package: `use {s}` could not be written, because '{s}' is a keyword"),
                 );
             }
             s.clone()

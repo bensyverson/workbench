@@ -266,7 +266,7 @@ fn file_name(path: &str) -> String {
 }
 
 /// A package folder's documents: its manifest, then every file the manifest lists, each as (label, path, text). The
-/// label is the manifest's name, which `use "<name>"` finds.
+/// label is the manifest's name, which `use <name>` finds.
 fn package_docs(dir: &str, host: &dyn Host) -> Result<Vec<(String, String, String)>, Output> {
     let unreadable = |path: &str, e: &str| {
         Output::fail(
@@ -367,7 +367,7 @@ fn check_all(
     book: Option<(&str, &str)>,
     host: &dyn Host,
 ) -> Result<String, Output> {
-    // What `use "<name>"` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
+    // What `use <name>` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
     let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
     for (label, name, text) in package_files {
         if name != wb_package::MANIFEST_PATH {

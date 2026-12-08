@@ -484,3 +484,7 @@ What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::V
 ## 2026-12-08: design questions from the A/B guide trial
 
 From [the A/B findings](2026-12-08-guide-trial-ab-findings.md), "What the dream languages wanted" and "For the main thread" item 4: `wb preview --png` drawing views, not only panels (9 legs could not see their page); lambdas in record list items and lambdas that read state (per-part behavior, blocked by A032); presentation chosen per Program; several Programs in one page. Parked: each is a kit design question, not a guide gap, and the guide fixes come first. Un-park one when the arm A rerun after the guide fixes (n of at least 6) still shows legs blocked on it.
+
+## 2026-12-08: the Workbench page as an artifact type (sibling content files)
+
+Leaf `c2okgM`: the page reads its Bench files from sibling content files listed in a manifest and saves edits back, so an artifact made from Ben's Workbench type runs a model's `.bench` files. Parked by Ben's Fork 1 ruling (session 71, [bootstrap design](2026-12-08-wb-bootstrap-design.md) "Forks for Ben"): Claude.ai uses the CDN loader, which needs no type, and Claude Code publishes the bundled page. Un-park it if the Claude.ai probe (`VWtpYA`) shows the CDN loader cannot run in an artifact.

@@ -65,6 +65,10 @@ fn at(kind: u32, node: u32, value: &str) -> Event {
 /// the label's text.
 fn range_of(s: &mut SessionRun, label: &str) -> u32 {
     let shown: Vec<Patch> = (0..6).flat_map(|pane| s.show(pane)).collect();
+    range_in(&shown, label)
+}
+
+fn range_in(shown: &[Patch], label: &str) -> u32 {
     let at = shown
         .iter()
         .position(|p| matches!(p, Patch::TextNode { text, .. } if text == label))
@@ -203,4 +207,35 @@ fn a_controls_commit_leaves_the_sliders_literal_alone() {
         after_control.contains("param(1500.0,"),
         "the slider's literal is untouched"
     );
+}
+
+/// One gesture holds the text at a time on the workbench page too: a slider that moves in the middle of a Control's drag
+/// ends the Control's first, so the release of each is described against the text the editor then holds.
+#[test]
+fn a_slider_in_the_middle_of_a_controls_drag_ends_the_controls_first() {
+    let mut s = SessionRun::new();
+    s.take(&job(1, CAMERA, &lensbench(RADIUS)), None);
+    let shown: Vec<Patch> = (0..6).flat_map(|pane| s.show(pane)).collect();
+    let objdist = shown
+        .iter()
+        .find_map(|p| match p {
+            Patch::Attr { id, name, value } if name == "data-slider" && value == "objdist" => Some(*id),
+            _ => None,
+        })
+        .expect("the objdist slider");
+    let node = range_in(&shown, "Front radius");
+    s.bench_event(&at(event::INPUT, node, "55"));
+    s.bench_event(&at(event::INPUT, objdist, "2000"));
+    s.bench_event(&at(event::CHANGE_VALUE, objdist, "2000"));
+    s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
+    let step = s.take_action_commits();
+    let mut text = CAMERA.to_owned();
+    for c in &step {
+        text = applied(&text, c);
+    }
+    assert!(
+        text.contains("radius: 55.0") && text.contains("param(2000.0,"),
+        "{text}"
+    );
+    assert_eq!(s.bench().expect("bench").in_force(), text);
 }

@@ -4,7 +4,8 @@
 //! text edit for the editor core. The player's [`Seams`] only record what it decided, because the run is borrowed
 //! from `Inner`, which applies the record after the call.
 
-use super::{Inner, Reply, commit_of};
+use super::gesture::{Made, Owner};
+use super::{Inner, Reply};
 use crate::live_host::RunHost;
 use std::collections::BTreeMap;
 use wb_abi::schema::event;
@@ -179,8 +180,8 @@ impl Inner<'_> {
         self.player.drop_previews();
         self.player.seams.ops.clear();
         self.previewing = false;
-        if let Some(base) = self.control_base.take() {
-            let _ = self.host().rebuild(&Basis::of_text(base));
+        if let Some(g) = self.control_base.take() {
+            let _ = self.host().rebuild(&Basis::of_text(g.text));
         }
     }
 
@@ -210,16 +211,20 @@ impl Inner<'_> {
         if ops.is_empty() {
             return;
         }
+        let mut made = Made::default();
         for op in ops {
             match op {
                 Op::Deliver { control, record } => self.deliver(&control, &record),
                 Op::Preview { to, value } => {
-                    let _ = self.written(&to, value);
+                    let _ = self.written(&to, value, reply, &mut made);
                 }
                 Op::Commit { to, value } => {
-                    let base = self.control_base.take().unwrap_or_else(|| self.in_force());
+                    let owner = Owner::Control(to.clone());
+                    self.take_gesture(&owner, reply, &mut made);
+                    let base = self.control_base.take().map_or_else(|| self.in_force(), |g| g.text);
                     if let Some(text) = self.written_from(&base, &to, value) {
-                        reply.commit = Some(commit_of(None, &base, &text));
+                        // a release on the value the text already holds is no edit
+                        made.record(reply, &base, &text);
                     }
                 }
             }
@@ -254,9 +259,11 @@ impl Inner<'_> {
 
     /// Writes `value` at `to` into the text in force and puts it in force: a preview (the text the gesture began on is
     /// kept, for its commit to be described against).
-    fn written(&mut self, to: &str, value: Literal) -> Option<String> {
+    fn written(&mut self, to: &str, value: Literal, reply: &mut Reply, made: &mut Made) -> Option<String> {
+        let owner = Owner::Control(to.to_owned());
+        self.take_gesture(&owner, reply, made);
+        self.gesture_base(&owner);
         let base = self.in_force();
-        self.control_base.get_or_insert_with(|| base.clone());
         self.written_from(&base, to, value)
     }
 

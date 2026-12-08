@@ -23,20 +23,6 @@ fn a_quoted_package_named_by_a_keyword_gets_no_safe_fix_that_cannot_parse() {
     }
 }
 
-/// To file: a package whose name is a reserved word (the manifest allows `record`) can be imported neither bare
-/// (the parser wants an identifier) nor quoted (A090), so it cannot be used at all.
-#[test]
-#[ignore = "a package named by a reserved word cannot be imported"]
-fn a_package_named_by_a_reserved_word_can_be_imported() {
-    let m = MemorySources::new().with_package("record", "bench 1\nexport fn id(x: int) -> int { return x }\n");
-    let c = check(
-        "main.bench",
-        "bench 1\nuse record { id }\nfn f() -> int { return id(1) }\n",
-        &m,
-    );
-    assert!(c.ok(), "{}", describe(&c));
-}
-
 #[test]
 fn the_one_field_tip_names_a_record_a_record() {
     let c = run("record P { x: int }\nfn f() -> P { return P(1) }");

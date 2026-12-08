@@ -132,6 +132,19 @@ fn name_is_lowercase_letters_and_digits_starting_with_a_letter() {
     refused(&with("name", None), "K002", "\"name\"");
 }
 
+/// A package's name is what `use <name>` writes bare, so a reserved word cannot be one: it could be imported neither
+/// bare (it does not parse) nor quoted (A090).
+#[test]
+fn a_reserved_word_is_not_a_package_name() {
+    for word in ["record", "type", "core", "fn", "use"] {
+        refused(&with("name", Some(&format!("\"{word}\""))), "K002", word);
+    }
+    // a name that only contains a reserved word is not one
+    for name in ["records", "typed", "core2", "fnord", "usage"] {
+        assert!(run(&with("name", Some(&format!("\"{name}\"")))).is_ok(), "{name}");
+    }
+}
+
 #[test]
 fn the_built_in_pages_name_is_taken() {
     refused(&with("name", Some("\"page\"")), "K002", "page");

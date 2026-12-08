@@ -1072,7 +1072,7 @@ impl<'a> Inner<'a> {
 
     fn slider_value(&self, k: usize) -> f64 {
         let s = &self.sliders[k];
-        self.run.param_value(&s.part, &s.name).unwrap_or(s.range.0)
+        self.run.param_value(&s.part, &s.name).unwrap_or_else(|| s.floor())
     }
 
     fn pane_text(&mut self, slot: usize) -> String {

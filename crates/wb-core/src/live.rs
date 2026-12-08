@@ -16,6 +16,7 @@ mod controls;
 mod debug;
 #[cfg(test)]
 mod device_gesture;
+mod gesture;
 mod gpu_findings;
 pub(crate) mod key_play;
 mod panel_findings;
@@ -178,8 +179,9 @@ struct Inner<'a> {
     shown: BTreeMap<(String, Option<String>), Field>,
     /// The buttons and triggers of the generated controls view that a pointer holds.
     held: Held,
-    /// The text a Control's preview began on: its commit is described against it.
-    control_base: Option<String>,
+    /// The text the gesture in flight (a Control's preview or a param slider's drag) began on, and its owner: its commit is
+    /// described against it.
+    control_base: Option<gesture::GestureBase>,
     /// A Control's preview waits for the next frame.
     previewing: bool,
     /// Whether the page has had its first gesture (a Control that takes a key or a device waits for it).

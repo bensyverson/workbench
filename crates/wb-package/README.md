@@ -27,7 +27,7 @@ tiles/
 
 | Manifest field | |
 |---|---|
-| `name` | required; `^[a-z][a-z0-9]*$`; what `use <name>` finds. Not `page`, the built-in page's name |
+| `name` | required; `^[a-z][a-z0-9]*$`; what `use <name>` finds. Not `page`, the built-in page's name, nor a reserved word (`bench_syntax::lexer::is_reserved`: `use record` could not be written) |
 | `version` | required; semver 2.0.0 |
 | `description` | optional string |
 | `license` | optional SPDX license expression (syntax only; there is no SPDX list). Declaring it requires `LICENSE` in `files` (K004) |
@@ -83,7 +83,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | Code | Meaning |
 |---|---|
 | K001 | No `wb-package.json`, or one that is not UTF-8 text, JSON with no repeated key, or a JSON object |
-| K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path, holds a format control, names a dotfile or is a file and a folder of another,  a module that does not end in `.bench`, a bad name (`page` among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
+| K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path, holds a format control, names a dotfile or is a file and a folder of another,  a module that does not end in `.bench`, a bad name (`page` and the reserved words among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
 | K004 | A file the manifest names (in `files`, `modules`, `examples` or `refusals`) that `files` does not list, a declared license with no `LICENSE` in `files`, or a file in `files` that the package does not hold |
 | K005 | A file in the package that the manifest's `files` does not list |
 | K006 | A file whose hash is not the one the manifest lists: it changed after the package was hashed |
