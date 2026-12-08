@@ -38,12 +38,18 @@ fn too_far(seconds: f64, what: &str) -> Status {
 }
 
 impl Host {
+    /// Whether the clock may move `seconds` in one go: a finite time of 0 or more, at most [`MOST_SECONDS_A_MOVE`].
+    pub(crate) fn check_move(seconds: f64, what: &str) -> Result<(), Status> {
+        if seconds.is_nan() || seconds < 0.0 || seconds > MOST_SECONDS_A_MOVE {
+            return Err(too_far(seconds, what));
+        }
+        Ok(())
+    }
+
     /// Moves the clock on by `seconds`. The total of virtual seconds accumulates exactly, and the frames step to the one at
     /// or before it, so many small waits add up. A move over [`MOST_SECONDS_A_MOVE`] is refused and moves nothing.
     pub(crate) fn advance(&mut self, seconds: f64) -> Result<(), Status> {
-        if seconds > MOST_SECONDS_A_MOVE {
-            return Err(too_far(seconds, "`wait for=`"));
-        }
+        Host::check_move(seconds, "`wait for=`")?;
         self.time += seconds;
         self.run_clock_to(frame_at(self.time));
         Ok(())

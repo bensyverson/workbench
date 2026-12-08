@@ -176,16 +176,14 @@ fn control(host: &mut Host, cmd: &Command) -> Status {
         let Some(el) = els.iter().find(|e| e.role == format!("button:{button}")) else {
             return missing(&format!("`{button}` button"));
         };
-        tap(host, el.node, 1.0 / super::clock::FPS as f64);
-        return Status::Ok;
+        return tap(host, el.node, 1.0 / super::clock::FPS as f64);
     }
     if let Some(index) = cmd.get("index") {
         let Some(el) = els.iter().find(|e| e.role == format!("trigger:{index}")) else {
             return missing(&format!("trigger {index}"));
         };
         let hold = cmd.get("hold").and_then(|h| h.parse::<f64>().ok()).unwrap_or(0.0);
-        tap(host, el.node, hold);
-        return Status::Ok;
+        return tap(host, el.node, hold);
     }
     let value = cmd.get("value").unwrap_or_default();
     let node = match &ty {
@@ -248,10 +246,15 @@ fn send_value(host: &mut Host, els: &[Element], text: &str) -> bool {
 }
 
 /// A button or trigger held: down, the clock moves `seconds`, up.
-fn tap(host: &mut Host, node: u32, seconds: f64) {
+/// A hold the clock may not make is refused before the pointer goes down, so no input is left held.
+fn tap(host: &mut Host, node: u32, seconds: f64) -> Status {
+    if let Err(e) = Host::check_move(seconds, "`hold=`") {
+        return e;
+    }
     send(host, &ev(node, event::POINTER_DOWN, ""));
     let _ = host.advance(seconds);
     send(host, &ev(node, event::POINTER_UP, ""));
+    Status::Ok
 }
 
 /// `action name=`: the Run pane's button for it, pressed; the run worker slices it until it ends and its edits land.

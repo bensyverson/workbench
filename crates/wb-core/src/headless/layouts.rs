@@ -10,7 +10,7 @@ use super::codes::UNRESOLVED;
 use super::host::Host;
 use super::print::FIXED;
 use super::{Row, Status};
-use crate::chrome::metrics::{self, PANE_PAD, PANEL_MIN_PX, PaneSize};
+use crate::chrome::metrics::{self, PANE_PAD, PANEL_BORDER_PX, PANEL_MIN_PX, PaneSize};
 use crate::page;
 use wb_panel::{Monospace, NodeType, SolvedBox, declared};
 use wb_ui::dom::DomNode;
@@ -187,8 +187,9 @@ fn measure(at: &str, pane: &PaneSize, item: Item<'_>, rows: &mut Vec<Row>) {
         Item::Framed(name, dom) => framed(&name, dom, rows),
         Item::Panel(name, None) => rows.push(Row::Layout(format!("    {name}: a panel not rendered yet, unmeasured"))),
         Item::Panel(name, Some(node)) => {
-            let cell_w = (pane.w - 2.0 * PANE_PAD).max(0.0);
-            let cell_h = pane.h.map_or(PANEL_MIN_PX, |h| (h - 2.0 * PANE_PAD).max(PANEL_MIN_PX));
+            let inset = 2.0 * PANEL_BORDER_PX;
+            let cell_w = (pane.w - 2.0 * PANE_PAD - inset).max(0.0);
+            let cell_h = pane.h.map_or(PANEL_MIN_PX, |h| (h - 2.0 * PANE_PAD).max(PANEL_MIN_PX)) - inset;
             panel(at, &name, node, (cell_w, cell_h), rows);
         }
     }

@@ -259,7 +259,7 @@ pub(crate) fn audio(host: &mut Host, rows: &mut Vec<Row>) -> Status {
     if r.silent() {
         rows.push(Row::Note(silence_warning(r.samples)));
     }
-    host.meter.warned = !r.silent();
+    host.meter.warned = r.silent();
     Status::Ok
 }
 
@@ -305,7 +305,7 @@ pub(crate) fn expect(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Sta
         );
     };
     let r = host.read_audio(true);
-    host.meter.warned = !r.silent();
+    host.meter.warned = r.silent();
     rows.push(Row::Audio(r.row(channels)));
     let (subject, got, unit) = match what {
         "sound" | "silent" => {

@@ -43,6 +43,8 @@ pub const NARROW_EDITOR_VH: f64 = 0.6;
 
 /// `.wb-view-pane .wb-panel { min-height: 160px }`: a panel in a pane as tall as its content is this tall.
 pub const PANEL_MIN_PX: f64 = 160.0;
+/// `.wb-view-pane .wb-panel { border: 1px solid }`, on a border-box: the solver's cell is inside it, on every side.
+pub const PANEL_BORDER_PX: f64 = 1.0;
 
 /// What a pane has: the box its tile (or section) body gives it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -163,6 +165,7 @@ mod tests {
             &format!("height: {}vh", NARROW_EDITOR_VH * 100.0),
         );
         holds(".wb-view-pane .wb-panel", &format!("min-height: {PANEL_MIN_PX}px"));
+        holds(".wb-view-pane .wb-panel", &format!("border: {PANEL_BORDER_PX}px solid"));
     }
 
     #[test]
