@@ -1,0 +1,4 @@
+{"format": "wb-run-log", "program": "first", "seed": 0, "inputs": [
+  {"T": "1", "kind": "event", "name": "pick", "value": {"index": 2}},
+  {"T": "2", "kind": "value", "name": "gain", "value": 2.0}
+]}

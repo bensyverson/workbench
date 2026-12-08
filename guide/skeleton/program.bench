@@ -1,0 +1,10 @@
+bench 1
+use "starter" { Starter }
+
+// A Program in the starter language: the file the page opens. Each `pub let` is one Program.
+
+pub let first = Starter()
+  .title("three items")
+  .item(label: "one", amount: 20.0)
+  .item(label: "two", amount: 45.0)
+  .item(label: "three", amount: 70.0)

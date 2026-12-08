@@ -1,0 +1,126 @@
+bench 1
+
+// The starter package: the smallest whole workbench package. Rename every name to your domain's.
+// A Program lists items, each with a label and an amount; the run keeps which item is picked;
+// the view draws a bar per item (drag a bar's end to change its amount); the panel lists them.
+
+use "view" { Node, Box, View, Extent, el, text, grip, send, col, label, gridRow, table, heading }
+
+/// One item of a Program: what the person writes with `.item(label:, amount:)`.
+export record Item {
+  label: String,
+  amount: f64 in 0...100 = 10.0,
+}
+
+/// The root builder: each field is a step of the chain a Program writes.
+export builder Starter {
+  /// A title shown above the list.
+  title: String = "untitled",
+  item: [Item min 1 max 32],
+}
+
+/// What a Program can get wrong, beyond what the types refuse.
+union Problem {
+  emptyLabel(at: Site),
+}
+
+/// A pick a person makes in a view: the record a click sends.
+record Pick {
+  index: int in 0...31,
+}
+
+/// What the run remembers between steps.
+record State {
+  picked: int = 0,
+  out total: f64 = 0.0,
+}
+
+fn totalOf(p: Starter) -> f64 {
+  var sum = 0.0
+  for it in p.item {
+    sum += it.amount
+  }
+  return sum
+}
+
+pub language Starter {
+  fn check(p: Starter) -> [Problem] {
+    var found: [Problem] = []
+    for (i, it) in p.item.indexed() {
+      if it.label == "" {
+        found.push(.emptyLabel(at: site(p.item[i])))
+      }
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .emptyLabel(at) => Report(message: "an item has no label", tip: "give it label: \"<text>\"", at: at)
+    }
+  }
+
+  fn clock(p: Starter) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Starter) -> State {
+    return State(picked: 0, total: totalOf(p))
+  }
+
+  /// `pick` is an event input (records a click sends); `gain` is a value input another part may feed.
+  fn step(st: inout State, p: Starter, pick: [Pick last 1], gain: f64 = 1.0) {
+    for r in pick {
+      st.picked = min(r.index, p.item.count - 1)
+    }
+    st.total = totalOf(p) * gain
+  }
+
+  fn text(st: State, p: Starter) -> String {
+    let name = p.item.get(st.picked)?.label ?? "none"
+    return "{p.title}: {p.item.count} items, total {st.total:.1}, picked {name}"
+  }
+}
+
+frame bars: 2
+
+pub ui Starter {
+  page = .row(items: [(2, .editor), (3, .pane(view: chart)), (2, .column(items: [(3, .pane(view: list)), (1, .controls)]))])
+
+  /// Pick
+  control pick = .record()
+
+  /// Title
+  control title = .text(to: (p) => p.title)
+
+  frame bars(st: State, p: Starter) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(f64(p.item.count), 100.0), y: .up)
+  }
+
+  /// Chart
+  /// One bar per item; drag the dot at a bar's top to change its amount.
+  fn chart(st: State, p: Starter, v: View) -> Node @ bars {
+    var kids: [Node] = []
+    for (i, it) in p.item.indexed() {
+      let x = f64(i)
+      kids.push(el(.rect, .(x: x + 0.1, y: 0.0, width: 0.8, height: it.amount, fill: .ink(of: if i == st.picked { .accent } else { .dim }), on: send(pick, Pick(index: i.clamped()))), []))
+      kids.push(el(.circle, .(at: vec2(x + 0.5, it.amount), r: 6.0, fill: .ink(of: .ink), on: grip(.length(to: p.item[i].amount, axis: vec2(0.0, 1.0)))), []))
+      kids.push(el(.text, .(at: vec2(x + 0.5, 0.0), dy: 14.0, anchor: .middle, fontSize: 11.0), [text(it.label)]))
+    }
+    return el(.svg, .(), kids)
+  }
+
+  /// Items
+  /// Every item and its amount; click a row to pick it.
+  fn list(st: State, p: Starter, v: View) -> Box {
+    let rows = p.item.indexed().map((e) => gridRow(.(on: send(pick, Pick(index: e.0.clamped())), background: if e.0 == st.picked { .shade } else { .paper }), [label(e.1.label, .()), label("{e.1.amount:.1}", .())]))
+    return col(.(gap: 8.0, pad: 8.0), [
+      heading(p.title, "total {st.total:.1}"),
+      table([("item", .fill(weight: 1.0)), ("amount", .px(n: 80.0))], rows, "no items"),
+    ])
+  }
+
+  preview two() -> (State, Starter) {
+    return (State(picked: 1, total: 30.0), Starter().item(label: "first", amount: 10.0).item(label: "second", amount: 20.0))
+  }
+}

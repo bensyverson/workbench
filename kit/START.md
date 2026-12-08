@@ -1,5 +1,7 @@
 # Start here
 
+> **Retired: this page describes the JavaScript kit, which the Bench language and the Rust core replace.** To build a workbench, read `guide/SKILL.md` and `guide/start.md` at the repo root instead.
+
 The Workbench Kit turns a small domain language into a workbench: people (and models) write Programs in it, and the kit type-checks every Program and compiles it to run in the browser. You build a language by writing **two files of plain data**. The kit generates the rest: the builder people call, its error messages, and the type checker for their lambdas.
 
 Read this page, then [API.md](API.md). The pages in [docs/](docs/) cover one topic each; API.md says when to read each one. Don't read the kit's source: if you have to, that is a gap in these pages, and worth reporting.

@@ -1,5 +1,7 @@
 # Workbench Kit
 
+**AI agents building a workbench:** start at [guide/SKILL.md](guide/SKILL.md), the guide for Bench and the `wb` tool; the JavaScript kit below is being retired.
+
 A toolkit for building small, focused programming tools that run in a single web page.
 
 A workbench pairs a small language for one kind of problem with an editor, an AI helper and a built-in book, all in one page. This kit is written once: it reads a subset of JavaScript, turns it into a typed intermediate form (IR), and emits JavaScript or GPU shader code from it, with checks that the outputs agree. Each workbench is then a few small generated files. This is a prototype: milestones M1 to M4 are done (through composing packages on one page), and the API will change.

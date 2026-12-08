@@ -32,14 +32,32 @@ guide/
     artifact.md    an artifact host with the Workbench type: create_from_type, write files
     chat.md        neither: the public page and its in-page agent, or files for the person to drop in
   topics/          one page each, read when the task needs it: views-and-controls, audio, gpu,
-                   composing, testing, data-files
-  reference/       LANGUAGE.md, MODULES.md, VIEWS.md, WORKBENCH.md, VIEW-CODES.md: copied, never edited here
+                   drawing, composing, testing, data-files, recipes, traps
+reference/         LANGUAGE.md, MODULES.md, VIEWS.md, WORKBENCH.md, VIEW-CODES.md: copied, never edited here
 VERSION            the core version these docs describe; a release tag of the same name carries the files
 ```
 
 Release assets per version: `wb-<target>` binaries for macOS (arm64, x86-64) and Linux (x86-64, arm64), with the wasm core inside so that `wb bundle` needs no `--wasm`; `workbench.html`, the empty page; `install.sh`.
 
 **The source of truth stays in `bensyverson/workbench`.** `guide/` is written there, beside the code it describes, and tested there: every snippet in it is checked by `wb bench check` in the fast suite, and the dogfood legs read it. A release script (`scripts/release-wb/`) copies `guide/`, the references and SKILL.md into `wb`, tags both, and uploads the assets. Passed over: authoring in `wb` (the docs drift from the checker the moment the language moves), and a `wb` that links to `workbench`'s raw files at a tag (no copy, but the agent then crosses into a large repo, and `wb` stops being the one small thing to fetch).
+
+## Token budgets
+
+Ben asked for explicit limits (2026-12-08), as LoadHigh's 1,500-token primer had and as the JS kit's START.md + API.md had at 8,000 tokens (`node scripts/api-pilot/count-tokens.js`). Counted on claude-sonnet-5-5 by that script:
+
+| File | At most |
+|---|---|
+| SKILL.md (frontmatter and router) | 600 |
+| guide/start.md | 3,000 |
+| each guide/places/*.md | 1,500 |
+| each guide/topics/*.md | 2,500 |
+| the first read: SKILL.md + places/shell.md + start.md + the largest topic page | 8,000 |
+
+**Quality comes first (Ben, 2026-12-08):** 8,000 is a good target, not a reason to cut. If small models start failing to produce usable workbenches, the guide needs a substantial rewrite, a more compact form, or a higher limit: the trial's Haiku and open-model legs are the gauge. So the per-file figures print a warning, and only the first read's 8,000 fails, naming the overage, so a deliberate raise is one constant with its why.
+
+**Only the non-obvious (Ben, 2026-12-08, LoadHigh's rule):** the guide says only what a model would not guess. It never lists in prose what the model can list for itself more cheaply (`wb <verb> --help`, the `view` package's `Attrs` and `Tag`, VIEW-CODES.md). The words go to the traps past legs hit, the rules that differ from JS and Rust habits, the shape of a package, and the loop.
+
+The fast suite holds each file to its budget by a byte proxy calibrated so it never undercounts (no network in the hook). A table-heavy reference page measured 2.6 bytes per token on claude-sonnet-5-5 (`kit/bench/VIEW-CODES.md`: 5,840 bytes, 2,225 tokens). The counted figures go in `guide/README.md`. A page that cannot fit moves detail into a topic page or cites the reference by rule id. The references themselves are not budgeted: they are read by rule id, never whole.
 
 ## The entry language
 
@@ -65,7 +83,7 @@ Release assets per version: `wb-<target>` binaries for macOS (arm64, x86-64) and
 
 | Place | Loop | Delivers |
 |---|---|---|
-| Shell (Claude Code, OpenCode, Codex CLI, Pi) | `install.sh` puts `wb` on the path (pinned to `VERSION`); write `packages/<name>/` and a Program; `wb bench check`, `wb play`, `wb preview` until clean; `wb bundle` | `page.html`, opened from disk. Where an artifact tool and the type exist, also an artifact from the type with the files |
+| Shell (Claude Code, OpenCode, Codex CLI, Pi) | `install.sh` puts `wb` on the path (pinned to `VERSION`); write `packages/<name>/` and a Program; `wb bench check`, `wb bench play` (`wb play` for a workbench file), `wb preview` until clean; `wb bundle` | `page.html`, opened from disk. Where an artifact tool and the type exist, also an artifact from the type with the files |
 | Artifact host with the type (Claude.ai in Ben's org; Claude Code with the artifacts server) | `create_from_type`, then `publish_files` with the `.bench` files; the page checks them itself and shows its diagnostics. A sandbox with a shell (Claude.ai's code tool) runs `wb bench check` first | the artifact |
 | Chat only | **Fork 1** | |
 
@@ -76,7 +94,8 @@ Release assets per version: `wb-<target>` binaries for macOS (arm64, x86-64) and
 3. **A release build**: cross-compiled binaries, `install.sh`, the empty page, the copy into `wb`.
 4. **`guide/`**, written for Bench: this replaces `kit/START.md` and `kit/API.md`, which teach the retired JS Dialects (part of `r5jDw0`).
 5. **A snippet check** in the fast suite: every `bench` block in `guide/` checks.
-6. **Dogfood**: blind legs given only "Make a <thing> using bensyverson/wb" and the copied tree (fetching from a local mirror), one per place, Sonnet and Haiku, at least one leg non-musical and non-optical.
+5a. **`wb help`** (LoadHigh's pattern, leaf `vVX6Pa`): `wb help <topic>`, `wb help traps`, `wb help recipes <word>` and `wb help <CODE>` print the guide's pages from the binary, so in the shell place the docs always match the `wb` that runs, with no fetch. The pages are written to read as plain text in a terminal. Traps use LoadHigh's shape (Symptom, See it, Fix, Docs), and recipes are goal, code and command under a one-word key.
+6. **Dogfood**: blind legs given only "Make a <thing> using bensyverson/wb" and the copied tree (a local mirror), at least one leg non-musical and non-optical. **Models (Ben, 2026-12-08):** Haiku above all, plus Sonnet, DeepSeek v4.1 through OpenCode (`opencode run -m opencode-go/deepseek-v4.1-flash`) and Qwen4 35B-A3B through pi (`pi -p --provider splash --model qwen4-35b-a3b`, Ben's local server). The same tasks run on each, so a guide change is an A/B across models.
 
 ## Forks for Ben
 

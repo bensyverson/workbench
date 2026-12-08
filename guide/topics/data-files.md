@@ -1,0 +1,50 @@
+# Data files: catalogs, tables and text
+
+A package may read files: a JSON catalog, a table, text in its own format. Each is a constant, read once when the workbench loads, and any function may read it (`reference/MODULES.md` "Files", `[file.*]`).
+
+```bench-shape
+file <constant>: String = "<path>"                  // a file's text
+file <constant>: <T> = "<path>.json"                // JSON decoded into <T>
+file <constant>: [String: <T>] = "<dir>/*.<ext>"    // every matching file, keyed by its name without the extension
+name <Name> from <constant>.<items>[].<id>          // the ids in a file, as names a Program writes bare
+```
+
+```bench
+bench 1
+
+record Entry { id: String, title: String, weight: f64 = 1.0 }
+
+record Catalog { entries: [Entry] }
+
+file catalog: Catalog = "data/catalog.json"
+
+export name Kind from catalog.entries[].id
+
+export builder Board {
+  kind: Kind,
+}
+
+record State { title: String }
+
+pub language Board {
+  fn init(p: Board) -> State {
+    return State(title: p.kind.entry.title)
+  }
+}
+```
+
+With `data/catalog.json` beside the file, `{"entries": [{"id": "<id>", "title": "<title>"}]}`, a Program writes `Board().kind(<id>)` and the page offers every id.
+
+## The rules
+
+- **Paths are relative to the declaring file**, and may not leave the package. Each data file is in the manifest's `files`, hashed like a module (`wb package hash` adds it), but not in `modules`.
+- `<T>` may hold records, lists, maps, strings, numbers and booleans. A missing JSON key reads as `none` for an optional field and as the default for a field with one; missing anywhere else, or a value of the wrong type, is a load error naming the file and the path (`[file.missing]`). `wb bench check` reads the files and reports both.
+- **Use a name kind wherever a Program picks something a file lists**, so no string stands for it: a typo is refused with the nearest name (`[dataname.kind]`). `<n>.entry` gives the record the name came from, never `none` (`[dataname.entry]`).
+- In the package's own code a name is `<Name>.<id>`, or `.<id>` where the type is known (`[dataname.in-module]`). From text a person typed: `<Name>(<text>)` gives a `<Name>?`.
+- A `.pick` Control plays such a name (`guide/topics/views-and-controls.md`).
+- A glob's map is keyed by `String`, not by a name kind: read it with `<map>[String(<name>)]`.
+- Big data costs load time: every file is read and decoded when the workbench loads.
+
+## Text a person writes
+
+For a source a person edits in the page (a grammar, a table they paste), keep it in the Program (`.source("…")`) or in the state through a `.text` Control, and parse it in `step` or a helper: see the text box in `guide/topics/views-and-controls.md`. A file is for what the package ships.

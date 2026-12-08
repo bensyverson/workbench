@@ -1,0 +1,63 @@
+# A picture computed per pixel
+
+A `surface` node fills a rectangle of a view with a `gpu` function's color, computed per pixel on the GPU (`reference/VIEWS.md` "A GPU surface", `reference/MODULES.md` "GPU functions"). The same function runs on the CPU with the same results, within 1e-3 (`[gpu.agree]`).
+
+```bench
+bench 1
+use "view" { Node, View, Extent, el, surface }
+use "shade" { fract, smoothstep }
+
+pub builder Bands {
+  scale: Param<f64>,
+}
+
+record State { shown: bool = true }
+
+pub language Bands {
+  fn init(p: Bands) -> State {
+    return State()
+  }
+}
+
+fn shade(uv: vec2f, k: f32) -> vec4f {
+  let d = length(uv - vec2f(0.5, 0.5)) * k
+  let band = smoothstep(0.4, 0.6, fract(d))
+  return vec4f(band, 0.3, 1.0 - band, 1.0)
+}
+
+pub let bands = Bands()
+  .scale(param(6.0, in: 1.0...40.0))
+
+frame square: 2
+
+pub ui Bands {
+  frame square(st: State, p: Bands) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0), y: .up)
+  }
+  /// Bands
+  fn picture(st: State, p: Bands, v: View) -> Node @ square {
+    let k = f32(p.scale.value)
+    return el(.svg, .(), [surface((uv) => shade(uv, k), .(x: 0.0, y: 0.0, width: 1.0, height: 1.0))])
+  }
+}
+```
+
+## The shape
+
+- `surface((<pt>) => <vec4f>, .(x: <x>, y: <y>, width: <w>, height: <h>))` goes in an `.svg`, in frame units in a framed view (`[gpu.surface]`). All four of `x`, `y`, `width`, `height` (W007 otherwise).
+- The lambda gets each pixel's center **in the surface's own units**, as a `vec2f`, and returns red, green, blue, alpha, each 0 to 1 (`[gpu.pixel]`). In a `y: .up` frame row 0 is at the bottom.
+- Write the lambda in place in `surface(…)`. Bound to a `let` it needs its type: `let <f>: gpu (vec2f) -> vec4f = (<pt>) => …` (A034 otherwise).
+- A builder field may hold one: `<field>: gpu (vec2f) -> vec4f`, used as `surface(p.<field>, …)` (`[gpu.word]`).
+- The surface is drawn above the view's other shapes: put axes and labels outside its rectangle.
+
+## What a `gpu` function may hold
+
+- Types: `f32`, `int`, `u32`, `bool`, `vec2f`, `vec3f`, `vec4f`, records and lists with a `max` of these. **No `f64`** (R001): compute in `f32`. A literal takes its place's type; a lone `let <k> = 0.5` is `f64`, so write `let <k>: f32 = 0.5` (`[gpu.literals]`).
+- **Captures are uniforms.** Read what the shader needs into an `f32` local first: `let <k> = f32(p.<param field>.value)` or `f32(st.<field>)`, and use `<k>` in the lambda. A lambda that reads `st.<field>` captures all of `st`, and a state with an `f64` or a `String` is refused (`[gpu.capture-whole]`, `[gpu.f64]`). A changed capture redraws with no new shader.
+- No `while`, no recursion, no text or map functions (R002, R003, R004). A loop's count must be known: a constant, a ranged `int`, or a list's `.count` with a `max` (`[gpu.loop-bound]`). No float `%` (R006): use `pmod` from `"shade"`.
+- An operation that can trap (`int(<x>)` of a float, an index) must be proven safe (R007). Float to int: `let <c>: f32 in <lo>...<hi> = floor(<x>).clamped()`, then `int(<c>)` (`[gpu.whole]`).
+- `use "shade"` gives `fract`, `clamp`, `smoothstep`, `pmod` (and `2`, `3`, `4` forms for vectors), `ihash`, `vnoise`, `fbm` (MODULES.md "The `shade` package"). `mix` is the core's.
+
+## Check it
+
+`wb bench check` checks the types. The GPU rules (R codes, with the chain of calls) are checked by `wb gpu`, by `wb check` for a workbench file, and by the live page. `wb gpu <file>.bench --grid 64` prints the shader, its uniforms and the CPU's color at sample pixels; `--pixel <i>,<j>` steps one pixel. A refused shader draws nothing until fixed.

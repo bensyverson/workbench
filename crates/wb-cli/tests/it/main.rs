@@ -10,6 +10,7 @@ mod fix;
 mod format;
 mod gpu;
 mod gpu_check;
+mod guide;
 mod kit_packages;
 mod package_hash;
 mod packages;

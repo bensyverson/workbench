@@ -1,0 +1,38 @@
+# guide/: for writers of the guide
+
+`guide/` is what a model reads to build a workbench in Bench, told only "Make a <thing> using bensyverson/wb". Its readers start at `SKILL.md`; this file is for whoever edits the pages. The structure is the one [the bootstrap design](../project/2026-12-08-wb-bootstrap-design.md) sets: `SKILL.md` routes by place, `start.md` is read by everyone, `places/` says how to work where the model runs, `topics/` is read only when a task needs it, and `skeleton/` is a whole package to copy. A release script will copy `guide/`, the references (`kit/bench/*.md`, to `guide/reference/`) and `SKILL.md` (to the root) into `bensyverson/wb`.
+
+## Writer rules
+
+- **Write only what a model would get wrong by guessing** (Ben, 2026-12-08): the shape of a package, the loop, the rules that differ from JavaScript or Rust habits, and the traps past dogfood legs hit. Do not copy what the model can get more cheaply: point at `wb <verb> --help` for flags, at a reference rule id for the full rule, at `VIEW-CODES.md` for codes.
+- **Placeholders, not examples.** Teach syntax with `<placeholder>` shapes fenced ```` ```bench-shape ````. Checked code (```` ```bench ````) uses domain-free names (`Item`, `amount`, `Setup`), never a founding workbench's vocabulary, and never a set the reader would take as a floor.
+- **Every ```` ```bench ```` block checks.** `cargo test -p wb-cli --test it guide` writes each beside a copy of `skeleton/packages/` (so a block may `use "starter"`) and runs `wb bench check`; a block holding `export` is checked as a package module, and one that uses `"workbench"` is also composed with `wb check`. A block is a whole file starting `bench 1`. There is no exceptions list. The same test checks, plays, previews and bundles `skeleton/`. After editing `skeleton/packages/starter/`, run `wb package hash` on it.
+- **Reads well as plain text.** `wb help <topic>` may serve these pages from the binary, so nothing essential sits in a rendered table: use an indented, aligned block instead. Pages open with what it is in two sentences, then `First`, `Learn` and `Help` lines (LoadHigh's help is the model).
+- **Traps** (`topics/traps.md`) are code that checks and still goes wrong, each in one shape: a title, then `Symptom`, `See it` (a `wb` command that shows it), `Fix`, `Docs` (a rule id). Draw them from dogfood findings. **Recipes** (`topics/recipes.md`) are a key, a goal, the shortest checked code (or a pointer to checked code already in the guide) and the command that shows it working.
+- Cite references as `reference/<FILE>.md` and a bold rule id that exists. Short sentences, American English.
+
+## Budgets
+
+Token budgets are targets, not a reason to cut quality (Ben, 2026-12-08): a page may go over when it must to stay usable, and is listed here with its count. The test warns on a page over its target and fails only when the first read (`SKILL.md` + `places/shell.md` + `start.md` + the largest topic page) passes 8,000 tokens, the retired JS kit's `START.md` plus `API.md`. The constants are at the top of the budget test in `crates/wb-cli/tests/it/guide.rs`; raising one is one edit with a why.
+
+The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (alignment costs few tokens). Measured ratios on these pages, so counted, run from 2.11 bytes per token (`topics/gpu.md`, code-heavy) to 3.14 (`places/artifact.md`, prose), so 2.0 never under-counts them; the estimate runs 5 to 50% over the real count.
+
+    page                             target   tokens (claude-sonnet-5-5, 2026-12-08)
+    SKILL.md                         600      430
+    start.md                         3,000    2,374
+    places/shell.md                  1,500    1,061
+    places/artifact.md, chat.md      1,500    548, 418
+    topics/views-and-controls.md     2,500    2,485
+    topics/drawing.md                2,500    1,669
+    topics/audio.md                  2,500    1,663
+    topics/gpu.md                    2,500    1,681
+    topics/composing.md              2,500    1,639
+    topics/testing.md                2,500    1,448
+    topics/data-files.md             2,500    1,010
+    topics/recipes.md                2,500    1,589
+    topics/traps.md                  2,500    1,334
+    first read                       8,000    6,350  (SKILL + shell + start + views-and-controls)
+
+The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
+
+Measure with `node scripts/api-pilot/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

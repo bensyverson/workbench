@@ -1,0 +1,9 @@
+{
+  "name": "starter",
+  "version": "0.1.0",
+  "description": "The smallest whole workbench package: a builder, a state, hooks, a view, a panel and Controls.",
+  "modules": ["starter.bench"],
+  "files": {
+    "starter.bench": "sha256-BwyT6veO0Cd0lyLoBF10pH0jKoinqze/ZB3hOEE+w9w="
+  }
+}
