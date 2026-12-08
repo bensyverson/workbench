@@ -690,6 +690,7 @@ impl<'a> Program<'a> {
         let mut in_map = false;
         let mut ty = None;
         let mut field = None;
+        let mut item_next = false;
         for seg in segs {
             match seg {
                 Seg::Field(name) => {
@@ -699,12 +700,16 @@ impl<'a> Program<'a> {
                         let i = steps.iter().position(|s| &s.name == name)?;
                         in_map = steps[i].form == StepForm::Map;
                         field = None;
+                        item_next = true;
                         out.push(Proj::Field(i));
                         ty = steps[i].item;
                         decl = steps[i].item.and_then(|t| record_of(ck, t));
                     } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
                         let i = fields.iter().position(|f| &f.name == name)?;
-                        field = Some(name.clone());
+                        // only a field of the step's own item is an argument of its call: one of a record nested in
+                        // it is not, whatever the call's labels
+                        field = item_next.then(|| name.clone());
+                        item_next = false;
                         out.push(Proj::Field(i));
                         ty = Some(fields[i].ty);
                         decl = record_of(ck, fields[i].ty);
