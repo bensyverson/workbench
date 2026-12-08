@@ -59,7 +59,6 @@ fn a_forged_input_for_no_control_is_dropped_with_a_note() {
 }
 
 #[test]
-#[ignore = "replay accepts a frame in a headless run silently"]
 fn red_probe_a_forged_frame_in_a_ticking_run_is_not_silent() {
     assert!(second_replay_objects(Input {
         t: ms(1000),

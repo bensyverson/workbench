@@ -4,21 +4,8 @@
 use super::WorkbenchRun;
 use crate::codes::*;
 use crate::log::{Input, InputKind};
-use crate::ports::PortKind;
-use crate::run::{Pacing, Run, RunError, refuse};
+use crate::run::{Pacing, RunError, refuse};
 use crate::seconds::Seconds;
-
-/// The input of `run` an address names, as its port's name.
-fn port_of(run: &Run, address: &str) -> Option<String> {
-    if let Some((port, _)) = address.split_once('.') {
-        return Some(port.to_string());
-    }
-    run.ports().iter().find_map(|p| {
-        let is = p.name == address
-            || matches!(&p.kind, PortKind::EventIn { cases: Some(cs), .. } if cs.iter().any(|c| c == address));
-        is.then(|| p.name.clone())
-    })
-}
 
 impl<'a> WorkbenchRun<'a> {
     /// Logs an outside input: an event or value input addressed `<part>.<input>`
@@ -34,11 +21,15 @@ impl<'a> WorkbenchRun<'a> {
         Ok(())
     }
 
-    /// Logs an input a replay takes from the record, judged when it was first logged: no check against the build in
-    /// force, which may not be the one it read under (see `finish` in replay.rs).
-    pub(super) fn log_judged(&mut self, input: Input) {
+    /// Logs an input a replay takes from the record that may read only under a build a rebuild puts in force (see
+    /// `finish` in replay.rs): refused now for what no rebuild in place changes ([`WorkbenchRun::standing_refusal`]),
+    /// and judged against the build in force as it applies, in its part (a note, N011 for a port a wire feeds under
+    /// that build, and the part's own run's codes).
+    pub(super) fn log_unjudged(&mut self, input: Input) -> Result<(), RunError> {
+        self.standing_refusal(&input)?;
         self.log_push(input.clone());
         self.forward(&input);
+        Ok(())
     }
 
     /// Puts an event addressed `<part>.<input>` back in the part's wait at T, as the state a rebuild derived anew should
@@ -157,6 +148,43 @@ impl<'a> WorkbenchRun<'a> {
                 ),
             ));
         }
+        self.standing_refusal(input)?;
+        match input.kind {
+            InputKind::Frame | InputKind::Rebuild => Ok(()),
+            InputKind::Param => {
+                for r in self.readers(&input.name) {
+                    if let Some(e) = self.parts[r].refusal(input) {
+                        return Err(e);
+                    }
+                }
+                Ok(())
+            }
+            InputKind::Event | InputKind::Value => {
+                let (p, address) = self.address(input)?;
+                if let Some(w) = self.parts[p].wire_feeding(&address) {
+                    return Err(refuse(
+                        N011,
+                        format!("`{}` is fed by the wire `{w}`, not the log", input.name),
+                    ));
+                }
+                let mut forwarded = input.clone();
+                forwarded.name = address;
+                match self.parts[p].refusal(&forwarded) {
+                    Some(e) => Err(RunError {
+                        message: format!("part `{}`: {}", self.names[p], e.message),
+                        ..e
+                    }),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// What refuses an input under any build a rebuild in place can put in force, which keeps the parts, the wires'
+    /// ends, the param wires, the sliders and the pacing (`Plan::changed_by`): a frame in a run not paced by the
+    /// display, a rebuild (N011); no such part (N009); an address a wire names, no such slider, a slider a param
+    /// wire feeds (N011).
+    fn standing_refusal(&self, input: &Input) -> Result<(), RunError> {
         match input.kind {
             InputKind::Frame if self.pacing == Pacing::Display => Ok(()),
             InputKind::Frame => Err(refuse(
@@ -184,36 +212,17 @@ impl<'a> WorkbenchRun<'a> {
                         format!("the slider `{}` is fed by a param wire, not the log", input.name),
                     ));
                 }
-                for r in self.readers(&input.name) {
-                    if let Some(e) = self.parts[r].refusal(input) {
-                        return Err(e);
-                    }
-                }
                 Ok(())
             }
             InputKind::Event | InputKind::Value => {
                 let (p, address) = self.address(input)?;
-                // A port per declared name (`<port>.<name>`) has a queue per name: only the wired
-                // address is refused. A union port's cases share one queue, so any case is.
-                let per_name = address.contains('.');
-                let port = port_of(&self.parts[p], &address);
-                if let Some(w) = self.plan.wires.iter().find(|w| {
-                    w.to == p
-                        && (w.address == address
-                            || !per_name && port.is_some() && port_of(&self.parts[p], &w.address) == port)
-                }) {
-                    return Err(refuse(
+                // The wire's own address; whether a wire feeds the address's port (a union's other case) depends on
+                // the part's build, so it is judged against the build in force (`Run::wire_feeding`).
+                match self.plan.wires.iter().find(|w| w.to == p && w.address == address) {
+                    Some(w) => Err(refuse(
                         N011,
                         format!("`{}` is fed by the wire `{}`, not the log", input.name, w.text),
-                    ));
-                }
-                let mut forwarded = input.clone();
-                forwarded.name = address;
-                match self.parts[p].refusal(&forwarded) {
-                    Some(e) => Err(RunError {
-                        message: format!("part `{}`: {}", self.names[p], e.message),
-                        ..e
-                    }),
+                    )),
                     None => Ok(()),
                 }
             }

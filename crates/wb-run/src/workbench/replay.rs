@@ -24,8 +24,11 @@ pub type Compose<'c> = &'c dyn Fn(&str, &str) -> Result<Composed, RunError>;
 /// Runs `record`'s log again on `composed` and compares each part's `init` hash, every instant's
 /// stamp, the parts that stepped in it and their hashes, and where each part stopped. The record
 /// gives the seed and the pacing; `options` the budget and the engine, so a record made on one
-/// engine replays on another. An input the new run refuses is an error, not a divergence. A record
-/// with a rebuild needs `replay_workbench_source`.
+/// engine replays on another. An input the new run refuses is an error, not a divergence; one stamped
+/// at or after the record's first rebuild is refused so only for what a rebuild in place cannot change
+/// (no such part or slider, a wire's address, a frame in a run not paced by the display), and is
+/// otherwise judged as it applies, dropped with a note (`notes`). A record with a rebuild needs
+/// `replay_workbench_source`.
 pub fn replay_workbench<'a>(
     ck: &'a Checked,
     composed: &Composed,
@@ -63,7 +66,8 @@ fn finish<'a>(
     compose: Option<Compose<'_>>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
     // An input stamped at or after the first rebuild may read only under the build that rebuild put in
-    // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
+    // force, which the replay has not reached: it is refused now only for what no rebuild in place
+    // changes, and judged against the build in force as it applies (dropped with a note).
     let first_rebuild = record
         .inputs
         .iter()
@@ -72,7 +76,7 @@ fn finish<'a>(
         .min();
     for i in &record.inputs {
         if first_rebuild.is_some_and(|r| i.kind != InputKind::Rebuild && i.t >= r) {
-            run.log_judged(i.clone());
+            run.log_unjudged(i.clone())?;
             continue;
         }
         match (i.kind, i.value.as_str(), compose) {

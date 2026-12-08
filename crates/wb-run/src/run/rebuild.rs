@@ -4,7 +4,7 @@
 //! is reported. An unchanged build key keeps the Program and the revision.
 
 use super::epoch::{Fresh, build_epoch};
-use super::{Logged, Run, RunError, RunOptions, nominal_frame, refuse};
+use super::{Logged, Run, RunError, RunOptions, Via, nominal_frame, refuse};
 use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
 use crate::build_key::Reads;
 use crate::build_key::{Build, BuildSpec, RecordingSources, Revision, scope_of};
@@ -264,6 +264,7 @@ impl<'a> Run<'a> {
         self.drop_later();
         self.log_entry(Logged {
             input: Input::rebuild(stamp, text),
+            via: Via::Own,
         });
         let jumps = self.jumps;
         let ran = self.run_until(stamp);
@@ -357,11 +358,17 @@ impl<'a> Run<'a> {
             InputKind::Param => self.apply_param(i, t, &input),
             InputKind::Frame => self.apply_frame(&input),
             InputKind::Event | InputKind::Value => {
+                if self.log[i].via == Via::Forwarded
+                    && let Some(e) = self.wired_refusal(&input.name)
+                {
+                    self.drop_note(i, e.code, t, format!("an input is dropped: {}", e.message), None);
+                    return;
+                }
                 let (mut queues, mut values) = (std::mem::take(&mut self.queues), std::mem::take(&mut self.values));
                 let done = self.apply_io(&input, &mut queues, &mut values);
                 (self.queues, self.values) = (queues, values);
                 if let Err(e) = done {
-                    self.note(e.code, t, format!("an input is dropped: {}", e.message), None);
+                    self.drop_note(i, e.code, t, format!("an input is dropped: {}", e.message), None);
                 }
             }
         }

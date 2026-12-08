@@ -17,7 +17,8 @@ impl<'a> Run<'a> {
         let (target, val) = match self.param_input(input) {
             Ok(v) => v,
             Err(e) => {
-                self.note(
+                self.drop_note(
+                    i,
                     e.code,
                     t,
                     format!("an input is not applied: {}", e.message),
@@ -36,7 +37,8 @@ impl<'a> Run<'a> {
                 self.set_params = next;
                 self.params_changed = true;
             }
-            Tried::Failed(_, e) => self.note(
+            Tried::Failed(_, e) => self.drop_note(
+                i,
                 N017,
                 t,
                 format!("a param input is not applied, the build refuses it: {}", e.message),

@@ -217,6 +217,10 @@ impl<'a> WorkbenchRun<'a> {
             parts.push(run);
         }
         let plan = Rc::new(Plan::build(composed, None, &names)?);
+        for (p, part) in parts.iter_mut().enumerate() {
+            let wired = plan.wires.iter().filter(|w| w.to == p);
+            part.set_wired(wired.map(|w| (w.address.clone(), w.text.clone())).collect());
+        }
         let n = parts.len();
         let mut run = WorkbenchRun {
             plans: vec![plan.clone()],
@@ -378,7 +382,8 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// What the run noted and went on from: a wire's delivery its consumer refused (N012 for a
-    /// name the consumer did not declare).
+    /// name the consumer did not declare), and an outside input a part dropped as it applied (a
+    /// build that no longer reads it, a wire that feeds it: the part's code, the part named).
     pub fn notes(&self) -> &[Note] {
         &self.notes
     }

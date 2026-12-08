@@ -24,6 +24,12 @@ impl<'a> WorkbenchRun<'a> {
             {
                 self.stops[i] = Some(e);
             }
+            for n in self.parts[i].take_forwarded_drops() {
+                self.notes.push(Note {
+                    message: format!("part `{}`: {}", self.names[i], n.message),
+                    ..n
+                });
+            }
             if self.parts[i].stopped().is_none() {
                 // A rebuild restarts a part that trapped.
                 self.stops[i] = None;

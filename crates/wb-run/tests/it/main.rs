@@ -38,6 +38,7 @@ mod ports_each;
 mod rebuild;
 mod rebuild_state;
 mod replay;
+mod replay_judged;
 mod rev61c_probes;
 mod rev64b_dbg_probes;
 mod rev65r_probes;

@@ -2,7 +2,7 @@
 //! the nominal-grid frames `run_until` logs when it moves such a run itself, and the one N001 note
 //! a run of capped frames writes. The real-time driver is `crate::driver`.
 
-use super::{Logged, Run};
+use super::{Logged, Run, Via};
 use crate::codes::N001;
 use crate::log::{Input, InputKind};
 use crate::run::rebuild::Note;
@@ -201,6 +201,7 @@ impl<'a> Run<'a> {
         for t in out {
             self.log_entry(Logged {
                 input: Input::frame(t, None),
+                via: Via::Own,
             });
         }
     }

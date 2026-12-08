@@ -1,6 +1,7 @@
-//! Probes from the review of 2aa66114: a composed record's forged inputs after a rebuild, which `log_judged` puts in the
-//! log with no judgment at all (a part's own run drops what it cannot read, and a name that is no part is dropped by
-//! `forward` without a trace). The record is made self-consistent by replaying it and taking the replay's own record.
+//! Probes from the review of 2aa66114: a composed record's forged inputs after a rebuild, which the replay put in the
+//! log with no judgment at all (a name that is no part was dropped by `forward` without a trace, and one a wire feeds
+//! drove the part); fixed in leaf `WySBa4`. The record is made self-consistent by replaying it and taking the replay's
+//! own record.
 
 use crate::composed::*;
 use bench_check::MemorySources;
@@ -67,13 +68,11 @@ fn forged_is_caught(name: &str, value: &str) -> bool {
 }
 
 #[test]
-#[ignore = "workbench replay accepts a forged input for no part after a rebuild"]
 fn red_probe_a_forged_input_for_no_part_after_a_rebuild_is_caught() {
     assert!(forged_is_caught("zz.poke", "{\"n\":1}"));
 }
 
 #[test]
-#[ignore = "workbench replay accepts a forged input a wire feeds after a rebuild"]
 fn red_probe_a_forged_input_a_wire_feeds_after_a_rebuild_is_caught() {
     assert!(forged_is_caught("b.notes", "{\"k\":1,\"label\":\"x\"}"));
 }

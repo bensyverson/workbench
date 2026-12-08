@@ -151,6 +151,17 @@ pub struct Emitted {
 #[derive(Clone)]
 struct Logged {
     input: Input,
+    via: Via,
+}
+
+/// Which run judged a logged input as it was logged, and so what judges it again as it applies.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Via {
+    /// This run's own `input` (a wire's delivery to a part included), or a frame or rebuild it logged.
+    Own,
+    /// A composed run's outside input, or a replay's input stamped after a rebuild: as it applies it
+    /// is judged against the wires that feed this part as well as the build in force.
+    Forwarded,
 }
 
 /// A running Program.
@@ -216,6 +227,11 @@ pub struct Run<'a> {
     stopped: Option<RunError>,
     build_events: Vec<BuildEvent>,
     notes: Vec<Note>,
+    /// A workbench part's: each input address a wire feeds, with the wire's text (a forwarded input
+    /// to one is dropped as it applies, N011); `None` for a run that is no part.
+    wired: Option<Vec<(String, String)>>,
+    /// A part's: the notes of forwarded inputs dropped as they applied, not yet taken by the composed run.
+    forwarded_drops: Vec<Note>,
     /// The last build `takes` tried, for the rebuild that follows it.
     trial: RefCell<Option<rebuild::Trial<'a>>>,
     checkpoint_every: Seconds,
@@ -310,6 +326,8 @@ impl<'a> Run<'a> {
             stopped: None,
             build_events: Vec::new(),
             notes: Vec::new(),
+            wired: None,
+            forwarded_drops: Vec::new(),
             trial: RefCell::new(None),
             checkpoint_every: options.checkpoint_every,
             checkpoints: Vec::new(),
@@ -341,7 +359,7 @@ impl<'a> Run<'a> {
         match self.refusal(&input) {
             Some(e) => Err(e),
             None => {
-                self.log_entry(Logged { input });
+                self.log_entry(Logged { input, via: Via::Own });
                 Ok(())
             }
         }
@@ -405,7 +423,10 @@ impl<'a> Run<'a> {
     /// rewind puts the log back before a rebuild, and an input stamped after it may read only under
     /// the build it reaches.
     pub(crate) fn log_forwarded(&mut self, input: Input) {
-        self.log_entry(Logged { input });
+        self.log_entry(Logged {
+            input,
+            via: Via::Forwarded,
+        });
     }
 
     /// Appends an accepted input to the log and to what waits, after every input of its stamp.

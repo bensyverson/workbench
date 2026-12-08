@@ -54,7 +54,10 @@ fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunErr
         .min();
     for input in &record.log.inputs {
         match first_rebuild {
-            Some(r) if input.kind != InputKind::Rebuild && input.t >= r => run.log_forwarded(input.clone()),
+            // A frame reads the same under any build: only the run's pacing judges it.
+            Some(r) if !matches!(input.kind, InputKind::Rebuild | InputKind::Frame) && input.t >= r => {
+                run.log_forwarded(input.clone())
+            }
             _ => run.input(input.clone())?,
         }
     }
