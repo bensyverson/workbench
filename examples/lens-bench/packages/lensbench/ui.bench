@@ -19,7 +19,7 @@ use "aberrplot.bench" { aberrationNodes }
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
 frame section: 2
 
-/// The canvas the plots are drawn on: 640 by 360 units, y running down.
+/// The canvas the plots are drawn on: 400 by 200 units (the 2 : 1 box of a laptop-size cell), y running down.
 frame plot: 2
 
 pub ui LensBench {

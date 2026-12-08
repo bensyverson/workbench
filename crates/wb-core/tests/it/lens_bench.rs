@@ -106,7 +106,8 @@ fn the_cross_section_shades_elements_and_draws_the_stop_the_sensor_and_three_fan
     assert!(shades.len() >= 6, "elements shaded with an alpha by index: {fills:?}");
     let words = texts(&shown);
     assert!(words.contains("stop f/2.0"), "{words}");
-    assert!(words.contains("image plane, sensor 43.3 mm diagonal"), "{words}");
+    assert!(words.contains("image plane"), "{words}");
+    assert!(words.contains("sensor 43.3 mm diagonal"), "{words}");
     // 3 field points by 7 rays, one wavelength, each a polyline in its field's ink (a view's inks are the light
     // theme's: accent, good and warn)
     let strokes = attr_values(&shown, "stroke");

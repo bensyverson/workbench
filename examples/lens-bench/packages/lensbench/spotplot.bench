@@ -3,12 +3,12 @@ bench 1
 // on one scale so their sizes compare, with each spot's RMS and largest radius and the Airy disk (a perfect lens's
 // blur) dashed for scale.
 use "view" { Node, el }
-use "plot.bench" { Area, Key, WAVE_LABELS, CANVAS_W, AREA_TOP, KEY_Y, NOTE_Y, axes, dot, at, legend, heading, nothing, canvas, words }
+use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, KEY_Y, axes, dot, at, legend, heading, nothing, canvas, words }
 use "section.bench" { waveColor }
 use "aberr.bench" { FieldSpots }
 use "solve.bench" { Solved }
 
-let SIZE: f64 = 165.0
+let SIZE: f64 = 74.0
 let CIRCLE_POINTS: int = 48
 
 /// A circle of radius `r` about the origin, as a closed list of points.
@@ -21,16 +21,17 @@ fn circle(r: f64) -> [vec2] {
 
 /// One field point's square.
 fn square(f: FieldSpots, fi: int, reach: f64, airy: f64) -> [Node] {
-  let a = Area(left: 52.0 + f64(fi) * 205.0, top: AREA_TOP, width: SIZE, height: SIZE, x0: -reach, x1: reach, y0: -reach, y1: reach)
-  var out = axes(a, "x (µm)", "y (µm)", "field {f.frac:.1}: {f.deg:.1}°, {f.h:.1} mm", true)
+  let a = Area(left: 46.0 + f64(fi) * 125.0, top: AREA_TOP, width: SIZE, height: SIZE, x0: -reach, x1: reach, y0: -reach, y1: reach)
+  var out = axes(a, "x (µm)", "y (µm)", "field {f.frac:.1}, {f.h:.1} mm", true)
   out.push(el(.polyline, .(points: circle(airy).map((p) => at(a, p)), fill: .noPaint, stroke: .ink(of: .dim), strokeWidth: 1.0, dash: [4.0, 3.0]), []))
   for p in f.pts {
     out.push(dot(a, vec2(p.x * 1000, p.y * 1000), waveColor(p.w), 2.2))
   }
   let mid = a.left + SIZE / 2
-  out.push(words(vec2(mid, a.top + SIZE), 44.0, "RMS {f.rms:.1} µm, largest {f.geo:.1} µm", 11.0, .middle, .ink(of: .ink)))
-  let lost = if f.vign < 0.999 { "{(1 - f.vign) * 100:.0}% of the beam is vignetted" } else { "no vignetting" }
-  out.push(words(vec2(mid, a.top + SIZE), 59.0, lost, 11.0, .middle, .ink(of: .dim)))
+  out.push(words(vec2(mid, a.top + SIZE), 36.0, "RMS {f.rms:.1} µm", 10.0, .middle, .ink(of: .ink)))
+  out.push(words(vec2(mid, a.top + SIZE), 47.0, "max {f.geo:.1} µm", 10.0, .middle, .ink(of: .ink)))
+  let lost = if f.vign < 0.999 { "{(1 - f.vign) * 100:.0}% vignetted" } else { "no vignetting" }
+  out.push(words(vec2(mid, a.top + SIZE), 58.0, lost, 10.0, .middle, .ink(of: .dim)))
   return out
 }
 
@@ -48,13 +49,12 @@ pub fn spotNodes(st: Solved) -> Node {
     }
   }
   let r = ceil(reach * 1.1)
-  var kids = heading("Spot diagrams: where a grid of rays across the pupil lands", "one scale for all three, so sizes compare; image plane {st.setup.focus:.3} mm from the paraxial focus")
+  var kids = heading("Spot diagrams: where the pupil's rays land", "one scale for all; dashed: Airy disk radius {pl.airy:.1} µm at f/{st.readouts.fEff:.2}")
   for (fi, f) in pl.spots.indexed() {
     kids = kids + square(f, fi, r, pl.airy)
   }
   let waves = st.controls.bands == .d
   let names = if waves { [1] } else { [0, 1, 2] }
-  kids = kids + legend(names.map((w) => Key(color: waveColor(w), name: WAVE_LABELS[w])), 52.0, KEY_Y)
-  kids.push(words(vec2(CANVAS_W - 20.0, NOTE_Y), 0.0, "dashed circle: Airy disk radius {pl.airy:.1} µm (a perfect lens at f/{st.readouts.fEff:.2})", 11.0, .end, .ink(of: .dim)))
+  kids = kids + legend(names.map((w) => Key(color: waveColor(w), name: WAVE_LABELS[w])), 46.0, KEY_Y)
   return canvas(kids)
 }

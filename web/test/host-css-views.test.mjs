@@ -42,12 +42,19 @@ test("a view's box keeps the frame's 2 : 1 only for a framed (svg) view; an HTML
   assert.match(css, /\.wb-view-pane \.wb-view:has\(svg\[wb-layer="frame"\]\)\s*\{[^}]*aspect-ratio:\s*2 \/ 1/);
 });
 
-test("the tab strip scrolls sideways without its scrollbar covering the titles", () => {
+test("tabs that do not fit one row wrap, so no scrollbar can cover or cut a title", () => {
   const tabs = css.match(/\.wb-tabs\s*\{([^}]*)\}/);
   assert.ok(tabs, "a .wb-tabs rule");
-  assert.match(tabs[1], /overflow-x:\s*auto/);
-  // a thin bar that takes its own room under the titles, and a tab that is never squeezed below its title
-  assert.match(tabs[1], /scrollbar-width:\s*thin/);
+  assert.match(tabs[1], /flex-wrap:\s*wrap/);
+  // a classic bar takes 13 px of the strip's 30 and clipped the labels at first paint
+  assert.doesNotMatch(tabs[1], /overflow-x:\s*(auto|scroll)/);
+  assert.doesNotMatch(tabs[1], /scrollbar-width/);
   const tab = css.match(/\.wb-tab\s*\{([^}]*)\}/);
   assert.match(tab[1], /flex:\s*none/);
+});
+
+test("a framed view's box is centered in a taller pane, not left empty below", () => {
+  const rule = css.match(/\.wb-view-pane > \.wb-bench-pane:has\([^)]*svg\[wb-layer="frame"\]\)\s*\{([^}]*)\}/);
+  assert.ok(rule, "a rule for the wrapper of a framed view");
+  assert.match(rule[1], /align-content:\s*center/);
 });

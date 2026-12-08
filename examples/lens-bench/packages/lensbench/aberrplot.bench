@@ -3,7 +3,7 @@ bench 1
 // field curvature (tangential and sagittal focus shift against image height) and distortion (percent against image
 // height). Focus shifts are measured from the d line's paraxial focus.
 use "view" { Node, Color }
-use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, AREA_H, KEY_Y, NOTE_Y, TANGENTIAL, SAGITTAL, axes, curve, legend, heading, nothing, canvas, rangeOf, words }
+use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, AREA_H, KEY_Y, TANGENTIAL, SAGITTAL, axes, curve, legend, heading, nothing, canvas, rangeOf }
 use "section.bench" { waveColor }
 use "aberr.bench" { CurvPoint }
 use "solve.bench" { Solved }
@@ -22,7 +22,7 @@ fn sphericalPanel(st: Solved) -> [Node] {
     }
   }
   let x = rangeOf(shifts, [0.0], 0.08)
-  let a = Area(left: 54.0, top: AREA_TOP, width: 160.0, height: AREA_H, x0: x.x, x1: x.y, y0: 0.0, y1: top * 1.05)
+  let a = Area(left: 52.0, top: AREA_TOP, width: 70.0, height: AREA_H, x0: x.x, x1: x.y, y0: 0.0, y1: top * 1.05)
   var out = axes(a, "focus shift (mm)", "pupil height (mm)", "Spherical aberration", true)
   for c in curves {
     out.push(curve(a, c.pts, waveColor(c.wave), 2.0, []))
@@ -41,15 +41,23 @@ fn fieldPanels(ok: [CurvPoint]) -> [Node] {
     dists.push(c.dist)
   }
   let x = rangeOf(shifts, [0.0], 0.08)
-  let b = Area(left: 276.0, top: AREA_TOP, width: 160.0, height: AREA_H, x0: x.x, x1: x.y, y0: 0.0, y1: top * 1.05)
+  let b = Area(left: 182.0, top: AREA_TOP, width: 70.0, height: AREA_H, x0: x.x, x1: x.y, y0: 0.0, y1: top * 1.05)
   var out = axes(b, "focus shift (mm)", "image height (mm)", "Field curvature", true)
   out.push(curve(b, ok.map((c) => vec2(c.t, c.h)), TANGENTIAL, 2.0, []))
   out.push(curve(b, ok.map((c) => vec2(c.s, c.h)), SAGITTAL, 2.0, [2.0, 3.0]))
   let dx = rangeOf(dists, [0.0], 0.08)
-  let d = Area(left: 498.0, top: AREA_TOP, width: 125.0, height: AREA_H, x0: dx.x, x1: dx.y, y0: 0.0, y1: top * 1.05)
+  let d = Area(left: 312.0, top: AREA_TOP, width: 70.0, height: AREA_H, x0: dx.x, x1: dx.y, y0: 0.0, y1: top * 1.05)
   out = out + axes(d, "distortion (%)", "image height (mm)", "Distortion", true)
   out.push(curve(d, ok.map((c) => vec2(c.dist, c.h)), DISTORTION, 2.0, []))
   return out
+}
+
+/// The line under the title: axial color when three wavelengths are traced, else how to see it.
+fn note(st: Solved) -> String {
+  if st.plots.lsa.count > 1 {
+    return "axial color: the F focus is {abs(st.readouts.axial):.3} mm {if st.readouts.axial > 0 { "behind" } else { "in front of" }} the C focus"
+  }
+  return "choose F, d, C to see axial color; focus shifts are from d"
 }
 
 /// The aberrations' drawing.
@@ -58,16 +66,10 @@ pub fn aberrationNodes(st: Solved) -> Node {
     return nothing("No aberration plots: the lens forms no image (see the readouts)")
   }
   let pl = st.plots
-  var kids = heading("Aberrations: spherical, field curvature and distortion", "focus shifts are measured from the d line's paraxial focus")
+  var kids = heading("Aberrations: spherical, field curvature, distortion", note(st))
   kids = kids + sphericalPanel(st)
   kids = kids + fieldPanels(pl.curv.filter((c) => c.ok))
-  kids = kids + legend(pl.lsa.map((c) => Key(color: waveColor(c.wave), name: WAVE_LABELS[c.wave])), 54.0, KEY_Y)
-  kids = kids + legend([Key(color: TANGENTIAL, name: "tangential"), Key(color: SAGITTAL, name: "sagittal", dash: [2.0, 3.0])], 400.0, KEY_Y)
-  let color = if pl.lsa.count > 1 {
-    "Axial color: the F (blue) focus is {abs(st.readouts.axial):.3} mm {if st.readouts.axial > 0 { "behind" } else { "in front of" }} the C (red) focus."
-  } else {
-    "Switch to three wavelengths (F, d, C) in the controls to see axial color."
-  }
-  kids.push(words(vec2(54.0, NOTE_Y), 0.0, color, 11.0, .start, .ink(of: .ink)))
+  kids = kids + legend(pl.lsa.map((c) => Key(color: waveColor(c.wave), name: WAVE_LABELS[c.wave])), 8.0, KEY_Y)
+  kids = kids + legend([Key(color: TANGENTIAL, name: "tangential"), Key(color: SAGITTAL, name: "sagittal", dash: [2.0, 3.0])], 232.0, KEY_Y)
   return canvas(kids)
 }

@@ -1,20 +1,25 @@
 bench 1
 // Plot drawing every chart view of the package shares: a labeled plot area (grid, ticks, a title and a titled, unit-
 // labeled axis each way), a polyline per series, dots, a key. Ported from the JS reference's plot.js. A plot is drawn
-// on a canvas of CANVAS_W by CANVAS_H pixel units in the frame `plot` (ui.bench), so a plot's own numbers are
-// canvas units and its text is pixels; the page stretches the canvas to its pane.
+// on a canvas of CANVAS_W by CANVAS_H units in the frame `plot` (ui.bench). The page stretches the canvas to a 2 : 1
+// box as wide as its pane, but a view's text sizes are pixels: so the canvas is the smallest box a plot is read in
+// (about 400 by 200 pixels, a laptop window's cell), and every row of text is laid out in those units. A larger cell
+// stretches the geometry and spreads the text, and nothing overlaps; a smaller one than the canvas is below the
+// plots' floor. Row heights below are text sizes plus a gap, so add a row only after checking the sum.
 use "view" { Node, Color, Extent, Anchor, el, text }
 
-/// The canvas every plot is laid out on, in the frame `plot`'s units: about the size of the pane a plot gets, so its
-/// text (always pixels) and its geometry (stretched to the pane) keep their proportions.
-pub let CANVAS_W: f64 = 640.0
-pub let CANVAS_H: f64 = 360.0
+/// The canvas every plot is laid out on, in the frame `plot`'s units: the smallest pane a plot is read in, so its text
+/// (always pixels) and its geometry (stretched to the pane) keep their proportions from there up.
+pub let CANVAS_W: f64 = 400.0
+pub let CANVAS_H: f64 = 200.0
 
-/// Where plot areas start from the canvas's top and how tall they are, and where a key and a note below sit.
-pub let AREA_TOP: f64 = 74.0
-pub let AREA_H: f64 = 190.0
-pub let KEY_Y: f64 = 322.0
-pub let NOTE_Y: f64 = 342.0
+/// Where plot areas start from the canvas's top and how tall they are, and where a key below sits (its text's baseline).
+/// From the top: the title (baseline 13), a line under it (26), a panel's title (about 40), the area, the ticks (12 under
+/// it), the axis title (25 under it), then up to two lines of a panel's notes and the key at the bottom.
+pub let AREA_TOP: f64 = 48.0
+pub let AREA_H: f64 = 100.0
+pub let KEY_Y: f64 = 194.0
+pub let TICK_FONT: f64 = 10.0
 
 /// The extent of the frame `plot`: the canvas, y running down as the plots' own layout does.
 pub fn plotExtent() -> Extent {
@@ -115,7 +120,7 @@ fn bold(p: vec2, dy: f64, s: String, size: f64) -> Node {
 
 /// Text turned to read upward, as a y axis's title.
 fn upward(p: vec2, s: String) -> Node {
-  return el(.text, .(at: p, fontSize: 11.0, anchor: .middle, fill: .ink(of: .ink), transform: [.rotate(degrees: -90.0)]), [text(s)])
+  return el(.text, .(at: p, fontSize: TICK_FONT, anchor: .middle, fill: .ink(of: .ink), transform: [.rotate(degrees: -90.0)]), [text(s)])
 }
 
 /// A straight line between two canvas points.
@@ -128,17 +133,17 @@ pub fn rule(p: vec2, q: vec2, color: Color, width: f64) -> Node {
 pub fn axes(a: Area, xlabel: String, ylabel: String, title: String, zero: bool) -> [Node] {
   var out: [Node] = []
   let bottom = a.top + a.height
-  let tx = ticks(a.x0, a.x1, 5)
+  let tx = ticks(a.x0, a.x1, max(2, int(floor(a.width / 26.0))))
   for v in tx.at {
     let x = at(a, vec2(v, a.y0)).x
     out.push(rule(vec2(x, a.top), vec2(x, bottom), GRID, 1.0))
-    out.push(words(vec2(x, bottom), 14.0, tickText(v, tx.step), 11.0, .middle, .ink(of: .dim)))
+    out.push(words(vec2(x, bottom), 12.0, tickText(v, tx.step), TICK_FONT, .middle, .ink(of: .dim)))
   }
-  let ty = ticks(a.y0, a.y1, 4)
+  let ty = ticks(a.y0, a.y1, max(2, int(floor(a.height / 24.0))))
   for v in ty.at {
     let y = at(a, vec2(a.x0, v)).y
     out.push(rule(vec2(a.left, y), vec2(a.left + a.width, y), GRID, 1.0))
-    out.push(words(vec2(a.left - 6.0, y), 4.0, tickText(v, ty.step), 11.0, .end, .ink(of: .dim)))
+    out.push(words(vec2(a.left - 4.0, y), 3.0, tickText(v, ty.step), TICK_FONT, .end, .ink(of: .dim)))
   }
   if zero && a.y0 < 0 && a.y1 > 0 {
     let y = at(a, vec2(a.x0, 0.0)).y
@@ -149,9 +154,9 @@ pub fn axes(a: Area, xlabel: String, ylabel: String, title: String, zero: bool) 
     out.push(rule(vec2(x, a.top), vec2(x, bottom), AXIS_ZERO, 1.0))
   }
   out.push(el(.rect, .(x: a.left, y: a.top, width: a.width, height: a.height, fill: .noPaint, stroke: .ink(of: .ink), strokeWidth: 1.0), []))
-  out.push(bold(vec2(a.left + a.width / 2, a.top), -8.0, title, 13.0))
-  out.push(words(vec2(a.left + a.width / 2, bottom), 30.0, xlabel, 11.0, .middle, .ink(of: .ink)))
-  out.push(upward(vec2(a.left - 42.0, a.top + a.height / 2), ylabel))
+  out.push(bold(vec2(a.left + a.width / 2, a.top), -6.0, title, 11.0))
+  out.push(words(vec2(a.left + a.width / 2, bottom), 25.0, xlabel, TICK_FONT, .middle, .ink(of: .ink)))
+  out.push(upward(vec2(a.left - 40.0, a.top + a.height / 2), ylabel))
   return out
 }
 
@@ -181,19 +186,19 @@ pub fn legend(items: [Key], x: f64, y: f64) -> [Node] {
   var left = x
   for item in items {
     if item.dash.count == 0 {
-      out.push(el(.line, .(x1: left, y1: y, x2: left + 22.0, y2: y, stroke: item.color, strokeWidth: 3.0), []))
+      out.push(el(.line, .(x1: left, y1: y - 3.0, x2: left + 16.0, y2: y - 3.0, stroke: item.color, strokeWidth: 3.0), []))
     } else {
-      out.push(el(.line, .(x1: left, y1: y, x2: left + 22.0, y2: y, stroke: item.color, strokeWidth: 3.0, dash: item.dash), []))
+      out.push(el(.line, .(x1: left, y1: y - 3.0, x2: left + 16.0, y2: y - 3.0, stroke: item.color, strokeWidth: 3.0, dash: item.dash), []))
     }
-    out.push(words(vec2(left + 28.0, y), 4.0, item.name, 11.0, .start, .ink(of: .ink)))
-    left += 44.0 + f64(item.name.chars.count) * 6.0
+    out.push(words(vec2(left + 20.0, y), 0.0, item.name, TICK_FONT, .start, .ink(of: .ink)))
+    left += 30.0 + f64(item.name.chars.count) * 5.4
   }
   return out
 }
 
 /// What a plot says when there is nothing to plot.
 pub fn nothing(why: String) -> Node {
-  return el(.svg, .(), [words(vec2(CANVAS_W / 2, CANVAS_H / 2), 0.0, why, 14.0, .middle, .ink(of: .dim))])
+  return el(.svg, .(), [words(vec2(CANVAS_W / 2, CANVAS_H / 2), 0.0, why, 11.0, .middle, .ink(of: .dim))])
 }
 
 /// A plot's drawing: the canvas's one `svg`.
@@ -201,10 +206,11 @@ pub fn canvas(kids: [Node]) -> Node {
   return el(.svg, .(), kids)
 }
 
-/// The plot's heading and, below it, a line of what it is for (the field point, the range).
+/// The plot's heading and, below it, a line of what it is for (the field point, the range). Each must fit the canvas's
+/// width (about 6.6 units a character in the title, 5.2 in the line).
 pub fn heading(title: String, sub: String) -> [Node] {
   return [
-    bold(vec2(CANVAS_W / 2, 0.0), 18.0, title, 14.0),
-    words(vec2(CANVAS_W / 2, 0.0), 34.0, sub, 11.0, .middle, .ink(of: .dim)),
+    bold(vec2(CANVAS_W / 2, 0.0), 13.0, title, 12.0),
+    words(vec2(CANVAS_W / 2, 0.0), 26.0, sub, TICK_FONT, .middle, .ink(of: .dim)),
   ]
 }

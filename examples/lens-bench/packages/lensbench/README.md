@@ -39,7 +39,7 @@ the file that declares its builder). Lower first:
 | `prescription.bench` | the prescription table (number inputs bound to the text, a glass dropdown per surface) | `prescriptionTable(solved, p)` |
 | `export.bench` | the prescription as files: a CSV and a Zemax-style `.zmx` | `prescriptionCsv(solved, p)`, `prescriptionZmx(solved, p)` |
 | `ui.bench` | **the `ui` block**: Controls (`format`, `waves`, `priority`), the `section` frame, one line per view, the actions (`exportCsv`, `exportZmx`, `optimize`) | (nothing to import) |
-| `plot.bench` | **shared plot drawing**: a labeled plot area (grid, ticks, title, a titled and unit-labeled axis each way), a polyline per series, dots, a key; the canvas the `plot` frame is | `CANVAS_W/H`, `AREA_TOP/H`, `KEY_Y`, `NOTE_Y`, `plotExtent()`, `Area`, `at(area, p)`, `ticks`, `tickText`, `rangeOf`, `axes`, `curve`, `dot`, `Key`, `legend`, `words`, `heading`, `nothing`, `canvas` |
+| `plot.bench` | **shared plot drawing**: a labeled plot area (grid, ticks, title, a titled and unit-labeled axis each way), a polyline per series, dots, a key; the canvas the `plot` frame is | `CANVAS_W/H` (400 by 200: the smallest cell, laid out in pixel rows), `AREA_TOP/H`, `KEY_Y`, `TICK_FONT`, `plotExtent()`, `Area`, `at(area, p)`, `ticks`, `tickText`, `rangeOf`, `axes`, `curve`, `dot`, `Key`, `legend`, `words`, `heading`, `nothing`, `canvas` |
 | `fanplot.bench`, `spotplot.bench`, `mtfplot.bench`, `aberrplot.bench` | the plot views, each `(solved) -> Node` on the `plot` canvas | `fanNodes`, `spotNodes`, `mtfNodes`, `aberrationNodes` |
 | `ui.bench` | **the `ui` block**: Controls (`format`, `waves`, `fanField`, `mtfMax`), the `section` and `plot` frames, one line per view | (nothing to import) |
 

@@ -312,7 +312,7 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_lens_bench() {
     let diag = |ps: &[Patch]| {
         texts(ps)
             .into_iter()
-            .find(|t| t.starts_with("image plane, sensor"))
+            .find(|t| t.starts_with("sensor "))
             .map(str::to_owned)
     };
     let before = diag(&picked).expect("APS-C changes the sensor's diagonal");
@@ -328,7 +328,7 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_lens_bench() {
     assert!(b.take_commits().pop().is_some());
     // the run keeps APS-C: its section is not drawn again at full frame
     assert!(
-        diag(&after).is_none_or(|d| d.contains(before.trim_start_matches("image plane, sensor "))),
+        diag(&after).is_none_or(|d| d.contains(before.trim_start_matches("sensor "))),
         "the sensor went back after the edit: {:?}",
         diag(&after)
     );

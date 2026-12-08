@@ -325,13 +325,13 @@ fn every_plot_is_placed_and_has_titled_unit_labeled_axes() {
     let words = texts(&shown);
     for needle in [
         // 12: the fans, two panels
-        "Ray fans: where each ray lands, relative to the chief ray",
-        "Tangential (in the drawing's plane)",
-        "Sagittal (across it)",
+        "Ray fans: where each ray lands vs the chief ray",
+        "Tangential",
+        "Sagittal",
         "pupil height (mm)",
-        "image-plane error (µm)",
+        "error (µm)",
         // 13: the spots
-        "Spot diagrams: where a grid of rays across the pupil lands",
+        "Spot diagrams: where the pupil's rays land",
         "x (µm)",
         "y (µm)",
         "RMS ",
@@ -339,7 +339,7 @@ fn every_plot_is_placed_and_has_titled_unit_labeled_axes() {
         // 14: the MTF
         "MTF: geometric spread times the diffraction limit",
         "spatial frequency (line pairs per mm)",
-        "modulation (contrast, 0 to 1)",
+        "modulation (0 to 1)",
         "diffraction limit",
         // 15 and 16
         "Spherical aberration",

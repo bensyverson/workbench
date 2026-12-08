@@ -36,7 +36,9 @@ html, body { height: 100%; margin: 0; background: var(--bg); color: var(--fg); f
 .wb-split > .wb-tile, .wb-split > .wb-split { min-width: 0; min-height: 0; }
 .wb-tile { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; }
 .wb-strip { display: flex; align-items: stretch; flex: none; border-bottom: 1px solid var(--line); background: var(--panel); }
-.wb-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+/* Tabs that do not fit one row wrap onto the next, so every label stays whole and reachable: a scrolling strip's classic bar (13 px of the
+   strip's own 30) clipped the labels at first paint, and a hidden bar left the last tab out of a mouse's reach. */
+.wb-tabs { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; }
 .wb-tab { font: inherit; padding: 5px 12px; border: 0; border-right: 1px solid var(--line); background: none; color: var(--muted); cursor: pointer; white-space: nowrap; flex: none; touch-action: none; user-select: none; -webkit-user-select: none; }
 .wb-tab.on { background: var(--bg); color: var(--fg); box-shadow: inset 0 -2px 0 var(--accent); }
 .wb-tab.dragging { opacity: 0.5; }
@@ -186,8 +188,10 @@ h2.wb-section-title { margin: 0 0 6px; }
 [data-wb-updating]::after { content: "updating\2026"; position: absolute; top: 6px; right: 10px; z-index: 4; padding: 2px 8px; font: 11px/1.4 system-ui, sans-serif; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 10px; pointer-events: none; animation: wb-updating 1.2s ease-in-out infinite alternate; }
 @keyframes wb-updating { from { opacity: 0.55; } to { opacity: 1; } }
 
-/* A framed view's svg is sized 100% by 100%, so its box needs a height of its own; any other view (a table, text) is as tall as its content. */
+/* A framed view's svg is sized 100% by 100%, so its box needs a height of its own; any other view (a table, text) is as tall as its content. A taller
+   pane centers the 2 : 1 box (the pane's one wrapper takes the spare height; the box keeps its shape, as a stretched one would squash a drawing) rather than leaving it empty below. */
 .wb-view-pane .wb-view:has(svg[wb-layer="frame"]) { aspect-ratio: 2 / 1; }
+.wb-view-pane > .wb-bench-pane:has(> .wb-view svg[wb-layer="frame"]) { flex: 1 1 auto; display: grid; align-content: center; min-height: 0; }
 
 /* The controls form, one for the generated `controls` view and a composed page's `.controls` pane: a grid of rows, each a label, its
    control and its value (wb-ui's `controls_view`, wb-core's `live_bench`). A row and the Controls' own wrapper take no box of their own, so

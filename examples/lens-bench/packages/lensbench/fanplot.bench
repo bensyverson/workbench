@@ -14,8 +14,8 @@ fn micrometers(c: Curve) -> [vec2] {
 
 /// One panel: the error of every wavelength's rays against pupil height.
 fn panel(left: f64, title: String, curves: [Curve], x: vec2, y: vec2) -> [Node] {
-  let a = Area(left: left, top: AREA_TOP, width: 245.0, height: AREA_H, x0: x.x, x1: x.y, y0: y.x, y1: y.y)
-  var out = axes(a, "pupil height (mm)", "image-plane error (µm)", title, true)
+  let a = Area(left: left, top: AREA_TOP, width: 135.0, height: AREA_H, x0: x.x, x1: x.y, y0: y.x, y1: y.y)
+  var out = axes(a, "pupil height (mm)", "error (µm)", title, true)
   for c in curves {
     out.push(curve(a, micrometers(c), waveColor(c.wave), 2.0, []))
   }
@@ -39,10 +39,10 @@ pub fn fanNodes(st: Solved) -> Node {
   let y = rangeOf(errors, [-10.0, 10.0], 0.08)
   let x = vec2(-reach * 1.05, reach * 1.05)
   let at = pl.spots[pl.field]
-  let sub = "field {at.frac:.1} of the sensor (image height {at.h:.1} mm, {at.deg:.1}°); pick the field point in the controls"
-  var kids = heading("Ray fans: where each ray lands, relative to the chief ray", sub)
-  kids = kids + panel(62.0, "Tangential (in the drawing's plane)", pl.fanT, x, y)
-  kids = kids + panel(372.0, "Sagittal (across it)", pl.fanS, x, y)
-  kids = kids + legend(pl.fanT.map((c) => Key(color: waveColor(c.wave), name: WAVE_LABELS[c.wave])), 62.0, KEY_Y)
+  let sub = "field {at.frac:.1} ({at.h:.1} mm, {at.deg:.1}°) of the sensor; pick it in the controls"
+  var kids = heading("Ray fans: where each ray lands vs the chief ray", sub)
+  kids = kids + panel(50.0, "Tangential", pl.fanT, x, y)
+  kids = kids + panel(235.0, "Sagittal", pl.fanS, x, y)
+  kids = kids + legend(pl.fanT.map((c) => Key(color: waveColor(c.wave), name: WAVE_LABELS[c.wave])), 50.0, KEY_Y)
   return canvas(kids)
 }
