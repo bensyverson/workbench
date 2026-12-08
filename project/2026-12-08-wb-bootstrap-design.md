@@ -105,7 +105,8 @@ Ben pointed out that his artifacts include Three.js without Claude reading its s
 - **The artifact Claude writes is a small loader** that Claude writes and reads whole: one `<script src="https://cdn.jsdelivr.net/npm/<package>@<exact version>/...">`, plus the person's `.bench` files inline, as `#wb-docs` holds them today.
 - **This needs no type and no unreadable file**, so it works for every Claude.ai user and for Claude Code's artifacts server. It likely dissolves Fork 1 and makes the type optional.
 - **Download still makes the one self-contained file**: the page holds the core's bytes at run time, and the Rust download already inlines them.
-- **It reverses the 2026-11-23 ruling** "Rejected: a loader page that pulls the kit from a CDN", whose premise (fetch the page, publish it unchanged) the publish tools' read-every-file rule broke. Ben has ruled to pursue it ("let's figure it out").
+- **Which place uses which (Ben, 2026-12-08):** in Claude Code (and any shell), fetching or building the single-file page and publishing it stays the default. Session 68 published two 10 MB pages built by `wb bundle` from Claude Code with no read, as output Claude made. The CDN loader is the answer where Claude.ai restricts that. The probe settles whether Claude.ai does.
+- **It reverses the 2026-11-23 ruling** only for Claude.ai: the ruling "Rejected: a loader page that pulls the kit from a CDN", whose premise (fetch the page, publish it unchanged) the publish tools' read-every-file rule broke. Ben has ruled to pursue it ("let's figure it out").
 - **To check first:**
   - that a real Claude.ai artifact runs a large script (about 10 MB) from jsDelivr, within jsDelivr's package-size limits;
   - that the worker starts from a blob URL there;
