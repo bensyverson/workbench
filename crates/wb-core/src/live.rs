@@ -20,6 +20,7 @@ mod gpu_findings;
 pub(crate) mod key_play;
 mod panel_findings;
 
+use crate::drawn_on::{DrawnOn, Inputs};
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
 use crate::model::diff;
@@ -212,6 +213,11 @@ struct Inner<'a> {
     audio_drawn: wb_run::Seconds,
     /// The T a forward seek is replaying toward, in slices (`seek_slice`).
     seeking: Option<wb_run::Seconds>,
+    /// What each view (by index) was last drawn on, which a draw on the same skips: see [`DrawnOn`]. `None` until it is
+    /// drawn, and again when its box is started afresh (`enter`).
+    drawn_on: Vec<Option<DrawnOn>>,
+    /// How many times each view was drawn (a skipped draw is not counted).
+    draws: Vec<u64>,
 }
 
 /// A `page` entry's tree as the page's (`wb_abi::PageCell`, the one a workbench's `.show` makes): a pane by the view's name,
@@ -564,6 +570,12 @@ impl Live {
     pub fn in_force(&self) -> String {
         self.inner.in_force()
     }
+
+    /// How many times each view (in the order of [`views`](Self::views)) was drawn: a draw on the inputs it was last
+    /// drawn on is skipped and not counted.
+    pub fn draws(&self) -> &[u64] {
+        &self.inner.draws
+    }
 }
 
 impl<'a> Inner<'a> {
@@ -650,6 +662,8 @@ impl<'a> Inner<'a> {
             audio_underruns: 0,
             audio_drawn: wb_run::Seconds::ZERO,
             seeking: None,
+            drawn_on: (0..count).map(|_| None).collect(),
+            draws: vec![0; count],
         }))
     }
 
@@ -752,6 +766,9 @@ impl<'a> Inner<'a> {
         self.view = View::new(host, range, VIEW_NODE_SPAN);
         self.panel = Panel::new(host, range, VIEW_NODE_SPAN);
         self.cell = (0.0, 0.0);
+        if let Some(d) = self.drawn_on.get_mut(self.chosen) {
+            *d = None;
+        }
         if self.is_controls() {
             self.held = Held::new();
         }
@@ -766,21 +783,23 @@ impl<'a> Inner<'a> {
         let keep = self.chosen;
         let mut out = Vec::new();
         let order = std::iter::once(first).chain((0..self.views.len()).filter(|&i| i != first));
+        // read once: a compiled engine's state is decoded from its memory at each read
+        let state = self.run.state();
         for i in order.collect::<Vec<_>>() {
             self.select(i);
-            out.extend(self.render());
+            out.extend(self.render(&state));
         }
         self.select(keep);
         out
     }
 
-    /// Renders the chosen entry on the state in force.
-    fn render(&mut self) -> Vec<Patch> {
+    /// Renders the chosen entry on the state in force, `state`; a view or panel whose inputs are those it was last drawn
+    /// on is not drawn again (it would patch nothing: [`DrawnOn`]).
+    fn render(&mut self, state: &bench_eval::Val) -> Vec<Patch> {
         let base = self.in_force();
         let Some(name) = self.views.get(self.chosen).map(|v| v.name.clone()) else {
             return Vec::new();
         };
-        let part = self.part.clone();
         let host_id = self.host_node;
         if host_id == 0 {
             return Vec::new();
@@ -789,27 +808,63 @@ impl<'a> Inner<'a> {
         if let Err(e) = self.cache.on(&self.run, &owned.provider, &owned.name, &base) {
             return self.stopped(host_id, &e);
         }
+        let chosen = self.chosen;
+        let key = (!self.is_controls()).then(|| {
+            let range = range_of(chosen);
+            let inputs = Inputs {
+                text: &base,
+                // the run's package files are the ones it opened with, for its whole life
+                files: "",
+                cell: self.cell,
+                canvases: self
+                    .canvas_sizes
+                    .range(range..range + VIEW_NODE_SPAN)
+                    .map(|(id, size)| (*id, *size))
+                    .collect(),
+            };
+            DrawnOn::new(
+                &self.cache.checked(),
+                &name,
+                inputs,
+                state,
+                self.drawn_on[chosen].as_ref(),
+            )
+        });
+        if let (Some(now), Some(was)) = (&key, &self.drawn_on[chosen])
+            && now.same(was)
+        {
+            return Vec::new();
+        }
+        self.drawn_on[chosen] = None;
+        self.draws[chosen] += 1;
+        match self.draw_chosen(&name, host_id, state) {
+            Ok(patches) => {
+                self.drawn_on[chosen] = key;
+                patches
+            }
+            // a view that stopped is drawn again at the next chance, when it may draw
+            Err(e) => self.stopped(host_id, &e),
+        }
+    }
+
+    /// Draws the chosen entry, named `name`, in its box `host_id` on `state`; why it cannot be drawn.
+    fn draw_chosen(&mut self, name: &str, host_id: u32, state: &bench_eval::Val) -> Result<Vec<Patch>, String> {
         let ck = self.cache.checked();
-        let state = self.run.state();
-        let Some(pv) = self.cache.with(|_, p| p.program_value(&part).cloned()) else {
-            return self.stopped(host_id, "the Program is gone");
-        };
+        let part = self.part.clone();
+        let pv = self
+            .cache
+            .with(|_, p| p.program_value(&part).cloned())
+            .ok_or("the Program is gone")?;
         if self.is_controls() {
-            return self.render_controls(host_id);
+            return Ok(self.render_controls(host_id));
         }
         if self.is_panel() {
             let controls = self.controls.clone();
-            let read = match draw_panel(&mut self.host(), &name, &state, &pv, &controls) {
-                Ok(r) => r,
-                Err(e) => return self.stopped(host_id, &e),
-            };
+            let read = draw_panel(&mut self.host(), name, state, &pv, &controls)?;
             let outcome = self.panel.render(read, self.cell, &mut self.measurer);
-            return self.panel_patches(outcome, host_id);
+            return Ok(self.panel_patches(outcome, host_id));
         }
-        let drawn = match self.cache.with(|ck, p| draw(ck, p, &name, &state, &pv)) {
-            Ok(d) => d,
-            Err(e) => return self.stopped(host_id, &e),
-        };
+        let drawn = self.cache.with(|ck, p| draw(ck, p, name, state, &pv))?;
         let mut view = std::mem::replace(
             &mut self.view,
             View::new(host_id, range_of(self.chosen), VIEW_NODE_SPAN),
@@ -819,13 +874,9 @@ impl<'a> Inner<'a> {
             show(&mut view, &ck, &mut host, &drawn)
         };
         self.view = view;
-        match shown {
-            Ok((patches, _findings)) => {
-                self.draw_surfaces();
-                patches
-            }
-            Err(e) => self.stopped(host_id, &e),
-        }
+        let (patches, _findings) = shown?;
+        self.draw_surfaces();
+        Ok(patches)
     }
 
     /// Asks the page to draw each canvas of the shown view that is sized and whose inputs changed.

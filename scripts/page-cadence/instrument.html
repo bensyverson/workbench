@@ -1,0 +1,47 @@
+<script>
+// The script drive.mjs puts at the head of a bundled page (leaf loRuJ5): logs every call posted to a worker and its answer
+// (with the worker's own time for the call, `t.wdone - t.wrecv`), every change in the count of `data-wb-updating`
+// marks, and slows the machine as the URL's hash says. `#slow=<k>` makes each worker call k times as long (a busy-wait of
+// (k - 1) times its own time after it, in the worker's source, which the page gets as a blob); `burn=<ms>` adds a
+// main-thread busy-wait to each browser frame. The worker time logged is the call's own, before the slowdown.
+(() => {
+  const log = (window.__wbLog = { posts: [], answers: [], marks: [], t0: performance.now() });
+  const hash = (name) => Number((location.hash.match(new RegExp(name + "=([\\d.]+)")) || [])[1] || 0);
+  const SLOW = Math.max(1, hash("slow"));
+  const BURN = hash("burn");
+  const W = window.Worker;
+  window.Worker = function (url, opts) {
+    if (SLOW > 1) {
+      const x = new XMLHttpRequest();
+      x.open("GET", url, false);
+      x.send();
+      const line = "const r = core.run(m.op, m.args);";
+      const slowed = `const __s = performance.now(); ${line} { const __e = performance.now() + (performance.now() - __s) * ${SLOW - 1}; while (performance.now() < __e); }`;
+      const src = x.responseText.replace(line, slowed);
+      if (src === x.responseText) throw new Error(`the slowdown patch found no "${line}" in the worker (web/host.js moved it)`);
+      url = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    }
+    const w = new W(url, opts);
+    const post = w.postMessage.bind(w);
+    w.postMessage = (m, tr) => {
+      if (m && m.op && m.op !== "boot") log.posts.push({ id: m.id, op: m.op, t: performance.now() });
+      return post(m, tr);
+    };
+    w.addEventListener("message", (e) => {
+      const m = e.data;
+      log.answers.push({ id: m.id, t: performance.now(), w: m.t ? m.t.wdone - m.t.wrecv : 0 });
+    });
+    return w;
+  };
+  window.Worker.prototype = W.prototype;
+  if (BURN > 0) {
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (cb) => raf((t) => { cb(t); const e = performance.now() + BURN; while (performance.now() < e); });
+  }
+  new MutationObserver(() => {
+    const n = document.querySelectorAll("[data-wb-updating]").length;
+    const last = log.marks.at(-1);
+    if (!last || last.n !== n) log.marks.push({ n, t: performance.now() });
+  }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-wb-updating"] });
+})();
+</script>

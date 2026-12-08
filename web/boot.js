@@ -14,6 +14,7 @@ import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
 import { createCap } from "./cap.js";
 import { createQueues } from "./coalesce.js";
+import { createFramePace } from "./frame-pace.js";
 import { createAgent } from "./agent.js";
 
 const root = /** @type {HTMLElement} */ (document.getElementById("wb-root"));
@@ -301,44 +302,19 @@ const deviceFeed = createDeviceFeed({
 // the page's first user gesture unlocks the devices (a browser gives MIDI only after one)
 for (const kind of ["pointerdown", "keydown"]) document.addEventListener?.(kind, () => { deviceFeed.gesture(); audio.gesture(); }, { capture: true });
 
-/**
- * The display frames the run worker asks for (`FRAMES`): while on, each `requestAnimationFrame` posts its time to
- * `live_frame`. One frame is in flight; a frame that fires while one is out replaces the time waiting (latest wins).
- */
-/** @type {{ on: boolean, scheduled: boolean, inFlight: boolean, waiting: number | undefined }} */
-const frames = { on: false, scheduled: false, inFlight: false, waiting: undefined };
-
-/** Asks the browser for the next display frame, once. */
-function nextFrame() {
-  if (!frames.on || frames.scheduled) return;
-  frames.scheduled = true;
-  requestAnimationFrame((wallMs) => {
-    frames.scheduled = false;
-    if (!frames.on) return;
-    void sendFrame(wallMs);
-    nextFrame();
-  });
-}
-
-/** @param {number} wallMs */
-async function sendFrame(wallMs) {
-  if (frames.inFlight) {
-    frames.waiting = wallMs;
-    return;
-  }
-  frames.inFlight = true;
-  await live("liveframe", [wallMs]);
-  frames.inFlight = false;
-  const w = frames.waiting;
-  frames.waiting = undefined;
-  if (w !== undefined && frames.on) void sendFrame(w);
-}
+/** The display frames the run worker asks for (`FRAMES`): one in flight, latest wins, at most about half the worker
+ * (web/frame-pace.js). */
+const frames = createFramePace({
+  requestFrame: (cb) => requestAnimationFrame(cb),
+  now: () => performance.now(),
+  send: (wallMs) => live("liveframe", [wallMs]),
+});
 
 /** The run worker was replaced by its watchdog: the editor core answers with a recovery job, unless the run was lost
  * `LOST_CAP` times in `LOST_WINDOW_MS`. */
 async function runLost() {
   // the worker that told the page its key table, its lock and its frames is gone, recovered or not
-  frames.on = false;
+  frames.set(false);
   forgetRun();
   gpu.reset();
   if (!losses.admit(now())) {
@@ -377,8 +353,7 @@ async function applyLive(buf) {
   for (const r of requestsOf(f)) {
     if (relayFromRun(f, r, relayTo)) continue;
     if (r.kind === REQUEST.FRAMES) {
-      frames.on = r.a !== 0;
-      nextFrame();
+      frames.set(r.a !== 0);
     } else if (r.kind === REQUEST.DEVICES) {
       deviceFeed.want({ gamepad: r.a !== 0, midi: r.b !== 0 });
     } else if (r.kind === REQUEST.LOCKED) {

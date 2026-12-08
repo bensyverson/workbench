@@ -36,6 +36,7 @@ mod names;
 mod ops;
 mod pat;
 mod ranges;
+mod reads;
 mod recur;
 mod scope;
 mod sema;
@@ -51,6 +52,7 @@ pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};
 pub use moddata::name_problem;
+pub use reads::StateReads;
 pub use source::{MemorySources, PackageNote, SourceProvider, glob_stem};
 pub use ty::{Fails, FloatTy, IntTy, TyId, TyKind, Types};
 

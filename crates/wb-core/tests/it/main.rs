@@ -43,10 +43,12 @@ mod live_control_to;
 mod live_control_to_kinds;
 mod live_controls;
 mod live_devices;
+mod live_frame_cost;
 mod live_gpu;
 mod live_keys;
 mod live_panel;
 mod live_panel_findings;
+mod live_redraw;
 mod live_review;
 #[path = "../live_script/mod.rs"]
 mod live_script;

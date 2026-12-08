@@ -1,6 +1,6 @@
 // The page's calls on the cores, one at a time, with a gesture's previews collapsed: while a call is in flight, a newer
 // preview for the same node drops the one waiting and queues behind everything already waiting (calls run in the order
-// they were made; the display frames, `sendFrame` in boot.js, replace in place). Only a call that
+// they were made; the display frames, web/frame-pace.js, go one at a time with the latest time). Only a call that
 // says it `replaces` is collapsed: one whose newer value is the whole state (a range's input, a Grip's pointer move). A
 // gesture whose intermediate samples are data (a key, a button's down and up, a stroke, a device feed) never says so and
 // keeps every event. A commit is never dropped, and supersedes its node's waiting previews. Order is otherwise kept.
