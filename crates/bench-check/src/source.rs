@@ -554,6 +554,9 @@ pub(crate) fn qualifier_of(u: &Use) -> String {
 }
 
 fn is_identifier(s: &str) -> bool {
+    // a reserved word does not parse bare, so the fix would write a `use` the parser refuses
     let mut cs = s.chars();
-    cs.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && cs.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    !bench_syntax::lexer::is_reserved(s)
+        && cs.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && cs.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

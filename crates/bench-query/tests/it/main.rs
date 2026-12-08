@@ -1,6 +1,7 @@
 //! One integration-test binary for the crate: each file beside this one is a module.
 
 mod examples;
+mod rev71_probes;
 mod small;
 mod sweep;
 

@@ -549,12 +549,12 @@ impl Cx<'_> {
                     format!("{what} takes the field `{label}` with its label."),
                     &if fields.len() == 1 {
                         // The step form (`[arg.one-field]`) is what a reader sees written bare; here it does not apply.
-                        let made = what.strip_prefix("The case ").map_or_else(
-                            || what.trim_matches('`').to_string(),
-                            |c| format!(".{}", c.trim_matches('`')),
+                        let (kind, made) = what.strip_prefix("The case ").map_or_else(
+                            || ("record", what.trim_matches('`').to_string()),
+                            |c| ("case", format!(".{}", c.trim_matches('`'))),
                         );
                         format!(
-                            "Outside a builder step a one-field case keeps its label ([settle.construct]; [arg.one-field] is for steps): write `{made}({label}: <value>)`."
+                            "Outside a builder step a one-field {kind} keeps its label ([settle.construct]; [arg.one-field] is for steps): write `{made}({label}: <value>)`."
                         )
                     } else {
                         format!("Write `{label}: <value>`.")

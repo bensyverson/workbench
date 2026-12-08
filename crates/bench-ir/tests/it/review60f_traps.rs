@@ -124,3 +124,15 @@ fn a_float_remainder_is_refused_r006() {
     let c = bench_check::check_source(&full);
     assert!(check_gpu_slots(&c).is_empty());
 }
+
+/// rev71 probe: a saturating add stays legal on the CPU, and a gpu slot that does not reach it is clean.
+#[test]
+fn a_saturating_add_the_gpu_slot_does_not_reach_is_not_refused() {
+    let full = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
+        fn cpu(n: int) -> int { return n +| 4 }\n\
+        pub let p = Shader().pixel((uv) => vec4f(uv.x, uv.y, 0.0, 1.0))\n";
+    let c = bench_check::check_source(full);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    assert!(check_gpu_slots(&c).is_empty());
+    assert!(needs("fn main(n: int) -> int { return n +| 4 }").contains(&Need::Saturating));
+}
