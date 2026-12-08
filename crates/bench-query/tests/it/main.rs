@@ -2,6 +2,7 @@
 
 mod examples;
 mod small;
+mod sweep;
 
 use bench_check::{Checked, FileId, MemorySources, check};
 use bench_query::{Answer, Miss, Place, query};

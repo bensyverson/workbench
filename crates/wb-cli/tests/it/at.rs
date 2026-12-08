@@ -152,3 +152,61 @@ fn nothing_there_a_typo_past_the_end_and_usage() {
     assert_eq!(code(&help), 0);
     assert!(out(&help).contains("example"), "{}", out(&help));
 }
+
+fn fixture(name: &str) -> String {
+    path(&format!("tests/fixtures/at/{name}"))
+}
+
+#[test]
+fn a_column_inside_a_two_unit_character_is_not_called_past_the_end() {
+    // line 2 is `let s: String = "a<emoji>b"`: the emoji takes columns 19 and 20
+    let f = fixture("emoji.bench");
+    let on = wb(&["bench", "at", &f, "2:19"]);
+    assert_eq!(code(&on), 0, "{}", err(&on));
+    let mid = wb(&["bench", "at", &f, "2:20"]);
+    assert_eq!(code(&mid), 2);
+    assert!(!err(&mid).contains("past the end"), "{}", err(&mid));
+    assert!(err(&mid).contains("middle of a character"), "{}", err(&mid));
+    let past = wb(&["bench", "at", &f, "2:40"]);
+    assert_eq!(code(&past), 2);
+    assert!(err(&past).contains("past the end"), "{}", err(&past));
+}
+
+#[test]
+fn a_name_declared_twice_in_one_file_does_not_ask_for_a_path_that_cannot_help() {
+    let f = fixture("dup.bench");
+    let o = wb(&["bench", "at", &f, "dup"]);
+    assert_eq!(code(&o), 2);
+    let e = err(&o);
+    assert!(!e.contains("several files"), "{e}");
+    assert!(!e.contains(":dup:"), "no path tells these apart: {e}");
+    assert!(e.contains("dup.bench:2:4") && e.contains("dup.bench:3:4"), "{e}");
+}
+
+#[test]
+fn a_miss_never_suggests_the_name_that_was_asked() {
+    let f = fixture("pe.bench");
+    let o = wb(&["bench", "at", &f, "f.a"]);
+    assert_eq!(code(&o), 1);
+    assert!(!err(&o).contains("Did you mean `f.a`"), "{}", err(&o));
+}
+
+#[test]
+fn the_place_printed_for_a_kit_package_can_be_given_back() {
+    let f = kit();
+    let first = wb(&["bench", "at", &f, "smoothstep"]);
+    assert_eq!(code(&first), 0, "{}", err(&first));
+    let s = out(&first);
+    let at = row(&s, "declared")
+        .trim_start_matches("declared ")
+        .split_whitespace()
+        .next()
+        .expect("a place")
+        .to_owned();
+    assert!(at.starts_with("kit:shade.bench:"), "{at}");
+    let back = wb(&["bench", "at", &f, &at]);
+    assert_eq!(code(&back), 0, "{}", err(&back));
+    assert!(out(&back).contains("smoothstep"), "{}", out(&back));
+    let by_name = wb(&["bench", "at", &f, "kit:shade.bench:smoothstep"]);
+    assert_eq!(code(&by_name), 0, "{}", err(&by_name));
+}

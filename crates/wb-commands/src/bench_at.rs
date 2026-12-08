@@ -25,6 +25,12 @@ fn file_named(c: &Checked, host: &dyn Host, entry: &str, path: &str) -> Option<F
     if path == entry {
         return Some(FileId(0));
     }
+    // a kit package's place as this verb prints it
+    if let Some(pkg) = path.strip_prefix("kit:").and_then(|p| p.strip_suffix(".bench")) {
+        return (0..c.files.len())
+            .map(|i| FileId(i as u32))
+            .find(|&f| matches!(bench_query::origin(c, f), Origin::Kit(p) if p == pkg));
+    }
     (0..c.files.len())
         .map(|i| FileId(i as u32))
         .filter(|&f| f != c.core_file)
@@ -97,6 +103,13 @@ pub(crate) fn at_verb(args: &[&str], host: &dyn Host) -> Output {
             None => {
                 let text = &c.file(file).text;
                 let size = match text.lines().nth(line.saturating_sub(1) as usize) {
+                    // a column that is on the line but cuts a two-unit character (columns are UTF-16 units) is not
+                    // past its end
+                    Some(l) if line > 0 && (1..=l.encode_utf16().count()).contains(&(column as usize)) => {
+                        return Output::usage(format!(
+                            "`{place}` is in the middle of a character that takes two columns (columns count UTF-16 units): use the column before or after it.\n"
+                        ));
+                    }
                     Some(l) if line > 0 => format!("line {line} has {}", plural(l.encode_utf16().count(), "column")),
                     _ => plural(text.lines().count(), "line"),
                 };
@@ -136,10 +149,16 @@ pub(crate) fn at_verb(args: &[&str], host: &dyn Host) -> Output {
         }
         Err(Miss::Ambiguous(sites)) => {
             let list: Vec<String> = sites.iter().map(|s| format!("  {}", site_text(&c, host, s))).collect();
-            Output::usage(format!(
-                "`{place}` is declared in several files; name one as <path>:{place}:\n{}\n",
-                list.join("\n")
-            ))
+            let one_file = sites
+                .iter()
+                .all(|s| s.at.map(|(f, _)| f) == sites[0].at.map(|(f, _)| f));
+            let how = if one_file {
+                // a path cannot tell these apart: say where they are, the checker refuses the second
+                "is declared more than once in one file (the checker refuses that; `wb bench check` says so)".to_owned()
+            } else {
+                format!("is declared in several files; name one as <path>:{place}")
+            };
+            Output::usage(format!("`{place}` {how}:\n{}\n", list.join("\n")))
         }
     }
 }

@@ -57,3 +57,39 @@ fn at_answers_what_is_at_a_place_of_the_open_file() {
     assert!(r.contains("finding A018 error"), "{r}");
     assert!(r.contains("  edit 3:18-3:20 \"\"  safe"), "{r}");
 }
+
+#[test]
+fn fix_over_crlf_and_multi_unit_characters_lands_exactly_and_undoes_exactly() {
+    let doc = "bench 1\r\n// h\u{e9}llo \u{1F600}\r\nfn size(xs: [int]) -> int {\r\n  return xs.count()\r\n}\r\n";
+    let mut s = Session::new();
+    s.init();
+    s.load("a.bench", &units(doc), 0.0);
+    s.agent_enable(true, 0.0);
+    let id = asked(&mut s);
+    let (_, r) = s.agent_tool(id, "return fix()", 2.0);
+    assert!(r.starts_with("fixed 1 in a.bench: A018 line 4"), "{r}");
+    assert_eq!(text_of(&s), doc.replace("count()", "count"));
+    s.agent_done(
+        id,
+        wb_agent::Done::Answered {
+            text: "done".into(),
+            truncated: false,
+        },
+        3.0,
+    );
+    s.agent_undo(4.0);
+    assert_eq!(text_of(&s), doc);
+}
+
+#[test]
+fn fix_leaves_a_file_with_another_error_untouched() {
+    let doc = "bench 1\nfn size(xs: [int]) -> int {\n  return xs.count() + nope\n}\n";
+    let mut s = Session::new();
+    s.init();
+    s.load("a.bench", &units(doc), 0.0);
+    s.agent_enable(true, 0.0);
+    let id = asked(&mut s);
+    let (_, r) = s.agent_tool(id, "return fix()", 2.0);
+    assert!(r.starts_with("changed nothing: the text does not build."), "{r}");
+    assert_eq!(text_of(&s), doc);
+}

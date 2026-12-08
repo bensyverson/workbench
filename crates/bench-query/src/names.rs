@@ -271,7 +271,8 @@ fn near(
     match member {
         Some((d, m)) => {
             for n in member_names(c, d) {
-                if distance(&n, m) <= 2 {
+                // the name asked is no near miss: the member exists, the checker had no more to say of it
+                if n != m && distance(&n, m) <= 2 {
                     out.push(format!("{head}.{n}"));
                 }
             }
@@ -281,7 +282,7 @@ fn near(
             for f in files {
                 for d in &c.file(f).parsed.file.decls {
                     let n = &d.head().name;
-                    if distance(n, head) <= 2 && !out.contains(n) {
+                    if n != head && distance(n, head) <= 2 && !out.contains(n) {
                         out.push(n.clone());
                     }
                 }

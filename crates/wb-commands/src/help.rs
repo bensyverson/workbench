@@ -417,7 +417,7 @@ inside, the rule ids its findings cite, what fits there (an enum's members, the 
 fields not given, a chain's steps still open) and each finding there with its machine-applicable edits.
 Read verb: it changes nothing; `wb bench fix` applies the safe edits.
 <place> is one of:
-  <line>:<col>             in <file>, both from 1 (a column just past a word is on it)
+  <line>:<col>             in <file>, both from 1, columns in UTF-16 units as findings print them (a column just past a word is on it)
   <path>:<line>:<col>      in a file it uses, by the path a finding prints for it
   <name>, <name>.<member>  a top-level declaration, or its field, member, case or parameter
   <path>:<name>            a name in one file, when several declare it

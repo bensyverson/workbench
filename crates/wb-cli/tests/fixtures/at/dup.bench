@@ -1,0 +1,3 @@
+bench 1
+fn dup(a: f32) -> f32 { return a }
+fn dup(a: f32) -> f32 { return a }
