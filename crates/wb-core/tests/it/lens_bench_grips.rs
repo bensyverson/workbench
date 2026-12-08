@@ -146,6 +146,43 @@ fn drag(surface: usize, kind: Kind, dx: f32, dy: f32) -> (String, String) {
     (was[first + surface].to_owned(), now[first + surface].to_owned())
 }
 
+/// A held handle's preview changes the text in force, and the findings' ranges follow it: a finding after the dragged
+/// literal keeps pointing at the same words (leaf CMWhb8).
+#[test]
+fn findings_track_the_previewed_text_during_a_held_drag() {
+    let unknown = WORKBENCH.replace("glass: \"623569\"", "glass: \"N-SK99\"");
+    let mut b = LiveBench::open("lens-bench.bench", &unknown, sources_of(&run_files()))
+        .expect("composes")
+        .expect("holds a workbench");
+    let words = |b: &LiveBench| -> Vec<String> {
+        b.findings()
+            .iter()
+            .filter(|d| d.code == "unknownGlass")
+            .map(|d| {
+                b.in_force()
+                    .get(d.start as usize..d.end as usize)
+                    .unwrap_or("?")
+                    .to_owned()
+            })
+            .collect()
+    };
+    let before = words(&b);
+    assert!(before.iter().any(|w| w.contains("N-SK99")), "{:?}", b.findings());
+    let hs = handles(&b.show());
+    let order = handle_order();
+    let h = hs[order.iter().position(|e| *e == (0, Kind::Radius)).expect("a handle")];
+    let base = b.in_force().to_owned();
+    b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
+    b.event(&pointer(event::POINTER_MOVE, h, [600.0, 500.0]));
+    b.frame(0.016);
+    assert_ne!(b.in_force().len(), base.len(), "the preview moves the later text");
+    let now = words(&b);
+    assert_eq!(
+        now, before,
+        "the finding points at the same words in the previewed text"
+    );
+}
+
 /// One literal changed: the others of the line are as they were.
 fn only(kind: Kind, before: &str, after: &str) {
     for k in [Kind::Radius, Kind::Gap, Kind::Semi] {

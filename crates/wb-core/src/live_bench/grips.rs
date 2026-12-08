@@ -11,7 +11,7 @@ use crate::live::viewport_of;
 use crate::live_host::{Cache, HostRun, RunHost};
 use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
-use wb_abi::{Event, MeasureDecodeError, Patch};
+use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
 use wb_base::Literal;
 use wb_run::{Composed, Taken, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
@@ -28,6 +28,8 @@ pub(super) struct BenchRun<'r, 'a> {
     run: &'r mut WorkbenchRun<'a>,
     composed: &'r Composed,
     text: &'r mut String,
+    /// The findings, whose ranges follow the text a preview puts in force.
+    findings: &'r mut Vec<RunDiag>,
     /// The version of the package files in force: a preview rebuilds on them, not the files the run opened with.
     version: String,
 }
@@ -53,6 +55,7 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
+        super::move_findings(self.findings, self.text, text);
         *self.text = text.to_owned();
         Ok(())
     }
@@ -86,6 +89,7 @@ macro_rules! parts {
             &mut $s.run,
             &$s.composed,
             &mut $s.text,
+            &mut $s.findings,
             &mut $s.cache,
             $s.owned,
             &mut $s.rebuilds,
@@ -99,6 +103,7 @@ impl<'r, 'a> HostParts<'r, 'a> {
         run: &'r mut WorkbenchRun<'a>,
         composed: &'r Composed,
         text: &'r mut String,
+        findings: &'r mut Vec<RunDiag>,
         cache: &'r mut Cache<'a>,
         owned: &'a Owned,
         rebuilds: &'r mut usize,
@@ -108,6 +113,7 @@ impl<'r, 'a> HostParts<'r, 'a> {
                 run,
                 composed,
                 text,
+                findings,
                 version: owned.version(),
             },
             cache,

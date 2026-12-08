@@ -235,3 +235,31 @@ ok!(control_to_fm_settings_ok, "control.to", {
         ]
     );
 });
+
+/// A `label:` function that traps for one member (`[gesture.options]`): the Control is still declared,
+/// the other members keep their labels, the trapping one has none (the page reads it as words), and
+/// the trap is reported on the declaration.
+#[test]
+fn a_trapping_label_function_keeps_the_control_and_reports_the_trap() {
+    let src = FM.replace(
+        "  if w == .sine { return \"Sine\" }\n  return \"Saw\"",
+        "  if w == .sine { return \"Sine\" }\n  let xs: [int] = []\n  return \"{xs[0]}\"",
+    );
+    assert_ne!(src, FM);
+    let c = check_source(&src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = built(&c);
+    let w = p.control_decl("wave").unwrap().expect("the Control is declared");
+    assert_eq!(w.labels, vec![("sine".to_string(), "Sine".to_string())]);
+    assert_eq!(w.label_traps.len(), 1, "{:?}", w.label_traps);
+    assert_eq!(w.label_traps[0].member, "saw");
+    assert!(
+        w.label_traps[0].message.contains("index"),
+        "{}",
+        w.label_traps[0].message
+    );
+    // a label that does not trap reports nothing
+    let c = check_source(FM);
+    let ok = built(&c).control_decl("wave").unwrap().unwrap();
+    assert!(ok.label_traps.is_empty());
+}

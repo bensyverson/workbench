@@ -78,7 +78,15 @@ pub const CODES: &[wb_base::Code] = &[
         severity: Severity::Warning,
         title: "A panel has a problem (overflow, clipped, squeezed, empty, unmeasured) when solved at the size its pane really has; it goes when the pane or the text changes it away",
     },
+    wb_base::Code {
+        code: LABEL_TRAPPED,
+        severity: Severity::Warning,
+        title: "A choice's `label:` function trapped for a member: the Control stays in the form, with that member's option read as words",
+    },
 ];
+
+/// The page's code for a `label:` function that traps for a member of its enum.
+pub const LABEL_TRAPPED: &str = "WB008";
 
 /// The page's code for views past `page::MAX_VIEWS`, which get no pane.
 pub const TOO_MANY_VIEWS: &str = "WB004";

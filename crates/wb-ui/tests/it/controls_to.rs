@@ -54,6 +54,28 @@ fn value(v: f64) -> Record {
     r
 }
 
+/// A `label:` function that traps never drops its Control: it is read, each option falls back to its member as words,
+/// and the traps ride on the Control for a host to report.
+#[test]
+fn a_trapping_label_function_keeps_the_control_with_readable_options() {
+    let src = SOURCE
+        .replace(
+            "control shape = .choice(to: (p) => p.shape)",
+            "control shape = .choice(to: (p) => p.shape, label: shapeName)",
+        )
+        .replace(
+            "pub builder Lens",
+            "fn shapeName(s: Shape) -> String {\n  let xs: [int] = []\n  return \"{xs[0]}\"\n}\npub builder Lens",
+        );
+    let c = check_source(&src);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let cs = controls(&c);
+    let shape = get(&cs, "shape");
+    assert_eq!(shape.label_traps.len(), 2, "{:?}", shape.label_traps);
+    assert_eq!(shape.option_text("disc"), "Disc");
+    assert_eq!(shape.option_text("ring"), "Ring");
+}
+
 #[test]
 fn a_control_with_to_reads_its_target_as_the_programs_address() {
     let c = checked();

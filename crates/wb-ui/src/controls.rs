@@ -383,6 +383,8 @@ pub struct Control {
     pub unit: Option<String>,
     /// A choice's `label: <fn>`, evaluated for each member it names: the member and the text its option shows.
     pub labels: Vec<(String, String)>,
+    /// The members whose `label:` function trapped: the option shows the member as words and a host reports each.
+    pub label_traps: Vec<bench_eval::LabelTrap>,
     pub kind: Kind,
     pub schema: Schema,
     /// Where a commit writes (`"param.<name>"` or `"arg.<address>"`).
@@ -415,6 +417,7 @@ impl Control {
             note: None,
             unit: None,
             labels: Vec::new(),
+            label_traps: Vec::new(),
             kind,
             schema,
             to: None,

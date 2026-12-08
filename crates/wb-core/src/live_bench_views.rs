@@ -2,10 +2,12 @@
 //! (`[wb.page]`, `.controls`), played into the composed run. The views and panels of the other panes are
 //! `live_bench_layer`.
 
+use crate::live::LABEL_TRAPPED;
 use crate::live_host::Cache;
 use bench_check::UiEntryKind;
 use std::collections::BTreeMap;
-use wb_abi::{Event, Patch};
+use wb_abi::schema::severity;
+use wb_abi::{Event, Patch, RunDiag};
 use wb_base::Literal;
 use wb_run::{Composed, Input, RunError, Seconds, WorkbenchRun};
 use wb_ui::control_input::{Routed, route};
@@ -214,6 +216,26 @@ impl PartControls {
             }
         });
         (all, targets)
+    }
+
+    /// A finding for each member whose `label:` function trapped (`LABEL_TRAPPED`): the Control stays in the form with that
+    /// member read as words. The trap is in a package file, which a finding cannot point into, so it sits at the text's
+    /// start and its message names the file and line.
+    pub fn label_findings(cache: &Cache<'_>, composed: &Composed) -> Vec<RunDiag> {
+        let (all, _) = Self::declared(cache, composed);
+        all.iter()
+            .flat_map(|c| {
+                c.label_traps.iter().map(|t| RunDiag {
+                    start: 0,
+                    end: 0,
+                    severity: severity::WARNING,
+                    code: LABEL_TRAPPED.to_owned(),
+                    message: format!("the `label:` function of the Control `{}`: {}", c.name, t.message),
+                    tip: "make the label function total over the enum, or drop `label:` to read the members as words"
+                        .to_owned(),
+                })
+            })
+            .collect()
     }
 
     /// The form, drawn on the last value played of each Control.

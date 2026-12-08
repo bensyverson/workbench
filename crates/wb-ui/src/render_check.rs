@@ -239,17 +239,18 @@ fn run_one(
     if let Val::Record(r) = &s.program {
         out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }
-    out.extend(
-        program_controls(ck, program)
-            .map(|cs| {
-                check_drags(ck, &view, &cs, extent.as_ref())
-                    .findings
-                    .into_iter()
-                    .map(found)
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default(),
-    );
+    if let Some(controls) = program_controls(ck, program) {
+        out.extend(
+            check_drags(ck, &view, &controls, extent.as_ref())
+                .findings
+                .into_iter()
+                .map(found),
+        );
+        // a `label:` function that traps leaves its Control in the form with the member read as words; the trap is a W001
+        for t in controls.iter().flat_map(|c| &c.label_traps) {
+            out.push(say("W001", format!("label function: {}", t.message), ""));
+        }
+    }
     out
 }
 

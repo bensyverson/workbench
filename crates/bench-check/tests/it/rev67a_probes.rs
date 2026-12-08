@@ -110,6 +110,46 @@ fn label_of_another_enum_refused_typed_lambda_ok() {
     accepts(&ui("  control pick = .choice(label: modeName)\n"));
 }
 
+/// A wrong `label:` or `to:` function is refused with a tip that names the fix.
+#[test]
+fn function_type_mismatch_tip_names_the_fix() {
+    let c = refuses(
+        &ui("  control c = .choice(to: (p) => p.mode, label: shadeName)\n"),
+        codes::MISMATCH,
+    );
+    let d = c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::MISMATCH)
+        .unwrap();
+    assert!(
+        d.diagnostic.tip.contains("function of Mode") && d.diagnostic.tip.contains("String"),
+        "{}",
+        describe(&c)
+    );
+}
+
+/// A fn outside the `ui` block that names a to-Control is refused (A007), not given a Control that accepts any record.
+#[test]
+fn to_control_named_outside_its_ui_block_is_refused() {
+    let src = format!(
+        "{HEAD}fn outside() -> Node {{ return el(.button, .(on: send(gapc, .(value: 1.0))), []) }}\npub ui Lens {{\n{GAP}}}\n"
+    );
+    refuses(&src, codes::MISMATCH);
+}
+
+/// A Control's value that is not a direct `.<kind>(...)` call (an `if`, parentheses) is refused whole, so the place its
+/// kind is made in (`case_place`) never reaches a case made by another part of the value (probed 2026-12-07: not
+/// reachable as an accepted program).
+#[test]
+fn non_direct_control_value_is_refused() {
+    let branches = ui("  control c = if true { .number(to: (p) => p.gap) } else { .number(to: (p) => p.count) }\n");
+    assert!(!run(&branches).ok());
+    let parens = ui("  control c = (.number(to: (p) => p.gap))\n");
+    assert!(!run(&parens).ok());
+    accepts(&ui(GAP));
+}
+
 #[test]
 fn optional_function_fields_outside_the_view_package_are_a032() {
     refuses("record R { f: ((int) -> int)? = none }\n", codes::FN_VALUE);

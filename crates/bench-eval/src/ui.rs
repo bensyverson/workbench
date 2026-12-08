@@ -34,6 +34,19 @@ pub struct ControlDecl {
     pub target: Option<ControlTarget>,
     /// A choice's `label: <fn>` called for each member of its enum: the member and the text its option shows.
     pub labels: Vec<(String, String)>,
+    /// The members whose `label:` call trapped: they have no label (the page reads the member as words) and the
+    /// Control stays declared; each is a diagnostic at the label function.
+    pub label_traps: Vec<LabelTrap>,
+}
+
+/// A `label:` function that trapped for one member of its enum.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LabelTrap {
+    pub member: String,
+    /// What a host shows: the member, the trap, the function and where it is (`<file> line <n>`).
+    pub message: String,
+    pub file: FileId,
+    pub span: Span,
 }
 
 /// The place a Control's `to:` names: the address of a path in one built Program, and the type the
@@ -184,13 +197,14 @@ impl Program<'_> {
             };
             target = Some(ControlTarget { address, ty });
         }
-        let labels = self.option_labels(&kind, record, target.as_ref().map(|t| t.ty))?;
+        let (labels, label_traps) = self.option_labels(&kind, record, target.as_ref().map(|t| t.ty));
         Ok(Some(ControlDecl {
             item,
             kind,
             record,
             target,
             labels,
+            label_traps,
         }))
     }
 
@@ -200,20 +214,22 @@ impl Program<'_> {
         kind: &Val,
         record: TyId,
         target: Option<TyId>,
-    ) -> Result<Vec<(String, String)>, RunError> {
+    ) -> (Vec<(String, String)>, Vec<LabelTrap>) {
         let ck = self.m.ck;
-        let Val::Case(rec) = kind else { return Ok(Vec::new()) };
+        let Val::Case(rec) = kind else {
+            return (Vec::new(), Vec::new());
+        };
         let Some(DeclInfo::Union { cases }) = ck.decl(rec.decl) else {
-            return Ok(Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let Some(at) = cases
             .get(rec.index as usize)
             .and_then(|c| c.fields.iter().position(|f| f.name == "label"))
         else {
-            return Ok(Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let Some(f @ Val::Func(_)) = rec.fields.get(at).cloned() else {
-            return Ok(Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let played = target.or_else(|| match ck.types.kind(record) {
             bench_check::TyKind::Record(d) => match ck.decl(*d) {
@@ -222,16 +238,19 @@ impl Program<'_> {
             },
             _ => None,
         });
-        let Some(played) = played else { return Ok(Vec::new()) };
+        let Some(played) = played else {
+            return (Vec::new(), Vec::new());
+        };
         let bench_check::TyKind::Enum(ed) = ck.types.kind(ck.types.decay(played)).clone() else {
-            return Ok(Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let Some(DeclInfo::Enum { members }) = ck.decl(ed) else {
-            return Ok(Vec::new());
+            return (Vec::new(), Vec::new());
         };
         let budget = self.budget;
         let bytes = self.stack_bytes();
         let mut out = Vec::new();
+        let mut traps = Vec::new();
         for (i, m) in members.iter().enumerate() {
             let r = with_stack(bytes, || {
                 self.m.reset(budget);
@@ -241,11 +260,30 @@ impl Program<'_> {
             });
             match r {
                 Ok(Val::Str(ref t)) => out.push((m.clone(), (**t).clone())),
-                Err(Flow::Trap(t)) => return Err(self.named(RunError::Trap(*t))),
+                Err(Flow::Trap(t)) => {
+                    let t = t.name_function(ck);
+                    let file = ck.file(t.file);
+                    let line = file.text.get(..t.span.start).map_or(1, |s| s.matches('\n').count() + 1);
+                    let name = if t.function.is_empty() {
+                        "the label function"
+                    } else {
+                        &t.function
+                    };
+                    traps.push(LabelTrap {
+                        member: m.clone(),
+                        message: format!(
+                            "`{name}` stopped for `{m}` ({}), at {} line {line}; the option shows the member as words",
+                            t.kind.message(),
+                            file.path
+                        ),
+                        file: t.file,
+                        span: t.span,
+                    });
+                }
                 _ => {}
             }
         }
-        Ok(out)
+        (out, traps)
     }
 
     /// The address a Control's `to:` lambda gives when called with the Program `program` (else the

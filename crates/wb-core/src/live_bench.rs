@@ -187,6 +187,8 @@ struct Inner<'a> {
     nodes: Nodes,
     driver: Driver,
     findings: Vec<RunDiag>,
+    /// The part of `findings` the packages' `label:` functions give; it follows the files, not the text.
+    label_findings: Vec<RunDiag>,
     text: String,
     /// The run's fault as the page says it: its node (made on the first pane's host when first needed) and its words,
     /// empty when there is none.
@@ -658,8 +660,10 @@ impl Inner<'_> {
             owned.set_version(version, provider);
             if let Ok(cache) = Cache::new(provider, &owned.name, text) {
                 self.cache = cache;
+                self.label_findings = PartControls::label_findings(&self.cache, &self.composed);
             }
         }
+        self.findings.extend(self.label_findings.iter().cloned());
         Ok(())
     }
 }
@@ -684,9 +688,40 @@ impl Inner<'_> {
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
+        move_findings(&mut self.findings, &self.text, text);
         self.text = text.to_owned();
         self.sliders = sliders_of(&self.run, &self.composed);
         Ok(())
+    }
+}
+
+/// Moves the findings' ranges from `old` to `new`, which differ in one stretch (a gesture writes one literal): a range
+/// after the stretch moves by the change in length, one that holds it grows or shrinks with it.
+fn move_findings(findings: &mut [RunDiag], old: &str, new: &str) {
+    let head = old.bytes().zip(new.bytes()).take_while(|(a, b)| a == b).count();
+    let tail = old
+        .bytes()
+        .rev()
+        .zip(new.bytes().rev())
+        .take_while(|(a, b)| a == b)
+        .count()
+        .min(old.len() - head)
+        .min(new.len() - head);
+    let (old_end, new_end) = (old.len() - tail, new.len() - tail);
+    // a position inside the stretch goes to its start (for a range's start) or its end (for a range's end)
+    let at = |x: u32, inside: usize| -> u32 {
+        let x = x as usize;
+        if x <= head {
+            x as u32
+        } else if x >= old_end {
+            (x - old_end + new_end) as u32
+        } else {
+            inside as u32
+        }
+    };
+    for f in findings {
+        f.start = at(f.start, head);
+        f.end = at(f.end, new_end);
     }
 }
 
@@ -765,6 +800,9 @@ impl<'a> Inner<'a> {
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
         let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
+        let label_findings = PartControls::label_findings(&cache, &c.composed);
+        let mut findings = c.findings;
+        findings.extend(label_findings.iter().cloned());
         let built = run
             .part_names()
             .iter()
@@ -795,7 +833,8 @@ impl<'a> Inner<'a> {
             following: Vec::new(),
             nodes: Nodes::new(CHROME_BASE),
             driver: Driver::new(),
-            findings: c.findings,
+            findings,
+            label_findings,
             text: owned.text.clone(),
             fault: None,
             drag: None,
@@ -1236,5 +1275,40 @@ impl<'a> Inner<'a> {
         self.put(DragBy::Slider(k), &name, |cache, base| {
             cache.write_slider(base, &name, literal.clone())
         })
+    }
+}
+
+#[cfg(test)]
+mod move_findings_tests {
+    use super::{RunDiag, move_findings};
+
+    fn at(start: u32, end: u32) -> RunDiag {
+        RunDiag {
+            start,
+            end,
+            severity: 0,
+            code: String::new(),
+            message: String::new(),
+            tip: String::new(),
+        }
+    }
+
+    #[test]
+    fn ranges_after_one_changed_stretch_move_and_ranges_before_it_stay() {
+        let mut f = [at(0, 3), at(12, 15)];
+        move_findings(&mut f, "abc n(1.0) xyz", "abc n(10.25) xyz");
+        assert_eq!((f[0].start, f[0].end), (0, 3));
+        assert_eq!((f[1].start, f[1].end), (14, 17), "two characters longer");
+        let mut back = [at(14, 17)];
+        move_findings(&mut back, "abc n(10.25) xyz", "abc n(1.0) xyz");
+        assert_eq!((back[0].start, back[0].end), (12, 15));
+    }
+
+    #[test]
+    fn a_range_holding_the_stretch_grows_and_one_inside_it_collapses_to_its_edges() {
+        let mut f = [at(0, 14), at(6, 9)];
+        move_findings(&mut f, "abc n(1.0) xyz", "abc n(10.25) xyz");
+        assert_eq!((f[0].start, f[0].end), (0, 16));
+        assert!(f[1].start <= f[1].end, "{:?}", (f[1].start, f[1].end));
     }
 }

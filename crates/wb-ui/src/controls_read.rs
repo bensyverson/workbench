@@ -207,6 +207,7 @@ impl Control {
             c.unit = Some((**u).clone());
         }
         c.labels = d.labels.clone();
+        c.label_traps = d.label_traps.clone();
         if let Some(t) = &d.target {
             c.to = Some(t.address.clone());
             c.input = false;

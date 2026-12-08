@@ -389,6 +389,14 @@ impl<'a> Cx<'a> {
         if matches!(ty.kind(expected), TyKind::List { max: Some(_), .. }) {
             return "A list without a `max` (or with a larger one) never fits a place with a smaller `max`.".into();
         }
+        let want = ty.optional_inner(expected).unwrap_or(expected);
+        if let TyKind::Func { params, ret, .. } = ty.kind(want)
+            && matches!(ty.kind(found), TyKind::Func { .. })
+        {
+            let args: Vec<String> = params.iter().map(|p| ty.show(*p)).collect();
+            let ret = ty.optional_inner(*ret).unwrap_or(*ret);
+            return format!("Write a function of {} that returns {}.", args.join(", "), ty.show(ret));
+        }
         String::new()
     }
 

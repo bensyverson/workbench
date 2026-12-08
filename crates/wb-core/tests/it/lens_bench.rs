@@ -370,6 +370,40 @@ fn a_designs_check_problems_reach_the_pages_findings_at_their_place() {
     );
 }
 
+/// A `label:` function that traps never drops its Control from the form: the options read as words, and the trap is a
+/// finding of the workbench (leaf CMWhb8).
+#[test]
+fn a_trapping_label_function_keeps_the_control_and_is_a_finding() {
+    let mut files = run_files();
+    let setup = files
+        .iter_mut()
+        .find(|f| f.path.ends_with("setup.bench"))
+        .expect("the setup module");
+    let at = "pub fn formatName(f: Format) -> String {\n";
+    assert!(setup.text.contains(at));
+    setup.text = setup.text.replace(
+        at,
+        &format!("{at}  let xs: [int] = []\n  if xs[0] == 1 {{ return \"never\" }}\n"),
+    );
+    let mut b = LiveBench::open("lens-bench.bench", WORKBENCH, sources_of(&files))
+        .expect("composes")
+        .expect("holds a workbench");
+    let shown = b.show();
+    let words = texts(&shown);
+    assert!(
+        words.contains("Sensor format"),
+        "the Control stays in the form: {words}"
+    );
+    assert!(words.contains("Full frame"), "its options read as words: {words}");
+    let found: Vec<_> = b
+        .findings()
+        .iter()
+        .filter(|d| d.code == wb_core::live::LABEL_TRAPPED)
+        .collect();
+    assert!(!found.is_empty(), "{:?}", b.findings());
+    assert!(found[0].message.contains("formatName"), "{}", found[0].message);
+}
+
 /// A Grip's handle carries the axis it moves along, so the page can give it a cursor (leaf vZgdy2).
 #[test]
 fn the_sections_surface_handles_are_marked_with_their_axis() {
