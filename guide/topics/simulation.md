@@ -4,7 +4,7 @@ For a simulation or a toy whose `step` runs on a clock: send it a record, let a 
 
 ## Button, and a Control on an event input
 
-A button is a `.record()` Control and `el(.button, .(on: send(<input>, <Rec>(…))), [text(<label>)])`. A `union` input is refused there (A085 blames the name): make it a record. A record with no fields is `<Rec>()`, `{}` in a log. One Control on an event input is shown with `shows:` (views-and-controls.md). See it: `wb bench play <program>.bench --program <program> --input '{"T": "1/4", "kind": "event", "name": "<input>", "value": {}}'`.
+A button is a `.record()` Control and `el(.button, .(on: send(<input>, <Rec>(…))), [text(<label>)])`. A `union` input is refused there (A085 blames the name): make it a record. A record with no fields is `<Rec>()`, `{}` in a log. One Control on an event input is shown with `shows:` (views-and-controls.md). See it: `wb run <program>.bench`, then `press el=<element from names>` (`guide/places/shell.md`).
 
 ```bench
 bench 1

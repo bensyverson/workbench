@@ -42,7 +42,7 @@ impl FileKind {
                 let names: Vec<String> = ps.iter().map(|p| format!("`{}`", p.name)).collect();
                 format!(
                     "The open file is a single-Program file, not a workbench (Program {}): there are no parts and no workbench to compose. \
-`check()` gives the file's findings and builds it; `play(until, inputs)` runs its Program (with the input rows you give it, none otherwise) and says what it holds at the last instant; \
+`check()` gives the file's findings and builds it; `play(until)` runs its Program and says what it holds at the last instant, and `run(lines)` presses its views' elements and reads the change; \
 `show()` lists its Programs, their views and the file's status.",
                     names.join(", ")
                 )

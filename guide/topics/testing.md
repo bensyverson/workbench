@@ -36,7 +36,7 @@ A log is the inputs a person would send, stamped in seconds. The skeleton's `log
 ```
 
 - `"T"` is seconds as text, a whole number or a fraction: `"1"`, `"1/4"`, `"1/10"`, never `"0.1"` or a number. A value is JSON as its type reads: an enum case a string (`"preview"`), a `vec2` a pair (`[1.0, -1.0]`), a record with no fields `{}`, a union case with no fields `null`.
-- The log's `"program"` names the Program. With a log, `--program` is refused; with no log, `--program <name>` picks it and `--input '<one log input as JSON>'` adds an input (repeat it).
+- The log's `"program"` names the Program. With a log, `--program` is refused; with no log, `--program <name>` picks it. To press a view's own elements instead of writing log rows, use `wb run` (below).
 - `wb bench play <program>.bench <log>.json` prints `init`, then each step's `text` and `out` values. Read them: does the state move as the task says? Make your `text` hook say what matters.
 - **A workbench driven only by `to:` sliders has no log entry to play**: a log cannot edit the Program. Drive it with `wb run` (`guide/places/shell.md`): `set path=<program>.<key path> value=<literal>`, then `expect`.
 - An input the Program does not take, or a value that is not its type, exits 1 naming what it takes.

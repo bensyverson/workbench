@@ -2,8 +2,8 @@
 //! refusals between them.
 
 use crate::Output;
-use crate::play_args::{read_input_row, read_seconds};
-use wb_run::{EngineKind, Input, Seconds};
+use crate::play_args::{INPUT_RETIRED, read_seconds};
+use wb_run::{EngineKind, Seconds};
 
 /// The three verbs over a workbench file.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl Verb {
             Verb::Check => "usage: wb check <file> [--workbench NAME] [--json]\nSee `wb check --help`.\n",
             Verb::Show => "usage: wb show <file> [--workbench NAME] [--json]\nSee `wb show --help`.\n",
             Verb::Play => {
-                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--input ROW]... [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb play --help`.\n"
+                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb play --help`.\n"
             }
         }
     }
@@ -41,8 +41,6 @@ pub(crate) struct Args<'a> {
     pub(crate) seed: Option<u32>,
     pub(crate) until: Option<Seconds>,
     pub(crate) last: bool,
-    /// `--input` rows, read as the log's own inputs, in the order given.
-    pub(crate) inputs: Vec<Input>,
     pub(crate) record: Option<&'a str>,
     pub(crate) replay: Option<&'a str>,
     pub(crate) engine: Option<EngineKind>,
@@ -86,7 +84,7 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
         if flaglike && !takes(verb, w) {
             return Err(usage(verb, format!("`{w}` is not a flag of `wb {}`.", verb.name())));
         }
-        if flaglike && w != "--input" {
+        if flaglike {
             if seen.contains(&w) {
                 return Err(usage(verb, format!("`{w}` is given twice; give it once.")));
             }
@@ -95,10 +93,7 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
         match w {
             "--json" => a.json = true,
             "--last" => a.last = true,
-            "--input" => {
-                let row = read_input_row(value(w)?, a.inputs.len() + 1).map_err(|why| usage(verb, why))?;
-                a.inputs.push(row);
-            }
+            "--input" => return Err(usage(verb, INPUT_RETIRED.to_owned())),
             "--workbench" => a.workbench = Some(value(w)?),
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
@@ -165,7 +160,6 @@ fn refuse_combinations(a: &Args) -> Result<(), Output> {
             (a.seed.is_some(), "--seed"),
             (a.until.is_some(), "--until"),
             (a.last, "--last"),
-            (!a.inputs.is_empty(), "--input"),
             (a.record.is_some(), "--record"),
         ];
         if let Some((_, what)) = stray.iter().find(|(set, _)| *set) {

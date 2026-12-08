@@ -4,8 +4,8 @@
 
 mod agent;
 mod agent_fix;
-mod agent_play_input;
 mod agent_program;
+mod agent_run;
 mod ask_markdown;
 mod bench_audio;
 mod bench_grips;

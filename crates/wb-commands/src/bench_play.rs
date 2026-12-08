@@ -104,7 +104,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
             Err(why) => bad_shape(rec_path, "record", &why),
         };
     }
-    let mut log = match doc {
+    let log = match doc {
         Some((path, v)) => match RunLog::from_json(&v) {
             Ok(l) => l,
             Err(why) => return bad_shape(path, "log", &why),
@@ -130,7 +130,6 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
             }
         }
     };
-    log.inputs.extend(a.inputs.iter().cloned());
     play(&c, file, &log, &a, host)
 }
 

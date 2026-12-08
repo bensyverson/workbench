@@ -426,6 +426,35 @@ impl Texts {
             .collect()
     }
 
+    /// The workbench as held now (the Program's text, the packages' files with their edits), as [`Open`] to open it on
+    /// another page: the headless one the agent's `run` drives.
+    pub fn open_doc(&self) -> Open {
+        let mut packages: Vec<PackageDoc> = Vec::new();
+        let mut at: Option<usize> = None;
+        for t in self.items.iter().filter(|t| t.role != Role::Program) {
+            let Some(label) = t.package.clone() else { continue };
+            let doc = Doc {
+                path: t.path.clone(),
+                bytes: t.bytes(),
+            };
+            if at == Some(t.pkg) {
+                if let Some(p) = packages.last_mut() {
+                    p.files.push(doc);
+                }
+            } else {
+                at = Some(t.pkg);
+                packages.push(PackageDoc {
+                    label,
+                    files: vec![doc],
+                });
+            }
+        }
+        Open {
+            program: self.entry().map(|e| (e.path.clone(), e.model.text.clone())),
+            packages,
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.items.len()
     }

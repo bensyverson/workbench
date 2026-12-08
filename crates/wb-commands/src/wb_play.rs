@@ -151,7 +151,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Some(record) = &record {
         return replay_record(c, file, rec, record, a.engine.unwrap_or_default(), a.json, host);
     }
-    let mut log = log.unwrap_or_else(|| RunLog {
+    let log = log.unwrap_or_else(|| RunLog {
         program: name.clone(),
         seed: a.seed.unwrap_or(0),
         inputs: Vec::new(),
@@ -165,7 +165,6 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
         &composed.warnings,
         &file_warnings(c),
     );
-    log.inputs.extend(a.inputs.iter().cloned());
     play(c, file, rec, &log, &a, host, &findings)
 }
 

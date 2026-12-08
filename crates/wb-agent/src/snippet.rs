@@ -21,7 +21,8 @@ pub const VERBS: &[(&str, &str)] = &[
     ("show", ""),
     ("build", ""),
     ("at", "place: String"),
-    ("play", "until: String = \"\", inputs: [String] = []"),
+    ("play", "until: String = \"\""),
+    ("run", "lines: [String]"),
     ("apply", "text: String"),
     ("edit", "find: String, replace: String"),
     ("editAll", "pairs: [[String]]"),
@@ -51,6 +52,9 @@ pub trait World {
     fn report(&mut self) -> String;
     /// The `wb` command `verb` (`["play"]`, `["bench", "run"]`) on the file in force, then `rest`.
     fn cli(&mut self, verb: &[&str], rest: &[String]) -> CliAnswer;
+    /// The lines of a `wb run` script on a headless page of the file in force: what the page printed for each line, ending
+    /// with the count line. Changes nothing of the person's page.
+    fn run(&mut self, lines: &[String]) -> String;
     /// Whether `text` would be taken: `Err` is the findings that refuse it. Changes nothing.
     fn try_text(&mut self, text: &str) -> Result<String, String>;
     /// The kind of file in force; a workbench file unless it builds and holds none.
@@ -115,16 +119,11 @@ impl Verbs<'_> {
         format!("{head}{}", self.world.borrow_mut().report())
     }
 
-    fn play(&self, until: &str, inputs: &[String]) -> String {
+    fn play(&self, until: &str) -> String {
         let mut time: Vec<String> = Vec::new();
         if !until.is_empty() {
             time.push("--until".into());
             time.push(until.to_owned());
-        }
-        // each row is a log input, as the command line takes it
-        for row in inputs {
-            time.push("--input".into());
-            time.push(row.clone());
         }
         // the last instant only: a run prints a block per step
         time.push("--last".into());
@@ -142,9 +141,6 @@ impl Verbs<'_> {
                     out.push_str(&self.cli(&["bench", "play"], &rest));
                 }
                 out
-            }
-            FileKind::Library(_) if !inputs.is_empty() => {
-                "this file has no Program to play, so there is nothing to send an input row to. Call its functions in your code, with their own values.".into()
             }
             FileKind::Library(fns) if fns.is_empty() => {
                 "this file has no Program to play and no function without parameters. Call its functions in your code, with their own values.".into()
@@ -286,7 +282,8 @@ impl HostCalls for Verbs<'_> {
             "build" => self.cli(&["bench", "build"], &[]),
             "at" => self.cli(&["bench", "at"], &[string(args, 0)]),
             "fix" => self.fix(),
-            "play" => self.play(&string(args, 0), &strings(args, 1)),
+            "play" => self.play(&string(args, 0)),
+            "run" => self.world.borrow_mut().run(&strings(args, 0)),
             "apply" => {
                 if self.world.borrow_mut().moved() {
                     "changed nothing: the text has changed since you read it (the person may have typed). Call `source()` again and apply on that, or use `edit` or `editAll`, which read the text again themselves.".to_owned()

@@ -9,6 +9,8 @@ pub struct Fake {
     pub text: String,
     pub writes: Vec<String>,
     pub clis: Vec<Vec<String>>,
+    /// The `run(lines)` calls.
+    pub runs: Vec<Vec<String>>,
     pub refuse_write: Option<String>,
     /// The text is also the document the snippet sees.
     pub scoped: bool,
@@ -23,6 +25,7 @@ impl Fake {
             text: text.into(),
             writes: vec![],
             clis: vec![],
+            runs: vec![],
             refuse_write: None,
             scoped: false,
             kind: FileKind::Workbench,
@@ -67,6 +70,10 @@ impl World for Fake {
             text: format!("rows of {}", args.join(" ")),
             exit: 0,
         }
+    }
+    fn run(&mut self, lines: &[String]) -> String {
+        self.runs.push(lines.to_vec());
+        format!("ran {} lines", lines.len())
     }
     fn try_text(&mut self, text: &str) -> Result<String, String> {
         if text.contains("BROKEN") {

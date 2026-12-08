@@ -52,7 +52,8 @@ return check()
 - `show()`: what the file in force is made of: its parts, their ports, wires, params and edges.
 - `build()`: builds every Program of the file in force and lists the problems.
 - `at(place)`: what is at a place of the file in force, `place` being `"<line>:<col>"` or a declaration's name (`"<Record>.<field>"`): its type, range and unit, its doc, where it is declared, what fits there (the members, names, labels or steps it may take) and the findings there with their fixes. Read it instead of guessing a name.
-- `play(until, inputs)`: plays a fresh copy of the file in force headless and says what happened at the last instant. `until` is how long, in the workbench's time, as text (`"4"`); `""` is the default. The person's own run is not touched, and nothing the person did in it is in the copy. `inputs` is a list of rows, each a String holding one input as JSON, a row of a run log: `{"T": "<time>", "kind": "<kind>", "name": "<input>", "value": <value>}`. `T` is the time as text (`"1"`, `"3/2"`); `kind` is `event` (one record on an event input, `<value>` the record), `value` (a value input) or `param` (a param or slider). `name` is `<part>.<input>` in a workbench (a slider by its own name) and `<input>` in a file of one Program. Write the row's quotes and braces escaped in the Bench string: `\"`, `\{`, `\}`. A part on a demand clock steps only when an input arrives, so with no rows you see its first state only: send the rows that make it change, as `play("", [<row>, <row>])`. Each play starts fresh, so send every row each time. A row the file does not take is refused, naming the inputs it takes. With no `inputs` nothing is pressed, dragged or typed.
+- `play(until)`: plays a fresh copy of the file in force headless and says what happened at the last instant. `until` is how long, in the workbench's time, as text (`"4"`); `""` is the default. The person's own run is not touched, and nothing the person did in it is in the copy. Nothing is pressed, dragged or typed in it.
+- `run(lines)`: runs the lines of a `wb run` script on a fresh headless copy of the workbench, on a clock only a line moves, and answers what each line printed, then `<n> ok, <n> failed, <n> cascaded`. Each line is `[@<T>] <verb> <arg>=<value>`, as a String: `"names"` lists what you can address, `"press el=<element from names>"` presses a view's element as a person does, `"wait for=<seconds>"` moves the clock, `"expect text=<part> has=\"<words>\""` reads what a part says (a failed one says what it holds instead), and a line with a verb the page does not know lists the verbs. A line that fails and changes the run makes every later one cascaded: fix the first. Write the lines' quotes escaped in the Bench string: `\"`. A part on a demand clock steps only when its input arrives, so press the element that sends it. Each run starts fresh, so send every line each time.
 
 ### Changing
 
@@ -67,7 +68,7 @@ Each answers a String that starts with what happened. The text is built first: a
 
 1. Look first, as far as you need to. The file and the packages are below, so you may not need to.
 2. Make the change.
-3. Check that it does what was asked: `check()` and `play(...)` show what the parts do. Building is not the same as working.
+3. Check that it does what was asked: `check()`, `play(...)` and `run([...])` show what the parts do. Building is not the same as working.
 4. Answer the person in a sentence or two: what you changed, and anything you could not do or check. Do not print the file.
 
 The person sees each step, and can undo your whole request.

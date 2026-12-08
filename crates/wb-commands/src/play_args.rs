@@ -1,10 +1,9 @@
 //! `wb bench play`'s command line: its flags, their values and the refusals between them.
 
 use crate::Output;
-use wb_base::parse;
-use wb_run::{EngineKind, Input, Seconds};
+use wb_run::{EngineKind, Seconds};
 
-pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--input ROW]... [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb bench play --help`.\n";
+pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb bench play --help`.\n";
 
 #[derive(Default)]
 pub(super) struct Args<'a> {
@@ -14,8 +13,6 @@ pub(super) struct Args<'a> {
     pub(super) seed: Option<u32>,
     pub(super) until: Option<Seconds>,
     pub(super) last: bool,
-    /// `--input` rows, read as the log's own inputs, in the order given.
-    pub(super) inputs: Vec<Input>,
     pub(super) record: Option<&'a str>,
     pub(super) replay: Option<&'a str>,
     pub(super) engine: Option<EngineKind>,
@@ -32,13 +29,8 @@ pub(super) fn read_seconds(text: &str) -> Option<Seconds> {
     Seconds::parse(text).or_else(|| text.parse::<f64>().ok().and_then(Seconds::from_f64))
 }
 
-/// One `--input` row as the log's own input (`wb_run::Input`, the one row shape): a JSON object
-/// `{"T", "kind", "name", "value"}`. `Err` is the refusal's text, for the caller's usage line.
-pub(crate) fn read_input_row(row: &str, n: usize) -> Result<Input, String> {
-    let shape = "A row is one log input: {\"T\": \"<n>/<d>\", \"kind\": \"event|value|param\", \"name\": \"<input>\", \"value\": <json>}.";
-    let json = parse(row).map_err(|_| format!("`--input` {n} is not JSON: `{row}`. {shape}"))?;
-    Input::from_json(&json, "row").map_err(|why| format!("`--input` {n}: {why}. {shape}"))
-}
+/// What `--input` was: a row typed on the command line tests nothing a person does, so `wb run` presses the view.
+pub(crate) const INPUT_RETIRED: &str = "`--input` is retired: a row typed here tests nothing a person does. Use `wb run <file>` and press the view's own elements (`wb run --help`); to play a log, write it in a file.";
 
 pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> {
     let mut a = Args::default();
@@ -55,10 +47,7 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
             "--help" | "-h" => a.help = true,
             "--json" => a.json = true,
             "--last" => a.last = true,
-            "--input" => {
-                let row = read_input_row(value(w)?, a.inputs.len() + 1).map_err(usage)?;
-                a.inputs.push(row);
-            }
+            "--input" => return Err(usage(INPUT_RETIRED.to_owned())),
             "--program" => a.program = Some(value(w)?),
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
@@ -109,7 +98,6 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
             (a.seed.is_some(), "--seed"),
             (a.until.is_some(), "--until"),
             (a.last, "--last"),
-            (!a.inputs.is_empty(), "--input"),
             (a.record.is_some(), "--record"),
         ];
         if let Some((_, what)) = stray.iter().find(|(set, _)| *set) {

@@ -171,7 +171,7 @@ example
   wb show survey.bench --json
 ";
 
-pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--input ROW]... [--record FILE] [--engine tree|ir|lir|wasm] [--json]
+pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
 wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
 
 Runs a workbench's parts on one time (`wb-run`'s composed run) and prints what each part does. A read
@@ -199,7 +199,6 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
 --until T       run every instant up to T seconds: `3/2`, `2` or `1.5`. Default: when no part is on a clock,
                 until no instant is due; else the last input's stamp (0 with no inputs)
 --last          print init and only the last instant
---input ROW     one input, the JSON of a log input (`{"T": "<n>/<d>", "kind": "event", "name": "<part>.<input>", "value": <json>}`), added after the log's own; repeat it for more. Not with --replay
 --record FILE   also write the run's record (log, init hashes, each instant's part hashes) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when the same,
                 exit 1 (N005, with the instant) when not. A part that trapped in the run is named (and listed
@@ -385,7 +384,7 @@ example
   wb bench lir optics.bench sag
 ";
 
-pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--input ROW]... [--record FILE] [--engine tree|ir|lir|wasm] [--json]
+pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
 wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
@@ -413,7 +412,6 @@ With no log, pass --program <name> (and --seed N, default 0).
                 until no instant is due (records held past a `max` step 1 ms later, and show);
                 on a tick or frame clock, the last input's stamp (0 with no inputs)
 --last          print init and only the last step (otherwise one block per step)
---input ROW     one input, the JSON of a log input (`{"T": "<n>/<d>", "kind": "event", "name": "<input>", "value": <json>}`), added after the log's own; repeat it for more. Not with --replay
 --record FILE   also write the run's record (log, init hash, one hash per step) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when they
                 are the same, exit 1 (N005, with the instant) when not. Takes no other run flags.

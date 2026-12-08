@@ -3,6 +3,7 @@
 
 use super::agent_kind::file_kind;
 use crate::diagnostics::Diagnostics;
+use crate::headless::{Page, batch_text};
 use crate::run::OpenDoc;
 use crate::sources::sources_of;
 use crate::texts::{AgentWrite, Refused, Texts};
@@ -48,7 +49,7 @@ impl SessionWorld<'_> {
         sources_of(&self.texts.run_files())
     }
 
-    fn run(&self, args: &[String], text: &str) -> CliAnswer {
+    fn cli_run(&self, args: &[String], text: &str) -> CliAnswer {
         let (name, _) = self.entry();
         let sources = self.sources();
         let out = run_cli(
@@ -143,12 +144,21 @@ impl World for SessionWorld<'_> {
             .chain(std::iter::once(name))
             .chain(rest.iter().cloned())
             .collect();
-        self.run(&args, &text)
+        self.cli_run(&args, &text)
+    }
+
+    fn run(&mut self, lines: &[String]) -> String {
+        if self.texts.entry().is_none() {
+            return "no workbench is open to run.".to_owned();
+        }
+        // a copy: the lines press, drag and type on it, never on the person's page
+        let mut page = Page::open(self.texts.open_doc());
+        batch_text(&page.run_script(&lines.join("\n")))
     }
 
     fn try_text(&mut self, text: &str) -> Result<String, String> {
         let (name, _) = self.entry();
-        let a = self.run(&["bench".into(), "build".into(), name], text);
+        let a = self.cli_run(&["bench".into(), "build".into(), name], text);
         if a.exit == Exit::Ok as u32 {
             Ok(a.text)
         } else {
