@@ -1,16 +1,50 @@
 # release-wb
 
-Builds the tree that goes into `bensyverson/wb` (the docs a model reads to build a workbench; see [the bootstrap design](../../project/2026-12-08-wb-bootstrap-design.md), "The repo"). The assembly and the binary's build exist; tagging, binaries, `install.sh` and the upload are later leaves.
+Builds the release of `wb` and the tree that goes into `bensyverson/wb` (the docs a model reads to build a workbench; see [the bootstrap design](../../project/2026-12-08-wb-bootstrap-design.md), "The repo"). Assembly, the four binaries, `install.sh`, the empty page and a gated publish step exist. **Nothing here publishes unless `publish.sh` gets `--publish`** (Ben approves that).
 
 | File | What |
 |---|---|
-| `build.sh` | builds the wasm core, then `wb` (release), always in that order, and prints the binary's path. A release `wb` also refuses a core built from other sources (`crates/wb-cli/README.md`, "A core is stamped"), so skipping the first step fails loudly |
-| `assemble.sh <out-dir>` | writes into a missing or empty folder: `SKILL.md` (from `guide/SKILL.md`), `guide/` (`start.md`, `places/`, `topics/`, `skeleton/`; not `guide/README.md`, which is for writers), `reference/` (copies of `kit/bench/` LANGUAGE, MODULES, VIEWS, WORKBENCH, VIEW-CODES, BOOK), `README.md` (one paragraph and the agent paragraph) and `VERSION` (the workspace version plus `+<git short hash>`) |
+| `build.sh` | builds the wasm core, then `wb` (release) for this machine, always in that order, and prints the binary's path. A release `wb` also refuses a core built from other sources (`crates/wb-cli/README.md`, "A core is stamped"), so skipping the first step fails loudly |
+| `build-all.sh <assets-dir>` | the core once, then `wb` for `darwin-arm64`, `darwin-x86_64`, `linux-x86_64`, `linux-arm64` (assets `wb-<os>-<arch>`), then `SHA256SUMS` and `workbench.html` (the page with its documents emptied: `wb bundle` has no form for no files, so the script bundles `guide/skeleton` and replaces the `#wb-docs` JSON with `[]`). Linux is static musl linked with the toolchain's own `rust-lld`, so `rustup target add x86_64-apple-darwin x86_64-unknown-linux-musl aarch64-unknown-linux-musl` is the only setup: no zig, Docker or cross. `WB_TARGETS="<asset> ..."` restricts; a failed target is listed and the exit is 1 |
+| `assemble.sh <out-dir>` | writes into a missing or empty folder: `SETUP.md` (from `guide/SETUP.md`: the playbook the README tells an agent to `curl` whole), `guide/` (`start.md`, `places/`, `topics/`, `skeleton/`; not `guide/README.md`, which is for writers), `reference/` (copies of `kit/bench/` LANGUAGE, MODULES, VIEWS, WORKBENCH, VIEW-CODES, BOOK), `README.md` (one paragraph, the agent paragraph, the install line), `VERSION` (the workspace version plus `+<git short hash>`; a release sets `WB_VERSION=<x.y.z>`), `install.sh`. No skill and no plugin (bootstrap Fork 2, session 71) |
+| `install.sh.in` | the installer template; `assemble.sh` writes it as `install.sh` pinned to VERSION. It maps `uname` to an asset, downloads `SHA256SUMS` and the asset from `$WB_RELEASE_BASE` (default the GitHub release `v<VERSION>` of bensyverson/wb; `file://` works), refuses a checksum mismatch, installs to `$WB_INSTALL_DIR` (default `~/.local/bin`) and prints how to reach it. `--print-asset` prints the asset and stops |
+| `publish.sh --stage <tree> --assets <dir> [--publish]` | a dry run unless `--publish`: it checks the inputs (a clean VERSION with no `+`, all assets, every sum) and prints each command: clone bensyverson/wb, replace its tree, commit, tag `v<VERSION>`, push, tag this repo `wb-v<VERSION>` and push it, then `gh release create` with the four binaries, `workbench.html`, `SHA256SUMS` and `install.sh`. `WB_REPO` and `WB_SRC_REPO` redirect it (the tests do) |
 
-`GUIDE_DIR=<folder>` points the script at another guide (the trial's tests use a stub); `WB_VERSION=<text>` fixes the VERSION.
+`GUIDE_DIR=<folder>` points `assemble.sh` at another guide (the tests use a stub); `WB_VERSION=<text>` fixes the VERSION.
 
 A part of the guide that does not exist yet is a warning on stderr, not an error. A link written `kit/bench/<FILE>.md` (with any `../` before it) is rewritten to the path from that file's folder to `reference/<FILE>.md`. Links from the references to `project/` or elsewhere in the repo stay as written and the script counts them: the tree is read with no repo behind it.
+
+## Releasing
+
+```
+WB_VERSION=0.1.0 scripts/release-wb/assemble.sh <stage>
+scripts/release-wb/build-all.sh <assets>
+scripts/release-wb/publish.sh --stage <stage> --assets <assets>             # dry run
+scripts/release-wb/publish.sh --stage <stage> --assets <assets> --publish   # real: needs Ben's yes
+```
+
+The release is a clean `x.y.z` (tag `v<x.y.z>`; a `+hash` VERSION is a dev tree). The docs and the binary pin it together (bootstrap Fork 3). `build-all.sh` takes about 4 minutes cold.
+
+## Dry run proof (2026-12-08; `test/release.test.js` covers the pieces)
+
+Assets from `build-all.sh`, the tree from `WB_VERSION=0.1.0 assemble.sh`, then a fresh shell (`env -i`, minimal PATH, a temp HOME) with the assets folder standing in for the release:
+
+```
+$ env -i PATH=/usr/bin:/bin HOME=<temp> WB_RELEASE_BASE=file://<assets> sh stage/install.sh
+installed wb 0.1.0 (wb-darwin-arm64) to <temp>/.local/bin/wb
+<temp>/.local/bin is not on your PATH. For this shell:  export PATH="<temp>/.local/bin:$PATH"
+$ wb --version
+wb 0.1.0
+core: release (7805482 bytes)
+$ cd <copy of stage/guide/skeleton> && wb bundle program.bench --out page.html
+wrote page.html (4351835 bytes: core 7805482 bytes, 3 files)
+$ wb bench check program.bench
+ok program.bench
+```
+
+`publish.sh` without `--publish` printed its eleven commands and ran none. The Linux binaries are static ELF (`file`), built and not run here (no Linux host or Docker): run one on Linux before the first release.
 
 ## Traps
 
 - **A model reading the assembled tree meets a link to `../../project/…` inside a reference** → the copies are never edited here; the count the script prints is the size of that gap. (confirmed 2026-12-08)
+- **A Linux target fails to link with `ld: unknown options: --as-needed`** → macOS's linker was used; link with the toolchain's `rust-lld` through `CARGO_TARGET_<TRIPLE>_LINKER` (`build-all.sh` does). (confirmed 2026-12-08)

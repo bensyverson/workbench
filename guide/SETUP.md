@@ -1,7 +1,3 @@
----
-name: wb
-description: Build an interactive workbench, a page where a small language, its editor, live views and controls run together, for an instrument, simulation, designer, explorable model or data tool. Use it when someone asks for a synthesizer, lens or circuit designer, physics toy, generative art tool, or any tool for trying ideas in a domain, or names bensyverson/wb.
----
 
 # wb: build a workbench
 

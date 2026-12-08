@@ -4,7 +4,13 @@ You write files, check them with `wb`, and hand back one HTML page that opens fr
 
 ## Install
 
-If `wb` is on your PATH (`command -v wb`), use it and skip this: it holds the core the page runs on. Otherwise build it (Rust), core first.
+If `wb` is on your PATH (`command -v wb`), use it and skip this: it holds the core the page runs on. Otherwise install the build these docs describe (`<VERSION>` is the `VERSION` file at the repo root, so docs and binary match), after the person says yes:
+
+```bench-shape
+curl -fsSL https://github.com/bensyverson/wb/releases/download/v<VERSION>/install.sh | sh
+```
+
+It puts `wb` in `~/.local/bin` and says how to add that to PATH. No release for your machine: build it (Rust), core first.
 
 ```bench-shape
 git clone https://github.com/bensyverson/workbench <wbrepo>

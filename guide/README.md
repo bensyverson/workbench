@@ -1,6 +1,6 @@
 # guide/: for writers of the guide
 
-`guide/` is what a model reads to build a workbench in Bench, told only "Make a <thing> using bensyverson/wb". Its readers start at `SKILL.md`; this file is for whoever edits the pages. The structure is the one [the bootstrap design](../project/2026-12-08-wb-bootstrap-design.md) sets: `SKILL.md` routes by place, `start.md` is read by everyone, `places/` says how to work where the model runs, `topics/` is read only when a task needs it, and `skeleton/` is a whole package to copy. A release script will copy `guide/`, the references (`kit/bench/*.md`, to `guide/reference/`) and `SKILL.md` (to the root) into `bensyverson/wb`.
+`guide/` is what a model reads to build a workbench in Bench, told only "Make a <thing> using bensyverson/wb". Its readers start at `SETUP.md`; this file is for whoever edits the pages. The structure is the one [the bootstrap design](../project/2026-12-08-wb-bootstrap-design.md) sets: `SETUP.md` routes by place, `start.md` is read by everyone, `places/` says how to work where the model runs, `topics/` is read only when a task needs it, and `skeleton/` is a whole package to copy. A release script will copy `guide/`, the references (`kit/bench/*.md`, to `guide/reference/`) and `SETUP.md` (to the root) into `bensyverson/wb`.
 
 ## Writer rules
 
@@ -13,12 +13,12 @@
 
 ## Budgets
 
-Token budgets are targets, not a reason to cut quality (Ben, 2026-12-08): a page may go over when it must to stay usable, and is listed here with its count. The test warns on a page over its target and fails only when the first read (`SKILL.md` + `places/shell.md` + `start.md` + the largest topic page) passes 8,100 tokens: 8,000, the retired JS kit's `START.md` plus `API.md`, plus the line for `wb bench at` (2026-12-08), which the first read had no room for. The constants are at the top of the budget test in `crates/wb-cli/tests/it/guide.rs`; raising one is one edit with a why.
+Token budgets are targets, not a reason to cut quality (Ben, 2026-12-08): a page may go over when it must to stay usable, and is listed here with its count. The test warns on a page over its target and fails only when the first read (`SETUP.md` + `places/shell.md` + `start.md` + the largest topic page) passes 8,100 tokens: 8,000, the retired JS kit's `START.md` plus `API.md`, plus the line for `wb bench at` (2026-12-08), which the first read had no room for. The constants are at the top of the budget test in `crates/wb-cli/tests/it/guide.rs`; raising one is one edit with a why.
 
 The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (alignment costs few tokens). Measured ratios on these pages, so counted, run from 2.11 bytes per token (`topics/gpu.md`, code-heavy) to 3.14 (`places/artifact.md`, prose), so 2.0 never under-counts them; the estimate runs 5 to 50% over the real count.
 
     page                             target   tokens (claude-sonnet-5-5, 2026-12-08)
-    SKILL.md                         600      430
+    SETUP.md                         600      430
     start.md                         3,000    2,374
     places/shell.md                  1,500    1,061
     places/artifact.md, chat.md      1,500    548, 418
@@ -31,7 +31,7 @@ The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (a
     topics/traps.md                  2,500    1,334
     first read                       8,000    6,350 measured before the 2026-12-08 trial fixes
 
-After the A/B trial's fixes (leaf Fe0yqy, 2026-12-08), not measured (the API counter could not run there); the test's estimates: `SKILL.md` 632, `start.md` 2,978, `places/shell.md` 1,508, `topics/views-and-controls.md` 2,872 (the largest), `topics/recipes.md` 2,768, `topics/simulation.md` 2,414, `topics/plots.md` 2,257, `topics/data-files.md` 1,853, `topics/traps.md` 1,853; the first read 7,990, under 8,000 again. Re-measure the table when a key is at hand.
+After the A/B trial's fixes (leaf Fe0yqy, 2026-12-08), not measured (the API counter could not run there); the test's estimates: `SETUP.md` 632, `start.md` 2,978, `places/shell.md` 1,508, `topics/views-and-controls.md` 2,872 (the largest), `topics/recipes.md` 2,768, `topics/simulation.md` 2,414, `topics/plots.md` 2,257, `topics/data-files.md` 1,853, `topics/traps.md` 1,853; the first read 7,990, under 8,000 again. Re-measure the table when a key is at hand.
 
 After `places/shell.md` gained its `wb run` section (leaf o6ByIY, 2026-12-08) the estimates are `places/shell.md` 1,619 (over its 1,500 target: a warning) and the first read 8,099, one token under the 8,100 gate (`views-and-controls.md` still the largest topic page at 2,870); it kept the first read there by cutting the `wb bench play` output block and a few clauses. Computed by the test's own proxy (bytes / 2.0, a run of spaces as one), by a script because the Rust test could not be run in that worktree.
 

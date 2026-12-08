@@ -27,7 +27,7 @@ test("isWbCommand finds wb in command position, however the line is built", () =
 test("isWbCommand ignores wb as an argument, a path, a quoted word or a heredoc body", () => {
   for (const c of [
     "ls wb/",
-    "cat wb/SKILL.md",
+    "cat wb/SETUP.md",
     "cd wb && ls",
     'echo "now run wb check"',
     "echo 'wb check'",
@@ -66,7 +66,7 @@ function claudeFixture(withResult = true) {
     result("t1", "Exit code 1\nA012 bad", true),
     { type: "assistant", message: { id: "m2", usage: usage(1, 200, 10), content: [use("t2", "cd work && wb bench check a.bench"), use("t3", "ls wb/")] } },
     result("t2", "ok a.bench", false),
-    result("t3", "SKILL.md", false),
+    result("t3", "SETUP.md", false),
     { type: "assistant", message: { id: "m3", usage: usage(3, 300, 0), content: [use("t4", "wb help", { run_in_background: true }), use("t5", "wb show x")] } },
     result("t5", "Permission to use Bash has been denied.", true),
   ];
@@ -117,7 +117,7 @@ function opencodeFixture() {
     { type: "step_start", sessionID: "s", part: { type: "step-start" } },
     tool("wb check a.bench", { status: "completed", metadata: { metadata: { exit: 2 } } }),
     tool("wb bench check a.bench", { status: "completed", metadata: { metadata: { exit: 0 } } }),
-    tool("cat wb/SKILL.md", { status: "completed", metadata: { metadata: { exit: 1 } } }),
+    tool("cat wb/SETUP.md", { status: "completed", metadata: { metadata: { exit: 1 } } }),
     tool("wb show a", { status: "error", error: "Permission denied: shell" }),
     { type: "tool_use", part: { type: "tool", tool: "read", state: { status: "completed", input: { path: "wb" } } } },
     fin(1000, 100, 50, 2000, 10),
@@ -216,9 +216,9 @@ test("a wb line that echoes its own status ($?) reports that status, though the 
 
 test("dreamSeconds: the time from the first event to the first read of a wb/ guide file, in all three harnesses", () => {
   const claude = jsonl([
-    { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "a", usage: {}, content: [{ type: "tool_use", id: "1", name: "Write", input: { file_path: "/l/dream/x.js", content: "see wb/SKILL.md later" } }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "a", usage: {}, content: [{ type: "tool_use", id: "1", name: "Write", input: { file_path: "/l/dream/x.js", content: "see wb/SETUP.md later" } }] } },
     { type: "assistant", timestamp: "2026-12-08T10:01:10.000Z", message: { id: "b", usage: {}, content: [{ type: "tool_use", id: "2", name: "Bash", input: { command: "ls wb/" } }] } },
-    { type: "assistant", timestamp: "2026-12-08T10:02:30.000Z", message: { id: "c", usage: {}, content: [{ type: "tool_use", id: "3", name: "Read", input: { file_path: "/Users/x/leg/wb/SKILL.md" } }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:02:30.000Z", message: { id: "c", usage: {}, content: [{ type: "tool_use", id: "3", name: "Read", input: { file_path: "/Users/x/leg/wb/SETUP.md" } }] } },
   ]);
   assert.equal(parseTranscript(claude).dreamSeconds, 150);
   const opencode = jsonl([
@@ -229,7 +229,7 @@ test("dreamSeconds: the time from the first event to the first read of a wb/ gui
   const pi = jsonl([
     { type: "session", timestamp: "2026-12-08T10:00:00.000Z" },
     { type: "message_end", message: { role: "assistant", timestamp: Date.parse("2026-12-08T10:00:20.000Z"), durationMs: 5000, usage: {}, content: [] } },
-    { type: "tool_execution_start", toolCallId: "p", toolName: "read", args: { path: "wb/SKILL.md" } },
+    { type: "tool_execution_start", toolCallId: "p", toolName: "read", args: { path: "wb/SETUP.md" } },
   ]);
   assert.equal(parseTranscript(pi).dreamSeconds, 25);
 });

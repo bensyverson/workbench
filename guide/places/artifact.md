@@ -11,7 +11,7 @@ If you also have a code sandbox with a shell (such as a code tool that runs comm
 ## What it waits on
 
 - **The page must load content files.** Today the page reads its Bench files from a block inside its own HTML. A type needs it to read sibling files listed in a manifest, and to save edits back to them. That is not built.
-- **The type must be set up** in the organization that offers it. Until then `list_types` shows no "Workbench" type, and `guide/SKILL.md` will not send you here.
+- **The type must be set up** in the organization that offers it. Until then `list_types` shows no "Workbench" type, and `guide/SETUP.md` will not send you here.
 
 ## What to do today
 

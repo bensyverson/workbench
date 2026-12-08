@@ -24,8 +24,8 @@ macro_rules! page {
 /// folder fails when a page is added there and not here.
 pub(crate) const PAGES: &[Page] = &[
     page!(
-        "skill",
-        "SKILL.md",
+        "setup",
+        "SETUP.md",
         "what wb is for, and which page to read where you are"
     ),
     page!(

@@ -1,6 +1,6 @@
 # Workbench Kit
 
-**AI agents building a workbench:** start at [guide/SKILL.md](guide/SKILL.md), the guide for Bench and the `wb` tool; the JavaScript kit below is being retired.
+**AI agents building a workbench:** start at [guide/SETUP.md](guide/SETUP.md), the guide for Bench and the `wb` tool; the JavaScript kit below is being retired.
 
 A toolkit for building small, focused programming tools that run in a single web page.
 

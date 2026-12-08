@@ -19,12 +19,11 @@ fn target_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
         return PathBuf::from(dir);
     }
-    // cargo marks its target directory, wherever it is, with CACHEDIR.TAG
+    // cargo marks its target directory, wherever it is, with CACHEDIR.TAG; a `--target <triple>` build marks
+    // `target/<triple>/` too, so the outermost mark is the directory the core was built into
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
-    for dir in out.ancestors() {
-        if dir.join("CACHEDIR.TAG").exists() {
-            return dir.to_path_buf();
-        }
+    if let Some(dir) = out.ancestors().filter(|d| d.join("CACHEDIR.TAG").exists()).last() {
+        return dir.to_path_buf();
     }
     Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR")).join("../../target")
 }

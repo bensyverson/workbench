@@ -38,7 +38,7 @@ test("setup makes a leg with the workbench, the draft, the rules, the checker an
   const r = sh("setup.sh", ["synth-qs", "haiku"], env);
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const leg = join(w.trial, "synth-qs-haiku");
-  for (const f of ["fm-synth.bench", "packages/fm/fm.bench", "BOOK-DRAFT.md", "rules.md", "check-book.sh", "book-check.mjs", "links.mjs", "resolve.mjs", "sources.mjs", "wb/SKILL.md", "bin/wb"]) {
+  for (const f of ["fm-synth.bench", "packages/fm/fm.bench", "BOOK-DRAFT.md", "rules.md", "check-book.sh", "book-check.mjs", "links.mjs", "resolve.mjs", "sources.mjs", "wb/SETUP.md", "bin/wb"]) {
     assert.ok(existsSync(join(leg, f)), f);
   }
   assert.ok(!existsSync(join(leg, "golden.json")) && !existsSync(join(leg, "README.md")), "sources only");

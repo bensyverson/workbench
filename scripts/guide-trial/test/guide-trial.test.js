@@ -377,7 +377,7 @@ test("tally shows arm b's dream seconds in its own column and '-' for arm a", ()
   const a = fakeLeg(w.trial, "epidemic-qwen", null);
   const ev = [
     { type: "assistant", timestamp: "2026-12-08T10:00:00.000Z", message: { id: "m1", usage: {}, content: [{ type: "text", text: "x" }] } },
-    { type: "assistant", timestamp: "2026-12-08T10:03:00.000Z", message: { id: "m2", usage: {}, content: [{ type: "tool_use", id: "t", name: "Read", input: { file_path: "/l/wb/SKILL.md" } }] } },
+    { type: "assistant", timestamp: "2026-12-08T10:03:00.000Z", message: { id: "m2", usage: {}, content: [{ type: "tool_use", id: "t", name: "Read", input: { file_path: "/l/wb/SETUP.md" } }] } },
   ];
   const text = ev.map((e) => JSON.stringify(e)).join("\n") + "\n";
   writeFileSync(`${b}.run/transcript.jsonl`, text);

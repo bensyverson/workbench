@@ -236,7 +236,7 @@ function pi(events) {
 }
 
 /** A tool call's own words (a command or a path) that open a file of the assembled guide tree. Written content is not scanned. */
-const GUIDE_READ = /(^|[^\w.-])wb\/(SKILL\.md|guide\/|reference\/)/;
+const GUIDE_READ = /(^|[^\w.-])wb\/(SETUP\.md|guide\/|reference\/)/;
 const INPUT_FIELDS = ["command", "file_path", "path", "filePath", "pattern"];
 
 /** @param {unknown} v a Claude or pi timestamp (ISO text) or an OpenCode or pi one (epoch ms) */
@@ -251,7 +251,7 @@ function readsGuide(input) {
 }
 
 /**
- * Arm B's dream phase: seconds from the first timestamp to the first tool call that reads `wb/SKILL.md`, `wb/guide/` or
+ * Arm B's dream phase: seconds from the first timestamp to the first tool call that reads `wb/SETUP.md`, `wb/guide/` or
  * `wb/reference/` (a call is stamped when the harness records it; pi's at the end of the turn that issued it).
  * @param {any[]} events
  * @returns {number | null}

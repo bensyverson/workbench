@@ -1,6 +1,6 @@
 # The Definition API
 
-> **Retired: this page describes the JavaScript kit, which the Bench language and the Rust core replace.** To build a workbench, read `guide/SKILL.md` and `guide/start.md` at the repo root instead.
+> **Retired: this page describes the JavaScript kit, which the Bench language and the Rust core replace.** To build a workbench, read `guide/SETUP.md` and `guide/start.md` at the repo root instead.
 
 Two calls define a language. `defineDialect` says what it **means**: types, the operations a lambda may call, and how each kind of lambda is called. `defineGrammar` says how a Program is **written**: the builder methods and their arguments. The functions passed into a Program (`(<row>) => <row>.<field> * 2`) are **Runtime Lambdas**: the kit never calls them. It reads their source, type-checks it against the Dialect, and compiles it.
 

@@ -190,12 +190,12 @@ fn a_whole_block_that_does_not_check_is_refused_as_file_and_package() {
 
 // Token budgets (Ben, 2026-12-08): a reader of the guide is a model with a small context, and the retired JS kit's
 // START.md and API.md together were 8,000 tokens. The per-page budgets are targets and only warn; the first read
-// (SKILL.md, places/shell.md, start.md and the largest topic page) is held to FIRST_READ_BUDGET and fails. Tokens
+// (SETUP.md, places/shell.md, start.md and the largest topic page) is held to FIRST_READ_BUDGET and fails. Tokens
 // are estimated from bytes, each run of spaces counted as one (alignment costs few tokens), with BYTES_PER_TOKEN, set below the lowest ratio measured on these pages with
 // scripts/api-pilot/count-tokens.js (claude-sonnet-5-5), so the estimate never under-counts: guide/README.md
 // has the measured counts.
 const BYTES_PER_TOKEN: f64 = 2.0;
-const SKILL_BUDGET: usize = 600;
+const SETUP_BUDGET: usize = 600;
 const START_BUDGET: usize = 3_000;
 const PLACE_BUDGET: usize = 1_500;
 const TOPIC_BUDGET: usize = 2_500;
@@ -223,7 +223,7 @@ fn pages_in(dir: &Path) -> Vec<PathBuf> {
 fn the_first_read_fits_its_budget_and_each_page_is_held_to_its_target() {
     let g = guide();
     let mut budgets: Vec<(PathBuf, usize)> =
-        vec![(g.join("SKILL.md"), SKILL_BUDGET), (g.join("start.md"), START_BUDGET)];
+        vec![(g.join("SETUP.md"), SETUP_BUDGET), (g.join("start.md"), START_BUDGET)];
     budgets.extend(pages_in(&g.join("places")).into_iter().map(|p| (p, PLACE_BUDGET)));
     let topics = pages_in(&g.join("topics"));
     budgets.extend(topics.iter().map(|p| (p.clone(), TOPIC_BUDGET)));
@@ -238,10 +238,10 @@ fn the_first_read_fits_its_budget_and_each_page_is_held_to_its_target() {
     }
     let largest = topics.iter().map(|p| tokens(p)).max().expect("topic pages");
     let first =
-        tokens(&g.join("SKILL.md")) + tokens(&g.join("places/shell.md")) + tokens(&g.join("start.md")) + largest;
+        tokens(&g.join("SETUP.md")) + tokens(&g.join("places/shell.md")) + tokens(&g.join("start.md")) + largest;
     assert!(
         first <= FIRST_READ_BUDGET,
-        "the first read (SKILL.md, places/shell.md, start.md and the largest topic page) is about {first} tokens, \
+        "the first read (SETUP.md, places/shell.md, start.md and the largest topic page) is about {first} tokens, \
          {} over FIRST_READ_BUDGET ({FIRST_READ_BUDGET}): cut, or raise the constant with a why",
         first - FIRST_READ_BUDGET
     );
