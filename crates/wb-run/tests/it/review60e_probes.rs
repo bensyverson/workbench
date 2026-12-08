@@ -349,7 +349,6 @@ fn a_rebuild_logged_inside_a_later_history_replays_and_plays_the_history() {
 }
 
 #[test]
-#[ignore = "xmwtPq: replay checks an input against the first build, not the one a rebuild gave"]
 fn red_probe_a_single_programs_slider_in_a_range_an_edit_widened_replays() {
     let text = |hi: i64| {
         format!(
@@ -381,7 +380,6 @@ pub let b = B().g(g)
 }
 
 #[test]
-#[ignore = "xmwtPq: replay checks an input against the first build, not the one a rebuild gave"]
 fn red_probe_a_slider_set_in_the_widened_range_an_edit_gave_replays() {
     let from = entry("v", "0.25", 0, "");
     let to = from.replace("0.0...100.0", "0.0...200.0");

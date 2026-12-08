@@ -142,10 +142,29 @@ pub fn default_stack_bytes(budget: &Budget) -> usize {
     }
 }
 
-/// How many steps pass between two heartbeats: every engine calls [`beat`] when its step count reaches a multiple of
-/// this (the interpreters through [`Meter::tick`], compiled code through its `rt_beat` import). A power of two, so the
-/// test is a mask; about 10 ms of the wasm interpreter's tightest loop, so the call costs nothing measurable.
+/// How many steps pass between two heartbeats. The count is the thread's running total of steps across calls, not one
+/// call's (a run of many short calls must beat too): the interpreters add each step to it in [`Meter::tick`], compiled
+/// code beats on its own count inside a call (its `rt_beat` import) and adds the call's steps when the call ends
+/// ([`credit_steps`]). A power of two, so the in-call test is a mask; about 10 ms of the wasm interpreter's tightest
+/// loop, so the call costs nothing measurable.
 pub const BEAT_STEPS: u64 = 1 << 16;
+
+thread_local! {
+    /// The steps this thread has run since it started, all engines and calls together: what a beat counts.
+    static RUN_STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Adds `n` steps a compiled call made to the thread's running total, and beats once if that passed a multiple of
+/// [`BEAT_STEPS`]: a compiled call's own ticks count down from its budget, so a call too short to reach its own
+/// beat would otherwise never be heard.
+pub fn credit_steps(n: u64) {
+    let before = RUN_STEPS.get();
+    let after = before.wrapping_add(n);
+    RUN_STEPS.set(after);
+    if before / BEAT_STEPS != after / BEAT_STEPS {
+        beat();
+    }
+}
 
 /// The host's heartbeat, if it installed one. Process-wide, as a panic hook is: a beat says the process is working,
 /// whichever program ran the step.
@@ -227,13 +246,15 @@ impl Meter {
         }
     }
 
-    /// One step: a loop pass or a call. Every [`BEAT_STEPS`] steps it beats.
+    /// One step: a loop pass or a call. Every [`BEAT_STEPS`] steps of the thread's running total it beats.
     pub fn tick(&mut self) -> Result<(), TrapKind> {
         self.steps += 1;
         if self.steps > self.budget.steps {
             return Err(TrapKind::Steps);
         }
-        if self.steps & (BEAT_STEPS - 1) == 0 {
+        let total = RUN_STEPS.get().wrapping_add(1);
+        RUN_STEPS.set(total);
+        if total & (BEAT_STEPS - 1) == 0 {
             beat();
         }
         Ok(())

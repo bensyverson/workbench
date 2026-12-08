@@ -1,7 +1,7 @@
 //! Replay: the record's log run again, compared hash for hash (kit/run's `replay`, N005).
 
 use crate::codes::N005;
-use crate::log::RunRecord;
+use crate::log::{InputKind, RunRecord};
 use crate::run::{Run, RunError, RunOptions};
 use crate::source::Source;
 use bench_check::Checked;
@@ -43,8 +43,20 @@ fn from_record<'a>(record: &RunRecord, options: RunOptions<'a>) -> RunOptions<'a
 }
 
 fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunError> {
+    // An input stamped at or after the first rebuild may read only under the build that rebuild put in
+    // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
+    let first_rebuild = record
+        .log
+        .inputs
+        .iter()
+        .filter(|i| i.kind == InputKind::Rebuild)
+        .map(|i| i.t)
+        .min();
     for input in &record.log.inputs {
-        run.input(input.clone())?;
+        match first_rebuild {
+            Some(r) if input.kind != InputKind::Rebuild && input.t >= r => run.log_forwarded(input.clone()),
+            _ => run.input(input.clone())?,
+        }
     }
     // A stop is compared below, as a divergence when it differs. The run stops once it has stepped
     // more often than the record says it did: a forged `T` must not make a replay run every tick

@@ -19,6 +19,8 @@ Needs `sleepy` on the `PATH`, the sandbox off, `cargo run -p wb-cli` and the was
 | `finalShown`, `textHasFinal` | the readout's value at the end (7) and whether the editor's text holds `.n(7` |
 | `releaseToFinalMs` | from the release to the released value shown: the preview in flight plus the commit's own run |
 
+examples/slow stays on the interpreter on purpose (leaf `Gul247`, 2026-12-08): a compiled hook runs in about a tenth of a second and is bounded by the 10M-step budget, so no compiled update can outlast the watchdog; `init` compares a `Param` with itself (`== on a Param`, a form the compiler refuses by design), and wb-run's `tests/it/slow_example.rs` fails if the compiler ever takes it. Option passed over: recalibrating `work` (impossible: the budget caps a compiled update well under the watchdog). The prerelease test ran green at `--seconds 25` with `previewMs` 29,000 and `firstUpdateMs` 47,000 (load average about 10, one run).
+
 The rate behind `--seconds` is `PASSES_PER_SECOND` in `probe.js` (about 95,000 passes of `grind` a second in sleepy's WebKit on the wasm-dev core, 2026-12-07); the real time is `previewMs`, and load on the machine stretches it.
 
 ## Traps

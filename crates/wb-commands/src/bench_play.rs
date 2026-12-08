@@ -14,6 +14,10 @@ use bench_eval::{Budget, Program};
 use wb_base::{Value, canonical, parse};
 use wb_run::{Clock, EngineUse, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, replay};
 
+/// The most steps one play runs and keeps rows for (`wb play`'s cap too): a clock with a huge `--until` is a run with no
+/// end in sight, and a snapshot is kept for each step.
+const MAX_STEPS: usize = 100_000;
+
 pub(crate) fn read_json(host: &dyn Host, path: &str, what: &str, cmd: &str) -> Result<Value, Output> {
     let bytes = host.read_bytes(path).map_err(|e| {
         Output::fail(
@@ -236,7 +240,12 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
     // (instant, applied inputs, what it left)
     let mut steps: Vec<(Seconds, Vec<usize>, Snapshot)> = Vec::new();
     let mut stopped: Option<RunError> = None;
+    let mut capped = false;
     while let Some(t) = run.next_instant().filter(|t| open_ended || *t <= until) {
+        if steps.len() >= MAX_STEPS {
+            capped = true;
+            break;
+        }
         let emitted_from = run.emitted().len();
         let outcome = run.step().and_then(|_| {
             let h = run.hashes().last().cloned().expect("a step hashed");
@@ -250,9 +259,14 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             }
         }
     }
-    if stopped.is_none() {
+    if stopped.is_none() && !capped {
         let _ = run.run_until(until.max(run.t()));
     }
+    // Inputs the run stopped before are logged (and recorded) but never applied: say so.
+    let unapplied = match a.until {
+        Some(end) => log.inputs.iter().filter(|i| i.t > end).count(),
+        None => 0,
+    };
     let recorded = a.record.map(|path| {
         host.write_file(path, run.record().to_text().as_bytes())
             .map(|()| path)
@@ -270,7 +284,13 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
     };
     let count = run.hashes().len();
     let shown = if a.last { steps.len().saturating_sub(1) } else { 0 };
-    let exit = if stopped.is_some() { Exit::No } else { Exit::Ok };
+    let exit = if capped {
+        Exit::Conflict
+    } else if stopped.is_some() {
+        Exit::No
+    } else {
+        Exit::Ok
+    };
     if a.json {
         let step_docs = steps[shown..].iter().map(|(t, inputs, s)| {
             let mut f = vec![
@@ -283,8 +303,8 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             f.extend(snapshot_json(s));
             Value::object(f)
         });
-        let doc = Value::object([
-            ("ok", Value::Bool(stopped.is_none())),
+        let mut fields = vec![
+            ("ok", Value::Bool(stopped.is_none() && !capped)),
             ("program", Value::string(program.clone())),
             ("seed", Value::Number(f64::from(log.seed))),
             ("clock", Value::string(clock_text(clock))),
@@ -295,7 +315,14 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             ("T", Value::string(run.t().text())),
             ("stopped", stopped.as_ref().map_or(Value::Null, |e| error_json(e, None))),
             ("recorded", recorded.map_or(Value::Null, Value::string)),
-        ]);
+        ];
+        if capped {
+            fields.push(("capped", Value::Bool(true)));
+        }
+        if unapplied > 0 {
+            fields.push(("unapplied", Value::Number(unapplied as f64)));
+        }
+        let doc = Value::object(fields);
         return Output {
             stdout: canonical(&doc) + "\n",
             stderr: String::new(),
@@ -332,13 +359,20 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             snapshot_rows(snap)
         ));
     }
-    if stopped.is_none() {
+    if stopped.is_none() && !capped {
         s.push_str(&format!("ran to {}: {}\n", run.t().text(), plural(count, "step")));
+    }
+    if unapplied > 0 {
+        s.push_str(&format!(
+            "note: {} stamped after --until {} was not applied (a record keeps it)\n",
+            plural(unapplied, "input"),
+            until.text()
+        ));
     }
     if let Some(p) = recorded {
         s.push_str(&format!("wrote {p}\n"));
     }
-    let stderr = stopped.map_or(String::new(), |e| {
+    let mut stderr = stopped.map_or(String::new(), |e| {
         format!(
             "{}{}: {}. The run stopped there and nothing later ran; fix the hook, and read the rows above for the state before it.\n",
             e.code,
@@ -346,6 +380,13 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             e.message
         )
     });
+    if capped {
+        stderr.push_str(&format!(
+            "stopped after {} at {}: the run had more instants due. Pass a smaller --until <T>, or look for a loop whose values never settle.\n",
+            plural(MAX_STEPS, "step"),
+            run.t().text()
+        ));
+    }
     Output {
         stdout: s,
         stderr,

@@ -204,6 +204,7 @@ impl<'p> LirEngine<'p> {
             &mut Host(self.bridge.as_deref()),
         );
         let counts = m.region().counts();
+        bench_rt::credit_steps(counts.steps);
         self.copies = m.region().copies();
         self.inouts.clear();
         let mut owned: Vec<(TypeId, u32)> = Vec::new();

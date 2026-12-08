@@ -186,3 +186,6 @@ pub fn run_cli(args: &[String], host: &dyn Host) -> Output {
 
 #[cfg(test)]
 mod debugger_tests;
+
+#[cfg(test)]
+mod play_edges_tests;

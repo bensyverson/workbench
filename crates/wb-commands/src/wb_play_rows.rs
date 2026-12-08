@@ -1,9 +1,8 @@
 //! `wb play`'s answers: what each part of the workbench left at an instant (its hash, `text`,
 //! outputs and the event records it sent), as rows or JSON, prefixed by the part.
 
-use crate::play_print::{Snapshot, snapshot_json};
+use crate::play_print::{Snapshot, read_outputs, snapshot_json};
 use bench_check::Checked;
-use bench_eval::json::val_to_json;
 use wb_base::{Value, canonical};
 use wb_run::{RunError, WorkbenchRun, hex};
 
@@ -23,32 +22,19 @@ pub(crate) fn snapshot(
             text,
             outputs: Vec::new(),
             emitted: Vec::new(),
+            unshown: Vec::new(),
         });
     };
-    let outputs = p
-        .outputs()
-        .into_iter()
-        .filter_map(|(n, _)| p.output_json(&n).map(|v| (n, v)))
-        .collect();
-    let emitted = p.emitted()[emitted_from.min(p.emitted().len())..]
-        .iter()
-        .map(|e| {
-            let item = p.ports().iter().find(|q| q.name == e.port).map(|q| q.item);
-            let v = item
-                .and_then(|ty| val_to_json(ck, ty, &e.record).ok())
-                .unwrap_or(Value::Null);
-            (e.port.clone(), v)
-        })
-        .collect();
+    let read = read_outputs(p, ck, emitted_from);
     Ok(Snapshot {
         hash: hex(hash),
         text,
-        outputs,
-        emitted,
+        outputs: read.outputs,
+        emitted: read.emitted,
+        unshown: read.unshown,
     })
 }
 
-/// One part's block: its hash, then its `text`, outputs and records, indented under the part.
 pub(crate) fn part_rows(name: &str, s: &Snapshot) -> String {
     let mut out = format!("  {name}  hash {}\n", s.hash);
     if !s.text.is_empty() {

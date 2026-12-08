@@ -61,11 +61,23 @@ impl<'a> Run<'a> {
 
     /// One value output as JSON.
     pub fn output_json(&self, name: &str) -> Option<Value> {
-        let o = self.cur.lang.outputs.iter().find(|o| o.name == name)?;
+        self.output_value(name).ok()
+    }
+
+    /// One value output as JSON, or why it has none: no such output, a state that is no record, or a value JSON cannot
+    /// hold (nested deeper than its reader reads).
+    pub fn output_value(&self, name: &str) -> Result<Value, String> {
+        let o = self
+            .cur
+            .lang
+            .outputs
+            .iter()
+            .find(|o| o.name == name)
+            .ok_or_else(|| format!("no output `{name}`"))?;
         let Val::Record(r) = &self.state() else {
-            return None;
+            return Err("the state is not a record".to_string());
         };
-        bench_eval::json::val_to_json(&self.cur.ck, o.ty, &r.field(&self.cur.ck, o.index)).ok()
+        bench_eval::json::val_to_json(&self.cur.ck, o.ty, &r.field(&self.cur.ck, o.index))
     }
 
     /// Every record the event outputs sent, with the instant that sent it, in order.

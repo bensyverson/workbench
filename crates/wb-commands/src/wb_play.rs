@@ -317,6 +317,7 @@ fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &
                 text: String::new(),
                 outputs: Vec::new(),
                 emitted: Vec::new(),
+                unshown: Vec::new(),
             });
             snaps.push((part.clone(), s));
         }

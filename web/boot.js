@@ -304,6 +304,7 @@ const lock = createLockOverlay(document);
 
 /** The run worker is gone or was replaced: what it told the page (its key table, its lock) is stale until the next one speaks. */
 function forgetRun() {
+  gestureNode = undefined; // the replaced run's node ids are gone, and may be given out again
   dom.clearKeys(INSTANCE.RUN);
   lock.set(false);
 }

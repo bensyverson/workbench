@@ -49,6 +49,41 @@ pub(super) struct Snapshot {
     pub(super) text: String,
     pub(super) outputs: Vec<(String, Value)>,
     pub(super) emitted: Vec<(String, Value)>,
+    /// What has no JSON form and so is in neither list above: `out <name>: <why>`, `emit <port>: <why>`.
+    pub(super) unshown: Vec<String>,
+}
+
+/// What `read_outputs` read, for a [`Snapshot`].
+pub(super) struct Outputs {
+    pub(super) outputs: Vec<(String, Value)>,
+    pub(super) emitted: Vec<(String, Value)>,
+    pub(super) unshown: Vec<String>,
+}
+
+/// A run's value outputs, and the records its event outputs sent from the `emitted_from`th on, as JSON; what does not
+/// convert is named in the third list, never dropped or turned into a `null`.
+pub(super) fn read_outputs(run: &Run, ck: &Checked, emitted_from: usize) -> Outputs {
+    let (mut outputs, mut unshown) = (Vec::new(), Vec::new());
+    for (n, _) in run.outputs() {
+        match run.output_value(&n) {
+            Ok(v) => outputs.push((n, v)),
+            Err(why) => unshown.push(format!("out {n}: {why}")),
+        }
+    }
+    let mut emitted = Vec::new();
+    let sent = run.emitted();
+    for e in &sent[emitted_from.min(sent.len())..] {
+        let item = run.ports().iter().find(|p| p.name == e.port).map(|p| p.item);
+        match item.map_or_else(|| Err("no such port".to_string()), |ty| val_to_json(ck, ty, &e.record)) {
+            Ok(v) => emitted.push((e.port.clone(), v)),
+            Err(why) => unshown.push(format!("emit {}: {why}", e.port)),
+        }
+    }
+    Outputs {
+        outputs,
+        emitted,
+        unshown,
+    }
 }
 
 pub(super) fn snapshot(
@@ -58,32 +93,19 @@ pub(super) fn snapshot(
     emitted_from: usize,
 ) -> Result<Snapshot, RunError> {
     let text = run.text()?;
-    let names: Vec<String> = run.outputs().into_iter().map(|(n, _)| n).collect();
-    let outputs = names
-        .into_iter()
-        .filter_map(|n| run.output_json(&n).map(|v| (n, v)))
-        .collect();
-    let emitted = run.emitted()[emitted_from..]
-        .iter()
-        .map(|e| {
-            let item = run.ports().iter().find(|p| p.name == e.port).map(|p| p.item);
-            let v = item
-                .and_then(|ty| val_to_json(ck, ty, &e.record).ok())
-                .unwrap_or(Value::Null);
-            (e.port.clone(), v)
-        })
-        .collect();
+    let read = read_outputs(run, ck, emitted_from);
     Ok(Snapshot {
         hash: hex(hash),
         text,
-        outputs,
-        emitted,
+        outputs: read.outputs,
+        emitted: read.emitted,
+        unshown: read.unshown,
     })
 }
 
 pub(super) fn snapshot_json(s: &Snapshot) -> Vec<(&'static str, Value)> {
     let pairs = |v: &[(String, Value)]| Value::object(v.iter().map(|(n, x)| (n.as_str(), x.clone())));
-    vec![
+    let mut fields = vec![
         ("hash", Value::string(s.hash.clone())),
         ("text", Value::string(s.text.clone())),
         ("outputs", pairs(&s.outputs)),
@@ -96,7 +118,14 @@ pub(super) fn snapshot_json(s: &Snapshot) -> Vec<(&'static str, Value)> {
                     .collect(),
             ),
         ),
-    ]
+    ];
+    if !s.unshown.is_empty() {
+        fields.push((
+            "unshown",
+            Value::Array(s.unshown.iter().cloned().map(Value::string).collect()),
+        ));
+    }
+    fields
 }
 
 pub(super) fn snapshot_rows(s: &Snapshot) -> String {
@@ -112,6 +141,10 @@ pub(super) fn snapshot_rows(s: &Snapshot) -> String {
     }
     for (p, r) in &s.emitted {
         out.push_str(&format!("  emit {p} {}\n", canonical(r)));
+    }
+    for u in &s.unshown {
+        let (what, why) = u.split_once(": ").unwrap_or((u, ""));
+        out.push_str(&format!("  {what} is not shown: {why}\n"));
     }
     out
 }

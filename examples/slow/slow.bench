@@ -2,6 +2,8 @@ bench 1
 // A deliberately slow Program (leaf UMQGmf): every change of `n` runs `init` again, a loop of `work` passes, so one
 // update takes as long as `work` says. The page must stay interactive while it runs: the slider drags, the views
 // show the last good drawing marked as updating, and the release lands. scripts/slow-probe drives it in a browser.
+// It must stay on the interpreter: a compiled hook is bounded by the 10M-step budget and takes a tenth of a second, so
+// `init` holds a form the compiler refuses (wb-run's tests/it/slow_example.rs holds that).
 use "view" { Node, Box, View, el, text, col, slider, bind }
 
 pub builder Slow {
@@ -9,6 +11,8 @@ pub builder Slow {
   n: f64 in 0...10 = 1.0,
   /// Loop passes per update: about 95,000 a second in the page's wasm interpreter (WebKit), so 500,000 is about 5 s and 5,700,000 about a minute (scripts/slow-probe/README.md).
   work: int in 0...9000000 = 500000,
+  /// A param init compares with itself: see `init`.
+  gate: Param<f64>,
 }
 
 record State { n: f64, sum: f64 }
@@ -91,10 +95,17 @@ fn grind(n: f64, work: int) -> f64 {
 
 pub language Slow {
   fn clock(p: Slow) -> Clock { return .demand }
-  fn init(p: Slow) -> State { return State(n: p.n, sum: grind(p.n, p.work)) }
+  fn init(p: Slow) -> State {
+    // `==` on a type that holds a Param is a form the compiler refuses by design, which keeps this on the interpreter, where an update can outlast the watchdog
+    if p.gate == p.gate {
+      return State(n: p.n, sum: grind(p.n, p.work))
+    }
+    return State(n: 0.0, sum: 0.0)
+  }
 }
 
-pub let slow = Slow().n(1.0)
+let gate = param(1.0, in: 0.0...1.0)
+pub let slow = Slow().n(1.0).gate(gate)
 
 pub ui Slow {
   /// Readout

@@ -62,7 +62,19 @@ fn finish<'a>(
     record: &WorkbenchRecord,
     compose: Option<Compose<'_>>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
+    // An input stamped at or after the first rebuild may read only under the build that rebuild put in
+    // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
+    let first_rebuild = record
+        .inputs
+        .iter()
+        .filter(|i| i.kind == InputKind::Rebuild)
+        .map(|i| i.t)
+        .min();
     for i in &record.inputs {
+        if first_rebuild.is_some_and(|r| i.kind != InputKind::Rebuild && i.t >= r) {
+            run.log_judged(i.clone());
+            continue;
+        }
         match (i.kind, i.value.as_str(), compose) {
             (InputKind::Rebuild, Some(text), Some(compose)) => {
                 let composed = compose(&i.name, text)?;

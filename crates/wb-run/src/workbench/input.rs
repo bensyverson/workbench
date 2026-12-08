@@ -34,6 +34,13 @@ impl<'a> WorkbenchRun<'a> {
         Ok(())
     }
 
+    /// Logs an input a replay takes from the record, judged when it was first logged: no check against the build in
+    /// force, which may not be the one it read under (see `finish` in replay.rs).
+    pub(super) fn log_judged(&mut self, input: Input) {
+        self.log_push(input.clone());
+        self.forward(&input);
+    }
+
     /// Puts an event addressed `<part>.<input>` back in the part's wait at T, as the state a rebuild derived anew should
     /// hold: nothing is logged and T does not move (see `Run::restore_event`). Refused when the address is no part's
     /// event input, or a wire feeds it.

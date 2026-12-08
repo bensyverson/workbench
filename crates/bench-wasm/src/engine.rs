@@ -726,6 +726,7 @@ fn run_module(
         depth: field(&*b, rb::PEAK, Mem::I32) as u32,
         cells: budget.cells.wrapping_sub(field(&*b, rb::CELLS_LEFT, Mem::I64)),
     };
+    bench_rt::credit_steps(counts.steps);
     let mut owned: Vec<(bench_ir::TypeId, u32)> = Vec::new();
     let mut read = |ty: bench_ir::TypeId, off: u32, b: &mut dyn Backend| {
         let mut mm = Mem2 { b, alloc };

@@ -115,10 +115,9 @@ impl<'p> Machine<'p> {
     pub fn run(&mut self, func: FuncId, args: &[Const], budget: Budget, imports: &mut dyn Imports) -> Run {
         self.begin(budget);
         let result = self.call(func, args, imports);
-        Run {
-            result,
-            counts: self.region.counts(),
-        }
+        let counts = self.region.counts();
+        bench_rt::credit_steps(counts.steps);
+        Run { result, counts }
     }
 
     /// Calls `func` with `args` inside the current run (counts and region carry on).

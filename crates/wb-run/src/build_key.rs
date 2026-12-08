@@ -576,6 +576,14 @@ mod tests {
         r
     }
 
+    /// The separator is the first ` :: `, and a package's name has none, so a path that holds one reads as its package.
+    #[test]
+    fn a_path_holding_the_separator_still_belongs_to_its_package() {
+        assert_eq!(label_package("package-file p :: a :: b.bench"), Some("p"));
+        assert_eq!(label_package("data p :: dir/x :: y.json"), Some("p"));
+        assert_eq!(label_package("glob p :: a :: *.bench"), Some("p"));
+    }
+
     #[test]
     fn a_file_seen_before_is_not_parsed_again_and_keys_alike() {
         let label = "package-file p :: a.bench";

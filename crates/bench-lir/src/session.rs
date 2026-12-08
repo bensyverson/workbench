@@ -479,6 +479,7 @@ impl Resident {
             depth: field(h, rb::PEAK, Mem::I32) as u32,
             cells: budget.cells.wrapping_sub(field(h, rb::CELLS_LEFT, Mem::I64)),
         };
+        bench_rt::credit_steps(counts.steps);
         let fail = |e: CallError| Called { result: Err(e), counts };
         let status = match ended {
             Ended::Status(s) => s,
