@@ -900,3 +900,19 @@ fn the_kept_log_matches_the_run_after_a_sliced_seek() {
     absorb(&mut s, &mut kept);
     kept_matches_run(&s, &kept);
 }
+
+#[test]
+fn rev66b_a_display_frame_while_a_forward_seek_is_owed_does_not_replay_it_all_in_one_call() {
+    let mut s = opened_synth();
+    play(&mut s, 60);
+    let end = t(&s);
+    s.seek(0.2);
+    s.seek(end);
+    assert!(s.has_more());
+    // a playing run's page keeps sending display frames: each is one call, which must stay one slice's work
+    s.frame(5000.0);
+    assert!(
+        s.has_more(),
+        "the frame replayed the whole seek (up to {end} s) in one call"
+    );
+}

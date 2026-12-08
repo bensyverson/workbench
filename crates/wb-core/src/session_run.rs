@@ -803,7 +803,17 @@ impl SessionRun {
     /// A display frame at the page's clock `wall_ms`: the run advances by the time since the last one (the first, or a
     /// clock that went back, only sets it).
     pub fn frame(&mut self, wall_ms: f64) -> Reply {
-        self.finish_seek();
+        if self.seeking() {
+            // a forward seek still owed is replayed a slice at a time, display frames as well as `continue_work`: a frame
+            // that replayed it all in one call would be the long call the slices avoid. The wall time passes unspent.
+            self.last_wall = Some(wall_ms);
+            let mut patches = self.take_pending();
+            patches.extend(self.seek_slice());
+            return Reply {
+                patches,
+                ..Reply::default()
+            };
+        }
         let since = self.last_wall.map_or(0.0, |w| wall_ms - w);
         self.last_wall = Some(wall_ms);
         let mut pending = self.take_pending();

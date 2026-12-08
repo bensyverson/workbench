@@ -1174,15 +1174,22 @@ impl Session {
         let model = self.texts.model();
         // another text is shown than the one the box holds: the box takes the whole of it, caret at its start
         let shown = self.texts.shown();
-        let edit = edit.or_else(|| {
-            let (_, len) = self.boxed.filter(|(was, _)| *was != shown)?;
-            Some(EditStep {
-                start: 0,
-                del: len,
-                text: model.text.encode_utf16().collect(),
-                caret: 0,
-            })
-        });
+        // (a step that only places the caret, as the Debugger's mark does in a file it opens, rides along as the caret)
+        let moved = self.boxed.filter(|(was, _)| *was != shown);
+        let edit = match (moved, edit) {
+            (Some((_, len)), step) => {
+                let caret = step
+                    .filter(|s| s.del == 0 && s.text.is_empty() && s.caret != wb_abi::schema::sentinel::NO_CARET)
+                    .map_or(0, |s| s.caret);
+                Some(EditStep {
+                    start: 0,
+                    del: len,
+                    text: model.text.encode_utf16().collect(),
+                    caret,
+                })
+            }
+            (None, step) => step,
+        };
         let boxed = Some((shown, model.len16() as u32));
         let frame = Frame {
             flags: if stale { flags::STALE } else { 0 } | if composing { flags::COMPOSING } else { 0 },
