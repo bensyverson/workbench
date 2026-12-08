@@ -14,7 +14,7 @@ use wb_core::texts::{Doc, Open, PackageDoc};
 const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
 const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
 const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
-const LENS_PATH: &str = "lensbench/lensbench.bench";
+pub(super) const LENS_PATH: &str = "lensbench/lensbench.bench";
 
 const RADIUS: &str = "  /// Front radius\n  control rfront = .number(to: (p) => p.surface[0].radius, step: 1.0)\n";
 const SURFACES: &str = "  .surface(radius: 60, t: 6, index: 1.5)\n  .surface(radius: -60, t: 4, index: 1)\n  .surface(radius: 0, t: 0, index: 1)\n";
@@ -24,7 +24,7 @@ const DESIGN: &str = "let design = LensBench()\n  .sensor(sensor)\n  .fnumber(fn
 
 /// The lens package with the Control added to its `ui` block and the camera's lens held as its own `lens`, with the
 /// camera's three params beside it.
-fn lensbench() -> String {
+pub(super) fn lensbench() -> String {
     let at = "  /// Slide\n  /// Moves the lens along its axis.\n";
     assert!(LENSBENCH.contains(at), "the lens package's ui block moved");
     let params = "let sensor = param(43.27, in: 5.0...120.0)\nlet fnumber = param(2.0, in: 0.7...22.0)\nlet objdist = param(1500.0, in: 150.0...1000000.0)\n";
@@ -36,7 +36,7 @@ fn lensbench() -> String {
 }
 
 /// The camera workbench with the package's `lens` as its lens part, so no surface is a literal of this file.
-fn camera() -> String {
+pub(super) fn camera() -> String {
     assert!(
         CAMERA.contains(DESIGN) && CAMERA.contains(SURFACES),
         "the camera workbench moved"
@@ -65,7 +65,7 @@ fn files(lens: &str) -> Vec<RunFile> {
     ]
 }
 
-fn job(n: u32, text: &str, lens: &str) -> RunJob {
+pub(super) fn job(n: u32, text: &str, lens: &str) -> RunJob {
     RunJob {
         job: n,
         name: "camera.bench".into(),
@@ -77,7 +77,7 @@ fn job(n: u32, text: &str, lens: &str) -> RunJob {
     }
 }
 
-fn at(kind: u32, node: u32, value: &str) -> Event {
+pub(super) fn at(kind: u32, node: u32, value: &str) -> Event {
     Event {
         node,
         target: node,
@@ -94,7 +94,7 @@ fn at(kind: u32, node: u32, value: &str) -> Event {
 }
 
 /// The input of the Control labeled `label` in whichever pane draws the `.controls` form.
-fn range_of(s: &mut SessionRun, label: &str) -> u32 {
+pub(super) fn range_of(s: &mut SessionRun, label: &str) -> u32 {
     let shown: Vec<Patch> = (0..6).flat_map(|pane| s.show(pane)).collect();
     let at = shown
         .iter()
@@ -110,7 +110,7 @@ fn range_of(s: &mut SessionRun, label: &str) -> u32 {
 }
 
 /// The value the input `node` shows, in the panes drawn now.
-fn shown_value(s: &mut SessionRun, node: u32) -> String {
+pub(super) fn shown_value(s: &mut SessionRun, node: u32) -> String {
     (0..6)
         .flat_map(|pane| s.show(pane))
         .find_map(|p| match p {
@@ -128,7 +128,7 @@ fn applied(base: &str, c: &Commit) -> String {
     String::from_utf16(&out).expect("text")
 }
 
-fn opened() -> (SessionRun, u32) {
+pub(super) fn opened() -> (SessionRun, u32) {
     let mut s = SessionRun::new();
     let a = s.take(&job(1, &camera(), &lensbench()), None);
     assert!(a.report.diags.is_empty(), "{:?}", a.report.diags);

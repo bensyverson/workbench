@@ -306,9 +306,9 @@ impl SessionRun {
                 // a workbench's edit is taken in place by its composed run; its timeline is not the editor's yet
                 // other package files are a new version of them under the same timeline: the parts of the edited
                 // package are built again, the rest keep their state
-                let retexted = if same_code {
-                    bench.retext(&job.text)
-                } else if job.kind == job_kind::TEXT {
+                // a text job always names the files the editor holds: a gesture's preview of a package file is in force
+                // until its commit, and a job that arrives first takes the run back to the editor's files
+                let retexted = if job.kind == job_kind::TEXT {
                     bench.retext_files(&job.text, &job.files)
                 } else {
                     Err("new package code takes a new run".to_owned())
