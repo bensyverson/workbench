@@ -29,11 +29,12 @@ Ben's Lens Bench feedback is answered on `main` and republished (private): https
 - **Glass pick:** a real dropdown (the `<details>` stopgap retired).
 - **Choice labels:** from a package function (`label: formatName`), not a language feature.
 - **Typed `to:` (B7gMem):** (A), after (E) proved to need labeled and leading-dot function calls and two renames. Writer bar: "intuitive… the expected thing just works, e.g. an int slider on a float parameter".
-- **Slow workbenches (UMQGmf, filed):** "a workbench that takes 1 minute per update… drag it interactively without blocking… always sending the final value when I release."
+- **Int into float:** explicit `f64(<n>)`, no implicit widening.
+- **Slow workbenches (UMQGmf, filed; preemption dropped after Ben described the update-ID pattern the coalescer already is: heartbeats and an updating mark remain):** "a workbench that takes 1 minute per update… drag it interactively without blocking… always sending the final value when I release."
 
 ## For Ben
 
-- **Int expressions into an f64 Control:** literals widen (`.(value: 2)` into f64 is fine); an int *expression* (`st.count`) is refused, since [none.list] excludes implicit conversions. Recommended: keep it (`float(st.count)`). The other way is general int-to-float widening.
+- **Int expressions into an f64 Control: Ben ruled explicit** ("as long as it works without contortions"): `f64(st.count)` ([num.convert]); literals already widen. Check that the refusal names `f64(<expr>)` as the fix (a fix-it if cheap): fold into item 1's review.
 - **typed66b allowed an optional function field** only in the view package's union cases (`label: ((T) -> String)? = none`); otherwise A032.
 - Check the tab strip with classic (non-overlay) scrollbars: chrome66 could not reproduce the covered titles headless.
 
