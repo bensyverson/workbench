@@ -1,5 +1,6 @@
 // The page's calls on the cores, one at a time, with a gesture's previews collapsed: while a call is in flight, a newer
-// preview for the same node replaces the one waiting, as the display frames do (`sendFrame` in boot.js). Only a call that
+// preview for the same node drops the one waiting and queues behind everything already waiting (calls run in the order
+// they were made; the display frames, `sendFrame` in boot.js, replace in place). Only a call that
 // says it `replaces` is collapsed: one whose newer value is the whole state (a range's input, a Grip's pointer move). A
 // gesture whose intermediate samples are data (a key, a button's down and up, a stroke, a device feed) never says so and
 // keeps every event. A commit is never dropped, and supersedes its node's waiting previews. Order is otherwise kept.
@@ -31,15 +32,9 @@ export function createCoalescer() {
     /** @param {Call} call */
     submit(call) {
       if (call.replaces) {
-        // the newest waiting entry for this node: a preview of this kind is replaced in place; anything else it must stay behind
-        for (let i = waiting.length - 1; i >= 0; i--) {
-          const w = waiting[i];
-          if (w.node !== call.node) continue;
-          if (w.replaces && w.kind === call.kind) waiting[i] = call;
-          else waiting.push(call);
-          if (!busy) void drain();
-          return;
-        }
+        // the older waiting preview of this node and kind is dropped and the newer one goes to the end: calls run in the
+        // order they were made, so A.input1, B.click, A.input2 runs B before A2
+        waiting = waiting.filter((w) => !(w.node === call.node && w.replaces && w.kind === call.kind));
       } else if (call.kind === EVENT.CHANGE_VALUE) {
         waiting = waiting.filter((w) => !(w.node === call.node && w.replaces));
       }

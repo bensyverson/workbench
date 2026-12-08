@@ -82,7 +82,7 @@ test("a healthy long call while a slice is owed is not lost", async () => {
   runner.stop();
 });
 
-test("an answer to a call does not move the slice watch: a dead slice loop is still caught", async () => {
+test("an answer to a call re-arms the slice watch: a dead slice loop is still caught, one watchdog later", async () => {
   const { runner, seen, w } = await armed(60);
   await sleep(30);
   const asked = runner.call("liveaction", []);
@@ -91,5 +91,18 @@ test("an answer to a call does not move the slice watch: a dead slice loop is st
   assert.equal(seen.lost, 0, "the call answered in time");
   await sleep(120); // no slice message ever comes
   assert.equal(seen.lost, 1, "the slice owed never came, and the answer did not excuse it");
+  runner.stop();
+});
+
+test("a call that answers near the watchdog re-arms the slice watch, so the slice after it is not lost", async () => {
+  const { runner, seen, w } = await armed(60);
+  const asked = runner.call("liveaction", []);
+  await sleep(50); // the call took 50 of its 60 ms; the slice watch was armed 50 ms ago
+  w.reply({ id: w.posted.at(-1).id, buf: Uint8Array.of(1).buffer });
+  await asked;
+  await sleep(30); // 80 ms since the slice watch was first armed, 30 since the answer: the slice comes
+  w.reply({ id: 0, more: true, buf: Uint8Array.of(2).buffer, again: false });
+  await sleep(80);
+  assert.equal(seen.lost, 0, "the slice came within the watchdog of the answer");
   runner.stop();
 });

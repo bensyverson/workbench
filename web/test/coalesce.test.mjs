@@ -55,7 +55,7 @@ test("two commits are both kept", async () => {
   assert.deepEqual(ran, ["c0", "c1", "down"]);
 });
 
-test("order between different nodes, and between previews and commits, is kept", async () => {
+test("order between different nodes, and between previews and commits, is strict: the newest preview runs last", async () => {
   const { ran, send, release } = rig();
   send(9, EVENT.CLICK, "first");
   send(1, IN, "a1");
@@ -65,7 +65,7 @@ test("order between different nodes, and between previews and commits, is kept",
   send(3, CH, "other commit");
   send(1, IN, "a3");
   for (let i = 0; i < 8; i++) await release();
-  assert.deepEqual(ran, ["first", "a3", "b2", "other commit"], "a preview is replaced in place; another node's commit does not stop it");
+  assert.deepEqual(ran, ["first", "b2", "other commit", "a3"], "a newer preview drops the older waiting one and goes to the end, so calls run in the order they were made");
 });
 
 test("a preview after a waiting commit for the same node is its own entry, behind the commit", async () => {
@@ -149,5 +149,5 @@ test("a resize replaces the one waiting for its node, and not another node's", a
   send(6, EVENT.RESIZE, "other", true);
   send(5, EVENT.RESIZE, "r2", true);
   for (let i = 0; i < 4; i++) await release();
-  assert.deepEqual(ran, ["busy", "r2", "other"]);
+  assert.deepEqual(ran, ["busy", "other", "r2"]);
 });

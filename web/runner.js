@@ -97,13 +97,17 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
       w.onmessage = (e) => {
         const m = e.data;
         if (w !== worker) return;
-        if (watched.has(m.id)) {
+        const answered = watched.has(m.id);
+        if (answered) {
           clearTimeout(watched.get(m.id));
           watched.delete(m.id);
         }
         // the worker says in each message whether it has a slice still to do; it must come within the watchdog's time
         if (m.again) armSlices(w);
         else if (m.more) disarmSlices();
+        // the worker ran this call before the slice it owes, so the slice's time counts from the answer too; a dead
+        // loop is still caught, one watchdog later
+        else if (answered && sliceWatch !== null) armSlices(w);
         if (m.ready) {
           up = true;
           booted = true;
@@ -186,8 +190,8 @@ export function createRunner(makeSource, wasmBytes, hooks = {}) {
   function post(m) {
     const w = /** @type {Worker} */ (worker);
     watched.set(m.id, setTimeout(() => { if (w === worker) lost(); }, watchdogMs));
-    // the worker runs this call before the slice it owes: the slice's time is counted from the later of the two, and an
-    // answer does not move it, so a slice loop that died is still caught
+    // the worker runs this call before the slice it owes: the slice's time is counted from the later of the post and
+    // the call's answer
     if (sliceWatch !== null) armSlices(w);
     w.postMessage(m);
   }
