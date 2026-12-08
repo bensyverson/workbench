@@ -205,6 +205,17 @@ fn bundle_finds_the_packages_of_the_repos_own_workbench_files() {
     }
 }
 
+/// The check reads a package's `modules` only: its examples and refusals (which do not check clean on purpose) are
+/// bundled but not part of what `use` finds.
+#[test]
+fn bundle_checks_a_package_by_its_modules_not_its_examples_and_refusals() {
+    let wasm = scratch("core-lens.wasm", &[0, 97, 115, 109]);
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/lens-bench/lens-bench.bench");
+    let page = Path::new(&scratch("repo-lens.html", b"")).to_path_buf();
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
 #[test]
 fn bundle_refuses_a_package_it_cannot_find_and_says_where_it_looked() {
     let wasm = scratch("core-lost.wasm", &[0, 97, 115, 109]);
@@ -231,4 +242,155 @@ fn bundle_needs_no_folder_for_the_kits_own_packages() {
     let page = root.join("page.html");
     let o = bundle(&main, &wasm, &page);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+const BROKEN: &[u8] = b"bench 1\nfn total(xs: [int]) -> int { return missing }\n";
+const WARNING_ONLY: &[u8] = b"bench 1\nfn total(xs: inout [int]) -> int { return xs.count }\n";
+
+/// A package `lang` under `root/packages/` whose one module does not check, hashed so the manifest is honest.
+fn broken_package(root: &Path) {
+    let dir = root.join("packages").join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("lang.bench"),
+        "bench 1\nexport fn pi() -> f64 { return missing }\n",
+    )
+    .expect("write");
+    let manifest = r#"{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"], "files": {}}"#;
+    std::fs::write(dir.join("wb-package.json"), manifest).expect("write");
+    let o = wb(&["package", "hash", dir.to_str().expect("path")]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn bundle_refuses_an_entry_that_does_not_check_and_writes_nothing() {
+    let wasm = scratch("core-bad.wasm", &[0, 97, 115, 109]);
+    let root = fresh("bad-entry");
+    let main = root.join("w.bench");
+    std::fs::write(&main, BROKEN).expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(
+        out(&o).contains("w.bench:2:") && out(&o).contains("1 finding"),
+        "{}",
+        out(&o)
+    );
+    assert!(err(&o).contains("--allow-errors"), "{}", err(&o));
+    assert!(!page.exists(), "a refusal writes no --out");
+}
+
+#[test]
+fn bundle_refuses_a_second_file_that_does_not_check() {
+    let wasm = scratch("core-bad2.wasm", &[0, 97, 115, 109]);
+    let root = fresh("bad-second");
+    let (a, b) = (root.join("a.bench"), root.join("b.bench"));
+    std::fs::write(&a, "bench 1\n").expect("write");
+    std::fs::write(&b, BROKEN).expect("write");
+    let page = root.join("page.html");
+    let o = wb(&[
+        "bundle",
+        a.to_str().expect("path"),
+        b.to_str().expect("path"),
+        "--wasm",
+        &wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("b.bench:2:"), "{}", out(&o));
+    assert!(!page.exists());
+}
+
+#[test]
+fn bundle_refuses_a_package_module_that_does_not_check() {
+    let wasm = scratch("core-bad-pkg.wasm", &[0, 97, 115, 109]);
+    let root = fresh("bad-package");
+    broken_package(&root);
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(
+        out(&o).contains("lang.bench"),
+        "the finding names the module: {}",
+        out(&o)
+    );
+    assert!(!page.exists());
+}
+
+#[test]
+fn bundle_refuses_a_package_named_with_package_that_does_not_check() {
+    let wasm = scratch("core-bad-pkg2.wasm", &[0, 97, 115, 109]);
+    let root = fresh("bad-named-package");
+    broken_package(&root);
+    let main = root.join("elsewhere").join("w.bench");
+    std::fs::create_dir_all(main.parent().expect("dir")).expect("mkdir");
+    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = wb(&[
+        "bundle",
+        main.to_str().expect("path"),
+        "--package",
+        root.join("packages").join("lang").to_str().expect("path"),
+        "--wasm",
+        &wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("lang.bench"), "{}", out(&o));
+    assert!(!page.exists());
+}
+
+#[test]
+fn bundle_prints_warnings_and_still_writes() {
+    let wasm = scratch("core-warn.wasm", &[0, 97, 115, 109]);
+    let root = fresh("warning-only");
+    let main = root.join("w.bench");
+    std::fs::write(&main, WARNING_ONLY).expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("W001"), "the warning is printed: {}", out(&o));
+    assert!(out(&o).contains("wrote"), "{}", out(&o));
+    assert!(page.exists());
+}
+
+#[test]
+fn allow_errors_writes_the_page_anyway_and_says_so() {
+    let wasm = scratch("core-allow.wasm", &[0, 97, 115, 109]);
+    let root = fresh("allow-errors");
+    let main = root.join("w.bench");
+    std::fs::write(&main, BROKEN).expect("write");
+    let page = root.join("page.html");
+    let o = wb(&[
+        "bundle",
+        main.to_str().expect("path"),
+        "--allow-errors",
+        "--wasm",
+        &wasm,
+        "--out",
+        page.to_str().expect("path"),
+    ]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(err(&o).contains("--allow-errors"), "{}", err(&o));
+    assert!(page.exists());
+}
+
+#[test]
+fn bundle_refuses_a_workbench_file_that_does_not_check() {
+    let wasm = scratch("core-bad-wb.wasm", &[0, 97, 115, 109]);
+    let root = fresh("bad-workbench");
+    let main = root.join("w.bench");
+    std::fs::write(
+        &main,
+        "bench 1\nuse \"workbench\" { Workbench }\nfn f() -> int { return missing }\n",
+    )
+    .expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(!page.exists());
 }

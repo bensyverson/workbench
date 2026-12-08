@@ -40,7 +40,7 @@ Same inputs, same hashes. A `.demand` clock steps only on an input: with no log 
 
 **`wb check <workbench>.bench`** (composing only) prints `checked <file>: workbench <name>: <p> parts, <w> wires, …`.
 
-**`wb bundle <program>.bench --wasm <wb_wasm.wasm> --out <page>.html`** prints `wrote <page>.html (…)`, about 10 MB. It does not check: check first. A package it cannot find: `--package packages/<package>`.
+**`wb bundle <program>.bench --wasm <wb_wasm.wasm> --out <page>.html`** prints `wrote <page>.html (…)`, about 10 MB. It checks first, as `wb bench check` does: an error prints the findings and refuses (exit 1, no page). A package it cannot find: `--package packages/<package>`.
 
 ## Hand it back
 

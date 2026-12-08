@@ -1,7 +1,8 @@
 //! `wb bundle`: the single-file page.
 
 use crate::{Exit, Host, Output};
-use std::collections::HashSet;
+use bench_check::{PackageNote, SourceProvider};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use wb_bundle::{Doc, build};
 
@@ -11,6 +12,12 @@ wb bundle <file.bench>... [--package <folder>]... --wasm <core.wasm> --out <page
 Writes the single-file page: the page's code, the core (the wasm, as base64) and the named
 Bench files, in one HTML file that opens from disk (file://) and in a published artifact.
 The first file is the one the page opens. Writes only --out.
+
+It checks first, as `wb bench check` does (`wb check` for a file that uses \"workbench\"), over every
+file it bundles and the packages they use. An error refuses: the findings are printed, the exit is 1
+and nothing is written. Warnings are printed and do not refuse.
+
+--allow-errors      skip the check and write the page anyway; it shows its own diagnostics.
 
 --package <folder>  a package the first file uses: its wb-package.json and every file it lists,
                     opened beside the Program (a workbench file's parts). Repeat for each.
@@ -32,11 +39,13 @@ pub(crate) const USAGE: &str =
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut files: Vec<&str> = Vec::new();
     let mut packages: Vec<&str> = Vec::new();
+    let mut allow_errors = false;
     let (mut wasm, mut out_path) = (None, None);
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
         match a {
             "--help" | "-h" => return Output::ok(HELP),
+            "--allow-errors" => allow_errors = true,
             "--wasm" => wasm = it.next(),
             "--out" => out_path = it.next(),
             "--package" => match it.next() {
@@ -88,6 +97,15 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     if let Err(o) = carry_found_packages(&files, &texts, &mut package_files, host) {
         return o;
     }
+    let mut notes = Output::ok("");
+    if allow_errors {
+        notes.stderr = "--allow-errors: the files were not checked; the page shows its own diagnostics.\n".to_owned();
+    } else {
+        match check_all(&files, &package_files, host) {
+            Ok(printed) => notes.stdout = printed,
+            Err(o) => return o,
+        }
+    }
     let mut docs: Vec<Doc> = texts
         .iter()
         .map(|(name, text)| Doc {
@@ -103,13 +121,16 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }));
     let page = build(&bytes, &docs);
     match host.write_file(out_path, page.as_bytes()) {
-        Ok(()) => Output::ok(format!(
-            "wrote {out_path} ({} bytes: core {} bytes, {} file{})\n",
-            page.len(),
-            bytes.len(),
-            docs.len(),
-            if docs.len() == 1 { "" } else { "s" }
-        )),
+        Ok(()) => {
+            notes.stdout.push_str(&format!(
+                "wrote {out_path} ({} bytes: core {} bytes, {} file{})\n",
+                page.len(),
+                bytes.len(),
+                docs.len(),
+                if docs.len() == 1 { "" } else { "s" }
+            ));
+            notes
+        }
         Err(e) => Output::fail(
             Exit::Target,
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
@@ -195,4 +216,122 @@ fn package_docs(dir: &str, host: &dyn Host) -> Result<Vec<(String, String, Strin
         out.push((m.name.clone(), path.clone(), text));
     }
     Ok(out)
+}
+
+/// The host with the bundle's own packages laid over it, so the check reads what the page will hold (a `--package`
+/// folder is no `packages/<name>/` the host would find).
+struct Bundled<'a> {
+    host: &'a dyn Host,
+    /// Per package name, its `.bench` modules as (path, text).
+    modules: HashMap<String, Vec<(String, String)>>,
+}
+
+impl SourceProvider for Bundled<'_> {
+    fn file(&self, path: &str) -> Option<String> {
+        self.host.file(path)
+    }
+    fn package(&self, name: &str) -> Option<String> {
+        self.host.package(name)
+    }
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        match self.modules.get(name) {
+            Some(m) => Some(m.iter().map(|(p, _)| p.clone()).collect()),
+            None => self.host.package_paths(name),
+        }
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        match self.modules.get(name) {
+            Some(m) => m.iter().find(|(p, _)| p == path).map(|(_, t)| t.clone()),
+            None => self.host.package_file(name, path),
+        }
+    }
+    fn data_file(&self, package: Option<&str>, path: &str) -> Option<&[u8]> {
+        self.host.data_file(package, path)
+    }
+    fn data_glob(&self, package: Option<&str>, pattern: &str) -> Option<Vec<String>> {
+        self.host.data_glob(package, pattern)
+    }
+    fn package_notes(&self, name: &str) -> Vec<PackageNote> {
+        if self.modules.contains_key(name) {
+            Vec::new()
+        } else {
+            self.host.package_notes(name)
+        }
+    }
+}
+
+impl Host for Bundled<'_> {
+    fn read_entry(&self, path: &str) -> Result<String, String> {
+        self.host.read_entry(path)
+    }
+    fn read_bytes(&self, path: &str) -> Result<Vec<u8>, String> {
+        self.host.read_bytes(path)
+    }
+    fn read_folder(&self, dir: &str) -> Result<wb_package::Files, String> {
+        self.host.read_folder(dir)
+    }
+    fn package_dir(&self, name: &str) -> Option<String> {
+        self.host.package_dir(name)
+    }
+    fn write_file(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        self.host.write_file(path, bytes)
+    }
+    fn compiler(&self) -> Option<&std::cell::RefCell<bench_wasm::engine::Compiler>> {
+        self.host.compiler()
+    }
+}
+
+/// The check of every bundled file, as `wb bench check` runs it (`wb check` for a file that uses `"workbench"`); the
+/// packages are checked through the files that use them. Warnings come back as text to print; an error refuses (exit 1).
+fn check_all(files: &[&str], package_files: &[(String, String, String)], host: &dyn Host) -> Result<String, Output> {
+    // What `use "<name>"` finds is the manifest's `modules`, not every `.bench` it lists (examples, refusals).
+    let mut modules: HashMap<String, Vec<(String, String)>> = HashMap::new();
+    for (label, name, text) in package_files {
+        if name != wb_package::MANIFEST_PATH {
+            continue;
+        }
+        let Ok(m) = wb_package::check_manifest(text) else {
+            continue;
+        };
+        let held = |path: &String| {
+            package_files
+                .iter()
+                .find(|(l, n, _)| l == label && n == path)
+                .map(|(_, n, t)| (n.clone(), t.clone()))
+        };
+        modules.insert(label.clone(), m.modules.iter().filter_map(held).collect());
+    }
+    let bundled = Bundled { host, modules };
+    let (mut printed, mut rows, mut bad) = (String::new(), String::new(), 0);
+    for f in files {
+        // `read_entry` also tells the host which folder to search for `packages/<name>/`
+        let text = bundled.read_entry(f).unwrap_or_default();
+        let uses_workbench = bench_syntax::parse(&text)
+            .file
+            .uses
+            .iter()
+            .any(|u| !u.is_file && u.path == "workbench");
+        let o = if uses_workbench {
+            crate::wb_check::check_verb(&[f], &bundled)
+        } else {
+            crate::bench::check_verb(&[f], &bundled)
+        };
+        if o.exit != Exit::Ok {
+            bad += 1;
+            rows.push_str(&o.stdout);
+        } else if o.stdout != format!("ok {f}\n") && (!uses_workbench || o.stdout.contains("warning")) {
+            printed.push_str(&o.stdout);
+        }
+    }
+    if bad == 0 {
+        return Ok(printed);
+    }
+    Err(Output {
+        stdout: rows,
+        stderr: format!(
+            "refusing to bundle: {bad} file{} did not check. Fix the findings above, or pass `--allow-errors` to write the page anyway.\n",
+            if bad == 1 { "" } else { "s" }
+        ),
+        exit: Exit::No,
+    })
 }
