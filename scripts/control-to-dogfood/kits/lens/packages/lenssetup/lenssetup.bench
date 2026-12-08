@@ -1,0 +1,66 @@
+bench 1
+
+// The `lenssetup` package of the control-to dogfood: the setup of a lens design, as a form a person fills in.
+// A Program is the design; its numbers are what a Control writes. The hooks are a stand-in (a thin-lens sum).
+
+/// The glass behind a surface, from the catalog.
+export enum Glass { bk7, sf11, fusedSilica }
+
+/// One surface of the lens, front to back: its radius (0 is flat), the thickness of the gap behind it and its
+/// semi-diameter (clear aperture), all in mm.
+export record Surface {
+  radius: f64 in -500...500 = 0.0,
+  t: f64 in 0...60 = 0.0,
+  semi: f64 in 1...50 = 10.0,
+}
+
+export builder Setup {
+  surface: [Surface min 1 max 8],
+  /// How many blades the aperture stop has.
+  blades: int in 3...12 = 6,
+  glass: Glass = .bk7,
+  coated: bool = false,
+}
+
+/// What a run holds.
+export record State {
+  /// How many surfaces the design has.
+  surfaces: int,
+  /// The sum of the gaps, mm.
+  length: f64,
+  /// A stand-in focal length, mm.
+  out efl: f64,
+}
+
+export fn initial(p: Setup) -> State {
+  var n = 0
+  var len = 0.0
+  var k = 0.0
+  for s in p.surface {
+    n += 1
+    len += s.t
+    if s.radius != 0 {
+      k += 0.5 / s.radius
+    }
+  }
+  let efl = if k == 0 { 0.0 } else { abs(1 / k) }
+  return State(surfaces: n, length: len, efl: efl)
+}
+
+pub language Setup {
+  fn clock(p: Setup) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Setup) -> State {
+    return initial(p)
+  }
+
+  fn step(st: inout State, p: Setup) {
+    st = initial(p)
+  }
+
+  fn text(st: State, p: Setup) -> String {
+    return "{st.surfaces} surfaces, focal {st.efl:.1} mm"
+  }
+}

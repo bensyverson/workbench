@@ -1,0 +1,60 @@
+bench 1
+
+// The `tonepatch` package of the control-to dogfood: a small synthesizer patch, as a form a person fills in.
+// A Program is the patch; its numbers are what a Control writes. The hooks are a stand-in (no sound).
+
+/// The oscillator's wave.
+export enum Wave { sine, saw, square }
+
+/// One operator: its frequency ratio to the note, and how loud it is.
+export record Operator {
+  ratio: f64 in 0.25...16 = 1.0,
+  level: f64 in 0...1 = 0.5,
+}
+
+export builder Patch {
+  /// What the patch is called.
+  title: String,
+  operator: [Operator min 1 max 6],
+  wave: Wave = .sine,
+  /// Where the sound sits: x is the pan from -1 to 1, y is the brightness from 0 to 1.
+  stage: vec2,
+  /// How many voices play at once.
+  voices: int in 1...16 = 4,
+}
+
+/// What a run holds.
+export record State {
+  /// How many operators the patch has.
+  operators: int,
+  /// Sum of the operators' levels.
+  out loudness: f64,
+}
+
+export fn initial(p: Patch) -> State {
+  var n = 0
+  var sum = 0.0
+  for o in p.operator {
+    n += 1
+    sum += o.level
+  }
+  return State(operators: n, loudness: sum)
+}
+
+pub language Patch {
+  fn clock(p: Patch) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Patch) -> State {
+    return initial(p)
+  }
+
+  fn step(st: inout State, p: Patch) {
+    st = initial(p)
+  }
+
+  fn text(st: State, p: Patch) -> String {
+    return "{p.title}: {st.operators} operators"
+  }
+}
