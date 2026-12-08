@@ -1,0 +1,11 @@
+bench 1
+use sir { Epidemic }
+
+// An outbreak in a town of 1000. Move the sliders: spread, recovery and how many start sick.
+
+pub let outbreak = Epidemic()
+  .people(1000)
+  .spread(0.3)
+  .recovery(0.1)
+  .sick(1)
+  .days(160)

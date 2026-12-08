@@ -21,7 +21,10 @@ mod host;
 mod layouts;
 mod meter;
 mod mirror;
+mod names;
+mod panel_text;
 mod print;
+mod render;
 mod resolve;
 mod shot;
 
@@ -390,4 +393,4 @@ impl Page {
     }
 }
 
-pub use print::{batch_json, batch_text, block_json, block_text};
+pub use render::{batch_json, batch_text, block_json, block_text};

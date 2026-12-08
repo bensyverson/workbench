@@ -3,10 +3,10 @@
 
 use super::codes::{DIAGNOSTIC_ERROR, NO_RUN, UNRESOLVED};
 use super::host::Host;
-use super::{Batch, Block, NameKind, Row, Status};
+use super::{Row, Status};
 use crate::live_bench::PaneShows;
 use crate::page;
-use wb_base::{Severity, Value, canonical};
+use wb_base::Severity;
 use wb_ui::dom::DomNode;
 
 /// The panes the kit draws in every page, by the name `print pane=` and `show pane=` take, and their hosts.
@@ -37,6 +37,8 @@ pub(crate) fn book_path(path: &str) -> String {
 pub(super) enum Shown<'a> {
     /// Rendered trees (a view, a panel, a stack's layers).
     Trees(Vec<&'a DomNode>),
+    /// A pane that stacks panels: each panel's solved tree (read as the boxes' text), then any views' trees.
+    Panels(Vec<&'a wb_panel::Node>, Vec<&'a DomNode>),
     /// A part's `text` hook (a workbench's text pane), or every part's (`.text`).
     Text(Option<&'a str>),
     /// What the kit drew as rows (the params form, `.controls`, `.state`): read from the mirror.
@@ -51,9 +53,10 @@ pub(super) fn panes(host: &Host) -> Vec<(String, u32, Shown<'_>)> {
             .iter()
             .enumerate()
             .map(|(i, v)| {
-                let shown = match live.view_dom(i) {
-                    Some(d) => Shown::Trees(vec![d]),
-                    None => Shown::Drawn,
+                let shown = match (live.panel_node(i), live.view_dom(i)) {
+                    (Some(p), d) => Shown::Panels(vec![p], d.into_iter().collect()),
+                    (None, Some(d)) => Shown::Trees(vec![d]),
+                    (None, None) => Shown::Drawn,
                 };
                 (v.name.clone(), page::view_host(i), shown)
             })
@@ -66,7 +69,15 @@ pub(super) fn panes(host: &Host) -> Vec<(String, u32, Shown<'_>)> {
             .enumerate()
             .map(|(i, name)| {
                 let shown = match bench.pane_shows(i) {
-                    Some(PaneShows::Layers(ls)) => Shown::Trees(ls.into_iter().filter_map(|(_, _, d)| d).collect()),
+                    Some(PaneShows::Layers(ls)) => {
+                        let panels: Vec<_> = bench.pane_panels(i).into_iter().filter_map(|(_, _, n)| n).collect();
+                        let trees = ls.into_iter().filter_map(|(_, _, d)| d).collect();
+                        if panels.is_empty() {
+                            Shown::Trees(trees)
+                        } else {
+                            Shown::Panels(panels, trees)
+                        }
+                    }
                     Some(PaneShows::Part(p)) => Shown::Text(Some(p)),
                     Some(PaneShows::Texts) => Shown::Text(None),
                     _ => Shown::Drawn,
@@ -131,6 +142,7 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
         for (name, id, shown) in panes(host) {
             match shown {
                 Shown::Trees(trees) => view_rows(&name, &trees, &mut out),
+                Shown::Panels(panels, trees) => panel_rows(&name, &panels, &trees, &mut out),
                 // the text panes said their parts' text above
                 Shown::Text(_) => {}
                 Shown::Drawn => out.extend(mirror_rows(host, &name, id)),
@@ -161,6 +173,7 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
         found = true;
         match shown {
             Shown::Trees(trees) => view_rows(&n, &trees, &mut out),
+            Shown::Panels(panels, trees) => panel_rows(&n, &panels, &trees, &mut out),
             Shown::Text(p) => text_of = Some(p.map(str::to_owned)),
             Shown::Drawn => out.extend(mirror_rows(host, &n, id)),
         }
@@ -186,6 +199,17 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
     }
     rows.extend(out);
     Status::Ok
+}
+
+/// A panel is read, not outlined: its boxes' text in reading order (`panel_text`), then any view the pane also stacks.
+fn panel_rows(pane: &str, panels: &[&wb_panel::Node], trees: &[&DomNode], out: &mut Vec<Row>) {
+    for p in panels {
+        out.extend(super::panel_text::lines(p).into_iter().map(|line| Row::View {
+            pane: pane.to_owned(),
+            line,
+        }));
+    }
+    view_rows(pane, trees, out);
 }
 
 fn view_rows(pane: &str, trees: &[&DomNode], out: &mut Vec<Row>) {
@@ -226,93 +250,6 @@ pub(crate) fn diagnostics(host: &mut Host, rows: &mut Vec<Row>) -> Status {
     )
 }
 
-/// `names`: everything a command can name, as a line ready to run.
-pub(crate) fn names(host: &mut Host, rows: &mut Vec<Row>) -> Status {
-    let mut name = |kind: NameKind, line: String, about: String| rows.push(Row::Name { kind, line, about });
-    for (n, _, _) in panes(host) {
-        name(NameKind::Pane, format!("show pane={}", quoted(&n)), String::new());
-    }
-    for (n, _) in FIXED {
-        name(NameKind::Pane, format!("show pane={n}"), String::new());
-    }
-    if let Some(l) = host.run.live() {
-        name(
-            NameKind::Program,
-            format!("open name={}", quoted(l.program())),
-            "open now".into(),
-        );
-    }
-    let (controls, sliders) = match (host.run.live(), host.run.bench()) {
-        (Some(l), _) => (l.controls().to_vec(), l.sliders()),
-        (None, Some(b)) => (b.controls().to_vec(), b.sliders()),
-        (None, None) => (Vec::new(), Vec::new()),
-    };
-    for c in &controls {
-        name(
-            NameKind::Control,
-            format!("control name={}", quoted(&c.name)),
-            control_about(c),
-        );
-    }
-    for s in &sliders {
-        name(
-            NameKind::Param,
-            // no value: the range's low end is not where the param stands, and a param may have no range
-            format!("set param={} value=<number>", quoted(&s.name)),
-            format!(
-                "{}{}",
-                s.range.map_or_else(
-                    || "range unknown".to_owned(),
-                    |(lo, hi)| format!("{}...{}", number(lo), number(hi))
-                ),
-                if s.int { " whole" } else { "" }
-            ),
-        );
-    }
-    let actions = match host.run.live_mut() {
-        Some(l) => l.actions(),
-        None => host.run.bench_mut().map(|b| b.actions()).unwrap_or_default(),
-    };
-    for a in actions {
-        let n = if a.part.is_empty() {
-            a.name
-        } else {
-            format!("{}.{}", a.part, a.name)
-        };
-        name(NameKind::Action, format!("action name={}", quoted(&n)), a.label);
-    }
-    for (line, about) in super::addressing::element_names(host) {
-        rows.push(Row::Name {
-            kind: NameKind::Element,
-            line,
-            about,
-        });
-    }
-    Status::Ok
-}
-
-/// What a Control takes, so a line is written without guessing: its kind, a number's range and step, a choice's members, a
-/// vector's component count.
-fn control_about(c: &wb_ui::controls::Control) -> String {
-    use wb_ui::controls::FieldTy;
-    let mut s = c.kind.name().to_owned();
-    match c.schema.field("value").map(|f| &f.ty) {
-        Some(FieldTy::F64 { lo, hi }) | Some(FieldTy::Int { lo, hi }) if lo.is_finite() && hi.is_finite() => {
-            s.push_str(&format!(" range {}...{}", number(*lo), number(*hi)));
-        }
-        Some(FieldTy::Member(members)) => s.push_str(&format!(" members {}", members.join(", "))),
-        Some(FieldTy::Vec(n)) => s.push_str(&format!(" components {n}")),
-        _ => {}
-    }
-    if matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. })) {
-        s.push_str(" whole");
-    }
-    if let Some(step) = c.step() {
-        s.push_str(&format!(" step {}", number(step)));
-    }
-    s
-}
-
 /// A value as a line writes it: bare, or quoted when it holds a space, `=`, a quote or a backslash.
 pub(super) fn quoted(v: &str) -> String {
     if !v.is_empty() && !v.contains([' ', '=', '"', '\\', '#']) {
@@ -330,153 +267,4 @@ pub(super) fn number(x: f64) -> String {
     let s = format!("{x:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" { "0".into() } else { s.into() }
-}
-
-/// A row as text: two spaces, its kind, then what it says.
-fn row_text(r: &Row) -> String {
-    match r {
-        Row::At(t) => format!("@ {}", number(*t)),
-        Row::Text { part, line } => format!("  text {part}  {line}"),
-        Row::View { pane, line } => format!("  view {pane}  {line}"),
-        Row::Pane { pane, line } => format!("  pane {pane}  {line}"),
-        Row::Diag(l) => format!("  diag {l}"),
-        Row::Name { kind, line, about } if about.is_empty() => format!("  {} {line}", kind.word()),
-        Row::Name { kind, line, about } => format!("  {} {line}  # {about}", kind.word()),
-        Row::File { path, bytes } => format!("  wrote {path} ({} bytes)", bytes.len()),
-        Row::Changed { pane, count } => format!("  view {pane}  {count} nodes changed"),
-        Row::Edit { file, line, old, new } => format!("  edit {file}:{line}  {old}  ->  {new}"),
-        Row::Read { subject, value } => format!("  read {subject}  {value}"),
-        Row::Note(n) => format!("  note {n}"),
-        Row::Audio(a) => format!("  audio {}", a.text()),
-        Row::Layout(l) => format!("  layout {l}"),
-        Row::Warn(w) => format!("  warn {w}"),
-    }
-}
-
-fn row_json(r: &Row) -> Value {
-    let o = |kind: &str, fields: Vec<(&str, Value)>| {
-        let mut all = vec![("kind", Value::string(kind))];
-        all.extend(fields);
-        Value::object(all)
-    };
-    let s = |x: &str| Value::string(x);
-    match r {
-        Row::At(t) => o("at", vec![("t", Value::Number(*t))]),
-        Row::Text { part, line } => o("text", vec![("part", s(part)), ("line", s(line))]),
-        Row::View { pane, line } => o("view", vec![("pane", s(pane)), ("line", s(line))]),
-        Row::Pane { pane, line } => o("pane", vec![("pane", s(pane)), ("line", s(line))]),
-        Row::Diag(l) => o("diag", vec![("line", s(l))]),
-        Row::Name { kind, line, about } => o(
-            "name",
-            vec![("of", s(kind.word())), ("line", s(line)), ("about", s(about))],
-        ),
-        Row::File { path, bytes } => o(
-            "file",
-            vec![("path", s(path)), ("bytes", Value::Number(bytes.len() as f64))],
-        ),
-        Row::Changed { pane, count } => o(
-            "changed",
-            vec![("pane", s(pane)), ("count", Value::Number(*count as f64))],
-        ),
-        Row::Edit { file, line, old, new } => o(
-            "edit",
-            vec![
-                ("file", s(file)),
-                ("line", Value::Number(*line as f64)),
-                ("old", s(old)),
-                ("new", s(new)),
-            ],
-        ),
-        Row::Read { subject, value } => o("read", vec![("subject", s(subject)), ("value", s(value))]),
-        Row::Note(n) => o("note", vec![("text", s(n))]),
-        Row::Audio(a) => {
-            let mut f = vec![
-                ("samples", Value::Number(a.samples as f64)),
-                ("peak_db", Value::Number(a.peak_db)),
-                ("rms_db", Value::Number(a.rms_db)),
-            ];
-            if let Some(p) = &a.pitch {
-                f.push(("hz", Value::Number(p.hz)));
-                f.push(("note", s(&p.note)));
-                f.push(("cents", Value::Number(p.cents)));
-            }
-            o("audio", f)
-        }
-        Row::Layout(l) => o("layout", vec![("line", s(l))]),
-        Row::Warn(w) => o("warn", vec![("text", s(w))]),
-    }
-}
-
-/// A block as text: the command after `> `, its rows, and how it ended.
-pub fn block_text(b: &Block) -> String {
-    let mut out = format!("> {}\n", b.command);
-    for r in &b.rows {
-        out.push_str(&row_text(r));
-        out.push('\n');
-    }
-    match &b.status {
-        Status::Ok => out.push_str("ok\n"),
-        Status::Note(n) => out.push_str(&format!("note: {n}\n")),
-        Status::Error { code, message, tip } => {
-            out.push_str(&format!("error {code}: {message}\n"));
-            if !tip.is_empty() {
-                out.push_str(&format!("  tip: {tip}\n"));
-            }
-        }
-        Status::Cascaded { line } => out.push_str(&format!("cascaded: not run (line {line} failed)\n")),
-    }
-    out
-}
-
-/// A block as one JSON object on one line: its command, line, rows, status, and its note or error.
-pub fn block_json(b: &Block) -> String {
-    let (status, extra): (&str, Option<(&str, Value)>) = match &b.status {
-        Status::Ok => ("ok", None),
-        Status::Note(n) => ("note", Some(("note", Value::string(n.clone())))),
-        Status::Error { code, message, tip } => (
-            "error",
-            Some((
-                "error",
-                Value::object([
-                    ("code", Value::string(code.clone())),
-                    ("message", Value::string(message.clone())),
-                    ("tip", Value::string(tip.clone())),
-                ]),
-            )),
-        ),
-        Status::Cascaded { line } => ("cascaded", Some(("after", Value::Number(*line as f64)))),
-    };
-    let mut fields = vec![
-        ("command", Value::string(b.command.clone())),
-        ("line", b.line.map_or(Value::Null, |n| Value::Number(n as f64))),
-        ("rows", Value::Array(b.rows.iter().map(row_json).collect())),
-        ("status", Value::string(status)),
-    ];
-    fields.extend(extra);
-    canonical(&Value::object(fields))
-}
-
-/// A batch as text: every block, then the summary line.
-pub fn batch_text(b: &Batch) -> String {
-    let mut out: String = b.blocks.iter().map(block_text).collect();
-    let (ok, failed, cascaded) = b.counts();
-    out.push_str(&format!("{ok} ok, {failed} failed, {cascaded} cascaded\n"));
-    out
-}
-
-/// A batch as JSON lines: an object per block, then the summary object.
-pub fn batch_json(b: &Batch) -> String {
-    let mut out = String::new();
-    for bl in &b.blocks {
-        out.push_str(&block_json(bl));
-        out.push('\n');
-    }
-    let (ok, failed, cascaded) = b.counts();
-    out.push_str(&canonical(&Value::object([
-        ("ok", Value::Number(ok as f64)),
-        ("failed", Value::Number(failed as f64)),
-        ("cascaded", Value::Number(cascaded as f64)),
-    ])));
-    out.push('\n');
-    out
 }

@@ -179,10 +179,18 @@ pub(super) fn drawn_text(n: &DomNode) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
-pub(super) fn takes(n: &DomNode) -> Takes {
+/// What a pointer gesture on `n` does. Every one starts with a pointer down, so an element nothing on its chain hears a
+/// pointer down for (a generated form's `<input>`, which hears its value change) takes none: `control` or `set` writes it.
+pub(super) fn takes(n: &DomNode, chain: &[(u32, Vec<u32>)]) -> Takes {
     let Some(g) = n.gestures.as_ref().filter(|_| n.holds.is_none()) else {
         return Takes::Nothing;
     };
+    if !chain
+        .iter()
+        .any(|(_, k)| k.contains(&wb_abi::schema::event::POINTER_DOWN))
+    {
+        return Takes::Nothing;
+    }
     match g.on.as_ref().map(|o| o.kind) {
         Some(GestureKind::Grip) => Takes::Grip,
         Some(GestureKind::Hold) => Takes::Hold,
@@ -249,7 +257,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
             fallback: n.attrs.get("aria-label").or_else(|| n.attrs.get("title")).cloned(),
             bounds: hit::bounds_of(n),
             chain: chain.to_vec(),
-            takes: takes(n),
+            takes: takes(n, chain),
             point,
             writes: grips
                 .iter()
@@ -300,7 +308,10 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
 pub(super) fn views(host: &Host) -> Vec<View> {
     let mut out = Vec::new();
     for (i, (name, _, shown)) in panes(host).into_iter().enumerate() {
-        let Shown::Trees(trees) = shown else { continue };
+        let trees = match shown {
+            Shown::Trees(trees) | Shown::Panels(_, trees) => trees,
+            _ => continue,
+        };
         let grips = match (host.run.live(), host.run.bench()) {
             (Some(l), _) => l.grip_targets(i),
             (None, Some(b)) => b.grip_targets(i),

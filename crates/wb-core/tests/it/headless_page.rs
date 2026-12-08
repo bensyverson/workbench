@@ -13,13 +13,16 @@ fn examples() -> PathBuf {
 
 /// An example's entry and every file of each package beside it, as a bundled page carries them.
 pub(super) fn example(dir: &str, entry: &str) -> Open {
-    let root = examples().join(dir);
+    open_dir(&examples().join(dir), entry)
+}
+
+/// The same for any folder with an entry and a `packages/` folder.
+pub(super) fn open_dir(root: &Path, entry: &str) -> Open {
     let text = std::fs::read_to_string(root.join(entry)).expect("the entry");
     let mut packages = Vec::new();
     let mut labels: Vec<_> = std::fs::read_dir(root.join("packages"))
-        .expect("packages")
-        .map(|e| e.expect("entry").path())
-        .collect();
+        .map(|d| d.map(|e| e.expect("entry").path()).collect())
+        .unwrap_or_default();
     labels.sort();
     for p in labels {
         let mut files: Vec<_> = std::fs::read_dir(&p)
