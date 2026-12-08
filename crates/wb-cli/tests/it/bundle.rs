@@ -75,7 +75,7 @@ fn bundle_output_is_the_same_bytes_every_time() {
 
 #[test]
 fn bundle_script_is_valid_javascript_when_node_is_there() {
-    let wasm = scratch("core3.wasm", &[0]);
+    let wasm = scratch("core3.wasm", &[0, 97, 115, 109]);
     let doc = scratch("c.bench", b"bench 1\n");
     let page = scratch("p3.html", b"");
     assert_eq!(code(&wb(&["bundle", &doc, "--wasm", &wasm, "--out", &page])), 0);
@@ -87,6 +87,19 @@ fn bundle_script_is_valid_javascript_when_node_is_there() {
         return; // no node on this machine; the check is a bonus
     };
     assert!(node.status.success(), "{}", String::from_utf8_lossy(&node.stderr));
+}
+
+#[test]
+fn a_core_that_is_not_wasm_is_refused_and_nothing_is_written() {
+    let doc = scratch("notwasm.bench", b"bench 1\n");
+    for (name, bytes) in [("empty.wasm", &b""[..]), ("text.wasm", &b"not a module"[..])] {
+        let wasm = scratch(name, bytes);
+        let page = scratch("notwasm.html", b"stale");
+        let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", &page]);
+        assert_eq!(code(&o), 4, "{name}: {}{}", out(&o), err(&o));
+        assert!(err(&o).contains("not a wasm module"), "{name}: {}", err(&o));
+        assert_eq!(std::fs::read(&page).unwrap(), b"stale", "{name}: the page was written");
+    }
 }
 
 #[test]

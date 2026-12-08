@@ -101,7 +101,9 @@ impl Host for DiskHost {
             // Shown in findings: from the working folder when the package lies under it, as compilers print paths.
             let under = std::env::current_dir()
                 .ok()
-                .and_then(|cwd| d.strip_prefix(&cwd).ok().map(Path::to_path_buf));
+                .and_then(|cwd| d.strip_prefix(&cwd).ok().map(Path::to_path_buf))
+                // the working folder is the package itself: `.`, not an empty name that makes `/<file>`
+                .map(|p| if p.as_os_str().is_empty() { ".".into() } else { p });
             under.unwrap_or(d).display().to_string()
         })
     }

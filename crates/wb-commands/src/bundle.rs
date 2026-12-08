@@ -38,6 +38,9 @@ example
   wb bundle optics.bench --out page.html
 ";
 
+/// The first bytes of every wasm module: a core without them (empty, truncated to nothing, some other file) is no page's core.
+const WASM_MAGIC: &[u8] = b"\0asm";
+
 /// What a `wb` built before the core says when `wb bundle` has no `--wasm`: the build order, and the way out.
 pub(crate) const NO_CORE: &str = "this `wb` was built without the wasm core, and no --wasm was given. Build the core first: `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`, then rebuild `wb` (`cargo build --release -p wb-cli`), or pass --wasm <core.wasm>.\n";
 
@@ -96,6 +99,16 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             None => return Output::fail(Exit::Env, NO_CORE.to_owned()),
         },
     };
+    if !bytes.starts_with(WASM_MAGIC) {
+        let what = wasm.map_or("the core this wb holds".to_owned(), |w| format!("`{w}`"));
+        return Output::fail(
+            Exit::Target,
+            format!(
+                "{what} is not a wasm module ({} bytes, no `\\0asm` header), so the page would not start. Nothing was written. Build the core with `cargo build --release --target wasm32-unknown-unknown -p wb-wasm`.\n",
+                bytes.len()
+            ),
+        );
+    }
     let mut texts = Vec::new();
     for f in &files {
         match host.read_entry(f) {
@@ -395,6 +408,41 @@ mod tests {
             "{}",
             o.stderr
         );
+    }
+
+    /// A host whose binary holds an empty core: what a build with a bad `WB_CORE_WASM` made.
+    struct EmptyCore;
+    impl SourceProvider for EmptyCore {
+        fn file(&self, p: &str) -> Option<String> {
+            Bare.file(p)
+        }
+        fn package(&self, p: &str) -> Option<String> {
+            Bare.package(p)
+        }
+    }
+    impl Host for EmptyCore {
+        fn read_entry(&self, p: &str) -> Result<String, String> {
+            Bare.read_entry(p)
+        }
+        fn read_bytes(&self, p: &str) -> Result<Vec<u8>, String> {
+            Bare.read_bytes(p)
+        }
+        fn write_file(&self, _: &str, _: &[u8]) -> Result<(), String> {
+            panic!("a page was written with an empty core")
+        }
+        fn embedded_core(&self) -> Option<crate::CoreWasm<'_>> {
+            Some(crate::CoreWasm {
+                bytes: &[],
+                build: "custom",
+            })
+        }
+    }
+
+    #[test]
+    fn an_embedded_core_that_is_not_wasm_refuses_and_writes_nothing() {
+        let o = run(&["a.bench", "--out", "p.html"], &EmptyCore);
+        assert_eq!(o.exit, Exit::Target);
+        assert!(o.stderr.contains("not a wasm module"), "{}", o.stderr);
     }
 
     #[test]

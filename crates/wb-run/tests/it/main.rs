@@ -41,6 +41,8 @@ mod replay;
 mod rev61c_probes;
 mod rev64b_dbg_probes;
 mod rev65r_probes;
+mod rev69run_probes;
+mod rev69run_wb;
 mod review53d_edges;
 mod review53d_probes;
 mod review54a_probes;

@@ -326,3 +326,17 @@ fn a_diagnostic_in_a_package_file_names_the_path_from_the_working_folder() {
     assert!(json.contains("\"file\":\"packages/geo/geo.bench\""), "{json}");
     assert!(json.contains("\"file\":\"geo.bench\""), "{json}");
 }
+
+#[test]
+fn a_package_file_checked_from_inside_its_own_folder_is_not_named_with_a_leading_slash() {
+    let d = same_named("diag-path-inside");
+    let entry = d.join("geo.bench").canonicalize().expect("entry");
+    let cwd = d.join("packages/geo").canonicalize().expect("cwd");
+    let o = wb_in(&cwd, &["bench", "check", entry.to_str().expect("utf8")]);
+    let text = format!("{}{}", out(&o), String::from_utf8_lossy(&o.stderr));
+    assert!(text.contains("A007"), "{text}");
+    assert!(
+        !text.lines().any(|l| l.starts_with("/geo.bench:")),
+        "a package under the working folder printed as `/geo.bench`: {text}"
+    );
+}

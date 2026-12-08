@@ -330,7 +330,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         FRAME,
-        "A frame, a unit or a tag that does not fit MODULES.md: a bad number of axes, a tag on the wrong type, a unit tagging a point, a tag where no port carries it, a frame named like an imported unit",
+        "A frame, a unit or a tag that does not fit reference/MODULES.md: a bad number of axes, a tag on the wrong type, a unit tagging a point, a tag where no port carries it, a frame named like an imported unit",
     ),
     error(
         BUILTIN_PACKAGE,
@@ -391,7 +391,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         LANGUAGE,
-        "A `language` block whose root, hooks or the shapes of its hooks do not fit MODULES.md",
+        "A `language` block whose root, hooks or the shapes of its hooks do not fit reference/MODULES.md",
     ),
     warning(INOUT_NOT_CHANGED, "An `inout` parameter the function never changes"),
     warning(

@@ -68,6 +68,13 @@ fn main() {
     }
     let source = match found {
         Some(f) => {
+            // A zero-byte or foreign file would otherwise become the core of every page this `wb` writes.
+            let head = std::fs::read(&f.path).map(|b| b.starts_with(b"\0asm")).unwrap_or(false);
+            assert!(
+                head,
+                "wb-cli: {} is not a wasm module (empty, unreadable or another file); rebuild the core or fix WB_CORE_WASM",
+                f.path.display()
+            );
             let path = f.path.canonicalize().unwrap_or_else(|_| f.path.clone());
             format!(
                 "pub const EMBEDDED: Option<Embedded> = Some(Embedded {{ build: {:?}, bytes: include_bytes!({:?}) }});\n",

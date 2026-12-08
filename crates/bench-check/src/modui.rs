@@ -675,7 +675,7 @@ fn check_preview(
             codes::UI_BLOCK,
             span,
             "A preview has no size: it is a situation (a state and a Program), and a cell size belongs to the view being laid out.".to_string(),
-            "Write `preview <sample>() -> (<State>, <B>) { ... }` and give a size with `wb preview --size <w>x<h>` (VIEWS.md `[ui.preview]`).",
+            "Write `preview <sample>() -> (<State>, <B>) { ... }` and give a size with `wb preview --size <w>x<h>` (reference/VIEWS.md `[ui.preview]`).",
         );
     }
     let sig = resolve_fn_sig(src, sema, file, f);

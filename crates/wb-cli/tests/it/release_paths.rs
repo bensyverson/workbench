@@ -22,13 +22,26 @@ fn no_message_cites_a_path_the_release_does_not_have() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut bad = Vec::new();
     // the crates whose strings reach a `wb` user: the verbs, the render check, the GPU and IR messages
-    for krate in ["wb-commands", "wb-cli", "wb-ui", "bench-gpu", "bench-ir", "wb-run"] {
+    // (the checker's code titles are what `wb help codes` prints, and its tips reach every `wb check`)
+    for krate in [
+        "wb-commands",
+        "wb-cli",
+        "wb-ui",
+        "bench-gpu",
+        "bench-ir",
+        "wb-run",
+        "bench-check",
+        "bench-syntax",
+        "wb-panel",
+        "wb-package",
+    ] {
         let mut files = Vec::new();
         sources(&crates.join(krate).join("src"), &mut files);
         for f in files {
             let text = std::fs::read_to_string(&f).expect("read");
             for (i, line) in text.lines().enumerate() {
-                if line.trim_start().starts_with("//") {
+                // a compile-time `include_str!` path is the repo's, not a message
+                if line.trim_start().starts_with("//") || line.contains("include_str!") {
                     continue;
                 }
                 let bare = REFERENCES

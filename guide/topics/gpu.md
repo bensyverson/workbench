@@ -56,7 +56,7 @@ pub ui Bands {
 - **Captures are uniforms.** Read what the shader needs into an `f32` local first: `let <k> = f32(p.<param field>.value)` or `f32(st.<field>)`, and use `<k>` in the lambda. A lambda that reads `st.<field>` captures all of `st`, and a state with an `f64` or a `String` is refused (`[gpu.capture-whole]`, `[gpu.f64]`). A changed capture redraws with no new shader.
 - No `while`, no recursion, no text or map functions (R002, R003, R004). A loop's count must be known: a constant, a ranged `int`, or a list's `.count` with a `max` (`[gpu.loop-bound]`). No float `%` (R006): use `pmod` from `"shade"`.
 - An operation that can trap (`int(<x>)` of a float, an index) must be proven safe (R007). Float to int: `let <c>: f32 in <lo>...<hi> = floor(<x>).clamped()`, then `int(<c>)` (`[gpu.whole]`).
-- `use "shade"` gives `fract`, `clamp`, `smoothstep`, `pmod` (and `2`, `3`, `4` forms for vectors), `ihash`, `vnoise`, `fbm` (MODULES.md "The `shade` package"). `mix` is the core's.
+- `use "shade"` gives `fract`, `clamp`, `smoothstep`, `pmod` (and `2`, `3`, `4` forms for vectors), `ihash`, `vnoise`, `fbm` (reference/MODULES.md "The `shade` package"). `mix` is the core's.
 
 ## Check it
 
