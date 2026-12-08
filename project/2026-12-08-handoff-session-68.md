@@ -63,13 +63,15 @@ All are recorded in the docs named.
 
 ## Next, in order
 
-1. Tally and read the guide trial. Fix the guide from its findings and rerun the same tasks (an A/B).
+1. Tally and read the guide trial: it is **arm A**, the help read up front. Then run **arm B, dream code first** (leaf `NN5lWK`, Ben's question, 2026-12-08): the same tasks and models, with the leg writing example Programs in the language it wishes it had before opening the docs, as the original proposal's phase 1 did. A blind judge scores each arm's language for its domain. The verdict decides whether guide/start.md teaches examples first. Then fix the guide from the findings and rerun.
 2. **vVX6Pa** (`wb help` from the binary) and **8PvqKb** (CLI messages cite `kit/bench/` paths). These are best done together.
 3. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
 4. The book's design (`8CrETp`, a decision: Opus, then Ben).
 5. **K89DIy**: a bundled page shows a false `page.bench` E005 for about 4 s at load. A person sees it.
 
 ## Open
+
+- **Prerelease at wrap-up** (`npm run test:prerelease` at 8317bf47, under the load of the running trial): test:kit 5,270 (5,243 pass, 27 skipped, 0 fail); prerelease JS 710 (709 pass, 1 skipped, 0 fail); the Rust prerelease-ignored tests: 36 pass, 0 fail.
 
 - **Issues filed this session**: C8KSPq (package-file versions held for the run's life), mXysUC (measure print_inits per hit), 8PvqKb, K89DIy. All are moved under v1.
 - **Hook timing**: `cargo test` ran 46 to 75 s under the load of 5 to 9 agents, against a 30 s budget. Check it at low load before marking anything prerelease.
