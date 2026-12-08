@@ -8,7 +8,7 @@ use wb_abi::{Event, Patch, RunFile, RunJob};
 use wb_core::session_run::{SessionRun, Taken};
 
 const PADS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 }
 
@@ -43,7 +43,7 @@ pub ui Pads {
 }
 "#;
 
-const ENTRY: &str = "bench 1\nuse \"workbench\" { Workbench }\nuse \"pads\" { Pads }\n\
+const ENTRY: &str = "bench 1\nuse workbench { Workbench }\nuse pads { Pads }\n\
     let left = Pads().label(\"left\")\nlet right = Pads().label(\"right\")\n\
     pub let w = Workbench()\n  .part(left)\n  .part(right)\n  .clock(.none)\n  .show(.row(items: [(1, left), (1, right), (1, .controls)]))\n";
 

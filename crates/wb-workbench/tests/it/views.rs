@@ -8,7 +8,7 @@ use common::*;
 use wb_workbench::{Cell, Hits};
 
 const DIAL: &str = r#"bench 1
-use "view" { Node, View, Extent, el, text }
+use view { Node, View, Extent, el, text }
 
 frame Plane: 2
 frame Gauge: 3
@@ -44,7 +44,7 @@ pub ui Dial {
 fn dials(steps: &str) -> wb_workbench::Composition {
     let sources = MemorySources::new().with_package("dial", DIAL);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"dial\" {{ Dial }}\nlet a = Dial()\nlet b = Dial()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n{steps}\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse dial {{ Dial }}\nlet a = Dial()\nlet b = Dial()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n{steps}\n"
     );
     compose_in(&sources, &text, "w")
 }
@@ -142,7 +142,7 @@ fn s405_a_stack_of_one_view() {
 
 /// A package with two views and no `text` hook.
 const MUTE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 export builder Mute {
   n: int = 0,
@@ -183,7 +183,7 @@ fn mutes(show: &str) -> wb_workbench::Composition {
         .with_package("mute", MUTE)
         .with_package("blank", BLANK);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"mute\" {{ Mute }}\nuse \"blank\" {{ Blank }}\nlet m = Mute()\nlet b = Blank()\npub let w = Workbench()\n  .part(m)\n  .part(b)\n  .show({show})\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse mute {{ Mute }}\nuse blank {{ Blank }}\nlet m = Mute()\nlet b = Blank()\npub let w = Workbench()\n  .part(m)\n  .part(b)\n  .show({show})\n"
     );
     compose_in(&sources, &text, "w")
 }

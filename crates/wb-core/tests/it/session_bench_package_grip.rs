@@ -15,7 +15,7 @@ use wb_core::session_run::{SessionRun, Taken};
 /// axis, and a view that binds a number input to `surface[1].t`.
 fn lens() -> String {
     let lens = lensbench();
-    let uses = "use \"view\" { Node, View, Extent, el, text }";
+    let uses = "use view { Node, View, Extent, el, text }";
     let label = "    kids.push(el(.text, .(at: vec2(-11.0, -22.0)";
     let slide = "  /// Slide\n  /// Moves";
     assert!(
@@ -25,7 +25,7 @@ fn lens() -> String {
     let handle = "    kids.push(el(.circle, .(at: vec2(st.slide, 0.0), r: 2.0, on: grip(.length(to: p.surface[0].radius, axis: vec2(1.0, 0.0), step: 1.0))), []))\n";
     let fields = "  /// Fields\n  /// The second surface's thickness.\n  fn fields(st: State, p: LensBench, v: View) -> Node {\n    \
                   return el(.div, .(), [el(.input, .(kind: .number, min: 0.0, max: 50.0, on: bind(p.surface[1].t)), [])])\n  }\n\n";
-    lens.replace(uses, "use \"view\" { Node, View, Extent, el, text, grip, bind }")
+    lens.replace(uses, "use view { Node, View, Extent, el, text, grip, bind }")
         .replacen(label, &format!("{handle}{label}"), 1)
         .replacen(slide, &format!("{fields}{slide}"), 1)
 }

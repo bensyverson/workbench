@@ -1,7 +1,7 @@
 bench 1
 
-use "view" { Node, View, el, text, send } // GUESS: send is a view-package name the pages call bare; I took it from the view package's import list
-use "lenssetup" { Setup, Glass, State }
+use view { Node, View, el, text, send } // GUESS: send is a view-package name the pages call bare; I took it from the view package's import list
+use lenssetup { Setup, Glass, State }
 
 /// The lens design: two surfaces, six blades, BK7, uncoated.
 pub let design = Setup()

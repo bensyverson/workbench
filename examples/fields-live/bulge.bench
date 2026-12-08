@@ -4,8 +4,8 @@ bench 1
 // A package has one `language` and one `ui`, so each fields sketch is a file of its own; the GPU parity check
 // (scripts/gpu-parity) draws each and holds it to the IR interpreter. `grid` is swirl's, copied: the files share no code.
 
-use "view" { Node, View, Extent, el, text, surface, bind }
-use "shade" { smoothstep }
+use view { Node, View, Extent, el, text, surface, bind }
+use shade { smoothstep }
 
 pub builder Field {
   /// How far the lens pushes its middle out, 0 to 1.

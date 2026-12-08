@@ -2,7 +2,7 @@ bench 1
 // The spot diagram view: a square for each of the three field points, where a grid of rays across the pupil lands, all
 // on one scale so their sizes compare, with each spot's RMS and largest radius and the Airy disk (a perfect lens's
 // blur) dashed for scale.
-use "view" { Node, el }
+use view { Node, el }
 use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, KEY_Y, axes, dot, at, legend, heading, nothing, canvas, words }
 use "section.bench" { waveColor }
 use "aberr.bench" { FieldSpots }

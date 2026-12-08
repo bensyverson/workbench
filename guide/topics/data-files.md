@@ -55,7 +55,7 @@ An action is a button the page draws in its Run pane; it returns a file (`refere
 
 ```bench
 bench 1
-use "view" { Node, View, Gives, el, text }
+use view { Node, View, Gives, el, text }
 
 export builder Table {
   row: [f64 max 64],

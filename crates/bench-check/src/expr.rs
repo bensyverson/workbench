@@ -434,7 +434,7 @@ impl Cx<'_> {
                 if crate::scope::exported(&self.src.files, &self.src.scopes, self.file, f, name).is_none() {
                     continue;
                 }
-                tip = format!("`{q}` exports it: write `{q}.{name}`, or import it with `use \"...\" {{ {name} }}`.");
+                tip = format!("`{q}` exports it: write `{q}.{name}`, or import it with `use <package> {{ {name} }}`.");
                 edits = self.import_edits(f, name);
                 break 'found;
             }

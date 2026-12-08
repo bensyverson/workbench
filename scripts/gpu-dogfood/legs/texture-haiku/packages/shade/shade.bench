@@ -12,7 +12,7 @@ bench 1
 // forms the other arguments are `f32`, one for every component (`pmod2(<p>, 10.0)`).
 //
 // `mix` is the core's, on floats and vectors alike (`[vec.basics]`, `[decide.vectors]`), so the
-// package has none. Import by name (`use "shade" { fract, vnoise }`).
+// package has none. Import by name (`use shade { fract, vnoise }`).
 
 // f32
 

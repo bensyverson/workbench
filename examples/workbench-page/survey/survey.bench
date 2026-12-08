@@ -1,8 +1,8 @@
 bench 1
-use "workbench" { Workbench }
-use "site" { Site, Size }
-use "rover" { Rover, Field, Pos }
-use "tally" { Tally }
+use workbench { Workbench }
+use site { Site, Size }
+use rover { Rover, Field, Pos }
+use tally { Tally }
 
 let reachSlider = param(6.0, in: 2.0...20.0)
 let speedSlider = param(30.0, in: 5.0...80.0)

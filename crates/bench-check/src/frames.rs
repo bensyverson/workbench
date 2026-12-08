@@ -30,7 +30,7 @@ pub(crate) fn resolve_frame_decl(
     };
     // `[frame.decl]`: a frame may not take the name of a unit its module imports from `units`.
     let scope = &src.scopes[file.0 as usize];
-    // A unit imported by name, or qualified (`use "units"`): the handle `<part>.frame.<frame>` names both
+    // A unit imported by name, or qualified (`use units`): the handle `<part>.frame.<frame>` names both
     // by the bare spelling.
     let qualified = scope.qualifiers.values().flatten().any(|q| {
         src.files[q.0 as usize].pkg.as_deref() == Some(UNITS_PACKAGE)

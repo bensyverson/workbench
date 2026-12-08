@@ -5,7 +5,7 @@ use wb_abi::{Event, Patch};
 use wb_core::live::Live;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { n: int }
 enum Shape { disc, ring }

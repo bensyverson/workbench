@@ -190,7 +190,7 @@ function pageOnlyLeg(trial, name) {
   writeFileSync(join(leg, "bin/wb"), '#!/bin/sh\necho "ok $*"\n');
   chmodSync(join(leg, "bin/wb"), 0o755);
   const docs = [
-    { name: "program.bench", text: 'bench 1\nuse "epi" { Outbreak }\n// RECOVERED-SOURCE a < b\n' },
+    { name: "program.bench", text: 'bench 1\nuse epi { Outbreak }\n// RECOVERED-SOURCE a < b\n' },
     { name: "epi.bench", text: "bench 1\n// PACKAGE-SOURCE\n", package: "epi" },
   ];
   const json = JSON.stringify(docs).replaceAll("<", "\\u003c");

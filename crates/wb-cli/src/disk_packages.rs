@@ -1,4 +1,4 @@
-//! Finding packages on disk: `use "<name>"` is the folder `packages/<name>/`, searched from the
+//! Finding packages on disk: `use <name>` is the folder `packages/<name>/`, searched from the
 //! entry file's folder upward (the first match wins, as `node_modules` does). This file only finds
 //! and reads folders; whether one is a valid package is `wb_commands::load_package`'s decision.
 
@@ -52,7 +52,7 @@ impl DiskPackages {
         }
     }
 
-    /// The package `use "<name>"` finds, or `None` (and a report says why).
+    /// The package `use <name>` finds, or `None` (and a report says why).
     pub fn get(&self, name: &str) -> Option<&'static Package> {
         let mut found = self.found.borrow_mut();
         let entry = found.entry(name.to_string()).or_insert_with(|| self.search(name));
@@ -71,7 +71,7 @@ impl DiskPackages {
         }
     }
 
-    /// The `packages/<name>/` folder `use "<name>"` finds, searched from the entry file's folder upward, and every
+    /// The `packages/<name>/` folder `use <name>` finds, searched from the entry file's folder upward, and every
     /// folder the search looked in.
     fn find_dir(&self, name: &str) -> (Option<PathBuf>, Vec<String>) {
         let mut searched = Vec::new();
@@ -93,7 +93,7 @@ impl DiskPackages {
         (None, searched)
     }
 
-    /// The folder `use "<name>"` finds, by the search `get` makes: for a command that carries the package's files
+    /// The folder `use <name>` finds, by the search `get` makes: for a command that carries the package's files
     /// along (`wb bundle`).
     pub fn dir_of(&self, name: &str) -> Option<PathBuf> {
         self.find_dir(name).0

@@ -1,4 +1,4 @@
-//! `use "<name>"` on the command line: the disk host finds `packages/<name>/wb-package.json`
+//! `use <name>` on the command line: the disk host finds `packages/<name>/wb-package.json`
 //! from the entry file's folder upward, validates the package (`wb-package`'s `check_package`) and
 //! serves its modules to the checker. Every case runs the binary on temp folders.
 
@@ -85,7 +85,7 @@ fn a_two_file_package_beside_the_program_is_used() {
     let f = program(
         &d,
         "main.bench",
-        "bench 1\nuse \"geo\"\nfn f() -> f64 { return geo.dist(geo.Pt(x: 3.0, y: 4.0)) }\n",
+        "bench 1\nuse geo\nfn f() -> f64 { return geo.dist(geo.Pt(x: 3.0, y: 4.0)) }\n",
     );
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 0, "{}", all(&o));
@@ -102,7 +102,7 @@ fn the_search_goes_upward_and_the_nearest_package_wins() {
     let f = program(
         &d,
         "app/deep/main.bench",
-        "bench 1\nuse \"geo\"\nfn f() -> f64 { return geo.dist(geo.Pt(x: 3.0, y: 4.0)) }\n",
+        "bench 1\nuse geo\nfn f() -> f64 { return geo.dist(geo.Pt(x: 3.0, y: 4.0)) }\n",
     );
     let o = wb(&["bench", "run", &f, "f"]);
     assert_eq!(code(&o), 0, "{}", all(&o));
@@ -135,7 +135,7 @@ fn two_packages_with_one_export_name_are_told_apart_by_their_qualifier() {
     let f = program(
         &d,
         "main.bench",
-        "bench 1\nuse \"alpha\"\nuse \"beta\"\nfn f() -> int { return alpha.size() * 10 + beta.size() }\n",
+        "bench 1\nuse alpha\nuse beta\nfn f() -> int { return alpha.size() * 10 + beta.size() }\n",
     );
     let o = wb(&["bench", "run", &f, "f"]);
     assert_eq!(code(&o), 0, "{}", all(&o));
@@ -145,7 +145,7 @@ fn two_packages_with_one_export_name_are_told_apart_by_their_qualifier() {
 #[test]
 fn a_missing_package_is_a005_and_names_where_it_looked() {
     let d = root("missing");
-    let f = program(&d, "sub/main.bench", "bench 1\nuse \"nothere\"\nfn f() {}\n");
+    let f = program(&d, "sub/main.bench", "bench 1\nuse nothere\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     let s = out(&o);
@@ -162,7 +162,7 @@ fn a_package_whose_hash_is_wrong_is_a_k006_finding() {
         &d.join("packages/geo/pt.bench"),
         "bench 1\nexport record Pt { x: f64, y: f64, z: f64 }\n",
     );
-    let f = program(&d, "main.bench", "bench 1\nuse \"geo\"\nfn f() {}\n");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     let s = out(&o);
@@ -179,7 +179,7 @@ fn a_bad_manifest_is_a_finding_not_a_silent_skip() {
     let d = root("bad-manifest");
     package(&d, "geo", &["geo.bench", "pt.bench"], GEO);
     put(&d.join("packages/geo/wb-package.json"), "{\"name\": \"geo\"}");
-    let f = program(&d, "main.bench", "bench 1\nuse \"geo\"\nfn f() {}\n");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     let s = out(&o);
@@ -191,7 +191,7 @@ fn a_bad_manifest_is_a_finding_not_a_silent_skip() {
 fn a_folder_without_a_manifest_is_k001() {
     let d = root("no-manifest");
     put(&d.join("packages/geo/geo.bench"), "bench 1\nexport fn d() {}\n");
-    let f = program(&d, "main.bench", "bench 1\nuse \"geo\"\nfn f() {}\n");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     assert!(out(&o).contains("K001"), "{}", out(&o));
@@ -201,7 +201,7 @@ fn a_folder_without_a_manifest_is_k001() {
 fn a_manifest_named_differently_from_its_folder_is_refused() {
     let d = root("renamed");
     package_as(&d, "geo", "other", &["geo.bench", "pt.bench"], GEO);
-    let f = program(&d, "main.bench", "bench 1\nuse \"geo\"\nfn f() {}\n");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     let s = out(&o);
@@ -212,7 +212,7 @@ fn a_manifest_named_differently_from_its_folder_is_refused() {
 fn the_refusal_reaches_run_and_build_too() {
     let d = root("refusal-everywhere");
     package_as(&d, "geo", "other", &["geo.bench", "pt.bench"], GEO);
-    let f = program(&d, "main.bench", "bench 1\nuse \"geo\"\nfn f() -> int { return 1 }\n");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() -> int { return 1 }\n");
     let r = wb(&["bench", "run", &f, "f"]);
     assert_eq!(code(&r), 1, "{}", all(&r));
     assert!(out(&r).contains("K002"), "{}", all(&r));
@@ -232,7 +232,7 @@ fn a_packages_data_file_is_read_from_the_package_folder() {
         ("data/names.json", "[\"grass\", \"rock\"]"),
     ];
     package(&d, "tiles", &["tiles.bench"], &files);
-    let f = program(&d, "main.bench", "bench 1\nuse \"tiles\"\nfn f() -> int { return 1 }\n");
+    let f = program(&d, "main.bench", "bench 1\nuse tiles\nfn f() -> int { return 1 }\n");
     let o = wb(&["bench", "check", &f]);
     assert_eq!(code(&o), 0, "{}", all(&o));
     // The package's own `file` is checked against its own data: a typo there is refused.
@@ -245,11 +245,7 @@ fn a_packages_data_file_is_read_from_the_package_folder() {
     ];
     let d2 = root("pkg-data-typo");
     package(&d2, "tiles", &["tiles.bench"], &bad);
-    let f2 = program(
-        &d2,
-        "main.bench",
-        "bench 1\nuse \"tiles\"\nfn f() -> int { return 1 }\n",
-    );
+    let f2 = program(&d2, "main.bench", "bench 1\nuse tiles\nfn f() -> int { return 1 }\n");
     let o = wb(&["bench", "check", &f2]);
     assert_eq!(code(&o), 1, "{}", all(&o));
     assert!(out(&o).contains("A066"), "{}", out(&o));
@@ -266,7 +262,7 @@ fn one_relative_data_path_in_two_packages_gives_each_package_its_own_file() {
     let f = program(
         &d,
         "main.bench",
-        "bench 1\nuse \"aa\"\nuse \"bb\"\nfn a() -> int { return aa.size }\nfn b() -> int { return bb.size }\n",
+        "bench 1\nuse aa\nuse bb\nfn a() -> int { return aa.size }\nfn b() -> int { return bb.size }\n",
     );
     let o = wb(&["bench", "run", &f, "a"]);
     assert_eq!(code(&o), 0, "{}", all(&o));
@@ -289,7 +285,7 @@ fn a_package_and_the_entry_folder_each_read_their_own_file_at_one_path() {
     let f = program(
         &d,
         "main.bench",
-        "bench 1\nuse \"aa\"\nfile M: [String] = \"data/n.json\"\nfn f() -> int { return aa.size * 10 + M.count }\n",
+        "bench 1\nuse aa\nfile M: [String] = \"data/n.json\"\nfn f() -> int { return aa.size * 10 + M.count }\n",
     );
     put(&d.join("data/n.json"), "[\"p\", \"q\", \"r\"]");
     let o = wb(&["bench", "run", &f, "f"]);
@@ -304,7 +300,7 @@ fn same_named(name: &str) -> PathBuf {
     package(&d, "geo", &["geo.bench"], &[("geo.bench", bad)]);
     put(
         &d.join("geo.bench"),
-        "bench 1\nuse \"geo\"\nfn f() -> f64 { return true }\n",
+        "bench 1\nuse geo\nfn f() -> f64 { return true }\n",
     );
     d
 }

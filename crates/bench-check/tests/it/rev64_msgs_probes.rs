@@ -93,7 +93,7 @@ fn builder_default_is_fixed() {
     clean_after("pub builder B { n: int in 0...15 = 99, }", codes::LITERAL_RANGE);
 }
 
-// ---- use "view" insertion ----
+// ---- use view insertion ----
 
 fn ui_no_view(head: &str) -> String {
     format!(
@@ -141,7 +141,7 @@ fn view_edit_with_crlf() {
 
 #[test]
 fn view_edit_with_a_use_followed_by_a_comment_and_a_multiline_use() {
-    let s = ui_no_view("bench 1\nuse \"units\" // trailing\n");
+    let s = ui_no_view("bench 1\nuse units // trailing\n");
     let (fixed, left) = view_fix(&s);
     assert!(left.iter().all(|l| !l.contains("view` package")), "{left:?}\n{fixed:?}");
 }
@@ -157,7 +157,7 @@ fn view_edit_with_an_edition_line_then_a_doc_comment_decl() {
 
 #[test]
 fn bare_use_view_then_unimported_type_offers_a_working_fix() {
-    let source = "bench 1\nuse \"view\"\nfn g(e: Extent) -> int { return 1 }\n";
+    let source = "bench 1\nuse view\nfn g(e: Extent) -> int { return 1 }\n";
     let c = check_source(source);
     let d = c
         .diagnostics
@@ -174,7 +174,7 @@ fn bare_use_view_then_unimported_type_offers_a_working_fix() {
 
 #[test]
 fn use_view_with_a_rename_then_unimported_type_offers_a_working_fix() {
-    let source = "bench 1\nuse \"view\" { Node as N }\nfn g(e: Extent) -> int { return 1 }\n";
+    let source = "bench 1\nuse view { Node as N }\nfn g(e: Extent) -> int { return 1 }\n";
     let c = check_source(source);
     let Some(d) = c.diagnostics.iter().find(|d| d.diagnostic.code == codes::UNKNOWN_TYPE) else {
         panic!("{}", describe(&c));
@@ -189,7 +189,7 @@ fn use_view_with_a_rename_then_unimported_type_offers_a_working_fix() {
 
 #[test]
 fn two_different_types_two_edits_one_use() {
-    let source = "bench 1\nuse \"view\" { Node }\nfn g(a: Extent, b: View) -> int { return 1 }\n";
+    let source = "bench 1\nuse view { Node }\nfn g(a: Extent, b: View) -> int { return 1 }\n";
     let c = check_source(source);
     let edits: Vec<wb_base::Edit> = c
         .diagnostics
@@ -294,20 +294,20 @@ fn full_fix(text: &str) -> (String, Vec<String>) {
 
 #[test]
 fn fixer_two_uses_of_one_missing_type() {
-    let (after, left) = full_fix("bench 1\nuse \"view\" { Node }\nfn g(a: Extent, b: Extent) -> int { return 1 }\n");
+    let (after, left) = full_fix("bench 1\nuse view { Node }\nfn g(a: Extent, b: Extent) -> int { return 1 }\n");
     assert!(left.is_empty(), "{left:?}\n{after}");
     assert_eq!(after.matches("Extent").count(), 3, "{after}");
 }
 
 #[test]
 fn fixer_two_missing_types() {
-    let (after, left) = full_fix("bench 1\nuse \"view\" { Node }\nfn g(a: Extent, b: View) -> int { return 1 }\n");
+    let (after, left) = full_fix("bench 1\nuse view { Node }\nfn g(a: Extent, b: View) -> int { return 1 }\n");
     assert!(left.is_empty(), "{left:?}\n{after}");
 }
 
 #[test]
 fn fixer_bare_use_view_with_a_missing_type_twice() {
-    let (after, left) = full_fix("bench 1\nuse \"view\"\nfn g(a: Extent, b: Extent) -> int { return 1 }\n");
+    let (after, left) = full_fix("bench 1\nuse view\nfn g(a: Extent, b: Extent) -> int { return 1 }\n");
     assert!(left.is_empty(), "{left:?}\n{after}");
 }
 
@@ -327,7 +327,7 @@ fn fixer_range_literals_with_unicode_text_before() {
 
 // ---- Path<T> ----
 
-const PATH_HEAD: &str = "use \"view\" { Gesture, bind, set }
+const PATH_HEAD: &str = "use view { Gesture, bind, set }
 pub builder Lens { gap: f64 in 0...5 = 1.0, count: int = 2, }
 ";
 

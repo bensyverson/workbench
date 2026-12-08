@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, Extent, el, surface }
-use "shade" { ihash, fbm, pmod, smoothstep }
+use view { Node, View, Extent, el, surface }
+use shade { ihash, fbm, pmod, smoothstep }
 
 // GUESS: the pages give no unit name for a frame, so the doc comment names the sheet's own units.
 /// Sheet units (the sheet is 100 wide and high), from its lower-left corner; x toward the right, y up.

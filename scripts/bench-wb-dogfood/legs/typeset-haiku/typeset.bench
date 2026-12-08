@@ -1,7 +1,7 @@
 bench 1
-use "workbench" { Workbench }
-use "grotesk" { Face }
-use "setter" { Setter }
+use workbench { Workbench }
+use grotesk { Face }
+use setter { Setter }
 
 // The sliders. Face and Setter take Param<f64>, and a top-level param takes its type from its literals,
 // so every number here has a decimal point (STRAIN: a bare 84 would make a Param<int>).

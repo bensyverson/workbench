@@ -8,7 +8,7 @@ A button is a `.record()` Control and `el(.button, .(on: send(<input>, <Rec>(…
 
 ```bench
 bench 1
-use "view" { Node, View, el, text, send }
+use view { Node, View, el, text, send }
 
 export builder Counter {
   start: f64 in 0...100 = 10.0,
@@ -70,7 +70,7 @@ Import `DragPhase` from `"view"`. Every other field keeps the value written in t
 
 ```bench
 bench 1
-use "view" { Node, View, Extent, DragPhase, el, text, drag }
+use view { Node, View, Extent, DragPhase, el, text, drag }
 
 export builder Pendulum {
   length: f64 in 0.2...2 = 1.0,

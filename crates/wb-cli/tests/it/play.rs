@@ -457,7 +457,7 @@ fn a_package_the_program_uses_is_found_as_build_finds_it() {
         ),
     );
     let main = TICKER
-        .replace("bench 1\n", "bench 1\nuse \"base\"\n")
+        .replace("bench 1\n", "bench 1\nuse base\n")
         .replace("Counter().start(5)", "Counter().start(base.start())");
     let f = put(&d.join("app/main.bench"), &main);
     let o = wb(&["bench", "play", &f, "--program", "counter", "--until", "0"]);

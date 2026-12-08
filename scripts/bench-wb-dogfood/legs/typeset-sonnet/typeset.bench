@@ -1,7 +1,7 @@
 bench 1
-use "workbench" { Workbench }
-use "grotesk" { Face }
-use "setter" { Setter }
+use workbench { Workbench }
+use grotesk { Face }
+use setter { Setter }
 
 // One type-size slider, read by both sheets (no wire needed, [wb.params]).
 // STRAIN: wanted param(12, in: 6...36); a top-level let infers Param<int> from int literals, so Param<f64> refuses it

@@ -4,7 +4,7 @@ use bench_check::{UiEntryKind, check_source};
 use bench_eval::{Budget, PageTree, Program};
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, Box, View, el, text, col }
+use view { Node, Box, View, el, text, col }
 record State { n: int }
 pub builder Lens { title: String }
 pub language Lens {
@@ -21,7 +21,7 @@ pub let a = Lens().title(\"hello\")
 ";
 
 const BARE: &str = "bench 1
-use \"view\" { Node, View, el, text }
+use view { Node, View, el, text }
 record State { n: int }
 pub builder Lens { title: String }
 pub language Lens {

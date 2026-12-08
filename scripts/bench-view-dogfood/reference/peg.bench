@@ -2,8 +2,8 @@ bench 1
 
 // The builder's reference solution for the `peg` task: check.sh must pass it. Kept out of every leg's
 // reading list; copy it into a leg folder as peg.bench to test the kit.
-use "view" { Ink, Node, Box, View, GridRow, el, text, play, send, col, label, heading, table, gridRow }
-use "langplay" { State, Play, Tree, Select }
+use view { Ink, Node, Box, View, GridRow, el, text, play, send, col, label, heading, table, gridRow }
+use langplay { State, Play, Tree, Select }
 
 
 

@@ -9,7 +9,7 @@ use wb_core::session_run::SessionRun;
 
 /// Four trigger keys (a synth's) and a text Control that takes none; the readout counts the notes held and played.
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record State { held: int, played: int }
@@ -36,7 +36,7 @@ pub ui Synth {
 
 /// The same Program with a Control that takes no key and no device.
 const QUIET: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 = 0.5 }
 record State { v: f64 }

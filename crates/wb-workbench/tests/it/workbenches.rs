@@ -14,7 +14,7 @@ fn names(entry: &str) -> Vec<String> {
     wb_workbench::workbenches(&c, &built.program)
 }
 
-const HEAD: &str = "bench 1\nuse \"workbench\" { Workbench }\nuse \"hub\" { Hub }\nuse \"knob\" { Knob }\n";
+const HEAD: &str = "bench 1\nuse workbench { Workbench }\nuse hub { Hub }\nuse knob { Knob }\n";
 
 #[test]
 fn a_file_with_two_workbenches_lists_both_and_no_part() {
@@ -27,5 +27,5 @@ fn a_file_with_two_workbenches_lists_both_and_no_part() {
 
 #[test]
 fn a_file_with_parts_and_no_workbench_lists_none() {
-    assert!(names("bench 1\nuse \"hub\" { Hub }\npub let p = Hub()\n").is_empty());
+    assert!(names("bench 1\nuse hub { Hub }\npub let p = Hub()\n").is_empty());
 }

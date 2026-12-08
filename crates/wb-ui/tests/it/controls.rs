@@ -22,7 +22,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, text, send, play, Gesture }
+use view { Node, View, el, text, send, play, Gesture }
 record Pads { hold: bool, latch: bool }
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record Tempo { value: f64 in 40...240 = 120.0 }

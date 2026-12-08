@@ -132,8 +132,8 @@ fn lens_package() -> String {
          el(.span, .(), [text(\"mode: {m}\")]),\n    ])\n  }\n\n  /// Slide\n",
     );
     swap(
-        "use \"view\" { Node, View, Extent, el, text }",
-        "use \"view\" { Node, View, Extent, el, text, bind, set }",
+        "use view { Node, View, Extent, el, text }",
+        "use view { Node, View, Extent, el, text, bind, set }",
     );
     t
 }
@@ -397,7 +397,7 @@ fn a_choice_controls_labels_are_readable_forms_of_its_members() {
 // ---- the single Program's page ----------------------------------------------------------------------------------------------
 
 const SINGLE: &str = r#"bench 1
-use "view" { Node, View, el, text, bind, set }
+use view { Node, View, el, text, bind, set }
 
 record State { n: int }
 pub enum Shape { cube, ring }

@@ -1,7 +1,7 @@
 bench 1
 // A small Program with one framed view and three handles, for the page's tests of live views: two ends of a bar and a
 // mark between them, each dragged along the bar, a label with its place, and a second view with none.
-use "view" { Node, Box, Color, View, Extent, YAxis, el, text, grip, col, heading, label }
+use view { Node, Box, Color, View, Extent, YAxis, el, text, grip, col, heading, label }
 
 /// Units across the bar, x along it from 0 to 100, y up.
 frame lane: 2

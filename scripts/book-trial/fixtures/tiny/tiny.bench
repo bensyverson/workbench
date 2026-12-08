@@ -1,6 +1,6 @@
 bench 1
-use "workbench" { Workbench }
-use "dial" { Dial }
+use workbench { Workbench }
+use dial { Dial }
 
 // A tiny workbench for the book checker's tests: the checker reads names from this text and never runs it.
 

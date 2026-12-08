@@ -21,7 +21,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, el, text, hold, send, drag, play }
+use view { Node, el, text, hold, send, drag, play }
 
 record Note { index: int, on: bool, velocity: f64 in 0...1 }
 record Pads { latch: bool, tap: bool }

@@ -5,7 +5,7 @@
 use crate::common::*;
 use bench_check::*;
 
-const HEAD: &str = "use \"view\" { Node, View, Value, Gesture, ControlKind, el, send, play, set }
+const HEAD: &str = "use view { Node, View, Value, Gesture, ControlKind, el, send, play, set }
 enum Mode { fast, slow }
 record Op { ratio: f64 in 0...24 = 1.0, fixed: f64 in 1...12000? = none }
 record State { level: f64, chosen: int, mode: Mode, flag: bool }

@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Box, View, DragPhase, el, text, bind, col, label, slider, drag, over }
+use view { Node, Box, View, DragPhase, el, text, bind, col, label, slider, drag, over }
 
 // An FM voice's package for the render check's CLI tests: its views break one code each, so `wb check` has each
 // code to report. Neither a game nor a shader.

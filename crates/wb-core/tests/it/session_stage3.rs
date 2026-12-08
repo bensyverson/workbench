@@ -233,7 +233,7 @@ fn a_param_the_text_changes_moves_its_slider_without_a_drag() {
 
 /// Two parts of one package that declare `nudge` and `shove` Controls, and show how often they have stepped.
 const PADS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 }
 
@@ -270,7 +270,7 @@ pub ui Pads {
 
 fn pads_job(n: u32, steps: &str) -> RunJob {
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"pads\" {{ Pads }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse pads {{ Pads }}\n\
          let left = Pads().label(\"left\")\nlet right = Pads().label(\"right\")\n\
          pub let w = Workbench()\n  .part(left)\n  .part(right)\n{steps}\n  .clock(.none)\n  .show(.row(items: [(1, left), (1, right), (1, .controls)]))\n"
     );

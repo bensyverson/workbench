@@ -24,7 +24,7 @@ fn opened() -> Session {
                     doc("lang.bench", "bench 1\nexport fn pi() -> f64 { return 3.0 }\n"),
                     doc(
                         "ex.bench",
-                        "bench 1\nuse \"lang\" { pi }\nfn main() -> f64 { return pi() }\n",
+                        "bench 1\nuse lang { pi }\nfn main() -> f64 { return pi() }\n",
                     ),
                 ],
             }],

@@ -14,7 +14,7 @@ pub struct PackageProblem {
     pub fix: String,
 }
 
-/// Why `use "<name>"` found no usable package; the host remembers one per name it was asked for.
+/// Why `use <name>` found no usable package; the host remembers one per name it was asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PackageReport {
     /// No `packages/<name>/` folder in any of the folders searched, nearest first.
@@ -59,7 +59,7 @@ impl PackageReport {
 #[derive(Debug)]
 pub struct Package {
     pub dir: String,
-    /// The manifest's `modules`, in its order: what `use "<name>"` loads.
+    /// The manifest's `modules`, in its order: what `use <name>` loads.
     pub modules: Vec<String>,
     files: Files,
 }
@@ -84,7 +84,7 @@ impl Package {
 
 /// Validates the files of `packages/<name>/` (path to bytes, the manifest among them): the
 /// manifest, the file set, the hashes and the modules (`check_package`), and that the manifest's
-/// `name` is the folder's, since `use "<name>"` finds the package by the folder.
+/// `name` is the folder's, since `use <name>` finds the package by the folder.
 pub fn load_package(name: &str, dir: &str, files: Files) -> Result<Package, PackageReport> {
     let checked = check_package(&files);
     let mut problems: Vec<PackageProblem> = checked
@@ -105,7 +105,7 @@ pub fn load_package(name: &str, dir: &str, files: Files) -> Result<Package, Pack
         problems.push(PackageProblem {
             code: "K002".to_string(),
             message: format!(
-                "the manifest names the package `{}` but its folder is `{name}`, and `use \"{name}\"` finds it by the folder",
+                "the manifest names the package `{}` but its folder is `{name}`, and `use {name}` finds it by the folder",
                 m.name
             ),
             fix: format!("Rename the folder to `{}` or set `name` to `{name}` in wb-package.json.", m.name),

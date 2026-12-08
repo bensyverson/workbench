@@ -3,7 +3,7 @@ bench 1
 // The syntax tree and the colored source: the two views a person clicks to choose a node. A click
 // sends the `select` Control the record of the node it chose.
 
-use "view" { Node, Color, Gesture, el, text, send, play, hex }
+use view { Node, Color, Gesture, el, text, send, play, hex }
 use "state.bench" { State, Select, Depth, Fold }
 use "tree.bench" { Row, Segment }
 use "look.bench" { MONO, DIMMED, GOOD, BAD, pane, heading, chip, dot, dim, ruleColor, plural }

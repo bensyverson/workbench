@@ -1,5 +1,5 @@
 bench 1
-use "view" { Box, View, col, meter }
+use view { Box, View, col, meter }
 
 record Pick { node: int in 0...1000 }
 pub builder Cfg { size: [f64] }

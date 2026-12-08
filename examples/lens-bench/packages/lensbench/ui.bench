@@ -1,7 +1,7 @@
 bench 1
 // The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
 // is a function in its own module and one entry here (README.md, "Adding a view").
-use "view" { Node, Box, View, Extent, col, row, label, heading, slider, play, Gives, Step, edit }
+use view { Node, Box, View, Extent, col, row, label, heading, slider, play, Gives, Step, edit }
 use "lens.bench" { LensBench, State }
 use "export.bench" { prescriptionCsv, prescriptionZmx }
 use "optimize.bench" { OptWork, Context, weightsOf, begin, advance, progressOf }

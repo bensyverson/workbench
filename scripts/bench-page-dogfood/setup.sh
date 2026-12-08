@@ -4,7 +4,7 @@
 # block filled in, to legs/<task>-<model>.prompt.md (beside the folder, so the leg does not see it there).
 # The `lens` and `peg` kits are the stage 3 view dogfood's fixture packages, copied from
 # ../bench-view-dogfood/kits/<task>/ (one copy of each fixture; its rehash.sh refills the manifests); `fm` has
-# no fixture, only kit-check.bench. The kit's `view` package is built in (`use "view"`).
+# no fixture, only kit-check.bench. The kit's `view` package is built in (`use view`).
 # Usage: setup.sh <lens | peg | fm> <model>      Refuses a folder that already exists.
 set -eu
 usage="usage: setup.sh <lens | peg | fm> <model>"

@@ -135,8 +135,8 @@ fn lens_package() -> String {
          el(.span, .(), [text(\"mode: {m}\")]),\n    ])\n  }\n\n  /// Slide\n",
     );
     swap(
-        "use \"view\" { Node, View, Extent, el, text }",
-        "use \"view\" { Node, View, Extent, el, text, bind, set }",
+        "use view { Node, View, Extent, el, text }",
+        "use view { Node, View, Extent, el, text, bind, set }",
     );
     t
 }

@@ -56,8 +56,17 @@ pub(crate) fn import_edits(src: &Sources, file: FileId, target: FileId, name: &s
     };
     match u.names.as_deref().and_then(<[_]>::last) {
         Some(last) => insert(last.span.end, format!(", {name}")),
-        None if u.names.is_none() => insert(u.span.end, format!("\nuse \"{}\" {{ {name} }}", u.path)),
+        None if u.names.is_none() => insert(u.span.end, format!("\nuse {} {{ {name} }}", import_name(u))),
         None => Vec::new(),
+    }
+}
+
+/// How a `use` names what it imports: a package bare, a file by its quoted path (`[lines.imports]`).
+fn import_name(u: &bench_syntax::ast::Use) -> String {
+    if u.is_file {
+        format!("\"{}\"", u.path)
+    } else {
+        u.path.clone()
     }
 }
 
@@ -106,12 +115,12 @@ fn unknown_type_help(
             let braced = used.iter().find(|u| u.names.is_some());
             let tip = match (braced, used.first()) {
                 (Some(u), _) => format!(
-                    "`{name}` is exported by `{q}`: add it to `use \"{}\" {{ ... }}`, or write `{q}.{name}`.",
-                    u.path
+                    "`{name}` is exported by `{q}`: add it to `use {} {{ ... }}`, or write `{q}.{name}`.",
+                    import_name(u)
                 ),
                 (None, Some(u)) => format!(
-                    "`{name}` is exported by `{q}`: write `{q}.{name}`, or import it with `use \"{}\" {{ {name} }}`.",
-                    u.path
+                    "`{name}` is exported by `{q}`: write `{q}.{name}`, or import it with `use {} {{ {name} }}`.",
+                    import_name(u)
                 ),
                 (None, None) => format!("`{name}` is exported by `{q}`: write `{q}.{name}`."),
             };
@@ -409,7 +418,7 @@ fn resolve_named(
                 codes::UNKNOWN_TYPE,
                 span,
                 format!("`{q}` is not a file or package this file uses."),
-                "Add `use \"<package>\"` first.",
+                "Add `use <package>` first.",
             );
             return ERROR;
         };

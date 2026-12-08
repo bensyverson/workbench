@@ -142,7 +142,7 @@ pub fn relay(lets: &str, parts: &[&str], steps: &str) -> Fixture {
     let m = MemorySources::new().with_package("relay", RELAY);
     let parts_text: String = parts.iter().map(|p| format!("  .part({p})\n")).collect();
     let entry = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"relay\" {{ Relay }}\nlet gain = param(1.0, in: 0.0...100.0)\n{lets}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse relay {{ Relay }}\nlet gain = param(1.0, in: 0.0...100.0)\n{lets}\n\
          pub let w = Workbench()\n{parts_text}{steps}\n  .show({})\n",
         parts[0]
     );

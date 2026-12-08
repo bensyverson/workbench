@@ -41,7 +41,7 @@ fn the_fields_example_with_its_swirl_in_a_gpu_slot_checks_clean() {
     assert_eq!((code(&o), out(&o)), (0, "ok fields.bench\n".to_string()));
 }
 
-/// The fields sketches `use "shade"`, built in like `view`: no `packages/` folder above the file.
+/// The fields sketches `use shade`, built in like `view`: no `packages/` folder above the file.
 #[test]
 fn use_shade_checks_in_a_folder_with_no_packages_folder() {
     let d = dir("shade-builtin");

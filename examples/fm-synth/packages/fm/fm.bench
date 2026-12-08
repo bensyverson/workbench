@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Box, View, Extent, Step, Gesture, el, tabs, label, hold }
+use view { Node, Box, View, Extent, Step, Gesture, el, tabs, label, hold }
 use "rows.bench" { knob, knobAuto, whole, presets, presetsWhole, help, page }
 use "plots.bench" { SOUND_W, SOUND_H, soundNodes }
 use "diagram.bench" { OpView, CableView, diagramSize, diagramNodes }

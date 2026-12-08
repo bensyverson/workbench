@@ -87,7 +87,7 @@ fn open_preset(name: &str) -> Live {
 
 /// A Program of one patch the test writes: `body` is the chain after `.settings(...)`'s line.
 fn patch(settings: &str, body: &str) -> String {
-    format!("bench 1\nuse \"fm\" {{ Fm }}\n\npub let probe = Fm()\n  .settings({settings})\n{body}\n")
+    format!("bench 1\nuse fm {{ Fm }}\n\npub let probe = Fm()\n  .settings({settings})\n{body}\n")
 }
 
 /// The WAV the `wav` action gives for the Program `live` holds: its name and bytes.

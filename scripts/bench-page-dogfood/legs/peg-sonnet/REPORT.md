@@ -17,7 +17,7 @@ The 4 EXPECTED were A005 for `Gives`, `Step` and `edit` (the first run only; I l
 - E001 on `=> return` could have offered to wrap the arm in braces.
 
 ## 4. Guesses
-- `use "view" { Gives, Step }`: that an import list names only what is used. Settled by the checker (A005 only says `view` lacks them).
+- `use view { Gives, Step }`: that an import list names only what is used. Settled by the checker (A005 only says `view` lacks them).
 - `pub ui Play` for a builder imported from the package `langplay`. VIEWS.md says only that `ui <B>` for another package's builder is read as that builder's own language. The checker dropped the block, so it settled nothing.
 - `.clamped()` on an f64 gives the `progress` range. The drafts say nothing about the type of `progress`.
 - Unmarked guesses: the `Work` record is declared in my file as a plain `record` (the draft says "a record the package declares"); and an action's label comes from its `///` line.
@@ -82,7 +82,7 @@ Counts: peg.bench 159 lines; 3 GUESS lines, 2 STRAIN lines. (scratch-t.bench 161
 - [list.change], [inout.pass-on]: clear
 
 What I expect the built checker and run to say:
-- `use "view" { Gives, Step }`: none once those names exist.
+- `use view { Gives, Step }`: none once those names exist.
 - `pub ui Play` with an imported builder: unsure, possibly an A-code about the builder; I expect none.
 - `.clamped()` on `f64` into `progress`: none if `progress` is `f64 in 0...1`; otherwise a range finding.
 - `return match … { .more(fraction) => .more(progress: …) … }` in a `Step` action: none.

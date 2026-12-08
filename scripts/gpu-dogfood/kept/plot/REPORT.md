@@ -6,7 +6,7 @@
 2. **Misleading diagnostics:** None cost a run.
    - A082 "A path place takes a key path, not a computed value" appeared for `bind(target)`, where `target` was a `Path<f64>` parameter of my helper `slider`. The tip was right, but the page [path.value] says a path may be "passed to a function typed `Path<f64>`", so I expected that to work. Say which of the two the checker does, and that a parameter is refused in a `bind`.
    - A002 and A001 named `Extent` but the first said only "no type Extent". The second said `view` exports it, which was the fix. The first message should say that too.
-3. **Fixes you wished the checker had offered:** an edit that adds `Extent` to the `use "view" { … }` braces. Also an edit for A082 that inlines the path.
+3. **Fixes you wished the checker had offered:** an edit that adds `Extent` to the `use view { … }` braces. Also an edit for A082 that inlines the path.
 4. **Guesses:** I made no `// GUESS:` marks. Untested assumptions:
    - `frame Plane: 2` (the syntax for dims; it checked).
    - A surface `y` is the rectangle's least y (bottom) in a y-up frame. The tools did not settle it. I did not inspect pixels at the corners.

@@ -3,7 +3,7 @@
 
 use crate::common;
 const HELD: &str = r#"bench 1
-use "view" { Node, el, text, surface }
+use view { Node, el, text, surface }
 
 record State { held: Node, n: int = 0 }
 
@@ -31,7 +31,7 @@ fn a_state_holding_a_node_is_refused_though_not_as_a_function_holder() {
 }
 
 const SENT: &str = r#"bench 1
-use "view" { Node, el, text, surface }
+use view { Node, el, text, surface }
 
 record State { n: int = 0 }
 

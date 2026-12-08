@@ -13,7 +13,7 @@ A Control either writes **a place in the Program** (`to:`), or sends records to 
 
 ```bench
 bench 1
-use "view" { Node, View, el, text, send }
+use view { Node, View, el, text, send }
 
 export builder Setup {
   size: f64 in 1...100 = 10.0,
@@ -80,7 +80,7 @@ A **target** is a key path written as the read: `p.<field>`, `p.<list>[<i>].<fie
 
 ```bench
 bench 1
-use "view" { Node, View, el, text, play, bind }
+use view { Node, View, el, text, play, bind }
 
 export builder Sheet {
   source: String = "",

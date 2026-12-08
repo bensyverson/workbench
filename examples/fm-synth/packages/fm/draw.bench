@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Anchor, Color, el, text, hex }
+use view { Node, Anchor, Color, el, text, hex }
 
 // Small drawing pieces the pictures share: a dark plate, a label at a point, a line and a polyline. All in the units of
 // the frame the view draws in; text sizes and strokes are pixels ([land.units]).

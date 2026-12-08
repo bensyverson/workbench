@@ -5,7 +5,7 @@
 use bench_check::*;
 
 /// A lens with a list of surfaces and a `ui` block around the body a test gives; the kit names an action needs are imported.
-const HEAD: &str = "use \"view\" { Node, View, Gives, Step, Edit, edit, el, text }
+const HEAD: &str = "use view { Node, View, Gives, Step, Edit, edit, el, text }
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record State { chosen: int, level: f64 }
 record Work { next: int = 0, found: [f64] = [] }

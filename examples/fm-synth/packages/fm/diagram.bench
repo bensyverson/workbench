@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, el }
+use view { Node, el }
 use "graph.bench" { layers }
 use "draw.bench" { GROUND, PLATE, DIM, SOFT, GREEN, RED, GOLD, EDGE, label, opColor }
 

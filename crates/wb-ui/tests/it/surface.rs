@@ -18,7 +18,7 @@ use wb_ui::view::View;
 fn source(gain: &str, shade: &str) -> String {
     format!(
         r#"bench 1
-use "view" {{ Node, el, surface }}
+use view {{ Node, el, surface }}
 
 record Mark {{ n: int }}
 pub builder Pic {{ gain: Param<f64> }}

@@ -10,7 +10,7 @@ use wb_core::session_run::{SessionRun, Taken};
 fn tone(block: u32) -> String {
     format!(
         r#"bench 1
-use "view" {{ Node, View, el, text }}
+use view {{ Node, View, el, text }}
 
 record Notes {{ index: int in 0...127, on: bool, velocity: f64 in 0...1 }}
 record State {{ out level: f64, phase: f64, inc: f64, held: bool }}
@@ -46,8 +46,8 @@ pub ui Tone {{
 }
 
 const ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"tone\" { Tone }
+use workbench { Workbench }
+use tone { Tone }
 let voice = Tone()
 pub let w = Workbench()
   .part(voice)

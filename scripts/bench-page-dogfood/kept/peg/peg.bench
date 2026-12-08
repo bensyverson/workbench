@@ -1,6 +1,6 @@
 bench 1
-use "view" { Gives, Step } // GUESS: an import list names only what is used; `edit` is not needed here
-use "langplay" { Play, State, Tree }
+use view { Gives, Step } // GUESS: an import list names only what is used; `edit` is not needed here
+use langplay { Play, State, Tree }
 
 /// Nodes one slice writes: a few dozen, so a slice stays far inside the hook budget.
 let SLICE_NODES: int = 40

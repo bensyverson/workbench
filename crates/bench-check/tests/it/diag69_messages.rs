@@ -13,7 +13,7 @@ fn findings<'a>(c: &'a Checked, code: &str) -> Vec<&'a wb_base::Diagnostic> {
         .collect()
 }
 
-const KIT: &str = "use \"view\" { Node, View, el, text, send, play }
+const KIT: &str = "use view { Node, View, el, text, send, play }
 record State { n: int }
 record Tap { on: bool }
 union Cmd { go(n: int), stop }
@@ -114,15 +114,15 @@ fn a_package_that_parsed_still_has_its_steps_checked() {
 
 #[test]
 fn a_type_the_used_package_exports_says_to_add_it_to_that_use() {
-    let source = "use \"view\" { Node, el }\nfn f(c: Color) -> int { return 1 }";
+    let source = "use view { Node, el }\nfn f(c: Color) -> int { return 1 }";
     let c = refuses(source, codes::UNKNOWN_TYPE);
     let d = findings(&c, codes::UNKNOWN_TYPE)[0];
     assert!(d.tip.contains("`Color` is exported by `view`"), "{}", d.tip);
-    assert!(d.tip.contains("use \"view\" { ... }"), "{}", d.tip);
+    assert!(d.tip.contains("use view { ... }"), "{}", d.tip);
     // The offered edit puts it in that use's braces, and the fixed file checks.
     assert_eq!(d.edits.len(), 1, "{}", describe(&c));
     let fixed = apply_edits(&format!("bench 1\n{source}"), &d.edits);
-    assert!(fixed.contains("use \"view\" { Node, el, Color }"), "{fixed}");
+    assert!(fixed.contains("use view { Node, el, Color }"), "{fixed}");
     accepts(&fixed.replacen("bench 1\n", "", 1));
 }
 
@@ -141,13 +141,13 @@ fn an_unbraced_use_tip_names_the_path_written_in_the_use() {
 #[test]
 fn a_type_no_used_package_exports_keeps_the_plain_tip() {
     let c = refuses(
-        "use \"view\" { Node, el }\nfn f(c: Bogus) -> int { return 1 }",
+        "use view { Node, el }\nfn f(c: Bogus) -> int { return 1 }",
         codes::UNKNOWN_TYPE,
     );
     let d = findings(&c, codes::UNKNOWN_TYPE)[0];
     assert!(!d.tip.contains("exported by"), "{}", d.tip);
     assert!(d.edits.is_empty());
-    accepts("use \"view\" { Node, Color, el }\nfn f(c: Color) -> int { return 1 }");
+    accepts("use view { Node, Color, el }\nfn f(c: Color) -> int { return 1 }");
 }
 
 // ---- fVLRCw: one A034 at the untyped local, not one per leading-dot case ----

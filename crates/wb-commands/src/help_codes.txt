@@ -2,7 +2,7 @@
 # field, `| meaning`, only for a code no registry holds a title for (a registry's title is the meaning, so the two
 # cannot differ). The tests in help_codes.rs hold the list to the codes the crates can emit: a new code with no line
 # here, or a line for a code nothing emits, fails them. A tip beside a finding is more exact than this; read it first.
-A001 | a name spelled wrong, defined in another file or package and not imported, or a gesture (send, grip) missing from the `use "view" { ... }` braces | add the name to the `use` braces, or fix the spelling; the tip names the nearest name
+A001 | a name spelled wrong, defined in another file or package and not imported, or a gesture (send, grip) missing from the `use view { ... }` braces | add the name to the `use` braces, or fix the spelling; the tip names the nearest name
 A002 | a type that is neither built in (`int`, `f64`, `String`, `bool`, `Char`), declared in this file, nor imported | write `int` or `f64`, declare the record or enum, or import it with `use`
 A003 | the same record, enum, fn or let written twice in one file | rename or delete one
 A004 | two `use`d files or packages export the same name and the code uses it bare | import only one of them, or name the one you mean
@@ -85,10 +85,11 @@ A080 | writing `p.value` of a `param` | read it into a `var` and change the copy
 A081 | an event input `[T max 0]` | give it room: `max 1` or more
 A082 | a `Path<T>` built from something that is not a builder value's field and index path | start at the builder value and go down by fields and indexes
 A083 | a `Path<T>` in a top-level `let` or a Program's state | build the path inside a view, from the Program `p`
-A084 | a `ui` entry the checker cannot read: not `pub`, a second `ui` block, no `language` named, an unknown entry word, or a view with the wrong signature (also a view with no `use "view"`) | write `fn <view>(st: <State>, p: <B>, v: View) -> Node`; add `use "view" { ... }`
+A084 | a `ui` entry the checker cannot read: not `pub`, a second `ui` block, no `language` named, an unknown entry word, or a view with the wrong signature (also a view with no `use view`) | write `fn <view>(st: <State>, p: <B>, v: View) -> Node`; add `use view { ... }`
 A085 | a `control` naming an input `step` does not have | name an Event input of `step`; the tip names the nearest
 A086 | a `control` of a kind that does not fit the record it plays or the `to:` target | use the kind the tip names, for example a `.slider` for a number
 A089 | a record declared `record R<T>` | make it a function generic over `T`; records are not generic
+A090 | a package named in quotes, `use "view" { ... }`: only a file is quoted | write the name bare, `use view { ... }`; the fix does it
 B003 | a `.in(...)`, `.out(...)` or `.frame(...)` handle of a name the part does not declare | use the nearest name the message lists
 B004 | a value that is not a part passed to `.part(...)` | pass a top-level `let` holding a Program
 B020 | a Program `let` in the file that no `.part(...)` takes | add the `.part(...)` or delete the `let`

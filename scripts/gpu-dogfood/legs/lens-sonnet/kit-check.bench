@@ -1,5 +1,5 @@
 bench 1
 // Part of the kit: check.sh checks this file to prove the kit's packages load. Don't change it.
-use "view"
-use "shade"
-use "lensbench"
+use view
+use shade
+use lensbench

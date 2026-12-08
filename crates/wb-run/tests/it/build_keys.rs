@@ -18,8 +18,8 @@ use wb_run::{
 /// An entry that reads a file, a one-file package, a manifest package, a data file and a glob.
 const ENTRY: &str = r#"bench 1
 use "util.bench"
-use "geo"
-use "kit"
+use geo
+use kit
 
 record Cfg { k: int }
 record Item { n: int }

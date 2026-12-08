@@ -5,8 +5,8 @@ bench 1
 // spot extent is `imageExtent` (project/2026-12-06-stage3-view-dogfood-findings.md). The leg's GUESS and
 // STRAIN lines are its own. It draws y down; the `section` frame's y runs up (`y: .up`, [land.y]).
 // check.sh passes it: copy it into a leg folder as lens.bench.
-use "view" { Node, Box, GridRow, Color, Size, View, Extent, el, text, grip, send, hex, heading, field, table, label, col, row, gridRow }
-use "lensbench" { Lens, State, Surface, Choose, section, image }
+use view { Node, Box, GridRow, Color, Size, View, Extent, el, text, grip, send, hex, heading, field, table, label, col, row, gridRow }
+use lensbench { Lens, State, Surface, Choose, section, image }
 
 // STRAIN: the Control is a builder chain, `Control().kind(.record)`, not VIEWS.md's `control choose = .record`.
 // GUESS: `.record` is the kind for a Control only a click sends (the table lists no kind for "pick a row").

@@ -78,7 +78,7 @@ const CPU_ONLY: &[&str] = &[];
 /// and a pixel function `p` that reaches every wrapper, so lowering holds them all.
 fn program() -> String {
     let names: Vec<&str> = EXPORTS.iter().map(|e| e.0).collect();
-    let mut s = format!("use \"shade\" {{ {} }}\n", names.join(", "));
+    let mut s = format!("use shade {{ {} }}\n", names.join(", "));
     let mut reach = String::new();
     for (name, params, ret) in EXPORTS {
         let decl: Vec<String> = params
@@ -371,7 +371,7 @@ fn ihash_matches_the_fields_reference_on_its_recorded_inputs() {
 fn vnoise_and_fbm_lower_to_the_gpu_through_floor_clamp_convert() {
     for call in ["vnoise(uv, 3)", "fbm(uv, 3)"] {
         let src = format!(
-            "use \"shade\" {{ vnoise, fbm }}\nfn p(uv: vec2f) -> vec4f {{ return vec4f({call}, 0.0, 0.0, 1.0) }}\n"
+            "use shade {{ vnoise, fbm }}\nfn p(uv: vec2f) -> vec4f {{ return vec4f({call}, 0.0, 0.0, 1.0) }}\n"
         );
         let text = format!("bench 1\n{src}");
         let sources = MemorySources::new().with_package_files("shade", &[("shade.bench", SHADE)]);

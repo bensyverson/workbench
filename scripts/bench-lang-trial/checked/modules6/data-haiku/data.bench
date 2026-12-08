@@ -1,6 +1,6 @@
 bench 1
-use "csv" { parseCsv, Row as CsvRow } // GUESS: `as` also renames a type (csv's Row), not only a function
-use "stats" { sum, mean, min as minOf, max as maxOf } // `min` and `max` clash with the core's, so they are renamed here
+use csv { parseCsv, Row as CsvRow } // GUESS: `as` also renames a type (csv's Row), not only a function
+use stats { sum, mean, min as minOf, max as maxOf } // `min` and `max` clash with the core's, so they are renamed here
 
 // Kinds of name a Program declares
 name Column<T in f64, String, bool> shared

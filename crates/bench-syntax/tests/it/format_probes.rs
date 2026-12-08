@@ -223,7 +223,7 @@ fn probe_all() {
             ),
             ("t10", "bench 1\nlet A = f(1, /// x\n  2)\nlet B = 1\n"),
             ("t11", "bench 1\nlet A = [1, 2] /// x\nenum E { a }\n"),
-            ("t12", "bench 1 // c\nuse \"a\" { f, // c\n g }\nlet A = 1\n"),
+            ("t12", "bench 1 // c\nuse a { f, // c\n g }\nlet A = 1\n"),
             ("t13", "bench 1\nunion U {\n  a(x: int, // c\n   y: int),\n  b\n}\n"),
             ("t14", "bench 1\n\n\n\nlet A = 1\n\n\n\n"),
             ("t15", "bench 1\r\nlet A = \"a\"\r\n// c\r\nfn f() {\r\n}\r\n"),

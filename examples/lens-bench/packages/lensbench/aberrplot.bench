@@ -2,7 +2,7 @@ bench 1
 // The aberrations view: longitudinal spherical aberration (focus shift against pupil height, a curve per wavelength),
 // field curvature (tangential and sagittal focus shift against image height) and distortion (percent against image
 // height). Focus shifts are measured from the d line's paraxial focus.
-use "view" { Node, Color }
+use view { Node, Color }
 use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, AREA_H, KEY_Y, TANGENTIAL, SAGITTAL, axes, curve, legend, heading, nothing, canvas, rangeOf }
 use "section.bench" { waveColor }
 use "aberr.bench" { CurvPoint }

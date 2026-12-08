@@ -6,7 +6,7 @@ use bench_check::*;
 
 fn codes_of(records: &str, params: &str, controls: &str) -> Vec<String> {
     let text = format!(
-        "bench 1\nuse \"view\" {{ Node, View, el }}\n{records}pub record State {{ n: int }}\npub builder Synth {{ title: String }}\npub language Synth {{\n  fn init(p: Synth) -> State {{ return State(n: 0) }}\n  fn step(st: inout State, p: Synth, {params}) {{}}\n  fn text(st: State, p: Synth) -> String {{ return p.title }}\n}}\npub ui Synth {{\n{controls}}}\n"
+        "bench 1\nuse view {{ Node, View, el }}\n{records}pub record State {{ n: int }}\npub builder Synth {{ title: String }}\npub language Synth {{\n  fn init(p: Synth) -> State {{ return State(n: 0) }}\n  fn step(st: inout State, p: Synth, {params}) {{}}\n  fn text(st: State, p: Synth) -> String {{ return p.title }}\n}}\npub ui Synth {{\n{controls}}}\n"
     );
     check_source(&text)
         .diagnostics

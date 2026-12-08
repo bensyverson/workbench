@@ -1,7 +1,7 @@
 bench 1
 
-use "view" { Node, View, Color, Box, Rect, Size, Control, col, el, text, send, grip, label, button, field, heading, table }
-use "lensbench" { State, Lens, Choose }
+use view { Node, View, Color, Box, Rect, Size, Control, col, el, text, send, grip, label, button, field, heading, table }
+use lensbench { State, Lens, Choose }
 
 // The chosen row's gesture target: a person clicks a row of the table to choose it.
 pub let choose = Control().record().label("Chosen row")

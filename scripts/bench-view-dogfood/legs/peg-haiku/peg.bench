@@ -1,7 +1,7 @@
 bench 1
 
-use "view" { Node, Box, View, Color, Control, el, text, label, table, send, play }
-use "langplay" { State, Play, Tree, Select }
+use view { Node, Box, View, Color, Control, el, text, label, table, send, play }
+use langplay { State, Play, Tree, Select }
 
 // The source box is bound to the `edit` input. Its record is { value: String }, so a text Control fits.
 pub let edit = Control().text(max: 4000).label("Source")

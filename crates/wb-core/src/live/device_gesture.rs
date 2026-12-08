@@ -7,7 +7,7 @@ use wb_abi::schema::event;
 use wb_ui::play::Player;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...4 = 1.0 }
 record State { v: f64, n: int }

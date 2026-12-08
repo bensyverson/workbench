@@ -213,7 +213,7 @@ fn with_no_frame_nothing_lands_and_a_frame_point_there_is_a_finding() {
 }
 
 const HELD: &str = r#"bench 1
-use "view" { Node, el, text, grip, send, set, drag, over }
+use view { Node, el, text, grip, send, set, drag, over }
 
 record Pick { node: int in 0...1000 }
 record Named { value: String }

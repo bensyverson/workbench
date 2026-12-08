@@ -127,7 +127,7 @@ pub language Bus {
 fn bus(parts: &str, wires: &str) -> wb_workbench::Composition {
     let m = packages().with_package("bus", BUS);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"hub\" {{ Hub }}\nuse \"bus\" {{ Bus }}\nlet p = Hub()\nlet q = Hub()\nlet b = Bus()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n  .part(b)\n{wires}{parts}  .show(p)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse hub {{ Hub }}\nuse bus {{ Bus }}\nlet p = Hub()\nlet q = Hub()\nlet b = Bus()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n  .part(b)\n{wires}{parts}  .show(p)\n"
     );
     compose_in(&m, &text, "w")
 }
@@ -159,7 +159,7 @@ fn s116_cases_of_one_port_share_its_total() {
 
 const MEAS: &str = r#"bench 1
 
-use "units" { mm, m }
+use units { mm, m }
 
 record Meas { len: f64 @ mm }
 record Raw { len: f64 }
@@ -191,7 +191,7 @@ pub language Meter {
 fn meter(wire: &str) -> wb_workbench::Composition {
     let m = packages().with_package("meas", MEAS);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"meas\" {{ Meter }}\nlet p = Meter()\nlet q = Meter()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{wire}\n  .show(p)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse meas {{ Meter }}\nlet p = Meter()\nlet q = Meter()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{wire}\n  .show(p)\n"
     );
     compose_in(&m, &text, "w")
 }

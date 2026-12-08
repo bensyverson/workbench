@@ -4,6 +4,6 @@
   "description": "The kit's standard units: length, time, mass and angle, each against an SI base.",
   "modules": ["units.bench"],
   "files": {
-    "units.bench": "sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g="
+    "units.bench": "sha256-JCH6LZHabsfSodXC4hJFPNgdXvW19H9eJWzlpduHfGk="
   }
 }

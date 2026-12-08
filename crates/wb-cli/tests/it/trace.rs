@@ -197,11 +197,7 @@ fn a_row_names_the_file_its_step_ran_in_not_the_entry() {
     );
     std::fs::write(base.join("wb-package.json"), manifest).expect("write");
     let main = dir.join("main.bench");
-    std::fs::write(
-        &main,
-        "bench 1\nuse \"geo\"\nfn f() -> f64 {\n  return geo.twice(3.0)\n}\n",
-    )
-    .expect("write");
+    std::fs::write(&main, "bench 1\nuse geo\nfn f() -> f64 {\n  return geo.twice(3.0)\n}\n").expect("write");
     let f = main.to_string_lossy().into_owned();
     let o = wb(&["bench", "trace", &f, "f"]);
     assert_eq!(code(&o), 0, "{}", err(&o));

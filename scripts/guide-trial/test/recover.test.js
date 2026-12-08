@@ -8,7 +8,7 @@ import { docsOf, recover } from "../recover.js";
 
 // The shape crates/wb-bundle writes: `<` escaped as <, package documents carrying their package name.
 const docs = [
-  { name: "program.bench", text: 'bench 1\nuse "epi" { Outbreak }\n// a < b\n' },
+  { name: "program.bench", text: 'bench 1\nuse epi { Outbreak }\n// a < b\n' },
   { name: "epi.bench", text: "bench 1\n", package: "epi" },
   { name: "wb-package.json", text: '{"name":"epi"}', package: "epi" },
 ];

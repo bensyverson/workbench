@@ -6,7 +6,7 @@ use bench_eval::{Budget, Outcome, Program, builds_on_this_thread};
 use wb_ui::render_check::{Found, RenderCheck, Situation};
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, bind }
+use view { Node, View, el, bind }
 record Tweak { ratio: f64 in 0...10 }
 record Voice { tick: int }
 pub builder Fm { level: [f64 in 0...10], drive: [Param<f64>], free: [f64] }

@@ -179,7 +179,7 @@ example
 "#;
 
 pub(crate) const PACKAGE_PRIMER: &str = "\
-wb package: work with a package folder (`packages/<name>/`, the folder `use \"<name>\"` finds).
+wb package: work with a package folder (`packages/<name>/`, the folder `use <name>` finds).
 
 Write verbs
   wb package hash <dir>     fill wb-package.json's \"files\" with each file's sha256; prints what changed
@@ -348,7 +348,7 @@ wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
 prints what it does, so you can see your `init` and `step` work. A read verb, unless you pass --record.
-Checks the file (its `use "<name>"` packages are found as `wb bench build` finds them), then prints:
+Checks the file (its `use <name>` packages are found as `wb bench build` finds them), then prints:
   init  hash <sha256>                    the state `init` made; then, for it and for each step:
     text / out <name> = <json> / emit <port> <json>      the `text` hook; the `out` fields; event-output records sent
   @ <T>  hash <sha256>  inputs <log indexes>             one row per instant that stepped

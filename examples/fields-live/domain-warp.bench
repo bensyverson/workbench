@@ -5,8 +5,8 @@ bench 1
 // `palette` and `seed` are `int` params: palette 0 is fog, 1 grey, 2 marble. One file per fields sketch: a package has one
 // `language` and one `ui`.
 
-use "view" { Node, View, Extent, el, text, surface, bind }
-use "shade" { clamp, fbm }
+use view { Node, View, Extent, el, text, surface, bind }
+use shade { clamp, fbm }
 
 pub builder Field {
   /// How far each level pushes the next, 0 to 8.

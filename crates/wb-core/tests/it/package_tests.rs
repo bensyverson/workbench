@@ -34,7 +34,7 @@ pub(crate) fn fixture(example: &str, refused: &str) -> Vec<(String, String)> {
     out
 }
 
-pub(crate) const GOOD_EXAMPLE: &str = "bench 1\nuse \"lang\" { pi }\nfn main() -> f64 { return pi() }\n";
+pub(crate) const GOOD_EXAMPLE: &str = "bench 1\nuse lang { pi }\nfn main() -> f64 { return pi() }\n";
 pub(crate) const BAD_MODULE: &str = "bench 1\nfn f() -> Nope { return 1 }\n";
 
 fn run_all(t: &mut PackageTests) {
@@ -152,8 +152,8 @@ fn checked_fixture(example: &str, refused: &str, code: &str) -> Vec<(String, Str
     out
 }
 
-const STOPPED: &str = "bench 1\nuse \"lang\" { Lens }\npub let lens = Lens().stop(true)\n";
-const UNSTOPPED: &str = "bench 1\nuse \"lang\" { Lens }\npub let lens = Lens()\n";
+const STOPPED: &str = "bench 1\nuse lang { Lens }\npub let lens = Lens().stop(true)\n";
+const UNSTOPPED: &str = "bench 1\nuse lang { Lens }\npub let lens = Lens()\n";
 
 #[test]
 fn a_refusal_by_the_languages_own_check_passes_and_an_example_its_check_refuses_fails() {

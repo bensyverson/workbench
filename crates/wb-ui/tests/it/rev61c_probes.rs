@@ -13,7 +13,7 @@ use wb_ui::surface::Surfaces;
 use wb_ui::view::View;
 
 const SRC: &str = r#"bench 1
-use "view" { Node, el, text, surface }
+use view { Node, el, text, surface }
 
 record Mark { n: int }
 pub builder Pic { gain: Param<f64> }
@@ -137,7 +137,7 @@ fn two_canvases_of_one_lambda_share_a_program_and_each_has_its_own_words() {
 /// lambda shape with fewer function captures than the lambda has") beside one that is plain. The lowering is of the
 /// whole file, so the plain surface is refused too.
 const WITH_BAD_NEIGHBOR: &str = r#"bench 1
-use "view" { Node, el, text, surface }
+use view { Node, el, text, surface }
 
 record Mark { n: int }
 pub builder Pic { gain: Param<f64> }
@@ -178,7 +178,7 @@ fn the_lambda_that_captures_a_function_is_refused_by_name_and_only_it() {
 }
 
 const WHOLE: &str = r#"bench 1
-use "view" { Node, el, surface }
+use view { Node, el, surface }
 fn shade(uv: vec2f) -> vec4f { return vec4f(uv.x, uv.y, 0.0, 1.0) }
 fn whole() -> Node { return el(.svg, .(), [surface((uv) => shade(uv), .())]) }
 "#;

@@ -1,7 +1,7 @@
 bench 1
-use "workbench" { Workbench }
-use "lensbench" { LensBench }
-use "scene" { Scene }
+use workbench { Workbench }
+use lensbench { LensBench }
+use scene { Scene }
 
 // Frames: design's `mm` and `ahead`, stage's `mm` and `depth` (intent only; tags do not parse yet).
 let sensorSlider = param(43.27, in: 5.0...120.0)

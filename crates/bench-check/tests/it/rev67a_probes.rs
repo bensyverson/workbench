@@ -3,7 +3,7 @@
 use crate::common::*;
 use bench_check::*;
 
-const HEAD: &str = "use \"view\" { Node, Box, View, Value, Gesture, ControlKind, el, text, send, play }
+const HEAD: &str = "use view { Node, Box, View, Value, Gesture, ControlKind, el, text, send, play }
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }

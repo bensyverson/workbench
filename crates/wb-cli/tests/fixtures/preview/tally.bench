@@ -1,5 +1,5 @@
 bench 1
-use "view" { Box, GridRow, Size, View, Node, el, text, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind }
+use view { Box, GridRow, Size, View, Node, el, text, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, table, send, bind }
 
 record Pick { node: int in 0...1000 }
 pub builder Cfg { size: [f64] }

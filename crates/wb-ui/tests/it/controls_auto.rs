@@ -17,7 +17,7 @@ use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, text }
+use view { Node, View, el, text }
 record St { diag: f64, shape: Shape }
 enum Shape { disc, ring }
 pub builder Lens { title: String, gap: f64 in 0...5 = 1.0, diag: f64 in 5...120?, shape: Shape? }

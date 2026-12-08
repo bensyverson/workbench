@@ -52,7 +52,7 @@ fn the_kit_packages_check_clean_with_warnings_denied() {
 fn an_edit_without_a_rehash_fails_the_check() {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-kit-packages-stale");
     let _ = std::fs::remove_dir_all(&dir);
-    // The folder keeps its name: `use "<name>"` looks for `packages/<name>/` upward.
+    // The folder keeps its name: `use <name>` looks for `packages/<name>/` upward.
     let packages = dir.join("packages");
     copy_dir(&kit_packages(), &packages);
     let module = packages.join("workbench/workbench.bench");
@@ -70,7 +70,7 @@ fn an_edit_without_a_rehash_fails_the_check() {
 /// click that sends a Control's record (the PEG playground's). The views are `ui` entries; the demo
 /// runs the functions they return (an entry is a host's to call, so `demo` cannot).
 const VIEW_FIXTURE: &str = r#"bench 1
-use "view" { Node, View, Extent, el, text, grip, send }
+use view { Node, View, Extent, el, text, grip, send }
 
 record Item { label: String, at: int, kids: [Item] }
 record Pick { node: int }

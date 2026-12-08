@@ -36,12 +36,12 @@ pub language Duo {
 "#;
 
 /// A sibling file of the package imports the kit's units; the language's own file does not.
-const SIBLING: &str = "bench 1\nuse \"units\" { mm, m }\n";
+const SIBLING: &str = "bench 1\nuse units { mm, m }\n";
 
 fn duo(steps: &str) -> wb_workbench::Composition {
     let m: MemorySources = packages().with_package_files("duo", &[("duo.bench", DUO), ("side.bench", SIBLING)]);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"duo\" {{ Duo }}\nlet p = Duo()\nlet q = Duo()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse duo {{ Duo }}\nlet p = Duo()\nlet q = Duo()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
     );
     let c = check("main.bench", &text, &m);
     assert!(c.ok(), "{:?}", c.codes());

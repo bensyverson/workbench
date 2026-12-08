@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // A Cooke triplet in the classic arrangement (positive, negative, positive; the stop between the last two), f about 50,
 // f/3.5. Radii after the textbook 50 mm example, with catalog glasses near its indices.

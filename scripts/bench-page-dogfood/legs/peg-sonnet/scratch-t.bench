@@ -1,5 +1,5 @@
 bench 1
-use "langplay" { Play, State, Tree, parsedFrom }
+use langplay { Play, State, Tree, parsedFrom }
 
 /// Nodes one slice writes: a few dozen, so a slice stays far inside the hook budget.
 let SLICE_NODES: int = 40

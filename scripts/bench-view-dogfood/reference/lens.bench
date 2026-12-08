@@ -2,8 +2,8 @@ bench 1
 
 // The builder's reference solution for the `lens` task: check.sh must pass it. Kept out of every leg's
 // reading list; copy it into a leg folder as lens.bench to test the kit.
-use "view" { Ink, Node, Box, View, Extent, GridRow, el, text, hex, grip, send, row, col, label, heading, table, gridRow }
-use "lensbench" { State, Lens, Choose, section, image }
+use view { Ink, Node, Box, View, Extent, GridRow, el, text, hex, grip, send, row, col, label, heading, table, gridRow }
+use lensbench { State, Lens, Choose, section, image }
 
 pub ui Lens {
   /// The prescription table's row choice.

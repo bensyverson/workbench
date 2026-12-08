@@ -4,6 +4,6 @@
   "description": "Counts finds and adds up their points.",
   "modules": ["tally.bench"],
   "files": {
-    "tally.bench": "sha256-v+OUwCHScWNeCyv3fAAs2pa0/lNAbzI+edkpgPvVtWo="
+    "tally.bench": "sha256-kE5mlKBpLolrDyHvPytXox6MCMgbKjrxYRFR6XWaJaM="
   }
 }

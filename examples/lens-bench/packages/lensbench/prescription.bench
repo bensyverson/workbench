@@ -4,7 +4,7 @@ bench 1
 // and the catalog with each glass's nd and vd (VIEWS.md `[gesture.options]`), and a pick writes the glass's name into
 // the surface's `glass:`. On a surface that leaves `glass:` out (air by default) the pick inserts the argument
 // (VIEWS.md `[path.literal]`).
-use "view" { Node, el, text, bind, set }
+use view { Node, el, text, bind, set }
 use "lens.bench" { LensBench }
 use "design.bench" { Surface }
 use "glass.bench" { Glass, GLASSES, glassNamed, AIR }

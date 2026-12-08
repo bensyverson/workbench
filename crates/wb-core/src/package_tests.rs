@@ -37,7 +37,7 @@ pub struct PackageTests {
     /// The package's number in the open workbench (see `Text::pkg`); 0 when the files did not say.
     pkg: u32,
     files: Vec<(String, String)>,
-    /// The manifest's `modules`: what `use "<label>"` loads. A case runs against these alone, never another case's file.
+    /// The manifest's `modules`: what `use <label>` loads. A case runs against these alone, never another case's file.
     modules: Vec<String>,
     rows: Vec<Row>,
     next: usize,

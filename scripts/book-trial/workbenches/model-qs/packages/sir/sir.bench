@@ -3,7 +3,7 @@ bench 1
 // The SIR package: a town of people, some sick at the start. Each day the sick pass the
 // disease to the healthy they meet, and some of the sick recover for good.
 
-use "view" { Node, Box, View, Extent, Anchor, el, text, col, label, heading, hex }
+use view { Node, Box, View, Extent, Anchor, el, text, col, label, heading, hex }
 
 /// An epidemic: how it spreads, how people recover, and how it starts.
 export builder Epidemic {

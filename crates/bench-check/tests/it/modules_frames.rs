@@ -35,7 +35,7 @@ bad!(
     frame_decl_unit_name_bad,
     "frame.decl",
     codes::FRAME,
-    "use \"units\" { mm }\nframe mm: 1",
+    "use units { mm }\nframe mm: 1",
     "imports from `units`"
 );
 // A unit imported qualified is named by its bare spelling in a handle (`<part>.frame.mm`), so a frame of
@@ -44,18 +44,18 @@ bad!(
     frame_decl_qualified_unit_name_bad,
     "frame.decl",
     codes::FRAME,
-    "use \"units\"\nframe mm: 1",
+    "use units\nframe mm: 1",
     "imports from `units`"
 );
 ok!(
     frame_decl_qualified_ok,
     "frame.decl",
-    "use \"units\"\nframe Plate: 2\ntype Len = f64 @ units.mm"
+    "use units\nframe Plate: 2\ntype Len = f64 @ units.mm"
 );
 ok!(
     frame_decl_import_ok,
     "frame.decl",
-    "use \"units\" { mm }\nframe Plate: 2\ntype Len = f64 @ mm"
+    "use units { mm }\nframe Plate: 2\ntype Len = f64 @ mm"
 );
 
 // ---- [frame.unit] `frame <F>: unit [in <G>(scale: <n>)]` ----
@@ -97,15 +97,15 @@ bad!(
 ok_files!(
     frame_nominal_ok,
     "frame.nominal",
-    "use \"a.bench\" { A }\nuse \"b.bench\" { B }\nuse \"units\" { mm }\ntype Len = f64 @ mm\nfn f(a: A, b: B) -> int { return 0 }",
+    "use \"a.bench\" { A }\nuse \"b.bench\" { B }\nuse units { mm }\ntype Len = f64 @ mm\nfn f(a: A, b: B) -> int { return 0 }",
     &[
         (
             "a.bench",
-            "use \"units\" { mm }\nframe F: 1\npub record A { x: f64 }\ntype L = f64 @ mm"
+            "use units { mm }\nframe F: 1\npub record A { x: f64 }\ntype L = f64 @ mm"
         ),
         (
             "b.bench",
-            "use \"units\" { mm }\nframe F: 1\npub record B { x: f64 }\ntype L = f64 @ mm"
+            "use units { mm }\nframe F: 1\npub record B { x: f64 }\ntype L = f64 @ mm"
         ),
     ]
 );
@@ -122,7 +122,7 @@ ok!(
     frame_tag_ok,
     "frame.tag",
     module!(
-        "use \"units\" { mm, s }\nframe Map: 2\nrecord R { a: f64 @ mm, b: point2 @ Map, c: vec2 @ Map, d: f64 @ mm/s, e: vec2 @ Map/s, f: f64 @ mm?, g: vec3 @ mm }",
+        "use units { mm, s }\nframe Map: 2\nrecord R { a: f64 @ mm, b: point2 @ Map, c: vec2 @ Map, d: f64 @ mm/s, e: vec2 @ Map/s, f: f64 @ mm?, g: vec3 @ mm }",
         "r: [R max 4], len: f64 @ mm = 1.0, when: f64 @ s = 0.0"
     )
 );
@@ -130,7 +130,7 @@ bad!(
     frame_tag_unit_point_bad,
     "frame.tag",
     codes::FRAME,
-    module!("use \"units\" { mm }", "p: point2 @ mm = vec2(0.0, 0.0)"),
+    module!("use units { mm }", "p: point2 @ mm = vec2(0.0, 0.0)"),
     "never a point"
 );
 bad!(
@@ -144,7 +144,7 @@ bad!(
     frame_tag_base_bad,
     "frame.tag",
     codes::FRAME,
-    module!("use \"units\" { mm }", "n: int @ mm = 1"),
+    module!("use units { mm }", "n: int @ mm = 1"),
     "not a tagged type"
 );
 bad!(
@@ -173,7 +173,7 @@ bad!(
 ok!(
     frame_tag_where_ok,
     "frame.tag-where",
-    "use \"units\" { mm }\nframe Map: 2\ntype Len = f64 @ mm\nrecord Inner { at: point2 @ Map }\nrecord Outer { inner: Inner, w: Len }\nunion Ev { hit(at: point2 @ Map), miss }\nrecord St { out depth: f64 @ mm = 0.0, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B, o: [Outer max 2], ev: [Ev max 4], sent: inout [Inner max 2]) { st.n += 1 }\n}\n"
+    "use units { mm }\nframe Map: 2\ntype Len = f64 @ mm\nrecord Inner { at: point2 @ Map }\nrecord Outer { inner: Inner, w: Len }\nunion Ev { hit(at: point2 @ Map), miss }\nrecord St { out depth: f64 @ mm = 0.0, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B, o: [Outer max 2], ev: [Ev max 4], sent: inout [Inner max 2]) { st.n += 1 }\n}\n"
 );
 // A record another module declares is carried by a port the same: its fields' tags stand where the record is
 // written (leaf 6pMpyq; Lens Bench's `Camera`, which lens65 had to tag through aliases).
@@ -183,7 +183,7 @@ ok_files!(
     "use \"cam.bench\" { Cam, Ping, Tap, Pose, Shot }\nrecord St { out cam: Cam, out shot: Shot, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(cam: Cam(focal: 1.0, ahead: 0.0), shot: Shot.miss, n: 0) }\nfn step(st: inout St, p: B, ping: [Ping max 2], tap: [Tap max 2], pose: [Pose max 2]) { st.n += 1 }\n}\n",
     &[(
         "cam.bench",
-        "use \"units\" { mm }\nframe ahead: 1\npub record Cam { focal: f64 @ mm, ahead: point1 @ ahead }\npub record Ping { at: point1 @ ahead }\npub record Tap { inner: Pose }\npub record Pose { width: f64 @ mm }\npub union Shot { hit(at: point1 @ ahead), miss }"
+        "use units { mm }\nframe ahead: 1\npub record Cam { focal: f64 @ mm, ahead: point1 @ ahead }\npub record Ping { at: point1 @ ahead }\npub record Tap { inner: Pose }\npub record Pose { width: f64 @ mm }\npub union Shot { hit(at: point1 @ ahead), miss }"
     )]
 );
 // The port is in a module the entry imports, and the record in a third.
@@ -196,7 +196,7 @@ ok_files!(
             "lang.bench",
             "use \"cam.bench\" { Cam }\nrecord St { out cam: Cam, n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(cam: Cam(focal: 1.0), n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n"
         ),
-        ("cam.bench", "use \"units\" { mm }\npub record Cam { focal: f64 @ mm }"),
+        ("cam.bench", "use units { mm }\npub record Cam { focal: f64 @ mm }"),
     ]
 );
 // A builder field is Program data, not a port (`[port.params]`): a record only a builder holds is one no port
@@ -206,43 +206,40 @@ bad_files!(
     "frame.tag-where",
     codes::FRAME,
     "use \"cam.bench\" { Surface }\nrecord St { n: int }\npub builder B { surface: [Surface max 4] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n",
-    &[(
-        "cam.bench",
-        "use \"units\" { mm }\npub record Surface { radius: f64 @ mm }"
-    )]
+    &[("cam.bench", "use units { mm }\npub record Surface { radius: f64 @ mm }")]
 );
 bad_files!(
     frame_tag_where_other_module_uncarried_bad,
     "frame.tag-where",
     codes::FRAME,
     "use \"cam.bench\" { Cam }\nrecord St { out n: int }\npub builder B { t: [int] }\npub language B {\nfn init(p: B) -> St { return St(n: 0) }\nfn step(st: inout St, p: B) { st.n += 1 }\n}\n",
-    &[("cam.bench", "use \"units\" { mm }\npub record Cam { focal: f64 @ mm }")]
+    &[("cam.bench", "use units { mm }\npub record Cam { focal: f64 @ mm }")]
 );
 bad!(
     frame_tag_where_local_bad,
     "frame.tag-where",
     codes::FRAME,
-    "use \"units\" { mm }\nfn f() -> f64 {\n  let x: f64 @ mm = 1.0\n  return x\n}",
+    "use units { mm }\nfn f() -> f64 {\n  let x: f64 @ mm = 1.0\n  return x\n}",
     "port's type"
 );
 bad!(
     frame_tag_where_param_bad,
     "frame.tag-where",
     codes::FRAME,
-    "use \"units\" { mm }\nfn f(x: f64 @ mm) -> f64 { return x }",
+    "use units { mm }\nfn f(x: f64 @ mm) -> f64 { return x }",
     "port's type"
 );
 bad!(
     frame_tag_where_uncarried_bad,
     "frame.tag-where",
     codes::FRAME,
-    module!("use \"units\" { mm }\nrecord Lonely { x: f64 @ mm }", "n: int = 0"),
+    module!("use units { mm }\nrecord Lonely { x: f64 @ mm }", "n: int = 0"),
     "port's type"
 );
 
 #[test]
 fn a_tag_out_of_place_is_deleted_by_its_fix() {
-    let body = "use \"units\" { mm }\nfn f() -> f64 {\n  let x: f64 @ mm = 1.0\n  return x\n}";
+    let body = "use units { mm }\nfn f() -> f64 {\n  let x: f64 @ mm = 1.0\n  return x\n}";
     let fixed = fixes(body, codes::FRAME, &[]);
     assert!(fixed.contains("let x: f64 = 1.0"), "{fixed}");
 }
@@ -251,11 +248,11 @@ fn a_tag_out_of_place_is_deleted_by_its_fix() {
 ok!(
     frame_erased_ok,
     "frame.erased",
-    "use \"units\" { mm }\nframe Map: 2\nrecord Pin { at: point2 @ Map, size: f64 @ mm, v: vec2 @ Map/s }\npub builder B { t: [int] }\nrecord St { out pin: Pin }\npub language B {\nfn init(p: B) -> St { return St(pin: Pin(at: vec2(1.0, 2.0), size: 3.0, v: vec2(0.0, 1.0))) }\nfn step(st: inout St, p: B, plain: f64 = 2.0, ps: [Pin max 2]) {\n  let more = st.pin.size + plain\n  let moved = st.pin.at + st.pin.v\n  let x = moved.x + more\n  st.pin = Pin(at: moved, size: x, v: st.pin.v)\n}\n}"
+    "use units { mm }\nframe Map: 2\nrecord Pin { at: point2 @ Map, size: f64 @ mm, v: vec2 @ Map/s }\npub builder B { t: [int] }\nrecord St { out pin: Pin }\npub language B {\nfn init(p: B) -> St { return St(pin: Pin(at: vec2(1.0, 2.0), size: 3.0, v: vec2(0.0, 1.0))) }\nfn step(st: inout St, p: B, plain: f64 = 2.0, ps: [Pin max 2]) {\n  let more = st.pin.size + plain\n  let moved = st.pin.at + st.pin.v\n  let x = moved.x + more\n  st.pin = Pin(at: moved, size: x, v: st.pin.v)\n}\n}"
 );
 bad!(
     frame_erased_bad,
     "frame.erased",
     codes::MISMATCH,
-    "use \"units\" { mm }\nrecord Pin { size: f64 @ mm }\npub builder B { t: [int] }\nrecord St { out pin: Pin }\npub language B {\nfn init(p: B) -> St { return St(pin: Pin(size: \"wide\")) }\n}"
+    "use units { mm }\nrecord Pin { size: f64 @ mm }\npub builder B { t: [int] }\nrecord St { out pin: Pin }\npub language B {\nfn init(p: B) -> St { return St(pin: Pin(size: \"wide\")) }\n}"
 );

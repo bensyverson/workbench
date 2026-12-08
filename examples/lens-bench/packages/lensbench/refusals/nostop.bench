@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // Refused (noStop): a lens needs an aperture stop, one flat surface with `stop: true`.
 pub let nostop = LensBench()

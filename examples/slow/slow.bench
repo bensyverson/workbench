@@ -4,7 +4,7 @@ bench 1
 // show the last good drawing marked as updating, and the release lands. scripts/slow-probe drives it in a browser.
 // It must stay on the interpreter: a compiled hook is bounded by the 10M-step budget and takes a tenth of a second, so
 // `init` holds a form the compiler refuses (wb-run's tests/it/slow_example.rs holds that).
-use "view" { Node, Box, View, el, text, col, slider, bind }
+use view { Node, Box, View, el, text, col, slider, bind }
 
 pub builder Slow {
   /// The value the slider moves.

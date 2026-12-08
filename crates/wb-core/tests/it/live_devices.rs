@@ -7,7 +7,7 @@ use wb_abi::{Event, Patch};
 use wb_core::live::Live;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...8 = 2.0 }
 record State { v: f64 }
@@ -131,7 +131,7 @@ fn the_page_is_asked_to_listen_only_to_the_devices_a_control_takes() {
 }
 
 const PAD: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Pads { hold: bool }
 record State { v: f64 }

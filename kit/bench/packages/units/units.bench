@@ -1,7 +1,7 @@
 bench 1
 // The kit's `units` package: common units, each defined against an SI base, so the edge between
 // two of them is derived and a workbench file writes no `.edge` for it (WORKBENCH.md, [wb.units]).
-// `use "units" { <unit> }` is built in (`[wb.kit-package]`); a package that imports a unit may not
+// `use units { <unit> }` is built in (`[wb.kit-package]`); a package that imports a unit may not
 // declare a frame of the same name (`[frame.decl]`).
 //
 // A unit has no origin, so it tags a quantity, a vector or a rate of any dims, never a point

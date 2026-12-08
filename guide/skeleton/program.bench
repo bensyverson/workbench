@@ -1,5 +1,5 @@
 bench 1
-use "starter" { Starter }
+use starter { Starter }
 
 // A Program in the starter language: the file the page opens. Each `pub let` is one Program.
 

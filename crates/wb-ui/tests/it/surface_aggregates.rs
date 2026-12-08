@@ -11,7 +11,7 @@ use wb_ui::surface::Surfaces;
 use wb_ui::view::View;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, el, surface }
+use view { Node, el, surface }
 
 record Mark { n: int }
 pub builder Pic { gain: Param<f64> }

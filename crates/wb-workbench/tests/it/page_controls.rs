@@ -9,7 +9,7 @@ use common::*;
 use wb_workbench::PageControlRec;
 
 const PADS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 }
 
@@ -38,7 +38,7 @@ pub ui Pads {
 
 /// Declares `nudge` another way than `Pads` does.
 const FIELDS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 }
 
@@ -70,7 +70,7 @@ fn sources() -> MemorySources {
 
 fn file(steps: &str) -> wb_workbench::Composition {
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"pads\" {{ Pads }}\nuse \"fields\" {{ Fields }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse pads {{ Pads }}\nuse fields {{ Fields }}\n\
          let slider = param(0.5, in: 0.0...1.0)\n\
          let p = Pads().gain(slider)\nlet q = Pads().gain(param(0.5, in: 0.0...1.0))\nlet r = Fields().gain(param(0.5, in: 0.0...1.0))\n\
          pub let w = Workbench()\n  .part(p)\n  .part(q)\n  .part(r)\n{steps}\n  .show(p)\n"
@@ -178,7 +178,7 @@ fn a_page_wire_into_an_input_of_another_record_type_is_refused() {
     let s = MemorySources::new()
         .with_package("pads", &pads2)
         .with_package("fields", FIELDS);
-    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"pads\" { Pads }\nuse \"fields\" { Fields }\n\
+    let text = "bench 1\nuse workbench { Workbench }\nuse pads { Pads }\nuse fields { Fields }\n\
          let p = Pads().gain(param(0.5, in: 0.0...1.0))\npub let w = Workbench()\n  .part(p)\n  .wire(from: page.out.nudge, to: p.in.plain)\n  .show(p)\n";
     let c = compose_in(&s, text, "w");
     refused(&c, "S202", "plain");

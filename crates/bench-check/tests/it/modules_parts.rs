@@ -119,7 +119,7 @@ bad!(
 ok_pkg!(
     package_ok,
     "pkg.package",
-    "use \"geo\" { Pt, dist }\nfn f(a: Pt) -> f64 { return dist(a) }",
+    "use geo { Pt, dist }\nfn f(a: Pt) -> f64 { return dist(a) }",
     &[(
         "geo",
         &[
@@ -135,7 +135,7 @@ ok_pkg!(
 ok_pkg!(
     package_qualified_ok,
     "pkg.package",
-    "use \"geo\"\nfn f(a: geo.Pt) -> f64 { return geo.dist(a) }",
+    "use geo\nfn f(a: geo.Pt) -> f64 { return geo.dist(a) }",
     &[(
         "geo",
         &[
@@ -152,7 +152,7 @@ bad_pkg!(
     package_bad,
     "pkg.package",
     codes::USE_UNRESOLVED,
-    "use \"geo\" { nothing }\nfn f() {}",
+    "use geo { nothing }\nfn f() {}",
     &[("geo", &[("geo.bench", "export fn dist() -> f64 { return 1.0 }")])],
     &[]
 );
@@ -161,7 +161,7 @@ bad_pkg!(
 ok_pkg!(
     export_pub_within_ok,
     "pkg.export",
-    "use \"geo\" { dist }\nfn f() -> f64 { return dist() }",
+    "use geo { dist }\nfn f() -> f64 { return dist() }",
     &[(
         "geo",
         &[
@@ -178,7 +178,7 @@ bad_pkg!(
     export_pub_not_beyond_bad,
     "pkg.export",
     codes::USE_UNRESOLVED,
-    "use \"geo\" { half }\nfn f() {}",
+    "use geo { half }\nfn f() {}",
     &[(
         "geo",
         &[
@@ -215,7 +215,7 @@ ok!(export_outside_package_pub_ok, "pkg.export", "pub fn f() {}");
 ok_pkg!(
     prelude_ok,
     "pkg.prelude",
-    "use \"m\" { min }\nfn f() -> int { return min(1, 2, 3) + core.min(4, 5) }",
+    "use m { min }\nfn f() -> int { return min(1, 2, 3) + core.min(4, 5) }",
     &[(
         "m",
         &[("m.bench", "export fn min(a: int, b: int, c: int) -> int { return a }")]
@@ -238,7 +238,7 @@ bad_pkg!(
 ok_pkg!(
     clash_ok,
     "pkg.clash",
-    "use \"a\" { f }\nuse \"b\" { f as g }\nfn h() -> int { return f() + g() }",
+    "use a { f }\nuse b { f as g }\nfn h() -> int { return f() + g() }",
     &[
         ("a", &[("a.bench", "export fn f() -> int { return 1 }")]),
         ("b", &[("b.bench", "export fn f() -> int { return 2 }")])
@@ -249,7 +249,7 @@ bad_pkg!(
     clash_bad,
     "pkg.clash",
     codes::CLASH,
-    "use \"a\" { f }\nuse \"b\" { f }\nfn h() -> int { return f() }",
+    "use a { f }\nuse b { f }\nfn h() -> int { return f() }",
     &[
         ("a", &[("a.bench", "export fn f() -> int { return 1 }")]),
         ("b", &[("b.bench", "export fn f() -> int { return 2 }")])
@@ -261,7 +261,7 @@ bad_pkg!(
 ok_pkg!(
     package_exports_ok,
     "decide.package-exports",
-    "use \"geo\" { a, b }\nfn f() -> int { return a() + b() }",
+    "use geo { a, b }\nfn f() -> int { return a() + b() }",
     &[(
         "geo",
         &[
@@ -275,7 +275,7 @@ bad_pkg!(
     package_exports_bad,
     "decide.package-exports",
     codes::DUPLICATE_DECL,
-    "use \"geo\" { a }\nfn f() {}",
+    "use geo { a }\nfn f() {}",
     &[(
         "geo",
         &[

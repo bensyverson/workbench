@@ -10,7 +10,7 @@ const LENS: &str = include_str!("../../../../examples/lens-bench-live/lens.bench
 
 /// The FM synth of wb-run's parity fixtures (a tick Program of 16-sample blocks) with a view of its block count.
 const SYNTH: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { n: int = 0, phase: f64 = 0.0, peak: f64 = 0.0 }
 pub builder Synth { ratio: f64 = 2.0, index: f64 = 1.5 }

@@ -5,7 +5,7 @@ bench 1
 // unknown name is a checker refusal and the render check reads every gesture without running
 // anything ([gesture.typed]).
 //
-// Built in: `use "view" { Node, View, el, text, … }` finds this package as `workbench` and `units`
+// Built in: `use view { Node, View, el, text, … }` finds this package as `workbench` and `units`
 // are, whatever folder the file is in. A package's UI is its `ui <B> { … }` block ([ui.block]); the
 // kit's types it types its views, Controls and gestures against are the ones below:
 // - a target is a `Path<T>` ([path.target]) and a Control a `Control<R>` ([ui.names]), both of the

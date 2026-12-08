@@ -36,7 +36,7 @@ fn findings<'a>(c: &'a Checked, code: &str) -> Vec<&'a wb_base::Diagnostic> {
 #[test]
 fn an_unknown_entry_word_still_gets_the_nearest_word() {
     let c = run(&ui_file(
-        "use \"view\" { Node, View, el, text }",
+        "use view { Node, View, el, text }",
         "  grip handle = .length(to: p.title)\n",
     ));
     let d = findings(&c, codes::UI_BLOCK)[0];
@@ -45,7 +45,7 @@ fn an_unknown_entry_word_still_gets_the_nearest_word() {
 
 #[test]
 fn a_misspelled_view_name_keeps_the_plain_import_tip() {
-    let c = run(&ui_file("use \"view\" { Node, Nod }", ""));
+    let c = run(&ui_file("use view { Node, Nod }", ""));
     let hits = findings(&c, codes::USE_UNRESOLVED);
     assert!(!hits.is_empty(), "{}", describe(&c));
     assert!(!hits[0].tip.contains("drafted"), "{}", hits[0].tip);
@@ -90,15 +90,15 @@ fn a_ui_block_without_view_offers_a_bare_use_and_inserts_it() {
         .into_iter()
         .find(|d| d.message.contains("`view` package"))
         .unwrap_or_else(|| panic!("{}", describe(&c)));
-    assert!(d.tip.contains("use \"view\""), "{}", d.tip);
+    assert!(d.tip.contains("use view"), "{}", d.tip);
     assert!(
-        d.tip.starts_with("Write `use \"view\"` "),
+        d.tip.starts_with("Write `use view` "),
         "a bare use comes first: {}",
         d.tip
     );
     assert_eq!(d.edits.len(), 1, "{}", describe(&c));
     let fixed = apply_edits(&source, &d.edits);
-    assert!(fixed.starts_with("bench 1\nuse \"view\"\n"), "{fixed}");
+    assert!(fixed.starts_with("bench 1\nuse view\n"), "{fixed}");
     let again = check_source(&fixed);
     assert!(
         !findings(&again, codes::UI_BLOCK)
@@ -112,7 +112,7 @@ fn a_ui_block_without_view_offers_a_bare_use_and_inserts_it() {
 #[test]
 fn the_use_goes_after_the_files_other_uses() {
     let source = format!(
-        "bench 1\nuse \"units\"\n{}",
+        "bench 1\nuse units\n{}",
         ui_file("", "  fn rows(st: State, p: Lens) -> Node { return text(\"x\") }")
     );
     let c = check_source(&source);
@@ -121,7 +121,7 @@ fn the_use_goes_after_the_files_other_uses() {
         .find(|d| d.message.contains("`view` package"))
         .unwrap_or_else(|| panic!("{}", describe(&c)));
     let fixed = apply_edits(&source, &d.edits);
-    assert!(fixed.starts_with("bench 1\nuse \"units\"\nuse \"view\"\n"), "{fixed}");
+    assert!(fixed.starts_with("bench 1\nuse units\nuse view\n"), "{fixed}");
 }
 
 // ---- 4: A009 offers the nearest in-range literal ----
@@ -173,7 +173,7 @@ fn a_far_unknown_type_gets_the_plain_tip() {
 
 // ---- 15: A002 then A001 for a type a used package exports ----
 
-const KIT: &str = "use \"view\" { Node }\nfn g(e: Extent) -> int { return 1 }";
+const KIT: &str = "use view { Node }\nfn g(e: Extent) -> int { return 1 }";
 
 #[test]
 fn an_unimported_type_a_used_package_exports_says_so_and_offers_the_import() {
@@ -181,19 +181,19 @@ fn an_unimported_type_a_used_package_exports_says_so_and_offers_the_import() {
     let d = findings(&c, codes::UNKNOWN_TYPE)[0];
     // tgRyi4 (2026-12-08): the tip names the type and the use's braces it goes in, not only the qualifier.
     assert!(d.tip.contains("`Extent` is exported by `view`"), "{}", d.tip);
-    assert!(d.tip.contains("add it to `use \"view\" { ... }`"), "{}", d.tip);
+    assert!(d.tip.contains("add it to `use view { ... }`"), "{}", d.tip);
     assert!(!d.edits.is_empty(), "{}", describe(&c));
 }
 
 #[test]
 fn the_type_import_edit_makes_the_file_check() {
     let fixed = fixes(KIT, codes::UNKNOWN_TYPE, &[]);
-    assert!(fixed.contains("use \"view\" { Node, Extent }"), "{fixed}");
+    assert!(fixed.contains("use view { Node, Extent }"), "{fixed}");
 }
 
 // ---- 13: a `Path<T>` parameter passed on to a function typed `Path<T>` ([path.each]) ----
 
-const PATH_HEAD: &str = "use \"view\" { Gesture, bind, set }
+const PATH_HEAD: &str = "use view { Gesture, bind, set }
 pub builder Lens { gap: f64 in 0...5 = 1.0, count: int = 2, }
 ";
 
@@ -229,7 +229,7 @@ fn a_computed_value_is_still_no_path() {
 
 // ---- 10: A034 for a lambda bound to a `let`, and no fallout after it ----
 
-const SURFACE_HEAD: &str = "use \"view\" { Node, View, el, surface }\n\
+const SURFACE_HEAD: &str = "use view { Node, View, el, surface }\n\
 record State { n: int }\n\
 pub builder Pic { gain: Param<f64> }\n\
 pub language Pic { fn init(p: Pic) -> State { return State(n: 0) } }\n\

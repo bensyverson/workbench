@@ -6,7 +6,7 @@ use wb_ui::node::{Color, GestureKind, Ink, Node, Transform, Value};
 use wb_ui::read::{ReadError, Reader};
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, Extent, el, text, hex, grip, send, set, bind }
+use view { Node, View, Extent, el, text, hex, grip, send, set, bind }
 
 record Pick { node: int in 0...1000 }
 record Named { value: String }

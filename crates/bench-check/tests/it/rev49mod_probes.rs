@@ -86,11 +86,11 @@ fn step_function_named_like_a_field_is_refused() {
 }
 
 // ---- [decide.package-exports]: a manifest that lists no file is a package with nothing in it;
-// `use "geo" { nothing }` is silent today (load_manifest returns None without a diagnostic).
+// `use geo { nothing }` is silent today (load_manifest returns None without a diagnostic).
 
 #[test]
 fn empty_manifest_is_refused() {
-    let c = manifest("use \"geo\" { nothing }\nfn f() {}", &[("geo", &[])]);
+    let c = manifest("use geo { nothing }\nfn f() {}", &[("geo", &[])]);
     assert!(
         !c.ok(),
         "a use of a package with an empty manifest was accepted silently"
@@ -103,7 +103,7 @@ fn empty_manifest_is_refused() {
 #[test]
 fn qualified_package_name_tip_says_export() {
     let c = manifest(
-        "use \"geo\"\nfn f() -> f64 { return geo.half(1.0) }",
+        "use geo\nfn f() -> f64 { return geo.half(1.0) }",
         &[(
             "geo",
             &[

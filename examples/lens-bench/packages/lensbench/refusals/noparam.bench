@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // Refused (the builder's own A064): a lens says its sensor, f-number and object distance; this one has no f-number.
 pub let noparam = LensBench()

@@ -18,7 +18,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 pub const TEXT: &str = r#"bench 1
-use "view" { Node, Extent, el, grip }
+use view { Node, Extent, el, grip }
 
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Mark { n: int = 0 }

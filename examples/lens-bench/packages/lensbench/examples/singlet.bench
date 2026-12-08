@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // A biconvex BK7 singlet, f about 100, with the stop in front: the place to see spherical aberration, coma and color at
 // their worst. radius is in mm (0 is flat), t the distance to the next surface, semi the clear aperture's radius,

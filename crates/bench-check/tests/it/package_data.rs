@@ -9,7 +9,7 @@ use common::*;
 const A: &str = "file n: [int] = \"data/n.json\"\nexport fn a_total() -> int { return n.count }\n";
 const B: &str = "file n: [String] = \"data/n.json\"\nexport fn b_total() -> int { return n.count }\n";
 const ENTRY: &str =
-    "bench 1\nuse \"a\" { a_total }\nuse \"b\" { b_total }\nfn main() -> int { return a_total() + b_total() }\n";
+    "bench 1\nuse a { a_total }\nuse b { b_total }\nfn main() -> int { return a_total() + b_total() }\n";
 
 fn two_packages() -> MemorySources {
     MemorySources::new()
@@ -94,7 +94,7 @@ impl SourceProvider for Notes {
 
 #[test]
 fn a_host_explains_a_missing_package_in_place_of_a005() {
-    let c = check("main.bench", "bench 1\nuse \"zed\" { f }\n", &Notes);
+    let c = check("main.bench", "bench 1\nuse zed { f }\n", &Notes);
     let got = c.codes();
     assert!(got.contains(&"K001") && got.contains(&"K002"), "{}", describe(&c));
     assert!(!got.contains(&codes::USE_UNRESOLVED), "{}", describe(&c));

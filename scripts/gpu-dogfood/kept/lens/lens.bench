@@ -1,7 +1,7 @@
 bench 1
-use "view" { Node, View, Extent, el, text, surface }  // GUESS: `Extent` comes from the view package with `Node` and `View`
-use "lensbench" { Lens, State, image }
-use "shade" { fract, smoothstep }
+use view { Node, View, Extent, el, text, surface }  // GUESS: `Extent` comes from the view package with `Node` and `View`
+use lensbench { Lens, State, image }
+use shade { fract, smoothstep }
 
 // The view of Lens Bench: a test chart seen through the lens, one ray per aperture point for each pixel.
 //

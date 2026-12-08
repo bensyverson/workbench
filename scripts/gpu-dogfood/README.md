@@ -16,7 +16,7 @@ The dogfood of the GPU drafts (leaf `R8nM9C`): blind legs write a picture comput
 | `kits/<task>/kit-check.bench` | `use`s the packages of the kit: check.sh checks it. `setup.sh` copies `kit/bench/packages/shade` into every leg (it is on disk, not built in) and, for `lens`, the stage 3 fixture `lensbench` from `../bench-view-dogfood/kits/lens/` (one copy of each; edit the originals, and run `bench-view-dogfood/rehash.sh`) |
 | `setup.sh <texture \| lens \| plot> <model>` | makes `legs/<task>-<model>/`, writes `.kit.sha256` and `legs/<task>-<model>.prompt.md`; builds `wb` once if none exists (about 0.2 s otherwise) |
 | `check.sh <leg folder> [<grid>]` | the kit's files unchanged (sha256); every other top-level `.bench` (not `scratch-*`) checks; then `gpu-check.mjs` (grid 24 by default) |
-| `gpu-check.mjs` | `wb bench check` and `wb gpu --pixels` on the leg's file (one run for each Program the file declares when there are several; for `lens`, the fixture's first), the sorting into KNOWN GAP and REAL, a **flat-picture check** (fewer than two different colors on the grid fails), the uniforms table, and the task's shapes from the text (a `surface` in a `pub ui`; two params, and the `gpu` word for `texture`, two `bind` sliders for `plot`, the f-number's `.value` and `use "lensbench"` for `lens`) |
+| `gpu-check.mjs` | `wb bench check` and `wb gpu --pixels` on the leg's file (one run for each Program the file declares when there are several; for `lens`, the fixture's first), the sorting into KNOWN GAP and REAL, a **flat-picture check** (fewer than two different colors on the grid fails), the uniforms table, and the task's shapes from the text (a `surface` in a `pub ui`; two params, and the `gpu` word for `texture`, two `bind` sliders for `plot`, the f-number's `.value` and `use lensbench` for `lens`) |
 | `legs/<task>-<model>/`, `legs/<task>-<model>.prompt.md` | each leg's file and `REPORT.md` (saved by the main thread), and the brief; neither exists until `setup.sh` makes it |
 
 ## Dispatch
@@ -42,7 +42,7 @@ Per [dogfooding.md](../../project/dogfooding.md): a leg's guess is friction in o
 
 - **`wb check <file>` says "no workbench"** → it is for workbench files; use `wb bench check <file>` for a Bench file's findings, R codes included. (confirmed 2026-12-07)
 - **`check.sh` says "building wb"** → there is no `target/release/wb`; build it in the main checkout, or set `WB`. In a worktree, `CARGO_BUILD_JOBS=8 cargo build -p wb-cli --bin wb` makes `target/debug/wb`, which `check.sh` then finds. (confirmed 2026-12-07)
-- **`use "shade"` is "No package named `shade`"** → it is on disk, not built in: `setup.sh` copies it into the leg's `packages/`; a scratch file outside the folder needs the same. (confirmed 2026-12-07)
+- **`use shade` is "No package named `shade`"** → it is on disk, not built in: `setup.sh` copies it into the leg's `packages/`; a scratch file outside the folder needs the same. (confirmed 2026-12-07)
 - **"lacks at least two params (`Param<…>` fields of the builder)" for a file with `param(…)` lets** → `gpu-check.mjs` counts the text `Param<`, so an unannotated `let <x> = param(…)` fails it and an annotated one passes; a leg made every slider a builder field too. Count `param(` and say "params" when this is fixed. (confirmed 2026-12-07)
 - **The filled `.prompt.md` names the main checkout's paths** (`/Users/ben/git/workbench/…`) → set a leg up in the main checkout after this kit is merged. (confirmed 2026-12-07)
 

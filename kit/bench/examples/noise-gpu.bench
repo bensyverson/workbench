@@ -1,11 +1,11 @@
 bench 1
 // A continuous per-pixel picture for the GPU parity check (scripts/gpu-parity): the shade package's value noise and
 // fractal noise, whose lattice step is floor, clamp, convert (MODULES.md `[gpu.whole]`) and a mask. Unlike swirl's
-// hard edges this measures the figure itself, not a tie. It lives here because `use "shade"` is found in a
+// hard edges this measures the figure itself, not a tie. It lives here because `use shade` is found in a
 // `packages/` folder above the file.
 
-use "view" { Node, View, Extent, el, text, surface }
-use "shade" { vnoise, fbm }
+use view { Node, View, Extent, el, text, surface }
+use shade { vnoise, fbm }
 
 pub builder Noise {
   /// Cells across the picture.

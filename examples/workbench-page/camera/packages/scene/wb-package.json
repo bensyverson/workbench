@@ -4,6 +4,6 @@
   "description": "Shapes in front of a camera, photographed through a lens.",
   "modules": ["scene.bench"],
   "files": {
-    "scene.bench": "sha256-JNvhj/PFo9lcTpSU8oXc7g8rKtkrp+wV5i34wz00aDs="
+    "scene.bench": "sha256-daH4Jtg8SfRqJDt/iLmKqBjn3ZwF8cWauOYMttRGNjw="
   }
 }

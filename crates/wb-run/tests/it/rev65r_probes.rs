@@ -7,9 +7,9 @@ use wb_run::{EngineKind, Later, RunOptions, Source, Taken, WorkbenchRun, replay_
 const CONSTS: &str = "bench 1\nexport let K: f64 = 3.0\n";
 
 const ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"relay\" { Relay }
-use \"consts\" { K }
+use workbench { Workbench }
+use relay { Relay }
+use consts { K }
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(K)
 pub let w = Workbench()
@@ -47,10 +47,10 @@ fn an_edit_of_a_package_the_entry_reads_a_constant_from_rebuilds_the_part_that_u
 }
 
 const CHAIN_ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"relay\" { Relay }
-use \"relay2\" { Relay2 }
-use \"consts\" { K }
+use workbench { Workbench }
+use relay { Relay }
+use relay2 { Relay2 }
+use consts { K }
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(1.0)
 let b = Relay2().gain(gain).rate(K)
@@ -127,7 +127,7 @@ fn a_constant_read_from_another_parts_package_reloads_the_part_that_reads_it() {
             .with_package("relay2", &format!("{relay2}\nexport let K3: f64 = {k}\n"))
     };
     let entry = PAIR
-        .replace("use \"relay2\" { Relay2 }", "use \"relay2\" { Relay2, K3 }")
+        .replace("use relay2 { Relay2 }", "use relay2 { Relay2, K3 }")
         .replace("Relay().gain(gain).rate(1.0)", "Relay().gain(gain).rate(K3)");
     let base: &'static MemorySources = Box::leak(Box::new(sources("3.0")));
     let v2: &'static MemorySources = Box::leak(Box::new(sources("0.5")));
@@ -192,9 +192,9 @@ fn pair_sources(edit: &str) -> MemorySources {
 }
 
 const PAIR: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"relay\" { Relay }
-use \"relay2\" { Relay2 }
+use workbench { Workbench }
+use relay { Relay }
+use relay2 { Relay2 }
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(1.0)
 let b = Relay2().gain(gain).rate(1.0)
@@ -291,7 +291,7 @@ fn two_parts_of_one_package_both_rebuild_and_the_other_package_keeps() {
 }
 
 const PADS_U: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 // héllo wörld ✓ — non-ASCII before every decl
 record Level { value: f64 in 0...1 }
 
@@ -322,8 +322,8 @@ pub ui Pads {
 "#;
 
 const PADS_E: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"pads\" { Pads }
+use workbench { Workbench }
+use pads { Pads }
 let left = Pads().label(\"left\")
 pub let w = Workbench()
   .part(left)

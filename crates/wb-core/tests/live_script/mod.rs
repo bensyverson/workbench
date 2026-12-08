@@ -12,7 +12,7 @@ const FM_BANK: &str = include_str!("../../../../web/test/fixtures/fm.bench");
 /// The FM voice bank with a view of its own that binds a range slider to the `ratio` param.
 pub fn fm() -> String {
     FM_BANK
-        .replace("use \"view\"\n", "use \"view\" { Node, View, el, bind }\n")
+        .replace("use view\n", "use view { Node, View, el, bind }\n")
         .replace(
             "pub ui Fm {\n",
             "pub ui Fm {\n  /// Tune\n  /// The ratio.\n  fn tune(st: State, p: Fm, v: View) -> Node { return el(.input, .(kind: .range, on: bind(p.ratio.value), min: 0.25, max: 8.0, step: 0.25), []) }\n",

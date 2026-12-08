@@ -1,6 +1,6 @@
 bench 1
 // The kit's `workbench` package: the builder a workbench file chains (kit/bench/WORKBENCH.md).
-// `use "workbench" { Workbench }` is built in ([wb.kit-package]).
+// `use workbench { Workbench }` is built in ([wb.kit-package]).
 // The handle types `Part`, `In`, `Out`, `Frame` and `Field<T>` are the kit's own, like `Site` and
 // `Param<T>`: opaque, made only by the checker from a Program value ([wb.handles]).
 // The composition check is the kit's own, in Rust (crates/wb-workbench), registered as this

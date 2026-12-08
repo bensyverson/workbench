@@ -16,7 +16,7 @@ struct DiskHost {
     /// Data files already read. `data_file` lends bytes for as long as the host lives, so each is
     /// leaked once: the process runs one command and exits.
     disk: RefCell<HashMap<String, Option<&'static [u8]>>>,
-    /// The `packages/<name>/` folders `use "<name>"` found.
+    /// The `packages/<name>/` folders `use <name>` found.
     packages: DiskPackages,
 }
 

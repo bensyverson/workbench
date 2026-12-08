@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, el, text, surface, bind, Extent }
-use "shade" { fract, pmod }
+use view { Node, View, el, text, surface, bind, Extent }
+use shade { fract, pmod }
 
 /// Plane: the plot's data units, from the origin (0, 0); x toward the right, y toward the top.
 frame Plane: 2

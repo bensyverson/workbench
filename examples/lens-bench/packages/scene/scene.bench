@@ -3,8 +3,8 @@ bench 1
 // The `scene` package: shapes in front of a camera, photographed through a lens (copied for Lens Bench from
 // examples/workbench-page/camera/packages/scene, the stage 4 dogfood's). A tap asks the lens to focus on a shape.
 // Its port surface is the gallery's (examples/gallery/designed-camera/scene); its hooks are a stand-in.
-use "units" { mm }
-use "view" { Node, View, Extent, el, text }
+use units { mm }
+use view { Node, View, Extent, el, text }
 
 /// Meters in front of the camera along the lens axis; 0 is the camera, positive toward the subject.
 frame depth: 1

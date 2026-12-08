@@ -19,9 +19,9 @@ fn relay2(edit: &str) -> String {
 }
 
 const PAIR: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"relay\" { Relay }
-use \"relay2\" { Relay2 }
+use workbench { Workbench }
+use relay { Relay }
+use relay2 { Relay2 }
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(1.0)
 let b = Relay2().gain(gain).rate(1.0)
@@ -192,7 +192,7 @@ fn a_replay_of_a_log_with_a_code_edit_matches_on_the_tree_and_ir_engines() {
 }
 
 const PADS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Level { value: f64 in 0...1 }
 
@@ -223,8 +223,8 @@ pub ui Pads {
 "#;
 
 const PADS_ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"pads\" { Pads }
+use workbench { Workbench }
+use pads { Pads }
 let left = Pads().label(\"left\")
 pub let w = Workbench()
   .part(left)
@@ -287,7 +287,7 @@ fn a_part_that_changes_package_is_a_new_run() {
     run.run_until(s(1, 1));
     let text = PAIR
         .replace("let b = Relay2()", "let b = Relay()")
-        .replace("use \"relay2\" { Relay2 }\n", "");
+        .replace("use relay2 { Relay2 }\n", "");
     let composed = fixture(&pair_sources(""), &text, "w").composed;
     match run.rebuild_now(&text, &composed).expect("answers") {
         Taken::NewRun(why) => assert!(why.contains("parts"), "{why}"),

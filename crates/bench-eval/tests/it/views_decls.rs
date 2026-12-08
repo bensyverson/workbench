@@ -7,7 +7,7 @@ use bench_check::{Checked, UiEntryKind, check_source};
 use bench_eval::{Budget, Outcome, Program, Val};
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, Extent, el, text, send, bind, grip }
+use view { Node, View, Extent, el, text, send, bind, grip }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }
 record Held { depth: f64 in 0...1 = 0.5 }
@@ -209,7 +209,7 @@ ok!(control_to_record_is_value_ok, "control.to", {
 /// A non-founding workbench, an FM synth's settings: an int slider on a float parameter, a whole-number
 /// target and a choice whose labels name the target's enum.
 const FM: &str = "bench 1
-use \"view\" { Node, View, el }
+use view { Node, View, el }
 enum Wave { sine, saw }
 fn waveName(w: Wave) -> String {
   if w == .sine { return \"Sine\" }

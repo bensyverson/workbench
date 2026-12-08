@@ -1,7 +1,7 @@
 bench 1
 // Part of the kit: check.sh checks this file to prove the kit's packages check. Don't change it.
-use "workbench"
-use "units"
-use "site"
-use "rover"
-use "tally"
+use workbench
+use units
+use site
+use rover
+use tally

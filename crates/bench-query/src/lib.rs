@@ -76,7 +76,7 @@ pub enum DeclKind {
 pub enum Origin {
     /// The entry file or a file it `use`s by path.
     Program,
-    /// A package's file (`use "<name>"` found its folder).
+    /// A package's file (`use <name>` found its folder).
     Package(String),
     /// A kit package built into the checker (`view`, `workbench`, `units`, `shade`): Bench source a reader may open.
     Kit(String),

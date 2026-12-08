@@ -39,7 +39,7 @@ fn here(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)
 }
 
-/// A folder holding `tally.bench` beside the kit's `view` package, where `use "view"` finds it.
+/// A folder holding `tally.bench` beside the kit's `view` package, where `use view` finds it.
 fn setup(test: &str) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("wb-preview-tests")

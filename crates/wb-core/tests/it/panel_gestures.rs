@@ -242,8 +242,8 @@ fn camera_page() -> (LiveBench, Vec<Patch>, Vec<Patch>) {
 fn camera_with(column: &str) -> (LiveBench, Vec<Patch>, Vec<Patch>) {
     let scene = SCENE
         .replace(
-            "use \"view\" { Node, View, Extent, el, text }",
-            "use \"view\" { Node, Box, View, Extent, el, text, col, label, slider, button, play, send }",
+            "use view { Node, View, Extent, el, text }",
+            "use view { Node, Box, View, Extent, el, text, col, label, slider, button, play, send }",
         )
         .replace("  /// Look\n", LOOK_PANEL);
     let text = CAMERA.replace("(1, .controls),", column);

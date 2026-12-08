@@ -11,7 +11,7 @@ use wb_core::{Session, TIMELINE_DROPPED};
 
 const SYNTH: &str = include_str!("../../../../web/test/fixtures/synth.bench");
 const CONTROLS: &str = r#"bench 1
-use "view" { Node, Box, View, el, text, col, slider, bind }
+use view { Node, Box, View, el, text, col, slider, bind }
 
 record Level { value: f64 in 0...8 = 2.0 }
 record State { v: f64 }

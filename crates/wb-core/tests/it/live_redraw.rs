@@ -9,7 +9,7 @@ use wb_core::live::Live;
 /// A one-voice sine on an audio clock; `level` reads the level each block moves, `pitch` the increment a key sets,
 /// `title` the Program alone and `whole` passes the whole state on.
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record Voice { phase: f64, inc: f64 }

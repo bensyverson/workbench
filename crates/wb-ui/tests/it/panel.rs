@@ -20,7 +20,7 @@ const HOST: u32 = 7;
 const CELL: (f64, f64) = (260.0, 180.0);
 
 const SOURCE: &str = r#"bench 1
-use "view" { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, badge, table, send, bind, play }
+use view { Box, GridRow, Size, row, col, grid, gridRow, tabs, label, button, slider, meter, space, heading, badge, table, send, bind, play }
 
 record Pick { node: int in 0...1000 }
 record Level { value: f64 in 0...8 = 2.0 }

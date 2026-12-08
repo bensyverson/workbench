@@ -1,6 +1,6 @@
 bench 1
 // The kit's `workbench` package: the builder a workbench file chains (kit/bench/WORKBENCH.md).
-// `use "workbench" { Workbench }` resolves to this package before any `packages/` folder.
+// `use workbench { Workbench }` resolves to this package before any `packages/` folder.
 // The composition check is the kit's own, in Rust (crates/wb-workbench), registered as this
 // language's `check` ([wb.check]); nothing here runs a part.
 use "handles.bench" { Part, In, Out, Frame, Field, Value }

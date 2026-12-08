@@ -2,8 +2,8 @@ bench 1
 
 // The `lensbench` package of the stage 4 dogfood: a lens design. Its port surface is the gallery's
 // (examples/gallery/designed-camera/lensbench); its hooks are a stand-in thin-lens sum, not a tracer.
-use "units" { mm }
-use "view" { Node, View, Extent, el, text }
+use units { mm }
+use view { Node, View, Extent, el, text }
 
 /// Millimeters ahead of the first vertex, along the lens axis; 0 is the first vertex, positive toward the subject.
 frame ahead: 1

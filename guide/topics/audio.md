@@ -4,7 +4,7 @@ A package makes sound by filling a block of samples at each step; the page plays
 
 ```bench
 bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 export builder Tone {
   rate: int in 8000...96000 = 44100,
@@ -76,7 +76,7 @@ A pad with noise, hit by a key or a press:
 
 ```bench
 bench 1
-use "view" { Node, View, el, text, hold }
+use view { Node, View, el, text, hold }
 
 export builder Hat {
   rate: int in 8000...96000 = 44100,

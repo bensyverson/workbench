@@ -65,7 +65,7 @@ impl FileScope {
 
 /// The declaration `name` that `importer` may use from `target` (`[pkg.export]`). Inside one
 /// package a `pub` or `export` declaration of the target file is visible; from outside a package,
-/// the `export` declarations of every file the package lists are (`use "<package>"` stands for
+/// the `export` declarations of every file the package lists are (`use <package>` stands for
 /// all of them); between files that are in no package, `pub` is enough.
 pub(crate) fn exported(
     files: &[SourceFile],

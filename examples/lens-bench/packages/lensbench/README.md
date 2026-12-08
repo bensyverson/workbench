@@ -80,7 +80,7 @@ Rehash the manifest after editing any file (the page and `wb` refuse a stale has
 - **A plot's text crowds or its panes look squashed in the page** → a plot is drawn on a `CANVAS_W` by `CANVAS_H` canvas (the `plot` frame) the pane stretches while text stays pixels; keep that canvas near a pane's size. (confirmed 2026-12-07)
 - **A multi-line condition fails with E001 `Unexpected &&`** → end each line with the operator (`a &&` newline `b`), never start a line with it. (confirmed 2026-12-07)
 - **`[]` in a tuple or `map` result fails with A024/A034** → give the list a record with a typed field (`Key { dash: [f64] = [] }`) instead of a tuple. (confirmed 2026-12-07)
-- **`use "lensbench"` refuses the package with K004 or K006 after an edit** → rehash: `wb package hash examples/lens-bench/packages/lensbench`. (confirmed 2026-12-07)
+- **`use lensbench` refuses the package with K004 or K006 after an edit** → rehash: `wb package hash examples/lens-bench/packages/lensbench`. (confirmed 2026-12-07)
 - **A `send` or `play` in a panel (`-> Box`) does nothing on a workbench's page** → make the input a Control (`ui.bench`'s `focus`, `bestFocus`: the page's `.controls` cell draws them) and let the panel read the state. (confirmed 2026-12-07)
 - **A field `f64 in 0...5000 = nan` is refused (A056: the default is out of range)** → keep `Surface.t` unranged; a gap dragged below 0 is flagged by the `surfacesCross` note, not stopped. (confirmed 2026-12-07)
 - **A module's `pub` name is "not defined here" in another module of the package** → import it: `use "<file>.bench" { <name> }`; a package's files share `pub` names only through `use`. (confirmed 2026-12-07)

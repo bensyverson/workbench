@@ -23,8 +23,8 @@ fn sources() -> MemorySources {
 }
 
 const ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"relay\" { Relay }
+use workbench { Workbench }
+use relay { Relay }
 let gain = param(1.0, in: 0.0...100.0)
 let shown = Relay().gain(gain).rate(-1.0)
 let ticker = Relay().gain(gain).rate(0.25)

@@ -136,7 +136,7 @@ pub language Knob {
 /// (1-D) and `sq`, `sr` (2-D) of their own, and share the units `mm` and `m`.
 pub const PLATES: &str = r#"bench 1
 
-use "units" { mm, m }
+use units { mm, m }
 
 /// Millimeters along the bench, from its left end; x toward the right.
 frame a: 1
@@ -209,7 +209,7 @@ pub fn packages() -> MemorySources {
 pub fn file(lets: &str, parts: &[&str], steps: &str) -> Composition {
     let parts: String = parts.iter().map(|p| format!("  .part({p})\n")).collect();
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"hub\" {{ Hub }}\nuse \"strict\" {{ Strict }}\nuse \"knob\" {{ Knob }}\nuse \"plates\" {{ Plates }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse hub {{ Hub }}\nuse strict {{ Strict }}\nuse knob {{ Knob }}\nuse plates {{ Plates }}\n\
          {lets}\npub let w = Workbench()\n{parts}{steps}\n{show}",
         show = if steps.contains(".show(") {
             String::new()
@@ -258,7 +258,7 @@ pub fn hub_paced(p_extra: &str, q_extra: &str, steps: &str) -> Composition {
 /// `hub_paced`, with the file's text, so a test can read what a finding's range covers.
 pub fn hub_text(p_extra: &str, q_extra: &str, steps: &str) -> (String, Composition) {
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"hub\" {{ Hub }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse hub {{ Hub }}\n\
          let p = Hub(){p_extra}\nlet q = Hub(){q_extra}\n\
          pub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
     );

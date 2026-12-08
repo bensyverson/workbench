@@ -5,7 +5,7 @@ use wb_abi::Patch;
 use wb_core::live::Live;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { trail: [f64], n: int }
 pub builder Synth { gain: f64 in 0...1 = 0.5 }

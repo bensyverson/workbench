@@ -6,7 +6,7 @@ use bench_check::*;
 
 /// A lens: a Program with a list of surfaces, a frame, a language whose `step` takes two Event
 /// inputs, and a `ui` block's head and tail around the body a test gives.
-const HEAD: &str = "use \"view\" { Node, Box, View, Extent, Props, Size, ControlKind, DragPhase, el, text, hex, send, set, bind, play, hold, grip, drag, over, col, row, label, button, slider, space, grid, tabs, meter, table, gridRow, heading }
+const HEAD: &str = "use view { Node, Box, View, Extent, Props, Size, ControlKind, DragPhase, el, text, hex, send, set, bind, play, hold, grip, drag, over, col, row, label, button, slider, space, grid, tabs, meter, table, gridRow, heading }
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }
@@ -816,7 +816,7 @@ fn control_to_int_and_f64_targets_ok() {
 
 /// A non-founding workbench (an FM synth's patch settings): an int slider on a float parameter, a
 /// whole-number target, a choice with labels on an enum target, and a panel button sending a value.
-const FM: &str = "use \"view\" { Node, Box, View, el, text, send, button }
+const FM: &str = "use view { Node, Box, View, el, text, send, button }
 enum Wave { sine, saw, square }
 fn waveName(w: Wave) -> String { return \"wave\" }
 record Settings { transpose: f64 in -24...24 = 0.0, sampleRate: int in 8000...96000 = 44100, wave: Wave = .sine }

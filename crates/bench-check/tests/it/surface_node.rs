@@ -5,7 +5,7 @@
 use crate::common::*;
 use bench_check::*;
 
-const HEAD: &str = "use \"view\" { Node, View, Extent, el, text, surface }\n\
+const HEAD: &str = "use view { Node, View, Extent, el, text, surface }\n\
 record State { n: int }\n\
 pub builder Pic { gain: Param<f64> }\n\
 pub language Pic { fn init(p: Pic) -> State { return State(n: 0) } }\n\

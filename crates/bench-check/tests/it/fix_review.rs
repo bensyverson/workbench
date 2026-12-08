@@ -96,7 +96,7 @@ fn a_packages_own_warnings_are_not_the_users() {
         "geometry",
         "bench 1\nexport fn total(xs: inout [int]) -> int { return xs.count }\n",
     );
-    let main = "bench 1\nuse \"geometry\" { total }\nfn f() -> int {\n  return 1\n}\n";
+    let main = "bench 1\nuse geometry { total }\nfn f() -> int {\n  return 1\n}\n";
     let c = check("main.bench", main, &files);
     assert_eq!(c.warnings().count(), 0);
 }

@@ -1,6 +1,6 @@
 bench 1
-use "tonepatch" { Patch, State, Wave }
-use "view" { Node, View, el, text, send }
+use tonepatch { Patch, State, Wave }
+use view { Node, View, el, text, send }
 
 // The patch: two operators, a sine wave, the stage at pan 0 and brightness 0.5, four voices.
 pub let patch = Patch()

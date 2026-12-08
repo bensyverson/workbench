@@ -58,7 +58,7 @@ fn optional_int_bounds() {
 }
 
 const TIE: &str = "bench 1
-use \"view\" { Node, View, el }
+use view { Node, View, el }
 record Mid { value: int in -3...2 = 0 }
 record St { n: int }
 pub builder Synth { title: String }

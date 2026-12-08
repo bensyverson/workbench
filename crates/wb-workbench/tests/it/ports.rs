@@ -18,7 +18,7 @@ const ROVER: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/surv
 const TALLY: &str = include_str!("../../../../scripts/bench-wb-dogfood/kits/survey/packages/tally/tally.bench");
 const SURVEY: &str = include_str!("../../../bench-check/tests/fixtures/workbench/survey/survey.bench");
 
-const TEST_PACKAGES: &str = "bench 1\nuse \"workbench\" { Workbench }\nuse \"hub\" { Hub }\nuse \"strict\" { Strict }\n\
+const TEST_PACKAGES: &str = "bench 1\nuse workbench { Workbench }\nuse hub { Hub }\nuse strict { Strict }\n\
     let p = Hub()\nlet s = Strict().lane(left).lane(right)\n\
     pub let w = Workbench()\n  .part(p)\n  .part(s)\n  .wire(from: p.out.level, to: s.in.need)\n  \
     .wire(from: p.out.level, to: s.in.level.left)\n  .wire(from: p.out.level, to: s.in.level.right)\n  .show(p)\n";

@@ -2,7 +2,7 @@ bench 1
 
 // The `plots` package of the Grips-in-a-workbench tests: points a person marks on a plane (a survey's stakes), moved by
 // hand, and a table that reads them back. Not a game: no clock, no input.
-use "view" { Node, Box, GridRow, Size, View, Extent, el, grip, heading, label, table, gridRow, col }
+use view { Node, Box, GridRow, Size, View, Extent, el, grip, heading, label, table, gridRow, col }
 
 /// Meters on the plane, x east and y north of its corner.
 frame plane: 2

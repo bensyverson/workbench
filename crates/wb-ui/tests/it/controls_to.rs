@@ -7,7 +7,7 @@ use wb_ui::controls::{Control, Field, FieldTy, Kind, Record};
 use wb_ui::render_check::program_controls;
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, text }
+use view { Node, View, el, text }
 record Level { value: f64 in 0...1 = 0.5 }
 record St { n: int }
 enum Shape { disc, ring }

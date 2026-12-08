@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, el, text, send }
-use "lenssetup" { Setup, State, Glass }
+use view { Node, View, el, text, send }
+use lenssetup { Setup, State, Glass }
 
 pub let design = Setup()
   .surface(radius: 62, t: 6, semi: 14)

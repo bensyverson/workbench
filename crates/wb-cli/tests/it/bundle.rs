@@ -125,7 +125,7 @@ fn bundle_usage_errors_say_what_to_do() {
 #[test]
 fn bundle_takes_a_package_folder_its_manifest_and_every_file_it_lists() {
     let wasm = scratch("core-pkg.wasm", &[0, 97, 115, 109]);
-    let main = scratch("w.bench", b"bench 1\nuse \"lang\" { pi }\n");
+    let main = scratch("w.bench", b"bench 1\nuse lang { pi }\n");
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("wb-bundle-tests")
         .join("lang");
@@ -210,7 +210,7 @@ fn bundle_finds_the_packages_a_file_uses_beside_it_and_above_it() {
         let folder = root.join(entry_dir);
         std::fs::create_dir_all(&folder).expect("mkdir");
         let main = folder.join("w.bench");
-        std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+        std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
         let page = root.join("page.html");
         let o = bundle(&main, &wasm, &page);
         assert_eq!(code(&o), 0, "{name}: {}{}", out(&o), err(&o));
@@ -255,7 +255,7 @@ fn bundle_refuses_a_package_it_cannot_find_and_says_where_it_looked() {
     let wasm = scratch("core-lost.wasm", &[0, 97, 115, 109]);
     let root = fresh("lost");
     let main = root.join("w.bench");
-    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
     let page = root.join("page.html");
     let o = bundle(&main, &wasm, &page);
     assert_eq!(code(&o), 4, "{}{}", out(&o), err(&o));
@@ -272,7 +272,7 @@ fn bundle_needs_no_folder_for_the_kits_own_packages() {
     let wasm = scratch("core-kit.wasm", &[0, 97, 115, 109]);
     let root = fresh("kit");
     let main = root.join("w.bench");
-    std::fs::write(&main, "bench 1\nuse \"view\" { el }\nuse \"units\" { mm }\n").expect("write");
+    std::fs::write(&main, "bench 1\nuse view { el }\nuse units { mm }\n").expect("write");
     let page = root.join("page.html");
     let o = bundle(&main, &wasm, &page);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
@@ -342,7 +342,7 @@ fn bundle_refuses_a_package_module_that_does_not_check() {
     let root = fresh("bad-package");
     broken_package(&root);
     let main = root.join("w.bench");
-    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
     let page = root.join("page.html");
     let o = bundle(&main, &wasm, &page);
     assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
@@ -361,7 +361,7 @@ fn bundle_refuses_a_package_named_with_package_that_does_not_check() {
     broken_package(&root);
     let main = root.join("elsewhere").join("w.bench");
     std::fs::create_dir_all(main.parent().expect("dir")).expect("mkdir");
-    std::fs::write(&main, "bench 1\nuse \"lang\" { pi }\n").expect("write");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
     let page = root.join("page.html");
     let o = wb(&[
         "bundle",
@@ -420,7 +420,7 @@ fn bundle_refuses_a_workbench_file_that_does_not_check() {
     let main = root.join("w.bench");
     std::fs::write(
         &main,
-        "bench 1\nuse \"workbench\" { Workbench }\nfn f() -> int { return missing }\n",
+        "bench 1\nuse workbench { Workbench }\nfn f() -> int { return missing }\n",
     )
     .expect("write");
     let page = root.join("page.html");

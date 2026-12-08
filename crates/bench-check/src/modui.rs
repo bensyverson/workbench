@@ -193,10 +193,10 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
             codes::UI_BLOCK,
             head.span,
             "A `ui` block needs the kit's `view` package.".to_string(),
-            "Write `use \"view\"` at the top of the file; the block's nodes are then `view.Node`, `view.el`, or name what you use: `use \"view\" { Node, el }`.",
+            "Write `use view` at the top of the file; the block's nodes are then `view.Node`, `view.el`, or name what you use: `use view { Node, el }`.",
             vec![wb_base::Edit {
                 range: wb_base::Span::new(at, at),
-                text: "\nuse \"view\"".to_string(),
+                text: "\nuse view".to_string(),
             }],
             wb_base::Applicability::Suggested,
         );
@@ -575,7 +575,7 @@ fn check_view_sig(
             sema,
             f.params[2].span,
             "A view's third parameter is the kit's `View`.".to_string(),
-            "Import it with `use \"view\" { View }`.",
+            "Import it with `use view { View }`.",
         );
     }
     if sig.params.iter().any(|p| p.inout) || sig.fails != Fails::No {

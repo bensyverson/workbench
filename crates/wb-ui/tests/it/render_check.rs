@@ -10,7 +10,7 @@ use wb_ui::send_judge::SendJudge;
 fn source(steps: u32) -> String {
     format!(
         "bench 1
-use \"view\" {{ Node, Box, View, el, text, send, bind, col, label, slider }}
+use view {{ Node, Box, View, el, text, send, bind, col, label, slider }}
 record Tweak {{ ratio: f64 in 0...{steps} }}
 record Voice {{ notes: [int] }}
 pub builder Fm {{ ratio: [f64] }}

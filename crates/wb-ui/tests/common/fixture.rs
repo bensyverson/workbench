@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 
 pub const SOURCE: &str = r#"bench 1
-use "view" { Node, Extent, el, text, grip, send }
+use view { Node, Extent, el, text, grip, send }
 
 record Pick { node: int in 0...1000 }
 record Named { value: String }

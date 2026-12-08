@@ -42,7 +42,7 @@ fn check_with(text: &str, sources: &MemorySources) -> Checked {
 /// The designed camera's file with `steps` after its two `.part`s.
 fn cam(steps: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"lensbench\" {{ LensBench }}\nuse \"scene\" {{ Scene }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse lensbench {{ LensBench }}\nuse scene {{ Scene }}\n\
          let reach = param(43.27, in: 5.0...120.0)\n\
          let design = LensBench()\n  .sensor(reach)\n  .fnumber(param(2.0, in: 0.7...22.0))\n  .objdist(param(1500.0, in: 150.0...1000000.0))\n  .surface(radius: 60, t: 6, index: 1.5)\n\
          let stage = Scene()\n  .eye(0.5)\n  .shape(x: 0.0, y: 0, z: 1.5, size: 0.3)\n\
@@ -53,7 +53,7 @@ fn cam(steps: &str) -> String {
 /// The survey's file with `steps` after its three `.part`s.
 fn survey(steps: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"site\" {{ Site }}\nuse \"rover\" {{ Rover }}\nuse \"tally\" {{ Tally }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse site {{ Site }}\nuse rover {{ Rover }}\nuse tally {{ Tally }}\n\
          let reachSlider = param(6.0, in: 2.0...20.0)\n\
          let ground = Site()\n  .reach(reachSlider)\n  .size(width: 160, height: 100)\n  .sample(x: 30, y: 40, worth: 5)\n  .probe(scout)\n\
          let scout = Rover()\n  .speed(param(30.0, in: 5.0...80.0))\n  .field(width: 160, height: 100)\n  .start(x: 20, y: 50)\n\
@@ -156,7 +156,7 @@ bad_pkg!(
     "no package"
 );
 
-// ---- [wb.kit-package] `use "workbench"` and `use "units"` are the kit's, found before any folder ----
+// ---- [wb.kit-package] `use workbench` and `use units` are the kit's, found before any folder ----
 ok_pkg!(kit_package_ok, "wb.kit-package", cam(""));
 // A host's package of that name, with other text, is refused; the kit's own is used.
 bad_files!(
@@ -214,7 +214,7 @@ bad_pkg!(
     part_let_bad,
     "wb.part-let",
     codes::NAME_DECLARED,
-    "bench 1\nuse \"site\" { Site }\nlet ground = Site()\n  .reach(param(6.0, in: 2.0...20.0))\n  .size(width: 160, height: 100)\n  .probe(scout)\n",
+    "bench 1\nuse site { Site }\nlet ground = Site()\n  .reach(param(6.0, in: 2.0...20.0))\n  .size(width: 160, height: 100)\n  .probe(scout)\n",
     "workbench file"
 );
 ok_pkg!(
@@ -595,12 +595,12 @@ bad_files!(
     "imports from `units`"
 );
 
-// A unit imported qualified (`use "units"`, a port tagged `f64 @ units.mm`) is named by its bare
+// A unit imported qualified (`use units`, a port tagged `f64 @ units.mm`) is named by its bare
 // spelling in a frame handle, as one imported by name is (leaf eELwO6).
-const QUAL: &str = "bench 1\nuse \"units\"\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+const QUAL: &str = "bench 1\nuse units\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
 fn qual(steps: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"qual\" {{ Q }}\nlet p = Q()\nlet q = Q()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse qual {{ Q }}\nlet p = Q()\nlet q = Q()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
     )
 }
 ok_files!(
@@ -609,9 +609,9 @@ ok_files!(
     qual("  .edge(from: p.frame.mm, to: q.frame.a, scale: [0.001])"),
     MemorySources::new().with_package("qual", QUAL)
 );
-// A unit imported by name is the only one a brace import gives a handle: `use "units" { mm }` does not
+// A unit imported by name is the only one a brace import gives a handle: `use units { mm }` does not
 // make `km` nameable as `<part>.frame.km` through the `units` qualifier it also gives.
-const NAMED: &str = "bench 1\nuse \"units\" { mm }\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+const NAMED: &str = "bench 1\nuse units { mm }\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
 ok_files!(
     units_named_ok,
     "wb.units",
@@ -692,7 +692,7 @@ fn tiny() -> MemorySources {
 
 fn tiny_file(steps: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"tiny\"\nlet first = tiny.beat\nlet second = tiny.beat\npub let w = Workbench()\n  .part(first)\n  .part(second)\n{steps}\n  .show(first)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse tiny\nlet first = tiny.beat\nlet second = tiny.beat\npub let w = Workbench()\n  .part(first)\n  .part(second)\n{steps}\n  .show(first)\n"
     )
 }
 
@@ -739,7 +739,7 @@ bad_files!(
 
 // ---- [wb.views] `<part>.view.<view>` is a view its package's `ui` block declares (leaf 4jWnye, stage 3) ----
 const GAUGE: &str = r#"bench 1
-use "view" { Node, Box, View, el, text, col }
+use view { Node, Box, View, el, text, col }
 
 record Nudge { by: f64 }
 
@@ -772,7 +772,7 @@ fn gauges() -> MemorySources {
 
 fn gauge_file(show: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"gauge\" {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .show({show})\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse gauge {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .show({show})\n"
     )
 }
 
@@ -827,7 +827,7 @@ bad_files!(
 // ---- [wb.page-controls] `page.out.<control>` shares a Control; `.hide(<part>.in.<control>)` takes one away ----
 fn gauge_wired(steps: &str) -> String {
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"gauge\" {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n{steps}\n  .show(a)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse gauge {{ Gauge }}\nlet a = Gauge()\nlet b = Gauge()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n{steps}\n  .show(a)\n"
     )
 }
 

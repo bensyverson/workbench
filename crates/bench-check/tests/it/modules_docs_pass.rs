@@ -31,7 +31,7 @@ fn a_derived_out_field_is_omitted_in_construction() {
     refuses(&state("St(osc: Osc(level: 0.5), gain: 0.5)"), codes::LABEL);
 }
 
-/// A function reached through `use "<file>"` with no braces is `<file>.<f>(x)` only; the dot call
+/// A function reached through `use <file>` with no braces is `<file>.<f>(x)` only; the dot call
 /// `x.<f>()` needs `<f>` as a bare name: imported in braces, or declared in the file.
 #[test]
 fn a_dot_call_needs_the_function_as_a_bare_name() {

@@ -17,7 +17,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const PICKER: &str = r#"bench 1
-use "view" { Node, el, text, set, bind }
+use view { Node, el, text, set, bind }
 
 record Surf { radius: f64 = 1.0, glass: String = "air" }
 record Mark { n: int }

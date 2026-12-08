@@ -6,8 +6,8 @@ bench 1
 //
 // Not a founding example: it shows the kit serving a design tool with no clock and no game state. Its views are the
 // best leg of the stage 3 dogfood (scripts/bench-view-dogfood/kept/lens.bench), changed to draw rays and spots.
-use "view" { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow, surface, bind }
-use "shade" { clamp, smoothstep, pmod }
+use view { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow, surface, bind }
+use shade { clamp, smoothstep, pmod }
 
 // ---- optics: the port's geometry, paraxial and trace ---------------------------------------------------
 

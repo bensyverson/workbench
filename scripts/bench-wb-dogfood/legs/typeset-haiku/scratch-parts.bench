@@ -1,6 +1,6 @@
 bench 1
-use "grotesk" { Face }
-use "setter" { Setter }
+use grotesk { Face }
+use setter { Setter }
 let width = param(1.0, in: 0.6...1.7)
 let stem = param(84.0, in: 24.0...200.0)
 let bearing = param(50.0, in: 10.0...160.0)

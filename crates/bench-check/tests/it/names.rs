@@ -296,24 +296,20 @@ fn packages_resolve_through_the_provider() {
     );
     let c = check(
         "main.bench",
-        "bench 1\nuse \"geometry\" { Pt, origin }\nfn f() -> Pt { return origin() }\n",
+        "bench 1\nuse geometry { Pt, origin }\nfn f() -> Pt { return origin() }\n",
         &m,
     );
     assert!(c.ok(), "{}", describe(&c));
     let c = check(
         "main.bench",
-        "bench 1\nuse \"geometry\"\nfn f() -> geometry.Pt { return geometry.origin() }\n",
+        "bench 1\nuse geometry\nfn f() -> geometry.Pt { return geometry.origin() }\n",
         &m,
     );
     assert!(c.ok(), "{}", describe(&c));
 }
 #[test]
 fn packages_missing_bad() {
-    let c = check(
-        "main.bench",
-        "bench 1\nuse \"nothing\"\nfn f() {}\n",
-        &MemorySources::new(),
-    );
+    let c = check("main.bench", "bench 1\nuse nothing\nfn f() {}\n", &MemorySources::new());
     assert!(c.codes().contains(&codes::USE_UNRESOLVED));
 }
 

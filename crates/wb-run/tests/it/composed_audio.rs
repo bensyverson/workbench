@@ -28,7 +28,7 @@ fn entry(parts: &str) -> String {
         ""
     };
     format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"relay\" {{ Relay }}\nuse \"tone\" {{ Tone }}\nlet gain = param(1.0, in: 0.0...100.0)\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse relay {{ Relay }}\nuse tone {{ Tone }}\nlet gain = param(1.0, in: 0.0...100.0)\n\
          let quiet = Relay().gain(gain)\n{voice}pub let w = Workbench()\n{parts}  .show(quiet)\n"
     )
 }

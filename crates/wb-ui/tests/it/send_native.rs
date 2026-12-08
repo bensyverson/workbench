@@ -15,7 +15,7 @@ use wb_ui::read::Reader;
 use wb_ui::view::View;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, el, text, send }
+use view { Node, el, text, send }
 
 record Pick { node: int in 0...9 }
 record St { n: int }

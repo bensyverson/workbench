@@ -6,7 +6,7 @@ bench 1
 // (about 400 by 200 pixels, a laptop window's cell), and every row of text is laid out in those units. A larger cell
 // stretches the geometry and spreads the text, and nothing overlaps; a smaller one than the canvas is below the
 // plots' floor. Row heights below are text sizes plus a gap, so add a row only after checking the sum.
-use "view" { Node, Color, Extent, Anchor, el, text }
+use view { Node, Color, Extent, Anchor, el, text }
 
 /// The canvas every plot is laid out on, in the frame `plot`'s units: the smallest pane a plot is read in, so its text
 /// (always pixels) and its geometry (stretched to the pane) keep their proportions from there up.

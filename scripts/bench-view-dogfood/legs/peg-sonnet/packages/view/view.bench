@@ -14,7 +14,7 @@ bench 1
 // - `send`, `set`, `bind` and `drag` check their record or value as any argument is checked, and
 //   keep only the Control's name: the record's type is not yet held to the Control's, nor a value
 //   to its target's.
-// This package is not built in yet: `use "view"` finds this folder from any file under kit/bench
+// This package is not built in yet: `use view` finds this folder from any file under kit/bench
 // or a copy of `packages/` beside it.
 
 // ---------------------------------------------------------------------------------------------

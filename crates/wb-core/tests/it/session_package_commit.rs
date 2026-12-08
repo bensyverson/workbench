@@ -6,7 +6,7 @@ use wb_abi::Commit;
 use wb_core::Session;
 use wb_core::texts::{Doc, Open, PackageDoc};
 
-const MAIN: &str = "bench 1\nuse \"lang\" { pi }\nfn one() -> int { return pi }\n";
+const MAIN: &str = "bench 1\nuse lang { pi }\nfn one() -> int { return pi }\n";
 const LANG: &str = "bench 1\nexport let pi = 3\n";
 const LANG_PATH: &str = "lang/lang.bench";
 

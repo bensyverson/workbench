@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, el, text, send }
-use "tonepatch" { Patch, State, Wave }
+use view { Node, View, el, text, send }
+use tonepatch { Patch, State, Wave }
 
 fn waveName(w: Wave) -> String {
   return match w {

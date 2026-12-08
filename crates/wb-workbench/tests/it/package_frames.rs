@@ -39,7 +39,7 @@ const GRID: &str = "bench 1\n\n/// Cells of the far plate.\nframe far: 1\n";
 fn duo(steps: &str) -> (Composition, Vec<String>) {
     let m = MemorySources::new().with_package_files("duo", &[("duo.bench", DUO), ("grid.bench", GRID)]);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"duo\" {{ Duo }}\nlet p = Duo()\nlet q = Duo()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse duo {{ Duo }}\nlet p = Duo()\nlet q = Duo()\npub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
     );
     let c = check("main.bench", &text, &m);
     assert!(

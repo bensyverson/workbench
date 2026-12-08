@@ -25,7 +25,7 @@ Files: data.bench (443 lines), sales.bench (25), broken-header 8, broken-step 13
 
 9. Ports and state: `pick: [Pick max 4]` and `out picked: String` matched; the state needed defaults. Not run.
 
-10. Packages, files and data: `use "csv"`/`use "stats"` with no braces worked; `file csvFiles ... "data/*.csv"` with `name CsvFile from csvFiles` and `s.file.entry` worked at build. Could not tell from the pages that functions a Program uses by UFCS must be pub and imported bare.
+10. Packages, files and data: `use csv`/`use stats` with no braces worked; `file csvFiles ... "data/*.csv"` with `name CsvFile from csvFiles` and `s.file.entry` worked at build. Could not tell from the pages that functions a Program uses by UFCS must be pub and imported bare.
 
 11. Would change: (1) the A048 site-path case; (2) the diagnostic cascade (one unresolved name, 30 findings); (3) check.sh passes a broken file refused for an unrelated reason: check each broken file's intended code; (4) MODULES.md: whether a site path may pass through an optional map read, and what to do when a name is declared by two fields; (5) how a record represents an empty typed cell.
 

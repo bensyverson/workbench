@@ -449,7 +449,7 @@ impl Texts {
     }
 
     /// Every file of every package, each named `<package label>/<path in the package>`: the run worker loads the
-    /// modules and data for `use "<label>"` ([`crate::sources::sources_of`] drops the manifest, the examples and the
+    /// modules and data for `use <label>` ([`crate::sources::sources_of`] drops the manifest, the examples and the
     /// refusals by their [`Role`]) and plans the package's Presets and Tests from the whole set.
     pub fn run_files(&self) -> Vec<wb_abi::RunFile> {
         self.items

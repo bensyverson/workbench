@@ -22,7 +22,7 @@ use wb_ui::view::View;
 type Range = (u32, Option<String>, Option<String>, Option<String>);
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el }
+use view { Node, View, el }
 record Voices { value: int in 1...16 = 4 }
 record Steps { value: int in 2...64 = 16 }
 record Ratio { value: f64 in 0.5...8.0 = 1.0 }

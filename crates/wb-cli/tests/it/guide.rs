@@ -2,7 +2,7 @@
 //! accepts, and the skeleton package under `guide/skeleton/` checks, plays, previews and bundles.
 //!
 //! How a block is checked: it is written into a scratch folder beside a copy of `guide/skeleton/packages/`, so a block may
-//! `use "starter"`. A block that holds `export` is a package module: it becomes `packages/<snip>/<snip>.bench` with a
+//! `use starter`. A block that holds `export` is a package module: it becomes `packages/<snip>/<snip>.bench` with a
 //! hashed manifest, and an entry file that `use`s it is checked. A block that `use`s `"workbench"` is also composed with
 //! `wb check`. A placeholder shape that is not code is fenced ```bench-shape and skipped. There is no exceptions list:
 //! a block that cannot check is a shape, or a bug in the guide.
@@ -120,7 +120,7 @@ fn check_block(dir: &Path, n: usize, block: &Block) -> Option<String> {
         let name = format!("snip{n}");
         write_package(&dir.join("packages").join(&name), &name, &block.text);
         let entry = format!("{name}-entry.bench");
-        std::fs::write(dir.join(&entry), format!("bench 1\nuse \"{name}\"\n")).expect("write entry");
+        std::fs::write(dir.join(&entry), format!("bench 1\nuse {name}\n")).expect("write entry");
         entry
     } else {
         let entry = format!("snip{n}.bench");
@@ -135,7 +135,7 @@ fn check_block(dir: &Path, n: usize, block: &Block) -> Option<String> {
             block.text
         ));
     }
-    if block.text.contains("use \"workbench\"") {
+    if block.text.contains("use workbench") {
         let o = wb_in(dir, &["check", &entry]);
         if o.status.code() != Some(0) {
             return Some(format!("{place}: `wb check` refused it:\n{}\n{}", all(&o), block.text));

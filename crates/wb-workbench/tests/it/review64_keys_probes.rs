@@ -5,7 +5,7 @@ use bench_check::MemorySources;
 use common::*;
 
 const PADS: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Other { k: int }
 record Level { value: f64 in 0...1 }
@@ -35,7 +35,7 @@ pub ui Pads {
 fn file(steps: &str) -> wb_workbench::Composition {
     let s = MemorySources::new().with_package("pads", PADS);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"pads\" {{ Pads }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse pads {{ Pads }}\n\
          let p = Pads().gain(param(0.5, in: 0.0...1.0))\nlet q = Pads().gain(param(0.5, in: 0.0...1.0))\n\
          pub let w = Workbench()\n  .part(p)\n  .part(q)\n{steps}\n  .show(p)\n"
     );
@@ -69,7 +69,7 @@ fn probe_scoped_nonexistent_part_refused() {
 }
 
 const LAMP: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Flip { value: bool }
 
@@ -95,7 +95,7 @@ pub ui Lamp {
 #[test]
 fn a_part_fed_input_holds_no_key() {
     let sources = MemorySources::new().with_package("lamp", LAMP);
-    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"lamp\" { Lamp }\n\
+    let text = "bench 1\nuse workbench { Workbench }\nuse lamp { Lamp }\n\
          let a = Lamp()\nlet b = Lamp()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .wire(from: a.out.flips, to: b.in.power)\n  .show(a)\n";
     let c = compose_in(&sources, text, "w");
     println!("{}", describe(&c));
@@ -106,7 +106,7 @@ fn a_part_fed_input_holds_no_key() {
 #[test]
 fn s130_not_for_a_page_wire_with_an_option() {
     let sources = MemorySources::new().with_package("lamp", LAMP);
-    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"lamp\" { Lamp }\n\
+    let text = "bench 1\nuse workbench { Workbench }\nuse lamp { Lamp }\n\
          let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power, delay: true)\n  .show(a)\n";
     let c = compose_in(&sources, text, "w");
     assert!(!codes(&c).contains(&"S130".to_owned()), "{}", describe(&c));
@@ -118,7 +118,7 @@ fn a_page_wire_option_is_refused() {
     let sources = MemorySources::new().with_package("lamp", LAMP);
     for (option, what) in [("delay: true", "delay"), ("overflow: .keepLast", "overflow")] {
         let text = format!(
-            "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"lamp\" {{ Lamp }}\n\
+            "bench 1\nuse workbench {{ Workbench }}\nuse lamp {{ Lamp }}\n\
              let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power, {option})\n  .show(a)\n"
         );
         let c = compose_in(&sources, &text, "w");
@@ -131,14 +131,14 @@ fn a_page_wire_option_is_refused() {
 #[test]
 fn a_plain_page_wire_is_still_s130() {
     let sources = MemorySources::new().with_package("lamp", LAMP);
-    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"lamp\" { Lamp }\n\
+    let text = "bench 1\nuse workbench { Workbench }\nuse lamp { Lamp }\n\
          let a = Lamp()\npub let w = Workbench()\n  .part(a)\n  .wire(from: page.out.power, to: a.in.power)\n  .show(a)\n";
     let c = compose_in(&sources, text, "w");
     assert!(codes(&c).contains(&"S130".to_owned()), "{}", describe(&c));
 }
 
 const SHEET: &str = r#"bench 1
-use "view" { Node, View, Extent, el, text }
+use view { Node, View, Extent, el, text }
 
 frame Page: 2
 
@@ -165,7 +165,7 @@ pub ui Sheet {
 #[test]
 fn an_infinite_extent_is_refused() {
     let sources = MemorySources::new().with_package("sheet", SHEET);
-    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"sheet\" { Sheet }\n\
+    let text = "bench 1\nuse workbench { Workbench }\nuse sheet { Sheet }\n\
          let a = Sheet()\nlet b = Sheet()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Page, to: b.frame.Page, word: .fit)\n  .show(a)\n";
     let c = compose_in(&sources, text, "w");
     println!("{}", describe(&c));

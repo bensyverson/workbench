@@ -5,7 +5,7 @@ use bench_check::*;
 fn codes_of(rec: &str, control: &str) -> Vec<String> {
     let text = format!(
         "bench 1
-use \"view\" {{ Node, View, text }}
+use view {{ Node, View, text }}
 {rec}
 pub record State {{ n: int }}
 pub builder Lens {{ title: String }}

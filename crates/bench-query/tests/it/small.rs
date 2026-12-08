@@ -100,7 +100,7 @@ fn a_records_fields_by_label_doc_and_the_ones_not_given() {
 
 #[test]
 fn a_kit_function_lands_on_its_bench_source_and_its_arguments_on_its_parameters() {
-    let src = "bench 1\nuse \"shade\" { smoothstep }\nfn f(x: f32) -> f32 {\n  return smoothstep(0.0, 1.0, x)\n}\n";
+    let src = "bench 1\nuse shade { smoothstep }\nfn f(x: f32) -> f32 {\n  return smoothstep(0.0, 1.0, x)\n}\n";
     let c = check_source(src);
     assert!(c.ok(), "{:?}", c.codes());
     let call = at(&c, ENTRY, "smoothstep(0.0", 0, 3);

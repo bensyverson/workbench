@@ -50,8 +50,8 @@ pub language U {{
 fn entry(hi: i64) -> String {
     format!(
         "bench 1
-use \"workbench\" {{ Workbench }}
-use \"u\" {{ U }}
+use workbench {{ Workbench }}
+use u {{ U }}
 let g = param(1.0, in: 0.0...{hi}.0)
 let a = U().gain(g)
 let b = U().gain(g)

@@ -12,7 +12,7 @@ A run that depends only on the Program is computed whole in `init`, on the defau
 
 ```bench
 bench 1
-use "view" { Node, View, Extent, Color, el, text }
+use view { Node, View, Extent, Color, el, text }
 
 pub builder Decay {
   rate: f64 in 0.01...1 = 0.2,
@@ -95,7 +95,7 @@ The state keeps the last N values; the view is one `polyline` in a frame whose x
 
 ```bench
 bench 1
-use "view" { Node, View, Extent, Anchor, el, text }
+use view { Node, View, Extent, Anchor, el, text }
 
 export builder Wave {
   hz: f64 in 0.1...5 = 1.0,

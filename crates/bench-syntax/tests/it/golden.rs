@@ -19,6 +19,11 @@
 //! or ends with `;`, so those mutants' message text changed by design, nothing else. Each new hash is the
 //! Rust dump's, and each of those sources holds a line that starts with an operator.
 
+//! On 2026-12-08 (8Nsqmz) one test string's dump and five mutant hashes (392, 499, 1441, 2856, 2967) were changed
+//! by hand: a `use` followed by no name now says it expects a package name or a quoted file path (a package
+//! is named bare, `[lines.imports]`), where it expected a quoted name of either. Each new hash is the Rust
+//! dump's, and each of those sources holds a `use` followed by something that is no name.
+
 use crate::common;
 
 use bench_syntax::parse;

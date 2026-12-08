@@ -518,8 +518,13 @@ pub struct UseName {
 pub struct Use {
     pub span: Span,
     pub path: String,
-    /// The path ends in `.bench`.
+    /// The path ends in `.bench`: a file is quoted, a package is named bare (`[lines.imports]`).
     pub is_file: bool,
+    /// The package was written bare, `use view`; false for a file and for the quoted package the
+    /// checker refuses with a fix.
+    pub bare: bool,
+    /// The package name or quoted path, quotes included: what the quoted-package fix replaces.
+    pub path_span: Span,
     pub names: Option<Vec<UseName>>,
 }
 

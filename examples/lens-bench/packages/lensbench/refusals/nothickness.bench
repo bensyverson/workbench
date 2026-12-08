@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // Refused (missingThickness): every surface but the last says the distance to the next one.
 pub let nothickness = LensBench()

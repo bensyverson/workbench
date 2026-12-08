@@ -385,7 +385,7 @@ fn the_packages_tests_pass_every_example_and_refusal() {
 /// COMPLETE 4: the catalog holds at least 25 real glasses, each with nd and vd.
 #[test]
 fn the_glass_catalog_holds_at_least_25_glasses_with_nd_and_vd() {
-    let text = "bench 1\nuse \"lensbench\" { GLASSES }\nfn count() -> int { return GLASSES.count }\n\
+    let text = "bench 1\nuse lensbench { GLASSES }\nfn count() -> int { return GLASSES.count }\n\
                 fn bk7() -> String { let g = GLASSES.find((g) => g.name == \"BK7\")\n  return \"{g?.nd ?? 0.0} {g?.vd ?? 0.0}\" }\n";
     let ck = check("t.bench", text, &sources());
     let mut prog = Program::new(&ck, Budget::default()).expect("runs");

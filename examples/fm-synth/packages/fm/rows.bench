@@ -1,5 +1,5 @@
 bench 1
-use "view" { Box, bind, set, label, button, slider, row, col, heading }
+use view { Box, bind, set, label, button, slider, row, col, heading }
 
 // The rows of the Patch panel: a name, a slider bound to a number in the Program's text, its value, and the buttons that
 // set it to a round value. A slider's ends are its target's type's range, so no number is written here twice.

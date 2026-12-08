@@ -7,7 +7,7 @@ use wb_abi::{Event, Patch};
 use wb_core::live::Live;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text, hold }
+use view { Node, View, el, text, hold }
 
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record State { held: int, played: int }

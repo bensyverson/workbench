@@ -20,7 +20,7 @@
 
 9. Ports and state: `pick: [Pick max 4]` direct; `out picked: String = ""` fine; tables recomputed in init and step; unverified since nothing runs.
 
-10. Packages, files and data: `use "csv"`/`use "stats"` with no braces, then `csv.parseCsv`, `stats.sum`, worked; own `min`/`max`/`count`/`sum` shadowed without trouble; `file csvs: [String: String] = "data/*.csv"` plus `name CsvFile from csvs` gave a bare `sales`, `sb.file.entry` its text; the Program's `let sales` and the file name `sales` did not clash; no wb-package.json written (the folder is the package).
+10. Packages, files and data: `use csv`/`use stats` with no braces, then `csv.parseCsv`, `stats.sum`, worked; own `min`/`max`/`count`/`sum` shadowed without trouble; `file csvs: [String: String] = "data/*.csv"` plus `name CsvFile from csvs` gave a bare `sales`, `sb.file.entry` its text; the Program's `let sales` and the file name `sales` did not clash; no wb-package.json written (the folder is the package).
 
 11. Would change: (1) [case.new-name]/[arg.name-first]: say every field after the declared name, a lambda included, is labeled, with a one-line lambda-step example; fix the tip. (2) [typed.declaring-field]: a name typed by a lambda result has no type before its declaring step. (3) check.sh's no-broken-files case. (4) LANGUAGE.md: nothing.
 

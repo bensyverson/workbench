@@ -177,7 +177,7 @@ pub(crate) fn part_frames(src: &Sources, lang: &LanguageInfo) -> Vec<String> {
                 names.push(n.clone());
             }
         }
-        // A unit imported qualified (`use "units"`, no braces) is named by its bare spelling, as one
+        // A unit imported qualified (`use units`, no braces) is named by its bare spelling, as one
         // imported by name is: `<part>.frame.<frame>` has no qualifier. A `use` with braces gives
         // only the names it lists, though it gives its qualifier too.
         for (u, target) in f.parsed.file.uses.iter().zip(&f.uses) {

@@ -1,7 +1,7 @@
 bench 1
 // The ray fan view: for the field point a person picked, how far each ray of the pupil lands from the chief ray, in the
 // tangential plane and across it, one curve per traced wavelength.
-use "view" { Node }
+use view { Node }
 use "plot.bench" { Area, Key, WAVE_LABELS, AREA_TOP, AREA_H, KEY_Y, axes, curve, legend, heading, nothing, canvas, rangeOf }
 use "section.bench" { waveColor }
 use "aberr.bench" { Curve }

@@ -1,8 +1,8 @@
 bench 1
-use "workbench" { Workbench }
-use "site"
-use "rover"
-use "tally"
+use workbench { Workbench }
+use site
+use rover
+use tally
 
 // Frames (intent only, no tags): site = m, rover = d, tally plate = c.
 

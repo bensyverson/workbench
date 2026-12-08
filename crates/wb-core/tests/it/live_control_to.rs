@@ -7,7 +7,7 @@ use wb_abi::{Event, Patch};
 use wb_core::live::Live;
 
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { n: int }
 pub builder Dev { n: f64 in 0...4 = 1.0, size: int in 1...9 = 3 }

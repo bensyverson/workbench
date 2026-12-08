@@ -44,7 +44,7 @@ pub(super) fn camera() -> String {
         "the camera workbench moved"
     );
     let text = CAMERA
-        .replace("use \"lensbench\" { LensBench }", "use \"lensbench\" { lens }")
+        .replace("use lensbench { LensBench }", "use lensbench { lens }")
         .replace(&format!("{DESIGN}{SURFACES}"), "")
         .replace("design.", "lens.")
         .replace(".part(design)", ".part(lens)");

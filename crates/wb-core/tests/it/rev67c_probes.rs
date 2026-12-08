@@ -27,7 +27,7 @@ fn a_text_job_mid_drag_puts_the_package_files_back_to_the_editors() {
 }
 
 const TWICE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Poke { value: f64 in 0...1 = 0.5 }
 record State { n: int = 0 }

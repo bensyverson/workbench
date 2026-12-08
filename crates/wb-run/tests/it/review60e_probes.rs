@@ -21,8 +21,8 @@ fn sources() -> MemorySources {
 fn entry(label: &str, b_rate: &str, b_burst: i64, extra: &str) -> String {
     format!(
         "bench 1
-use \"workbench\" {{ Workbench }}
-use \"relay\" {{ Relay }}
+use workbench {{ Workbench }}
+use relay {{ Relay }}
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(0.25).burst(1)
 let b = Relay().gain(gain).rate({b_rate}).burst({b_burst})
@@ -238,9 +238,9 @@ pub language Hold {
 fn hold_entry(label: &str) -> String {
     format!(
         "bench 1
-use \"workbench\" {{ Workbench }}
-use \"relay\" {{ Relay }}
-use \"hold\" {{ Hold }}
+use workbench {{ Workbench }}
+use relay {{ Relay }}
+use hold {{ Hold }}
 let gain = param(1.0, in: 0.0...100.0)
 let a = Hold()
 let b = Relay().gain(gain).rate(0.25)

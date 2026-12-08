@@ -5,7 +5,7 @@
 use crate::common::*;
 use bench_check::*;
 
-const HEAD: &str = "use \"view\" { Node, View, Extent, el, text, surface }\n\
+const HEAD: &str = "use view { Node, View, Extent, el, text, surface }\n\
 record State { n: int }\n\
 pub builder Pic { gain: Param<f64> }\n\
 pub language Pic { fn init(p: Pic) -> State { return State(n: 0) } }\n\
@@ -19,7 +19,7 @@ fn with(body: &str) -> String {
 fn red_probe_a_node_in_a_value_input_port_is_refused() {
     // [gpu.surface-value] says a port may not hold a Node; the checker admits it (an event output of a union is A072)
     let c = check_source(
-        "bench 1\nuse \"view\" { Node, text }\nrecord State { n: int }\npub builder Pic { gain: Param<f64> }\n\
+        "bench 1\nuse view { Node, text }\nrecord State { n: int }\npub builder Pic { gain: Param<f64> }\n\
          pub language Pic {\n fn init(p: Pic) -> State { return State(n: 0) }\n fn step(st: inout State, p: Pic, n: Node = text(\"x\")) { st.n += 1 }\n}\n",
     );
     assert!(!c.ok(), "a Node port is admitted");
@@ -33,7 +33,7 @@ fn a_node_in_a_top_level_let_is_refused() {
 #[test]
 fn a_node_in_a_state_field_is_refused() {
     let c = check_source(
-        "bench 1\nuse \"view\" { Node, text }\nrecord Held { n: Node }\npub builder Pic { gain: Param<f64> }\n\
+        "bench 1\nuse view { Node, text }\nrecord Held { n: Node }\npub builder Pic { gain: Param<f64> }\n\
          pub language Pic {\n fn init(p: Pic) -> Held { return Held(n: text(\"x\")) }\n}\n",
     );
     assert!(!c.ok(), "a Node state is admitted");

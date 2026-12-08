@@ -5,7 +5,7 @@ bench 1
 // (a result, for the languages that have an evaluator). A Program picks a starter language and may
 // bring a grammar or a source of its own.
 
-use "view" { Node, View, Gives, el, text, send, play }
+use view { Node, View, Gives, el, text, send, play }
 use "state.bench" {
   State,
   SourceEdit,

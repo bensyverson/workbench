@@ -50,7 +50,7 @@ fn lanes(steps: &str) -> Fixture {
         .with_package("relay", RELAY)
         .with_package("lanes", LANES);
     let entry = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"relay\" {{ Relay }}\nuse \"lanes\" {{ Lanes }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse relay {{ Relay }}\nuse lanes {{ Lanes }}\n\
          let gain = param(1.0, in: 0.0...100.0)\nlet a = Relay().gain(gain).rate(0.1).burst(1)\n\
          let l = Lanes().lane(left).lane(right)\npub let w = Workbench()\n  .part(a)\n  .part(l)\n{steps}\n  .show(a)\n"
     );

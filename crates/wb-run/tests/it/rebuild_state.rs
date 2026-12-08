@@ -196,9 +196,9 @@ fn pair_sources(by: i64, extra: &str) -> MemorySources {
 }
 
 const PAIR: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"ta\" { Ta }
-use \"tb\" { Tb }
+use workbench { Workbench }
+use ta { Ta }
+use tb { Tb }
 let a = Ta()
 let b = Tb()
 pub let w = Workbench()

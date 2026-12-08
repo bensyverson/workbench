@@ -589,7 +589,7 @@ mod tests {
         let label = "package-file p :: a.bench";
         let reads = reads_of(&[(label, PKG)]);
         let packages = BTreeMap::from([("p".to_string(), "k".to_string())]);
-        let entry = "bench 1\nuse \"p\" { a }\nlet x = a()\n";
+        let entry = "bench 1\nuse p { a }\nlet x = a()\n";
         let spec = BuildSpec::new("x", "main.bench", entry);
         let (scoped, _) = scope_of(reads.clone(), &packages, Some("p"), entry, "x");
         assert!(!scoped.texts[label].contains("ui V"), "the ui block is out of the key");

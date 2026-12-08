@@ -1,6 +1,6 @@
 # wb-package: Bench packages as data
 
-The package layer of the Rust core: the manifest and its rules, the files map, content hashes, bundles and a store-only zip writer. It replaces the data half of `kit/package` and all of `kit/zip` ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). A package is a module's files together ([`[pkg.package]`](../../kit/bench/MODULES.md)): the `.bench` files its manifest lists, found by `use "<package>"` through the manifest's `name` (`[decide.package-exports]`); which of their declarations leave the package is `[pkg.export]`, and the module checker's job, not this crate's. Bytes and text in, bytes and text out: no I/O, no JavaScript module loading, no imports. Depends on `wb-base` only (JSON, sha256, base64, the ordered map); builds for `wasm32-unknown-unknown`.
+The package layer of the Rust core: the manifest and its rules, the files map, content hashes, bundles and a store-only zip writer. It replaces the data half of `kit/package` and all of `kit/zip` ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). A package is a module's files together ([`[pkg.package]`](../../kit/bench/MODULES.md)): the `.bench` files its manifest lists, found by `use <package>` through the manifest's `name` (`[decide.package-exports]`); which of their declarations leave the package is `[pkg.export]`, and the module checker's job, not this crate's. Bytes and text in, bytes and text out: no I/O, no JavaScript module loading, no imports. Depends on `wb-base` only (JSON, sha256, base64, the ordered map); builds for `wasm32-unknown-unknown`.
 
 ```rust,ignore
 use wb_package::{check_package, read_bundle, write_bundle, zip_stored, ZipEntry};
@@ -27,7 +27,7 @@ tiles/
 
 | Manifest field | |
 |---|---|
-| `name` | required; `^[a-z][a-z0-9]*$`; what `use "<name>"` finds. Not `page`, the built-in page's name |
+| `name` | required; `^[a-z][a-z0-9]*$`; what `use <name>` finds. Not `page`, the built-in page's name |
 | `version` | required; semver 2.0.0 |
 | `description` | optional string |
 | `license` | optional SPDX license expression (syntax only; there is no SPDX list). Declaring it requires `LICENSE` in `files` (K004) |
@@ -55,7 +55,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | `license::is_license_expression` | the SPDX syntax check |
 | `CODES` | the registry slice for `wb_base::Registry` |
 
-**As a source for the checker:** `Files` is `OrderedMap<String, Vec<u8>>`, and `bench-check` implements its `SourceProvider` for that type (this crate stays free of it): `.bench` paths as files, any path as a data file, a glob listed from the map. It names no package; resolving `use "<name>"` through a manifest's `modules` is a wrapper the package-checking host will write.
+**As a source for the checker:** `Files` is `OrderedMap<String, Vec<u8>>`, and `bench-check` implements its `SourceProvider` for that type (this crate stays free of it): `.bench` paths as files, any path as a data file, a glob listed from the map. It names no package; resolving `use <name>` through a manifest's `modules` is a wrapper the package-checking host will write.
 
 ## Invariants
 

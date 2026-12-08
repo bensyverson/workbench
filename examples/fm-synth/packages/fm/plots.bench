@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Anchor, el }
+use view { Node, Anchor, el }
 use "draw.bench" { GROUND, PLATE, EDGE, GRID, DIM, SOFT, GREEN, RED, GOLD, plate, label, rule, trace }
 use "fft.bench" { FFT_N }
 use "pitch.bench" { noteHz, noteName }

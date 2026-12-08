@@ -33,7 +33,7 @@ pub(crate) fn check_action_sig(
                     "`{name}` returns `{}`, and an action returns `Gives` or `Step`.",
                     sema.types.show(sig.ret)
                 ),
-                "Write `action <name>(st: <State>, p: <B>) -> Gives`, or `action <name>(st: <State>, p: <B>, w: inout <Work>) -> Step`, and import them with `use \"view\" { Gives, Step }`.",
+                "Write `action <name>(st: <State>, p: <B>) -> Gives`, or `action <name>(st: <State>, p: <B>, w: inout <Work>) -> Step`, and import them with `use view { Gives, Step }`.",
             );
         }
         return;

@@ -5,7 +5,7 @@ use bench_check::{Checked, UiEntryKind, check_source};
 use bench_eval::{Budget, Outcome, Program, Val};
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, Gives, Step, Edit, edit, el, text }
+use view { Node, View, Gives, Step, Edit, edit, el, text }
 record Surface { radius: f64 in -500...500 }
 record State { n: int }
 record Work { next: int = 0, total: f64 = 0.0 }

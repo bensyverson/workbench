@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Makes a leg's folder for the stage 3 view dogfood: legs/<task>-<model>/ holding a copy of the task's kit
 # (its fixture packages and `kit-check.bench`), with .kit.sha256 so check.sh can tell the kit was left
-# unchanged. The kit's `view` package is built in (`use "view"`), so a leg's folder holds no copy of it.
+# unchanged. The kit's `view` package is built in (`use view`), so a leg's folder holds no copy of it.
 # Usage: setup.sh <lens | peg> <model>      Refuses a folder that already exists.
 set -eu
 usage="usage: setup.sh <lens | peg> <model>"

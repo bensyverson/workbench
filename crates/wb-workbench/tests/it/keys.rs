@@ -9,7 +9,7 @@ use common::*;
 
 /// Two switches, `power` on G and `mode` on M.
 const LAMP: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Flip { value: bool }
 
@@ -35,7 +35,7 @@ pub ui Lamp {
 
 /// Two switches that share the key W: the package's own choice.
 const TWIN: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Flip { value: bool }
 
@@ -74,7 +74,7 @@ fn compose_with(parts: &str, steps: &str) -> wb_workbench::Composition {
     .collect();
     let shown = if parts.contains(".part(a)") { "a" } else { "t" };
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"lamp\" {{ Lamp }}\nuse \"twin\" {{ Twin }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse lamp {{ Lamp }}\nuse twin {{ Twin }}\n\
          {lets}pub let w = Workbench()\n{parts}{steps}\n  .show({shown})\n"
     );
     compose_in(&sources, &text, "w")

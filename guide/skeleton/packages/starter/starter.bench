@@ -4,7 +4,7 @@ bench 1
 // A Program lists items, each with a label and an amount; the run keeps which item is picked;
 // the view draws a bar per item (drag a bar's end to change its amount); the panel lists them.
 
-use "view" { Node, Box, View, Extent, el, text, grip, send, col, label, gridRow, table, heading }
+use view { Node, Box, View, Extent, el, text, grip, send, col, label, gridRow, table, heading }
 
 /// One item of a Program: what the person writes with `.item(label:, amount:)`.
 export record Item {

@@ -76,7 +76,7 @@ The cross-section and spots are `Node` views, since they are pictures. The table
 3. VIEWS.md should say whether a grip's handle position is the "value" point, or just where you draw it. I wanted a radius kind.
 4. The `view` package should export a small handle helper, or the spec should show the standard handle shape.
 5. `[arg.one-field]` should point out that it is for builder steps only, and that a plain record or case keeps its label (`.px(n: 32.0)`). I had it half-remembered from MODULES.md and was wrong in practice.
-6. A diagnostic's tip for a missing type should list `use "view" { <Type> }` when the type exists in an imported package.
+6. A diagnostic's tip for a missing type should list `use view { <Type> }` when the type exists in an imported package.
 
 ## 13. Difficulty and counts
 Difficulty 2: the spec is detailed and the stand-ins are workable, and the only blocks were import and labeling slips.

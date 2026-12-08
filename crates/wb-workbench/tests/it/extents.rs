@@ -9,7 +9,7 @@ use common::*;
 use wb_workbench::Cell;
 
 const SHEET: &str = r#"bench 1
-use "view" { Node, View, Extent, el, text }
+use view { Node, View, Extent, el, text }
 
 frame Page: 2
 frame Depth: 3
@@ -56,7 +56,7 @@ fn sheets(edge: &str, show: &str) -> wb_workbench::Composition {
         .with_package("sheet", SHEET)
         .with_package("bare", BARE);
     let text = format!(
-        "bench 1\nuse \"workbench\" {{ Workbench }}\nuse \"sheet\" {{ Sheet }}\nuse \"bare\" {{ Bare }}\n\
+        "bench 1\nuse workbench {{ Workbench }}\nuse sheet {{ Sheet }}\nuse bare {{ Bare }}\n\
          let small = Sheet().width(10.0).height(20.0)\nlet big = Sheet().width(40.0).height(40.0)\nlet raw = Bare()\n\
          pub let w = Workbench()\n  .part(small)\n  .part(big)\n  .part(raw)\n{edge}\n  .show({show})\n"
     );

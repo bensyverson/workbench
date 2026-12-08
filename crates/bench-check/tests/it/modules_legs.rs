@@ -302,7 +302,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules6/data-haiku/data.bench",
-        &["A005", "E001"],
+        &["A005", "A090", "E001"],
         "[settle.parser-choices] commas; [typed.value] `cells[c] = members[0][c]` copies an optional read, test it first",
     ),
     (
@@ -312,7 +312,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules6/data-sonnet/data.bench",
-        &["A001", "A002", "A005", "A034", "A053"],
+        &["A001", "A002", "A005", "A034", "A053", "A090"],
         "[settle.definite] a `let`/`var` with no value assigned inside a loop; [typed.generic] and [typed.per-entry] gaps, fixed",
     ),
     (
@@ -322,7 +322,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-haiku/data.bench",
-        &["A001", "A005", "A048"],
+        &["A001", "A005", "A048", "A090"],
         "[decide.plain-read] `Table` is declared by two fields (`source` and `table`), so a read by a name is `T?`: test it; the correction is not done",
     ),
     (
@@ -332,7 +332,7 @@ const ORIGINALS: &[(&str, &[&str], &str)] = &[
     ),
     (
         "modules7/data-sonnet/data.bench",
-        &["A005", "E001"],
+        &["A005", "A090", "E001"],
         "[settle.keywords] `guard` as a parameter name",
     ),
     ("modules7/data-sonnet/sales.bench", &["A031"], "cascade of data.bench"),

@@ -2,5 +2,9 @@
   "name": "dial",
   "version": "1.0.0",
   "modules": ["dial.bench"],
-  "examples": ["examples/soft.bench"]
+  "examples": ["examples/soft.bench"],
+  "files": {
+    "dial.bench": "sha256-yS2IxVMlKCegLGL+lM5CbepwYsdTPDzBvRrdhvdnFkA=",
+    "examples/soft.bench": "sha256-/s6VB4fmqiMzxjtbEGPJ02WtCmmlc5v9RFWTSGgzZWQ="
+  }
 }

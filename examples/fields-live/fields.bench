@@ -14,7 +14,7 @@ bench 1
 // refusal with its code). A lambda reads a param as `f32(<p>.value)` into a local before it, so what it captures
 // is a number.
 
-use "view" { Node, View, Extent, el, text, surface, bind }
+use view { Node, View, Extent, el, text, surface, bind }
 
 pub builder Field {
   /// How far the lens turns its middle, in radians.

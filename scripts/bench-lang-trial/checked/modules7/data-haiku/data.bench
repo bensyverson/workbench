@@ -1,6 +1,6 @@
 bench 1
-use "csv" { parseCsv }
-use "stats"
+use csv { parseCsv }
+use stats
 
 // Each file in data/ is a source, named by its file name without .csv.
 file csvFiles: [String: String] = "data/*.csv"

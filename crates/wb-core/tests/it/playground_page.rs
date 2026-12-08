@@ -350,9 +350,8 @@ fn the_export_action_is_a_button_of_the_run_pane_and_saves_the_language_grammar_
 
 /// A single Program's page of the playground, on example `example` of language `language`.
 fn live_of(language: &str, example: usize) -> wb_core::live::Live {
-    let text = format!(
-        "bench 1\nuse \"langplay\" {{ Play }}\npub let play = Play().language({language}).example({example})\n"
-    );
+    let text =
+        format!("bench 1\nuse langplay {{ Play }}\npub let play = Play().language({language}).example({example})\n");
     wb_core::live::Live::open_in(ENTRY_PATH, &text, sources())
         .unwrap_or_else(|e| panic!("opens: {e}"))
         .expect("has views")

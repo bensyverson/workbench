@@ -14,8 +14,8 @@ fn ms(n: i64) -> Seconds {
 fn entry(label: &str) -> String {
     format!(
         "bench 1
-use \"workbench\" {{ Workbench }}
-use \"relay\" {{ Relay }}
+use workbench {{ Workbench }}
+use relay {{ Relay }}
 let gain = param(1.0, in: 0.0...100.0)
 let a = Relay().gain(gain).rate(0.25).burst(1)
 let b = Relay().gain(gain).rate(0.25).burst(0)

@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // L. Bertele, US 1,998,704 (1935), Example I: a Sonnar, f = 100, f/2, its glasses by six-digit code. radius is in mm
 // (0 is flat), t the distance to the next surface, semi the clear aperture's radius, glass what follows the surface.

@@ -1,7 +1,7 @@
 bench 1
-use "workbench" { Workbench }
-use "grotesk" { Face }
-use "setter" { Setter }
+use workbench { Workbench }
+use grotesk { Face }
+use setter { Setter }
 
 // One type-size slider, read by both sheets (no wire needed, [wb.params]).
 let size = param(12.0, in: 6.0...36.0)

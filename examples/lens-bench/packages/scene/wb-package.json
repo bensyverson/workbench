@@ -2,10 +2,8 @@
   "name": "scene",
   "version": "1.0.0",
   "description": "Shapes in front of a camera, photographed through a lens.",
-  "modules": [
-    "scene.bench"
-  ],
+  "modules": ["scene.bench"],
   "files": {
-    "scene.bench": "sha256-0deljoH4NPcvo5v/L2QSlLBWdSJnvfdcTzkYQPMn3fE="
+    "scene.bench": "sha256-qu4yXeP9MX6BJNHwmxcYlCHfTLgk0QBpJMXZ4FTKlog="
   }
 }

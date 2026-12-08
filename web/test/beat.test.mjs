@@ -35,7 +35,7 @@ test("the real core beats in compiled code: a function's loop past four beat per
 
 /** A Spin Program whose `init` loops `p.k` times before it returns, with `extra` lines in its file and `init`'s state. */
 const spin = (records, field) => `bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 pub builder Spin { k: int in 0...1000000 = 300000 }
 ${records}
 pub language Spin {

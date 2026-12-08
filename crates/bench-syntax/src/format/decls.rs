@@ -7,11 +7,7 @@ use crate::lexer::TokenKind;
 
 impl Fmt<'_> {
     pub(super) fn use_decl(&mut self, u: &Use) -> Doc {
-        let path = self
-            .tokens
-            .iter()
-            .find(|t| t.kind == TokenKind::Str && t.start >= u.span.start)
-            .map_or(String::new(), |t| self.src[t.start..t.end].to_string());
+        let path = self.src[u.path_span.start..u.path_span.end].to_string();
         let head = text(format!("use {path}"));
         match &u.names {
             None => head,

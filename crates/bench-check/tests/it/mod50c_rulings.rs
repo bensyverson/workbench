@@ -64,7 +64,7 @@ fn tips_print_the_name_not_a_placeholder() {
     assert!(!text.contains("{name}") && text.contains("let x: <Type>"), "{text}");
     let m =
         MemorySources::new().with_package_files("geo", &[("geo.bench", "bench 1\npub fn d() -> int { return 1 }\n")]);
-    let c = check("main.bench", "bench 1\nuse \"geo\"\nfn f() -> int { return geo }\n", &m);
+    let c = check("main.bench", "bench 1\nuse geo\nfn f() -> int { return geo }\n", &m);
     let text = describe(&c);
     assert!(!text.contains("{name}") && text.contains("geo.<name>"), "{text}");
 }
@@ -107,7 +107,7 @@ fn tip_for(entry: &str, pkg_files: &[(&str, &str)]) -> String {
 #[test]
 fn an_in_package_private_import_says_pub() {
     let tip = tip_for(
-        "bench 1\nuse \"geo\"\n",
+        "bench 1\nuse geo\n",
         &[
             (
                 "geo.bench",
@@ -122,7 +122,7 @@ fn an_in_package_private_import_says_pub() {
 #[test]
 fn an_outside_private_import_says_export() {
     let tip = tip_for(
-        "bench 1\nuse \"geo\" { Pt }\n",
+        "bench 1\nuse geo { Pt }\n",
         &[("geo.bench", "bench 1\npub record Pt { x: f64 }\n")],
     );
     assert!(tip.contains("`export`"), "{tip}");
@@ -143,7 +143,7 @@ fn qualified_tip(entry: &str, pkg_files: &[(&str, &str)]) -> String {
 #[test]
 fn a_qualified_private_name_in_the_same_package_says_pub() {
     let tip = qualified_tip(
-        "bench 1\nuse \"geo\"\n",
+        "bench 1\nuse geo\n",
         &[
             (
                 "geo.bench",

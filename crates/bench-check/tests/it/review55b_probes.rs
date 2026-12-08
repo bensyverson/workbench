@@ -53,7 +53,7 @@ fn r02_handle_type_names_are_unknown_outside_workbench_files() {
     // In a workbench file they are the kit's.
     let c = check(
         "main.bench",
-        "bench 1\nuse \"workbench\" { Workbench }\nfn f(r: Frame) -> int { return 1 }\n",
+        "bench 1\nuse workbench { Workbench }\nfn f(r: Frame) -> int { return 1 }\n",
         &s,
     );
     assert!(

@@ -1,5 +1,5 @@
 bench 1
-use "view"
+use view
 
 // A two-operator FM voice bank: four voices, each a sine carrier whose phase is moved by a sine modulator.
 

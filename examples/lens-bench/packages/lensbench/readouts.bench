@@ -1,7 +1,7 @@
 bench 1
 // The readouts panel: the first-order numbers a lens designer reads first, and the notes on what is wrong. And the
 // glass catalog, each glass with its nd and vd and the surfaces that use it.
-use "view" { Box, GridRow, Size, Ink, label, col, row, heading, table, gridRow }
+use view { Box, GridRow, Size, Ink, label, col, row, heading, table, gridRow }
 use "lens.bench" { LensBench }
 use "glass.bench" { GLASSES, Glass, glassNamed, AIR }
 use "optics.bench" { FIELDS, INFINITY_MM }

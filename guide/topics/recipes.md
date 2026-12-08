@@ -47,7 +47,7 @@ The pattern is the Program's words. `step` seeds a copy in the state whenever th
 
 ```bench
 bench 1
-use "view" { Node, View, Gives, Edit, el, text, send, edit }
+use view { Node, View, Gives, Edit, el, text, send, edit }
 
 pub builder Loop {
   rate: f64 in 1...16 = 4.0,

@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, el }
+use view { Node, el }
 use "types.bench" { Note }
 use "env.bench" { envShape }
 use "pitch.bench" { noteName }

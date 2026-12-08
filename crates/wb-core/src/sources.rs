@@ -1,5 +1,5 @@
 //! The packages a run job's files make (leaf 4jWnye): the run worker checks, runs and composes the Program against
-//! them, so a workbench file's `use "<package>"` finds what the page opened. A file is named
+//! them, so a workbench file's `use <package>` finds what the page opened. A file is named
 //! `<package>/<path in the package>` (`Texts::run_files` writes them); a path with no package is not a module. A
 //! `.bench` file is a module; any other file is data a `file` declaration may read.
 

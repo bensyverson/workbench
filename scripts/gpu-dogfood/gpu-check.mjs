@@ -131,7 +131,7 @@ want(/\bpub\s+ui\s+\w+/.test(code), "a `pub ui <builder> { … }` block");
 if (task !== "lens") want(count(/\bParam\s*</g) >= 2, "at least two params (`Param<…>` fields of the builder)");
 if (task === "lens") want(/\.value\b/.test(code), "the f-number's `.value` read (a param the shader depends on)");
 if (task === "texture") want(/\bgpu\s*\(/.test(code), "the `gpu` word on a function type (the Program holds the shader as a field)");
-if (task === "lens") want(/\buse\s+"lensbench"/.test(code), "`use \"lensbench\"` (the fixture package)");
+if (task === "lens") want(/\buse\s+lensbench\b/.test(code), "`use lensbench` (the fixture package)");
 if (task === "plot") want(count(/\bbind\s*\(/g) >= 2, "at least two sliders (`bind(…)` of a param in an input)");
 if (missing.length) {
   console.log(`   FINDING: ${file} lacks what the task asks:`);

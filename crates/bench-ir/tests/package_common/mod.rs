@@ -24,7 +24,7 @@ fn read(p: &Path) -> String {
 }
 
 /// A leg's files as the checker's provider: its `.bench` files, its `data/`, and `packages/*/`
-/// as the manifest packages `use "<name>"` finds.
+/// as the manifest packages `use <name>` finds.
 pub fn sources(leg: &str) -> MemorySources {
     let dir = leg_dir(leg);
     let mut m = MemorySources::new();

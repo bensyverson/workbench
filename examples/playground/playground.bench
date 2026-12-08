@@ -6,8 +6,8 @@ bench 1
 // The Program below picks the starter. To start from a grammar or a source of your own, add
 // `.grammar("...")` or `.source("...")`: either replaces the example's.
 
-use "workbench" { Workbench }
-use "langplay" { Play }
+use workbench { Workbench }
+use langplay { Play }
 
 let lp = Play().language(calc)
 

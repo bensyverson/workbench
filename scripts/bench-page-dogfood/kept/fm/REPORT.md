@@ -5,15 +5,15 @@
 check.sh passed (all passed, exit 0) after 4 runs. fm.bench: 197 lines, 1 GUESS, 0 STRAIN.
 
 ## 1. Runs
-4 runs. (1) 2 EXPECTED, 1 PROBABLE FALLOUT, 1 REAL: A084, `ui` block needs `use "view"`; added it. (2) 1 REAL: A009, `midi: .(channel: 0)` outside `int in 1...16`; changed to 1. (3) all passed; then fixed `clampTo` mapping a non-finite final sample to -1.0 instead of silence. (4) all passed. EXPECTED: A033 (`.audio` not a Clock case), A002 (`Mono`). PROBABLE FALLOUT: A026 on `audio.samples[i] = f32(s)`.
+4 runs. (1) 2 EXPECTED, 1 PROBABLE FALLOUT, 1 REAL: A084, `ui` block needs `use view`; added it. (2) 1 REAL: A009, `midi: .(channel: 0)` outside `int in 1...16`; changed to 1. (3) all passed; then fixed `clampTo` mapping a non-finite final sample to -1.0 instead of silence. (4) all passed. EXPECTED: A033 (`.audio` not a Clock case), A002 (`Mono`). PROBABLE FALLOUT: A026 on `audio.samples[i] = f32(s)`.
 
 ## 2. Misleading diagnostics
 - A026 "A computed property cannot be assigned." on `audio.samples[i] = ...`: fallout from unknown `Mono`, but reads as if a list in a record cannot be assigned by index. Should say `audio`'s type is unknown.
-- A084's tip `use "view" { Node, View, el, text }` names things not used; a bare `use "view"` suffices.
+- A084's tip `use view { Node, View, el, text }` names things not used; a bare `use view` suffices.
 - A009 is clear, but VIEWS.md never says a MIDI channel is 1 to 16 (1-based). Cost one run.
 
 ## 3. Fixes wished for
-A084: an edit inserting `use "view"` after the edition line. A009: an edit to the nearest in-range literal.
+A084: an edit inserting `use view` after the edition line. A009: an edit to the nearest in-range literal.
 
 ## 4. Guesses
 GUESS: whether a `.triggers` record's `index` is the note number or counts from 0 at `first` ([control.kinds], [control.devices] say "notes from `first`"). Assumed note number. Unmarked: left `t: Time` out of `step` ([port.time] says optional).

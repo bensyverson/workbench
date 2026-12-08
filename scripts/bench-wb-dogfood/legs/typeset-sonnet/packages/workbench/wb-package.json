@@ -5,6 +5,6 @@
   "modules": ["workbench.bench", "handles.bench"],
   "files": {
     "handles.bench": "sha256-c1m9D45KlM+cLqT0r3ld05/VLq5Ws7XLJ7HhbSGjLOs=",
-    "workbench.bench": "sha256-GYxpxYqe76xyguqgH8kll9Nl+AphKJZm9LLvLejcygM="
+    "workbench.bench": "sha256-5KJhWMU1g+sPj0+IIOj2xj3n9xc6GV6fUwYy/nq6otc="
   }
 }

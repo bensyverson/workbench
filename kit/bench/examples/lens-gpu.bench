@@ -3,7 +3,7 @@ bench 1
 // lens surfaces as a `[Optic max 16]` uniform, looped over for every pixel (the shape of Lens Bench's view). The picture
 // is continuous, so the check measures the figure itself, not a tie.
 
-use "view" { Node, View, Extent, el, text, surface }
+use view { Node, View, Extent, el, text, surface }
 
 pub builder Stack {
   /// How strongly the front surface bends light.

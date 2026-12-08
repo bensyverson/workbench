@@ -1,6 +1,6 @@
 bench 1
-use "workbench" { Workbench }
-use "plots" { Plots }
+use workbench { Workbench }
+use plots { Plots }
 
 // A survey's stakes on a plane: the plane's handles move them, and the table reads them back.
 let stakes = Plots()

@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // W. Merté, US 1,786,916 (1930), Example 2: a Biotar-type double Gauss, f = 100. The radii, thicknesses and glasses
 // are the patent's (its glasses by six-digit code); the semi-diameters clear the air gaps, which limits it to about

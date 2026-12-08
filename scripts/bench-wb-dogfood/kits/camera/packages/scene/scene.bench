@@ -2,7 +2,7 @@ bench 1
 
 // The `scene` package of the stage 4 dogfood: shapes in front of a camera, photographed through a lens.
 // Its port surface is the gallery's (examples/gallery/designed-camera/scene); its hooks are a stand-in.
-use "units" { mm }
+use units { mm }
 
 /// Meters in front of the camera along the lens axis; 0 is the camera, positive toward the subject.
 frame depth: 1

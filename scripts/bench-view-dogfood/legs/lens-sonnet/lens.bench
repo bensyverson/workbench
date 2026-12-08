@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, Box, Color, Size, View, Extent, Control, el, text, grip, send, hex, heading, field, table, label, col, row }
-use "lensbench" { Lens, State, Surface, Choose }
+use view { Node, Box, Color, Size, View, Extent, Control, el, text, grip, send, hex, heading, field, table, label, col, row }
+use lensbench { Lens, State, Surface, Choose }
 
 // STRAIN: the Control is a builder chain, `Control().kind(.record)`, not VIEWS.md's `control choose = .record`.
 // GUESS: `.record` is the kind for a Control only a click sends (the table lists no kind for "pick a row").

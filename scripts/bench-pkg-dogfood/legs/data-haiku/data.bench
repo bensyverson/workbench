@@ -1,7 +1,7 @@
 bench 1
 
-use "csv"
-use "stats"
+use csv
+use stats
 
 // The language of a data workbench: CSV sources, tables built step by step, and charts.
 

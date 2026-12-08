@@ -10,7 +10,7 @@ const LENS: &str = include_str!("../../../../examples/lens-bench-live/lens.bench
 
 /// A tick Program (an FM-shaped voice) whose `init` can trap, with a view the renamed variants drop.
 const VOICE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { n: int = 0 }
 pub builder Voice { ratio: f64 = 2.0 }

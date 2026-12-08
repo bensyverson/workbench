@@ -1,6 +1,6 @@
 bench 1
-use "grotesk" { Face }
-use "setter" { Setter }
+use grotesk { Face }
+use setter { Setter }
 let size = param(12.0, in: 6.0...36.0)
 let design = Face().width(param(1, in: 0.6...1.7)).stem(param(84, in: 24...200)).bearing(param(50, in: 10...160)).tracking(param(0, in: -60...120))
 let narrow = Setter().measure(param(140, in: 80...420)).height(param(320, in: 80...500)).size(size).text("a b")

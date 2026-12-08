@@ -8,7 +8,7 @@ use bench_check::*;
 /// A language whose state nests a record, and a `ui` block holding `body`.
 fn ui(body: &str) -> String {
     format!(
-        "use \"view\" {{ Node, View, Extent, el, text }}
+        "use view {{ Node, View, Extent, el, text }}
 record Voice {{ phase: f64, note: int }}
 record Play {{ voices: [Voice], at: int, last: int }}
 record State {{ count: int, play: Play, scope: [f64] }}

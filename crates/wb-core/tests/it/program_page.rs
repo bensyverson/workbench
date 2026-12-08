@@ -9,7 +9,7 @@ use wb_core::session_run::{SessionRun, Taken};
 
 /// Three views and a Control with a form, laid out as a row of the first beside a column of the other two and the form.
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Poke { value: f64 in 0...1 = 0.5 }
 record State { n: int = 0 }
@@ -31,7 +31,7 @@ pub ui Probe {
 "#;
 
 const WITHOUT: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record State { n: int = 0 }
 pub builder Probe { title: String = "p" }

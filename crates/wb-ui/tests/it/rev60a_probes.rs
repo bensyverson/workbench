@@ -6,7 +6,7 @@ use wb_ui::grip_target::target_bounds;
 use wb_ui::render_check::{RenderCheck, Situation};
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, bind }
+use view { Node, View, el, bind }
 record Voice { tick: int }
 pub builder Fm { small: u8 = 1, whole: int = 1 }
 pub language Fm {
@@ -57,7 +57,7 @@ fn probe_w009_for_an_input_past_the_int_width() {
 }
 
 const STEP_SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, bind }
+use view { Node, View, el, bind }
 record Voice { tick: int }
 pub builder Fm { mix: f64 in 0...0.7 = 0.5 }
 pub language Fm {
@@ -93,7 +93,7 @@ fn probe_a_stepped_range_ending_on_its_targets_max_is_clean() {
 }
 
 const FIT_SOURCE: &str = "bench 1
-use \"view\" { Node, View, el, bind }
+use view { Node, View, el, bind }
 record Voice { tick: int }
 pub builder Fm { small: u8 = 1, whole: int = 1, wide: f64 = 1.0 }
 pub language Fm {

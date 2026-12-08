@@ -8,7 +8,7 @@ use wb_core::live_bench::LiveBench;
 
 /// Four trigger keys and a view of them; the readout counts the notes held and played.
 const TONE: &str = r#"bench 1
-use "view" { Node, View, el, text, hold }
+use view { Node, View, el, text, hold }
 
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record State { held: int, played: int }
@@ -40,8 +40,8 @@ pub ui Tone {
 "#;
 
 const ENTRY: &str = "bench 1
-use \"workbench\" { Workbench }
-use \"tone\" { Tone }
+use workbench { Workbench }
+use tone { Tone }
 let voice = Tone()
 pub let w = Workbench()
   .part(voice)

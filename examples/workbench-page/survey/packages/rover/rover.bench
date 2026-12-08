@@ -3,7 +3,7 @@ bench 1
 // The `rover` package of the stage 4 dogfood: a rover driven over a field.
 // Its port surface is the survey's (examples/survey/rover); its hooks are a stand-in.
 
-use "view" { Node, View, Extent, el, text }
+use view { Node, View, Extent, el, text }
 
 /// Meters on the rover's field; x east and y south of the field's north-west corner.
 frame d: 2

@@ -1,6 +1,6 @@
 bench 1
-use "view" { Gives, edit }
-use "lensbench" { Lens, State }
+use view { Gives, edit }
+use lensbench { Lens, State }
 
 // Header of the CSV, one column per Surface field; units are in the names, since a CSV has no place for them.
 let CSV_HEADER: String = "surface,radius_mm,thickness_mm,semi_diameter_mm,glass_index"

@@ -1,4 +1,4 @@
 bench 1
-use "dial" { Dial }
+use dial { Dial }
 
 pub let soft = Dial().level(0.2)

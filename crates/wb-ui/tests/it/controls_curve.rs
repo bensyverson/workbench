@@ -15,7 +15,7 @@ use wb_ui::lower::Options;
 use wb_ui::view::View;
 
 const SOURCE: &str = "bench 1
-use \"view\" { Node, View, el }
+use view { Node, View, el }
 record Cut { value: f64 in 20.0...20000.0 = 1000.0 }
 record Reach { value: f64 in 10.0...400.0 = 100.0 }
 record Gain { value: f64 in 0.0...10.0 = 2.0 }

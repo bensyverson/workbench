@@ -177,12 +177,12 @@ fn s257_an_edge_between_two_units_of_one_module() {
 // ---- the record's part frames (issue `TnmUmg`) ----
 
 /// A package that imports `units` qualified and tags a field `units.mm`.
-const QUAL: &str = "bench 1\nuse \"units\"\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
+const QUAL: &str = "bench 1\nuse units\n/// Cells, from the left; x right.\nframe a: 1\nrecord R { len: f64 @ units.mm, at: point1 @ a }\nexport builder Q { n: int = 0 }\nrecord State { out r: R }\npub language Q {\n  fn clock(p: Q) -> Clock { return .demand }\n  fn init(p: Q) -> State { return State(r: R(len: 0.0, at: 0.0)) }\n  fn step(st: inout State, p: Q) { }\n  fn text(st: State, p: Q) -> String { return \"q\" }\n}\n";
 
 #[test]
 fn a_unit_imported_qualified_is_among_the_part_frames() {
     let m = packages().with_package("qual", QUAL);
-    let entry = "bench 1\nuse \"workbench\" { Workbench }\nuse \"qual\" { Q }\nlet p = Q()\npub let w = Workbench()\n  .part(p)\n  .show(p)\n";
+    let entry = "bench 1\nuse workbench { Workbench }\nuse qual { Q }\nlet p = Q()\npub let w = Workbench()\n  .part(p)\n  .show(p)\n";
     let c = compose_in(&m, entry, "w");
     clean(&c);
     let r = c.record.expect("a record");
@@ -199,7 +199,7 @@ fn a_unit_imported_qualified_is_among_the_part_frames() {
 #[test]
 fn the_records_part_frames_are_the_checkers() {
     let m = packages().with_package("qual", QUAL);
-    let entry = "bench 1\nuse \"workbench\" { Workbench }\nuse \"hub\" { Hub }\nuse \"plates\" { Plates }\nuse \"qual\" { Q }\nlet h = Hub()\nlet p = Plates()\nlet q = Q()\n\
+    let entry = "bench 1\nuse workbench { Workbench }\nuse hub { Hub }\nuse plates { Plates }\nuse qual { Q }\nlet h = Hub()\nlet p = Plates()\nlet q = Q()\n\
                  pub let w = Workbench()\n  .part(h)\n  .part(p)\n  .part(q)\n  .show(p)\n";
     let ck = bench_check::check("main.bench", entry, &m);
     assert!(

@@ -177,6 +177,14 @@ Per AGENTS.md ("Dogfood our own designs"), and run by the main thread (subagents
 1. **A paper leg, before leaf "The one command table" lands.** Three blind legs (two Sonnet, one Haiku; no Opus), each given what earlier trial arms got (START.md, API.md, the task, the rules, a check script) plus a draft `wb run --help` page written from sections 1 to 5 and 10. Tasks: (a) a script that proves pressing a key of the FM synth's keyboard view plays a note and that releasing it ends the sound; (b) a script that drags a Grip of Lens Bench's section view and checks the value the panel shows; (c) a script for the arm A epidemic workbench that changes the infection rate and checks the peak moved. Each writes its scripts and a report: what it guessed, where the help misled it. Read as design research ([dogfooding.md](dogfooding.md)): positional arguments, the element forms and `expect`'s shape are the likely pressure points. Changes go into this doc as a marked correction before the grammar leaf starts.
 2. **A live leg, as the stage's close**: the same three tasks with the built `wb run`, scored by whether the scripts run and catch a planted defect (a pad wired to the wrong index; a silent synth; a slider whose `to:` writes the wrong field).
 
+## Ben's rulings (2026-12-08, session 71)
+
+> 1. **Grammar: G2**, as recommended.
+> 2. **A failed command exits 1, and a script follows the house batch rule** ([cli-design.md](agents/cli-design.md) ▸ Batches: "apply what can be applied"), which overturns section 5's stop at the first failure. Ben pointed at the house CLI rules; the main thread's reading: a failed assertion (`expect`, `diagnostics` with an error row) changes no state, so the next lines run; a failed act (a gesture, `control`, `set`, a line that does not parse) leaves the run in a state the script did not mean, so every later line that acts or asserts is reported as *cascaded*, not run. One status line per command either way, a summary line at the end (`<n> ok, <n> failed, <n> cascaded`), exit 1 if any failed. Interactive mode is unchanged.
+> 3. **Text plus `--json`** from the start ([cli-design.md](agents/cli-design.md): "a stable machine shape is always one `--json` away"), which overturns section 5's one text form. The JSON is one object per command (the canonical command, its rows by kind, its status), from the same typed result the text prints.
+> 4. **`.fit` and `.px(n)` suffice** to say "must fit"; no minimum word.
+> 5. Calls 3 (`expect` in the shared set), 5 (an `.svg` shot) and 6 (`wb play` and `wb bench play` stay while `--input` retires) were not put to Ben; the main thread takes the recommendations, and Ben can overturn them.
+
 ## Taste calls for Ben
 
 1. **The line grammar: G2** (`<verb> <arg>=<value>`, every argument named, the URL form accepted), over the URL form everywhere (G1) or Bench calls (G3).

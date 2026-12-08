@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Gesture, Color, el, hex }
+use view { Node, Gesture, Color, el, hex }
 use "draw.bench" { GROUND, EDGE, DIM, label }
 
 // The keys as a piano: white keys, black keys over them, the computer key that plays each. The view in `fm.bench` hands this

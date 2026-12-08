@@ -8,6 +8,8 @@ pub const DUPLICATE_DECL: &str = "A003";
 pub const CLASH: &str = "A004";
 pub const USE_UNRESOLVED: &str = "A005";
 pub const USE_CYCLE: &str = "A006";
+/// A package named by a quoted string, `use "view"`: a package is named bare (`[lines.imports]`).
+pub const USE_PACKAGE_QUOTED: &str = "A090";
 pub const MISMATCH: &str = "A007";
 pub const NUM_MIX: &str = "A008";
 pub const LITERAL_RANGE: &str = "A009";
@@ -145,6 +147,7 @@ pub const CODES: &[Code] = &[
     error(CLASH, "A name two of your sources give, used without saying which"),
     error(USE_UNRESOLVED, "A `use` that names no file, package or exported name"),
     error(USE_CYCLE, "Files that import each other in a cycle"),
+    error(USE_PACKAGE_QUOTED, "A package named in quotes: only a file is quoted"),
     error(MISMATCH, "A value of one type where another is expected"),
     error(NUM_MIX, "Two number types in one operation"),
     error(LITERAL_RANGE, "A literal that does not fit the type its place needs"),

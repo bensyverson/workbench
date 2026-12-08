@@ -3,7 +3,7 @@ bench 1
 // What the views share: the rule palette, type and the few small pieces of markup. A view only draws
 // the state; none of them parses, evaluates or decides.
 
-use "view" { Node, Color, Ink, el, text, hex }
+use view { Node, Color, Ink, el, text, hex }
 
 let HUES: [f64] = [210.0, 0.0, 130.0, 280.0, 30.0, 175.0, 330.0, 60.0, 245.0, 95.0, 195.0, 355.0]
 

@@ -137,10 +137,7 @@ fn a_hashed_hand_written_package_is_found_by_use() {
         "{\"name\": \"tiles\", \"version\": \"1.0.0\", \"modules\": [\"tiles.bench\"]}",
     );
     let main = d.join("main.bench");
-    put(
-        &main,
-        "bench 1\nuse \"tiles\" { one }\nfn f() -> int { return one() }\n",
-    );
+    put(&main, "bench 1\nuse tiles { one }\nfn f() -> int { return one() }\n");
     let m = main.display().to_string();
     // Unhashed, the package is refused; hashed, it loads.
     let o = wb(&["bench", "check", &m]);

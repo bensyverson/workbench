@@ -1,6 +1,6 @@
 bench 1
-use "csv"
-use "stats"
+use csv
+use stats
 
 // ---- names ----
 

@@ -155,21 +155,38 @@ impl Parser<'_> {
     fn parse_use(&mut self) -> R<Use> {
         let start = self.next().start;
         let s = self.tok().clone();
-        if s.kind != Kind::Str {
-            return self.unexpected("a quoted file or package name, as `use \"geo.bench\" { f }`", None);
-        }
-        self.next();
-        let parts = s.parts.clone().unwrap_or_default();
-        if parts.iter().any(|x| x.is_expr) {
-            return self.fail(
-                UNEXPECTED,
-                "A use path has no interpolation.".into(),
-                "Write a plain string.",
-                s.start,
-                s.end,
+        let path_span = Span::new(s.start, s.end);
+        let (path, bare) = if s.kind == Kind::Ident {
+            self.next();
+            if self.is_p(".") && !self.tok().nl {
+                return self.fail(
+                    UNEXPECTED,
+                    format!("A file in `use` is a quoted path, but `{}.` is not quoted.", s.text),
+                    "Quote the file's path, as `use \"geo.bench\" { f }`; a package is named bare, as `use geo { f }`.",
+                    s.start,
+                    self.last_end,
+                );
+            }
+            (s.text.to_string(), true)
+        } else if s.kind == Kind::Str {
+            self.next();
+            let parts = s.parts.clone().unwrap_or_default();
+            if parts.iter().any(|x| x.is_expr) {
+                return self.fail(
+                    UNEXPECTED,
+                    "A use path has no interpolation.".into(),
+                    "Write a plain string.",
+                    s.start,
+                    s.end,
+                );
+            }
+            (parts.iter().map(|x| x.value.as_str()).collect(), false)
+        } else {
+            return self.unexpected(
+                "a package name or a quoted file path, as `use geo { f }` or `use \"geo.bench\" { f }`",
+                None,
             );
-        }
-        let path: String = parts.iter().map(|x| x.value.as_str()).collect();
+        };
         let mut names: Option<Vec<UseName>> = None;
         if self.is_p("{") && !self.tok().nl {
             self.next();
@@ -203,6 +220,8 @@ impl Parser<'_> {
             span: self.span_from(start),
             path,
             is_file,
+            bare,
+            path_span,
             names,
         })
     }

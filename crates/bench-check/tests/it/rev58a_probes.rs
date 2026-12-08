@@ -4,7 +4,7 @@
 use bench_check::*;
 
 const HEAD: &str =
-    "use \"view\" { Node, Box, View, Extent, ControlKind, el, text, send, set, bind, play, grip, Gesture }
+    "use view { Node, Box, View, Extent, ControlKind, el, text, send, set, bind, play, grip, Gesture }
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Choose { row: int in 0...15 }
 record Hit { index: int, on: bool, velocity: f64 }
@@ -91,7 +91,7 @@ fn reads_is_refused_in_a_view() {
 #[test]
 fn two_ui_blocks_in_two_files_are_refused() {
     let lang = format!("bench 1\n{HEAD}pub ui Lens {{\n  control choose = .record\n}}\n");
-    let other = "bench 1\nuse \"lang.bench\" { Lens, State }\nuse \"view\" { Node, View, text }\npub ui Lens {\n  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"x\") }\n}\n";
+    let other = "bench 1\nuse \"lang.bench\" { Lens, State }\nuse view { Node, View, text }\npub ui Lens {\n  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"x\") }\n}\n";
     let m = MemorySources::new().with_file("lang.bench", &lang);
     let c = check("main.bench", other, &m);
     assert!(

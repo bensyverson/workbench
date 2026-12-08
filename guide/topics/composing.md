@@ -4,8 +4,8 @@ A **workbench file** puts parts together: each part is one Program of some packa
 
 ```bench
 bench 1
-use "workbench" { Workbench }
-use "starter" { Starter }
+use workbench { Workbench }
+use starter { Starter }
 
 let source = Starter()
   .item(label: "a", amount: 2.0)

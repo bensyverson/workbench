@@ -11,7 +11,7 @@ pub trait SourceProvider {
     /// The text of the file at `path`. The checker has already resolved an import against the
     /// importing file's folder (`[decide.file-imports]`), so `path` is normalized: `a/b.bench`.
     fn file(&self, path: &str) -> Option<String>;
-    /// The text of a package's one file, named as `use "<name>"` writes it.
+    /// The text of a package's one file, named as `use <name>` writes it.
     fn package(&self, name: &str) -> Option<String>;
     /// The `.bench` paths a package's manifest lists, when it is a manifest package of several
     /// files (`[decide.package-exports]`); `None` makes `package` the package's one file.
@@ -24,7 +24,7 @@ pub trait SourceProvider {
     }
     /// The bytes of a data file a `file` declaration names, by the path resolved like a `use`
     /// path (against the declaring file's folder, `a/b.json`). `package` is the package whose file
-    /// declares it (the name `use "<name>"` writes; `None` for the entry program's own files), so
+    /// declares it (the name `use <name>` writes; `None` for the entry program's own files), so
     /// two packages that hold one path are told apart. `None` when the host holds no such file:
     /// the checker then cannot know what the file lists, and takes any name of a kind read from
     /// it. The checker does no I/O, so the host decides what a path reaches.
@@ -38,7 +38,7 @@ pub trait SourceProvider {
     fn data_glob(&self, _package: Option<&str>, _pattern: &str) -> Option<Vec<String>> {
         None
     }
-    /// Why `use "<name>"` found no package, when the host knows more than "none by that name":
+    /// Why `use <name>` found no package, when the host knows more than "none by that name":
     /// each note becomes an error at the `use`, in place of the checker's own `A005`. Empty keeps
     /// `A005`.
     fn package_notes(&self, _name: &str) -> Vec<PackageNote> {
@@ -94,7 +94,7 @@ impl MemorySources {
         self
     }
 
-    /// A package of several files, as its manifest lists them: `use "<name>"` loads all of them.
+    /// A package of several files, as its manifest lists them: `use <name>` loads all of them.
     pub fn with_package_files(mut self, name: &str, files: &[(&str, &str)]) -> MemorySources {
         let files = files.iter().map(|(p, t)| (p.to_string(), t.to_string())).collect();
         self.manifests.push((name.to_string(), files));
@@ -139,7 +139,7 @@ impl SourceProvider for MemorySources {
 }
 
 /// A package's files map (`wb_package::Files`: path to bytes) as a provider: a `.bench` path is a
-/// file, every path is data. It names no package, so `use "<name>"` finds nothing here; a host that
+/// file, every path is data. It names no package, so `use <name>` finds nothing here; a host that
 /// resolves a manifest's modules wraps it.
 impl SourceProvider for OrderedMap<String, Vec<u8>> {
     fn file(&self, path: &str) -> Option<String> {
@@ -165,7 +165,7 @@ impl SourceProvider for OrderedMap<String, Vec<u8>> {
 /// One loaded file.
 pub(crate) struct SourceFile {
     pub path: String,
-    /// Loaded as a package (`use "<name>"`), not as a file the user edits.
+    /// Loaded as a package (`use <name>`), not as a file the user edits.
     pub package: bool,
     /// The package this file belongs to: a file a package lists, and every file those `use` by
     /// path. `None` for the entry file and the files only it reaches (`[pkg.export]`).
@@ -318,6 +318,9 @@ impl Loader<'_> {
             (key, path, text)
         } else {
             pkg = Some(u.path.clone());
+            if !u.bare {
+                self.quoted_package(from, u);
+            }
             if let Some(builtin) = crate::builtin::text(&u.path) {
                 return self.load_builtin(from, u, builtin);
             }
@@ -387,7 +390,7 @@ impl Loader<'_> {
         }
     }
 
-    /// `use "workbench"` and `use "units"`: the kit's own text, before any package a host holds
+    /// `use workbench` and `use units`: the kit's own text, before any package a host holds
     /// (`[wb.kit-package]`). A host's package of that name with other text is refused.
     fn load_builtin(&mut self, from: FileId, u: &Use, text: &str) -> Option<FileId> {
         let key = format!("pkg:{}", u.path);
@@ -485,6 +488,25 @@ impl Loader<'_> {
         first
     }
 
+    /// `use <package>`: a package is named bare. The fix rewrites the string to the name when the
+    /// string is a plain identifier; loading goes on, so the program's other findings still show.
+    fn quoted_package(&mut self, from: FileId, u: &Use) {
+        let mut diagnostic = crate::sema::diagnostic(
+            codes::USE_PACKAGE_QUOTED,
+            format!("A package is named bare, not in quotes: `{}`.", u.path),
+            "Write the package's name without quotes, as `use <package> { <name> }`; only a file is quoted.",
+            u.path_span,
+        );
+        if is_identifier(&u.path) {
+            diagnostic.edits = vec![wb_base::Edit {
+                range: u.path_span,
+                text: u.path.clone(),
+            }];
+            diagnostic.applicability = wb_base::Applicability::Safe;
+        }
+        self.diags.push(FileDiagnostic { file: from, diagnostic });
+    }
+
     fn err(&mut self, file: FileId, code: &str, span: Span, message: String, tip: &str) {
         self.diags.push(FileDiagnostic {
             file,
@@ -529,4 +551,9 @@ pub fn glob_stem(pattern: &str, path: &str) -> Option<String> {
 pub(crate) fn qualifier_of(u: &Use) -> String {
     let last = u.path.rsplit('/').next().unwrap_or("");
     last.strip_suffix(".bench").unwrap_or(last).to_string()
+}
+
+fn is_identifier(s: &str) -> bool {
+    let mut cs = s.chars();
+    cs.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_') && cs.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }

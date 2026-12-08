@@ -4,6 +4,6 @@
   "description": "Marks on a plane, moved by hand, and a table that reads them back.",
   "modules": ["plots.bench"],
   "files": {
-    "plots.bench": "sha256-zpTr7dhlZynPl9SAN7V91+2gKVn+NWk2kBpaHMTzysU="
+    "plots.bench": "sha256-S2aIvv7E6RY9lY+aPmtvyRg+VpKKx0sa3y6Cj3fb2ZM="
   }
 }

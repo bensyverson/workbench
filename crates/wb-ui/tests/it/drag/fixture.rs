@@ -16,7 +16,7 @@ use wb_ui::view::View;
 pub const HOST: u32 = 7;
 
 const HEAD: &str = "bench 1
-use \"view\" { Node, View, Extent, DragPhase, Drag, el, text, drag, over }
+use view { Node, View, Extent, DragPhase, Drag, el, text, drag, over }
 enum Col { todo, doing, done }
 record Shift { card: int in 0...99, column: Col?, before: int?, stage: DragPhase = .preview }
 record Plain { card: int in 0...9, column: Col? }

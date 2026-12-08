@@ -1,7 +1,7 @@
 bench 1
-use "workbench" { Workbench }
-use "lensbench" { LensBench }
-use "scene" { Scene }
+use workbench { Workbench }
+use lensbench { LensBench }
+use scene { Scene }
 
 // Lens Bench: a lens drawn surface by surface, traced, read out, and used as a camera on a scene. The lens is the
 // `lensbench` package (packages/lensbench/README.md maps its modules); the scene is a stand-in that shows where the

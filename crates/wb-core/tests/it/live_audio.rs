@@ -9,7 +9,7 @@ use wb_core::live::Live;
 
 /// Four trigger keys over a one-voice sine, a block of 256 at 48000.
 const SOURCE: &str = r#"bench 1
-use "view" { Node, View, el, text }
+use view { Node, View, el, text }
 
 record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
 record State { out level: f64, phase: f64, inc: f64, held: bool }

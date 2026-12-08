@@ -2,7 +2,7 @@ bench 1
 // The language: the builder a Program chains, its ports, the run's state and the hooks. The hooks only hand the
 // Program to the modules as plain data (`design(p)`) and keep what they return; `check` makes each surface's site,
 // since `site` is for build-time code in this file.
-use "units" { mm }
+use units { mm }
 use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick, FocusPick, BestFocusHeld, Priority, PriorityPick, FieldPick, MtfMaxPick }
 use "problems.bench" { Problem, problemsOf, reportOf }
 use "solve.bench" { Solved, solve }

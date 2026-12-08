@@ -1,5 +1,5 @@
 bench 1
-use "view" { View, Node, el, text, hold, send, drag, over }
+use view { View, Node, el, text, hold, send, drag, over }
 
 record Note { index: int, on: bool, velocity: f64 in 0...1 }
 record Pick { node: int in 0...9 }

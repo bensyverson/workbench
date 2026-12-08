@@ -1,6 +1,6 @@
 bench 1
-use "csv"
-use "stats"
+use csv
+use stats
 
 // The data workbench: a Program declares sources, params, tables and charts.
 // Columns are names that carry their cells' type, so a lambda reading a column gets its type.

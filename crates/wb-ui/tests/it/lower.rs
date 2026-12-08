@@ -244,7 +244,7 @@ fn a_bound_inputs_range_comes_from_the_caller_unless_the_element_names_it() {
 
 /// Gestures made by a real run, so each case is the package's own.
 const GESTURES: &str = r#"bench 1
-use "view" { Node, el, grip, send, set, bind, play, drag, over }
+use view { Node, el, grip, send, set, bind, play, drag, over }
 
 record Pick { node: int in 0...1000 }
 record Named { value: String }

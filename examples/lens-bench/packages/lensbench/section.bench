@@ -2,7 +2,7 @@ bench 1
 // The cross-section view: elements shaded by their index, the stop drawn at its current opening, the image plane with
 // the sensor's height and its three field points, and the ray fans of the three field points, blocked rays dashed.
 // Millimeters in frame `section`: x along the axis from the first vertex toward the image, y up from the axis.
-use "view" { Node, Color, Ink, View, Extent, YAxis, el, text, grip }
+use view { Node, Color, Ink, View, Extent, YAxis, el, text, grip }
 use "lens.bench" { LensBench }
 use "optics.bench" { Surf, sag, FIELDS, WAVE_NAMES }
 use "solve.bench" { Solved, RayPath }

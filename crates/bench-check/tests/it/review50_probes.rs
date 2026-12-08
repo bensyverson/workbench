@@ -110,11 +110,7 @@ fn pkg_clash_a_qualified_builder_starts_a_chain() {
             "bench 1\nexport name Col\nexport builder Tab { a: [Col: int] }\npub language Tab {}\n",
         )],
     );
-    let c = check(
-        "main.bench",
-        "bench 1\nuse \"a\"\npub let p: a.Tab = a.Tab().a(x, 1)\n",
-        &m,
-    );
+    let c = check("main.bench", "bench 1\nuse a\npub let p: a.Tab = a.Tab().a(x, 1)\n", &m);
     assert!(c.ok(), "a qualified chain start was refused:\n{}", describe(&c));
 }
 

@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, Box, Control, el, text, send, play, label, row, col, heading, table, empty }
-use "langplay" { State, Play, Tree, Edit, Select }
+use view { Node, View, Box, Control, el, text, send, play, label, row, col, heading, table, empty }
+use langplay { State, Play, Tree, Edit, Select }
 
 /// Source
 /// The source box's input: the whole text, replaced at each change.

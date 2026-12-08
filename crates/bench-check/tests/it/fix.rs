@@ -182,7 +182,7 @@ fn a_package_is_not_a_file_so_its_edits_are_not_applied() {
         "geometry",
         "bench 1\nexport fn size(xs: [int]) -> int { return xs.count() }\n",
     );
-    let main = "bench 1\nuse \"geometry\" { size }\nfn f() -> int { return size([1]) }\n";
+    let main = "bench 1\nuse geometry { size }\nfn f() -> int { return size([1]) }\n";
     let f = fix("main.bench", main, &files, &safe());
     assert!(f.files.is_empty());
     assert_eq!(f.skipped_unwritable, 1);

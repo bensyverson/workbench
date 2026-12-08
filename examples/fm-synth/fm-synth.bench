@@ -1,5 +1,5 @@
 bench 1
-use "fm" { Fm }
+use fm { Fm }
 
 // The FM synth gallery example, in Bench: operators (sine waves that move each other's phase), envelopes, cables,
 // voices, a scope and an analyzer, played from the keys, a MIDI keyboard or the phrase below. Each `pub let` is a

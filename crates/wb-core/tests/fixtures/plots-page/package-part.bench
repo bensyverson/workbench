@@ -1,6 +1,6 @@
 bench 1
-use "workbench" { Workbench }
-use "plots" { benchmarks }
+use workbench { Workbench }
+use plots { benchmarks }
 
 // A part the package holds: its marks are the package file's literals, not this file's.
 pub let page = Workbench()

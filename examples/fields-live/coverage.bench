@@ -6,8 +6,8 @@ bench 1
 // component by component where it has not (`vec2f / vec2f`, `vec3f * vec3f`). One file per fields sketch: a package has one
 // `language` and one `ui`.
 
-use "view" { Node, View, Extent, el, text, surface }
-use "shade" { fract, clamp, smoothstep, ihash }
+use view { Node, View, Extent, el, text, surface }
+use shade { fract, clamp, smoothstep, ihash }
 
 pub builder Field {
   k: Param<f64>,

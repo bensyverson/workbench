@@ -1,7 +1,7 @@
 bench 1
 // The MTF view: contrast against spatial frequency for each field point, tangential (solid) and sagittal (dotted), and
 // the diffraction limit (dashed gray). The frequency range is the person's choice (the `mtfMax` Control).
-use "view" { Node, Color }
+use view { Node, Color }
 use "plot.bench" { Area, Key, AREA_TOP, AREA_H, KEY_Y, axes, curve, legend, heading, nothing, canvas }
 use "section.bench" { fieldColor }
 use "aberr.bench" { MtfCurve }

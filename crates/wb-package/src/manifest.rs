@@ -49,7 +49,7 @@ pub struct Manifest {
     pub version: String,
     pub description: Option<String>,
     pub license: Option<String>,
-    /// The package's `.bench` files, exact paths: what `use "<package>"` finds.
+    /// The package's `.bench` files, exact paths: what `use <package>` finds.
     pub modules: Vec<String>,
     /// Programs that must check clean: the package's regression suite.
     pub examples: Vec<String>,

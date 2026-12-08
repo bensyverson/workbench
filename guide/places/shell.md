@@ -17,7 +17,7 @@ cargo build --release -p wb-cli                                   # target/relea
 
 ## Set up
 
-Copy `guide/skeleton/` and work from inside it. `use "<package>"` finds `packages/<package>/` beside the file or above it; `view`, `workbench`, `units` and `shade` are built in. After every package edit: `wb package hash packages/<package>`. If your harness refuses that line, run it from a one-line script.
+Copy `guide/skeleton/` and work from inside it. `use <package>` finds `packages/<package>/` beside the file or above it; `view`, `workbench`, `units` and `shade` are built in. After every package edit: `wb package hash packages/<package>`. If your harness refuses that line, run it from a one-line script.
 
 ## The loop
 

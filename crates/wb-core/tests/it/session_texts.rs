@@ -306,7 +306,7 @@ fn the_run_job_carries_each_packages_modules_as_files_named_by_package_and_path(
 
 #[test]
 fn a_program_that_uses_a_package_checks_and_runs_with_the_jobs_files() {
-    let main = "bench 1\nuse \"lang\" { pi }\nfn one() -> f64 { return pi() }\n";
+    let main = "bench 1\nuse lang { pi }\nfn one() -> f64 { return pi() }\n";
     let mut s = Session::new().with_remote_runs();
     s.init();
     let mut lang = package();

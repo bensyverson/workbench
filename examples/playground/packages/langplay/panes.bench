@@ -3,7 +3,7 @@ bench 1
 // The panes that are not the tree: the bar of starters, the grammar and source boxes, the result,
 // the errors, the rule statistics and the help.
 
-use "view" { Node, Color, Gesture, el, text, send, play, hex }
+use view { Node, Color, Gesture, el, text, send, play, hex }
 use "state.bench" { State, SourceEdit, GrammarEdit, Pick, Budget }
 use "starters.bench" { languages, languageOf }
 use "analyze.bench" { EvalState }

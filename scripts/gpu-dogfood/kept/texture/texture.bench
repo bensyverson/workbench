@@ -1,6 +1,6 @@
 bench 1
-use "view" { Node, View, Extent, el, surface }
-use "shade" { fract2, smoothstep, ihash, vnoise, clamp }
+use view { Node, View, Extent, el, surface }
+use shade { fract2, smoothstep, ihash, vnoise, clamp }
 
 // A patchwork texture: square cells, each its own soft color from (column, row, seed); thin darker
 // seams on the cell edges, a little darker where two cross; a gentle brightening toward the middle;

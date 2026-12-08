@@ -1,5 +1,5 @@
 bench 1
-use "lensbench" { LensBench }
+use lensbench { LensBench }
 
 // A cemented achromatic doublet, f about 100: a BK7 crown and an F2 flint, with the stop in front. Pick F, d, C in the
 // Wavelengths Control to see the color correction, and compare the axial color with the singlet's.

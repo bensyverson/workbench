@@ -19,16 +19,16 @@
     "grammar.bench": "sha256-kmJ1t51r0tFkiSrOHA3weq0rkookS2rP+rijQTKp6QI=",
     "grammartoks.bench": "sha256-TSmL1o8aJavudtIM+FFyRlacMI9s0R0Yb2KPOW4cnNo=",
     "json.bench": "sha256-5CF5wJuwxAzsse1YpdJXcqGkcVtsdy/BMGXSn12AUcI=",
-    "langplay.bench": "sha256-mGSyPc++QCQ5HKWsLFiln/CAaTIUtLgqyVL9EKsPPqA=",
+    "langplay.bench": "sha256-UujINAmMsxVezb4+bcVgNEG27qz1OaTcaHHVy5KFtAI=",
     "lisp.bench": "sha256-lnnN8M6rC2YA7VUsIWMaoaUdt4WdzLbvlVm773KON5w=",
     "lispvals.bench": "sha256-d0HwuJ3Nbbww00pv0d/86g4aHWluWtt6Nry6DtGfESQ=",
     "logic.bench": "sha256-3x7JLhjbVk877vSHFD4lUFCHhQxxT4VrY8Y7sb2BFQ8=",
-    "look.bench": "sha256-PKtS6hEAQQ4rn5W+syl62loYPNf27NlUjEqhSLhGAPM=",
-    "panes.bench": "sha256-BFjv1mSqnUxSNegiXzfFkzr6oOU52QSZ296QVIr9dok=",
+    "look.bench": "sha256-PerD+6YhbHccHR8ZJikZNvQdhZpkdWnWa2tQtRG2sAg=",
+    "panes.bench": "sha256-3yxAQncnhMlNSJgF+NYJeNfuMXjeNEyxsF9ymtsX+xc=",
     "peg.bench": "sha256-RmvoowE4YfOE2bMcSCpwdzqG3OiJoOixmWbAILtqW5s=",
     "starters.bench": "sha256-Qoll5Hl6tnzBDsVJlcLR/vkoaIjjlIo64RVSpkhAk1c=",
     "state.bench": "sha256-b/J0V97tyRQaVD5rPCe4WljJWoLtLP38lFux8WmPdes=",
     "tree.bench": "sha256-CRsKE7ilBFDLgp68P4WGSlZJw3/2lK+wc7ak5w6YtUI=",
-    "treeview.bench": "sha256-5uvDH6+yG4J7ynayxo0nqY4vwUF7+rTOyfZKT3IXhkA="
+    "treeview.bench": "sha256-XKIXUnGavUbXRizhL+T2EEPNQSmYYRv4mGXoBFSFPOw="
   }
 }

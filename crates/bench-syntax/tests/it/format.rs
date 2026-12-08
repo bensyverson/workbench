@@ -234,8 +234,8 @@ fn functions_are_set_apart_but_one_line_declarations_stay_together() {
 #[test]
 fn uses_come_first_and_one_blank_line_follows_them() {
     assert_eq!(
-        fmt("bench 1\nuse \"a.bench\" {f,g as h}\nuse \"b\"\nlet A = 1\n"),
-        "bench 1\n\nuse \"a.bench\" { f, g as h }\nuse \"b\"\n\nlet A = 1\n"
+        fmt("bench 1\nuse \"a.bench\" {f,g as h}\nuse b\nlet A = 1\n"),
+        "bench 1\n\nuse \"a.bench\" { f, g as h }\nuse b\n\nlet A = 1\n"
     );
 }
 
@@ -619,8 +619,8 @@ fn a_doc_comment_moved_out_of_an_expression_does_not_document_the_next_declarati
 fn a_comment_inside_the_header_or_a_use_line_is_stable() {
     for src in [
         "bench // cm\n 1\nfn f() {}\n",
-        "bench 1\nuse \"pkg\"\nuse // cm\n \"x.bench\"\n",
-        "bench 1\nuse \"pkg\"\nuse /// cm\n \"x.bench\"\nlet A = 1\n",
+        "bench 1\nuse pkg\nuse // cm\n \"x.bench\"\n",
+        "bench 1\nuse pkg\nuse /// cm\n \"x.bench\"\nlet A = 1\n",
     ] {
         let once = fmt(src);
         assert_eq!(fmt(&once), once, "{src:?}");
