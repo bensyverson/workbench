@@ -1,0 +1,215 @@
+//! Resolving the element a gesture is aimed at (the wb run design, section 3): `el=`, `grip=`, `label=` or `view=` with
+//! `at=`, over the trees `addressing` indexes.
+
+use super::Status;
+use super::addressing::{Entry, HIT_RADIUS, Takes, Target, View, to_px, views};
+use super::codes::UNRESOLVED;
+use super::hit;
+use super::host::Host;
+use super::print::quote_always;
+
+pub(super) fn unresolved(message: String, tip: String) -> Status {
+    Status::error(UNRESOLVED, message, tip)
+}
+
+/// The point `x,y` an argument writes.
+pub(super) fn point_arg(name: &str, text: &str) -> Result<[f64; 2], Status> {
+    let bad = || {
+        unresolved(
+            format!("`{name}={text}` is not a point"),
+            format!("write two numbers, `{name}=<x>,<y>`, in the view's frame units"),
+        )
+    };
+    let (x, y) = text.split_once(',').ok_or_else(bad)?;
+    match (x.trim().parse::<f64>(), y.trim().parse::<f64>()) {
+        (Ok(x), Ok(y)) if x.is_finite() && y.is_finite() => Ok([x, y]),
+        _ => Err(bad()),
+    }
+}
+
+/// A short list of what could be meant, for a tip.
+pub(super) fn some(items: impl IntoIterator<Item = String>) -> String {
+    let all: Vec<String> = items.into_iter().collect();
+    let shown: Vec<&str> = all.iter().take(8).map(String::as_str).collect();
+    let more = all.len().saturating_sub(shown.len());
+    if more > 0 {
+        format!("{}, and {more} more", shown.join(", "))
+    } else {
+        shown.join(", ")
+    }
+}
+
+/// The element a command names, or the refusal that says why none.
+pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, Status> {
+    let views = views(host);
+    let pane_known = || some(views.iter().map(|v| v.pane.clone()));
+    let target = |v: &View, e: &Entry, point: Option<[f64; 2]>| Target {
+        entry: e.clone(),
+        extent: v.extent,
+        size: v.size,
+        point: point.or(e.point),
+    };
+    if let Some(path) = cmd.get("el").map(super::print::book_path) {
+        let path = path.as_str();
+        let pane = views
+            .iter()
+            .map(|v| v.pane.as_str())
+            .filter(|p| path == *p || path.starts_with(&format!("{p}/")))
+            .max_by_key(|p| p.len());
+        let Some(pane) = pane else {
+            return Err(unresolved(
+                format!("`el={path}` names no view"),
+                format!(
+                    "an element starts with its view's pane: {}; `names` lists them",
+                    pane_known()
+                ),
+            ));
+        };
+        let found: Vec<(&View, &Entry)> = views
+            .iter()
+            .filter(|v| v.pane == pane)
+            .flat_map(|v| v.entries.iter().map(move |e| (v, e)))
+            .filter(|(_, e)| e.path == path)
+            .collect();
+        return match found.as_slice() {
+            [(v, e)] => Ok(target(v, e, None)),
+            [] => {
+                // the nearest path that exists, and what is under it
+                let mut up = path.to_owned();
+                let kids = loop {
+                    let Some((head, _)) = up.rsplit_once('/') else {
+                        break Vec::new();
+                    };
+                    up = head.to_owned();
+                    let under: Vec<String> = views
+                        .iter()
+                        .filter(|v| v.pane == pane)
+                        .flat_map(|v| &v.entries)
+                        .filter(|e| e.path.rsplit_once('/').is_some_and(|(h, _)| h == up))
+                        .map(|e| e.path.clone())
+                        .collect();
+                    if !under.is_empty() {
+                        break under;
+                    }
+                };
+                Err(unresolved(
+                    format!("no element `{path}`"),
+                    format!("under `{up}` there are {}; `names` lists them", some(kids)),
+                ))
+            }
+            many => Err(unresolved(
+                format!("`el={path}` is in {} stacked layers of the pane", many.len()),
+                "address an element by `label=` or `grip=` instead".to_owned(),
+            )),
+        };
+    }
+    if let Some(address) = cmd.get("grip") {
+        let found: Vec<(&View, &Entry)> = views
+            .iter()
+            .flat_map(|v| v.entries.iter().map(move |e| (v, e)))
+            .filter(|(_, e)| e.writes.iter().any(|w| w == address))
+            .collect();
+        return match found.as_slice() {
+            [(v, e)] => Ok(target(v, e, None)),
+            [] => {
+                let all = views.iter().flat_map(|v| &v.entries).flat_map(|e| e.writes.clone());
+                Err(unresolved(
+                    format!("no Grip writes `{address}`"),
+                    format!("the Grips write {}", some(all)),
+                ))
+            }
+            many => Err(unresolved(
+                format!("{} Grips write `{address}`", many.len()),
+                format!(
+                    "address one by its path: {}",
+                    some(many.iter().map(|(_, e)| format!("el={}", e.path)))
+                ),
+            )),
+        };
+    }
+    let wanted_view = cmd.get("view").map(super::print::book_spelling);
+    let wanted_view = wanted_view.as_deref();
+    let scoped: Vec<&View> = match wanted_view {
+        Some(name) => {
+            let v: Vec<&View> = views.iter().filter(|v| v.pane == name).collect();
+            if v.is_empty() {
+                return Err(unresolved(
+                    format!("no view `{name}`"),
+                    format!("the views are {}", pane_known()),
+                ));
+            }
+            v
+        }
+        None => views.iter().collect(),
+    };
+    if let Some(text) = cmd.get("label") {
+        let hits: Vec<(&View, &Entry)> = scoped
+            .iter()
+            .flat_map(|v| v.entries.iter().map(move |e| (*v, e)))
+            .filter(|(_, e)| e.takes != Takes::Nothing && e.label.as_deref() == Some(text))
+            .collect();
+        // an element that holds another with the same label is the outer of the two: the inner one is what is pressed
+        let hits: Vec<(&View, &Entry)> = hits
+            .iter()
+            .filter(|(v, e)| {
+                !hits
+                    .iter()
+                    .any(|(w, o)| std::ptr::eq(*v, *w) && o.path.starts_with(&format!("{}/", e.path)))
+            })
+            .copied()
+            .collect();
+        return match hits.as_slice() {
+            [(v, e)] => Ok(target(v, e, None)),
+            [] => {
+                let labels = scoped
+                    .iter()
+                    .flat_map(|v| &v.entries)
+                    .filter(|e| e.takes != Takes::Nothing)
+                    .filter_map(|e| e.label.as_deref().map(quote_always));
+                Err(unresolved(
+                    format!("no element labeled \"{text}\""),
+                    format!("the labels are {}; `names` lists them", some(labels)),
+                ))
+            }
+            many => Err(unresolved(
+                format!("{} elements are labeled \"{text}\"", many.len()),
+                format!(
+                    "address one by its path: {}",
+                    some(many.iter().map(|(_, e)| format!("el={}", e.path)))
+                ),
+            )),
+        };
+    }
+    // by place: the nearest element that takes a gesture, landed within `HIT_RADIUS`; else the view's own box
+    let text = cmd.get("at").unwrap_or("");
+    let at = point_arg("at", text)?;
+    let [v] = scoped.as_slice() else {
+        return Err(unresolved(
+            format!("{} views are named `{}`", scoped.len(), wanted_view.unwrap_or("")),
+            "name one view with `view=<pane>`".to_owned(),
+        ));
+    };
+    // under the point: the topmost element whose drawn shapes hold it; else the nearest landed within `HIT_RADIUS`
+    let px = to_px(v.extent.as_ref(), v.size, at);
+    let near = hit::topmost(&v.entries, at)
+        .map(|i| &v.entries[i])
+        .or_else(|| {
+            v.entries
+                .iter()
+                .filter(|e| e.takes != Takes::Nothing)
+                .filter_map(|e| {
+                    let p = to_px(v.extent.as_ref(), v.size, e.point?);
+                    let d = ((p[0] - px[0]).powi(2) + (p[1] - px[1]).powi(2)).sqrt();
+                    (d <= HIT_RADIUS).then_some((d, e))
+                })
+                .min_by(|a, b| a.0.total_cmp(&b.0))
+                .map(|(_, e)| e)
+        })
+        .unwrap_or(&v.entries[0]);
+    Ok(target(v, near, Some(at)))
+}
+
+/// The nearest node at or above the element that listens to `kind`.
+pub(super) fn listener(t: &Target, kind: u32) -> Option<u32> {
+    t.entry.chain.iter().find(|(_, k)| k.contains(&kind)).map(|(id, _)| *id)
+}

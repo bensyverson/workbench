@@ -9,10 +9,11 @@
 //! framed view, `UNFRAMED_HEIGHT` high otherwise). What is under a point is the nearest element that takes a gesture, landed
 //! within `HIT_RADIUS` pixels. A pointer's `under` list (what a record drag reads to find its target) is left empty.
 
-use super::addressing::{Target, listener, point_arg, resolve, some, unresolved};
+use super::addressing::Target;
 use super::codes::{KEY_UNBOUND, NOTHING_HEARS};
 use super::exec::seconds;
 use super::host::Host;
+use super::resolve::{listener, point_arg, resolve, some, unresolved};
 use super::{Row, Status};
 use wb_abi::schema::{event, key_mods};
 use wb_abi::{Event, KeyTable};

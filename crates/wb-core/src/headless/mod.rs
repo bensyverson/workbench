@@ -16,11 +16,13 @@ mod clock;
 mod exec;
 mod expect;
 mod gestures;
+mod hit;
 mod host;
 mod layouts;
 mod meter;
 mod mirror;
 mod print;
+mod resolve;
 mod shot;
 
 use crate::Session;
