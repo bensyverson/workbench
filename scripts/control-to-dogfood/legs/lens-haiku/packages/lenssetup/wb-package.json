@@ -1,0 +1,9 @@
+{
+  "name": "lenssetup",
+  "version": "1.0.0",
+  "description": "The setup of a lens design: surfaces, an aperture, a glass and a coating.",
+  "modules": ["lenssetup.bench"],
+  "files": {
+    "lenssetup.bench": "sha256-r/A22i56LxJ9wgF2nKxGg4SvFa8P8t7vkwonPR97V/0="
+  }
+}

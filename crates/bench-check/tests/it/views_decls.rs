@@ -349,6 +349,17 @@ bad!(
     &with_controls("send(choose, Level(value: 0.5))")
 );
 
+/// A view whose one element is `.<tag>` with the gesture `expr` as its `on:`.
+fn tagged(tag: &str, expr: &str) -> String {
+    ui(&format!(
+        "{CHOOSE}{LEVEL}{MARK}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.{tag}, .(on: {expr}), []) }}\n"
+    ))
+}
+ok!(
+    gesture_send_button_ok,
+    "gesture.send",
+    &tagged("button", "send(choose, Choose(row: 1))")
+);
 // ---- [gesture.set] the value is the target's type, range included ----
 ok!(gesture_set_ok, "gesture.set", &with_controls("set(p.gap, 2.5)"));
 bad!(

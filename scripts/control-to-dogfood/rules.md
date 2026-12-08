@@ -6,7 +6,7 @@ Each task asks you to write one file in Bench: a Program (a design, a patch) and
 
 ## The rules
 
-1. **Use only what `LANGUAGE.md`, `MODULES.md` and `VIEWS.md` give you.** Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
+1. **Use only what `LANGUAGE.md`, `MODULES.md` and `VIEWS.md` give you.** Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`. The check script prints a `NOTE` when your file has no GUESS or STRAIN line at all; that is expected, not a finding, when you guessed nothing.
 2. **Where they force a shape you find awkward**, write it their way and mark the line `// STRAIN: <what you wanted to write instead, and why>`.
 3. **No string may stand for a type, a name, a field, a place or a Control.** A string is for text a person reads, or data that is text.
 4. **A view decides nothing**: a choice a person makes in a view is a Control's record. A click that changes the Program plays a Control; it does not compute a replacement text.

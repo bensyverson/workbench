@@ -66,7 +66,22 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
         }
     });
     option_rules(n, false, &mut out);
+    send_rules(n, &mut out);
     out
+}
+
+/// A `send` on an `.input`, `.select` or `.textarea` (`[gesture.send]`): they have a value of their own, which
+/// `bind` or `play` carries. A `.button` may send, since a click is all it does.
+fn send_rules(n: &Node, out: &mut Vec<Finding>) {
+    visit(n, &mut |e| {
+        let is_send = matches!(e.attrs.get("on"), Some(Value::Gesture(g)) if g.kind == GestureKind::Send);
+        if is_send && matches!(e.tag.name(), "input" | "select" | "textarea") {
+            out.push(Finding::w007(
+                format!("a `send` on `.{}`, which has a value of its own", e.tag.name()),
+                "bind it to a target with `bind(<target>)`, or to a Control with `play(<input>, <value>)`; a `.button` or any non-control element can send",
+            ));
+        }
+    });
 }
 
 /// A select a view lists itself (`[gesture.options]`): an option sits in a `.select` and sends only a `set`, and a

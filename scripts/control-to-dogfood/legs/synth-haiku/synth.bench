@@ -1,0 +1,49 @@
+bench 1
+use "tonepatch" { Patch, State, Wave }
+use "view" { Node, View, el, text, send }
+
+// The patch: two operators, a sine wave, the stage at pan 0 and brightness 0.5, four voices.
+pub let patch = Patch()
+  .title("bell")
+  .operator(ratio: 1.0, level: 0.8)
+  .operator(ratio: 3.5, level: 0.4)
+  .wave(.sine)
+  .stage(vec2(0.0, 0.5))
+  .voices(4)
+
+// GUESS: the choice's options take their text from a named function, as label: is written.
+fn waveName(m: Wave) -> String {
+  return match m {
+    .sine => "Sine (pure)"
+    .saw => "Saw (bright)"
+    .square => "Square (hollow)"
+  }
+}
+
+pub ui Patch {
+  /// Name
+  control patchName = .text(to: (p) => p.title)
+
+  /// Ratio
+  control ratio = .number(to: (p) => p.operator[1].ratio)
+
+  /// Wave
+  control wave = .choice(to: (p) => p.wave, label: waveName)
+
+  /// Stage
+  control stage = .vector(to: (p) => p.stage)
+
+  /// Voices
+  control voices = .number(to: (p) => p.voices)
+
+  /// Operators
+  fn operatorView(st: State, p: Patch, v: View) -> Node {
+    // The operator count is a whole number; the brightness is a fraction.
+    let brightness: f64 = f64(st.operators) / 10.0
+    // GUESS: a native button cannot take on: send, so the labeled button is a div.
+    return el(.div, .(), [
+      text("{st.operators} operators"),
+      el(.div, .(on: send(stage, .(value: vec2(0.0, brightness)))), [text("Brightness by operator count")]),
+    ])
+  }
+}

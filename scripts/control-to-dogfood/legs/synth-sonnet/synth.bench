@@ -1,0 +1,41 @@
+bench 1
+use "view" { Node, View, el, text, send }
+use "tonepatch" { Patch, State, Wave }
+
+pub let patch = Patch()
+  .title("bell")
+  .operator(ratio: 1.0, level: 0.8)
+  .operator(ratio: 3.5, level: 0.4)
+  .wave(.sine)
+  .stage(vec2(0.0, 0.5))
+  .voices(4)
+
+fn waveLabel(w: Wave) -> String {
+  return match w {
+    .sine => "Sine (pure)"
+    .saw => "Saw (bright)"
+    .square => "Square (hollow)"
+  }
+}
+
+pub ui Patch {
+  /// Name
+  control name = .text(to: (p) => p.title)
+  /// Ratio
+  control ratio = .number(to: (p) => p.operator[1].ratio)
+  /// Wave
+  control wave = .choice(to: (p) => p.wave, label: waveLabel)
+  /// Stage
+  control stage = .vector(to: (p) => p.stage)
+  /// Voices
+  control voices = .number(to: (p) => p.voices)
+
+  /// Operators
+  fn operators(st: State, p: Patch, v: View) -> Node {
+    let brightness: f64 = f64(st.operators) / 10.0
+    return el(.div, .(), [
+      el(.p, .(), [text("Operators: {st.operators}")]),
+      el(.button, .(on: send(stage, .(value: vec2(0.0, brightness)))), [text("Brightness by operator count")]),
+    ])
+  }
+}

@@ -1,0 +1,39 @@
+bench 1
+use "view" { Node, View, el, text, send }
+use "lenssetup" { Setup, State, Glass }
+
+pub let design = Setup()
+  .surface(radius: 62, t: 6, semi: 14)
+  .surface(radius: -40, t: 2.5, semi: 14)
+  .blades(6)
+  .glass(.bk7)
+  .coated(false)
+
+fn glassLabel(g: Glass) -> String {
+  return match g {
+    .bk7 => "BK7 crown (nd 1.517)"
+    .sf11 => "SF11 flint (nd 1.785)"
+    .fusedSilica => "Fused silica (nd 1.458)"
+  }
+}
+
+pub ui Setup {
+  /// Radius
+  control radius = .number(to: (p) => p.surface[0].radius, unit: "mm")
+  /// Thickness
+  control thickness = .number(to: (p) => p.surface[1].t, unit: "mm")
+  /// Blades
+  control blades = .number(to: (p) => p.blades)
+  /// Glass
+  control glass = .choice(to: (p) => p.glass, label: glassLabel)
+  /// Coated
+  control coated = .toggle(to: (p) => p.coated)
+
+  /// Surface count
+  fn count(st: State, p: Setup, v: View) -> Node {
+    return el(.div, .(), [
+      el(.p, .(), [text("{st.surfaces} surfaces")]),
+      el(.button, .(on: send(thickness, .(value: f64(st.surfaces).clamped()))), [text("Gap as wide as the surface count")]),
+    ])
+  }
+}

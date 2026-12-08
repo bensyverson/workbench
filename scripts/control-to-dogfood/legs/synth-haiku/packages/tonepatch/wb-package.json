@@ -1,0 +1,9 @@
+{
+  "name": "tonepatch",
+  "version": "1.0.0",
+  "description": "A small synthesizer patch: operators, a wave, a stage position, an envelope.",
+  "modules": ["tonepatch.bench"],
+  "files": {
+    "tonepatch.bench": "sha256-icQ8AwqlPVTCP54dk/sQNNsyPinygbFb1WiK4cpGBv4="
+  }
+}

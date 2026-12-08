@@ -1,0 +1,55 @@
+bench 1
+
+use "view" { Node, View, el, text, send } // GUESS: send is a view-package name the pages call bare; I took it from the view package's import list
+use "lenssetup" { Setup, Glass, State }
+
+/// The lens design: two surfaces, six blades, BK7, uncoated.
+pub let design = Setup()
+  .surface(radius: 62.0, t: 6.0, semi: 14.0)
+  .surface(radius: -40.0, t: 2.5, semi: 14.0)
+  .blades(6)
+  .glass(.bk7)
+  .coated(false)
+
+/// The text a glass's option shows: its name, then its index in brackets.
+fn glassLabel(g: Glass) -> String {
+  return match g {
+    .bk7 => "BK7 crown (nd 1.517)"
+    .sf11 => "SF11 flint (nd 1.785)"
+    .fusedSilica => "Fused silica (nd 1.458)"
+  }
+}
+
+pub ui Setup {
+  /// Radius
+  /// The first surface's radius, in millimeters.
+  control radius = .number(to: (p) => p.surface[0].radius, unit: "mm")
+
+  /// Thickness
+  /// The gap behind the second surface, in millimeters.
+  control thickness = .number(to: (p) => p.surface[1].t, unit: "mm")
+
+  /// Blades
+  /// How many blades the aperture stop has.
+  control blades = .number(to: (p) => p.blades)
+
+  /// Glass
+  /// The glass behind the first surface.
+  control glass = .choice(to: (p) => p.glass, label: glassLabel)
+
+  /// Coated
+  /// Whether the lens has a coating.
+  control coated = .toggle(to: (p) => p.coated)
+
+  /// The surfaces, and a button that sets the gap to their count.
+  fn gapView(st: State, p: Setup, v: View) -> Node {
+    let count: int = st.surfaces
+    let gap: f64 = f64(count)
+    // STRAIN: the brief asks for a button, but send is refused on a native control (button), so the click is a div
+    // GUESS: the record is written as .(value: ...) and its type Value<f64> is taken from the Control, not named
+    return el(.div, .(), [
+      text("{count} surfaces"),
+      el(.div, .(on: send(thickness, .(value: gap.clamped()))), [text("Gap as wide as the surface count")]),
+    ])
+  }
+}
