@@ -218,6 +218,11 @@ fn describe(n: Need) -> (&'static str, &'static str, &'static str) {
             "`%` on floats",
             "GLSL's `mod` floors where Bench's `%` truncates: write `<x> - <n> * floor(<x> / <n>)` for a floored remainder (`pmod`).",
         ),
+        Need::Saturating => (
+            R_NO_FORM,
+            "a saturating operation",
+            "A GPU has no saturating `+|` or `-|`: write `+%` or `-%`, which wrap, or keep the operands in a range where the sum cannot pass it.",
+        ),
         Need::Recursion => (
             R_RECURSION,
             "recursion",

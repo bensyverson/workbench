@@ -8878,3 +8878,9 @@
 {"v":1,"rep":"OddpJO","seq":8878,"ts":1796750349427,"actor":"claude","type":"done","task":"ELrs0n","data":{"cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":8879,"ts":1796750349455,"actor":"claude","type":"labeled","task":"cIJEYT","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":8880,"ts":1796750349456,"actor":"claude","type":"labeled","task":"NqSsqb","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":8881,"ts":1796750436514,"actor":"claude","type":"claimed","task":"7m2j5c","data":{"duration":"3h","expires_at":1796761236}}
+{"v":1,"rep":"OddpJO","seq":8882,"ts":1796750445540,"actor":"claude","type":"criterion_state","task":"leDEct","data":{"label":"The design doc has a dated rulings section answering all seven calls","state":"passed","prior":"pending","short_id":"y5n"}}
+{"v":1,"rep":"OddpJO","seq":8883,"ts":1796750445575,"actor":"claude","type":"done","task":"leDEct","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":8884,"ts":1796750445576,"actor":"claude","type":"unblocked","task":"7m2j5c","data":{"blocked_id":"7m2j5c","blocker_id":"leDEct","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":8885,"ts":1796750544987,"actor":"claude","type":"criterion_state","task":"8Nsqmz","data":{"label":"A package use is a bare name and the string form for packages is refused, tested","state":"passed","prior":"pending","short_id":"8wC"}}
+{"v":1,"rep":"OddpJO","seq":8886,"ts":1796750545016,"actor":"use71","type":"done","task":"8Nsqmz","data":{"cascade":false,"was_status":"available"}}

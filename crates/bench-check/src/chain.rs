@@ -8,7 +8,7 @@ use crate::codes;
 use crate::cx::Cx;
 use crate::expr::Out;
 use crate::scope::Lookup;
-use crate::sema::decl_of;
+use crate::sema::{decl_name, decl_of};
 use crate::ty::*;
 use bench_syntax::ast::*;
 use wb_base::Span;
@@ -287,7 +287,7 @@ impl<'a> Cx<'a> {
             if self.optional_none_step(ty, &sigs[i], step) {
                 continue;
             }
-            self.check_step(&sigs[i], step);
+            self.check_step(chain.builder, &sigs[i], step);
         }
         let span = self.span(outer);
         let what = self.show(ty);
@@ -700,17 +700,44 @@ impl<'a> Cx<'a> {
         true
     }
 
-    fn check_step(&mut self, sig: &StepSig, step: &Step) {
+    fn check_step(&mut self, builder: DeclRef, sig: &StepSig, step: &Step) {
         match sig.form {
             StepForm::UnionList => {
                 // `[builder.union-list]`: the field holds the cases, and each case is a step.
                 let span = self.span(step.callee);
                 let cases = self.union_case_names(sig.item).join(", ");
+                // The argument may already name the case (`.step(.drop)`): spell its step.
+                let given = match step.args {
+                    [a] => match &self.ast()[a.value].kind {
+                        ExprKind::Dot { name, .. } => self.union_case(sig.item, name),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let tip = match given {
+                    Some(case) => {
+                        let inner = match case.fields.as_slice() {
+                            [] => String::new(),
+                            [_] => "<value>".to_string(),
+                            fields => fields
+                                .iter()
+                                .map(|f| format!("{}: <value>", f.name))
+                                .collect::<Vec<_>>()
+                                .join(", "),
+                        };
+                        format!(
+                            "Call the case as the step: `{}().{}({inner})`. The cases: {cases}.",
+                            decl_name(self.src, builder),
+                            case.name
+                        )
+                    }
+                    None => format!("Call one of its cases: {cases}."),
+                };
                 self.err(
                     span,
                     codes::BUILDER_STEP,
                     format!("`{}` holds cases and is not a step itself.", sig.name),
-                    &format!("Call one of its cases: {cases}."),
+                    &tip,
                 );
                 self.loose_args(step.args);
             }
@@ -755,6 +782,17 @@ impl<'a> Cx<'a> {
     }
 
     /// The names of a union's cases, in order.
+    fn union_case(&mut self, item: Option<TyId>, name: &str) -> Option<CaseSig> {
+        let Some(TyKind::Union(u)) = item.map(|t| self.kind(t).clone()) else {
+            return None;
+        };
+        crate::decls::resolve_decl(self.src, self.sema, u);
+        match self.sema.info(u) {
+            Some(DeclInfo::Union { cases }) => cases.iter().find(|c| c.name == name).cloned(),
+            _ => None,
+        }
+    }
+
     fn union_case_names(&mut self, item: Option<TyId>) -> Vec<String> {
         let Some(TyKind::Union(u)) = item.map(|t| self.kind(t).clone()) else {
             return Vec::new();

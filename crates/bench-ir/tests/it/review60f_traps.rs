@@ -29,13 +29,38 @@ fn int_abs_is_a_trap_need() {
 /// Saturating `+|` has no GPU form (bench-gpu refuses it R002), yet the slot check passes it, so
 /// `wb check` is clean for a lambda the surface leaf's compile then refuses.
 #[test]
-#[ignore = "red probe for 1fldqC: the slot check admits +| that bench-gpu refuses R002"]
-fn red_probe_a_saturating_add_is_refused_by_the_slot_check_too() {
+fn a_saturating_add_is_refused_by_the_slot_check_too() {
     let full = "bench 1\npub builder Shader { pixel: gpu (vec2f) -> vec4f }\npub language Shader {}\n\
         pub let p = Shader().pixel((uv) => { let n: int = 3\nreturn vec4f(f32(n +| 4), 0.0, 0.0, 1.0) })\n";
     let c = bench_check::check_source(full);
     assert!(c.ok());
-    assert!(!check_gpu_slots(&c).is_empty());
+    let f = check_gpu_slots(&c);
+    assert_eq!(f.len(), 1, "{f:#?}");
+    assert_eq!(f[0].code, "R002");
+    assert_eq!(f[0].need, Some(bench_ir::Need::Saturating));
+    assert_eq!(
+        f[0].message,
+        "A `gpu` function cannot use a saturating operation (`n +| 4`)."
+    );
+    assert!(f[0].tip.contains("`+%`"), "{}", f[0].tip);
+}
+
+#[test]
+fn a_saturating_subtract_is_refused_and_a_wrapping_one_is_not() {
+    let shader = |op: &str| {
+        format!(
+            "bench 1\npub builder Shader {{ pixel: gpu (vec2f) -> vec4f }}\npub language Shader {{}}\n\
+        pub let p = Shader().pixel((uv) => {{ let n: int = 3\nreturn vec4f(f32(n {op} 4), 0.0, 0.0, 1.0) }})\n"
+        )
+    };
+    let c = bench_check::check_source(&shader("-|"));
+    assert!(c.ok());
+    let f = check_gpu_slots(&c);
+    assert_eq!(f.len(), 1, "{f:#?}");
+    assert_eq!(f[0].code, "R002");
+    let c = bench_check::check_source(&shader("-%"));
+    assert!(c.ok());
+    assert!(check_gpu_slots(&c).is_empty());
 }
 
 /// Every trapping operation is its own R007 finding, in the lambda and in what it calls, so one run

@@ -460,6 +460,35 @@ fn check_page(src: &Sources, sema: &mut Sema, d: DeclRef, value: ExprId, entries
             "Place each view once (`[ui.page]`).",
         );
     }
+    // the generated panes are Page cases with no handle: the page's own spelling is what repeats
+    let mut generated: Vec<&str> = Vec::new();
+    let mut panes_twice: Vec<(wb_base::Span, String)> = Vec::new();
+    for i in 0..sema.files[file.0 as usize].exprs.len() {
+        let e = &ast[ExprId::from_index(i)];
+        let ExprKind::Dot { name, args: None } = &e.kind else {
+            continue;
+        };
+        if !matches!(name.as_str(), "controls" | "editor" | "diagnostics")
+            || e.span.start < within.start
+            || e.span.end > within.end
+        {
+            continue;
+        }
+        if generated.contains(&name.as_str()) {
+            panes_twice.push((e.span, name.clone()));
+        } else {
+            generated.push(name);
+        }
+    }
+    for (span, pane) in panes_twice {
+        sema.err(
+            file,
+            codes::UI_BLOCK,
+            span,
+            format!("The generated pane `.{pane}` is placed twice in the `page`."),
+            "Place each generated pane once (`[ui.page]`).",
+        );
+    }
 }
 
 /// The slot of a function's first parameter among the block's shared locals.

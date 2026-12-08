@@ -1040,6 +1040,31 @@ bad!(
     "placed twice"
 );
 bad!(
+    ui_page_generated_pane_twice_bad,
+    "ui.page",
+    codes::UI_BLOCK,
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .row(items: [(1, .pane(view: rows)), (1, .controls), (1, .controls)])"
+    )),
+    "The generated pane `.controls` is placed twice in the `page`."
+);
+bad!(
+    ui_page_generated_pane_twice_nested_bad,
+    "ui.page",
+    codes::UI_BLOCK,
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .row(items: [(1, .editor), (1, .column(items: [(1, .pane(view: rows)), (1, .editor)]))])"
+    )),
+    "The generated pane `.editor` is placed twice in the `page`."
+);
+ok!(
+    ui_page_each_generated_pane_once_ok,
+    "ui.page",
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .row(items: [(1, .controls), (1, .editor), (1, .diagnostics), (1, .pane(view: rows))])"
+    ))
+);
+bad!(
     ui_page_two_bad,
     "ui.page",
     codes::UI_BLOCK,

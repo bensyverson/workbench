@@ -48,7 +48,6 @@ pub ui Probe {
 /// The workbench's `.show` refuses a generated view placed twice (S-check); the package `page` accepts it, and the page
 /// is told one pane twice.
 #[test]
-#[ignore = "red probe: rev67c finding 2, to file"]
 fn red_probe_a_page_entry_placing_the_controls_twice_is_refused() {
     let opened = wb_core::live::Live::open("probe.bench", TWICE);
     let page = opened.as_ref().ok().and_then(|l| l.as_ref()).and_then(|l| l.page());

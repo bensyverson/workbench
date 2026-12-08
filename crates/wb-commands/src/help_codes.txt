@@ -154,7 +154,7 @@ N023 | a `step` value input with no default and no value yet | give the input a 
 N024 | a rebuild input in a run started from a checked program | the run has no text to rebuild from; start it from the file
 N025 | a `step` that left an audio output list not exactly `block` samples long | fill the list to the block size with zeros
 R001 | an `f64` in a `gpu` function other than a narrowed param or a literal | use `f32(...)` of a param, or an `f32`-friendly type | An `f64` a `gpu` function depends on, other than a narrowed param read or a literal
-R002 | a string, map, list without `max`, recursive type, `while`, `u8`, `u16` or `i16` in a `gpu` function | use fixed lists, `int`, `f32`; use `for` with a bound | A value, type or statement with no form on the GPU
+R002 | a string, map, list without `max`, recursive type, `while`, `u8`, `u16` or `i16`, or a saturating `+|` or `-|` in a `gpu` function | use fixed lists, `int`, `f32`; use `for` with a bound; use `+%` or `-%` | A value, type or statement with no form on the GPU
 R003 | a core function with no GLSL form such as `trim` or `show` | use a numeric function | A core function with no GLSL form
 R004 | recursion or a helper the shader does not hold | unroll it with a loop | Recursion, or a call of a function the program does not hold
 R005 | retired: no longer emitted | none | Retired: this number is no longer emitted

@@ -547,7 +547,18 @@ impl Cx<'_> {
                     a.span,
                     codes::LABEL,
                     format!("{what} takes the field `{label}` with its label."),
-                    &format!("Write `{label}: <value>`."),
+                    &if fields.len() == 1 {
+                        // The step form (`[arg.one-field]`) is what a reader sees written bare; here it does not apply.
+                        let made = what.strip_prefix("The case ").map_or_else(
+                            || what.trim_matches('`').to_string(),
+                            |c| format!(".{}", c.trim_matches('`')),
+                        );
+                        format!(
+                            "Outside a builder step a one-field case keeps its label ([settle.construct]; [arg.one-field] is for steps): write `{made}({label}: <value>)`."
+                        )
+                    } else {
+                        format!("Write `{label}: <value>`.")
+                    },
                     vec![wb_base::Edit {
                         range: Span::new(at, at),
                         text: format!("{label}: "),

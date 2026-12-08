@@ -263,3 +263,88 @@ fn the_typed_let_the_tips_name_checks() {
         "{PUT}fn f(i: int) {{\n  let a: f64 in 0...1 = (1.0 - f64(i) / 8.0).clamped()\n  put(a)\n}}"
     ));
 }
+
+// ---- tGdPim: a one-field case made outside a builder step says why it keeps its label ----
+
+#[test]
+fn an_unlabeled_one_field_case_outside_a_step_cites_the_construct_rule() {
+    let c = refuses(
+        "union Len { px(n: int), auto }\nfn f() -> Len { return .px(36) }",
+        codes::LABEL,
+    );
+    let d = findings(&c, codes::LABEL)[0];
+    assert_eq!(
+        d.message, "The case `px` takes the field `n` with its label.",
+        "{}",
+        d.message
+    );
+    assert_eq!(
+        d.tip,
+        "Outside a builder step a one-field case keeps its label ([settle.construct]; [arg.one-field] is for steps): write `.px(n: <value>)`.",
+        "{}",
+        d.tip
+    );
+}
+
+#[test]
+fn an_unlabeled_one_field_record_outside_a_step_cites_the_construct_rule() {
+    let c = refuses("record P { x: int }\nfn f() -> P { return P(1) }", codes::LABEL);
+    let d = findings(&c, codes::LABEL)[0];
+    assert!(d.tip.contains("[settle.construct]"), "{}", d.tip);
+    assert!(d.tip.contains("`P(x: <value>)`"), "{}", d.tip);
+}
+
+#[test]
+fn a_labeled_one_field_case_and_a_two_field_tip_still_behave() {
+    accepts("union Len { px(n: int), auto }\nfn f() -> Len { return .px(n: 36) }");
+    let c = refuses(
+        "record P { x: int, y: int }\nfn f() -> P { return P(1, 2) }",
+        codes::LABEL,
+    );
+    assert_eq!(findings(&c, codes::LABEL)[0].tip, "Write `x: <value>`.");
+}
+
+// ---- 9paduC: a list field of cases called as a step spells the case step ----
+
+const CASES: &str = "name Col
+union Step { add(by: Col), sortBy(by: Col, descending: bool = false), drop }
+pub builder T { step: [Step], title: String }
+pub language T {}
+";
+
+fn step_tip(call: &str) -> String {
+    let c = refuses(
+        &format!("{CASES}pub let p = T().title(\"t\"){call}"),
+        codes::BUILDER_STEP,
+    );
+    findings(&c, codes::BUILDER_STEP)[0].tip.clone()
+}
+
+#[test]
+fn a_case_list_field_called_with_a_fieldless_case_spells_the_step() {
+    assert_eq!(
+        step_tip(".step(.drop)"),
+        "Call the case as the step: `T().drop()`. The cases: add, sortBy, drop."
+    );
+}
+
+#[test]
+fn a_case_list_field_called_with_a_one_field_case_spells_the_step_bare() {
+    assert_eq!(
+        step_tip(".step(.add)"),
+        "Call the case as the step: `T().add(<value>)`. The cases: add, sortBy, drop."
+    );
+}
+
+#[test]
+fn a_case_list_field_called_with_a_many_field_case_spells_its_keys() {
+    assert_eq!(
+        step_tip(".step(.sortBy)"),
+        "Call the case as the step: `T().sortBy(by: <value>, descending: <value>)`. The cases: add, sortBy, drop."
+    );
+}
+
+#[test]
+fn a_case_list_field_called_without_a_case_keeps_the_plain_tip() {
+    assert_eq!(step_tip(".step(a)"), "Call one of its cases: add, sortBy, drop.");
+}

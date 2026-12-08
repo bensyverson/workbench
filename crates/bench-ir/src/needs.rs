@@ -31,6 +31,8 @@ pub enum Need {
     SmallInt,
     /// A float `%`: GLSL's `mod` floors where Bench truncates.
     FloatRem,
+    /// A saturating `+|` or `-|`: they never trap, but GLSL has no form of them.
+    Saturating,
 }
 
 impl Need {
@@ -45,6 +47,7 @@ impl Need {
             Need::Fail => "fail",
             Need::SmallInt => "small-int",
             Need::FloatRem => "float-rem",
+            Need::Saturating => "saturating",
         }
     }
 }
@@ -138,6 +141,10 @@ fn go(
             ExprKind::Int { op, .. } if int_traps(*op) && !safe => {
                 add(&mut out, Need::Trap, e.span, Vec::new(), all_traps)
             }
+            ExprKind::Int {
+                op: IntOp::AddS | IntOp::SubS,
+                ..
+            } => add(&mut out, Need::Saturating, e.span, Vec::new(), all_traps),
             ExprKind::Float { op: FloatOp::Rem, .. } => add(&mut out, Need::FloatRem, e.span, Vec::new(), all_traps),
             // The core `abs` of an integer traps on the least value, as the operator form does.
             ExprKind::Prim { op, args }
