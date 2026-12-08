@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>CDN loader probe</title>
+<meta name="claude:search" content="A diagnostic page that tests what an artifact may load: large scripts from public CDNs, WebAssembly from bytes and from a CDN, and Web Workers from blob URLs. It runs each test on load and lists pass or fail with a copy button.">
+<meta name="viewport" content="width=device-width">
+<style>body{font:14px system-ui;margin:16px}td{padding:2px 8px;border-bottom:1px solid #ddd;vertical-align:top}
+.ok{color:#080}.fail{color:#b00}pre{white-space:pre-wrap;background:#f4f4f4;padding:8px;font-size:12px}</style></head>
+<body><h3>CDN loader probe v1</h3><p id="status">running…</p>
+<table id="t"></table><button id="copy">Copy results</button><pre id="out"></pre>
+<script>
+const J = 'https://cdn.jsdelivr.net/npm/';
+const rows = [], policies = new Set();
+addEventListener('securitypolicyviolation', e => policies.add(e.effectiveDirective + ' blocked ' + e.blockedURI + ' | policy: ' + e.originalPolicy));
+function row(name, ok, detail) {
+  rows.push((ok ? 'OK   ' : 'FAIL ') + name + ' : ' + detail);
+  const tr = document.createElement('tr');
+  tr.innerHTML = '<td class="' + (ok ? 'ok' : 'fail') + '">' + (ok ? 'OK' : 'FAIL') + '</td><td>' + name + '</td><td></td>';
+  tr.lastChild.textContent = detail; document.getElementById('t').append(tr);
+}
+async function test(name, fn, ms = 60000) {
+  const t0 = performance.now();
+  try {
+    const d = await Promise.race([fn(), new Promise((_, r) => setTimeout(() => r(new Error('timeout ' + ms + ' ms')), ms))]);
+    row(name, true, (d || '') + ' (' + Math.round(performance.now() - t0) + ' ms)');
+  } catch (e) { row(name, false, String(e && e.message || e)); }
+}
+const script = src => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('script onerror')); document.head.append(s); });
+const MIN_WASM = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
+function worker(code, msg) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }));
+    const w = new Worker(url);
+    w.onmessage = e => { w.terminate(); e.data.ok ? res(e.data.d) : rej(new Error(e.data.d)); };
+    w.onerror = e => { w.terminate(); rej(new Error('worker error: ' + (e.message || 'no message'))); };
+    w.postMessage(msg);
+  });
+}
+const WRAP = body => 'onmessage = async e => { try { postMessage({ok:true, d: await (async () => {' + body + '})()}); } catch (x) { postMessage({ok:false, d:String(x && x.message || x)}); } };';
+(async () => {
+  row('origin', true, location.origin + ' | UA ' + navigator.userAgent);
+  await test('wasm from inline bytes (CSP wasm-unsafe-eval)', async () => { await WebAssembly.instantiate(MIN_WASM); return 'instantiated'; });
+  await test('large script-src from jsDelivr (typescript.js ~9 MB)', async () => { await script(J + 'typescript@5.6.3/lib/typescript.js'); return 'ts.version=' + (self.ts && ts.version); }, 120000);
+  await test('script-src from unpkg', async () => { await script('https://unpkg.com/sql.js@1.10.3/dist/sql-wasm.js'); return 'initSqlJs=' + typeof self.initSqlJs; });
+  await test('fetch small .wasm from jsDelivr (655 KB)', async () => { const b = await (await fetch(J + 'sql.js@1.10.3/dist/sql-wasm.wasm')).arrayBuffer(); await WebAssembly.compile(b); return b.byteLength + ' bytes, compiled'; });
+  await test('fetch large .wasm from jsDelivr (10.5 MB)', async () => { const b = await (await fetch(J + 'onnxruntime-web@1.17.0/dist/ort-wasm-simd.wasm')).arrayBuffer(); await WebAssembly.compile(b); return b.byteLength + ' bytes, compiled'; }, 120000);
+  await test('compileStreaming from jsDelivr', async () => { await WebAssembly.compileStreaming(fetch(J + 'sql.js@1.10.3/dist/sql-wasm.wasm')); return 'compiled'; });
+  await test('fetch a GitHub file via jsDelivr /gh/', async () => { const t = await (await fetch('https://cdn.jsdelivr.net/gh/bensyverson/bootstrap@main/README.md')).text(); return t.length + ' chars'; });
+  await test('fetch to another host (expected blocked)', async () => { const r = await fetch('https://example.com/'); return 'status ' + r.status; }, 15000);
+  await test('blob worker starts', () => worker(WRAP('return "echo " + e.data;'), 'hi'));
+  await test('blob worker: wasm from bytes', () => worker(WRAP('await WebAssembly.instantiate(new Uint8Array([0,97,115,109,1,0,0,0])); return "instantiated";')));
+  await test('blob worker: fetch+compile .wasm from jsDelivr', () => worker(WRAP('const b = await (await fetch("' + J + 'sql.js@1.10.3/dist/sql-wasm.wasm")).arrayBuffer(); await WebAssembly.compile(b); return b.byteLength + " bytes";')));
+  await test('blob worker: importScripts from jsDelivr', () => worker(WRAP('importScripts("' + J + 'sql.js@1.10.3/dist/sql-wasm.js"); return "initSqlJs=" + typeof initSqlJs;')));
+  await test('AudioContext + AudioWorklet from blob', async () => { const c = new AudioContext(); await c.audioWorklet.addModule(URL.createObjectURL(new Blob(['registerProcessor("p", class extends AudioWorkletProcessor { process() { return true; } });'], { type: 'text/javascript' }))); new AudioWorkletNode(c, 'p'); return 'state ' + c.state; });
+  await new Promise(r => setTimeout(r, 300));
+  const text = rows.join('\n') + '\n\nCSP violations:\n' + ([...policies].join('\n') || '(none)');
+  document.getElementById('out').textContent = text;
+  document.getElementById('status').textContent = 'done';
+  document.getElementById('copy').onclick = () => navigator.clipboard.writeText(text).catch(() => alert('copy blocked; select the text below'));
+})();
+</script></body></html>
