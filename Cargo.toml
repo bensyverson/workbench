@@ -17,6 +17,7 @@ members = [
     "crates/wb-workbench",
     "crates/wb-abi",
     "crates/wb-bundle",
+    "crates/wb-verbs",
     "crates/wb-book",
     "crates/wb-commands",
     "crates/wb-core",

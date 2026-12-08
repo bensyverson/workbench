@@ -142,6 +142,7 @@ name = "wb-book"
 version = "0.1.0"
 dependencies = [
  "wb-base",
+ "wb-verbs",
 ]
 
 [[package]]
@@ -252,6 +253,13 @@ dependencies = [
  "wb-base",
  "wb-panel",
  "wb-run",
+]
+
+[[package]]
+name = "wb-verbs"
+version = "0.1.0"
+dependencies = [
+ "wb-base",
 ]
 
 [[package]]

@@ -442,6 +442,12 @@ fn link_findings(
                 }
             }
         },
+        // `classify` refuses these (link::BOOK_VERBS), so a link never reaches here.
+        other => put(
+            M001,
+            format!("`{}` is not a verb a book link can name yet", other.name()),
+            "see reference/BOOK.md for the verbs and their arguments",
+        ),
     }
 }
 

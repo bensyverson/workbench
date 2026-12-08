@@ -13,7 +13,7 @@ let findings = wb_book::check_book(&book, &names, &probe);
 |---|---|
 | `reader::parse(text)` | Markdown into `Block`s and `Inline`s: h1 to h6, paragraphs, lists, block quotes, tables, fences (with `id=`, `file=`, `name=`), links. No HTML, no images |
 | `link::classify(target)` | `Target::Wb(Ok(WbLink))`, `Target::Wb(Err(why))`, `Target::Https`, or `Target::Text` (every other scheme and every relative target). The renderer asks this and nothing else |
-| `link::VERBS` | the verb table: each verb's required, one-of and optional arguments |
+| `link::BOOK_VERBS` | the thirteen verbs a link may name; the table, the URL parser and `Verb` are [`wb-verbs`](../wb-verbs/README.md)' (`link::Verb` re-exports it), and this crate adds the fence references (`link::FENCE_ARGS`) |
 | `Book::new(files)` | pages in reading order (Quick Start, `contents`, then file name) and the `book/*.json` logs |
 | `Page` | `title`, `summary` (the paragraph right after the title), `headings` (anchors), `blocks`, `links()`, `fences()`, `words()` |
 | `names::Names` | the addressable names, as plain data, spelled as the page spells them |

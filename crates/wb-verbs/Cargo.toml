@@ -1,0 +1,12 @@
+[package]
+name = "wb-verbs"
+description = "The one command table: the verbs, their arguments and surfaces, a typed Command, and its line and wb: URL forms."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

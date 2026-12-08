@@ -81,3 +81,18 @@ fn decoding_is_decode_uri_component() {
     assert!(decode("%E2%82").is_err(), "a cut sequence is malformed");
     assert!(decode("100%").is_err());
 }
+
+#[test]
+fn a_run_verb_is_in_the_shared_table_but_not_yet_a_book_link() {
+    for t in [
+        "wb:press?el=a/b",
+        "wb:wait?for=1",
+        "wb:shot?file=a",
+        "wb:expect?out=a&value=1",
+    ] {
+        let Target::Wb(Err(e)) = classify(t) else {
+            panic!("{t} should not parse as a book link")
+        };
+        assert!(e.contains("not a verb a book link can name yet"), "{t}: {e}");
+    }
+}
