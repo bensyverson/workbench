@@ -11,6 +11,7 @@
 mod clock;
 mod exec;
 mod host;
+mod layouts;
 mod mirror;
 mod print;
 
@@ -87,6 +88,11 @@ pub enum Row {
     Changed { pane: String, count: usize },
     /// Something the page set aside and says once (a GPU surface not drawn headless).
     Note(String),
+    /// A line of what `layouts` measured: a size, the dock, a pane's box, a view listed as unmeasured.
+    Layout(String),
+    /// A finding the author said must not happen (a `.fit` box that overflows, a `.px(n)` box squeezed): information
+    /// that is warned of. It never fails a command.
+    Warn(String),
 }
 
 /// What a `names` row names.

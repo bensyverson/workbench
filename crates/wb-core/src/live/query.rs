@@ -42,6 +42,19 @@ impl Live {
         if panel { held.view().dom() } else { view.dom() }
     }
 
+    /// The tree of panel `i` as it was last rendered, to be solved at another size; `None` for a view and for a panel
+    /// not rendered yet.
+    pub fn panel_node(&self, i: usize) -> Option<&wb_panel::Node> {
+        if self.inner.views.get(i)?.kind != bench_check::UiEntryKind::Panel {
+            return None;
+        }
+        if i == self.inner.chosen {
+            self.inner.panel.node()
+        } else {
+            self.inner.parked.get(i)?.as_ref()?.panel.node()
+        }
+    }
+
     /// The Program the views are of: its `let`'s name.
     pub fn program(&self) -> &str {
         &self.inner.part

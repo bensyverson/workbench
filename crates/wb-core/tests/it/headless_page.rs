@@ -359,7 +359,6 @@ fn verbs_of_later_leaves_answer_not_built_yet_and_ask_is_a_note() {
         "set param=x value=1",
         "audio",
         "shot file=a.png",
-        "layouts",
         "expect out=n value=1",
         "book page=a",
     ] {

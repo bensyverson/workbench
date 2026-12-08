@@ -98,6 +98,18 @@ impl Panel {
         self.shown.as_ref().map_or(&[], |s| &s.problems)
     }
 
+    /// The declared fault `problem` (of the last solve) is, when the author said the box must fit: a `.fit` box that
+    /// overflows or clips, a `.px(n)` box squeezed. Every other problem is information (Ben, 2026-12-08).
+    pub fn fault_of(&self, problem: &Problem) -> Option<wb_panel::declared::Fault> {
+        wb_panel::declared::fault(&self.shown.as_ref()?.root, problem)
+    }
+
+    /// The tree the panel holds, to be solved again at another size (the layouts command); `None` until a state is
+    /// rendered.
+    pub fn node(&self) -> Option<&Node> {
+        self.held.as_ref().map(|h| &h.node)
+    }
+
     /// The cell the panel was last solved in.
     pub fn cell(&self) -> Option<(f64, f64)> {
         self.held.as_ref().map(|h| h.cell)

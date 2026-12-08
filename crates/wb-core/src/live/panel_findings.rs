@@ -6,22 +6,31 @@ use super::{Inner, PANEL_PROBLEM};
 use wb_abi::RunDiag;
 use wb_abi::schema::severity;
 use wb_panel::Problem;
+use wb_panel::declared::Fault;
 
 /// The finding a problem of the panel `name`, solved `width` px wide, comes to: at the panel's first problem box,
 /// since a finding of the live views has no place in the text.
-fn finding(name: &str, width: f64, p: &Problem) -> RunDiag {
+///
+/// A note, since a crowded interface may expect an overflow (Ben, 2026-12-08); a warning only where the author wrote
+/// that the box must fit (`fault`: a `.fit` box that overflows, a `.px(n)` box squeezed).
+fn finding(name: &str, width: f64, p: &Problem, fault: Option<&Fault>) -> RunDiag {
     let more = match p.paths.len() {
         0 | 1 => String::new(),
         n => format!(" and {} more", n - 1),
     };
     let unseen = if p.unseen { " (scrolled out of sight)" } else { "" };
+    let declared = fault.map_or_else(String::new, |f| format!(" (you wrote {} on {})", f.declared, f.path));
     RunDiag {
         start: 0,
         end: 0,
-        severity: severity::NOTE,
+        severity: if fault.is_some() {
+            severity::WARNING
+        } else {
+            severity::NOTE
+        },
         code: PANEL_PROBLEM.to_owned(),
         message: format!(
-            "The panel `{name}` has a {} problem in a pane {width} px wide, at {}{more}: {}{unseen}",
+            "The panel `{name}` has a {} problem in a pane {width} px wide, at {}{more}: {}{unseen}{declared}",
             p.kind.as_str(),
             p.path,
             p.detail
@@ -46,7 +55,8 @@ impl Inner<'_> {
                 .iter()
                 .map(|p| {
                     let key = (p.kind.as_str(), p.path.clone());
-                    (key, finding(&self.views[self.chosen].name, width, p))
+                    let fault = self.panel.fault_of(p);
+                    (key, finding(&self.views[self.chosen].name, width, p, fault.as_ref()))
                 })
                 .collect(),
             None => Vec::new(),

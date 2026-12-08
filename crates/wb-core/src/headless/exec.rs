@@ -90,8 +90,9 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         | Verb::Play => not_built(cmd.verb),
         // gestures on views (leaf "Gestures on views"): gestures.rs
         Verb::Press | Verb::Hold | Verb::Release | Verb::Drag | Verb::Key => not_built(cmd.verb),
-        // audio.rs, shot.rs, layouts.rs; `expect` with the gestures
-        Verb::Audio | Verb::Shot | Verb::Layouts | Verb::Expect => not_built(cmd.verb),
+        Verb::Layouts => super::layouts::layouts(host, cmd.get("size"), rows),
+        // audio.rs, shot.rs; `expect` with the gestures
+        Verb::Audio | Verb::Shot | Verb::Expect => not_built(cmd.verb),
     }
 }
 

@@ -130,6 +130,11 @@ impl LayerPane {
         }
     }
 
+    /// The tree the layer's panel last rendered, to be solved at another size.
+    pub fn panel_node(&self) -> Option<&wb_panel::Node> {
+        self.panel.as_ref()?.node()
+    }
+
     /// Whether the layer draws a panel.
     pub fn is_panel(&self) -> bool {
         self.panel.is_some()

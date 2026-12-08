@@ -10,7 +10,7 @@ use wb_base::{Severity, Value, canonical};
 use wb_ui::dom::{DomNode, Kind};
 
 /// The panes the kit draws in every page, by the name `print pane=` and `show pane=` take, and their hosts.
-const FIXED: &[(&str, u32)] = &[
+pub(crate) const FIXED: &[(&str, u32)] = &[
     ("editor", page::EDITOR_HOST),
     ("run", page::RUN_HOST),
     ("diagnostics", page::DIAG_HOST),
@@ -392,6 +392,8 @@ fn row_text(r: &Row) -> String {
         Row::File { path, bytes } => format!("  wrote {path} ({} bytes)", bytes.len()),
         Row::Changed { pane, count } => format!("  view {pane}  {count} nodes changed"),
         Row::Note(n) => format!("  note {n}"),
+        Row::Layout(l) => format!("  layout {l}"),
+        Row::Warn(w) => format!("  warn {w}"),
     }
 }
 
@@ -421,6 +423,8 @@ fn row_json(r: &Row) -> Value {
             vec![("pane", s(pane)), ("count", Value::Number(*count as f64))],
         ),
         Row::Note(n) => o("note", vec![("text", s(n))]),
+        Row::Layout(l) => o("layout", vec![("line", s(l))]),
+        Row::Warn(w) => o("warn", vec![("text", s(w))]),
     }
 }
 

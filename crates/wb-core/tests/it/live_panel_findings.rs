@@ -92,8 +92,8 @@ fn a_row_wider_than_its_pane_is_a_finding_that_names_the_overflow_and_the_box() 
 
 #[test]
 fn an_overflow_is_a_note_never_a_warning_or_an_error() {
-    // Ben, 2026-12-08: a crowded interface may expect overflow; the panel language has no way to declare
-    // that a box must fit, so every layout finding is information
+    // Ben, 2026-12-08: a crowded interface may expect overflow, so a layout finding is information unless the
+    // author declared the box must fit (the next test)
     let mut live = shown(&row_text());
     size(&mut live, 260.0);
     let found = problems(&live);
@@ -104,6 +104,41 @@ fn an_overflow_is_a_note_never_a_warning_or_an_error() {
             .iter()
             .any(|c| c.code == PANEL_PROBLEM && c.severity == wb_base::Severity::Note)
     );
+}
+
+#[test]
+fn an_overflow_of_a_box_the_author_sized_fit_is_a_warning_and_squeezing_a_px_box_too() {
+    // Ben, 2026-12-08 (ruling 4): `.fit` and `.px(n)` say "must fit"; only those findings are warnings
+    let fit = row_text().replace(
+        "row(.(gap: 16.0), [\n        label(\"focal",
+        "row(.(gap: 16.0, width: .fit), [\n        label(\"focal",
+    );
+    assert_ne!(fit, row_text(), "the fixture row is sized fit");
+    let mut live = shown(&fit);
+    size(&mut live, 260.0);
+    let found: Vec<_> = problems(&live)
+        .into_iter()
+        .filter(|d| d.severity == wb_abi::schema::severity::WARNING)
+        .collect();
+    assert_eq!(found.len(), 1, "{:?}", problems(&live));
+    assert!(found[0].message.contains("width .fit"), "{}", found[0].message);
+
+    // a meter the author sized .px(20) is squeezed below what reads as a number
+    let meter = row_text()
+        .replace(
+            "row(.(gap: 16.0), [\n        label(\"focal",
+            "row(.(gap: 16.0), [\n        meter(0.5, 0.0, 1.0, .(width: .px(n: 20.0))),\n        label(\"focal",
+        )
+        .replace("label, col,", "label, meter, col,");
+    assert_ne!(meter, row_text());
+    let mut live = shown(&meter);
+    size(&mut live, 600.0);
+    let squeezed: Vec<_> = problems(&live)
+        .into_iter()
+        .filter(|d| d.message.contains("squeezed"))
+        .collect();
+    assert_eq!(squeezed.len(), 1, "{:?}", problems(&live));
+    assert_eq!(squeezed[0].severity, wb_abi::schema::severity::WARNING);
 }
 
 #[test]

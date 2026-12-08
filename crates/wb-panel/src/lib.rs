@@ -5,6 +5,7 @@
 mod candidates;
 mod canvas;
 pub mod codes;
+pub mod declared;
 mod fixes;
 mod font;
 mod glyphs;

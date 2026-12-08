@@ -39,6 +39,16 @@ impl LiveBench {
         })
     }
 
+    /// The panels pane `i` stacks: the part, the view, and its tree as last rendered (`None` while unrendered).
+    pub fn pane_panels(&self, i: usize) -> Vec<(&str, &str, Option<&wb_panel::Node>)> {
+        self.inner.layers.get(i).map_or_else(Vec::new, |ls| {
+            ls.iter()
+                .filter(|l| l.is_panel())
+                .map(|l| (l.part.as_str(), l.view.as_str(), l.panel_node()))
+                .collect()
+        })
+    }
+
     /// The parts, in the order `.part` lists them.
     pub fn part_names(&self) -> &[String] {
         self.inner.run.part_names()

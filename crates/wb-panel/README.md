@@ -24,6 +24,7 @@ Widths come through a trait the caller supplies: `Measure { width, unmeasured, b
 | `DEFAULT_CELL` | 360x240, the cell a panel is laid out in when a tool is given no size (a preview is a situation with no size, S7DSZO): `wb preview` and the render check read it. It is the size scripts/wb's `--size` defaulted to; no kit/panel file names one |
 | `solve(node, w, h, &measure)` | `Solved`: every box's place, each text's lines, and the tree's structural mistakes. `Err(CellError)` for a cell whose sides are not numbers from 0 to 1,000,000 |
 | `inspect(node, w, h, &measure)` | `Inspected`: `solve`'s answer and the `problems`, each with a fix |
+| `declared::{fault, faults, Fault}` | which problems the author said must not happen (Ben, 2026-12-08): a `.fit` box that overflows or clips, a `.px(n)` box squeezed (the solver keeps a `px` box at its pixels, so "squeezed" is a meter, slider or scrolling box too small to use). A tool prints those as warnings and every other problem as a note |
 | `report(&inspected)` | `(lines, clean)`: the tree, the errors, the problems. No heading |
 | `sends_of(node)` | every send of a tree with its path and a slider's range |
 | `Solved::to_value`, `Inspected::to_value` | plain data in kit/panel's shape (what a page draws, what the goldens compare) |
