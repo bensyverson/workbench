@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # One table for a trial: a row per leg folder under <trial dir>.
-# Columns: arm (arm.txt; a when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
+# Columns: run (the trial dir's name), arm (arm.txt; "-" when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
 # (wall.txt, "TIMEOUT" on exit 124), difficulty (the first digit 1-5 under the report's "Difficulty"
 # heading, "-" when none), guess lines (non-empty lines under the heading that mentions "guess"),
 # the blind judge's reads, words and learn scores (judge.txt), REPORT.md's size in bytes ("none" when the leg
-# wrote no report). Several trial dirs may be given (both arms): one table, the arm column apart.
+# wrote no report), then the measured metrics from transcript.jsonl (metrics.js): input tokens summed over turns
+# (cache reads and writes included), the last turn's context size, output tokens (thinking included), `wb` shell calls
+# that exited nonzero and 0, and the error percentage ("-" with no transcript or no wb call; a trailing + on out marks a
+# lower bound, a Claude leg still running). Several trial dirs may be given (both arms): one table, the arm column apart.
 # Usage: tally.sh <trial dir> [<trial dir> ...]
 set -u
+here="$(cd "$(dirname "$0")" && pwd)"
 [ "$#" -ge 1 ] || { echo "usage: tally.sh <trial dir> [<trial dir> ...]"; exit 2; }
 for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
-printf '%-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %s\n' arm model task checks wall diff guesses reads words learn report
+printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn report in ctx out wb-err wb-ok err%
 for dir in "$@"; do
 for leg in "$dir"/*/; do
   [ -d "$leg/wb" ] || continue
@@ -50,7 +54,7 @@ for leg in "$dir"/*/; do
       END { print n + 0 }
     ' "$leg/REPORT.md")"
   fi
-  # The blind judge's scores (judge.sh), "-" when it has not run; the arm is a for a run that predates arm.txt.
+  # The blind judge's scores (judge.sh), "-" when it has not run.
   reads="-"; words="-"; learn="-"
   if [ -f "$run/judge.txt" ]; then
     reads="$(sed -n 's/^READS: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
@@ -58,8 +62,14 @@ for leg in "$dir"/*/; do
     learn="$(sed -n 's/^LEARN: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
     [ -n "$reads" ] || reads="-"; [ -n "$words" ] || words="-"; [ -n "$learn" ] || learn="-"
   fi
-  arm="a"
+  # Six tab-separated fields: in ctx out wb-err wb-ok err%; "-" when the transcript is missing.
+  metrics="- - - - - -"
+  if [ -s "$run/transcript.jsonl" ]; then
+    metrics="$(node "$here/metrics.js" "$run/transcript.jsonl" 2>/dev/null | tr '\t' ' ')"
+    [ -n "$metrics" ] || metrics="- - - - - -"
+  fi
+  arm="-"
   [ -f "$run/arm.txt" ] && arm="$(cat "$run/arm.txt")"
-  printf '%-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %s\n' "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size"
+  printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-8s %-8s %-8s %-8s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size" $metrics
 done
 done

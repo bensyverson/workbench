@@ -45,5 +45,16 @@ check_model() {
   esac
 }
 
+# A leg that delivered a bundled page.html and no .bench: write the Bench sources the page embeds (recover.js) into
+# <leg>.run/recovered/ (never into the leg folder) and print that folder; print nothing when the page holds none.
+# Shared by check.sh and judge.sh so both read the same files.
+recover_sources() {
+  local leg="$1" dest="$1.run/recovered"
+  [ -f "$leg/page.html" ] || return 0
+  rm -rf "$dest"
+  [ "$(node "$trial_here/recover.js" "$leg/page.html" "$dest" 2>/dev/null)" -gt 0 ] 2>/dev/null && echo "$dest"
+  return 0
+}
+
 # A leg's run files (prompt, transcript, timing, checks) live beside the leg folder, never in it.
 run_dir() { echo "$1.run"; }

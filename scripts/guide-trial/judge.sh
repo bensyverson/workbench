@@ -11,6 +11,7 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 model="${JUDGE_MODEL:-sonnet}"
 max="${JUDGE_MAX_BYTES:-60000}"
+. "$here/lib.sh"
 
 # The rubric is fixed: change it between trials and the scores are not comparable.
 rubric='You are reviewing a small domain-specific language that a programmer designed and used to build one program. You are given the request the programmer was working from, then every source file they wrote in the language (files ending in .bench). You do not know who wrote it, and you cannot run it; judge from the text. Score three criteria from 1 (poor) to 5 (excellent):
@@ -51,11 +52,17 @@ while IFS= read -r leg; do
 
   src="$work/src.txt"
   : > "$src"
+  root="$leg"
+  # A leg that delivered only a bundled page.html: judge the sources the page embeds (lib.sh recover_sources).
+  if [ -z "$(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" \) -prune -o -type f -name '*.bench' -print -quit)" ]; then
+    recovered="$(recover_sources "$leg")"
+    [ -z "$recovered" ] || root="$recovered"
+  fi
   while IFS= read -r f; do
-    printf '=== file: %s ===\n' "${f#"$leg"/}" >> "$src"
+    printf '=== file: %s ===\n' "${f#"$root"/}" >> "$src"
     cat "$f" >> "$src"
     printf '\n' >> "$src"
-  done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
+  done < <(find "$root" \( -path "$root/wb" -o -path "$root/bin" \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
 
   if [ ! -s "$src" ]; then
     printf 'READS: - | no .bench file delivered\nWORDS: - | no .bench file delivered\nLEARN: - | no .bench file delivered\n' > "$out"

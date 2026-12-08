@@ -1,0 +1,169 @@
+bench 1
+
+// The SIR package: a town of people, some sick at the start. Each day the sick pass the
+// disease to the healthy they meet, and some of the sick recover for good.
+
+use "view" { Node, Box, View, Extent, Anchor, el, text, col, label, heading, hex }
+
+/// An epidemic: how it spreads, how people recover, and how it starts.
+export builder Epidemic {
+  /// People in the town.
+  people: int in 100...100000 = 1000,
+  /// Spread: new infections per sick person per day, in a town where everyone is healthy.
+  spread: f64 in 0.05...2 = 0.3,
+  /// Recovery: the share of the sick who recover each day (1 / days sick).
+  recovery: f64 in 0.01...1 = 0.1,
+  /// People sick on day 0.
+  sick: int in 1...1000 = 1,
+  /// Days to simulate.
+  days: int in 20...365 = 160,
+}
+
+/// One curve each for healthy, sick and recovered: one value per day.
+record State {
+  healthy: [f64 max 366] = [],
+  ill: [f64 max 366] = [],
+  recovered: [f64 max 366] = [],
+  out peakDay: int = 0,
+  out peakSick: f64 = 0.0,
+}
+
+let STEPS: int = 20
+
+fn simulate(p: Epidemic) -> State {
+  let n = f64(p.people)
+  var i = min(f64(p.sick), n)
+  var s = n - i
+  var r = 0.0
+  var st = State()
+  st.healthy.push(s)
+  st.ill.push(i)
+  st.recovered.push(r)
+  st.peakDay = 0
+  st.peakSick = i
+  let dt = 1.0 / f64(STEPS)
+  for d in 1 ..< p.days + 1 {
+    for k in 0 ..< STEPS {
+      let infect = p.spread * s * i / n * dt
+      let heal = p.recovery * i * dt
+      s -= infect
+      i += infect - heal
+      r += heal
+    }
+    st.healthy.push(s)
+    st.ill.push(i)
+    st.recovered.push(r)
+    if i > st.peakSick {
+      st.peakSick = i
+      st.peakDay = d
+    }
+  }
+  return st
+}
+
+fn curve(xs: [f64 max 366]) -> [vec2] {
+  var pts: [vec2] = []
+  for (d, v) in xs.indexed() {
+    pts.push(vec2(f64(d), v))
+  }
+  return pts
+}
+
+fn r0(p: Epidemic) -> f64 {
+  return p.spread / p.recovery
+}
+
+pub language Epidemic {
+  fn clock(p: Epidemic) -> Clock {
+    return .demand
+  }
+
+  fn init(p: Epidemic) -> State {
+    return simulate(p)
+  }
+
+  fn text(st: State, p: Epidemic) -> String {
+    return "R0 {r0(p):.2}: sick peaks on day {st.peakDay} at {st.peakSick:.0} of {p.people} people"
+  }
+}
+
+frame plot: 2
+
+pub ui Epidemic {
+  page = .row(items: [(2, .column(items: [(2, .controls), (1, .pane(view: summary)), (1, .editor)])), (5, .pane(view: chart))])
+
+  /// How fast it spreads (infections per sick person per day)
+  control spread = .number(to: (p) => p.spread, step: 0.01)
+  /// How fast people recover (share of the sick per day)
+  control recovery = .number(to: (p) => p.recovery, step: 0.01)
+  /// People sick at the start
+  control sick = .number(to: (p) => p.sick)
+  /// Days shown
+  control days = .number(to: (p) => p.days)
+
+  frame plot(st: State, p: Epidemic) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(f64(p.days), f64(p.people)), y: .up)
+  }
+
+  /// Curves
+  /// Healthy, sick and recovered people each day; the dashed line marks the peak of the sick.
+  fn chart(st: State, p: Epidemic, v: View) -> Node @ plot {
+    let n = f64(p.people)
+    let last = f64(p.days)
+    var kids: [Node] = []
+    // grid and axis labels: quarters of the town, about six day ticks
+    for q in 0 ..< 5 {
+      let y = n * f64(q) / 4.0
+      kids.push(el(.line, .(x1: 0.0, y1: y, x2: last, y2: y, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+      kids.push(el(.text, .(at: vec2(0.0, y), dx: -6.0, dy: 4.0, anchor: .end, fontSize: 11.0, fill: .ink(of: .dim)), [text("{y:.0}")]))
+    }
+    let tick = if p.days > 200 { 50 } else { if p.days > 80 { 20 } else { 10 } }
+    var d = 0
+    while d <= p.days {
+      let x = f64(d)
+      kids.push(el(.line, .(x1: x, y1: 0.0, x2: x, y2: n, stroke: .ink(of: .hair), strokeWidth: 1.0), []))
+      kids.push(el(.text, .(at: vec2(x, 0.0), dy: 16.0, anchor: .middle, fontSize: 11.0, fill: .ink(of: .dim)), [text("{d}")]))
+      d += tick
+    }
+    kids.push(el(.text, .(at: vec2(last / 2.0, 0.0), dy: 34.0, anchor: .middle, fontSize: 12.0), [text("day")]))
+    // the three curves
+    kids.push(el(.polyline, .(points: curve(st.healthy), fill: .noPaint, stroke: hex(0x2b7bd6), strokeWidth: 2.5), []))
+    kids.push(el(.polyline, .(points: curve(st.recovered), fill: .noPaint, stroke: hex(0x2e9e57), strokeWidth: 2.5), []))
+    kids.push(el(.polyline, .(points: curve(st.ill), fill: .noPaint, stroke: hex(0xd63b2b), strokeWidth: 3.0), []))
+    // the peak
+    let px = f64(st.peakDay)
+    kids.push(el(.line, .(x1: px, y1: 0.0, x2: px, y2: st.peakSick, stroke: hex(0xd63b2b), strokeWidth: 1.5, dash: [5.0, 4.0]), []))
+    kids.push(el(.circle, .(at: vec2(px, st.peakSick), r: 5.0, fill: hex(0xd63b2b)), []))
+    let side: Anchor = if px > last * 0.7 { .end } else { .start }
+    let off = if px > last * 0.7 { -10.0 } else { 10.0 }
+    kids.push(el(.text, .(at: vec2(px, st.peakSick), dx: off, dy: -8.0, anchor: side, fontSize: 13.0, weight: .bold, fill: hex(0xd63b2b)), [text("peak: day {st.peakDay}, {st.peakSick:.0} sick")]))
+    // legend
+    kids.push(el(.text, .(at: vec2(last, n), dx: -8.0, dy: 16.0, anchor: .end, fontSize: 12.0, fill: hex(0x2b7bd6)), [text("healthy")]))
+    kids.push(el(.text, .(at: vec2(last, n), dx: -8.0, dy: 32.0, anchor: .end, fontSize: 12.0, fill: hex(0xd63b2b)), [text("sick")]))
+    kids.push(el(.text, .(at: vec2(last, n), dx: -8.0, dy: 48.0, anchor: .end, fontSize: 12.0, fill: hex(0x2e9e57)), [text("recovered")]))
+    return el(.svg, .(), kids)
+  }
+
+  /// Summary
+  /// The peak and what the outbreak leaves behind.
+  fn summary(st: State, p: Epidemic, v: View) -> Box {
+    let lastHealthy = st.healthy.get(st.healthy.count - 1) ?? 0.0
+    let lastRecovered = st.recovered.get(st.recovered.count - 1) ?? 0.0
+    return col(.(gap: 4.0, pad: 8.0), [
+      heading("Peak on day {st.peakDay}", "{st.peakSick:.0} sick at once"),
+      label("R0 (spread ÷ recovery): {r0(p):.2}", .()),
+      label("Average days sick: {1.0 / p.recovery:.1}", .()),
+      label("By day {p.days}: {lastRecovered:.0} recovered, {lastHealthy:.0} never sick", .()),
+    ])
+  }
+
+  preview outbreak() -> (State, Epidemic) {
+    let p = Epidemic().spread(0.3).recovery(0.1).sick(1).days(160)
+    return (simulate(p), p)
+  }
+
+  preview fizzle() -> (State, Epidemic) {
+    let p = Epidemic().spread(0.08).recovery(0.2).sick(50).days(60)
+    return (simulate(p), p)
+  }
+}

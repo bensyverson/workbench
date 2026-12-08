@@ -1,0 +1,20 @@
+bench 1
+use "workbench" { Workbench }
+use "dial" { Dial }
+
+// A tiny workbench for the book checker's tests: the checker reads names from this text and never runs it.
+
+/// Gain
+let gain = param(0.5, in: 0.0...1.0)
+/// Tone
+let tone = param(440.0, in: 100.0...2000.0, unit: "Hz")
+
+let knob = Dial().level(gain).tone(tone)
+
+pub let tiny = Workbench()
+  .part(knob)
+  .clock(.none)
+
+pub let loud = Workbench()
+  .part(knob)
+  .clock(.none)

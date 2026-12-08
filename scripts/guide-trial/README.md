@@ -17,8 +17,10 @@ Three tasks, each a plain request with no syntax and no hint, chosen so no found
 | `run.sh <task> <model>` | runs the harness in the leg folder with `PATH=<leg>/bin:$PATH`; saves `prompt.txt` (the task plus the arm's LEG-NOTE), `transcript.jsonl`, `stderr.txt`, `wall.txt`, `exit.txt`, `model.txt` in the run folder `<leg>.run/`, beside the leg, never in it |
 | `check.sh <leg>` | the mechanical checks; writes `check.txt` in the run folder |
 | `judge.sh <trial dir> [...]` | the blind judge: one Sonnet `claude -p` per leg, with no tools, told neither arm, model nor leg, over the leg's delivered `.bench` files (outside `wb/` and `bin/`, packages included) and the task's request, legs shuffled across the trial dirs given; scores `READS`, `WORDS`, `LEARN` 1 to 5 with a one-line reason each into `<leg>.run/judge.txt` (rubric in the script: fixed, so scores compare only within one rubric) |
-| `tally.sh <trial dir> [...]` | one row per leg: arm, model, task, checks, wall seconds, difficulty, guess lines, the judge's three scores, report size; give both arms' dirs for one table |
-| `test/` | `node:test` over the scripts with a fake `claude` (arm switch, sandbox settings, arm B's prompt, judge, tally) |
+| `tally.sh <trial dir> [...]` | one row per leg: run (the trial dir's name), arm (`-` for a run that predates `arm.txt`), model, task, checks, wall seconds, difficulty, guess lines, the judge's three scores, report size, then the measured metrics (below); give both arms' dirs for one table |
+| `metrics.js <transcript.jsonl> [--json]` | the metrics of one leg, parsed from its `transcript.jsonl` (Claude stream-json, OpenCode json, pi json); `tally.sh` calls it; `--json` gives the parts apart (fresh input, cache read, cache write, `wbNotRun`) |
+| `recover.js <page.html> <dir>` | writes the Bench sources a bundled page embeds (`<script id="wb-docs">`); `lib.sh`'s `recover_sources` wraps it for `check.sh` and `judge.sh` |
+| `test/` | `node:test` over the scripts with a fake `claude` (arm switch, sandbox settings, arm B's prompt, judge, tally, source recovery) and over `metrics.js` and `recover.js` with small fixture transcripts |
 | `with-timeout.pl` | the per-leg timeout (macOS has no `timeout`): kills the harness's process group |
 | `opencode.json` | the permission block `setup.sh deepseek` copies into the leg folder |
 | `lib.sh` | shared paths and the task and model checks |
@@ -44,7 +46,33 @@ Opus never (`run.sh` refuses it).
 
 Every `.bench` outside a `packages/` folder passes `wb bench check` (and `wb check` when it holds a `workbench` block); `page.html` exists (else `wb bundle` makes one from `main.bench` or the first file, and the step fails); the page loads in headless WebKit (`sleepy`) after four seconds with no console `error` or `warn` line (the page prints each finding there) and no `.wb-diag` row but notes (a layout finding is a note, information only: Ben, 2026-12-08); `shot.png` is written. `RESULT: n/m steps passed`.
 
+**A leg that delivered only `page.html`** (it worked in `$TMPDIR`, so no `.bench` is in the leg folder; two Haiku legs did): `check.sh` and `judge.sh` recover the Bench sources the bundled page embeds (`wb-docs`, a JSON list of `{name, text, package?}` that `crates/wb-bundle` writes; a Program file lands at its name, a package's files under `packages/<package>/`) into `<leg>.run/recovered/`, never into the leg folder, and check or judge those. The check log names them `recovered/<file>`. Recovery happens only when the leg folder holds no `.bench` of its own; a page with no `wb-docs` (not a bundle) recovers nothing and the step still fails with "no .bench file written". The recovered text is what the page was built from last, which may differ from a scratch file the leg abandoned.
+
 **What it cannot say.** Whether the page does what the task asked, whether it is any good to look at or hear, whether a drag or a held pad works (it plays nothing), and whether the leg followed the guide or got there another way. A pass is a floor. Judge by `shot.png`, the page opened by hand, and the report.
+
+## What tally measures
+
+The last six columns come from `<leg>.run/transcript.jsonl` (`metrics.js`; Ben, 2026-12-08: the numbers to drive down, besides wall time). They are measured, unlike `guesses`, which a model reports about itself. `-` means no transcript; a leg still running (no `exit.txt`) shows what its transcript holds so far.
+
+| Column | Measures | Limits |
+|---|---|---|
+| `in` | input tokens summed over every turn: fresh input + cache reads + cache writes | repeats the whole context each turn, so a long leg grows roughly with the square of its length; it is the help consumed, not the help's size. Compare it with `ctx` |
+| `ctx` | the last turn's input size (fresh + cache read + cache write): what the model held at its last call | one turn, not a peak, though context only grows. A leg cut off by a timeout shows its last finished turn |
+| `out` | output tokens including thinking, summed | OpenCode reports reasoning apart from output and `metrics.js` adds it; Claude's `result` total and pi's `output` already include it. A trailing `+` marks a lower bound: a Claude leg with no `result` event (still running), whose per-message counts in the stream are early snapshots |
+| `wb-err` | shell calls running `wb` whose command line exited nonzero | see below |
+| `wb-ok` | shell calls running `wb` that exited 0 | see below |
+| `err%` | `wb-err` / (`wb-err` + `wb-ok`) | `-` with no `wb` call |
+
+Cached input is counted as input in all three harnesses, so a cache hit does not make a token disappear; the parts (fresh, read, write) are in `metrics.js --json`. pi's local server reports `cacheRead` too, but no cost; a number from one harness is comparable with another's only roughly (different tokenizers, different system prompts, different tool lists).
+
+**What counts as a `wb` call.** A shell tool call (Claude `Bash`, OpenCode `shell`, pi `bash`) whose command line runs `wb` in command position: bare, by path (`./bin/wb`, `/…/bin/wb`), after `cd … &&`, `;`, `|`, `$(`, `do`, `then`, or an env prefix. `ls wb/`, `cat wb/SKILL.md`, `cd wb`, and `wb` inside quotes, a comment or a heredoc body are not calls (so `bash -c 'wb …'` is missed). Each command line counts once, with one status, however many `wb` runs it holds.
+
+- **A compound line** (`wb a && wb b`, a `for` loop, `wb a; wb b`) has the shell's status, the last command's (or the first failure's, with `&&`): one nonzero run inside a `;` list that ends well counts as ok.
+- **A pipe** (`wb … | head`) has the last stage's status, so a failing `wb` there counts as ok. (No `pipefail` is set.)
+- **`; echo "exit $?"`**: a line that echoes its own status makes the shell tool exit 0. When the command contains `$?` and the output ends a line with `exit N`, `rc N` or `status N`, the largest N is the status (inferred from text, so a wrong guess is possible). Haiku legs do this often.
+- **What each harness reports.** Claude gives no exit field: a failing Bash call is a result with `is_error` and the text `Exit code N`; a call with no such text and no `is_error` is ok. OpenCode gives `metadata.exit`; with none, a completed call counts as ok. pi gives `exit_code`; with none, its `isError` decides.
+- **Calls that never ran `wb`** (the harness refused the command: Claude `is_error` without an exit code, OpenCode status `error` such as `Permission denied`) are in neither column (`wbNotRun` in `--json`). A call launched in the background (Claude `run_in_background`) has no status and is skipped. A call with no result yet (a leg still running) is not counted.
+- **Timeouts and killed commands** count as errors where the harness marks them errors (pi), and are not seen otherwise.
 
 ## What could tilt it
 

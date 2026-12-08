@@ -1,0 +1,23 @@
+bench 1
+
+pub language Dial {
+  fn text(st: State, p: Dial) -> String {
+    return "dial"
+  }
+}
+
+pub ui Dial {
+  // a comment with a brace { that must not confuse the block scan
+  control level = .number(to: (p) => p.level, step: 0.01)
+  control mode = .choice(label: modeName)
+  control hit = .buttons()
+  control pads = .triggers(count: 4, first: 36, keys: [.keyZ, .keyX, .keyC, .keyV])
+
+  fn scope(st: State, p: Dial, v: View) -> Box {
+    return .box(text: "{ not a block }")
+  }
+
+  action reset(st: State, p: Dial) -> Gives {
+    return .nothing
+  }
+}

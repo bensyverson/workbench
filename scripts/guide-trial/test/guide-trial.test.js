@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -172,9 +172,95 @@ test("the judge scores each leg blind, skips wb/, and tally shows its columns an
   const again = sh("judge.sh", [w.trial, t2], w.env);
   assert.match(again.stdout, /judged already/);
   const tally = sh("tally.sh", [w.trial, t2], w.env).stdout.split("\n");
-  assert.match(tally[0], /^arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+report/);
+  assert.match(tally[0], /^run\s+arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+report/);
   const drums = tally.find((l) => l.includes("drums"));
-  assert.match(drums ?? "", /^a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+none/);
+  assert.match(drums ?? "", /^trial\s+a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+none/);
   const pend = tally.find((l) => l.includes("pendulum"));
-  assert.match(pend ?? "", /^b\s+sonnet\s+pendulum/);
+  assert.match(pend ?? "", /^trial2\s+b\s+sonnet\s+pendulum/);
+});
+
+/**
+ * A leg that delivered only a bundled page.html (the page carries its sources, as crates/wb-bundle writes them).
+ * @param {string} trial
+ * @param {string} name
+ */
+function pageOnlyLeg(trial, name) {
+  const leg = fakeLeg(trial, name, null);
+  mkdirSync(join(leg, "bin"), { recursive: true });
+  writeFileSync(join(leg, "bin/wb"), '#!/bin/sh\necho "ok $*"\n');
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  const docs = [
+    { name: "program.bench", text: 'bench 1\nuse "epi" { Outbreak }\n// RECOVERED-SOURCE a < b\n' },
+    { name: "epi.bench", text: "bench 1\n// PACKAGE-SOURCE\n", package: "epi" },
+  ];
+  const json = JSON.stringify(docs).replaceAll("<", "\\u003c");
+  writeFileSync(join(leg, "page.html"), `<html><script type="application/json" id="wb-docs">${json}</script></html>`);
+  return leg;
+}
+
+test("judge.sh and check.sh recover the Bench sources from a bundled page.html when the leg left no .bench", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = pageOnlyLeg(w.trial, "epidemic-haiku");
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.doesNotMatch(readFileSync(`${leg}.run/judge.txt`, "utf8"), /no \.bench/);
+  const args = execFileSync("ls", [w.root], { encoding: "utf8" }).split("\n").filter((f) => f.startsWith("claude-args-"));
+  const prompt = readFileSync(join(w.root, args[0]), "utf8");
+  assert.match(prompt, /RECOVERED-SOURCE a < b/, "the page's source reaches the judge, unescaped");
+  assert.match(prompt, /PACKAGE-SOURCE/, "packages are judged too");
+  assert.ok(!existsSync(join(leg, "recovered")), "nothing is written into the leg folder");
+
+  const c = sh("check.sh", [leg], w.env);
+  const log = readFileSync(`${leg}.run/check.txt`, "utf8");
+  assert.doesNotMatch(log, /no \.bench file written/, c.stdout);
+  assert.match(log, /PASS bench check recovered\/program\.bench/);
+  assert.doesNotMatch(log, /packages\/epi/, "a package file is not an entry");
+  assert.match(log, /PASS page\.html exists/);
+});
+
+test("a leg with neither .bench nor a page's sources is still reported as having none", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = fakeLeg(w.trial, "drums-qwen", null);
+  mkdirSync(join(leg, "bin"), { recursive: true });
+  writeFileSync(join(leg, "bin/wb"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  writeFileSync(join(leg, "page.html"), "<html>no sources</html>");
+  sh("check.sh", [leg], w.env);
+  assert.match(readFileSync(`${leg}.run/check.txt`, "utf8"), /FAIL no \.bench file written/);
+  sh("judge.sh", [w.trial], w.env);
+  assert.match(readFileSync(`${leg}.run/judge.txt`, "utf8"), /no \.bench file delivered/);
+});
+
+test("tally adds in, ctx, out, wb-err, wb-ok and err% from each leg's transcript, and shows '-' for a leg without one", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const a = fakeLeg(w.trial, "drums-qwen", null);
+  fakeLeg(w.trial, "epidemic-qwen", null);
+  const start = (/** @type {string} */ id) => ({ type: "tool_execution_start", toolCallId: id, toolName: "bash", args: { command: "wb check a" } });
+  const end = (/** @type {string} */ id, /** @type {number} */ code) => ({
+    type: "tool_execution_end",
+    toolCallId: id,
+    toolName: "bash",
+    result: { structuredContent: { exit_code: code } },
+    isError: code !== 0,
+  });
+  const ev = [
+    { type: "session" },
+    { type: "message_end", message: { role: "assistant", usage: { input: 100, output: 40, cacheRead: 900, cacheWrite: 0 } } },
+    start("1"),
+    end("1", 1),
+    start("2"),
+    end("2", 0),
+    start("3"),
+    end("3", 0),
+  ];
+  writeFileSync(`${a}.run/transcript.jsonl`, ev.map((e) => JSON.stringify(e)).join("\n") + "\n");
+  const rows = sh("tally.sh", [w.trial], w.env).stdout.split("\n");
+  rmSync(`${a}.run/arm.txt`);
+  assert.match(sh("tally.sh", [w.trial], w.env).stdout.split("\n").find((l) => l.includes("drums")) ?? "", /^trial\s+-\s+qwen\s+drums/, "no arm.txt: arm is -");
+  assert.match(rows[0], /report\s+in\s+ctx\s+out\s+wb-err\s+wb-ok\s+err%$/);
+  assert.match(rows.find((l) => l.includes("drums")) ?? "", /none\s+1000\s+1000\s+40\s+1\s+2\s+33%$/);
+  assert.match(rows.find((l) => l.includes("epidemic")) ?? "", /none\s+-\s+-\s+-\s+-\s+-\s+-$/);
 });

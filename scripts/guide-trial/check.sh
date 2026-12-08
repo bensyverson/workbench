@@ -11,6 +11,7 @@
 set -u
 leg="${1:?usage: check.sh <leg folder>}"
 here="$(cd "$(dirname "$0")" && pwd)"
+. "$here/lib.sh"
 leg="$(cd "$leg" && pwd)"
 wb="$leg/bin/wb"
 [ -x "$wb" ] || { echo "no $wb: not a leg folder"; exit 2; }
@@ -30,11 +31,23 @@ step() { # step <PASS|FAIL> <text>
 entries=()
 while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
 
+# A leg that delivered only a bundled page.html (worked in $TMPDIR, say): check the sources the page embeds, written
+# to <leg>.run/recovered/, entries named "recovered/<file>" so the log says where they came from.
+bench_root="$leg"
+if [ "${#entries[@]}" = 0 ]; then
+  recovered="$(recover_sources "$leg")"
+  if [ -n "$recovered" ]; then
+    bench_root="$recovered"
+    while IFS= read -r f; do entries+=("$f"); done < <(find "$recovered" -name packages -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
+  fi
+fi
+
 if [ "${#entries[@]}" = 0 ]; then
   step FAIL "no .bench file written"
 else
   for f in "${entries[@]}"; do
-    rel="${f#"$leg"/}"
+    rel="${f#"$bench_root"/}"
+    [ "$bench_root" = "$leg" ] || rel="recovered/$rel"
     if out="$("$wb" bench check "$f" 2>&1)"; then
       step PASS "bench check $rel"
     else

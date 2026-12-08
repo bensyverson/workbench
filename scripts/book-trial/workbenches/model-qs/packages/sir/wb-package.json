@@ -1,0 +1,9 @@
+{
+  "name": "sir",
+  "version": "0.1.0",
+  "description": "An epidemic explorer: healthy, sick and recovered people over time (the SIR model).",
+  "modules": ["sir.bench"],
+  "files": {
+    "sir.bench": "sha256-T0YIy1LAQ9DhMYFEVVBLgX+1yXFVU7ruwj9CTWirz78="
+  }
+}
