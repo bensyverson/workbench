@@ -326,3 +326,161 @@ test("install.sh works where the system temp folder is refused, and leaves nothi
   assert.ok(existsSync(r.installed));
   assert.deepEqual(readdirSync(join(r.home, ".local/bin")), ["wb"]);
 });
+
+// homebrew.sh: the formula's urls and sums, the refusals, and the dry run / write / publish split.
+const TAP_README = `# tap
+
+\`\`\`bash
+brew install example/tap/one
+brew install example/tap/two
+\`\`\`
+
+| Formula | What it is |
+|---|---|
+| \`one\` | First. |
+| \`two\` | Second. |
+
+## Releasing
+`;
+
+/** A release folder with the sums, a tap folder (Formula/, README) and fake git/gh that log. */
+/** @param {{ dropAsset?: string, existing?: boolean }} [o] */
+function brewWorld({ dropAsset = "", existing = false } = {}) {
+  const assets = tmp();
+  /** @type {Record<string, string>} */
+  const sums = {};
+  const lines = [];
+  for (const n of ["wb-darwin-arm64", "wb-darwin-x86_64", "wb-linux-x86_64", "wb-linux-arm64", "workbench.html"]) {
+    sums[n] = sha(`content of ${n}\n`);
+    if (n !== dropAsset) lines.push(`${sums[n]}  ${n}`);
+  }
+  writeFileSync(join(assets, "SHA256SUMS"), lines.join("\n") + "\n");
+  const tap = tmp();
+  mkdirSync(join(tap, "Formula"));
+  writeFileSync(join(tap, "README.md"), TAP_README);
+  if (existing) writeFileSync(join(tap, "Formula/wb.rb"), "class Wb < Formula\nend\n");
+  const bin = tmp();
+  const log = join(tmp(), "calls.log");
+  writeFileSync(log, "");
+  const state = tmp();
+  script(join(bin, "gh"), `echo "gh $*" >> "${log}"`);
+  script(
+    join(bin, "git"),
+    `echo "git $*" >> "${log}"\ncase "$*" in\n  *"status --porcelain"*) cat "${state}/dirty" 2>/dev/null ;;\n  *"branch --show-current"*) cat "${state}/branch" 2>/dev/null || echo main ;;\nesac\nexit 0`,
+  );
+  return { assets, sums, tap, bin, log, state };
+}
+
+/** @param {ReturnType<typeof brewWorld>} w @param {string[]} args */
+function homebrew(w, args) {
+  return spawnSync("bash", [join(dir, "homebrew.sh"), ...args, "--tap", w.tap, "--assets", w.assets], {
+    encoding: "utf8",
+    env: { PATH: `${w.bin}:${BASIC_PATH}`, TMPDIR: tmp() },
+  });
+}
+
+test("homebrew writes a formula whose four urls and sums are the sums file's", () => {
+  const w = brewWorld();
+  const r = homebrew(w, ["1.2.3", "--write"]);
+  assert.equal(r.status, 0, r.stderr);
+  const f = readFileSync(join(w.tap, "Formula/wb.rb"), "utf8");
+  assert.match(f, /^class Wb < Formula$/m);
+  // brew audit --strict: the version comes from the url, and the description is under 80 characters
+  assert.doesNotMatch(f, /^\s*version "/m);
+  assert.ok((f.match(/^\s*desc "(.*)"$/m)?.[1] ?? "").length < 80, f);
+  assert.match(f, /license "MIT"/);
+  assert.match(f, /homepage "https:\/\/github\.com\/bensyverson\/wb"/);
+  for (const [asset, nest] of [["wb-darwin-arm64", "on_macos"], ["wb-darwin-x86_64", "on_macos"], ["wb-linux-arm64", "on_linux"], ["wb-linux-x86_64", "on_linux"]]) {
+    const re = new RegExp(`url "https://github\\.com/bensyverson/wb/releases/download/v1\\.2\\.3/${asset}"\\n\\s+sha256 "${w.sums[asset]}"`);
+    assert.match(f, re, asset);
+    assert.ok(f.indexOf(nest) < f.indexOf(`/${asset}"`), `${asset} is under ${nest}`);
+  }
+  assert.equal((f.match(/on_arm do/g) ?? []).length, 2);
+  assert.equal((f.match(/on_intel do/g) ?? []).length, 2);
+  assert.match(f, /bin\.install .* => "wb"/);
+  assert.match(f, /assert_match "wb #\{version\}", shell_output\("#\{bin\}\/wb --version"\)/);
+  assert.match(f, /"bench", "check"/);
+  assert.equal(readFileSync(w.log, "utf8"), "", "--write ran git or gh");
+});
+
+test("homebrew refuses a SHA256SUMS that lacks an asset, and writes nothing", () => {
+  const w = brewWorld({ dropAsset: "wb-linux-arm64" });
+  const r = homebrew(w, ["1.2.3", "--write"]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.match(r.stderr, /SHA256SUMS does not list wb-linux-arm64/);
+  assert.ok(!existsSync(join(w.tap, "Formula/wb.rb")));
+  assert.equal(readFileSync(join(w.tap, "README.md"), "utf8"), TAP_README);
+});
+
+test("homebrew dry run prints the diff and the git commands, changes nothing and runs no git", () => {
+  const w = brewWorld();
+  const r = homebrew(w, ["1.2.3"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /DRY RUN/);
+  assert.ok(r.stdout.includes(`sha256 "${w.sums["wb-darwin-arm64"]}"`), r.stdout);
+  assert.ok(r.stdout.includes("+brew install bensyverson/tap/wb"), r.stdout);
+  assert.ok(r.stdout.includes('commit -m "Adds wb 1.2.3"'), r.stdout);
+  assert.ok(r.stdout.includes("push origin main"), r.stdout);
+  assert.ok(!existsSync(join(w.tap, "Formula/wb.rb")));
+  assert.equal(readFileSync(join(w.tap, "README.md"), "utf8"), TAP_README);
+  assert.equal(readFileSync(w.log, "utf8"), "");
+});
+
+test("homebrew adds the README install line and table row once, not twice", () => {
+  const w = brewWorld();
+  assert.equal(homebrew(w, ["1.2.3", "--write"]).status, 0);
+  const once = readFileSync(join(w.tap, "README.md"), "utf8");
+  const lines = once.split("\n");
+  const install = lines.indexOf("brew install bensyverson/tap/wb");
+  assert.equal(lines[install - 1], "brew install example/tap/two", "after the last install line");
+  const row = lines.findIndex((l) => l.startsWith("| `wb` |"));
+  assert.equal(lines[row - 1], "| `two` | Second. |", "after the last table row");
+  assert.match(lines[row], /Prebuilt binaries for macOS and Linux, arm64 and x86-64\. \[Source\]\(https:\/\/github\.com\/bensyverson\/workbench\)/);
+  // a second run is a bump: the formula is rewritten, the README is not
+  const again = homebrew(w, ["1.2.4", "--write"]);
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(readFileSync(join(w.tap, "README.md"), "utf8"), once);
+  assert.match(readFileSync(join(w.tap, "Formula/wb.rb"), "utf8"), /download\/v1\.2\.4\/wb-darwin-arm64"/);
+});
+
+test("homebrew names a bump differently from a first formula", () => {
+  const w = brewWorld({ existing: true });
+  const r = homebrew(w, ["1.2.3"]);
+  assert.ok(r.stdout.includes('commit -m "Bumps wb to 1.2.3"'), r.stdout);
+  assert.ok(!r.stdout.includes("+brew install"), "a bump leaves the README alone");
+});
+
+test("homebrew --publish refuses a dirty tap or one not on main, before writing", () => {
+  const dirty = brewWorld();
+  writeFileSync(join(dirty.state, "dirty"), " M README.md\n");
+  const a = homebrew(dirty, ["1.2.3", "--publish"]);
+  assert.equal(a.status, 1, a.stdout);
+  assert.match(a.stderr, /uncommitted changes/);
+  assert.ok(!existsSync(join(dirty.tap, "Formula/wb.rb")));
+  assert.ok(!readFileSync(dirty.log, "utf8").includes("commit"));
+
+  const off = brewWorld();
+  writeFileSync(join(off.state, "branch"), "topic\n");
+  const b = homebrew(off, ["1.2.3", "--publish"]);
+  assert.equal(b.status, 1, b.stdout);
+  assert.match(b.stderr, /not on main/);
+  assert.ok(!existsSync(join(off.tap, "Formula/wb.rb")));
+});
+
+test("homebrew --publish writes, then adds, commits and pushes the tap in that order", () => {
+  const w = brewWorld();
+  const r = homebrew(w, ["1.2.3", "--publish"]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(existsSync(join(w.tap, "Formula/wb.rb")));
+  const calls = readFileSync(w.log, "utf8").trim().split("\n");
+  const at = (/** @type {RegExp} */ re) => calls.findIndex((c) => re.test(c));
+  assert.ok(at(/ add Formula\/wb\.rb README\.md/) > at(/status --porcelain/));
+  assert.ok(at(/commit -m Adds wb 1\.2\.3/) > at(/ add /));
+  assert.ok(at(/push origin main/) > at(/commit/));
+});
+
+test("homebrew refuses a version written with a v", () => {
+  const r = homebrew(brewWorld(), ["v1.2.3"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /without the v/);
+});
