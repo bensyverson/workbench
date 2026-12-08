@@ -45,7 +45,10 @@ fn mul() -> int { return boost.value * 3 }
   }
 });
 
-test("review55a: programs that differ only in a param's starting value do not share a module", () => {
+// Since 883d5323 the cache keys on a program's shape, which leaves out a param's build-time value: the two programs
+// share one module, and the hit rebases its param table and copies to each program's value (each value held to
+// bench-eval by tests/shape_cache.test.mjs). This probe once held the opposite, when a shared module kept a stale slot.
+test("review55a: programs that differ only in a param's starting value share one module", () => {
   const core = load();
   const src = `bench 1
 let boost = param(10, in: 0...100)
@@ -54,5 +57,5 @@ fn t() -> int { return boost.value }
   const a = ask(core, { src, entry: "t", params: [] });
   const b = ask(core, { src: src.replace("param(10,", "param(11,"), entry: "t", params: [] });
   assert.ok(a.startsWith("ok compiled") && b.startsWith("ok compiled"), `${a} / ${b}`);
-  assert.notEqual(a, b, "two modules (the slot of each differs)");
+  assert.equal(a, b, "one module (the shape cache's hit)");
 });
