@@ -91,10 +91,13 @@ pub fn slug(text: &str) -> String {
 /// Reads `text` into blocks.
 pub fn parse(text: &str) -> Vec<Block> {
     let lines: Vec<&str> = text.lines().collect();
-    blocks(&lines, 1)
+    blocks(&lines, 1, 0)
 }
 
-fn blocks(lines: &[&str], first: usize) -> Vec<Block> {
+/// How deep block quotes nest before a `>` is plain text: every walker of the tree recurses, and a page is untrusted.
+const MAX_QUOTE_DEPTH: usize = 16;
+
+fn blocks(lines: &[&str], first: usize, depth: usize) -> Vec<Block> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -113,7 +116,7 @@ fn blocks(lines: &[&str], first: usize) -> Vec<Block> {
                 line: at,
             });
             i += 1;
-        } else if trimmed.starts_with('>') {
+        } else if trimmed.starts_with('>') && depth < MAX_QUOTE_DEPTH {
             let mut inner = Vec::new();
             while i < lines.len() && lines[i].trim().starts_with('>') {
                 let l = lines[i].trim().trim_start_matches('>');
@@ -121,7 +124,7 @@ fn blocks(lines: &[&str], first: usize) -> Vec<Block> {
                 i += 1;
             }
             out.push(Block::Quote {
-                blocks: blocks(&inner, at),
+                blocks: blocks(&inner, at, depth + 1),
             });
         } else if is_table_start(lines, i) {
             let (table, next) = table(lines, i, at);
@@ -175,9 +178,15 @@ fn fenced(lines: &[&str], from: usize, at: usize) -> (Fence, usize) {
             .find_map(|w| w.strip_prefix(key))
             .map(str::to_owned)
     };
+    // a fence closes on a line of nothing but backticks, at least as many as opened it, so a longer fence can quote one
+    let opened = lines[from].trim().chars().take_while(|&c| c == '`').count();
+    let closes = |l: &str| {
+        let l = l.trim();
+        l.len() >= opened && l.chars().all(|c| c == '`')
+    };
     let mut i = from + 1;
     let mut body = String::new();
-    while i < lines.len() && !lines[i].trim().starts_with("```") {
+    while i < lines.len() && !closes(lines[i]) {
         body.push_str(lines[i]);
         body.push('\n');
         i += 1;

@@ -81,6 +81,9 @@ impl Verb {
     }
 }
 
+/// The arguments whose value may be `#<id>`, a fence of the page (BOOK.md `[book.fence-ref]`).
+pub const FENCE_ARGS: &[&str] = &["value", "find", "with"];
+
 /// One argument's value: the decoded text, or a reference to a fence of the same page (`#<id>`, written raw).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ArgValue {
@@ -197,6 +200,12 @@ fn parse_wb(rest: &str) -> Result<WbLink, String> {
             return Err(format!("unknown argument `{k}` for {verb_name} (arguments: {list})"));
         }
         let value = match raw.strip_prefix('#') {
+            Some(_) if !FENCE_ARGS.contains(&k) => {
+                return Err(format!(
+                    "`{k}=#...`: a `#` names a fence only for {}= (write `%23` for a literal `#`)",
+                    FENCE_ARGS.join("=, ")
+                ));
+            }
             Some(id) => ArgValue::Fence(decode(id)?),
             None => ArgValue::Text(decode(raw)?),
         };

@@ -34,13 +34,21 @@ impl Page {
             .to_owned();
         let mut headings = Vec::new();
         let mut title = None;
-        for b in &blocks {
-            if let Block::Heading { inlines, .. } = b {
-                let t = plain(inlines);
-                headings.push(slug(&t));
-                title.get_or_insert(t);
+        // a quoted heading is drawn with its anchor too, so it is one
+        fn walk(blocks: &[Block], headings: &mut Vec<String>, title: &mut Option<String>) {
+            for b in blocks {
+                match b {
+                    Block::Heading { inlines, .. } => {
+                        let t = plain(inlines);
+                        headings.push(slug(&t));
+                        title.get_or_insert(t);
+                    }
+                    Block::Quote { blocks } => walk(blocks, headings, title),
+                    _ => {}
+                }
             }
         }
+        walk(&blocks, &mut headings, &mut title);
         let summary = match (blocks.first(), blocks.get(1)) {
             (Some(Block::Heading { .. }), Some(Block::Paragraph { inlines, .. })) => Some(plain(inlines)),
             _ => None,

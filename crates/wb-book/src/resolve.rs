@@ -317,7 +317,10 @@ fn link_findings(
                 put(code, e.message, fix);
             }
         }
-        Verb::Control => control(link, names, &mut put),
+        Verb::Control => {
+            let value = if link.has("value") { Some(text!("value")) } else { None };
+            control(link, value.as_deref(), names, &mut put)
+        }
         Verb::Action => {
             if !names.actions.iter().any(|x| x == arg("name")) {
                 let (m, f) = missing("action", arg("name"), &names.actions);
@@ -442,7 +445,7 @@ fn link_findings(
     }
 }
 
-fn control(link: &WbLink, names: &Names, put: &mut dyn FnMut(&'static str, String, &str)) {
+fn control(link: &WbLink, value: Option<&str>, names: &Names, put: &mut dyn FnMut(&'static str, String, &str)) {
     let name = link.get("name").unwrap_or_default();
     let Some(c) = names.controls.iter().find(|c| c.name == name) else {
         let all: Vec<String> = names.controls.iter().map(|c| c.name.clone()).collect();
@@ -501,7 +504,7 @@ fn control(link: &WbLink, names: &Names, put: &mut dyn FnMut(&'static str, Strin
             format!("`{}` has no link form: only a view sends its record", c.name),
             "play a Control of another kind, or reach the same state with set",
         ),
-        _ => match link.get("value") {
+        _ => match value {
             None => wrong(put, "value=<value>"),
             Some(v) => {
                 if let Some(why) = value_problem(c, v) {

@@ -290,3 +290,132 @@ fn pages_read_in_order_with_a_title_and_a_summary() {
     assert_eq!((p.title.as_str(), p.summary.as_deref()), ("Bee", Some("About bees.")));
     assert_eq!(p.headings, ["bee", "sting"]);
 }
+
+// ---- review probes (rev71-book) ----
+
+#[test]
+fn probe_a_fence_ref_on_an_argument_that_takes_none_is_not_silent() {
+    // `#` names a fence only for value=, find= and with= (BOOK.md [book.fence-ref]); anywhere else it must be a finding.
+    for l in [
+        "wb:set?param=#x&value=8",
+        "wb:set?path=#x&value=8",
+        "wb:open?name=#x",
+        "wb:show?pane=#x",
+        "wb:book?page=#x",
+        "wb:action?name=#x",
+    ] {
+        let c = codes(&format!("[a]({l})\n\n```text id=x\nmain\n```"));
+        assert!(!c.is_empty(), "{l} passed silently");
+        assert!(c.iter().all(|c| *c == "M001"), "{l}: {c:?}");
+    }
+}
+
+#[test]
+fn probe_a_control_value_may_name_a_fence() {
+    // [book.fence-ref]: value=#<id> takes the fence body; a `.text` Control is the long-text case.
+    let c = codes("[a](wb:control?name=label&value=#long)\n\n```text id=long\nsome long raw text\n```");
+    assert!(c.is_empty(), "{c:?}");
+    let c = codes("[a](wb:control?name=gain&value=#v)\n\n```text id=v\n9\n```");
+    assert_eq!(
+        c,
+        vec!["M003"],
+        "the fence body is checked as the value (9 is out of range)"
+    );
+}
+
+#[test]
+fn probe_hostile_text_never_panics() {
+    let alphabet: Vec<char> = "[]()*`#>|-\n \\%wb:?=&.\u{e9}\u{20ac}\u{1f600}1~_h".chars().collect();
+    let mut s: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next = move || {
+        s ^= s << 13;
+        s ^= s >> 7;
+        s ^= s << 17;
+        s
+    };
+    for _ in 0..30_000 {
+        let n = (next() % 70) as usize;
+        let text: String = (0..n)
+            .map(|_| alphabet[(next() % alphabet.len() as u64) as usize])
+            .collect();
+        let md = format!("# T\n\nS.\n\n{text}\n");
+        let b = book(&[("book/quick-start.md", &md)]);
+        let _ = check_book(&b, &names(), &Fake);
+        for (t, _) in b.pages()[0].links() {
+            let _ = wb_book::link::classify(t);
+        }
+    }
+    for t in [
+        "wb:open?name=%",
+        "wb:open?name=%\u{e9}",
+        "wb:open?name=%C",
+        "wb:open?name=%C3%",
+        "wb:open?name=%\u{20ac}\u{20ac}",
+        "wb:?",
+        "wb:?&&&",
+        "wb:set?=1",
+        "wb:set?%41=1",
+        "WB:",
+        "wb",
+        "wb:\u{e9}",
+        "https:",
+        "w\u{e9}:",
+    ] {
+        let _ = wb_book::link::classify(t);
+    }
+}
+
+#[test]
+fn probe_deep_quote_nesting_does_not_overflow_the_stack() {
+    let md = format!("# T\n\nS.\n\n{}x\n", "> ".repeat(200_000));
+    let h = std::thread::Builder::new()
+        .stack_size(1 << 20)
+        .spawn(move || {
+            let b = book(&[("book/quick-start.md", &md)]);
+            check_book(&b, &names(), &Fake).len()
+        })
+        .unwrap();
+    h.join().expect("a hostile page must not overflow the stack");
+}
+
+#[test]
+fn probe_a_four_backtick_fence_can_quote_a_three_backtick_fence() {
+    let md = "# T\n\nS.\n\n````text\n```text id=x\nhello\n```\n````\n\nafter\n";
+    let b = book(&[("book/quick-start.md", md)]);
+    let fences = b.pages()[0].fences();
+    assert_eq!(fences.len(), 1, "the inner fence is body, not a second fence");
+    assert!(fences[0].body.contains("hello"));
+}
+
+#[test]
+fn probe_repeated_open_brackets_are_not_quadratic() {
+    let md = format!("# T\n\nS.\n\n{}]\n", "[".repeat(300_000));
+    let t = std::time::Instant::now();
+    let b = book(&[("book/quick-start.md", &md)]);
+    let _ = check_book(&b, &names(), &Fake);
+    assert!(t.elapsed().as_secs_f64() < 2.0, "took {:?}", t.elapsed());
+}
+
+#[test]
+#[ignore = "to file: equal heading texts give equal anchors"]
+fn probe_two_headings_of_one_text_have_distinct_anchors() {
+    let md = "# T\n\nS.\n\n## Try it\n\na\n\n## Try it\n\nb\n";
+    let b = book(&[("book/quick-start.md", md)]);
+    let h = &b.pages()[0].headings;
+    let mut u = h.clone();
+    u.sort();
+    u.dedup();
+    assert_eq!(u.len(), h.len(), "{h:?}");
+}
+
+#[test]
+fn probe_a_heading_in_a_quote_is_not_an_anchor_but_the_page_draws_one() {
+    // wb-core's renderer sets data-wb-anchor on every heading block, quoted ones included.
+    let md = "# T\n\nS.\n\n> ## Quoted\n";
+    let b = book(&[("book/quick-start.md", md)]);
+    assert!(
+        b.pages()[0].headings.iter().any(|h| h == "quoted"),
+        "{:?}",
+        b.pages()[0].headings
+    );
+}
