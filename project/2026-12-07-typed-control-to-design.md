@@ -1,6 +1,61 @@
 # Typed Control `to:`: design (2026-12-07, leaf B7gMem)
 
-**Status: stopped at a language fork, nothing built.** Ben ruled today that "the Bench way would be strongly, not stringly typed": a Control's `to:` (VIEWS.md `[control.to]`) is declared `to: String? = none` in `kit/bench/packages/view/view.bench`, and bench-check reads it through a special case (`crates/bench-check/src/modcontrol.rs`: `Cx::control_target`, `Sema::control_to`, A087 `CONTROL_TO`, A088 `CONTROL_TO_TYPE`, called from `ctor.rs`'s `make_fields`). A to-Control is typed `Control<error>` (`modui.rs` `controls_of`). This note picks the spelling, then shows why no typed declaration of `to` exists in Bench as the language stands, and asks which rule should give.
+**Status (typed66, session 66): Ben ruled (E), Control kinds as generic functions; the build stopped again before code, at two name clashes (E) cannot get past without a spelling change, which is Ben's call.** Nothing in the checker changed. The section *(E): Control kinds as generic functions* below is the current design: the declarations, what (E) needs from the language beyond what the ruling assumed, the clashes and their options, and the build once they are decided. Everything after it (*What exists* onward) is path65's earlier note, kept as the record of options A to D.
+
+## Ben's ruling (session 66)
+
+"Fine as long as it's intuitive for writers. Can we make it so that the expected thing just works? e.g. wiring an int slider to a float parameter?" He chose a fifth option, (E): each Control kind (`number`, `vector`, `choice`, `pick`, `points`, `text`, `toggle`, `color`, `buttons`, `triggers`, `record`) becomes a generic **function** of the view package, as `set<T>` and `bind<T>` already are, returning a kit-provided generic `ControlKind`, so a Control is typed by its value and `send`/`play` on a to-Control check against it like any other Control's. Which value type a kind takes (number: `f64` or `int`; choice: any enum; pick: any kind of name; points: `[vec2 max <n>]`; …) stays the shared `[control.kinds]` rule, judged once. Both special cases retire: `to:` (`Cx::control_target`, `Sema::control_to`, A087, A088, `ctor.rs`'s hook) and a choice's `label: <fn>` (A086's function check in `modcontrol.rs`), which become ordinary function-argument checks.
+
+The main thread's rules from his ask: the target decides the value type (a number Control on an `int` target steps in whole numbers by itself, on an `f64` one in fractions, with nothing declared); an `int` value written to an `f64` place is accepted; refuse only what cannot be made sensible (a number on a `String` target), with a message that says what would work; and writers keep writing `control <name> = .number(look: .slider, to: (p) => p.<path>)`, one spelling.
+
+## (E): Control kinds as generic functions
+
+### The declarations
+
+In the view package (or a kit package of its own, see clash 1), one function per kind, each parameter the case's field of today:
+
+```
+export fn number<B, T>(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider,
+  keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: ((B) -> Path<T>)? = none,
+  perFrame: int? = none, latency: Latency = .frame) -> ControlKind<B, T> { return .number(step: step, …, to: to, …) }
+export fn choice<B, T>(look: ChoiceLook = .auto, label: ((T) -> String)? = none, keys: Cycle? = none,
+  to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame) -> ControlKind<B, T> { … }
+export fn buttons<B, T>(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame) -> ControlKind<B, T> { … }
+```
+
+and so on for each kind; `buttons`, `triggers` and `record` take no `to:`. The `ControlKind` union of today stays as the value a built Control holds at run time (renamed, say `ControlCase`, since `ControlKind` becomes the typed name), its `to:` and `label:` fields typed with the kit's erased `Value` (`Handle::Value`, today the workbench package's) so the functions can store the lambda; bench-eval's `target_address` replaces it with the address string `<program>.<field>…` exactly as now, so wb-ui and the write-back read the same shape.
+
+- **`ControlKind<B, T>`**, a built-in typed name like `Path<T>` and `Control<R>` (`TyKind::ControlKind`): `B` the `ui` block's builder, `T` what the Control plays: the value for a one-value kind, the record for `buttons`, `triggers` and `record`. It is made only by a kind function, from a `ControlCase`. It needs `B` as well as `T`, which the ruling's `ControlKind<T>` left out: the to-lambda `(p) => p.<path>` has no declared parameter type, and nothing in the call's arguments says what `p` is, so the place must (below).
+- **The Control's type.** A Control that plays an Event input stays `Control<R>`, `R` its record. A to-Control becomes `Control<{ value: T }>`, so `send(<it>, .(value: 2.0))` and `play` check against `T`. Bench has no structural or generic record, so `{ value: T }` is one more checker built-in (`TyKind::Played(T)`, shown `{ value: T }`, made only by `.(value: <v>)` in its place, at run time a record of one field so wb-ui's `Record::read` reads it as now). A to-Control's `T` is known only once its entry is checked, so `check_ui` checks Control entries before views and `controls_of` reads their types (today it gives `Control<error>`).
+- **`[control.kinds]`** becomes one function, `kind_fits(<kind>, T, input|target)`, called once per entry after the call is checked: the table of `kind_target` and the record checks of `check_control` together, A086 for both (A088 folds in). Its message names the kinds that would fit: "`.number` plays a number, and the target `p.title` is `String`: use `.text`, or point `to:` at a number." An Event input's record keeps its extra demands (a number's value is ranged, a buttons record is all `bool`, the keys counts).
+- **What the target decides, with nothing declared:** `T` is the target's type, range included, so a number on `int` steps in whole numbers and on `f64` in fractions (wb-ui already reads the target's type; nothing new); an `int` literal in a `T = f64` place is the ordinary literal rule.
+
+### What (E) needs from the language, beyond the ruling
+
+The ruling assumed "function generics already exist, so this adds nothing to the generics rules for user code". By reading `sigcall.rs`, `ctor.rs` and LANGUAGE.md (not run), keeping the writer's spelling needs three things functions do not have, which one rule can carry:
+
+1. **A leading-dot call that calls a function.** `.number(…)` in a `ControlKind` place resolves, today, only to a case or a member (`ctor.rs` `dot_expr`).
+2. **Labeled arguments.** A function takes its arguments by position only, and a label is refused (`[settle.construct]`, `[call.args]`, `sigcall.rs` LABEL). `.number(look: .slider, to: …)` labels and skips; `number` has ten parameters. bench-eval fills only *trailing* defaults (`interp.rs` `call_fn`), so a labeled call with gaps needs its `CallInfo` to say which parameter each argument fills (the IR lowering already takes a missing argument with its default, `args_in_order`).
+3. **The place fixes a type parameter.** `[gen.inference]` takes types from the arguments only. A Control that plays an Event input gives no argument that fixes `T`, and none gives `B`; the entry's place (`ControlKind<<B>, <the input's value or record>>`, or `ControlKind<<B>, _>` with `to:`) must, before the lambda is typed.
+
+Proposed as one rule in LANGUAGE.md, narrow:
+
+> **[call.leading-dot]** **A leading-dot call may call a function of the place's type.** `.<f>(<label>: <value>, …)` where a `<X>` goes, when `<X>` has no member or case `<f>`, calls the function `<f>` that the package providing `<X>` exports with the result type `<X>`. Its arguments are labeled with the parameter names, in any order, each at most once, and a parameter with a default may be left out, as a case's fields are (`[settle.construct]`); `.<f>` with no parentheses calls it with none. The place fixes the type parameters of `<X>` the arguments leave open (`[gen.inference]`).
+
+### Two clashes: where (E) cannot keep today's spelling
+
+- **Clash 1, `text`.** The view package already exports `fn text(value: String) -> Node`, used in nearly every view; functions have one namespace per package and no overloading (`[call.no-overloading]`), so a `text` kind function cannot sit beside it. Options: **(1a) the kind functions live in a kit package of their own** (`control`, built in as `view` is), the package `[call.leading-dot]` looks in for `ControlKind`, so `.text(…)` there and `text(…)` in a view never meet and no writer imports it (recommended: no spelling changes); (1b) rename the kind (`.words(…)`): migrates three `.bench` uses and the docs; (1c) rename the node function: migrates every view.
+- **Clash 2, `record`.** `record` is a reserved word (`[settle.keywords]`), so `fn record` cannot be declared, and `control <name> = .record` is the most written Control (12 of 34 uses in `.bench` files). Options: **(2a) rename the kind**, `.fields` or `.any` (recommended `.fields`: it plays a record's fields), migrating those 12 and the tests (38 Rust test files declare Controls; most use `.record`); (2b) let a function be *declared* with a reserved name when it is only ever reached by a leading dot, a second exception to `[settle.keywords]`; (2c) keep `record` a case of a non-generic union beside the functions, two mechanisms for one thing (against the smaller-surface rule).
+
+Recommended: 1a and 2a: one new rule, one renamed kind, the rest of the writer's spelling unchanged.
+
+### The build, once the clashes are decided
+
+Tests first in `crates/bench-check/tests/it/views_decls.rs` (the spelling-free ones are already there, `#[ignore]`d with the reason `B7gMem (E)`): a `.number` on a `String` target refused by A086 naming `.text`; `send(<to-control>, .(value: "x"))` refused and `.(value: 2.0)` accepted; a two-parameter lambda refused by the ordinary function mismatch (not A087); a choice's `label:` over another enum refused by the ordinary mismatch (not A086's function check). Then, in order: the rule's three parts in `ctor.rs` `dot_expr` and `sigcall.rs` (labels mapped to parameters, a place binding before phase 1, `CallInfo` gaps) with bench-eval's `call_fn` taking gaps; `TyKind::ControlKind` and `TyKind::Played` through `ty.rs`, `typeres.rs`, `infer.rs`, `cx.rs`, `ctor.rs` `anon_record` and bench-ir's `ir_ty_in`; the kind functions and `ControlCase` in the kit (with the manifest's SRI digests); `check_ui` checking Controls first; `modcontrol.rs` down to `kind_fits` (retiring `ControlTo`, `control_target`, `control_label`, `kind_target`, A087, A088 and `ctor.rs`'s hook); bench-eval's `ui.rs` reading the kind from the call (the address shape unchanged); the `.record` rename across `examples/`, `kit/`, `web/test/fixtures` and the Rust tests; LANGUAGE.md (`[call.leading-dot]`, `[gen.inference]`'s pointer), MODULES.md, VIEWS.md (`[control.to]`, `[control.kinds]`, `[gesture.options]`, "What does not check yet"), bench-check's code table. Non-founding workbench to serve: the FM synth (its Controls play Event inputs, so it exercises the place fixing `T` from a record).
+
+## Earlier note (path65): options A to D
+
+Ben ruled today that "the Bench way would be strongly, not stringly typed": a Control's `to:` (VIEWS.md `[control.to]`) is declared `to: String? = none` in `kit/bench/packages/view/view.bench`, and bench-check reads it through a special case (`crates/bench-check/src/modcontrol.rs`: `Cx::control_target`, `Sema::control_to`, A087 `CONTROL_TO`, A088 `CONTROL_TO_TYPE`, called from `ctor.rs`'s `make_fields`). A to-Control is typed `Control<error>` (`modui.rs` `controls_of`). This note picks the spelling, then shows why no typed declaration of `to` exists in Bench as the language stands, and asks which rule should give.
 
 ## What exists
 

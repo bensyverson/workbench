@@ -555,6 +555,64 @@ bad!(
     "to"
 );
 
+// ---- B7gMem (E): Control kinds as generic functions (project/2026-12-07-typed-control-to-design.md) ----
+// Red until (E) lands; ignored so the suite stays green while two name clashes wait for Ben.
+// Each replaces a special-case test above: A088 folds into `[control.kinds]`'s A086, A087 and
+// the label-function check into the ordinary function mismatch.
+
+#[test]
+#[ignore = "B7gMem (E): red until Control kinds are generic functions"]
+fn control_to_number_on_text_names_the_kind_that_fits() {
+    let _rule: &str = "control.kinds";
+    crate::common::refuses_with(
+        &ui("  control gapc = .number(to: (p) => p.title)\n"),
+        codes::CONTROL,
+        ".text",
+    );
+}
+
+#[test]
+#[ignore = "B7gMem (E): red until a to-Control is typed `Control<{ value: T }>`"]
+fn control_to_send_checks_the_value() {
+    let _rule: &str = "gesture.send";
+    let tail = "  control gapc = .number(to: (p) => p.gap)\n";
+    crate::common::accepts(&ui(&format!(
+        "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send(gapc, .(value: 2.0))), []) }}\n"
+    )));
+    crate::common::refuses(
+        &ui(&format!(
+            "{tail}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.button, .(on: send(gapc, .(value: \"x\"))), []) }}\n"
+        )),
+        codes::MISMATCH,
+    );
+}
+
+#[test]
+#[ignore = "B7gMem (E): red until `to:` is an ordinary function argument"]
+fn control_to_two_params_is_the_ordinary_mismatch() {
+    let _rule: &str = "control.to";
+    crate::common::refuses(&ui("  control gapc = .number(to: (p, q) => p.gap)\n"), codes::MISMATCH);
+}
+
+#[test]
+#[ignore = "B7gMem (E): red until `label:` is an ordinary function argument"]
+fn option_label_of_another_enum_is_the_ordinary_mismatch() {
+    let _rule: &str = "gesture.options";
+    crate::common::refuses(
+        &ui_after(MODE_NAME, "  control pick = .choice(label: shadeName)\n"),
+        codes::MISMATCH,
+    );
+}
+
+#[test]
+fn control_to_int_and_f64_targets_ok() {
+    // An `int` target and an `f64` one given an integer step: both are what a writer expects to work.
+    let _rule: &str = "control.to";
+    crate::common::accepts(&ui(
+        "  control cnt = .number(to: (p) => p.count, step: 1.0)\n  control gapc = .number(to: (p) => p.gap, step: 1)\n",
+    ));
+}
+
 // ---- [drag.record] a drag sends a record Control, checked where written ----
 ok!(
     drag_record_ok,
