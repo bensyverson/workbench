@@ -2,7 +2,7 @@
 
 use crate::find::{Node, node_at};
 use crate::fits::{fields_not_given, name_declared, of_type, steps_open};
-use crate::names::{decl_answer, field_answer, member_answer};
+use crate::names::{decl_answer, field_answer, member_answer, unchecked_param};
 use crate::parents::Index;
 use crate::show::{
     SlotIn, const_unit, decl_doc, decl_name, decl_site, field_slot, param_facts, range_of, show, site, syntax,
@@ -28,6 +28,7 @@ pub(crate) fn blank(file: FileId, span: Span, kind: NodeKind) -> Answer {
         rules: Vec::new(),
         fits: Vec::new(),
         findings: Vec::new(),
+        degraded: None,
     }
 }
 
@@ -47,6 +48,7 @@ pub(crate) fn at_offset(c: &Checked, file: FileId, byte: usize) -> Result<Answer
         Node::Decl(d) => decl_answer(c, decl(d)),
         Node::Field { decl: d, case, field } => field_answer(c, decl(d), case, field),
         Node::EnumMember { decl: d, member } => member_answer(c, decl(d), member),
+        Node::Param { decl: d, param } => unchecked_param(c, decl(d), param),
     };
     finish(c, &mut a);
     Ok(a)

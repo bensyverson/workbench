@@ -166,6 +166,9 @@ pub struct Answer {
     pub fits: Vec<Fits>,
     /// Indexes into `Checked::diagnostics` of the findings whose range meets the node.
     pub findings: Vec<usize>,
+    /// Set when the answer is cut down: the file does not parse, so the checker has no types and the answer is from the
+    /// parse alone.
+    pub degraded: Option<String>,
 }
 
 /// Why there is no answer.

@@ -92,7 +92,13 @@ pub(crate) fn at_verb(args: &[&str], host: &dyn Host) -> Output {
         Ok(t) => t,
         Err(e) => return unreadable(entry, &e, "at"),
     };
-    let c = bench_check::check(entry, &text, host);
+    let mut c = bench_check::check(entry, &text, host);
+    // The findings here are the ones `wb bench check` lists, the `gpu` slot check's included.
+    let gpu = crate::gpu_check::gpu_findings(&c);
+    if !gpu.is_empty() {
+        c.diagnostics.extend(gpu);
+        c.diagnostics.sort_by_key(|d| (d.file.0, d.diagnostic.range.start));
+    }
     let written = match read_place(&c, host, entry, place) {
         Ok(w) => w,
         Err(o) => return o,
@@ -253,6 +259,9 @@ fn answer_rows(c: &Checked, host: &dyn Host, a: &Answer) -> String {
         kind_word(a.kind),
         source_cut(c, a.file, a.span)
     );
+    if let Some(why) = &a.degraded {
+        s.push_str(&format!("degraded {why}\n"));
+    }
     if let Some(t) = &a.ty {
         s.push_str(&format!("type {t}\n"));
     }
@@ -358,6 +367,7 @@ fn answer_json(c: &Checked, host: &dyn Host, entry_text: &str, a: &Answer) -> Va
         ("kind", Value::string(kind_word(a.kind))),
         ("text", Value::string(source_cut(c, a.file, a.span))),
         ("type", opt(a.ty.as_deref())),
+        ("degraded", opt(a.degraded.as_deref())),
         ("slot", a.slot.as_ref().map_or(Value::Null, |s| slot_json(c, host, s))),
         (
             "range",

@@ -2,7 +2,8 @@
 //! enum members of one file.
 
 use crate::parents::Index;
-use bench_check::{Checked, FileId, LocalId};
+use crate::show::word_span;
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, LocalId};
 use bench_syntax::ast::{Decl, ExprId};
 use bench_syntax::lexer::TokenKind;
 use wb_base::Span;
@@ -26,6 +27,11 @@ pub(crate) enum Node {
     EnumMember {
         decl: usize,
         member: usize,
+    },
+    /// A parameter of a function the checker has no signature for (the file does not parse): a name and no type.
+    Param {
+        decl: usize,
+        param: usize,
     },
 }
 
@@ -83,6 +89,11 @@ fn candidates(c: &Checked, file: FileId, index: &Index) -> Vec<(Span, Node)> {
                     out.push((m.span, Node::EnumMember { decl: d, member: i }));
                 }
             }
+            Decl::Fn(func) if !matches!(c.decl(DeclRef { file, index: d as u32 }), Some(DeclInfo::Fn(_))) => {
+                for (i, p) in func.params.iter().enumerate() {
+                    out.push((word_span(c, file, p.span, &p.name), Node::Param { decl: d, param: i }));
+                }
+            }
             _ => {}
         }
         if let Some(body) = f.bodies.get(d) {
@@ -126,7 +137,7 @@ pub(crate) fn node_at(c: &Checked, file: FileId, index: &Index, byte: usize) -> 
 /// Between nodes of one span, the one that says more: a local over the expression that names it.
 fn rank(n: &Node) -> u8 {
     match n {
-        Node::Local { .. } | Node::Field { .. } | Node::EnumMember { .. } => 0,
+        Node::Local { .. } | Node::Field { .. } | Node::EnumMember { .. } | Node::Param { .. } => 0,
         Node::Decl(_) => 1,
         Node::Expr(_) => 2,
     }

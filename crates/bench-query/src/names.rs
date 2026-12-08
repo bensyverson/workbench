@@ -7,7 +7,7 @@ use crate::fits::{cases, members, of_type, steps_open};
 use crate::parents::Index;
 use crate::show::{
     SlotIn, const_unit, decl_doc, decl_name, decl_site, field_slot, param_facts, param_slot, range_of, show, signature,
-    site, syntax,
+    site, syntax, word_span,
 };
 use crate::{Answer, DeclKind, Doc, Fit, Fits, FitsKind, Miss, NodeKind};
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, StepForm};
@@ -138,6 +138,24 @@ fn slot_answer(c: &Checked, file: FileId, s: SlotIn, kind: NodeKind) -> Answer {
     a
 }
 
+/// A parameter named from the parse alone: the checker has no signature for its function, because the file does not
+/// parse. It has a name and a place and no type.
+pub(crate) fn unchecked_param(c: &Checked, d: DeclRef, index: usize) -> Answer {
+    let (name, span) = match syntax(c, d) {
+        Decl::Fn(f) => f
+            .params
+            .get(index)
+            .map(|p| (p.name.clone(), word_span(c, d.file, p.span, &p.name))),
+        _ => None,
+    }
+    .unwrap_or_else(|| (String::new(), name_span(c, d.file, d.index as usize)));
+    let mut a = blank(d.file, span, NodeKind::Param);
+    a.declared = Some(site(c, d.file, &name, span));
+    a.degraded =
+        Some("the file does not parse, so there is no type; fix the findings of `wb bench check` first".to_owned());
+    a
+}
+
 pub(crate) fn field_answer(c: &Checked, d: DeclRef, case: Option<usize>, field: usize) -> Answer {
     match field_slot(c, d, case, field) {
         Some(s) => slot_answer(c, d.file, s, NodeKind::Field),
@@ -190,7 +208,9 @@ fn member_of(c: &Checked, d: DeclRef, member: &str) -> Option<Answer> {
         }
         Decl::Fn(f) => {
             let i = f.params.iter().position(|p| p.name == member)?;
-            param_slot(c, d, i).map(|s| slot_answer(c, d.file, s, NodeKind::Param))
+            param_slot(c, d, i)
+                .map(|s| slot_answer(c, d.file, s, NodeKind::Param))
+                .or_else(|| Some(unchecked_param(c, d, i)))
         }
         _ => None,
     }

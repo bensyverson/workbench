@@ -184,11 +184,26 @@ fn a_name_declared_twice_in_one_file_does_not_ask_for_a_path_that_cannot_help() 
 }
 
 #[test]
-fn a_miss_never_suggests_the_name_that_was_asked() {
+fn a_param_of_a_file_that_does_not_parse_is_answered_from_the_parse_and_marked_degraded() {
+    // Once a miss that suggested the name asked for (`f.a`): the checker has no signature here, so the answer is
+    // the parse's, a name and a place with no type.
     let f = fixture("pe.bench");
     let o = wb(&["bench", "at", &f, "f.a"]);
-    assert_eq!(code(&o), 1);
-    assert!(!err(&o).contains("Did you mean `f.a`"), "{}", err(&o));
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let s = out(&o);
+    assert!(
+        s.contains("param  a") && row(&s, "degraded").contains("does not parse"),
+        "{s}"
+    );
+    assert!(!s.contains("\ntype "), "no type is invented: {s}");
+    let o = wb(&["bench", "at", &f, "2:6", "--json"]);
+    assert!(
+        out(&o).contains("\"degraded\":\"the file does not parse"),
+        "{}",
+        out(&o)
+    );
+    let miss = wb(&["bench", "at", &f, "f.zz"]);
+    assert_eq!(code(&miss), 1);
 }
 
 #[test]
@@ -209,4 +224,42 @@ fn the_place_printed_for_a_kit_package_can_be_given_back() {
     assert!(out(&back).contains("smoothstep"), "{}", out(&back));
     let by_name = wb(&["bench", "at", &f, "kit:shade.bench:smoothstep"]);
     assert_eq!(code(&by_name), 0, "{}", err(&by_name));
+}
+
+/// A scratch folder holding one file.
+fn scratch(test: &str, name: &str, text: &str) -> String {
+    let d = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-at").join(test);
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).expect("mkdir");
+    let f = d.join(name);
+    std::fs::write(&f, text).expect("write");
+    f.to_string_lossy().into_owned()
+}
+
+#[test]
+fn the_gpu_findings_check_lists_are_at_their_place_too() {
+    let text = std::fs::read_to_string(path("../../examples/fields-live/fields.bench"))
+        .expect("read")
+        .replace("let dist = length(d)", "let dist = length(d) + f32(int(uv.x) + 1)");
+    let f = scratch("gpu", "fields.bench", &text);
+    let checked = out(&wb(&["bench", "check", &f]));
+    assert!(checked.contains(" R007 "), "{checked}");
+    let s = out(&wb(&["bench", "at", &f, "72:30"]));
+    assert!(s.contains("finding R007 error"), "{s}");
+}
+
+#[test]
+fn in_a_file_that_does_not_parse_a_param_still_answers_from_the_parse() {
+    let f = scratch(
+        "noparse",
+        "broken.bench",
+        "bench 1\nfn go(width: f64, depth: i32) -> f64 {\n  return width +\n}\n",
+    );
+    let o = wb(&["bench", "at", &f, "go.width"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    let s = out(&o);
+    assert!(s.contains("does not parse"), "{s}");
+    let o = wb(&["bench", "at", &f, "2:7"]);
+    let s = out(&o);
+    assert!(s.contains("param  width") && s.contains("does not parse"), "{s}");
 }
