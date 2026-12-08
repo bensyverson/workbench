@@ -40,9 +40,11 @@ Arm A of the guide trial was read and turned into fixes across the guide, the ch
 ## Ben's answers after wrap-up (2026-12-08)
 
 - **The environment vision:** paint layers over the current editor (yes); the margin of values on in the caret's function only (the recommendation); "keep this as a test" was explained (a session's log saved as a package test with pinned values; replay on each edit; a failure opens paused at the first difference) and proposed as a fast-follow to v1 after the position query and fix-its: not yet ruled.
-- **`label: &x`:** stays refused. Functions take arguments by position only (`[settle.construct]`), and labels exist only on construction and builder steps, which take no `inout`. Reopen only if functions gain labels.
+- **`label: &x`:** stays refused. Ben is open to labeled function arguments (Swift); if they come, revisit this with them. Functions take arguments by position only (`[settle.construct]`), and labels exist only on construction and builder steps, which take no `inout`. Reopen only if functions gain labels.
 - **The heartbeat's cost:** accepted (a watchdog restart mid-recovery loses work; the live run is compiled).
 - **Qwen, read early:** every check passed in both new runs; arm B was faster with half the guesses (102 to 219 s, 7 to 10 guesses, against 246 to 264 s and 12 to 16). Guide gaps it named: a plot computed once from parameters (not a scrolling history), axes and ticks, a fading trail, the A056 tip omitting the typed `let`, A003 (a frame and a constant of one name) not in the first diagnostics, and the pendulum recipe's lifted `r: 14.0` read as frame units (say that `at:` makes it pixels).
+
+- **Trial metrics (Ben):** every leg from now on tracks input tokens (total, plus the final context), thinking + output tokens, and `wb` calls with and without errors, alongside wall time; the goal is to drive all of them down. Filed under `16Hu0V`; build it before reading the trial, and backfill the three 2026-12-08 runs.
 
 ## Review first
 
@@ -60,7 +62,7 @@ Arm A of the guide trial was read and turned into fixes across the guide, the ch
 ## Next, in order
 
 1. Review 89605799..2aa66114 (above).
-2. Finish and read the trial; the guide edits above.
+2. The trial metrics leaf, then finish and read the trial with them; the guide edits above.
 3. `f4Up83`: the Rust deflate writer in wb-bundle (and wb-core's in-page download), then one 12 MiB tripwire for both core profiles.
 4. The environment vision's first two items as `wb` verbs: the position query ("what is here": type, range, unit, doc, definition) and fix-its in place. A leaf to file once Ben answers the forks.
 5. The book build (`AdtNby`, `ypfWEI`, unblocked by `8CrETp` closing), with the dogfood plan in the design.
