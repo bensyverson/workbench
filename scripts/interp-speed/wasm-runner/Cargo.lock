@@ -22,6 +22,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bench-gpu"
+version = "0.1.0"
+dependencies = [
+ "bench-ir",
+ "bench-rt",
+]
+
+[[package]]
 name = "bench-ir"
 version = "0.1.0"
 dependencies = [
@@ -91,6 +99,15 @@ name = "wb-abi"
 version = "0.1.0"
 
 [[package]]
+name = "wb-agent"
+version = "0.1.0"
+dependencies = [
+ "bench-check",
+ "bench-eval",
+ "wb-base",
+]
+
+[[package]]
 name = "wb-base"
 version = "0.1.0"
 
@@ -107,6 +124,7 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-gpu",
  "bench-ir",
  "bench-lir",
  "bench-rt",
@@ -127,13 +145,21 @@ name = "wb-core"
 version = "0.1.0"
 dependencies = [
  "bench-check",
+ "bench-eval",
  "bench-lir",
+ "bench-rt",
  "bench-syntax",
  "bench-wasm",
  "wb-abi",
+ "wb-agent",
  "wb-base",
  "wb-bundle",
  "wb-commands",
+ "wb-package",
+ "wb-panel",
+ "wb-run",
+ "wb-ui",
+ "wb-workbench",
 ]
 
 [[package]]
@@ -170,6 +196,8 @@ version = "0.1.0"
 dependencies = [
  "bench-check",
  "bench-eval",
+ "bench-gpu",
+ "bench-ir",
  "bench-math",
  "bench-rt",
  "bench-syntax",
@@ -186,6 +214,7 @@ dependencies = [
  "bench-math",
  "bench-wasm",
  "wb-abi",
+ "wb-agent",
  "wb-core",
 ]
 
@@ -199,4 +228,5 @@ dependencies = [
  "bench-syntax",
  "wb-base",
  "wb-run",
+ "wb-ui",
 ]

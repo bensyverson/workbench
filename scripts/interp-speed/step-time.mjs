@@ -4,6 +4,7 @@
 //
 //   node scripts/interp-speed/step-time.mjs steps   [--samples N] [--engines tree,ir,lir,wasm] [--sizes 8,1280,131072]
 //   node scripts/interp-speed/step-time.mjs fm      [--samples N] [--engines ...]
+//   node scripts/interp-speed/step-time.mjs fmsynth [--samples N] [--engines ...] [--voices N] [--program NAME] [--wb PATH]   (examples/fm-synth, keys held; runner and native rows)
 //   node scripts/interp-speed/step-time.mjs compile [--samples N] [--liftoff]
 //   node scripts/interp-speed/step-time.mjs legs    [--repeat N] [--leg <name part>] [--engines ...] [--liftoff]   (the stage 2 legs' parity scripts, warm)
 //
@@ -288,7 +289,85 @@ if (cmd === "steps") {
       if (lines.join("|") !== last) console.log("  DIFFERENT LAST STEP LINES");
     }
   }
+} else if (cmd === "fmsynth") {
+  // examples/fm-synth (the `fm` package) with --voices keys held from 0: ms of work per second of
+  // audio, from runs to 1 s and 3 s, in the runner (every engine) and natively (`--wb`, not wasm).
+  const VOICES = Number(flag("--voices", "6"));
+  const PROGRAM = flag("--program", "epiano");
+  const dir = join(root, "examples/fm-synth");
+  const pkg = join(dir, "packages/fm");
+  const keys = Array.from({ length: VOICES }, (_, k) => ({ T: "0", kind: "event", name: "keys", value: { index: 48 + 3 * k, on: true, velocity: 0.8 } }));
+  const log = { format: "wb-run-log", program: PROGRAM, seed: 0, inputs: keys };
+  const recs = [
+    ...fsAll.readdirSync(pkg).filter((f) => f.endsWith(".bench")).map((f) => ["package:fm", f, fsAll.readFileSync(join(pkg, f), "utf8")]),
+    ["data", "log.json", JSON.stringify(log)],
+  ];
+  const src = fsAll.readFileSync(join(dir, "fm-synth.bench"), "utf8");
+  const [t1, t2] = [1, 3];
+  console.log(`fm-synth ${PROGRAM}, ${VOICES} keys held: ms of work per second of audio (runs to ${t1} s and ${t2} s, medians of ${SAMPLES})`);
+  const lastLine = (text) => text.split("\n").filter((l) => /^@/.test(l)).pop()?.slice(0, 90) ?? "";
+  const rows = [];
+  for (const engine of ENGINES) {
+    const small = [], large = [];
+    let last = "";
+    for (let i = 0; i < SAMPLES; i++) {
+      const box = newRunner();
+      setSources(box, recs);
+      const go = (u) => {
+        const r = run(box, ["bench", "play", "f.bench", "log.json", "--until", String(u), "--last", "--engine", engine], src);
+        if (engine !== "tree" && r.note) throw new Error(`${engine} fell back: ${r.note}`);
+        return r;
+      };
+      small.push(go(t1).ms);
+      const b = go(t2);
+      large.push(b.ms);
+      last = lastLine(b.text);
+    }
+    rows.push({ label: `wasm runner ${engine}`, ms: (median(large) - median(small)) / (t2 - t1), spread: spread(large), last });
+  }
+  const WB = flag("--wb", join(root, "target/release/wb"));
+  if (fsAll.existsSync(WB)) {
+    const { execFileSync } = await import("node:child_process");
+    const logPath = join(fsAll.mkdtempSync(join((await import("node:os")).tmpdir(), "fmsynth-")), "log.json");
+    fsAll.writeFileSync(logPath, JSON.stringify(log));
+    for (const engine of ENGINES.filter((e) => e !== "wasm")) {
+      const small = [], large = [];
+      let last = "";
+      for (let i = 0; i < SAMPLES; i++) {
+        const go = (u) => {
+          const t0 = process.hrtime.bigint();
+          const text = execFileSync(WB, ["bench", "play", join(dir, "fm-synth.bench"), logPath, "--until", String(u), "--last", "--engine", engine], { encoding: "utf8" });
+          return { ms: Number(process.hrtime.bigint() - t0) / 1e6, text };
+        };
+        small.push(go(t1).ms);
+        const b = go(t2);
+        large.push(b.ms);
+        last = lastLine(b.text);
+      }
+      rows.push({ label: `native ${engine}`, ms: (median(large) - median(small)) / (t2 - t1), spread: spread(large), last });
+    }
+  }
+  for (const r of rows) console.log(`  ${r.label.padEnd(18)} ${r.ms.toFixed(0).padStart(7)} ms/s audio   spread ${(r.spread * 100).toFixed(0)}%   ${r.last}`);
+  const hashes = new Set(rows.map((r) => r.last));
+  console.log(hashes.size === 1 ? "  final step's line: equal on every engine" : `  FINAL LINES DIFFER: ${[...hashes].join(" | ")}`);
+  // What opening the run costs (build, lower, compile, `init`, no step): a fresh runner, the same text again
+  // (the compiler's cache), and the text with one number of the patch changed (what a slider's commit gives).
+  const edited = src.replace(/gain: 0\.4,/, "gain: 0.41,");
+  if (edited === src) throw new Error("fm-synth.bench has no `gain: 0.4,` to edit");
+  console.log("  open to T 0 (ms, medians): engine | fresh runner | same text again | one number edited");
+  for (const engine of ENGINES.filter((e) => e === "tree" || e === "wasm")) {
+    const cold = [], again = [], edit = [];
+    for (let i = 0; i < SAMPLES; i++) {
+      const box = newRunner();
+      setSources(box, recs);
+      const go = (text) => run(box, ["bench", "play", "f.bench", "log.json", "--until", "0", "--last", "--engine", engine], text).ms;
+      cold.push(go(src));
+      again.push(go(src));
+      edit.push(go(edited));
+    }
+    console.log(`    ${engine.padEnd(5)} ${median(cold).toFixed(1).padStart(8)} ${median(again).toFixed(1).padStart(8)} ${median(edit).toFixed(1).padStart(8)}`);
+  }
 } else {
-  console.error("usage: step-time.mjs steps|fm|compile|legs [--samples N] [--engines tree,ir,lir,wasm] [--liftoff]");
+  console.error("usage: step-time.mjs steps|fm|fmsynth|compile|legs [--samples N] [--engines tree,ir,lir,wasm] [--liftoff]");
   process.exit(2);
 }

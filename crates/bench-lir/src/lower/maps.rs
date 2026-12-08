@@ -130,20 +130,25 @@ impl Fx<'_, '_> {
         Ok(Ev::owned(vec![Operand::Local(m)]))
     }
 
-    /// `m[k]` of a map, as an optional: the value when the key is there (borrowed from the map, or
-    /// counted when the map was a temporary).
-    pub fn map_get(&mut self, args: &[ExprId], tys: &[TypeId], opt: TypeId, span: SrcSpan) -> R<Ev> {
+    /// `m[k]` of a map: the value when the key is there (borrowed from the map, or counted when the
+    /// map was a temporary). Typed `V?`, it is an optional; typed `V` (a key the Program declares,
+    /// `[name.read]`), it is the value itself, with no found flag.
+    pub fn map_get(&mut self, args: &[ExprId], tys: &[TypeId], ty: TypeId, span: SrcSpan) -> R<Ev> {
         let evs = self.evs(args)?;
         let info = self.lw.map_info(tys[0], span)?;
         let m = evs[0].vals[0];
         let pos = self.map_find(tys[0], m, &evs[1].vals, span)?;
         let found = self.bin32(BinKind::GeS, pos, c32(0));
-        let lay = self.lay_of(opt, span)?;
+        let lay = self.lay_of(ty, span)?;
         let res = self.em.locals_of(&lay.flat);
         for (r, t) in res.iter().zip(&lay.flat) {
             self.em.set(*r, Op::Move(super::shape::zero(*t)));
         }
-        self.em.set(res[0], Op::Move(found));
+        // The checker holds a declared key present, so a missing one (never) reads as zeros.
+        let flag = usize::from(info.val != Some(ty));
+        if flag == 1 {
+            self.em.set(res[0], Op::Move(found));
+        }
         let Some(vs) = info.val_shape.clone() else {
             return self.err("get of a set", span);
         };
@@ -156,7 +161,10 @@ impl Fx<'_, '_> {
         if evs[0].owned {
             self.dup_vals(&vs, &ops, span);
         }
-        for (r, v) in res.iter().skip(1).zip(&val) {
+        if res.len() != flag + val.len() {
+            return self.err("a map read whose type is neither the value nor its optional", span);
+        }
+        for (r, v) in res.iter().skip(flag).zip(&val) {
             self.em.set(*r, Op::Move(*v));
         }
         let then = self.em.close();

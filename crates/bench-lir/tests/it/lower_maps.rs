@@ -501,3 +501,22 @@ fn a_removal_between_the_lookup_and_the_store_ends_the_known_position() {
         account_n(&got)
     );
 }
+
+/// A builder's name-keyed list read by a key the Program declares (`p.op[name]`) gives the value
+/// itself, not an optional (`[name.read]`): the FM synth's `step` read a found flag as its
+/// record's first field, which gave `5e-324` for an `f64` and an address outside memory for a
+/// string (`N004 … Internal`, fm67). The value may be a record, a string or an optional.
+#[test]
+fn a_declared_keys_read_is_the_value_not_an_optional() {
+    let builder = "pub name Op\npub name Env\npub name Knob\nrecord Spec { level: f64, env: Env, tag: String, bend: f64? }\nrecord Adsr { attack: f64, decay: f64 }\npub builder Fm { env: [Env: Adsr max 8], op: [Op: Spec max 8], hint: [Knob: f64? max 8] }\npub language Fm {}\npub let patch = Fm()\n  .env(slow, attack: 0.5, decay: 0.25)\n  .env(fast, attack: 0.125, decay: 2.0)\n  .op(a, level: 2.0, env: fast, tag: \"carrier\", bend: none)\n  .op(m, level: 3.0, env: slow, tag: \"mod\", bend: 1.5)\n  .hint(lo, none)\n  .hint(hi, 4.0)\n";
+    for body in [
+        "fn main() -> f64 { let p = patch\nreturn p.op[p.op.keys[0]].level }",
+        "fn main() -> (f64, f64) { let p = patch\nvar n = 0.0\nvar d = 0.0\nfor k in p.op.keys { let s = p.op[k]\nn += s.level\nd += p.env[s.env].decay }\nreturn (n, d) }",
+        "fn main() -> [String] { let p = patch\nreturn p.op.keys.map((k) => p.op[k].tag) }",
+        "fn main() -> int { let p = patch\nvar n = 0\nfor k in p.op.keys { if p.op[k].tag == \"mod\" { n += 1 } }\nreturn n }",
+        "fn main() -> [f64?] { let p = patch\nreturn p.op.keys.map((k) => p.op[k].bend) }",
+        "fn main() -> [f64?] { let p = patch\nreturn p.hint.keys.map((k) => p.hint[k]) }",
+    ] {
+        same(&format!("{builder}{body}"));
+    }
+}
