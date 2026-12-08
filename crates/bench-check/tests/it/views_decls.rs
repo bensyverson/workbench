@@ -20,6 +20,7 @@ pub builder Lens {
   gap: f64 in 0...5 = 1.0,
   count: int = 2,
   mode: Mode = .fast,
+  hz: f64 in 1...12000?,
   surface: [Surface],
 }
 frame section: 2
@@ -617,6 +618,21 @@ bad!(
     codes::CONTROL,
     &ui_shows("  control gapc = .number(to: (p) => p.gap, shows: (st) => st.level)\n"),
     "one source"
+);
+
+// ---- [control.auto] a Control with `to:` on an optional target: `none` is auto, a value the override ----
+// Leaf vbO7WN; more cases, the kinds and the record, in control_optional.rs.
+ok!(
+    control_auto_ok,
+    "control.auto",
+    &ui_shows("  control hzc = .number(to: (p) => p.hz, shows: (st) => st.level, step: 1.0)\n")
+);
+bad!(
+    control_auto_inner_type_bad,
+    "control.auto",
+    codes::CONTROL,
+    &ui("  control hzc = .toggle(to: (p) => p.hz)\n"),
+    "bool"
 );
 bad!(
     control_shows_kind_without_a_value_bad,

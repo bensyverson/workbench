@@ -278,6 +278,9 @@ impl<'a> Cx<'a> {
                 case: None,
             });
             self.record(step.call, ty, res);
+            if self.optional_none_step(ty, &sigs[i], step) {
+                continue;
+            }
             self.check_step(&sigs[i], step);
         }
         let span = self.span(outer);
@@ -666,6 +669,29 @@ impl<'a> Cx<'a> {
         self.declared_ty.truncate(declared_ty);
         let (d, r) = found?;
         (clean && r != ERROR && self.listed_types(d).contains(&r)).then_some(r)
+    }
+
+    /// `[builder.optional]`: `.<f>(none)` on an optional field (`<f>: <T>?`) writes its `none`, the value an uncalled step
+    /// leaves and the literal an auto Control writes (VIEWS.md `[control.auto]`). Whether the step was that, checked.
+    fn optional_none_step(&mut self, builder: TyId, sig: &StepSig, step: &Step) -> bool {
+        let ([a], StepForm::Once) = (step.args, sig.form) else {
+            return false;
+        };
+        if a.label.is_some() || !matches!(self.ast()[a.value].kind, ExprKind::None) {
+            return false;
+        }
+        let TyKind::Record(d) = self.kind(builder).clone() else {
+            return false;
+        };
+        let read = match self.sema.info(d) {
+            Some(DeclInfo::Record { fields }) => fields.iter().find(|f| f.name == sig.name).map(|f| f.ty),
+            _ => None,
+        };
+        let Some(read) = read.filter(|t| self.sema.types.optional_inner(*t).is_some()) else {
+            return false;
+        };
+        self.expr_as(a.value, read);
+        true
     }
 
     fn check_step(&mut self, sig: &StepSig, step: &Step) {

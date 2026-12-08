@@ -15,6 +15,7 @@ mod calls;
 mod cascade;
 mod checker_messages;
 mod control_int;
+mod control_optional;
 mod corpus;
 mod coverage;
 mod coverage_modules;

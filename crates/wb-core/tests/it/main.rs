@@ -37,6 +37,7 @@ mod live_actions_peg;
 mod live_audio;
 mod live_audio_fm;
 mod live_compiled;
+mod live_control_auto;
 mod live_control_shows;
 mod live_control_to;
 mod live_control_to_kinds;

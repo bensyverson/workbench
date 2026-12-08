@@ -216,6 +216,9 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-val input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
 .wb-val input::-webkit-inner-spin-button, .wb-val input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .wb-val input { flex: 1 1 auto; min-width: 0; width: 100%; font: inherit; font-variant-numeric: tabular-nums; text-align: right; padding: 3px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--fg); }
+/* an optional target's auto checkbox ([control.auto]): checked while the Program picks the value */
+.wb-auto { flex: none; display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.wb-val .wb-auto input { flex: none; width: auto; margin: 0; padding: 0; border: 0; }
 
 /* A panel (a `Box` the core solved with the browser's own text widths). Its static style is `wb_ui::panel_draw::panel_style()`, pasted
    verbatim (a test holds the two together); the colors it draws with follow the theme. */

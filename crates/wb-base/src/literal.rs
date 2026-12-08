@@ -16,4 +16,6 @@ pub enum Literal {
     Vec(Vec<f64>),
     /// A `[vec2 max <n>]`.
     Points(Vec<[f64; 2]>),
+    /// An optional place's `none`: the Program picks (VIEWS.md `[control.auto]`). Written `none`.
+    None,
 }

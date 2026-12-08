@@ -345,17 +345,55 @@ impl<'a> Program<'a> {
             return Err(WriteRefusal::Changed);
         }
         let is = |t: &SourceToken, s: &str| t.kind == TokenKind::Punct && &checked.text[t.start..t.end] == s;
+        // `[control.auto]`: an optional place takes `none`, and while it holds `none` a value is written as the literal
+        // of its inner type, which the place's type gives (there is no value to read it from).
+        let optional = ty.is_some_and(|t| self.m.ck.types.optional_inner(t).is_some());
+        if matches!(value, Literal::None) && !optional {
+            return Err(WriteRefusal::WrongType);
+        }
+        let held_none = matches!(at, Val::None);
+        let at = match at {
+            Val::None if !matches!(value, Literal::None) => self.inner_shape(ty).ok_or(WriteRefusal::WrongType)?,
+            at => at,
+        };
         // A record field the step left out takes its default: the write inserts `<field>: <literal>` after the step's
         // last argument ([path.literal]).
         if let Some(field) = field.filter(|_| !param && !map_value)
             && let Some((at_pos, lead)) = omitted_slot(&checked.parsed.tokens, &checked.text, span, &field, &is)
         {
-            let literal = self.fresh_literal(&at, ty, &value)?;
+            let literal = match value {
+                Literal::None => "none".to_string(),
+                _ => self.fresh_literal(&at, ty, &value)?,
+            };
             return Ok(Written {
                 file,
                 edit: Edit {
                     range: Span::new(at_pos, at_pos),
                     text: format!("{lead}{field}: {literal}"),
+                },
+            });
+        }
+        // `none` replaces the whole argument, a literal of the place's type; a value replaces the literal `none`.
+        if matches!(value, Literal::None) || held_none {
+            let arg = argument(&checked.parsed.tokens, &checked.text, span, param, map_value)
+                .ok_or(WriteRefusal::Computed)?;
+            let word = |t: &SourceToken| &checked.text[t.start..t.end];
+            let text = match value {
+                Literal::None if is_literal(&checked.text, &arg, &is) => "none".to_string(),
+                Literal::None => return Err(WriteRefusal::Computed),
+                _ => match arg.as_slice() {
+                    [t] if word(t) == "none" => self.fresh_literal(&at, ty, &value)?,
+                    _ => return Err(WriteRefusal::Computed),
+                },
+            };
+            let (Some(first), Some(last)) = (arg.first(), arg.last()) else {
+                return Err(WriteRefusal::Computed);
+            };
+            return Ok(Written {
+                file,
+                edit: Edit {
+                    range: Span::new(first.start, last.end),
+                    text,
                 },
             });
         }
@@ -524,6 +562,7 @@ impl<'a> Program<'a> {
             }
             // a list of points is written as one call per point, never inserted as an argument
             Literal::Points(_) => Err(WriteRefusal::Computed),
+            Literal::None => Ok("none".to_string()),
             Literal::Bool(_) | Literal::Str(_) => Err(WriteRefusal::WrongType),
         }
     }
@@ -675,6 +714,7 @@ impl<'a> Program<'a> {
                 vec_text(text, arg, c.len(), c, is)?
             }
             Literal::Points(_) => unreachable!("a list of points takes its own path"),
+            Literal::None => unreachable!("`none` takes its own path"),
             Literal::F64(_) | Literal::Int(_) => unreachable!("a number takes the number path"),
         };
         Ok((range, out))
@@ -704,6 +744,26 @@ impl<'a> Program<'a> {
         (lo, hi)
     }
 
+    /// A value of an optional place's inner type, for an place that holds `none`: the literal a write puts there is
+    /// judged by its type, as a held value's would be (`[control.auto]`). `None` for a type no Control writes.
+    fn inner_shape(&self, ty: Option<TyId>) -> Option<Val> {
+        let types = &self.m.ck.types;
+        let mut t = ty?;
+        while let TyKind::Optional(inner) = types.kind(t) {
+            t = *inner;
+        }
+        Some(match types.kind(types.decay(t)) {
+            TyKind::Float(_) => Val::F64(0.0),
+            TyKind::Int(_) => Val::Int(0),
+            TyKind::Bool => Val::Bool(false),
+            TyKind::String | TyKind::NameKind(_) | TyKind::TypedName(..) => Val::Str(Rc::new(String::new())),
+            TyKind::Enum(d) => Val::Enum(*d, 0),
+            TyKind::Vec(n) => Val::Vec(*n, Rc::new([0.0; 4])),
+            TyKind::VecF(n) => Val::VecF(*n, Rc::new([0.0; 4])),
+            _ => return None,
+        })
+    }
+
     /// An address's segments as the site walk's projections: a field by its position in its
     /// builder or record, an index as the key it names (a whole number is a list position, any
     /// other text a map's name), and whether the last is a key of a map step, whose call is
@@ -729,6 +789,15 @@ impl<'a> Program<'a> {
                         item_next = true;
                         out.push(Proj::Field(i));
                         ty = steps[i].item;
+                        // a once-step's item is its field's type without the `?`: the field's read type keeps it
+                        // (`[control.auto]`)
+                        if steps[i].form == StepForm::Once
+                            && let Some(DeclInfo::Record { fields }) = ck.decl(d)
+                            && let Some(f) = fields.iter().find(|f| &f.name == name)
+                            && ck.types.optional_inner(f.ty).is_some()
+                        {
+                            ty = Some(f.ty);
+                        }
                         decl = steps[i].item.and_then(|t| record_of(ck, t));
                     } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
                         let i = fields.iter().position(|f| &f.name == name)?;
@@ -842,6 +911,22 @@ fn interpolates(token: &str) -> bool {
         }
     }
     false
+}
+
+/// Whether `arg` is a literal a write may replace with `none` (`[control.auto]`): a number (a minus before it too), a
+/// text with no interpolation, `true`, `false`, `none`, a `.member` or a `vec2(…)`/`vec3(…)` of numbers.
+fn is_literal(text: &str, arg: &[&SourceToken], is: &dyn Fn(&SourceToken, &str) -> bool) -> bool {
+    let word = |t: &SourceToken| &text[t.start..t.end];
+    match arg {
+        [t] => match t.kind {
+            TokenKind::Int | TokenKind::Float => true,
+            TokenKind::Str => !interpolates(word(t)),
+            TokenKind::Keyword => matches!(word(t), "true" | "false" | "none"),
+            _ => false,
+        },
+        [dot, name] if is(dot, ".") && name.kind == TokenKind::Ident => true,
+        _ => number_of(arg, is).is_some() || [2, 3].iter().any(|n| vec_text(text, arg, *n, &[0.0; 3], is).is_ok()),
+    }
 }
 
 /// A text literal for `s`, escaped as the lexer reads it back; a control character it has no escape for is refused.

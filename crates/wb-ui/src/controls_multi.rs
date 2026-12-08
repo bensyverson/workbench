@@ -24,11 +24,11 @@ fn join(v: impl Iterator<Item = String>, sep: &str) -> String {
     v.collect::<Vec<_>>().join(sep)
 }
 
-fn enc_nums(v: &[f64]) -> String {
+pub(crate) fn enc_nums(v: &[f64]) -> String {
     join(v.iter().map(f64::to_string), ",")
 }
 
-fn dec_nums(s: &str) -> Option<Vec<f64>> {
+pub(crate) fn dec_nums(s: &str) -> Option<Vec<f64>> {
     if s.is_empty() {
         return Some(Vec::new());
     }

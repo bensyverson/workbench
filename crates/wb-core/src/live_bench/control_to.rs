@@ -80,10 +80,18 @@ impl<'a> Inner<'a> {
                 }
             }
             for ((name, _, path), state) in shows.iter().zip(&states) {
-                if let Some(f) = state
+                let Some(read) = state
                     .as_ref()
                     .and_then(|s| wb_ui::controls_read::state_field(ck, s, path))
-                {
+                else {
+                    continue;
+                };
+                // on an optional target, the state's value is the Program's pick while it is `none` (`[control.auto]`)
+                let shown = match controls.iter().find(|c| c.name == *name) {
+                    Some(c) => c.shown_of(now.get(name).cloned(), Some(read)),
+                    None => Some(read),
+                };
+                if let Some(f) = shown {
                     now.insert(name.clone(), f);
                 }
             }

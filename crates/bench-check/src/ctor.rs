@@ -456,6 +456,8 @@ impl Cx<'_> {
         };
         // a field's range is part of what it reads as; the Control's own range only clamps what it shows
         let read = read_at.and_then(|b| self.range_of_expr(b)).unwrap_or(read);
+        // an optional target's `shows:` is the Program's pick, a value of its inner type (`[control.auto]`)
+        let want = want.map(|w| self.sema.types.optional_inner(w).unwrap_or(w));
         let (read_base, want_base) = (self.sema.types.decay(read), want.map(|w| self.sema.types.decay(w)));
         if let Some(want) = want
             && read != ERROR

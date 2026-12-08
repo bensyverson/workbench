@@ -151,18 +151,6 @@ pub(crate) fn check_control(
         .iter()
         .find(|a| a.label.as_deref() == Some("to") && !matches!(ast[a.value].kind, ExprKind::None))
         .map(|a| a.value);
-    // `[control.shows]`: a Control with a target shows what its target holds; it has one source.
-    if to_arg.is_some()
-        && let Some(a) = args.iter().find(|a| a.label.as_deref() == Some("shows"))
-    {
-        sema.err(
-            file,
-            codes::CONTROL,
-            ast[a.value].span,
-            "A Control shows one source: it has `to:` and `shows:`.".to_string(),
-            "Drop `shows:`: a Control with `to:` shows the value its target holds.",
-        );
-    }
     // `[control.to]`: with a target the Control's name is its own, not one of `step`'s inputs.
     let input = match to_arg {
         Some(_) => None,
@@ -209,6 +197,20 @@ pub(crate) fn check_control(
         let Some(target) = target else {
             return (ERROR, None);
         };
+        // `[control.shows]`, `[control.auto]`: a plain target shows what it holds, one source; an optional one's `none`
+        // is the Program's pick, which `shows:` may name.
+        let inner = sema.types.optional_inner(target);
+        if inner.is_none()
+            && let Some(a) = args.iter().find(|a| a.label.as_deref() == Some("shows"))
+        {
+            sema.err(
+                file,
+                codes::CONTROL,
+                ast[a.value].span,
+                "A Control shows one source: it has `to:` and `shows:`.".to_string(),
+                "Drop `shows:`: a Control with `to:` shows the value its target holds (on an optional target, `<T>?`, `shows:` names the value the Program picks while it is `none`).",
+            );
+        }
         let rec = match kit_decl(src, "Value") {
             Some(vd) => {
                 resolve_decl(src, sema, vd);
@@ -217,9 +219,10 @@ pub(crate) fn check_control(
             }
             None => ERROR,
         };
+        // the kind plays an optional target's inner type (`[control.auto]`)
         let fields = vec![FieldSig {
             name: "value".to_string(),
-            ty: target,
+            ty: inner.unwrap_or(target),
             default: None,
             declares: false,
             derived: None,

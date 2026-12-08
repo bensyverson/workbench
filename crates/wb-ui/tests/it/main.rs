@@ -5,6 +5,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 mod controls;
+mod controls_auto;
 mod controls_curve;
 mod controls_forms;
 mod controls_grid;

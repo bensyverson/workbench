@@ -139,8 +139,58 @@ fn slider_value(c: &Control, at: f64) -> f64 {
     }
 }
 
+/// The text an auto checkbox's gesture keeps of the value its field shows: what unchecking writes (`[control.auto]`).
+fn auto_text(f: &Field) -> String {
+    match f {
+        Field::Num(n) => n.to_string(),
+        Field::Int(i) => i.to_string(),
+        Field::Bool(b) => b.to_string(),
+        Field::Str(s) | Field::Member(s) => s.clone(),
+        Field::Vec(v) => multi::enc_nums(v),
+        Field::Points(_) | Field::Auto(_) => String::new(),
+    }
+}
+
+/// The value an auto checkbox's text `now` is, read as the Control's `value` field: what unchecking writes.
+fn auto_value(c: &Control, now: &str) -> Option<Field> {
+    let f = match &c.schema.field("value")?.ty {
+        FieldTy::F64 { .. } | FieldTy::Int { .. } => Field::Num(now.parse().ok().filter(|n: &f64| n.is_finite())?),
+        FieldTy::Bool => Field::Bool(now == "true"),
+        FieldTy::Member(_) => Field::Member(now.to_owned()),
+        FieldTy::Vec(_) => Field::Vec(multi::dec_nums(now)?),
+        FieldTy::Str => Field::Str(now.to_owned()),
+        FieldTy::Points { .. } | FieldTy::Any => return None,
+    };
+    Some(fit(c, f))
+}
+
 /// One Control's form, or `None` for a kind the generated view does not draw (a `record` one).
 fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
+    // `[control.auto]`: while an optional target is `none` the box is checked and the field shows the Program's pick
+    let auto_on = matches!(shown, Some(Field::Auto(_)));
+    let picked = c.field_shows(shown);
+    let shown = picked.as_ref();
+    let mut auto_box = c.auto.then(|| {
+        let now = shown.map(auto_text).unwrap_or_default();
+        let mut a = vec![
+            ("on", gesture(GestureKind::Play, &c.name, "auto", key, &now)),
+            ("kind", Value::Member("checkbox".to_owned())),
+        ];
+        if auto_on {
+            a.push(("checked", Value::Bool(true)));
+        }
+        Node::el(
+            "label",
+            vec![
+                class("wb-auto"),
+                (
+                    "title",
+                    Value::Str("Auto: the program picks this value. Clear it to set your own.".to_owned()),
+                ),
+            ],
+            vec![Node::el("input", a, vec![]), text("auto")],
+        )
+    });
     let cx = Cx {
         control: c,
         key,
@@ -199,11 +249,9 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                 // the slider and its field play one value: either moves the other
                 // the unit's slot is always there, so every value column is as wide
                 let unit = Node::el("span", vec![class("wb-unit")], c.unit.iter().map(|u| text(u)).collect());
-                value_cell = Some(Node::el(
-                    "div",
-                    vec![class("wb-val")],
-                    vec![input("number", a.clone()), unit],
-                ));
+                let mut cell = vec![input("number", a.clone()), unit];
+                cell.extend(auto_box.take());
+                value_cell = Some(Node::el("div", vec![class("wb-val")], cell));
                 vec![input("range", range_attrs(c, &a))]
             }
         }
@@ -245,6 +293,8 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
         Kind::Pick => multi::pick(&cx),
         Kind::Record => return None,
     };
+    let mut body = body;
+    body.extend(auto_box);
     let mut label_attrs = vec![class("wb-label")];
     if let Some(note) = &c.note {
         label_attrs.push(("title", Value::Str(note.clone())));
@@ -297,7 +347,7 @@ pub fn value_of<'a>(
             return multi::component_value(&gen_.role, &gen_.now);
         }
         let c = controls.iter().find(|c| c.name == gen_.control)?;
-        let f = shown(&gen_.control, gen_.key.as_deref()).or_else(|| c.first_value())?;
+        let f = c.field_shows(shown(&gen_.control, gen_.key.as_deref()).as_ref())?;
         let on_range = matches!(e.attrs.get("kind"), Some(Value::Member(k)) if k == "range");
         Some(match f {
             Field::Num(n) if on_range => slider_position(c, n).to_string(),
@@ -329,7 +379,7 @@ pub fn options_of<'a>(
         };
         let gen_ = read_generated(g)?;
         let c = controls.iter().find(|c| c.name == gen_.control)?;
-        let f = shown(&gen_.control, gen_.key.as_deref()).or_else(|| c.first_value());
+        let f = c.field_shows(shown(&gen_.control, gen_.key.as_deref()).as_ref());
         multi::options(c, f.as_ref())
     }
 }
@@ -352,6 +402,23 @@ pub fn route_generated(
             return None;
         }
         Record::new().with("value", Field::Member(o.to_owned()))
+    } else if role == "auto" {
+        // `[control.auto]`: checking writes `none`, unchecking the value the field showed; each is one edit
+        phase?;
+        let value = if value == "true" {
+            Field::Auto(None)
+        } else {
+            auto_value(c, &gen_.now)?
+        };
+        let mut record = Record::new().with("value", value);
+        if let Some(k) = gen_.key {
+            record.set("key", Field::Str(k));
+        }
+        return Some(Routed::Control {
+            control: gen_.control,
+            record,
+            phase: Phase::Commit,
+        });
     } else if role == "value" {
         phase?;
         let sent = match input_value(node, value) {

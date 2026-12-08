@@ -112,6 +112,8 @@ pub fn literal_for(place: Option<&Field>, sent: &Field) -> Option<Literal> {
         (Field::Member(m), _) => Literal::Member(m.clone()),
         (Field::Vec(v), _) => Literal::Vec(v.clone()),
         (Field::Points(p), _) => Literal::Points(p.clone()),
+        // `set(<target>, none)`: an optional place's `none` (`[control.auto]`)
+        (Field::Auto(_), _) => Literal::None,
         (Field::Str(s), Some(Field::Member(_))) => Literal::Member(s.strip_prefix('.').unwrap_or(s).to_owned()),
         (Field::Str(s), Some(Field::Num(_))) => Literal::F64(s.trim().parse().ok().filter(|n: &f64| n.is_finite())?),
         (Field::Str(s), Some(Field::Int(_))) => Literal::Int(s.trim().parse().ok()?),

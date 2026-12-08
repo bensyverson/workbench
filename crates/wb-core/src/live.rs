@@ -851,15 +851,19 @@ impl<'a> Inner<'a> {
         let base = self.in_force();
         let controls = self.controls.clone();
         let mut targets = self.host().target_fields(&base, &controls);
-        // a Control with `shows:` shows the state's value after each step (`[control.shows]`)
+        // a Control with `shows:` shows the state's value after each step (`[control.shows]`); one on an optional target
+        // shows it as the Program's pick while the target is `none` (`[control.auto]`)
         let state = self.run.state();
         let ck = self.cache.checked();
         for c in controls.iter().filter(|_| !self.previewing) {
-            if let Some(f) = c
+            let read = c
                 .shows
                 .as_deref()
-                .and_then(|path| wb_ui::controls_read::state_field(&ck, &state, path))
-            {
+                .and_then(|path| wb_ui::controls_read::state_field(&ck, &state, path));
+            if read.is_none() {
+                continue;
+            }
+            if let Some(f) = c.shown_of(targets.get(&c.name).cloned(), read) {
                 targets.insert(c.name.clone(), f);
             }
         }

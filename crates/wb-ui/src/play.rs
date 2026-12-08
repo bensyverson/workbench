@@ -210,9 +210,15 @@ impl<S: Seams> Player<S> {
 
 /// The literal a record writes to its target, of the target's own type: a number rounded to the Control's step and
 /// held inside its range (`int` for an `int in` value, else `f64`), or the record's bool, text, member, vector or
-/// points as they are (the judge has held them to the type).
+/// points as they are (the judge has held them to the type); an optional target's `none` (`[control.auto]`).
 pub fn literal_of(c: &Control, record: &Record) -> Option<Literal> {
-    match record.get("value")? {
+    // `[control.auto]`: an optional target's `none`, sent as `none` or left out (a `send` of `.(value: none)`)
+    let value = match record.get("value") {
+        None if c.auto => return Some(Literal::None),
+        v => v?,
+    };
+    match value {
+        Field::Auto(_) => return Some(Literal::None),
         Field::Bool(b) => return Some(Literal::Bool(*b)),
         Field::Str(s) => return Some(Literal::Str(s.clone())),
         Field::Member(m) => return Some(Literal::Member(m.clone())),
@@ -220,7 +226,7 @@ pub fn literal_of(c: &Control, record: &Record) -> Option<Literal> {
         Field::Points(p) => return Some(Literal::Points(p.clone())),
         Field::Num(_) | Field::Int(_) => {}
     }
-    let v = record.get("value")?.as_f64()?;
+    let v = value.as_f64()?;
     let (mut lo, mut hi) = c.value_range().unzip();
     if let Some(i) = record.get("key").and_then(|k| match k {
         Field::Str(s) => c.instance(s),

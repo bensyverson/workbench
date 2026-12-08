@@ -23,6 +23,9 @@ pub enum Field {
     Points(Vec<[f64; 2]>),
     /// A member of an enum, by name.
     Member(String),
+    /// An optional's `none`: the Program picks (VIEWS.md `[control.auto]`). As a Control shows it, the value the Program
+    /// picked when the Control `shows:` one; in a record, always `Auto(None)`.
+    Auto(Option<Box<Field>>),
 }
 
 impl Field {
@@ -51,6 +54,7 @@ impl Field {
                 }
                 out.push(']');
             }
+            Field::Auto(_) => out.push_str("null"),
             Field::Points(ps) => {
                 out.push('[');
                 for (i, p) in ps.iter().enumerate() {
@@ -393,6 +397,9 @@ pub struct Control {
     pub shows: Option<Vec<String>>,
     /// Whether its records reach an Event input of the run (a Control with only a `to` plays a target).
     pub input: bool,
+    /// Whether its target is optional (`[control.auto]`): `none` there is the Program's pick, and the form draws an auto
+    /// checkbox beside the field.
+    pub auto: bool,
     /// A keyed Control's instances; its records gain `key: str`.
     pub instances: Option<Vec<Instance>>,
     /// What the Control shows first: its record's `value` as the run began with it.
@@ -425,6 +432,7 @@ impl Control {
             to: None,
             shows: None,
             input: true,
+            auto: false,
             instances: None,
             first: None,
             latency: Latency::Frame,
@@ -492,7 +500,13 @@ impl Control {
     /// when there is none), false, the first option or the empty text.
     pub fn first_value(&self) -> Option<Field> {
         if let Some(f) = &self.first {
-            return Some(f.clone());
+            if let Field::Auto(pick) = f {
+                if let Some(p) = pick {
+                    return Some((**p).clone());
+                }
+            } else {
+                return Some(f.clone());
+            }
         }
         let decl = self.schema.field("value")?;
         if let Some(f) = &decl.default {
@@ -509,6 +523,27 @@ impl Control {
             FieldTy::Points { .. } => Field::Points(Vec::new()),
             FieldTy::Any => return None,
         })
+    }
+
+    /// What the Control shows, from what its target holds and what its `shows:` reads in the state (`[control.shows]`,
+    /// `[control.auto]`): a Control with `to:` shows its target, and while an optional target is `none`, the state's
+    /// value as the Program's pick; one with no `to:` shows the state's value.
+    pub fn shown_of(&self, target: Option<Field>, state: Option<Field>) -> Option<Field> {
+        match (self.to.is_some(), target, state) {
+            (true, Some(Field::Auto(_)), Some(pick)) => Some(Field::Auto(Some(Box::new(pick)))),
+            (true, target, _) => target,
+            (false, _, state) => state,
+        }
+    }
+
+    /// The value the form's field shows for `shown`, what the host gave: while an optional target is `none`, the
+    /// Program's pick (`[control.auto]`), else the value itself; with neither, the Control's first value.
+    pub fn field_shows(&self, shown: Option<&Field>) -> Option<Field> {
+        match shown {
+            Some(Field::Auto(Some(v))) => Some((**v).clone()),
+            Some(Field::Auto(None)) | None => self.first_value(),
+            Some(f) => Some(f.clone()),
+        }
     }
 
     /// The instance a keyed Control's record names.
@@ -583,6 +618,16 @@ impl Control {
                     format!("it has a field `{name}` the Control's record lacks"),
                 ));
             };
+            // `[control.auto]`: an optional target's record may hold `none`
+            if matches!(field, Field::Auto(_)) {
+                if name == "value" && self.auto {
+                    continue;
+                }
+                return Err(refuse(
+                    &what,
+                    format!("its field `{name}` is `none`, which is not a {}", decl.ty.name()),
+                ));
+            }
             self.judge_field(
                 &what,
                 name,

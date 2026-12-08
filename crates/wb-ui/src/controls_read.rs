@@ -178,12 +178,17 @@ impl Control {
     /// input it plays (or, with a `to:`, the target's type: its record is `{ value }` and it writes
     /// the target's address, `[control.to]`) and the first line of its doc comment.
     pub fn read(ck: &Checked, d: &ControlDecl) -> Option<Control> {
+        // `[control.auto]`: an optional target takes `none`, so its record may leave `value` out
+        let auto = d
+            .target
+            .as_ref()
+            .is_some_and(|t| ck.types.optional_inner(t.ty).is_some());
         let schema = match &d.target {
             Some(t) => Schema {
                 fields: vec![FieldDecl {
                     name: "value".to_owned(),
                     ty: crate::controls::field_ty(ck, t.ty),
-                    has_default: false,
+                    has_default: auto,
                     default: None,
                 }],
             },
@@ -212,6 +217,7 @@ impl Control {
         if let Some(t) = &d.target {
             c.to = Some(t.address.clone());
             c.input = false;
+            c.auto = auto;
         }
         Some(c)
     }
@@ -273,6 +279,8 @@ pub fn field_of(ck: &Checked, v: &Val) -> Option<Field> {
         Val::Str(s) => Field::Str((**s).clone()),
         Val::Enum(d, i) => Field::Member(member(ck, *d, *i)?),
         Val::Vec(n, c) | Val::VecF(n, c) => Field::Vec(c[..*n as usize].to_vec()),
+        // an optional's `none` (`[control.auto]`)
+        Val::None => Field::Auto(None),
         Val::List(items) => Field::Points(
             items
                 .iter()
