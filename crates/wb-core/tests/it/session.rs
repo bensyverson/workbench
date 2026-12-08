@@ -230,7 +230,10 @@ fn the_download_button_asks_for_the_wasm_and_bundle_answers_with_the_file() {
     };
     assert_eq!((name.as_str(), *m), ("a.html", mime::HTML));
     let html = String::from_utf8(bytes.clone()).unwrap();
-    assert!(html.contains("AGFzbQ=="), "the wasm the page handed over, as base64");
+    assert!(
+        html.contains("id=\"wb-wasm\" data-encoding=\"gzip\">H4sI"),
+        "the wasm the page handed over, gzipped, as base64"
+    );
     assert!(
         html.contains("fn one() -> int { return 1 }"),
         "the document as it is now"

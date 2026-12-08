@@ -7,4 +7,5 @@ mod bench_actions;
 mod exports;
 mod page_exports;
 mod size;
+mod stamp;
 mod texts;

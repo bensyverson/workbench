@@ -86,6 +86,16 @@ pub(crate) fn explain(code: &str) -> Option<String> {
 /// `wb help codes [<letter>]`: one row per code, `<CODE>  <severity>  <meaning>`.
 pub(crate) fn list(letter: Option<&str>) -> Output {
     let want = letter.map(str::to_ascii_uppercase);
+    if want
+        .as_deref()
+        .is_some_and(|w| w.len() == 1 && w.starts_with(VERIFIER_LETTERS))
+    {
+        // The verifiers' codes are one family with no rows of its own: `explain` answers any of them alike.
+        return Output::ok(
+            "V and L codes (V101, L110, ...) come from the compiler's own verifiers. Each one is a kit bug, never your code: report it with the program that shows it. `wb help V101` explains one.\n"
+                .to_owned(),
+        );
+    }
     let mut out = String::new();
     for e in entries() {
         let prefix = e.code.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -99,7 +109,7 @@ pub(crate) fn list(letter: Option<&str>) -> Output {
     }
     if out.is_empty() {
         return Output::usage(format!(
-            "`{}` is no family of codes. The letters are A B E G H I K N R S W WB Y; run `wb help codes` to list every code.\n",
+            "`{}` is no family of codes. The letters are A B E G H I K L N R S V W WB Y; run `wb help codes` to list every code.\n",
             letter.unwrap_or_default()
         ));
     }
@@ -289,5 +299,18 @@ mod tests {
         assert!(only_e.stdout.lines().all(|l| l.starts_with('E')));
         let none = list(Some("Q"));
         assert_eq!(none.exit, Exit::Usage);
+    }
+
+    #[test]
+    fn the_verifier_letters_are_a_family_the_list_can_name() {
+        for letter in ["V", "l"] {
+            let o = list(Some(letter));
+            assert_eq!(o.exit, Exit::Ok, "{letter}: {}", o.stderr);
+            assert!(
+                o.stdout.contains("kit bug") && o.stdout.contains("wb help V101"),
+                "{}",
+                o.stdout
+            );
+        }
     }
 }

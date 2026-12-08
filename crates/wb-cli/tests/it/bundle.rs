@@ -36,7 +36,10 @@ fn bundle_writes_one_html_file_with_the_wasm_and_the_documents_inside() {
     assert!(out(&o).contains("page.html"), "{}", out(&o));
     let html = std::fs::read_to_string(&page).expect("page written");
     assert!(html.starts_with("<!doctype html>"), "{}", &html[..60.min(html.len())]);
-    assert!(html.contains("AGFzbQEAAAA="), "the wasm, as base64");
+    assert!(
+        html.contains("id=\"wb-wasm\" data-encoding=\"gzip\">H4sI"),
+        "the wasm, gzipped, as base64 (a gzip member starts 1f 8b 08)"
+    );
     assert!(html.contains("fn one() -> int { return 1 }"));
     assert!(
         html.contains("\"name\":\"a.bench\""),

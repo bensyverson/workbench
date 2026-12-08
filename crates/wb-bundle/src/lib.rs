@@ -9,6 +9,8 @@ pub struct Doc<'a> {
     pub package: Option<&'a str>,
 }
 
+mod gzip;
+
 const INDEX: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/host.css");
 
@@ -106,8 +108,8 @@ pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
         })
         .collect();
     let data = format!(
-        "<script type=\"application/octet-stream\" id=\"wb-wasm\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
-        wb_base::base64::encode(wasm),
+        "<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
+        wb_base::base64::encode(&gzip::gzip(wasm)),
         list.join(",")
     );
     let script = format!("<script type=\"module\">\n{}</script>", join_modules(&MODULES));
@@ -201,7 +203,16 @@ mod tests {
             }],
             None,
         );
-        assert!(page.contains(">AQID</script>"));
+        let tag = "id=\"wb-wasm\" data-encoding=\"gzip\">";
+        let start = page.find(tag).expect("the core is inlined, gzipped") + tag.len();
+        let inlined = &page[start..start + page[start..].find("</script>").expect("closed")];
+        let member = wb_base::base64::decode(inlined).expect("base64");
+        assert_eq!(
+            member,
+            gzip::gzip(&[1, 2, 3]),
+            "the page holds the gzip of the core it was given"
+        );
+        assert_eq!(&member[..2], &[0x1f, 0x8b]);
         assert!(page.contains("{\"name\":\"a.bench\",\"text\":\"bench 1\\n\"}"));
         assert!(page.contains("<script type=\"module\">"));
         assert!(!page.contains("<!--wb:"), "every marker is filled");

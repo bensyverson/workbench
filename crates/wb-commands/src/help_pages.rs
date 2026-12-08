@@ -150,7 +150,7 @@ fn traps_about(word: &str) -> Option<String> {
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     match args {
         [] => Output::ok(help::PRIMER),
-        ["topics"] => Output::ok(topics()),
+        ["topics" | "help"] => Output::ok(topics()),
         ["codes"] => help_codes::list(None),
         ["codes", letter] => help_codes::list(Some(letter)),
         ["recipes", key] => match recipe(key) {
@@ -336,6 +336,11 @@ mod tests {
             near.stderr.contains("Did you mean `wb help recipes`?"),
             "{}",
             near.stderr
+        );
+        assert_eq!(
+            help_of(&["help"]).stdout,
+            help_of(&["topics"]).stdout,
+            "`wb help help` is the topic list, not a near miss for `shell`"
         );
         assert_eq!(help_of(&["a", "b", "c"]).exit, crate::Exit::Usage);
         assert_eq!(help_of(&[]).stdout, help::PRIMER);

@@ -1,6 +1,6 @@
 # wb-bundle: the single-file page
 
-Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm as base64 (a `<script id="wb-wasm">`; when it carries `data-encoding="gzip"` the page inflates it with `DecompressionStream` before it instantiates, `web/boot.js`; `build` does not write that yet, see the leaf `f4Up83`), and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`).
+Builds the one HTML file that holds the whole page: the thin layer's files (`web/`), the core's wasm, gzipped, as base64 (a `<script id="wb-wasm" data-encoding="gzip">`; the page inflates it with `DecompressionStream` before it instantiates, `web/boot.js`), and the Bench documents the page opens. It opens from `file://` and runs in a published artifact. One builder serves two callers: `wb bundle` in the terminal ([wb-commands](../wb-commands/README.md)) and the page's own download button (through [wb-core](../wb-core/README.md), which is handed the wasm bytes the page already holds). Builds for `wasm32-unknown-unknown`; depends on `wb-base` only (its `base64`). The gzip is our own (`src/gzip.rs`, no crate): LZ77 with lazy matching and one fixed-Huffman block in a gzip member with a CRC-32. It runs in the page too (the download button goes through `build`).
 
 ```rust,ignore
 let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", text: "bench 1\n", package: None }], None);
@@ -16,6 +16,7 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 
 ## Invariants
 
+- **The core is always inlined gzipped**, even a stub of a few bytes; `web/boot.js` still reads an unencoded one (no `data-encoding`). The compressor's output is deterministic. Its tests inflate with a reference inflater written in the test and with the system `gzip`.
 - **Output is a pure function of its inputs**: the same wasm and documents give the same bytes.
 - **The web files are embedded at compile time** (`include_str!` of `web/`), so a change to `web/` rebuilds this crate, and a bundle never reads the disk.
 - **Web modules obey the join rules**: imports are one line each and start at column 0; `export` is only ever a line's first word; no two modules declare the same top-level name.
@@ -23,6 +24,7 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 
 ## Traps
 
+- **A page is bigger than 12 MiB (the `wb-cli` tripwire) or the download is slow** → the compressor uses the fixed Huffman code only, so its output is about 15 percent over `gzip -9` (release core, 7,466,104 bytes: 2,957,096 against 2,572,873, 2026-12-08); cut the core first, then a dynamic block here. (confirmed 2026-12-08)
 - **The page shows a blank screen after a `web/` edit** → a module broke the join rules (a multi-line import, or two modules sharing a top-level name); run `wb bundle` and `node --check` the module script (the `wb-cli` bundle test does). (confirmed 2026-12-04)
 - **The bundled page says "The page could not start: Can't find variable: <name>"** → a `web/` module imports a file that `MODULES` in `src/lib.rs` does not list (a new module must be added there, before its importers; a test now checks it). (confirmed 2026-12-06)
 - **A bundled page's tab says `Bench`** → `build`'s third argument is the title: `Some(text)`, or `None` for the first Program document's file stem (`Bench` only with no Program). It is HTML-escaped. `wb bundle --title` and the page's download both go through it. (confirmed 2026-12-08)

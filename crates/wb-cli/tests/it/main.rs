@@ -6,6 +6,7 @@ mod build;
 mod bundle;
 mod bundle_core;
 mod cli;
+mod core_stamp;
 mod data;
 mod fix;
 mod format;

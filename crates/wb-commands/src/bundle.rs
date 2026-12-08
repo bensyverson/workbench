@@ -9,7 +9,7 @@ use wb_bundle::{Doc, build};
 pub(crate) const HELP: &str = "\
 wb bundle <file.bench>... [--package <folder>]... --out <page.html> [--wasm <core.wasm>]
 
-Writes the single-file page: the page's code, the core (the wasm, as base64) and the named
+Writes the single-file page: the page's code, the core (the wasm, gzipped, as base64) and the named
 Bench files, in one HTML file that opens from disk (file://) and in a published artifact.
 The first file is the one the page opens. Writes only --out. The core is the one this wb holds
 (`wb --version` says which); no --wasm is needed.
