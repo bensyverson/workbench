@@ -15,12 +15,12 @@ main_checkout() {
 main_wb() { echo "$(main_checkout)/target/release/wb"; }
 main_wasm() { echo "$(main_checkout)/target/wasm32-unknown-unknown/release/wb_wasm.wasm"; }
 
-# The arm: a (the help up front) or b (dream code first), from $ARM, default a.
+# The arm: a (the help up front), b (dream code first) or e (end to end: nothing pre-placed, the leg installs the release), from $ARM, default a.
 trial_arm() { echo "${ARM:-a}"; }
 check_arm() {
   case "$(trial_arm)" in
-    a | b) ;;
-    *) echo "unknown ARM $(trial_arm): a or b"; return 2 ;;
+    a | b | e) ;;
+    *) echo "unknown ARM $(trial_arm): a, b or e"; return 2 ;;
   esac
 }
 
@@ -28,7 +28,7 @@ check_arm() {
 trial_dir() { echo "${WB_TRIAL_DIR:-$HOME/wb-trials/${WB_TRIAL_DATE:-$(date +%F)}-$(trial_arm)}"; }
 
 # The arm's LEG-NOTE: the fixed paragraph after the request.
-leg_note() { if [ "$(trial_arm)" = b ]; then echo "$trial_here/LEG-NOTE-b.md"; else echo "$trial_here/LEG-NOTE.md"; fi; }
+leg_note() { case "$(trial_arm)" in b) echo "$trial_here/LEG-NOTE-b.md" ;; e) echo "$trial_here/LEG-NOTE-e.md" ;; *) echo "$trial_here/LEG-NOTE.md" ;; esac; }
 
 # A leg's folder: $LEG_DIR when set, else <trial dir>/<task>-<model>.
 leg_dir() { if [ -n "${LEG_DIR:-}" ]; then echo "$LEG_DIR"; else echo "$(trial_dir)/$1-$2"; fi; }
@@ -62,10 +62,26 @@ is_workbench_file() {
   grep -qE '^[[:space:]]*(use[[:space:]]+workbench[[:space:]]*\{|(pub[[:space:]]+)?workbench[[:space:]]+[A-Za-z_]|.*=[[:space:]]*Workbench\(\))' "$1"
 }
 
+# Filters paths on stdin (under $1) to those with no ancestor folder, below the root, that is a copy of the wb repo
+# (holds .git, SETUP.md or reference/LANGUAGE.md): an arm e leg may clone or curl the tree into its folder.
+drop_repo_copies() {
+  local root="${1%/}" f d keep
+  while IFS= read -r f; do
+    keep=1
+    d="$(dirname "$f")"
+    while [ "$d" != "$root" ] && [ "$d" != / ] && [ "$d" != . ]; do
+      if [ -e "$d/.git" ] || [ -f "$d/SETUP.md" ] || [ -f "$d/reference/LANGUAGE.md" ]; then keep=0; break; fi
+      d="$(dirname "$d")"
+    done
+    [ "$keep" = 1 ] && printf '%s\n' "$f"
+  done
+  return 0
+}
+
 # Every .bench in a leg's source root, one path per line, sorted; wb/, bin/ and .claude/ are never read.
 bench_files() {
   local root="$1"
-  find "$root" \( -path "$root/wb" -o -path "$root/bin" -o -path "$root/.claude" \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort
+  find "$root" \( -path "$root/wb" -o -path "$root/bin" -o -path "$root/.wb-bin" -o -path "$root/.claude" \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$root" | LC_ALL=C sort
 }
 
 # True for a path (relative to the root) inside a packages/ folder.
@@ -105,6 +121,19 @@ supporting_files() {
     printf '%s\n' "$prog" | grep -qxF -- "$f" || printf '%s\n' "$f"
   done < <(bench_files "$root")
   return 0
+}
+
+# True for a leg folder in a trial dir: arms a and b hold wb/; an arm e leg starts empty, so its run folder's arm.txt says so.
+is_leg() { [ -d "${1%/}/wb" ] || [ -f "${1%/}.run/arm.txt" ]; }
+
+# The wb a check runs: the one the leg installed (arm e), else the leg's bin/wb (arms a and b), else the main checkout's
+# release build. Prints "<path>|<which>"; prints nothing when there is none.
+leg_wb() {
+  local leg="$1"
+  if [ -x "$leg/.wb-bin/wb" ]; then echo "$leg/.wb-bin/wb|installed by the leg"
+  elif [ -x "$leg/bin/wb" ]; then echo "$leg/bin/wb|pinned copy in the leg's bin/"
+  elif [ -x "$(main_wb)" ]; then echo "$(main_wb)|the main checkout's release build"
+  fi
 }
 
 # A leg's run files (prompt, transcript, timing, checks) live beside the leg folder, never in it.

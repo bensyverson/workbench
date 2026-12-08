@@ -3,8 +3,8 @@
 # makes it) and bin/wb (a wrapper over the main checkout's release binary). Prints the folder.
 # Usage: setup.sh <task> <model>      Refuses a folder that already exists.
 # Env:   WB_TRIAL_DIR (the run's folder, default $HOME/wb-trials/<date>), LEG_DIR (this leg's folder),
-#        GUIDE_DIR (passed to assemble.sh), WB_MAIN (the main checkout), ARM (a, the default, or b: dream code
-#        first; recorded in the run folder's arm.txt and part of the default trial folder's name).
+#        GUIDE_DIR (passed to assemble.sh), WB_MAIN (the main checkout), ARM (a, the default; b: dream code first;
+#        or e: nothing pre-placed, GitHub's hosts reachable, the leg installs the release; recorded in the run folder's arm.txt and part of the default trial folder's name).
 #        For haiku and sonnet also writes the run folder's settings.json (the Claude Code sandbox).
 set -eu
 usage="usage: setup.sh <task> <model>"
@@ -19,10 +19,13 @@ check_arm || exit 2
 
 leg="$(leg_dir "$task" "$model")"
 if [ -e "$leg" ]; then echo "$leg exists already: a leg starts from an empty folder"; exit 2; fi
+mkdir -p "$leg"
+# Arm e starts from an empty folder: no wb/, no bin/, no pin; the leg installs the published release itself.
+if [ "$(trial_arm)" != e ]; then
 wbbin="$(main_wb)"
 wasm="$(main_wasm)"
-[ -x "$wbbin" ] || { echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
-[ -f "$wasm" ] || { echo "no $wasm: cargo build --release --target wasm32-unknown-unknown -p wb-wasm in the main checkout"; exit 2; }
+[ -x "$wbbin" ] || { rmdir "$leg"; echo "no $wbbin: scripts/release-wb/build.sh in the main checkout"; exit 2; }
+[ -f "$wasm" ] || { rmdir "$leg"; echo "no $wasm: cargo build --release --target wasm32-unknown-unknown -p wb-wasm in the main checkout"; exit 2; }
 
 mkdir -p "$leg/bin"
 
@@ -66,11 +69,14 @@ fi
 exec "$d/wb.bin" "$@"
 WRAP
 chmod +x "$leg/bin/wb" "$leg/bin/wb.bin"
-if [ "$model" = deepseek ]; then cp "$here/opencode.json" "$leg/opencode.json"; fi
+fi
+if [ "$model" = deepseek ]; then
+  if [ "$(trial_arm)" = e ]; then cp "$here/opencode-e.json" "$leg/opencode.json"; else cp "$here/opencode.json" "$leg/opencode.json"; fi
+fi
 run="$(run_dir "$leg")"
 mkdir -p "$run"
 trial_arm > "$run/arm.txt"
-cp "$pin/pinned.txt" "$run/pinned.txt"
+[ "$(trial_arm)" = e ] || cp "$pin/pinned.txt" "$run/pinned.txt"
 
 # A Claude leg's settings live in the run folder, never the leg's: Claude Code's OS sandbox confines every
 # Bash line (any shell syntax) to writing the leg folder, with no network and no read of the home folder
@@ -82,6 +88,12 @@ case "$model" in
     for p in "$leg_real" "$main_real" "$HOME"; do
       case "$p" in *\"* | *\\*) echo "a path with a quote or backslash cannot go in settings.json: $p"; exit 2 ;; esac
     done
+    # Arm e fetches the release, so the sandbox's proxy lets GitHub's hosts through (a release asset redirects from
+    # github.com to a release-assets or objects host) and nothing else.
+    domains='[]'
+    if [ "$(trial_arm)" = e ]; then
+      domains='["github.com", "api.github.com", "raw.githubusercontent.com", "codeload.github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]'
+    fi
     cat > "$run/settings.json" <<JSON
 {
   "sandbox": {
@@ -93,7 +105,7 @@ case "$model" in
       "denyRead": ["$HOME", "$main_real"],
       "allowRead": ["$leg_real"]
     },
-    "network": { "allowedDomains": [] }
+    "network": { "allowedDomains": $domains }
   },
   "permissions": {
     "allow": [

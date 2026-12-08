@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { chmodSync, rmSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +25,7 @@ function world() {
   // logs one argument per line, then answers like the judge would
   writeFileSync(
     join(fake, "claude"),
-    `#!/bin/bash\nprintf '%s\\n' "$@" > "${root}/claude-args-$$.txt"\nprintf 'READS: 4 | fine\\nWORDS: 3 | ok\\nLEARN: 5 | clear\\n'\n`,
+    `#!/bin/bash\nprintf '%s\\n' "$@" > "${root}/claude-args-$$.txt"\nprintf 'WBI=%s\\nPATH=%s\\n' "$WB_INSTALL_DIR" "$PATH" > "${root}/claude-env-$$.txt"\nif [ -n "$FAKE_INSTALL" ] && [ -n "$WB_INSTALL_DIR" ]; then mkdir -p "$WB_INSTALL_DIR"; printf '#!/bin/sh\\necho "wb 9.9.9"\\n' > "$WB_INSTALL_DIR/wb"; chmod +x "$WB_INSTALL_DIR/wb"; fi\nprintf 'READS: 4 | fine\\nWORDS: 3 | ok\\nLEARN: 5 | clear\\n'\n`,
   );
   chmodSync(join(fake, "claude"), 0o755);
   /** @type {Record<string, string | undefined>} */
@@ -110,6 +110,174 @@ test("run refuses an arm that differs from the one the leg was set up for, and a
   const prompt = readFileSync(join(w.trial, "pendulum-sonnet.run/prompt.txt"), "utf8");
   assert.ok(!/dream\//.test(prompt));
   assert.ok(prompt.includes(readFileSync(join(dir, "LEG-NOTE.md"), "utf8").trim()));
+});
+
+const GITHUB_HOSTS = [
+  "github.com",
+  "api.github.com",
+  "raw.githubusercontent.com",
+  "codeload.github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+];
+
+/** @param {string} root the fake claude's env log */
+function readEnvLog(root) {
+  const f = readdirSync(root).find((n) => n.startsWith("claude-env-"));
+  return readFileSync(join(root, f ?? "missing"), "utf8");
+}
+
+test("arm e setup pre-places nothing, and a Claude leg's sandbox allows only GitHub's hosts", () => {
+  const w = world();
+  const r = sh("setup.sh", ["drums", "haiku"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "e" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const leg = join(w.trial, "drums-haiku");
+  assert.deepEqual(readdirSync(leg), [], "an empty folder: no wb/, no bin/");
+  assert.ok(!existsSync(join(w.trial, ".pinned")), "no pin");
+  assert.ok(!existsSync(`${leg}.run/pinned.txt`));
+  assert.equal(readFileSync(`${leg}.run/arm.txt`, "utf8").trim(), "e");
+  const s = JSON.parse(readFileSync(`${leg}.run/settings.json`, "utf8"));
+  assert.deepEqual(s.sandbox.network.allowedDomains, GITHUB_HOSTS);
+  assert.deepEqual(s.sandbox.filesystem.allowWrite, [leg], "installs go inside the leg");
+  assert.ok(s.permissions.deny.includes("WebFetch"), "the fetch is curl in the sandbox, not the web tool");
+  // arm a keeps no network
+  assert.equal(sh("setup.sh", ["drums", "sonnet"], w.env, { WB_TRIAL_DIR: join(w.root, "ta") }).status, 0);
+  const a = JSON.parse(readFileSync(join(w.root, "ta/drums-sonnet.run/settings.json"), "utf8"));
+  assert.deepEqual(a.sandbox.network.allowedDomains, []);
+});
+
+test("arm e setup needs no release build in the main checkout, and a deepseek leg gets the fetching opencode.json", () => {
+  const w = world();
+  rmSync(join(w.main, "target"), { recursive: true });
+  const r = sh("setup.sh", ["drums", "deepseek"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "e" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const o = JSON.parse(readFileSync(join(w.trial, "drums-deepseek/opencode.json"), "utf8"));
+  assert.equal(o.permission.external_directory, "deny", "still nothing outside the folder");
+  const wf = JSON.stringify(o.permission.webfetch);
+  for (const h of GITHUB_HOSTS) assert.ok(wf.includes(h), `webfetch allows ${h}`);
+  assert.equal(o.permission.webfetch["*"], "deny");
+  for (const k of ["curl *", "git *", "sh *", "wb *"]) assert.equal(o.permission.bash[k], "allow", k);
+  assert.equal(o.permission.bash["*"], "deny");
+  const a = JSON.parse(readFileSync(join(dir, "opencode.json"), "utf8"));
+  assert.equal(a.permission.webfetch, "deny", "arm a's block still denies the web");
+});
+
+test("arm e run: the prompt is the request and LEG-NOTE-e, WB_INSTALL_DIR is the leg's .wb-bin and first on PATH, and installed.txt says none", () => {
+  const w = world();
+  const e = { WB_TRIAL_DIR: w.trial, ARM: "e" };
+  assert.equal(sh("setup.sh", ["pendulum", "haiku"], w.env, e).status, 0);
+  const r = sh("run.sh", ["pendulum", "haiku"], w.env, e);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const leg = join(w.trial, "pendulum-haiku");
+  const run = `${leg}.run`;
+  const prompt = readFileSync(`${run}/prompt.txt`, "utf8");
+  assert.match(prompt, /^Make a .*bensyverson\/wb/);
+  assert.ok(prompt.includes(readFileSync(join(dir, "LEG-NOTE-e.md"), "utf8").trim()));
+  assert.doesNotMatch(prompt.replace("bensyverson/wb", ""), /\.\/wb|https?:|dream\//, "no path, no URL");
+  assert.match(prompt, /page\.html/);
+  assert.match(prompt, /REPORT\.md/);
+  const env = readEnvLog(w.root);
+  assert.ok(env.split("\n").includes(`WBI=${leg}/.wb-bin`));
+  assert.ok(env.split("\n").some((l) => l.startsWith(`PATH=${leg}/.wb-bin:`)));
+  assert.equal(readFileSync(`${run}/installed.txt`, "utf8").trim(), "none", "nothing was installed");
+  assert.ok(!existsSync(join(leg, "bin")));
+});
+
+test("arm e run records the wb the leg installed", () => {
+  const w = world();
+  const e = { WB_TRIAL_DIR: w.trial, ARM: "e", FAKE_INSTALL: "1" };
+  assert.equal(sh("setup.sh", ["pendulum", "haiku"], w.env, e).status, 0);
+  assert.equal(sh("run.sh", ["pendulum", "haiku"], w.env, e).status, 0);
+  assert.match(readFileSync(join(w.trial, "pendulum-haiku.run/installed.txt"), "utf8"), /wb 9\.9\.9/);
+});
+
+test("LEG-NOTE-e keeps LEG-NOTE's shared sentences, minus the repo at ./wb, and names no URL or path", () => {
+  const a = readFileSync(join(dir, "LEG-NOTE.md"), "utf8");
+  const e = readFileSync(join(dir, "LEG-NOTE-e.md"), "utf8");
+  const shared = a.split(/(?<=\.) /).filter((x) => /Deliver a single file|When you are done/.test(x));
+  assert.equal(shared.length, 2);
+  for (const s of shared) assert.ok(e.includes(s.trim()), `shared: ${s.slice(0, 40)}`);
+  assert.doesNotMatch(e, /\.\/wb|https?:|\/Users|~\//);
+});
+
+test("arms a and b run as before: PATH starts at the leg's bin, no WB_INSTALL_DIR, no installed.txt", () => {
+  const w = world();
+  const e = { WB_TRIAL_DIR: w.trial };
+  assert.equal(sh("setup.sh", ["pendulum", "haiku"], w.env, e).status, 0);
+  assert.equal(sh("run.sh", ["pendulum", "haiku"], w.env, e).status, 0);
+  const leg = join(w.trial, "pendulum-haiku");
+  const env = readEnvLog(w.root);
+  assert.ok(env.split("\n").includes("WBI="));
+  assert.ok(env.split("\n").some((l) => l.startsWith(`PATH=${leg}/bin:`)));
+  assert.ok(!existsSync(`${leg}.run/installed.txt`));
+});
+
+test("check.sh on an arm e leg uses the wb the leg installed, else the main checkout's release build, and records which", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const mk = (/** @type {string} */ name, /** @type {boolean} */ installed) => {
+    const leg = legWith(w.trial, name, { "main.bench": "bench 1\n" });
+    writeFileSync(`${leg}.run/arm.txt`, "e");
+    rmSync(join(leg, "wb"), { recursive: true, force: true });
+    if (installed) {
+      mkdirSync(join(leg, ".wb-bin"));
+      writeFileSync(join(leg, ".wb-bin/wb"), `#!/bin/sh\necho used > "${leg}.run/used.txt"\nexit 0\n`);
+      chmodSync(join(leg, ".wb-bin/wb"), 0o755);
+    }
+    return leg;
+  };
+  const withIt = mk("drums-haiku", true);
+  sh("check.sh", [withIt], w.env);
+  assert.ok(existsSync(`${withIt}.run/used.txt`), "the installed wb ran");
+  assert.match(readFileSync(`${withIt}.run/check.txt`, "utf8"), /^wb: .*\.wb-bin\/wb .*installed by the leg/m);
+  const without = mk("drums-sonnet", false);
+  sh("check.sh", [without], w.env);
+  const log = readFileSync(`${without}.run/check.txt`, "utf8");
+  assert.match(log, /^wb: .*main checkout/m);
+  assert.match(log, /PASS bench check main\.bench/);
+});
+
+test("judge.sh and tally.sh take an arm e leg that has no wb/ and never read .wb-bin", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = fakeLeg(w.trial, "drums-haiku", "pattern kick x...", { arm: "e" });
+  rmSync(join(leg, "wb"), { recursive: true });
+  mkdirSync(join(leg, ".wb-bin"));
+  writeFileSync(join(leg, ".wb-bin/stray.bench"), "SHOULD NOT BE JUDGED");
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.match(readFileSync(`${leg}.run/judge.txt`, "utf8"), /^READS: 4/);
+  const prompts = readdirSync(w.root).filter((f) => f.startsWith("claude-args-")).map((f) => readFileSync(join(w.root, f), "utf8"));
+  assert.ok(prompts.length > 0 && prompts.every((p) => !p.includes("SHOULD NOT BE JUDGED")));
+  const row = sh("tally.sh", [w.trial], w.env).stdout.split("\n").find((l) => l.includes("drums")) ?? "";
+  assert.match(row, /^trial\s+e\s+haiku\s+drums/);
+});
+
+test("check.sh and judge.sh skip a subfolder that is a copy of the wb repo (.git, SETUP.md or reference/LANGUAGE.md)", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "drums-haiku", {
+    "main.bench": "bench 1\nMINE\n",
+    "clone-git/.git/HEAD": "x",
+    "clone-git/examples/a.bench": "bench 1\nCLONE-GIT\n",
+    "tree/SETUP.md": "x",
+    "tree/guide/b.bench": "bench 1\nCLONE-SETUP\n",
+    "ref/reference/LANGUAGE.md": "x",
+    "ref/c.bench": "bench 1\nCLONE-REF\n",
+    "mine/ok.bench": "bench 1\nKEEP-NESTED\n",
+  });
+  sh("judge.sh", [w.trial], w.env);
+  const prompts = readdirSync(w.root).filter((f) => f.startsWith("claude-args-")).map((f) => readFileSync(join(w.root, f), "utf8")).join("\n");
+  assert.ok(prompts.includes("MINE"));
+  for (const s of ["CLONE-GIT", "CLONE-SETUP", "CLONE-REF"]) assert.ok(!prompts.includes(s), s);
+  mkdirSync(join(leg, "bin"));
+  writeFileSync(join(leg, "bin/wb"), "#!/bin/sh\nexit 0\n");
+  chmodSync(join(leg, "bin/wb"), 0o755);
+  sh("check.sh", [leg], w.env);
+  const log = readFileSync(`${leg}.run/check.txt`, "utf8");
+  assert.match(log, /PASS bench check main\.bench/);
+  assert.match(log, /PASS bench check mine\/ok\.bench/);
+  assert.doesNotMatch(log, /clone-git|tree\/|ref\/c\.bench/);
 });
 
 test("opus never runs", () => {

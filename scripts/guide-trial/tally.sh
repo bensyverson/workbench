@@ -11,13 +11,15 @@
 # Usage: tally.sh <trial dir> [<trial dir> ...]
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=lib.sh
+. "$here/lib.sh"
 [ "$#" -ge 1 ] || { echo "usage: tally.sh <trial dir> [<trial dir> ...]"; exit 2; }
 for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
 printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn rub report in ctx out wb-err wb-ok err% dream
 for dir in "$@"; do
 for leg in "$dir"/*/; do
-  [ -d "$leg/wb" ] || continue
+  is_leg "$leg" || continue
   leg="${leg%/}"
   name="$(basename "$leg")"
   run="$leg.run"

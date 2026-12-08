@@ -61,7 +61,7 @@ trap 'rm -rf "$list" "$work"' EXIT
 for dir in "$@"; do
   [ -d "$dir" ] || { echo "no $dir"; exit 2; }
   for leg in "$dir"/*/; do
-    [ -d "${leg%/}/wb" ] || continue
+    is_leg "$leg" || continue
     echo "${leg%/}" >> "$list"
   done
 done
@@ -89,7 +89,7 @@ while IFS= read -r leg; do
   : > "$src"
   root="$leg"
   # A leg that delivered only a bundled page.html: judge the sources the page embeds (lib.sh recover_sources).
-  if [ -z "$(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" \) -prune -o -type f -name '*.bench' -print -quit)" ]; then
+  if [ -z "$(bench_files "$leg" | head -1)" ]; then
     recovered="$(recover_sources "$leg")"
     [ -z "$recovered" ] || root="$recovered"
   fi

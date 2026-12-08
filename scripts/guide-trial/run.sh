@@ -4,7 +4,7 @@
 # (the harness's json stream), stderr.txt, wall.txt (seconds), exit.txt (124 is the timeout), model.txt.
 # Usage: run.sh <task> <model>        model: haiku | sonnet | deepseek | qwen (never Opus)
 # Env:   LEG_TIMEOUT seconds (default 2700 = 45 min), WB_TRIAL_DIR, LEG_DIR (as setup.sh).
-# Env:   ARM a (default) or b (dream code first: its LEG-NOTE-b.md), LEG_PROMPT_FILE (smoke runs).
+# Env:   ARM a (default), b (dream code first: LEG-NOTE-b.md) or e (end to end: LEG-NOTE-e.md, WB_INSTALL_DIR=<leg>/.wb-bin first on PATH, installed.txt records the wb the leg installed), LEG_PROMPT_FILE (smoke runs).
 # Permissions: haiku and sonnet run any shell line inside Claude Code's OS sandbox, configured by the run
 # folder's settings.json (setup.sh writes it); deepseek runs under a per-run opencode permission config; qwen
 # (pi) has no permission system and runs with full shell access (see the README).
@@ -21,7 +21,11 @@ check_arm || exit 2
 
 leg="$(leg_dir "$task" "$model")"
 run="$(run_dir "$leg")"
-[ -d "$leg/wb" ] || { echo "no $leg/wb: run setup.sh $task $model first"; exit 2; }
+if [ "$(trial_arm)" = e ]; then
+  [ -d "$leg" ] || { echo "no $leg: run setup.sh $task $model first"; exit 2; }
+else
+  [ -d "$leg/wb" ] || { echo "no $leg/wb: run setup.sh $task $model first"; exit 2; }
+fi
 [ ! -e "$run/transcript.jsonl" ] || { echo "$leg has run already"; exit 2; }
 if [ -f "$run/arm.txt" ] && [ "$(cat "$run/arm.txt")" != "$(trial_arm)" ]; then
   echo "$leg was set up for arm $(cat "$run/arm.txt"), not $(trial_arm): set ARM to match"
@@ -71,17 +75,30 @@ case "$model" in
 esac
 echo "$model" > "$run/model.txt"
 
+# Arm e: install.sh honors WB_INSTALL_DIR, so the leg's install lands in <leg>/.wb-bin (never ~/.local/bin), first on PATH.
+if [ "$(trial_arm)" = e ]; then
+  export WB_INSTALL_DIR="$leg/.wb-bin"
+  leg_path="$leg/.wb-bin:$PATH"
+else
+  leg_path="$leg/bin:$PATH"
+fi
+
 start="$(date +%s)"
 set +e
 (
   cd "$leg"
-  PATH="$leg/bin:$PATH" exec perl "$here/with-timeout.pl" "$timeout_s" "${cmd[@]}"
+  PATH="$leg_path" exec perl "$here/with-timeout.pl" "$timeout_s" "${cmd[@]}"
 ) > "$run/transcript.jsonl" 2> "$run/stderr.txt" < /dev/null
 code=$?
 set -e
 end="$(date +%s)"
 echo "$((end - start))" > "$run/wall.txt"
 echo "$code" > "$run/exit.txt"
+# Arm e pins nothing: record which wb the leg installed instead ("none" when it never did).
+if [ "$(trial_arm)" = e ]; then
+  if [ -x "$leg/.wb-bin/wb" ]; then "$leg/.wb-bin/wb" --version 2>&1 | head -1 > "$run/installed.txt" || true; else echo none > "$run/installed.txt"; fi
+  [ -s "$run/installed.txt" ] || echo "installed, but --version printed nothing" > "$run/installed.txt"
+fi
 echo "$leg: exit $code after $((end - start)) s"
 if [ "$code" = 124 ]; then echo "timed out"; fi
 exit 0

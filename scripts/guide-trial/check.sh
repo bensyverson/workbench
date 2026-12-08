@@ -33,14 +33,16 @@ fi
 leg="${1:?usage: check.sh <leg folder>}"
 . "$here/lib.sh"
 leg="$(cd "$leg" && pwd)"
-wb="$leg/bin/wb"
-[ -x "$wb" ] || { echo "no $wb: not a leg folder"; exit 2; }
+found="$(leg_wb "$leg")"
+wb="${found%%|*}"
+is_leg "$leg" && [ -n "$found" ] && [ -x "$wb" ] || { echo "no wb for $leg: not a leg folder (no .wb-bin/wb or bin/wb, and no release build in the main checkout)"; exit 2; }
 
 pass=0
 total=0
 mkdir -p "$leg.run"
 log="$leg.run/check.txt"
 : > "$log"
+echo "wb: $wb (${found#*|})" | tee -a "$log"
 step() { # step <PASS|FAIL> <text>
   total=$((total + 1))
   if [ "$1" = PASS ]; then pass=$((pass + 1)); fi
@@ -49,7 +51,7 @@ step() { # step <PASS|FAIL> <text>
 
 # Entry files: .bench outside packages/, wb/ and bin/, sorted.
 entries=()
-while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | LC_ALL=C sort)
+while IFS= read -r f; do entries+=("$f"); done < <(find "$leg" \( -path "$leg/wb" -o -path "$leg/bin" -o -path "$leg/.wb-bin" -o -name packages \) -prune -o -type f -name '*.bench' -print | drop_repo_copies "$leg" | LC_ALL=C sort)
 
 # A leg that delivered only a bundled page.html (worked in $TMPDIR, say): check the sources the page embeds, written
 # to <leg>.run/recovered/, entries named "recovered/<file>" so the log says where they came from.

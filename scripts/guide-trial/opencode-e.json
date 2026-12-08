@@ -1,0 +1,50 @@
+{
+  "permission": {
+    "edit": "allow",
+    "webfetch": {
+      "*": "deny",
+      "https://github.com/*": "allow",
+      "https://api.github.com/*": "allow",
+      "https://raw.githubusercontent.com/*": "allow",
+      "https://codeload.github.com/*": "allow",
+      "https://objects.githubusercontent.com/*": "allow",
+      "https://release-assets.githubusercontent.com/*": "allow"
+    },
+    "external_directory": "deny",
+    "bash": {
+      "*": "deny",
+      "wb *": "allow",
+      "curl *": "allow",
+      "git *": "allow",
+      "sh *": "allow",
+      "bash *": "allow",
+      "tar *": "allow",
+      "gunzip *": "allow",
+      "unzip *": "allow",
+      "chmod *": "allow",
+      "ls": "allow",
+      "ls *": "allow",
+      "cat *": "allow",
+      "head *": "allow",
+      "tail *": "allow",
+      "grep *": "allow",
+      "find *": "allow",
+      "mkdir *": "allow",
+      "cp *": "allow",
+      "mv *": "allow",
+      "wc *": "allow",
+      "sed *": "allow",
+      "node *": "allow",
+      "python3 *": "allow",
+      "echo *": "allow",
+      "cd *": "allow",
+      "pwd": "allow",
+      "which *": "allow",
+      "command *": "allow",
+      "sort *": "allow",
+      "tr *": "allow",
+      "cut *": "allow",
+      "diff *": "allow"
+    }
+  }
+}
