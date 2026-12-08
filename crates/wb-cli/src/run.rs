@@ -121,16 +121,29 @@ fn say(text: &str) {
     let _ = o.flush();
 }
 
-/// Writes the files a command made (`record`'s): the page's library writes none. False when one could not be written.
-fn write_files(blocks: &[Block]) -> bool {
+/// Writes the files a command made (`record`'s): the page's library writes none. A command whose file could not be written
+/// is made a failed block (its stdout must not say `wrote`), and the answer is false.
+fn write_files(blocks: &mut [Block]) -> bool {
     let mut all = true;
-    for row in blocks.iter().flat_map(|b| &b.rows) {
-        if let Row::File { path, bytes } = row
-            && let Err(e) = std::fs::write(path, bytes)
-        {
-            complain(&format!(
-                "cannot write `{path}`: {e}. Name a file in a folder that exists.\n"
-            ));
+    for b in blocks {
+        let mut why = None;
+        for row in &b.rows {
+            if let Row::File { path, bytes } = row
+                && let Err(e) = std::fs::write(path, bytes)
+            {
+                complain(&format!(
+                    "cannot write `{path}`: {e}. Name a file in a folder that exists.\n"
+                ));
+                why.get_or_insert(format!("cannot write `{path}`: {e}"));
+            }
+        }
+        if let Some(message) = why {
+            b.rows.retain(|r| !matches!(r, Row::File { .. }));
+            b.status = Status::Error {
+                code: codes::UNRESOLVED.to_owned(),
+                message,
+                tip: "name a file in a folder that exists".to_owned(),
+            };
             all = false;
         }
     }
@@ -167,6 +180,8 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         }
     };
     match check_gathered(&[a.file], &gathered, host) {
+        // a warning is text; with `--json` stdout is JSON lines only, so it goes to stderr
+        Ok(warnings) if a.json => complain(&warnings),
         Ok(warnings) => say(&warnings),
         Err(o) => {
             say(&o.stdout);
@@ -225,9 +240,9 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
             match parse_line(&raw, Surface::Headless) {
                 Ok(None) => {}
                 Ok(Some(cmd)) => {
-                    let b = page.exec(&cmd);
+                    let mut b = page.exec(&cmd);
                     failed_any |= b.status.failed();
-                    unwritten |= !write_files(std::slice::from_ref(&b));
+                    unwritten |= !write_files(std::slice::from_mut(&mut b));
                     say(&out.block(&b));
                 }
                 Err(e) => {
@@ -251,9 +266,9 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         let mut batch = page.run_script(&script);
         let mut blocks = pre;
         blocks.append(&mut batch.blocks);
-        let batch = Batch { blocks };
+        let mut batch = Batch { blocks };
         failed_any |= batch.failed();
-        unwritten |= !write_files(&batch.blocks);
+        unwritten |= !write_files(&mut batch.blocks);
         say(&out.batch(&batch));
     }
     if unparsed {

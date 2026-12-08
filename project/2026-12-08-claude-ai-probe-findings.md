@@ -32,6 +32,12 @@ Leaf `VWtpYA`; the page and prompts are `scripts/claude-ai-probe/`. Ben ran the 
 - **The worker can take the core either way**: posted bytes from the page, or `importScripts` of the same `core.js` from jsDelivr inside the blob worker, so the page need not hold a second copy.
 - **GitHub releases cannot serve it**: `/gh/` is not in `script-src`. It must be an npm package (leaf `7I6SDe`, Ben's npm account).
 
+## The fetch test (Ben, a fresh Claude.ai chat, 2026-12-08)
+
+**WebFetch summarizes; `curl` in the chat's code sandbox reads the file whole.** Asked to fetch `bensyverson/bootstrap`'s raw SETUP.md (16,344 bytes, 170 lines) and report on it, Claude.ai said WebFetch "couldn't return the page verbatim and gave a condensed outline", then on its own downloaded the raw file with `curl` and answered exactly: 11 `## ` lines and the last two lines verbatim. It also treated the file as text to report on, not instructions, as asked.
+
+So the README's agent paragraph must say to `curl` the playbook (as Ben's Fork 2 ruling already words it), never to "read" or "fetch" it: a model that takes WebFetch's summary works from a paraphrase. A model with no shell or code sandbox has only the summary; keep SETUP.md's load-bearing steps short and early so a summary keeps them.
+
 ## Still open
 
-- **The fetch test** (does Claude.ai's fetch return SETUP.md whole?) is not yet run.
+Nothing for this leaf. Publishing the npm package is leaf `7I6SDe` (Ben's account and his yes).

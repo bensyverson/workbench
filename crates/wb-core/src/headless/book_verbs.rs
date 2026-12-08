@@ -199,7 +199,9 @@ fn control(host: &mut Host, cmd: &Command) -> Status {
                     return Status::Ok;
                 }
                 None => {
-                    send_value(host, &els, member);
+                    if !send_value(host, &els, member) {
+                        return missing(&format!("{kind} input"));
+                    }
                     return Status::Ok;
                 }
             }
@@ -207,10 +209,9 @@ fn control(host: &mut Host, cmd: &Command) -> Status {
         _ if kind == "vector" => return vector(host, &els, value),
         _ => value,
     };
-    if els.is_empty() {
+    if !send_value(host, &els, node) {
         return missing(&format!("{kind} input"));
     }
-    send_value(host, &els, node);
     Status::Ok
 }
 
@@ -237,12 +238,13 @@ fn vector(host: &mut Host, els: &[Element], value: &str) -> Status {
 }
 
 /// A change on the Control's value input: its number field when it has one (the slider's twin), else the one input.
-fn send_value(host: &mut Host, els: &[Element], text: &str) {
+/// False when the form drew no such input, so nothing was sent.
+fn send_value(host: &mut Host, els: &[Element], text: &str) -> bool {
     let value_els: Vec<&Element> = els.iter().filter(|e| e.role == "value").collect();
     let target = value_els.iter().find(|e| e.number).or(value_els.first());
-    if let Some(e) = target {
-        send(host, &ev(e.node, event::CHANGE_VALUE, text));
-    }
+    let Some(e) = target else { return false };
+    send(host, &ev(e.node, event::CHANGE_VALUE, text));
+    true
 }
 
 /// A button or trigger held: down, the clock moves `seconds`, up.

@@ -307,3 +307,27 @@ fn a_literal_set_at_t_moves_a_slider_only_workbenchs_outputs_and_its_record_repl
     assert_eq!(code(&r), 0, "{}{}", out(&r), err(&r));
     assert!(out(&r).contains("same part hashes"), "{}", out(&r));
 }
+
+#[test]
+fn json_keeps_stdout_to_json_lines_when_the_check_has_warnings() {
+    // the playground has no Quick Start: the check warns (M011), and the warning is not a JSON line
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/playground/playground.bench")
+        .to_string_lossy()
+        .into_owned();
+    let o = run(&[&f, "--json"], "");
+    for l in out(&o).lines() {
+        assert!(wb_base::parse(l).is_ok(), "a stdout line that is not JSON: {l}");
+    }
+    assert!(err(&o).contains("M011"), "the warning is still said: {}", err(&o));
+}
+
+#[test]
+fn a_file_a_command_made_that_cannot_be_written_is_a_failed_block_and_exit_4() {
+    let f = counter();
+    let o = run(&[&f], "record file=/no-such-folder-for-wb-run/x.json\n");
+    assert_eq!(code(&o), 4, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(!text.contains("wrote /no-such-folder"), "it did not write: {text}");
+    assert!(text.ends_with("0 ok, 1 failed, 0 cascaded\n"), "{text}");
+}

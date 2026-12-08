@@ -423,3 +423,30 @@ fn play_plays_a_log_of_the_book_from_the_start() {
     let b = page.run_script("play log=book/nothing.json");
     assert!(matches!(&b.blocks[0].status, Status::Error { code, .. } if code == "M007"));
 }
+
+/// Lens Bench with the `.controls` pane left out of its `.show`: the Controls have no form to play.
+fn lens_without_controls() -> Page {
+    let mut open = example("lens-bench", "lens-bench.bench");
+    let (name, text) = open.program.take().expect("the entry");
+    assert!(text.contains("(2, .controls),"), "the fixture's pane moved");
+    open.program = Some((name, text.replace("(2, .controls),", "")));
+    Page::open(open)
+}
+
+#[test]
+fn a_choice_control_with_no_form_drawn_fails_instead_of_saying_ok() {
+    let mut page = lens_without_controls();
+    let number = page.run_script("control name=design.sensor value=20");
+    assert!(
+        matches!(&number.blocks[0].status, Status::Error { .. }),
+        "a number Control with no form fails: {}",
+        batch_text(&number)
+    );
+    let choice = page.run_script("control name=design.format value=.apsC");
+    assert!(
+        matches!(&choice.blocks[0].status, Status::Error { .. }),
+        "a choice Control with no form fails as a number one does, it did nothing: {}",
+        batch_text(&choice)
+    );
+    assert!(edits(&choice).is_empty(), "{}", batch_text(&choice));
+}

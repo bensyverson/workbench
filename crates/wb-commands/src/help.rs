@@ -43,9 +43,10 @@ A terminal: each line runs when typed and a failure does not end the session.
 --book           run the book's `wb:` links before stdin (not built yet: prints a note)
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
+A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.
 Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not
 check or build; 2 usage, or a script line that does not parse (reported by its line number; wins over 1); 3 a budget ran
-out; 4 the file or a package cannot be read; 5 setup (no core to run).
+out; 4 the file or a package cannot be read, or a file a command makes cannot be written; 5 setup (no core to run).
 
 example
   wb run counter.bench < session.txt
