@@ -4,7 +4,7 @@
 // reads none of the bytes it forwards (a log, slots) and no word of what a mark means.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REQUEST, SAVE_OUTCOME, STORE_STATUS } from "../abi.js";
+import { REQUEST, SAVE_OUTCOME, SEVERITY, STORE_STATUS } from "../abi.js";
 import { INSTANCE } from "../dom.js";
 import { relayFromCore, relayFromRun } from "../relay.js";
 
@@ -53,6 +53,7 @@ function sinks() {
     },
     offer: async (name, bytes, type) => { log.push(["offer", name, [...bytes], type]); return { outcome: SAVE_OUTCOME.REFUSED, code: "declined", message: `${name} was not saved` }; },
     say: (m) => log.push(["say", m]),
+    console: (sev, line) => log.push(["console", sev, line]),
     reopened: () => log.push(["reopened"]),
     gpu: {
       program: (...a) => log.push(["gpu.program", ...a.map((x) => (x instanceof Uint8Array ? [...x] : x))]),
@@ -102,6 +103,13 @@ test("a report the run worker owes the editor core goes to its report call, and 
   assert.equal(relayFromRun(f, r, quiet), true);
   await new Promise((res) => setTimeout(res, 0));
   assert.deepEqual(quiet.log, [["core", "report", Uint8Array.of(4, 5, 6)]]);
+});
+
+test("a finding's line from the editor core goes to the console sink with its severity, the text unread", () => {
+  const to = sinks();
+  const { f, r } = request(REQUEST.CONSOLE, { a: "a.bench 1:1 E005 error: bad", c: SEVERITY.ERROR });
+  assert.equal(relayFromCore(f, r, to), true);
+  assert.deepEqual(to.log, [["console", SEVERITY.ERROR, "a.bench 1:1 E005 error: bad"]]);
 });
 
 test("a key table is kept for the instance that sent it", () => {

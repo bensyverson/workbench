@@ -1,7 +1,7 @@
 // Carries what one instance said to where it goes. The page reads none of it: a mark, a log tail or a slots message is
 // bytes it hands to the other instance; storage, key tables, downloads and GPU requests are browser facts it carries out.
 // Every branch here is about where a request goes, never about what it means.
-import { MIME, REQUEST, SAVE_OUTCOME } from "./abi.js";
+import { MIME, REQUEST, SAVE_OUTCOME, SEVERITY } from "./abi.js";
 import { INSTANCE } from "./dom.js";
 
 /**
@@ -13,11 +13,25 @@ import { INSTANCE } from "./dom.js";
  * @property {{ get: (key: string) => { status: number, bytes: Uint8Array }, set: (key: string, bytes: Uint8Array) => boolean }} storage
  * @property {(name: string, bytes: Uint8Array, type: string) => Promise<{ outcome: number, code: string, message: string }>} offer
  * @property {(text: string) => void} say a short message over the page
+ * @property {(severity: number, line: string) => void} console prints a finding's line to the browser console
  * @property {() => void} reopened the run's views were drawn afresh (the devices' first gesture unlocks them)
  * @property {{ ask: (id: number, prompt: string, tool: string) => void, abort: (id: number) => void }} agent the in-page agent: `sample` is called, or aborted, for a request of the core's
  * @property {{ program: (id: number, glsl: string, table: Uint8Array) => void, draw: (id: number, node: number, w: number, h: number, words: Uint8Array) => void, read: (node: number, tag: number) => void }} gpu
  * @property {{ format: (rate: number, channels: number, block: number) => void, blocks: (channels: number, block: number, samples: Float32Array) => void }} audio what the run plays, and the blocks it made for the device
  */
+
+/**
+ * Prints one finding's line (the core made it, and says when) to the browser console by severity, so a harness that reads a
+ * console sees the findings without reading the DOM. A note is information, so it never lands in the error channel.
+ * @param {number} severity a `SEVERITY`
+ * @param {string} line
+ * @param {{ error: (l: string) => void, warn: (l: string) => void, info: (l: string) => void }} [to]
+ */
+export function tellConsole(severity, line, to = console) {
+  if (severity === SEVERITY.ERROR) to.error(line);
+  else if (severity === SEVERITY.WARNING) to.warn(line);
+  else to.info(line);
+}
 
 /** @typedef {{ kind: number, a: number, b: number, c: number, d: number, e: number, f: number }} Req */
 
@@ -140,6 +154,7 @@ export function relayFromCore(f, r, to) {
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code])); return true;
     case REQUEST.SAMPLE: to.agent.ask(r.e, f.str(r.a, r.b), f.str(r.c, r.d)); return true;
     case REQUEST.SAMPLE_ABORT: to.agent.abort(r.a); return true;
+    case REQUEST.CONSOLE: to.console(r.c, f.str(r.a, r.b)); return true;
     default: return false;
   }
 }

@@ -18,7 +18,7 @@ fn finding(name: &str, width: f64, p: &Problem) -> RunDiag {
     RunDiag {
         start: 0,
         end: 0,
-        severity: severity::WARNING,
+        severity: severity::NOTE,
         code: PANEL_PROBLEM.to_owned(),
         message: format!(
             "The panel `{name}` has a {} problem in a pane {width} px wide, at {}{more}: {}{unseen}",

@@ -12,7 +12,7 @@ use crate::diagnostics::{Diagnostics, Entry, RunSlots, Slot};
 use crate::downloads::Downloads;
 use crate::history::StepInfo;
 use crate::keys;
-use crate::model::{Finding, Model, Step, finding_at, from_utf16};
+use crate::model::{Finding, Model, Step, finding_at, from_utf16, from_word, word_of};
 use crate::nodes::Nodes;
 use crate::page;
 use crate::result::Outcome;
@@ -20,7 +20,7 @@ use crate::run::{from_wire, run_job};
 use crate::texts::{DEFAULT_NAME, Open, Texts, open_single};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use wb_abi::schema::{event, flags, mime, severity};
+use wb_abi::schema::{event, flags, mime};
 use wb_abi::{EditStep, Frame, Request, RunDecodeError, RunJob, RunReport, Span16, Window};
 use wb_base::Severity;
 use wb_bundle::{Doc, build};
@@ -45,6 +45,8 @@ struct Shown {
     status: Option<String>,
     /// The count the Diagnostics tab carries.
     count: usize,
+    /// The rows already told to the console, by what makes a row the same one when it only moves (see `tell_console`).
+    told: Vec<String>,
 }
 
 pub struct Session {
@@ -103,6 +105,9 @@ pub struct Session {
     boxed: Option<(usize, u32)>,
     /// The in-page agent: the Ask view and the request in front (leaf `KaGZWY`).
     agent: agent::Agent,
+    /// A document has been opened (`load_texts`). Until then the session holds an empty placeholder Program whose findings
+    /// (a false E005) are not listed: the page's first load can take seconds, and the placeholder is not the user's.
+    opened: bool,
 }
 
 impl Default for Session {
@@ -151,6 +156,7 @@ impl Session {
             mark: None,
             boxed: None,
             agent: agent::Agent::default(),
+            opened: false,
         }
     }
 
@@ -181,6 +187,7 @@ impl Session {
     /// Opens a workbench: the Program and the files it uses, in place of the open one and its history.
     /// The Program is shown first. Tests, halts and the run's findings of the old one go with it.
     pub fn load_texts(&mut self, open: Open, now: f64) -> Frame {
+        self.opened = true;
         self.texts.replace(open);
         // each workbench keeps its own arrangement: the key names the Program's file
         let key = page::dock_key(self.texts.entry().map_or(DEFAULT_NAME, |e| e.path.as_str()));
@@ -275,11 +282,7 @@ impl Session {
             let m = self.entry_model();
             list.iter()
                 .map(|d| {
-                    let sev = if d.severity == severity::ERROR {
-                        Severity::Error
-                    } else {
-                        Severity::Warning
-                    };
+                    let sev = from_word(d.severity);
                     let found = finding_at(
                         &m.map,
                         d.start as usize,
@@ -894,11 +897,7 @@ impl Session {
                 .diags
                 .iter()
                 .filter_map(|d| {
-                    let sev = if d.severity == severity::ERROR {
-                        Severity::Error
-                    } else {
-                        Severity::Warning
-                    };
+                    let sev = from_word(d.severity);
                     finding_at(
                         &self.entry_model().map,
                         d.start as usize,
@@ -976,16 +975,16 @@ impl Session {
                 .map(|p| (p.line, p.column + 1))
         };
         let entry = |source: &str, path: &str, m: &Model, f: &Finding| {
-            let sev = if f.d.severity == severity::ERROR {
-                Severity::Error
-            } else {
-                Severity::Warning
-            };
+            let sev = from_word(f.d.severity);
             let at = place(m, f);
             Entry::new(source, &f.code, sev, &f.d.message, &f.tip)
                 .at(path, at.map(|p| p.0))
                 .within(at.map(|p| p.1), Some(f.d.start))
         };
+        if !self.opened && self.texts.model().text.is_empty() {
+            self.diag.replace(Slot::Load, self.dropped.clone());
+            return;
+        }
         let mut list = Vec::new();
         let source = if self.checked.is_some() { "checker" } else { "parser" };
         if let Some(e) = self.texts.entry() {
@@ -1042,6 +1041,34 @@ impl Session {
         }
     }
 
+    /// Asks the page to print each row that is new since the last frame as a line of its console. A row that only moves
+    /// (an edit above it) is the same row, so typing does not print it again; one that goes and comes back is new.
+    fn tell_console(&mut self, list: &[Entry]) {
+        let key = |e: &Entry| {
+            format!(
+                "{} {} {} {}",
+                e.file.as_deref().unwrap_or(""),
+                e.code,
+                e.severity.as_str(),
+                e.message_and_fix()
+            )
+        };
+        let mut pool = std::mem::take(&mut self.shown.told);
+        for e in list {
+            let k = key(e);
+            match pool.iter().position(|p| *p == k) {
+                Some(i) => {
+                    pool.swap_remove(i);
+                }
+                None => self.requests.push(Request::Console {
+                    severity: word_of(e.severity),
+                    line: e.console_line(),
+                }),
+            }
+        }
+        self.shown.told = list.iter().map(key).collect();
+    }
+
     /// Each pane is a function of its state; a pane whose state is what the page already shows makes no patch at all, and
     /// one that changed makes the diff of its trees.
     fn sync_chrome(&mut self) {
@@ -1081,6 +1108,8 @@ impl Session {
                 self.shown.run = Some(run);
             }
         }
+        let list = self.diag.list();
+        self.tell_console(&list);
         let list = self.diag.list();
         if self.shown.list.as_ref() != Some(&list) {
             self.nodes.patches.extend(self.panes.show_diagnostics(&list));

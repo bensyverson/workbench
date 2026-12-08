@@ -91,6 +91,22 @@ fn a_row_wider_than_its_pane_is_a_finding_that_names_the_overflow_and_the_box() 
 }
 
 #[test]
+fn an_overflow_is_a_note_never_a_warning_or_an_error() {
+    // Ben, 2026-12-08: a crowded interface may expect overflow; the panel language has no way to declare
+    // that a box must fit, so every layout finding is information
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    let found = problems(&live);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].severity, wb_abi::schema::severity::NOTE);
+    assert!(
+        wb_core::live::CODES
+            .iter()
+            .any(|c| c.code == PANEL_PROBLEM && c.severity == wb_base::Severity::Note)
+    );
+}
+
+#[test]
 fn widening_the_pane_clears_it_and_the_page_is_told() {
     let mut live = shown(&row_text());
     size(&mut live, 260.0);

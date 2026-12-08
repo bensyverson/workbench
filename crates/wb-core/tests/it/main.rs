@@ -11,6 +11,7 @@ mod bench_grips;
 mod bench_hold;
 mod bound_inputs;
 mod commit;
+mod console_lines;
 mod debugger;
 mod demo;
 mod dock;

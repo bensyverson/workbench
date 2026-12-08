@@ -8,14 +8,17 @@ use crate::span::{Loc, OffsetMap, Position, Span};
 pub enum Severity {
     Error,
     Warning,
+    /// Information: a finding that is no defect (a layout the author may expect), never a failing exit.
+    Note,
 }
 
 impl Severity {
-    /// `"error"` or `"warning"`, as the JS kit spells it.
+    /// `"error"`, `"warning"` or `"note"`, as the JS kit spells it.
     pub fn as_str(self) -> &'static str {
         match self {
             Severity::Error => "error",
             Severity::Warning => "warning",
+            Severity::Note => "note",
         }
     }
 }

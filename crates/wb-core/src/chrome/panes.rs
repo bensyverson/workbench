@@ -151,10 +151,10 @@ pub fn diagnostics(list: &[Entry]) -> DomNode {
         t.el_text(0, "p", &[("class", "wb-note")], "No findings.");
     }
     for (i, e) in list.iter().take(MAX_ROWS).enumerate() {
-        let class = if e.severity == Severity::Error {
-            "wb-diag error"
-        } else {
-            "wb-diag"
+        let class = match e.severity {
+            Severity::Error => "wb-diag error",
+            Severity::Warning => "wb-diag",
+            Severity::Note => "wb-diag note",
         };
         let row = t.el(0, "div", &[("class", class)]);
         {
@@ -162,21 +162,9 @@ pub fn diagnostics(list: &[Entry]) -> DomNode {
             n.key = Some(format!("d{i}"));
             n.listens = vec![event::CLICK];
         }
-        let at = match (&e.file, e.line, e.column) {
-            (Some(f), Some(l), Some(c)) => format!("{f} {l}:{c}"),
-            (None, Some(l), Some(c)) => format!("{l}:{c}"),
-            (Some(f), Some(l), None) => format!("{f} {l}"),
-            (Some(f), None, _) => f.clone(),
-            _ => String::new(),
-        };
-        t.el_text(row, "span", &[("class", "where")], &at);
+        t.el_text(row, "span", &[("class", "where")], &e.place());
         t.el_text(row, "span", &[("class", "code")], &e.code);
-        let text = if e.fix.is_empty() {
-            e.message.clone()
-        } else {
-            format!("{} {}", e.message, e.fix)
-        };
-        t.el_text(row, "span", &[], &text);
+        t.el_text(row, "span", &[], &e.message_and_fix());
     }
     t.finish()
 }

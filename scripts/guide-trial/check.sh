@@ -4,8 +4,8 @@
 #   1. every entry .bench (any .bench outside a packages/ folder, wb/ and bin/) passes `wb bench check`;
 #      one that holds a `workbench` block also passes `wb check`
 #   2. page.html exists, or `wb bundle` makes one from the entry file
-#   3. a headless load (sleepy): no console messages, the Diagnostics pane empty and the status not
-#      "findings"; shot.png is written
+#   3. a headless load (sleepy): no console error or warning, no Diagnostics row but notes (a layout
+#      finding is a note, information only); shot.png is written
 # Prints PASS/FAIL per step and a last line `RESULT: <n>/<m> steps passed`; exit 1 when any failed.
 # Usage: check.sh <leg folder>      Needs `sleepy` (headless WebKit) with the sandbox off.
 set -u
@@ -83,17 +83,19 @@ if [ -n "$page" ]; then
     url="file://$page"
     # The page checks its files after it first paints; wait past that, as page-cadence does by time.
     wait=(--wait-for 'js:performance.now()>4000' --budget 30000)
-    if con="$(sleepy console "$url" "${wait[@]}" 2>&1)"; then
-      n="$(printf '%s' "$con" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).messages.length)}catch(e){console.log("?")}})')"
-      if [ "$n" = 0 ]; then
-        step PASS "console: no messages"
+    # The page prints each finding to the console; a note (a layout finding, Ben 2026-12-08) is information, not a failure.
+    if con="$(sleepy console "$url" "${wait[@]}" --format text 2>&1)"; then
+      bad="$(printf '%s\n' "$con" | grep -E '^(error|warn)' || true)"
+      notes="$(printf '%s\n' "$con" | grep -c '^info' || true)"
+      if [ -z "$bad" ]; then
+        step PASS "console: no errors or warnings ($notes note(s))"
       else
-        step FAIL "console: $n message(s): $(printf '%s' "$con" | tr -s ' \n' ' ' | cut -c1-300)"
+        step FAIL "console: $(printf '%s' "$bad" | tr -s ' \n' ' ' | cut -c1-300)"
       fi
     else
       step FAIL "console: sleepy failed: $(printf '%s' "$con" | head -2 | tr '\n' ' ' | cut -c1-200)"
     fi
-    if dg="$(sleepy query "$url" --selector '.wb-diag' "${wait[@]}" --format text 2>&1)"; then
+    if dg="$(sleepy query "$url" --selector '.wb-diag:not(.note)' "${wait[@]}" --format text 2>&1)"; then
       if [ -z "$dg" ]; then
         step PASS "page diagnostics: none"
       else

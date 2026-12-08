@@ -111,6 +111,22 @@ fn the_list_patches_the_row_that_changed_and_a_new_row_alone() {
 }
 
 #[test]
+fn a_note_row_is_marked_as_a_note_and_an_error_row_as_an_error() {
+    let mut p = Panes::default();
+    let note = Entry::new("run", "WB007", Severity::Note, "crowded", "");
+    let err = Entry::new("run", "E001", Severity::Error, "bad", "");
+    let ps = p.show_diagnostics(&[note, err]);
+    let classes: Vec<&str> = ps
+        .iter()
+        .filter_map(|x| match x {
+            Patch::Attr { name, value, .. } if name == "class" && value.starts_with("wb-diag") => Some(value.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(classes, ["wb-diag note", "wb-diag error"], "{ps:?}");
+}
+
+#[test]
 fn an_empty_list_says_so_and_the_tab_carries_the_count() {
     let mut p = Panes::default();
     let ps = p.show_diagnostics(&[]);

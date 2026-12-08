@@ -7,7 +7,6 @@ use bench_check::{Checked, FileDiagnostic, FileId};
 use bench_rt::{FuncVal, Val};
 use wb_abi::schema::severity;
 use wb_abi::{GpuAnswer, GpuOutcome, RunDiag};
-use wb_base::Severity;
 use wb_ui::surface::Refusal;
 
 /// A diagnostic of the entry file as the report's.
@@ -15,10 +14,7 @@ pub(super) fn run_diag(d: &FileDiagnostic) -> RunDiag {
     RunDiag {
         start: d.diagnostic.range.start as u32,
         end: d.diagnostic.range.end as u32,
-        severity: match d.diagnostic.severity {
-            Severity::Error => severity::ERROR,
-            Severity::Warning => severity::WARNING,
-        },
+        severity: crate::model::word_of(d.diagnostic.severity),
         code: d.diagnostic.code.clone(),
         message: d.diagnostic.message.clone(),
         tip: d.diagnostic.tip.clone(),

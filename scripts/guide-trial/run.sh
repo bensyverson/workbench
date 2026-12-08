@@ -4,9 +4,10 @@
 # (the harness's json stream), stderr.txt, wall.txt (seconds), exit.txt (124 is the timeout), model.txt.
 # Usage: run.sh <task> <model>        model: haiku | sonnet | deepseek | qwen (never Opus)
 # Env:   LEG_TIMEOUT seconds (default 2700 = 45 min), WB_TRIAL_DIR, LEG_DIR (as setup.sh).
-# Permissions: haiku and sonnet run under an allowlist (dontAsk: a tool outside it is refused, not
-# prompted), deepseek under a per-run opencode permission config; qwen (pi) has no permission system and
-# runs with full shell access (see the README).
+# Env:   ARM a (default) or b (dream code first: its LEG-NOTE-b.md), LEG_PROMPT_FILE (smoke runs).
+# Permissions: haiku and sonnet run any shell line inside Claude Code's OS sandbox, configured by the run
+# folder's settings.json (setup.sh writes it); deepseek runs under a per-run opencode permission config; qwen
+# (pi) has no permission system and runs with full shell access (see the README).
 set -eu
 usage="usage: run.sh <task> <model>"
 task="${1:?$usage}"
@@ -16,33 +17,40 @@ here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/lib.sh"
 check_task "$task" || exit 2
 check_model "$model" || exit 2
+check_arm || exit 2
 
 leg="$(leg_dir "$task" "$model")"
 run="$(run_dir "$leg")"
 [ -d "$leg/wb" ] || { echo "no $leg/wb: run setup.sh $task $model first"; exit 2; }
 [ ! -e "$run/transcript.jsonl" ] || { echo "$leg has run already"; exit 2; }
+if [ -f "$run/arm.txt" ] && [ "$(cat "$run/arm.txt")" != "$(trial_arm)" ]; then
+  echo "$leg was set up for arm $(cat "$run/arm.txt"), not $(trial_arm): set ARM to match"
+  exit 2
+fi
 mkdir -p "$run"
 timeout_s="${LEG_TIMEOUT:-2700}"
 
+# LEG_PROMPT_FILE replaces the prompt (a smoke run of the harness settings, not a trial leg).
 {
-  cat "$here/tasks/$task.md"
-  echo
-  cat "$here/LEG-NOTE.md"
+  if [ -n "${LEG_PROMPT_FILE:-}" ]; then
+    cat "$LEG_PROMPT_FILE"
+  else
+    cat "$here/tasks/$task.md"
+    echo
+    cat "$(leg_note)"
+  fi
 } > "$run/prompt.txt"
 prompt="$(cat "$run/prompt.txt")"
 
 # The harness command, as an array: never a string.
 case "$model" in
   haiku | sonnet)
-    allowed=(Read Write Edit Glob Grep
-      'Bash(wb *)' 'Bash(ls *)' 'Bash(ls)' 'Bash(cat *)' 'Bash(head *)' 'Bash(tail *)' 'Bash(grep *)'
-      'Bash(find *)' 'Bash(mkdir *)' 'Bash(cp *)' 'Bash(mv *)' 'Bash(wc *)' 'Bash(sed *)'
-      'Bash(node *)' 'Bash(python3 *)'
-      'Bash(echo *)' 'Bash(cd *)' 'Bash(pwd)' 'Bash(which *)' 'Bash(sort *)' 'Bash(tr *)' 'Bash(cut *)' 'Bash(diff *)')
+    [ -f "$run/settings.json" ] || { echo "no $run/settings.json: setup.sh $task $model makes it"; exit 2; }
     # Skills, MCP and web tools are off and user settings are not loaded (a user CLAUDE.md may still be:
-    # see the README). Tools outside the allowlist are refused; file tools are confined to the leg folder.
+    # see the README). Any shell line may run, inside Claude Code's OS sandbox as the run folder's
+    # settings.json configures it; the file tools are allowed in the leg folder only.
     cmd=(claude -p --model "$model" --output-format stream-json --verbose
-      --permission-mode dontAsk --allowedTools "${allowed[@]}" --add-dir "$leg"
+      --permission-mode dontAsk --settings "$run/settings.json" --add-dir "$leg"
       --setting-sources project --strict-mcp-config --disable-slash-commands
       --disallowedTools WebFetch WebSearch -- "$prompt")
     ;;

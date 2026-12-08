@@ -1,0 +1,180 @@
+// The guide-trial scripts' own contracts: the arm switch, the Claude leg's sandbox settings, the arm's
+// prompt, the blind judge and the tally's columns. A fake `claude` on PATH stands in for the real one.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const dir = join(here, "..");
+
+/** A scratch world: a fake main checkout with the two binaries, a fake `claude` that logs its argv and stdin-free prompt. */
+function world() {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "guide-trial-")));
+  const main = join(root, "main");
+  mkdirSync(join(main, "target/release"), { recursive: true });
+  mkdirSync(join(main, "target/wasm32-unknown-unknown/release"), { recursive: true });
+  writeFileSync(join(main, "target/release/wb"), "#!/bin/sh\necho wb\n");
+  chmodSync(join(main, "target/release/wb"), 0o755);
+  writeFileSync(join(main, "target/wasm32-unknown-unknown/release/wb_wasm.wasm"), "\0asm");
+  const fake = join(root, "fakebin");
+  mkdirSync(fake);
+  // logs one argument per line, then answers like the judge would
+  writeFileSync(
+    join(fake, "claude"),
+    `#!/bin/bash\nprintf '%s\\n' "$@" > "${root}/claude-args-$$.txt"\nprintf 'READS: 4 | fine\\nWORDS: 3 | ok\\nLEARN: 5 | clear\\n'\n`,
+  );
+  chmodSync(join(fake, "claude"), 0o755);
+  /** @type {Record<string, string | undefined>} */
+  const env = { ...process.env, WB_MAIN: main, HOME: root, PATH: `${fake}:${process.env.PATH}` };
+  delete env.ARM;
+  return { root, main, env, trial: join(root, "trial") };
+}
+
+const sh = (
+  /** @type {string} */ script,
+  /** @type {string[]} */ args,
+  /** @type {Record<string, string | undefined>} */ env,
+  /** @type {Record<string, string>} */ extra = {},
+) =>
+  spawnSync("bash", [join(dir, script), ...args], { env: { ...env, ...extra }, encoding: "utf8" });
+
+test("setup records arm a by default and writes the Claude leg's sandbox settings in the run folder", () => {
+  const w = world();
+  const r = sh("setup.sh", ["drums", "haiku"], w.env, { WB_TRIAL_DIR: w.trial });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const leg = join(w.trial, "drums-haiku");
+  assert.equal(readFileSync(`${leg}.run/arm.txt`, "utf8").trim(), "a");
+  assert.ok(!existsSync(join(leg, "settings.json")), "settings never go in the leg folder");
+  const s = JSON.parse(readFileSync(`${leg}.run/settings.json`, "utf8"));
+  assert.equal(s.sandbox.enabled, true);
+  assert.equal(s.sandbox.autoAllowBashIfSandboxed, true);
+  assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+  assert.deepEqual(s.sandbox.filesystem.allowWrite, [leg]);
+  assert.ok(s.sandbox.filesystem.denyRead.includes(w.main), "the main checkout is unreadable");
+  assert.deepEqual(s.sandbox.network.allowedDomains, []);
+  assert.ok(s.permissions.deny.includes("WebFetch") && s.permissions.deny.includes("WebSearch"));
+  assert.ok(s.permissions.deny.includes(`Read(/${w.main}/**)`));
+  assert.ok(s.permissions.allow.includes("Bash"));
+  assert.ok(s.permissions.allow.includes(`Write(/${leg}/**)`), "file tools only in the leg folder");
+});
+
+test("a deepseek leg gets no Claude settings, and an unknown arm is refused", () => {
+  const w = world();
+  const ok = sh("setup.sh", ["drums", "deepseek"], w.env, { WB_TRIAL_DIR: w.trial });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.ok(!existsSync(join(w.trial, "drums-deepseek.run/settings.json")));
+  const bad = sh("setup.sh", ["drums", "haiku"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "c" });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stdout, /unknown ARM c/);
+});
+
+test("the default trial folder keeps the arms apart", () => {
+  const w = world();
+  const a = sh("setup.sh", ["drums", "qwen"], w.env);
+  const b = sh("setup.sh", ["drums", "qwen"], w.env, { ARM: "b" });
+  const date = execFileSync("date", ["+%F"], { encoding: "utf8" }).trim();
+  assert.equal(a.stdout.trim().split("\n").pop(), join(w.root, "wb-trials", `${date}-a`, "drums-qwen"));
+  assert.equal(b.stdout.trim().split("\n").pop(), join(w.root, "wb-trials", `${date}-b`, "drums-qwen"));
+});
+
+test("run builds the sandboxed command with no allowlist, and arm b's prompt asks for dream/ first", () => {
+  const w = world();
+  assert.equal(sh("setup.sh", ["pendulum", "sonnet"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "b" }).status, 0);
+  const r = sh("run.sh", ["pendulum", "sonnet"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "b" });
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  const run = join(w.trial, "pendulum-sonnet.run");
+  const prompt = readFileSync(`${run}/prompt.txt`, "utf8");
+  assert.match(prompt, /^Make a /);
+  assert.match(prompt, /dream\//);
+  assert.match(prompt, /What the migration changed/);
+  const argsFile = readdirArgs(w.root);
+  assert.ok(argsFile, "the fake claude ran");
+  const args = readFileSync(argsFile, "utf8").split("\n");
+  assert.ok(args.includes("--settings") && args.includes(`${run}/settings.json`));
+  assert.ok(!args.includes("--allowedTools"), "no allowlist");
+  assert.ok(args.includes("dontAsk") && args.includes("WebFetch"));
+});
+
+test("run refuses an arm that differs from the one the leg was set up for, and arm a's prompt is unchanged", () => {
+  const w = world();
+  assert.equal(sh("setup.sh", ["pendulum", "sonnet"], w.env, { WB_TRIAL_DIR: w.trial }).status, 0);
+  const r = sh("run.sh", ["pendulum", "sonnet"], w.env, { WB_TRIAL_DIR: w.trial, ARM: "b" });
+  assert.equal(r.status, 2);
+  assert.match(r.stdout, /set up for arm a/);
+  assert.equal(sh("run.sh", ["pendulum", "sonnet"], w.env, { WB_TRIAL_DIR: w.trial }).status, 0);
+  const prompt = readFileSync(join(w.trial, "pendulum-sonnet.run/prompt.txt"), "utf8");
+  assert.ok(!/dream\//.test(prompt));
+  assert.ok(prompt.includes(readFileSync(join(dir, "LEG-NOTE.md"), "utf8").trim()));
+});
+
+test("opus never runs", () => {
+  const w = world();
+  const r = sh("run.sh", ["drums", "opus"], w.env, { WB_TRIAL_DIR: w.trial });
+  assert.equal(r.status, 2);
+});
+
+/** @param {string} root the one claude-args file the fake wrote */
+function readdirArgs(root) {
+  const out = execFileSync("ls", [root], { encoding: "utf8" }).split("\n").find((f) => f.startsWith("claude-args-"));
+  return out ? join(root, out) : null;
+}
+
+/**
+ * Fake legs for the judge and the tally.
+ * @param {string} trial
+ * @param {string} name
+ * @param {string | null} bench
+ * @param {{ arm?: string }} extra
+ */
+function fakeLeg(trial, name, bench, extra = {}) {
+  const leg = join(trial, name);
+  mkdirSync(join(leg, "wb"), { recursive: true });
+  mkdirSync(`${leg}.run`, { recursive: true });
+  if (bench !== null) {
+    mkdirSync(join(leg, "work"), { recursive: true });
+    writeFileSync(join(leg, "work/program.bench"), bench);
+  }
+  writeFileSync(join(leg, "wb/ignored.bench"), "SHOULD NOT BE JUDGED");
+  writeFileSync(`${leg}.run/arm.txt`, extra.arm ?? "a");
+  writeFileSync(`${leg}.run/model.txt`, name.split("-")[1]);
+  return leg;
+}
+
+test("the judge scores each leg blind, skips wb/, and tally shows its columns and the arm", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  const t2 = join(w.root, "trial2");
+  mkdirSync(t2);
+  fakeLeg(w.trial, "drums-haiku", "pattern kick x...");
+  fakeLeg(t2, "pendulum-sonnet", "pendulum with theta", { arm: "b" });
+  fakeLeg(w.trial, "epidemic-qwen", null);
+  const r = sh("judge.sh", [w.trial, t2], w.env);
+  assert.equal(r.status, 0, r.stderr + r.stdout);
+  assert.equal(readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").split("\n")[0], "READS: 4 | fine");
+  assert.match(readFileSync(join(w.trial, "epidemic-qwen.run/judge.txt"), "utf8"), /^READS: - \| no \.bench/);
+  // the prompt the judge saw: the source, the task, never the arm, the model or a leg name, never wb/
+  const prompts = execFileSync("ls", [w.root], { encoding: "utf8" })
+    .split("\n")
+    .filter((f) => f.startsWith("claude-args-"))
+    .map((f) => readFileSync(join(w.root, f), "utf8"));
+  assert.equal(prompts.length, 2, "one call per leg that has source");
+  for (const p of prompts) {
+    assert.ok(!/SHOULD NOT BE JUDGED/.test(p));
+    assert.ok(!/haiku|sonnet|qwen|deepseek|arm b|Arm B/i.test(p.replace(/--model\nsonnet/, "")));
+    assert.match(p, /=== file: work\/program\.bench ===/);
+    assert.match(p, /READS:/);
+  }
+  assert.ok(prompts.some((p) => p.includes("pattern kick x...")));
+  const again = sh("judge.sh", [w.trial, t2], w.env);
+  assert.match(again.stdout, /judged already/);
+  const tally = sh("tally.sh", [w.trial, t2], w.env).stdout.split("\n");
+  assert.match(tally[0], /^arm\s+model\s+task\s+checks\s+wall\s+diff\s+guesses\s+reads\s+words\s+learn\s+report/);
+  const drums = tally.find((l) => l.includes("drums"));
+  assert.match(drums ?? "", /^a\s+haiku\s+drums\s+-\s+-\s+-\s+-\s+4\s+3\s+5\s+none/);
+  const pend = tally.find((l) => l.includes("pendulum"));
+  assert.match(pend ?? "", /^b\s+sonnet\s+pendulum/);
+});

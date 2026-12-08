@@ -5,9 +5,8 @@ use crate::result::Outcome;
 use bench_check::{FileId, MemorySources, SourceProvider, check};
 use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
-use wb_abi::schema::severity;
 use wb_abi::{RunDiag, RunJob, RunOutcome, RunReport};
-use wb_base::{Severity, Value, canonical, parse};
+use wb_base::{Value, canonical, parse};
 use wb_commands::{Exit, Host, run_cli};
 
 /// The one document the page has open, as a `wb` host: no other file exists, and the packages are the job's.
@@ -107,10 +106,7 @@ pub fn run_job(job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> RunReport 
         .map(|d| RunDiag {
             start: d.diagnostic.range.start as u32,
             end: d.diagnostic.range.end as u32,
-            severity: match d.diagnostic.severity {
-                Severity::Error => severity::ERROR,
-                Severity::Warning => severity::WARNING,
-            },
+            severity: crate::model::word_of(d.diagnostic.severity),
             code: d.diagnostic.code.clone(),
             message: d.diagnostic.message.clone(),
             tip: d.diagnostic.tip.clone(),

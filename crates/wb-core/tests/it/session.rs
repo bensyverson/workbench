@@ -294,3 +294,20 @@ fn a_stopped_notice_says_the_core_is_not_restarted_again_and_the_text_is_kept() 
     assert!(shown.contains("boom at lib.rs:1") && shown.contains("keeps failing") && shown.contains("copy"));
     assert!(!shown.contains("was restarted"), "{shown}");
 }
+
+#[test]
+fn the_first_frame_has_no_findings_for_the_empty_placeholder_document() {
+    // before the page opens its document the session holds an empty `page.bench`; checking it
+    // would show a false E005 until the (slow) first load replaces it (leaf K89DIy)
+    let mut s = Session::new();
+    let f = s.init();
+    assert!(s.diagnostics().is_empty(), "{:?}", s.diagnostics());
+    assert!(
+        !texts(&f).iter().any(|t| t.contains("E005")),
+        "the frame names the placeholder's E005"
+    );
+    // a document opened after it is still checked
+    let g = s.load("a.bench", &units("fn one() -> int { return 1 }\n"), 0.0);
+    assert!(s.diagnostics().iter().any(|d| d.code == "E005"));
+    assert!(texts(&g).iter().any(|t| t.contains("E005")));
+}

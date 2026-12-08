@@ -70,6 +70,43 @@ impl Entry {
         self
     }
 
+    /// Where it is, as the pane shows it: `<file> <line>:<column>`, or what part of that is known.
+    pub fn place(&self) -> String {
+        match (&self.file, self.line, self.column) {
+            (Some(f), Some(l), Some(c)) => format!("{f} {l}:{c}"),
+            (None, Some(l), Some(c)) => format!("{l}:{c}"),
+            (Some(f), Some(l), None) => format!("{f} {l}"),
+            (Some(f), None, _) => f.clone(),
+            _ => String::new(),
+        }
+    }
+
+    /// The message and its fix, as one text.
+    pub fn message_and_fix(&self) -> String {
+        if self.fix.is_empty() {
+            self.message.clone()
+        } else {
+            format!("{} {}", self.message, self.fix)
+        }
+    }
+
+    /// The row as one line for the browser console: `<place> <code> <severity>: <message> <fix>` (what the page prints, once,
+    /// when the row appears).
+    pub fn console_line(&self) -> String {
+        let place = self.place();
+        let at = if place.is_empty() {
+            String::new()
+        } else {
+            format!("{place} ")
+        };
+        format!(
+            "{at}{} {}: {}",
+            self.code,
+            self.severity.as_str(),
+            self.message_and_fix()
+        )
+    }
+
     /// The entry as kit/core prints it: `<code> <message>`, then the fix on its own line. What
     /// "differs" compares (kit/core's `listedDiagnostic` text, without the run's `at T=`).
     pub fn text(&self) -> String {

@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # One table for a trial: a row per leg folder under <trial dir>.
-# Columns: model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
+# Columns: arm (arm.txt; a when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
 # (wall.txt, "TIMEOUT" on exit 124), difficulty (the first digit 1-5 under the report's "Difficulty"
 # heading, "-" when none), guess lines (non-empty lines under the heading that mentions "guess"),
-# REPORT.md's size in bytes ("none" when the leg wrote no report).
-# Usage: tally.sh <trial dir>
+# the blind judge's reads, words and learn scores (judge.txt), REPORT.md's size in bytes ("none" when the leg
+# wrote no report). Several trial dirs may be given (both arms): one table, the arm column apart.
+# Usage: tally.sh <trial dir> [<trial dir> ...]
 set -u
-dir="${1:?usage: tally.sh <trial dir>}"
-[ -d "$dir" ] || { echo "no $dir"; exit 2; }
+[ "$#" -ge 1 ] || { echo "usage: tally.sh <trial dir> [<trial dir> ...]"; exit 2; }
+for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
-printf '%-9s %-10s %-7s %-8s %-4s %-7s %s\n' model task checks wall diff guesses report
+printf '%-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %s\n' arm model task checks wall diff guesses reads words learn report
+for dir in "$@"; do
 for leg in "$dir"/*/; do
   [ -d "$leg/wb" ] || continue
   leg="${leg%/}"
@@ -48,5 +50,16 @@ for leg in "$dir"/*/; do
       END { print n + 0 }
     ' "$leg/REPORT.md")"
   fi
-  printf '%-9s %-10s %-7s %-8s %-4s %-7s %s\n' "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$size"
+  # The blind judge's scores (judge.sh), "-" when it has not run; the arm is a for a run that predates arm.txt.
+  reads="-"; words="-"; learn="-"
+  if [ -f "$run/judge.txt" ]; then
+    reads="$(sed -n 's/^READS: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
+    words="$(sed -n 's/^WORDS: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
+    learn="$(sed -n 's/^LEARN: \([1-5-]\) .*/\1/p' "$run/judge.txt" | head -1)"
+    [ -n "$reads" ] || reads="-"; [ -n "$words" ] || words="-"; [ -n "$learn" ] || learn="-"
+  fi
+  arm="a"
+  [ -f "$run/arm.txt" ] && arm="$(cat "$run/arm.txt")"
+  printf '%-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %s\n' "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$size"
+done
 done

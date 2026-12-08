@@ -8,7 +8,7 @@ import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
 import { createGpu } from "./gpu.js";
 import { createAudio } from "./audio.js";
-import { relayFromCore, relayFromRun } from "./relay.js";
+import { relayFromCore, relayFromRun, tellConsole } from "./relay.js";
 import { measureInDocument } from "./measure.js";
 import { createDeviceFeed } from "./device-feed.js";
 import { createLockOverlay } from "./lock-overlay.js";
@@ -234,6 +234,7 @@ const relayTo = {
   storage,
   offer,
   say: (/** @type {string} */ text) => say(text),
+  console: tellConsole,
   reopened: () => deviceFeed.reopened(),
   gpu,
   audio,

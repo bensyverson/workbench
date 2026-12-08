@@ -15,8 +15,20 @@ main_checkout() {
 main_wb() { echo "$(main_checkout)/target/release/wb"; }
 main_wasm() { echo "$(main_checkout)/target/wasm32-unknown-unknown/release/wb_wasm.wasm"; }
 
-# The folder holding one run's legs: $WB_TRIAL_DIR, else $HOME/wb-trials/<date>.
-trial_dir() { echo "${WB_TRIAL_DIR:-$HOME/wb-trials/${WB_TRIAL_DATE:-$(date +%F)}}"; }
+# The arm: a (the help up front) or b (dream code first), from $ARM, default a.
+trial_arm() { echo "${ARM:-a}"; }
+check_arm() {
+  case "$(trial_arm)" in
+    a | b) ;;
+    *) echo "unknown ARM $(trial_arm): a or b"; return 2 ;;
+  esac
+}
+
+# The folder holding one run's legs: $WB_TRIAL_DIR, else $HOME/wb-trials/<date>-<arm>, so arms stay apart.
+trial_dir() { echo "${WB_TRIAL_DIR:-$HOME/wb-trials/${WB_TRIAL_DATE:-$(date +%F)}-$(trial_arm)}"; }
+
+# The arm's LEG-NOTE: the fixed paragraph after the request.
+leg_note() { if [ "$(trial_arm)" = b ]; then echo "$trial_here/LEG-NOTE-b.md"; else echo "$trial_here/LEG-NOTE.md"; fi; }
 
 # A leg's folder: $LEG_DIR when set, else <trial dir>/<task>-<model>.
 leg_dir() { if [ -n "${LEG_DIR:-}" ]; then echo "$LEG_DIR"; else echo "$(trial_dir)/$1-$2"; fi; }

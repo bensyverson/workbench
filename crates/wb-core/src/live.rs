@@ -76,7 +76,7 @@ pub const CODES: &[wb_base::Code] = &[
     },
     wb_base::Code {
         code: PANEL_PROBLEM,
-        severity: Severity::Warning,
+        severity: Severity::Note,
         title: "A panel has a problem (overflow, clipped, squeezed, empty, unmeasured) when solved at the size its pane really has; it goes when the pane or the text changes it away",
     },
     wb_base::Code {

@@ -233,6 +233,11 @@ pub enum Request {
     SampleAbort {
         id: u32,
     },
+    /// Print `line` to the browser console, at the level of `severity` (a `schema::severity`): one finding of the Diagnostics list.
+    Console {
+        severity: u32,
+        line: String,
+    },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
     GpuProgram {
         id: u32,
@@ -429,6 +434,10 @@ impl Frame {
                     [s::request::SAMPLE, a, b, c, d, *id, 0]
                 }
                 Request::SampleAbort { id } => [s::request::SAMPLE_ABORT, *id, 0, 0, 0, 0, 0],
+                Request::Console { severity, line } => {
+                    let (a, b) = blob.put(line.as_bytes());
+                    [s::request::CONSOLE, a, b, *severity, 0, 0, 0]
+                }
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
                     let (c, d) = blob.put(table);
@@ -681,6 +690,10 @@ impl Frame {
                     tool: text(c[3], c[4])?,
                 },
                 s::request::SAMPLE_ABORT => Request::SampleAbort { id: c[1] },
+                s::request::CONSOLE => Request::Console {
+                    severity: c[3],
+                    line: text(c[1], c[2])?,
+                },
                 s::request::GPU_PROGRAM => Request::GpuProgram {
                     id: c[5],
                     glsl: text(c[1], c[2])?,

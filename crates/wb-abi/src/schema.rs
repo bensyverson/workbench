@@ -96,6 +96,8 @@ table! {
     severity {
         ERROR = 0,
         WARNING = 1,
+        /// Information, not a defect (a layout finding): shown, never a problem.
+        NOTE = 2,
     }
 }
 
@@ -164,6 +166,8 @@ table! {
         SAMPLE = 25,
         /// Abort the `sample` call of request `a`. No `VERSION` bump: additive.
         SAMPLE_ABORT = 26,
+        /// Print a finding to the browser console as one line (additive, no `VERSION` bump): `a`/`b` the line (blob offset, length), `c` its `severity`. The page reads none of the line.
+        CONSOLE = 27,
     }
 }
 

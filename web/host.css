@@ -130,6 +130,7 @@ h2.wb-section-title { margin: 0 0 6px; }
 .wb-diag { display: flex; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
 .wb-diag .where { color: var(--muted); white-space: nowrap; }
 .wb-diag .code { color: var(--err); white-space: nowrap; }
+.wb-diag.note .code { color: var(--muted); }
 .wb-note { color: var(--muted); margin: 6px 0; }
 .wb-text, .wb-stopped { margin: 0; white-space: pre-wrap; word-break: break-word; font: 13px/1.45 ui-monospace, Menlo, monospace; }
 .wb-stopped { color: var(--err); }

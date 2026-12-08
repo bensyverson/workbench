@@ -89,6 +89,24 @@ pub fn finding(map: &OffsetMap, d: &wb_base::Diagnostic) -> Option<Finding> {
     finding_at(map, d.range.start, d.range.end, d.severity, &d.code, &d.message, &d.tip)
 }
 
+/// A `schema::severity` word of a severity.
+pub fn word_of(sev: Severity) -> u32 {
+    match sev {
+        Severity::Error => severity::ERROR,
+        Severity::Warning => severity::WARNING,
+        Severity::Note => severity::NOTE,
+    }
+}
+
+/// The severity a `schema::severity` word names (a word it does not know is a warning).
+pub fn from_word(word: u32) -> Severity {
+    match word {
+        severity::ERROR => Severity::Error,
+        severity::NOTE => Severity::Note,
+        _ => Severity::Warning,
+    }
+}
+
 /// A finding from a byte range of the text `map` was built from (what a run report carries).
 pub fn finding_at(
     map: &OffsetMap,
@@ -105,10 +123,7 @@ pub fn finding_at(
             start: a as u32,
             end: b as u32,
             code: wb_abi::pack_code(code),
-            severity: match sev {
-                Severity::Error => severity::ERROR,
-                Severity::Warning => severity::WARNING,
-            },
+            severity: word_of(sev),
             message: message.to_string(),
         },
         code: code.to_string(),
