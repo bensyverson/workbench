@@ -14,12 +14,12 @@ use std::rc::Rc;
 
 /// A core's memory and table in a `Vec`: modules instantiate (nothing runs), and a call of an
 /// entry "traps" with the kind and site in `trap`, written into the module's run block.
-struct Plain {
-    mem: Vec<u8>,
-    next: u32,
-    block: u32,
-    trap: Rc<Cell<(u32, u32)>>,
-    instantiated: Rc<Cell<u32>>,
+pub(crate) struct Plain {
+    pub(crate) mem: Vec<u8>,
+    pub(crate) next: u32,
+    pub(crate) block: u32,
+    pub(crate) trap: Rc<Cell<(u32, u32)>>,
+    pub(crate) instantiated: Rc<Cell<u32>>,
 }
 
 impl Plain {

@@ -182,6 +182,9 @@ pub(crate) struct Module {
     pub(crate) used: u64,
     /// The spans of the shape of the program whose tables `prog` holds now (`cache.rs`).
     pub(crate) spans: Vec<bench_ir::SrcSpan>,
+    /// The print of the initializers `inits` answers for (`bench_ir::print_inits`): a shape leaves them out, so a hit
+    /// whose initializers differ starts the memo over.
+    pub(crate) init_sig: String,
     /// The primitive bridge, when the module imports `rt_prim`.
     pub(crate) bridge: Option<Rc<Bridge>>,
     /// What the constants' initializers give per budget (see `InitMemo`).
@@ -483,6 +486,7 @@ impl Compiler {
             locals: widest_frame(prog),
             used: 0,
             spans: Vec::new(),
+            init_sig: String::new(),
             inits: Default::default(),
             bridge: (!prog.prims.is_empty())
                 .then(|| Rc::new(Bridge::new(ir, prog).with_image(state + head, prog.data.len() as u32))),

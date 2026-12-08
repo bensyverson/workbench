@@ -22,7 +22,7 @@ pub use lower::{GpuSlot, LowerError, lower, lower_gpu_slots, lower_in, lower_pro
 pub use needs::{Need, NeedAt, needs_of, needs_with_all_traps, refused};
 pub use print::{PrintOptions, print_program, print_program_with};
 pub use proof::{Interval, Proven, interval_of, prove};
-pub use shape::{Shape, print_shape};
+pub use shape::{Shape, print_inits, print_shape};
 pub use span::SrcSpan;
 pub use types::*;
 pub use verify::{Finding, Node, PrimSigs, Rule, verify, verify_with};

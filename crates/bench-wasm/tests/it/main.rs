@@ -18,5 +18,6 @@ mod names;
 mod node_goldens;
 mod optics_module;
 mod parity_cases;
+mod rev68a_probes;
 mod strip;
 mod structure;

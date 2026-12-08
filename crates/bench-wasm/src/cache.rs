@@ -9,7 +9,7 @@
 
 use crate::Strip;
 use crate::engine::{CACHE_SIZE, Compiler, EMITTER_VERSION, Why};
-use bench_ir::{Program, Shape, print_shape};
+use bench_ir::{Program, Shape, print_inits, print_shape};
 use bench_lir::lower::{build_bits, rebase};
 use std::fmt::Write;
 use std::rc::Rc;
@@ -94,8 +94,13 @@ impl Compiler {
             };
             m.prog = Rc::new(p);
             m.spans.clone_from(&shape.spans);
-            // The initializers' memo holds traps at the last program's spans.
             m.inits = Default::default();
+        }
+        // The memo answers for the initializers of the program it was made under, which a shape does not cover.
+        let sig = print_inits(ir);
+        if m.init_sig != sig {
+            m.inits = Default::default();
+            m.init_sig = sig;
         }
         self.stats.hits += 1;
         self.touch(key);
@@ -129,6 +134,7 @@ impl Compiler {
             self.refused.insert(key.clone(), why.clone());
         })?;
         module.spans = shape.spans;
+        module.init_sig = print_inits(ir);
         if module.prog.param_immediates && !exact {
             self.pinned.insert(key.clone());
             key = format!("{key}+{}", builds(ir));

@@ -92,6 +92,26 @@ pub fn print_shape(p: &Program, entries: &[&str]) -> Shape {
     }
 }
 
+/// The constants' initializers of `p` and the functions they call, printed with every span: what
+/// a host's memo of the initializers' outcome depends on, which a [`Shape`] leaves out (an
+/// initializer no entry reads is not in it, and a param's holds its literal).
+pub fn print_inits(p: &Program) -> String {
+    let opts = crate::print::PrintOptions { expr_spans: true };
+    let mut out = String::new();
+    let mut todo = Vec::new();
+    for (c, f) in &p.inits {
+        let _ = writeln!(out, "init c{} = f{}", c.0, f.0);
+        todo.push(*f);
+    }
+    let (funcs, _) = reached(p, todo);
+    for i in funcs {
+        if let Some(f) = p.funcs.get(i as usize) {
+            function(p, FuncId(i), f, &opts, None, &mut out);
+        }
+    }
+    out
+}
+
 /// The functions `roots` reach by calls and the constants those read, with every param's
 /// constant (the lowering writes each into its param table): a superset of what a lowering of
 /// them reads, since every expression of a function counts, reached by its statements or not.
