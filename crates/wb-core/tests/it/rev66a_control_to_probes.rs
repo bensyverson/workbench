@@ -105,25 +105,37 @@ fn shown_value(s: &mut SessionRun, node: u32) -> String {
 }
 
 #[test]
-#[ignore = "review 66a finding: a refused move after a preview leaves the preview uncommitted (leaf RLUfC1)"]
-fn red_probe_p7_a_refused_move_after_a_preview_leaves_a_preview_no_commit_will_take() {
+fn p7_a_refused_move_after_a_preview_leaves_the_drag_and_the_release_commits_the_last_good_preview() {
     let lens = lensbench(RADIUS);
     let (mut s, node) = opened(&lens);
     s.bench_event(&at(event::INPUT, node, "55"));
     s.bench_event(&at(event::INPUT, node, "1e999"));
     let held = s.bench().expect("bench").in_force().to_owned();
-    eprintln!("after refused move: {}", held.contains("radius: 55.0"));
-    s.bench_event(&at(event::CHANGE_VALUE, node, "1e999"));
-    let c = s.take_action_commit();
-    let held = s.bench().expect("bench").in_force().to_owned();
-    eprintln!("commit {:?}; in force still previews: {}", c.is_some(), held != CAMERA);
-    if let Some(c) = &c {
-        eprintln!("commit gives {}", applied(CAMERA, c) == held);
-    }
     assert!(
-        held == CAMERA || c.is_some(),
-        "a preview is in force that no commit will carry to the editor"
+        held.contains("radius: 55.0"),
+        "the refused move took back the last good preview"
     );
+    s.bench_event(&at(event::CHANGE_VALUE, node, "1e999"));
+    let c = s
+        .take_action_commit()
+        .expect("the release commits the last good preview");
+    let held = s.bench().expect("bench").in_force().to_owned();
+    assert_eq!(
+        applied(CAMERA, &c),
+        held,
+        "the commit carries what is in force to the editor"
+    );
+    assert!(held.contains("radius: 55.0"));
+}
+
+#[test]
+fn p7b_a_refused_first_move_commits_nothing() {
+    let lens = lensbench(RADIUS);
+    let (mut s, node) = opened(&lens);
+    s.bench_event(&at(event::INPUT, node, "1e999"));
+    s.bench_event(&at(event::CHANGE_VALUE, node, "1e999"));
+    assert!(s.take_action_commit().is_none());
+    assert_eq!(s.bench().expect("bench").in_force(), CAMERA);
 }
 
 #[test]

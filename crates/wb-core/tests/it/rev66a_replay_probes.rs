@@ -358,24 +358,26 @@ fn a_typed_edit_keeps_the_choice_controls_picks_of_the_camera() {
     );
 }
 
+/// A replay is not an input: the picks a rebuild puts back are not logged again, so each typed edit after a pick moves T
+/// by its own rebuild's millisecond and no more.
 #[test]
-#[ignore = "review 66a finding: replay_picks advances the inputs count (leaf RLUfC1)"]
-fn red_probe_p9_replay_does_not_inflate_the_inputs_count() {
+fn p9_replay_does_not_inflate_the_inputs_count() {
     let mut b = camera();
     let shown = b.show();
     let rs = radios(&shown);
     b.event(&ev(event::CHANGE_VALUE, rs[1].0, "true"));
     let number = inputs(&shown, "number");
-    let s0 = format!("{:?}", b.status());
-    let t0 = b.t();
-    for v in ["55", "56", "57"] {
+    let first = b.t();
+    assert!((first - 0.001).abs() < 1e-9, "the pick is one input: {first}");
+    for (n, v) in ["55", "56", "57"].into_iter().enumerate() {
+        let before = b.t();
         b.event(&ev(event::CHANGE_VALUE, number[0], v));
         b.take_commit();
+        let moved = b.t() - before;
+        assert!(
+            (moved - 0.001).abs() < 1e-9,
+            "edit {n}: a rebuild stamps one millisecond, and the replay of the pick none: T moved {moved}"
+        );
     }
-    eprintln!("status {s0} -> {:?}; t {t0} -> {}", b.status(), b.t());
-    assert_eq!(
-        s0,
-        format!("{:?}", b.status()),
-        "three Control commits and no input played: the count moved"
-    );
+    assert_eq!(format!("{:?}", b.status()), "Inputs { count: 4, paused: false }");
 }

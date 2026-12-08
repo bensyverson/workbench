@@ -34,6 +34,18 @@ impl<'a> WorkbenchRun<'a> {
         Ok(())
     }
 
+    /// Puts an event addressed `<part>.<input>` back in the part's wait at T, as the state a rebuild derived anew should
+    /// hold: nothing is logged and T does not move (see `Run::restore_event`). Refused when the address is no part's
+    /// event input, or a wire feeds it.
+    pub fn restore_event(&mut self, address: &str, value: wb_base::Value) -> Result<(), RunError> {
+        let probe = Input::event(self.t, address, value.clone());
+        let (p, port) = self.address(&probe)?;
+        if self.plan.wires.iter().any(|w| w.to == p && w.address == port) {
+            return Err(refuse(N011, format!("`{address}` is fed by a wire, not the log")));
+        }
+        self.parts[p].restore_event(&port, value)
+    }
+
     /// A slider move now: [`WorkbenchRun::input`] stamped at T, or a millisecond past the last instant run when one ran
     /// there (the stamp rule `rebuild_now` has, written out here, not shared). Returns the stamp; run to it to see the
     /// move.

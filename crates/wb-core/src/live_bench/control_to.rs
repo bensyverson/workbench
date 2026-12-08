@@ -4,7 +4,6 @@
 //! (`Inner::drag`) and the one write (`Cache::write_at`, which a Grip's drag takes too).
 
 use super::{Drag, DragBy, Inner, Owned};
-use crate::live::commit_of;
 use crate::live_bench_views::Write;
 use crate::live_host::Cache;
 use bench_check::FileId;
@@ -27,13 +26,17 @@ impl Inner<'_> {
             if self.drag.as_ref().is_some_and(|d| d.by != by) {
                 self.finish_drag();
             }
-            match self.put(by, &w.to, |cache, base| cache.write_at(base, &w.to, w.literal.clone())) {
+            let put = match &w.literal {
+                Some(literal) => self.put(by, &w.to, |cache, base| cache.write_at(base, &w.to, literal.clone())),
+                None => Ok(()),
+            };
+            match put {
                 Ok(()) => {
                     self.refused.remove(&w.to);
                 }
                 Err(why) => {
+                    // a refused write drops that preview alone: the drag lives, and its release commits the last good one
                     self.refused.insert(w.to.clone(), why);
-                    self.drag = None;
                 }
             }
             if w.release {
@@ -107,7 +110,7 @@ impl Inner<'_> {
         if let Some(d) = self.drag.take()
             && d.base != self.text
         {
-            self.commit = Some(commit_of(&d.base, &self.text));
+            self.commit.record(&d.base, &self.text);
         }
     }
 }

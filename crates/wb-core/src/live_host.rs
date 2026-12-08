@@ -259,12 +259,7 @@ impl GripHost for RunHost<'_, '_> {
     }
 
     fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal> {
-        let literal = if whole {
-            Literal::Int(value as i64)
-        } else {
-            Literal::F64(value)
-        };
-        self.write_literal(base, address, literal)
+        self.write_literal(base, address, number_literal(value, whole))
     }
 
     fn bounds(&mut self, base: &str, address: &str) -> Bounds {
@@ -296,5 +291,29 @@ impl GripHost for RunHost<'_, '_> {
     fn rebuild(&mut self, text: &str) -> Result<(), String> {
         *self.rebuilds += 1;
         self.run.rebuild_now(text)
+    }
+}
+
+/// The literal that writes `value` at a place that is `whole` or not. A fraction at a whole place stays a float, so the
+/// write refuses it (`NotWhole`) rather than the place holding a truncated number.
+fn number_literal(value: f64, whole: bool) -> Literal {
+    if whole && value.fract() == 0.0 && value.abs() < 9.0e15 {
+        Literal::Int(value as i64)
+    } else {
+        Literal::F64(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fraction_at_a_whole_place_is_not_truncated() {
+        assert_eq!(number_literal(4.0, true), Literal::Int(4));
+        assert_eq!(number_literal(4.5, true), Literal::F64(4.5));
+        assert_eq!(number_literal(f64::INFINITY, true), Literal::F64(f64::INFINITY));
+        assert_eq!(number_literal(4.5, false), Literal::F64(4.5));
+        assert_eq!(number_literal(4.0, false), Literal::F64(4.0));
     }
 }

@@ -10,6 +10,7 @@ mod actions;
 mod control_to;
 mod grips;
 mod panel_play;
+mod pending_commit;
 
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};
 use crate::live_bench_layer::LayerPane;
@@ -193,7 +194,7 @@ struct Inner<'a> {
     /// The slider drag in flight: its preview is in force, its release commits it.
     drag: Option<Drag>,
     /// The edit a release made, for the editor core.
-    commit: Option<Commit>,
+    commit: pending_commit::PendingCommit,
     /// Why a slider's last write was refused, by slider.
     refused: BTreeMap<String, String>,
     /// How many builds of each part `replay_picks` has judged.
@@ -798,7 +799,7 @@ impl<'a> Inner<'a> {
             text: owned.text.clone(),
             fault: None,
             drag: None,
-            commit: None,
+            commit: pending_commit::PendingCommit::default(),
             refused: BTreeMap::new(),
             built,
         }))
@@ -1208,7 +1209,6 @@ impl<'a> Inner<'a> {
             }
             Err(why) => {
                 self.refused.insert(name.clone(), why);
-                self.drag = None;
                 match self.run.input_now(&name, Value::Number(v)) {
                     Ok(stamp) => {
                         self.run.run_until(stamp);

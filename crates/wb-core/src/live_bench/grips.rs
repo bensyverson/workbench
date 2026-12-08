@@ -7,7 +7,7 @@
 //! measured by the page and solved again at each answer, as the single Program's panel is.
 
 use super::{Inner, Owned};
-use crate::live::{commit_of, viewport_of};
+use crate::live::viewport_of;
 use crate::live_host::{Cache, HostRun, RunHost};
 use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
@@ -241,7 +241,7 @@ impl<'a> Inner<'a> {
         }
         let done = match outcome {
             Outcome::Released(Released::Committed { text, .. }) => {
-                self.commit = Some(commit_of(&self.drag_base, &text));
+                self.commit.record(&self.drag_base, &text);
                 true
             }
             Outcome::Released(_) | Outcome::Cancelled => true,
@@ -301,7 +301,7 @@ impl<'a> Inner<'a> {
         if let Some(text) = written
             && text != base
         {
-            self.commit = Some(commit_of(&base, &text));
+            self.commit.record(&base, &text);
             self.refresh_sliders_of_text();
         }
         Some(self.redraw())

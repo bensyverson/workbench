@@ -28,7 +28,8 @@ struct Deliveries {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Write {
     pub to: String,
-    pub literal: Literal,
+    /// What to write; none for a release the player judged no value for (the gesture still ends).
+    pub literal: Option<Literal>,
     pub release: bool,
 }
 
@@ -46,7 +47,7 @@ impl Seams for Deliveries {
     fn preview(&mut self, to: &str, value: Literal) {
         self.writes.push(Write {
             to: to.to_owned(),
-            literal: value,
+            literal: Some(value),
             release: false,
         });
     }
@@ -54,7 +55,7 @@ impl Seams for Deliveries {
     fn commit(&mut self, to: &str, value: Literal) -> Result<(), WriteProblem> {
         self.writes.push(Write {
             to: to.to_owned(),
-            literal: value,
+            literal: Some(value),
             release: true,
         });
         Ok(())
@@ -279,7 +280,18 @@ impl PartControls {
                     };
                     self.shown.insert((control.clone(), key), f.clone());
                 }
-                let _ = self.player.play(&control, &record, phase);
+                // a release the player refuses (a value no literal can hold) still ends the gesture of its target: the last
+                // good preview is the commit
+                if self.player.play(&control, &record, phase).is_err()
+                    && phase == Phase::Commit
+                    && let Some(to) = self.player.control(&control).and_then(|c| c.target_of(&record))
+                {
+                    self.player.seams.writes.push(Write {
+                        to: to.to_owned(),
+                        literal: None,
+                        release: true,
+                    });
+                }
             }
         }
         // a preview does not wait for a frame here: the page writes it as it comes, as a slider's is
@@ -349,7 +361,19 @@ impl PartControls {
             if let Some(k) = key {
                 record.set("key", Field::Str(k));
             }
-            self.log(run, &control, &record);
+            self.restore(run, &control, &record);
+        }
+    }
+
+    /// Puts the record back as the held input of each port the Control plays: nothing is logged and T does not move.
+    fn restore(&mut self, run: &mut WorkbenchRun<'_>, control: &str, record: &Record) {
+        let Ok(value) = wb_base::parse(&record.json()) else {
+            return;
+        };
+        for input in self.targets.get(control).into_iter().flatten() {
+            if let Err(e) = run.restore_event(input, value.clone()) {
+                self.refused.get_or_insert(e);
+            }
         }
     }
 

@@ -11,6 +11,26 @@ use std::rc::Rc;
 use wb_base::Value;
 
 impl<'a> Run<'a> {
+    /// Puts an event in the wait at the instant the run stands at and steps a demand Program on it, with nothing logged
+    /// and no instant advanced: a rebuild that derived the state anew has this put back what an earlier input set (the
+    /// state at the rebuild's instant, not a new input). Refused as `input` is, bar the stamp.
+    pub fn restore_event(&mut self, name: &str, value: wb_base::Value) -> Result<(), RunError> {
+        let at = self.t;
+        let input = Input::event(at, name, value);
+        let (mut queues, mut values) = (std::mem::take(&mut self.queues), std::mem::take(&mut self.values));
+        let done = self.apply_io(&input, &mut queues, &mut values);
+        (self.queues, self.values) = (queues, values);
+        done?;
+        let wakes = self.cur.clock == super::Clock::Demand
+            && self.stopped.is_none()
+            && self.cur.lang.step.is_some()
+            && self.woken(at, self.params_changed, &self.queues, &self.values);
+        if wakes {
+            self.run_step(at, Vec::new())?;
+        }
+        Ok(())
+    }
+
     /// `<port>.<name>`: the port per declared name it addresses and the name.
     fn each_address<'n>(&self, input: &'n Input, event: bool) -> Option<(usize, &'n str)> {
         let (port, name) = input.name.split_once('.')?;
