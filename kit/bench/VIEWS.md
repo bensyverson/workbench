@@ -60,7 +60,7 @@ text(<string>)
 - **[node.text]** **Text is data, never markup**: `text(<string>)` shows the string as it is, `<` and `&` included. Nothing is escaped by hand and no text can make an element. A label inside an SVG drawing is an element, `el(.text, .(at: <point>), [text(<string>)])`.
 - **[node.tags]** **The tags are a closed enum, `Tag`**, written `.<tag>` (the table below). A tag that is not a member cannot be written, so a view makes no script, style, link, image, canvas or frame element: what is not in the table is refused by the checker with the nearest member. A tag holds the children its element allows in HTML and SVG; `.foreignObject` holds HTML inside SVG, and `.svg` starts SVG inside HTML.
 - **[node.key]** **`key: <string>` gives an element its identity among its siblings**: the diff matches keyed children by key and the rest by place, so an item removed from the middle of a list takes its own element, focus and scroll with it. Give each item of a list that changes a key; two siblings with one key are a finding (the render check, G008's meaning).
-- **[node.reserved]** **`image` is a reserved node case**: an image of pixels drawn by the browser (a buffer the core fills). It is not in the `Node` union yet ([the backlog](../../project/backlog.md), 2026-12-06 "The image node"). The GPU surface this rule also reserved is built ("A GPU surface (draft)", below, leaf `mgp1Vd`): `el`, `text` and `surface` make the nodes.
+- **[node.reserved]** **`image` is a reserved node case**: an image of pixels drawn by the browser (a buffer the core fills). It is not in the `Node` union yet ([the backlog](../../project/backlog.md), 2026-12-06 "The image node"). The GPU surface this rule also reserved is built ("A GPU surface", below, leaf `mgp1Vd`): `el`, `text` and `surface` make the nodes.
 
 | Kind | `Tag` members, each the element of that name |
 |---|---|
@@ -132,7 +132,7 @@ pub ui <B> {
 - **[land.extent]** **The extent comes from the frame's `frame <F>` entry** (`[ui.frame]`), computed from the state and the Program each time the view renders, and handed to the view as `v.extent`. While a pointer is held on the view, the kit keeps the extent and the place it had at the press, so a drag that changes the extent does not move the view under the hand; the view is fitted again at the release (kit/page/host's hold).
 - **[land.mirror]** **A stack whose edge mirrors the view mirrors the geometry, and flips every `at` element back**, so text reads left to right (leaf `4jWnye` places stacks). There, `el(.text, .(at: vec2(<x>, <y>)), [text(<string>)])` stays upright.
 
-## A GPU surface (draft)
+## A GPU surface
 
 ```
 use "view" { Node, View, el, surface, … }
@@ -146,7 +146,7 @@ fn <view>(st: <State>, p: <B>, v: View) -> Node @ <F> {
 }
 ```
 
-**Draft, for the GPU dogfood**, as MODULES.md's "GPU functions (draft)" is, whose rules (`[gpu.*]`) hold here: the ids below are in plain brackets until the dogfood converges and the `close` leaf marks them as rules.
+MODULES.md's "GPU functions" rules (`[gpu.*]`) hold here. The ids below stay in plain brackets, as that section's do (parked as bold rules: [the backlog](../../project/backlog.md), 2026-12-07 "The `[gpu.*]` ids as rules").
 
 - [gpu.surface] **`surface(<shader>, .(x: <x>, y: <y>, width: <w>, height: <h>))` fills a rectangle with a `gpu` function's colors**, computed per pixel on the GPU. `<shader>` is a `gpu (vec2f) -> vec4f` (MODULES.md `[gpu.word]`): a lambda written in the view, in place as `surface((<pt>) => { … }, .(…))` with the view's locals captured (`[gpu.uniforms]`; a lambda bound to a `let` first needs the type, `let <shader>: gpu (vec2f) -> vec4f = (<pt>) => { … }`, since a bare lambda's parameter has no type, A034), or one the Program holds, `surface(p.<field>, …)` for a builder field `<field>: gpu (vec2f) -> vec4f`. A surface is a `Node` from the `view` package and goes where an SVG shape goes, in an `.svg` or a `.g`: in a framed view its rectangle is geometry in frame units (`[land.units]`), and in an `.svg` with no frame it is CSS pixels. It is a lifted layer: its canvas is placed in the frame's units but drawn above all of the view's geometry (a canvas composites above what shares its pixels in WebKit), whatever its place among its siblings, so a plot's axes and labels or a handle that must show over it are written as HTML or SVG outside its rectangle, or the surface is not under them. A stacking order among siblings is not kept. Lens Bench draws a test chart seen through the lens with one, in millimeters on the sensor.
 - [gpu.surface-attrs] **Its attributes:** `x`, `y`, `width` and `height` (all four, or W007; `(x, y)` is the rectangle's least corner, the bottom left in a frame whose y runs up), `key` and `title`. **Not built yet:** the gestures a `.rect` takes (`on`, `drag`, `over`, `from`); a surface that sets one is W007 today, and a gesture over a surface is written on a shape drawn over its rectangle. Any other attribute (a paint, `opacity`, `transform`, `style`, `class`) is W007. `.()` holds them as it does for `el` (`[node.el]`).
@@ -356,7 +356,7 @@ The stand-ins of the first drafts are gone (leaf `decls`): the `ui` block parses
 - **A union-port Control** (`[port.union]`, one input per case) has no record type, so it is not a Control name yet; a plain `[<Rec> max <n>]` input is.
 - **A gesture keeps text and values, not types, in its package**: `Gesture.send.record`, `set.value`, `play.shows` and `Drag.record` hold the value the run made, whatever its type (the `view` package alone may print a type parameter, and bench-eval makes that the value itself); wb-ui reads them by the case's field names.
 - **A bound input's range** (`[gesture.range]`) is the render check's: the checker holds `min:`, `max:` and `step:` to numbers, not inside the target's range.
-- **The `surface` node** ("A GPU surface (draft)") is built (leaf `mgp1Vd`): the `Node` union has it, wb-ui draws it and the render check knows its attributes. Not built: its gestures (`on`, `drag`, `over`, `from`, W007). A refused shader is a finding of the live page as well as of `wb check` (leaf `8xWEYJ`). MODULES.md's "GPU functions (draft)" lists what its shader's check does not hold yet.
+- **The `surface` node** ("A GPU surface") is built (leaf `mgp1Vd`): the `Node` union has it, wb-ui draws it and the render check knows its attributes. Not built: its gestures (`on`, `drag`, `over`, `from`, W007). A refused shader is a finding of the live page as well as of `wb check` (leaf `8xWEYJ`). MODULES.md's "GPU functions" lists what its shader's check does not hold.
 - **`ui <B>` for a builder of another package** is read as the builder's own `language` (a file of its own beside the Program that uses it); a package that wants one block per package keeps it in the language's file.
 
 ## Not in this spec

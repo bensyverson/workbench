@@ -52,7 +52,7 @@ A Cargo workspace at the repository root (`Cargo.toml`, `Cargo.lock`, `rust-tool
 | `bench-math` | Bench's own math, ported from V8's fdlibm, so native and wasm agree bit for bit (the JS references within a tolerance: Ben, 2026-12-04, session 47) |
 | `bench-rt` | *(Added 2026-12-04, session 47, by [the IR design](2026-12-04-bench-ir-design.md).)* The run-time value, traps, budgets, every core primitive and the two value encodings, shared by bench-eval and the IR interpreter. *(Landed 2026-12-04, leaf 9AFXVg: bench-eval moved onto it; `Engine`, the canonical binary form and the JSON form are in.)* |
 | `bench-ir` | Bench IR: lowering, verifier, printer, interpreter with a trace hook (the debugger reads it) *(Landed 2026-12-04, leaf C78yWx: the interned type table, the node arenas, the printer and the verifier; lowering and the interpreter follow.)* |
-| `bench-gpu` | the LIR and the GLSL emitter |
+| `bench-gpu` | the LIR and the GLSL emitter *(Closed 2026-12-07, leaf `4Czla0`: GPU LIR, lowering, proof-backed trap refusals, verifier, GLSL ES 3.00 emitter with line map and uniform table, the parity comparison; findings: [the close findings](2026-12-07-bench-gpu-close-findings.md))* |
 | `wb-package` | manifests, file maps, hashes, bundles, zip |
 | `wb-run` | the scheduler, seams and frames, build keys *(First pass landed 2026-12-05, leaf DlGHRP: one Program's run, its clock, ports, params, seeded `Rng` and `Time`, the run log and replay by state hashes, natively and in wasm; the timeline, seams and build keys follow.)* |
 | `wb-workbench` | the composition check |

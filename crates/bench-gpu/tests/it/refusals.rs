@@ -324,3 +324,25 @@ fn a_clean_shader_lowers_whole() {
     let m = lowers("", COLOR);
     assert!(verify(&m).is_empty());
 }
+
+/// R005 is retired: its number stays taken, and no source file of the crate may make one.
+#[test]
+fn the_retired_r005_is_never_made() {
+    assert_eq!(Code::R005.as_str(), "R005");
+    let mut made = Vec::new();
+    let mut dirs = vec![std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).expect("src is readable") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).expect("source is text");
+                if text.contains("Code::R005") && !path.ends_with("refuse.rs") {
+                    made.push(path);
+                }
+            }
+        }
+    }
+    assert!(made.is_empty(), "R005 is retired, but {made:?} make it");
+}

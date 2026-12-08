@@ -1,7 +1,7 @@
 //! The `gpu (<P>) -> <R>` function type: a type of its own that a plain function value can flow
 //! into (the check of what it holds is the IR's, `bench_ir::gpu_slots`) and that goes where a plain
-//! function is wanted. These tests do not name the rule `decide.gpu`, which stays PENDING in
-//! `coverage_modules.rs` until the subset text is final.
+//! function is wanted. The subset check is bench-ir's; `[decide.gpu]`'s coverage tests are
+//! `bench-ir/tests/it/decide_gpu.rs`.
 
 use crate::common::*;
 use bench_check::*;

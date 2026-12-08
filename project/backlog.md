@@ -424,3 +424,27 @@ Duplicate drop glue (`Checked` held 4 times, `Parsed` 3, `Run` 2; perhaps 5 to 1
 ## 2026-12-07: stepping a view's render in the Debugger pane
 
 What: a `ui` view's render as a call the Debugger pane steps (`debugger::Call::View`), as the leaf `KzxoGR` asked. Why parked: bench-ir lowers functions and hooks, not `ui` block entries, so the IR interpreter has no form of a view to step (`Call::View` answers that, and the picker does not list views). The Lens Bench views call top-level functions (`sectionExtent`, `surfaceNodes`) a function call can reach, but a view's own body cannot be stepped. Un-park when bench-ir lowers `ui` entries (the render check in wb-ui would then lower them too), or when a person needs to see why one view node came out wrong and the helper functions do not show it.
+
+## 2026-12-07: images and samplers in `gpu` functions
+
+**What:** a `gpu` function that reads a texture (`sample`, `imageSize`), the image half of fields' coverage sketch and any workbench that shades a photograph. **Why parked:** Bench has no image value, and the `image` node itself is parked ("The image node", 2026-12-06), so there is nothing to bind to a sampler; the first slice's `R002` covers the shapes it would need. **What would un-park it:** the `image` node landing, or a workbench that needs a texture (the path tracer's accumulation buffer is the likely first). Then: an image type in the checker, a sampler row in the uniform table, `texture()` in the LIR and a parity case that reads one.
+
+## 2026-12-07: multi-pass rendering and accumulation on the GPU
+
+**What:** render targets the next pass reads, ping-pong accumulation (a path tracer's running mean), several passes (accumulate, tone map, denoise). A `gpu` function today is one fragment shader that draws one rectangle per frame, with no memory between frames. **Why parked:** no workbench needs it yet; the 2026-11-27 "GPU image pipeline" entry holds the design notes and Ben's rulings (WebGL2 first). **What would un-park it:** the spectral path tracer or the virtual camera being scheduled, which also un-parks that entry. The GPU LIR needs no change for a second pass (a pass is another `main` of the same module, as `emit_framed` is); the page needs float render targets and a pass graph in the ABI.
+
+## 2026-12-07: WGSL and compute for `gpu` functions
+
+**What:** a second emitter from the GPU LIR to WGSL, and compute kernels (a buffer in, a buffer out). **Why parked:** Ben ruled WebGL2 and GLSL ES 3.00 first (2026-12-03); the LIR carries no GLSL idiom, so a WGSL emitter can read it, but nothing needs compute. **What would un-park it:** a workbench whose kernel is not a per-pixel function (a particle step, a histogram, a scatter), or WebGL2 failing a target the page must run on. The first check on un-parking is that the emitter's guarded helpers (`wb_pow`, `wb_mix`, the shift mask) have WGSL spellings that hold the same tolerance.
+
+## 2026-12-07: a uniform buffer or texture for captures past the uniform limit
+
+**What:** a capture that does not fit 224 fragment `vec4` rows (R008) goes into a uniform buffer object or a data texture instead of being refused. **Why parked:** the largest capture built (Lens Bench's `[Optic max 16]`, drawn by the parity script's `lens` and `chart` cases) fits under the 224 rows, so no real workbench has hit the limit; R008 says what is the largest and to hold fewer. A buffer path adds a second upload route and a second layout (std140 blocks, texture fetch) to prove against the interpreter. **What would un-park it:** a real capture that R008 refuses (a large scene list, a lookup table), or a driver whose limit is under the 224 GLSL ES 3.00 promises.
+
+## 2026-12-07: `u8`, `u16` and `i16` on the GPU
+
+**What:** the small integer types in a `gpu` function, now refused R002. **Why parked:** GLSL ES 3.00 has no types narrower than 32 bits, so each operation would need a mask or sign extension written into the shader to keep Bench's wrap and trap results, and no `gpu` function met in the dogfood wanted one (they use `int`, `u32` and a mask). **What would un-park it:** a `gpu` function that must share a packed byte or 16-bit field with CPU code (a decoded image, a packed palette). Lower the type as an `i32` or `u32` with the mask after each operation, and hold it by the test-only GPU-LIR interpreter against the IR interpreter.
+
+## 2026-12-07: the `[gpu.*]` ids as rules
+
+**What:** MODULES.md's "GPU functions" entries (`[gpu.word]`, `[gpu.traps]`, `[gpu.whole]` and the rest) and VIEWS.md's `[gpu.surface]` and `[gpu.surface-attrs]` are written in plain brackets, so `coverage_modules.rs` and `coverage_views.rs` do not count them; only `[decide.gpu]` is a bold rule, with an `ok` and a `bad` test. **Why parked:** the close leaf's job was `[decide.gpu]` and the refusal codes; each `[gpu.*]` entry needs its own `ok!` and `bad!` pair, and most of what they say is already tested by R code in `crates/bench-gpu` and `crates/bench-ir/tests/it/gpu_slots.rs`. **What would un-park it:** a second author of `gpu` functions drifting from the text, or the next change to the subset (it is where a rule with no test would first lie).

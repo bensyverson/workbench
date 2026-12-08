@@ -21,6 +21,7 @@ mod progen;
 #[path = "../run_common/mod.rs"]
 mod run_common;
 mod builder_constants;
+mod decide_gpu;
 mod derived_fields;
 mod entry_defaults;
 mod every_node;

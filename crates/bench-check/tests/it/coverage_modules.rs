@@ -34,6 +34,11 @@ const TEST_FILES: &[(&str, &str)] = &[
         "bench-eval modules_build.rs",
         include_str!("../../../bench-eval/tests/it/modules_build.rs"),
     ),
+    // `[decide.gpu]`'s slot check is bench-ir's (it lowers, which the checker cannot ask of it).
+    (
+        "bench-ir decide_gpu.rs",
+        include_str!("../../../bench-ir/tests/it/decide_gpu.rs"),
+    ),
     // The run-time rules are wb-run's: its `ok!` and `bad!` start a run and play it.
     (
         "wb-run modules_run.rs",
@@ -83,7 +88,7 @@ const EXEMPT: &[(&str, &str)] = &[
 
 /// Not built yet: the second half of stage 2 (builders and what reads them) and the names a
 /// Program declares.
-const PENDING: &[&str] = &["decide.gpu"];
+const PENDING: &[&str] = &[];
 
 fn rule_ids() -> Vec<String> {
     rule_ids_of(SPEC)
