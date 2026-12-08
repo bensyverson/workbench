@@ -112,8 +112,12 @@ fn s123_ok_none_beside_demand_parts_and_display_beside_ticking_ones() {
 }
 
 #[test]
-fn s122_an_audio_clock_is_designed_and_not_built() {
-    only(&hub("  .clock(.audio)"), "S122", "not built");
+fn the_workbench_has_no_audio_clock_a_part_with_sound_paces_the_run_by_the_device() {
+    // `[wb.audio]`: S122 is retired; `.audio` is no member of `Pace`, so the checker refuses it before the composition
+    let text = "bench 1\nuse \"workbench\" { Workbench }\nuse \"hub\" { Hub }\nlet p = Hub()\npub let w = Workbench()\n  .part(p)\n  .clock(.audio)\n  .show(p)\n";
+    let c = bench_check::check("main.bench", text, &packages());
+    let found: Vec<String> = c.diagnostics.iter().map(|d| d.diagnostic.code.clone()).collect();
+    assert_eq!(found, ["A033"], "{:?}", c.diagnostics);
 }
 
 // ---- [wb.part-clock] ----

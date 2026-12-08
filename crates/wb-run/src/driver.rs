@@ -8,7 +8,7 @@
 
 use crate::codes::N011;
 use crate::log::Input;
-use crate::run::{Pacing, Run, RunError};
+use crate::run::{AudioBlock, AudioFormat, Pacing, Run, RunError};
 use crate::seconds::Seconds;
 
 /// The pace of a headless frame clock, and of one `step` on a display run.
@@ -38,6 +38,12 @@ pub trait Driven {
     fn input(&mut self, input: Input) -> Result<(), RunError>;
     fn run_until(&mut self, t: Seconds) -> Result<(), RunError>;
     fn step(&mut self) -> Result<Option<Seconds>, RunError>;
+    /// What the sound plays (`[audio.output]`): `None` for a run with no audio output.
+    fn audio_format(&self) -> Option<AudioFormat>;
+    /// The blocks made since the last call, oldest first.
+    fn take_audio(&mut self) -> Vec<AudioBlock>;
+    /// Gives blocks back, ahead of any the run holds.
+    fn put_back_audio(&mut self, blocks: Vec<AudioBlock>);
 }
 
 impl Driven for Run<'_> {
@@ -79,6 +85,15 @@ impl Driven for Run<'_> {
     }
     fn step(&mut self) -> Result<Option<Seconds>, RunError> {
         Run::step(self)
+    }
+    fn audio_format(&self) -> Option<AudioFormat> {
+        Run::audio_format(self)
+    }
+    fn take_audio(&mut self) -> Vec<AudioBlock> {
+        Run::take_audio(self)
+    }
+    fn put_back_audio(&mut self, blocks: Vec<AudioBlock>) {
+        Run::put_back_audio(self, blocks);
     }
 }
 
@@ -183,7 +198,7 @@ impl Driver {
     /// A rebuild waiting in the log lands on the way, and a step of a later history plays it. A pull stops where a
     /// rebuild changes the audio format (its blocks come with the next pull), and on a trap it returns the error with
     /// the blocks made before it kept in the run (`take_audio`). The run must collect.
-    pub fn pull(&mut self, run: &mut Run, blocks: usize) -> Result<Vec<crate::AudioBlock>, RunError> {
+    pub fn pull(&mut self, run: &mut impl Driven, blocks: usize) -> Result<Vec<AudioBlock>, RunError> {
         self.sync(run);
         // blocks made some other way (a Step) and not yet taken play first
         let mut out = run.take_audio();

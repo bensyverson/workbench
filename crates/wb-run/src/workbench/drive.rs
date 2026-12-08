@@ -4,7 +4,7 @@
 use super::WorkbenchRun;
 use crate::driver::Driven;
 use crate::log::Input;
-use crate::run::{Pacing, RunError};
+use crate::run::{AudioBlock, AudioFormat, Pacing, RunError};
 use crate::seconds::Seconds;
 
 impl<'a> WorkbenchRun<'a> {
@@ -42,6 +42,42 @@ impl<'a> WorkbenchRun<'a> {
     /// Whether a rebuild is logged and not yet in force.
     pub fn rebuild_waits(&self) -> bool {
         !self.switches.is_empty() || self.parts.iter().any(crate::run::Run::rebuild_waits)
+    }
+
+    /// The part whose sound plays: the first, in `.part` order, with an audio output (`[wb.audio]`). One is heard; a
+    /// mix of several is a package of its own, since a wire does not compute.
+    fn audio_part(&self) -> Option<usize> {
+        self.parts.iter().position(|p| p.audio_format().is_some())
+    }
+
+    /// The heard part's name, `None` when no part has an audio output.
+    pub fn audio_part_name(&self) -> Option<&str> {
+        self.audio_part().map(|i| self.names[i].as_str())
+    }
+
+    /// The next instant of the heard part's block grid, not yet made: where an input meant for the next block is stamped
+    /// (`[audio.inputs]`), however short a block is.
+    pub fn audio_grid_at(&self) -> Option<Seconds> {
+        self.audio_part().and_then(|i| self.parts[i].grid_at())
+    }
+
+    /// What the sound plays, `None` when no part has an audio output.
+    pub fn audio_format(&self) -> Option<AudioFormat> {
+        self.audio_part().and_then(|i| self.parts[i].audio_format())
+    }
+
+    /// The blocks the heard part made since the last call, oldest first. The blocks of a part nobody plays are taken and
+    /// dropped, so they do not pile up. Empty when the run does not collect.
+    pub fn take_audio(&mut self) -> Vec<AudioBlock> {
+        let heard = self.audio_part();
+        let mut out = Vec::new();
+        for (i, p) in self.parts.iter_mut().enumerate() {
+            let made = p.take_audio();
+            if Some(i) == heard {
+                out = made;
+            }
+        }
+        out
     }
 
     /// The frames `run_until` logs on a display run it moves itself, the points of the nominal grid
@@ -99,5 +135,16 @@ impl Driven for WorkbenchRun<'_> {
     }
     fn step(&mut self) -> Result<Option<Seconds>, RunError> {
         Ok(WorkbenchRun::step(self))
+    }
+    fn audio_format(&self) -> Option<AudioFormat> {
+        WorkbenchRun::audio_format(self)
+    }
+    fn take_audio(&mut self) -> Vec<AudioBlock> {
+        WorkbenchRun::take_audio(self)
+    }
+    fn put_back_audio(&mut self, blocks: Vec<AudioBlock>) {
+        if let Some(i) = self.audio_part() {
+            self.parts[i].put_back_audio(blocks);
+        }
     }
 }

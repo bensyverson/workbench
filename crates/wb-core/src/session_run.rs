@@ -396,7 +396,11 @@ impl SessionRun {
                 (None, None) => Vec::new(),
             };
             report.view_titles.truncate(views.len());
-            report.page = self.bench.as_ref().and_then(|b| b.page().cloned());
+            report.page = match (&self.live, &self.bench) {
+                (Some(l), _) => l.page(),
+                (None, Some(b)) => b.page().cloned(),
+                (None, None) => None,
+            };
         }
         Answer { report, taken }
     }
@@ -844,6 +848,34 @@ impl SessionRun {
         reply.patches = pending;
         self.settle_step();
         reply
+    }
+
+    /// What the run plays, a Program's or a workbench's; `None` with no sound.
+    pub fn audio_format(&self) -> Option<crate::live::AudioFormat> {
+        match (&self.live, &self.bench) {
+            (Some(l), _) => l.audio_format(),
+            (None, Some(b)) => b.audio_format(),
+            (None, None) => None,
+        }
+    }
+
+    /// The device asks for `blocks` blocks (`web/audio.js`, when its ring runs low): the run makes the next ones on its
+    /// grid. None when paused, stopped, or with no sound.
+    pub fn pull_audio(&mut self, blocks: usize) -> Vec<crate::live::AudioBlock> {
+        if self.live.is_some() {
+            return self.live_mut().map(|l| l.pull_audio(blocks)).unwrap_or_default();
+        }
+        self.bench.as_mut().map(|b| b.pull_audio(blocks)).unwrap_or_default()
+    }
+
+    /// The page's count of underruns so far (`[audio.underrun]`).
+    pub fn set_audio_underruns(&mut self, total: u64) {
+        if let Some(l) = self.live_mut() {
+            l.set_audio_underruns(total);
+        }
+        if let Some(b) = &mut self.bench {
+            b.set_audio_underruns(total);
+        }
     }
 
     /// Whether the page should send display frames.

@@ -52,6 +52,7 @@ mod review52_probes;
 mod review60c_probes;
 mod stack;
 mod strings;
+mod ui_page;
 mod vectors_f32;
 mod views_decls;
 mod views_paths;

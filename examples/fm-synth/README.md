@@ -5,7 +5,7 @@ The FM synth gallery example ([`examples/gallery/fm-synth/`](../gallery/fm-synth
 | Path | Is |
 |---|---|
 | `fm-synth.bench` | the Program file: thirteen patches, each a `pub let` (`epiano` first, which the page opens); the text is the patch |
-| `packages/fm/` | the `fm` package: `fm.bench` (builder, hooks, `ui` block) and fifteen modules (`types`, `pitch`, `env`, `graph`, `voice`, `phrase`, `player`, `wav`, `fft`, `scope`, `draw`, `plots`, `diagram`, `envpic`, `rows`), each under 400 lines |
+| `packages/fm/` | the `fm` package: `fm.bench` (builder, hooks, `ui` block, whose `page` entry gives the Patch panel a column of its own beside the editor, the pictures and the keys' form: VIEWS.md `[ui.page]`) and fifteen modules (`types`, `pitch`, `env`, `graph`, `voice`, `phrase`, `player`, `wav`, `fft`, `scope`, `draw`, `plots`, `diagram`, `envpic`, `rows`), each under 400 lines |
 | `golden.json` | the JS renderer's output for every preset, from `scripts/fm-synth-bench/golden.mjs` |
 
 ## Play it

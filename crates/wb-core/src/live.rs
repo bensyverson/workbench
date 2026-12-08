@@ -25,7 +25,7 @@ use crate::live_render::{draw, draw_panel, show};
 use crate::model::diff;
 use crate::nodes::Nodes;
 use bench_check::{FileId, MemorySources, UiEntryKind};
-use bench_eval::{Budget, Program, find_programs};
+use bench_eval::{Budget, PageTree, Program, find_programs};
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
@@ -154,6 +154,8 @@ struct Inner<'a> {
     cache: Cache<'a>,
     part: String,
     views: Vec<ViewInfo>,
+    /// The package's `page` over the views' names (`[ui.page]`).
+    page: Option<wb_abi::PageCell>,
     /// The view whose state is in `view`, `panel`, `cell` and `host_node` (the others' are `parked`): the one an event is
     /// being handled for, or the one being drawn.
     chosen: usize,
@@ -216,11 +218,44 @@ struct Inner<'a> {
     seeking: Option<wb_run::Seconds>,
 }
 
+/// A `page` entry's tree as the page's (`wb_abi::PageCell`, the one a workbench's `.show` makes): a pane by the view's name,
+/// the Controls' form by the generated view's, a share in thousandths. A pane with no view (the form of a Program with no
+/// Control to draw, a view past `page::MAX_VIEWS`) is left out, as is a split left empty by that.
+fn page_cell(tree: &PageTree, views: &[ViewInfo]) -> Option<wb_abi::PageCell> {
+    use wb_abi::PageCell;
+    let items = |xs: &[(f64, PageTree)]| -> Vec<(u32, PageCell)> {
+        xs.iter()
+            .filter_map(|(share, c)| Some((((share * 1000.0).round().max(1.0)) as u32, page_cell(c, views)?)))
+            .collect()
+    };
+    match tree {
+        PageTree::Pane(name) => views
+            .iter()
+            .any(|v| &v.name == name)
+            .then(|| PageCell::Pane(name.clone())),
+        PageTree::Generated(word) => match word.as_str() {
+            "controls" => views
+                .iter()
+                .find(|v| v.generated)
+                .map(|v| PageCell::Pane(v.name.clone())),
+            other => Some(PageCell::Pane(format!(".{other}"))),
+        },
+        PageTree::Row(xs) => Some(items(xs)).filter(|v| !v.is_empty()).map(PageCell::Row),
+        PageTree::Column(xs) => Some(items(xs)).filter(|v| !v.is_empty()).map(PageCell::Column),
+        PageTree::Tabs(xs) => {
+            let v: Vec<PageCell> = xs.iter().filter_map(|c| page_cell(c, views)).collect();
+            (!v.is_empty()).then_some(PageCell::Tabs(v))
+        }
+    }
+}
+
 /// What a checked text offers the live views: its first Program whose language has views, those views (the generated
 /// controls view last, when a Control has a form), its Controls and the render check's findings.
 struct Derived {
     part: String,
     views: Vec<ViewInfo>,
+    /// The package's `page` as the dock's tree over the views' names (`[ui.page]`); `None` when it has none.
+    page: Option<wb_abi::PageCell>,
     controls: Vec<Control>,
     findings: Vec<RunDiag>,
     /// The `gpu` slot check refused a surface (its findings are among `findings`).
@@ -301,9 +336,16 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
         });
     }
     views.truncate(crate::page::MAX_VIEWS);
+    let page = built
+        .program
+        .page_tree(root)
+        .ok()
+        .flatten()
+        .and_then(|t| page_cell(&t, &views));
     Some(Derived {
         part,
         views,
+        page,
         controls,
         findings,
         slot_refused,
@@ -375,6 +417,11 @@ impl Live {
                 other.map(|_| None)
             }
         }
+    }
+
+    /// The package's `page` as the page tree over [`views`](Self::views)' names (`[ui.page]`); `None` when it declares none.
+    pub fn page(&self) -> Option<wb_abi::PageCell> {
+        self.inner.page.clone()
     }
 
     /// The views the language offers.
@@ -515,6 +562,7 @@ impl<'a> Inner<'a> {
         let Some(Derived {
             part,
             views,
+            page,
             controls,
             findings,
             slot_refused,
@@ -541,6 +589,7 @@ impl<'a> Inner<'a> {
             cache,
             part,
             views,
+            page,
             chosen: 0,
             parked: (0..count)
                 .map(|i| {

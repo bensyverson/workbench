@@ -634,6 +634,8 @@ pub enum UiEntryKind {
     Panel,
     Frame,
     Control,
+    /// `page = <cell>` (`[ui.page]`): no function; its cell is the entry's expression.
+    Page,
     Preview,
     /// `action <name>(st, p) -> Gives` or `(st, p, w: inout <Work>) -> Step` (`[action.decl]`).
     Action,

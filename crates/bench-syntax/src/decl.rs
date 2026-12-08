@@ -556,6 +556,15 @@ impl Parser<'_> {
                 value,
             });
         }
+        if word_is("page") {
+            self.next();
+            self.expect_p("=")?;
+            let value = self.parse_expr()?;
+            return Ok(UiEntry::Page {
+                head: prefix.head(self, "page".to_string()),
+                value,
+            });
+        }
         if word_is("preview") {
             self.next();
             let name = self.expect_ident("a preview's name")?.text.to_string();

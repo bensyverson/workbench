@@ -58,10 +58,7 @@ fn session_requests(s: &mut SessionRun) -> Vec<Request> {
     out.extend(s.take_routing());
     out.extend(s.take_slots());
     // what the run plays, told when it changes (a new run, a rebuild that changes the rate or the channels, no sound)
-    let format = s
-        .live()
-        .and_then(Live::audio_format)
-        .map_or((0, 0, 0), |f| (f.rate, f.channels, f.block));
+    let format = s.audio_format().map_or((0, 0, 0), |f| (f.rate, f.channels, f.block));
     if AUDIO_TOLD.with(|t| t.replace(format)) != format {
         out.push(Request::AudioFormat {
             rate: format.0,
@@ -96,9 +93,10 @@ pub(crate) fn gpu_answered(answer: &wb_abi::GpuAnswer) -> i32 {
 pub(crate) fn audio_pull(blocks: u32) -> i32 {
     let frame = SESSION.with(|s| {
         let mut s = s.borrow_mut();
-        let made = s
-            .live_mut()
-            .map(|l| l.pull_audio(blocks.min(MOST_BLOCKS_A_PULL) as usize))?;
+        if s.live().is_none() && s.bench().is_none() {
+            return None;
+        }
+        let made = s.pull_audio(blocks.min(MOST_BLOCKS_A_PULL) as usize);
         let mut f = Frame::default();
         if let Some(first) = made.first() {
             f.requests.push(Request::AudioBlocks {
@@ -123,7 +121,10 @@ const MOST_BLOCKS_A_PULL: u32 = 64;
 pub(crate) fn audio_underruns(total: f64) -> i32 {
     let frame = SESSION.with(|s| {
         let mut s = s.borrow_mut();
-        s.live_mut()?.set_audio_underruns(total as u64);
+        if s.live().is_none() && s.bench().is_none() {
+            return None;
+        }
+        s.set_audio_underruns(total as u64);
         let mut f = Frame::default();
         f.patches.extend(s.pane_patches());
         f.requests.extend(session_requests(&mut s));

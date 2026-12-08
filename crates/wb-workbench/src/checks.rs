@@ -1,5 +1,5 @@
 //! The rules that read a wire's options, a part's clock and a slider: S102, S113, S116, S117, S118,
-//! S122, S123 and the param wire's S112 and S201.
+//! S123 and the param wire's S112 and S201.
 
 use crate::cx::Cx;
 use crate::ends::{Kind, resolve_out};
@@ -134,38 +134,30 @@ pub fn required(cx: &mut Cx) {
     }
 }
 
-/// S122 and S123: the workbench's clock against its parts'.
+/// S123: the workbench's clock against its parts'.
 pub fn clock(cx: &mut Cx) {
     let (word, site) = (cx.wb.clock.0.clone(), cx.wb.clock.1);
-    match word.as_str() {
-        "audio" => cx.error(
+    if word != "none" {
+        return;
+    }
+    let ticking: Vec<(String, Clock)> = cx
+        .parts
+        .iter()
+        .filter_map(|p| match &p.clock {
+            Ok(c @ (Clock::Tick(_) | Clock::Frame)) => Some((p.name.clone(), *c)),
+            _ => None,
+        })
+        .collect();
+    for (name, c) in ticking {
+        cx.error(
             site,
-            "S122",
-            "`.clock(.audio)`: an audio clock is designed and not built",
-            "use `.clock(.display)` or `.clock(.none)`",
-        ),
-        "none" => {
-            let ticking: Vec<(String, Clock)> = cx
-                .parts
-                .iter()
-                .filter_map(|p| match &p.clock {
-                    Ok(c @ (Clock::Tick(_) | Clock::Frame)) => Some((p.name.clone(), *c)),
-                    _ => None,
-                })
-                .collect();
-            for (name, c) in ticking {
-                cx.error(
-                    site,
-                    "S123",
-                    format!(
-                        "`.clock(.none)` beside part `{name}`, which {}: a run with no clock steps only when an input arrives, so `{name}` would never step on its own",
-                        clock_text(c)
-                    ),
-                    "use `.clock(.display)`, or a part that waits for input",
-                );
-            }
-        }
-        _ => {}
+            "S123",
+            format!(
+                "`.clock(.none)` beside part `{name}`, which {}: a run with no clock steps only when an input arrives, so `{name}` would never step on its own",
+                clock_text(c)
+            ),
+            "use `.clock(.display)`, or a part that waits for input",
+        );
     }
 }
 

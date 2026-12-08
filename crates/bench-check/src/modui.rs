@@ -6,7 +6,8 @@
 use crate::chain::nearest_tip;
 use crate::checked::*;
 use crate::codes;
-use crate::decls::{check_decl, check_fn_body, resolve_decl, resolve_fn_sig};
+use crate::cx::Ctx;
+use crate::decls::{check_decl, check_fn_body, resolve_decl, resolve_fn_sig, with_cx};
 use crate::sema::{Sema, decl_of};
 use crate::source::Sources;
 use crate::ty::*;
@@ -222,6 +223,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
             UiEntry::Action(f) => (f.head.name.clone(), "action", f.head.span),
             UiEntry::Preview { f, .. } => (f.head.name.clone(), "preview", f.head.span),
             UiEntry::Control { head: h, .. } => (h.name.clone(), "control", h.span),
+            UiEntry::Page { head: h, .. } => (h.name.clone(), "page", h.span),
             UiEntry::Unknown { word, span } => {
                 bad(
                     sema,
@@ -351,6 +353,19 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     target: None,
                 });
             }
+            UiEntry::Page { value, .. } => {
+                check_page(src, sema, d, *value, entries);
+                infos.push(UiEntryInfo {
+                    name,
+                    kind: UiEntryKind::Page,
+                    index: index as u32,
+                    sig: None,
+                    first_local: 0,
+                    frame: None,
+                    control: None,
+                    target: None,
+                });
+            }
             UiEntry::Unknown { .. } => {}
         }
     }
@@ -389,6 +404,55 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
         language: lang,
         entries: infos,
     });
+}
+
+/// `page = <cell>` (`[ui.page]`): a cell of the kit's `Page`, whose panes are the block's views and panels named bare.
+/// A view placed twice is refused.
+fn check_page(src: &Sources, sema: &mut Sema, d: DeclRef, value: ExprId, entries: &[UiEntry]) {
+    let Some(pd) = kit_decl(src, "Page") else { return };
+    let views: Vec<String> = entries
+        .iter()
+        .filter_map(|e| match e {
+            UiEntry::Fn(f) => Some(f.head.name.clone()),
+            _ => None,
+        })
+        .collect();
+    let ty = sema.types.intern(TyKind::Union(pd));
+    sema.page_views = Some((d, views));
+    with_cx(src, sema, d, Ctx::Const, |cx| {
+        cx.expr_as(value, ty);
+    });
+    sema.page_views = None;
+    let file = d.file;
+    let ast = &src.files[file.0 as usize].parsed.ast;
+    let within = ast[value].span;
+    let mut seen: Vec<String> = Vec::new();
+    let mut twice: Vec<(wb_base::Span, String)> = Vec::new();
+    for (i, info) in sema.files[file.0 as usize].exprs.iter().enumerate() {
+        let Some(info) = info else { continue };
+        let Res::Handle(h) = &info.res else { continue };
+        if h.kind != HandleKind::View || h.part != d {
+            continue;
+        }
+        let span = ast[ExprId::from_index(i)].span;
+        if span.start < within.start || span.end > within.end {
+            continue;
+        }
+        if seen.contains(&h.port) {
+            twice.push((span, h.port.clone()));
+        } else {
+            seen.push(h.port.clone());
+        }
+    }
+    for (span, view) in twice {
+        sema.err(
+            file,
+            codes::UI_BLOCK,
+            span,
+            format!("The view `{view}` is placed twice in the `page`."),
+            "Place each view once (`[ui.page]`).",
+        );
+    }
 }
 
 /// The slot of a function's first parameter among the block's shared locals.

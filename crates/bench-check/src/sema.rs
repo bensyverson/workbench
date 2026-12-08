@@ -98,6 +98,9 @@ pub(crate) struct Sema {
     /// The Controls each `ui` block declares, with their types (`[ui.names]`): read on demand, then
     /// set by `check_ui` once each entry is checked (a to-Control is `Control<Value<T>>`).
     pub ui_controls: OrderedMap<DeclRef, Vec<(String, crate::ty::TyId)>>,
+    /// While a `ui` block's `page` entry is checked: the block and the views and panels it declares, which the
+    /// entry names bare (`[ui.page]`).
+    pub page_views: Option<(DeclRef, Vec<String>)>,
 }
 
 impl Sema {
@@ -131,6 +134,7 @@ impl Sema {
             languages: Vec::new(),
             uis: Vec::new(),
             ui_controls: OrderedMap::new(),
+            page_views: None,
             data_entry: OrderedMap::new(),
             data_files: OrderedMap::new(),
             data_names: OrderedMap::new(),

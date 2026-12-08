@@ -264,6 +264,19 @@ export union ControlKind {
   record(perFrame: int? = none, latency: Latency = .frame),
 }
 
+/// What a Program run alone lays its views out in ([ui.page]): the page's split vocabulary (a workbench's `.show`,
+/// [wb.page]) over the views and panels of the `ui` block, each named bare as a `Pane`; the generated panes are the
+/// Controls' form and the page's own editor and findings.
+export union Page {
+  pane(view: Pane),
+  row(items: [(f64, Page)]),
+  column(items: [(f64, Page)]),
+  tabs(items: [Page]),
+  controls,
+  editor,
+  diagnostics,
+}
+
 /// How soon a Control's records reach the run ([control.decl]).
 export enum Latency { frame, direct }
 

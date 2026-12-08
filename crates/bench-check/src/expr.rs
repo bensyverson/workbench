@@ -352,6 +352,19 @@ impl Cx<'_> {
             let ty = self.locals[id.0 as usize].ty;
             return Out::new(ty, Res::Local(id));
         }
+        if let Some((block, views)) = self.sema.page_views.clone()
+            && views.iter().any(|v| v == name)
+        {
+            let ty = self.sema.types.intern(TyKind::Handle(Handle::Pane));
+            let info = HandleInfo {
+                part: block,
+                kind: HandleKind::View,
+                port: name.to_string(),
+                name: None,
+                field: None,
+            };
+            return Out::new(ty, Res::Handle(Box::new(info)));
+        }
         match self.src.scopes[self.file.0 as usize].lookup(name) {
             Lookup::One(d) => return self.decl_value(d, name, span, exp),
             Lookup::Clash => {

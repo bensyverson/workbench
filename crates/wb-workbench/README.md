@@ -32,7 +32,7 @@ Each code has a file that is refused and one that must still compose, in `tests/
 | S114, S115 | a part wired to itself; a loop of wires with no delayed wire (names the loop, the same whatever order the wires are written in) | `wires.rs` |
 | S116 | an Event wire whose queue can hold more than the consumer takes a step: an error, or a warning with `overflow:`. The bound is kit/workbench's `queues.js`: producer steps between two consumer steps (from both clocks, exact) times the producer's `max`. A wire into a union input's case is held to that case's own limit (`[port.case-max]`), and the wires into the cases of one port together to its total, since the cases share one queue | `rules.rs`, `composed.rs`, `review55e_probes.rs` |
 | S117, S118 | a param wire from the part that reads the slider, or a loop of param wires alone; a warning when the producer steps at a rate | `rules.rs` |
-| S122, S123, S128 | `.clock(.audio)` (designed, not built); `.clock(.none)` beside a part that ticks, once for each; a part whose `clock` traps or gives a tick that never steps | `rules.rs` |
+| S123, S128 | `.clock(.none)` beside a part that ticks, once for each; a part whose `clock` traps or gives a tick that never steps (S122, the workbench's audio clock, is retired: a part's own audio clock paces the run) | `rules.rs` |
 | S201 to S204, S209 | wb-run's exact seam compare, after renames and sets, with both sides printed in Bench's type syntax | `wires.rs` |
 | S205 | a rename on no wire, two into one field, into a field the producer already sends, or written input first | `wires.rs` |
 | S207, S208 | a set on an input no wire feeds, on an output's field, on a list's items, or on a field the producer sends | `wires.rs` |
@@ -55,7 +55,7 @@ Each is reported to the integrator; a ruling can overturn one.
 - **An edge to a frame no port uses is accepted** (decided here): a part names any frame its package declares, as WORKBENCH.md says (review of 3f837d40). Passed over: refusing it, which would refuse the survey fixture, whose `d`, `m` and `c` are declared and no field is tagged with.
 - **A refused wire plans nothing**: its conversions are skipped, so one mistake is one finding where it can be (a refused `.edge` also silences the S251 of the wire across it).
 - **`.rename` and `.set` are exported step functions, so the build records no site for them**; their site is read from the chain's syntax (the nth call of that name), from its dot to its parenthesis.
-- **`audio` is a member of the clock's enum** (`Pace { display, none, audio }`) so S122 can be written; passed over: S122 unreachable, which leaves a kept code with no case.
+- **`Pace { display, none }` has no `audio` member** (leaf `bZwztV`): the heard part's own audio clock paces a composed run (`[wb.audio]`), so S122 is retired and `.clock(.audio)` is the checker's A033.
 - **A part's `clock` is called with `Program::hook_of`** (a small addition to bench-eval): `Program::hook` finds the first language that has the hook, and a workbench holds several languages. `site_span` and `program_decl` are the other two.
 - **The port reading is wb-run's** (`wb_run::language_at`, by the part's `let`; issue `fS5gMK`): `src/parts.rs` adds only the clock call and the params a part holds. `tests/it/ports.rs` shows the record's port listing and a part's own run agree on every fixture.
 - **A part's frames in the record** are the checker's own list (`Checked::part_frames`, bench-check; issue `EoygN9`), not a second rule: the frames the part's package declares, then each `use`'s, by name or, for a `use` with no braces, every unit it exports (`TnmUmg`). `tests/it/frames.rs` holds the record's list to it.
@@ -69,7 +69,7 @@ The JS suite (`kit/workbench/test/`) is the reference for meaning. Where a case'
 
 | JS tests | Here |
 |---|---|
-| `s-codes`: S112, S113, S114, S115, S116, S117, S118, S122, S123, S128, S201 to S208, S251 to S255, S257 | carried: the tests above |
+| `s-codes`: S112, S113, S114, S115, S116, S117, S118, S123, S128, S201 to S208, S251 to S255, S257 | carried: the tests above |
 | `wires.test.js`: S115's loop naming itself the same in every order of the calls; parallel wires closing a loop | carried in part (`rings`): the loop is found from the earliest part; its message names the loop once, not each parallel wire |
 | `wire-set-param`: a param wire's seam, S117, S118; a wire constant, S207, S208 | carried (`rules.rs`, `wires.rs`); a value that does not fit its field is the checker's (`Field<T>`), not here |
 | `clock.test.js`: S123 once for each part, none under `.display` or nothing | carried |

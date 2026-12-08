@@ -85,3 +85,17 @@ fn the_formatter_prints_the_block_and_is_idempotent() {
     let q = parse(&once);
     assert!(q.ok(), "{:?}", q.diagnostics);
 }
+
+#[test]
+fn a_page_entry_is_a_word_and_an_expression() {
+    let p = ok(
+        "pub ui B {\n  page = .row(items: [(2, .pane(view: patch)), (1, .controls)])\n  fn patch(st: S, p: B, v: View) -> Box { return col(.(), []) }\n}",
+    );
+    let Decl::Ui { entries, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    assert!(matches!(&entries[0], UiEntry::Page { .. }), "{:?}", entries[0]);
+    let once = format("bench 1\npub ui B {\n  page   = .column(items: [(1, .controls)])\n}\n").unwrap();
+    assert!(once.contains("  page = .column(items: [(1, .controls)])\n"), "{once}");
+    assert_eq!(once, format(&once).unwrap());
+}

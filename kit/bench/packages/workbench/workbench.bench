@@ -70,8 +70,9 @@ export record FieldSet {
   value: Value,
 }
 
-/// What steps the composed run ([wb.clock]). `audio` is designed and not built: the composition refuses it (S122).
-export enum Pace { display, none, audio }
+/// What steps the composed run ([wb.clock]). A part's own audio clock paces it by the device ([wb.audio]), so there is no
+/// audio case here.
+export enum Pace { display, none }
 
 /// Which hits a stacked view takes ([wb.stack]): `marked`, only its marked elements (the default), `all`, every hit in
 /// its box, `none`, no hit.

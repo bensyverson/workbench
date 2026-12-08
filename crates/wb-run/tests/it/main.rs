@@ -19,6 +19,7 @@ mod parity;
 mod composed;
 mod audio;
 mod build_keys;
+mod composed_audio;
 mod composed_display;
 mod composed_rebuild;
 mod composed_timeline;

@@ -57,6 +57,51 @@ pub struct ControlTarget {
     pub ty: TyId,
 }
 
+/// A `ui` block's `page` (`[ui.page]`) as a host reads it: a pane is a view or panel of the block by name, a generated
+/// pane (`controls`, `editor`, `diagnostics`) is named by its word, and a share is a plain number.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PageTree {
+    Pane(String),
+    Generated(String),
+    Row(Vec<(f64, PageTree)>),
+    Column(Vec<(f64, PageTree)>),
+    Tabs(Vec<PageTree>),
+}
+
+fn page_tree_of(ck: &bench_check::Checked, v: &Val) -> Option<PageTree> {
+    let (Val::Case(r) | Val::Record(r)) = v else {
+        return None;
+    };
+    let Some(DeclInfo::Union { cases }) = ck.decl(r.decl) else {
+        return None;
+    };
+    let name = cases.get(r.index as usize)?.name.clone();
+    let items = |v: &Val| -> Option<Vec<(f64, PageTree)>> {
+        let Val::List(xs) = v else { return None };
+        xs.iter()
+            .map(|x| {
+                let Val::Tuple(t) = x else { return None };
+                Some((t.first()?.as_f64(), page_tree_of(ck, t.get(1)?)?))
+            })
+            .collect()
+    };
+    Some(match name.as_str() {
+        // a `Pane` is a handle's tuple `(kind, block, view, …)`
+        "pane" => {
+            let Val::Tuple(t) = r.fields.first()? else { return None };
+            let Val::Str(view) = t.get(2)? else { return None };
+            PageTree::Pane((**view).clone())
+        }
+        "row" => PageTree::Row(items(r.fields.first()?)?),
+        "column" => PageTree::Column(items(r.fields.first()?)?),
+        "tabs" => {
+            let Val::List(xs) = r.fields.first()? else { return None };
+            PageTree::Tabs(xs.iter().map(|x| page_tree_of(ck, x)).collect::<Option<_>>()?)
+        }
+        generated => PageTree::Generated(generated.to_owned()),
+    })
+}
+
 fn split_doc(doc: Option<&str>, name: &str) -> (String, Option<String>) {
     let Some(doc) = doc.map(str::trim).filter(|d| !d.is_empty()) else {
         return (name.to_string(), None);
@@ -152,6 +197,27 @@ impl Program<'_> {
             }
         });
         r.map_err(|e| self.named(e))
+    }
+
+    /// The `page` entry of the `ui` block whose language's root builder is `root` (`[ui.page]`), evaluated now; `None` when
+    /// the block has none.
+    pub fn page_tree(&mut self, root: DeclRef) -> Result<Option<PageTree>, RunError> {
+        let ck = self.m.ck;
+        let Some(ui) = ck.uis.iter().find(|u| u.root == root) else {
+            return Ok(None);
+        };
+        let block = ui.decl;
+        let Some(entry) = ui.entries.iter().find(|e| e.kind == UiEntryKind::Page) else {
+            return Ok(None);
+        };
+        let Decl::Ui { entries, .. } = &ck.file(block.file).parsed.file.decls[block.index as usize] else {
+            return Ok(None);
+        };
+        let Some(UiEntry::Page { value, .. }) = entries.get(entry.index as usize) else {
+            return Ok(None);
+        };
+        let v = self.default_value(block, *value)?;
+        Ok(page_tree_of(ck, &v))
     }
 
     /// The Control `name` as declared: its kind's value, evaluated now, and its record type. A

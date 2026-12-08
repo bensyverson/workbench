@@ -161,6 +161,8 @@ pub enum Handle {
     Frame,
     /// `<part>.view.<view>`: a view or panel of a part's `ui` block (`[wb.views]`).
     PartView,
+    /// A view or panel of the `ui` block it is written in, named bare in the block's `page` (`[ui.page]`).
+    Pane,
     /// `page.out.<control>`: a Control the page plays (`[wb.page-controls]`).
     PageOut,
     /// A field of a port's record: `Field<T>` carries the field's type, `Field` alone any field.
@@ -563,6 +565,7 @@ impl Types {
                 Handle::Out => "Out".into(),
                 Handle::Frame => "Frame".into(),
                 Handle::PartView => "PartView".into(),
+                Handle::Pane => "Pane".into(),
                 Handle::PageOut => "PageOut".into(),
                 Handle::Value => "Value".into(),
                 Handle::Field(None) => "Field".into(),

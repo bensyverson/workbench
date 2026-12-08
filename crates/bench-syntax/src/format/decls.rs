@@ -151,7 +151,7 @@ impl Fmt<'_> {
                             UiEntry::Fn(f) | UiEntry::Frame(f) | UiEntry::Action(f) | UiEntry::Preview { f, .. } => {
                                 f.head.span
                             }
-                            UiEntry::Control { head, .. } => head.span,
+                            UiEntry::Control { head, .. } | UiEntry::Page { head, .. } => head.span,
                             UiEntry::Unknown { span, .. } => *span,
                         };
                         (h.start, h.end)
@@ -199,6 +199,7 @@ impl Fmt<'_> {
             UiEntry::Control { head, value } => {
                 concat(vec![text(format!("control {} = ", head.name)), self.expr(*value)])
             }
+            UiEntry::Page { value, .. } => concat(vec![text("page = ".to_string()), self.expr(*value)]),
             UiEntry::Preview { f, old_args } => {
                 let mut tail = String::new();
                 if let Some(r) = f.ret {

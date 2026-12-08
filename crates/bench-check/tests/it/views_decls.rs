@@ -843,3 +843,46 @@ bad!(
     &ui_after(MODE_NAME, "  control pick = .choice(label: \"x\")\n"),
     "Mode"
 );
+
+// ---- [ui.page] where a Program run alone lays its views out ----
+const TWO_VIEWS: &str = "  fn rows(st: State, p: Lens, v: View) -> Node { return text(\"x\") }\n  fn wide(st: State, p: Lens, v: View) -> Node { return text(\"y\") }\n";
+
+ok!(
+    ui_page_ok,
+    "ui.page",
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .row(items: [(2, .pane(view: rows)), (1, .column(items: [(1, .pane(view: wide)), (1, .controls)]))])"
+    ))
+);
+bad!(
+    ui_page_unknown_view_bad,
+    "ui.page",
+    codes::UNKNOWN_NAME,
+    &ui(&format!("{TWO_VIEWS}  page = .pane(view: rowz)")),
+    "not defined"
+);
+bad!(
+    ui_page_view_twice_bad,
+    "ui.page",
+    codes::UI_BLOCK,
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .row(items: [(1, .pane(view: rows)), (1, .pane(view: rows))])"
+    )),
+    "placed twice"
+);
+bad!(
+    ui_page_two_bad,
+    "ui.page",
+    codes::UI_BLOCK,
+    &ui(&format!(
+        "{TWO_VIEWS}  page = .pane(view: rows)\n  page = .pane(view: wide)"
+    )),
+    "written twice"
+);
+bad!(
+    ui_page_not_a_cell_bad,
+    "ui.page",
+    codes::MISMATCH,
+    &ui(&format!("{TWO_VIEWS}  page = 3")),
+    "Page"
+);

@@ -71,7 +71,7 @@ impl Walker<'_> {
                             }
                             self.block(f.body);
                         }
-                        UiEntry::Control { value, .. } => self.expr(*value),
+                        UiEntry::Control { value, .. } | UiEntry::Page { value, .. } => self.expr(*value),
                         UiEntry::Unknown { .. } => {}
                     }
                 }

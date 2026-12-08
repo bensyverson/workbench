@@ -269,6 +269,17 @@ fn masterPage(p: Fm) -> Box {
 }
 
 pub ui Fm {
+  // The editor, the Patch panel (the one that needs room), then the pictures and the keys' form beside and under each other.
+  page = .row(items: [
+    (3, .editor),
+    (4, .pane(view: patch)),
+    (5, .column(items: [
+      (3, .pane(view: sound)),
+      (3, .row(items: [(1, .pane(view: algorithm)), (1, .pane(view: envelopes))])),
+      (2, .row(items: [(2, .pane(view: phrase)), (1, .controls)])),
+    ])),
+  ])
+
   /// Keys
   /// Z to M and Q to I play two octaves, the black keys on the row above each; a MIDI keyboard plays the same notes.
   control keys = .triggers(count: 25, first: 48, keys: [.keyZ, .keyS, .keyX, .keyD, .keyC, .keyV, .keyG, .keyB, .keyH, .keyN, .keyJ, .keyM, .keyQ, .digit2, .keyW, .digit3, .keyE, .keyR, .digit5, .keyT, .digit6, .keyY, .digit7, .keyU, .keyI], midi: .())

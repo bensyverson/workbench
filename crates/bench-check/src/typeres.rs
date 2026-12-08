@@ -445,6 +445,9 @@ fn resolve_named(
             );
             ERROR
         }
+        Lookup::None if name == "Pane" && src.files[file.0 as usize].pkg.as_deref() == Some("view") => {
+            handle_type(sema, name).unwrap_or(ERROR)
+        }
         Lookup::None if handles_visible(src, file) && handle_type(sema, name).is_some() => {
             handle_type(sema, name).unwrap_or(ERROR)
         }
@@ -499,6 +502,7 @@ pub(crate) fn handle_type(sema: &mut Sema, name: &str) -> Option<TyId> {
         "Out" => Handle::Out,
         "Frame" => Handle::Frame,
         "PartView" => Handle::PartView,
+        "Pane" => Handle::Pane,
         "PageOut" => Handle::PageOut,
         "Value" => Handle::Value,
         "Field" => Handle::Field(None),

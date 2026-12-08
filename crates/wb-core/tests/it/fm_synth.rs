@@ -273,6 +273,27 @@ fn the_page_offers_the_patch_panel_the_sound_the_algorithm_the_envelopes_and_the
 }
 
 #[test]
+fn the_page_gives_the_patch_panel_a_share_of_its_own_beside_the_editor() {
+    // `[ui.page]`: a Program run alone laid its views in equal columns, and the Patch panel was 108 px wide at 1400 px
+    use wb_abi::PageCell;
+    let live = open_preset("epiano");
+    let PageCell::Row(top) = live.page().expect("the package lays its page out") else {
+        panic!("a row of the editor beside the views")
+    };
+    let total: u32 = top.iter().map(|(share, _)| share).sum();
+    let share_of = |name: &str| {
+        top.iter()
+            .find(|(_, c)| matches!(c, PageCell::Pane(n) if n == name))
+            .map_or(0, |(s, _)| *s)
+    };
+    assert!(
+        f64::from(share_of("patch")) / f64::from(total) * 1400.0 >= 450.0,
+        "the Patch panel's share of 1400 px: {top:?}"
+    );
+    assert!(share_of(".editor") > 0, "the editor is placed in the tree: {top:?}");
+}
+
+#[test]
 fn the_keys_the_page_routes_are_two_piano_rows_and_the_transport() {
     // COMPLETE 11
     let live = open_preset("epiano");

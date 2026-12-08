@@ -7,6 +7,7 @@
 //! allocation it frees when it drops, as `Live` does.
 
 mod actions;
+mod audio;
 mod control_to;
 mod grips;
 mod panel_play;
@@ -191,6 +192,9 @@ struct Inner<'a> {
     unlocked: bool,
     /// The next view number: each view and form takes node ids from its own range.
     next_view: u32,
+    /// Audio out: the underruns the page's device has counted, and the T the panes were last drawn at.
+    audio_underruns: u64,
+    audio_drawn: wb_run::Seconds,
     /// The nodes whose text follows the run, and the text each was last given.
     following: Vec<(u32, Follows, String)>,
     nodes: Nodes,
@@ -485,6 +489,7 @@ impl LiveBench {
     /// Whether the page waits for its first gesture (`Request::Locked`): a Control takes a key.
     pub fn locked(&self) -> bool {
         self.inner.part_controls.as_ref().is_some_and(PartControls::locked)
+            || (self.inner.run.audio_format().is_some() && !self.inner.unlocked)
     }
 
     /// The run's T, in seconds.
@@ -546,6 +551,15 @@ impl LiveBench {
         let i = &mut *self.inner;
         // a drag's preview is at most one rebuild a frame
         i.flush_drag();
+        if i.run.audio_format().is_some() {
+            // the device paces a run with sound: a display frame only draws where it has got to
+            let t = i.run.t();
+            if t != i.audio_drawn {
+                i.audio_drawn = t;
+                return i.redraw();
+            }
+            return Vec::new();
+        }
         let err = if wall > 0.0 {
             i.driver.frame(&mut i.run, wall).err()
         } else {
@@ -564,7 +578,8 @@ impl LiveBench {
             .parts
             .iter()
             .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
-        i.desk.is_dragging() || (i.run.pacing() == Pacing::Display && clocked && !i.driver.paused())
+        let sounds = i.run.audio_format().is_some();
+        i.desk.is_dragging() || (i.run.pacing() == Pacing::Display && (clocked || sounds) && !i.driver.paused())
     }
 
     /// What the run's half of the status line says: T in seconds on a display's clock, else (clock none) how many inputs
@@ -572,7 +587,13 @@ impl LiveBench {
     pub fn status(&self) -> crate::chrome::status_run::RunStatus {
         use crate::chrome::status_run::RunStatus;
         let (paused, ms) = (self.inner.driver.paused(), (self.t() * 1000.0).round() as i64);
-        if self.inner.run.pacing() == Pacing::None {
+        if self.inner.run.audio_format().is_some() {
+            RunStatus::Audio {
+                ms,
+                paused,
+                underruns: self.inner.audio_underruns,
+            }
+        } else if self.inner.run.pacing() == Pacing::None {
             RunStatus::Inputs { count: ms, paused }
         } else {
             RunStatus::Seconds { ms, paused }
@@ -818,6 +839,8 @@ impl<'a> Inner<'a> {
                 EngineKind::Tree
             },
             compiler: owned.compiler,
+            // a part with sound keeps its blocks for the page to pull (`LiveBench::pull_audio`); one without makes none
+            collect_audio: true,
             ..RunOptions::default()
         };
         let run = WorkbenchRun::start_source(&source, &c.composed, options)
@@ -851,6 +874,8 @@ impl<'a> Inner<'a> {
             part_controls: None,
             unlocked: false,
             next_view: 0,
+            audio_underruns: 0,
+            audio_drawn: wb_run::Seconds::ZERO,
             run,
             composed: c.composed,
             names,

@@ -267,6 +267,10 @@ const WB_EXEMPT: &[(&str, &str)] = &[
         "S405: a part's cell needs its `text`, the composition's (leaf 3UM9Wl)",
     ),
     ("wb.log", "an unwired event input fed from a run's log: wb-run"),
+    (
+        "wb.audio",
+        "a composed run's sound: wb-run tests/it/composed_audio.rs and wb-core tests/it/bench_audio.rs (leaf bZwztV)",
+    ),
     ("wb.codes", "the codes table"),
 ];
 

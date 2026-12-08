@@ -262,6 +262,7 @@ impl Inner<'_> {
         let Derived {
             part,
             views,
+            page,
             controls,
             findings,
             slot_refused,
@@ -271,6 +272,9 @@ impl Inner<'_> {
         }
         if views != self.views {
             return Err("its views are not the ones the run offers".into());
+        }
+        if page != self.page {
+            return Err("its page is not the one the run lays out".into());
         }
         if controls != self.controls {
             return Err("its Controls are not the ones the run plays".into());

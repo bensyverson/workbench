@@ -633,7 +633,7 @@ pub enum Decl {
 }
 
 /// The words a `ui` block's entries start with (`fn` is a keyword).
-pub const UI_ENTRY_WORDS: [&str; 5] = ["fn", "frame", "control", "preview", "action"];
+pub const UI_ENTRY_WORDS: [&str; 6] = ["fn", "frame", "control", "preview", "action", "page"];
 
 /// One entry of a `ui` block (`[ui.block]`). Its functions are checked as the `language` block's
 /// hooks are: they share the block's locals.
@@ -651,6 +651,8 @@ pub enum UiEntry {
     Preview { f: FnDecl, old_args: Vec<ExprId> },
     /// `control <input> = <expression>`: a kind written `.<kind>(<key>: <value>, …)` (`[control.decl]`).
     Control { head: Head, value: ExprId },
+    /// `page = <expression>`: the cell a Program run alone lays its views out in (`[ui.page]`); the head's name is `page`.
+    Page { head: Head, value: ExprId },
     /// A word the block has no entry for: the checker refuses it with the nearest entry word.
     Unknown { word: String, span: Span },
 }

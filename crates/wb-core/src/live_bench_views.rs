@@ -340,11 +340,18 @@ impl PartControls {
         };
         let now = run.t();
         let t = now.plus(Seconds::MILLI).unwrap_or(now);
-        // every input of one record is logged at the same instant, which then runs once
+        // an input of the part with sound is stamped at the next block it has not made, and made by the device's pull
+        // (`[audio.inputs]`), however short a block is; every input of the others is logged at one instant, which runs once
+        let heard = run.audio_part_name().map(str::to_owned);
+        let grid = run.audio_grid_at();
         let mut logged = false;
         for input in self.targets.get(control).into_iter().flatten() {
-            match run.input(Input::event(t, input, value.clone())) {
-                Ok(()) => logged = true,
+            let sounds = heard
+                .as_deref()
+                .is_some_and(|p| input.strip_prefix(p).is_some_and(|rest| rest.starts_with('.')));
+            let at = if sounds { grid.unwrap_or(t) } else { t };
+            match run.input(Input::event(at, input, value.clone())) {
+                Ok(()) => logged |= !sounds,
                 Err(e) => {
                     self.refused.get_or_insert(e);
                 }
