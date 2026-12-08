@@ -22,6 +22,8 @@ pub builder Lens {
   on: bool = false,
   surface: [Surface],
   curve: Curve,
+  trace: [vec2 max 4],
+  loose: [vec2],
 }
 pub language Lens {
   fn init(p: Lens) -> State { return State(chosen: 0, level: 0.5) }
@@ -177,6 +179,18 @@ fn kind_target_fit() {
     accepts(&ui(
         "  control a = .text(to: (p) => p.title)\n  control b = .toggle(to: (p) => p.on)\n  control c = .vector(to: (p) => p.pos)\n  control d = .vector(to: (p) => p.hue)\n  control e = .color(to: (p) => p.hue)\n  control f = .points(to: (p) => p.curve.pts)\n  control g = .number(to: (p) => p.surface[0].radius)\n",
     ));
+}
+
+/// A builder's own `[vec2 max n]` field keeps its `max` when read as a path's target, so `.points` plays it as it does a
+/// record's; a list with no `max` is still refused.
+#[test]
+fn builder_list_keeps_its_max_for_points() {
+    accepts(&ui("  control t = .points(to: (p) => p.trace)\n"));
+    refuses_with(
+        &ui("  control t = .points(to: (p) => p.loose)\n"),
+        codes::CONTROL,
+        "max",
+    );
 }
 
 /// A to-Control of a ranged target is not an unranged one: a helper that sends any `f64` to it is refused.

@@ -359,6 +359,22 @@ impl<'a> Program<'a> {
                 },
             });
         }
+        if let Literal::Points(ps) = &value
+            && steps.is_empty()
+            && !param
+            && let Some(max) = self.points_list_max(ty)
+        {
+            // a record's list field: one list literal, the argument the site spans
+            if max.is_some_and(|m| ps.len() as u64 > m) {
+                return Err(WriteRefusal::OutOfRange);
+            }
+            let arg = argument_of_label(&checked.parsed.tokens, span, &is);
+            let (range, text) = points_list_literal(&checked.text, &arg, ps, &is)?;
+            return Ok(Written {
+                file,
+                edit: Edit { range, text },
+            });
+        }
         if let Literal::Points(ps) = &value {
             // a list the builder holds to a count would no longer check (A064) with more or fewer calls
             let n = ps.len() as u64;
@@ -509,6 +525,16 @@ impl<'a> Program<'a> {
             // a list of points is written as one call per point, never inserted as an argument
             Literal::Points(_) => Err(WriteRefusal::Computed),
             Literal::Bool(_) | Literal::Str(_) => Err(WriteRefusal::WrongType),
+        }
+    }
+
+    /// The `max` of a place typed `[vec2 max n]` (`Some(None)` for one with no `max`): a record's list field, whose
+    /// literal is one list inside the step's call; `None` when the place is no list of `vec2`.
+    fn points_list_max(&self, ty: Option<TyId>) -> Option<Option<u64>> {
+        let types = &self.m.ck.types;
+        match types.kind(types.decay(ty?)) {
+            TyKind::List { elem, max } if matches!(types.kind(types.decay(*elem)), TyKind::Vec(2)) => Some(*max),
+            _ => None,
         }
     }
 
@@ -895,6 +921,56 @@ fn argument<'t>(
         arg = split_args(inner, &is).into_iter().next()?;
     }
     Some(arg)
+}
+
+/// The tokens of a labeled argument's value (`<label>: <value>`), without the label.
+fn argument_of_label<'t>(
+    tokens: &'t [SourceToken],
+    site: Span,
+    is: &dyn Fn(&SourceToken, &str) -> bool,
+) -> Vec<&'t SourceToken> {
+    let from = tokens.partition_point(|t| t.start < site.start);
+    let mut ts: Vec<&'t SourceToken> = tokens[from..]
+        .iter()
+        .take_while(|t| t.end <= site.end)
+        .filter(|t| !matches!(t.kind, TokenKind::Comment | TokenKind::DocComment))
+        .collect();
+    if ts.len() >= 2 && ts[0].kind == TokenKind::Ident && is(ts[1], ":") {
+        ts.drain(..2);
+    }
+    ts
+}
+
+/// The edit for a record's list of points: the list literal `[vec2(…), …]` replaced by one of the new points. Refused as
+/// `Computed` when the argument is no list literal or an item is no `vec2` of number literals.
+fn points_list_literal(
+    text: &str,
+    arg: &[&SourceToken],
+    ps: &[[f64; 2]],
+    is: &dyn Fn(&SourceToken, &str) -> bool,
+) -> Result<(Span, String), WriteRefusal> {
+    if ps.iter().flatten().any(|x| !x.is_finite()) {
+        return Err(WriteRefusal::NotFinite);
+    }
+    let [open, inner @ .., close] = arg else {
+        return Err(WriteRefusal::Computed);
+    };
+    if !(is(open, "[") && is(close, "]")) {
+        return Err(WriteRefusal::Computed);
+    }
+    let mut items = split_args(inner, is);
+    // a trailing comma leaves an empty last item
+    if items.last().is_some_and(Vec::is_empty) {
+        items.pop();
+    }
+    for item in &items {
+        vec_text(text, item, 2, &[0.0, 0.0], is)?;
+    }
+    let parts: Vec<String> = ps
+        .iter()
+        .map(|p| format!("vec2({}, {})", number_text(p[0]), number_text(p[1])))
+        .collect();
+    Ok((Span::new(open.start, close.end), format!("[{}]", parts.join(", "))))
 }
 
 /// The tokens of each top-level, comma-separated argument.

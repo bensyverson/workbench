@@ -140,7 +140,15 @@ fn field_step(src: &Sources, sema: &mut Sema, file: FileId, f: &Field) -> (TyId,
                 step.form = StepForm::List;
                 step.item = Some(et);
             }
-            (sema.types.list(et), step)
+            // The read keeps the declared `max`, so a `.points(to: (p) => p.<list>)` finds its bound.
+            let read = match step.max {
+                Some(max) => sema.types.intern(TyKind::List {
+                    elem: et,
+                    max: Some(max),
+                }),
+                None => sema.types.list(et),
+            };
+            (read, step)
         }
         TypeKind::Map {
             key, value, max, min, ..
