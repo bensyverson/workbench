@@ -5,6 +5,7 @@
 
 use crate::controls::{Control, Field, FieldTy, Record, Refusal};
 use crate::grip_math::round_number;
+use crate::hold_marks::Downs;
 use std::collections::BTreeMap;
 
 /// Whether a record is in flight or final.
@@ -76,6 +77,8 @@ pub struct Player<S: Seams> {
     waiting: BTreeMap<String, Literal>,
     /// Each Control with a target a device is moving: its last record and that record's device time.
     gestures: BTreeMap<String, (Record, f64)>,
+    /// The places of the held Controls that are on, from every record played, whoever made it (`[gesture.hold]`).
+    pub downs: Downs,
 }
 
 impl<S: Seams> Player<S> {
@@ -85,6 +88,7 @@ impl<S: Seams> Player<S> {
             seams,
             waiting: BTreeMap::new(),
             gestures: BTreeMap::new(),
+            downs: Downs::default(),
         }
     }
 
@@ -106,7 +110,7 @@ impl<S: Seams> Player<S> {
     /// [`Player::play`], delivering the record to the Control's input only when `deliver` (a device gesture's end
     /// writes its last record, which was delivered when it arrived).
     fn play_with(&mut self, name: &str, record: &Record, phase: Phase, deliver: bool) -> Result<Played, PlayError> {
-        let Some(c) = self.control(name) else {
+        let Some(c) = self.controls.iter().find(|c| c.name == name) else {
             let names: Vec<&str> = self.controls.iter().map(|c| c.name.as_str()).collect();
             return Err(PlayError::NoControl(format!(
                 "the page has no Control '{name}': its Controls are {}",
@@ -118,6 +122,9 @@ impl<S: Seams> Player<S> {
             )));
         };
         c.judge(record)?;
+        if deliver {
+            self.downs.observe(c, record);
+        }
         let to = c.target_of(record).map(str::to_owned);
         let literal = match &to {
             Some(_) => Some(literal_of(c, record).ok_or_else(|| {

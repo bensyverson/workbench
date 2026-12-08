@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, HOLD_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -274,6 +274,22 @@ export function createDom(root, hooks) {
     const doc = el.ownerDocument ?? globalThis.document;
     if (!doc) return;
     hearing = true;
+    // Escape lets go of every held place the pointers hold (`[gesture.hold]`): the core takes a cancel as the up, there is no
+    // cancel of a note
+    doc.addEventListener("keydown", (/** @type {any} */ key) => {
+      if (key.key !== "Escape") return;
+      for (const [pointer, held] of [...captured]) {
+        if (!held.el.hasAttribute?.(HOLD_MARK.ATTR)) continue;
+        unhold(pointer);
+        try {
+          /** @type {any} */ (held.el).releasePointerCapture?.(pointer);
+        } catch {
+          // a pointer the browser already let go
+        }
+        const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(key), pointer, value: undefined };
+        hooks.view?.(encodeEvent(out), undefined, held.id, EVENT.POINTER_CANCEL);
+      }
+    });
     doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
       const held = captured.get(lost.pointerId);
       if (!held) return;
@@ -317,6 +333,8 @@ export function createDom(root, hooks) {
       // a drag's handle (moves) or a held button (a cancel to send up) holds its pointer from the press
       if (kind === EVENT.POINTER_MOVE || kind === EVENT.POINTER_CANCEL) draggable.add(el);
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
+        // a move over a hold element is the slide of a pointer held there: a hover is nothing (`[gesture.hold]`)
+        if (kind === EVENT.POINTER_MOVE && el.hasAttribute?.(HOLD_MARK.ATTR) && !captured.has(ev.pointerId)) return;
         if (kind === EVENT.POINTER_DOWN && draggable.has(el) && !sent.get(ev)?.has(kind)) capture(el, id, ev);
         if ((kind === EVENT.POINTER_UP || kind === EVENT.POINTER_CANCEL) && captured.get(ev.pointerId)?.el === el) unhold(ev.pointerId);
         forward(el, id, kind, ev, { point: true });

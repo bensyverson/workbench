@@ -4,6 +4,7 @@
 
 pub mod check_bind;
 pub mod check_drag;
+pub mod check_hold;
 pub mod control_input;
 pub mod controls;
 pub mod controls_hold;
@@ -23,6 +24,7 @@ pub mod grip_math;
 pub mod grip_target;
 pub mod grips;
 pub mod hold;
+pub mod hold_marks;
 pub mod keys;
 pub mod land;
 pub mod lower;

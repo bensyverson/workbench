@@ -1,0 +1,63 @@
+bench 1
+use "view" { Node, Gesture, Color, el, hex }
+use "draw.bench" { GROUND, EDGE, DIM, label }
+
+// The keys as a piano: white keys, black keys over them, the computer key that plays each. The view in `fm.bench` hands this
+// module one gesture for each key (`hold(keys, <note>)`, the Control being the view's own), so it draws and the view plays.
+
+/// The note of the lowest key: the Control's `first`.
+pub let FIRST: int = 48
+/// How many keys the Control has.
+pub let COUNT: int = 25
+
+let WHITE_W: f64 = 40.0
+let BLACK_W: f64 = 24.0
+let WHITE_H: f64 = 132.0
+let BLACK_H: f64 = 82.0
+let PAD: f64 = 8.0
+let IVORY: Color = hex(0xf1ece0)
+let EBONY: Color = hex(0x3a4150)
+
+/// The computer key that plays each note from the lowest, in the Control's order.
+let LETTERS: [String] = ["Z", "S", "X", "D", "C", "V", "G", "B", "H", "N", "J", "M", "Q", "2", "W", "3", "E", "R", "5", "T", "6", "Y", "7", "U", "I"]
+
+fn isBlack(note: int) -> bool {
+  let pc = note % 12
+  return pc == 1 || pc == 3 || pc == 6 || pc == 8 || pc == 10
+}
+
+/// How many white keys lie below `note`, counting from the lowest key.
+fn whitesBelow(note: int) -> int {
+  var n = 0
+  for k in FIRST ..< note { if !isBlack(k) { n += 1 } }
+  return n
+}
+
+/// The picture's width: every white key and a margin each side.
+pub fn keyboardWidth() -> f64 { return f64(whitesBelow(FIRST + COUNT)) * WHITE_W + 2.0 * PAD }
+
+pub fn keyboardHeight() -> f64 { return WHITE_H + 2.0 * PAD }
+
+fn keyNode(i: int, on: Gesture) -> Node {
+  let note = FIRST + i
+  let black = isBlack(note)
+  let edge = f64(whitesBelow(note)) * WHITE_W + PAD
+  let x = if black { edge - BLACK_W / 2.0 } else { edge }
+  let w = if black { BLACK_W } else { WHITE_W }
+  let h = if black { BLACK_H } else { WHITE_H }
+  let fill = if black { EBONY } else { IVORY }
+  let ink = if black { IVORY } else { GROUND }
+  let letter = label(LETTERS[i], x + w / 2.0, PAD + h - 8.0, ink, 11.0, .middle)
+  return el(.g, .(key: "{i}", on: on), [
+    el(.rect, .(x: x, y: PAD, width: w, height: h, rx: 3.0, fill: fill, stroke: EDGE, strokeWidth: 1.0), []),
+    letter,
+  ])
+}
+
+/// The keyboard, one `on` gesture for each key from the lowest: the white keys first, the black ones over them.
+pub fn keyboardNodes(holds: [Gesture]) -> [Node] {
+  var kids: [Node] = [el(.rect, .(x: 0.0, y: 0.0, width: keyboardWidth(), height: keyboardHeight(), fill: GROUND), [])]
+  for i in 0 ..< COUNT { if !isBlack(FIRST + i) { kids.push(keyNode(i, holds[i])) } }
+  for i in 0 ..< COUNT { if isBlack(FIRST + i) { kids.push(keyNode(i, holds[i])) } }
+  return kids
+}

@@ -85,7 +85,7 @@ impl Inner<'_> {
     pub(super) fn controls_event(&mut self, ev: &wb_abi::Event) -> Reply {
         match ev.kind {
             event::INPUT | event::CHANGE_VALUE => self.play_event(ev),
-            event::POINTER_DOWN | event::POINTER_UP | event::POINTER_CANCEL => {
+            event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL => {
                 let routed = self.held.route(&self.controls, &self.view, ev);
                 self.play_routed(routed)
             }
@@ -137,8 +137,22 @@ impl Inner<'_> {
             }
         }
         self.apply_ops(&mut reply);
+        reply.patches.extend(self.mark_held());
         reply.wake = self.previewing;
         reply
+    }
+
+    /// Every view's hold elements drawn held where a place is down, whoever holds it (`[gesture.hold]`): the patches for the marks
+    /// that changed since each view was last marked.
+    pub(super) fn mark_held(&mut self) -> Vec<wb_abi::Patch> {
+        let version = self.player.downs.version();
+        let (downs, controls) = (&self.player.downs, &self.controls);
+        let marker = || downs.marker(controls.clone(), |n| Some(n.to_owned()));
+        let mut out = self.view.set_held_at(version, &marker);
+        for parked in self.parked.iter_mut().flatten() {
+            out.extend(parked.view.set_held_at(version, &marker));
+        }
+        out
     }
 
     /// A frame passed: the previews the player held back are applied, the latest of each target.
@@ -333,6 +347,7 @@ impl Inner<'_> {
         }
         self.previewing = true;
         self.apply_ops(&mut reply);
+        reply.patches.extend(self.mark_held());
         reply.wake = self.previewing || self.player.gestures_open();
         reply
     }

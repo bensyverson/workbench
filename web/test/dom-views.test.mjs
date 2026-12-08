@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { EVENT, MODS, OP, PATCH_ARGS, EVENT_WORDS, VERSION, VIEW_NODE_BASE, readFrame } from "../abi.js";
+import { EVENT, HOLD_MARK, MODS, OP, PATCH_ARGS, EVENT_WORDS, VERSION, VIEW_NODE_BASE, readFrame } from "../abi.js";
 import { createDom } from "../dom.js";
 import { installViewDom, markup } from "./view-dom.mjs";
 
@@ -459,4 +459,69 @@ test("a box's resize reports are sent as replacing the last one waiting", () => 
     globalThis.ResizeObserver = saved;
   }
   assert.deepEqual(sent, [[EVENT.RESIZE, true]]);
+});
+
+// ---- a hold (`on: hold(...)`, VIEWS.md [gesture.hold]) ----
+
+/** A hold element made as the core makes it: marked, listening to the press, the slide, the release and a lost pointer. */
+function holdKey(id, tag = "div") {
+  return [
+    [O.CREATE, id, A, 1, tag], [O.ATTR, id, HOLD_MARK.ATTR, ""],
+    [O.LISTEN, id, EVENT.POINTER_DOWN], [O.LISTEN, id, EVENT.POINTER_MOVE], [O.LISTEN, id, EVENT.POINTER_UP], [O.LISTEN, id, EVENT.POINTER_CANCEL],
+  ];
+}
+
+function holdRig() {
+  const r = rig();
+  r.dom.apply(frame([[O.CREATE, A, 0, 1, "div"], ...holdKey(A + 1), ...holdKey(A + 2)]));
+  const [one, two] = r.root.childNodes[0].childNodes;
+  const held = [];
+  for (const k of [one, two]) {
+    k.setPointerCapture = (id) => held.push(id);
+    k.releasePointerCapture = (id) => held.push(`released ${id}`);
+  }
+  return { ...r, one, two, held };
+}
+
+test("a pointer held on a hold element sends its moves, which carry what is under it; a hover sends none", () => {
+  const { doc, views, one, two } = holdRig();
+  one.dispatch("pointermove", { pointerId: 2, clientX: 1, clientY: 1 });
+  assert.deepEqual(views, [], "no pointer is held: a hover is nothing");
+  one.dispatch("pointerdown", { pointerId: 2, clientX: 1, clientY: 1 });
+  doc.elementsFromPoint = () => [two, one];
+  one.dispatch("pointermove", { pointerId: 2, clientX: 9, clientY: 1 });
+  assert.deepEqual(views.map((v) => [v.kind, v.node]), [[EVENT.POINTER_DOWN, A + 1], [EVENT.POINTER_MOVE, A + 1]]);
+  assert.deepEqual(views[1].under, [A + 2, A + 1], "the core finds the element it slid onto in the list");
+});
+
+test("Escape lets go of every hold the pointers hold, once each, as a cancel the core takes for the up", () => {
+  const { doc, views, one, two, held } = holdRig();
+  one.dispatch("pointerdown", { pointerId: 2, clientX: 1, clientY: 1 });
+  two.dispatch("pointerdown", { pointerId: 3, clientX: 1, clientY: 1 });
+  doc.fire("keydown", { key: "Escape", code: "Escape" });
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [
+    [EVENT.POINTER_DOWN, 2, A + 1], [EVENT.POINTER_DOWN, 3, A + 2], [EVENT.POINTER_CANCEL, 2, A + 1], [EVENT.POINTER_CANCEL, 3, A + 2],
+  ]);
+  assert.deepEqual(held, [2, 3, "released 2", "released 3"], "the capture is let go with it");
+  doc.fire("lostpointercapture", { pointerId: 2 });
+  doc.fire("keydown", { key: "Escape", code: "Escape" });
+  assert.equal(views.length, 4, "a lost capture after Escape and a second Escape send nothing more");
+});
+
+test("Escape cancels no drag handle: only a hold element is let go by it", () => {
+  const { doc, root, dom, views } = rig();
+  dom.apply(frame([[O.CREATE, A, 0, 1, "svg"], [O.MARK_BOX, A], [O.CREATE, A + 1, A, 1, "circle"], GRIP, MOVE, [O.LISTEN, A + 1, EVENT.POINTER_UP]]));
+  const handle = root.childNodes[0].childNodes[0];
+  handle.setPointerCapture = () => {};
+  handle.dispatch("pointerdown", { pointerId: 4, clientX: 1, clientY: 1 });
+  doc.fire("keydown", { key: "Escape", code: "Escape" });
+  assert.deepEqual(views.map((v) => v.kind), [EVENT.POINTER_DOWN]);
+});
+
+test("a hold element removed under its pointer is let go as a cancel that names it, so the core still sends the up", () => {
+  const { doc, dom, views, one } = holdRig();
+  one.dispatch("pointerdown", { pointerId: 2, clientX: 1, clientY: 1 });
+  dom.apply(frame([[O.REMOVE, A + 1]]));
+  doc.fire("lostpointercapture", { pointerId: 2 });
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [[EVENT.POINTER_DOWN, 2, A + 1], [EVENT.POINTER_CANCEL, 2, A + 1]]);
 });

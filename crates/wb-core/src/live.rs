@@ -1039,6 +1039,21 @@ impl<'a> Inner<'a> {
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE) {
             return self.play_event(ev);
         }
+        // a hold's press, slide, release or lost pointer (`[gesture.hold]`); a pointer that holds one is this view's whatever node
+        // its release names
+        if matches!(
+            ev.kind,
+            event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL
+        ) {
+            let held = self.held.holds_pointer(ev.pointer);
+            let routed = self.held.route(&self.controls, &self.view, ev);
+            if !routed.is_empty() {
+                return self.play_routed(routed);
+            }
+            if held {
+                return Reply::default();
+            }
+        }
         if ev.kind == event::ACTIVATE
             && let Some(reply) = self.set_click(ev)
         {

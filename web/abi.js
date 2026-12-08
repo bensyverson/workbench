@@ -28,6 +28,7 @@ export const KEY_MODS = Object.freeze({ ANY: 4294967295 });
 export const GPU_TYPE = Object.freeze({ F32: 1, I32: 2, U32: 3 });
 export const GPU_ANSWER = Object.freeze({ PIXELS: 1, COMPILE_FAILED: 2, READ_FAILED: 3 });
 export const MESSAGE_KIND = Object.freeze({ JOB: 1, REPORT: 2, LOG: 3, SLOTS: 4, KEYS: 5, GPU_TABLE: 6, GPU_ANSWER: 7 });
+export const HOLD_MARK = Object.freeze({ ATTR: "data-hold", HELD: "data-held" });
 export const KEY_MARK = Object.freeze({ ATTR: "data-wb-keys", OWN: "own", SLIDER: "slider" });
 export const ENTER_MARK = Object.freeze({ ATTR: "data-wb-enter", SUBMIT: "submit" });
 export const SCROLL_MARK = Object.freeze({ ATTR: "data-wb-scroll", END: "end" });

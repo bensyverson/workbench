@@ -506,6 +506,12 @@ impl Cx<'_> {
         {
             self.check_play_value(args, rec, shown);
         }
+        if name == "hold"
+            && self.src.files[d.file.0 as usize].pkg.as_deref() == Some("view")
+            && let [rec] = r.type_args[..]
+        {
+            self.check_hold(args, rec);
+        }
         if !self.tparams.is_empty() && !r.type_args.is_empty() {
             let at = self.span(callee);
             self.sema.generic_calls.push(crate::recur::GenericCall {

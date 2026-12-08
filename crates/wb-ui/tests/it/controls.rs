@@ -881,11 +881,12 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     view.render(&node, None, &opts).unwrap();
     let markup = view.dom().unwrap().markup();
     assert!(
-        markup.contains("<button>Hold</button>") && markup.contains("<button>Latch</button>"),
+        markup.contains("<button data-hold=\"\">Hold</button>")
+            && markup.contains("<button data-hold=\"\">Latch</button>"),
         "{markup}"
     );
     assert!(
-        markup.contains("<button>63</button>"),
+        markup.contains("<button data-hold=\"\">63</button>"),
         "the last of four triggers from 60: {markup}"
     );
     assert!(
@@ -914,8 +915,13 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
     };
     assert_eq!(
         view.node(at("button", "Latch")).unwrap().listens,
-        vec![event::POINTER_DOWN, event::POINTER_UP, event::POINTER_CANCEL],
-        "a held button hears the press, the release and a lost pointer"
+        vec![
+            event::POINTER_DOWN,
+            event::POINTER_MOVE,
+            event::POINTER_UP,
+            event::POINTER_CANCEL
+        ],
+        "a held button hears the press, the slide, the release and a lost pointer"
     );
     // a press on a button sends its record with that button true, and its release sends it false (kit/page's hold)
     let go = |id: u32, kind, v: &str| route(&ck, &view, &cs, &ev(id, kind, v)).unwrap();

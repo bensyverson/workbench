@@ -1,5 +1,5 @@
 bench 1
-use "view" { Node, Box, View, Extent, Step, el, tabs, label }
+use "view" { Node, Box, View, Extent, Step, Gesture, el, tabs, label, hold }
 use "rows.bench" { knob, knobAuto, whole, presets, presetsWhole, help, page }
 use "plots.bench" { SOUND_W, SOUND_H, soundNodes }
 use "diagram.bench" { OpView, CableView, diagramSize, diagramNodes }
@@ -12,6 +12,7 @@ use "player.bench" { Player, newPlayer, playPhrase, stopPhrase, keyOn, keyOff, t
 use "env.bench" { envPlan }
 use "phrase.bench" { Sched, schedule, lengthOf }
 use "wav.bench" { Work, renderSlice }
+use "keyboard.bench" { FIRST, COUNT, keyboardWidth, keyboardHeight, keyboardNodes }
 use "scope.bench" { Scope, newScope, colLength, markNote, captureBlock, endBlock, resetMeter }
 
 /// The FM synth's patch: settings, envelopes, operators, cables, which operators are heard, and the phrase.
@@ -163,6 +164,7 @@ frame scope: 2
 frame algo: 2
 frame envs: 2
 frame roll: 2
+frame keyboard: 2
 
 /// The patch's operators as the Algorithm and Envelope pictures read them.
 fn opViews(p: Fm) -> [OpView] {
@@ -269,7 +271,8 @@ fn masterPage(p: Fm) -> Box {
 }
 
 pub ui Fm {
-  // The editor, the Patch panel (the one that needs room), then the pictures and the keys' form beside and under each other.
+  // The editor, the Patch panel (the one that needs room), then the pictures and the keys' form beside and under each other, the
+  // piano under them.
   page = .row(items: [
     (3, .editor),
     (4, .pane(view: patch)),
@@ -277,6 +280,7 @@ pub ui Fm {
       (3, .pane(view: sound)),
       (3, .row(items: [(1, .pane(view: algorithm)), (1, .pane(view: envelopes))])),
       (2, .row(items: [(2, .pane(view: phrase)), (1, .controls)])),
+      (2, .pane(view: piano)),
     ])),
   ])
 
@@ -353,5 +357,17 @@ pub ui Fm {
   fn phrase(st: State, p: Fm, v: View) -> Node @ roll {
     let at = if st.pl.pt > 0 { f64(st.pl.pt) / f64(p.settings.sampleRate) } else { -1.0 }
     return el(.svg, .(), rollNodes(p.phrase, p.settings.transpose, p.settings.stretch, longestRelease(p), at))
+  }
+
+  frame keyboard(st: State, p: Fm) -> Extent {
+    return Extent(min: vec2(0.0, 0.0), max: vec2(keyboardWidth(), keyboardHeight()))
+  }
+
+  /// Piano
+  /// The keys as a keyboard: press one to play it, slide along it for a glissando, two fingers play a chord. A key that sounds, from here, the computer or MIDI, is drawn pressed.
+  fn piano(st: State, p: Fm, v: View) -> Node @ keyboard {
+    var holds: [Gesture] = []
+    for i in 0 ..< COUNT { holds.push(hold(keys, FIRST + i)) }
+    return el(.svg, .(), keyboardNodes(holds))
   }
 }

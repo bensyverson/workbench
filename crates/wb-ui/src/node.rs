@@ -86,8 +86,9 @@ pub enum GestureKind {
     Set,
     Bind,
     Play,
-    /// Made only by the generated controls view (never read from a render): a press that sends a record
-    /// down and, at the release, up (`kit/page/host/views.js` hold). No `Gesture` case writes it.
+    /// A press that sends a trigger or button down and, at the release, up (`[gesture.hold]`): the `hold` case of
+    /// `Gesture`, and what the generated controls view makes for its buttons and triggers. Its value is the kit's own
+    /// tuple (`controls_view::gesture`), whichever made it.
     Hold,
     /// A case of `Gesture` this crate does not know: it is kept and plays nothing.
     Other,
@@ -101,6 +102,7 @@ impl GestureKind {
             "set" => GestureKind::Set,
             "bind" => GestureKind::Bind,
             "play" => GestureKind::Play,
+            "hold" => GestureKind::Hold,
             _ => GestureKind::Other,
         }
     }

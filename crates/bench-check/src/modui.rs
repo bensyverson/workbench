@@ -731,3 +731,85 @@ impl crate::cx::Cx<'_> {
         }
     }
 }
+
+impl crate::cx::Cx<'_> {
+    /// `hold(<input>, <index>)` (`[gesture.hold]`): the Control is a `.triggers` or a `.buttons`, and a literal `<index>` is
+    /// one of its places: a trigger's `index` (`first` up to `first + count - 1`) or a button's place in the record. The
+    /// generic signature cannot say either, so the declaration is read here, in the syntax of the file that declares it.
+    pub(crate) fn check_hold(&mut self, args: &[Arg], rec: TyId) {
+        let (Some(c), Some(i)) = (args.first(), args.get(1)) else {
+            return;
+        };
+        let Some(ExprInfo {
+            res: Res::Control(ui), ..
+        }) = self.info(c.value).cloned()
+        else {
+            return;
+        };
+        let ExprKind::Ident(name) = self.ast()[c.value].kind.clone() else {
+            return;
+        };
+        let Decl::Ui { entries, .. } = decl_of(self.src, ui) else {
+            return;
+        };
+        let ast = &self.src.files[ui.file.0 as usize].parsed.ast;
+        let Some(value) = entries.iter().find_map(|e| match e {
+            UiEntry::Control { head, value } if head.name == name => Some(*value),
+            _ => None,
+        }) else {
+            return;
+        };
+        let (kind, kargs) = match &ast[value].kind {
+            ExprKind::Dot { name, args } => (name.clone(), args.clone().unwrap_or_default()),
+            _ => return,
+        };
+        let int_arg = |label: &str| {
+            kargs
+                .iter()
+                .find(|a| a.label.as_deref() == Some(label))
+                .and_then(|a| match &ast[a.value].kind {
+                    ExprKind::Int { value, .. } => Some(*value as i64),
+                    _ => None,
+                })
+        };
+        let has_first = kargs.iter().any(|a| a.label.as_deref() == Some("first"));
+        let (count, first) = (int_arg("count"), if has_first { int_arg("first") } else { Some(0) });
+        let span = self.span(i.value);
+        let range = match kind.as_str() {
+            "triggers" => count
+                .zip(first)
+                .map(|(n, f)| (f, f + n - 1, "the `index` of one of its triggers")),
+            "buttons" => self.record_fields(rec).map(|(_, fields)| {
+                (
+                    0,
+                    fields.len() as i64 - 1,
+                    "the place of one of its buttons in the record",
+                )
+            }),
+            _ => {
+                let shown = self.show(rec);
+                self.err(
+                    span,
+                    codes::MISMATCH,
+                    format!(
+                        "`hold` takes a `.triggers` or `.buttons` Control, and `{name}` is `.{kind}` (its record is `{shown}`)."
+                    ),
+                    "Hold a trigger or a button; to send a record on a click use `send(<input>, <record>)`, and to send one as a drag moves use `drag: drag(<input>, <record>)`.",
+                );
+                return;
+            }
+        };
+        let (Some((lo, hi, what)), ExprKind::Int { value, .. }) = (range, &self.ast()[i.value].kind) else {
+            return;
+        };
+        let value = *value;
+        if value < lo as f64 || value > hi as f64 {
+            self.err(
+                span,
+                codes::LITERAL_RANGE,
+                format!("`{name}` has {what} from {lo} to {hi}, and {value} is outside it."),
+                &format!("Write an index in {lo}...{hi}."),
+            );
+        }
+    }
+}

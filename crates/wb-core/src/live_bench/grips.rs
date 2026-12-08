@@ -244,6 +244,22 @@ impl<'a> Inner<'a> {
         if self.layers[at.0][at.1].is_panel() {
             return Some(self.panel_event(at, ev));
         }
+        // a hold's press, slide, release or lost pointer plays the part's Control; a pointer that holds one is this layer's
+        // whatever node its release names
+        if matches!(
+            ev.kind,
+            event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL
+        ) {
+            let layer = &mut self.layers[at.0][at.1];
+            let held = layer.holds_pointer(ev.pointer);
+            let routed = layer.hold(ev);
+            if !routed.is_empty() {
+                return Some(self.play_layer(at, routed));
+            }
+            if held {
+                return Some(Vec::new());
+            }
+        }
         if matches!(ev.kind, event::INPUT | event::CHANGE_VALUE | event::ACTIVATE) {
             // a `send` or `play` is the part's Control; the rest of a gesture's events are a target's (`bind`, `set`)
             if let Some(patches) = self.view_play(at, ev) {

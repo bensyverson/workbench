@@ -5,11 +5,13 @@
 use crate::diff::{Diff, Ids, count};
 use crate::dom::{Canvas, DomNode, Gestures};
 use crate::findings::{Finding, duplicate_keys};
+use crate::hold_marks::Marker;
 use crate::land::land;
 use crate::lower::Options;
-use crate::node::{Extent, Node};
+use crate::node::{Extent, GestureKind, Node};
 use std::collections::HashMap;
 use wb_abi::Patch;
+use wb_abi::schema::hold_mark;
 
 /// A tree with more nodes than the view's range of ids.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,6 +51,46 @@ pub struct View {
     /// Each node's parent and its place among the parent's children.
     place: HashMap<u32, (u32, usize)>,
     by_src: HashMap<u32, u32>,
+    /// Which hold elements are drawn held (`set_held`): what each render marks the tree it shows with.
+    held: Option<Marker>,
+    /// The version of the places that are on (`Downs::version`) the marks were last made for (`set_held_at`).
+    held_at: Option<u64>,
+}
+
+/// Sets or takes off `data-held` on each hold element of `n` by `marker`, and says the patches for the ones whose mark changed
+/// (none for a node with no id yet: the diff makes it with the mark it has).
+fn mark_held(n: &mut DomNode, marker: &Marker, out: Option<&mut Vec<Patch>>) {
+    let mut out = out;
+    let want = n
+        .gestures
+        .as_ref()
+        .and_then(|g| g.on.as_ref())
+        .filter(|g| g.kind == GestureKind::Hold)
+        .map(|g| marker(g));
+    if let Some(want) = want {
+        let has = n.attrs.contains_key(hold_mark::HELD);
+        if want && !has {
+            n.attrs.insert(hold_mark::HELD.into(), String::new());
+            if let (Some(o), true) = (out.as_deref_mut(), n.id != 0) {
+                o.push(Patch::Attr {
+                    id: n.id,
+                    name: hold_mark::HELD.into(),
+                    value: String::new(),
+                });
+            }
+        } else if !want && has {
+            n.attrs.remove(hold_mark::HELD);
+            if let (Some(o), true) = (out.as_deref_mut(), n.id != 0) {
+                o.push(Patch::RemoveAttr {
+                    id: n.id,
+                    name: hold_mark::HELD.into(),
+                });
+            }
+        }
+    }
+    for k in &mut n.kids {
+        mark_held(k, marker, out.as_deref_mut());
+    }
 }
 
 impl View {
@@ -66,6 +108,8 @@ impl View {
             shown: None,
             place: HashMap::new(),
             by_src: HashMap::new(),
+            held: None,
+            held_at: None,
         }
     }
 
@@ -89,7 +133,10 @@ impl View {
 
     /// Makes the page show `dom`: the patches from the tree it holds. When the range of ids cannot
     /// hold what might be made, the host is cleared and the tree is made again from the first id.
-    pub fn show(&mut self, dom: DomNode) -> Result<Vec<Patch>, TooBig> {
+    pub fn show(&mut self, mut dom: DomNode) -> Result<Vec<Patch>, TooBig> {
+        if let Some(m) = &self.held {
+            mark_held(&mut dom, m, None);
+        }
         let need = count(&dom);
         if need > self.span as usize {
             return Err(TooBig {
@@ -111,6 +158,27 @@ impl View {
         self.shown = kids.pop();
         self.reindex();
         Ok(patches)
+    }
+
+    /// Which hold elements are drawn held (`[gesture.hold]`): `data-held` on each whose place is on by `marker`, in the tree shown
+    /// now and in each tree shown after, until another marker is set. The patches for the marks that changed.
+    pub fn set_held(&mut self, marker: Marker) -> Vec<Patch> {
+        let mut out = Vec::new();
+        if let Some(root) = &mut self.shown {
+            mark_held(root, &marker, Some(&mut out));
+        }
+        self.held = Some(marker);
+        out
+    }
+
+    /// As `set_held`, for the places that are on at `version`: nothing is done, and no marker made, when the view was marked for
+    /// that version already.
+    pub fn set_held_at(&mut self, version: u64, marker: &dyn Fn() -> Marker) -> Vec<Patch> {
+        if self.held_at == Some(version) {
+            return Vec::new();
+        }
+        self.held_at = Some(version);
+        self.set_held(marker())
     }
 
     /// Empties the host and forgets the tree; the next render starts its ids again.

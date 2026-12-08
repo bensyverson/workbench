@@ -6,7 +6,7 @@ use crate::dom::{Canvas, DomNode, Gestures};
 use crate::node::{Color, Element, GestureKind, Node, Surface, Transform, Value};
 use crate::table::{AttrTy, Dom, Ns};
 use bench_rt::fmt::js_f64;
-use wb_abi::schema::event;
+use wb_abi::schema::{event, hold_mark};
 
 /// The kit's three font stacks (`face`).
 pub const FACE_SANS: &str = "system-ui, -apple-system, \"Segoe UI\", sans-serif";
@@ -233,6 +233,9 @@ impl<'a> Lowering<'a> {
             d.attrs.insert("name".into(), format!("wb-{}{key}", g.control));
         }
         gestures.start = from.or(at);
+        if matches!(&gestures.on, Some(g) if g.kind == GestureKind::Hold) {
+            d.attrs.insert(hold_mark::ATTR.into(), String::new());
+        }
         if gestures.on.is_some() || gestures.drag.is_some() || gestures.over.is_some() {
             d.listens = listens_of(e, &gestures);
             d.gestures = Some(gestures);
@@ -313,7 +316,13 @@ pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
                 ]);
             }
             // the press sends down, the release (or a lost pointer) sends up; a click sends nothing
-            GestureKind::Hold => out.extend([event::POINTER_DOWN, event::POINTER_UP, event::POINTER_CANCEL]),
+            // the moves tell a slide from one place to the next (`[gesture.hold]`); the page sends them only while a pointer is held
+            GestureKind::Hold => out.extend([
+                event::POINTER_DOWN,
+                event::POINTER_MOVE,
+                event::POINTER_UP,
+                event::POINTER_CANCEL,
+            ]),
             GestureKind::Other => {}
         }
     }

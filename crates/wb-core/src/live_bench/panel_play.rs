@@ -47,11 +47,16 @@ impl Inner<'_> {
         let Some(routed @ Routed::Control { .. }) = routed else {
             return Vec::new();
         };
+        self.play_layer(at, vec![routed])
+    }
+
+    /// Plays records a view made (a click's, a hold's) into the layer's part, as the form's controls do.
+    pub(super) fn play_layer(&mut self, at: (usize, usize), routed: Vec<Routed>) -> Vec<Patch> {
         let part = self.layers[at.0][at.1].part.clone();
         let Some(pc) = self.part_controls.as_mut() else {
             return Vec::new();
         };
-        let mut patches = pc.play_in(&part, &mut self.run, vec![routed]);
+        let mut patches = pc.play_in(&part, &mut self.run, routed);
         let refused = pc.refused.take();
         let writes = pc.take_writes();
         self.apply_writes(writes);

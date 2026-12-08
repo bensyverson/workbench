@@ -245,6 +245,11 @@ h2.wb-section-title { margin: 0 0 6px; }
 [wb-grip="horizontal"] { cursor: ew-resize; }
 [wb-grip="vertical"] { cursor: ns-resize; }
 [wb-grip="free"] { cursor: move; }
+/* A hold (`on: hold(...)`, VIEWS.md [gesture.hold]): the page keeps the pointer on it from the press, so it takes no scroll or
+   text selection of its own, and a place that is down (a pointer, a key or MIDI holds it) is drawn darker. The filter is the SVG
+   one in web/index.html: a CSS filter function (brightness) does not draw on an SVG element in WebKit, a reference does. */
+[data-hold] { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+[data-held] { filter: url(#wb-held); }
 [wb-grip-held] { stroke: #3b82f6 !important; stroke-width: 3px !important; outline: 2px solid #3b82f6; outline-offset: 2px; filter: drop-shadow(0 0 3px #3b82f6); }
 /* A control or Grip the text cannot drive is drawn dimmed and does nothing. */
 [wb-disabled] { opacity: 0.35; cursor: not-allowed; }

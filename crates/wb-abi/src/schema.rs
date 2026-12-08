@@ -365,6 +365,16 @@ strings! {
 }
 
 strings! {
+    /// A held element's marks (`hold(<input>, <index>)`, VIEWS.md `[gesture.hold]`). The kit sets `ATTR`, empty, on each element
+    /// that is a hold (the page keeps the pointer there from the press, and lets go on Escape), and `HELD`, empty, on each whose
+    /// place is down, whoever holds it; the paper styles `HELD`.
+    hold_mark {
+        ATTR = "data-hold",
+        HELD = "data-held",
+    }
+}
+
+strings! {
     /// The attribute that keeps a scrolling box at its end as its content grows, unless the person scrolled up, and its value.
     scroll_mark {
         ATTR = "data-wb-scroll",

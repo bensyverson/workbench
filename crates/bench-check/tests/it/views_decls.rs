@@ -6,12 +6,13 @@ use bench_check::*;
 
 /// A lens: a Program with a list of surfaces, a frame, a language whose `step` takes two Event
 /// inputs, and a `ui` block's head and tail around the body a test gives.
-const HEAD: &str = "use \"view\" { Node, Box, View, Extent, Props, Size, ControlKind, DragPhase, el, text, hex, send, set, bind, play, grip, drag, over, col, row, label, button, slider, space, grid, tabs, meter, table, gridRow, heading }
+const HEAD: &str = "use \"view\" { Node, Box, View, Extent, Props, Size, ControlKind, DragPhase, el, text, hex, send, set, bind, play, hold, grip, drag, over, col, row, label, button, slider, space, grid, tabs, meter, table, gridRow, heading }
 record Surface { radius: f64 in -500...500, thickness: f64 = 1.0 }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }
 record Mark { on: bool, at: int }
 record Keys { left: bool, right: bool }
+record Note { index: int, on: bool, velocity: f64 in 0...1 }
 enum Mode { fast, slow }
 record Pick { value: Mode }
 record State { chosen: int, level: f64 }
@@ -27,7 +28,7 @@ frame section: 2
 frame image: unit
 pub language Lens {
   fn init(p: Lens) -> State { return State(chosen: 0, level: 0.5) }
-  fn step(st: inout State, p: Lens, choose: [Choose max 4], level: [Level max 4], mark: [Mark max 4], keys: [Keys max 4], pick: [Pick max 4]) {
+  fn step(st: inout State, p: Lens, choose: [Choose max 4], level: [Level max 4], mark: [Mark max 4], keys: [Keys max 4], pick: [Pick max 4], note: [Note max 8]) {
     for c in choose { st.chosen = c.row }
   }
   fn text(st: State, p: Lens) -> String { return p.title }
@@ -360,6 +361,80 @@ ok!(
     gesture_send_button_ok,
     "gesture.send",
     &tagged("button", "send(choose, Choose(row: 1))")
+);
+// ---- [gesture.hold] a held trigger or button of a `.triggers` or `.buttons` Control ----
+const HELD: &str =
+    "  control note = .triggers(count: 5, first: 48)\n  control keys = .buttons(keys: [[.keyA], [.space]])\n";
+
+/// A view whose one element has `expr` as its `on:`, over the held Controls and a number Control.
+fn held(tag: &str, expr: &str) -> String {
+    ui(&format!(
+        "{HELD}{LEVEL}{CHOOSE}  fn rows(st: State, p: Lens, v: View) -> Node {{ return el(.{tag}, .(on: {expr}), []) }}\n"
+    ))
+}
+ok!(gesture_hold_triggers_ok, "gesture.hold", &held("svg", "hold(note, 48)"));
+ok!(
+    gesture_hold_triggers_last_ok,
+    "gesture.hold",
+    &held("svg", "hold(note, 52)")
+);
+ok!(gesture_hold_buttons_ok, "gesture.hold", &held("svg", "hold(keys, 1)"));
+ok!(
+    gesture_hold_buttons_first_ok,
+    "gesture.hold",
+    &held("svg", "hold(keys, 0)")
+);
+ok!(
+    gesture_hold_computed_index_ok,
+    "gesture.hold",
+    &held("svg", "hold(note, p.count + 46)")
+);
+bad!(
+    gesture_hold_triggers_below_first_bad,
+    "gesture.hold",
+    codes::LITERAL_RANGE,
+    &held("svg", "hold(note, 47)"),
+    "48"
+);
+bad!(
+    gesture_hold_triggers_past_last_bad,
+    "gesture.hold",
+    codes::LITERAL_RANGE,
+    &held("svg", "hold(note, 53)"),
+    "52"
+);
+bad!(
+    gesture_hold_buttons_past_fields_bad,
+    "gesture.hold",
+    codes::LITERAL_RANGE,
+    &held("svg", "hold(keys, 2)"),
+    "0...1"
+);
+bad!(
+    gesture_hold_buttons_negative_bad,
+    "gesture.hold",
+    codes::LITERAL_RANGE,
+    &held("svg", "hold(keys, -1)")
+);
+bad!(
+    gesture_hold_on_a_number_control_bad,
+    "gesture.hold",
+    codes::MISMATCH,
+    &held("svg", "hold(level, 0)"),
+    "send"
+);
+bad!(
+    gesture_hold_on_a_record_control_bad,
+    "gesture.hold",
+    codes::MISMATCH,
+    &held("svg", "hold(choose, 0)"),
+    "send"
+);
+bad!(
+    gesture_hold_index_is_an_int_bad,
+    "gesture.hold",
+    codes::LITERAL_RANGE,
+    &held("svg", "hold(note, 48.5)")
 );
 // ---- [gesture.set] the value is the target's type, range included ----
 ok!(gesture_set_ok, "gesture.set", &with_controls("set(p.gap, 2.5)"));

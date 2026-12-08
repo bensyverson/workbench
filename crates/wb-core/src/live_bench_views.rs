@@ -14,6 +14,7 @@ use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
+use wb_ui::hold_marks::{Downs, Marker};
 use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::lower::Options;
 use wb_ui::play::{Phase, Player, Seams, WriteProblem};
@@ -82,6 +83,8 @@ pub(crate) struct PartControls {
     shared: BTreeMap<String, String>,
     /// Whether the page draws the form: a player made only for the parts' panels draws nothing and takes no key.
     form: bool,
+    /// The version of `Player::downs` the form was last marked held for (`mark_form`).
+    marked: Option<u64>,
 }
 
 impl PartControls {
@@ -133,6 +136,7 @@ impl PartControls {
             target_now: BTreeMap::new(),
             shared,
             form,
+            marked: None,
         }
     }
 
@@ -278,7 +282,7 @@ impl PartControls {
                     _ => return None,
                 }
             }
-            event::POINTER_DOWN | event::POINTER_UP | event::POINTER_CANCEL => {
+            event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL => {
                 let r = self.held.route(self.player.controls(), &self.ui, ev);
                 if r.is_empty() {
                     return None;
@@ -404,6 +408,46 @@ impl PartControls {
                 self.refused.get_or_insert(e);
             }
         }
+    }
+
+    /// Lets go of what the form's pointers hold, played into `run` as a release is: for a form that goes while a pointer is down.
+    pub fn release_pointers(&mut self, run: &mut WorkbenchRun<'_>) {
+        let routed = self.held.release_all(self.player.controls());
+        if !routed.is_empty() {
+            self.play(run, routed);
+        }
+    }
+
+    /// The places of the held Controls that are on now, whoever holds them.
+    pub fn downs(&self) -> &Downs {
+        &self.player.downs
+    }
+
+    /// What a view of `part` asks to draw its hold elements held (`View::set_held`): `controls` are the part's own, by the
+    /// names its `ui` block gives them, and the places are those of the Controls the page names `<part>.<control>`.
+    pub fn marker_for(&self, part: &str, controls: Vec<Control>) -> Marker {
+        let page: BTreeMap<String, String> = controls
+            .iter()
+            .filter_map(|c| Some((c.name.clone(), self.page_name(part, &c.name)?)))
+            .collect();
+        self.player
+            .downs
+            .marker(controls, move |local| page.get(local).cloned())
+    }
+
+    /// The form's held buttons and triggers drawn held where a place is down, from any source (`[gesture.hold]`): the patches
+    /// for the marks that changed since the last call.
+    pub fn mark_form(&mut self) -> Vec<Patch> {
+        let version = self.player.downs.version();
+        if !self.form || self.marked == Some(version) {
+            return Vec::new();
+        }
+        self.marked = Some(version);
+        let marker = self
+            .player
+            .downs
+            .marker(self.player.controls().to_vec(), |n| Some(n.to_owned()));
+        self.ui.set_held(marker)
     }
 
     /// The Controls the form plays.

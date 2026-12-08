@@ -15,6 +15,7 @@ mod diff;
 mod drag;
 mod golden;
 mod grips;
+mod hold_gesture;
 mod land;
 mod lower;
 mod measure;

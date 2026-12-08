@@ -8,6 +8,8 @@ wb_abi::Frame { text_len: 3, ..Default::default() }.encode(&mut bytes);
 let back = wb_abi::Frame::decode(&bytes)?;   // for tests and tools; the page uses web/abi.js
 ```
 
+`schema::hold_mark` (`data-hold`, `data-held`) names the two attributes a hold element wears (VIEWS.md `[gesture.hold]`); `HOLD_MARK` in `web/abi.js`.
+
 Regenerate the page's decoder after a change to `schema.rs`: `cargo run -p wb-abi --example gen_abi > web/abi.js`.
 
 ## API

@@ -8,6 +8,8 @@
 </head>
 <body>
 <div id="wb-root"></div>
+<!-- the darkening a held element wears (host.css, [data-held]): a filter every engine applies to an SVG element as to an HTML one -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><filter id="wb-held" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="linear" slope="0.72"/><feFuncG type="linear" slope="0.72"/><feFuncB type="linear" slope="0.72"/></feComponentTransfer></filter></svg>
 <!--wb:data-->
 <!--wb:script-->
 </body>

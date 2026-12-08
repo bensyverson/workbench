@@ -142,6 +142,7 @@ export union Gesture {
   set(target: String, value: String),
   bind(target: String),
   play(control: String, shows: String),
+  hold(control: String, index: int),
 }
 
 /// `on: grip(.<kind>(…))`: the element is a Grip's handle ([grip.handle]).
@@ -171,6 +172,12 @@ export fn bind<T>(to: Path<T>) -> Gesture {
 /// value the state keeps for it ([gesture.play]): the type of the record's `value` field.
 export fn play<R, T>(control: Control<R>, shows: T) -> Gesture {
   return .play(control: "{control}", shows: "{shows}")
+}
+
+/// `on: hold(<input>, <index>)`: a press sends the Control's trigger or button `<index>` on, the release off
+/// ([gesture.hold]).
+export fn hold<R>(control: Control<R>, index: int) -> Gesture {
+  return .hold(control: "{control}", index: index)
 }
 
 /// What a drag's phase field is told ([drag.record]).

@@ -13,6 +13,8 @@ use bench_eval::Val;
 use wb_abi::Patch;
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::Control;
+use wb_ui::controls_hold::Held;
+use wb_ui::hold_marks::Marker;
 use wb_ui::measure::Measurer;
 use wb_ui::node::Extent;
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
@@ -44,6 +46,10 @@ pub(crate) struct LayerPane {
     /// What the view was last drawn on (the Controls' picks are played into the part's state), which a refresh on the
     /// same skips (it would patch nothing): see [`DrawnOn`].
     drawn_on: Option<DrawnOn>,
+    /// The places this view's pointers hold (`hold(<input>, <index>)`, `[gesture.hold]`).
+    held: Held,
+    /// The version of the page's downs this view was last marked for (`mark_held`).
+    marked: Option<u64>,
 }
 
 impl LayerPane {
@@ -71,7 +77,39 @@ impl LayerPane {
             style: String::new(),
             failed: None,
             drawn_on: None,
+            held: Held::new(),
+            marked: None,
         }
+    }
+
+    /// What a pointer event on a plain view sends as holds: the records of a press, a slide, a release or a lost pointer, for
+    /// the page to play as the part's. Empty for a panel, which holds nothing.
+    pub fn hold(&mut self, ev: &wb_abi::Event) -> Vec<Routed> {
+        if self.panel.is_some() {
+            return Vec::new();
+        }
+        self.held.route(&self.controls, &self.ui, ev)
+    }
+
+    /// Whether this pointer holds a place of the view.
+    pub fn holds_pointer(&self, pointer: u32) -> bool {
+        self.held.holds_pointer(pointer)
+    }
+
+    /// Lets go of every place the view's pointers hold: the up of each, for a view that goes while a pointer is down.
+    pub fn release_all(&mut self) -> Vec<Routed> {
+        self.held.release_all(&self.controls)
+    }
+
+    /// Draws the hold elements held that `marker` (made at `version` of the page's downs) says are: the patches for the marks
+    /// that changed. Nothing when the view was marked for this version already, or is a panel.
+    pub fn mark_held(&mut self, version: u64, marker: impl FnOnce(Vec<Control>) -> Marker) -> Vec<Patch> {
+        // a view not drawn yet knows no Control: it is marked once it is
+        if self.panel.is_some() || self.controls.is_empty() || self.marked == Some(version) {
+            return Vec::new();
+        }
+        self.marked = Some(version);
+        self.ui.set_held(marker(self.controls.clone()))
     }
 
     /// The frame extent the view drew in last.

@@ -257,7 +257,15 @@ fn each_views_tab_title_is_its_doc_title_and_the_generated_form_is_controls() {
     let live = open_preset("epiano");
     assert_eq!(
         live.view_titles(),
-        ["Patch", "Sound", "Algorithm", "Envelopes", "Phrase", "Controls"]
+        [
+            "Patch",
+            "Sound",
+            "Algorithm",
+            "Envelopes",
+            "Phrase",
+            "Piano",
+            "Controls"
+        ]
     );
 }
 
@@ -268,7 +276,15 @@ fn the_page_offers_the_patch_panel_the_sound_the_algorithm_the_envelopes_and_the
     let names: Vec<&str> = live.views().iter().map(|v| v.name.as_str()).collect();
     assert_eq!(
         names,
-        ["patch", "sound", "algorithm", "envelopes", "phrase", "controls"]
+        [
+            "patch",
+            "sound",
+            "algorithm",
+            "envelopes",
+            "phrase",
+            "piano",
+            "controls"
+        ]
     );
 }
 
@@ -338,6 +354,88 @@ fn a_key_is_heard_in_the_next_block_and_dies_away_after_it_comes_up() {
         tail.iter()
             .all(|b| b.channels[0].iter().all(|x| x.is_finite() && x.abs() <= 1.0))
     );
+}
+
+/// The piano's keys: the ids of its hold elements as the page is first shown, in the order the view draws them (the white keys from the
+/// lowest, then the black ones).
+fn piano_keys() -> (Live, Vec<u32>) {
+    let (_, provider) = sources();
+    let mut live = Live::open_in("fm-synth.bench", &only("epiano"), provider)
+        .expect("opens")
+        .expect("has views");
+    let shown = live.show(0);
+    let keys: Vec<u32> = shown
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Attr { id, name, .. } if name == HOLD_ATTR => Some(*id),
+            _ => None,
+        })
+        .take(25)
+        .collect();
+    assert_eq!(keys.len(), 25, "the piano has 25 keys");
+    live.event(&ev(event::GESTURE, ""));
+    (live, keys)
+}
+
+const HOLD_ATTR: &str = wb_abi::schema::hold_mark::ATTR;
+const HELD_ATTR: &str = wb_abi::schema::hold_mark::HELD;
+
+fn pointer(kind: u32, node: u32, pointer: u32) -> Event {
+    Event {
+        node,
+        target: node,
+        kind,
+        pointer,
+        under: vec![node],
+        ..ev(kind, "")
+    }
+}
+
+/// Whether the patches draw the element `id` held (`true`) or let go (`false`).
+fn marks(patches: &[Patch], id: u32, held: bool) -> bool {
+    patches.iter().any(|p| match p {
+        Patch::Attr { id: i, name, .. } => held && *i == id && name == HELD_ATTR,
+        Patch::RemoveAttr { id: i, name } => !held && *i == id && name == HELD_ATTR,
+        _ => false,
+    })
+}
+
+#[test]
+fn a_piano_key_pressed_with_the_pointer_sounds_until_it_is_let_go_and_is_drawn_pressed_meanwhile() {
+    // the Piano view: `on: hold(keys, <note>)` on each of the Control's 25 triggers
+    let (mut live, keys) = piano_keys();
+    assert!(!loud(&live.pull_audio(4)), "silent before a key");
+    let down = live.event(&pointer(event::POINTER_DOWN, keys[0], 1));
+    assert!(marks(&down.patches, keys[0], true), "the key is drawn held at once");
+    assert!(loud(&live.pull_audio(8)[..1]), "heard in the very next block");
+    let up = live.event(&pointer(event::POINTER_UP, keys[0], 1));
+    assert!(marks(&up.patches, keys[0], false), "and drawn released");
+    let tail = live.pull_audio(400);
+    assert!(loud(&tail[..2]), "it rings on through its release");
+    assert!(!loud(&tail[399..]), "and is silent after it");
+}
+
+#[test]
+fn a_computer_key_draws_the_piano_key_pressed_though_the_piano_was_not_the_view_used_last() {
+    let (mut live, keys) = piano_keys();
+    let down = live.event(&ev(event::KEY_DOWN, "KeyZ"));
+    assert!(marks(&down.patches, keys[0], true), "Z is the lowest key");
+    let up = live.event(&ev(event::KEY_UP, "KeyZ"));
+    assert!(marks(&up.patches, keys[0], false));
+}
+
+#[test]
+fn a_midi_note_draws_its_piano_key_pressed() {
+    let (mut live, keys) = piano_keys();
+    let mut send = |status: u8, velocity: u8| {
+        live.event(&ev(
+            event::MIDI,
+            &format!(r#"{{"t":0,"bytes":[{status},48,{velocity}]}}"#),
+        ))
+        .patches
+    };
+    assert!(marks(&send(144, 90), keys[0], true));
+    assert!(marks(&send(128, 0), keys[0], false));
 }
 
 #[test]

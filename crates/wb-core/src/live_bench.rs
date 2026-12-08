@@ -973,7 +973,36 @@ impl<'a> Inner<'a> {
         }))
     }
 
+    /// Lets go of every place a pointer holds in a view or the form, played into the run: the views that held them are going, and
+    /// a release would never reach them (`[gesture.hold]`: every down has its up).
+    fn release_held(&mut self) {
+        let Some(pc) = &mut self.part_controls else { return };
+        for layer in self.layers.iter_mut().flatten() {
+            let routed = layer.release_all();
+            if !routed.is_empty() {
+                pc.play_in(&layer.part, &mut self.run, routed);
+            }
+        }
+        pc.release_pointers(&mut self.run);
+    }
+
+    /// The views' hold elements and the form's buttons and triggers drawn held where a place is down, whoever holds it
+    /// (`[gesture.hold]`): the patches for the marks that changed.
+    fn mark_held(&mut self) -> Vec<Patch> {
+        let Some(pc) = &mut self.part_controls else {
+            return Vec::new();
+        };
+        let mut out = pc.mark_form();
+        let version = pc.downs().version();
+        for layer in self.layers.iter_mut().flatten() {
+            let part = layer.part.clone();
+            out.extend(layer.mark_held(version, |controls| pc.marker_for(&part, controls)));
+        }
+        out
+    }
+
     fn show(&mut self) -> Vec<Patch> {
+        self.release_held();
         self.cancel_drag();
         self.measurer.abandon();
         parts!(self).sync();
@@ -1289,6 +1318,7 @@ impl<'a> Inner<'a> {
         self.replay_picks();
         self.refresh_sliders();
         let mut out = self.draw_layers();
+        out.extend(self.mark_held());
         if self.set_part_targets()
             && let Some(pc) = &mut self.part_controls
         {

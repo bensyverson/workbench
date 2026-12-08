@@ -233,7 +233,24 @@ impl<'a> Reader<'a> {
                     .collect::<Result<_, _>>()?,
             ),
             (AttrTy::Gesture, Val::Case(rec)) => {
-                let (case, _) = self.case(rec).ok_or_else(bad)?;
+                let (case, fields) = self.case(rec).ok_or_else(bad)?;
+                // a `hold` is the generated form's held gesture with the place the view named (`ROLE_PLACE`): one reading plays both
+                if case == "hold" {
+                    let (Some(Val::Str(control)), Some(Val::Int(index))) = (
+                        field(&rec.fields, fields, "control"),
+                        field(&rec.fields, fields, "index"),
+                    ) else {
+                        return Err(bad());
+                    };
+                    let role = format!("{}{index}", crate::controls_hold::ROLE_PLACE);
+                    return Ok(crate::controls_view::gesture(
+                        GestureKind::Hold,
+                        control,
+                        &role,
+                        None,
+                        "",
+                    ));
+                }
                 Value::Gesture(Gesture {
                     kind: GestureKind::from_case(case),
                     val: v.clone(),

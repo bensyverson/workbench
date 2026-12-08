@@ -67,7 +67,31 @@ pub fn misplaced(n: &Node) -> Vec<Finding> {
     });
     option_rules(n, false, &mut out);
     send_rules(n, &mut out);
+    hold_rules(n, &mut out);
     out
+}
+
+/// A `hold` on an `.input`, `.select` or `.textarea` (they have a value of their own) or on an element with a `drag:` (the
+/// press is the hold's, `[gesture.one]`).
+fn hold_rules(n: &Node, out: &mut Vec<Finding>) {
+    visit(n, &mut |e| {
+        let is_hold = matches!(e.attrs.get("on"), Some(Value::Gesture(g)) if g.kind == GestureKind::Hold);
+        if !is_hold {
+            return;
+        }
+        if matches!(e.tag.name(), "input" | "select" | "textarea") {
+            out.push(Finding::w007(
+                format!("a `hold` on `.{}`, which has a value of its own", e.tag.name()),
+                "hold with a `.button` or any non-control element; bind a native control with `bind(<target>)` or `play(<input>, <value>)`",
+            ));
+        }
+        if e.attrs.get("drag").is_some() {
+            out.push(Finding::w007(
+                "a `hold` and a `drag:` on one element",
+                "the press is the hold's: put the `drag:` on another element",
+            ));
+        }
+    });
 }
 
 /// A `send` on an `.input`, `.select` or `.textarea` (`[gesture.send]`): they have a value of their own, which
