@@ -167,6 +167,8 @@ pub(crate) struct Place {
     /// The name of the record field the address ends at, when it ends at one: a step that left it out takes it as an
     /// inserted `<field>: <literal>` ([path.literal]).
     pub field: Option<String>,
+    /// The `min` and `max` calls a list field takes, when the address is that field itself.
+    pub count: (Option<u64>, Option<u64>),
 }
 
 impl<'a> Program<'a> {
@@ -203,6 +205,16 @@ impl<'a> Program<'a> {
             [Proj::Field(f)] => self.m.step_sites(&root, *f),
             _ => Vec::new(),
         };
+        let count = match (projs.as_slice(), &root) {
+            ([Proj::Field(f)], Val::Record(r)) => self
+                .m
+                .ck
+                .builders
+                .get(&r.decl)
+                .and_then(|sigs| sigs.get(*f))
+                .map_or((None, None), |s| (s.min, s.max)),
+            _ => (None, None),
+        };
         Ok(Place {
             file,
             span,
@@ -212,6 +224,7 @@ impl<'a> Program<'a> {
             ty,
             steps,
             field,
+            count,
         })
     }
 }
@@ -303,6 +316,7 @@ impl<'a> Program<'a> {
             ty: None,
             steps: Vec::new(),
             field: None,
+            count: (None, None),
         };
         self.write_place(place, range, value, text_of)
     }
@@ -324,6 +338,7 @@ impl<'a> Program<'a> {
             ty,
             steps,
             field,
+            count,
         } = place;
         let checked = self.m.ck.file(file);
         if text_of(file).as_deref() != Some(checked.text.as_str()) {
@@ -345,6 +360,11 @@ impl<'a> Program<'a> {
             });
         }
         if let Literal::Points(ps) = &value {
+            // a list the builder holds to a count would no longer check (A064) with more or fewer calls
+            let n = ps.len() as u64;
+            if count.0.is_some_and(|m| n < m) || count.1.is_some_and(|m| n > m) {
+                return Err(WriteRefusal::OutOfRange);
+            }
             let (range, text) = self.points_literal(&checked.text, file, &steps, &at, ty, ps, &is)?;
             return Ok(Written {
                 file,
