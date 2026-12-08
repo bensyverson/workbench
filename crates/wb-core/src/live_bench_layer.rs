@@ -135,6 +135,11 @@ impl LayerPane {
         self.panel.as_ref()?.node()
     }
 
+    /// The cell the layer's panel was last solved in.
+    pub fn panel_cell(&self) -> Option<(f64, f64)> {
+        self.panel.as_ref()?.cell()
+    }
+
     /// Whether the layer draws a panel.
     pub fn is_panel(&self) -> bool {
         self.panel.is_some()

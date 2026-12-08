@@ -216,6 +216,8 @@ WB021 | `diagnostics` found an error row in the page's Diagnostics list | fix ea
 WB022 | a `wb run` argument that names no pane, or a value that is no number | use a name `names` prints, or write seconds as `1.5` or `3/4` | A `wb run` argument did not resolve against the open workbench
 WB023 | a line's `@<T>` before where the headless clock already is | write a later time, or `wait for=<seconds>` | A `wb run` line named a time already passed
 WB024 | a `wb run` command that needs a run, on a file that opened none | run `diagnostics` to see why the file did not build or holds no Program with views | `wb run` has no run to act on
+WB025 | a `wait` or `@<T>` that asks the headless clock to move more than an hour in one move | wait in steps of an hour or less | A `wb run` clock move was refused as too large
+WB026 | a `wb run` `expect` whose subject did not hold (so far `expect audio=`) | run the same read without `expect` (`audio`) to see the window, then change the bound or the script | A `wb run` expectation failed
 Y001 | the lowering's own verifier found a node whose type disagrees with its operands | report it with the program: a kit bug | The GPU lowering's verifier: a kit bug, never your code
 Y002 | a vector of a size outside 2 to 4, or a component past it | report it: a kit bug | The GPU lowering's verifier: a kit bug
 Y003 | a variable, uniform, helper or field that does not exist in the lowered shader | report it: a kit bug | The GPU lowering's verifier: a kit bug

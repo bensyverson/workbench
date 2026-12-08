@@ -9,7 +9,7 @@
 
 use super::mirror::Mirror;
 use crate::Session;
-use crate::live::{AudioBlock, Reply};
+use crate::live::Reply;
 use crate::session_run::SessionRun;
 use crate::texts::Open;
 use std::collections::VecDeque;
@@ -47,8 +47,8 @@ pub(crate) struct Host {
     /// The audio format the run worker was last told of, and the one it plays.
     audio_told: (u32, u32, u32),
     pub(crate) audio_format: Option<(u32, u32, u32)>,
-    /// The blocks the clock pulled, for the audio leaf to read.
-    pub(crate) audio: Vec<AudioBlock>,
+    /// The blocks the clock pulled, folded into the numbers `audio` reads (the samples are not kept).
+    pub(crate) meter: super::audio::Meter,
     /// The run worker's key table (`KEYS`), as the page keeps it to route a key.
     pub(crate) run_keys: Vec<u8>,
     /// Whether the views wait for a first gesture (`LOCKED`).
@@ -63,6 +63,8 @@ pub(crate) struct Host {
     pub(crate) frame: u64,
     pub(crate) framed: Option<u64>,
     pub(crate) audio_owed: u64,
+    /// The clock's total of virtual seconds (not rounded to frames), so many small waits add up.
+    pub(crate) time: f64,
     /// How many frames were carried, to stop a loop.
     carried: usize,
 }
@@ -82,7 +84,7 @@ impl Host {
             frames_told: false,
             audio_told: (0, 0, 0),
             audio_format: None,
-            audio: Vec::new(),
+            meter: super::audio::Meter::default(),
             run_keys: Vec::new(),
             locked: false,
             more: false,
@@ -91,6 +93,7 @@ impl Host {
             frame: 0,
             framed: None,
             audio_owed: 0,
+            time: 0.0,
             carried: 0,
         };
         let f = h.editor.init();
@@ -447,7 +450,9 @@ impl Host {
     pub(crate) fn pull_audio(&mut self, blocks: usize) -> usize {
         let made = self.run.pull_audio(blocks);
         let n = made.len();
-        self.audio.extend(made);
+        for b in &made {
+            self.meter.push(b);
+        }
         let f = Frame {
             requests: self.session_requests(),
             ..Frame::default()

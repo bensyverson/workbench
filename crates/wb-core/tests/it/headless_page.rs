@@ -357,8 +357,6 @@ fn verbs_of_later_leaves_answer_not_built_yet_and_ask_is_a_note() {
         "press el=view/a",
         "control name=x value=1",
         "set param=x value=1",
-        "audio",
-        "shot file=a.png",
         "expect out=n value=1",
         "book page=a",
     ] {

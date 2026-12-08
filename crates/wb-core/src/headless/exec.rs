@@ -2,8 +2,7 @@
 //! from a file of its own in this folder (`book_verbs.rs`, `gestures.rs`, `audio.rs`, `shot.rs`, `layouts.rs`); until then
 //! each answers `not built yet`.
 
-use super::clock::frames_in;
-use super::codes::{NO_RUN, NOT_BUILT, PAST, UNRESOLVED};
+use super::codes::{NO_RUN, NOT_BUILT, UNRESOLVED};
 use super::host::Host;
 use super::{Block, Row, Status, print};
 use wb_verbs::{Command, Verb};
@@ -12,7 +11,11 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     let mut rows = Vec::new();
     let panes = print::view_hosts(host);
     host.mirror.take_touched(&[]);
+    let frame = host.frame;
     let status = run(host, cmd, &mut rows);
+    if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
+        super::audio::after_clock_move(host, &mut rows);
+    }
     // what the command changed in each view pane (a look changes nothing, and says nothing of it)
     let touched = host
         .mirror
@@ -37,20 +40,10 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
 }
 
 fn run(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
-    if let Some(at) = &cmd.at {
-        let target = frames_in(at.seconds());
-        if target < host.frame {
-            return Status::error(
-                PAST,
-                format!(
-                    "@{} is before the clock, which is at {}",
-                    at.text(),
-                    host.clock_seconds()
-                ),
-                "write a later time, or `wait for=<seconds>` to move on from here",
-            );
-        }
-        host.run_clock_to(target);
+    if let Some(at) = &cmd.at
+        && let Err(e) = host.advance_to(at.seconds(), at.text())
+    {
+        return e;
     }
     dispatch(host, cmd, rows)
 }
@@ -90,9 +83,12 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         | Verb::Play => not_built(cmd.verb),
         // gestures on views (leaf "Gestures on views"): gestures.rs
         Verb::Press | Verb::Hold | Verb::Release | Verb::Drag | Verb::Key => not_built(cmd.verb),
+        Verb::Audio => super::audio::audio(host, rows),
+        Verb::Shot => super::shot::shot(host, cmd, rows),
         Verb::Layouts => super::layouts::layouts(host, cmd.get("size"), rows),
-        // audio.rs, shot.rs; `expect` with the gestures
-        Verb::Audio | Verb::Shot | Verb::Expect => not_built(cmd.verb),
+        // `expect audio=` is audio.rs's; the other subjects come with the gestures
+        Verb::Expect if cmd.has("audio") => super::audio::expect(host, cmd, rows),
+        Verb::Expect => not_built(cmd.verb),
     }
 }
 
@@ -103,7 +99,7 @@ fn not_built(verb: Verb) -> Status {
             "`{}` is in the command table but not built yet in wb run",
             verb.spec().name
         ),
-        "use `print`, `wait`, `seek`, `pause`, `resume`, `diagnostics`, `names` and `record` for now",
+        "use `print`, `wait`, `seek`, `pause`, `resume`, `diagnostics`, `names`, `record`, `audio` and `shot` for now",
     )
 }
 
@@ -138,7 +134,9 @@ fn wait(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Ok(s) => s,
         Err(e) => return e,
     };
-    host.run_clock_to(host.frame + frames_in(s));
+    if let Err(e) = host.advance(s) {
+        return e;
+    }
     rows.push(Row::At(run_t(host)));
     Status::Ok
 }

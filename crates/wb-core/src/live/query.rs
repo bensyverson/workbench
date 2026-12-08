@@ -55,6 +55,15 @@ impl Live {
         }
     }
 
+    /// The cell panel `i` was last solved in, for a picture of it as it was drawn.
+    pub fn panel_cell(&self, i: usize) -> Option<(f64, f64)> {
+        if i == self.inner.chosen {
+            self.inner.panel.cell()
+        } else {
+            self.inner.parked.get(i)?.as_ref()?.panel.cell()
+        }
+    }
+
     /// The Program the views are of: its `let`'s name.
     pub fn program(&self) -> &str {
         &self.inner.part

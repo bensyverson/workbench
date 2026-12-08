@@ -8,12 +8,14 @@
 //!
 //! A later leaf adds its verbs in a file of its own here and one arm in `exec.rs`'s dispatch.
 
+mod audio;
 mod clock;
 mod exec;
 mod host;
 mod layouts;
 mod mirror;
 mod print;
+mod shot;
 
 use crate::Session;
 use crate::session_run::SessionRun;
@@ -32,6 +34,10 @@ pub mod codes {
     pub const PAST: &str = "WB023";
     /// The command needs a run and the page has none (the file does not build, or holds no Program with views).
     pub const NO_RUN: &str = "WB024";
+    /// A `wait` or `@<T>` that asks the clock to move further than one move may.
+    pub const TOO_FAR: &str = "WB025";
+    /// An `expect` whose subject did not hold.
+    pub const EXPECT_FAILED: &str = "WB026";
 }
 
 /// Every code the headless page gives, for the registry.
@@ -61,6 +67,16 @@ pub const CODES: &[wb_base::Code] = &[
         severity: wb_base::Severity::Error,
         title: "The command needs a run and the page has none: the file does not build or holds no Program with views",
     },
+    wb_base::Code {
+        code: codes::TOO_FAR,
+        severity: wb_base::Severity::Error,
+        title: "A `wait` or `@<T>` asks the headless clock to move further than one move may (an hour)",
+    },
+    wb_base::Code {
+        code: codes::EXPECT_FAILED,
+        severity: wb_base::Severity::Error,
+        title: "An `expect` did not hold: the subject read was not what the line said",
+    },
 ];
 
 /// One row of a command's answer. Each starts with its kind when printed, so a script greps it.
@@ -88,11 +104,42 @@ pub enum Row {
     Changed { pane: String, count: usize },
     /// Something the page set aside and says once (a GPU surface not drawn headless).
     Note(String),
+    /// The sound since the last read: `audio`'s answer, and the look after a command that moved the clock.
+    Audio(AudioRow),
     /// A line of what `layouts` measured: a size, the dock, a pane's box, a view listed as unmeasured.
     Layout(String),
     /// A finding the author said must not happen (a `.fit` box that overflows, a `.px(n)` box squeezed): information
     /// that is warned of. It never fails a command.
     Warn(String),
+}
+
+/// A reading of the run's sound: levels in dB (a floor of -120 for silence) and the strongest partial.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioRow {
+    /// How many samples (per channel) the window holds; 0 when the clock made none.
+    pub samples: usize,
+    pub peak_db: f64,
+    pub rms_db: f64,
+    pub pitch: Option<Pitch>,
+}
+
+/// The strongest partial of a window, in Hz, with the nearest equal-tempered note (A4 = 440 Hz) and the cents between.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pitch {
+    pub hz: f64,
+    pub note: String,
+    pub cents: f64,
+}
+
+impl AudioRow {
+    /// The row as `audio` prints it after its kind.
+    pub fn text(&self) -> String {
+        let mut t = format!("peak {:.1} dB  rms {:.1} dB", self.peak_db, self.rms_db);
+        if let Some(p) = &self.pitch {
+            t.push_str(&format!("  pitch {:.1} Hz  {} {:+.0} cents", p.hz, p.note, p.cents));
+        }
+        t
+    }
 }
 
 /// What a `names` row names.

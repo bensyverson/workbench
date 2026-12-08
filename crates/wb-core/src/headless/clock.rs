@@ -4,6 +4,8 @@
 //! clock passes, as `web/audio.js` pulls them when its ring runs low. The same commands make the same frames, so the same
 //! output.
 
+use super::Status;
+use super::codes::{PAST, TOO_FAR};
 use super::host::Host;
 
 /// Display frames a second.
@@ -17,12 +19,54 @@ fn wall_ms(k: u64) -> f64 {
     k as f64 * 1000.0 / FPS as f64
 }
 
-/// The display frame nearest `seconds` of clock.
-pub(crate) fn frames_in(seconds: f64) -> u64 {
-    (seconds * FPS as f64).round().max(0.0) as u64
+/// The most seconds one `wait` or `@<T>` may move the clock: a script's time is a test's, and an hour of 60 frames a
+/// second is already 216,000 frames. A larger ask is refused (`WB025`), not looped.
+pub(crate) const MOST_SECONDS_A_MOVE: f64 = 3600.0;
+
+/// The display frame at or before `seconds` of clock, as the page's `requestAnimationFrame` would have reached it. The
+/// nudge keeps a sum like ten times 0.01 s (0.09999999999999999) on its frame.
+pub(crate) fn frame_at(seconds: f64) -> u64 {
+    (seconds * FPS as f64 + 1e-6).floor().max(0.0) as u64
+}
+
+fn too_far(seconds: f64, what: &str) -> Status {
+    Status::error(
+        TOO_FAR,
+        format!("{what} of {seconds} seconds is more than one move may make ({MOST_SECONDS_A_MOVE})"),
+        "wait in steps of an hour or less; a run's own time is rarely worth more than a few minutes",
+    )
 }
 
 impl Host {
+    /// Moves the clock on by `seconds`. The total of virtual seconds accumulates exactly, and the frames step to the one at
+    /// or before it, so many small waits add up. A move over [`MOST_SECONDS_A_MOVE`] is refused and moves nothing.
+    pub(crate) fn advance(&mut self, seconds: f64) -> Result<(), Status> {
+        if seconds > MOST_SECONDS_A_MOVE {
+            return Err(too_far(seconds, "`wait for=`"));
+        }
+        self.time += seconds;
+        self.run_clock_to(frame_at(self.time));
+        Ok(())
+    }
+
+    /// Moves the clock to `seconds` since the page opened (`@<T>`): the frame at or before it. A time before the clock is
+    /// `WB023`, a move over the bound `WB025`.
+    pub(crate) fn advance_to(&mut self, seconds: f64, text: &str) -> Result<(), Status> {
+        if seconds < self.time - 1e-9 {
+            return Err(Status::error(
+                PAST,
+                format!("@{text} is before the clock, which is at {}", self.time),
+                "write a later time, or `wait for=<seconds>` to move on from here",
+            ));
+        }
+        if seconds - self.time > MOST_SECONDS_A_MOVE {
+            return Err(too_far(seconds - self.time, "`@<T>`"));
+        }
+        self.time = self.time.max(seconds);
+        self.run_clock_to(frame_at(self.time));
+        Ok(())
+    }
+
     /// Runs the clock to display frame `target`: each frame pulls the audio due by it, then gives the run worker the frame
     /// when it asks for frames.
     pub(crate) fn run_clock_to(&mut self, target: u64) {

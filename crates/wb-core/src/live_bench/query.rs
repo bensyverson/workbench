@@ -49,6 +49,13 @@ impl LiveBench {
         })
     }
 
+    /// The cell each of [`pane_panels`](Self::pane_panels)'s panels was last solved in, in the same order.
+    pub fn pane_panel_cells(&self, i: usize) -> Vec<Option<(f64, f64)>> {
+        self.inner.layers.get(i).map_or_else(Vec::new, |ls| {
+            ls.iter().filter(|l| l.is_panel()).map(|l| l.panel_cell()).collect()
+        })
+    }
+
     /// The parts, in the order `.part` lists them.
     pub fn part_names(&self) -> &[String] {
         self.inner.run.part_names()

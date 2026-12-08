@@ -69,7 +69,7 @@ pub(crate) fn view_hosts(host: &Host) -> Vec<(String, u32)> {
 }
 
 /// The `text` rows of `part` (a single Program's part is its open `let`), or of every part when `None`.
-fn text_rows(host: &mut Host, part: Option<&str>, rows: &mut Vec<Row>) -> Result<(), Status> {
+pub(crate) fn text_rows(host: &mut Host, part: Option<&str>, rows: &mut Vec<Row>) -> Result<(), Status> {
     let parts: Vec<String> = match (host.run.live(), host.run.bench()) {
         (Some(l), _) => vec![l.program().to_owned()],
         (None, Some(b)) => match part {
@@ -240,11 +240,8 @@ pub(crate) fn names(host: &mut Host, rows: &mut Vec<Row>) -> Status {
     for s in &sliders {
         name(
             NameKind::Param,
-            format!(
-                "set param={} value={}",
-                quoted(&s.name),
-                number(s.range.map_or(0.0, |r| r.0))
-            ),
+            // no value: the range's low end is not where the param stands, and a param may have no range
+            format!("set param={} value=<number>", quoted(&s.name)),
             format!(
                 "{}{}",
                 s.range.map_or_else(
@@ -392,6 +389,7 @@ fn row_text(r: &Row) -> String {
         Row::File { path, bytes } => format!("  wrote {path} ({} bytes)", bytes.len()),
         Row::Changed { pane, count } => format!("  view {pane}  {count} nodes changed"),
         Row::Note(n) => format!("  note {n}"),
+        Row::Audio(a) => format!("  audio {}", a.text()),
         Row::Layout(l) => format!("  layout {l}"),
         Row::Warn(w) => format!("  warn {w}"),
     }
@@ -423,6 +421,19 @@ fn row_json(r: &Row) -> Value {
             vec![("pane", s(pane)), ("count", Value::Number(*count as f64))],
         ),
         Row::Note(n) => o("note", vec![("text", s(n))]),
+        Row::Audio(a) => {
+            let mut f = vec![
+                ("samples", Value::Number(a.samples as f64)),
+                ("peak_db", Value::Number(a.peak_db)),
+                ("rms_db", Value::Number(a.rms_db)),
+            ];
+            if let Some(p) = &a.pitch {
+                f.push(("hz", Value::Number(p.hz)));
+                f.push(("note", s(&p.note)));
+                f.push(("cents", Value::Number(p.cents)));
+            }
+            o("audio", f)
+        }
         Row::Layout(l) => o("layout", vec![("line", s(l))]),
         Row::Warn(w) => o("warn", vec![("text", s(w))]),
     }
