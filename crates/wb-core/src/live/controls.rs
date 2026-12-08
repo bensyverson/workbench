@@ -13,7 +13,7 @@ use wb_run::{Input, Seconds};
 use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Kind, Latency, Record};
 use wb_ui::devices::{Pad, gamepad_records, midi_records};
-use wb_ui::grips::{GripHost, apply_edits};
+use wb_ui::grips::{Basis, GripHost, apply_edits};
 use wb_ui::play::{Phase, Seams, WriteProblem};
 
 /// What the player decided, in order.
@@ -116,7 +116,7 @@ impl Inner<'_> {
                 }
                 Routed::Target { address, value, phase } => {
                     // the place's own type reads what a view sent: a text may be a member or a number
-                    let base = self.in_force();
+                    let base = Basis::of_text(self.in_force());
                     let Some(lit) = self.host().literal_of_field(&base, &address, &value) else {
                         continue;
                     };
@@ -166,7 +166,7 @@ impl Inner<'_> {
         self.player.seams.ops.clear();
         self.previewing = false;
         if let Some(base) = self.control_base.take() {
-            let _ = self.host().rebuild(&base);
+            let _ = self.host().rebuild(&Basis::of_text(base));
         }
     }
 
@@ -250,7 +250,7 @@ impl Inner<'_> {
         let mut host: RunHost<'_, '_> = self.host();
         let edit = host.write_literal(base, to, value).ok()?;
         let text = apply_edits(base, &[edit]);
-        host.rebuild(&text).ok()?;
+        host.rebuild(&Basis::of_text(text.as_str())).ok()?;
         Some(text)
     }
 }

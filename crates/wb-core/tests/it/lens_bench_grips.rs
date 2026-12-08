@@ -1,9 +1,10 @@
 //! Lens Bench's handles and focus (leaf Pmnx5W): items 1, 2, 3 and 9 of `examples/gallery/lens-bench/COMPLETE.md`, over
 //! `examples/lens-bench/`. A drag of a handle on the cross-section previews through the run and, let go, commits one
 //! edit of the workbench file at the literal the handle names (the designs' surfaces live in the workbench file's
-//! chain, so they can be written; a package file's cannot, H012). The focus is a Control the `step` hook answers: the
-//! best focus is compared with the JS reference's (`examples/gallery/lens-bench/lensbench/optics/spots.js`,
-//! `bestShift`), whose values were printed by node and are pasted here.
+//! chain; a literal in a package file is written in that file, `session_bench_package_grip.rs`). The focus is a Control
+//! the `step` hook answers: the best focus is compared with the JS reference's
+//! (`examples/gallery/lens-bench/lensbench/optics/spots.js`, `bestShift`), whose values were printed by node and are
+//! pasted here.
 
 use super::lens_bench_fixture::{WORKBENCH, case, close, num, play_with, run_files, with_params};
 use wb_abi::schema::event;

@@ -77,6 +77,7 @@ mod session_actions;
 mod session_bench;
 mod session_bench_commit;
 mod session_bench_control_to;
+mod session_bench_package_grip;
 mod session_bench_package_write;
 mod session_debugger;
 mod session_dock;

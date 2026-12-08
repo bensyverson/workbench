@@ -11,7 +11,7 @@ use crate::live_host::Cache;
 use bench_check::FileId;
 use bench_eval::Written;
 use std::collections::BTreeMap;
-use wb_ui::grips::{Refusal, apply_edits};
+use wb_ui::grips::{Basis, Refusal, apply_edits};
 
 impl<'a> Inner<'a> {
     /// Puts what the parts' Controls wrote in the text, in order, each as the slider's moves are: a preview is in force
@@ -141,15 +141,33 @@ impl<'a> Inner<'a> {
         let Some(d) = self.drag.take() else {
             return;
         };
-        if d.base != self.text {
-            self.commit.record(None, &d.base, &self.text);
+        self.record_from(&d.base, d.files);
+    }
+
+    /// Records what changed from `base`, a text and the version of the package files it was built on, to the text and
+    /// files in force, as the commit: one edit per file. A version no longer held records the text's edit alone.
+    pub(super) fn record_since(&mut self, base: &Basis) {
+        let owned: &'a Owned = self.owned;
+        match owned.find(&base.version) {
+            Some(files) => self.record_from(&base.text, files),
+            None => {
+                if base.text != self.text {
+                    self.commit.record(None, &base.text, &self.text);
+                }
+            }
+        }
+    }
+
+    fn record_from(&mut self, text: &str, files: &Version) {
+        if text != self.text {
+            self.commit.record(None, text, &self.text);
         }
         let now = self.owned.now();
-        if std::ptr::eq(d.files, now) {
+        if std::ptr::eq(files, now) {
             return;
         }
         for f in &now.files {
-            if let Some(was) = d.files.file(&f.path)
+            if let Some(was) = files.file(&f.path)
                 && was != f.text
             {
                 self.commit.record(Some(&f.path), was, &f.text);

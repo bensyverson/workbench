@@ -3,13 +3,15 @@
 //! is one edit of that text, the [`Commit`] the page hands the editor core (`LiveBench::take_commits`). The drag is
 //! wb-ui's own (`GripDesk`, one drag at a time) over the same Grip host the single Program's views use
 //! (`live_host::RunHost`), made over the composed run by [`BenchRun`]. A literal the Program holds in a package file is
-//! not written yet (the desk holds the workbench text alone; a Control with `to:` writes one, `control_to.rs`), so the
-//! handle is drawn disabled (`[grip.disabled]`). A panel's box is measured by the page and solved again at each answer,
-//! as the single Program's panel is.
+//! written in that file: the drag's basis is the text and the version of the package files, a preview puts a new version
+//! in force, and the release is that file's edit, as a Control with `to:` writes one (`control_to.rs`, leaf N1gler,
+//! project/2026-12-07-package-file-writes-design.md). A panel's box is measured by the page and solved again at each
+//! answer, as the single Program's panel is.
 
-use super::{Inner, Owned};
+use super::{Inner, Owned, Version};
 use crate::live::viewport_of;
 use crate::live_host::{Cache, HostRun, RunHost};
+use bench_check::MemorySources;
 use bench_eval::CheckedRef;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
@@ -19,20 +21,19 @@ use wb_ui::control_input::{Routed, route};
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_desk::{Outcome, grip_at};
 use wb_ui::grip_target::read_move;
-use wb_ui::grips::{GripHost, Released, apply_edits};
+use wb_ui::grips::{Basis, GripHost, Released};
 
-/// The composed run as a Grip host's run: its text in force, a build of a text it can share, and a rebuild on the
-/// composition in force that keeps `Inner`'s record of the text in force with it. A Grip writes a literal of a part's
-/// chain, so its preview is not composed again; the session composes the commit when it takes the editor's text
-/// (project/2026-12-07-incremental-preview-design.md).
+/// The composed run as a Grip host's run: its text and package files in force, a build of a text it can share, the
+/// versions of the package files `Owned` holds, and a rebuild on the composition in force that keeps `Inner`'s record of
+/// the text and files in force with it. A Grip writes a literal of a part's chain, so its preview is not composed again;
+/// the session composes the commit when it takes the editor's text (project/2026-12-07-incremental-preview-design.md).
 pub(super) struct BenchRun<'r, 'a> {
     run: &'r mut WorkbenchRun<'a>,
     composed: &'r Composed,
     text: &'r mut String,
     /// The findings, whose ranges follow the text a preview puts in force.
     findings: &'r mut Vec<RunDiag>,
-    /// The version of the package files in force: a preview rebuilds on them, not the files the run opened with.
-    version: String,
+    owned: &'a Owned,
 }
 
 impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
@@ -40,9 +41,13 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         self.run.edited()
     }
 
-    fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>> {
-        // each part's run builds the whole file: any of them holds the text's check
-        if !self.version.is_empty() {
+    fn version(&self) -> String {
+        self.owned.version()
+    }
+
+    fn checked_of(&self, provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>> {
+        // each part's run builds the whole file: any of them holds the text's check, of the files it was opened with
+        if !self.owned.version().is_empty() || !std::ptr::eq(provider, &self.owned.opened.provider) {
             // a part that kept its build holds the files it was built on, not those in force
             return None;
         }
@@ -50,15 +55,41 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         self.run.part(first)?.checked_of(text)
     }
 
-    fn rebuild_now(&mut self, text: &str) -> Result<(), String> {
-        match self.run.rebuild_now_in(&self.version, text, self.composed) {
+    fn rebuild_now(&mut self, to: &Basis) -> Result<(), String> {
+        let v: &'a Version = self
+            .owned
+            .find(&to.version)
+            .ok_or_else(|| format!("H012 no version `{}` of the package files is held", to.version))?;
+        if !std::ptr::eq(v, self.owned.now()) && !v.label.is_empty() {
+            self.run.add_version(&v.label, &v.provider);
+        }
+        match self.run.rebuild_now_in(&v.label, &to.text, self.composed) {
             Ok(Taken::InPlace) => {}
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
-        super::move_findings(self.findings, self.text, text);
-        *self.text = text.to_owned();
+        super::move_findings(self.findings, self.text, &to.text);
+        to.text.clone_into(self.text);
+        self.owned.set_version(v);
         Ok(())
+    }
+
+    fn files_of(&self, version: &str) -> Option<&'a MemorySources> {
+        self.owned.find(version).map(|v| &v.provider)
+    }
+
+    fn file_text(&self, version: &str, path: &str) -> Option<&'a str> {
+        self.owned.find(version)?.file(path)
+    }
+
+    fn with_files(&mut self, version: &str, files: &[(String, String)]) -> Option<String> {
+        let mut now = self.owned.find(version)?.files.clone();
+        for f in &mut now {
+            if let Some((_, text)) = files.iter().find(|(p, _)| *p == f.path) {
+                f.text.clone_from(text);
+            }
+        }
+        Some(self.owned.hold(now).label.clone())
     }
 }
 
@@ -115,7 +146,7 @@ impl<'r, 'a> HostParts<'r, 'a> {
                 composed,
                 text,
                 findings,
-                version: owned.version(),
+                owned,
             },
             cache,
             owned,
@@ -243,12 +274,16 @@ impl<'a> Inner<'a> {
         // only a press that took hold sets the base: another pointer's press, which the desk ignores, must not replace
         // the base of the drag in flight (its preview is in force by then)
         if outcome == Outcome::Pressed {
-            self.drag_base = self.text.clone();
+            self.drag_base = Basis {
+                text: self.text.clone(),
+                version: self.owned.version(),
+            };
             self.drag_layer = Some(at);
         }
         let done = match outcome {
-            Outcome::Released(Released::Committed { text, .. }) => {
-                self.commit.record(None, &self.drag_base, &text);
+            Outcome::Released(Released::Committed { .. }) => {
+                let base = std::mem::take(&mut self.drag_base);
+                self.record_since(&base);
                 true
             }
             Outcome::Released(_) | Outcome::Cancelled => true,
@@ -264,7 +299,8 @@ impl<'a> Inner<'a> {
 
     /// A native input of a view bound to a target (`on: bind(<target>)`, VIEWS.md `[gesture.bind]`) or a click on a `set`
     /// (`[gesture.set]`): the value it is left at is written as the target's literal, of the target's own type (a number,
-    /// a bool, a text, a member), put in force and committed as one edit of the workbench file, as a Grip's release is.
+    /// a bool, a text, a member), put in force and committed as one edit of the file that holds it (the workbench file or
+    /// a package module), as a Grip's release is.
     /// Typing (an `INPUT` before the change) writes nothing, since each keystroke would rebuild the parts; a value the
     /// text cannot take (out of range, a computed argument) is dropped and the view drawn again. `None` for an event that
     /// is no target's (a click on anything but a `set`).
@@ -284,31 +320,25 @@ impl<'a> Inner<'a> {
             self.cancel_drag();
         }
         self.finish_drag();
-        let base = self.text.clone();
-        let written = {
+        let (base, written) = {
             let mut p = parts!(self);
             let mut host = p.host();
+            let base = host.in_force();
             let edit = match host.literal_of_field(&base, &address, &value) {
                 Some(Literal::F64(x)) => {
                     let whole = host.bounds(&base, &address).whole;
                     host.write(&base, &address, x, whole)
                 }
                 Some(Literal::Int(i)) => host.write(&base, &address, i as f64, true),
-                Some(other) => host.write_literal(&base, &address, other),
+                Some(other) => host.write_in(&base, &address, other),
                 None => return Some(self.redraw()),
             };
-            match edit {
-                Ok(edit) => {
-                    let text = apply_edits(&base, &[edit]);
-                    host.rebuild(&text).ok().map(|()| text)
-                }
-                Err(_) => None,
-            }
+            let to = edit.and_then(|e| host.apply(&base, &[e])).ok();
+            let written = to.filter(|to| *to != base && host.rebuild(to).is_ok());
+            (base, written)
         };
-        if let Some(text) = written
-            && text != base
-        {
-            self.commit.record(None, &base, &text);
+        if written.is_some() {
+            self.record_since(&base);
             self.refresh_sliders_of_text();
         }
         Some(self.redraw())

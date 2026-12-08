@@ -28,6 +28,8 @@ The run worker never reads `wb-package.json` hashes: a version is named by the h
 ## Not in this leaf
 
 - **A Grip on a package literal.** wb-ui's `GripDesk` and `GripHost` model the text as the entry string (`write(base, …) -> Edit`, `Released::Committed { text }`). Writing a package file through them means a host whose state is a text and a version; filed as its own leaf. The handle stays drawn disabled (`H012`), as does a `bind` input's write.
+
+  > **Built (leaf N1gler, 2026-12-07):** the host's state is `wb_ui::grips::Basis { text, version }`, a write is a `FileEdit { file, edit, replaced }`, and `GripHost::apply` makes the basis a drag's edits leave (the workbench host holds a package file's edit as a new version through `HostRun::with_files`, the same `Owned::hold` a Control's write takes). The release is `Released::Committed { to: Basis, … }`, and the workbench page records one edit per file that changed from the drag's basis (`Inner::record_since`, which `finish_drag` shares), so a Grip's commit is one undo step like a Control's. A `bind` input writes the same way. A single Program's `Live` keeps no versions: its package literals stay `H012`.
 - A file the entry imports by path (not a package's) is not open in the editor: still refused `H012`.
 
 ## Options passed over

@@ -36,6 +36,7 @@ use wb_run::{
 };
 use wb_ui::controls::Curve;
 use wb_ui::grip_desk::GripDesk;
+use wb_ui::grips::Basis;
 use wb_ui::measure::Measurer;
 use wb_ui::param_slider;
 
@@ -168,28 +169,33 @@ impl Owned {
 
     /// The version `files` make, held for as long as `self` lives: the opened one when they are its files, one held
     /// before when its name is theirs, else a new one.
-    #[allow(
-        unsafe_code,
-        reason = "hands out a borrow of a boxed value the list keeps until `self` drops"
-    )]
     fn hold(&self, files: Vec<RunFile>) -> &Version {
         if files == self.opened.files {
             return &self.opened;
         }
         let label = version_label(&files);
-        let mut list = self.versions.borrow_mut();
-        let at: *const Version = match list.iter().find(|v| v.label == label) {
-            Some(v) => &**v,
-            None => {
-                let boxed = Box::new(Version::of(label, files));
-                let at: *const Version = &*boxed;
-                list.push(boxed);
-                at
-            }
-        };
+        if let Some(v) = self.find(&label) {
+            return v;
+        }
+        let boxed = Box::new(Version::of(label.clone(), files));
+        self.versions.borrow_mut().push(boxed);
+        self.find(&label).expect("held just now")
+    }
+
+    /// The version named `label`, if one is held: the opened one by its name (empty), or one `hold` keeps.
+    #[allow(
+        unsafe_code,
+        reason = "hands out a borrow of a boxed value the list keeps until `self` drops"
+    )]
+    fn find(&self, label: &str) -> Option<&Version> {
+        if label == self.opened.label {
+            return Some(&self.opened);
+        }
+        let list = self.versions.borrow();
+        let at: *const Version = &**list.iter().find(|v| v.label == label)?;
         // SAFETY: the box is never removed or moved out of the list, and its contents stay where they are when the list
         // grows; the list drops with `self`.
-        unsafe { &*at }
+        Some(unsafe { &*at })
     }
 }
 
@@ -227,7 +233,8 @@ struct Inner<'a> {
     /// Grip host made.
     desk: GripDesk,
     drag_layer: Option<(usize, usize)>,
-    drag_base: String,
+    /// The text and package files a Grip's drag began on.
+    drag_base: Basis,
     rebuilds: usize,
     /// The page's viewport at the pointer-up being handled (`LiveBench::event_seen`), used once.
     seen: Option<Seen>,
@@ -934,7 +941,7 @@ impl<'a> Inner<'a> {
             cache,
             desk: GripDesk::new(),
             drag_layer: None,
-            drag_base: String::new(),
+            drag_base: Basis::default(),
             rebuilds: 0,
             seen: None,
             measurer: Measurer::new(),

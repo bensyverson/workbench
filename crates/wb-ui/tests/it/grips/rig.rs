@@ -6,13 +6,12 @@
 use bench_check::{Checked, FileId, MemorySources, check};
 use bench_eval::{Budget, Literal, Outcome, Program};
 use wb_abi::schema::VIEW_NODE_BASE;
-use wb_base::Edit;
 use wb_run::{Run, RunOptions, Source};
 use wb_ui::dom::DomNode;
 use wb_ui::events::{Phase, PointerEvent};
 use wb_ui::grip_math::Bounds;
 use wb_ui::grip_target::{GripMove, read_move, target_bounds};
-use wb_ui::grips::{GripHost, Refusal};
+use wb_ui::grips::{Basis, FileEdit, GripHost, Refusal};
 use wb_ui::lower::Options;
 use wb_ui::node::Extent;
 use wb_ui::read::Reader;
@@ -218,11 +217,12 @@ impl RunHost<'_> {
 }
 
 impl GripHost for RunHost<'_> {
-    fn in_force(&self) -> String {
-        self.run.edited().unwrap_or(TEXT).to_owned()
+    fn in_force(&self) -> Basis {
+        Basis::of_text(self.run.edited().unwrap_or(TEXT))
     }
 
-    fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal> {
+    fn write(&mut self, base: &Basis, address: &str, value: f64, whole: bool) -> Result<FileEdit, Refusal> {
+        let base = base.text.as_str();
         let literal = if whole {
             Literal::Int(value as i64)
         } else {
@@ -236,10 +236,15 @@ impl GripHost for RunHost<'_> {
                 code: r.code(),
                 message: format!("{address}: {r:?}"),
             })?;
-        Ok(w.edit)
+        Ok(FileEdit {
+            file: None,
+            replaced: base[w.edit.range.start..w.edit.range.end].to_owned(),
+            edit: w.edit,
+        })
     }
 
-    fn bounds(&mut self, base: &str, address: &str) -> Bounds {
+    fn bounds(&mut self, base: &Basis, address: &str) -> Bounds {
+        let base = base.text.as_str();
         let root = address.split(['.', '[']).next().unwrap_or("");
         let decl = match self.on(base).program_value(root) {
             Some(bench_eval::Val::Record(r)) => r.decl,
@@ -252,10 +257,10 @@ impl GripHost for RunHost<'_> {
         }
     }
 
-    fn rebuild(&mut self, text: &str) -> Result<(), String> {
+    fn rebuild(&mut self, to: &Basis) -> Result<(), String> {
         *self.rebuilds += 1;
         self.run
-            .rebuild_now(text)
+            .rebuild_now(&to.text)
             .map_err(|e| format!("{} {}", e.code, e.message))
     }
 }

@@ -157,7 +157,7 @@ pub(crate) fn show(
             if e.tag.name() == "select" {
                 return None;
             }
-            let base = host.in_force();
+            let base = host.in_force().text;
             match host.field_at(&base, &address)? {
                 Field::Str(s) | Field::Member(s) => Some(s),
                 _ => None,
@@ -173,7 +173,7 @@ pub(crate) fn show(
             };
             let address = bind_target(ck, g)?;
             let mut host = cell.borrow_mut();
-            let base = host.in_force();
+            let base = host.in_force().text;
             let members = host.members_at(&base, &address)?;
             let now = host.field_at(&base, &address);
             Some(

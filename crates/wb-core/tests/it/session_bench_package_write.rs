@@ -11,16 +11,18 @@ use wb_core::live::Commit;
 use wb_core::session_run::{SessionRun, Taken};
 use wb_core::texts::{Doc, Open, PackageDoc};
 
-const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
-const LENSBENCH: &str = include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
-const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
+pub(super) const CAMERA: &str = include_str!("../../../../examples/workbench-page/camera/camera.bench");
+pub(super) const LENSBENCH: &str =
+    include_str!("../../../../examples/workbench-page/camera/packages/lensbench/lensbench.bench");
+pub(super) const SCENE: &str = include_str!("../../../../examples/workbench-page/camera/packages/scene/scene.bench");
 pub(super) const LENS_PATH: &str = "lensbench/lensbench.bench";
 
 const RADIUS: &str = "  /// Front radius\n  control rfront = .number(to: (p) => p.surface[0].radius, step: 1.0)\n";
-const SURFACES: &str = "  .surface(radius: 60, t: 6, index: 1.5)\n  .surface(radius: -60, t: 4, index: 1)\n  .surface(radius: 0, t: 0, index: 1)\n";
+pub(super) const SURFACES: &str = "  .surface(radius: 60, t: 6, index: 1.5)\n  .surface(radius: -60, t: 4, index: 1)\n  .surface(radius: 0, t: 0, index: 1)\n";
 
 /// The camera workbench's lens part as it reads there, before its surfaces.
-const DESIGN: &str = "let design = LensBench()\n  .sensor(sensor)\n  .fnumber(fnumber)\n  .objdist(objdist)\n";
+pub(super) const DESIGN: &str =
+    "let design = LensBench()\n  .sensor(sensor)\n  .fnumber(fnumber)\n  .objdist(objdist)\n";
 
 /// The lens package with the Control added to its `ui` block and the camera's lens held as its own `lens`, with the
 /// camera's three params beside it.
@@ -50,7 +52,7 @@ pub(super) fn camera() -> String {
     text
 }
 
-fn files(lens: &str) -> Vec<RunFile> {
+pub(super) fn files(lens: &str) -> Vec<RunFile> {
     vec![
         RunFile {
             path: LENS_PATH.into(),
@@ -94,7 +96,7 @@ pub(super) fn at(kind: u32, node: u32, value: &str) -> Event {
 }
 
 /// The input of the Control labeled `label` in whichever pane draws the `.controls` form.
-pub(super) fn range_of(s: &mut SessionRun, label: &str) -> u32 {
+fn range_of(s: &mut SessionRun, label: &str) -> u32 {
     let shown: Vec<Patch> = (0..6).flat_map(|pane| s.show(pane)).collect();
     let at = shown
         .iter()
@@ -110,7 +112,7 @@ pub(super) fn range_of(s: &mut SessionRun, label: &str) -> u32 {
 }
 
 /// The value the input `node` shows, in the panes drawn now.
-pub(super) fn shown_value(s: &mut SessionRun, node: u32) -> String {
+fn shown_value(s: &mut SessionRun, node: u32) -> String {
     (0..6)
         .flat_map(|pane| s.show(pane))
         .find_map(|p| match p {
@@ -120,7 +122,7 @@ pub(super) fn shown_value(s: &mut SessionRun, node: u32) -> String {
         .expect("the input shows a value")
 }
 
-fn applied(base: &str, c: &Commit) -> String {
+pub(super) fn applied(base: &str, c: &Commit) -> String {
     let units: Vec<u16> = base.encode_utf16().collect();
     let mut out = units[..c.start as usize].to_vec();
     out.extend_from_slice(&c.text);
@@ -210,6 +212,21 @@ fn the_editor_core_takes_the_commit_as_one_step_and_its_job_carries_the_file() {
     let (mut s, node) = opened();
     s.bench_event(&at(event::CHANGE_VALUE, node, "55"));
     let commits = s.take_action_commits();
+    let lens = lensbench();
+    let mut editor = editor_on(&camera(), &lens);
+    editor.commit(&commits, 0, 1.0).expect("a frame");
+    let sent = editor.texts().run_files();
+    let lens_now = &sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text;
+    assert!(lens_now.contains(".surface(radius: 55.0, t: 6,"), "{lens_now}");
+    let a = s.take(&job(2, &camera(), lens_now), None);
+    assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
+    editor.undo(2.0).expect("one undo");
+    let sent = editor.texts().run_files();
+    assert_eq!(sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text, lens);
+}
+
+/// The editor core with the camera workbench `text` and its two packages loaded, the lens package's file `lens`.
+pub(super) fn editor_on(text: &str, lens: &str) -> Session {
     let manifest = |name: &str, path: &str, text: &str| {
         format!(
             "{{\"name\": \"{name}\", \"version\": \"0.1.0\", \"modules\": [\"{path}\"], \"files\": {{\"{path}\": \"{}\"}}}}",
@@ -220,18 +237,17 @@ fn the_editor_core_takes_the_commit_as_one_step_and_its_job_carries_the_file() {
         path: path.into(),
         bytes: text.as_bytes().to_vec(),
     };
-    let lens = lensbench();
     let mut editor = Session::new().with_remote_runs();
     editor.init();
     editor.load_texts(
         Open {
-            program: Some(("camera.bench".into(), camera())),
+            program: Some(("camera.bench".into(), text.to_owned())),
             packages: vec![
                 PackageDoc {
                     label: "lensbench".into(),
                     files: vec![
-                        doc("wb-package.json", &manifest("lensbench", "lensbench.bench", &lens)),
-                        doc("lensbench.bench", &lens),
+                        doc("wb-package.json", &manifest("lensbench", "lensbench.bench", lens)),
+                        doc("lensbench.bench", lens),
                     ],
                 },
                 PackageDoc {
@@ -245,13 +261,5 @@ fn the_editor_core_takes_the_commit_as_one_step_and_its_job_carries_the_file() {
         },
         0.0,
     );
-    editor.commit(&commits, 0, 1.0).expect("a frame");
-    let sent = editor.texts().run_files();
-    let lens_now = &sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text;
-    assert!(lens_now.contains(".surface(radius: 55.0, t: 6,"), "{lens_now}");
-    let a = s.take(&job(2, &camera(), lens_now), None);
-    assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
-    editor.undo(2.0).expect("one undo");
-    let sent = editor.texts().run_files();
-    assert_eq!(sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text, lens);
+    editor
 }

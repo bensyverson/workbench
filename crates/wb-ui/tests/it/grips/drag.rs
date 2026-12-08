@@ -8,7 +8,7 @@ use wb_run::replay_source;
 use wb_ui::events::Phase::{Cancel, Down, Move, Up};
 use wb_ui::grip_desk::{GripDesk, Outcome, mark_disabled, mark_grips};
 use wb_ui::grip_target::{GripAxis, GripMove, read_move};
-use wb_ui::grips::{Flushed, GripDrag, Released};
+use wb_ui::grips::{Basis, Flushed, GripDrag, Released};
 use wb_ui::release::Rect;
 
 /// The page's viewport in the pointer's space: far wider than the fixture's box.
@@ -67,8 +67,11 @@ fn previews_by_rebuilds_at_most_once_a_frame_and_commits_one_edit() {
     assert_eq!(rig.rebuild_inputs(), 1);
 
     go(&mut rig, &mut desk, node, Move, [47.0, 0.0], false);
-    let Outcome::Released(Released::Committed { edits, text, values }) =
-        go(&mut rig, &mut desk, node, Up, [47.0, 0.0], false)
+    let Outcome::Released(Released::Committed {
+        edits,
+        to: Basis { text, .. },
+        values,
+    }) = go(&mut rig, &mut desk, node, Up, [47.0, 0.0], false)
     else {
         panic!("a release in the view commits")
     };
@@ -251,7 +254,9 @@ fn y_runs_up_when_the_frame_says_so() {
     // the handle of `gap` has axis (0, 1): moving it up the screen 2 frame units adds 2
     let (node, _) = press(&mut rig, &mut desk, "lens.gap", [10.0, 80.0]);
     go(&mut rig, &mut desk, node, Move, [10.0, 82.0], false);
-    let Outcome::Released(Released::Committed { text, .. }) = go(&mut rig, &mut desk, node, Up, [10.0, 82.0], false)
+    let Outcome::Released(Released::Committed {
+        to: Basis { text, .. }, ..
+    }) = go(&mut rig, &mut desk, node, Up, [10.0, 82.0], false)
     else {
         panic!()
     };
@@ -265,7 +270,9 @@ fn the_value_is_held_to_the_target_s_range_stepped_and_alt_suspends_the_step() {
     // past the gap's range (0...5)
     let (node, _) = press(&mut rig, &mut desk, "lens.gap", [10.0, 80.0]);
     go(&mut rig, &mut desk, node, Move, [10.0, 100.0], false);
-    let Outcome::Released(Released::Committed { text, .. }) = go(&mut rig, &mut desk, node, Up, [10.0, 100.0], false)
+    let Outcome::Released(Released::Committed {
+        to: Basis { text, .. }, ..
+    }) = go(&mut rig, &mut desk, node, Up, [10.0, 100.0], false)
     else {
         panic!()
     };
@@ -294,8 +301,11 @@ fn each_kind_writes_its_literals() {
     // translate: two targets, written as one edit of two literals
     let (node, _) = press(&mut rig, &mut desk, "lens.px", [20.0, 30.0]);
     go(&mut rig, &mut desk, node, Move, [25.0, 34.0], false);
-    let Outcome::Released(Released::Committed { edits, text, values }) =
-        go(&mut rig, &mut desk, node, Up, [25.0, 34.0], false)
+    let Outcome::Released(Released::Committed {
+        edits,
+        to: Basis { text, .. },
+        values,
+    }) = go(&mut rig, &mut desk, node, Up, [25.0, 34.0], false)
     else {
         panic!()
     };
@@ -310,7 +320,9 @@ fn each_kind_writes_its_literals() {
     let mut rig = Rig::new();
     let (node, _) = press(&mut rig, &mut desk, "lens.angle", [50.0, 50.0]);
     go(&mut rig, &mut desk, node, Move, [0.0, 50.0], false);
-    let Outcome::Released(Released::Committed { text, .. }) = go(&mut rig, &mut desk, node, Up, [0.0, 50.0], false)
+    let Outcome::Released(Released::Committed {
+        to: Basis { text, .. }, ..
+    }) = go(&mut rig, &mut desk, node, Up, [0.0, 50.0], false)
     else {
         panic!()
     };
@@ -322,7 +334,9 @@ fn each_kind_writes_its_literals() {
     let mut rig = Rig::new();
     let (node, _) = press(&mut rig, &mut desk, "lens.zoom", [20.0, 20.0]);
     go(&mut rig, &mut desk, node, Move, [40.0, 40.0], false);
-    let Outcome::Released(Released::Committed { text, .. }) = go(&mut rig, &mut desk, node, Up, [40.0, 40.0], false)
+    let Outcome::Released(Released::Committed {
+        to: Basis { text, .. }, ..
+    }) = go(&mut rig, &mut desk, node, Up, [40.0, 40.0], false)
     else {
         panic!()
     };
@@ -406,12 +420,16 @@ fn an_int_place_is_whole_and_written_as_an_int() {
     use wb_ui::grips::GripHost;
     let mut rig = Rig::new();
     let mut host = rig.host();
-    assert!(host.bounds(TEXT, "lens.count").whole);
-    assert!(!host.bounds(TEXT, "lens.gap").whole);
-    let e = host.write(TEXT, "lens.count", 8.0, true).expect("a literal");
-    assert_eq!(e.text, "8", "not 8.0");
-    let e = host.write(TEXT, "lens.gap", 2.0, false).expect("a literal");
-    assert_eq!(e.text, "2.0");
+    assert!(host.bounds(&Basis::of_text(TEXT), "lens.count").whole);
+    assert!(!host.bounds(&Basis::of_text(TEXT), "lens.gap").whole);
+    let e = host
+        .write(&Basis::of_text(TEXT), "lens.count", 8.0, true)
+        .expect("a literal");
+    assert_eq!(e.edit.text, "8", "not 8.0");
+    let e = host
+        .write(&Basis::of_text(TEXT), "lens.gap", 2.0, false)
+        .expect("a literal");
+    assert_eq!(e.edit.text, "2.0");
 }
 
 #[test]
@@ -428,8 +446,11 @@ fn a_param_target_is_held_to_its_in_range() {
         "the preview holds to 10: {}",
         rig.text()
     );
-    let Outcome::Released(Released::Committed { text, values, .. }) =
-        go(&mut rig, &mut desk, node, Up, [95.0, 40.0], false)
+    let Outcome::Released(Released::Committed {
+        to: Basis { text, .. },
+        values,
+        ..
+    }) = go(&mut rig, &mut desk, node, Up, [95.0, 40.0], false)
     else {
         panic!()
     };
@@ -451,10 +472,10 @@ fn a_param_target_has_the_run_s_range_whatever_the_text_beside_it_says() {
     use wb_ui::grips::GripHost;
     let mut rig = Rig::new();
     let mut host = rig.host();
-    let b = host.bounds(TEXT, "lens.speed.value");
+    let b = host.bounds(&Basis::of_text(TEXT), "lens.speed.value");
     assert_eq!((b.min, b.max, b.whole), (Some(0.0), Some(10.0), false));
     // a plain field keeps the checker's type range, with none of a param's
-    let b = host.bounds(TEXT, "lens.gap");
+    let b = host.bounds(&Basis::of_text(TEXT), "lens.gap");
     assert_eq!((b.min, b.max), (Some(0.0), Some(5.0)));
 }
 

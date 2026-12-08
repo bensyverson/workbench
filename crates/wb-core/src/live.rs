@@ -995,8 +995,8 @@ impl<'a> Inner<'a> {
             self.drag_base = self.in_force();
         }
         match outcome {
-            Outcome::Released(Released::Committed { text, .. }) => {
-                reply.commit = Some(commit_of(None, &self.drag_base, &text));
+            Outcome::Released(Released::Committed { to, .. }) => {
+                reply.commit = Some(commit_of(None, &self.drag_base, &to.text));
                 reply.patches = self.render_all(self.chosen);
             }
             Outcome::Released(Released::Refused(_)) | Outcome::Cancelled => {

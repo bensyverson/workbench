@@ -4,9 +4,12 @@
 //! log; and the drag is dropped, logging nothing, when the record in force changes under it.
 //!
 //! The run and paths' write-back are the host's (`GripHost`), so this holds no run of its own: a
-//! preview is the text with the literal replaced, put in force by a rebuild input (wb-run's
-//! `rebuild_now`), and the write-back is bench-eval's `Program::write_back` against the text the
-//! drag began on. The records in force are told apart by the text in force, which a rebuild changes.
+//! preview is the [`Basis`] with the literal replaced, put in force by a rebuild input (wb-run's
+//! `rebuild_now`), and the write-back is bench-eval's `Program::write_back` against the basis the
+//! drag began on. A literal may be the entry text's or another file's (a package module's): the
+//! basis is the entry text and the version of the other files, which the host names, so a write in
+//! a package file is a new version (project/2026-12-07-package-file-writes-design.md). The records
+//! in force are told apart by the basis in force, which a rebuild changes.
 
 use crate::grip_math::{Bounds, Drag, GripValue, Kind, grip_value};
 use crate::grip_target::GripMove;
@@ -22,24 +25,71 @@ pub struct Refusal {
     pub message: String,
 }
 
-/// What a drag needs of the page's Program: its text, paths' write-back, a target's range and a
+/// What a Program is built from: its entry text and the version of the other files it reads (a
+/// package's), by the host's name for it. A host whose other files never change keeps the version
+/// empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Basis {
+    pub text: String,
+    pub version: String,
+}
+
+impl Basis {
+    /// `text` over the files the host began with.
+    pub fn of_text(text: impl Into<String>) -> Basis {
+        Basis {
+            text: text.into(),
+            version: String::new(),
+        }
+    }
+}
+
+/// One literal's write: the edit, the file it is in (`None`: the entry text; else the host's name for
+/// the file) and the text it replaces there (empty for an insertion).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileEdit {
+    pub file: Option<String>,
+    pub edit: Edit,
+    pub replaced: String,
+}
+
+/// What a drag needs of the page's Program: its basis, paths' write-back, a target's range and a
 /// rebuild through the log.
 pub trait GripHost {
-    /// The entry text in force now, which a rebuild changes.
-    fn in_force(&self) -> String;
-    /// The edit that writes `value` at `address` into `base`, the text the addresses were built from
-    /// (paths' write-back), or why it cannot. `whole`: an integer literal.
-    fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal>;
+    /// The basis in force now, which a rebuild changes.
+    fn in_force(&self) -> Basis;
+    /// The edit that writes `value` at `address` into `base`, the basis the addresses were built
+    /// from (paths' write-back), or why it cannot. `whole`: an integer literal.
+    fn write(&mut self, base: &Basis, address: &str, value: f64, whole: bool) -> Result<FileEdit, Refusal>;
     /// The target's own range: the checker's type for a field, and for a param the `in:` range of its
     /// `param(…)` call (`bench_eval::Program::param_range`), never read from the text.
-    fn bounds(&mut self, base: &str, address: &str) -> Bounds;
-    /// Puts `text` in force, through the run's log (a rebuild input), all or none: the message when
-    /// the text does not build.
-    fn rebuild(&mut self, text: &str) -> Result<(), String>;
+    fn bounds(&mut self, base: &Basis, address: &str) -> Bounds;
+    /// Puts `basis` in force, through the run's log (a rebuild input), all or none: the message
+    /// when it does not build.
+    fn rebuild(&mut self, basis: &Basis) -> Result<(), String>;
     /// The number the Program holds at `address` of `base`: what a field its step left out holds (its default), which
     /// the text has no literal of (`[path.literal]`). `None` where the host cannot say.
-    fn held(&mut self, _base: &str, _address: &str) -> Option<f64> {
+    fn held(&mut self, _base: &Basis, _address: &str) -> Option<f64> {
         None
+    }
+    /// `base` with `edits` applied (each a span of its file; they do not overlap): the entry text's
+    /// in place, another file's as the version that holds it. A host that keeps no versions writes
+    /// the entry text alone, and refuses another file's edit (`H012`).
+    fn apply(&mut self, base: &Basis, edits: &[FileEdit]) -> Result<Basis, Refusal> {
+        if let Some(e) = edits.iter().find(|e| e.file.is_some()) {
+            return Err(Refusal {
+                code: "H012",
+                message: format!(
+                    "the file `{}` is not one this page writes",
+                    e.file.as_deref().unwrap_or("")
+                ),
+            });
+        }
+        let plain: Vec<Edit> = edits.iter().map(|e| e.edit.clone()).collect();
+        Ok(Basis {
+            text: apply_edits(&base.text, &plain),
+            version: base.version.clone(),
+        })
     }
 }
 
@@ -71,10 +121,10 @@ pub enum Released {
     /// The hand never moved the value off where it began (or the drag was dropped): nothing is
     /// logged, nothing is written.
     Nothing,
-    /// The literals written as one edit, and the text they make, already in force.
+    /// The literals written as one edit of each file they are in, and the basis they make, already in force.
     Committed {
-        edits: Vec<Edit>,
-        text: String,
+        edits: Vec<FileEdit>,
+        to: Basis,
         values: Vec<f64>,
     },
     /// The final text would not build; the run was put back on the text the drag began on.
@@ -84,12 +134,12 @@ pub enum Released {
 /// A Grip held at a point of its view's frame.
 pub struct GripDrag {
     mv: GripMove,
-    base: String,
+    base: Basis,
     v0: [f64; 2],
     bounds: [Bounds; 2],
     p0: [f64; 2],
-    /// The text in force as this drag last left it.
-    mine: String,
+    /// The basis in force as this drag last left it.
+    mine: Basis,
     shown: bool,
     moved: bool,
     live: bool,
@@ -97,22 +147,18 @@ pub struct GripDrag {
     last: GripValue,
 }
 
-fn literal_of(text: &str, edit: &Edit) -> Option<f64> {
-    text.get(edit.range.start..edit.range.end)?.trim().parse().ok()
-}
-
-/// The literal the text holds at `address`, found by writing a value the place can hold (as a write refuses one it
-/// cannot) and reading what the edit would replace.
-fn probe_literal(host: &mut dyn GripHost, base: &str, address: &str, bounds: &Bounds) -> Result<f64, Refusal> {
+/// The literal the basis holds at `address`, found by writing a value the place can hold (as a write refuses one it
+/// cannot) and reading what the edit would replace, in whichever file it is.
+fn probe_literal(host: &mut dyn GripHost, base: &Basis, address: &str, bounds: &Bounds) -> Result<f64, Refusal> {
     let at = 0.0_f64
         .max(bounds.min.unwrap_or(f64::NEG_INFINITY))
         .min(bounds.max.unwrap_or(f64::INFINITY));
     let probe = host.write(base, address, at, bounds.whole)?;
     // an insertion writes a field its step left out: the value now is the default the Program holds
-    let now = if probe.range.start == probe.range.end {
+    let now = if probe.edit.range.start == probe.edit.range.end {
         host.held(base, address)
     } else {
-        literal_of(base, &probe)
+        probe.replaced.trim().parse().ok()
     };
     now.ok_or_else(|| Refusal {
         code: "H011",
@@ -210,7 +256,7 @@ impl GripDrag {
         }));
     }
 
-    /// Whether the drag still holds: the text in force is the one it left there.
+    /// Whether the drag still holds: the basis in force is the one it left there.
     pub fn holds(&mut self, host: &dyn GripHost) -> bool {
         if self.live && host.in_force() != self.mine {
             self.drop_it();
@@ -233,7 +279,7 @@ impl GripDrag {
     }
 
     /// The edits that write `value`, or why not.
-    fn edits(&self, host: &mut dyn GripHost, value: GripValue) -> Result<Vec<Edit>, Refusal> {
+    fn edits(&self, host: &mut dyn GripHost, value: GripValue) -> Result<Vec<FileEdit>, Refusal> {
         Self::values(value)
             .into_iter()
             .zip(&self.mv.targets)
@@ -255,11 +301,11 @@ impl GripDrag {
             return Flushed::Nothing;
         }
         self.moved = true;
-        let text = match self.edits(host, value) {
-            Ok(edits) => apply_edits(&self.base, &edits),
+        let to = match self.edits(host, value).and_then(|edits| host.apply(&self.base, &edits)) {
+            Ok(to) => to,
             Err(r) => return Flushed::Skipped(r),
         };
-        match host.rebuild(&text) {
+        match host.rebuild(&to) {
             Ok(()) => {
                 self.last = value;
                 self.shown = true;
@@ -288,15 +334,18 @@ impl GripDrag {
             Ok(e) => e,
             Err(r) => return self.put_back(host, r),
         };
-        let text = apply_edits(&self.base, &edits);
-        if host.in_force() != text
-            && let Err(message) = host.rebuild(&text)
+        let to = match host.apply(&self.base, &edits) {
+            Ok(to) => to,
+            Err(r) => return self.put_back(host, r),
+        };
+        if host.in_force() != to
+            && let Err(message) = host.rebuild(&to)
         {
             return self.put_back(host, Refusal { code: "H012", message });
         }
         Released::Committed {
             edits,
-            text,
+            to,
             values: Self::values(self.last),
         }
     }
@@ -306,7 +355,7 @@ impl GripDrag {
         Released::Refused(why)
     }
 
-    /// Drops the drag and its preview: when a preview of it was logged, the text it began on is put
+    /// Drops the drag and its preview: when a preview of it was logged, the basis it began on is put
     /// in force again through the log, so a replay reaches the same state; nothing is written.
     pub fn cancel(&mut self, host: &mut dyn GripHost) {
         if !self.holds(host) {
@@ -322,8 +371,8 @@ impl GripDrag {
         self.live
     }
 
-    /// The text the drag began on.
-    pub fn base(&self) -> &str {
+    /// The basis the drag began on.
+    pub fn base(&self) -> &Basis {
         &self.base
     }
 }

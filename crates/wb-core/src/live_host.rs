@@ -13,17 +13,37 @@ use wb_base::Edit;
 use wb_run::Run;
 use wb_ui::grip_math::Bounds;
 use wb_ui::grip_target::target_bounds;
-use wb_ui::grips::{GripHost, Refusal};
+use wb_ui::grips::{Basis, FileEdit, GripHost, Refusal, apply_edits};
 
-/// What a Grip host needs of the run that holds the Program: the text in force, a build of a text it can share, and a
-/// rebuild through its log. A single Program's `Run` and a workbench's composed run (`live_bench`) both are one.
+/// What a Grip host needs of the run that holds the Program: the text and package files in force, a build of a text it
+/// can share, and a rebuild through its log. A single Program's `Run` and a workbench's composed run (`live_bench`) both
+/// are one; only the composed run keeps versions of the package files, so only it writes a package file's literal
+/// (project/2026-12-07-package-file-writes-design.md).
 pub(crate) trait HostRun<'a> {
     /// The entry text the last rebuild that changed the build put in force; `None` before any.
     fn edited(&self) -> Option<&str>;
-    /// The checked text of a build the run holds of `text`.
-    fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>>;
-    /// Puts `text` in force at once, all or none, through the run's log: the message when it does not build.
-    fn rebuild_now(&mut self, text: &str) -> Result<(), String>;
+    /// The name of the version of the package files in force (empty: the files the run began with).
+    fn version(&self) -> String {
+        String::new()
+    }
+    /// The checked text of a build the run holds of `text` over the package files `provider`.
+    fn checked_of(&self, provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>>;
+    /// Puts `to` in force at once, all or none, through the run's log: the message when it does not build.
+    fn rebuild_now(&mut self, to: &Basis) -> Result<(), String>;
+    /// The package files of the version named `version`, when the run keeps versions.
+    fn files_of(&self, _version: &str) -> Option<&'a MemorySources> {
+        None
+    }
+    /// The text of the package file `path` (`<package label>/<path in the package>`) in the version named `version`,
+    /// when it is one the run can write.
+    fn file_text(&self, _version: &str, _path: &str) -> Option<&'a str> {
+        None
+    }
+    /// The name of the version that is `version` with each file `(path, text)` holding that text, held for the run's
+    /// life; `None` when the run keeps no versions.
+    fn with_files(&mut self, _version: &str, _files: &[(String, String)]) -> Option<String> {
+        None
+    }
 }
 
 impl<'a> HostRun<'a> for Run<'a> {
@@ -31,12 +51,19 @@ impl<'a> HostRun<'a> for Run<'a> {
         Run::edited(self)
     }
 
-    fn checked_of(&self, text: &str) -> Option<CheckedRef<'a>> {
+    fn checked_of(&self, _provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>> {
+        // the run holds the one set of package files it was opened with
         Run::checked_of(self, text)
     }
 
-    fn rebuild_now(&mut self, text: &str) -> Result<(), String> {
-        Run::rebuild_now(self, text).map_err(|e| format!("{} {}", e.code, e.message))
+    fn rebuild_now(&mut self, to: &Basis) -> Result<(), String> {
+        if !to.version.is_empty() {
+            return Err(format!(
+                "H012 the run holds no version `{}` of the package files",
+                to.version
+            ));
+        }
+        Run::rebuild_now(self, &to.text).map_err(|e| format!("{} {}", e.code, e.message))
     }
 }
 
@@ -98,7 +125,7 @@ impl<'a> Cache<'a> {
             return Ok(());
         }
         let ck = run
-            .checked_of(text)
+            .checked_of(provider, text)
             .unwrap_or_else(|| check(name, text, provider).into());
         self.slots.insert(0, Cache::build(ck, provider, text)?);
         self.slots.truncate(SLOTS);
@@ -171,6 +198,7 @@ impl<'a> Cache<'a> {
 pub(crate) struct RunHost<'r, 'a> {
     pub run: &'r mut dyn HostRun<'a>,
     pub cache: &'r mut Cache<'a>,
+    /// The package files of a version the run does not name (a run that keeps none: the files it began with).
     pub provider: &'a MemorySources,
     pub name: &'r str,
     /// The text the run began on, in force until a rebuild.
@@ -179,11 +207,32 @@ pub(crate) struct RunHost<'r, 'a> {
     pub rebuilds: &'r mut usize,
 }
 
-impl RunHost<'_, '_> {
+impl<'a> RunHost<'_, 'a> {
+    /// The package files of the version named `version`.
+    fn provider_of(&self, version: &str) -> &'a MemorySources {
+        self.run.files_of(version).unwrap_or(self.provider)
+    }
+
+    /// The cache moved to `base` over the package files in force.
     fn on(&mut self, base: &str) -> Result<(), Refusal> {
+        let version = self.run.version();
+        self.on_in(&version, base)
+    }
+
+    /// The cache moved to `text` over the package files of the version named `version`.
+    fn on_in(&mut self, version: &str, text: &str) -> Result<(), Refusal> {
+        let provider = self.provider_of(version);
         self.cache
-            .on(self.run, self.provider, self.name, base)
+            .on(self.run, provider, self.name, text)
             .map_err(|message| Refusal { code: "H012", message })
+    }
+
+    /// `text` over the package files in force.
+    pub(crate) fn basis_of(&self, text: &str) -> Basis {
+        Basis {
+            text: text.to_owned(),
+            version: self.run.version(),
+        }
     }
 
     /// What the Programs of `base` hold at the targets of `controls` that have one, by Control name: the value each shows
@@ -215,6 +264,16 @@ impl RunHost<'_, '_> {
     /// field is.
     pub(crate) fn field_at(&mut self, base: &str, address: &str) -> Option<wb_ui::controls::Field> {
         self.on(base).ok()?;
+        self.field_here(address)
+    }
+
+    /// `field_at` of the Program built on `base`.
+    fn field_in(&mut self, base: &Basis, address: &str) -> Option<wb_ui::controls::Field> {
+        self.on_in(&base.version, &base.text).ok()?;
+        self.field_here(address)
+    }
+
+    fn field_here(&self, address: &str) -> Option<wb_ui::controls::Field> {
         self.cache
             .with(|ck, p| p.value_at(address).and_then(|v| wb_ui::controls_read::field_of(ck, &v)))
     }
@@ -235,46 +294,73 @@ impl RunHost<'_, '_> {
     /// (`wb_ui::control_input::literal_for`).
     pub(crate) fn literal_of_field(
         &mut self,
-        base: &str,
+        base: &Basis,
         address: &str,
         sent: &wb_ui::controls::Field,
     ) -> Option<Literal> {
-        let place = self.field_at(base, address);
+        let place = self.field_in(base, address);
         wb_ui::control_input::literal_for(place.as_ref(), sent)
     }
 
-    /// The edit that writes `literal` of any type at `address` of `base`: a Grip's number and a Control's value of its own
-    /// type take this one path.
-    pub(crate) fn write_literal(&mut self, base: &str, address: &str, literal: Literal) -> Result<Edit, Refusal> {
-        self.on(base)?;
-        let w = self.cache.write_at(base, address, literal)?;
-        // the host's edits apply to the entry text alone: a literal in another file is not the text the Program was
-        // built from, as far as this write goes
-        if w.file != FileId(0) {
-            return Err(Refusal {
-                code: "H012",
-                message: format!(
-                    "{address} is written in the package file `{}`, which the page does not rebuild",
-                    self.cache.checked().file(w.file).path
-                ),
+    /// The edit that writes `literal` of any type at `address` of `base`, in the file that holds it: a Grip's number and a
+    /// Control's value of its own type take this one path. A literal of a package file is written when the run keeps
+    /// versions of the package files and holds that file as it was checked; else it is refused (`H012`).
+    pub(crate) fn write_in(&mut self, base: &Basis, address: &str, literal: Literal) -> Result<FileEdit, Refusal> {
+        self.on_in(&base.version, &base.text)?;
+        let w = self.cache.write_at(&base.text, address, literal)?;
+        let replaced = |text: &str| text.get(w.edit.range.start..w.edit.range.end).unwrap_or("").to_owned();
+        if w.file == FileId(0) {
+            return Ok(FileEdit {
+                file: None,
+                replaced: replaced(&base.text),
+                edit: w.edit,
             });
         }
-        Ok(w.edit)
+        let ck = self.cache.checked();
+        let f = ck.file(w.file);
+        let path = f.pkg.as_ref().map(|label| format!("{label}/{}", f.path));
+        match path {
+            Some(p) if self.run.file_text(&base.version, &p) == Some(f.text.as_str()) => Ok(FileEdit {
+                file: Some(p),
+                replaced: replaced(&f.text),
+                edit: w.edit,
+            }),
+            _ => Err(Refusal {
+                code: "H012",
+                message: format!(
+                    "{address} is written in the file `{}`, which is not a package file the page holds",
+                    f.path
+                ),
+            }),
+        }
+    }
+
+    /// The edit that writes `literal` at `address` of the entry text `base`, over the package files in force; a literal of
+    /// another file is refused (`H012`), since the edit is of the entry text alone.
+    pub(crate) fn write_literal(&mut self, base: &str, address: &str, literal: Literal) -> Result<Edit, Refusal> {
+        let w = self.write_in(&self.basis_of(base), address, literal)?;
+        match w.file {
+            None => Ok(w.edit),
+            Some(file) => Err(Refusal {
+                code: "H012",
+                message: format!("{address} is written in the package file `{file}`, not the entry text"),
+            }),
+        }
     }
 }
 
 impl GripHost for RunHost<'_, '_> {
-    fn in_force(&self) -> String {
-        self.run.edited().unwrap_or(self.original).to_owned()
+    fn in_force(&self) -> Basis {
+        self.basis_of(self.run.edited().unwrap_or(self.original))
     }
 
-    fn write(&mut self, base: &str, address: &str, value: f64, whole: bool) -> Result<Edit, Refusal> {
-        self.write_literal(base, address, number_literal(value, whole))
+    fn write(&mut self, base: &Basis, address: &str, value: f64, whole: bool) -> Result<FileEdit, Refusal> {
+        self.write_in(base, address, number_literal(value, whole))
     }
 
-    fn bounds(&mut self, base: &str, address: &str) -> Bounds {
+    fn bounds(&mut self, base: &Basis, address: &str) -> Bounds {
         let root = address.split(['.', '[']).next().unwrap_or("");
-        if self.on(base).is_err() {
+        if self.on_in(&base.version, &base.text).is_err() {
             return Bounds::default();
         }
         self.cache.with(|ck, program| {
@@ -290,17 +376,54 @@ impl GripHost for RunHost<'_, '_> {
         })
     }
 
-    fn held(&mut self, base: &str, address: &str) -> Option<f64> {
-        match self.field_at(base, address)? {
+    fn held(&mut self, base: &Basis, address: &str) -> Option<f64> {
+        match self.field_in(base, address)? {
             wb_ui::controls::Field::Num(x) => Some(x),
             wb_ui::controls::Field::Int(i) => Some(i as f64),
             _ => None,
         }
     }
 
-    fn rebuild(&mut self, text: &str) -> Result<(), String> {
+    fn rebuild(&mut self, to: &Basis) -> Result<(), String> {
         *self.rebuilds += 1;
-        self.run.rebuild_now(text)
+        self.run.rebuild_now(to)
+    }
+
+    /// The entry text's edits applied in place; each package file's applied to that file as `base`'s version holds it,
+    /// and the files held as the version they make.
+    fn apply(&mut self, base: &Basis, edits: &[FileEdit]) -> Result<Basis, Refusal> {
+        let mut text_edits = Vec::new();
+        let mut files: Vec<(String, Vec<Edit>)> = Vec::new();
+        for e in edits {
+            match &e.file {
+                None => text_edits.push(e.edit.clone()),
+                Some(path) => match files.iter_mut().find(|(p, _)| p == path) {
+                    Some((_, es)) => es.push(e.edit.clone()),
+                    None => files.push((path.clone(), vec![e.edit.clone()])),
+                },
+            }
+        }
+        let text = apply_edits(&base.text, &text_edits);
+        if files.is_empty() {
+            return Ok(Basis {
+                text,
+                version: base.version.clone(),
+            });
+        }
+        let refused = |path: &str| Refusal {
+            code: "H012",
+            message: format!("the file `{path}` is not a package file the page holds"),
+        };
+        let mut changed = Vec::new();
+        for (path, es) in files {
+            let held = self.run.file_text(&base.version, &path).ok_or_else(|| refused(&path))?;
+            changed.push((path, apply_edits(held, &es)));
+        }
+        let version = self
+            .run
+            .with_files(&base.version, &changed)
+            .ok_or_else(|| refused(&changed[0].0))?;
+        Ok(Basis { text, version })
     }
 }
 

@@ -231,8 +231,10 @@ fn a_handle_whose_literal_lives_in_a_package_file_is_drawn_disabled_and_takes_no
     );
 }
 
+/// A part the package holds has its literals in the package file: the mark's handle writes that file (leaf N1gler; it was
+/// refused H012 before), and the release commits that file's edit, not the workbench file's.
 #[test]
-fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles_are_refused() {
+fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles_write_it() {
     let mut b = LiveBench::open("package-part.bench", PACKAGE_PART, &files())
         .expect("composes")
         .expect("holds a workbench");
@@ -246,16 +248,21 @@ fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles
             _ => None,
         })
         .collect();
-    // the datum's default is no call's literal (H011); the mark's literal is the package's, a file the run's text is not (H012)
-    assert_eq!(disabled, ["H012", "H011"]);
+    // the datum's default is no call's literal (H011); the mark's literal is the package's, which a drag writes
+    assert_eq!(disabled, ["H011"]);
     let base = b.in_force().to_owned();
-    b.event(&pointer(event::POINTER_DOWN, hs[0], [200.0, 500.0]));
-    assert!(!b.wants_frames(), "nothing is held");
-    b.event(&pointer(event::POINTER_MOVE, hs[0], [300.0, 500.0]));
-    b.frame(0.016);
+    drag_first(&mut b, hs[0]);
+    assert!(b.wants_frames(), "the mark is held");
     b.event(&pointer(event::POINTER_UP, hs[0], [300.0, 500.0]));
-    assert!(b.take_commits().pop().is_none());
-    assert_eq!(b.in_force(), base);
+    let c = b.take_commits();
+    assert_eq!(c.len(), 1, "{c:?}");
+    assert_eq!(c[0].file.as_deref(), Some("plots/plots.bench"));
+    let written = apply(PLOTS, &c[0]);
+    assert_eq!(b.package_file("plots/plots.bench"), Some(written.as_str()));
+    let changed = changed_lines(PLOTS, &written);
+    assert_eq!(changed.len(), 1, "{changed:?}");
+    assert!(changed[0].1.starts_with("  .spot(x: 60"), "10 m right: {changed:?}");
+    assert_eq!(b.in_force(), base, "the workbench file is as it was");
 }
 
 #[test]

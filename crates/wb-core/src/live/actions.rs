@@ -10,7 +10,7 @@ use bench_eval::json::json_to_val;
 use bench_eval::{BuildError, Level, Outcome, Program, RunError, Val};
 use bench_rt::Budget;
 use wb_base::{Severity, Value};
-use wb_ui::grips::{GripHost, apply_edits};
+use wb_ui::grips::{Basis, GripHost, apply_edits};
 
 /// One action of the Program's `ui` blocks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,6 +136,10 @@ pub(crate) fn call_on(
 
 /// `edits` written into `base` through the Grip `host`: the edited text, or every refusal, one line each.
 pub(crate) fn written_text(host: &mut impl GripHost, base: &str, edits: &[Edit]) -> Result<String, Vec<String>> {
+    let basis = Basis {
+        text: base.to_owned(),
+        version: host.in_force().version,
+    };
     let mut refused = Vec::new();
     let mut written = Vec::new();
     let mut seen: Vec<&str> = Vec::new();
@@ -155,8 +159,14 @@ pub(crate) fn written_text(host: &mut impl GripHost, base: &str, edits: &[Edit])
                 }
             },
         };
-        match host.write(base, &e.target, x, whole) {
-            Ok(edit) => written.push(edit),
+        match host.write(&basis, &e.target, x, whole) {
+            // an action writes the entry text alone
+            Ok(w) if w.file.is_some() => refused.push(format!(
+                "H012 {}: written in the package file `{}`, not the entry text",
+                e.target,
+                w.file.unwrap_or_default()
+            )),
+            Ok(w) => written.push(w.edit),
             Err(r) => refused.push(format!("{} {}", r.code, r.message)),
         }
     }
