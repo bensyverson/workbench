@@ -30,6 +30,7 @@ pub builder Lens {
   angle: f64 in -180...180 = 10.0,
   zoom: f64 in 0.5...4.0 = 1.0,
   count: int in 1...9 = 3,
+  steps: int = 4,
   speed: Param<f64>,
   surface: [Surface],
 }
@@ -38,7 +39,7 @@ pub language Lens {
   fn init(p: Lens) -> Mark { return Mark() }
   fn step(st: inout Mark, p: Lens) { st.n += 1 }
 }
-pub let lens = Lens().gap(1.5).px(20.0).py(30.0).angle(10.0).zoom(1.0).count(3).speed(param(2.0, in: 0...10)).surface(radius: 40.0, thickness: 2.0).surface(radius: 60.0).surface(radius: spare)
+pub let lens = Lens().gap(1.5).px(20.0).py(30.0).angle(10.0).zoom(1.0).count(3).steps(4).speed(param(2.0, in: 0...10)).surface(radius: 40.0, thickness: 2.0).surface(radius: 60.0).surface(radius: spare)
 
 fn handles_p(p: Lens) -> Node {
   return el(.svg, .(), [

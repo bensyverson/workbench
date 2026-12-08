@@ -290,8 +290,7 @@ fn an_extent_that_runs_backward_or_overflows_is_no_frame_and_writes_no_negative_
 /// Probe (not a fix): an `at` inside a lifted element has no frame to be a point in, and lands nowhere
 /// with no finding. SUSPECTED design gap, filed with the review.
 #[test]
-#[ignore = "red probe: 58T7Gs"]
-fn red_probe_an_at_inside_a_lifted_element_is_a_finding() {
+fn an_at_inside_a_lifted_element_is_a_finding() {
     use wb_ui::land::land;
     use wb_ui::lower::Options;
     use wb_ui::node::{Extent, Node, Value};

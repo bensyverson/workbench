@@ -43,6 +43,18 @@ fn a_whole_number_target_steps_by_one() {
     assert_eq!((got.min, got.max, got.value, got.step), (1.0, 9.0, 3.0, Some(1.0)));
 }
 
+/// An `int` with no range is held to its width by the write-back (kgaLOW): the slider spans that, by whole steps,
+/// instead of drawing 0 to 1 and writing only 0 or 1.
+#[test]
+fn an_unbounded_int_gives_its_width_and_steps_by_one() {
+    let mut rig = Rig::new();
+    let got = slider_state(&mut rig.host(), "lens.steps").expect("a state");
+    assert_eq!(
+        (got.min, got.max, got.value, got.step),
+        (-2147483648.0, 2147483647.0, 4.0, Some(1.0))
+    );
+}
+
 #[test]
 fn a_target_with_no_range_or_no_place_gives_none() {
     let mut rig = Rig::new();

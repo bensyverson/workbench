@@ -5,7 +5,7 @@
 //! the element's own `min` and `max` as a range input already holds its own (kit/view's `clampInput`);
 //! the Control's range is then checked, never clamped.
 
-use crate::controls::{Control, Field, FieldTy, N012, Record, Refusal};
+use crate::controls::{Control, Field, FieldTy, Kind, N012, Record, Refusal};
 use crate::dom::DomNode;
 use crate::play::Phase;
 use crate::view::View;
@@ -85,12 +85,15 @@ pub fn input_value(el: &DomNode, text: &str) -> Field {
     }
 }
 
-/// The input's value as the Control's `value` field holds it: a whole number into an `int`, a member
-/// of an enum from a select's text, a color from `#rrggbb`.
+/// The input's value as the Control's `value` field holds it: a whole number into an `int` (only a `.number`
+/// Control's: a view's own record Control gets the fraction refused by its judge, and a tie rounds up as
+/// `round_number`'s does), a member of an enum from a select's text, a color from `#rrggbb`.
 pub fn fit(c: &Control, f: Field) -> Field {
     let Some(decl) = c.schema.field("value") else { return f };
     match (&decl.ty, f) {
-        (FieldTy::Int { .. }, Field::Num(n)) if n.is_finite() => Field::Int(n.round() as i64),
+        (FieldTy::Int { .. }, Field::Num(n)) if n.is_finite() && matches!(c.kind, Kind::Number { .. }) => {
+            Field::Int(bench_math::round_half_up(n) as i64)
+        }
         (FieldTy::F64 { .. }, Field::Int(i)) => Field::Num(i as f64),
         (FieldTy::Member(_), Field::Str(s)) => Field::Member(s),
         (FieldTy::Vec(3), Field::Str(s)) => match hex_color(&s) {

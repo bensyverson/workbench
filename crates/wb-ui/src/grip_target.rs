@@ -177,8 +177,8 @@ fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
 }
 
 /// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
-/// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer; none for a number with no
-/// range, and for a place the checker's types do not reach (a param's `.value`: its range is the
+/// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer and held to its width (`u8` is 0...255, a plain
+/// `int` is 32 bits, as the write-back holds it); none for a float with no range, and for a place the checker's types do not reach (a param's `.value`: its range is the
 /// run's, `Program::param_range`, which the host merges with [`Bounds::within`]).
 pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
     let Some(segs) = segments(address) else {
@@ -203,16 +203,22 @@ pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
     while let TyKind::Optional(inner) = ck.types.kind(t) {
         t = *inner;
     }
-    let whole = |base: TyId| matches!(ck.types.kind(base), TyKind::Int(_));
-    match ck.types.range_of(t) {
-        Some((base, lo, hi)) => Bounds {
-            min: Some(lo),
-            max: Some(hi),
-            whole: whole(base),
+    // the write-back holds an `int` to its width as well as its `in:` range (`IntTy`), so a Grip stops there and an
+    // input is judged against it
+    let (base, lo, hi) = match ck.types.range_of(t) {
+        Some((base, lo, hi)) => (base, lo, hi),
+        None => (t, f64::NEG_INFINITY, f64::INFINITY),
+    };
+    match ck.types.int_ty(base) {
+        Some(w) => Bounds {
+            min: Some(lo.max(w.min())),
+            max: Some(hi.min(w.max())),
+            whole: true,
         },
         None => Bounds {
-            whole: whole(t),
-            ..Bounds::default()
+            min: lo.is_finite().then_some(lo),
+            max: hi.is_finite().then_some(hi),
+            whole: false,
         },
     }
 }

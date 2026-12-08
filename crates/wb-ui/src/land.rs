@@ -162,6 +162,20 @@ impl Ctx<'_, '_> {
                 continue;
             };
             if let Some(Value::Vec2(p)) = e.attrs.get("at") {
+                // a lifted element is drawn in pixels around its own origin: an `at` inside it has no frame to be a point in
+                for inner in &e.kids {
+                    visit(inner, &mut |i| {
+                        if i.attrs.get("at").is_some() {
+                            self.findings.push(Finding::w007(
+                                format!(
+                                    "`at` on `.{}` is inside a lifted element, which draws in pixels around its own origin, so it lands nowhere",
+                                    i.tag.name()
+                                ),
+                                "give each lifted element its own `at` in the geometry, and position what is inside it with `x`, `y`, `dx` and `dy` in pixels",
+                            ));
+                        }
+                    });
+                }
                 let held = self.lw.node(k);
                 self.lift(held, *p, around);
                 continue;

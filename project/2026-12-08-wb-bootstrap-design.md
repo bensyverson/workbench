@@ -109,6 +109,8 @@ Ben pointed out that his artifacts include Three.js without Claude reading its s
 - **It reverses the 2026-11-23 ruling** only for Claude.ai: the ruling "Rejected: a loader page that pulls the kit from a CDN", whose premise (fetch the page, publish it unchanged) the publish tools' read-every-file rule broke. Ben has ruled to pursue it ("let's figure it out").
 - **To check first:**
   - that a real Claude.ai artifact runs a large script (about 10 MB) from jsDelivr, within jsDelivr's package-size limits;
+
+    > **Correction (2026-12-08, session 69):** "about 10 MB" is the single-file page's size, where the core is inlined as base64. The core itself is 7.3 MB raw, 2.5 MB gzipped and 1.7 MB brotli (`target/wasm32-unknown-unknown/release/wb_wasm.wasm` measured with `gzip -9c`, `brotli -q 11` and `wc -c`; `crates/wb-wasm/SIZE` holds 2,436,897 gzipped). Over a CDN the core goes either as a `.wasm` fetched by the loader (1.7 MB on the wire, if the artifact's CSP lets it fetch from jsDelivr) or wrapped in a script as base64 (9.7 MB raw, 3.5 MB gzipped, if only `script-src` is open). The probe tests both. It needs no npm publish of ours: an existing large package on jsDelivr, or one of its GitHub files, serves.
   - that the worker starts from a blob URL there;
   - who owns the npm name.
   - Publishing to npm is outward-facing: Ben's account and his yes. Leaf `7I6SDe`.

@@ -270,3 +270,26 @@ fn the_generated_view_draws_an_int_number_as_a_step_one_input_and_sends_a_whole_
     };
     assert_eq!(record.json(), r#"{"value":9}"#);
 }
+
+/// Only a `.number` int Control rounds what a native input sends (JT8iIh): a view's own record Control with an `int`
+/// field has the typed 2.5 refused by its judge, not turned into 3. A tie goes up, as `round_number`'s does.
+#[test]
+fn only_a_number_int_control_rounds_an_input_and_a_tie_goes_up() {
+    use wb_ui::control_input::fit;
+    let cs = controls(&checked());
+    let number = get(&cs, "voices");
+    assert_eq!(fit(number, Field::Num(2.5)), Field::Int(3));
+    assert_eq!(
+        fit(number, Field::Num(-2.5)),
+        Field::Int(-2),
+        "a tie goes up, as round_number's does"
+    );
+    assert_eq!(fit(number, Field::Num(2.4)), Field::Int(2));
+    let mut record = number.clone();
+    record.kind = Kind::Record;
+    assert_eq!(
+        fit(&record, Field::Num(2.5)),
+        Field::Num(2.5),
+        "left for the judge to refuse"
+    );
+}
