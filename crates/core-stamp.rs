@@ -5,7 +5,7 @@
 // The stamp is FNV-1a (64 bits) over the files the core is built from: the `src/` folder, `Cargo.toml` and
 // `build.rs` of `wb-wasm` and of every crate it links through a `path` dependency (found by reading the manifests), and
 // the files outside the crates those crates `include_str!` (the web layer, the guide, the two reference documents the
-// agent reads and the kit's packages). A hash of the sources, not their times, so a checkout or a touch changes nothing.
+// agent reads and the kit's packages), and the root build configuration (`BUILD_CONFIG`). A hash of the sources, not their times, so a checkout or a touch changes nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -34,6 +34,86 @@ struct SourceStamp {
     watch: Vec<PathBuf>,
 }
 
+/// Files at the root that change what the core is without being a crate's source: the compiler, its flags and the
+/// profile. `Cargo.toml` is hashed without its `members`, so adding a crate to the workspace is no change to the core.
+#[allow(dead_code)]
+const BUILD_CONFIG: [&str; 3] = ["Cargo.toml", "rust-toolchain.toml", ".cargo/config.toml"];
+
+/// Whether a file under an `EMBEDDED_OUTSIDE` folder is one a crate embeds: the folders also hold documents and
+/// fixtures for the people who edit them.
+#[allow(dead_code)]
+fn is_embedded(root: &Path, file: &Path) -> bool {
+    let rel = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
+    !(rel.ends_with("/README.md")
+        || rel.starts_with("guide/skeleton/")
+        || (rel.starts_with("kit/bench/packages/") && rel.ends_with(".json")))
+}
+
+/// `manifest` without its `members = [ ... ]` list.
+#[allow(dead_code)]
+fn without_members(manifest: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(manifest);
+    let mut out = String::new();
+    let mut skipping = false;
+    for line in text.lines() {
+        if !skipping && line.trim_start().starts_with("members") && line.contains('=') {
+            skipping = true;
+        }
+        if !skipping {
+            out.push_str(line);
+            out.push('\n');
+        }
+        if skipping && line.contains(']') {
+            skipping = false;
+        }
+    }
+    out.into_bytes()
+}
+
+/// Whether a manifest section lists dependencies the core is built from: `[dependencies]`, `[build-dependencies]`,
+/// their `[<name>]` table forms and their `[target.<cfg>.…]` forms; never `dev-dependencies`.
+#[allow(dead_code)]
+fn is_dependency_section(header: &str) -> bool {
+    let name = header.split('#').next().unwrap_or("").trim().trim_matches(['[', ']']).trim();
+    if name.contains("dev-dependencies") || name.starts_with("workspace.") {
+        return false;
+    }
+    ["dependencies", "build-dependencies"].iter().any(|kind| {
+        name == *kind
+            || name.ends_with(&format!(".{kind}"))
+            || name.starts_with(&format!("{kind}."))
+            || name.contains(&format!(".{kind}."))
+    })
+}
+
+/// The value of a `path = "..."` on a line, either quote, any spacing.
+#[allow(dead_code)]
+fn line_path(line: &str) -> Option<&str> {
+    let bytes = line.as_bytes();
+    let mut from = 0;
+    while let Some(i) = line[from..].find("path") {
+        let at = from + i;
+        from = at + 4;
+        if at > 0 && (bytes[at - 1].is_ascii_alphanumeric() || matches!(bytes[at - 1], b'_' | b'-')) {
+            continue;
+        }
+        let Some(rest) = line[at + 4..].trim_start().strip_prefix('=') else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(quote) = rest.chars().next().filter(|c| *c == '"' || *c == '\'') else {
+            continue;
+        };
+        if let Some((path, _)) = rest[1..].split_once(quote) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// The crates a manifest links through a `path`. Fails loudly, because a build script may not guess, on what the stamp
+/// cannot follow: a path that is not `../<crate>` (every member sits directly under `crates/`) and a `workspace = true`
+/// dependency.
 #[allow(dead_code)]
 fn path_dependencies(manifest: &str) -> Vec<String> {
     let mut found = Vec::new();
@@ -41,13 +121,27 @@ fn path_dependencies(manifest: &str) -> Vec<String> {
     for line in manifest.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            in_dependencies = line == "[dependencies]";
-        } else if in_dependencies
-            && let Some((_, rest)) = line.split_once("path = \"")
-            && let Some((path, _)) = rest.split_once('"')
-        {
-            // `../name`: every member sits directly under `crates/`
-            found.push(path.rsplit('/').next().unwrap_or(path).to_owned());
+            in_dependencies = is_dependency_section(line);
+            continue;
+        }
+        let line = line.split('#').next().unwrap_or("");
+        if !in_dependencies {
+            continue;
+        }
+        let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            !compact.contains("workspace=true"),
+            "core-stamp.rs cannot follow a `workspace = true` dependency ({line}): give its path in the crate's manifest"
+        );
+        if let Some(path) = line_path(line) {
+            let name = path
+                .strip_prefix("../")
+                .map(|n| n.trim_end_matches('/'))
+                .filter(|n| !n.is_empty() && !n.contains('/'));
+            let Some(name) = name else {
+                panic!("core-stamp.rs cannot follow the path dependency `{path}`: a crate the core links sits at ../<name>")
+            };
+            found.push(name.to_owned());
         }
     }
     found
@@ -111,11 +205,18 @@ fn source_stamp(root: &Path) -> SourceStamp {
                 .unwrap_or_default();
             own.sort();
             watch.extend(own.iter().cloned());
-            files.extend(own);
+            files.extend(own.into_iter().filter(|f| is_embedded(root, f)));
         } else {
-            files_under(&path, &mut files);
+            let mut found = Vec::new();
+            files_under(&path, &mut found);
+            files.extend(found.into_iter().filter(|f| is_embedded(root, f)));
             watch.push(path);
         }
+    }
+    for rel in BUILD_CONFIG {
+        let path = root.join(rel);
+        watch.push(path.clone());
+        files.push(path);
     }
     files.sort();
     files.dedup();
@@ -132,7 +233,10 @@ fn source_stamp(root: &Path) -> SourceStamp {
             .unwrap_or(file)
             .to_string_lossy()
             .replace('\\', "/");
-        let body = std::fs::read(file).unwrap_or_default();
+        let mut body = std::fs::read(file).unwrap_or_default();
+        if rel == "Cargo.toml" {
+            body = without_members(&body);
+        }
         feed(rel.as_bytes());
         feed(&[0]);
         feed(&(body.len() as u64).to_le_bytes());

@@ -199,6 +199,8 @@ No figures and no maths in the first build:
 
 ### 3. What a live link can do
 
+> **Corrected after the blind trial (2026-12-08, [findings](2026-12-08-book-trial-findings.md)):** `press=` takes the button's field name in the Control's record, checked; a link's names are the page's names (bare in a single Program, `<part>.<name>` only in a workbench file), and a `set?path` root is any top-level `let` holding a builder chain, `pub` or not; values are percent-encoded as `encodeURIComponent` does, with Bench spellings for typed values and raw text for `.text`; a multi-line value may name a fence on the same page (`with=#<id>` for ```` ```text id=<id> ````); a link click is a user gesture and starts sound; and `wb check --book-run` (below, "Later") is part of the build once `wb run` lands, because no author could see what a link did.
+
 **A `wb:` link names one command of `wb run`'s command set (leaf `QhbqGq`), written as a URL:** `wb:<verb>?<arg>=<value>&…`.
 - The verbs and argument names are that command table's, so one table serves:
   - the book;

@@ -199,3 +199,161 @@ fn a_module_with_no_stamp_or_no_module_has_none() {
     cut.truncate(cut.len() - 3);
     assert_eq!(module_stamp(&cut), None, "a cut section is no stamp");
 }
+
+#[test]
+fn every_way_to_write_a_path_dependency_is_followed() {
+    for (name, manifest) in [
+        ("inline", "[dependencies]\nfoo = { path = \"../foo\" }\n"),
+        ("no spaces", "[dependencies]\nfoo = { path=\"../foo\" }\n"),
+        ("single quotes", "[dependencies]\nfoo = { path = '../foo' }\n"),
+        ("dotted", "[dependencies]\nfoo.path = \"../foo\"\n"),
+        ("table", "[dependencies.foo]\npath = \"../foo\"\n"),
+        (
+            "target",
+            "[target.'cfg(unix)'.dependencies]\nfoo = { path = \"../foo\" }\n",
+        ),
+        (
+            "target table",
+            "[target.'cfg(unix)'.dependencies.foo]\npath = \"../foo\"\n",
+        ),
+        ("build", "[build-dependencies]\nfoo = { path = \"../foo\" }\n"),
+        (
+            "renamed",
+            "[dependencies]\nbar = { package = \"foo\", path = \"../foo\" }\n",
+        ),
+        ("header comment", "[dependencies] # x\nfoo = { path = \"../foo\" }\n"),
+        ("trailing slash", "[dependencies]\nfoo = { path = \"../foo/\" }\n"),
+        ("own line", "[dependencies]\nfoo = {\n path = \"../foo\",\n}\n"),
+    ] {
+        assert_eq!(path_dependencies(manifest), ["foo"], "{name}");
+    }
+    for (name, manifest) in [
+        ("dev", "[dev-dependencies]\nfoo = { path = \"../foo\" }\n"),
+        (
+            "target dev",
+            "[target.'cfg(unix)'.dev-dependencies]\nfoo = { path = \"../foo\" }\n",
+        ),
+        ("elsewhere", "[package]\nname = \"x\"\n[[bin]]\npath = \"../foo\"\n"),
+        ("comment", "[dependencies]\n# foo = { path = \"../foo\" }\n"),
+    ] {
+        assert!(path_dependencies(manifest).is_empty(), "{name}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "workspace = true")]
+fn a_workspace_dependency_is_refused_not_skipped() {
+    path_dependencies("[dependencies]\nfoo.workspace = true\n");
+}
+
+#[test]
+#[should_panic(expected = "cannot follow the path dependency")]
+fn a_path_that_is_no_sibling_crate_is_refused_not_guessed() {
+    path_dependencies("[dependencies]\nfoo = { path = \"../../vendor/foo\" }\n");
+}
+
+#[test]
+fn a_crate_linked_through_a_target_table_is_in_the_stamp() {
+    let root = repo("target-table");
+    put(
+        &root,
+        "crates/wb-core/Cargo.toml",
+        "[dependencies]\nwb-base = { path = \"../wb-base\" }\n[target.'cfg(unix)'.dependencies.wb-extra]\npath = \"../wb-extra\"\n",
+    );
+    put(&root, "crates/wb-extra/Cargo.toml", "[dependencies]\n");
+    put(&root, "crates/wb-extra/src/lib.rs", "// extra\n");
+    let before = stamp(&root);
+    put(&root, "crates/wb-extra/src/lib.rs", "// extra, edited\n");
+    assert_ne!(before, stamp(&root));
+}
+
+const WORKSPACE: &str = "[workspace]\nmembers = [\n    \"crates/a\",\n]\n[profile.release]\nopt-level = 2\n";
+
+#[test]
+fn the_compiler_its_flags_and_the_profile_are_in_the_stamp_but_the_member_list_is_not() {
+    for (rel, text) in [
+        ("rust-toolchain.toml", "[toolchain]\nchannel = \"1.0\"\n"),
+        (
+            ".cargo/config.toml",
+            "[target.wasm32-unknown-unknown]\nrustflags = []\n",
+        ),
+        ("Cargo.toml", &WORKSPACE.replace("opt-level = 2", "opt-level = 3")),
+    ] {
+        let root = repo("config");
+        put(&root, "Cargo.toml", WORKSPACE);
+        let before = stamp(&root);
+        put(&root, rel, text);
+        assert_ne!(before, stamp(&root), "an edit to {rel} left the stamp as it was");
+    }
+    let root = repo("members");
+    put(&root, "Cargo.toml", WORKSPACE);
+    let before = stamp(&root);
+    put(
+        &root,
+        "Cargo.toml",
+        &WORKSPACE.replace("\"crates/a\",\n", "\"crates/a\",\n    \"crates/b\",\n"),
+    );
+    assert_eq!(before, stamp(&root), "a new workspace member is no change to the core");
+}
+
+#[test]
+fn documents_beside_the_embedded_files_are_no_change_to_the_core() {
+    for (rel, text) in [
+        ("web/README.md", "# page notes\n"),
+        ("guide/README.md", "# editors\n"),
+        ("guide/skeleton/program.bench", "// skeleton\n"),
+        ("kit/bench/packages/view/wb-package.json", "{}\n"),
+    ] {
+        let root = repo("noise");
+        let before = stamp(&root);
+        put(&root, rel, text);
+        assert_eq!(before, stamp(&root), "an edit to {rel} changed the stamp");
+    }
+}
+
+/// A file a linked crate embeds from outside the crates is covered by the stamp, so a new `include_str!` of some other
+/// folder fails here, not in a stale core.
+#[test]
+fn every_file_a_linked_crate_embeds_from_outside_the_crates_is_covered() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("root");
+    let mut sources = Vec::new();
+    for name in linked_crates(&root) {
+        files_under(&root.join("crates").join(name).join("src"), &mut sources);
+    }
+    let mut checked = 0;
+    for file in sources.iter().filter(|f| f.extension().is_some_and(|e| e == "rs")) {
+        let text = fs::read_to_string(file).expect("read");
+        for call in ["include_str!(\"", "include_bytes!(\""] {
+            for part in text.split(call).skip(1) {
+                let rel = part.split('"').next().expect("literal");
+                let mut clean = PathBuf::new();
+                for c in file.parent().expect("dir").join(rel).components() {
+                    match c {
+                        std::path::Component::ParentDir => {
+                            clean.pop();
+                        }
+                        c => clean.push(c),
+                    }
+                }
+                let Ok(under) = clean.strip_prefix(&root) else { continue };
+                if under.starts_with("crates") {
+                    continue;
+                }
+                checked += 1;
+                let under = under.to_string_lossy().replace('\\', "/");
+                let covered = EMBEDDED_OUTSIDE
+                    .iter()
+                    .any(|c| under == *c || under.starts_with(&format!("{c}/")));
+                assert!(
+                    covered,
+                    "{} embeds {under}, which the stamp does not cover",
+                    file.display()
+                );
+            }
+        }
+    }
+    assert!(checked >= 5, "the scan found the embeds ({checked})");
+}
