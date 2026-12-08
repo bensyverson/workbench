@@ -208,6 +208,7 @@ impl Control {
         }
         c.labels = d.labels.clone();
         c.label_traps = d.label_traps.clone();
+        c.shows = d.shows.clone();
         if let Some(t) = &d.target {
             c.to = Some(t.address.clone());
             c.input = false;
@@ -247,6 +248,20 @@ impl Record {
         let _ = schema;
         Ok(out)
     }
+}
+
+/// What the state `state` holds at the fields `path` (a Control's `shows:`), as a Control's field shows it; `None` when
+/// the path leaves the state or ends at a kind of value no field is.
+pub fn state_field(ck: &Checked, state: &Val, path: &[String]) -> Option<Field> {
+    let mut at = state;
+    for name in path {
+        let Val::Record(r) = at else { return None };
+        let DeclInfo::Record { fields } = ck.decl(r.decl)? else {
+            return None;
+        };
+        at = r.fields.get(fields.iter().position(|f| f.name == *name)?)?;
+    }
+    field_of(ck, at)
 }
 
 /// The field a Bench value is, for a record: `None` for one a record's fields do not hold.

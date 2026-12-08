@@ -570,6 +570,73 @@ bad!(
     "to"
 );
 
+// ---- [control.shows] a Control shows a value of the state: `shows: (st) => st.<path>` ----
+/// The head with the state's `level` held to the range the Control's record has.
+fn ui_shows(body: &str) -> String {
+    ui(body).replacen("record State { chosen: int, level: f64 }", "record Inner { depth: f64 in 0...1 = 0.5 }\nrecord State { chosen: int, level: f64 in 0...1, inner: Inner }", 1).replacen("State(chosen: 0, level: 0.5)", "State(chosen: 0, level: 0.5, inner: Inner())", 1)
+}
+ok!(
+    control_shows_number_ok,
+    "control.shows",
+    &ui_shows("  control level = .number(shows: (st) => st.level, step: 0.1)\n")
+);
+ok!(
+    control_shows_unranged_field_ok,
+    "control.shows",
+    &ui("  control level = .number(shows: (st) => st.level, step: 0.1)\n")
+);
+ok!(
+    control_shows_nested_ok,
+    "control.shows",
+    &ui_shows("  control level = .number(shows: (st) => st.inner.depth)\n")
+);
+bad!(
+    control_shows_type_bad,
+    "control.shows",
+    codes::CONTROL,
+    &ui_shows("  control level = .number(shows: (st) => st.chosen)\n"),
+    "`shows:`"
+);
+bad!(
+    control_shows_computed_bad,
+    "control.shows",
+    codes::PATH_PLACE,
+    &ui_shows("  control level = .number(shows: (st) => st.level * 0.5)\n"),
+    "state"
+);
+bad!(
+    control_shows_not_the_state_bad,
+    "control.shows",
+    codes::PATH_PLACE,
+    &ui_shows("  control level = .number(shows: (st) => 0.5)\n"),
+    "state"
+);
+bad!(
+    control_shows_with_to_bad,
+    "control.shows",
+    codes::CONTROL,
+    &ui_shows("  control gapc = .number(to: (p) => p.gap, shows: (st) => st.level)\n"),
+    "one source"
+);
+bad!(
+    control_shows_kind_without_a_value_bad,
+    "control.shows",
+    codes::LABEL,
+    &ui_shows("  control keysc = .buttons(shows: (st) => st.level)\n"),
+    "shows"
+);
+
+/// A `shows:` that reads another type names the fix in its tip.
+#[test]
+fn control_shows_mismatch_names_the_fix() {
+    let _rule: &str = "control.shows";
+    crate::common::refuses_with(
+        &ui_shows("  control level = .number(shows: (st) => st.chosen)\n"),
+        codes::CONTROL,
+        "state field",
+    );
+}
+
 /// A number Control on a `String` target names the kind that would fit.
 #[test]
 fn control_to_number_on_text_names_the_kind_that_fits() {

@@ -57,6 +57,6 @@
     "setup.bench": "sha256-ImbwD2zkycLgpqARA6JJSUKnB7oSw2x2ND3ElNr1y6M=",
     "solve.bench": "sha256-WjqCeofce4+JkD/Ia0/dJpoovGl0coMhvsy5UZahoe8=",
     "spotplot.bench": "sha256-ch/NZJgWTr8N7GxFz4ZoS4luHczx1O5wLrUmdzrBe0A=",
-    "ui.bench": "sha256-mrmqWGn1a5G/hbBJNve+izdORi8hMdX2z286pehKp7s="
+    "ui.bench": "sha256-8EIUCepaXsLVOjmsEQTJAICu/eaD20oyIawcEyidhzo="
   }
 }

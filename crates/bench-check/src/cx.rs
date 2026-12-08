@@ -40,6 +40,8 @@ struct Frame {
 pub(crate) struct CasePlace {
     pub root: TyId,
     pub value: Option<TyId>,
+    /// The state `init` makes, which a Control's `shows:` reads.
+    pub state: Option<TyId>,
 }
 
 pub(crate) struct Cx<'a> {

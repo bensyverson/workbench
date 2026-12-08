@@ -19,7 +19,6 @@ use crate::live_bench_views::PartControls;
 use crate::live_host::Cache;
 use crate::nodes::Nodes;
 use crate::page;
-use crate::param_slider;
 use crate::tab_title::{readable, title_of, told_apart};
 use bench_check::{FileId, MemorySources, UiEntryKind, check};
 use bench_eval::{Budget, Literal, Program};
@@ -35,8 +34,10 @@ use wb_run::composed::{Cell, Hits, ParamCurve};
 use wb_run::{
     CompilerRef, Composed, Driver, EngineKind, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun,
 };
+use wb_ui::controls::Curve;
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::measure::Measurer;
+use wb_ui::param_slider;
 
 /// One view of a view cell or a stack: what `LayerPane` is made from.
 #[derive(Clone, Debug, PartialEq)]
@@ -81,7 +82,7 @@ struct Slider {
     range: (f64, f64),
     int: bool,
     /// How its range input's travel maps to the range (`[param.curve]`).
-    curve: ParamCurve,
+    curve: Curve,
 }
 
 /// A node whose text follows the run: what it shows.
@@ -848,7 +849,10 @@ fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
                 part,
                 range: info.range.unwrap_or((0.0, 1.0)),
                 int: info.int,
-                curve: p.curve,
+                curve: match p.curve {
+                    ParamCurve::Linear => Curve::Linear,
+                    ParamCurve::Log => Curve::Log,
+                },
             })
         })
         .collect()

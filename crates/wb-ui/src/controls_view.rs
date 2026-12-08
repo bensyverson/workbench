@@ -7,11 +7,12 @@
 //! pick and a choice's menu are in [`crate::controls_multi`].
 
 use crate::control_input::{Routed, fit, input_value};
-use crate::controls::{ChoiceLook, Control, Field, FieldTy, Kind, NumberLook, Record};
+use crate::controls::{ChoiceLook, Control, Curve, Field, FieldTy, Kind, NumberLook, Record};
 use crate::controls_multi as multi;
 use crate::dom::DomNode;
 use crate::lower::OptionSpec;
 use crate::node::{Element, Gesture, GestureKind, Node, Value};
+use crate::param_slider;
 use crate::play::Phase;
 use bench_rt::Val;
 use std::rc::Rc;
@@ -100,6 +101,44 @@ fn num_attrs(c: &Control, extra: &mut Vec<(&'static str, Value)>) {
     }
 }
 
+/// The attributes of a number's slider: the same as its field's, except along a log curve, where the travel is the
+/// curve's (`param_slider`, the mapping a param's slider has) and the field alone holds the range and the step.
+fn range_attrs(c: &Control, attrs: &[(&'static str, Value)]) -> Vec<(&'static str, Value)> {
+    let Some(range) = c.log_range() else {
+        return attrs.to_vec();
+    };
+    let int = matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. }));
+    let [lo, hi, step] = param_slider::input_attrs(range, Curve::Log, int);
+    let travel = |n: &str| Value::Num(n.parse().unwrap_or(0.0));
+    let mut out: Vec<_> = attrs
+        .iter()
+        .filter(|(n, _)| !matches!(*n, "min" | "max" | "step"))
+        .cloned()
+        .collect();
+    out.extend([("min", travel(&lo)), ("max", travel(&hi)), ("step", travel(&step))]);
+    out
+}
+
+/// What a number Control's slider shows for the value `n`: its place along the curve when it has one.
+fn slider_position(c: &Control, n: f64) -> f64 {
+    c.log_range()
+        .map_or(n, |range| param_slider::position(n, range, Curve::Log))
+}
+
+/// The value a number Control's slider left at `at` plays: along its curve when it has one, rounded to the Control's
+/// step and held to its range.
+fn slider_value(c: &Control, at: f64) -> f64 {
+    let Some(range) = c.log_range() else {
+        return at;
+    };
+    let int = matches!(c.schema.field("value").map(|f| &f.ty), Some(FieldTy::Int { .. }));
+    let v = param_slider::value_at(at, range, Curve::Log, int);
+    match c.step() {
+        Some(step) if step > 0.0 => ((v / step).round() * step).clamp(range.0, range.1),
+        _ => v,
+    }
+}
+
 /// One Control's form, or `None` for a kind the generated view does not draw (a `record` one).
 fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
     let cx = Cx {
@@ -165,7 +204,7 @@ fn form(c: &Control, key: Option<&str>, shown: Option<&Field>) -> Option<Node> {
                     vec![class("wb-val")],
                     vec![input("number", a.clone()), unit],
                 ));
-                vec![input("range", a)]
+                vec![input("range", range_attrs(c, &a))]
             }
         }
         Kind::Color => vec![input("color", vec![on(GestureKind::Play, "value")])],
@@ -259,7 +298,10 @@ pub fn value_of<'a>(
         }
         let c = controls.iter().find(|c| c.name == gen_.control)?;
         let f = shown(&gen_.control, gen_.key.as_deref()).or_else(|| c.first_value())?;
+        let on_range = matches!(e.attrs.get("kind"), Some(Value::Member(k)) if k == "range");
         Some(match f {
+            Field::Num(n) if on_range => slider_position(c, n).to_string(),
+            Field::Int(i) if on_range => slider_position(c, i as f64).to_string(),
             Field::Num(n) => n.to_string(),
             Field::Int(i) => i.to_string(),
             Field::Str(s) => s,
@@ -312,7 +354,13 @@ pub fn route_generated(
         Record::new().with("value", Field::Member(o.to_owned()))
     } else if role == "value" {
         phase?;
-        Record::new().with("value", fit(c, input_value(node, value)))
+        let sent = match input_value(node, value) {
+            Field::Num(at) if node.attrs.get("type").map(String::as_str) == Some("range") => {
+                Field::Num(slider_value(c, at))
+            }
+            other => other,
+        };
+        Record::new().with("value", fit(c, sent))
     } else {
         multi::route(c, node, role, &gen_.now, value, phase)?
     };

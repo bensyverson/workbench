@@ -135,7 +135,7 @@ pub(crate) fn check_control(
     head: &Head,
     value: ExprId,
     inputs: &[(String, TyId)],
-    root: TyId,
+    (root, state): (TyId, Option<TyId>),
 ) -> (TyId, Option<TyId>) {
     let file = d.file;
     let ast = &src.files[file.0 as usize].parsed.ast;
@@ -151,6 +151,18 @@ pub(crate) fn check_control(
         .iter()
         .find(|a| a.label.as_deref() == Some("to") && !matches!(ast[a.value].kind, ExprKind::None))
         .map(|a| a.value);
+    // `[control.shows]`: a Control with a target shows what its target holds; it has one source.
+    if to_arg.is_some()
+        && let Some(a) = args.iter().find(|a| a.label.as_deref() == Some("shows"))
+    {
+        sema.err(
+            file,
+            codes::CONTROL,
+            ast[a.value].span,
+            "A Control shows one source: it has `to:` and `shows:`.".to_string(),
+            "Drop `shows:`: a Control with `to:` shows the value its target holds.",
+        );
+    }
     // `[control.to]`: with a target the Control's name is its own, not one of `step`'s inputs.
     let input = match to_arg {
         Some(_) => None,
@@ -175,6 +187,7 @@ pub(crate) fn check_control(
         cx.case_place = Some(CasePlace {
             root,
             value: input_value,
+            state,
         });
         cx.expr_as(value, kind_ty);
         cx.case_place = None;

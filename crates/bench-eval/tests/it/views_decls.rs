@@ -10,11 +10,12 @@ const SOURCE: &str = "bench 1
 use \"view\" { Node, View, Extent, el, text, send, bind, grip }
 record Choose { row: int in 0...15 }
 record Level { value: f64 in 0...1 = 0.5 }
-record State { chosen: int }
+record Held { depth: f64 in 0...1 = 0.5 }
+record State { chosen: int, held: Held }
 pub builder Lens { title: String, gap: f64 in 0...5 = 1.0 }
 frame section: 2
 pub language Lens {
-  fn init(p: Lens) -> State { return State(chosen: 0) }
+  fn init(p: Lens) -> State { return State(chosen: 0, held: Held()) }
   fn step(st: inout State, p: Lens, choose: [Choose max 4], level: [Level max 4]) {
     for c in choose { st.chosen = c.row }
   }
@@ -30,11 +31,11 @@ pub ui Lens {
   frame section(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(4.0, 2.0)) }
   /// Which row
   control choose = .record
-  control level = .number(step: 0.25)
+  control level = .number(step: 0.25, shows: (st) => st.held.depth)
   /// The gap
   control gapc = .number(to: (p) => p.gap, step: 0.5)
 }
-fn st() -> State { return State(chosen: 3) }
+fn st() -> State { return State(chosen: 3, held: Held()) }
 fn vw() -> View { return View(time: 1.5, paused: false, live: true, extent: none) }
 pub let a = Lens().title(\"hello\").gap(2.0)
 pub let b = Lens().title(\"other\").gap(3.0)
@@ -154,6 +155,18 @@ ok!(control_decl_read_ok, "control.decl", {
     assert!(d.kind.show().contains("0.25"), "{}", d.kind.show());
     assert_eq!(c.types.show(d.record), "Level");
     assert!(p.control_decl("absent").unwrap().is_none());
+});
+
+// ---- [control.shows] a Control with `shows:` names the fields of the state it shows ----
+ok!(control_shows_decl_ok, "control.shows", {
+    let c = checked();
+    let mut p = built(&c);
+    let d = p.control_decl("level").unwrap().unwrap();
+    assert_eq!(d.shows, Some(vec!["held".to_owned(), "depth".to_owned()]));
+    assert!(d.target.is_none(), "it plays an input");
+    assert_eq!(c.types.show(d.record), "Level");
+    assert_eq!(p.control_decl("choose").unwrap().unwrap().shows, None);
+    assert_eq!(p.control_decl("gapc").unwrap().unwrap().shows, None);
 });
 
 // ---- [control.to] a Control with `to:` is evaluated to its target's address ----

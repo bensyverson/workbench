@@ -32,9 +32,9 @@ pub ui LensBench {
   control waves = .choice(look: .tabs, label: bandsName)
 
   /// Image plane
-  /// How far the image plane sits past the paraxial focus, in mm. The Focus panel holds the same slider, which reads the
-  /// state, so it follows the Best focus button as this form does not.
-  control focus = .number(step: 0.01, unit: "mm")
+  /// How far the image plane sits past the paraxial focus, in mm. The form shows the state's offset, so it follows the
+  /// Best focus button, as the Focus panel's slider does.
+  control focus = .number(step: 0.01, unit: "mm", shows: (st) => st.controls.focus)
 
   /// Best focus
   /// Moves the image plane to where the spots over the whole field are smallest.

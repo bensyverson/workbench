@@ -248,18 +248,20 @@ export record Value<T> { value: T }
 /// Event input's record type: the kind adds only how a person plays it. A kind with a `value` takes
 /// `to: (p) => <key path>` ([control.to]), a key path from `B`, the `ui` block's builder, to a place
 /// of type `T`: the target then decides what the Control plays, `Value<T>`. A choice's `label:`
-/// names each member of the enum `T` it plays ([gesture.options]). A built Control holds the
+/// names each member of the enum `T` it plays ([gesture.options]). A Control that plays an Event input may take
+/// `shows: (st) => st.<path>` ([control.shows]), a path on `S`, the state, to the value the form shows after each step.
+/// A built Control holds the
 /// target's address, `<program>.<field>…`, where the lambda was.
 export union ControlKind {
   buttons(keys: [[Key]] = [], gamepad: [int] = [], perFrame: int? = none, latency: Latency = .frame),
-  toggle(keys: [Key] = [], to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  number(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  vector(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  color(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  choice(look: ChoiceLook = .auto, label: ((T) -> String)? = none, keys: Cycle? = none, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  pick(to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
-  points(look: PointsLook = .curve, to: ((B) -> Path<T>)? = none, perFrame: int? = none, latency: Latency = .frame),
+  toggle(keys: [Key] = [], to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  number(step: f64? = none, unit: String? = none, curve: Curve = .linear, look: NumberLook = .slider, keys: Nudge? = none, axis: int? = none, midi: Midi? = none, to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  vector(to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  color(to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  choice(look: ChoiceLook = .auto, label: ((T) -> String)? = none, keys: Cycle? = none, to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  text(max: int in 1...65536 = 256, lines: int in 1...200 = 1, to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  pick(to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
+  points(look: PointsLook = .curve, to: ((B) -> Path<T>)? = none, shows: ((S) -> T)? = none, perFrame: int? = none, latency: Latency = .frame),
   triggers(count: int in 1...128, first: int in 0...127 = 0, keys: [Key] = [], midi: Notes? = none, perFrame: int? = none, latency: Latency = .frame),
   record(perFrame: int? = none, latency: Latency = .frame),
 }

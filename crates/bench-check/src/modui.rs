@@ -208,7 +208,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
         if let UiEntry::Control { head: h, value } = entry
             && !controls.iter().any(|(n, _)| *n == h.name)
         {
-            let (rec, target) = crate::modcontrol::check_control(src, sema, d, h, *value, &inputs, root_ty);
+            let (rec, target) = crate::modcontrol::check_control(src, sema, d, h, *value, &inputs, (root_ty, state_ty));
             let ty = sema.types.intern(TyKind::Control(rec));
             controls.push((h.name.clone(), ty));
             checked.push((index, ty, target));

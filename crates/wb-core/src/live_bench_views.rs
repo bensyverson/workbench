@@ -411,7 +411,20 @@ impl PartControls {
         self.player.controls()
     }
 
-    /// Sets what the Controls with `to:` show; whether it changed.
+    /// The Controls with `shows:`: the page's name, the part whose state they read and the fields they read there.
+    pub fn shows_sources(&self) -> Vec<(String, String, Vec<String>)> {
+        self.player
+            .controls()
+            .iter()
+            .filter_map(|c| {
+                let path = c.shows.clone()?;
+                let part = self.targets.get(&c.name)?.first()?.split_once('.')?.0.to_owned();
+                Some((c.name.clone(), part, path))
+            })
+            .collect()
+    }
+
+    /// Sets what the Controls with `to:` (or `shows:`) show; whether it changed.
     pub fn set_targets(&mut self, now: BTreeMap<String, Field>) -> bool {
         std::mem::replace(&mut self.target_now, now.clone()) != now
     }

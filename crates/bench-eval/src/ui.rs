@@ -32,6 +32,10 @@ pub struct ControlDecl {
     pub record: TyId,
     /// Where a Control with `to:` writes (`[control.to]`); `None` for one that plays an Event input.
     pub target: Option<ControlTarget>,
+    /// The fields of the state a Control with `shows:` reads, outermost first (`[control.shows]`: `st.controls.focus` is
+    /// `["controls", "focus"]`); `None` for one without. The checker holds the body to a field path, so it is read from
+    /// the syntax, and a host reads the state at it.
+    pub shows: Option<Vec<String>>,
     /// A choice's `label: <fn>` called for each member of its enum: the member and the text its option shows.
     pub labels: Vec<(String, String)>,
     /// The members whose `label:` call trapped: they have no label (the page reads the member as words) and the
@@ -100,6 +104,38 @@ fn page_tree_of(ck: &bench_check::Checked, v: &Val) -> Option<PageTree> {
         }
         generated => PageTree::Generated(generated.to_owned()),
     })
+}
+
+/// The fields of the state a Control entry's `shows: (st) => st.<a>.<b>` reads, from its syntax (`[control.shows]`).
+fn shows_path(ast: &bench_syntax::ast::Ast, value: bench_syntax::ast::ExprId) -> Option<Vec<String>> {
+    use bench_syntax::ast::{Body, ExprKind};
+    let ExprKind::Dot { args: Some(args), .. } = &ast[value].kind else {
+        return None;
+    };
+    let shows = args.iter().find(|a| a.label.as_deref() == Some("shows"))?;
+    let ExprKind::Lambda {
+        body: Body::Expr(first),
+        ..
+    } = &ast[shows.value].kind
+    else {
+        return None;
+    };
+    let mut cur = *first;
+    let mut path = Vec::new();
+    loop {
+        match &ast[cur].kind {
+            ExprKind::Paren(inner) => cur = *inner,
+            ExprKind::Member { object, name, .. } => {
+                path.push(name.clone());
+                cur = *object;
+            }
+            ExprKind::Ident(_) => {
+                path.reverse();
+                return (!path.is_empty()).then_some(path);
+            }
+            _ => return None,
+        }
+    }
 }
 
 fn split_doc(doc: Option<&str>, name: &str) -> (String, Option<String>) {
@@ -264,11 +300,13 @@ impl Program<'_> {
             target = Some(ControlTarget { address, ty });
         }
         let (labels, label_traps) = self.option_labels(&kind, record, target.as_ref().map(|t| t.ty));
+        let shows = shows_path(&self.m.ck.file(item.block.file).parsed.ast, value);
         Ok(Some(ControlDecl {
             item,
             kind,
             record,
             target,
+            shows,
             labels,
             label_traps,
         }))

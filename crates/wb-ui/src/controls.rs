@@ -389,6 +389,8 @@ pub struct Control {
     pub schema: Schema,
     /// Where a commit writes (`"param.<name>"` or `"arg.<address>"`).
     pub to: Option<String>,
+    /// The fields of the state it shows after each step, outermost first (`shows:`, `[control.shows]`).
+    pub shows: Option<Vec<String>>,
     /// Whether its records reach an Event input of the run (a Control with only a `to` plays a target).
     pub input: bool,
     /// A keyed Control's instances; its records gain `key: str`.
@@ -421,6 +423,7 @@ impl Control {
             kind,
             schema,
             to: None,
+            shows: None,
             input: true,
             instances: None,
             first: None,
@@ -460,6 +463,16 @@ impl Control {
     /// The range of the record's `value` field.
     pub fn value_range(&self) -> Option<(f64, f64)> {
         self.schema.field("value").and_then(|f| f.ty.range())
+    }
+
+    /// The range a number Control's on-screen slider travels along a log curve (`.number(curve: .log)`), `None` for any
+    /// other: a linear one, or a range a log cannot span (it needs a positive least and a greatest above it).
+    pub fn log_range(&self) -> Option<(f64, f64)> {
+        let Kind::Number { curve: Curve::Log, .. } = &self.kind else {
+            return None;
+        };
+        let (lo, hi) = self.value_range()?;
+        (lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo).then_some((lo, hi))
     }
 
     /// A number Control's step as it plays: the declared one, and for an `int` value a whole number,

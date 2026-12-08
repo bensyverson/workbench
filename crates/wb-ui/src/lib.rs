@@ -32,6 +32,7 @@ pub mod panel;
 pub mod panel_draw;
 pub mod panel_read;
 mod param_edit;
+pub mod param_slider;
 pub mod play;
 pub mod press;
 pub mod read;

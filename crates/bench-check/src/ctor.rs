@@ -321,11 +321,24 @@ impl Cx<'_> {
         what: &str,
         span: Span,
     ) -> Vec<(u32, ExprId)> {
-        let mut s = crate::infer::Subst::new(&[root, value]);
+        // `shows: ((<S>) -> <T>)?`: the place fixes `<S>` to the state.
+        let shows_state = fields.iter().find(|f| f.name == "shows").and_then(|f| {
+            let t = self.sema.types.optional_inner(f.ty).unwrap_or(f.ty);
+            match self.kind(t) {
+                TyKind::Func { params, .. } => params.first().copied(),
+                _ => None,
+            }
+        });
+        let mut vars = vec![root, value];
+        vars.extend(shows_state);
+        let mut s = crate::infer::Subst::new(&vars);
         if let Some(p) = place {
             s.set(root, p.root);
             if let Some(v) = p.value {
                 s.set(value, v);
+            }
+            if let (Some(sp), Some(st)) = (shows_state, p.state) {
+                s.set(sp, st);
             }
         }
         let mut done: Vec<usize> = Vec::new();
@@ -347,6 +360,13 @@ impl Cx<'_> {
                 let espan = self.span(e);
                 self.mismatch(espan, want, have);
             }
+            done.push(n);
+        }
+        if shows_state.is_some()
+            && let Some(n) = args.iter().position(|a| a.label.as_deref() == Some("shows"))
+            && let Some(st) = place.and_then(|p| p.state)
+        {
+            self.check_shows(args[n].value, st, s.get(value));
             done.push(n);
         }
         // A field `<T>` is still open in (a `label:` with no target and no input's value) takes it from its value.
@@ -375,6 +395,81 @@ impl Cx<'_> {
             })
             .collect();
         self.make_fields_in(&fixed, args, what, span, &done)
+    }
+
+    /// A Control's `shows: (st) => st.<path>` (`[control.shows]`): a key path on the state `st`, whose type is
+    /// the one the Control's record plays, `want` (when that is known).
+    fn check_shows(&mut self, e: ExprId, state: TyId, want: Option<TyId>) {
+        let ast = self.ast();
+        let ExprKind::Lambda { params, body, .. } = &ast[e].kind else {
+            self.expr(e, None);
+            let span = self.span(e);
+            self.err(
+                span,
+                codes::MISMATCH,
+                "`shows:` takes a lambda over the state.".to_string(),
+                "Write `shows: (st) => st.<field>`.",
+            );
+            return;
+        };
+        let (params, body) = (params.clone(), *body);
+        let ret = self.sema.types.fresh_param("R");
+        let exp = self.sema.types.func_gpu(vec![state], ret, Fails::No, false);
+        let have = self.lambda_arg(e, exp, false);
+        let span = self.span(e);
+        let mut path = false;
+        let mut read_at = None;
+        if let (Body::Expr(b), [p]) = (body, params.as_slice()) {
+            read_at = Some(b);
+            let mut cur = b;
+            let mut links = 0;
+            loop {
+                match &self.ast()[cur].kind {
+                    ExprKind::Paren(inner) => cur = *inner,
+                    ExprKind::Member {
+                        object,
+                        optional: false,
+                        ..
+                    } => {
+                        links += 1;
+                        cur = *object;
+                    }
+                    ExprKind::Ident(n) => {
+                        path = *n == p.name && links > 0;
+                        break;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        if !path {
+            self.err(
+                span,
+                codes::PATH_PLACE,
+                "`shows:` takes a key path on the state, not a computed value.".to_string(),
+                "Write the place as it is read from the state: `shows: (st) => st.<field>` or `st.<record>.<field>`.",
+            );
+            return;
+        }
+        let TyKind::Func { ret: read, .. } = self.kind(have).clone() else {
+            return;
+        };
+        // a field's range is part of what it reads as; the Control's own range only clamps what it shows
+        let read = read_at.and_then(|b| self.range_of_expr(b)).unwrap_or(read);
+        let (read_base, want_base) = (self.sema.types.decay(read), want.map(|w| self.sema.types.decay(w)));
+        if let Some(want) = want
+            && read != ERROR
+            && !self.assignable(read, want)
+            && want_base.is_none_or(|w| !self.assignable(read_base, w))
+        {
+            let (read, plays) = (self.show(read), self.show(want));
+            self.err(
+                span,
+                codes::CONTROL,
+                format!("`shows:` reads `{read}` and the Control plays `{plays}`."),
+                &format!("Point `shows:` at a state field of type `{plays}`, the type of the record's `value`."),
+            );
+        }
     }
 
     /// Checks labeled arguments against a record's or case's fields: each label names a field,

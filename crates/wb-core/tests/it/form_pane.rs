@@ -190,9 +190,11 @@ fn every_slider_has_its_value_in_an_editable_field_with_its_range() {
             assert_eq!(fields.len(), 1, "one field for the slider of {:?}", d.text.get(&row));
             let f = fields[0];
             assert!(d.up(f, "wb-val").is_some(), "the field is in the value column");
-            // a log slider's travel is not the range (`[param.curve]`: its own test), so only the field's range is held
-            let log =
-                d.text.values().any(|t| t == "Object distance") && d.up(f, "wb-row") == Some(d.row("Object distance"));
+            // a log slider's travel is not the range (`[param.curve]`, and a Control's `curve: .log`: their own tests), so
+            // only the field's range is held
+            let log = ["Object distance", "MTF range"]
+                .iter()
+                .any(|l| d.up(f, "wb-row") == Some(d.row(l)));
             for a in ["min", "max"] {
                 if !log {
                     assert_eq!(d.attr(range, a), d.attr(f, a), "{a}");

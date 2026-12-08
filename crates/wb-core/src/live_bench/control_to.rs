@@ -47,14 +47,16 @@ impl<'a> Inner<'a> {
         }
     }
 
-    /// Reads what the parts' Controls with `to:` show, from the text in force (`[control.record]`: their first value is the
-    /// target's literal, and an edit, a commit or an undo moves it); whether it changed since the form last drew.
+    /// Reads what the parts' Controls with `to:` or `shows:` show: a target's literal from the text in force
+    /// (`[control.record]`: their first value is the target's, and an edit, a commit or an undo moves it), a state's
+    /// field from the part's state now (`[control.shows]`); whether it changed since the form last drew.
     pub(super) fn set_part_targets(&mut self) -> bool {
         let Some(pc) = &self.part_controls else {
             return false;
         };
         let controls = pc.controls().to_vec();
-        if controls.iter().all(|c| c.to.is_none()) {
+        let shows = pc.shows_sources();
+        if controls.iter().all(|c| c.to.is_none()) && shows.is_empty() {
             return false;
         }
         let owned: &Owned = self.owned;
@@ -62,6 +64,10 @@ impl<'a> Inner<'a> {
         if self.cache.on_text(owned.provider(), &owned.name, &text).is_err() {
             return false;
         }
+        let states: Vec<_> = shows
+            .iter()
+            .map(|(_, part, _)| self.run.part(part).map(|r| r.state()))
+            .collect();
         let mut now = BTreeMap::new();
         self.cache.with(|ck, program| {
             for c in &controls {
@@ -71,6 +77,14 @@ impl<'a> Inner<'a> {
                         .and_then(|v| wb_ui::controls_read::field_of(ck, &v))
                 {
                     now.insert(c.name.clone(), f);
+                }
+            }
+            for ((name, _, path), state) in shows.iter().zip(&states) {
+                if let Some(f) = state
+                    .as_ref()
+                    .and_then(|s| wb_ui::controls_read::state_field(ck, s, path))
+                {
+                    now.insert(name.clone(), f);
                 }
             }
         });

@@ -922,6 +922,27 @@ pub(crate) fn case_binders(src: &Sources, sema: &mut Sema, file: FileId, fields:
     // is made in fixes `<B>`, and the path the lambda returns fixes `<T>` (`[case.type-var]`). Only the
     // kit `view` package's Control kinds declare one (`[decide.case-type-var]`).
     let in_view = src.files[file.0 as usize].pkg.as_deref() == Some("view");
+    // `shows: ((<S>) -> <T>)?` reads a value off the state: the place fixes `<S>` (the state) and `<T>`.
+    for f in fields.iter().filter(|f| in_view && f.name == "shows") {
+        let mut node = f.field_type;
+        if let TypeKind::Optional(inner) = &ast[node].kind {
+            node = *inner;
+        }
+        if let TypeKind::Func {
+            params, ret: Some(r), ..
+        } = &ast[node].kind
+            && let [b] = params.as_slice()
+        {
+            for n in [*b, *r] {
+                if let TypeKind::Named { name, qualifier: None } = &ast[n].kind
+                    && free(name, &out)
+                {
+                    let p = sema.types.fresh_param(name);
+                    out.push((name.clone(), p));
+                }
+            }
+        }
+    }
     for f in fields.iter().filter(|_| in_view) {
         let mut node = f.field_type;
         if let TypeKind::Optional(inner) = &ast[node].kind {

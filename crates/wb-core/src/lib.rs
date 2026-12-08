@@ -21,7 +21,6 @@ pub mod model;
 pub mod nodes;
 pub mod package_tests;
 pub mod page;
-mod param_slider;
 pub mod result;
 pub mod run;
 pub mod session;

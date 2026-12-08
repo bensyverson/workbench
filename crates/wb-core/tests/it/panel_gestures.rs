@@ -209,7 +209,9 @@ fn the_panels_slider_shows_the_runs_value_after_the_best_focus_button_set_it() {
     after.extend(drain(&mut b));
     let panel_at = value_of(&after, slider).expect("the panel's slider is drawn on the run's offset");
     assert!((panel_at - 0.22).abs() < 1e-3, "{panel_at}");
-    assert_eq!(value_of(&after, form), None, "the form keeps the last value played");
+    // `shows:` (leaf Mgvthk): the Controls form's Image plane box follows the state as the panel's slider does
+    let form_at = value_of(&after, form).expect("the form's box is drawn on the run's offset");
+    assert!((form_at - 0.22).abs() < 1e-3, "{form_at}");
 }
 
 // ---- another workbench: the camera ---------------------------------------------------------------------------------

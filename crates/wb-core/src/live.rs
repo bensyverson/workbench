@@ -827,7 +827,19 @@ impl<'a> Inner<'a> {
         // a Control with `to:` shows the literal its target holds now, which a preview, a commit and an undo each move
         let base = self.in_force();
         let controls = self.controls.clone();
-        let targets = self.host().target_fields(&base, &controls);
+        let mut targets = self.host().target_fields(&base, &controls);
+        // a Control with `shows:` shows the state's value after each step (`[control.shows]`)
+        let state = self.run.state();
+        let ck = self.cache.checked();
+        for c in controls.iter().filter(|_| !self.previewing) {
+            if let Some(f) = c
+                .shows
+                .as_deref()
+                .and_then(|path| wb_ui::controls_read::state_field(&ck, &state, path))
+            {
+                targets.insert(c.name.clone(), f);
+            }
+        }
         let rendered = {
             let shown_map = &self.shown;
             let shown = |c: &str, k: Option<&str>| {
