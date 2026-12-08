@@ -5,7 +5,7 @@ A workbench is a page where a person writes short Programs in a small language a
     First:  copy guide/skeleton/, rename it, then `wb bench check program.bench`
     Learn:  this page, then guide/topics/recipes.md and guide/topics/traps.md
     Help:   `wb <verb> --help`; the topic pages (the last list here);
-            a rule id in reference/<FILE>.md (in bensyverson/workbench: kit/bench/)
+            a rule id in reference/<FILE>.md
 
 ## What you write
 
@@ -91,6 +91,8 @@ pub fn demo(xs: [f64]) -> String {
 - `if` is an expression, no `?:`. A match arm that returns is a block: `=> { return <v> }`.
 - Values are copied. To change an argument: `inout` and `&<x>`.
 - `int` and `f64` never mix: `f64(<i>)`. A plain number into a ranged place needs `.clamped()` (`[range.into]`).
+- `int` is 32 bits and traps on overflow: `*%`, `+%` wrap, as a hash needs.
+- `for i in 0 ..< <n>`: `...` only bounds a ranged type (E006). A line cannot start with an operator (E008): end the line before with it.
 - `<xs>.get(<i>)` is optional, opened by `?? <fallback>`; `<xs>[<i>]` traps out of range.
 - More: the JavaScript table, `reference/LANGUAGE.md` `[js.table]`.
 
@@ -103,15 +105,16 @@ pub fn demo(xs: [f64]) -> String {
 
 `guide/places/shell.md` says what each prints.
 
-## The ten diagnostics you meet first
+## The diagnostics you meet first
 
     A001  a name not in scope, often a gesture (send, grip) not imported: add it to the `use` braces
-    A002  an unknown type (Int): write int, or import the type
-    A007  the wrong type; param(2, in: 0...9) is a Param<int>: f64(<x>), or float literals
+    A002  an unknown type: write int, or import the type
+    A007  the wrong type; param(2, in: 0...9) is a Param<int>: use f64(<x>)
     A009  a literal out of its range: use the value the tip gives
     A034  no type to be found (a top-level let, [], none, .<case> alone): write the type
     A054  export in a file checked outside its package: check the Program file instead
-    A057  .clamped() where the place has no range: drop it
+    A056  a plain number where a place has a range: .clamped()
+    A057  .clamped() where it has none: drop it
     A084  a wrong ui entry, or no use "view": fn <view>(st: <State>, p: <B>, v: View) -> Node
     A086  a Control's kind does not fit its value: the kind the tip names
     E001  an unexpected token: `=> return`, a missing comma between fields, `?:`
@@ -122,6 +125,7 @@ Also K006 (rehash the package) and W007 (an attribute on the wrong tag; `wb prev
 
     any view, slider, click, form, Control            guide/topics/views-and-controls.md
     a drawing in your units, handles, tables, layout   guide/topics/drawing.md
+    a plot, a button, a drag that sets a run           guide/topics/simulation.md
     sound, or keys and MIDI that play notes            guide/topics/audio.md
     a picture computed per pixel                       guide/topics/gpu.md
     several packages or parts in one page              guide/topics/composing.md

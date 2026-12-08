@@ -91,7 +91,7 @@ text(<string>)
   | `color`, `background` | `Color` | CSS `color`, `background` | HTML elements | |
   | `opacity` | `f64 in 0...1` | same | any | |
   | `dash` | `[f64]` | `stroke-dasharray` | SVG shapes | pixels |
-  | `cap`, `join` | `Cap`, `Join` | `stroke-linecap`, `stroke-linejoin` | SVG shapes | |
+  | `cap`, `join` | `Cap`, `Join` | `stroke-linecap`, `stroke-linejoin` | SVG shapes | `Cap`: butt, round, square; `Join`: miter, round, bevel |
   | `anchor`, `baseline` | `Anchor`, `Baseline` | `text-anchor`, `dominant-baseline` | `text`, `tspan` | |
   | `weight`, `face` | `Weight`, `Face` | CSS `font-weight`, `font-family` (the kit's three stacks) | any | |
   | `transform` | `[Transform]` | `transform` | SVG elements | the element's own units |

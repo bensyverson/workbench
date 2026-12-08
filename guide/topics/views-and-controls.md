@@ -1,6 +1,6 @@
 # Views and Controls
 
-A `ui` block holds **views** (`-> Node`, markup the browser lays out), **panels** (`-> Box`, boxes the kit lays out and `wb preview` checks for fit), **Controls** (what a person plays) and **previews**. Drawing in your own units, drag handles, tables and the layout are in `guide/topics/drawing.md`.
+A `ui` block holds **views** (`-> Node`, markup the browser lays out), **panels** (`-> Box`, boxes the kit lays out and `wb preview` checks for fit), **Controls** (what a person plays) and **previews**. Drawing, drag handles, tables and layout: `guide/topics/drawing.md`.
 
 The first `///` line above an entry is its label. A view decides nothing: a person's choice is a record sent to a Control, which `step` keeps (`[render.decides-nothing]`). Import from `"view"` each name you use, **each gesture too** (`send`, `set`, `bind`, `play`, `grip`): a missing one is A001.
 
@@ -15,19 +15,12 @@ A Control either writes **a place in the Program** (`to:`), or sends records to 
 bench 1
 use "view" { Node, View, el, text, send }
 
-export enum Mode { plain, striped }
-
 export builder Setup {
   size: f64 in 1...100 = 10.0,
   count: int in 1...64 = 8,
-  mode: Mode = .plain,
 }
 
 record State { ticks: int = 0 }
-
-fn modeName(m: Mode) -> String {
-  return if m == .plain { "Plain" } else { "Striped" }
-}
 
 pub language Setup {
   fn init(p: Setup) -> State {
@@ -40,8 +33,6 @@ pub ui Setup {
   control size = .number(to: (p) => p.size, step: 0.5, unit: "px")
   /// Count
   control count = .number(to: (p) => p.count)
-  /// Mode
-  control mode = .choice(to: (p) => p.mode, label: modeName)
 
   /// Summary
   fn summary(st: State, p: Setup, v: View) -> Node {
@@ -54,21 +45,25 @@ pub ui Setup {
 ```
 
 - **A `to:` Control edits only a literal the Program wrote.** A field left to its default has no call to edit, and the Control is disabled (H011): write `.size(10.0)` in the Program file. A literal in a package file is not written (H012).
-- A computed `int` into an `f64` needs `f64(<x>)`; a computed value into a ranged place needs `.clamped()`, even when you know it fits (`[gesture.send]`).
 - An optional field (`f64?`) gets an "auto" box: `none` is auto (`[control.auto]`).
+- **An event-input Control's record carries its value in a field named `value`**; `shows:` keeps the form in step with the state (a `to:` Control needs none; both is A086, `[control.shows]`). A button is `.record()` and `send` (`guide/topics/simulation.md`):
+
+```bench-shape
+record <Rec> { value: <T> in <lo>...<hi> }
+control <input> = .number(shows: (st) => st.<field of type T>)
+```
 
     kind                       plays                                  keys it takes
     .number(…)                 an f64 or int (an input's: ranged)     step, unit, curve: .log, look: .knob, midi: .(cc: <n>)
     .toggle(…)                 a bool                                 keys: [.<key>]
     .choice(…)                 an enum                                look: .menu | .tabs | .radio, label: <fn>
+    .vector .color .points     a vec2 or vec3, a color, a [vec2 max <n>]
     .text(…)                   a String                               max, lines
-    .vector, .color            a vec2 or vec3; a vec3 from 0 to 1
     .pick                      a name from a data file (data-files.md)
-    .points(…)                 a [vec2 max <n>]                       look: .curve | .list
     .triggers(…), .buttons(…)  notes, held buttons (audio.md)         count, first, keys, midi
     .record()                  any record a view's click or drag sends; not drawn in the form
 
-Full table: `[control.kinds]`. A wrong kind is A086, naming the right one. Keys are `.keyA`, `.digit1`, `.arrowUp`, `.space`. The page draws all but `.record` in its `.controls` form.
+All: `[control.kinds]`. A wrong kind is A086. Keys are `.keyA`, `.digit1`, `.arrowUp`, `.space`. The page draws all but `.record` in its `.controls` form.
 
 ## Gestures
 
@@ -129,7 +124,7 @@ pub ui Sheet {
 ## Markup
 
 - `el(.<tag>, .(<attr>: <value>), [<children>])`. Tags are closed: SVG shapes, HTML blocks, lists, tables, native inputs; no `script`, `canvas` or `img` (`[node.tags]`).
-- Colors: `.rgb(r:, g:, b:)` 0 to 1, `hex(0x<rrggbb>)`, `.ink(of: .accent)`. On HTML, leave `background` out to paint nothing.
+- **Colors**: markup (`fill`, `stroke`, `color`, `background`) takes a `Color`: `.rgb(r:, g:, b:)` 0 to 1, `hex(0x<rrggbb>)`, `.ink(of: <Ink>)`, `.noPaint`, `.current`, and no other case (`.shade` is A033). A panel's props take a bare `Ink` name (`.shade`). Import `Color`, `hex`, `Anchor` from `"view"` when you write them (`anchor: .middle` needs none). On HTML, leave `background` out to paint nothing.
 - A leading-dot value needs a typed place: `let <c>: Color = if … { .ink(of: .accent) } else { … }`, else A034.
 - An attribute on the wrong tag is W007, seen by `wb preview` (`[attr.table]`). Give list items a `key:`.
 - A view that traps (index out of range) shows its text instead (W001): read with `<xs>.get(<i>) ?? <fallback>`.

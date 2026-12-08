@@ -52,7 +52,7 @@ fn <panel>(st: <State>, p: <B>, v: View) -> Box {
 - Boxes: `row`, `col`, `grid`, `table`, `tabs`, `label`, `button`, `slider`, `meter`, `space`; pieces `heading`, `badge`, `field`, `empty` (`[panel.box]`).
 - **Sizes are constructed cases and keep their label**: `.px(n: <n>)`, `.fit`, `.fill(weight: <w>)` (`[panel.sizes]`). Only a builder step drops a one-field label.
 - **A row a person picks is one `gridRow(.(on: send(…), background: …), [<cells>])`**; mark the picked row by `background`, one cell by its label's `color` or `bold`.
-- Panel colors are `Ink` names (`.paper`, `.shade`, `.accent`, `.dim`, …). A prop a box does not take is G002 (`[panel.props]`). A `scroll: true` box needs a height.
+- Panel colors are bare `Ink` names (`.paper`, `.shade`, `.accent`, `.dim`, …); in a view's markup the same ink is `.ink(of: .accent)`, a `Color` (views-and-controls.md). A prop a box does not take is G002 (`[panel.props]`). A `scroll: true` box needs a height.
 
 ## Layout
 

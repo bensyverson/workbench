@@ -68,8 +68,66 @@ pub ui Tone {
 - `.triggers(count: <n>, first: <m>, keys: [<one key per trigger>], midi: .())` sends `{ index, on, velocity }`. `index` is `first` plus the trigger's place, from a key, the screen or MIDI alike; with MIDI it is the note number. Velocity is 1 from a key. `midi: .(channel: <n>)` takes 1 to 16; `.()` hears every channel (`[control.devices]`).
 - `.buttons(keys: [[<keys>], [<keys>]])` plays a record of `bool` fields, one per button, true while held.
 - A key-held list is yours: keep a voice per key in the state.
-- A held on-screen key (down at the press, up at the release) is `on: hold(<input>, <index>)` if `reference/VIEWS.md` has `[gesture.hold]`. If `hold` is not in scope, your `wb` predates it.
+- A held on-screen pad is `on: hold(<input>, <index>)` on any element but a native control, with `.triggers` (its `index`, `first` up to `first + count - 1`) or `.buttons` (the field's place from 0). The press sends on and the release sends off, the same records a key sends. The kit draws a held place darker (`data-held`, from a key or MIDI too): no style of your own (`[gesture.hold]`).
+- **Noise** is a `step` parameter `rng: inout Rng`, kit-made, seeded per run: `rng.next()` is in 0 ..< 1, so `rng.next() * 2.0 - 1.0` is white noise (`[port.rng]`). Never hand-roll an LCG.
 - An input lands at the next block not yet made, so a key is heard about one ring (about 170 ms) later (`[audio.inputs]`).
+
+A pad with noise, hit by a key or a press:
+
+```bench
+bench 1
+use "view" { Node, View, el, text, hold }
+
+export builder Hat {
+  rate: int in 8000...96000 = 44100,
+}
+
+record Hit { index: int, on: bool, velocity: f64 in 0...1 }
+
+record State { env: f64 = 0.0, out peak: f64 = 0.0 }
+
+pub language Hat {
+  fn clock(p: Hat) -> Clock {
+    return .audio(rate: p.rate, block: 256)
+  }
+  fn init(p: Hat) -> State {
+    return State()
+  }
+  fn step(st: inout State, p: Hat, pad: [Hit max 8], rng: inout Rng, sound: inout Mono) {
+    for h in pad {
+      if h.on {
+        st.env = h.velocity
+      }
+    }
+    var peak = 0.0
+    for i in 0 ..< sound.samples.count {
+      let s = (rng.next() * 2.0 - 1.0) * st.env * 0.3
+      sound.samples[i] = f32(s)
+      peak = max(peak, abs(s))
+      st.env *= 0.9995
+    }
+    st.peak = peak
+  }
+}
+
+pub ui Hat {
+  /// Pad
+  /// Z and X hit the pads; a held pad is drawn held.
+  control pad = .triggers(count: 2, first: 36, keys: [.keyZ, .keyX])
+
+  /// Pads
+  fn pads(st: State, p: Hat, v: View) -> Node {
+    return el(.div, .(), [
+      el(.button, .(on: hold(pad, 36)), [text("closed")]),
+      el(.div, .(on: hold(pad, 37), style: "display:inline-block;padding:1em"), [text("open")]),
+    ])
+  }
+
+  preview rest() -> (State, Hat) {
+    return (State(), Hat())
+  }
+}
+```
 
 ## Testing sound
 

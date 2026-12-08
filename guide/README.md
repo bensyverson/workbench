@@ -26,12 +26,13 @@ The test estimates tokens as bytes / 2.0, a run of spaces counted as one byte (a
     topics/drawing.md                2,500    1,669
     topics/audio.md                  2,500    1,663
     topics/gpu.md                    2,500    1,681
+    topics/simulation.md             2,500    not measured; estimate 2,712 (no API key; 2026-12-08)
     topics/composing.md              2,500    1,639
     topics/testing.md                2,500    1,448
     topics/data-files.md             2,500    1,010
     topics/recipes.md                2,500    1,589
     topics/traps.md                  2,500    1,334
-    first read                       8,000    6,350  (SKILL + shell + start + views-and-controls)
+    first read                       8,000    6,350 measured before the 2026-12-08 trial fixes; estimate now 7,966 (the test's), still under
 
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 

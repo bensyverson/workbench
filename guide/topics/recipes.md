@@ -4,7 +4,10 @@ Find the key for your goal, then read only that recipe. Most point at checked co
 
     loop      Start a workbench and work on it in a loop
     pick      A row or shape a person clicks to pick
-    drag      A handle that drags a number in the Program
+    drag      A handle that drags a number in the Program (it restarts a run)
+    release   Drag to set the state, release to run on from it
+    plot      A series over time drawn in a frame, with an axis label
+    button    A button that sends the run a record
     form      Sliders, choices and toggles that edit the Program
     text      A text box the run reads on every keystroke
     tick      Something that moves on a clock: a physics toy, a simulation
@@ -14,6 +17,8 @@ Find the key for your goal, then read only that recipe. Most point at checked co
     log       Prove the run works from a script of inputs
     catalog   Names read from a data file
     sound     Notes from keys or MIDI, played
+    pad       A held on-screen pad that plays a note or a hit
+    noise     White noise for a drum or a synth
     pixels    A picture computed per pixel
     compose   Two parts in one page, wired
 
@@ -110,6 +115,14 @@ pub ui Table {
 ```
 
 Build the text in a plain `fn` you can test with `wb bench run`. `.nothing(why: "<reason>")` says why there is nothing to save. Work that is long returns `Step` and is done in slices (`[action.slices]`).
+
+## plot, button, release
+
+`guide/topics/simulation.md`: each a checked block. `release` is a `drag:` record into `step`; a grip on the same handle would rebuild the run and restart it.
+
+## pad, noise
+
+`guide/topics/audio.md`: `.triggers` with `on: hold(<input>, <index>)`, and `rng: inout Rng` for noise, in one checked block.
 
 ## presets, log
 
