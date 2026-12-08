@@ -67,9 +67,10 @@ All are recorded in the docs named.
 1. Tally and read the guide trial: it is **arm A**, the help read up front. Then run **arm B, dream code first** (leaf `NN5lWK`, Ben's question, 2026-12-08): the same tasks and models, with the leg first writing its dream code in JavaScript before opening the docs: a fluent builder of composable parts, customized with lambdas, and example Programs, as Manuel's original prompt asked (in our own words: no verbatim reuse). Then it migrates the design to Bench (Ben, 2026-12-08; the leaf's note has the full arm). A blind judge scores each arm's language for its domain. The verdict decides whether guide/start.md teaches examples first. Then fix the guide from the findings and rerun.
 2. **vVX6Pa** (`wb help` from the binary) and **8PvqKb** (CLI messages cite `kit/bench/` paths). These are best done together.
 3. **The CDN loader** (leaf `7I6SDe`, Ben: "let's figure it out"; [design](2026-12-08-wb-bootstrap-design.md), "The CDN loader"). The runtime goes on npm, and the artifact is a small loader Claude writes whole, loading by `<script src>` from jsDelivr as artifacts load Three.js. Probe a ~10 MB script and the blob worker in a real artifact first. Ask Ben before any npm publish. Ben (2026-12-08): in Claude Code, fetching or building the single-file page and republishing it stays the default; the CDN loader is for Claude.ai, if Claude.ai restricts that. It likely replaces `c2okgM` and Fork 1's workarounds there.
-4. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
-5. The book's design (`8CrETp`, a decision: Opus, then Ben).
-6. **K89DIy**: a bundled page shows a false `page.bench` E005 for about 4 s at load. A person sees it.
+4. **Agents check their own work with `wb` alone** (Ben's question, 2026-12-08). The trial's check had a browser step the legs lacked. `V4YhK9`: a verb that prints the page's Diagnostics at real pane sizes. `jKEgqR`: `wb play` drives gestures and the form, draws the panes at T, and reports audio levels. Then the guide's "done when" and check.sh use the same verbs.
+5. v1.1 bootstrap: `c2okgM` (the page loads sibling content files), `anSWom` (wb embeds its core), then `zP1KTH` (the release).
+6. The book's design (`8CrETp`, a decision: Opus, then Ben).
+7. **K89DIy**: a bundled page shows a false `page.bench` E005 for about 4 s at load. A person sees it.
 
 ## Open
 
