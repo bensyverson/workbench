@@ -234,7 +234,10 @@ impl Build {
         let mut inputs = reads.fingerprints.clone();
         inputs.insert(entry.clone(), sha256_sri(spec.entry_text.as_bytes()));
         let mut decls = BTreeMap::new();
-        add_decls(&mut decls, &entry, spec.entry_text);
+        // the entry is the text an edit changes: kept out of the memo, which holds the files it reads
+        for (id, hash) in decl_hashes(spec.entry_text) {
+            decls.insert(format!("{entry}#{id}"), hash);
+        }
         for (label, text) in &reads.texts {
             add_decls(&mut decls, label, text);
         }
@@ -281,6 +284,14 @@ fn make_key(kit: &str, spec: &BuildSpec, inputs: &BTreeMap<String, String>) -> B
 /// A declaration's text runs from its head to the next declaration's head, less the comment lines
 /// and blank lines just before that head (they belong to it).
 fn add_decls(out: &mut BTreeMap<String, String>, label: &str, text: &str) {
+    for (id, hash) in crate::text_memo::decls(text, decl_hashes).iter() {
+        out.insert(format!("{label}#{id}"), hash.clone());
+    }
+}
+
+/// Each declaration of `text`, by its name (with `~<n>` for the nth of a name declared again), and
+/// the hash of its text.
+fn decl_hashes(text: &str) -> Vec<(String, String)> {
     let parsed = parse(text);
     let decls = &parsed.file.decls;
     let starts: Vec<usize> = decls
@@ -288,6 +299,7 @@ fn add_decls(out: &mut BTreeMap<String, String>, label: &str, text: &str) {
         .map(|d: &Decl| d.head().span.start.min(text.len()))
         .collect();
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut out = Vec::with_capacity(decls.len());
     for (i, d) in decls.iter().enumerate() {
         let end = starts.get(i + 1).copied().unwrap_or(text.len()).max(starts[i]);
         let slice = trim_leading_comments(&text[starts[i]..end]);
@@ -295,12 +307,13 @@ fn add_decls(out: &mut BTreeMap<String, String>, label: &str, text: &str) {
         let n = seen.entry(name).or_insert(0);
         *n += 1;
         let id = if *n == 1 {
-            format!("{label}#{name}")
+            name.to_string()
         } else {
-            format!("{label}#{name}~{n}")
+            format!("{name}~{n}")
         };
-        out.insert(id, sha256_sri(slice.as_bytes()));
+        out.push((id, sha256_sri(slice.as_bytes())));
     }
+    out
 }
 
 /// The slice without the lines at its end that are blank or comments: they lead the next declaration.
@@ -352,6 +365,17 @@ fn label_package(label: &str) -> Option<&str> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The packages `text` `use`s (a `use` of a file is not one).
+fn package_uses(text: &str) -> Vec<String> {
+    parse(text)
+        .file
+        .uses
+        .iter()
+        .filter(|u| !u.is_file)
+        .map(|u| u.path.clone())
+        .collect()
+}
+
 /// The packages `seeds` reach: themselves and, transitively, what their files `use`.
 fn reached(reads: &Reads, seeds: BTreeSet<String>) -> BTreeSet<String> {
     let mut deps = seeds;
@@ -359,14 +383,7 @@ fn reached(reads: &Reads, seeds: BTreeSet<String>) -> BTreeSet<String> {
         let mut more = Vec::new();
         for (label, text) in &reads.texts {
             if label_package(label).is_some_and(|p| deps.contains(p)) {
-                more.extend(
-                    parse(text)
-                        .file
-                        .uses
-                        .iter()
-                        .filter(|u| !u.is_file)
-                        .map(|u| u.path.clone()),
-                );
+                more.extend(crate::text_memo::uses(text, package_uses).iter().cloned());
             }
         }
         let before = deps.len();
@@ -515,9 +532,13 @@ pub(crate) fn scope_of(
             Some(p) if !deps.contains(p) => {}
             Some(_) => match reads.texts.get(&label) {
                 Some(text) => {
-                    let bare = without_ui(text);
-                    out.fingerprints.insert(label.clone(), sha256_sri(bare.as_bytes()));
-                    out.texts.insert(label, bare);
+                    let bare = crate::text_memo::bare(text, |t| {
+                        let bare = without_ui(t);
+                        let hash = sha256_sri(bare.as_bytes());
+                        (bare, hash)
+                    });
+                    out.fingerprints.insert(label.clone(), bare.1.clone());
+                    out.texts.insert(label, bare.0.clone());
                 }
                 None => {
                     out.fingerprints.insert(label, fp);
@@ -537,4 +558,47 @@ pub(crate) fn scope_of(
         .map(|(n, k)| (n.clone(), k.clone()))
         .collect();
     (out, packages)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PKG: &str = "bench 1\npub fn a() -> int { return 1 }\n\nui V {\n  fn v() -> int { return 2 }\n}\n\npub fn b() -> int { return 3 }\n";
+    const OTHER: &str = "bench 1\npub fn c() -> int { return 4 }\n";
+
+    fn reads_of(texts: &[(&str, &str)]) -> Reads {
+        let mut r = Reads::default();
+        for (label, text) in texts {
+            r.fingerprints.insert(label.to_string(), sha256_sri(text.as_bytes()));
+            r.texts.insert(label.to_string(), text.to_string());
+        }
+        r
+    }
+
+    #[test]
+    fn a_file_seen_before_is_not_parsed_again_and_keys_alike() {
+        let label = "package-file p :: a.bench";
+        let reads = reads_of(&[(label, PKG)]);
+        let packages = BTreeMap::from([("p".to_string(), "k".to_string())]);
+        let entry = "bench 1\nuse \"p\" { a }\nlet x = a()\n";
+        let spec = BuildSpec::new("x", "main.bench", entry);
+        let (scoped, _) = scope_of(reads.clone(), &packages, Some("p"), entry, "x");
+        assert!(!scoped.texts[label].contains("ui V"), "the ui block is out of the key");
+        let first = Build::new(&spec, &scoped);
+        let made = crate::text_memo::made();
+        let (again, _) = scope_of(reads.clone(), &packages, Some("p"), entry, "x");
+        let second = Build::new(&spec, &again);
+        assert_eq!(crate::text_memo::made(), made, "nothing seen before was made again");
+        assert_eq!(scoped, again);
+        assert_eq!(first, second);
+        // another text is made, and keys apart
+        let (other, _) = scope_of(reads_of(&[(label, OTHER)]), &packages, Some("p"), entry, "x");
+        assert_ne!(Build::new(&spec, &other).key, first.key);
+        let now = crate::text_memo::made();
+        assert!(
+            now.0 > made.0 && now.1 > made.1 && now.2 > made.2,
+            "{now:?} after {made:?}"
+        );
+    }
 }

@@ -4,8 +4,6 @@ bench 1
 // since `site` is for build-time code in this file.
 use "units" { mm }
 use "design.bench" { Surface, Design, Controls, Format, FormatPick, Bands, BandsPick, FocusPick, BestFocusHeld, Priority, PriorityPick, FieldPick, MtfMaxPick }
-use "focus.bench" { focusReport }
-use "setup.bench" { waveList }
 use "problems.bench" { Problem, problemsOf, reportOf }
 use "solve.bench" { Solved, solve }
 use "optics.bench" { INFINITY_MM }
@@ -124,7 +122,7 @@ pub language LensBench {
     st = resolved(st, p)
     for b in bestFocus {
       if b.best {
-        st.controls.focus = focusReport(st.solved.setup, waveList(st.controls.bands)).best
+        st.controls.focus = st.solved.focus.best
         st = resolved(st, p)
       }
     }

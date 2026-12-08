@@ -31,7 +31,9 @@ use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits, ParamCurve};
-use wb_run::{Composed, Driver, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun};
+use wb_run::{
+    CompilerRef, Composed, Driver, EngineKind, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun,
+};
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::measure::Measurer;
 
@@ -101,6 +103,9 @@ struct Owned {
     versions: RefCell<Vec<Box<MemorySources>>>,
     name: String,
     text: String,
+    /// The page's compiled-code engine the parts play their hooks on (`EngineKind::Wasm`); `None` plays them on the
+    /// tree walker.
+    compiler: Option<CompilerRef<'static>>,
 }
 
 impl Owned {
@@ -386,17 +391,30 @@ fn clip(tree: Option<PageCell>, names: &[String]) -> Option<PageCell> {
 impl LiveBench {
     /// Opens the workbench file `text` (named `name`, its packages in `provider`) if it checks and holds a workbench.
     /// `Ok(None)` when it holds none; the message when it holds one that does not compose or whose run will not start.
+    /// Its parts play their hooks on the tree walker.
+    pub fn open(name: &str, text: &str, provider: MemorySources) -> Result<Option<LiveBench>, String> {
+        LiveBench::open_on(name, text, provider, None)
+    }
+
+    /// As [`open`](Self::open), with the parts' hooks played on `compiler` (the run worker's compiled-code engine):
+    /// a part whose build it cannot run falls back along the chain (`wb_run::EngineUse`), with the same record.
     #[allow(
         unsafe_code,
         reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
     )]
-    pub fn open(name: &str, text: &str, provider: MemorySources) -> Result<Option<LiveBench>, String> {
+    pub fn open_on(
+        name: &str,
+        text: &str,
+        provider: MemorySources,
+        compiler: Option<CompilerRef<'static>>,
+    ) -> Result<Option<LiveBench>, String> {
         let owned = Box::into_raw(Box::new(Owned {
             provider,
             versions: RefCell::new(Vec::new()),
             now: RefCell::new((String::new(), None)),
             name: name.to_owned(),
             text: text.to_owned(),
+            compiler,
         }));
         // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on an early
         // return, until the end of this function, which frees it after the borrower is gone).
@@ -794,6 +812,12 @@ impl<'a> Inner<'a> {
         let source = Source::new(&owned.provider, &owned.name, &owned.text);
         let options = RunOptions {
             pacing: Pacing::Display,
+            engine: if owned.compiler.is_some() {
+                EngineKind::Wasm
+            } else {
+                EngineKind::Tree
+            },
+            compiler: owned.compiler,
             ..RunOptions::default()
         };
         let run = WorkbenchRun::start_source(&source, &c.composed, options)

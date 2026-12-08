@@ -13,11 +13,19 @@ use wb_core::session_run::SessionRun;
 
 thread_local! {
     /// The run worker's one session: its run lives across jobs until a text it cannot take.
-    static SESSION: RefCell<SessionRun> = RefCell::new(SessionRun::new());
+    static SESSION: RefCell<SessionRun> = RefCell::new(new_session());
     /// Whether the page was last told to send display frames.
     static FRAMES_ON: Cell<bool> = const { Cell::new(false) };
     /// The audio format the page was last told (rate, channels, block; all 0 for none).
     static AUDIO_TOLD: Cell<(u32, u32, u32)> = const { Cell::new((0, 0, 0)) };
+}
+
+/// The run worker's session: in the page's wasm, a workbench's parts play their hooks compiled.
+fn new_session() -> SessionRun {
+    #[cfg(target_arch = "wasm32")]
+    return crate::RUNNER.with(|c| SessionRun::new().with_compiler(c));
+    #[cfg(not(target_arch = "wasm32"))]
+    SessionRun::new()
 }
 
 /// A settled text, taken by the session; the report for the editor core.

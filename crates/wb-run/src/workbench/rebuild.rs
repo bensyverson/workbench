@@ -140,8 +140,9 @@ impl<'a> WorkbenchRun<'a> {
         let plan = Rc::new(Plan::build(composed, Some((version, text)), &self.names)?);
         // Every part tries the text before any takes it; a part's own run keeps the build it tried
         // for the rebuild that follows.
+        let shared = crate::run::SharedCheck::default();
         for (name, part) in self.names.iter().zip(&self.parts) {
-            if let Some(e) = part.fault_of(&input) {
+            if let Some(e) = part.fault_of_shared(&input, &shared) {
                 return Err(RunError {
                     message: format!("part `{name}`: {}", e.message),
                     ..e

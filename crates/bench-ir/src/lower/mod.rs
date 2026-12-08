@@ -227,7 +227,7 @@ fn lower_for<'a>(
     given: Option<&'a bench_eval::Program<'a>>,
     slots: Option<&mut Vec<GpuSlot>>,
 ) -> Result<Program, LowerError> {
-    let cores = core_bodies::checked();
+    let cores = core_bodies::shared();
     if !cores.ok() {
         return Err(LowerError {
             internal: true,

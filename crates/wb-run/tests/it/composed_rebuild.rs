@@ -329,3 +329,51 @@ fn input_now_stamps_past_the_last_instant_so_a_second_move_at_the_same_t_lands()
         "an unknown slider is still refused"
     );
 }
+
+/// A provider that counts the package texts it hands out.
+struct Counting {
+    inner: MemorySources,
+    packages: std::cell::Cell<u32>,
+}
+
+impl bench_check::SourceProvider for Counting {
+    fn file(&self, path: &str) -> Option<String> {
+        self.inner.file(path)
+    }
+    fn package(&self, name: &str) -> Option<String> {
+        self.packages.set(self.packages.get() + 1);
+        self.inner.package(name)
+    }
+}
+
+#[test]
+fn a_rebuild_checks_the_text_once_for_all_its_parts() {
+    let m: &'static Counting = Box::leak(Box::new(Counting {
+        inner: camera_sources(),
+        packages: std::cell::Cell::new(0),
+    }));
+    let text: &'static str = Box::leak(CAMERA.to_string().into_boxed_str());
+    let f = camera();
+    let mut run = WorkbenchRun::start_source(&Source::new(m, "main.bench", text), &f.composed, RunOptions::default())
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(run.part_names().len(), 2, "two parts, each built from the whole text");
+    let edit = camera_edit(70);
+    // what one check of the edit reads
+    m.packages.set(0);
+    assert!(bench_check::check("main.bench", &edit.text, m).ok());
+    let one = m.packages.get();
+    assert!(one > 0);
+    m.packages.set(0);
+    run.prepare_rebuild(&edit.text, &edit.composed)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(m.packages.get(), one, "the parts share one check of the text");
+    // the rebuild it prepared lands in every part as a run that checked the text per part
+    run.rebuild_now(&edit.text, &edit.composed)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    let mut other = camera_run(RunOptions::default());
+    other
+        .rebuild_now(&edit.text, &edit.composed)
+        .unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(focal(&run), focal(&other));
+    assert_eq!(run.state_json("stage"), other.state_json("stage"));
+}

@@ -6,6 +6,7 @@
 use super::epoch::{Fresh, build_epoch};
 use super::{Logged, Run, RunError, RunOptions, nominal_frame, refuse};
 use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
+use crate::build_key::Reads;
 use crate::build_key::{Build, BuildSpec, RecordingSources, Revision, scope_of};
 use crate::codes::*;
 use crate::log::{Input, InputKind};
@@ -15,7 +16,9 @@ use crate::source::Source;
 use bench_check::{Checked, check};
 use bench_eval::CheckedRef;
 use bench_rt::Val;
+use std::cell::RefCell;
 use std::collections::VecDeque;
+use std::rc::Rc;
 use wb_base::Severity;
 
 /// Whether `n`, a name an each port's entry is keyed by, is one of `names`.
@@ -51,6 +54,50 @@ pub(super) struct Trial<'a> {
     pub(super) version: String,
     pub(super) set: Vec<(String, f64)>,
     pub(super) tried: Tried<'a>,
+}
+
+/// One check of a rebuild's text, shared by the parts of a composed run that try it together
+/// (`WorkbenchRun::prepare`): each part is built from the whole file, so each would check the
+/// same text against the same files. Keyed by the files (the provider, by address: the memo lives
+/// only while the parts try the one text, so every provider it saw is alive), the entry's path and
+/// the text.
+#[derive(Default)]
+pub(crate) struct SharedCheck {
+    last: RefCell<Option<CheckKey>>,
+}
+
+struct CheckKey {
+    provider: *const (),
+    entry: String,
+    text: String,
+    ck: Rc<Checked>,
+    reads: Reads,
+}
+
+impl SharedCheck {
+    /// The check of `text` at `entry` against `provider`, and what it read: the one made before
+    /// for the same files and text, else a new one.
+    fn check(&self, provider: &dyn bench_check::SourceProvider, entry: &str, text: &str) -> (Rc<Checked>, Reads) {
+        let at = provider as *const dyn bench_check::SourceProvider as *const ();
+        if let Some(k) = self.last.borrow().as_ref()
+            && std::ptr::eq(k.provider, at)
+            && k.entry == entry
+            && k.text == text
+        {
+            return (k.ck.clone(), k.reads.clone());
+        }
+        let rec = RecordingSources::new(provider);
+        let ck = Rc::new(check(entry, text, &rec));
+        let reads = rec.reads();
+        *self.last.borrow_mut() = Some(CheckKey {
+            provider: at,
+            entry: entry.to_string(),
+            text: text.to_string(),
+            ck: ck.clone(),
+            reads: reads.clone(),
+        });
+        (ck, reads)
+    }
 }
 
 fn failed_check(ck: &Checked) -> RunError {
@@ -170,12 +217,17 @@ impl<'a> Run<'a> {
 
     /// Why `takes` is false: the refusal, or the error a rebuild would fail with.
     pub(crate) fn fault_of(&self, input: &Input) -> Option<RunError> {
+        self.fault_of_shared(input, &SharedCheck::default())
+    }
+
+    /// `fault_of`, with the text's check taken from (or put in) `shared`.
+    pub(crate) fn fault_of_shared(&self, input: &Input, shared: &SharedCheck) -> Option<RunError> {
         if let Some(e) = self.refusal(input) {
             return Some(e);
         }
         match (input.kind, input.value.as_str()) {
             (InputKind::Rebuild, Some(text)) => {
-                let tried = self.tried(&input.name, text);
+                let tried = self.tried(&input.name, text, shared);
                 let fault = match &tried {
                     Tried::Failed(_, e) => Some(e.clone()),
                     _ => None,
@@ -193,7 +245,7 @@ impl<'a> Run<'a> {
     pub fn prepare_rebuild(&self, text: &str) -> Result<(), RunError> {
         let input = Input::rebuild(self.rebuild_stamp(), text);
         self.check_input(&input)?;
-        let tried = self.tried("", text);
+        let tried = self.tried("", text, &SharedCheck::default());
         let fault = match &tried {
             Tried::Failed(_, e) => Some(e.clone()),
             _ => None,
@@ -241,7 +293,7 @@ impl<'a> Run<'a> {
     }
 
     /// The candidate for `text` under the params now set: the one tried last when it is the same.
-    fn tried(&self, version: &str, text: &str) -> Tried<'a> {
+    fn tried(&self, version: &str, text: &str, shared: &SharedCheck) -> Tried<'a> {
         let set = self.set_list();
         if let Some(t) = self.trial.borrow_mut().take()
             && t.epoch == self.cur.id
@@ -251,10 +303,10 @@ impl<'a> Run<'a> {
         {
             return t.tried;
         }
-        self.try_text(version, text, &set)
+        self.try_text(version, text, &set, shared)
     }
 
-    fn try_text(&self, version: &str, text: &str, set: &[(String, f64)]) -> Tried<'a> {
+    fn try_text(&self, version: &str, text: &str, set: &[(String, f64)], shared: &SharedCheck) -> Tried<'a> {
         let Some(src) = self.source.as_ref() else {
             return Tried::Failed(None, refuse(N024, "the run has no source to rebuild from"));
         };
@@ -267,11 +319,10 @@ impl<'a> Run<'a> {
                 ),
             );
         };
-        let rec = RecordingSources::new(provider);
-        let ck = check(src.entry_path, text, &rec);
+        let (ck, reads) = shared.check(provider, src.entry_path, text);
         let mut spec = BuildSpec::new(&self.name, src.entry_path, text);
         spec.budget = self.budget;
-        let (reads, packages) = scope_of(rec.reads(), &src.packages, src.scope.as_deref(), text, &self.name);
+        let (reads, packages) = scope_of(reads, &src.packages, src.scope.as_deref(), text, &self.name);
         spec.packages = packages;
         let build = Build::new(&spec, &reads);
         if self.cur.build.as_ref().is_some_and(|b| b.key == build.key) {
@@ -329,7 +380,7 @@ impl<'a> Run<'a> {
 
     fn apply_rebuild(&mut self, i: usize, t: Seconds, input: &Input) {
         let text = input.value.as_str().unwrap_or_default();
-        let tried = self.tried(&input.name, text);
+        let tried = self.tried(&input.name, text, &SharedCheck::default());
         let Some((rev, was)) = self.revision_pair() else {
             return;
         };

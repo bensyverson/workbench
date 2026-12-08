@@ -246,3 +246,70 @@ fn a_second_slider_move_at_the_same_instant_lands() {
     let second = texts(&s.bench_event(&input(objdist, "3000")).expect("the workbench answers"));
     assert!(second.contains("focus 3000 mm"), "{second}");
 }
+
+/// A backend whose instantiator refuses, counting how often the compiled engine asked: enough to show that a part's
+/// hooks reached it, and the run then fell back along the chain with the same record.
+struct Refusing(std::rc::Rc<std::cell::Cell<u32>>);
+
+impl bench_wasm::engine::Backend for Refusing {
+    fn instantiate(&mut self, _bytes: &[u8], _block: u32) -> Result<u32, i32> {
+        self.0.set(self.0.get() + 1);
+        // -2: the core lacks an import the module needs, which the compiler remembers
+        Err(-2)
+    }
+    fn release(&mut self, _first: u32, _n: u32) {}
+    fn state_alloc(&mut self, _bytes: u32) -> Option<u32> {
+        Some(16)
+    }
+    fn state_free(&mut self, _addr: u32) {}
+    fn run_free(&mut self) {}
+    fn run_chunk(&mut self, _min: u32) -> Option<u32> {
+        None
+    }
+    fn call_entry(&mut self, _slot: u32, _args: u32, _result: u32) -> Option<i32> {
+        None
+    }
+    fn call_alloc(&mut self, _slot: u32, _size: u32) -> u32 {
+        0
+    }
+    fn call_drop(&mut self, _slot: u32, _address: u32, _heap: u32) {}
+    fn load(&self, _mem: bench_lir::Mem, _addr: u32) -> Option<u64> {
+        None
+    }
+    fn store(&mut self, _mem: bench_lir::Mem, _addr: u32, _bits: u64) -> Option<()> {
+        Some(())
+    }
+    fn read_bytes(&self, _addr: u32, _len: u32) -> Option<Vec<u8>> {
+        None
+    }
+    fn write_bytes(&mut self, _addr: u32, _bytes: &[u8]) -> Option<()> {
+        Some(())
+    }
+}
+
+#[test]
+fn a_session_on_a_compiler_plays_a_workbenchs_parts_through_it_and_shows_the_same() {
+    let asked = std::rc::Rc::new(std::cell::Cell::new(0));
+    let compiler: &'static std::cell::RefCell<bench_wasm::engine::Compiler> = Box::leak(Box::new(
+        std::cell::RefCell::new(bench_wasm::engine::Compiler::new(Box::new(Refusing(asked.clone())))),
+    ));
+    let mut on = SessionRun::new().with_compiler(compiler);
+    let a = on.take(&camera_job(1, CAMERA), None);
+    assert_eq!(a.taken, Taken::Opened, "{:?}", a.report.diags);
+    assert!(asked.get() > 0, "the parts' hooks went to the compiled engine");
+    let mut tree = SessionRun::new();
+    tree.take(&camera_job(1, CAMERA), None);
+    let (shown, tree_shown) = (on.show(0), tree.show(0));
+    assert_eq!(texts(&shown), texts(&tree_shown));
+    // a slider's preview rebuilds on the same engine, and still shows what the tree walker shows
+    let before = asked.get();
+    let moved = on
+        .bench_event(&input(slider(&shown, "objdist"), "2000"))
+        .expect("the workbench answers");
+    let tree_moved = tree
+        .bench_event(&input(slider(&tree_shown, "objdist"), "2000"))
+        .expect("the workbench answers");
+    assert!(texts(&moved).contains("focus 2000 mm"), "{}", texts(&moved));
+    assert_eq!(texts(&moved), texts(&tree_moved));
+    assert!(asked.get() > before, "the rebuilt part asked the compiled engine again");
+}

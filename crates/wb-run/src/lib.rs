@@ -16,6 +16,7 @@ mod run;
 pub mod seam;
 mod seconds;
 mod source;
+mod text_memo;
 mod workbench;
 
 pub use build_event::{Boundary, BuildEvent, Cause, Change, Diff, EventNote, KeyPair, RevisionPair, StateFate, causes};

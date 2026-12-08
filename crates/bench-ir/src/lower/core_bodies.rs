@@ -5,6 +5,7 @@
 //! makes the copy fail with the lambda's failure (`hof.rs`), which Bench itself cannot say.
 
 use bench_check::{Checked, check_source};
+use std::rc::Rc;
 
 /// The source of the bodies.
 pub const SOURCE: &str = include_str!("core_bodies.bench");
@@ -12,6 +13,16 @@ pub const SOURCE: &str = include_str!("core_bodies.bench");
 /// The checked bodies. A body that does not check is a kit bug, caught by the tests.
 pub fn checked() -> Checked {
     check_source(&format!("bench 1\n{SOURCE}"))
+}
+
+thread_local! {
+    /// The bodies checked once: every lowering reads them, and they never change.
+    static SHARED: Rc<Checked> = Rc::new(checked());
+}
+
+/// The checked bodies, the one check every lowering on this thread shares.
+pub fn shared() -> Rc<Checked> {
+    SHARED.with(Rc::clone)
 }
 
 /// The core-table name a body implements: `hof_map` is `map`; `hof_unwrap2` and `hof_unwrapElse2`

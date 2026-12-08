@@ -96,8 +96,13 @@ for (const host of panels) {
   drain(runner, f);
 }
 const bounds = { sensor: [10, 100], fnumber: [1, 16], objdist: [200, 5000] };
-for (const node of ranges.filter((id) => label(id) in bounds)) {
-  const name = label(node);
+// a slider's aria-label is its param's first doc line, not its name
+const named = { "Sensor diagonal": "sensor", "F-number": "fnumber", "Object distance": "objdist" };
+const nameOf = (id) => named[label(id)] ?? label(id);
+const sliders = ranges.filter((id) => nameOf(id) in bounds);
+if (!sliders.length) throw new Error(`no slider is one of ${Object.keys(bounds)}: ${ranges.map(label)}`);
+for (const node of sliders) {
+  const name = nameOf(node);
   const [lo, hi] = bounds[name] ?? [0, 1];
   for (let pass = 0; pass < 2; pass++) {
     let event = 0, answers = 0, count = 0;

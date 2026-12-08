@@ -41,8 +41,10 @@ fn new_session() -> Session {
 #[cfg(target_arch = "wasm32")]
 thread_local! {
     /// The compiled-code engine over the thin layer's `instantiate`, `release` and `call`
-    /// imports, for `run_job` (natively there is no table to call through).
-    static RUNNER: RefCell<bench_wasm::engine::Compiler> = RefCell::new(compiled::WasmBackend::compiler());
+    /// imports, for `run_job` and the run worker's workbench runs (natively there is no table to
+    /// call through). Leaked: the session's run borrows it for as long as the instance lives.
+    pub(crate) static RUNNER: &'static RefCell<bench_wasm::engine::Compiler> =
+        Box::leak(Box::new(RefCell::new(compiled::WasmBackend::compiler())));
 }
 
 thread_local! {
@@ -249,7 +251,7 @@ pub extern "C" fn run_job(job: *const u8, len: usize) -> i32 {
     };
     // the session checks the job, runs its function and takes its text into the one run it keeps (all or none)
     #[cfg(target_arch = "wasm32")]
-    let report = RUNNER.with(|c| live::take(&job, Some(c)));
+    let report = RUNNER.with(|c| live::take(&job, Some(*c)));
     #[cfg(not(target_arch = "wasm32"))]
     let report = live::take(&job, None);
     with(|s| {

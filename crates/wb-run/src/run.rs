@@ -38,6 +38,7 @@ use display::Slowdown;
 pub(crate) use display::{grid_frames, min_frame};
 use epoch::{Epoch, Fresh, build_epoch};
 pub use rebuild::Note;
+pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
 pub use timeline::Later;
 use timeline::{Checkpoint, History};

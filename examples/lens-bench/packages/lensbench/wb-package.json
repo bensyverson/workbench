@@ -2,35 +2,8 @@
   "name": "lensbench",
   "version": "1.0.0",
   "description": "Sequential lens design: a lens surface by surface, traced, with its readouts and cross-section.",
-  "modules": [
-    "design.bench",
-    "glass.bench",
-    "optics.bench",
-    "setup.bench",
-    "problems.bench",
-    "solve.bench",
-    "focus.bench",
-    "lens.bench",
-    "section.bench",
-    "readouts.bench",
-    "prescription.bench",
-    "ui.bench",
-    "optimize.bench",
-    "export.bench",
-    "aberr.bench",
-    "plot.bench",
-    "fanplot.bench",
-    "spotplot.bench",
-    "mtfplot.bench",
-    "aberrplot.bench"
-  ],
-  "examples": [
-    "examples/singlet.bench",
-    "examples/achromat.bench",
-    "examples/triplet.bench",
-    "examples/sonnar.bench",
-    "examples/double-gauss.bench"
-  ],
+  "modules": ["design.bench", "glass.bench", "optics.bench", "setup.bench", "problems.bench", "solve.bench", "focus.bench", "lens.bench", "section.bench", "readouts.bench", "prescription.bench", "ui.bench", "optimize.bench", "export.bench", "aberr.bench", "plot.bench", "fanplot.bench", "spotplot.bench", "mtfplot.bench", "aberrplot.bench"],
+  "examples": ["examples/singlet.bench", "examples/achromat.bench", "examples/triplet.bench", "examples/sonnar.bench", "examples/double-gauss.bench"],
   "refusals": [
     {
       "module": "refusals/nostop.bench",
@@ -54,7 +27,7 @@
     }
   ],
   "files": {
-    "README.md": "sha256-Od6np1SbCwynGvmmvAORWcp+HGoD7xysP3c1hk16d5E=",
+    "README.md": "sha256-crpRFBExdxFJ/J3oNF0/QNJGwJUZBwm+cBvEXgR8HHQ=",
     "aberr.bench": "sha256-Kcm7wfD5ORtoewY9UQ0KHstrt08EhPY9IyTjQH2ukw4=",
     "aberrplot.bench": "sha256-EkoRwbAeXYRJln71DiJ4j6uEnq9raQr3SgxVEXzEFJg=",
     "design.bench": "sha256-5rCsjaCh/1i680us4tWi4f5orMSeV3XND9AvGUnjWUs=",
@@ -67,7 +40,7 @@
     "fanplot.bench": "sha256-16dFxA94gL1MqrmOV8JuPGIn8Jtu5NeUg7mCo1+bQGI=",
     "focus.bench": "sha256-ubsxDhAF+I6KSdwaXHnFU0vJyncp8kq5JBEOgpR3wt8=",
     "glass.bench": "sha256-M5A6uABocYLddBMRoC4ics0QATbM7xtk3No6Sspr8vI=",
-    "lens.bench": "sha256-VsqvBRZOT1V/145IuUwhJyBylfzBYqpLYCaDJrg8HMw=",
+    "lens.bench": "sha256-CkRr4JAvfd8mwMvAK54jYht/4EMzByymgtRcRa+nnRU=",
     "mtfplot.bench": "sha256-mHbcusxW5W3DNaYewFfXJF9kQNKBQMEyroj5eshOM9c=",
     "optics.bench": "sha256-MIU0XNYzOhD73Rg4w0n0U+2MxFWkXAOdHIhjcUmuzxs=",
     "optimize.bench": "sha256-ujpi30wQIayZyZIM/yxNwtngZzysA1Pg5Cx5U+ZvXNk=",
@@ -82,8 +55,8 @@
     "refusals/toomany.bench": "sha256-onk/NzHmrStcNwjwv4PeeRuvLIObGCBGgpVfGfo9Hyc=",
     "section.bench": "sha256-tKICU9TeP+UtCE9Pp9z/zTdNPrkF0jTk0H3h6yrBub8=",
     "setup.bench": "sha256-ImbwD2zkycLgpqARA6JJSUKnB7oSw2x2ND3ElNr1y6M=",
-    "solve.bench": "sha256-a0e5LhwgIGlYUB3hOriFdhL34uJLYx5Mr0JKho73UeQ=",
+    "solve.bench": "sha256-WjqCeofce4+JkD/Ia0/dJpoovGl0coMhvsy5UZahoe8=",
     "spotplot.bench": "sha256-2MzLYcyl0DDLUTkHwLd+fNAO+K9q06tL4QxKoToafcc=",
-    "ui.bench": "sha256-3R6cNgaFgBO1dcLxTiEcFMdxzNitQAwIFsmq4vzrod4="
+    "ui.bench": "sha256-VOSpVNI5MmzHteVRYrEZF+fKu8+KJjWG+zKgF2sigcE="
   }
 }

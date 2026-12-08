@@ -8,6 +8,7 @@ use "setup.bench" { Setup, SpotField, setup, fieldCfg, fieldDegrees, formatDiago
 use "problems.bench" { Note, designNotes }
 use "optimize.bench" { rmsBest }
 use "aberr.bench" { Plots, plots }
+use "focus.bench" { FocusReport, focusReport }
 
 /// The readouts, in mm and degrees. `fnum` is the f-number the stop gives at infinity (EFL over the entrance pupil),
 /// `fEff` the working f-number at the object distance; `widest` says the f-number asked for was wider than the lens
@@ -52,6 +53,9 @@ pub record Solved {
   notes: [Note] = [],
   /// The numbers the plots draw (aberr.bench); empty for a lens that is not set up.
   plots: Plots = Plots(),
+  /// Where the image plane is and where the best focus is, over the wavelengths picked (focus.bench): solved here, in
+  /// the hooks, so the Focus panel only reads it.
+  focus: FocusReport,
 }
 
 /// The index into FIELDS of the field point a person picked.
@@ -86,7 +90,7 @@ pub fn solve(d: Design, c: Controls) -> Solved {
       "the image falls too far behind the lens to trace"
     }
     notes.push(Note(surface: 0, message: why, bad: true))
-    return Solved(controls: c, setup: s, readouts: r, notes: notes)
+    return Solved(controls: c, setup: s, readouts: r, notes: notes, focus: focusReport(s, waveList(c.bands)))
   }
   let fo = s.fo
   var vign: [f64] = []
@@ -124,7 +128,8 @@ pub fn solve(d: Design, c: Controls) -> Solved {
     }
   }
   let plotted = plots(s, waveList(c.bands), fieldIndex(c.field), c.mtfMax)
-  return Solved(controls: c, setup: s, readouts: r, rays: fans.paths, notes: notes, plots: plotted)
+  let focus = focusReport(s, waveList(c.bands))
+  return Solved(controls: c, setup: s, readouts: r, rays: fans.paths, notes: notes, plots: plotted, focus: focus)
 }
 
 /// The cross-section's rays, and the surfaces where a ray was lost by total internal reflection.

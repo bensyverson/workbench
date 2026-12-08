@@ -25,7 +25,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{job_kind, refusal, severity};
 use wb_abi::{Event, LogEntry, LogTail, MeasureDecodeError, Patch, Request, RunDiag, RunFile, RunJob, RunReport, Seen};
 use wb_base::Severity;
-use wb_run::{InputKind, Seconds};
+use wb_run::{CompilerRef, InputKind, Seconds};
 
 /// How many log entries one slice of a recovery's replay takes (design61: at most 64 instants a slice). Counted, not
 /// timed: the core has no clock, and a counted slice keeps tests exact.
@@ -139,6 +139,8 @@ pub struct SessionRun {
     status: StatusRun,
     /// The package half of the Run pane: Presets, Tests and what they send the editor core.
     packages: package::Packages,
+    /// The compiled-code engine a workbench's parts play their hooks on (`with_compiler`); `None`: the tree walker.
+    hooks: Option<CompilerRef<'static>>,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -161,6 +163,13 @@ fn note(code: &str, message: String) -> RunDiag {
 impl SessionRun {
     pub fn new() -> SessionRun {
         SessionRun::default()
+    }
+
+    /// A session whose workbench runs play their parts' hooks on `compiler` (the run worker's compiled-code engine);
+    /// a part it cannot run falls back along the chain with the same record.
+    pub fn with_compiler(mut self, compiler: &'static RefCell<Compiler>) -> SessionRun {
+        self.hooks = Some(CompilerRef(compiler));
+        self
     }
 
     /// Takes a settled text (kit/core's commit point): everything that can fail comes first, then the run takes the text
@@ -394,7 +403,7 @@ impl SessionRun {
 
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        match LiveBench::open(&job.name, &job.text, sources_of(&job.files)) {
+        match LiveBench::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 return Taken::Opened;
@@ -432,7 +441,7 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        match LiveBench::open(&job.name, &job.text, sources_of(&job.files)) {
+        match LiveBench::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
                 report.diags.push(note(

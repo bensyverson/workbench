@@ -9,8 +9,7 @@ use "setup.bench" { waveList, formatName, bandsName, fieldName, priorityName }
 use "section.bench" { sectionExtent, sectionNodes }
 use "readouts.bench" { readoutsPanel, catalogPanel }
 use "prescription.bench" { prescriptionTable }
-use "setup.bench" { waveList }
-use "focus.bench" { focusReport, rmsText }
+use "focus.bench" { rmsText }
 use "plot.bench" { plotExtent }
 use "fanplot.bench" { fanNodes }
 use "spotplot.bench" { spotNodes }
@@ -84,7 +83,7 @@ pub ui LensBench {
   /// RMS spot over the three field points together, with each field's RMS spot in micrometers now and at the best. Its
   /// slider plays the `focus` Control and shows the state's offset.
   fn focusPlane(st: State, p: LensBench, v: View) -> Box {
-    let r = focusReport(st.solved.setup, waveList(st.controls.bands))
+    let r = st.solved.focus
     return col(.(gap: 4.0, pad: 8.0), [
       heading("Focus", "mm past the paraxial focus"),
       row(.(gap: 8.0), [label("image plane", .(color: .dim, width: .px(n: 100.0))), label("{r.now:.3} mm", .())]),

@@ -26,6 +26,21 @@ fn the_core_bodies_check() {
     assert!(c.ok(), "{:?}", c.diagnostics);
 }
 
+/// Every lowering reads the bodies: they are checked once per thread, not once per lowering.
+#[test]
+fn the_core_bodies_are_checked_once_and_shared() {
+    let (a, b) = (
+        bench_ir::lower::core_bodies::shared(),
+        bench_ir::lower::core_bodies::shared(),
+    );
+    assert!(std::rc::Rc::ptr_eq(&a, &b));
+    assert!(a.ok());
+    assert_eq!(printed("pub fn main() -> [int] { return [1, 2].map((x) => x + 1) }"), {
+        let c = checked("pub fn main() -> [int] { return [1, 2].map((x) => x + 1) }");
+        print_program(&lowered(&c, "main").expect("lowers"))
+    });
+}
+
 /// Each body's signature is its core-table entry's: same parameter names and types, same result.
 #[test]
 fn each_core_body_has_its_core_table_signature() {
