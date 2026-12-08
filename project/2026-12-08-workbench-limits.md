@@ -2,6 +2,8 @@
 
 A thought experiment Ben asked for: which use cases are impossible in the current workbench, whether a browser bridge could close each gap, and what would have to be true to enable it. The goal is either to plan functionality or to say the limits up front in the guide and `wb help`. Facts are from the docs and code as of `34f81537`, gathered by two read-only fact-finding passes and spot-checked. A cited rule id (`[gesture.send]`) or file names each one's source. Nothing here is decided.
 
+> **Correction (same day, after publishing four workbenches as artifacts):** the Claude.ai artifact host offers declared capabilities this doc first missed: `db` (data kept outside the page, shared rows or per person), `room` (everyone who has the page open now), `mcp` (the viewer's own connectors), `assets` (uploads), `dictation`, `tts`, beside the `downloads` and `sample` the page already uses (`describe_capabilities`, contract 0.2.109). So in an artifact, persistence, other users and some outside data are host capabilities to port, not walls. The page must declare each one it uses (`declare_capabilities`), or it does nothing.
+
 ## The short answer
 
 The binding limits are not CPU or memory. **They are the boundary: the only things that cross into a running Program are gestures, Controls, keys, MIDI-in and gamepad. What comes out is the drawn page, sound, downloads and edits to the Program text.** There is no network, no file a person picks, no store between visits, no other user and no wall clock. That boundary is on purpose (determinism, replay, lowering to any backend), and most "impossible" cases sit on it. Two hard limits sit inside it: **pixels** (no image, canvas or texture, so no framebuffer) and **GPU** (one fragment pass, no meshes, no compute).
