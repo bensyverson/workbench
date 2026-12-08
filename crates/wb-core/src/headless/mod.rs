@@ -342,11 +342,16 @@ impl Page {
     /// (each reported, not run); a failed assertion or look lets the next lines run. A line that does not parse is a failed
     /// act.
     pub fn run_script(&mut self, script: &str) -> Batch {
+        self.run_script_on(script, Surface::Headless)
+    }
+
+    /// [`Page::run_script`] for the commands `surface` carries (the in-page agent's has no files and no `ask`).
+    pub fn run_script_on(&mut self, script: &str, surface: Surface) -> Batch {
         let mut batch = Batch::default();
         let mut failed_act: Option<usize> = None;
         for (i, raw) in script.lines().enumerate() {
             let n = i + 1;
-            let cmd = match wb_verbs::parse_line(raw, Surface::Headless) {
+            let cmd = match wb_verbs::parse_line(raw, surface) {
                 Ok(None) => continue,
                 Ok(Some(c)) => c,
                 Err(e) => {

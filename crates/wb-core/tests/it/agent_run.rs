@@ -65,3 +65,16 @@ fn a_composed_workbench_lists_its_parts_views_by_part_and_view() {
     let (_, bad) = s.agent_tool(id, "return run([\"nonsense\"])", 3.0);
     assert!(bad.contains("1 failed"), "{bad}");
 }
+
+#[test]
+fn the_agent_run_refuses_the_verbs_that_write_files_or_ask_the_agent() {
+    // the agent has no file system, and never sends `ask` to itself (`Surface::Agent`): a line that claimed "wrote x.json"
+    // would tell it a file exists that nothing kept
+    let mut s = opened(&PADS.replace("{{SNARE}}", "37"));
+    let id = sample_id(&s.agent_ask("go", 1.0));
+    for line in ["record file=x.json", "shot file=x", "ask q=hi"] {
+        let code = format!("return run([\"{line}\"])");
+        let (_, a) = s.agent_tool(id, &code, 2.0);
+        assert!(a.contains("1 failed") && !a.contains("wrote"), "{line}: {a}");
+    }
+}

@@ -153,7 +153,7 @@ impl World for SessionWorld<'_> {
         }
         // a copy: the lines press, drag and type on it, never on the person's page
         let mut page = Page::open(self.texts.open_doc());
-        batch_text(&page.run_script(&lines.join("\n")))
+        batch_text(&page.run_script_on(&lines.join("\n"), wb_verbs::Surface::Agent))
     }
 
     fn try_text(&mut self, text: &str) -> Result<String, String> {
