@@ -44,6 +44,7 @@ mod live_panel_findings;
 mod live_review;
 mod live_seen;
 mod package_pane;
+mod package_run_files;
 mod package_tests;
 mod panel_gestures;
 mod panes;

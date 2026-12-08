@@ -62,7 +62,7 @@ fn a_package_with_data_files_opens_its_views_in_the_page() {
 }
 
 #[test]
-fn the_open_workbench_hands_the_run_its_modules_and_its_data_files() {
+fn the_open_workbench_hands_the_run_its_modules_its_data_files_and_its_manifest() {
     let hash = "sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g=";
     let manifest = format!(
         r#"{{"name": "grammar", "version": "0.1.0", "modules": ["lang.bench"], "files": {{"lang.bench": "{hash}", "data/table.json": "{hash}", "data/rules.peg": "{hash}"}}}}"#
@@ -91,7 +91,8 @@ fn the_open_workbench_hands_the_run_its_modules_and_its_data_files() {
         [
             "grammar/lang.bench",
             "grammar/data/table.json",
-            "grammar/data/rules.peg"
+            "grammar/data/rules.peg",
+            "grammar/wb-package.json"
         ]
     );
 }

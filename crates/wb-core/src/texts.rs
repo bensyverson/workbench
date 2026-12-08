@@ -297,7 +297,7 @@ impl Text {
 }
 
 /// The role of a path the manifest lists, and its place among those of the same role.
-fn role_of(m: &Manifest, path: &str) -> (Role, usize) {
+pub(crate) fn role_of(m: &Manifest, path: &str) -> (Role, usize) {
     if let Some(i) = m.modules.iter().position(|p| p == path) {
         return (Role::Module, i);
     }
@@ -428,12 +428,13 @@ impl Texts {
         self.items.get(self.shown).map(|t| t.path.as_str())
     }
 
-    /// The package modules a run checks the Program against, each named `<package label>/<path in the package>`
-    /// ([`crate::sources::sources_of`] reads them back): `use "<label>"` finds them in the run worker.
+    /// Every file of every package, each named `<package label>/<path in the package>`: the run worker loads the
+    /// modules and data for `use "<label>"` ([`crate::sources::sources_of`] drops the manifest, the examples and the
+    /// refusals by their [`Role`]) and plans the package's Presets and Tests from the whole set.
     pub fn run_files(&self) -> Vec<wb_abi::RunFile> {
         self.items
             .iter()
-            .filter(|t| matches!(t.role, Role::Module | Role::Data | Role::Other))
+            .filter(|t| t.role != Role::Program)
             .filter_map(|t| {
                 Some(wb_abi::RunFile {
                     pkg: t.pkg as u32,

@@ -3,8 +3,27 @@
 //! `<package>/<path in the package>` (`Texts::run_files` writes them); a path with no package is not a module. A
 //! `.bench` file is a module; any other file is data a `file` declaration may read.
 
+use crate::texts::{Role, role_of};
 use bench_check::MemorySources;
 use wb_abi::RunFile;
+use wb_package::{MANIFEST_PATH, check_manifest};
+
+/// The files of a package `use` may load: with a valid manifest, all but the manifest, the examples and the
+/// refusals (those are the package's own tests, run alone); without one, every file.
+fn loadable<'a>(list: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
+    let manifest = list
+        .iter()
+        .find(|(path, _)| *path == MANIFEST_PATH)
+        .and_then(|(_, text)| check_manifest(text).ok());
+    let Some(manifest) = manifest else {
+        return list;
+    };
+    list.into_iter()
+        .filter(|(path, _)| {
+            *path != MANIFEST_PATH && !matches!(role_of(&manifest, path).0, Role::Example | Role::Refusal)
+        })
+        .collect()
+}
 
 /// The sources a job's `files` make: each package with its modules, in the order given.
 pub fn sources_of(files: &[RunFile]) -> MemorySources {
@@ -19,6 +38,7 @@ pub fn sources_of(files: &[RunFile]) -> MemorySources {
         }
     }
     packages.into_iter().fold(MemorySources::new(), |m, (p, list)| {
+        let list = loadable(list);
         let (modules, data): (Vec<_>, Vec<_>) = list.into_iter().partition(|(path, _)| path.ends_with(".bench"));
         let m = data
             .into_iter()
