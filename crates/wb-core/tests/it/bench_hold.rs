@@ -144,3 +144,67 @@ fn a_computer_key_draws_the_view_s_hold_element_held_and_the_form_s_button_too()
     let up = b.event(&ev(event::KEY_UP, 0, 0, vec![], "KeyS"));
     assert!(marks(&up, keys[1], false));
 }
+
+// ---- review probes (rev68d) ----
+
+/// The same view with the "s" key gone: a new text the view's render answers by removing the element a pointer holds.
+fn tone_without_s() -> String {
+    TONE.replace(
+        "      el(.div, .(key: \"s\", on: hold(notes, 61)), [text(\"s\")]),\n",
+        "",
+    )
+}
+
+#[test]
+fn probe_a_hold_element_removed_by_a_new_render_still_lets_its_note_go() {
+    let (mut b, keys) = open();
+    let down = b.event(&ev(event::POINTER_DOWN, keys[1], 1, vec![keys[1]], ""));
+    let _ = down;
+    let files = [wb_abi::RunFile {
+        pkg: 0,
+        path: "tone/tone.bench".into(),
+        text: tone_without_s(),
+    }];
+    b.retext_files(ENTRY, &files).expect("takes the edit");
+    // the page's lostpointercapture for the removed element: a cancel naming the node that is gone
+    let lost = b.event(&ev(event::POINTER_CANCEL, keys[1], 1, vec![], ""));
+    let after = b.redraw();
+    let all: Vec<Patch> = lost.into_iter().chain(after).collect();
+    assert!(
+        said(&all).contains(&"held 0 played 1"),
+        "the note went up: {:?}",
+        said(&all)
+    );
+}
+
+#[test]
+fn probe_two_pointers_on_one_place_one_in_the_view_one_in_the_form_are_one_note() {
+    let files = [wb_abi::RunFile {
+        pkg: 0,
+        path: "tone/tone.bench".into(),
+        text: TONE.into(),
+    }];
+    let mut b = LiveBench::open("w.bench", ENTRY, &files)
+        .expect("composes")
+        .expect("holds a workbench");
+    let shown = b.show();
+    let holds: Vec<u32> = shown
+        .iter()
+        .filter_map(|p| match p {
+            Patch::Attr { id, name, .. } if name == hold_mark::ATTR => Some(*id),
+            _ => None,
+        })
+        .collect();
+    // the view's three keys, then the form's four buttons (a, s, d, f)
+    assert_eq!(holds.len(), 7, "{holds:?}");
+    b.event(&ev(event::GESTURE, 0, 0, vec![], ""));
+    let mut all: Vec<Patch> = b.event(&ev(event::POINTER_DOWN, holds[1], 1, vec![holds[1]], ""));
+    all.extend(b.event(&ev(event::POINTER_DOWN, holds[4], 2, vec![holds[4]], "")));
+    all.extend(b.redraw());
+    // one place held by two fingers is one note on (as the single Program's page makes it, Live: one `Held`)
+    assert!(
+        said(&all).contains(&"held 1 played 1"),
+        "a second on for a place already on reached the run: {:?}",
+        said(&all)
+    );
+}

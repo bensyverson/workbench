@@ -274,10 +274,10 @@ export function createDom(root, hooks) {
     const doc = el.ownerDocument ?? globalThis.document;
     if (!doc) return;
     hearing = true;
-    // Escape lets go of every held place the pointers hold (`[gesture.hold]`): the core takes a cancel as the up, there is no
-    // cancel of a note
-    doc.addEventListener("keydown", (/** @type {any} */ key) => {
-      if (key.key !== "Escape") return;
+    // Escape, a window that loses focus and a tab that is hidden let go of every held place the pointers hold
+    // (`[gesture.hold]`): the browser may never send the release, and the core takes a cancel as the up (there is no cancel of a note)
+    /** @param {any} why the event that ended the holds */
+    const letGoOfHolds = (why) => {
       for (const [pointer, held] of [...captured]) {
         if (!held.el.hasAttribute?.(HOLD_MARK.ATTR)) continue;
         unhold(pointer);
@@ -286,9 +286,16 @@ export function createDom(root, hooks) {
         } catch {
           // a pointer the browser already let go
         }
-        const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(key), pointer, value: undefined };
+        const out = { node: held.id, target: held.id, kind: EVENT.POINTER_CANCEL, mods: modsOf(why), pointer, value: undefined };
         hooks.view?.(encodeEvent(out), undefined, held.id, EVENT.POINTER_CANCEL);
       }
+    };
+    doc.addEventListener("keydown", (/** @type {any} */ key) => {
+      if (key.key === "Escape") letGoOfHolds(key);
+    });
+    (doc.defaultView ?? /** @type {any} */ (globalThis).window)?.addEventListener?.("blur", (/** @type {any} */ why) => letGoOfHolds(why ?? {}));
+    doc.addEventListener("visibilitychange", () => {
+      if (doc.visibilityState === "hidden") letGoOfHolds({});
     });
     doc.addEventListener("lostpointercapture", (/** @type {any} */ lost) => {
       const held = captured.get(lost.pointerId);
@@ -332,6 +339,10 @@ export function createDom(root, hooks) {
     } else if (POINTER_EVENTS.has(kind)) {
       // a drag's handle (moves) or a held button (a cancel to send up) holds its pointer from the press
       if (kind === EVENT.POINTER_MOVE || kind === EVENT.POINTER_CANCEL) draggable.add(el);
+      // a context menu (a right-click, a ctrl-click) takes the release from the page and would strand the note: a hold has none
+      if (kind === EVENT.POINTER_DOWN && el.hasAttribute?.(HOLD_MARK.ATTR)) {
+        el.addEventListener("contextmenu", (/** @type {any} */ ev) => ev.preventDefault?.());
+      }
       el.addEventListener(/** @type {string} */ (POINTER_EVENTS.get(kind)), (/** @type {any} */ ev) => {
         // a move over a hold element is the slide of a pointer held there: a hover is nothing (`[gesture.hold]`)
         if (kind === EVENT.POINTER_MOVE && el.hasAttribute?.(HOLD_MARK.ATTR) && !captured.has(ev.pointerId)) return;

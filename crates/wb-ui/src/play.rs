@@ -122,9 +122,12 @@ impl<S: Seams> Player<S> {
             )));
         };
         c.judge(record)?;
-        if deliver {
-            self.downs.observe(c, record);
-        }
+        // a holder of a place another holds, or one that leaves while another remains, changes nothing the run is told
+        let deliver = if deliver {
+            self.downs.observe(c, record)
+        } else {
+            deliver
+        };
         let to = c.target_of(record).map(str::to_owned);
         let literal = match &to {
             Some(_) => Some(literal_of(c, record).ok_or_else(|| {

@@ -525,3 +525,44 @@ test("a hold element removed under its pointer is let go as a cancel that names 
   doc.fire("lostpointercapture", { pointerId: 2 });
   assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [[EVENT.POINTER_DOWN, 2, A + 1], [EVENT.POINTER_CANCEL, 2, A + 1]]);
 });
+
+// ---- review probes (rev68d): a hold's pointer is let go when the window loses focus or the tab is hidden ----
+
+function windowed(rigged) {
+  const win = { listeners: {}, addEventListener(k, f) { (this.listeners[k] ||= []).push(f); } };
+  rigged.doc.defaultView = win;
+  return win;
+}
+
+test("a window that loses focus lets go of every hold the pointers hold, as Escape does", () => {
+  const rigged = holdRig();
+  const win = windowed(rigged);
+  const { views, one, two, held } = rigged;
+  one.dispatch("pointerdown", { pointerId: 2, clientX: 1, clientY: 1 });
+  two.dispatch("pointerdown", { pointerId: 3, clientX: 1, clientY: 1 });
+  for (const f of win.listeners.blur ?? []) f({});
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [
+    [EVENT.POINTER_DOWN, 2, A + 1], [EVENT.POINTER_DOWN, 3, A + 2], [EVENT.POINTER_CANCEL, 2, A + 1], [EVENT.POINTER_CANCEL, 3, A + 2],
+  ]);
+  assert.deepEqual(held, [2, 3, "released 2", "released 3"]);
+});
+
+test("a tab that is hidden lets go of every hold the pointers hold", () => {
+  const rigged = holdRig();
+  windowed(rigged);
+  const { doc, views, one } = rigged;
+  one.dispatch("pointerdown", { pointerId: 2, clientX: 1, clientY: 1 });
+  doc.visibilityState = "hidden";
+  doc.fire("visibilitychange");
+  assert.deepEqual(views.map((v) => [v.kind, v.pointer, v.node]), [[EVENT.POINTER_DOWN, 2, A + 1], [EVENT.POINTER_CANCEL, 2, A + 1]]);
+  doc.visibilityState = "visible";
+  doc.fire("visibilitychange");
+  assert.equal(views.length, 2, "showing the tab sends nothing");
+});
+
+test("a context menu on a hold element is refused, so a right-click or ctrl-click cannot strand the note", () => {
+  const { one } = holdRig();
+  let refused = 0;
+  one.dispatch("contextmenu", { pointerId: 1, preventDefault() { refused += 1; } });
+  assert.equal(refused, 1);
+});

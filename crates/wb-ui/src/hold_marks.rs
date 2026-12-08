@@ -6,7 +6,7 @@
 use crate::controls::{Control, Field, Kind, Record};
 use crate::controls_hold::press_of;
 use crate::node::Gesture;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 /// A place that is on: the Control (by the page's name), its instance's key and the place as `trigger:<n>` (from the
@@ -16,60 +16,68 @@ type Slot = (String, Option<String>, String);
 /// What a view asks of the downs: whether a hold gesture's place is on.
 pub type Marker = Rc<dyn Fn(&Gesture) -> bool>;
 
-/// The places that are on now.
+/// The places that are on now, each with how many holders it has: a trigger's place stays on until the last holder (a pointer, a
+/// computer key, a MIDI note) lets go.
 #[derive(Clone, Debug, Default)]
 pub struct Downs {
-    on: BTreeSet<Slot>,
+    on: BTreeMap<Slot, u32>,
     /// How many times the places that are on changed: a view marked at one version is current while it stays.
     version: u64,
 }
 
 impl Downs {
-    /// A record the Control `c` (named as the page names it) plays: a trigger's `on` sets or clears its place, and a
-    /// buttons record is every button at once. Any other kind has no place.
-    pub fn observe(&mut self, c: &Control, record: &Record) {
+    /// A record the Control `c` (named as the page names it) plays: a trigger's `on` adds or takes away one holder of its place,
+    /// and a buttons record is every button at once (one holder each). Says whether the record is to be delivered: a trigger's
+    /// down for a place another holder already holds, and its up while another holder remains, are not (the run's note neither
+    /// begins twice nor is cut), and an up for a place nobody holds passes, as it was sent. Any other kind has no place.
+    pub fn observe(&mut self, c: &Control, record: &Record) -> bool {
         let key = match record.get("key") {
             Some(Field::Str(k)) => Some(k.clone()),
             _ => None,
-        };
-        let mut changed = false;
-        let mut set = |role: String, on: bool| {
-            let slot = (c.name.clone(), key.clone(), role);
-            changed |= if on {
-                self.on.insert(slot)
-            } else {
-                self.on.remove(&slot)
-            };
         };
         match &c.kind {
             Kind::Triggers { first, .. } => {
                 let (Some(index), Some(Field::Bool(on))) =
                     (record.get("index").and_then(Field::as_f64), record.get("on"))
                 else {
-                    return;
+                    return true;
                 };
-                set(format!("trigger:{}", index as i64 - *first), *on);
+                let slot = (c.name.clone(), key, format!("trigger:{}", index as i64 - *first));
+                let held = self.on.get(&slot).copied().unwrap_or(0);
+                if *on {
+                    self.on.insert(slot, held + 1);
+                    if held == 0 {
+                        self.version += 1;
+                    }
+                    held == 0
+                } else if held > 1 {
+                    self.on.insert(slot, held - 1);
+                    false
+                } else {
+                    if self.on.remove(&slot).is_some() {
+                        self.version += 1;
+                    }
+                    true
+                }
             }
             Kind::Buttons { buttons, .. } => {
                 for b in buttons {
                     if let Some(Field::Bool(on)) = record.get(b) {
-                        set(format!("button:{b}"), *on);
+                        let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
+                        let changed = if *on {
+                            self.on.insert(slot, 1).is_none()
+                        } else {
+                            self.on.remove(&slot).is_some()
+                        };
+                        if changed {
+                            self.version += 1;
+                        }
                     }
                 }
+                true
             }
-            _ => {}
+            _ => true,
         }
-        if changed {
-            self.version += 1;
-        }
-    }
-
-    /// Forgets every place: the run began again, so nothing it was sent is on.
-    pub fn clear(&mut self) {
-        if !self.on.is_empty() {
-            self.version += 1;
-        }
-        self.on.clear();
     }
 
     /// Changes with each change of the places that are on.
@@ -91,7 +99,7 @@ impl Downs {
             let Some(p) = press_of(&controls, g) else {
                 return false;
             };
-            page_name(&p.control).is_some_and(|c| on.contains(&(c, p.key, p.role)))
+            page_name(&p.control).is_some_and(|c| on.contains_key(&(c, p.key, p.role)))
         })
     }
 }

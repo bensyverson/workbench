@@ -191,3 +191,53 @@ fn the_generated_form_s_button_of_a_place_is_drawn_held_whoever_holds_it() {
     let press = live.event(&ev(event::POINTER_DOWN, holds[4], 1, vec![holds[4]], ""));
     assert_eq!(marks(&press.patches, &holds), vec![(holds[0], true), (holds[4], true)]);
 }
+
+// ---- review probes (rev68d) ----
+
+#[test]
+fn probe_a_pointer_let_go_does_not_darken_a_place_a_key_still_holds() {
+    let (mut live, keys) = open();
+    live.event(&ev(event::KEY_DOWN, 0, 0, vec![], "KeyS"));
+    live.event(&ev(event::POINTER_DOWN, keys[1], 1, vec![keys[1]], ""));
+    let up = live.event(&ev(event::POINTER_UP, 0, 1, vec![], ""));
+    // the key is still down: the key's element stays drawn held
+    assert!(
+        marks(&up.patches, &keys).iter().all(|(id, on)| *id != keys[1] || *on),
+        "the element lost its mark while the computer key holds the place: {:?}",
+        up.patches
+    );
+}
+
+#[test]
+fn a_place_held_by_a_pointer_and_a_key_is_one_note_that_ends_with_the_last_holder() {
+    let (mut live, keys) = open();
+    let down = live.event(&ev(event::POINTER_DOWN, keys[1], 1, vec![keys[1]], ""));
+    assert!(said(&down.patches).contains(&"held 1 played 1"), "{:?}", down.patches);
+    let key = live.event(&ev(event::KEY_DOWN, 0, 0, vec![], "KeyS"));
+    assert!(
+        said(&key.patches).is_empty(),
+        "a second holder sends nothing: {:?}",
+        key.patches
+    );
+    let key_up = live.event(&ev(event::KEY_UP, 0, 0, vec![], "KeyS"));
+    assert!(
+        said(&key_up.patches).is_empty(),
+        "the pointer still holds it: {:?}",
+        key_up.patches
+    );
+    assert!(marks(&key_up.patches, &keys).is_empty(), "and it stays lit");
+    let up = live.event(&ev(event::POINTER_UP, 0, 1, vec![], ""));
+    assert!(said(&up.patches).contains(&"held 0 played 1"), "{:?}", up.patches);
+    assert_eq!(marks(&up.patches, &keys), vec![(keys[1], false)]);
+}
+
+#[test]
+fn a_key_first_then_a_pointer_ends_with_the_last_holder_too() {
+    let (mut live, keys) = open();
+    live.event(&ev(event::KEY_DOWN, 0, 0, vec![], "KeyS"));
+    live.event(&ev(event::POINTER_DOWN, keys[1], 1, vec![keys[1]], ""));
+    let up = live.event(&ev(event::POINTER_UP, 0, 1, vec![], ""));
+    assert!(said(&up.patches).is_empty(), "{:?}", up.patches);
+    let last = live.event(&ev(event::KEY_UP, 0, 0, vec![], "KeyS"));
+    assert!(said(&last.patches).contains(&"held 0 played 1"), "{:?}", last.patches);
+}
