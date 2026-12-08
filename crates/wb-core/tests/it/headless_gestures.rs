@@ -341,6 +341,38 @@ fn an_fm_synth_key_held_by_its_label_makes_sound_the_audio_read_hears() {
 }
 
 #[test]
+fn a_whole_shot_after_a_drag_writes_the_panel_png_and_the_view_svg_holding_the_moved_element() {
+    let mut page = Page::open(example("lens-bench", "lens-bench.bench"));
+    let b = page.run_script("shot file=a\ndrag grip=design.surface[0].radius by=5,0\nshot file=b\n");
+    assert!(!b.failed(), "{}", batch_text(&b));
+    let files = |block: usize| -> Vec<(String, Vec<u8>)> {
+        b.blocks[block]
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::File { path, bytes } => Some((path.clone(), bytes.clone())),
+                _ => None,
+            })
+            .collect()
+    };
+    let svgs = |fs: &[(String, Vec<u8>)]| -> String {
+        fs.iter()
+            .filter(|(p, _)| p.ends_with(".svg"))
+            .map(|(_, d)| String::from_utf8_lossy(d).into_owned())
+            .collect()
+    };
+    let after = files(2);
+    assert!(
+        after
+            .iter()
+            .any(|(p, d)| p.ends_with(".png") && d.starts_with(&[0x89, b'P', b'N', b'G'])),
+        "a panel png"
+    );
+    assert!(svgs(&after).contains("<svg"), "a view svg");
+    assert_ne!(svgs(&files(0)), svgs(&after), "the moved element is in the view markup");
+}
+
+#[test]
 fn a_shot_after_a_grip_drag_shows_the_moved_element() {
     let mut page = Page::open(example("lens-bench", "lens-bench.bench"));
     let b = page.run_script(

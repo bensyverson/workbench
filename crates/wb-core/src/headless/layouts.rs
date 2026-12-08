@@ -88,7 +88,11 @@ fn view_name(host: &Host, slot: usize) -> Option<String> {
     if let Some(l) = host.run.live() {
         return l.views().get(slot).map(|v| v.name.clone());
     }
-    host.run.bench()?.views().get(slot).cloned()
+    host.run
+        .bench()?
+        .views()
+        .get(slot)
+        .map(|n| super::print::book_spelling(n))
 }
 
 /// What view `slot` holds, to be measured.

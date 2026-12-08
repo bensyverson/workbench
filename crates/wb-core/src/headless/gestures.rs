@@ -184,6 +184,26 @@ fn up(host: &mut Host, pointer: u32) {
     }
 }
 
+/// A pointer whose node a rebuild removed is cancelled, as the page does when the capture is lost (`lostpointercapture` in
+/// `web/dom.js`): the cancel names the removed node and carries no point, and the pointer is no longer held.
+pub(crate) fn cancel_gone(host: &mut Host) {
+    if host.gestures.held.iter().all(|h| host.mirror.has(h.captor)) {
+        return;
+    }
+    let (kept, gone): (Vec<Held>, Vec<Held>) = std::mem::take(&mut host.gestures.held)
+        .into_iter()
+        .partition(|h| host.mirror.has(h.captor));
+    host.gestures.held = kept;
+    for h in gone {
+        let ev = pointer_event(event::POINTER_CANCEL, h.captor, h.captor, h.pointer, [0.0; 2], [0.0; 2]);
+        send(host, &ev);
+        host.notes.push(format!(
+            "the pointer held on `{}` was cancelled: its element is gone from the page",
+            h.path
+        ));
+    }
+}
+
 fn moved_to(host: &mut Host, pointer: u32, at: [f64; 2]) {
     let Some(h) = host.gestures.held.iter_mut().find(|h| h.pointer == pointer) else {
         return;
@@ -195,11 +215,15 @@ fn moved_to(host: &mut Host, pointer: u32, at: [f64; 2]) {
     frame(host);
 }
 
-fn clock_for(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Result<(), Status> {
-    if cmd.get("for").is_none() {
+/// The seconds a `for=` asks for, checked before anything goes down: a bad one refuses the gesture whole.
+fn for_seconds(cmd: &wb_verbs::Command) -> Result<Option<f64>, Status> {
+    cmd.get("for").map(|_| seconds(cmd, "for")).transpose()
+}
+
+fn clock_for(host: &mut Host, secs: Option<f64>, rows: &mut Vec<Row>) -> Result<(), Status> {
+    let Some(s) = secs else {
         return Ok(());
-    }
-    let s = seconds(cmd, "for")?;
+    };
     host.advance(s)?;
     rows.push(Row::At(super::exec::run_t(host)));
     Ok(())
@@ -226,15 +250,19 @@ pub(crate) fn hold(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
         Ok(t) => t,
         Err(e) => return e,
     };
+    let secs = match for_seconds(cmd) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
     editing(host, rows, |host, rows| {
         let p = match down(host, &t) {
             Ok(p) => p,
             Err(e) => return e,
         };
-        if cmd.get("for").is_none() {
+        if secs.is_none() {
             return Status::Ok;
         }
-        let status = match clock_for(host, cmd, rows) {
+        let status = match clock_for(host, secs, rows) {
             Ok(()) => Status::Ok,
             Err(e) => e,
         };
@@ -349,6 +377,10 @@ pub(crate) fn drag(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>
 
 /// `key`: the key goes down through the run worker's key table, and up after `for` seconds if given, else at once.
 pub(crate) fn key(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Status {
+    let secs = match for_seconds(cmd) {
+        Ok(s) => s,
+        Err(e) => return e,
+    };
     let code = cmd.get("code").unwrap_or("");
     let table = KeyTable::decode(&host.run_keys).unwrap_or_default();
     let letter = code.strip_prefix("Key").filter(|l| l.len() == 1).map(str::to_lowercase);
@@ -383,7 +415,7 @@ pub(crate) fn key(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>)
     };
     editing(host, rows, |host, rows| {
         send(host, &key_event(event::KEY_DOWN));
-        let status = match clock_for(host, cmd, rows) {
+        let status = match clock_for(host, secs, rows) {
             Ok(()) => Status::Ok,
             Err(e) => e,
         };

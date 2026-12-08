@@ -48,7 +48,7 @@ pub(crate) struct Host {
     audio_told: (u32, u32, u32),
     pub(crate) audio_format: Option<(u32, u32, u32)>,
     /// The blocks the clock pulled, folded into the numbers `audio` reads (the samples are not kept).
-    pub(crate) meter: super::audio::Meter,
+    pub(crate) meter: super::meter::Meter,
     /// The run worker's key table (`KEYS`), as the page keeps it to route a key.
     pub(crate) run_keys: Vec<u8>,
     /// Whether the views wait for a first gesture (`LOCKED`).
@@ -90,7 +90,7 @@ impl Host {
             frames_told: false,
             audio_told: (0, 0, 0),
             audio_format: None,
-            meter: super::audio::Meter::default(),
+            meter: super::meter::Meter::default(),
             run_keys: Vec::new(),
             locked: false,
             more: false,

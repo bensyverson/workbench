@@ -14,7 +14,9 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
     let panes = print::view_hosts(host);
     host.mirror.take_touched(&[]);
     let frame = host.frame;
+    host.meter.begin_look();
     let status = run(host, cmd, &mut rows);
+    gestures::cancel_gone(host);
     if host.frame != frame && cmd.verb != Verb::Audio && !status.failed() {
         super::audio::after_clock_move(host, &mut rows);
     }

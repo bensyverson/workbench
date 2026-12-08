@@ -358,7 +358,8 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
         size: v.size,
         point: point.or(e.point),
     };
-    if let Some(path) = cmd.get("el") {
+    if let Some(path) = cmd.get("el").map(super::print::book_path) {
+        let path = path.as_str();
         let pane = views
             .iter()
             .map(|v| v.pane.as_str())
@@ -435,7 +436,8 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             )),
         };
     }
-    let wanted_view = cmd.get("view");
+    let wanted_view = cmd.get("view").map(super::print::book_spelling);
+    let wanted_view = wanted_view.as_deref();
     let scoped: Vec<&View> = match wanted_view {
         Some(name) => {
             let v: Vec<&View> = views.iter().filter(|v| v.pane == name).collect();

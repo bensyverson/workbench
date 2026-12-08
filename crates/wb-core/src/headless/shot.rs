@@ -121,7 +121,7 @@ fn stem(file: &str) -> &str {
 
 /// The panes asked for, each with what a file of it is made of.
 fn gather(host: &Host, want: Option<&str>) -> Vec<Found> {
-    let wanted = |n: &str| want.is_none_or(|w| w == n);
+    let wanted = |n: &str| want.is_none_or(|w| print::book_spelling(w) == print::book_spelling(n));
     let mut out = Vec::new();
     if let Some(live) = host.run.live() {
         for (i, v) in live.views().iter().enumerate() {
@@ -143,7 +143,7 @@ fn gather(host: &Host, want: Option<&str>) -> Vec<Found> {
             if !wanted(name) {
                 continue;
             }
-            let mut f = Found::new(name);
+            let mut f = Found::new(&print::book_spelling(name));
             let cells = bench.pane_panel_cells(i);
             // each drawn panel with its part, view, tree and cell (an unrendered one has no tree to draw)
             let panels: Vec<(&str, &str, &wb_panel::Node, (f64, f64))> = bench
@@ -169,7 +169,12 @@ fn gather(host: &Host, want: Option<&str>) -> Vec<Found> {
             };
             let several = layers.len() > 1;
             for (part, view, dom) in layers {
-                let name = if several { view.to_owned() } else { String::new() };
+                // two layers of one pane may share a view name across parts, so each is named by its part too
+                let name = if several {
+                    format!("{part}.{view}")
+                } else {
+                    String::new()
+                };
                 match panels.iter().find(|(p, v, _, _)| *p == part && *v == view) {
                     Some((_, _, node, cell)) => f.panel_named(node, *cell, &name),
                     None => {

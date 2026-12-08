@@ -118,6 +118,11 @@ impl Mirror {
         self.touched.insert(id);
     }
 
+    /// Whether the page still has node `id`.
+    pub(crate) fn has(&self, id: u32) -> bool {
+        self.nodes.contains_key(&id)
+    }
+
     fn detach(&mut self, id: u32) {
         let Some(parent) = self.nodes.get(&id).map(|n| n.parent) else {
             return;
@@ -171,12 +176,6 @@ impl Mirror {
         if block {
             flush(line, out);
         }
-    }
-
-    /// Whether node `id` exists.
-    #[cfg(test)]
-    fn has(&self, id: u32) -> bool {
-        self.nodes.contains_key(&id)
     }
 
     /// The nodes touched since the last call, counted under each of `hosts` (a touched node is counted for the nearest

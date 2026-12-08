@@ -18,6 +18,7 @@ mod expect;
 mod gestures;
 mod host;
 mod layouts;
+mod meter;
 mod mirror;
 mod print;
 mod shot;

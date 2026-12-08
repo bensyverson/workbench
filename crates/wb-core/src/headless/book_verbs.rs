@@ -23,6 +23,9 @@ use wb_ui::dom::DomNode;
 use wb_verbs::{Command, Verb};
 
 pub(crate) fn exec(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
+    // a view is named as the book writes it; the dock's `<part>.view.<view>` is accepted and said the book's way
+    let spelled = spelled_pane(cmd);
+    let cmd = spelled.as_ref().unwrap_or(cmd);
     // `book` and `show` leave the texts alone; the others are asked of the resolver first, as a link is checked
     if let Err(why) = resolve(host, cmd) {
         return why;
@@ -48,6 +51,22 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Statu
         edit_rows(&before, &snapshot(host), rows);
     }
     status
+}
+
+/// A `show` that names a view by the dock's key, with the name the book writes.
+fn spelled_pane(cmd: &Command) -> Option<Command> {
+    let pane = cmd.get("pane").filter(|_| cmd.verb == Verb::Show)?;
+    let book = super::print::book_spelling(pane);
+    if book == pane {
+        return None;
+    }
+    let mut out = cmd.clone();
+    for a in &mut out.args {
+        if a.name == "pane" {
+            a.value = wb_verbs::Value::Text(book.clone());
+        }
+    }
+    Some(out)
 }
 
 /// `edit file= find= with=`: one undoable text edit; the resolver has found the text once and checked the result.
@@ -338,7 +357,8 @@ fn open(host: &mut Host, cmd: &Command) -> Status {
 
 /// `show pane=`: the pane's tab, clicked.
 fn show(host: &mut Host, cmd: &Command) -> Status {
-    let name = cmd.get("pane").unwrap_or_default();
+    let spelled = super::print::book_spelling(cmd.get("pane").unwrap_or_default());
+    let name = spelled.as_str();
     if name == "book" {
         return Status::Note("the Book pane is not drawn headless: `book page=<page>` prints a page".into());
     }

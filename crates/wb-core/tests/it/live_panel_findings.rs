@@ -230,3 +230,35 @@ fn a_text_that_no_longer_overflows_clears_it() {
     size(&mut live, 261.0);
     assert!(problems(&live).is_empty(), "{:?}", problems(&live));
 }
+
+#[test]
+fn a_note_that_becomes_a_warning_under_the_same_key_tells_the_page() {
+    let mut live = shown(&row_text());
+    size(&mut live, 260.0);
+    assert!(
+        problems(&live)
+            .iter()
+            .all(|d| d.severity == wb_abi::schema::severity::NOTE)
+    );
+    live.take_late_findings();
+    // the author now writes `.fit` on the row that overflows: the same kind and place, but a warning
+    let fit = row_text().replace(
+        "row(.(gap: 16.0), [\n        label(\"focal",
+        "row(.(gap: 16.0, width: .fit), [\n        label(\"focal",
+    );
+    live.retext(&fit).expect("an edit the run takes");
+    while let Some(request) = live.take_request() {
+        live.measured(&answer_of(&request)).expect("a readable answer");
+    }
+    assert!(
+        problems(&live)
+            .iter()
+            .any(|d| d.severity == wb_abi::schema::severity::WARNING),
+        "{:?}",
+        problems(&live)
+    );
+    let told = live
+        .take_late_findings()
+        .expect("the page is told the severity changed");
+    assert!(told.iter().any(|d| d.severity == wb_abi::schema::severity::WARNING));
+}

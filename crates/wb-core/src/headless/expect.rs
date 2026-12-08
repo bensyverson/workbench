@@ -240,6 +240,11 @@ fn short(text: &str) -> String {
 pub(crate) fn expect(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Row>) -> Status {
     let subject = SUBJECTS.iter().find(|s| cmd.has(s)).copied().unwrap_or_default();
     let arg = cmd.get(subject).unwrap_or("").to_owned();
+    let arg = if subject == "pane" {
+        print::book_spelling(&arg)
+    } else {
+        arg
+    };
     let label = format!("{subject}={arg}");
     let reading = match read(host, subject, &arg) {
         Ok(r) => r,
@@ -268,7 +273,7 @@ pub(crate) fn remember_printed(host: &mut Host, pane: Option<&str>) {
     let known = parts(host);
     match pane {
         Some(name) if known.iter().any(|p| p == name) => subjects.push(("text", name.to_owned())),
-        Some(name) => subjects.push(("pane", name.to_owned())),
+        Some(name) => subjects.push(("pane", print::book_spelling(name))),
         None => {
             subjects.extend(known.into_iter().map(|p| ("text", p)));
             subjects.extend(print::panes(host).into_iter().map(|(n, _, _)| ("pane", n)));

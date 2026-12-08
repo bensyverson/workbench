@@ -18,6 +18,21 @@ pub(crate) const FIXED: &[(&str, u32)] = &[
     ("debugger", page::DEBUGGER_HOST),
 ];
 
+/// A workbench view's name as the book writes it, `<part>.<view>`, from the dock's key `<part>.view.<view>`. Either
+/// spelling goes in; this one comes out, and the dock key stays inside the page.
+pub(crate) fn book_spelling(name: &str) -> String {
+    // a stack's pane is named by each of its views, `a.view.face + b.view.needle`
+    name.replace(".view.", ".")
+}
+
+/// `el=<pane>/<path>` with its pane in the book's spelling.
+pub(crate) fn book_path(path: &str) -> String {
+    match path.split_once('/') {
+        Some((pane, rest)) => format!("{}/{rest}", book_spelling(pane)),
+        None => book_spelling(path),
+    }
+}
+
 /// What one view pane of the run shows, for `print` and `names`.
 pub(super) enum Shown<'a> {
     /// Rendered trees (a view, a panel, a stack's layers).
@@ -56,7 +71,7 @@ pub(super) fn panes(host: &Host) -> Vec<(String, u32, Shown<'_>)> {
                     Some(PaneShows::Texts) => Shown::Text(None),
                     _ => Shown::Drawn,
                 };
-                (name.clone(), page::view_host(i), shown)
+                (book_spelling(name), page::view_host(i), shown)
             })
             .collect();
     }
@@ -106,6 +121,8 @@ pub(crate) fn text_rows(host: &mut Host, part: Option<&str>, rows: &mut Vec<Row>
 /// `print [pane=<p>]`: the text hooks and every view pane, or the one pane named.
 pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) -> Status {
     let has_run = host.run.live().is_some() || host.run.bench().is_some();
+    let pane = pane.map(book_spelling);
+    let pane = pane.as_deref();
     let Some(name) = pane else {
         if has_run && let Err(e) = text_rows(host, None, rows) {
             return e;

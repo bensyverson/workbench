@@ -71,11 +71,11 @@ impl Inner<'_> {
         self.play_routed(vec![routed])
     }
 
-    /// A click on an element of the shown view that is a `set(<target>, <value>)` (`[gesture.set]`): the value is written
-    /// to the target as a commit. `None` for a click on anything else (a Grip's press, a `send`), which the pointer path
-    /// has.
+    /// A click on an element of the shown view that is a `set(<target>, <value>)` (`[gesture.set]`) or a
+    /// `send(<input>, <record>)` (`[gesture.send]`): the value is written to the target as a commit, the record played.
+    /// `None` for a click on anything else (a Grip's press), which the pointer path has.
     pub(super) fn set_click(&mut self, ev: &wb_abi::Event) -> Option<Reply> {
-        let Ok(Some(r @ Routed::Target { .. })) = route(&self.cache.checked(), &self.view, &self.controls, ev) else {
+        let Ok(Some(r)) = route(&self.cache.checked(), &self.view, &self.controls, ev) else {
             return None;
         };
         Some(self.play_routed(vec![r]))
