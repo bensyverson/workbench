@@ -9006,3 +9006,4 @@
 {"v":1,"rep":"OddpJO","seq":9006,"ts":1796757998312,"actor":"claude","type":"labeled","task":"MkqxVX","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":9007,"ts":1796757998313,"actor":"claude","type":"labeled","task":"ZpO3pY","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":9008,"ts":1796757998314,"actor":"claude","type":"labeled","task":"uIN1DL","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9009,"ts":1796758516967,"actor":"claude","type":"noted","task":"hgvI5J","data":{"text":"Session 72 closed; next: project/2026-12-08-handoff-session-72.md (wb run follow-ups, then ddF8J6 and the live dogfood 8m9cs5)."}}
