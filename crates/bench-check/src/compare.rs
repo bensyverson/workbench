@@ -164,7 +164,12 @@ impl Cx<'_> {
             ExprKind::Paren(i) => self.read_key(*i),
             ExprKind::Index {
                 index, default: None, ..
-            } => local(*index).filter(|c| !self.locals[c.0 as usize].mutable),
+            } => local(*index).filter(|c| {
+                // Only a name's type fixes the entry's type: an `int` or a value used as the key
+                // reads values of any type.
+                let l = &self.locals[c.0 as usize];
+                !l.mutable && matches!(self.sema.types.kind(l.ty), TyKind::NameKind(_))
+            }),
             ExprKind::Ident(_) => local(e).and_then(|x| self.name_reads.get(&x).copied()),
             _ => None,
         }
