@@ -1,6 +1,7 @@
 //! MODULES.md "Params": `param(<value>, in: <lo>...<hi>)` at build time, `Param<f64>` and
 //! `Param<int>` as types and builder fields, a param read by `.value`.
 
+use crate::common;
 use bench_check::*;
 
 // ---- [builder.param] `<f>: Param<T>` once, with a param ----
@@ -269,3 +270,109 @@ bad!(
     codes::BAD_OPERAND,
     "let d = param(1.0, in: 0.0...2.0, curve: .log)"
 );
+
+// ---- [param.id] two params in reach of one name are refused (leaf SStwjC, Ben 2026-12-09) ----
+
+/// The session-77 reproduction: a package module's private `let gain = param(...)` and the entry's
+/// own `let gain` both check with the refusal, one error naming both files and both lines.
+#[test]
+fn param_name_reach_clash_names_both_places() {
+    let c = common::program(
+        "use \"lib.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[(
+            "lib.bench",
+            "pub builder B { n: int }\npub language B {}\nlet gain = param(0.25, in: 0...1)",
+        )],
+    );
+    let hits: Vec<_> = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.diagnostic.code == codes::PARAM_NAME_CLASH)
+        .collect();
+    assert_eq!(hits.len(), 1, "one error naming both places:\n{}", common::describe(&c));
+    let d = &hits[0].diagnostic;
+    for needle in ["gain", "main.bench", "lib.bench", "line 3", "line 4"] {
+        assert!(d.message.contains(needle), "the message lacks `{needle}`:\n{d:?}");
+    }
+    assert!(
+        d.tip.to_lowercase().contains("rename"),
+        "the tip says to rename one:\n{d:?}"
+    );
+}
+
+/// Two params of different names in the same setup still check clean.
+#[test]
+fn param_name_reach_other_names_ok() {
+    let c = common::program(
+        "use \"lib.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[(
+            "lib.bench",
+            "pub builder B { n: int }\npub language B {}\nlet vol = param(0.25, in: 0...1)",
+        )],
+    );
+    assert!(
+        c.diagnostics.is_empty(),
+        "different names check clean:\n{}",
+        common::describe(&c)
+    );
+}
+
+/// A same-named plain `let` that is not a param does not trigger the refusal.
+#[test]
+fn param_name_reach_plain_let_ok() {
+    let c = common::program(
+        "use \"lib.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[(
+            "lib.bench",
+            "pub builder B { n: int }\npub language B {}\nlet gain: f64 = 5.0",
+        )],
+    );
+    assert!(
+        c.diagnostics.is_empty(),
+        "a plain let is no param:\n{}",
+        common::describe(&c)
+    );
+}
+
+/// A same-named param in a package module the Program does not reach does not trigger the refusal.
+#[test]
+fn param_name_reach_file_not_reached_ok() {
+    let c = common::program(
+        "use \"lib.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[
+            (
+                "lib.bench",
+                "pub builder B { n: int }\npub language B {}\nlet vol = param(0.25, in: 0...1)",
+            ),
+            (
+                "far.bench",
+                "pub builder B { n: int }\npub language B {}\nlet gain = param(0.25, in: 0...1)",
+            ),
+        ],
+    );
+    assert!(
+        c.diagnostics.is_empty(),
+        "an unreached module is out of reach:\n{}",
+        common::describe(&c)
+    );
+}
+
+/// Two same-named params in one file are a duplicate declaration (A003) alone: the name clash is not listed twice.
+#[test]
+fn param_name_reach_one_file_is_a_duplicate_decl_only() {
+    let c = common::program(
+        "use \"lib.bench\" { B }\nlet gain = param(0.5, in: 0...1)\nlet gain = param(0.2, in: 0...1)\npub let p = B().n(1)",
+        &[("lib.bench", "pub builder B { n: int }\npub language B {}")],
+    );
+    let codes: Vec<&str> = c.diagnostics.iter().map(|d| d.diagnostic.code.as_str()).collect();
+    assert!(
+        codes.contains(&"A003"),
+        "a duplicate declaration:\n{}",
+        common::describe(&c)
+    );
+    assert!(
+        !codes.contains(&"A091"),
+        "no second error for the same clash:\n{}",
+        common::describe(&c)
+    );
+}

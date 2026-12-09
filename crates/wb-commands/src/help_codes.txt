@@ -90,6 +90,7 @@ A085 | a `control` naming an input `step` does not have | name an Event input of
 A086 | a `control` of a kind that does not fit the record it plays or the `to:` target | use the kind the tip names, for example a `.slider` for a number
 A089 | a record declared `record R<T>` | make it a function generic over `T`; records are not generic
 A090 | a package named in quotes, `use "view" { ... }`: only a file is quoted | write the name bare, `use view { ... }`; the fix does it
+A091 | two params a run would hold under one name: a package module's private `let <name> = param(…)` beside the entry's, or any two `let`s of one name across the files a Program reaches | rename one of the params so the name is a param once
 B003 | a `.in(...)`, `.out(...)` or `.frame(...)` handle of a name the part does not declare | use the nearest name the message lists
 B004 | a value that is not a part passed to `.part(...)` | pass a top-level `let` holding a Program
 B020 | a Program `let` in the file that no `.part(...)` takes | add the `.part(...)` or delete the `let`

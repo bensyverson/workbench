@@ -29,6 +29,7 @@ mod moddata;
 mod modfile;
 mod modlang;
 mod modname;
+mod modparams;
 mod modpartial;
 mod modpath;
 mod modports;
@@ -135,6 +136,7 @@ pub fn check_with_core(entry_path: &str, entry_text: &str, provider: &dyn Source
     handles::check_every_part(&src, &mut sema);
     modcheck::check_build_only(&src, &mut sema);
     modpath::check_path_kept(&src, &mut sema);
+    modparams::check_param_names(&src, &mut sema);
     modpartial::check_partial_builder(&src, &mut sema);
     recur::check_polymorphic_recursion(&mut sema);
     let const_order = decls::const_order(&src, &mut sema);

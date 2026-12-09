@@ -56,7 +56,7 @@ pub(crate) struct PortDesc {
     pub item: TyId,
 }
 
-fn is_core_record(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
+pub(crate) fn is_core_record(src: &Sources, sema: &Sema, t: TyId, name: &str) -> bool {
     matches!(sema.types.kind(t), TyKind::Record(d) if d.file == sema.core_file && decl_of(src, *d).head().name == name)
 }
 

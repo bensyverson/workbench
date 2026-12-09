@@ -24,15 +24,17 @@ pub(super) const SURFACES: &str = "  .surface(radius: 60, t: 6, index: 1.5)\n  .
 pub(super) const DESIGN: &str =
     "let design = LensBench()\n  .sensor(sensor)\n  .fnumber(fnumber)\n  .objdist(objdist)\n";
 
+/// The camera workbench's three lens sliders, as the entry file holds them.
+pub(super) const PARAMS: &str = "let sensor = param(43.27, in: 5.0...120.0)\nlet fnumber = param(2.0, in: 0.7...22.0)\nlet objdist = param(1500.0, in: 150.0...1000000.0)\n";
+
 /// The lens package with the Control added to its `ui` block and the camera's lens held as its own `lens`, with the
 /// camera's three params beside it.
 pub(super) fn lensbench() -> String {
     let at = "  /// Slide\n  /// Moves the lens along its axis.\n";
     assert!(LENSBENCH.contains(at), "the lens package's ui block moved");
-    let params = "let sensor = param(43.27, in: 5.0...120.0)\nlet fnumber = param(2.0, in: 0.7...22.0)\nlet objdist = param(1500.0, in: 150.0...1000000.0)\n";
     let lens = DESIGN.replace("let design", "export let lens");
     format!(
-        "{}\n{params}\n/// The camera workbench's lens: its surfaces are this file's literals.\n{lens}{SURFACES}",
+        "{}\n{PARAMS}\n/// The camera workbench's lens: its surfaces are this file's literals.\n{lens}{SURFACES}",
         LENSBENCH.replace(at, &format!("{RADIUS}{at}"))
     )
 }
@@ -46,9 +48,14 @@ pub(super) fn camera() -> String {
     let text = CAMERA
         .replace("use lensbench { LensBench }", "use lensbench { lens }")
         .replace(&format!("{DESIGN}{SURFACES}"), "")
+        // The sliders moved into the package with the design: a name is a param once (A091, [param.id]).
+        .replace(PARAMS, "")
         .replace("design.", "lens.")
         .replace(".part(design)", ".part(lens)");
-    assert!(!text.contains(".surface(") && !text.contains("design."), "{text}");
+    assert!(
+        !text.contains(".surface(") && !text.contains("design.") && !text.contains("= param("),
+        "{text}"
+    );
     text
 }
 

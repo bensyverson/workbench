@@ -123,6 +123,10 @@ pub const UI_FRAME_UNUSED: &str = "W003";
 /// (`[rec.prefer-match-expression]`).
 pub const MATCH_AS_EXPRESSION: &str = "W014";
 
+/// Two params a run would hold under one name (`[param.id]`): a run addresses params by name, so
+/// the checker refuses a duplicate instead of the run picking the first.
+pub const PARAM_NAME_CLASH: &str = "A091";
+
 const fn error(code: &'static str, title: &'static str) -> Code {
     Code {
         code,
@@ -374,6 +378,10 @@ pub const CODES: &[Code] = &[
     error(
         GENERIC_RECORD,
         "A record that declares a type parameter: only functions are generic (the kit `view` package's `Value<T>` is the one generic record)",
+    ),
+    error(
+        PARAM_NAME_CLASH,
+        "Two params in reach of one name: a run holds params by name and would play only the first",
     ),
     error(
         HANDLE_MISS,

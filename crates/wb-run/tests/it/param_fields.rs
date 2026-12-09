@@ -174,10 +174,13 @@ pub let b = B()
     }
 }
 
-/// The checker lets a package file hold a param of the entry's name; a played value reaches the first of them (the
-/// run's `set_param`), so the views' overrides name that one alone and read what the run plays.
+/// Two params in reach of one name — a package file's private `let gain` beside the entry's own — are a checker
+/// error naming both places (`[param.id]`, A091; leaf SStwjC, Ben 2026-12-09). Before the ruling this program checked
+/// clean and the run's `set_param` silently played the first let of the name; the checker now refuses it, so the
+/// first-let pick is unreachable through checked code. (Was `a_played_param_is_overridden_in_the_first_let_of_its_name`
+/// `_only_as_the_run_plays_it`, recording the old silence.)
 #[test]
-fn a_played_param_is_overridden_in_the_first_let_of_its_name_only_as_the_run_plays_it() {
+fn a_package_param_of_the_entry_name_is_refused_naming_both_places() {
     let m = bench_check::MemorySources::new().with_package(
         "pk",
         "bench 1\nlet gain = param(3, in: 0...100)\nexport fn modgain() -> int { return gain.value }\n",
@@ -198,18 +201,19 @@ pub language B {
 pub let b = B()
 "#;
     let ck = bench_check::check("main.bench", entry, &m);
-    assert!(ck.diagnostics.is_empty(), "the checker takes both lets");
-    let over = wb_run::param_overrides(&ck, &[("gain".to_string(), 7.0)]);
-    assert_eq!(over.len(), 1, "one let is played");
-    assert_eq!(over[0].0.file, bench_check::FileId(0), "the first, the entry's");
-    let mut run = Run::start(&ck, "b", RunOptions::default()).unwrap();
-    run.input(Input::param(s(3, 4), "gain", json("7"))).unwrap();
-    run.run_until(s(1, 1)).unwrap();
-    let state = run.state_json();
-    assert_eq!(state.get("a").and_then(|v| v.as_f64()), Some(7.0));
-    assert_eq!(
-        state.get("b").and_then(|v| v.as_f64()),
-        Some(3.0),
-        "the run plays the first only"
+    let hits: Vec<_> = ck.diagnostics.iter().filter(|d| d.diagnostic.code == "A091").collect();
+    assert_eq!(hits.len(), 1, "one error naming both places: {:?}", ck.diagnostics);
+    let d = &hits[0].diagnostic;
+    assert!(d.message.contains("gain"), "{}", d.message);
+    assert!(
+        d.message.contains("main.bench") && d.message.contains("`pk`"),
+        "{}",
+        d.message
     );
+    assert!(
+        d.message.contains("line 3") && d.message.contains("line 2"),
+        "{}",
+        d.message
+    );
+    assert!(d.tip.to_lowercase().contains("rename"), "{}", d.tip);
 }
