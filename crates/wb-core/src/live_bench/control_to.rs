@@ -166,6 +166,21 @@ impl<'a> Inner<'a> {
         }
     }
 
+    /// Ends a Control's gesture with no commit (a panel's drag a redraw lost, gO9SUj): the text and files it began on
+    /// are put in force again, logged as a preview, so the drag leaves neither an edit nor an input behind.
+    pub(super) fn abandon_drag(&mut self) {
+        if !matches!(self.drag.as_ref().map(|d| &d.by), Some(DragBy::Control(_))) {
+            return;
+        }
+        let Some(d) = self.drag.take() else { return };
+        if (d.base != self.text || !std::ptr::eq(d.files, self.owned.now()))
+            && self.preview_in(d.files, &d.base).is_ok()
+        {
+            let at = self.run.log().len() - 1;
+            self.run.set_phase(at, Phase::Preview);
+        }
+    }
+
     /// Ends the gesture: what its preview changed from the text and files it began on is the commit, one edit per file.
     pub(super) fn finish_drag(&mut self) {
         let Some(d) = self.drag.take() else {

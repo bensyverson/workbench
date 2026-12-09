@@ -315,3 +315,90 @@ fn a_panel_plays_where_the_page_draws_no_controls_form() {
     assert!(words(&after).contains("look 0.50"), "{}", words(&after));
     assert!(!b.locked(), "a player made for panels takes no key");
 }
+
+// ---- A drag keeps to the slider it began on (gO9SUj) ------------------------------------------------------------
+
+/// A package whose panel plays a `to:` Control: past 5, a slider of `b` appears above `a`'s (`above`), or a second
+/// slider of `a` (`twin`), so the dragged one cannot be told apart.
+const KNOBS: &str = r#"bench 1
+use view { Box, View, col, slider, play }
+
+record State { n: int }
+export builder Knob { a: f64 in 0...10 = 1.0, b: f64 in 0...10 = 1.0 }
+pub language Knob {
+  fn init(p: Knob) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Knob) {}
+}
+
+pub ui Knob {
+  /// A
+  control ac = .number(to: (p) => p.a)
+  /// B
+  control bc = .number(to: (p) => p.b)
+  /// Above
+  /// Past 5 a slider of b appears above a's.
+  fn above(st: State, p: Knob, v: View) -> Box {
+    if p.a > 5.0 {
+      return col(.(pad: 8.0), [slider(.(on: play(bc, p.b))), slider(.(on: play(ac, p.a)))])
+    }
+    return col(.(pad: 8.0), [slider(.(on: play(ac, p.a)))])
+  }
+  /// Twin
+  /// Past 5 a second slider of a appears above it.
+  fn twin(st: State, p: Knob, v: View) -> Box {
+    if p.a > 5.0 {
+      return col(.(pad: 8.0), [slider(.(on: play(ac, p.a))), slider(.(on: play(ac, p.a)))])
+    }
+    return col(.(pad: 8.0), [slider(.(on: play(ac, p.a)))])
+  }
+}
+"#;
+
+fn knob_page(view: &str) -> (LiveBench, u32) {
+    let text = format!(
+        "bench 1
+use workbench {{ Workbench }}
+use knobs {{ Knob }}
+let k = Knob().a(1.0).b(1.0)
+pub let w = Workbench()
+  .part(k)
+  .show(.row(items: [(1, k.view.{view})]))
+"
+    );
+    let files = [RunFile {
+        pkg: 0,
+        path: "knobs/knobs.bench".into(),
+        text: KNOBS.into(),
+    }];
+    let (b, _, panels) = open_page("w.bench", &text, &files);
+    let slider = *ranges(&panels).first().expect("the panel's slider");
+    (b, slider)
+}
+
+#[test]
+fn a_panel_sliders_drag_goes_on_when_a_slider_appears_above_it_on_the_workbench_page() {
+    let (mut b, slider) = knob_page("above");
+    b.event(&ev(event::INPUT, slider, "7"));
+    assert!(
+        b.in_force().contains(".a(7"),
+        "the preview is in force: {}",
+        b.in_force()
+    );
+    b.event(&ev(event::CHANGE_VALUE, slider, "7"));
+    assert!(b.take_commits().pop().is_some(), "the release commits");
+}
+
+#[test]
+fn a_panel_sliders_drag_ends_and_its_preview_is_taken_back_when_a_twin_appears_on_the_workbench_page() {
+    let (mut b, slider) = knob_page("twin");
+    let before = b.in_force().to_owned();
+    b.event(&ev(event::INPUT, slider, "7"));
+    assert_eq!(b.in_force(), before, "the preview is taken back");
+    b.event(&ev(event::INPUT, slider, "8"));
+    b.event(&ev(event::CHANGE_VALUE, slider, "8"));
+    assert_eq!(b.in_force(), before, "the lost drag plays nothing");
+    assert!(
+        b.take_commits().pop().is_none(),
+        "the lost drag's release commits nothing"
+    );
+}

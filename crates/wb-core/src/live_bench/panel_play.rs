@@ -12,6 +12,16 @@ use wb_ui::panel::Click;
 impl Inner<'_> {
     /// An event on the panel `at` names: a press is noted, a click is a tab's choice or a send, an input or change plays.
     pub(super) fn panel_event(&mut self, at: (usize, usize), ev: &Event) -> Vec<Patch> {
+        let mut patches = self.panel_event_played(at, ev);
+        // a drag a redraw lost takes its preview back, with no commit
+        if self.layers[at.0][at.1].take_lost_drag() {
+            self.abandon_drag();
+            patches.extend(self.redraw());
+        }
+        patches
+    }
+
+    fn panel_event_played(&mut self, at: (usize, usize), ev: &Event) -> Vec<Patch> {
         match ev.kind {
             event::POINTER_DOWN => {
                 self.layers[at.0][at.1].down(ev.target);
@@ -22,7 +32,12 @@ impl Inner<'_> {
                 Click::Press(_) => self.panel_play(at, ev),
                 Click::Nothing => Vec::new(),
             },
-            event::INPUT | event::CHANGE_VALUE => self.panel_play(at, ev),
+            // a slider's drag plays on the element it began on, and nothing once a redraw lost it (`Panel::slide`)
+            event::INPUT | event::CHANGE_VALUE
+                if self.layers[at.0][at.1].slide(ev.target, ev.kind == event::CHANGE_VALUE) =>
+            {
+                self.panel_play(at, ev)
+            }
             _ => Vec::new(),
         }
     }

@@ -1198,11 +1198,20 @@ impl<'a> Inner<'a> {
             event::POINTER_DOWN => self.panel.down(ev.target),
             event::ACTIVATE => match self.panel.click(ev.target, true) {
                 Click::Tab(patches) => reply.patches = patches,
-                Click::Press(_) => return self.play_event(ev),
+                Click::Press(_) => reply = self.play_event(ev),
                 Click::Nothing => {}
             },
-            event::INPUT | event::CHANGE_VALUE => return self.play_event(ev),
+            // a slider's drag plays on the element it began on, and nothing once a redraw lost it (`Panel::slide`)
+            event::INPUT | event::CHANGE_VALUE if self.panel.slide(ev.target, ev.kind == event::CHANGE_VALUE) => {
+                reply = self.play_event(ev)
+            }
             _ => {}
+        }
+        // a drag a redraw lost takes its preview back, as a release with no commit does
+        if self.panel.take_lost_drag() {
+            self.drop_previews();
+            reply.patches.extend(self.render_all(self.chosen));
+            reply.wake = false;
         }
         reply
     }

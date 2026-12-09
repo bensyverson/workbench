@@ -33,6 +33,7 @@ pub mod node;
 pub mod panel;
 pub mod panel_draw;
 pub mod panel_read;
+pub mod panel_track;
 mod param_edit;
 pub mod param_slider;
 pub mod play;

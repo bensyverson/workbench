@@ -190,6 +190,16 @@ impl LayerPane {
         }
     }
 
+    /// A slider's input or change (`commit`) on the panel: whether it plays (`Panel::slide`); a plain view's always does.
+    pub fn slide(&mut self, target: u32, commit: bool) -> bool {
+        self.panel.as_mut().is_none_or(|p| p.slide(target, commit))
+    }
+
+    /// Whether a redraw lost the panel's slider drag in flight since last asked (`Panel::take_lost_drag`).
+    pub fn take_lost_drag(&mut self) -> bool {
+        self.panel.as_mut().is_some_and(|p| p.take_lost_drag())
+    }
+
     /// A click on the panel: a tab's choice is the page's own (its patches); a box with a gesture is for the page to play
     /// (`route`).
     pub fn click(&mut self, target: u32) -> Click {

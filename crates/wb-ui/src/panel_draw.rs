@@ -145,31 +145,39 @@ fn flag(b: &SolvedBox, name: &str) -> bool {
 /// Each child's identity among its siblings: its key, else its column in a gridRow, else its place among the
 /// unkeyed ones of its type, so what of another type appears above it does not take its elements. A slider's holds
 /// what it sends to as well: one that now sends elsewhere is another element, and a drag in flight never moves to
-/// a new target.
-fn identities(children: &[SolvedBox], gestures: &[PanelGesture]) -> Vec<String> {
+/// a new target. A child in `pins` (by solver path) keeps the place (`<kind>#<n>`) it had when a gesture in flight began
+/// (`panel_track`), and no other child takes that place.
+fn identities(children: &[SolvedBox], gestures: &[PanelGesture], pins: &HashMap<String, String>) -> Vec<String> {
+    let pinned: Vec<&String> = children.iter().filter_map(|c| pins.get(&c.path)).collect();
     let mut seen: HashMap<&str, usize> = HashMap::new();
     children
         .iter()
         .map(|c| {
             let kind = c.kind.as_str();
-            let own = match prop(c, "key") {
-                Some(k) => format!("{kind}:{}", stringify(k)),
-                None => match c.col {
-                    Some(col) => format!("{kind}@{col}"),
-                    None => {
-                        let n = seen.entry(kind).or_insert(0);
-                        let at = *n;
-                        *n += 1;
-                        format!("{kind}#{at}")
-                    }
-                },
-            };
-            match (
+            let to = match (
                 c.kind,
                 prop(c, "send").and_then(gesture_index).and_then(|i| gestures.get(i)),
             ) {
-                (NodeType::Slider, Some(g)) => format!("{own}>{}", stringify(&Value::string(g.target.clone()))),
-                _ => own,
+                (NodeType::Slider, Some(g)) => format!(">{}", stringify(&Value::string(g.target.clone()))),
+                _ => String::new(),
+            };
+            if let Some(k) = prop(c, "key") {
+                return format!("{kind}:{}{to}", stringify(k));
+            }
+            if let Some(col) = c.col {
+                return format!("{kind}@{col}{to}");
+            }
+            if let Some(pin) = pins.get(&c.path) {
+                return format!("{pin}{to}");
+            }
+            loop {
+                let n = seen.entry(kind).or_insert(0);
+                let at = *n;
+                *n += 1;
+                let place = format!("{kind}#{at}");
+                if !pinned.contains(&&place) {
+                    return format!("{place}{to}");
+                }
             }
         })
         .collect()
@@ -181,6 +189,10 @@ pub struct Ctx<'a> {
     /// The child each tabs box shows, by the id its labels' `Meta::Tab` gives; the first if absent.
     pub tabs: &'a HashMap<String, usize>,
     pub metas: &'a mut Vec<Meta>,
+    /// The solver path of each of `metas`' boxes (a tab's label: its tabs box).
+    pub paths: &'a mut Vec<String>,
+    /// The identities a gesture in flight keeps, by solver path (`panel_track`).
+    pub pins: &'a HashMap<String, String>,
 }
 
 /// Where a box is drawn.
@@ -195,8 +207,9 @@ struct At {
     paper: bool,
 }
 
-fn meta(ctx: &mut Ctx, m: Meta) -> u32 {
+fn meta(ctx: &mut Ctx, m: Meta, path: &str) -> u32 {
     ctx.metas.push(m);
+    ctx.paths.push(path.to_owned());
     ctx.metas.len() as u32
 }
 
@@ -205,8 +218,8 @@ fn gesture_of(ctx: &Ctx, i: usize) -> Option<Gesture> {
 }
 
 /// Makes `node` an element that does something: `src` names what, and a gesture is kept for the core to play.
-fn acts(node: &mut DomNode, ctx: &mut Ctx, m: Meta, gesture: Option<Gesture>, slider: bool) {
-    node.src = meta(ctx, m);
+fn acts(node: &mut DomNode, ctx: &mut Ctx, m: Meta, path: &str, gesture: Option<Gesture>, slider: bool) {
+    node.src = meta(ctx, m, path);
     let mut listens = Vec::new();
     if let Some(g) = gesture {
         let gestures = Gestures {
@@ -295,20 +308,20 @@ fn draw(b: &SolvedBox, at_box: (f64, f64), o: &At, ctx: &mut Ctx) -> DomNode {
     }
     let send = prop(b, "send").and_then(gesture_index);
     if disabled {
-        acts(&mut item, ctx, Meta::Off, None, false);
+        acts(&mut item, ctx, Meta::Off, &b.path, None, false);
     } else if let Some(i) = send {
         let slider = b.kind == NodeType::Slider;
         let m = if slider { Meta::Bind(i) } else { Meta::Press(i) };
         let gesture = gesture_of(ctx, i);
         if gesture.is_some() {
-            acts(&mut item, ctx, m, gesture, slider);
+            acts(&mut item, ctx, m, &b.path, gesture, slider);
             if !slider {
                 style.set("cursor", "pointer".to_owned());
             }
         }
     }
     inside(b, &mut item, disabled);
-    let names = identities(&b.children, ctx.gestures);
+    let names = identities(&b.children, ctx.gestures, ctx.pins);
     let scrolls = o.scrolls || flag(b, "scroll");
     let place = |i: usize| format!("{}/{}", o.id, names[i]);
 
@@ -338,6 +351,7 @@ fn draw(b: &SolvedBox, at_box: (f64, f64), o: &At, ctx: &mut Ctx) -> DomNode {
                         id: o.id.clone(),
                         index: i,
                     },
+                    &b.path,
                     None,
                     false,
                 );
@@ -486,6 +500,7 @@ fn inside(b: &SolvedBox, item: &mut DomNode, disabled: bool) {
 /// A solved panel as the elements a page shows. `root` is `solve`'s root.
 pub fn draw_panel(root: &SolvedBox, ctx: &mut Ctx) -> DomNode {
     ctx.metas.clear();
+    ctx.paths.clear();
     let at = At {
         key: root.kind.as_str().to_owned(),
         id: root.kind.as_str().to_owned(),

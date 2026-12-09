@@ -1,0 +1,224 @@
+//! A gesture in flight on a panel keeps to the element it began on (gO9SUj's ruling, session 78). An unkeyed
+//! element's identity is its place among the unkeyed of its kind (`panel_draw`'s identities), so one appearing or
+//! vanishing above it moves identities, and the diff would give its element to another box. So a press or a slider's
+//! drag records the element's content signature at its start: its kind, its label, and what it sends (a slider's
+//! target, any other box's whole gesture). At each redraw while the gesture lasts the element is found again by its
+//! signature, but only when a redraw moved identities on its path (a box appearing or vanishing beside it or beside a
+//! box around it); otherwise it is the box at its place, whatever its signature now, since a record may carry run
+//! state. Found again by signature exactly once, and alone with it from the start, it keeps the identities it began
+//! with (the press or drag goes on on it, whatever its place now); found no time or more than once, the gesture ends
+//! and sends nothing. A keyed element is not tracked: its key is its identity.
+
+use crate::node::GestureKind;
+use crate::panel_read::{PanelGesture, gesture_index};
+use bench_rt::{Val, val_eq};
+use std::collections::HashMap;
+use wb_panel::{NodeType, SolvedBox, stringify};
+
+/// What an element is, for finding it again across a redraw.
+#[derive(Clone, Debug)]
+pub struct Signature {
+    kind: NodeType,
+    label: Option<String>,
+    gesture: GestureKind,
+    sends: Sends,
+}
+
+#[derive(Clone, Debug)]
+enum Sends {
+    /// A slider's target (a `bind`'s address, a `play`'s Control): its value moves with every frame of the drag.
+    To(String),
+    /// Any other box's gesture, record and all.
+    Value(Val),
+}
+
+impl Signature {
+    /// The signature of a box that sends; `None` for one that sends nothing.
+    pub fn of(b: &SolvedBox, gestures: &[PanelGesture]) -> Option<Signature> {
+        let g = gestures.get(gesture_index(b.props.get("send")?)?)?;
+        let sends = match g.gesture.kind {
+            GestureKind::Bind | GestureKind::Play => Sends::To(g.target.clone()),
+            _ => Sends::Value(g.gesture.val.clone()),
+        };
+        Some(Signature {
+            kind: b.kind,
+            label: b.text.clone(),
+            gesture: g.gesture.kind,
+            sends,
+        })
+    }
+
+    fn same(&self, other: &Signature) -> bool {
+        self.kind == other.kind
+            && self.label == other.label
+            && self.gesture == other.gesture
+            && match (&self.sends, &other.sends) {
+                (Sends::To(a), Sends::To(b)) => a == b,
+                (Sends::Value(a), Sends::Value(b)) => val_eq(a, b),
+                _ => false,
+            }
+    }
+}
+
+/// A gesture's element: its signature at the last redraw, whether it was alone with it at the start (and since), the
+/// identities (`DomNode::key`) of it and the boxes around it when the gesture began, from the panel's root down, and
+/// its place at the last redraw.
+#[derive(Clone, Debug)]
+pub struct Track {
+    sig: Signature,
+    alone: bool,
+    keys: Vec<String>,
+    place: Vec<Level>,
+}
+
+/// A box's place under the one around it: its index, and what each of its siblings and it are to identity (a kind,
+/// and a key or column if it has one). A box gone from its own place is a change too, though none before it moved.
+#[derive(Clone, Debug, PartialEq)]
+struct Level {
+    index: usize,
+    siblings: Vec<(NodeType, Option<String>)>,
+}
+
+impl Track {
+    /// The track of the box at solver path `path` in `root`, whose element and those around it have `keys`; `None` for
+    /// a keyed box (its key is its identity) or one that sends nothing.
+    pub fn of(root: &SolvedBox, gestures: &[PanelGesture], path: &str, keys: Vec<String>) -> Option<Track> {
+        let chain = chain_to(root, &|b| b.path == path)?;
+        let b = *chain.last()?;
+        if b.props.get("key").is_some() {
+            return None;
+        }
+        let sig = Signature::of(b, gestures)?;
+        let alone = matches(root, gestures, &sig).len() == 1;
+        Some(Track {
+            sig,
+            alone,
+            keys,
+            place: places(&chain),
+        })
+    }
+
+    /// The element found again in a new solve: the solver path of its box, and the identities (by solver path) that
+    /// keep its element and those around it; `None` when the gesture must end. When its siblings and those of each
+    /// box around it are what they were at the last redraw, no identity on its path moved, and it is the box at
+    /// its place whatever its signature now (a record may carry run state). Otherwise it is the one box with its
+    /// signature, if it was alone with it.
+    pub fn refind(&mut self, root: &SolvedBox, gestures: &[PanelGesture]) -> Option<(String, HashMap<String, String>)> {
+        let chain = match self.by_place(root) {
+            Some(chain) => {
+                let b = *chain.last()?;
+                self.sig = Signature::of(b, gestures)?;
+                self.alone &= matches(root, gestures, &self.sig).len() == 1;
+                chain
+            }
+            None if self.alone => {
+                let found = matches(root, gestures, &self.sig);
+                let [chain] = &found[..] else { return None };
+                chain.clone()
+            }
+            None => return None,
+        };
+        let mut pins = HashMap::new();
+        let same_depth = chain.len() == self.keys.len();
+        for (depth, b) in chain.iter().enumerate().skip(1) {
+            let last = depth == chain.len() - 1;
+            let key = if last {
+                self.keys.last()
+            } else if same_depth {
+                self.keys.get(depth)
+            } else {
+                None
+            };
+            // only a place among the unkeyed of its kind is kept, and only for a box of that kind; a slider's target
+            // is added again by `identities`, so one that sends elsewhere is still another element
+            let place = key.map(|k| k.split_once('>').map_or(k.as_str(), |(p, _)| p));
+            if let Some(place) = place
+                && b.props.get("key").is_none()
+                && b.col.is_none()
+                && place
+                    .strip_prefix(b.kind.as_str())
+                    .is_some_and(|rest| rest.starts_with('#'))
+            {
+                pins.insert(b.path.clone(), place.to_owned());
+            }
+        }
+        self.place = places(&chain);
+        Some((chain.last()?.path.clone(), pins))
+    }
+
+    /// The boxes down to the element's place, if its siblings and those of each box around it are unchanged.
+    fn by_place<'a>(&self, root: &'a SolvedBox) -> Option<Vec<&'a SolvedBox>> {
+        let mut chain = vec![root];
+        for level in &self.place {
+            let parent = *chain.last()?;
+            if shapes(parent) != level.siblings {
+                return None;
+            }
+            chain.push(parent.children.get(level.index)?);
+        }
+        Some(chain)
+    }
+}
+
+/// What the children of `parent` are to identity.
+fn shapes(parent: &SolvedBox) -> Vec<(NodeType, Option<String>)> {
+    parent
+        .children
+        .iter()
+        .map(|c| {
+            let own = c.props.get("key").map(stringify).or(c.col.map(|n| format!("@{n}")));
+            (c.kind, own)
+        })
+        .collect()
+}
+
+/// The place of each box of `chain` under the one before it.
+fn places(chain: &[&SolvedBox]) -> Vec<Level> {
+    chain
+        .windows(2)
+        .filter_map(|w| {
+            let index = w[0].children.iter().position(|c| std::ptr::eq(c, w[1]))?;
+            Some(Level {
+                index,
+                siblings: shapes(w[0]),
+            })
+        })
+        .collect()
+}
+
+/// The boxes from `root` down to the first that `hit` takes.
+fn chain_to<'a>(root: &'a SolvedBox, hit: &dyn Fn(&SolvedBox) -> bool) -> Option<Vec<&'a SolvedBox>> {
+    fn walk<'a>(b: &'a SolvedBox, hit: &dyn Fn(&SolvedBox) -> bool, path: &mut Vec<&'a SolvedBox>) -> bool {
+        path.push(b);
+        if hit(b) || b.children.iter().any(|c| walk(c, hit, path)) {
+            return true;
+        }
+        path.pop();
+        false
+    }
+    let mut path = Vec::new();
+    walk(root, hit, &mut path).then_some(path)
+}
+
+/// The chain from the root to each box with the signature `sig`, keyed or not.
+fn matches<'a>(root: &'a SolvedBox, gestures: &[PanelGesture], sig: &Signature) -> Vec<Vec<&'a SolvedBox>> {
+    fn walk<'a>(
+        b: &'a SolvedBox,
+        gestures: &[PanelGesture],
+        sig: &Signature,
+        path: &mut Vec<&'a SolvedBox>,
+        out: &mut Vec<Vec<&'a SolvedBox>>,
+    ) {
+        path.push(b);
+        if b.kind == sig.kind && Signature::of(b, gestures).is_some_and(|s| s.same(sig)) {
+            out.push(path.clone());
+        }
+        for c in &b.children {
+            walk(c, gestures, sig, path, out);
+        }
+        path.pop();
+    }
+    let mut out = Vec::new();
+    walk(root, gestures, sig, &mut Vec::new(), &mut out);
+    out
+}
