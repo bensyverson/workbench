@@ -30,3 +30,7 @@ The earlier gallery was the JS kit's page over `examples/gallery/<folder>/` (tri
 `grotesk`, `grotesk-page`, `lens-bench` (the JS original), `playground`, `fm-synth`, `page-layout`, `sequencer-studio`, `virtual-camera`, `designed-camera`, `glue`, `strings-parser-sonnet-r2`, `strings-layout-sonnet`.
 
 Findings behind them: [rung 1 Lens Bench](../../project/2026-12-01-rung1-lens-bench-findings.md), [rungs 2, 3 and 6](../../project/2026-12-01-rungs-2-3-6-findings.md), [rungs 4, 5 and 7](../../project/2026-12-02-rungs-4-5-7-findings.md), [composing the rung packages](../../project/2026-12-03-composing-rung-packages-findings.md).
+
+## Traps
+
+- **publish_files refuses a page in the session scratchpad ("only files this session is allowed to read")** → bundle the pages into the gitignored `local/` folder of the checkout and publish from there. (confirmed 2026-12-08)

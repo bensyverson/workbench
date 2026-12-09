@@ -116,7 +116,7 @@ mod hatch {
 
     #[test]
     #[ignore = "red (5zRexY): candidates() skips the rivals' cells past MOST_RIVALS (48), so a handle seen only in thin gaps is called unreachable"]
-    fn a_handle_between_many_thin_bars_is_still_reachable() {
+    fn red_probe_a_handle_between_many_thin_bars_is_still_reachable() {
         assert!(reachable(10), "10 bars");
         assert!(reachable(70), "70 bars: the gaps are bare in the page");
     }
