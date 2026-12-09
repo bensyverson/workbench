@@ -33,7 +33,7 @@ fn open_with(files: &[(&str, &[u8])]) -> Texts {
     Texts::open(Open {
         book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\nfn two() -> int { return 2 }\n".into())),
-        packages: vec![package(files)],
+        packages: vec![crate::honest::honest(package(files))],
     })
 }
 

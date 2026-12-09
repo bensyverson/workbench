@@ -17,5 +17,8 @@ wb-abi = { path = "../wb-abi" }
 wb-agent = { path = "../wb-agent" }
 wb-core = { path = "../wb-core" }
 
+[dev-dependencies]
+wb-package = { path = "../wb-package" }
+
 [lints]
 workspace = true

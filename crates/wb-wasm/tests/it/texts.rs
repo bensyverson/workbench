@@ -22,9 +22,14 @@ fn frame(len: i32) -> Frame {
     Frame::decode(bytes).expect("a well-formed frame")
 }
 
-const MANIFEST: &str = "{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\": [\"a.bench\"], \"files\": {\"a.bench\": \"sha256-poCJyz7xME01rnlyZDYSje9b9xJ/drhcWTvv/tr8Y8g=\"}}";
+const A: &[u8] = b"bench 1\nlet pi = 3\n";
 
+/// The workbench. The manifest's hash is the file's own: the page refuses a delivered package whose files differ from their hashes.
 fn workbench() -> Open {
+    let manifest = format!(
+        "{{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\": [\"a.bench\"], \"files\": {{\"a.bench\": \"{}\"}}}}",
+        wb_package::hash_bytes(A)
+    );
     Open {
         book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\n".into())),
@@ -33,11 +38,11 @@ fn workbench() -> Open {
             files: vec![
                 Doc {
                     path: "wb-package.json".into(),
-                    bytes: MANIFEST.as_bytes().to_vec(),
+                    bytes: manifest.into_bytes(),
                 },
                 Doc {
                     path: "a.bench".into(),
-                    bytes: b"bench 1\nlet pi = 3\n".to_vec(),
+                    bytes: A.to_vec(),
                 },
             ],
         }],

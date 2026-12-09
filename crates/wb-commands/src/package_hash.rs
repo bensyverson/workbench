@@ -130,7 +130,7 @@ pub(crate) fn text_files(files: &wb_package::Files) -> (wb_package::Files, Vec<S
 /// `manifest_text` with its `files` rewritten from `files`' hashes, as `wb package hash` writes it; `None` when the
 /// text is not a JSON object. `wb bundle` carries a package's manifest this way, so a bundle is always hashed.
 /// Only text files are listed: a package holds text files only (K024).
-pub(crate) fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+pub fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
     let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
         return None;
     };

@@ -21,13 +21,13 @@ fn package() -> PackageDoc {
     let manifest = format!(
         "{{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\": [\"lang.bench\"], \"files\": {{\"lang.bench\": \"{HASH}\"}}}}"
     );
-    PackageDoc {
+    crate::honest::honest(PackageDoc {
         label: "lang".into(),
         files: vec![
             doc("wb-package.json", &manifest),
             doc("lang.bench", "bench 1\nlet pi = 3\n"),
         ],
-    }
+    })
 }
 
 fn open() -> Open {
@@ -313,6 +313,7 @@ fn a_program_that_uses_a_package_checks_and_runs_with_the_jobs_files() {
     s.init();
     let mut lang = package();
     lang.files[1] = doc("lang.bench", "bench 1\nexport fn pi() -> f64 { return 3.0 }\n");
+    let lang = crate::honest::honest(lang);
     s.load_texts(
         Open {
             book: Vec::new(),

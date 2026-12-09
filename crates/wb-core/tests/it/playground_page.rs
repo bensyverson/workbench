@@ -74,7 +74,7 @@ fn the_open_workbench_hands_the_run_its_modules_its_data_files_and_its_manifest(
     let t = Texts::open(Open {
         book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\n".into())),
-        packages: vec![PackageDoc {
+        packages: vec![crate::honest::honest(PackageDoc {
             label: "grammar".into(),
             files: vec![
                 doc("wb-package.json", &manifest),
@@ -82,7 +82,7 @@ fn the_open_workbench_hands_the_run_its_modules_its_data_files_and_its_manifest(
                 doc("data/table.json", "{}\n"),
                 doc("data/rules.peg", "Start = \"a\"\n"),
             ],
-        }],
+        })],
     });
     let roles: Vec<Role> = (0..t.len()).filter_map(|i| t.get(i)).map(|x| x.role).collect();
     assert!(roles.contains(&Role::Data) && roles.contains(&Role::Other), "{roles:?}");

@@ -10,7 +10,9 @@
 use crate::history::{Edit, History, StepInfo};
 use crate::model::{Model, Step, diff, from_utf16};
 use wb_package::paths::{is_dot_path, is_package_path};
-use wb_package::{MANIFEST_PATH, Manifest, check_manifest};
+use wb_package::{
+    Files, MANIFEST_PATH, Manifest, PackageDiagnostic, PackageSource, check_manifest, check_package_from,
+};
 
 /// A file larger than this is not shown, and an edit may not leave one larger (kit/core's `MAX_SHOWN_BYTES`).
 pub const MAX_SHOWN_BYTES: usize = 200_000;
@@ -181,8 +183,23 @@ pub enum AgentWrite {
     Folded(u32),
 }
 
+/// A package the page refused to open as a package: a file it was delivered with no longer matches its manifest's hash.
+#[derive(Clone, Debug)]
+pub struct PackageRefusal {
+    /// The package's number in the open workbench (see [`Text::pkg`]).
+    pub pkg: usize,
+    pub label: String,
+    /// The findings (K005, K006), as `wb-package` words them.
+    pub diagnostics: Vec<PackageDiagnostic>,
+}
+
+/// The codes a delivered package is refused with: a file the manifest did not hash, or one that changed since. K004 (a
+/// listed file not given) is not among them: the page shows such a file as missing ([`ReadOnly::Missing`]) so the person can find it.
+const HASH_CODES: [&str; 2] = ["K005", "K006"];
+
 pub struct Texts {
     items: Vec<Text>,
+    refused: Vec<PackageRefusal>,
     shown: usize,
     history: History,
     /// What is shown when there is nothing to show (packages alone with no files).
@@ -384,12 +401,25 @@ fn rank(r: Role) -> u8 {
     }
 }
 
-fn package_texts(p: &PackageDoc, has_program: bool) -> Vec<Text> {
+/// What a delivered package's hashes say against its files: the errors that refuse it. A package the person edits in the
+/// page is not checked again (the page rewrites the hashes where it hands the package on, see [`Texts::package_files`]).
+fn hash_findings(given: &[&Doc]) -> Vec<PackageDiagnostic> {
+    let files: Files = given.iter().map(|d| (d.path.clone(), d.bytes.clone())).collect();
+    check_package_from(&files, PackageSource::Delivered)
+        .diagnostics
+        .into_iter()
+        .filter(|d| HASH_CODES.contains(&d.code))
+        .collect()
+}
+
+fn package_texts(p: &PackageDoc, has_program: bool) -> (Vec<Text>, Vec<PackageDiagnostic>) {
     let given: Vec<&Doc> = p.files.iter().filter(|d| !is_dot_path(&d.path)).collect();
     let find = |path: &str| given.iter().find(|d| d.path == path).map(|d| d.bytes.as_slice());
+    let refusal = hash_findings(&given);
     let manifest = find(MANIFEST_PATH)
         .and_then(|b| std::str::from_utf8(b).ok())
-        .and_then(|t| check_manifest(t).ok());
+        .and_then(|t| check_manifest(t).ok())
+        .filter(|_| refusal.is_empty());
     let no_program = (!has_program).then_some(ReadOnly::NoProgram);
     let mut rows: Vec<(u8, usize, String, Role)> = Vec::new();
     let locked = match &manifest {
@@ -414,9 +444,11 @@ fn package_texts(p: &PackageDoc, has_program: bool) -> Vec<Text> {
         rows.push((rank(Role::Manifest), 0, MANIFEST_PATH.into(), Role::Manifest));
     }
     rows.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)).then_with(|| utf16_order(&a.2, &b.2)));
-    rows.into_iter()
+    let texts = rows
+        .into_iter()
         .map(|(_, _, path, role)| Text::file(&p.label, &path, role, find(&path), locked))
-        .collect()
+        .collect();
+    (texts, refusal)
 }
 
 impl Texts {
@@ -424,6 +456,7 @@ impl Texts {
     pub fn open(open: Open) -> Texts {
         let mut t = Texts {
             items: Vec::new(),
+            refused: Vec::new(),
             shown: 0,
             history: History::default(),
             blank: Model::default(),
@@ -435,14 +468,23 @@ impl Texts {
     fn fill(&mut self, open: Open) {
         let has_program = open.program.is_some();
         self.items.clear();
+        self.refused.clear();
         if let Some((name, text)) = open.program {
             self.items.push(Text::program(name, text));
         }
         for (k, p) in open.packages.iter().enumerate() {
             let at = self.items.len();
-            self.items.extend(package_texts(p, has_program));
+            let (texts, findings) = package_texts(p, has_program);
+            self.items.extend(texts);
             for t in &mut self.items[at..] {
                 t.pkg = k + 1;
+            }
+            if !findings.is_empty() {
+                self.refused.push(PackageRefusal {
+                    pkg: k + 1,
+                    label: p.label.clone(),
+                    diagnostics: findings,
+                });
             }
         }
         self.items.extend(open.book.iter().map(Text::book));
@@ -457,37 +499,66 @@ impl Texts {
         self.history.clear();
     }
 
-    /// The files of package number `pkg` (see [`Text::pkg`]) as path and bytes, in picker order.
+    /// The files of package number `pkg` (see [`Text::pkg`]) as path and bytes, in picker order, as the package stands now:
+    /// its edits, and (unless it was refused) a manifest whose hashes match them, so the package passes the delivered check
+    /// wherever it is opened next. A file the page holds no text of (binary, over the size cap, listed and not given) is
+    /// not carried, and so not listed.
     pub fn package_files(&self, pkg: usize) -> Vec<(String, Vec<u8>)> {
-        self.items
+        let mut files: Vec<(String, Vec<u8>)> = self
+            .items
             .iter()
             .filter(|t| t.pkg == pkg && t.package.is_some())
+            .filter(|t| {
+                self.refused_pkg(pkg)
+                    || !matches!(
+                        t.read_only,
+                        Some(ReadOnly::Binary | ReadOnly::Large | ReadOnly::Missing)
+                    )
+            })
             .map(|t| (t.path.clone(), t.bytes()))
-            .collect()
+            .collect();
+        if self.refused_pkg(pkg) {
+            return files;
+        }
+        let held: Files = files.iter().cloned().collect();
+        if let Some((_, bytes)) = files.iter_mut().find(|(p, _)| p == MANIFEST_PATH)
+            && let Some(text) = std::str::from_utf8(bytes)
+                .ok()
+                .and_then(|t| wb_commands::hashed_manifest(t, &held))
+        {
+            *bytes = text.into_bytes();
+        }
+        files
     }
 
-    /// The workbench as held now (the Program's text, the packages' files with their edits), as [`Open`] to open it on
-    /// another page: the headless one the agent's `run` drives.
+    /// The packages the page refused to open as packages, with why: what the Diagnostics list.
+    pub fn refusals(&self) -> &[PackageRefusal] {
+        &self.refused
+    }
+
+    fn refused_pkg(&self, pkg: usize) -> bool {
+        self.refused.iter().any(|r| r.pkg == pkg)
+    }
+
+    /// The workbench as held now (the Program's text, the packages' files with their edits and their hashes rewritten, the
+    /// book), as [`Open`] to open it on another page: the headless one the agent's `run` drives, or the saved page.
     pub fn open_doc(&self) -> Open {
         let mut packages: Vec<PackageDoc> = Vec::new();
-        let mut at: Option<usize> = None;
+        let mut seen: Vec<usize> = Vec::new();
         for t in self.items.iter().filter(|t| t.role != Role::Program) {
             let Some(label) = t.package.clone() else { continue };
-            let doc = Doc {
-                path: t.path.clone(),
-                bytes: t.bytes(),
-            };
-            if at == Some(t.pkg) {
-                if let Some(p) = packages.last_mut() {
-                    p.files.push(doc);
-                }
-            } else {
-                at = Some(t.pkg);
-                packages.push(PackageDoc {
-                    label,
-                    files: vec![doc],
-                });
+            if seen.contains(&t.pkg) {
+                continue;
             }
+            seen.push(t.pkg);
+            packages.push(PackageDoc {
+                label,
+                files: self
+                    .package_files(t.pkg)
+                    .into_iter()
+                    .map(|(path, bytes)| Doc { path, bytes })
+                    .collect(),
+            });
         }
         Open {
             program: self.entry().map(|e| (e.path.clone(), e.model.text.clone())),
@@ -541,7 +612,7 @@ impl Texts {
     pub fn run_files(&self) -> Vec<wb_abi::RunFile> {
         self.items
             .iter()
-            .filter(|t| t.role != Role::Program)
+            .filter(|t| t.role != Role::Program && !self.refused_pkg(t.pkg))
             .filter_map(|t| {
                 Some(wb_abi::RunFile {
                     pkg: t.pkg as u32,

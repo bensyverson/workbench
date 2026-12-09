@@ -61,7 +61,7 @@ fn open(packages: Vec<PackageDoc>) -> Texts {
     Texts::open(Open {
         book: Vec::new(),
         program: program(),
-        packages,
+        packages: packages.into_iter().map(crate::honest::honest).collect(),
     })
 }
 
@@ -101,7 +101,8 @@ fn the_program_comes_first_then_each_package_file_by_role_with_the_manifest_last
 #[test]
 fn a_package_file_is_read_only_with_its_reason_and_the_others_are_not() {
     let mut files = grammar().files;
-    files.retain(|f| f.path != "NOTES");
+    // only what the manifest below lists: a held file it does not list would be K005, and the page refuses the package
+    files.retain(|f| f.path == "lang.bench");
     let m = manifest(
         &["lang.bench", "gone.bench", "big.bench", "bin.bench", "nul.bench"],
         &[],
@@ -147,7 +148,7 @@ fn with_no_program_open_every_package_file_is_read_only() {
     let t = Texts::open(Open {
         book: Vec::new(),
         program: None,
-        packages: vec![grammar()],
+        packages: vec![crate::honest::honest(grammar())],
     });
     assert!((0..t.len()).all(|i| t.get(i).unwrap().role != Role::Program));
     for i in 0..t.len() {

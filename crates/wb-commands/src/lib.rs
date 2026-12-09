@@ -45,6 +45,7 @@ mod wb_views;
 
 pub use bundle::{Gathered, check_gathered, gather};
 pub use gpu_check::gpu_findings;
+pub use package_hash::hashed_manifest;
 pub use packages::{Package, PackageProblem, PackageReport, load_package};
 pub use preview_view::view_rows;
 pub use wb_views::{RenderCheck, part_findings, text_hash};

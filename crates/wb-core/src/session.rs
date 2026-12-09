@@ -24,7 +24,7 @@ use std::cell::RefCell;
 use wb_abi::schema::{event, flags, mime};
 use wb_abi::{EditStep, Frame, Request, RunDecodeError, RunJob, RunReport, Span16, Window};
 use wb_base::Severity;
-use wb_bundle::{Doc, build};
+use wb_bundle::{Doc, build_with_book};
 
 /// Quiet time after the last edit before the document is checked and the function run again.
 pub const SETTLE_MS: f64 = 250.0;
@@ -724,21 +724,43 @@ impl Session {
         ))
     }
 
-    /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds.
+    /// The page offers itself as a file; `wasm` is the core's own bytes, which the page holds. The saved page opens on every
+    /// document this one did, as held now: the Program, each package's files (hashes rewritten, see
+    /// [`Texts::package_files`]) and the book, written by `wb-bundle` as `wb bundle` writes them.
     pub fn bundle(&mut self, wasm: &[u8]) -> Frame {
-        let (name, text) = self
-            .texts
-            .entry()
-            .map_or((DEFAULT_NAME, ""), |e| (e.path.as_str(), e.model.text.as_str()));
-        let html = build(
-            wasm,
-            &[Doc {
-                name,
+        let open = self.texts.open_doc();
+        let name = open.program.as_ref().map_or(DEFAULT_NAME, |(n, _)| n.as_str());
+        let program_text = open.program.as_ref().map_or("", |(_, t)| t.as_str());
+        let text_of = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        let package_texts: Vec<(&str, &str, String)> = open
+            .packages
+            .iter()
+            .flat_map(|p| {
+                p.files
+                    .iter()
+                    .map(|d| (p.label.as_str(), d.path.as_str(), text_of(&d.bytes)))
+            })
+            .collect();
+        let book_texts: Vec<(&str, String)> = open.book.iter().map(|d| (d.path.as_str(), text_of(&d.bytes))).collect();
+        let mut docs = vec![Doc {
+            name,
+            text: program_text,
+            package: None,
+        }];
+        docs.extend(package_texts.iter().map(|(label, path, text)| Doc {
+            name: path,
+            text,
+            package: Some(label),
+        }));
+        let book: Vec<Doc> = book_texts
+            .iter()
+            .map(|(path, text)| Doc {
+                name: path,
                 text,
                 package: None,
-            }],
-            None,
-        );
+            })
+            .collect();
+        let html = build_with_book(wasm, &docs, &book, None);
         let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
         self.requests.push(Request::Download {
             name: format!("{stem}.html"),
@@ -1081,6 +1103,16 @@ impl Session {
             if t.role != crate::texts::Role::Program {
                 list.extend(t.model.diags.iter().map(|f| entry("parser", &t.path, &t.model, f)));
             }
+        }
+        for r in self.texts.refusals() {
+            list.extend(r.diagnostics.iter().map(|d| {
+                let message = format!("package `{}` is refused and not loaded: {}", r.label, d.message);
+                let entry = Entry::new("host", d.code, d.severity, &message, &d.fix);
+                match &d.file {
+                    Some(f) => entry.at(f, None),
+                    None => entry,
+                }
+            }));
         }
         list.extend(self.dropped.iter().cloned());
         self.diag.replace(Slot::Load, list);

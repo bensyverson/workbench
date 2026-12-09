@@ -43,6 +43,7 @@ mod headless_panel_text;
 mod headless_shot;
 mod headless_stacked_addressing;
 mod headless_view_spelling;
+mod honest;
 mod kit_core_invariants;
 mod lens_bench;
 mod lens_bench_actions;
@@ -80,6 +81,7 @@ mod live_review;
 #[path = "../live_script/mod.rs"]
 mod live_script;
 mod live_seen;
+mod package_delivery;
 mod package_pane;
 mod package_run_files;
 mod package_tests;
