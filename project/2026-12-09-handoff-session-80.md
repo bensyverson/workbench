@@ -4,7 +4,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Headline
 
-**v1's code tail is closed; what remains is the release.** Every leaf of v1.2 (`BI6Bzz`, the page) is done and every commit this session is reviewed. Left before the v1 release: the suite-time leaf `4uPY4Y` if it is still open (see "In flight"), Ben's final M1 pass on the release build, and the publish itself (outward-facing: Ben says go).
+**v1's code tail is closed; what remains is the release.** Every leaf of v1.2 (`BI6Bzz`, the page) is done and every commit this session is reviewed. Left before the v1 release: the Rust suite's last 6 s (`4uPY4Y`, open: 36 s quiet against 30; `npm test` is about 13 s), Ben's final M1 pass on the release build, and the publish itself (outward-facing: Ben says go).
 
 ## What landed (d46d1500..HEAD)
 
@@ -24,8 +24,9 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 | d2505a1e | `1D6wCS`: a button's holders are counted by source (qwen82, which overturned the brief's ruling with five red tests) |
 | 9363b284 | revC81 reviewed 3a97d902 and d2505a1e: text table sweep no longer quadratic; buttons records with no place delivered; drag budget checks its rebuild count |
 | cf29ec7e | `PIw3IJ`: each pointer tracker is its own holder, `Source::Pointer(u32)` (qwen83) |
+| f39c1ec0 | `4uPY4Y` part 2: guide-trial's headless-browser waits stubbed (one prerelease test keeps the real path), doctests to prerelease, two long wb-core runs cut (time81) |
 
-**Reviewed:** everything through 9363b284. **Unreviewed:** cf29ec7e (small, fail-closed: a fresh reviewer should rerun `revc81_button_sources.rs` and the hold tests) and time81's commit if it lands.
+**Reviewed:** everything through 9363b284. **Unreviewed:** cf29ec7e (small, fail-closed: a fresh reviewer should rerun `revc81_button_sources.rs` and the hold tests) and f39c1ec0 (tests and the hook only).
 
 ## For Ben
 
@@ -52,15 +53,15 @@ Five runs (qwen80 to qwen83), all landed; rows in [the findings](2026-12-08-qwen
 
 ## Next, in order
 
-1. If time81 is still in flight or unintegrated, integrate it (see "In flight").
-2. A fresh reviewer on cf29ec7e (and time81's commit).
+1. A fresh reviewer on cf29ec7e and f39c1ec0.
+2. `4uPY4Y`: the Rust suite from 36 s to under 30 (options in its last note; cargo-nextest would be a new dev tool, ask Ben).
 3. The release: `scripts/release-wb/README.md` (CI by hand, `build-all.sh` on the Mac, `publish.sh` dry run, then `--publish` on Ben's go, then `homebrew.sh`).
 4. Ben's M1 pass on the release build; then Chapter 2 (`UMJPBs`).
 
 ## In flight
 
-(filled in at wrap-up)
+Nothing: no agent running, no worktree left.
 
 ## Prerelease at wrap-up
 
-(filled in at wrap-up)
+`npm run test:prerelease` at f39c1ec0, **exit 0**: prerelease JS 18 pass, 0 fail (one new: guide-trial's real sleepy path); Rust ignored tests and doctests 70 pass, 0 fail (including the drag memory budget, each drag under 100 MiB). The hook's own lines at f39c1ec0, quiet M5 Pro: npm test under 30 s, `rust: tests built in 2s, ran in 36s`.
