@@ -1114,6 +1114,16 @@ impl Session {
                 }
             }));
         }
+        for w in self.texts.warnings() {
+            list.extend(w.diagnostics.iter().map(|d| {
+                let message = format!("package `{}` loaded but is incomplete: {}", w.label, d.message);
+                let entry = Entry::new("host", d.code, d.severity, &message, &d.fix);
+                match &d.file {
+                    Some(f) => entry.at(f, None),
+                    None => entry,
+                }
+            }));
+        }
         list.extend(self.dropped.iter().cloned());
         self.diag.replace(Slot::Load, list);
     }

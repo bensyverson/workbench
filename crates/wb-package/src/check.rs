@@ -88,6 +88,32 @@ pub fn not_utf8_module(path: &str) -> PackageDiagnostic {
     )
 }
 
+/// The K025 findings for a list of package paths that holds some twice: one per duplicated path, in first-seen
+/// order. A package that holds any path twice is refused; no copy of it is picked. A [`Files`] map cannot hold a
+/// path twice, so only a caller that keeps a list (the page's documents, `texts::PackageDoc`'s files) can meet this.
+pub fn duplicate_paths<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<PackageDiagnostic> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut dupes: Vec<&str> = Vec::new();
+    for p in paths {
+        if !seen.contains(&p) {
+            seen.push(p);
+        } else if !dupes.contains(&p) {
+            dupes.push(p);
+        }
+    }
+    dupes
+        .into_iter()
+        .map(|p| {
+            diag(
+                "K025",
+                format!("{p} appears more than once in the package's file list"),
+                format!("remove the extra {p}: a package holds each path once"),
+                Some(p),
+            )
+        })
+        .collect()
+}
+
 /// [`check_package`] for a package of a stated [`PackageSource`].
 pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     let held: Files = visible(all).map(|(p, b)| (p.clone(), b.clone())).collect();

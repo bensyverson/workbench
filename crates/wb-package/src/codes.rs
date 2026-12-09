@@ -40,6 +40,10 @@ pub const CODES: &[Code] = &[
         "A file whose hash is not the one the manifest lists: it changed after the package was hashed",
     ),
     error("K007", "A .bench module that is not UTF-8 text"),
+    error(
+        "K025",
+        "A package holds one path twice: its file list names the same path more than once, and no copy is picked",
+    ),
     warning(
         "K023",
         "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",

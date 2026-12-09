@@ -281,3 +281,33 @@ fn a_license_whose_text_is_not_listed_is_a_k004_warning_when_authored() {
         [("K004", wb_base::Severity::Error)]
     );
 }
+
+// ---- leaf nvmGdo: a path held twice (a package's doc list, before it becomes a Files map)
+
+#[test]
+fn duplicate_paths_gives_one_k025_per_duplicated_path_naming_it() {
+    let ds = wb_package::duplicate_paths(["a.bench", "b.bench", "a.bench", "a.bench"]);
+    assert_eq!(ds.len(), 1, "one finding, not one per extra copy: {ds:?}");
+    let d = &ds[0];
+    assert_eq!(d.code, "K025");
+    assert_eq!(d.severity, wb_base::Severity::Error);
+    assert_eq!(d.file.as_deref(), Some("a.bench"));
+    assert!(d.message.contains("a.bench"), "{}", d.message);
+    assert!(!d.fix.is_empty());
+    assert!(CODES.iter().any(|k| k.code == "K025"), "K025 is registered");
+}
+
+#[test]
+fn duplicate_paths_keeps_first_seen_order() {
+    let ds = wb_package::duplicate_paths(["b.bench", "a.bench", "b.bench", "a.bench"]);
+    assert_eq!(
+        ds.iter().map(|d| d.file.as_deref()).collect::<Vec<_>>(),
+        [Some("b.bench"), Some("a.bench")]
+    );
+}
+
+#[test]
+fn duplicate_paths_gives_nothing_when_every_path_is_unique() {
+    assert!(wb_package::duplicate_paths(["a.bench", "b.bench", "data/x.json"]).is_empty());
+    assert!(wb_package::duplicate_paths([] as [&str; 0]).is_empty());
+}

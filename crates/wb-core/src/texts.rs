@@ -12,6 +12,7 @@ use crate::model::{Model, Step, diff, from_utf16};
 use wb_package::paths::{is_dot_path, is_package_path};
 use wb_package::{
     Files, MANIFEST_PATH, Manifest, PackageDiagnostic, PackageSource, check_manifest, check_package_from,
+    duplicate_paths,
 };
 
 /// A file larger than this is not shown, and an edit may not leave one larger (kit/core's `MAX_SHOWN_BYTES`).
@@ -175,6 +176,17 @@ pub struct Moved {
     pub step: Option<Step>,
 }
 
+/// A package the page loaded but whose manifest lists a file nobody gave (K004): the package runs, the file shows as
+/// [`ReadOnly::Missing`], and the findings name what is missing in the page's Diagnostics.
+#[derive(Clone, Debug)]
+pub struct PackageWarning {
+    /// The package's number in the open workbench (see [`Text::pkg`]).
+    pub pkg: usize,
+    pub label: String,
+    /// The findings (K004), as `wb-package` words them.
+    pub diagnostics: Vec<PackageDiagnostic>,
+}
+
 /// What [`Texts::agent_write`] did.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AgentWrite {
@@ -186,23 +198,26 @@ pub enum AgentWrite {
     Folded(u32),
 }
 
-/// A package the page refused to open as a package: a file it was delivered with no longer matches its manifest's hash.
+/// A package the page refused to open as a package: a file it was delivered with no longer matches its manifest's hash,
+/// or one path is held twice.
 #[derive(Clone, Debug)]
 pub struct PackageRefusal {
     /// The package's number in the open workbench (see [`Text::pkg`]).
     pub pkg: usize,
     pub label: String,
-    /// The findings (K005, K006), as `wb-package` words them.
+    /// The findings (K005, K006, K025), as `wb-package` words them.
     pub diagnostics: Vec<PackageDiagnostic>,
 }
 
-/// The codes a delivered package is refused with: a file the manifest did not hash, or one that changed since. K004 (a
-/// listed file not given) is not among them: the page shows such a file as missing ([`ReadOnly::Missing`]) so the person can find it.
+/// The codes a delivered package is refused with: a file the manifest did not hash, one that changed since, or one path
+/// held twice. K004 (a listed file not given) does not refuse: the page shows such a file as missing
+/// ([`ReadOnly::Missing`]) and lists the K004 finding ([`PackageWarning`]) so the person can find it.
 const HASH_CODES: [&str; 2] = ["K005", "K006"];
 
 pub struct Texts {
     items: Vec<Text>,
     refused: Vec<PackageRefusal>,
+    warned: Vec<PackageWarning>,
     shown: usize,
     history: History,
     /// What is shown when there is nothing to show (packages alone with no files).
@@ -412,27 +427,36 @@ fn rank(r: Role) -> u8 {
     }
 }
 
-/// What a delivered package's hashes say against its files: the errors that refuse it. A package the person edits in the
-/// page is not checked again (the page rewrites the hashes where it hands the package on, see [`Texts::package_files`]).
-fn hash_findings(given: &[&Doc]) -> Vec<PackageDiagnostic> {
+/// What a delivered package's hashes say against its files: the errors that refuse it, and the findings that do not (K004,
+/// a listed file nobody gave, which lists in the page's Diagnostics while the package still loads). A package the person
+/// edits in the page is not checked again (the page rewrites the hashes where it hands the package on, see [`Texts::package_files`]).
+fn hash_findings(given: &[&Doc]) -> (Vec<PackageDiagnostic>, Vec<PackageDiagnostic>) {
     let files: Files = given.iter().map(|d| (d.path.clone(), d.bytes.clone())).collect();
     let checked = check_package_from(&files, PackageSource::Delivered);
     // A manifest that is there and fails its own check (K001, K002, ...) refuses the package whole: with no hashes read, none
     // of its files can be trusted. No manifest at all is loose files, an author's work in progress.
     if checked.manifest.is_none() && files.contains_key(MANIFEST_PATH) {
-        return checked.diagnostics;
+        return (checked.diagnostics, Vec::new());
     }
-    checked
-        .diagnostics
-        .into_iter()
-        .filter(|d| HASH_CODES.contains(&d.code))
-        .collect()
+    let (mut refusal, mut warning) = (Vec::new(), Vec::new());
+    for d in checked.diagnostics {
+        if HASH_CODES.contains(&d.code) {
+            refusal.push(d);
+        } else if d.code == "K004" {
+            warning.push(d);
+        }
+    }
+    (refusal, warning)
 }
 
-fn package_texts(p: &PackageDoc, has_program: bool) -> (Vec<Text>, Vec<PackageDiagnostic>) {
+fn package_texts(p: &PackageDoc, has_program: bool) -> (Vec<Text>, Vec<PackageDiagnostic>, Vec<PackageDiagnostic>) {
     let given: Vec<&Doc> = p.files.iter().filter(|d| !is_dot_path(&d.path)).collect();
     let find = |path: &str| given.iter().find(|d| d.path == path).map(|d| d.bytes.as_slice());
-    let refusal = hash_findings(&given);
+    // One path held twice refuses the package, one finding naming the path: no copy is picked. The map the hash check
+    // builds would silently keep the last copy while the page runs the first (`find`), so the list is checked before it.
+    let dupes = duplicate_paths(given.iter().map(|d| d.path.as_str()));
+    let (hash_refusal, warning) = hash_findings(&given);
+    let refusal = [dupes, hash_refusal].concat();
     let manifest = find(MANIFEST_PATH)
         .and_then(|b| std::str::from_utf8(b).ok())
         .and_then(|t| check_manifest(t).ok())
@@ -465,7 +489,7 @@ fn package_texts(p: &PackageDoc, has_program: bool) -> (Vec<Text>, Vec<PackageDi
         .into_iter()
         .map(|(_, _, path, role)| Text::file(&p.label, &path, role, find(&path), locked))
         .collect();
-    (texts, refusal)
+    (texts, refusal, warning)
 }
 
 impl Texts {
@@ -474,6 +498,7 @@ impl Texts {
         let mut t = Texts {
             items: Vec::new(),
             refused: Vec::new(),
+            warned: Vec::new(),
             shown: 0,
             history: History::default(),
             blank: Model::default(),
@@ -486,12 +511,13 @@ impl Texts {
         let has_program = open.program.is_some();
         self.items.clear();
         self.refused.clear();
+        self.warned.clear();
         if let Some((name, text)) = open.program {
             self.items.push(Text::program(name, text));
         }
         for (k, p) in open.packages.iter().enumerate() {
             let at = self.items.len();
-            let (texts, findings) = package_texts(p, has_program);
+            let (texts, findings, missing) = package_texts(p, has_program);
             self.items.extend(texts);
             for t in &mut self.items[at..] {
                 t.pkg = k + 1;
@@ -501,6 +527,13 @@ impl Texts {
                     pkg: k + 1,
                     label: p.label.clone(),
                     diagnostics: findings,
+                });
+            }
+            if !missing.is_empty() {
+                self.warned.push(PackageWarning {
+                    pkg: k + 1,
+                    label: p.label.clone(),
+                    diagnostics: missing,
                 });
             }
         }
@@ -545,6 +578,12 @@ impl Texts {
     /// The packages the page refused to open as packages, with why: what the Diagnostics list.
     pub fn refusals(&self) -> &[PackageRefusal] {
         &self.refused
+    }
+
+    /// The packages the page loaded but that hold a file the manifest lists and nobody gave (K004): the findings are
+    /// listed with the refusals, and the package still runs.
+    pub fn warnings(&self) -> &[PackageWarning] {
+        &self.warned
     }
 
     fn refused_pkg(&self, pkg: usize) -> bool {

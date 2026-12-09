@@ -93,6 +93,24 @@ fn assert_refused(open: Open, what: &str) {
     assert!(!runs, "{what}: a tampered package loaded; {:?}", s.diagnostics());
 }
 
+/// Whether a session's diagnostics carry a finding of `code` naming `path`.
+fn names(s: &Session, code: &str, path: &str) -> bool {
+    s.diagnostics()
+        .iter()
+        .any(|d| d.code == code && (d.message.contains(path) || d.file.as_deref() == Some(path)))
+}
+
+/// The ruled duplicate refusal: the package does not load and one finding names the path held twice.
+fn assert_duplicate_refused(open: Open, what: &str, path: &str) {
+    let (runs, s) = loaded(open);
+    assert!(!runs, "{what}: a duplicated package loaded; {:?}", s.diagnostics());
+    assert!(
+        names(&s, "K025", path),
+        "{what}: no K025 finding names {path}: {:?}",
+        s.diagnostics()
+    );
+}
+
 fn assert_loads(open: Open, what: &str) {
     let (runs, s) = loaded(open);
     let errs: Vec<_> = s
@@ -251,7 +269,7 @@ fn rev77_two_manifest_docs_tampered_file_and_honest_manifest_second_refuses() {
         },
     );
     let _ = honest;
-    assert_refused(open, "two manifests, permissive first");
+    assert_duplicate_refused(open, "two manifests, permissive first", "wb-package.json");
 }
 
 #[test]
@@ -262,7 +280,7 @@ fn rev77_two_manifest_docs_permissive_second_refuses() {
         path: "wb-package.json".into(),
         bytes: b"{}".to_vec(),
     });
-    assert_refused(open, "two manifests, permissive last");
+    assert_duplicate_refused(open, "two manifests, permissive last", "wb-package.json");
 }
 
 #[test]
@@ -281,14 +299,13 @@ fn rev77_duplicate_module_doc_honest_first_tampered_second_refuses() {
             bytes: bad,
         },
     );
-    assert_refused(open, "duplicate glass.bench");
+    assert_duplicate_refused(open, "duplicate glass.bench", "glass.bench");
 }
 
-/// Defect: the hash check reads the last doc of a path (the `Files` map overwrites) while the page opens and runs the first
-/// (`find`), so a hand-edited docs list with the tampered copy first and the honest copy after passes the check and runs
-/// the tampered text.
+/// Ruling: a package that holds any path twice is refused, with one finding naming the path; no copy is picked. The
+/// order does not decide it: the tampered copy first (the old hole: the hash check's map kept the last copy while the
+/// page ran the first) and the honest copy first both refuse with the K025 finding.
 #[test]
-#[ignore = "red (nvmGdo): duplicate path docs: hash check sees the last copy, the page runs the first (tampered) one"]
 fn rev77_duplicate_module_doc_tampered_first_honest_second_refuses() {
     let mut open = lens_bench();
     let p = pkg(&mut open, "lensbench");
@@ -304,7 +321,7 @@ fn rev77_duplicate_module_doc_tampered_first_honest_second_refuses() {
             bytes: honest,
         },
     );
-    assert_refused(open, "duplicate glass.bench, evil first");
+    assert_duplicate_refused(open, "duplicate glass.bench, evil first", "glass.bench");
 }
 
 #[test]
@@ -317,14 +334,29 @@ fn rev77_an_added_unlisted_file_refuses() {
     assert_refused(open, "unlisted file");
 }
 
-/// Defect (low): K004 (a listed file is absent) is not in `HASH_CODES`, so a package missing a listed module still loads,
-/// with only an unrelated parser error and no K-code.
+/// Ruling: K004 (a listed file not given) does not refuse a delivered package: it still loads, the file showing as a
+/// missing file. But the page's Diagnostics must show the K004 finding naming the missing file, so the person sees
+/// what is missing instead of an unrelated parser error.
 #[test]
-#[ignore = "red (nvmGdo): a listed file deleted from a delivered package is not refused (K004 is not a refusing code)"]
-fn rev77_a_deleted_listed_file_refuses() {
+fn rev77_a_deleted_listed_file_loads_with_a_k004_finding_naming_it() {
     let mut open = lens_bench();
     pkg(&mut open, "lensbench").files.retain(|d| d.path != "glass.bench");
-    assert_refused(open, "deleted file");
+    let (runs, s) = loaded(open);
+    assert!(
+        runs,
+        "a package missing a listed file must still load: {:?}",
+        s.diagnostics()
+    );
+    let named: Vec<_> = s
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.code == "K004" && (d.message.contains("glass.bench") || d.file.as_deref() == Some("glass.bench")))
+        .collect();
+    assert!(
+        !named.is_empty(),
+        "no K004 finding names glass.bench: {:?}",
+        s.diagnostics()
+    );
 }
 
 /// Case and path variants of the manifest name are not the manifest: the package is loose files, as with no manifest.
