@@ -94,7 +94,9 @@ pub fn parse_number(text: &str) -> Option<f64> {
         if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
             return None;
         }
-        let v = u128::from_str_radix(digits, 16).ok()? as f64;
+        let v = digits.bytes().fold(0.0, |v, b| {
+            v * 16.0 + f64::from(char::from(b).to_digit(16).unwrap_or(0))
+        });
         return Some(if negative { -v } else { v }).filter(|v| v.is_finite());
     }
 

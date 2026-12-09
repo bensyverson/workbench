@@ -93,6 +93,8 @@ fn state_go2() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: se
 fn state_go3() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 3))))]) }
 fn state_go4_like_above() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 9)))), button("go", .(on: send(pick, Pick(node: 4))))]) }
 fn state_go3_like_above() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 9)))), button("go", .(on: send(pick, Pick(node: 3))))]) }
+fn state_pair_same() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 1)))), button("go", .(on: send(pick, Pick(node: 1))))]) }
+fn state_pair_first_changed() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 2)))), button("go", .(on: send(pick, Pick(node: 1))))]) }
 fn state_retargeted() -> Box { return retargeted(cfg) }
 fn state_ba() -> Box {
   return col(.(pad: 8.0, gap: 6.0), [
@@ -544,4 +546,25 @@ fn the_next_drag_after_a_lost_drag_with_no_change_plays() {
     // no change event comes; the pointer goes down on the slider again, a new gesture
     r.panel.down(id);
     assert!(r.panel.slide(id, false), "the new drag's first input plays");
+}
+
+// ---- revB81 probes ----
+
+/// Two like boxes with one record; the pressed first one's record changes (run state) while the second's stays what
+/// the first's was: the stored signature is found once, at the second, and the press follows the wrong box.
+#[test]
+fn revb81_a_press_stays_on_its_box_when_its_record_changes_beside_a_twin() {
+    let mut r = Rig::new();
+    r.show("state_pair_same");
+    let first = r.button_with("go");
+    r.panel.down(first);
+    r.show("state_pair_first_changed");
+    let Click::Press(g) = r.panel.click(first, true) else {
+        panic!("the press goes on")
+    };
+    assert!(
+        g.val.show().contains("{2}"),
+        "the press sent another box's record: {}",
+        g.val.show()
+    );
 }

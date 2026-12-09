@@ -126,9 +126,10 @@ impl Track {
                     // If ambiguous, end the gesture.
                     let found = matches(root, gestures, &self.sig);
                     match found.len() {
-                        1 => found.into_iter().next().unwrap(),
-                        0 => {
-                            // No box has the stored signature: the record changed, keep this place.
+                        1 if self.alone => found.into_iter().next().unwrap(),
+                        0 | 1 => {
+                            // No box has the stored signature (the record changed), or the gesture began beside a
+                            // box with the same one, so the single match is that other box: keep this place.
                             self.sig = found_sig;
                             self.alone &= matches(root, gestures, &self.sig).len() == 1;
                             chain

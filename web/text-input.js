@@ -143,8 +143,8 @@ export function createEditor(host, hooks) {
     lastLen: 0,
     /** The core's hash of its text, from the last frame. */
     lastHash: /** @type {number | undefined} */ (undefined),
-    /** The last frame with a step that arrived during a composition: applied when it ends, if the box is still its box. */
-    pendingStep: /** @type {import("./abi.js").Frame | undefined} */ (undefined),
+    /** The frames with a step that arrived during a composition, in order: each applied when it ends, if the box is still its box. */
+    pendingSteps: /** @type {import("./abi.js").Frame[]} */ ([]),
     /** Undos and redos posted whose steps are not yet applied: the box's offsets are about to move. */
     stepping: 0,
     painted: { lo: 0, hi: 0, nlines: 0 },
@@ -205,6 +205,7 @@ export function createEditor(host, hooks) {
 
   /** Replaces the document (a load): the box, the scroll and the caret start over. @param {string} text */
   function setText(text) {
+    state.pendingSteps = []; // a step waiting was for the document the box held
     ta.value = normalizeText(text);
     ta.scrollTop = 0;
     ta.scrollLeft = 0;
@@ -316,9 +317,9 @@ export function createEditor(host, hooks) {
     state.endTimer = undefined;
     state.composing = false;
     void hooks.compose(false);
-    const waiting = state.pendingStep;
-    state.pendingStep = undefined;
-    if (waiting) applyStep(waiting);
+    const waiting = state.pendingSteps;
+    state.pendingSteps = [];
+    for (const f of waiting) applyStep(f);
     scheduleVerify();
   }
 
@@ -370,17 +371,20 @@ export function createEditor(host, hooks) {
   function applyStep(f) {
     if (!f.hasEdit) return;
     if (state.composing) {
-      state.pendingStep = f;
+      state.pendingSteps.push(f);
       return;
     }
     const box = ta.value;
+    // The step's text is the core's whole text (another file was picked): the box takes it whatever it held, for
+    // a key typed meanwhile went to the core against the old file and is gone.
+    const whole = f.editStart === 0 && f.editText.length === f.textLen;
     const after = box.length - f.editDel + f.editText.length;
-    if (after !== f.textLen || hashUnits(box.slice(0, f.editStart) + f.editText + box.slice(f.editStart + f.editDel)) !== f.textHash) {
+    if (!whole && (after !== f.textLen || hashUnits(box.slice(0, f.editStart) + f.editText + box.slice(f.editStart + f.editDel)) !== f.textHash)) {
       hooks.log?.("  step is for another box: the box's text goes to the core");
       void hooks.replace(boxText(), ta.selectionEnd, performance.now());
       return;
     }
-    ta.setRangeText(f.editText, f.editStart, f.editStart + f.editDel, "end");
+    ta.setRangeText(f.editText, f.editStart, whole ? box.length : f.editStart + f.editDel, "end");
     if (f.caret === SENTINEL.NO_CARET) return;
     ta.setSelectionRange(f.caret, f.caret);
     // the whole text replaced (another file was picked): the old file's scroll means nothing in this one
