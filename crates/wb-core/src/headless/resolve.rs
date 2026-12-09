@@ -83,21 +83,30 @@ fn aimed_in(views: &[View], v: &View, t: Target) -> Result<Target, Status> {
     // what a person's pointer finds there: the topmost layer over it that holds the point, by the element it hits, or
     // `None` for a layer that takes every hit and has no element there
     let over = |p: [f64; 2]| {
-        let b = v.to_bottom(p);
+        let px = v.to_pane(p);
         above.iter().rev().find_map(|w| {
-            w.under(b)
+            w.under(px)
                 .map(|j| Some(w.entries[j].path.clone()))
-                .or_else(|| w.walls(b).then_some(None))
+                .or_else(|| w.walls(px).then_some(None))
         })
     };
+    // the points of it to try: the edges of what is drawn over it, in its own layer and above, cut it into cells
+    let mut rivals = v
+        .entries
+        .iter()
+        .position(|o| o.path == e.path)
+        .map(|i| hit::rivals(&v.entries, i))
+        .unwrap_or_default();
+    rivals.extend(above.iter().flat_map(|w| w.boxes_in(v)));
+    let tries = hit::candidates(e, &rivals);
     // a point of it the layers above leave bare, and that its own layer gives it
-    let shows = hit::candidates(e)
-        .into_iter()
-        .any(|p| hit::topmost(&v.entries, p).is_some_and(|i| v.entries[i].path == e.path) && over(p).is_none());
+    let shows = tries.iter().any(|p| {
+        hit::under(&v.entries, v.solid, *p).is_some_and(|i| v.entries[i].path == e.path) && over(*p).is_none()
+    });
     if shows {
         return Ok(t);
     }
-    let top = hit::candidates(e).first().and_then(|p| over(*p));
+    let top = tries.first().and_then(|p| over(*p));
     match top {
         Some(Some(path)) => Err(unresolved(
             format!("`{}` is covered by `{path}`: a pointer cannot reach it", e.path),
@@ -265,13 +274,18 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
     let at = point_arg("at", text)?;
     // the layers of one stacked pane: the topmost layer with an element at the point takes it, else the top layer
     let layers = scoped.len() > 1 && scoped.iter().all(|v| v.pane == scoped[0].pane);
-    let v: &View = match scoped.as_slice() {
-        [v] => v,
-        many if layers => many
-            .iter()
-            .rev()
-            .find(|v| v.under(at).is_some() || v.walls(at))
-            .unwrap_or(&many[many.len() - 1]),
+    // `at` is a point of the bottom layer's frame; the layers cover the pane's pixels, each in its own frame and y direction
+    let (v, at): (&View, [f64; 2]) = match scoped.as_slice() {
+        [v] => (v, at),
+        many if layers => {
+            let px = many[0].to_pane(at);
+            let v = many
+                .iter()
+                .rev()
+                .find(|v| v.under(px).is_some() || v.walls(px))
+                .unwrap_or(&many[many.len() - 1]);
+            (v, v.local(px))
+        }
         _ => {
             return Err(unresolved(
                 format!("{} views are named `{}`", scoped.len(), wanted_view.unwrap_or("")),
@@ -280,9 +294,8 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
         }
     };
     // under the point: the topmost element whose drawn shapes hold it; else the nearest landed within `HIT_RADIUS`
-    let at = v.local(at);
     let px = to_px(v.extent.as_ref(), v.size, at);
-    let near = hit::under(&v.entries, v.blocks, at)
+    let near = hit::under(&v.entries, v.solid, at)
         .map(|i| &v.entries[i])
         .or_else(|| {
             v.entries

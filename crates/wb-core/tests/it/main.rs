@@ -34,6 +34,7 @@ mod headless_expect_refusal;
 mod headless_frame_fit;
 mod headless_gestures;
 mod headless_gestures_review;
+mod headless_hit_cover;
 mod headless_hit_layers;
 mod headless_hit_order;
 mod headless_layouts;

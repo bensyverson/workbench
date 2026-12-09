@@ -14,7 +14,7 @@ mod panel_play;
 mod pending_commit;
 mod places;
 mod query;
-pub use places::Place;
+pub use places::{Place, layer_box};
 pub use query::PaneShows;
 
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};

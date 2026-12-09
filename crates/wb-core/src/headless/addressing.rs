@@ -10,9 +10,9 @@
 use super::hit::{self, Bounds};
 use super::host::Host;
 use super::print::{Shown, number, panes, quote_always, quoted};
-use crate::live_bench::Place;
+use crate::live_bench::layer_box;
 use wb_ui::dom::{DomNode, Kind};
-use wb_ui::events::box_point;
+use wb_ui::events::{box_point, frame_point};
 use wb_ui::node::{Extent, Fit, GestureKind};
 
 /// The width of a view's box, in CSS pixels.
@@ -49,8 +49,9 @@ pub(super) struct Entry {
     pub(super) regions: Vec<Bounds>,
     /// The transform on it or above it that the hit test cannot honor: it is refused rather than hit in the wrong place.
     pub(super) refusal: Option<String>,
-    /// The box its own shape draws (not its children's), in the view's units, `None` for a group or a refused element.
-    pub(super) shape: Option<Bounds>,
+    /// What its own shape takes of a pointer by being drawn (not its children's), `None` for a group, an unpainted shape,
+    /// or one inside a lifted layer.
+    pub(super) cover: Option<hit::Cover>,
     /// The path of the element drawn over all of it, when it takes a gesture and none of it is left to hit.
     pub(super) covered_by: Option<String>,
     /// The nodes at or above it that listen, nearest first, each with the event kinds it listens to.
@@ -68,6 +69,8 @@ struct Above {
     matrix: hit::Affine,
     /// The first transform among them the hit test cannot honor.
     refusal: Option<String>,
+    /// Their transforms, composed whatever they turn, down to its parent and its own; `None` once one cannot be read.
+    exact: Option<hit::Affine>,
 }
 
 /// One rendered tree of a pane (a workbench pane stacks several): its elements and the box pointers are reported in.
@@ -76,10 +79,15 @@ pub(super) struct View {
     pub(super) extent: Option<Extent>,
     pub(super) size: [f64; 2],
     pub(super) entries: Vec<Entry>,
-    /// A layer that takes every hit (`hits: .all`): a shape of it that takes no gesture still stops the pointer.
+    /// A layer that takes every hit (`hits: .all`): its whole box is its own, drawn or bare.
     pub(super) blocks: bool,
-    /// Where its frame sits in its pane's bottom layer's, `None` for the bottom or an equal frame.
-    pub(super) place: Option<Place>,
+    /// Whether a painted shape of it that takes no gesture still takes the pointer, as the page's `pointer-events` has it: in
+    /// an ordinary view and a `hits: .all` layer, not in a `.marked` or `.none` one.
+    pub(super) solid: bool,
+    /// The pane's box in pixels: the bottom layer's.
+    pub(super) pane_size: [f64; 2],
+    /// Where this layer's box lies in the pane, `[left, top, width, height]` as fractions of it; `None` when it fills it.
+    pub(super) boxed: Option<[f64; 4]>,
 }
 
 impl Entry {
@@ -90,38 +98,59 @@ impl Entry {
 }
 
 impl View {
-    /// A point of the pane's bottom frame, as this layer's own frame has it.
-    pub(super) fn local(&self, at: [f64; 2]) -> [f64; 2] {
-        let Some((scale, offset)) = &self.place else { return at };
-        let pick = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied();
-        let one = |i: usize| match (pick(scale, i), pick(offset, i)) {
-            (Some(s), o) if s != 0.0 && s.is_finite() => (at[i] - o.unwrap_or(0.0)) / s,
-            _ => at[i],
-        };
-        [one(0), one(1)]
+    /// This layer's box in the pane: its top left pixel and its size.
+    fn box_px(&self) -> ([f64; 2], [f64; 2]) {
+        let [w, h] = self.pane_size;
+        match self.boxed {
+            None => ([0.0, 0.0], [w, h]),
+            Some([l, t, bw, bh]) => ([l * w, t * h], [bw * w, bh * h]),
+        }
     }
 
-    /// A point of this layer's frame in the pane's bottom frame: the inverse of `local`.
-    pub(super) fn to_bottom(&self, p: [f64; 2]) -> [f64; 2] {
-        let Some((scale, offset)) = &self.place else { return p };
-        let pick = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied();
-        let one = |i: usize| match (pick(scale, i), pick(offset, i)) {
-            (Some(s), o) if s != 0.0 && s.is_finite() => p[i] * s + o.unwrap_or(0.0),
-            _ => p[i],
-        };
-        [one(0), one(1)]
+    /// The pane's pixel `px` as a point of this layer's own frame. The layer draws its frame in its box by its own extent, y
+    /// direction included, so the frame edge between layers places the box and the picture is each layer's own (`[land.y]`).
+    pub(super) fn local(&self, px: [f64; 2]) -> [f64; 2] {
+        let (o, size) = self.box_px();
+        let rel = [px[0] - o[0], px[1] - o[1]];
+        self.extent
+            .as_ref()
+            .and_then(|e| frame_point(rel, size, e))
+            .unwrap_or(rel)
     }
 
-    /// Whether this layer's box takes a pointer at `at`, a point of the pane's bottom frame: a layer that takes every hit
-    /// (`hits: .all`) holds its whole box, drawn or bare, as the page's layer element does (`[wb.stack]`).
-    pub(super) fn walls(&self, at: [f64; 2]) -> bool {
-        let p = to_px(self.extent.as_ref(), self.size, self.local(at));
-        self.blocks && (0.0..=self.size[0]).contains(&p[0]) && (0.0..=self.size[1]).contains(&p[1])
+    /// The pane's pixel where a point of this layer's own frame is drawn: the inverse of `local`.
+    pub(super) fn to_pane(&self, p: [f64; 2]) -> [f64; 2] {
+        let (o, size) = self.box_px();
+        let rel = self.extent.as_ref().and_then(|e| box_point(p, size, e)).unwrap_or(p);
+        [o[0] + rel[0], o[1] + rel[1]]
     }
 
-    /// What a pointer finds at `at`, a point of the pane's bottom frame.
-    pub(super) fn under(&self, at: [f64; 2]) -> Option<usize> {
-        hit::under(&self.entries, self.blocks, self.local(at))
+    /// Whether this layer's box takes a pointer at the pane's pixel `px`: a layer that takes every hit (`hits: .all`) holds
+    /// its whole box, drawn or bare, as the page's layer element does (`[wb.stack]`).
+    pub(super) fn walls(&self, px: [f64; 2]) -> bool {
+        let (o, size) = self.box_px();
+        self.blocks && (o[0]..=o[0] + size[0]).contains(&px[0]) && (o[1]..=o[1] + size[1]).contains(&px[1])
+    }
+
+    /// What a pointer finds at the pane's pixel `px`.
+    pub(super) fn under(&self, px: [f64; 2]) -> Option<usize> {
+        hit::under(&self.entries, self.solid, self.local(px))
+    }
+
+    /// The boxes of every shape that takes a gesture or covers here, in the frame of layer `other`: where this layer may
+    /// stand over what `other` draws.
+    pub(super) fn boxes_in(&self, other: &View) -> Vec<hit::Bounds> {
+        self.entries
+            .iter()
+            .flat_map(hit::standing)
+            .map(|b| {
+                let (a, z) = (
+                    other.local(self.to_pane([b[0], b[1]])),
+                    other.local(self.to_pane([b[2], b[3]])),
+                );
+                [a[0].min(z[0]), a[1].min(z[1]), a[0].max(z[0]), a[1].max(z[1])]
+            })
+            .collect()
     }
 }
 
@@ -271,7 +300,7 @@ pub(super) fn takes(n: &DomNode, chain: &[(u32, Vec<u32>)]) -> Takes {
 
 /// Every element of one rendered tree, the root first: a keyed one by its key, an unkeyed one by its place among its
 /// element siblings.
-pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) -> View {
+pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)], solid: bool) -> View {
     fn walk(
         n: &DomNode,
         path: &str,
@@ -308,18 +337,24 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
                 out.1.push((p, t));
             }
             // the transforms down to `k`, its own included; the first one the hit test cannot honor stays
+            let exact = above
+                .exact
+                .and_then(|m| hit::exact_transform(n, k).ok().map(|t| hit::then(m, t)));
             let here = match (&above.refusal, hit::own_transform(n, k)) {
                 (None, Ok(t)) => Above {
                     matrix: hit::then(above.matrix, t),
                     refusal: None,
+                    exact,
                 },
                 (None, Err(step)) => Above {
                     matrix: above.matrix,
                     refusal: Some(step),
+                    exact,
                 },
                 (Some(r), _) => Above {
                     matrix: above.matrix,
                     refusal: Some(r.clone()),
+                    exact,
                 },
             };
             let point = lift.or_else(|| {
@@ -331,7 +366,10 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
                     }
                 })
             });
-            out.0.push(entry(k, &p, chain, point, grips, &here));
+            let mut made = entry(k, &p, chain, point, grips, &here);
+            // a shape in a lifted layer is drawn in pixels about its own origin: it is no cover of the frame's points
+            made.cover = made.cover.filter(|_| lift.is_none());
+            out.0.push(made);
             walk(k, &p, chain, lift, scene, &here, out);
             if pushed {
                 chain.remove(0);
@@ -360,12 +398,10 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
             .filter(|_| refusal.is_none())
             .map(|b| hit::apply(above.matrix, b))
             .collect();
-        let shape = hit::own_shape(n)
-            .filter(|_| refusal.is_none())
-            .map(|b| hit::apply(above.matrix, b));
+        let cover = above.exact.and_then(|m| hit::cover_of(n, m));
         Entry {
             regions,
-            shape,
+            cover,
             refusal,
             covered_by: None,
             path: path.to_owned(),
@@ -400,6 +436,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
     let top = Above {
         matrix: hit::IDENTITY,
         refusal: None,
+        exact: Some(hit::IDENTITY),
     };
     let mut acc = (
         vec![entry(root, pane, &chain, own_point(root), grips, &top)],
@@ -409,7 +446,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
     let (mut entries, texts) = acc;
     // a letter drawn in a pixel layer lifted off its key is that key's text: the element that takes a gesture there
     for (p, t) in texts {
-        if let Some(i) = hit::topmost(&entries, p) {
+        if let Some(i) = hit::under(&entries, false, p) {
             let l = &mut entries[i].label;
             *l = Some(l.take().map_or(t.clone(), |old| format!("{old} {t}")));
         }
@@ -423,14 +460,16 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
             continue;
         }
         // a point that lands on another element is not where this one is: aim at a part of it that shows, else it is covered
-        let hit_self = entries[i].point.is_some_and(|p| hit::topmost(&entries, p) == Some(i));
+        let hit_self = entries[i]
+            .point
+            .is_some_and(|p| hit::under(&entries, solid, p) == Some(i));
         if !hit_self {
-            entries[i].point = hit::landed(&entries, i);
+            entries[i].point = hit::landed(&entries, solid, i);
         }
         if entries[i].point.is_none() {
             let b = entries[i].regions.first().copied().unwrap_or_default();
             let center = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-            entries[i].covered_by = hit::topmost(&entries, center).map(|o| entries[o].path.clone());
+            entries[i].covered_by = hit::under(&entries, solid, center).map(|o| entries[o].path.clone());
         }
     }
     View {
@@ -439,7 +478,9 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         size,
         entries,
         blocks: false,
-        place: None,
+        solid,
+        pane_size: size,
+        boxed: None,
     }
 }
 
@@ -459,18 +500,35 @@ pub(super) fn views(host: &Host) -> Vec<View> {
         // a layer set to `hits: .none` is never hit: a pointer passes through to the layer below
         let hits = host.run.bench().map(|b| b.pane_hits(i)).unwrap_or_default();
         let places = host.run.bench().map(|b| b.pane_places(i)).unwrap_or_default();
-        out.extend(trees.into_iter().enumerate().map(|(at, t)| {
-            let mut v = view_of(&name, t, &grips);
-            v.blocks = hits.get(at) == Some(&wb_run::composed::Hits::All);
-            v.place = places.get(at).cloned().flatten();
-            if hits.get(at) == Some(&wb_run::composed::Hits::None) {
-                for e in &mut v.entries {
-                    e.takes = Takes::Nothing;
-                    e.covered_by = None;
+        // a pane of one layer is an ordinary view, whose plain shapes take the pointer; a stack's layers take what `hits` says
+        let stacked = trees.len() > 1;
+        let mut layers: Vec<View> = trees
+            .into_iter()
+            .enumerate()
+            .map(|(at, t)| {
+                let hit = hits.get(at).copied();
+                let mut v = view_of(&name, t, &grips, !stacked || hit == Some(wb_run::composed::Hits::All));
+                v.blocks = hit == Some(wb_run::composed::Hits::All);
+                if hit == Some(wb_run::composed::Hits::None) {
+                    for e in &mut v.entries {
+                        e.takes = Takes::Nothing;
+                        e.covered_by = None;
+                    }
                 }
+                v
+            })
+            .collect();
+        // each layer lies where the frame edge puts its extent in the bottom layer's, in the bottom layer's box
+        if let Some((bottom, rest)) = layers.split_first_mut() {
+            for (at, v) in rest.iter_mut().enumerate() {
+                v.pane_size = bottom.size;
+                v.boxed = match (places.get(at + 1).and_then(Option::as_ref), v.extent, bottom.extent) {
+                    (Some(place), Some(mine), Some(base)) => layer_box(place, &mine, &base),
+                    _ => None,
+                };
             }
-            v
-        }));
+        }
+        out.extend(layers);
     }
     out
 }

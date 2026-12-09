@@ -28,7 +28,7 @@ fn plan(fit: Fit) -> super::addressing::View {
         fit,
     };
     let landed = land(&n, Some(&e), &Options::default());
-    view_of("plan", &landed.dom, &[])
+    view_of("plan", &landed.dom, &[], true)
 }
 
 #[test]

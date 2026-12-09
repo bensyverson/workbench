@@ -1,5 +1,5 @@
-//! Review rev76a probes of the headless hit test (commits 0a020154, 108ef5b0). Each `red_probe_*` is ignored: it fails
-//! until its finding is fixed, and states what a person's pointer in the page does.
+//! Review rev76a probes of the headless hit test (commits 0a020154, 108ef5b0). Each test states what a person's pointer in the
+//! page does; `red_probe_*` is still ignored: point76's.
 
 use super::headless_page::program;
 use wb_core::headless::{Page, batch_text};
@@ -20,8 +20,7 @@ fn handle(x: u32, y: u32, w: u32, h: u32, note: u32) -> String {
 }
 
 #[test]
-#[ignore = "red probe for a plain shape drawn over a handle covering it in an ordinary view"]
-fn red_probe_plain_shape_over_a_handle_covers_it() {
+fn a_plain_shape_over_a_handle_covers_it() {
     // in the page a plain rect drawn later takes the pointer (default pointer-events); the handle below hears nothing
     let plain = "el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 100.0), [])";
     let mut page = board(&format!("{}, {plain}", handle(0, 0, 10, 10, 36)));
@@ -34,8 +33,7 @@ fn red_probe_plain_shape_over_a_handle_covers_it() {
 }
 
 #[test]
-#[ignore = "red probe for a rotated plain shape drawn over a handle (no W015, no cover)"]
-fn red_probe_turned_plain_shape_over_a_handle() {
+fn a_turned_plain_shape_over_a_handle_covers_it() {
     // a 45-degree turned square over the handle's corner: the page's pointer finds the square, headless the handle
     let turned = "el(.g, .(transform: [.rotate(degrees: 45.0)]), [el(.rect, .(x: -50.0, y: -50.0, width: 100.0, height: 100.0), [])])";
     let mut page = board(&format!("{}, {turned}", handle(0, 0, 10, 10, 36)));
@@ -46,7 +44,7 @@ fn red_probe_turned_plain_shape_over_a_handle() {
 
 // ---- layers whose frames run y in different directions
 
-const PAD_Y: &str = r#"bench 1
+pub(super) const PAD_Y: &str = r#"bench 1
 use view { Node, View, Extent, el, hold }
 
 frame Plane: 2
@@ -83,15 +81,33 @@ pub ui Pad {
 "#;
 
 fn mixed(bottom_y: &str, top_y: &str, top: &str, hits: &str) -> Page {
+    mixed_of(PAD_Y, bottom_y, top_y, top, hits)
+}
+
+/// The workbench of `a` (the `down` package, `bottom_y`) with `b` (the `up` package, `top_y`) stacked over it.
+pub(super) fn mixed_of(pad: &str, bottom_y: &str, top_y: &str, top: &str, hits: &str) -> Page {
     let text = format!(
-        "bench 1\nuse workbench {{ Workbench }}\nuse down {{ Pad }}\nuse up {{ Pad as UpPad }}\nlet a = Pad()\nlet b = UpPad()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Plane, to: b.frame.Plane, scale: [1.0], offset: [0.0, 0.0])\n  .show(.stack(items: [a.view.face, .over(view: b.view.{top}, hits: {hits})]))\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse down {{ Pad }}\nuse up {{ UpPad }}\nlet a = Pad()\nlet b = UpPad()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Plane, to: b.frame.UpPlane, scale: [1.0], offset: [0.0, 0.0])\n  .show(.stack(items: [a.view.face, .over(view: b.view.{top}, hits: {hits})]))\n"
     );
-    let doc = |label: &str, y: &str| wb_core::texts::PackageDoc {
-        label: label.into(),
-        files: vec![wb_core::texts::Doc {
-            path: format!("{label}.bench"),
-            bytes: PAD_Y.replace("{{Y}}", y).into_bytes(),
-        }],
+    // a workbench finds a view by its name in any part, so the two packages share no view, frame or builder name
+    let doc = |label: &str, y: &str| {
+        let mut text = pad.replace("{{Y}}", y);
+        text = if label == "up" {
+            text.replace("Pad", "UpPad")
+                .replace("Plane", "UpPlane")
+                .replace("fn face", "fn upface")
+        } else {
+            text.replace("fn half", "fn lowhalf")
+                .replace("fn outline", "fn lowoutline")
+                .replace("fn under", "fn lowunder")
+        };
+        wb_core::texts::PackageDoc {
+            label: label.into(),
+            files: vec![wb_core::texts::Doc {
+                path: format!("{label}.bench"),
+                bytes: text.into_bytes(),
+            }],
+        }
     };
     Page::open(wb_core::texts::Open {
         program: Some(("w.bench".into(), text)),
@@ -101,8 +117,7 @@ fn mixed(bottom_y: &str, top_y: &str, top: &str, hits: &str) -> Page {
 }
 
 #[test]
-#[ignore = "red probe for a y: .up layer stacked on a y: .down bottom (the page places the box, not the numbers)"]
-fn red_probe_stacked_layer_with_the_other_y_direction() {
+fn a_stacked_layer_honors_its_own_y_direction() {
     // the closet is the BOTTOM half of the y-up layer's box in the page (y 0..10 of 0..20, y up), so a pixel near the
     // top of the pane (bottom-frame y = 5, y down) is NOT on it; headless converts numbers only and finds it
     let mut page = mixed(".down", ".up", "half", ".marked");

@@ -5,6 +5,7 @@
 //! (`live_bench::grips`).
 
 use crate::drawn_on::{DrawnOn, Inputs};
+use crate::live_bench::layer_box;
 use crate::live_host::RunHost;
 use crate::live_render::{draw, draw_panel, show};
 use crate::nodes::Nodes;
@@ -334,26 +335,19 @@ impl LayerPane {
     }
 
     fn css(&self, bottom: Option<Extent>) -> String {
-        let (Some((scale, offset)), Some(mine), Some(b)) = (&self.place, self.extent, bottom) else {
+        let (Some(place), Some(mine), Some(b)) = (&self.place, self.extent, bottom) else {
             return String::new();
         };
-        let at = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied().unwrap_or(0.0);
-        let map = |p: [f64; 2]| [p[0] * at(scale, 0) + at(offset, 0), p[1] * at(scale, 1) + at(offset, 1)];
-        let (lo, hi) = (map(mine.min), map(mine.max));
-        let (bw, bh) = (b.max[0] - b.min[0], b.max[1] - b.min[1]);
-        if bw <= 0.0 || bh <= 0.0 {
+        let Some([left, top, width, height]) = layer_box(place, &mine, &b) else {
             return String::new();
-        }
-        let (x0, x1) = (lo[0].min(hi[0]), lo[0].max(hi[0]));
-        let (y0, y1) = (lo[1].min(hi[1]), lo[1].max(hi[1]));
-        let left = (x0 - b.min[0]) / bw * 100.0;
-        let width = (x1 - x0) / bw * 100.0;
-        let top = if b.y_up {
-            (b.max[1] - y1) / bh * 100.0
-        } else {
-            (y0 - b.min[1]) / bh * 100.0
         };
-        let height = (y1 - y0) / bh * 100.0;
-        format!("left:{left:.4}%;top:{top:.4}%;width:{width:.4}%;height:{height:.4}%")
+        let pct = |f: f64| f * 100.0;
+        format!(
+            "left:{:.4}%;top:{:.4}%;width:{:.4}%;height:{:.4}%",
+            pct(left),
+            pct(top),
+            pct(width),
+            pct(height)
+        )
     }
 }

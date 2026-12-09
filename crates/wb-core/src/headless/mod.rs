@@ -9,6 +9,7 @@
 //! A later leaf adds its verbs in a file of its own here and one arm in `exec.rs`'s dispatch.
 
 mod addressing;
+mod affine;
 mod audio;
 pub(crate) mod book_verbs;
 pub(crate) mod book_world;
