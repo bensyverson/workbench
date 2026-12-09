@@ -36,7 +36,7 @@ pub ui Fm {
   }
 }
 fn make_st() -> Voice { return Voice(tick: 0) }
-pub let a = Fm().level(5.0)
+pub let a = Fm().shape(.disc).level(5.0)
 ";
 
 fn run() -> Vec<Found> {

@@ -181,6 +181,12 @@ impl Version {
         self.base.files == files
     }
 
+    /// Whether this and `other` hold the same files: a version's label is a hash of what its files say, so
+    /// equal labels are equal files (the opened version's empty label is its own).
+    pub(super) fn same_files(&self, other: &Version) -> bool {
+        self.label == other.label
+    }
+
     /// The text of the file a job names `path` (`<package label>/<path in the package>`).
     pub(super) fn file(&self, path: &str) -> Option<Cow<'_, str>> {
         if let Some(o) = &self.own {

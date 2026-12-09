@@ -73,3 +73,19 @@ Seven runs in all (two more, `h3qCQx` part 2 and `C8KSPq`, were running at hando
 - **Ceiling:** about six probe cases or two features per run; 150k tokens in is near the top of its window.
 - **Speed:** about two to three times Sonnet's wall time for comparable work, mostly from taking two to three times as many tool calls. It did not matter here (no Qwen leaf was on the critical path); it would for a blocking leaf or a serial chain.
 - **Correction:** pi runs `job` like any shell command (tested). The claim above that it cannot was never tested.
+
+## Session 79 (2026-12-09)
+
+Three runs, all landed with no rework, each started as a background `pi -p --provider splash --model qwen4-35b-a3b --mode json "<brief>" < /dev/null` from a hand-made worktree; figures are pi's `usage.input`/`usage.output` summed over the run's `.jsonl`, wall from the brief's launch to the run's last event, under a load of three to five agents building Rust.
+
+| Run | Work | Wall | Tokens in / out | Tools (errored) |
+|---|---|---|---|---|
+| qwen79a | `w7nnOO`, `BnMqi4`, `ZCn9yq`: the editor's refusal path, and a ruling whose premise did not hold | 27 min | 91k / 56k | 123 (2) |
+| qwen79b | `3yEShi`, `Qa4rM2`, `GJoJ9o`: a per-event log clone (4.84 ms to 31 us a CC at 20k inputs), a W009 refusal, a dormant phase floor removed | 37 min | 101k / 87k | 202 (4) |
+| qwen79c | `VJYWgS`, `IS9AOD` part 1: a silent bound write refused in the render check (DOM and panel paths), an orphan Version | 36 min | 163k / 123k | 186 (1) |
+
+- **It checks a premise before building.** On `ZCn9yq` it showed the Rust page holds no unapplied draft, so Ben's ruling had nothing to map through; it pinned the absence with one test and stopped, as briefed.
+- **Its pushback was right every time it disagreed:** the drop in `Qa4rM2` is one step later than the leaf said; the phase floor *does* run in production but never late, so the removal stood; the orphan Version in `IS9AOD` is made a level above where the leaf said, and the ruling's literal order cannot be met without a wb-run change (it fixed what was reachable and stated the residual); `VJYWgS`'s fix needed the render check's panel path too, which the brief did not name.
+- **It found a defect while probing** (`VJYWgS`, filed from qwen79b's run) and a second instance of it in an existing fixture (qwen79c).
+- **Weak:** small API surface added without weighing it (`Session::refusal_frame` as a one-line wrapper); a new test file named the same as one another agent added meanwhile (`rev79c_probes.rs`, renamed at integration). Its README edits on long rows collided with a parallel bulk rewrite and had to be hand-applied: a cost of the carve, not of its quality.
+- **Sizing:** two or three leaves per run fit; qwen79c's 163k in is near the top of its window.

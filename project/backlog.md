@@ -492,3 +492,7 @@ Leaf `c2okgM`: the page reads its Bench files from sibling content files listed 
 ## 2026-12-09: CLI control of a live page in a real browser (`wb run --live`)
 
 `wb` serves the bundled page on loopback with a token and sends `wb run`'s commands to it in Safari, Chrome or sleepy; designed in [the live page control design](2026-12-09-live-page-control-design.md) (leaf `JeBOAg`, canceled). **Parked** by Ben's ruling (2026-12-09): the browser's host capabilities are guaranteed by our own tests (leaf `tPzlDR`, host conformance), not by an agent double-checking, and a native backend in Chapter 2 may make the browser a secondary target. **Un-park if** a class of browser defect proves untestable by the conformance suite and agents keep shipping it, or a person needs to script a real page by hand (the design's Script pane).
+
+## 2026-12-09: the hosted public demo page
+
+The example workbenches on a public page, with the in-page agent on the visitor's own API key (leaf `DvQsZm`, canceled; design and taste calls in `project/2026-12-09-hosted-demo-design.md`). **Parked:** Ben ruled on 2026-12-09 that v1 ships without it. **Un-park:** after the v1 release, when Ben answers the design doc's taste calls (address, key storage, default model, "Start from scratch").

@@ -126,7 +126,8 @@ impl<'a> Inner<'a> {
                 format!("H012 `{what}` is written in the file `{file}`, which is not a package file the page holds")
             })?;
             let changed = apply_edits(&held, &[written.edit]);
-            (base.clone(), owned.hold(files.with_file(&path, &changed)))
+            let cand = owned.candidate(files.with_file(&path, &changed));
+            (base.clone(), owned.hold(&cand))
         };
         // the entry the run logs for the write: a preview, which the count skips, or the release's own, which is the drag's
         let (mut last_preview, mut release_logged) = match self.drag.as_ref() {

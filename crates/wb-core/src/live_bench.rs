@@ -123,19 +123,30 @@ impl Owned {
         *self.now.borrow_mut() = (!std::ptr::eq(v, &self.opened)).then_some(v as *const Version);
     }
 
-    /// The version `files` make, held for as long as `self` lives: the opened one when they are its files, one held
-    /// before when its name is theirs, else a new one.
-    fn hold(&self, files: Vec<RunFile>) -> &Version {
+    /// The version `files` make, not held: the opened files as a Version when they are the opened ones', else
+    /// a new one derived here. A caller that may refuse (a retext, a gesture's write) derives its candidate here
+    /// and gives it to [`hold`](Self::hold) only once every refusal check that needs none has passed, so a
+    /// refusal boxes no Version (leaf IS9AOD).
+    fn candidate(&self, files: Vec<RunFile>) -> Version {
         if self.opened.is_files_of_opened(&files) {
+            return Version::opened(files);
+        }
+        self.opened.derive(version_label(&files), files)
+    }
+
+    /// The version `cand` makes, held for as long as `self` lives: the opened one when `cand` is it or holds the
+    /// opened files', the held one when its name is theirs, else a box of `cand`'s files. Only a caller whose
+    /// refusal checks have all passed reaches this: a refused edit holds none (leaf IS9AOD).
+    fn hold(&self, cand: &Version) -> &Version {
+        if cand.label.is_empty() {
             return &self.opened;
         }
-        let label = version_label(&files);
-        if let Some(v) = self.find(&label) {
+        if let Some(v) = self.find(&cand.label) {
             return v;
         }
-        let boxed = Box::new(self.opened.derive(label.clone(), files));
+        let boxed = Box::new(self.opened.derive(cand.label.clone(), cand.files()));
         self.versions.borrow_mut().push(boxed);
-        self.find(&label).expect("held just now")
+        self.find(&cand.label).expect("held just now")
     }
 
     /// Each version a rebuild in `log` names, with its files that differ from those the run opened with
@@ -709,13 +720,15 @@ impl LiveBench {
     /// rebuilds on it too.
     pub fn retext_files(&mut self, text: &str, files: &[RunFile]) -> Result<Vec<Patch>, String> {
         let owned: &'static Owned = self.inner.owned;
-        let v = owned.hold(files.to_vec());
-        if std::ptr::eq(v, owned.now()) {
+        // a refusal boxes no Version (leaf IS9AOD): the candidate is derived here and held inside
+        // `take_text_in`, once every refusal check that needs none has passed
+        let cand = owned.candidate(files.to_vec());
+        if cand.same_files(owned.now()) {
             return self.retext(text);
         }
         let i = &mut *self.inner;
         i.drag = None;
-        i.take_text_in(v, text)?;
+        i.take_text_in(&cand, text)?;
         i.settle(None);
         Ok(i.redraw())
     }
@@ -727,11 +740,11 @@ impl<'a> Inner<'a> {
         self.take_text_in(self.owned.now(), text)
     }
 
-    fn take_text_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
+    fn take_text_in(&mut self, v: &Version, text: &str) -> Result<(), String> {
         let owned: &Owned = self.owned;
-        let (version, provider): (&str, &dyn SourceProvider) = (v.label.as_str(), v);
+        let changed_files = !v.same_files(owned.now());
+        let provider: &dyn SourceProvider = v;
         let c = compose_text(provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
-        let changed_files = !std::ptr::eq(v, owned.now());
         if changed_files {
             // the Controls form is drawn from the files once: one the new files change is a new run's
             let was = Cache::new(owned.provider(), &owned.name, &self.text)?;
@@ -751,6 +764,11 @@ impl<'a> Inner<'a> {
         if c.composed.page_controls != self.composed.page_controls || c.composed.hidden != self.composed.hidden {
             return Err("the page's Controls changed".to_owned());
         }
+        // Every refusal check that needs no held version has passed (leaf IS9AOD): the version is held now, and
+        // the run is given its files before it judges the rebuild against them — `prepare_rebuild_in` builds
+        // the parts on them. A refusal from here on leaves the version held; the run cannot take one back.
+        let v = owned.hold(v);
+        let (version, provider): (&str, &dyn SourceProvider) = (v.label.as_str(), v);
         if changed_files && !version.is_empty() {
             self.run.add_version(version, v);
         }
@@ -800,6 +818,9 @@ impl<'a> Inner<'a> {
     /// (project/2026-12-07-package-file-writes-design.md).
     fn preview_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
         let version = v.label.clone();
+        // the version is given to the run before its refusal check: `prepare_rebuild_in` judges the parts on
+        // these files, and a run that was not given them refuses (N024). A refusal from here on leaves the
+        // version held: the run cannot take one back (leaf IS9AOD).
         if !std::ptr::eq(v, self.owned.now()) && !version.is_empty() {
             self.run.add_version(&version, v);
         }

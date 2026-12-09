@@ -104,7 +104,8 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
 
     fn with_files(&mut self, version: &str, files: &[(String, String)]) -> Option<String> {
         let now = self.owned.find(version)?.with_files(files);
-        Some(self.owned.hold(now).label.clone())
+        let cand = self.owned.candidate(now);
+        Some(self.owned.hold(&cand).label.clone())
     }
 }
 

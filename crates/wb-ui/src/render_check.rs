@@ -1,7 +1,7 @@
 //! The render check of a package's views and panels (`[render.check]`; the retired JS view module's README for what each code
 //! means). Each view and panel of a `ui` block is run on each situation it is given (a part's `init` state and the
 //! first instants of a run, and every `preview`) and what is left after the checker's share is reported: a trap
-//! (W001), a misplaced attribute or a frame rule broken (W007), keys twice (G008), the drags' W009, W012 and W013, a bound input's W009 (its range outside its target's: `check_bind`),
+//! (W001), a misplaced attribute or a frame rule broken (W007), keys twice (G008), the drags' W009, W012 and W013, a bound input's W009 (its range outside its target's, or a target with no literal to write: `check_bind`),
 //! and a panel's G codes.
 //!
 //! **Nothing is built per value.** A send is judged by its declared type and range (`check_drag`, `check_bind`), so this check
@@ -9,12 +9,13 @@
 //! cached by the hash of the texts, the view, the situation's state and Program and the cell, so a recheck of an
 //! unchanged text renders nothing (`RenderCheck::renders` counts what was rendered).
 
-use crate::check_bind::check_binds;
+use crate::check_bind::{check_binds, never_writes, unwritable};
 use crate::check_drag::check_drags;
 use crate::controls::Control;
 use crate::findings::{Finding, unhittable_transforms};
 use crate::lower::Options;
 use crate::measure::{Measurer, PANEL_FACE};
+use crate::node::GestureKind;
 use crate::panel_read::{BoxReader, PanelOptions};
 use crate::read::Reader;
 use crate::view::View;
@@ -223,7 +224,7 @@ fn run_one(
         Err(e) => return vec![found(trap_finding(e))],
     };
     if item.entry.kind == UiEntryKind::Panel {
-        return panel(ck, &val, cell, &found, &say);
+        return panel(ck, &val, cell, program, &found, &say);
     }
     let reader = Reader::new(ck);
     let node = match reader.node(&val) {
@@ -267,6 +268,7 @@ fn panel(
     ck: &Checked,
     val: &Val,
     cell: (f64, f64),
+    program: &mut Program,
     found: &dyn Fn(Finding) -> Found,
     say: &dyn Fn(&'static str, String, &str) -> Found,
 ) -> Vec<Found> {
@@ -274,26 +276,32 @@ fn panel(
         Ok(r) => r,
         Err(e) => return vec![say("G001", format!("the panel returned no Box: {e:?}"), "")],
     };
+    let mut out: Vec<Found> = Vec::new();
+    // a `bind` slider writes its target (leaf VJYWgS): a target the Program never writes as a literal is
+    // refused, or the slider's write lands in silence
+    for g in &read.gestures {
+        if g.gesture.kind == GestureKind::Bind
+            && let Some(problem) = unwritable(ck, program, &g.target)
+        {
+            out.push(found(never_writes(&g.target, problem)));
+        }
+    }
     let measurer = Measurer::monospace();
     let Ok(inspected) = inspect(&read.node, cell.0, cell.1, &measurer.probe(PANEL_FACE)) else {
-        return Vec::new();
+        return out;
     };
-    inspected
-        .solved
-        .diagnostics
-        .iter()
-        .map(|d| {
-            let code = wb_panel::codes::CODES
-                .iter()
-                .find(|c| c.code == d.code)
-                .map_or("G001", |c| c.code);
-            found(Finding {
-                code,
-                message: format!("{} (at {})", d.message, d.path),
-                fix: d.fix.clone(),
-            })
+    out.extend(inspected.solved.diagnostics.iter().map(|d| {
+        let code = wb_panel::codes::CODES
+            .iter()
+            .find(|c| c.code == d.code)
+            .map_or("G001", |c| c.code);
+        found(Finding {
+            code,
+            message: format!("{} (at {})", d.message, d.path),
+            fix: d.fix.clone(),
         })
-        .collect()
+    }));
+    out
 }
 
 /// Every Control of the `ui` blocks of the language rooted at `root`, read as the page does (`None` when one cannot be

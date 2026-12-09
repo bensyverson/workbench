@@ -1,20 +1,22 @@
 //! The render check of a view's bound inputs (`[render.check]`; VIEW-CODES.md's W009). A native range or number
 //! input holds the values from its `min` to its `max`; the host refuses one outside its target's range, so the
 //! input's range must lie inside it. A number sent to a member-typed target is refused outright: the host has no
-//! literal for a member from a number (leaf Qa4rM2). The target's own range is the checker's type range
-//! ([`target_bounds`]) narrowed by a param's `in:` (`Program::param_range`), which the page lays the same way. Only
-//! the ends are judged: no value is sent and nothing is built. An element that sends nothing is never judged (gO9SUj,
-//! bm7IOu): a disabled input sends nothing, and so does an `<input>` inside an `<svg>` and outside a `foreignObject`,
-//! which the browser renders as an inert SVG element with no control in it.
+//! literal for a member from a number (leaf Qa4rM2). A target the Program never writes as a literal at one call is
+//! refused too: the host drops every write to it in silence (`[path.literal]`: H011; leaf VJYWgS). The target's own
+//! range is the checker's type range ([`target_bounds`]) narrowed by a param's `in:` (`Program::param_range`), which
+//! the page lays the same way. Only the ends are judged: no value is sent and nothing is built. An element that sends
+//! nothing is never judged (gO9SUj, bm7IOu): a disabled input sends nothing, and so does an `<input>` inside an
+//! `<svg>` and outside a `foreignObject`, which the browser renders as an inert SVG element with no control in it.
 
-use crate::control_input::{Sends, bind_target, input_sends};
+use crate::control_input::{Sends, bind_target, input_sends, literal_for};
+use crate::controls_read::field_of;
 use crate::dom::DomNode;
 use crate::findings::Finding;
 use crate::grip_math::Bounds;
 use crate::grip_target::{target_bounds, target_member};
 use crate::view::View;
 use bench_check::{Checked, DeclRef};
-use bench_eval::Program;
+use bench_eval::{Program, WriteRefusal};
 
 /// What a browser holds a range input to when it names no `min` and no `max`.
 const RANGE_MIN: f64 = 0.0;
@@ -68,6 +70,33 @@ fn range_text(b: &Bounds) -> String {
     format!("{}...{}", end(b.min), end(b.max))
 }
 
+/// Why a write to `address` never lands, however the person moves a control: H011 (`[path.literal]` — the argument is
+/// no literal at one call, or the call is several), which the host drops in silence. Probed with the value the place
+/// holds now, so a refusal is about the text, never the value; `None` when the place is writable or the probe cannot
+/// judge it (a value the write-back would refuse on its own is the range check's). The panel path of the render check
+/// asks it too (leaf VJYWgS).
+pub fn unwritable(ck: &Checked, program: &mut Program, address: &str) -> Option<WriteRefusal> {
+    let held = program.value_at(address)?;
+    let literal = field_of(ck, &held).and_then(|f| literal_for(Some(&f), &f))?;
+    let refusal = program
+        .write_back(address, literal, &|f| Some(ck.file(f).text.clone()))
+        .err()?;
+    matches!(
+        refusal,
+        WriteRefusal::NoPlace | WriteRefusal::Computed | WriteRefusal::Several
+    )
+    .then_some(refusal)
+}
+
+/// The W009 that refuses a bound input over a target the host would drop every write to (leaf VJYWgS).
+pub fn never_writes(address: &str, problem: WriteRefusal) -> Finding {
+    Finding {
+        code: "W009",
+        message: format!("an input bound to `{address}` can never write: {}", problem.meaning()),
+        fix: "write a literal at the field's step where the Program is built, or bind the input to a place the Program writes as a literal".into(),
+    }
+}
+
 fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, in_svg: bool, out: &mut Vec<Finding>) {
     // the browser's reading of the tree: an input inside an `<svg>` (outside a `foreignObject`) is an inert
     // SVG element, and a disabled input is not operable; neither sends anything (gO9SUj, bm7IOu)
@@ -97,6 +126,10 @@ fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, in_sv
                 ),
                 fix: "bind the input to a number target, or pick the member in a `select` that lists its options".into(),
             });
+        } else if let Some(problem) = unwritable(ck, program, &address) {
+            // a target with no literal to write (leaf VJYWgS): the host drops every write to it, so the check
+            // refuses the bind and says why
+            out.push(never_writes(&address, problem));
         } else {
             let mut target = target_bounds(ck, own, &address);
             if let Ok(Some((a, b))) = program.param_range(&address) {

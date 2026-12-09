@@ -150,7 +150,8 @@ fn the_cli_fixture_is_judged_with_no_build() {
 // ---- a member-typed target (leaf Qa4rM2) --------------------------------------------------------------------------------
 
 /// A range input bound to a member-typed target: the host has no literal to write for a member, so the check refuses
-/// it with W009 naming the member type (session 79's ruling).
+/// it with W009 naming the member type (session 79's ruling). The `let` calls `level`'s step: a step the chain leaves
+/// out is refused in its own right (leaf VJYWgS), and this view tests the member refusal alone.
 const MEMBER_SOURCE: &str = "bench 1
 use view { Node, View, el, bind, slider }
 record Voice { tick: int }
@@ -171,7 +172,7 @@ pub ui Fm {
   }
 }
 fn make_st() -> Voice { return Voice(tick: 0) }
-pub let a = Fm()
+pub let a = Fm().level(5.0)
 ";
 
 #[test]
@@ -198,4 +199,105 @@ fn a_range_input_bound_to_a_member_target_is_a_w009_naming_the_member_type() {
         .message
         .clone();
     assert!(message.contains("a.shape") && message.contains("Shape"), "{message}");
+}
+
+// ---- a target the Program never writes as a literal (leaf VJYWgS) ----------------------------------------------------------------
+
+/// A bound input whose target's step the Program's chain never calls (`pub let a = Fm()` leaves `level` out): the host
+/// has no literal to write there (`[path.literal]`: no call to write into, H011) and drops the write in silence, so the
+/// check refuses the bind with W009 saying why; the input beside it, over a called step, is not refused.
+const NO_STEP_SOURCE: &str = "bench 1
+use view { Node, View, el, bind }
+record Tweak { ratio: f64 in 0...10 }
+record Voice { tick: int }
+pub builder Fm { level: f64 in 0...10 = 5.0, gain: f64 in 0...10 = 1.0 }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(tick: 0) }
+  fn step(st: inout Voice, p: Fm, tweak: [Tweak max 4]) {}
+}
+pub ui Fm {
+  /// A range over the param the `let` left out, and one over a param its chain calls.
+  fn tune(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, on: bind(p.level)), []),
+      el(.input, .(kind: .range, on: bind(p.gain)), []),
+    ])
+  }
+}
+fn make_st() -> Voice { return Voice(tick: 0) }
+pub let a = Fm().gain(2.0)
+";
+
+#[test]
+fn a_bound_input_over_a_param_the_chain_never_calls_is_a_w009_saying_why() {
+    let c = check_source(NO_STEP_SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "make_st".into(),
+        state,
+        program,
+    }];
+    let found = RenderCheck::new().check(&c, &mut p, [0; 32], c.uis[0].root, &s, None);
+    // the input over the called step (`gain`) is not refused; only the one over the left-out `level` is
+    assert_eq!(codes(&found, "tune"), vec!["W009"], "{found:#?}");
+    let finding = found.iter().find(|f| f.view == "tune").expect("the finding");
+    assert!(
+        finding.finding.message.contains("a.level"),
+        "the finding names the target: {:#?}",
+        finding.finding
+    );
+    assert!(
+        !finding.finding.fix.is_empty(),
+        "the finding says what to write: {:#?}",
+        finding.finding
+    );
+}
+
+/// The same, in a panel: the page's own `slider` bound to a param, which the panel path of the check must judge too.
+const NO_STEP_PANEL_SOURCE: &str = "bench 1
+use view { Box, View, slider, bind, col }
+record Tweak { ratio: f64 in 0...10 }
+record Voice { tick: int }
+pub builder Fm { level: f64 in 0...10 = 5.0, gain: f64 in 0...10 = 1.0 }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(tick: 0) }
+  fn step(st: inout Voice, p: Fm, tweak: [Tweak max 4]) {}
+}
+pub ui Fm {
+  /// A slider over the param the `let` left out, and one over a param its chain calls.
+  fn tune(st: Voice, p: Fm, v: View) -> Box {
+    return col(.(pad: 4.0), [slider(.(on: bind(p.level))), slider(.(on: bind(p.gain)))])
+  }
+}
+fn make_st() -> Voice { return Voice(tick: 0) }
+pub let a = Fm().gain(2.0)
+";
+
+#[test]
+fn a_panel_slider_bound_to_a_param_the_chain_never_calls_is_a_w009_saying_why() {
+    let c = check_source(NO_STEP_PANEL_SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "make_st".into(),
+        state,
+        program,
+    }];
+    let found = RenderCheck::new().check(&c, &mut p, [0; 32], c.uis[0].root, &s, None);
+    let w009: Vec<_> = found
+        .iter()
+        .filter(|f| f.view == "tune" && f.finding.code == "W009")
+        .collect();
+    // the slider over the called step (`gain`) is not refused; only the one over the left-out `level` is
+    assert_eq!(w009.len(), 1, "{found:#?}");
+    assert!(w009[0].finding.message.contains("a.level"), "{:#?}", w009[0].finding);
 }
