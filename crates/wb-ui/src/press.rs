@@ -1,4 +1,4 @@
-//! What a click sends, given what its press began on (retired JS view/press.js). The browser clicks the
+//! What a click sends, given what its press began on (the retired JS view module's press.js). The browser clicks the
 //! element around two when a press moves from one to the other, and an update in place may give the
 //! element under the pointer another item while the button is down. So a click is held to the
 //! element pressed, and sends what was read there at the press, as a drag's handle is. A click on a

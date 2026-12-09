@@ -14,7 +14,7 @@ use wb_base::{Edit, Span};
 
 pub use wb_base::Literal;
 
-/// Why a value cannot be written, with the kit's code (`retired JS page`'s H011 and H012).
+/// Why a value cannot be written, with the kit's code (`the retired JS page module`'s H011 and H012).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteRefusal {
     /// The address names no place of a built Program (H011).
@@ -157,7 +157,7 @@ fn parse_key(r: &str) -> Option<(Seg, &str)> {
 
 /// The number as a person would type it: float noise (a few ulps) is rounded away at 15
 /// significant digits, a whole number keeps its `.0` so the place stays a float, and no exponent
-/// is written (Bench has none). Mirrors retired JS page/round.js.
+/// is written (Bench has none). Mirrors the retired JS page module's round.js.
 fn number_text(v: f64) -> String {
     let r = if v == 0.0 {
         0.0

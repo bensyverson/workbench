@@ -112,7 +112,7 @@ fn absent_control_features_are_plain_refusals() {
     assert!(!got.iter().any(|c| c.starts_with('S')), "{got:?}");
 }
 
-/// `[control.kinds]`: `.triggers` keys are at most one per trigger (retired JS page's `controls.js` refuses
+/// `[control.kinds]`: `.triggers` keys are at most one per trigger (the retired JS page module's `controls.js` refuses
 /// more keys than `count` and lets fewer bind the first triggers only).
 #[test]
 fn triggers_keys_may_not_outnumber_count() {

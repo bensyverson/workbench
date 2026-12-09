@@ -1,6 +1,6 @@
 # page-ask: the Ask view in the bundled page, with a stand-in `window.claude`
 
-Runs the in-page agent ([wb-agent](../../crates/wb-agent/README.md)) in a bundled page on a machine with no Claude host: `fake-claude.js` is a stand-in for an artifact's `window.claude` whose `use("sample")` resolves to a scripted `sample` that calls the page's one tool the way a model would, and `make-local.mjs` puts it in front of a bundled page. Never published. The JS-era stand-in for the old page is [scripts/slice-artifact/fake-claude.js](../slice-artifact/fake-claude.js).
+Runs the in-page agent ([wb-agent](../../crates/wb-agent/README.md)) in a bundled page on a machine with no Claude host: `fake-claude.js` is a stand-in for an artifact's `window.claude` whose `use("sample")` resolves to a scripted `sample` that calls the page's one tool the way a model would, and `make-local.mjs` puts it in front of a bundled page. Never published. The JS-era stand-in for the old page is `scripts/slice-artifact/fake-claude.js` (deleted 2026-12-09; last commit holding it `f17fc1ef`).
 
 ```sh
 cargo build --target wasm32-unknown-unknown --profile wasm-dev -p wb-wasm

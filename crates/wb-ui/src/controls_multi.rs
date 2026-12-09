@@ -1,4 +1,4 @@
-//! The generated controls view's forms for the kinds that are more than one input (retired JS page's
+//! The generated controls view's forms for the kinds that are more than one input (the retired JS page module's
 //! `widgets.js`): a vector's components, a point list and a pick from the host's rows, plus the
 //! options a choice or a pick lists as a `select` (`[gesture.options]`). Each edit sends the whole
 //! value: the view shows the Control's value when it is drawn, and each gesture carries that value
@@ -157,7 +157,7 @@ pub(crate) fn points(cx: &Cx, shown: Option<&Field>) -> Vec<Node> {
     out
 }
 
-/// A pick: a list of the host's rows (the filter box of retired JS page's is the page's own, not drawn here).
+/// A pick: a list of the host's rows (the filter box of the retired JS page module's is the page's own, not drawn here).
 pub(crate) fn pick(cx: &Cx) -> Vec<Node> {
     if cx.control.rows.is_empty() {
         return vec![Node::el("span", vec![], vec![Node::text("no data")])];

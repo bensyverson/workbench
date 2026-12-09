@@ -1,4 +1,4 @@
-//! The bound of an Event wire's queue, sized at composition as in synchronous dataflow (retired JS workbench's
+//! The bound of an Event wire's queue, sized at composition as in synchronous dataflow (the retired JS workbench module's
 //! `queues.js`): queues live in workbench time, so how many records can wait for a consumer's step
 //! depends only on the clocks and the per-step maxes, never on the machine.
 

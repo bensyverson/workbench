@@ -1,4 +1,4 @@
-//! Reads the frozen goldens the retired JS parser wrote (2026-12-04); see the README.
+//! Reads the frozen goldens the retired JS parser module wrote (2026-12-04); see the README.
 
 use std::path::{Path, PathBuf};
 use wb_base::{Value, parse, sha256_sri};
@@ -62,7 +62,7 @@ pub fn corpus() -> Vec<CorpusFile> {
         .collect()
 }
 
-/// `(source, canonical JS dump)` for each string the retired JS parser's tests parsed.
+/// `(source, canonical JS dump)` for each string the retired JS parser module's tests parsed.
 pub fn test_strings() -> Vec<(String, String)> {
     entries(&read("test-strings.json"))
         .iter()

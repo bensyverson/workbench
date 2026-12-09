@@ -1,4 +1,4 @@
-//! The syntax phase's diagnostic codes, E001 to E021, as the retired JS parser's `codes.js` named them.
+//! The syntax phase's diagnostic codes, E001 to E021, as the retired JS parser module's `codes.js` named them.
 
 use wb_base::{Code, Diagnostic, Edit, Registry, Severity, Span};
 

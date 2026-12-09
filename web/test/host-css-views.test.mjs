@@ -1,4 +1,4 @@
-// A view's static rules live in host.css: the light paper (retired JS view's paper.js, ported), and the two rules the
+// A view's static rules live in host.css: the light paper (the retired JS view module's paper.js, ported), and the two rules the
 // frame rule needs. The core's landing writes `wb-layer` and `wb-upright`; these are what they mean.
 import { test } from "node:test";
 import assert from "node:assert/strict";

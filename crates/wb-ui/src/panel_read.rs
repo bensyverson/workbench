@@ -1,6 +1,6 @@
 //! A panel's result, a bench-rt value of `packages/view`'s `Box`, read into the solver's tree (`wb_panel::Node`)
 //! and the gestures its boxes carry. Names, not positions, as `read` does: the case, field and member names come
-//! from the checked program. A prop is passed to the solver under the name retired JS panel gives it, so what a box does
+//! from the checked program. A prop is passed to the solver under the name the retired JS panel module gives it, so what a box does
 //! not take is the solver's G002 and a wrong value its G003; this reads shapes only.
 //!
 //! A box's `on` is a gesture the core keeps. The solver needs a `send` on a box that sends (a button, a slider),

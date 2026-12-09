@@ -16,7 +16,7 @@ pub enum Phase {
 }
 
 /// How long a device must leave a Control with a target alone, in ms of device time, before its
-/// gesture ends and its last record is committed (retired JS page's `GESTURE_IDLE_MS`). A knob turned by
+/// gesture ends and its last record is committed (the retired JS page module's `GESTURE_IDLE_MS`). A knob turned by
 /// hand sends a message every few ms; a pause past this is the hand letting go.
 pub const GESTURE_IDLE_MS: f64 = 300.0;
 

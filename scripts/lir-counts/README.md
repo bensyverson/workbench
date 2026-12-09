@@ -33,7 +33,7 @@ zsh scripts/lir-counts/rounds.sh fm - 0 4 8 12
 git apply -R scripts/lir-counts/rc-experiment.patch
 ```
 
-FM's generated code besides `sin` (leaf `YndkFZ`; the variants from `scripts/peg-profile/fm-variants.mjs <dir>`):
+FM's generated code besides `sin` (leaf `YndkFZ`; the variants came from `scripts/peg-profile/fm-variants.mjs`, deleted 2026-12-09, last commit holding it `f17fc1ef`):
 
 ```sh
 git apply scripts/lir-counts/fm-experiment.patch

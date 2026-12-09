@@ -1,4 +1,4 @@
-//! A Grip's drag and its life (`[grip.drag]`, `[grip.disabled]`; retired JS page/grip-desk.js): it previews
+//! A Grip's drag and its life (`[grip.drag]`, `[grip.disabled]`; the retired JS page module's grip-desk.js): it previews
 //! at the press and at each move, at most one rebuild a frame, with the literal replaced; the release
 //! writes the literals into the text as one edit; a cancel puts the text it began on back through the
 //! log; and the drag is dropped, logging nothing, when the record in force changes under it.

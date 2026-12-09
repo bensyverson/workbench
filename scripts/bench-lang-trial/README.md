@@ -2,6 +2,8 @@
 
 > **Round 8 checker removed 2026-12-09**: `check-r8.sh` and `check-r8-run.mjs` compared a leg with the JS original in `examples/gallery`, deleted with the JS kit (last commit holding them `f17fc1ef`).
 
+> **The ports cannot be rerun as written (2026-12-09)**: `task-*.md` and the `LEG-PROMPT*.md` files tell a leg to read the JavaScript originals under `examples/gallery/` (`fm-synth/fm`, `grotesk/grotesk`, `lens-bench/lensbench/optics`, `playground/langplay`), deleted with the JS kit; restore them from `js-gallery-final` (a git tag) into a scratch folder before dispatching a leg.
+
 A dry blind trial of draft designs for the Bench language. Each blind leg reads one draft and ports the same JavaScript routine into it. Nothing parses or runs: the port and the leg's report are the data. The principles the drafts answer to are in [the Bench language principles](../../project/2026-12-03-bench-language-principles.md).
 
 Drafts after round 9 are edits to [`bench/LANGUAGE.md`](../../bench/LANGUAGE.md), the promoted spec, and drafts after modules7 are edits to [`bench/MODULES.md`](../../bench/MODULES.md), the modules spec.

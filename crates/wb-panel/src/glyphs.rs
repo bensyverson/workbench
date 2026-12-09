@@ -1,4 +1,4 @@
-//! The picture's font: the glyphs of `font.rs`, decoded once, as rows of bits (retired JS panel's font.js `decode`).
+//! The picture's font: the glyphs of `font.rs`, decoded once, as rows of bits (the retired JS panel module's font.js `decode`).
 
 use crate::font::{DATA, HEIGHT, RUNS, WIDTH};
 use std::sync::OnceLock;

@@ -1,4 +1,4 @@
-//! The hold (retired JS page/host's view-hold.js): a view keeps the geometry the pointer went down on until
+//! The hold (the retired JS page module's host's view-hold.js): a view keeps the geometry the pointer went down on until
 //! the pointer is let go, whichever way it goes.
 
 use wb_ui::hold::{ExtentHold, PointerHold, PointerType};

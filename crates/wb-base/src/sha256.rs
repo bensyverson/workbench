@@ -132,7 +132,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     sha256(data).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The digest as `sha256-<base64>`, the form retired JS build and retired JS package use for content keys.
+/// The digest as `sha256-<base64>`, the form the retired JS build module and the retired JS package module use for content keys.
 pub fn sha256_sri(data: &[u8]) -> String {
     format!("sha256-{}", crate::base64::encode(&sha256(data)))
 }

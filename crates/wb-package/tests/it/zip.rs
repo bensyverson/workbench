@@ -1,5 +1,5 @@
 //! The writer is held to what the format says, read back by walking the bytes by offset.
-//! (retired JS zip's bytes are the golden, in golden.rs.)
+//! (the retired JS zip module's bytes are the golden, in golden.rs.)
 
 use wb_package::{ZipEntry, ZipError, crc32, zip_stored};
 

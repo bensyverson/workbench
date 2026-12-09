@@ -1,4 +1,4 @@
-//! The run of one Program: retired JS run's scheduler for a single part (its README, "Invariants"),
+//! The run of one Program: the retired JS run module's scheduler for a single part (its README, "Invariants"),
 //! with its hooks on an engine (`crate::engine`). A run is a pure function of the checked
 //! program, the Program's name, the seed and the input log, whichever engine runs it.
 
@@ -45,7 +45,7 @@ use timeline::{Checkpoint, History};
 
 /// How the run is set up beside the Program: the seed of its `Rng` (`[decide.rng]`), the
 /// interpreter's budget per hook call, and how far apart in T the run keeps checkpoints for a
-/// rewind (retired JS run's `checkpointEvery`; 0 keeps one at every instant).
+/// rewind (the retired JS run module's `checkpointEvery`; 0 keeps one at every instant).
 /// The page's compiled-code engine, for a run asked to play its hooks compiled (`EngineKind::Wasm`).
 #[derive(Clone, Copy)]
 pub struct CompilerRef<'a>(pub &'a std::cell::RefCell<bench_wasm::engine::Compiler>);
@@ -63,7 +63,7 @@ pub struct RunOptions<'a> {
     pub checkpoint_every: Seconds,
     /// How time passes (`Pacing`): headless by default.
     pub pacing: Pacing,
-    /// The catch-up cap of a display run (retired JS run's `catchUp`, default 1/15 s).
+    /// The catch-up cap of a display run (the retired JS run module's `catchUp`, default 1/15 s).
     pub catch_up: Seconds,
     /// The engine that runs the hooks (`EngineKind`); a build it cannot run falls back along the
     /// chain, and `run.engine()` says which ran and why.
@@ -76,7 +76,7 @@ pub struct RunOptions<'a> {
 }
 
 impl Default for RunOptions<'_> {
-    /// Seed 0, the default budget, a checkpoint every second (retired JS run's default).
+    /// Seed 0, the default budget, a checkpoint every second (the retired JS run module's default).
     fn default() -> Self {
         RunOptions {
             seed: 0,
@@ -116,7 +116,7 @@ impl Clock {
     }
 }
 
-/// A headless frame clock's period (retired JS run: "frame parts at a nominal 60 Hz").
+/// A headless frame clock's period (the retired JS run module: "frame parts at a nominal 60 Hz").
 fn nominal_frame() -> Seconds {
     Seconds::new(1, 60).unwrap_or(Seconds::MILLI)
 }

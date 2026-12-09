@@ -1,5 +1,5 @@
-//! One send per gesture (retired JS view/press.js) and a release outside cancels (retired JS view/release.js): the
-//! cases of retired JS view's own tests, over node ids and the boxes the page reports.
+//! One send per gesture (the retired JS view module's press.js) and a release outside cancels (the retired JS view module's release.js): the
+//! cases of the retired JS view module's own tests, over node ids and the boxes the page reports.
 
 use wb_ui::press::{Passes, Presses};
 use wb_ui::release::{Rect, released_off_page};

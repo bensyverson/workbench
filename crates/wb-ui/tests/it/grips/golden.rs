@@ -1,4 +1,4 @@
-//! `[grip.kinds]` and `[grip.clamp]`: each kind's value, clamp, step and rounding is retired JS page's
+//! `[grip.kinds]` and `[grip.clamp]`: each kind's value, clamp, step and rounding is the retired JS page module's
 //! grips.js and round.js, on the cases of the retired JS parity job (`crates/wb-ui/tests/golden/grips.json`).
 
 use wb_base::json::{Value, parse};

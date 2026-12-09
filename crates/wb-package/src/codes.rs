@@ -19,7 +19,7 @@ const fn warning(code: &'static str, title: &'static str) -> Code {
 }
 
 /// Every code this crate gives; the README's Codes table is this list. K003 and K008 to K022 of
-/// retired JS package belong to the JS DSL (imports, entry exports, examples run, UI modules) and are not
+/// The retired JS package module belong to the JS DSL (imports, entry exports, examples run, UI modules) and are not
 /// carried; their numbers are not reused here.
 pub const CODES: &[Code] = &[
     error(

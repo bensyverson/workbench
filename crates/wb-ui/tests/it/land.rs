@@ -1,4 +1,4 @@
-//! The frame rule (`[land.*]`, retired JS view/land.js's cases in the new design): geometry in frame units
+//! The frame rule (`[land.*]`, the retired JS view module's land.js's cases in the new design): geometry in frame units
 //! in a nested svg, each element with an `at` lifted into a pixel layer at its point and kept upright,
 //! y running down unless the extent says it runs up, and what cannot land said as a W007.
 

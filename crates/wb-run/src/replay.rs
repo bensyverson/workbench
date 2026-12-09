@@ -1,4 +1,4 @@
-//! Replay: the record's log run again, compared hash for hash (retired JS run's `replay`, N005).
+//! Replay: the record's log run again, compared hash for hash (the retired JS run module's `replay`, N005).
 
 use crate::codes::N005;
 use crate::log::{InputKind, RunRecord, param_difference};

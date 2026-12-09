@@ -484,7 +484,7 @@ impl Inner<'_> {
 }
 
 /// Whether a Control takes a device: the page then waits for one gesture before any device plays (a browser gives MIDI
-/// and sound only after one), as retired JS page does for MIDI, a gamepad or a latency, not only for keys.
+/// and sound only after one), as the retired JS page module does for MIDI, a gamepad or a latency, not only for keys.
 pub(super) fn declares_device(c: &Control) -> bool {
     c.latency == Latency::Direct
         || match &c.kind {

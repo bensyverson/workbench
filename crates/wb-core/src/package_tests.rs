@@ -1,6 +1,6 @@
 //! A package's own checks, the Tests row of the Run pane: each manifest `examples` entry must check clean and each `refusals`
 //! entry must be refused with its code. They run one case at a time so the run worker can do them in slices. Logged test
-//! expectations (retired JS page's H006 to H008) are not carried (wb-package's README).
+//! expectations (the retired JS page module's H006 to H008) are not carried (wb-package's README).
 
 use bench_check::{Checked, MemorySources, check};
 use bench_eval::{Budget, BuildError, Level, Program, RunError};

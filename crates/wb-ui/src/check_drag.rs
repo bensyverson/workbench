@@ -1,4 +1,4 @@
-//! The render check of a view's drags (`[render.check]`; retired JS view/check-drag.js). For each handle in a
+//! The render check of a view's drags (`[render.check]`; the retired JS view module's check-drag.js). For each handle in a
 //! rendered view, every record the page could send is made as the page makes it (`drag.rs`) and asked
 //! of the Control's judge (`Control::judge`, by type and range with no build): each target that fits,
 //! each phase, and for a point the frame's corners and center. It cannot see layout, so it cannot tell

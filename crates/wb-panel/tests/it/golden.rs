@@ -1,4 +1,4 @@
-//! Holds the solver to retired JS panel: the retired JS parity job runs the JS over trees written as data and writes
+//! Holds the solver to the retired JS panel module: the retired JS parity job runs the JS over trees written as data and writes
 //! what it solved, what it found and what the report says; each is rebuilt here from the same data.
 
 use std::path::PathBuf;

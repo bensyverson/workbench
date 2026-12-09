@@ -1,6 +1,6 @@
 # wb-package: Bench packages as data
 
-The package layer of the Rust core: the manifest and its rules, the files map, content hashes, bundles and a store-only zip writer. It replaces the data half of `retired JS package` and all of `retired JS zip` ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). A package is a module's files together ([`[pkg.package]`](../../bench/MODULES.md)): the `.bench` files its manifest lists, found by `use <package>` through the manifest's `name` (`[decide.package-exports]`); which of their declarations leave the package is `[pkg.export]`, and the module checker's job, not this crate's. Bytes and text in, bytes and text out: no I/O, no JavaScript module loading, no imports. Depends on `wb-base` only (JSON, sha256, base64, the ordered map); builds for `wasm32-unknown-unknown`.
+The package layer of the Rust core: the manifest and its rules, the files map, content hashes, bundles and a store-only zip writer. It replaces the data half of `the retired JS package module` and all of `the retired JS zip module` ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). A package is a module's files together ([`[pkg.package]`](../../bench/MODULES.md)): the `.bench` files its manifest lists, found by `use <package>` through the manifest's `name` (`[decide.package-exports]`); which of their declarations leave the package is `[pkg.export]`, and the module checker's job, not this crate's. Bytes and text in, bytes and text out: no I/O, no JavaScript module loading, no imports. Depends on `wb-base` only (JSON, sha256, base64, the ordered map); builds for `wasm32-unknown-unknown`.
 
 ```rust,ignore
 use wb_package::{check_package, read_bundle, write_bundle, zip_stored, ZipEntry};
@@ -9,12 +9,12 @@ let files = read_bundle(&text)?;                 // or fill a Files map from a f
 let checked = check_package(&files);             // manifest, file set, hashes, modules are text
 if checked.diagnostics.is_empty() { /* hand checked.manifest.unwrap().modules to the checker */ }
 let entries: Vec<ZipEntry> = files.iter().map(|(n, b)| ZipEntry { name: n, bytes: b }).collect();
-let zip = zip_stored(&entries)?;                 // the same bytes retired JS zip writes
+let zip = zip_stored(&entries)?;                 // the same bytes the retired JS zip module writes
 ```
 
 ## The package
 
-**Provisional schema.** Only `name` and `modules` come from the spec ([`[decide.package-exports]`](../../bench/MODULES.md)). Every other key (`version`, `description`, `license`, `examples`, `refusals`, `files`, `origin`) is this crate's own design, ported from retired JS package for what carries over. The schema is pending the stage 2 dogfood (leaf UMKJAZ) and Ben's review, and may change. Whether the manifest carries a language-version field (`kit` in retired JS package) is undecided.
+**Provisional schema.** Only `name` and `modules` come from the spec ([`[decide.package-exports]`](../../bench/MODULES.md)). Every other key (`version`, `description`, `license`, `examples`, `refusals`, `files`, `origin`) is this crate's own design, ported from the retired JS package module for what carries over. The schema is pending the stage 2 dogfood (leaf UMKJAZ) and Ben's review, and may change. Whether the manifest carries a language-version field (`kit` in the retired JS package module) is undecided.
 
 ```
 tiles/
@@ -50,9 +50,9 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | `file_hashes(&Files)` | the `files` a manifest should hold: every file but the manifest and dotfiles |
 | `duplicate_paths(paths)` | the K025 findings for a list of package paths holding some twice: one per duplicated path, in first-seen order. A package that holds any path twice is refused; no copy is picked. Only a caller keeping a list (the page's documents, `wb-core`'s `PackageDoc` files) can meet it; the CLI reads folders into a `Files` map, where a path cannot repeat |
 | `hash_bytes(bytes)` | `sha256-<base64>` (wb-base's `sha256_sri`) |
-| `content_key(&FileHashes, manifest_text)` | the hash of the sorted `path\0hash\n` lines plus the manifest's own line, retired JS package's `contentKey` |
+| `content_key(&FileHashes, manifest_text)` | the hash of the sorted `path\0hash\n` lines plus the manifest's own line, the retired JS package module's `contentKey` |
 | `read_bundle(text)` / `write_bundle(&Files)` | the one-file form `{ "format": "wb-bundle", "files": { path: text \| { "base64" } } }`; K010 on a bad one; the written text is `JSON.stringify(_, null, 2)` plus a newline, paths sorted |
-| `zip_stored(&[ZipEntry])`, `crc32` | a store-only zip, retired JS zip's bytes; `ZipError` says what it refused |
+| `zip_stored(&[ZipEntry])`, `crc32` | a store-only zip, the retired JS zip module's bytes; `ZipError` says what it refused |
 | `paths::{is_package_path, is_dot_path, is_module_path, is_format_control, file_and_folder, resolve_relative}` | the path rules, for the checker's `use` resolution too |
 | `license::is_license_expression` | the SPDX syntax check |
 | `CODES` | the registry slice for `wb_base::Registry` |
@@ -61,18 +61,18 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 
 ## Invariants
 
-- **The hash and the content key are retired JS package's, byte for byte**, and the zip is retired JS zip's, entry for entry: goldens written by the retired JS parity job (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/it/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.
+- **The hash and the content key are the retired JS package module's, byte for byte**, and the zip is the retired JS zip module's, entry for entry: goldens written by the retired JS parity job (`tests/golden/{hash,zip,bundle}.json`; hash and key cases, 7 zips and 11 refusals, 5 bundle texts) are read by `tests/it/golden.rs` ([scripts/parity](../../scripts/parity/README.md)). The key sorts paths by UTF-16 code unit, as JavaScript does.
 - **Hashes are over bytes.** A file hashes the same however a host held it, a byte order mark included. A file that is not UTF-8 is data (or K007 if it is a `.bench` file).
 - **The zip is reproducible:** one fixed timestamp (1980-01-01), no extra fields, no Zip64. It refuses a name that is not a plain relative path or has a format control (`BadName`), a name twice, a file and a folder of one name (`FileAndFolder`), more than 65,534 entries, a name over 65,535 bytes and an archive (local part, directory and end record together) over 4 GB less 2 bytes (`TooLarge`, checked before the buffer is sized, so a 32-bit `usize` cannot overflow). A `Files` map is not zipped in a fixed order by this crate: the caller's order is the archive's.
 - **The manifest is read by wb-base's JSON reader**, which refuses a repeated key (K001). A diagnostic names its `file` when the problem is in one file of the package.
 - **A shape error hides the missing-file check:** K004 for a name not in `files` is reported only when the manifest is otherwise clean, so one typo is one message.
 - **Zero crates beyond wb-base, dev-dependencies included.**
 
-## Left out of retired JS package, and why
+## Left out of the retired JS package module, and why
 
-| retired JS package had | Here | Why |
+| the retired JS package module had | Here | Why |
 |---|---|---|
-| `entry` (dialect, grammar, ui, runtime, tool), `lib`, `foreign`, `modules` as trusted UI modules, `tests`, `kit` (Definition API version) | not carried | JS-DSL concepts: retired JS define's builders, a UI's elements, a runtime, JS escape hatches. A Bench package is the `.bench` files `modules` lists. A language version field is not in MODULES.md; add one when the language has a version to check |
+| `entry` (dialect, grammar, ui, runtime, tool), `lib`, `foreign`, `modules` as trusted UI modules, `tests`, `kit` (Definition API version) | not carried | JS-DSL concepts: the retired JS define module's builders, a UI's elements, a runtime, JS escape hatches. A Bench package is the `.bench` files `modules` lists. A language version field is not in MODULES.md; add one when the language has a version to check |
 | K003, K008 to K009, K011 to K022 | not carried, numbers not reused | each judged what a loaded JS module exports, a UI's modules, an example's run or a Dialect's data files |
 | K007 as an import scan (`scanImports`, `rewriteSpecifiers`, cycle check) | K007 now means "a `.bench` module that is not UTF-8" | imports are Bench `use`s, resolved and checked by bench-check (`resolve_relative` is here for it) |
 | `loadPackage`, `checkExamples`, `checkTests`, `packageReference` | not carried | they import and run JS; running a Bench package's examples is the checker's and `wb-run`'s |
@@ -95,7 +95,7 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | K024 | Warning: a file in an `Authored` package that is not UTF-8 text: a package holds text files only. It stands in for the K005 warning of the same file (`wb package hash` skips the file, so "list it with its hash" would name no fix); `wb package hash` and `wb bundle` skip it and say so. A `Delivered` package says nothing, since a bundle may carry bytes as base64 |
 | K025 | A package holds one path twice: its file list names the same path more than once. The package is refused, one finding per path, no copy picked (`duplicate_paths`; a `Files` map cannot hold a path twice, so only a list-keeping caller, the page's documents, can meet it) |
 
-The letters and numbers are retired JS package's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.
+The letters and numbers are the retired JS package module's, so a message stays familiar; the Rust list is `codes::CODES` and a test holds the two together. Every diagnostic carries a message and a fix.
 
 ## Tests
 
@@ -103,7 +103,7 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-package 
 
 ## Traps
 
-- **A refusal's `code` of `L04` or `l004` is K002** → codes are capital letters then three or more digits (wb-base's registry rule); retired JS package took exactly one letter and three digits. (confirmed 2026-12-04)
-- **`resolve_relative("a/b.bench", ".")` is `a`, not nothing** → ported as retired JS package has it: only a result with no part at all is `None`; the caller checks the result is a module. (confirmed 2026-12-04)
+- **A refusal's `code` of `L04` or `l004` is K002** → codes are capital letters then three or more digits (wb-base's registry rule); the retired JS package module took exactly one letter and three digits. (confirmed 2026-12-04)
+- **`resolve_relative("a/b.bench", ".")` is `a`, not nothing** → ported as the retired JS package module has it: only a result with no part at all is `None`; the caller checks the result is a module. (confirmed 2026-12-04)
 - **A bundle written here differs from the JS one for a file the JS side held as bytes that are UTF-8** → expected: Rust writes UTF-8 as text; both read back to the same bytes. The same goes for integer-like names (`2`, `10`): JS lists them first, in numeric order, Rust sorts every path by UTF-16 unit. (confirmed 2026-12-04)
 - **A path with U+202E, U+200B or another format control, or `a` beside `a/b`, is refused (K002, K010, `ZipError`)** → rename it; the set is `paths::FORMAT_CONTROLS`, so a newer Unicode's Cf character is not caught until it is added. (confirmed 2026-12-04)

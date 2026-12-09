@@ -15,7 +15,7 @@ The JavaScript kit (last commit holding it: `f17fc1ef`) was the oracle for the R
 
 ## What still runs
 
-`panel-tables.mjs` writes `crates/wb-panel/src/tables.rs` from V8's Unicode data (the covered ranges are copied into the script from the retired JS panel); `node scripts/parity/panel-tables.mjs --check` compares. Rerun it after a Node upgrade (see wb-panel's README). `math-goldens.mjs` and `math-oracle/` below write `crates/bench-math`'s goldens.
+`panel-tables.mjs` writes `crates/wb-panel/src/tables.rs` from V8's Unicode data (the covered ranges are copied into the script from the retired JS panel module); `node scripts/parity/panel-tables.mjs --check` compares. Rerun it after a Node upgrade (see wb-panel's README). `math-goldens.mjs` and `math-oracle/` below write `crates/bench-math`'s goldens.
 
 ## bench-math: an exact oracle, with V8 as a cross-check
 
@@ -35,7 +35,7 @@ node scripts/parity/math-goldens.mjs --v8-check                            # not
 
 ## Traps
 
-- **A golden changes in a diff you did not expect** → the JS reference changed, or the corpus did. Read the diff before committing; the Rust test failing afterward is the signal, not the fix. (confirmed 2026-12-04)
+- **A golden changes in a diff you did not expect** → the JS references are retired and no script regenerates these goldens (only `math-goldens.mjs`, via the oracle), so someone edited one by hand or reran the oracle. Read the diff and the written reason before committing; the Rust test failing afterward is the signal, not the fix. (confirmed 2026-12-04)
 - **`input` fields are JavaScript literals evaluated with `new Function`** → keep them to JSON plus `NaN`, `Infinity` and `-Infinity`, which both readers accept; the script is trusted input, never point it at outside text. (confirmed 2026-12-04)
 - **`math-goldens.mjs --v8-check` shows 99.x% exact, not 100** → expected: V8 on arm64 fuses multiply-adds, the goldens do not; only a result more than 1 ulp away is a failure. (confirmed 2026-12-04)
 - **`2 ** -0.5` in a stock V8 differs from bench-math's `pow`** → V8's default pow is the platform's `std::pow`; the goldens are V8's fdlibm pow (`--no-use-std-math-pow`). (confirmed 2026-12-04)

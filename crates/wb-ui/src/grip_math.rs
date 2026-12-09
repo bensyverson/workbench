@@ -1,6 +1,6 @@
 //! The Grip kinds' math (`[grip.kinds]`, `[grip.clamp]`): the value a drag gives from the value at
 //! the press and the pointer's path in frame units, held to the target's range and rounded. A port
-//! of retired JS page/grips.js and round.js, whose cases are the goldens (the retired JS parity job). Pure;
+//! of the retired JS page module's grips.js and round.js, whose cases are the goldens (the retired JS parity job). Pure;
 //! the trig is bench-math's, so a rotation is the same number on every target.
 
 use bench_math::{atan2, hypot, round_half_up};

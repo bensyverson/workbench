@@ -1,4 +1,4 @@
-//! The invariants of retired JS panel's README that carry over, each as a test written in Rust. The goldens (golden.rs) hold
+//! The invariants of the retired JS panel module's README that carry over, each as a test written in Rust. The goldens (golden.rs) hold
 //! the solver to the JS answer case by case; these say the rule itself.
 
 use wb_base::{Value, canonical, parse};

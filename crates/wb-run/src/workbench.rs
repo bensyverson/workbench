@@ -1,4 +1,4 @@
-//! The composed run: a workbench's parts on one time (retired JS run's scheduler for a composition, leaf
+//! The composed run: a workbench's parts on one time (the retired JS run module's scheduler for a composition, leaf
 //! `8PaaPx`). It reads the composed record wb-workbench's check planned (`crate::composed`), runs each
 //! part as a `Run` of its own `let` (`[wb.part-let]`), and carries what crosses each wire between
 //! them. A run is a pure function of the checked files, the record, the seed and the log.

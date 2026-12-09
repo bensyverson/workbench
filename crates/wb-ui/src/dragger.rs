@@ -1,4 +1,4 @@
-//! One view's record drag, one at a time (`[drag.record]`, `[gesture.release]`; retired JS view/drag.js's
+//! One view's record drag, one at a time (`[drag.record]`, `[gesture.release]`; the retired JS view module's drag.js's
 //! `createDragger`): the page hands it the pointer and it says what to send. A drag begins after
 //! `DRAG_SLOP` px and no click follows it. With a phase field it previews at each change of the record,
 //! at most once a frame (`flush`), says `outside` once on leaving every target, commits at the release

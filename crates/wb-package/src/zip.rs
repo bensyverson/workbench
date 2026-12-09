@@ -1,6 +1,6 @@
 //! A store-only zip: the entries' bytes as they are, each behind a local header, then the central
 //! directory and the end record (PKWARE's APPNOTE, 4.3). Nothing is compressed and there is no
-//! Zip64. The bytes are retired JS zip's, entry for entry, so a package zips the same on either side.
+//! Zip64. The bytes are the retired JS zip module's, entry for entry, so a package zips the same on either side.
 
 use crate::paths::{file_and_folder, is_format_control};
 

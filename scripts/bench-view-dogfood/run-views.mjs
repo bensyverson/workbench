@@ -11,7 +11,7 @@
 // Each is called as a host calls it, `wb bench run <driver> ui:<entry> <state function> <program> <view
 // function>`, on a copy of the leg's file with the driver's functions after it; a framed view gets the extent
 // its frame entry gives, any other `extent: none`. Beside the task's demands it checks, on the returned nodes,
-// what the render check will: the frame rules (W007) and which box takes which prop (G002, retired JS panel's table).
+// what the render check will: the frame rules (W007) and which box takes which prop (G002, the retired JS panel module's table).
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -120,7 +120,7 @@ for (const [ci, c] of fixture.cases.entries()) {
 }
 write(viewFns);
 
-// Which box takes which prop, beside `width`, `height`, `key` and `on` (retired JS panel's props.js TAKES, in
+// Which box takes which prop, beside `width`, `height`, `key` and `on` (the retired JS panel module's props.js TAKES, in
 // the view package's names; a grid row takes no width or height). A prop left at its default is not given.
 const EVERY = ["width", "height", "key", "on"];
 const BOX_PROPS = ["gap", "pad", "justify", "align", "background", "line", "scroll"];

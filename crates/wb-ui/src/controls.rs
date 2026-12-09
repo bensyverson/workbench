@@ -5,7 +5,7 @@
 
 use bench_check::{Checked, DeclInfo, TyId, TyKind};
 
-/// The code a record outside its Control's declaration is refused with (retired JS run's `N012`).
+/// The code a record outside its Control's declaration is refused with (the retired JS run module's `N012`).
 pub const N012: &str = "N012";
 
 /// A text Control with no `max` holds this many characters (`.text`'s default).

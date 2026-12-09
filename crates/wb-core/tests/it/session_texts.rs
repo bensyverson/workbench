@@ -1,5 +1,5 @@
 //! The session over several texts (leaf `V8AM34`): one shown at a time, one history, and the
-//! diagnostics as retired JS core's slots.
+//! diagnostics as the retired JS core module's slots.
 
 use wb_abi::{Frame, Request};
 use wb_base::Severity;

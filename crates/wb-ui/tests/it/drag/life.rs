@@ -1,4 +1,4 @@
-//! A drag's life (`[drag.record]`, `[drag.skip]`, `[gesture.release]`; retired JS view/drag.js's
+//! A drag's life (`[drag.record]`, `[drag.skip]`, `[gesture.release]`; the retired JS view module's drag.js's
 //! `createDragger`): it begins after 3 px, previews at most once a frame, commits at the release, says
 //! `outside` on leaving every target, cancels after a preview, and sends nothing it cannot complete.
 

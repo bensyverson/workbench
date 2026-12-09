@@ -44,4 +44,4 @@ The terms the Bench documents and the Rust crates still use, as ruled on 2026-11
 
 ## Dropped with the JavaScript kit
 
-Domain Language, Runtime Subset, Tier, CPU tier, Growable list, Definition API, Dream Code, Language Definition (Dialect, Grammar, Library), Skin, Workbench Declaration, Seam type, Render view, Tool, Shell, Named shape, Argument address, Runtime, Diagnostics slot, Lambda (Build-time and Runtime), Default number type, Environment, Kernel, Iteration Space, Reference interpreter, DMG Spec. They name machinery of the retired JavaScript kit; `git show f17fc1ef:retired JS glossary.md` has them.
+Domain Language, Runtime Subset, Tier, CPU tier, Growable list, Definition API, Dream Code, Language Definition (Dialect, Grammar, Library), Skin, Workbench Declaration, Seam type, Render view, Tool, Shell, Named shape, Argument address, Runtime, Diagnostics slot, Lambda (Build-time and Runtime), Default number type, Environment, Kernel, Iteration Space, Reference interpreter, DMG Spec. They name machinery of the retired JavaScript kit; `git show f17fc1ef:the retired JS glossary.md` has them.

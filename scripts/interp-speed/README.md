@@ -8,7 +8,7 @@ Times hot Bench code through the Rust core's two interpreters (bench-eval's tree
 
 | Name | Bench | JavaScript | Unit |
 |---|---|---|---|
-| `fm` | [`fm.bench`](fm.bench) `voice`: one FM voice, 4 operators in a chain with feedback, a one-pole ADSR each, per sample | [`fm.js`](fm.js), the same arithmetic in the style of `examples/gallery/fm-synth/fm/synth.js` | one sample at 44.1 kHz |
+| `fm` | [`fm.bench`](fm.bench) `voice`: one FM voice, 4 operators in a chain with feedback, a one-pole ADSR each, per sample | `fm.js` (deleted), the same arithmetic in the style of `examples/gallery/fm-synth/fm/synth.js` | one sample at 44.1 kHz |
 | `spot` | the optics port (`crates/bench-eval/tests/ports/optics.bench`) plus [`optics-driver.bench`](optics-driver.bench) `spotWork`: `aimedRay` over an n by n pupil grid, 3 wavelengths, one field at 0.15 rad | Lens Bench's own `trace.js` (`aimedRay`, `atPlane`) in the same loops | one aimed ray |
 | `raw` | `rawWork`: one `traceRay` per ray across the entrance | `trace.js`'s `traceRay` | one raw ray |
 | `peg` | the PEG port (`crates/bench-eval/tests/ports/peg.bench`) plus [`peg-driver.bench`](peg-driver.bench) `pegWork`: one `runParse` of the calculator grammar (`golden/ports-peg.json`) over a generated program of n statements (`let` and `fn` lines alternating, built by `time.mjs` and passed as an argument) | `examples/gallery/playground/langplay/peg-run.js`'s `runParse`, same grammar and text | one statement parsed |
@@ -22,7 +22,7 @@ cargo build --release -p wb-cli                       # target/release/wb, the n
 cargo build --release --target wasm32-unknown-unknown \
   --manifest-path scripts/interp-speed/wasm-runner/Cargo.toml \
   --target-dir target/interp-speed                    # the wasm rows (optional)
-node scripts/interp-speed/time.mjs [--samples N] [--only fm|spot|raw|peg] [--wb <path>] [--wasm <path>]
+node scripts/interp-speed/step-time.mjs steps|fm|fmsynth|compile|legs [--samples N] [--engines tree,ir,lir,wasm]   # time.mjs, the JS-vs-Bench table, is deleted: see the note at the top
 ```
 
 **Which V8 tier the compiled rows time.** By default in V8's steady state: [`wasm-mode.mjs`](wasm-mode.mjs) runs the tool again under `node --no-liftoff`, so the runner's code and every generated module are compiled optimized before they first run (the first call costs about 2.5 s; the samples after it spread a few percent). Each tool prints its mode (`compiled rows steady (--no-liftoff)`). `--liftoff` gives the old behavior, V8's own tiering (Liftoff first, optimized later), whose compiled rows move 15 to 30% while the runner tiers up; the JS and native rows are the same either way. `scripts/peg-profile/time-variant.mjs` and `scripts/lir-counts/time-exp.mjs` take the same `--liftoff`. Profiles (`--cpu-prof`) cannot use the steady mode (the compile would be most of the profile): pass `--liftoff` to them.

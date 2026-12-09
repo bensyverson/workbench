@@ -1,4 +1,4 @@
-//! The composed run's timeline (retired JS run's "Checkpoints" and "The later history", over a composition):
+//! The composed run's timeline (the retired JS run module's "Checkpoints" and "The later history", over a composition):
 //! checkpoints of the composed run between instants, a rewind to an instant from the nearest, and
 //! the later history a keeping rewind holds out of the log.
 //!

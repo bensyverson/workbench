@@ -64,7 +64,7 @@ pub fn file_and_folder<'a>(paths: impl IntoIterator<Item = &'a str>) -> Option<(
     None
 }
 
-/// ECMAScript's `String.prototype.trim` set: what retired JS package's `s === s.trim()` called space.
+/// ECMAScript's `String.prototype.trim` set: what the retired JS package module's `s === s.trim()` called space.
 fn is_js_space(c: char) -> bool {
     matches!(
         c,

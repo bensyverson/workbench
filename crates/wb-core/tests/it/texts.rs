@@ -1,4 +1,4 @@
-//! The open workbench as a set of texts under one history (leaf `V8AM34`): retired JS core's package-file
+//! The open workbench as a set of texts under one history (leaf `V8AM34`): the retired JS core module's package-file
 //! rules re-cut for a Bench package, and its one-history rule across the files.
 
 use wb_core::texts::{Doc, MAX_SHOWN_BYTES, Open, PackageDoc, ReadOnly, Refused, Role, Texts};

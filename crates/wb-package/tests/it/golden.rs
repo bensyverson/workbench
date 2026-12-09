@@ -1,4 +1,4 @@
-//! Reads the goldens the retired JS parity job writes from retired JS package and retired JS zip.
+//! Reads the goldens the retired JS parity job writes from the retired JS package module and the retired JS zip module.
 
 use std::path::PathBuf;
 use wb_base::{OrderedMap, Value, base64, parse};

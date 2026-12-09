@@ -1,4 +1,4 @@
-//! Rebuilds (retired JS run's "Rebuilds land between instants", "Text edits on the timeline"): a rebuild
+//! Rebuilds (the retired JS run module's "Rebuilds land between instants", "Text edits on the timeline"): a rebuild
 //! input carries the new entry text and is logged like any input; a rebuild that fails changes
 //! nothing; a param that build-time code reads rebuilds; a rewind across a rebuild is consistent.
 

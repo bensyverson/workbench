@@ -39,7 +39,7 @@ impl<'a> WorkbenchRun<'a> {
                 self.send(i, t, &mut after);
             }
             if self.parts[i].stopped().is_some() {
-                // Records sent to a stopped part are dropped (retired JS run).
+                // Records sent to a stopped part are dropped (the retired JS run module).
                 self.pending[i].clear();
             }
         }

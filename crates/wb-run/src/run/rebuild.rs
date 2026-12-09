@@ -1,4 +1,4 @@
-//! Rebuilds (retired JS run's "Rebuilds land between instants", "Text edits on the timeline", build-time
+//! Rebuilds (the retired JS run module's "Rebuilds land between instants", "Text edits on the timeline", build-time
 //! params): a `rebuild` input puts new entry text in force, a param input that build-time constants
 //! read builds the Program again, and either is all or none: a build that fails changes nothing and
 //! is reported. An unchanged build key keeps the Program and the revision.

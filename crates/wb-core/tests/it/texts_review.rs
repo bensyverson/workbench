@@ -135,7 +135,7 @@ fn the_files_always_hold_what_the_step_in_force_names() {
     }
 }
 
-/// retired JS core: a draft that equals the file but for line endings changes nothing. A file whose lines do
+/// The retired JS core module: a draft that equals the file but for line endings changes nothing. A file whose lines do
 /// not all end in CRLF is shown as it is (CRLF included in the model), and the page's box hands back LF.
 #[test]
 fn a_mixed_ending_file_is_not_changed_by_an_unchanged_box() {
@@ -264,7 +264,7 @@ fn a_forged_buffer_is_refused_without_reading_past_its_end() {
     assert!(Open::decode(&counts).is_none());
 }
 
-/// retired JS core tells a change of a printed text: a fix that moves between the message and the fix is one
+/// The retired JS core module tells a change of a printed text: a fix that moves between the message and the fix is one
 /// (JS prints the fix on its own line). Rust joins code, message and fix with spaces, so it is not told.
 #[test]
 fn entry_text_tells_a_message_that_became_a_fix() {

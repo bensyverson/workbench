@@ -157,7 +157,7 @@ fn every_code_is_registered_in_order_and_is_an_error() {
     );
 }
 
-/// One source for each code, taken from the retired JS parser's own tests of that code.
+/// One source for each code, taken from the retired JS parser module's own tests of that code.
 const CASES: [(&str, &str); 21] = [
     ("E001", "bench 1\nfn f( {\n}\n"),
     ("E002", "bench 1\nlet S: String = \"abc\n"),

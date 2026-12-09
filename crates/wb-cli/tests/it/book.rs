@@ -116,9 +116,7 @@ fn a_program_with_no_book_says_nothing_and_a_workbench_with_none_warns() {
 
 #[test]
 fn bundle_carries_the_book_with_the_role_book_and_refuses_on_a_book_error() {
-    let wasm = Path::new(env!("CARGO_TARGET_TMPDIR")).join("wb-book-tests/core.wasm");
-    std::fs::create_dir_all(wasm.parent().expect("dir")).expect("mkdir");
-    std::fs::write(&wasm, [0, 97, 115, 109, 1, 0, 0, 0]).expect("write");
+    let wasm = stub_wasm();
     let dir = project("bundle", GOOD);
     let page = dir.join("page.html");
     let o = wb(&[

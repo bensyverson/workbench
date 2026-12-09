@@ -66,7 +66,7 @@ pub enum InputKind {
     /// A top-level param's value from its stamp on (`[param.id]`).
     Param,
     /// A new entry text for the Program, whole, as the input's value (a string): the Program is
-    /// built again from it between instants (retired JS run's `rebuild` input, for one Program).
+    /// built again from it between instants (the retired JS run module's `rebuild` input, for one Program).
     Rebuild,
     /// A display frame (`name` empty; the value `null`, or `{"wall": <seconds>}` for a frame the catch-up
     /// cap held back): a `.frame` Program in a display run steps at each (`Pacing::Display`).

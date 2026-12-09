@@ -1,6 +1,6 @@
 # wb-agent: the in-page agent's decisions
 
-A person asks for a change to a running workbench and an agent in the page makes it, with one tool, over the `wb` commands. This is the library: the prompt, the request's state, the tool's input, undo by request and the error table. It is pure: no page, no `claude` object, no history of its own, no Node built-ins. [wb-core](../wb-core/README.md) holds the session the verbs act on and the history the writes land in (`session/agent*.rs`); [wb-wasm](../wb-wasm/README.md) exports it; `web/agent.js` calls `claude.use("sample")` and forwards. Reference: retired JS agent, which this replaces. Builds for `wasm32-unknown-unknown`.
+A person asks for a change to a running workbench and an agent in the page makes it, with one tool, over the `wb` commands. This is the library: the prompt, the request's state, the tool's input, undo by request and the error table. It is pure: no page, no `claude` object, no history of its own, no Node built-ins. [wb-core](../wb-core/README.md) holds the session the verbs act on and the history the writes land in (`session/agent*.rs`); [wb-wasm](../wb-wasm/README.md) exports it; `web/agent.js` calls `claude.use("sample")` and forwards. Reference: the retired JS agent module, which this replaces. Builds for `wasm32-unknown-unknown`.
 
 **The tool is ruled** ([delivery decisions](../../project/2026-11-23-delivery-decisions.md), 2026-12-04, Ben): one tool, `wb`, whose input `{ code }` is a Bench snippet calling the `wb` verbs as functions; the core checks and runs it with no page privileges. A bare command line is accepted as shorthand. There is no JavaScript to evaluate and no `new Function`.
 
@@ -61,9 +61,9 @@ The verbs (`VERBS`; each answers a `String`; the prompt names every one and no o
 
 **Undo by request** (`Ledger`). Each write's history step id is noted; `plan_undo(history ids, newest first)` says how many steps to undo, or why not: another step is in force since, or came between. A step that left the history (undone, then written over) is not asked for. Steps are told apart by identity, so the person's undo and redo of a request's step leaves it the request's, and an equal text applied anew is theirs. wb-core folds the writes of one request into one history step (`History::amend_top`), so the person's Cmd+Z takes the whole request back.
 
-## retired JS agent's invariants here
+## The retired JS agent module's invariants here
 
-| retired JS agent invariant | Here |
+| the retired JS agent module invariant | Here |
 |---|---|
 | A text that does not build changes nothing: no text, no history, no run | kept: `apply` builds first; `tests/it/snippet.rs` (`apply_builds_first...`), wb-core `tests/it/agent.rs` (`a_text_that_does_not_build_changes_nothing`: no step, no edit) |
 | It built and cannot be taken (a part cannot start by it): nothing changes, and Core lists the refusal | changed: there is no in-place take to refuse in the editor core; the settle's own check lists a text that composes badly (`WB001`), and `check()` gives the findings to the agent (no gate on composition: decision below) |

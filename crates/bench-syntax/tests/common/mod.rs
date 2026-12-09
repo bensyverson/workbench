@@ -91,7 +91,7 @@ pub fn save_dump(name: &str, src: &str) -> String {
     )
 }
 
-/// Why a source counts as stage 2 module syntax (which the retired JS parser refused, E006), or `None`.
+/// Why a source counts as stage 2 module syntax (which the retired JS parser module refused, E006), or `None`.
 /// Read from the lexer's tokens, so comments and strings do not count and a word is a whole word:
 /// `"range"` for an infix `...` (a prefix one is JS spread, which stage 1 parses) or a ranged type
 /// (`f64 in`, `int in`); `"declaration"` for `name`, `builder`, `language` or `file` that starts a line

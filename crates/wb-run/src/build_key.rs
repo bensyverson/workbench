@@ -1,4 +1,4 @@
-//! Content keys and revisions for a Bench Program's build (retired JS build's `partKey` and `nextRevision`).
+//! Content keys and revisions for a Bench Program's build (the retired JS build module's `partKey` and `nextRevision`).
 //!
 //! A build reads what a host hands the checker: the entry text, files, packages, data files and
 //! globs, each answered through a `SourceProvider`. `RecordingSources` wraps the provider and notes
@@ -20,14 +20,14 @@ use wb_base::{Value, canonical, sha256_hex, sha256_sri};
 /// before is equal to one after. The crate's version is part of the key beside it.
 pub const KEY_FORMAT: &str = "wb-build-key/1";
 
-/// The kit version a key is made under: `KEY_FORMAT` and this crate's version. retired JS build keys on
+/// The kit version a key is made under: `KEY_FORMAT` and this crate's version. The retired JS build module keys on
 /// the JS kit's `KIT_VERSION`; the Rust core has no other version number.
 pub fn kit_version() -> String {
     format!("{KEY_FORMAT}+{}", env!("CARGO_PKG_VERSION"))
 }
 
 /// A build's content key: the sha256 of the canonical text of everything the build read. Equal keys
-/// are equal builds. Two spellings of one digest: `sha256-<base64>` (retired JS package's, and retired JS build's)
+/// are equal builds. Two spellings of one digest: `sha256-<base64>` (the retired JS package module's, and the retired JS build module's)
 /// and 64 hex digits (a name for a file or a cache of compiled modules).
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct BuildKey {
@@ -339,7 +339,7 @@ pub struct Revision {
 }
 
 /// The revision a build gets: 1 for a first build in a run, the same number when the key is
-/// unchanged, the next when it changed (retired JS build's `nextRevision`).
+/// unchanged, the next when it changed (the retired JS build module's `nextRevision`).
 pub fn next_revision(previous: Option<&Revision>, key: &BuildKey) -> Revision {
     let number = match previous {
         None => 1,

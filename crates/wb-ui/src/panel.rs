@@ -1,5 +1,5 @@
 //! A panel in the page: a `Box` read from Bench, solved for the element's size with the widths the browser
-//! measured, drawn as nodes and patched by identity (`retired JS view`'s "The panel on the page"). A panel is a `View`
+//! measured, drawn as nodes and patched by identity (`the retired JS view module`'s "The panel on the page"). A panel is a `View`
 //! whose tree this module makes, so its sends are gestures on nodes, played as a render view's are, and its
 //! patches are the same patches.
 //!

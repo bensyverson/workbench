@@ -43,7 +43,7 @@ fn every_manifest_under_examples_and_the_kit_lists_current_hashes() {
     for root in roots() {
         manifests(&root, &mut found);
     }
-    assert!(found.len() > 10, "the sweep finds the repo's packages: {}", found.len());
+    assert!(found.len() > 12, "the sweep finds the repo's packages: {}", found.len());
     let mut stale = Vec::new();
     for manifest in &found {
         let dir = manifest.parent().expect("a folder");

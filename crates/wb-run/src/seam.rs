@@ -5,15 +5,15 @@
 //! does not connect is refused with a coded [`Mismatch`] per difference; nothing is converted
 //! lossily. Conversion and the shape hash are in [`convert`] and [`shape_hash`].
 //!
-//! Where retired JS seam's JavaScript does not map to Bench types, and what is decided here (for the
+//! Where the retired JS seam module's JavaScript does not map to Bench types, and what is decided here (for the
 //! README, `tests/it/seams.rs` holds each):
 //!
-//! - **Exact, both ways.** retired JS seam drops a producer's extra field, fills a consumer's defaulted
+//! - **Exact, both ways.** The retired JS seam module drops a producer's extra field, fills a consumer's defaulted
 //!   one, lets `'coin'` into `str` and a list into a larger `max`. Bench's rule is "the same
 //!   fields with the same types", so each of those is refused (S202, S203, S204): converting would
 //!   lose or invent data, and a pair connects both ways or neither. A wire that wants one of
 //!   them says so in the workbench file (rename, set: S205 to S208, not built here).
-//! - **No frames.** retired JS seam's frame tags (`point2@cell`), edges and the frame graph have no
+//! - **No frames.** The retired JS seam module's frame tags (`point2@cell`), edges and the frame graph have no
 //!   Bench type: a Bench `vec2` carries no frame. "Frame conversion" here is the record
 //!   conversion across a seam. Frame math is not ported; it waits for a Bench way to tag a
 //!   field with a frame (stage 4's workbench files).
@@ -71,8 +71,8 @@ const fn error(code: &'static str, title: &'static str) -> Code {
     }
 }
 
-/// Every code this module gives. S201 to S204 keep retired JS workbench's numbers and meanings; S205 to
-/// S208 are retired JS workbench's wire codes (rename, set), not built here.
+/// Every code this module gives. S201 to S204 keep the retired JS workbench module's numbers and meanings; S205 to
+/// S208 are the retired JS workbench module's wire codes (rename, set), not built here.
 pub const SEAM_CODES: &[Code] = &[
     error(S201, "Two port types of different kinds do not connect"),
     error(

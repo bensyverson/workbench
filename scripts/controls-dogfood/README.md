@@ -6,7 +6,7 @@
 > - **Removed:** nothing. `test/` judges paper hand-ins with its own checker and still passes.
 > - The reference, tasks and `checks.js` are left as they were. The text below describes the dogfood as it was.
 
-The blind dogfood of the declared-Controls draft ([project/2026-11-27-controls-draft.md](../../project/2026-11-27-controls-draft.md)), leaf `822dDs`, 2026-11-27. The draft is not built, so each leg writes its declarations on paper against a placeholder reference, as the anchor dogfood's paper leg did ([scripts/m4-trial/anchor-dogfood](../m4-trial/anchor-dogfood)). Findings: [project/2026-11-27-controls-dogfood-findings.md](../../project/2026-11-27-controls-dogfood-findings.md). Records: `runs/2026-11-27/`.
+The blind dogfood of the declared-Controls draft ([project/2026-11-27-controls-draft.md](../../project/2026-11-27-controls-draft.md)), leaf `822dDs`, 2026-11-27. The draft is not built, so each leg writes its declarations on paper against a placeholder reference, as the anchor dogfood's paper leg did (`scripts/m4-trial/anchor-dogfood`, deleted 2026-12-09; last commit holding it `f17fc1ef`). Findings: [project/2026-11-27-controls-dogfood-findings.md](../../project/2026-11-27-controls-dogfood-findings.md). Records: `runs/2026-11-27/`.
 
 ## The legs
 

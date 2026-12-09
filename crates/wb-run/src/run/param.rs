@@ -27,7 +27,7 @@ impl<'a> Run<'a> {
     }
 
     /// A param input: set live when no constant reads it; otherwise the Program is built again with
-    /// it (retired JS run: a param build-time code reads rebuilds the part), which init then restarts. A
+    /// it (the retired JS run module: a param build-time code reads rebuilds the part), which init then restarts. A
     /// value the Program no longer takes, or a build that fails, is noted and the param left.
     pub(super) fn apply_param(&mut self, i: usize, t: Seconds, input: &Input) {
         let (target, val) = match self.param_input(input) {

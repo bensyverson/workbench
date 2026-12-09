@@ -1,4 +1,4 @@
-//! A Bench Program's run (retired JS run's scheduler, for one Program): its clock, `init` and `step`
+//! A Bench Program's run (the retired JS run module's scheduler, for one Program): its clock, `init` and `step`
 //! through an engine seam (bench-eval or the IR interpreter), event and value ports, params, the
 //! seeded `Rng` and `Time`, the run log, and replay by state hashes. No I/O; builds for `wasm32-unknown-unknown`.
 
