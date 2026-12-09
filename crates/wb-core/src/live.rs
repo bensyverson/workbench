@@ -196,6 +196,9 @@ struct Inner<'a> {
     keys: KeyState<'static>,
     /// The last gamepad reading, which the next is compared with.
     pad: Option<wb_ui::devices::Pad>,
+    /// The trigger and button places a branch released for the page (see `release_log_holds`): the page's next up for one is
+    /// swallowed, and a down clears it.
+    branch_released: std::collections::BTreeSet<(String, Option<String>, String)>,
     /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
     clock_ms: f64,
     nodes: Nodes,
@@ -713,6 +716,7 @@ impl<'a> Inner<'a> {
             unlocked: !controls.iter().any(controls::declares_device) && keys.map().is_empty() && !has_sound,
             keys,
             pad: None,
+            branch_released: Default::default(),
             clock_ms: 0.0,
             controls,
             slider_rows: vec![Drawn::default(); sliders.len()],

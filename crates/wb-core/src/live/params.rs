@@ -112,11 +112,15 @@ impl Inner<'_> {
 
     /// Writes `literal` as the param `name`'s value in `base` and puts the text in force; why not, when it cannot be.
     fn written_param(&mut self, base: &str, name: &str, literal: wb_base::Literal) -> Result<String, String> {
-        let mut host = self.host();
-        let edit = host
+        let edit = self
+            .host()
             .write_slider(base, name, literal)
             .map_err(|r| format!("{} {}", r.code, r.message))?;
         let text = apply_edits(base, &[edit]);
+        if text != self.in_force() {
+            self.branch();
+        }
+        let mut host = self.host();
         host.rebuild(&Basis::of_text(text.as_str()))?;
         Ok(text)
     }

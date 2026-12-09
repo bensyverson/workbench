@@ -17,6 +17,9 @@ use wb_ui::devices::{Pad, gamepad_records, midi_records};
 use wb_ui::grips::{Basis, GripHost, apply_edits};
 use wb_ui::play::{Phase, Seams, WriteProblem};
 
+/// A trigger's or buttons place: the Control, its instance's key and the place.
+type Slot = (String, Option<String>, String);
+
 /// What the player decided, in order.
 pub(super) enum Op {
     Deliver { control: String, record: Record },
@@ -239,26 +242,221 @@ impl Inner<'_> {
 
     /// Logs the record as an input of the Control's port, a millisecond on, and runs the instant it makes.
     fn deliver(&mut self, control: &str, record: &Record) {
+        if self.swallowed_up(control, record) {
+            return;
+        }
         let Ok(value) = wb_base::parse(&record.json()) else {
             return;
         };
+        self.deliver_value(control, value);
+    }
+
+    fn deliver_value(&mut self, control: &str, value: wb_base::Value) {
+        let input = self.stamped(control, value.clone());
+        // an input made from an earlier point discards the later history, once the run would take it; what the log held
+        // down at that point and the page has let go of is released first, so no note stays on for good
+        if self.run.refusal(&input).is_none() {
+            self.branch();
+        }
+        let input = self.stamped(control, value);
+        let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
+        if self.run.input(input).is_ok() && !paced {
+            let _ = self.run.step();
+        }
+    }
+
+    /// The input for `control` stamped where the next one goes: at the next block the run has not made on an audio run
+    /// (`[audio.inputs]`, however short a block is), else a millisecond on.
+    fn stamped(&self, control: &str, value: wb_base::Value) -> Input {
         let now = self.run.t();
-        // an audio run steps on the device's pulls: the key is stamped at the next block the run has not made
-        // (`[audio.inputs]`), however short a block is; any other clock a millisecond on
         let t = match self.run.clock() {
             wb_run::Clock::Audio { .. } => self.run.grid_at(),
             _ => None,
         }
         .or_else(|| now.plus(Seconds::MILLI))
         .unwrap_or(now);
-        let input = Input::event(t, control, value);
-        // an input made from an earlier point discards the later history, once the run would take it
-        if self.run.refusal(&input).is_none() {
-            self.run.drop_later();
+        Input::event(t, control, value)
+    }
+
+    /// Logs a release for each trigger or button the kept log holds down: the page let go of
+    /// them (a seek lets go of every hold), and the release that did so is in the history being discarded.
+    fn release_log_holds(&mut self) {
+        // each place on, by (Control, instance key, `trigger:<index>` or `button:<name>`), and the record that lets go of a
+        // trigger, or of a Control's buttons, as the log last spelled it
+        let mut on: std::collections::BTreeSet<Slot> = Default::default();
+        let mut ups: BTreeMap<Slot, wb_base::Value> = BTreeMap::new();
+        for input in self.run.log_from(0) {
+            if input.kind != wb_run::InputKind::Event {
+                continue;
+            }
+            let Some(c) = self.controls.iter().find(|c| c.name == input.name) else {
+                continue;
+            };
+            let key = input
+                .value
+                .get("key")
+                .and_then(wb_base::Value::as_str)
+                .map(str::to_owned);
+            let up = with_fields(&input.value, |_, v| match v {
+                wb_base::Value::Bool(_) => Some(wb_base::Value::Bool(false)),
+                _ => None,
+            });
+            match &c.kind {
+                Kind::Triggers { .. } => {
+                    let (Some(index), Some(wb_base::Value::Bool(down))) = (
+                        input.value.get("index").and_then(wb_base::Value::as_f64),
+                        input.value.get("on"),
+                    ) else {
+                        continue;
+                    };
+                    let slot = (c.name.clone(), key, format!("trigger:{index}"));
+                    if *down {
+                        on.insert(slot.clone());
+                    } else {
+                        on.remove(&slot);
+                    }
+                    ups.insert(slot, up);
+                }
+                Kind::Buttons { buttons, .. } => {
+                    for b in buttons {
+                        if let Some(wb_base::Value::Bool(down)) = input.value.get(b) {
+                            let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
+                            if *down {
+                                on.insert(slot);
+                            } else {
+                                on.remove(&slot);
+                            }
+                        }
+                    }
+                    ups.insert((c.name.clone(), key, "buttons".to_owned()), up);
+                }
+                _ => {}
+            }
         }
-        let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
-        if self.run.input(input).is_ok() && !paced {
-            let _ = self.run.step();
+        // one release per trigger place, one per Control's buttons (a record is every button at once)
+        let mut sent: Vec<(String, wb_base::Value)> = Vec::new();
+        let mut buttons_done: std::collections::BTreeSet<(String, Option<String>)> = Default::default();
+        for slot in &on {
+            let (control, key, place) = slot;
+            let up = if place.starts_with("button:") {
+                if !buttons_done.insert((control.clone(), key.clone())) {
+                    continue;
+                }
+                ups.get(&(control.clone(), key.clone(), "buttons".to_owned()))
+            } else {
+                ups.get(slot)
+            };
+            sent.extend(up.map(|u| (control.clone(), u.clone())));
+        }
+        self.branch_released.extend(on);
+        for (control, value) in sent {
+            self.deliver_value(&control, value);
+        }
+    }
+
+    /// Whether the page's `record` for `control` is the up of a place a branch already released: it is swallowed (the log
+    /// holds the release once), and the mark clears. A down clears the marks of the places it presses.
+    fn swallowed_up(&mut self, control: &str, record: &Record) -> bool {
+        if self.branch_released.is_empty() {
+            return false;
+        }
+        let Some(c) = self.controls.iter().find(|c| c.name == control) else {
+            return false;
+        };
+        let key = match record.get("key") {
+            Some(Field::Str(k)) => Some(k.clone()),
+            _ => None,
+        };
+        let mark = |place: String| (control.to_owned(), key.clone(), place);
+        match &c.kind {
+            Kind::Triggers { .. } => {
+                let (Some(index), Some(Field::Bool(down))) =
+                    (record.get("index").and_then(Field::as_f64), record.get("on"))
+                else {
+                    return false;
+                };
+                // the place's mark, spelled as `release_log_holds` spells the logged index
+                let was = self.branch_released.remove(&mark(format!("trigger:{index}")));
+                was && !down
+            }
+            Kind::Buttons { buttons, .. } => {
+                let mut swallow = false;
+                for b in buttons {
+                    let Some(Field::Bool(down)) = record.get(b) else {
+                        continue;
+                    };
+                    if self.branch_released.remove(&mark(format!("button:{b}"))) && !down {
+                        swallow = true;
+                    }
+                }
+                // a record that presses anything is a real input, whatever else it lets go of
+                swallow
+                    && buttons
+                        .iter()
+                        .all(|b| !matches!(record.get(b), Some(Field::Bool(true))))
+            }
+            _ => false,
+        }
+    }
+
+    /// A branch from a scrubbed moment: what the kept log holds that the page let go of is taken back, a preview no
+    /// commit released is withdrawn (the withdrawal seek logged goes with the history), and the later history goes.
+    pub(super) fn branch(&mut self) {
+        if self.run.later().is_none() {
+            return;
+        }
+        self.run.drop_later();
+        self.release_log_holds();
+        self.withdraw_open_preview();
+    }
+
+    /// Whether the kept log's last input of a number Control, up to T, is this very record: a device resending the value in
+    /// force changes nothing, and so makes no record. Only a number takes a value; a note on twice is two notes.
+    fn in_force_input(&self, control: &str, record: &Record) -> bool {
+        let number = self
+            .controls
+            .iter()
+            .any(|c| c.name == control && matches!(c.kind, Kind::Number { .. }));
+        let Ok(want) = wb_base::parse(&record.json()) else {
+            return false;
+        };
+        number
+            && self
+                .run
+                .log_from(0)
+                .iter()
+                .rfind(|i| i.kind == wb_run::InputKind::Event && i.name == control)
+                .is_some_and(|i| i.value == want)
+    }
+
+    /// Whether the last rebuild the log holds is a gesture's preview, not yet released.
+    fn preview_in_force(&self) -> bool {
+        self.run
+            .log_from(0)
+            .iter()
+            .rfind(|i| i.kind == wb_run::InputKind::Rebuild)
+            .is_some_and(|i| i.phase == wb_run::Phase::Preview)
+    }
+
+    /// Puts the text of the last commit back when the kept log ends in a preview that differs from it.
+    fn withdraw_open_preview(&mut self) {
+        let mut committed = self.owned.text.clone();
+        let mut last: Option<(String, wb_run::Phase)> = None;
+        for input in self.run.log_from(0) {
+            if input.kind != wb_run::InputKind::Rebuild {
+                continue;
+            }
+            let Some(text) = input.value.as_str() else { continue };
+            if input.phase == wb_run::Phase::Commit {
+                committed = text.to_owned();
+            }
+            last = Some((text.to_owned(), input.phase));
+        }
+        if let Some((text, wb_run::Phase::Preview)) = last
+            && text != committed
+            && self.host().rebuild(&Basis::of_text(committed.as_str())).is_ok()
+        {
+            self.run.set_last_rebuild_phase(wb_run::Phase::Preview);
         }
     }
 
@@ -267,8 +465,20 @@ impl Inner<'_> {
     fn written(&mut self, to: &str, value: Literal, reply: &mut Reply, made: &mut Made) -> Option<String> {
         let owner = Owner::Control(to.to_owned());
         self.take_gesture(&owner, reply, made);
+        // a write that changes nothing is no input, so it branches nothing
+        let in_force = self.in_force();
+        let changes = self
+            .host()
+            .write_literal(&in_force, to, value.clone())
+            .is_ok_and(|e| apply_edits(&in_force, &[e]) != in_force);
+        if changes {
+            self.branch();
+        }
         self.gesture_base(&owner);
         let base = self.in_force();
+        if !changes {
+            return Some(base);
+        }
         let text = self.written_from(&base, to, value)?;
         // a move on the way: the drag's commit is the person's input
         self.run.set_last_rebuild_phase(wb_run::Phase::Preview);
@@ -276,10 +486,14 @@ impl Inner<'_> {
     }
 
     fn written_from(&mut self, base: &str, to: &str, value: Literal) -> Option<String> {
+        let (in_force, previewing) = (self.in_force(), self.preview_in_force());
         let mut host: RunHost<'_, '_> = self.host();
         let edit = host.write_literal(base, to, value).ok()?;
         let text = apply_edits(base, &[edit]);
-        host.rebuild(&Basis::of_text(text.as_str())).ok()?;
+        // a value the committed text already holds changes nothing: no rebuild, so no later history is discarded
+        if text != in_force || previewing {
+            host.rebuild(&Basis::of_text(text.as_str())).ok()?;
+        }
         Some(text)
     }
 }
@@ -351,6 +565,9 @@ impl Inner<'_> {
             }
             self.pad = Some(pad);
         }
+        if ev.kind == event::MIDI {
+            made.retain(|(name, record)| !self.in_force_input(name, record));
+        }
         let mut reply = Reply::default();
         for (name, record) in made {
             let target = self.controls.iter().find(|c| c.name == name).and_then(|c| {
@@ -375,5 +592,16 @@ impl Inner<'_> {
         }
         self.apply_ops(reply);
         reply.wake |= self.player.gestures_open();
+    }
+}
+
+/// An object with each field `change` returns a value for replaced, the rest kept.
+fn with_fields(v: &wb_base::Value, change: impl Fn(&str, &wb_base::Value) -> Option<wb_base::Value>) -> wb_base::Value {
+    match v {
+        wb_base::Value::Object(m) => wb_base::Value::object(
+            m.iter()
+                .map(|(k, x)| (k.clone(), change(k, x).unwrap_or_else(|| x.clone()))),
+        ),
+        other => other.clone(),
     }
 }

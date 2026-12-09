@@ -111,6 +111,7 @@ impl Live {
         }
         i.cancel_drag();
         i.drop_previews();
+        i.branch_released.clear();
         i.seeking = None;
         let to = to.min(i.run.later().unwrap_or(i.run.t()));
         if to > i.run.t() {
@@ -309,6 +310,10 @@ impl Inner<'_> {
         // what a drag or a Control previews is described against the text it began on, which this replaces
         self.cancel_drag();
         self.drop_previews();
+        // an edit that changes the text from a scrubbed moment is a branch; one that lands the text in force is not
+        if text != self.in_force() {
+            self.branch();
+        }
         // a text the run already holds, a gesture's commit landing, logs a rebuild that is no new input
         let landing = self.run.edited() == Some(text);
         self.run

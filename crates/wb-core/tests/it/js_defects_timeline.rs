@@ -97,8 +97,7 @@ fn open_hold() -> (Live, Vec<u32>) {
 /// T5NWVB: press at 0.5, release at 1.5, scrub to 1 (the note is on there), then a new press branches the history: the
 /// release is discarded with it, and the note the page let go of must not stay on for good.
 #[test]
-#[ignore = "red probe for 34EPQi: T5NWVB, a branch from a scrubbed moment drops the release the page logged, so the note stays held (held 2, wants 1); fix needs live/controls.rs (qwen78a)"]
-fn red_probe_a_release_discarded_with_the_later_history_does_not_leave_a_note_held() {
+fn a_release_discarded_with_the_later_history_does_not_leave_a_note_held() {
     let (mut live, keys) = open_hold();
     play(&mut live, 10);
     live.event(&ev(event::POINTER_DOWN, keys[0], 1, vec![keys[0]], ""));
@@ -173,8 +172,7 @@ fn slider_of(live: &mut Live) -> u32 {
 /// an input that is not text: the branch drops the withdrawal the seek logged at the old top, and the preview must not
 /// stay in force for good.
 #[test]
-#[ignore = "red probe for 34EPQi: VrH6J1, the branch drops the withdrawal logged at the old top, so the preview stays in force; wants it withdrawn (the issue recommends it, decide with timeline stage 2)"]
-fn red_probe_branching_from_a_moment_inside_a_preview_does_not_keep_the_preview() {
+fn branching_from_a_moment_inside_a_preview_does_not_keep_the_preview() {
     let mut live = open_controls();
     let base = live.in_force();
     let slider = slider_of(&mut live);
@@ -208,8 +206,7 @@ fn midi(v: u8, t: u32) -> Event {
 /// MpA3eC: a MIDI controller resent with the value it already had changes nothing, so it must not discard the history a
 /// scrub kept.
 #[test]
-#[ignore = "red probe for 34EPQi: MpA3eC, a repeated MIDI CC discards the later history a scrub kept (dedupe is in wb-core live/controls.rs, not mine to edit)"]
-fn red_probe_a_repeated_midi_cc_keeps_the_history_a_scrub_kept() {
+fn a_repeated_midi_cc_keeps_the_history_a_scrub_kept() {
     let mut live = open_controls();
     live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
     live.event(&midi(64, 10));
@@ -276,8 +273,7 @@ fn a_retext_of_the_text_in_force_keeps_the_history_a_scrub_kept() {
 
 /// a0NfC9 (2), a bound slider moved to the value in force.
 #[test]
-#[ignore = "red probe for 34EPQi: a0NfC9 (2), a bound slider sent the value in force discards the later history; fix needs live/controls.rs (qwen78a)"]
-fn red_probe_a_slider_sent_the_value_in_force_keeps_the_history_a_scrub_kept() {
+fn a_slider_sent_the_value_in_force_keeps_the_history_a_scrub_kept() {
     let mut live = open_controls();
     let slider = slider_of(&mut live);
     play(&mut live, 30);
@@ -311,4 +307,146 @@ fn a_slider_commit_is_a_point_on_the_timeline_a_scrub_before_it_shows_the_old_pa
     let end = live.timeline().expect("a timeline").top;
     live.seek(at(end));
     assert_eq!(live.in_force(), after, "after it, the new one");
+}
+
+/// MpA3eC: the value a device resends is compared with the one in force at the scrubbed moment, not the last one sent.
+#[test]
+fn a_cc_that_differs_from_the_value_in_force_at_a_scrubbed_moment_is_a_real_change() {
+    let mut live = open_controls();
+    live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
+    live.event(&midi(20, 10));
+    play(&mut live, 30);
+    live.event(&midi(100, 20));
+    play(&mut live, 10);
+    live.seek(at(1.0));
+    assert!(live.holds_later());
+    live.event(&midi(100, 30));
+    assert!(
+        !live.holds_later(),
+        "a different value from the one in force is an input, a branch"
+    );
+}
+
+/// A typed edit that changes the text, from a scrubbed moment with a note held in the discarded part, must not leave
+/// the note held.
+#[test]
+fn a_typed_edit_from_a_scrubbed_moment_releases_the_note_the_discarded_release_held() {
+    let (mut live, keys) = open_hold();
+    play(&mut live, 10);
+    live.event(&ev(event::POINTER_DOWN, keys[0], 1, vec![keys[0]], ""));
+    play(&mut live, 20);
+    live.event(&ev(event::POINTER_UP, 0, 1, vec![], ""));
+    play(&mut live, 10);
+    live.seek(at(1.0));
+    assert!(live.holds_later());
+    live.retext(&HOLD.replace(".n(0.5)", ".n(0.6)"))
+        .expect("taken in place");
+    assert!(!live.holds_later(), "the edit branched the history");
+    let down = live.event(&ev(event::POINTER_DOWN, keys[1], 2, vec![keys[1]], ""));
+    assert!(
+        said(&down.patches).contains(&"held 1 played 2"),
+        "{:?}",
+        said(&down.patches)
+    );
+}
+
+/// A branch released the note the kept log held; the key's own up, arriving later, is swallowed (the log holds one
+/// release, so a Program counting `held -= 1` stays right), and a fresh press and its up are real.
+#[test]
+fn a_physical_up_after_a_branch_released_the_note_is_swallowed_and_a_fresh_press_is_real() {
+    let (mut live, _keys) = open_hold();
+    let key = |kind: u32, code: &str| ev(kind, 0, 0, vec![], code);
+    play(&mut live, 10);
+    live.event(&key(event::KEY_DOWN, "KeyA"));
+    play(&mut live, 20);
+    live.seek(at(1.0));
+    let down = live.event(&key(event::KEY_DOWN, "KeyS"));
+    assert!(!live.holds_later());
+    assert!(
+        said(&down.patches).contains(&"held 1 played 2"),
+        "{:?}",
+        said(&down.patches)
+    );
+    let up = live.event(&key(event::KEY_UP, "KeyA"));
+    assert!(
+        said(&up.patches).is_empty(),
+        "the second release plays: {:?}",
+        said(&up.patches)
+    );
+    let again = live.event(&key(event::KEY_DOWN, "KeyA"));
+    assert!(
+        said(&again.patches).contains(&"held 2 played 3"),
+        "{:?}",
+        said(&again.patches)
+    );
+    let off = live.event(&key(event::KEY_UP, "KeyA"));
+    assert!(
+        said(&off.patches).contains(&"held 1 played 3"),
+        "{:?}",
+        said(&off.patches)
+    );
+}
+
+const BUTTONS: &str = r#"bench 1
+use view { Node, View, el, text }
+
+record Pads { a: bool, b: bool }
+record State { n: int, a: int, b: int }
+pub builder Dev { n: f64 in 0...1 = 0.5 }
+pub language Dev {
+  fn clock(p: Dev) -> Clock { return .tick(seconds: 0.125) }
+  fn init(p: Dev) -> State { return State(n: 0, a: 0, b: 0) }
+  fn step(st: inout State, p: Dev, pads: [Pads max 4]) {
+    for l in pads {
+      st.n += 1
+      st.a = if l.a { 1 } else { 0 }
+      st.b = if l.b { 1 } else { 0 }
+    }
+  }
+}
+pub let dev = Dev().n(0.5)
+
+pub ui Dev {
+  control pads = .buttons(keys: [[.keyA], [.keyS]])
+  /// Readout
+  /// The records taken.
+  fn readout(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text("n {st.n} a {st.a} b {st.b}")]) }
+}
+"#;
+
+fn pads_after_branch(keys: &[(u32, &str)], seek: f64) -> Vec<String> {
+    let mut live = Live::open("b.bench", BUTTONS).expect("opens").expect("views");
+    live.show(0);
+    live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
+    for (kind, code) in keys {
+        play(&mut live, 4);
+        live.event(&ev(*kind, 0, 0, vec![], code));
+    }
+    play(&mut live, 10);
+    live.seek(at(seek));
+    assert!(live.holds_later());
+    let r = live.event(&ev(event::KEY_DOWN, 0, 0, vec![], "KeyS"));
+    said(&r.patches).iter().map(|s| s.to_string()).collect()
+}
+
+/// A button pressed and let go is held no longer: a branch from after both logs no release for it.
+#[test]
+fn a_branch_after_a_button_was_pressed_and_let_go_logs_no_release_for_it() {
+    let said = pads_after_branch(&[(event::KEY_DOWN, "KeyA"), (event::KEY_UP, "KeyA")], 0.6);
+    assert!(said.contains(&"n 3 a 0 b 1".to_string()), "{said:?}");
+}
+
+/// A chord {a, b} then {a}: only a is held at the branch, so the branch logs one release, for a.
+#[test]
+fn a_branch_after_a_chord_loses_a_button_releases_only_the_button_still_held() {
+    let said = pads_after_branch(
+        &[
+            (event::KEY_DOWN, "KeyA"),
+            (event::KEY_DOWN, "KeyS"),
+            (event::KEY_UP, "KeyS"),
+        ],
+        1.0,
+    );
+    // n counts the three records, the one release and the press; a is down again because the key is still physically down
+    assert!(said.contains(&"n 5 a 1 b 1".to_string()), "{said:?}");
 }
