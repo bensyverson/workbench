@@ -93,6 +93,8 @@ else
 fi
 version="${version:-unknown}"
 echo "$version" > "$out/VERSION"
+# publish.sh refuses a stage whose commit is not the HEAD it tags.
+git -C "$repo" rev-parse HEAD > "$out/COMMIT" 2>/dev/null || echo unknown > "$out/COMMIT"
 
 # A reader who fetched SETUP.md alone (the README's curl) has no clone: say where every relative path lives, pinned
 # to this release's tag, and what the skeleton folder holds, since a folder cannot be fetched whole. It goes after

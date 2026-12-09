@@ -50,11 +50,12 @@ function release(asset, { sumsFor = asset, body = "echo wb 1.2.3" } = {}) {
 }
 
 /** Runs the staged install.sh as a fresh shell would: no inherited environment, a temp HOME, a fake uname. */
-/** @param {string} st @param {{ uname?: string[], base?: string, args?: string[], extraEnv?: Record<string, string>, onPath?: string, sandboxedTemp?: boolean }} [o] */
-function install(st, { uname = ["Darwin", "arm64"], base, args = [], extraEnv = {}, onPath = "", sandboxedTemp = false } = {}) {
+/** @param {string} st @param {{ uname?: string[], base?: string, args?: string[], extraEnv?: Record<string, string>, onPath?: string, sandboxedTemp?: boolean, sysctlArm64?: string }} [o] */
+function install(st, { uname = ["Darwin", "arm64"], base, args = [], extraEnv = {}, onPath = "", sandboxedTemp = false, sysctlArm64 } = {}) {
   const home = tmp();
   const bin = tmp();
   script(join(bin, "uname"), `case "$1" in -s) echo ${uname[0]} ;; -m) echo ${uname[1]} ;; esac`);
+  if (sysctlArm64 !== undefined) script(join(bin, "sysctl"), `[ "$2" = hw.optional.arm64 ] && echo ${sysctlArm64}; exit 0`);
   // A sandbox (Claude Code's) refuses the system temp folder: macOS `mktemp -d` with no template ignores TMPDIR.
   if (sandboxedTemp) script(join(bin, "mktemp"), `for a in "$@"; do case "$a" in *XXX*) exec /usr/bin/mktemp "$@" ;; esac; done\necho "mktemp: mkdtemp failed: Operation not permitted" >&2; exit 1`);
   const r = spawnSync("sh", [join(st, "install.sh"), ...args], {
@@ -139,6 +140,8 @@ test("install.sh honors WB_INSTALL_DIR and stays quiet about PATH when the dir i
   assert.ok(!r.stdout.includes("not on your PATH"));
 });
 
+const HEAD_SHA = "a".repeat(40);
+
 /** A publish world: a stage, an assets folder with a valid SHA256SUMS, and fake git/gh logging their calls. */
 function publishWorld(version = "1.2.3") {
   const st = stage(version);
@@ -155,7 +158,10 @@ function publishWorld(version = "1.2.3") {
   const log = join(tmp(), "calls.log");
   writeFileSync(log, "");
   script(join(bin, "gh"), `echo "gh $*" >> "${log}"\nif [ "$1 $2" = "repo clone" ]; then mkdir -p "$4/.git"; fi`);
-  script(join(bin, "git"), `echo "git $*" >> "${log}"\nexit 0`);
+  // The fake git answers the two questions publish.sh asks: what HEAD is, and which remote branches hold it.
+  script(join(bin, "git"), `echo "git $*" >> "${log}"\ncase "$*" in *"rev-parse HEAD"*) echo ${HEAD_SHA} ;; *"branch -r --contains"*) [ -f "$0.unpushed" ] || echo "  origin/main" ;; esac\nexit 0`);
+  writeFileSync(join(st, "COMMIT"), HEAD_SHA + "\n");
+  writeFileSync(join(assets, "COMMIT"), HEAD_SHA + "\n");
   return { st, assets, bin, log };
 }
 
@@ -194,7 +200,7 @@ test("publish --publish runs the steps in order: clone, push the tree, tags, the
   assert.equal(r.status, 0, r.stderr);
   const calls = readFileSync(w.log, "utf8").trim().split("\n");
   const at = (/** @type {RegExp} */ re) => calls.findIndex((c) => re.test(c));
-  assert.ok(at(/status --porcelain/) === 0 && at(/^gh repo clone example\/wb-test/) === 1, calls.join("\n"));
+  assert.ok(at(/status --porcelain/) === 0 && at(/branch -r --contains/) > 0 && at(/^gh repo clone example\/wb-test/) > at(/branch -r --contains/), calls.join("\n"));
   assert.ok(at(/commit -m Release v1\.2\.3/) > 0);
   assert.ok(at(/push origin HEAD:main/) > at(/commit -m/));
   assert.ok(at(/tag wb-v1\.2\.3/) > at(/push origin HEAD:main/));
@@ -483,4 +489,71 @@ test("homebrew refuses a version written with a v", () => {
   const r = homebrew(brewWorld(), ["v1.2.3"]);
   assert.equal(r.status, 1);
   assert.match(r.stderr, /without the v/);
+});
+
+test("install.sh under Rosetta (uname says x86_64 on Apple silicon) picks the arm64 build", () => {
+  const st = stage();
+  const r = install(st, { uname: ["Darwin", "x86_64"], args: ["--print-asset"], sysctlArm64: "1" });
+  assert.equal(r.stdout.trim(), "wb-darwin-arm64", r.stderr);
+  const intel = install(st, { uname: ["Darwin", "x86_64"], args: ["--print-asset"], sysctlArm64: "0" });
+  assert.equal(intel.stdout.trim(), "wb-darwin-x86_64");
+  const noKey = install(st, { uname: ["Darwin", "x86_64"], args: ["--print-asset"] });
+  assert.equal(noKey.stdout.trim(), "wb-darwin-x86_64", "no sysctl (an Intel Mac) is Intel");
+  const linux = install(st, { uname: ["Linux", "x86_64"], args: ["--print-asset"], sysctlArm64: "1" });
+  assert.equal(linux.stdout.trim(), "wb-linux-x86_64", "only macOS asks sysctl");
+});
+
+test("install.sh --print-asset needs no HOME", () => {
+  const st = stage();
+  const bin = tmp();
+  script(join(bin, "uname"), `case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac`);
+  const r = spawnSync("sh", [join(st, "install.sh"), "--print-asset"], { encoding: "utf8", env: { PATH: `${bin}:${BASIC_PATH}` } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout.trim(), "wb-linux-x86_64");
+  const real = spawnSync("sh", [join(st, "install.sh")], { encoding: "utf8", env: { PATH: `${bin}:${BASIC_PATH}`, WB_RELEASE_BASE: "file:///nonexistent" } });
+  assert.notEqual(real.status, 0);
+  assert.match(real.stderr, /HOME is not set/);
+});
+
+test("install.sh does nothing when a curl|sh pipe truncates it before its last line", () => {
+  const st = stage();
+  const lines = readFileSync(join(st, "install.sh"), "utf8").trimEnd().split("\n");
+  assert.equal(lines.at(-1), 'main "$@"');
+  const cut = join(tmp(), "install.sh");
+  writeFileSync(cut, lines.slice(0, -1).join("\n") + "\n");
+  const home = tmp();
+  const t = spawnSync("sh", [cut], { encoding: "utf8", env: { PATH: BASIC_PATH, HOME: home, WB_RELEASE_BASE: `file://${release("wb-linux-x86_64")}` } });
+  assert.equal(t.status, 0, t.stderr);
+  assert.equal(t.stdout, "");
+  assert.equal(existsSync(join(home, ".local")), false, "a truncated script ran something");
+});
+
+test("assemble records the commit it was run at, and publish refuses a stage or assets built from another commit", () => {
+  const out = stage();
+  const head = spawnSync("git", ["-C", join(dir, "../.."), "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  assert.equal(readFileSync(join(out, "COMMIT"), "utf8").trim(), head);
+
+  const a = publishWorld();
+  writeFileSync(join(a.st, "COMMIT"), "b".repeat(40) + "\n");
+  const ra = publish(a, ["--publish"]);
+  assert.equal(ra.status, 1);
+  assert.match(ra.stderr, /stage was assembled from/);
+  const b = publishWorld();
+  writeFileSync(join(b.assets, "COMMIT"), "b".repeat(40) + "\n");
+  const rb = publish(b, ["--publish"]);
+  assert.equal(rb.status, 1);
+  assert.match(rb.stderr, /assets were built from/);
+  const c = publishWorld();
+  spawnSync("rm", [join(c.assets, "COMMIT")]);
+  assert.equal(publish(c, ["--publish"]).status, 1);
+  for (const w of [a, b, c]) assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit)/m, "pushed before refusing");
+});
+
+test("publish refuses a HEAD that is not pushed, before cloning or pushing anything", () => {
+  const w = publishWorld();
+  writeFileSync(join(w.bin, "git.unpushed"), "");
+  const r = publish(w, ["--publish"]);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /not pushed/);
+  assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit)/m);
 });

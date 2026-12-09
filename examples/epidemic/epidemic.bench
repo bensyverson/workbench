@@ -1,0 +1,11 @@
+bench 1
+use epidemic { Outbreak }
+
+// An outbreak in a town. Drag the sliders, or edit the numbers here.
+
+pub let town = Outbreak()
+  .people(10000)
+  .spread(0.30)
+  .recovery(0.10)
+  .sick(10)
+  .days(160)

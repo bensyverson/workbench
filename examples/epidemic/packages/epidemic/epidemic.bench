@@ -1,0 +1,172 @@
+bench 1
+
+// An SIR epidemic: healthy (susceptible), sick (infected), recovered.
+// The whole run is computed from the Program in `init`; every edit redraws it.
+
+use view { Node, Box, View, Extent, Color, hex, el, text, col, label, heading }
+
+/// An outbreak: a town of people, how fast the disease spreads and how fast people recover.
+export builder Outbreak {
+  /// How many people live in the town.
+  people: int in 100...1000000 = 10000,
+  /// Contacts that pass the disease on, per sick person per day.
+  spread: f64 in 0.01...2 = 0.3,
+  /// The share of sick people who recover each day (1 / days sick).
+  recovery: f64 in 0.01...1 = 0.1,
+  /// How many people are sick on day 0.
+  sick: int in 1...10000 = 10,
+  /// How many days to show.
+  days: int in 10...730 = 160,
+}
+
+union Problem {
+  tooManySick(at: Site),
+}
+
+record State {
+  healthy: [f64] = [],
+  ill: [f64] = [],
+  recovered: [f64] = [],
+  out peakDay: f64 = 0.0,
+  out peakSick: f64 = 0.0,
+  out finalRecovered: f64 = 0.0,
+}
+
+/// Steps per day for the integration.
+let SUB: int = 10
+
+pub language Outbreak {
+  fn check(p: Outbreak) -> [Problem] {
+    var found: [Problem] = []
+    if p.sick > p.people {
+      found.push(.tooManySick(at: site(p.sick)))
+    }
+    return found
+  }
+
+  fn describe(e: Problem) -> Report {
+    return match e {
+      .tooManySick(at) => Report(message: "more people start sick than live in the town", tip: "make sick smaller than people", at: at)
+    }
+  }
+
+  fn init(p: Outbreak) -> State {
+    var st = State()
+    let n = f64(p.people)
+    var i = min(f64(p.sick), n)
+    var s = n - i
+    var r = 0.0
+    let h = 1.0 / f64(SUB)
+    for d in 0 ..< p.days + 1 {
+      st.healthy.push(s)
+      st.ill.push(i)
+      st.recovered.push(r)
+      if i > st.peakSick {
+        st.peakSick = i
+        st.peakDay = f64(d)
+      }
+      for k in 0 ..< SUB {
+        let inf = p.spread * s * i / n * h
+        let rec = p.recovery * i * h
+        s = max(0.0, s - inf)
+        i = max(0.0, i + inf - rec)
+        r = r + rec
+      }
+    }
+    st.finalRecovered = r
+    return st
+  }
+
+  fn text(st: State, p: Outbreak) -> String {
+    return "peak on day {st.peakDay:.0}: {st.peakSick:.0} sick of {p.people}; {st.finalRecovered:.0} recovered by day {p.days}"
+  }
+}
+
+frame chart: 2
+
+fn series(ys: [f64], ink: Color) -> Node {
+  var pts: [vec2] = []
+  for (d, y) in ys.indexed() {
+    pts.push(vec2(f64(d), y))
+  }
+  return el(.polyline, .(points: pts, stroke: ink, strokeWidth: 2.5, fill: .noPaint), [])
+}
+
+fn tag(at: vec2, dx: f64, dy: f64, words: String, ink: Color) -> Node {
+  return el(.text, .(at: at, dx: dx, dy: dy, fontSize: 12.0, fill: ink), [text(words)])
+}
+
+fn ratio(p: Outbreak) -> f64 {
+  return p.spread / p.recovery
+}
+
+pub ui Outbreak {
+  page = .row(items: [(2, .editor), (5, .column(items: [(4, .pane(view: curves)), (2, .row(items: [(3, .controls), (2, .pane(view: summary))]))]))])
+
+  /// How fast it spreads (per day)
+  control spread = .number(to: (p) => p.spread, step: 0.01)
+  /// How fast people recover (per day)
+  control recovery = .number(to: (p) => p.recovery, step: 0.01)
+  /// Sick at the start
+  control sick = .number(to: (p) => p.sick, curve: .log)
+  /// Town size
+  control people = .number(to: (p) => p.people, curve: .log)
+  /// Days shown
+  control days = .number(to: (p) => p.days)
+
+  frame chart(st: State, p: Outbreak) -> Extent {
+    let n = f64(p.days)
+    let top = f64(p.people)
+    return Extent(min: vec2(-0.1 * n, -0.1 * top), max: vec2(1.02 * n, 1.16 * top), y: .up)
+  }
+
+  /// Healthy, sick and recovered
+  /// People in each group per day; the dashed line marks the peak of the sick curve.
+  fn curves(st: State, p: Outbreak, v: View) -> Node @ chart {
+    let n = f64(p.days)
+    let top = f64(p.people)
+    let healthyInk: Color = hex(0x2b7bd6)
+    let sickInk: Color = hex(0xd6372b)
+    let recInk: Color = hex(0x2ba35a)
+    var marks: [Node] = [
+      el(.line, .(x1: 0.0, y1: 0.0, x2: n, y2: 0.0, stroke: .ink(of: .dim), strokeWidth: 1.0), []),
+      el(.line, .(x1: 0.0, y1: 0.0, x2: 0.0, y2: top, stroke: .ink(of: .dim), strokeWidth: 1.0), []),
+    ]
+    for k in 0 ..< 5 {
+      let x = n * f64(k) / 4.0
+      let y = top * f64(k) / 4.0
+      marks.push(el(.line, .(x1: 0.0, y1: y, x2: n, y2: y, stroke: .ink(of: .shade), strokeWidth: 0.5), []))
+      marks.push(tag(vec2(x, 0.0), -6.0, 16.0, "{x:.0}", .ink(of: .dim)))
+      marks.push(tag(vec2(0.0, y), -44.0, 4.0, "{y:.0}", .ink(of: .dim)))
+    }
+    marks.push(tag(vec2(n, 0.0), -30.0, 30.0, "day", .ink(of: .dim)))
+    marks.push(el(.line, .(x1: st.peakDay, y1: 0.0, x2: st.peakDay, y2: top, stroke: sickInk, strokeWidth: 1.0, dash: [4.0, 4.0]), []))
+    marks.push(series(st.healthy, healthyInk))
+    marks.push(series(st.recovered, recInk))
+    marks.push(series(st.ill, sickInk))
+    marks.push(el(.circle, .(at: vec2(st.peakDay, st.peakSick), r: 5.0, fill: sickInk), []))
+    marks.push(tag(vec2(st.peakDay, st.peakSick), 8.0, -8.0, "peak: day {st.peakDay:.0}, {st.peakSick:.0} sick", sickInk))
+    marks.push(tag(vec2(0.0, 1.16 * top), 4.0, 16.0, "— healthy", healthyInk))
+    marks.push(tag(vec2(0.0, 1.16 * top), 100.0, 16.0, "— sick", sickInk))
+    marks.push(tag(vec2(0.0, 1.16 * top), 170.0, 16.0, "— recovered", recInk))
+    return el(.svg, .(), marks)
+  }
+
+  /// Peak
+  /// Where the sick curve peaks, and how the outbreak ends.
+  fn summary(st: State, p: Outbreak, v: View) -> Box {
+    let share = 100.0 * st.peakSick / f64(p.people)
+    let hit = 100.0 * st.finalRecovered / f64(p.people)
+    return col(.(gap: 6.0, pad: 8.0), [
+      heading("Peak", "day {st.peakDay:.0}"),
+      label("{st.peakSick:.0} sick at once ({share:.1}% of town)", .()),
+      label("R0 = spread / recovery = {ratio(p):.2}", .()),
+      label("about {1.0 / p.recovery:.1} days sick", .()),
+      label("{hit:.1}% have had it by day {p.days}", .()),
+    ])
+  }
+
+  preview small() -> (State, Outbreak) {
+    return (State(healthy: [990.0, 900.0, 500.0, 300.0], ill: [10.0, 80.0, 300.0, 100.0], recovered: [0.0, 20.0, 200.0, 600.0], peakDay: 2.0, peakSick: 300.0), Outbreak().people(1000).days(10))
+  }
+}

@@ -3,7 +3,7 @@
 # Columns: run (the trial dir's name), arm (arm.txt; "-" when absent), model, task, checks (passed/total from check.txt, "-" if check.sh has not run), wall seconds
 # (wall.txt, "TIMEOUT" on exit 124), difficulty (the first digit 1-5 under the report's "Difficulty"
 # heading, "-" when none), guess lines (non-empty lines under the heading that mentions "guess"),
-# the blind judge's reads, words and learn scores (median of three calls, shown <median>~<spread>; a single-call record shows the score alone) and the rubric version that gave them (judge.txt; 1 when it names none), REPORT.md's size in bytes ("none" when the leg
+# the blind judge's reads, words and learn scores (median of three calls, shown <median>~<spread>, with a ! after the spread when fewer calls answered than were asked; a single-call record shows the score alone) and the rubric version that gave them (judge.txt; 1 when it names none), REPORT.md's size in bytes ("none" when the leg
 # wrote no report), then the measured metrics from transcript.jsonl (metrics.js): input tokens summed over turns
 # (cache reads and writes included), the last turn's context size, output tokens (thinking included), `wb` shell calls
 # that exited nonzero and 0, and the error percentage ("-" with no transcript or no wb call; a trailing + on out marks a
@@ -17,6 +17,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 for dir in "$@"; do [ -d "$dir" ] || { echo "no $dir"; exit 2; }; done
 
 printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' run arm model task checks wall diff guesses reads words learn rub report in ctx out wb-err wb-ok err% dream
+partial=0
 for dir in "$@"; do
 for leg in "$dir"/*/; do
   is_leg "$leg" || continue
@@ -68,6 +69,8 @@ for leg in "$dir"/*/; do
     for k in READS WORDS LEARN; do
       sp="$(sed -n "s/^$k: [1-5] | spread \([0-9]*\) .*/\1/p" "$run/judge.txt" | head -1)"
       if [ -n "$sp" ]; then
+        # A trailing ! marks a record from fewer calls than were asked (`] 1/3 |`).
+        grep -Eq "^$k: [1-5] \| spread [0-9]+ \[[0-9,]*\] [0-9]+/[0-9]+ \|" "$run/judge.txt" && { sp="$sp!"; partial=1; }
         case "$k" in READS) reads="$reads~$sp";; WORDS) words="$words~$sp";; LEARN) learn="$learn~$sp";; esac
       fi
     done
@@ -86,3 +89,4 @@ for leg in "$dir"/*/; do
   printf '%-12s %-4s %-9s %-10s %-7s %-8s %-4s %-7s %-6s %-6s %-6s %-4s %-8s %-8s %-8s %-8s %-6s %-6s %-6s %s\n' "$(basename "${dir%/}")" "$arm" "$model" "$task" "$checks" "$wall" "$diff" "$guesses" "$reads" "$words" "$learn" "$rub" "$size" $metrics
 done
 done
+[ "$partial" = 0 ] || echo "! the judge had fewer answering calls than JUDGE_CALLS: that score is thinner than a full one (judge.sh rejudges it)"

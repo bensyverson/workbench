@@ -16,7 +16,10 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 model="${JUDGE_MODEL:-sonnet}"
 max="${JUDGE_MAX_BYTES:-60000}"
-calls="${JUDGE_CALLS:-3}"
+calls="${JUDGE_CALLS-3}"
+case "$calls" in
+  "" | *[!0-9]* | 0 | 0[0-9]*) echo "JUDGE_CALLS must be a positive whole number (got '$calls')" >&2; exit 2 ;;
+esac
 . "$here/lib.sh"
 
 # The rubric is fixed: change it between trials and the scores are not comparable. Any change to the rubric text
@@ -36,10 +39,11 @@ LEARN: <1-5> | <one-line reason>'
 
 # aggregate <answer file> ...: each file holds one call's three `KEY: <1-5> | <reason>` lines. Prints three lines
 # `KEY: <median> | spread <max-min> [<scores, ascending>] | <reason of a call that scored the median>`
-# (an even count takes the lower middle).
+# (an even count takes the lower middle). When fewer calls answered than JUDGE_CALLS asked, `<answered>/<asked>`
+# follows the bracket: such a record is not a full one, tally flags it and the next run rejudges the leg.
 aggregate() {
-  awk -F' [|] ' '
-    { split($1, k, ": "); key = k[1]; n[key]++; s[key, n[key]] = k[2]; r[key, n[key]] = $2 }
+  awk -v want="$calls" '
+    { i = index($0, " | "); split(substr($0, 1, i - 1), k, ": "); key = k[1]; n[key]++; s[key, n[key]] = k[2]; r[key, n[key]] = substr($0, i + 3) }
     END {
       split("READS WORDS LEARN", order, " ")
       for (o = 1; o <= 3; o++) {
@@ -49,7 +53,8 @@ aggregate() {
         med = v[int((m + 1) / 2)]
         list = v[1]; for (i = 2; i <= m; i++) list = list "," v[i]
         why = ""; for (i = 1; i <= m; i++) if (s[key, i] + 0 == med) { why = r[key, i]; break }
-        printf "%s: %d | spread %d [%s] | %s\n", key, med, v[m] - v[1], list, why
+        part = (m < want) ? " " m "/" want : ""
+        printf "%s: %d | spread %d [%s]%s | %s\n", key, med, v[m] - v[1], list, part, why
       }
     }' "$@"
 }
@@ -75,11 +80,20 @@ while IFS= read -r leg; do
   out="$run/judge.txt"
   name="$(basename "$leg")"
   rejudged=""
+  archive=""
   if [ -e "$out" ]; then
     have="$(sed -n 's/^RUBRIC: \([0-9][0-9]*\)$/\1/p' "$out" | head -1)"
     [ -n "$have" ] || have=1
-    [ "$have" -lt "$RUBRIC_VERSION" ] || { echo "$name: judged already"; continue; }
-    rejudged=" (rejudged, was rubric $have)"
+    if [ "$have" -lt "$RUBRIC_VERSION" ]; then
+      rejudged=" (rejudged, was rubric $have)"
+      archive="v$have"
+    elif grep -Eq '^[A-Z]+: [1-5] \| spread [0-9]+ \[[0-9,]*\] [0-9]+/[0-9]+ \|' "$out"; then
+      # Fewer calls answered than were asked: keep the partial record beside, judge again.
+      archive=partial
+      rejudged=" (rejudged, the last record had fewer answering calls than asked)"
+    else
+      echo "$name: judged already"; continue
+    fi
   fi
   task="${name%-*}"
   [ -f "$here/tasks/$task.md" ] || { echo "$name: no task file for $task"; continue; }
@@ -109,7 +123,7 @@ while IFS= read -r leg; do
   fi
 
   if [ ! -s "$src" ]; then
-    [ -z "$rejudged" ] || mv "$out" "$run/judge.v$have.txt"
+    [ -z "$rejudged" ] || mv "$out" "$run/judge.$archive.txt"
     printf 'READS: - | no .bench file delivered\nWORDS: - | no .bench file delivered\nLEARN: - | no .bench file delivered\nRUBRIC: %s\n' "$RUBRIC_VERSION" > "$out"
     echo "$name: no .bench"
     continue
@@ -148,7 +162,7 @@ while IFS= read -r leg; do
   done
   [ "$got" -gt 0 ] || continue
   lines="$(aggregate "$work"/answer.*)"
-  [ -z "$rejudged" ] || mv "$out" "$run/judge.v$have.txt"
+  [ -z "$rejudged" ] || mv "$out" "$run/judge.$archive.txt"
   printf '%s\nRUBRIC: %s\n' "$lines" "$RUBRIC_VERSION" > "$out"
   echo "$name: $(printf '%s\n' "$lines" | cut -d'|' -f1,2 | tr '\n' ' ')($got call(s): median, spread)$rejudged"
 done <<< "$shuffled"

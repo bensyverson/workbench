@@ -729,7 +729,7 @@ test("judge.sh takes the median of the calls that answered, and a leg where none
   const r = sh("judge.sh", [w.trial], w.env);
   assert.match(r.stdout, /call 2 did not answer/);
   const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").trim().split("\n");
-  assert.equal(lines[0], "READS: 2 | spread 3 [2,5] | c", "two answers: the lower middle");
+  assert.equal(lines[0], "READS: 2 | spread 3 [2,5] 2/3 | c", "two answers: the lower middle, marked as fewer than asked");
   assert.match(r.stdout, /2 call\(s\)/);
 
   const w2 = world();
@@ -739,4 +739,46 @@ test("judge.sh takes the median of the calls that answered, and a leg where none
   const r2 = sh("judge.sh", [w2.trial], w2.env);
   assert.match(r2.stdout, /did not answer/);
   assert.ok(!existsSync(join(w2.trial, "drums-haiku.run/judge.txt")), "no answer, no record");
+});
+
+test("a record from fewer calls than JUDGE_CALLS is marked, tally flags it, and the next judge.sh rejudges it", () => {
+  const w = world();
+  delete w.env.JUDGE_CALLS;
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  const full = "READS: 4 | full\nWORDS: 4 | full\nLEARN: 4 | full";
+  scriptedJudge(w.root, [full, "no scores", "no scores", full, full, full]);
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.match(r.stdout, /1 call\(s\)/);
+  const out = join(w.trial, "drums-haiku.run/judge.txt");
+  assert.match(readFileSync(out, "utf8"), /^READS: 4 \| spread 0 \[4\] 1\/3 \| full/);
+  const row = sh("tally.sh", [w.trial], w.env).stdout.split("\n").find((l) => l.includes("drums")) ?? "";
+  assert.match(row, /\s4~0!\s+4~0!\s+4~0!\s/);
+  const again = sh("judge.sh", [w.trial], w.env);
+  assert.match(again.stdout, /rejudged/);
+  assert.doesNotMatch(readFileSync(out, "utf8"), /\d\/\d/, "three answers: a clean record");
+  assert.ok(existsSync(`${leg}.run/judge.partial.txt`), "the partial record is kept");
+  assert.match(sh("judge.sh", [w.trial], w.env).stdout, /judged already/);
+});
+
+test("judge.sh refuses a JUDGE_CALLS that is not a positive whole number", () => {
+  for (const bad of ["0", "abc", "-1", "2.5", ""]) {
+    const w = world();
+    mkdirSync(w.trial);
+    legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+    const r = sh("judge.sh", [w.trial], w.env, { JUDGE_CALLS: bad });
+    assert.equal(r.status, 2, `JUDGE_CALLS='${bad}'`);
+    assert.match(r.stderr + r.stdout, /JUDGE_CALLS/);
+    assert.ok(!existsSync(join(w.trial, "drums-haiku.run/judge.txt")));
+  }
+});
+
+test("a judge reason that contains ' | ' is kept whole", () => {
+  const w = world();
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  scriptedJudge(w.root, ["READS: 4 | reads well | but the pipes | stay\nWORDS: 3 | ok\nLEARN: 5 | clear"]);
+  sh("judge.sh", [w.trial], w.env);
+  const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").split("\n");
+  assert.equal(lines[0], "READS: 4 | spread 0 [4] | reads well | but the pipes | stay");
 });

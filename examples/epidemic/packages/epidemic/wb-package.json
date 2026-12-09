@@ -1,0 +1,9 @@
+{
+  "name": "epidemic",
+  "version": "0.1.0",
+  "description": "An SIR epidemic explorer: healthy, sick and recovered over time, with the peak marked.",
+  "modules": ["epidemic.bench"],
+  "files": {
+    "epidemic.bench": "sha256-MjfnfDBKa1Nb51VbOD0AQ5BF1yzSN9AbSf38q5YTu+U="
+  }
+}
