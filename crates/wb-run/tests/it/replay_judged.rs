@@ -9,12 +9,12 @@ use wb_run::{
     Input, InputKind, RunOptions, Seconds, Source, Taken, WorkbenchRecord, WorkbenchRun, replay_workbench_source,
 };
 
-fn ms(n: i64) -> Seconds {
+pub(crate) fn ms(n: i64) -> Seconds {
     s(n, 1000)
 }
 
 /// A package whose Program has a union event input; `extra` adds an event input `extra`.
-fn package(extra: bool) -> String {
+pub(crate) fn package(extra: bool) -> String {
     let (port, body) = match extra {
         true => ("extra: [Bump max 4], ", "for x in extra {\n      st.got += x.n\n    }"),
         false => ("", ""),
@@ -47,7 +47,7 @@ pub language U {{
 
 /// The workbench: `a` feeds the case `add` of `b`'s union input `edits` by a wire; both read the slider `g`, whose
 /// range is `0...hi`.
-fn entry(hi: i64) -> String {
+pub(crate) fn entry(hi: i64) -> String {
     format!(
         "bench 1
 use workbench {{ Workbench }}
@@ -64,20 +64,20 @@ pub let w = Workbench()
     )
 }
 
-fn sources(extra: bool) -> &'static MemorySources {
+pub(crate) fn sources(extra: bool) -> &'static MemorySources {
     Box::leak(Box::new(MemorySources::new().with_package("u", &package(extra))))
 }
 
-fn composed(extra: bool, text: &str) -> wb_run::Composed {
+pub(crate) fn composed(extra: bool, text: &str) -> wb_run::Composed {
     fixture(sources(extra), text, "w").composed
 }
 
-fn leak(text: String) -> &'static str {
+pub(crate) fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
 
 /// A run of `entry(10)` with the version `v2` (the package with `extra`) held for a rebuild.
-fn start() -> (WorkbenchRun<'static>, Source<'static>) {
+pub(crate) fn start() -> (WorkbenchRun<'static>, Source<'static>) {
     let text = leak(entry(10));
     let src = Source::new(sources(false), "main.bench", text).with_version("v2", sources(true));
     let mut run = WorkbenchRun::start_source(&src, &composed(false, text), RunOptions::default()).expect("starts");
@@ -85,7 +85,7 @@ fn start() -> (WorkbenchRun<'static>, Source<'static>) {
     (run, src)
 }
 
-fn replay(
+pub(crate) fn replay(
     src: &Source<'static>,
     record: &WorkbenchRecord,
 ) -> Result<wb_run::WorkbenchReplay<'static>, wb_run::RunError> {
@@ -98,14 +98,14 @@ fn replay(
     )
 }
 
-fn got(run: &WorkbenchRun, part: &str) -> f64 {
+pub(crate) fn got(run: &WorkbenchRun, part: &str) -> f64 {
     run.state_json(part)
         .and_then(|s| s.get("got").and_then(wb_base::Value::as_f64))
         .unwrap_or(f64::NAN)
 }
 
 /// The stamp of the record's first rebuild.
-fn rebuild_stamp(rec: &WorkbenchRecord) -> Seconds {
+pub(crate) fn rebuild_stamp(rec: &WorkbenchRecord) -> Seconds {
     rec.inputs
         .iter()
         .find(|i| i.kind == InputKind::Rebuild)

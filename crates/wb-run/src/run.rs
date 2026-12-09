@@ -389,6 +389,9 @@ impl<'a> Run<'a> {
                 ),
             ));
         }
+        if let Some(e) = frame_behind(input, self.t, self.pacing) {
+            return Err(e);
+        }
         self.resolve(input)?;
         if input.kind == InputKind::Param {
             self.judge_param(input)?;
@@ -524,4 +527,19 @@ pub(super) fn hash_error(why: String, t: Option<Seconds>) -> RunError {
         message: format!("the state does not encode: {why}"),
         t,
     }
+}
+
+/// The refusal for a frame at or before `t` in a display run: a replay holds it from the start and steps at it, though
+/// the run stood past it with no instant there. One check for a single Program's run and a composed one.
+pub(crate) fn frame_behind(input: &Input, t: Seconds, pacing: Pacing) -> Option<RunError> {
+    (input.kind == InputKind::Frame && pacing == Pacing::Display && input.t <= t).then(|| {
+        refuse(
+            N021,
+            format!(
+                "the frame is stamped {}, at or before where the run stands, {}: no instant can be made there now",
+                input.t.text(),
+                t.text()
+            ),
+        )
+    })
 }

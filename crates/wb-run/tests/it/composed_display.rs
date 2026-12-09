@@ -233,3 +233,17 @@ fn seeded_frames_chunks_and_rewinds_replay() {
         replays(&run, &format!("seed {seed}"));
     }
 }
+
+/// 2dmv0F (leaf 34EPQi): a frame stamped at or before where the run stands is refused (N021), as a single Program's is:
+/// a replay holds it from the start and would step at it, though the run stood past it with no instant there.
+#[test]
+fn a_frame_at_or_before_the_runs_t_is_refused_and_the_run_replays() {
+    let mut run = start();
+    run.run_until(ms(10));
+    assert_eq!(run.t(), ms(10));
+    for t in [ms(10), ms(5)] {
+        let e = run.input(Input::frame(t, None)).expect_err("refused");
+        assert_eq!(e.code, "N021", "at {}", t.text());
+    }
+    replays(&run, "after the refused frames");
+}

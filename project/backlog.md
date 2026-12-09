@@ -488,3 +488,7 @@ From [the A/B findings](2026-12-08-guide-trial-ab-findings.md), "What the dream 
 ## 2026-12-08: the Workbench page as an artifact type (sibling content files)
 
 Leaf `c2okgM`: the page reads its Bench files from sibling content files listed in a manifest and saves edits back, so an artifact made from Ben's Workbench type runs a model's `.bench` files. Parked by Ben's Fork 1 ruling (session 71, [bootstrap design](2026-12-08-wb-bootstrap-design.md) "Forks for Ben"): Claude.ai uses the CDN loader, which needs no type, and Claude Code publishes the bundled page. Un-park it if the Claude.ai probe (`VWtpYA`) shows the CDN loader cannot run in an artifact.
+
+## 2026-12-09: CLI control of a live page in a real browser (`wb run --live`)
+
+`wb` serves the bundled page on loopback with a token and sends `wb run`'s commands to it in Safari, Chrome or sleepy; designed in [the live page control design](2026-12-09-live-page-control-design.md) (leaf `JeBOAg`, canceled). **Parked** by Ben's ruling (2026-12-09): the browser's host capabilities are guaranteed by our own tests (leaf `tPzlDR`, host conformance), not by an agent double-checking, and a native backend in Chapter 2 may make the browser a secondary target. **Un-park if** a class of browser defect proves untestable by the conformance suite and agents keep shipping it, or a person needs to script a real page by hand (the design's Script pane).

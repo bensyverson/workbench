@@ -15,6 +15,7 @@ Bench goes from a toy language in a browser to a credible application language. 
 5. **Replay is guaranteed across hosts; live state transfer is not.** Capability results are logged, so a record replays with no device; a handle whose content was not stored marks the record not portable. Per-step state hashing should give way to checkpoints (it costs O(state) every step today).
 6. **Rewind is something we get for free, never something we work around** (Ben, later the same day). Three tiers: determinism always (the language's semantics, and the C backend's parity oracle); recording on by default in the page and `wb run`, bounded, with content-hashed payloads, and off by default in an exported app; rewind and hash verification as dev tools (checkpoints, not every step). Rewind never un-does an effect. A design choice that bends a capability or the language to keep rewind working is the wrong choice.
 7. **No lasting JavaScript escape hatch** still holds (`AGENTS.md`): capabilities are the kit's host code, never package JS.
+8. **A param edit made while scrubbed back is a point on the timeline, with no warning** (Ben, 2026-12-09, leaf `34EPQi`, case VBVcUa): before the edit a scrub shows the old value, after it the new one, and the edit discards the later history like any branch. The page does not warn on such an edit; scrubbing back and changing a param is the everyday use.
 
 ## What the design must answer
 

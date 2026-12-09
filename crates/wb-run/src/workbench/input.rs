@@ -148,6 +148,9 @@ impl<'a> WorkbenchRun<'a> {
                 ),
             ));
         }
+        if let Some(e) = crate::run::frame_behind(input, self.t, self.pacing) {
+            return Err(e);
+        }
         self.standing_refusal(input)?;
         match input.kind {
             InputKind::Frame | InputKind::Rebuild => Ok(()),
