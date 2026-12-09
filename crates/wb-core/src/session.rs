@@ -290,16 +290,27 @@ impl Session {
         let (start, end) = (start.min(core.len()), end.min(core.len()).max(start.min(core.len())));
         let mut boxed = core.clone();
         boxed.splice(start..end, with.iter().copied());
-        self.healing_frame(&boxed, end, now)
+        self.healing_frame(&boxed, Some(end), end, now)
     }
 
-    /// The frame that makes a box holding `boxed` the shown text again, when it differs; `caret`
-    /// (UTF-16 units) is held inside the text.
-    fn healing_frame(&mut self, boxed: &[u16], caret: usize, now: f64) -> Frame {
+    /// The frame that makes a box holding `boxed` the shown text again, when it differs. `caret` is where
+    /// the caret ends (UTF-16 units, held inside the text); `None` carries the box's `caret` along the step
+    /// instead: a caret after the removed text moves back by its length, one inside it goes to its start.
+    fn healing_frame(&mut self, boxed: &[u16], caret: Option<usize>, box_caret: usize, now: f64) -> Frame {
         let core = self.text_units();
-        let step = net_edit(boxed, &core).map(|s| EditStep {
-            caret: caret.min(core.len()) as u32,
-            ..s
+        let step = net_edit(boxed, &core).map(|s| {
+            let at = caret.unwrap_or_else(|| {
+                let (start, del) = (s.start as usize, s.del as usize);
+                match box_caret {
+                    c if c <= start => c,
+                    c if c >= start + del => c - del + s.text.len(),
+                    _ => start,
+                }
+            });
+            EditStep {
+                caret: at.min(core.len()) as u32,
+                ..s
+            }
         });
         self.frame(now, step)
     }
@@ -432,9 +443,9 @@ impl Session {
     /// The page hands over the box's whole text: the core finds the one edit it differs by.
     pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
         // A refused text (read only, a NUL, too large) changes nothing: the frame carries the step that
-        // puts the box back, the caret kept inside the text.
+        // puts the box back, the caret carried along it.
         if self.texts.replace_text(from_utf16(text), caret, now).is_err() {
-            return self.healing_frame(text, caret, now);
+            return self.healing_frame(text, None, caret, now);
         }
         if !self.texts.shown_is_book() {
             self.edited(now);

@@ -31,6 +31,7 @@ mod rev60a_probes;
 mod rev61c_probes;
 mod rev69_ui_probes;
 mod rev79b_bind_probes;
+mod rev80_w009;
 mod review_diff;
 mod select;
 mod send_native;

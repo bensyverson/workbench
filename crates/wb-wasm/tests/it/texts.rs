@@ -8,14 +8,14 @@ use wb_abi::{Frame, Patch};
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_wasm::*;
 
-fn put(b: &[u8]) -> (*mut u8, usize) {
+pub(super) fn put(b: &[u8]) -> (*mut u8, usize) {
     let p = alloc(b.len());
     // SAFETY: `alloc` returned room for `b.len()` bytes.
     unsafe { std::ptr::copy_nonoverlapping(b.as_ptr(), p, b.len()) };
     (p, b.len())
 }
 
-fn frame(len: i32) -> Frame {
+pub(super) fn frame(len: i32) -> Frame {
     assert!(len > 0, "a frame, got {len}");
     // SAFETY: the export just wrote `len` bytes at `frame_ptr()`.
     let bytes = unsafe { std::slice::from_raw_parts(frame_ptr(), len as usize) };
@@ -101,20 +101,20 @@ fn a_refused_edit_answers_a_frame_carrying_its_row_at_once() {
 }
 
 /// The box after a frame's edit step lands in it, as the page applies it (`setRangeText`).
-fn apply(boxed: &mut Vec<u16>, f: &Frame) -> Option<usize> {
+pub(super) fn apply(boxed: &mut Vec<u16>, f: &Frame) -> Option<usize> {
     let e = f.edit.as_ref()?;
     let (s, d) = (e.start as usize, e.del as usize);
     boxed.splice(s..s + d, e.text.iter().copied());
     Some(e.caret as usize)
 }
 
-fn replace(units: &[u16], caret: u32, now: f64) -> Frame {
+pub(super) fn replace(units: &[u16], caret: u32, now: f64) -> Frame {
     let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
     let (b, _) = put(&bytes);
     frame(replace_text(b.cast(), units.len(), caret, now))
 }
 
-fn manifest_shown() -> Vec<u16> {
+pub(super) fn manifest_shown() -> Vec<u16> {
     frame(init());
     let (p, n) = put(&workbench().encode());
     frame(load_texts(p, n, 0.0));
@@ -154,7 +154,7 @@ fn a_refused_replacement_of_a_selection_puts_the_selection_back() {
 }
 
 /// The fallback path: a range off the character boundaries is the page's `-1`, then it sends the
-/// whole box by `replace_text`, which when refused heals too (the caret kept, within the text).
+/// whole box by `replace_text`, which when refused heals too (the caret carried along the step, within the text).
 #[test]
 fn a_refused_replace_text_answers_the_step_that_puts_the_box_back() {
     let core = manifest_shown();
@@ -166,7 +166,8 @@ fn a_refused_replace_text_answers_the_step_that_puts_the_box_back() {
     let caret = apply(&mut boxed, &f);
     assert_eq!(boxed, core);
     assert_eq!(wb_abi::text_hash(boxed.iter().copied()), f.text_hash);
-    assert_eq!(caret, Some(1));
+    // the caret sat after the typed `x`: the heal removes it, so the caret goes back to where it began
+    assert_eq!(caret, Some(0));
     // a caret past the text is held inside it
     let mut boxed: Vec<u16> = vec![u16::from(b'x')];
     boxed.extend(&core);
