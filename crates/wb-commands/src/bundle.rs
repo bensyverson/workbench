@@ -22,6 +22,13 @@ and nothing is written. Warnings are printed and do not refuse.
 
 --title <text>      the page's title (the browser tab). Without it, the first file's name without its extension.
 
+--loader            write the CDN loader instead of the single file: --out names an existing folder, and `loader.html`
+                    (a short page: each file inline as plain text in its own <script type=\"text/plain\" data-wb-doc=\"path\">
+                    element, no escaping; two <script src> tags pinned to this release's version of the npm
+                    package @bensyverson/wb; a file holding `</script` or `<!--` is refused) goes into it beside the package's files (package.json, page.js, core.js: the
+                    page's code and the core as a base64 script). The package must be published at that exact
+                    version for the loader to run; `npm publish` in the folder does it.
+
 --allow-errors      skip the check and write the page anyway; it shows its own diagnostics.
 
 --book <folder>     the book to carry: its .md pages and .json logs, as `book/<file>` in the page. Without it the
@@ -54,13 +61,14 @@ pub(crate) const USAGE: &str =
 pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     let mut files: Vec<&str> = Vec::new();
     let mut packages: Vec<&str> = Vec::new();
-    let mut allow_errors = false;
+    let (mut allow_errors, mut loader) = (false, false);
     let (mut wasm, mut out_path, mut title, mut book_folder) = (None, None, None, None);
     let mut it = args.iter().copied();
     while let Some(a) = it.next() {
         match a {
             "--help" | "-h" => return Output::ok(HELP),
             "--allow-errors" => allow_errors = true,
+            "--loader" => loader = true,
             "--wasm" => match it.next() {
                 Some(w) => wasm = Some(w),
                 None => return Output::usage(format!("`--wasm` needs a file. {USAGE}")),
@@ -178,6 +186,9 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             package: None,
         })
         .collect();
+    if loader {
+        return write_loader(out_path, &bytes, &docs, &book, title, notes, host);
+    }
     let page = wb_bundle::build_with_book(&bytes, &docs, &book, title);
     match host.write_file(out_path, page.as_bytes()) {
         Ok(()) => {
@@ -204,6 +215,61 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
             format!("cannot write `{out_path}`: {e}. Check the folder exists and is writable.\n"),
         ),
     }
+}
+
+/// The page `--loader` writes, in the `--out` folder beside the package's files.
+const LOADER_FILE: &str = "loader.html";
+
+/// `wb bundle --loader`: the loader page and the npm package's files, flat in the `--out` folder (it must exist, as every
+/// `--out` folder must). The package's `files` list keeps `loader.html` out of an `npm publish` run in that folder.
+fn write_loader(
+    dir: &str,
+    wasm: &[u8],
+    docs: &[Doc],
+    book: &[Doc],
+    title: Option<&str>,
+    mut notes: Output,
+    host: &dyn Host,
+) -> Output {
+    use wb_bundle::loader;
+    let dir = dir.trim_end_matches('/');
+    let page = match loader::page(docs, book, title) {
+        Ok(p) => p,
+        Err(why) => return Output::fail(Exit::No, format!("refusing to write the loader: {why}")),
+    };
+    let mut files = vec![(LOADER_FILE, page.clone().into_bytes())];
+    files.extend(loader::package(wasm).into_iter().map(|f| (f.name, f.text.into_bytes())));
+    for (name, bytes) in &files {
+        let path = format!("{dir}/{name}");
+        if let Err(e) = host.write_file(&path, bytes) {
+            return Output::fail(
+                Exit::Target,
+                format!("cannot write `{path}`: {e}. Check that --out names a folder that exists and is writable.\n"),
+            );
+        }
+    }
+    let spec = format!("{}@{}", loader::PACKAGE_NAME, loader::PACKAGE_VERSION);
+    notes.stdout.push_str(&format!(
+        "wrote {dir}/{LOADER_FILE} ({} bytes, {} file{}{}), pinned to {spec}\n",
+        page.len(),
+        docs.len(),
+        if docs.len() == 1 { "" } else { "s" },
+        if book.is_empty() {
+            String::new()
+        } else {
+            format!(", {} in the book", book.len())
+        }
+    ));
+    notes.stdout.push_str(&format!(
+        "wrote the package {spec} in {dir}: {} (core {} bytes). The page works once that exact version is published to npm (`npm publish` in {dir}).\n",
+        files[1..].iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "),
+        wasm.len()
+    ));
+    notes.stdout.push_str(&format!(
+        "artifact declaration: {}\n",
+        wb_bundle::declaration(&wb_bundle::PAGE_SET)
+    ));
+    notes
 }
 
 /// The files a page carries: the Program files by name and text, and each package's files as (label, path, text).

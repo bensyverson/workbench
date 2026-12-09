@@ -7,6 +7,7 @@ mod book;
 mod build;
 mod bundle;
 mod bundle_core;
+mod bundle_loader;
 mod cli;
 mod core_stamp;
 mod data;

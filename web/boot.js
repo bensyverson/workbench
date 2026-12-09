@@ -2,7 +2,7 @@
 // wires the editor, the DOM and the host together, and restarts the core with the text kept
 // when it panics. Every branch here is about the browser.
 import { EVENT, REQUEST, VIEW_NODE_BASE, encodeOpen, readFrame } from "./abi.js";
-import { openOfDocs } from "./docs.js";
+import { docsOfPlain, openOfDocs } from "./docs.js";
 import { INSTANCE, createDom, requestsOf } from "./dom.js";
 import { createEditor, normalizeText } from "./text-input.js";
 import { createHost, createStorage, offer, probeDownloads } from "./host.js";
@@ -39,8 +39,13 @@ async function gunzip(gzipped) {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }
 
-/** The core's bytes: inlined in the page file (base64, gzipped when the element says so), or a sibling core.wasm next to a served page. */
+/** The global the CDN loader's core.js assigns: the core's wasm as base64 (a script is the one way a published artifact may load it). */
+const CORE_SCRIPT_GLOBAL = "wbCoreBase64";
+
+/** The core's bytes: handed over by core.js, inlined in the page file (base64, gzipped when the element says so), or a sibling core.wasm next to a served page. */
 async function readWasm() {
+  const scripted = /** @type {any} */ (globalThis)[CORE_SCRIPT_GLOBAL];
+  if (typeof scripted === "string" && scripted) return fromBase64(scripted);
   const inline = document.getElementById("wb-wasm");
   if (inline && inline.textContent && inline.textContent.trim()) {
     const bytes = fromBase64(inline.textContent.trim());
@@ -51,6 +56,8 @@ async function readWasm() {
 
 /** @returns {Array<{ name: string, text: string, package?: string, role?: string }>} */
 function readDocs() {
+  const plain = [...(document.querySelectorAll?.("script[data-wb-doc]") ?? [])];
+  if (plain.length) return docsOfPlain(plain.map((e) => ({ path: e.getAttribute("data-wb-doc") ?? "", text: e.textContent ?? "" })));
   const el = document.getElementById("wb-docs");
   return el && el.textContent ? JSON.parse(el.textContent) : [];
 }

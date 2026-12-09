@@ -11,6 +11,7 @@ pub struct Doc<'a> {
 
 mod artifact;
 mod gzip;
+pub mod loader;
 
 pub use artifact::{Capability, PAGE_SET, declaration};
 
@@ -104,6 +105,24 @@ pub fn build(wasm: &[u8], docs: &[Doc], title: Option<&str>) -> String {
 /// [`build`] with a book: each of `book` is listed in `wb-docs` after the documents, with `"role":"book"` (its name is
 /// its path, `book/<file>`). The page reads them as the workbench's book, not as Programs or package files.
 pub fn build_with_book(wasm: &[u8], docs: &[Doc], book: &[Doc], title: Option<&str>) -> String {
+    let data = format!(
+        "<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n{}",
+        wb_base::base64::encode(&gzip::gzip(wasm)),
+        docs_script(docs, book)
+    );
+    let script = format!("<script type=\"module\">\n{}</script>", join_modules(&MODULES));
+    INDEX
+        .replace(
+            "<title>Bench</title>",
+            &format!("<title>{}</title>", page_title(docs, title)),
+        )
+        .replace("<!--wb:css-->", &format!("<style>\n{CSS}</style>"))
+        .replace("<!--wb:data-->", &data)
+        .replace("<!--wb:script-->", &script)
+}
+
+/// The `#wb-docs` element: the documents, then the book's files with `"role":"book"`, one JSON object per entry.
+fn docs_script(docs: &[Doc], book: &[Doc]) -> String {
     let mut list: Vec<String> = docs
         .iter()
         .map(|d| match d.package {
@@ -123,20 +142,10 @@ pub fn build_with_book(wasm: &[u8], docs: &[Doc], book: &[Doc], title: Option<&s
             json_string(d.text)
         )
     }));
-    let data = format!(
-        "<script type=\"application/octet-stream\" id=\"wb-wasm\" data-encoding=\"gzip\">{}</script>\n<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
-        wb_base::base64::encode(&gzip::gzip(wasm)),
+    format!(
+        "<script type=\"application/json\" id=\"wb-docs\">[{}]</script>",
         list.join(",")
-    );
-    let script = format!("<script type=\"module\">\n{}</script>", join_modules(&MODULES));
-    INDEX
-        .replace(
-            "<title>Bench</title>",
-            &format!("<title>{}</title>", page_title(docs, title)),
-        )
-        .replace("<!--wb:css-->", &format!("<style>\n{CSS}</style>"))
-        .replace("<!--wb:data-->", &data)
-        .replace("<!--wb:script-->", &script)
+    )
 }
 
 #[cfg(test)]

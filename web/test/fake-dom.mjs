@@ -65,6 +65,9 @@ export function installDocument(byId = {}) {
     createElementNS: (_ns, t) => new El(t),
     createTextNode: (data) => { const t = new El("#text"); t._text = String(data); return t; },
     getElementById: (id) => byId[id] ?? null,
+    /** The loader page's plain-text document elements (`script[data-wb-doc]`): a test sets `plainDocs`. */
+    plainDocs: [],
+    querySelectorAll() { return this.plainDocs; },
     body: new El("body"),
     listeners: {},
     addEventListener(k, f) { (this.listeners[k] ||= []).push(f); },
