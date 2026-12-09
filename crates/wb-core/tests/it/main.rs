@@ -137,6 +137,8 @@ mod rev78_probes;
 mod rev79b_probes;
 mod rev79c_probes;
 mod rev80_probes;
+mod reva81_head_releases;
+mod reva81_refused_version;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;

@@ -85,7 +85,7 @@ struct Owned {
     /// The version in force (`None`: `opened`).
     now: RefCell<Option<*const Version>>,
     /// The versions a later edit or a gesture brought, each kept until the run is gone, since the parts' builds and a
-    /// rewind across the edit read them.
+    /// rewind across the edit read them; save one a refused edit just held (`release`), which nothing has read.
     #[allow(
         clippy::vec_box,
         reason = "the box keeps each version where it is while the list grows"
@@ -103,7 +103,8 @@ impl Owned {
     #[allow(unsafe_code, reason = "reads a version `hold` keeps for as long as `self` lives")]
     fn now(&self) -> &Version {
         match *self.now.borrow() {
-            // SAFETY: only `hold`'s boxes are stored here, and the list keeps them until `self` drops.
+            // SAFETY: only `hold`'s boxes are stored here, and the list keeps them until `self` drops; `release` never
+            // drops the one in force.
             Some(v) => unsafe { &*v },
             None => &self.opened,
         }
@@ -187,8 +188,9 @@ impl Owned {
         }
         let list = self.versions.borrow();
         let at: *const Version = &**list.iter().find(|v| v.label == label)?;
-        // SAFETY: the box is never removed or moved out of the list, and its contents stay where they are when the list
-        // grows; the list drops with `self`.
+        // SAFETY: a box is never moved out of the list, and its contents stay where they are when the list grows; the
+        // list drops with `self`. The one box removed early is `release`'s, which only `take_text_in` drops, right after
+        // it held it, once the run has given it back and before any borrow of it is kept.
         Some(unsafe { &*at })
     }
 
