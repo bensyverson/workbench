@@ -32,6 +32,8 @@ enum Edit {
 
 /// A file of a Version that differs from the opened one at its path.
 struct Changed {
+    /// The index of the opened file it replaces: two packages may share a label, so a path may name two files.
+    at: usize,
     pkg: u32,
     path: String,
     edit: Edit,
@@ -42,7 +44,7 @@ struct Changed {
 }
 
 impl Changed {
-    fn of(file: RunFile, opened: &str, live: bool) -> Changed {
+    fn of(at: usize, file: RunFile, opened: &str, live: bool) -> Changed {
         let edit = if file.path.ends_with(".bench") {
             let (prefix, suffix) = common_ends(opened, &file.text);
             Edit::Patch {
@@ -54,6 +56,7 @@ impl Changed {
             Edit::Whole(file.text)
         };
         Changed {
+            at,
             pkg: file.pkg,
             path: file.path,
             edit,
@@ -148,17 +151,21 @@ impl Version {
         let changed = files
             .into_iter()
             .zip(&base.files)
-            .filter(|(f, b)| f != *b)
-            .map(|(file, b)| {
-                let live = match file.path.split_once('/') {
-                    Some((package, path)) if path.ends_with(".bench") => base
-                        .sources
-                        .package_paths(package)
-                        .is_some_and(|paths| paths.iter().any(|p| p == path)),
-                    Some((package, path)) => base.sources.data_file(Some(package), path).is_some(),
-                    None => false,
-                };
-                Changed::of(file, &b.text, live)
+            .enumerate()
+            .filter(|(_, (f, b))| f != *b)
+            .map(|(at, (file, b))| {
+                // sources read the first file of a path, so a later file at the same path shows through nothing
+                let first = base.files.iter().position(|o| o.path == file.path) == Some(at);
+                let live = first
+                    && match file.path.split_once('/') {
+                        Some((package, path)) if path.ends_with(".bench") => base
+                            .sources
+                            .package_paths(package)
+                            .is_some_and(|paths| paths.iter().any(|p| p == path)),
+                        Some((package, path)) => base.sources.data_file(Some(package), path).is_some(),
+                        None => false,
+                    };
+                Changed::of(at, file, &b.text, live)
             })
             .collect();
         Version {
@@ -183,8 +190,9 @@ impl Version {
                 .find(|f| f.path == path)
                 .map(|f| Cow::Borrowed(f.text.as_str()));
         }
-        let opened = self.base.files.iter().find(|f| f.path == path)?;
-        match self.changed.iter().find(|c| c.path == path) {
+        let at = self.base.files.iter().position(|f| f.path == path)?;
+        let opened = &self.base.files[at];
+        match self.changed.iter().find(|c| c.at == at) {
             Some(c) => Some(c.text(&opened.text)),
             None => Some(Cow::Borrowed(opened.text.as_str())),
         }
@@ -198,7 +206,8 @@ impl Version {
         self.base
             .files
             .iter()
-            .map(|b| match self.changed.iter().find(|c| c.path == b.path) {
+            .enumerate()
+            .map(|(at, b)| match self.changed.iter().find(|c| c.at == at) {
                 Some(c) => RunFile {
                     pkg: c.pkg,
                     path: b.path.clone(),
@@ -438,6 +447,31 @@ mod tests {
             )]
         );
         assert!(v.own.is_none(), "a text change alone is an overlay");
+    }
+
+    /// Two packages may share a label (`Texts`), so two files may share a path with different opened texts: each
+    /// reads back its own text, as the whole list would.
+    #[test]
+    fn two_files_at_one_path_each_read_back_their_own_text() {
+        let long = "let radius = 1\nlet far = 2\nlet more = 3\n";
+        let short = "let a = 1\n";
+        let opened = Version::opened(vec![file("lens/lens.bench", long), file("lens/lens.bench", short)]);
+        let files = vec![
+            file("lens/lens.bench", "let radius = 9\nlet far = 2\nlet more = 3\n"),
+            file("lens/lens.bench", short),
+        ];
+        let v = derived(&opened, &files);
+        assert_eq!(v.files(), files);
+        let both = vec![
+            file("lens/lens.bench", "let x = 1\n"),
+            file("lens/lens.bench", "let x = 1\n"),
+        ];
+        let v = derived(&opened, &both);
+        assert_eq!(v.files(), both);
+        assert_eq!(
+            v.differing(),
+            vec![("lens/lens.bench".to_owned(), "let x = 1\n".to_owned()); 2]
+        );
     }
 
     #[test]

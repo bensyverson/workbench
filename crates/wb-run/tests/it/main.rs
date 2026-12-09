@@ -59,6 +59,7 @@ mod review60e_probes;
 mod review64_audio;
 mod review64_probes;
 mod review64b_audio;
+mod review_params;
 mod review_probes;
 mod run;
 mod seams;

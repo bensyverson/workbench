@@ -176,7 +176,6 @@ fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
     }
 }
 
-/// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
 /// The type the target `address` names in the Program whose builder is `root`, with its `Optional`s and `in:`
 /// ranges stripped: `None` for an address no place answers or the types do not reach.
 fn target_ty(ck: &Checked, root: DeclRef, address: &str) -> Option<TyId> {
@@ -217,6 +216,7 @@ pub fn target_member(ck: &Checked, root: DeclRef, address: &str) -> Option<DeclR
     }
 }
 
+/// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
 /// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer and held to its width (`u8` is 0...255, a plain
 /// `int` is 32 bits, as the write-back holds it); none for a float with no range, and for a place the checker's types do not reach (a param's `.value`: its range is the
 /// run's, `Program::param_range`, which the host merges with [`Bounds::within`]).

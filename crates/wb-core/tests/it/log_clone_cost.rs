@@ -70,7 +70,7 @@ fn cc_cost(live: &mut Live, n: u32, count: u32) -> std::time::Duration {
 /// the tail, so the per-event cost is flat in the log's length. Timing needs release mode; run it with
 /// `cargo test -p wb-core --release --test it log_clone_cost -- --ignored --nocapture`.
 #[test]
-#[ignore = "timing: needs release mode, run with --release --ignored --nocapture"]
+#[ignore = "prerelease"]
 fn a_cc_at_20k_inputs_costs_no_more_than_3x_a_cc_at_2k_inputs() {
     let mut live = open_controls();
     live.event(&ev(event::GESTURE, ""));
