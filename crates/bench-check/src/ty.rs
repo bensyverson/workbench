@@ -257,6 +257,7 @@ impl Types {
         id
     }
 
+    #[inline]
     pub fn kind(&self, id: TyId) -> &TyKind {
         self.kinds.get(id.0 as usize).unwrap_or(&TyKind::Error)
     }
@@ -354,6 +355,7 @@ impl Types {
     pub fn is_int(&self, t: TyId) -> bool {
         matches!(self.kind(t), TyKind::Int(_))
     }
+    #[inline]
     pub fn optional_inner(&self, t: TyId) -> Option<TyId> {
         match self.kind(t) {
             TyKind::Optional(i) => Some(*i),

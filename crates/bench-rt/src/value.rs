@@ -224,8 +224,52 @@ impl Val {
 /// Drops a chain a million values deep without a million nested drops: the children of what is
 /// being dropped move onto a work list first, so each value is dropped with nothing inside it.
 impl Drop for Val {
+    // Most drops are of a scalar or of a shared handle, which free nothing deep: those return
+    // here, inlined, and only a sole owner takes the out-of-line look at what it holds.
+    #[inline]
     fn drop(&mut self) {
-        if !self.holds_values() {
+        if self.sole_owner() {
+            self.drop_nested();
+        }
+    }
+}
+
+impl Val {
+    /// Whether this handle solely owns a collection, record or lambda: the only drop that frees
+    /// what it holds.
+    #[inline]
+    fn sole_owner(&self) -> bool {
+        match self {
+            Val::List(xs) | Val::Tuple(xs) => Rc::strong_count(xs) == 1,
+            Val::Record(r) | Val::Case(r) | Val::Param(_, r) => Rc::strong_count(r) == 1,
+            Val::Map(m) => Rc::strong_count(m) == 1,
+            Val::Set(s) => Rc::strong_count(s) == 1,
+            Val::Func(f) => Rc::strong_count(f) == 1,
+            _ => false,
+        }
+    }
+
+    /// Whether this handle solely owns something that holds a value which can hold others: the
+    /// only drop that could nest.
+    fn owns_nested(&mut self) -> bool {
+        let any = |xs: &[Val]| xs.iter().any(Val::holds_values);
+        match self {
+            Val::List(xs) | Val::Tuple(xs) => Rc::get_mut(xs).is_some_and(|xs| any(xs)),
+            Val::Record(r) | Val::Case(r) | Val::Param(_, r) => Rc::get_mut(r).is_some_and(|r| any(&r.fields)),
+            Val::Map(m) => {
+                Rc::get_mut(m).is_some_and(|m| m.iter().any(|(k, v)| k.0.holds_values() || v.holds_values()))
+            }
+            Val::Set(s) => Rc::get_mut(s).is_some_and(|s| s.keys().any(|k| k.0.holds_values())),
+            Val::Func(f) => {
+                matches!(Rc::get_mut(f), Some(FuncVal::Lambda { captures, .. }) if captures.iter().any(|(_, v)| v.holds_values()))
+            }
+            _ => false,
+        }
+    }
+
+    #[inline(never)]
+    fn drop_nested(&mut self) {
+        if !self.owns_nested() {
             return;
         }
         let mut work = Vec::new();
@@ -669,6 +713,7 @@ impl Val {
     // Accessors for a value the checker has already typed: a wrong shape gives a neutral value
     // rather than a panic, so a bug in a caller cannot take the interpreter down.
 
+    #[inline]
     pub fn as_int(&self) -> i64 {
         match self {
             Val::Int(i) => *i,
@@ -676,6 +721,7 @@ impl Val {
             _ => 0,
         }
     }
+    #[inline]
     pub fn as_f64(&self) -> f64 {
         match self {
             Val::F64(f) => *f,
@@ -683,6 +729,7 @@ impl Val {
             _ => f64::NAN,
         }
     }
+    #[inline]
     pub fn as_bool(&self) -> bool {
         matches!(self, Val::Bool(true))
     }
@@ -692,6 +739,7 @@ impl Val {
             _ => "",
         }
     }
+    #[inline]
     pub fn as_list(&self) -> &[Val] {
         match self {
             Val::List(xs) | Val::Tuple(xs) => xs,

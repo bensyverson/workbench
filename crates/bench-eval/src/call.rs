@@ -12,6 +12,9 @@ use bench_syntax::ast::{ExprId, ExprKind};
 use std::rc::Rc;
 use wb_base::OrderedMap;
 
+/// The most arguments a primitive call takes from the stack rather than a vector.
+const CORE_ARGS_ON_STACK: usize = 4;
+
 /// A call's argument values, and the places of those passed `inout` (by position).
 type Evaluated = (Vec<Val>, Vec<(usize, Place)>);
 
@@ -31,12 +34,25 @@ impl<'a> Machine<'a> {
                 self.store_back(fr, places, called.inouts, called.r)
             }
             CallTarget::Core(d) => {
-                let (mut vals, places) = self.eval_args(fr, ci, pre, true)?;
                 let cx = CoreCx {
                     fid: fr.fid,
                     span,
                     recv_ty: ci.args.first().and_then(|a| fr.info(a.expr)).map(|i| i.ty),
                 };
+                // A primitive with a few arguments and none `inout` (`sqrt(x)`, `min(a, b)`) takes
+                // them from the stack: the same values in the same order, with no vector made.
+                if ci.args.len() <= CORE_ARGS_ON_STACK && !ci.args.iter().any(|a| a.inout) {
+                    let mut vals: [Val; CORE_ARGS_ON_STACK] = std::array::from_fn(|_| Val::Unit);
+                    let mut pre = pre;
+                    for (slot, a) in vals.iter_mut().zip(&ci.args) {
+                        *slot = match pre.take() {
+                            Some(v) => v,
+                            None => self.eval(fr, a.expr)?,
+                        };
+                    }
+                    return self.core_call(*d, &mut vals[..ci.args.len()], &cx);
+                }
+                let (mut vals, places) = self.eval_args(fr, ci, pre, true)?;
                 let r = self.core_call(*d, &mut vals, &cx);
                 let inouts = places
                     .iter()

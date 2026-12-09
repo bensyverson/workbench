@@ -16,6 +16,7 @@ macro_rules! ids {
         pub struct $name(u32);
         impl $name {
             /// The position in the arena's vector.
+            #[inline]
             pub fn index(self) -> usize {
                 self.0 as usize
             }
@@ -719,6 +720,7 @@ pub enum PathStep {
 }
 
 impl Decl {
+    #[inline]
     pub fn head(&self) -> &Head {
         match self {
             Decl::Fn(f) => &f.head,
@@ -779,6 +781,7 @@ macro_rules! arena {
         )*}
         $(impl Index<$id> for Ast {
             type Output = $node;
+            #[inline]
             fn index(&self, id: $id) -> &$node {
                 &self.$field[id.index()]
             }

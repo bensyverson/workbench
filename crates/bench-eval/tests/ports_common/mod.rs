@@ -29,6 +29,25 @@ fn eval_dir() -> String {
     format!("{}/../bench-eval", env!("CARGO_MANIFEST_DIR"))
 }
 
+/// A golden file, a port's text, and a call's arguments in the goldens' shapes as values: what
+/// `examples/walker_speed.rs` times the ports with.
+pub fn golden_json(name: &str) -> Value {
+    golden(name)
+}
+
+pub fn port_text(name: &str) -> String {
+    port_source(name)
+}
+
+pub fn port_args(ck: &Checked, params: &[(String, TyId)], args: &[Value]) -> Vec<Val> {
+    args.iter()
+        .zip(params)
+        .map(|(a, (pname, ty))| {
+            json_to_val(ck, *ty, &reshape(ck, *ty, a, Dir::In)).unwrap_or_else(|e| panic!("{pname}: {e}"))
+        })
+        .collect()
+}
+
 fn golden(name: &str) -> Value {
     let path = format!("{}/tests/golden/{name}", eval_dir());
     parse(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))).unwrap()

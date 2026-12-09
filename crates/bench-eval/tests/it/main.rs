@@ -57,6 +57,7 @@ mod ui_page;
 mod vectors_f32;
 mod views_decls;
 mod views_paths;
+mod walker_paths;
 mod workbench_build;
 mod writeback_kinds;
 mod writeback_none;

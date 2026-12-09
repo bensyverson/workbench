@@ -17,10 +17,14 @@ pub(crate) struct Frame<'a> {
 
 impl<'a> Frame<'a> {
     pub fn new(ck: &'a Checked, fid: FileId, nlocals: usize) -> Frame<'a> {
+        // Not `vec![Val::Unit; n]`, which clones the value into each slot: a large frame is
+        // made on every call.
+        let mut locals = Vec::with_capacity(nlocals);
+        locals.resize_with(nlocals, || Val::Unit);
         Frame {
             fid,
             file: ck.file(fid),
-            locals: vec![Val::Unit; nlocals],
+            locals,
         }
     }
     pub fn info(&self, e: ExprId) -> Option<&'a ExprInfo> {
@@ -496,7 +500,7 @@ pub(crate) fn finish(r: R) -> R {
     }
 }
 
-impl CoreHost for Machine<'_> {
+impl<'a> CoreHost for Machine<'a> {
     fn charge(&mut self, n: usize, fid: FileId, span: Span) -> R<()> {
         self.meter.charge(n).map_err(|k| self.trap_at(fid, k, span))
     }
@@ -521,6 +525,13 @@ impl CoreHost for Machine<'_> {
     }
     fn core_name(&self, d: DeclRef) -> String {
         self.decl(d).head().name.clone()
+    }
+    // The trait's own `core_call` copies the name (`core_name` gives a `String`); the name
+    // borrowed from the checked program costs no allocation on every primitive call.
+    fn core_call(&mut self, d: DeclRef, args: &mut [Val], cx: &bench_rt::CoreCx) -> R {
+        let name: &'a str = &self.decl(d).head().name;
+        let pty = self.first_param_ty(d);
+        self.core_call_named(name, pty, args, cx)
     }
     fn first_param_ty(&self, d: DeclRef) -> Option<TyId> {
         match self.ck.decl(d) {

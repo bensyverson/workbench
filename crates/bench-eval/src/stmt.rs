@@ -1,8 +1,8 @@
 //! Statements, `match` and patterns.
 
 use crate::interp::{Frame, Machine};
-use crate::place::Op;
-use bench_check::{ForSource, LocalId, MatchKind, PatInfo, StmtInfo};
+use crate::place::{Op, Place};
+use bench_check::{ForSource, LocalId, MatchKind, PatInfo, Res, StmtInfo};
 use bench_rt::value::{Val, val_eq};
 use bench_rt::{Flow, R, TrapKind};
 use bench_syntax::ast::{
@@ -10,6 +10,12 @@ use bench_syntax::ast::{
     StmtId, StmtKind,
 };
 use std::rc::Rc;
+
+/// A local, or one field of a local: the store of `Machine::assign_local`.
+pub(crate) struct LocalSlot {
+    root: LocalId,
+    field: Option<usize>,
+}
 
 /// What a `match` is matching: a value, or the outcome of a failing call.
 pub(crate) enum Subj {
@@ -100,20 +106,98 @@ impl<'a> Machine<'a> {
         target: ExprId,
         value: ExprId,
     ) -> R<()> {
+        if let Some(slot) = self.local_slot(fr, target) {
+            return self.assign_local(fr, span, op, target, value, slot);
+        }
         let place = self.resolve_place(fr, target)?;
         let v = self.eval(fr, value)?;
+        self.assign_place(fr, span, op, (target, value), &place, v)
+    }
+
+    /// Stores the assigned value `v` (already evaluated) in `place`, combined with the old value
+    /// for a compound assignment. `exprs` is the assignment's target and value.
+    fn assign_place(
+        &mut self,
+        fr: &mut Frame<'a>,
+        span: wb_base::Span,
+        op: AssignOp,
+        (target, value): (ExprId, ExprId),
+        place: &Place,
+        v: Val,
+    ) -> R<()> {
         let new = match binary_of(op) {
             None => {
-                self.check_value_write(fr, span, target, value, &place, &v)?;
+                self.check_value_write(fr, span, target, value, place, &v)?;
                 v
             }
             Some(bop) => {
-                let old = self.place_op(fr, &place, Op::Get)?;
+                let old = self.place_op(fr, place, Op::Get)?;
                 let ty = fr.info(target).map_or(bench_check::ty::ERROR, |i| i.ty);
                 self.arith(fr.fid, span, ty, bop, old, v)?
             }
         };
-        self.place_op(fr, &place, Op::Put(new))?;
+        self.place_op(fr, place, Op::Put(new))?;
+        Ok(())
+    }
+
+    /// The local, and the field of it, an assignment to `x` or `x.f` stores in. Such a place
+    /// has no index or key to evaluate, so its value can run first and the store needs no
+    /// `Place`. `None` for any other target, and while records keep derived fields filled (each
+    /// store refreshes them, which the general path does).
+    fn local_slot(&self, fr: &Frame<'a>, target: ExprId) -> Option<LocalSlot> {
+        if self.has_derived {
+            return None;
+        }
+        let local = |e: ExprId| match (&fr.file.parsed.ast[e].kind, fr.info(e).map(|i| &i.res)) {
+            (ExprKind::Ident(_), Some(Res::Local(l))) => Some(*l),
+            _ => None,
+        };
+        if let Some(root) = local(target) {
+            return Some(LocalSlot { root, field: None });
+        }
+        match (&fr.file.parsed.ast[target].kind, fr.info(target).map(|i| &i.res)) {
+            (ExprKind::Member { object, .. }, Some(Res::Field(i))) => Some(LocalSlot {
+                root: local(*object)?,
+                field: Some(*i as usize),
+            }),
+            _ => None,
+        }
+    }
+
+    /// An assignment to a local or a field of one, stored in place. A compound assignment moves
+    /// the old value out for the operator, so `s += t` on an unshared string or list appends to
+    /// it rather than copying it; a trap there leaves the slot empty, but a trap ends the run.
+    fn assign_local(
+        &mut self,
+        fr: &mut Frame<'a>,
+        span: wb_base::Span,
+        op: AssignOp,
+        target: ExprId,
+        value: ExprId,
+        slot: LocalSlot,
+    ) -> R<()> {
+        let v = self.eval(fr, value)?;
+        let fid = fr.fid;
+        let ty = fr.info(target).map_or(bench_check::ty::ERROR, |i| i.ty);
+        let Some(root) = fr.locals.get_mut(slot.root.0 as usize) else {
+            return Err(self.internal(fid, span));
+        };
+        let at = match (slot.field, root) {
+            (None, root) => root,
+            (Some(i), Val::Record(r)) => &mut Rc::make_mut(r).fields[i],
+            // A param reference: the general path makes it a plain record first.
+            (Some(_), _) => {
+                let place = self.resolve_place(fr, target)?;
+                return self.assign_place(fr, span, op, (target, value), &place, v);
+            }
+        };
+        *at = match binary_of(op) {
+            None => v,
+            Some(bop) => {
+                let old = std::mem::replace(at, Val::Unit);
+                self.arith(fid, span, ty, bop, old, v)?
+            }
+        };
         Ok(())
     }
 

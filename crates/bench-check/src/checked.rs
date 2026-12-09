@@ -568,15 +568,18 @@ impl CheckedFile {
     pub fn tag(&self, t: bench_syntax::ast::TypeId) -> Option<FrameTag> {
         self.tags.iter().find(|(n, _)| *n == t).map(|(_, g)| *g)
     }
+    #[inline]
     pub fn expr(&self, id: ExprId) -> Option<&ExprInfo> {
         self.exprs.get(id.index()).and_then(|e| e.as_ref())
     }
     pub fn ty(&self, id: ExprId) -> Option<TyId> {
         self.expr(id).map(|e| e.ty)
     }
+    #[inline]
     pub fn pattern(&self, id: PatternId) -> Option<&PatInfo> {
         self.patterns.get(id.index()).and_then(|p| p.as_ref())
     }
+    #[inline]
     pub fn stmt(&self, id: StmtId) -> Option<&StmtInfo> {
         self.stmts.get(id.index()).and_then(|s| s.as_ref())
     }
@@ -715,9 +718,11 @@ impl Checked {
             .iter()
             .filter(|d| d.diagnostic.severity == Severity::Warning)
     }
+    #[inline]
     pub fn file(&self, id: FileId) -> &CheckedFile {
         &self.files[id.0 as usize]
     }
+    #[inline]
     pub fn decl(&self, d: DeclRef) -> Option<&DeclInfo> {
         self.files.get(d.file.0 as usize)?.decls.get(d.index as usize)
     }

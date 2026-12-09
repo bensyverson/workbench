@@ -32,6 +32,7 @@ pub fn saturate(t: IntTy, v: i128) -> i64 {
     v.clamp(t.min() as i128, t.max() as i128) as i64
 }
 
+#[inline]
 pub fn f32r(x: f64) -> f64 {
     x as f32 as f64
 }
@@ -45,6 +46,7 @@ fn checked(t: IntTy, v: i128) -> Result<i64, TrapKind> {
 }
 
 /// An integer binary operation in type `t` (`[settle.int-edges]`, `[decide.shift]`).
+#[inline]
 pub fn int_binop(op: BinaryOp, t: IntTy, a: i64, b: i64) -> Result<i64, TrapKind> {
     let (x, y) = (a as i128, b as i128);
     match op {
@@ -111,6 +113,7 @@ pub fn int_not(t: IntTy, v: i64) -> i64 {
 }
 
 /// A float binary operation; an `f32` rounds its result.
+#[inline]
 pub fn float_binop(op: BinaryOp, f32_ty: bool, a: f64, b: f64) -> f64 {
     let r = match op {
         BinaryOp::Add => a + b,

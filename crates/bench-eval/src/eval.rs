@@ -12,6 +12,9 @@ use std::cmp::Ordering;
 use std::rc::Rc;
 use wb_base::OrderedMap;
 
+/// The most fields a record literal tracks on the stack (`Machine::make`).
+const GIVEN_ON_STACK: usize = 32;
+
 impl<'a> Machine<'a> {
     /// The spine of the interpreter: only the forms that recur on every call path stay here, so
     /// this frame is small (call depth is bounded by a budget, not by the native stack, and a
@@ -73,13 +76,11 @@ impl<'a> Machine<'a> {
             return self.eval_path(fr, id);
         }
         match &e.kind {
-            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => {
-                let f32_ty = matches!(info.map(|i| self.kind(i.ty)), Some(TyKind::Float(FloatTy::F32)));
-                Ok(match info.map(|i| self.kind(i.ty)) {
-                    Some(TyKind::Float(_)) => Val::F64(if f32_ty { num::f32r(*value) } else { *value }),
-                    _ => Val::Int(*value as i64),
-                })
-            }
+            ExprKind::Int { value, .. } | ExprKind::Float { value, .. } => Ok(match info.map(|i| self.kind(i.ty)) {
+                Some(TyKind::Float(FloatTy::F32)) => Val::F64(num::f32r(*value)),
+                Some(TyKind::Float(_)) => Val::F64(*value),
+                _ => Val::Int(*value as i64),
+            }),
             ExprKind::String(parts) => self.eval_string(fr, id, parts),
             ExprKind::Char(c) => Ok(c.map_or(Val::Unit, Val::Char)),
             ExprKind::Bool(b) => Ok(Val::Bool(*b)),
@@ -139,29 +140,30 @@ impl<'a> Machine<'a> {
                 Ok(Val::Bool(m))
             }
             ExprKind::Member { object, optional, .. } => {
-                if let Some(Res::EnumMember { decl, index }) = info.map(|i| &i.res) {
-                    return Ok(Val::Enum(*decl, *index));
+                match info.map(|i| &i.res) {
+                    Some(Res::EnumMember { decl, index }) => return Ok(Val::Enum(*decl, *index)),
+                    Some(Res::Make(m)) => return self.make(fr, m),
+                    Some(Res::Handle(_) | Res::HandleCase { .. } | Res::Const(_) | Res::Func(_) | Res::CoreFn(_)) => {
+                        return self.eval_name(fr, id);
+                    }
+                    Some(Res::Name | Res::NameCase { .. }) => {
+                        if let Some(r) = self.eval_name_res(fr, id) {
+                            return r;
+                        }
+                    }
+                    _ => {}
                 }
-                if let Some(Res::Make(m)) = info.map(|i| &i.res) {
-                    return self.make(fr, m);
-                }
-                if matches!(info.map(|i| &i.res), Some(Res::Handle(_) | Res::HandleCase { .. })) {
-                    return self.eval_name(fr, id);
-                }
-                if let Some(r) = self.eval_name_res(fr, id) {
-                    return r;
-                }
-                if matches!(
-                    info.map(|i| &i.res),
-                    Some(Res::Const(_) | Res::Func(_) | Res::CoreFn(_))
-                ) {
-                    return self.eval_name(fr, id);
+                if !*optional && !short {
+                    let fr: &Frame<'a> = fr;
+                    if let Some(o) = self.path_ref(fr, *object) {
+                        return self.member(fr, id, o);
+                    }
                 }
                 let o = self.eval(fr, *object)?;
                 if (*optional || short) && matches!(o, Val::None) {
                     return Ok(Val::None);
                 }
-                self.member(fr, id, o)
+                self.member(fr, id, &o)
             }
             ExprKind::Call { .. } => self.eval_call_expr(fr, id),
             ExprKind::Index { object, index, default } => {
@@ -169,15 +171,22 @@ impl<'a> Machine<'a> {
                 if matches!(info.map(|i| &i.res), Some(Res::Handle(_) | Res::HandleCase { .. })) {
                     return self.eval_name(fr, id);
                 }
+                let kind = match info.map(|i| &i.res) {
+                    Some(Res::Index(k)) => *k,
+                    _ => IndexKind::List,
+                };
+                // Both sides paths of locals (`xs[i]`): neither has an effect, so both are read in place.
+                if default.is_none() && !short {
+                    let fr: &Frame<'a> = fr;
+                    if let (Some(o), Some(i)) = (self.path_ref(fr, *object), self.path_ref(fr, *index)) {
+                        return self.index(fr, span, kind, o, i, None);
+                    }
+                }
                 let o = self.eval(fr, *object)?;
                 if short && matches!(o, Val::None) {
                     return Ok(Val::None);
                 }
                 let i = self.eval(fr, *index)?;
-                let kind = match info.map(|i| &i.res) {
-                    Some(Res::Index(k)) => *k,
-                    _ => IndexKind::List,
-                };
                 // `[decide.map-default-lazy]`: the default runs only when the key is missing.
                 let present = matches!((&o, kind), (Val::Map(m), IndexKind::Map) if m.contains_key(&Key(i.clone())));
                 let d = match default {
@@ -213,14 +222,13 @@ impl<'a> Machine<'a> {
 
     #[inline(never)]
     fn eval_name(&mut self, fr: &mut Frame<'a>, id: ExprId) -> R {
-        let span = fr.span(id);
         match fr.info(id).map(|i| &i.res) {
             Some(Res::Local(l)) => Ok(fr.locals[l.0 as usize].clone()),
             Some(Res::Const(d)) => Ok(self.const_value(*d)),
             // A Control is its name (`[ui.names]`).
             Some(Res::Control(_)) => match &fr.file.parsed.ast[id].kind {
                 ExprKind::Ident(n) => Ok(Val::Str(Rc::new(n.clone()))),
-                _ => Err(self.internal(fr.fid, span)),
+                _ => Err(self.internal(fr.fid, fr.span(id))),
             },
             Some(Res::Func(d)) => Ok(Val::Func(Rc::new(FuncVal::Fn(*d)))),
             Some(Res::CoreFn(d)) => Ok(Val::Func(Rc::new(FuncVal::Core(*d)))),
@@ -235,7 +243,7 @@ impl<'a> Machine<'a> {
             }
             _ => match self.eval_name_res(fr, id) {
                 Some(r) => r,
-                None => Err(self.internal(fr.fid, span)),
+                None => Err(self.internal(fr.fid, fr.span(id))),
             },
         }
     }
@@ -358,18 +366,28 @@ impl<'a> Machine<'a> {
                 _ => return Ok(Val::Unit),
             },
         };
-        let mut fields: Vec<Option<Val>> = vec![None; sigs.len()];
+        // The fields go straight into the record's vector; which were given is kept beside it
+        // (on the stack for a record of up to `GIVEN_ON_STACK` fields).
+        let n = sigs.len();
+        let mut out = vec![Val::None; n];
+        let mut given_stack = [false; GIVEN_ON_STACK];
+        let mut given_heap = Vec::new();
+        let given: &mut [bool] = if n <= GIVEN_ON_STACK {
+            &mut given_stack[..n]
+        } else {
+            given_heap.resize(n, false);
+            &mut given_heap
+        };
         for (fi, e) in &m.fields {
-            let v = self.eval(fr, *e)?;
-            fields[*fi as usize] = Some(v);
+            out[*fi as usize] = self.eval(fr, *e)?;
+            given[*fi as usize] = true;
         }
-        let mut out = Vec::with_capacity(sigs.len());
-        for (i, f) in fields.into_iter().enumerate() {
-            out.push(match (f, sigs[i].default) {
-                (Some(v), _) => v,
-                (None, Some(e)) => self.eval_default(d, e)?,
-                (None, None) => Val::None,
-            });
+        for (i, sig) in sigs.iter().enumerate() {
+            if !given[i]
+                && let Some(e) = sig.default
+            {
+                out[i] = self.eval_default(d, e)?;
+            }
         }
         let mut rec = Rec {
             decl: d,
@@ -486,6 +504,11 @@ impl<'a> Machine<'a> {
         }
         let a = self.eval(fr, l)?;
         let b = self.eval(fr, r)?;
+        match (&a, &b) {
+            (Val::F64(x), Val::F64(y)) => return Ok(self.float_binary(fr, id, op, *x, *y)),
+            (Val::Int(x), Val::Int(y)) => return self.int_binary(fr, id, op, *x, *y),
+            _ => {}
+        }
         let ord = |want: &[Ordering]| Ok(Val::Bool(val_cmp(&a, &b).is_some_and(|o| want.contains(&o))));
         match op {
             BinaryOp::Eq => Ok(Val::Bool(val_eq(&a, &b))),
@@ -499,6 +522,46 @@ impl<'a> Machine<'a> {
                 self.arith(fr.fid, fr.span(id), ty, op, a, b)
             }
         }
+    }
+
+    /// A binary operator on two floats: what `val_eq`, `val_cmp` and `arith` give for them,
+    /// without moving the operands through those.
+    fn float_binary(&self, fr: &Frame<'a>, id: ExprId, op: BinaryOp, x: f64, y: f64) -> Val {
+        match op {
+            BinaryOp::Eq => Val::Bool(x == y),
+            BinaryOp::Ne => Val::Bool(x != y),
+            BinaryOp::Lt => Val::Bool(x < y),
+            BinaryOp::Le => Val::Bool(x <= y),
+            BinaryOp::Gt => Val::Bool(x > y),
+            BinaryOp::Ge => Val::Bool(x >= y),
+            _ => {
+                let f32_ty = fr
+                    .info(id)
+                    .is_some_and(|i| matches!(self.kind(i.ty), TyKind::Float(FloatTy::F32)));
+                Val::F64(num::float_binop(op, f32_ty, x, y))
+            }
+        }
+    }
+
+    /// A binary operator on two integers: what `val_eq`, `val_cmp` and `arith` give for them.
+    fn int_binary(&self, fr: &Frame<'a>, id: ExprId, op: BinaryOp, x: i64, y: i64) -> R {
+        Ok(Val::Bool(match op {
+            BinaryOp::Eq => x == y,
+            BinaryOp::Ne => x != y,
+            BinaryOp::Lt => x < y,
+            BinaryOp::Le => x <= y,
+            BinaryOp::Gt => x > y,
+            BinaryOp::Ge => x >= y,
+            _ => {
+                let t = match fr.info(id).map(|i| self.kind(i.ty)) {
+                    Some(TyKind::Int(t)) => *t,
+                    _ => bench_check::IntTy::Int,
+                };
+                return num::int_binop(op, t, x, y)
+                    .map(Val::Int)
+                    .map_err(|k| self.trap_at(fr.fid, k, fr.span(id)));
+            }
+        }))
     }
 
     /// An arithmetic operator on two values whose result has type `ty`.
@@ -583,18 +646,53 @@ impl<'a> Machine<'a> {
         })
     }
 
+    /// A path of field reads on a local, borrowed from the frame: what a member read reads
+    /// without cloning each handle on the way. Evaluating such a path has no effect, so reading
+    /// it in place gives the same value. `None` for any other form, and for a link the ordinary
+    /// path must take (an optional link, a derived field, a field that is `none`, which may be an
+    /// unset required one); the caller then evaluates the expression.
+    fn path_ref<'f>(&self, fr: &'f Frame<'a>, id: ExprId) -> Option<&'f Val> {
+        match &fr.file.parsed.ast[id].kind {
+            ExprKind::Paren(inner) => self.path_ref(fr, *inner),
+            ExprKind::Ident(_) => match fr.info(id)?.res {
+                Res::Local(l) => fr.locals.get(l.0 as usize),
+                _ => None,
+            },
+            ExprKind::Member {
+                object,
+                optional: false,
+                ..
+            } => {
+                let info = fr.info(id)?;
+                let Res::Field(i) = info.res else { return None };
+                if info.short {
+                    return None;
+                }
+                let Val::Record(r) = self.path_ref(fr, *object)? else {
+                    return None;
+                };
+                let v = r.fields.get(i as usize)?;
+                let derived = self.has_derived
+                    && matches!(self.ck.decl(r.decl), Some(DeclInfo::Record { fields })
+                        if fields.get(i as usize).is_some_and(|f| f.derived.is_some()));
+                (!matches!(v, Val::None) && !derived).then_some(v)
+            }
+            _ => None,
+        }
+    }
+
     /// `<o>.<member>` for a field, tuple item, vector component or property.
     #[inline(never)]
-    fn member(&mut self, fr: &Frame<'a>, id: ExprId, o: Val) -> R {
+    fn member(&mut self, fr: &Frame<'a>, id: ExprId, o: &Val) -> R {
         let span = fr.span(id);
         let res = fr.info(id).map(|i| &i.res);
         // A param reference reads the param as it is now.
-        let live = match &o {
+        let live = match o {
             Val::Param(id, _) => self.resolve_param(*id).cloned(),
             _ => None,
         };
-        let o = live.unwrap_or(o);
-        Ok(match (res, &o) {
+        let o = live.as_ref().unwrap_or(o);
+        Ok(match (res, o) {
             (Some(Res::Field(i)), Val::Record(r)) => {
                 let v = &r.fields[*i as usize];
                 // A step function sees the chain so far (`[decide.partial-builder]`): a required
@@ -609,14 +707,19 @@ impl<'a> Machine<'a> {
                 if unset {
                     return Err(self.trap_at(fr.fid, TrapKind::Unset, span));
                 }
-                r.field(self.ck, *i as usize)
+                // Only a record with a derived field reads one through its path.
+                if self.has_derived {
+                    r.field(self.ck, *i as usize)
+                } else {
+                    v.clone()
+                }
             }
             (Some(Res::TupleItem(i)), Val::Tuple(t)) => t[*i as usize].clone(),
             (Some(Res::VecComponent(i)), Val::Vec(_, a) | Val::VecF(_, a)) => Val::F64(a[*i as usize]),
-            (Some(Res::Property(Prop::Name)), Val::Record(r)) if self.builder_fields(&o).is_some() => {
-                r.fields[self.builder_fields(&o).unwrap_or(0)].clone()
+            (Some(Res::Property(Prop::Name)), Val::Record(r)) if self.builder_fields(o).is_some() => {
+                r.fields[self.builder_fields(o).unwrap_or(0)].clone()
             }
-            (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, &o)?,
+            (Some(Res::Property(p)), _) => self.property(fr.fid, span, *p, o)?,
             (Some(Res::NameEntry), Val::Str(name)) => {
                 let kind = match &fr.file.parsed.ast[id].kind {
                     ExprKind::Member { object, .. } => fr.info(*object).map(|i| self.kind(i.ty)),

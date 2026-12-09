@@ -247,6 +247,7 @@ impl Meter {
     }
 
     /// One step: a loop pass or a call. Every [`BEAT_STEPS`] steps of the thread's running total it beats.
+    #[inline]
     pub fn tick(&mut self) -> Result<(), TrapKind> {
         self.steps += 1;
         if self.steps > self.budget.steps {
@@ -261,6 +262,7 @@ impl Meter {
     }
 
     /// `n` cells made.
+    #[inline]
     pub fn charge(&mut self, n: usize) -> Result<(), TrapKind> {
         self.cells = self.cells.saturating_add(n as u64);
         if self.cells > self.budget.cells {
@@ -270,6 +272,7 @@ impl Meter {
     }
 
     /// Traps `Cells` if `n` more cells would pass the budget, without counting them.
+    #[inline]
     pub fn guard(&self, n: usize) -> Result<(), TrapKind> {
         if self.cells.saturating_add(n as u64) > self.budget.cells {
             return Err(TrapKind::Cells);
@@ -278,6 +281,7 @@ impl Meter {
     }
 
     /// A counted function is entered (its step is charged first, by `tick`).
+    #[inline]
     pub fn enter(&mut self) -> Result<(), TrapKind> {
         if self.depth + 1 > self.budget.depth {
             return Err(TrapKind::Depth);
@@ -287,6 +291,7 @@ impl Meter {
         Ok(())
     }
 
+    #[inline]
     pub fn leave(&mut self) {
         self.depth -= 1;
     }
