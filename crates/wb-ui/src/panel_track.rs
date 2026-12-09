@@ -1,13 +1,15 @@
-//! A gesture in flight on a panel keeps to the element it began on (gO9SUj's ruling, session 78). An unkeyed
-//! element's identity is its place among the unkeyed of its kind (`panel_draw`'s identities), so one appearing or
-//! vanishing above it moves identities, and the diff would give its element to another box. So a press or a slider's
-//! drag records the element's content signature at its start: its kind, its label, and what it sends (a slider's
-//! target, any other box's whole gesture). At each redraw while the gesture lasts the element is found again by its
-//! signature, but only when a redraw moved identities on its path (a box appearing or vanishing beside it or beside a
-//! box around it); otherwise it is the box at its place, whatever its signature now, since a record may carry run
-//! state. Found again by signature exactly once, and alone with it from the start, it keeps the identities it began
-//! with (the press or drag goes on on it, whatever its place now); found no time or more than once, the gesture ends
-//! and sends nothing. A keyed element is not tracked: its key is its identity.
+//! A gesture in flight on a panel keeps to the element it began on (gO9SUj's ruling, session 78; option b ruling,
+//! session 79). An unkeyed element's identity is its place among the unkeyed of its kind (`panel_draw`'s identities),
+//! so one appearing or vanishing above it moves identities, and the diff would give its element to another box. So a
+//! press or a slider's drag records the element's content signature at its start: its kind, its label, and what it
+//! sends (a slider's target, any other box's whole gesture). At each redraw while the gesture lasts the element is
+//! found again: when a redraw moved identities on its path (a box appearing or vanishing beside it or beside a box
+//! around it), by signature; otherwise the box at its place is checked against the stored signature, and when they
+//! match it is the box (a record may carry run state), when they differ and the stored signature is found alone
+//! elsewhere (boxes traded places) the gesture follows it there, and when the stored signature is found nowhere the
+//! record just changed and the box stays. Found again by signature exactly once, and alone with it from the start,
+//! it keeps the identities it began with (the press or drag goes on on it, whatever its place now); found no time or
+//! more than once, the gesture ends and sends nothing. A keyed element is not tracked: its key is its identity.
 
 use crate::node::GestureKind;
 use crate::panel_read::{PanelGesture, gesture_index};
@@ -100,22 +102,42 @@ impl Track {
 
     /// The element found again in a new solve: the solver path of its box, and the identities (by solver path) that
     /// keep its element and those around it; `None` when the gesture must end. When its siblings and those of each
-    /// box around it are what they were at the last redraw, no identity on its path moved, and it is the box at
-    /// its place whatever its signature now (a record may carry run state). Otherwise it is the one box with its
-    /// signature, if it was alone with it.
+    /// box around it are what they were at the last redraw, the box at its place is compared against the stored
+    /// signature: when they match, it is the box (a record may carry run state); when they differ, the stored
+    /// signature is searched for elsewhere (unkeyed boxes traded places) or kept at this place (the record just
+    /// changed). Otherwise it is the one box with its signature, if it was alone with it.
     pub fn refind(&mut self, root: &SolvedBox, gestures: &[PanelGesture]) -> Option<(String, HashMap<String, String>)> {
         let chain = match self.by_place(root) {
             Some(chain) => {
                 let b = *chain.last()?;
-                self.sig = Signature::of(b, gestures)?;
-                self.alone &= matches(root, gestures, &self.sig).len() == 1;
-                chain
+                let found_sig = Signature::of(b, gestures)?;
+                if found_sig.same(&self.sig) {
+                    // Same signature at this place: keep going (a record may carry run state that changed the
+                    // value, but the kind/label/target are the same).
+                    self.sig = found_sig;
+                    self.alone &= matches(root, gestures, &self.sig).len() == 1;
+                    chain
+                } else {
+                    // Signature differs at this place. Two possibilities:
+                    // (1) Boxes traded places: the stored signature exists elsewhere in the tree.
+                    // (2) The box's record changed (run state): no box has the stored signature.
+                    // Fall to the signature search. If it finds the stored signature uniquely, use it (case 1).
+                    // If it finds nothing, the record just changed: keep this place (case 2).
+                    // If ambiguous, end the gesture.
+                    let found = matches(root, gestures, &self.sig);
+                    match found.len() {
+                        1 => found.into_iter().next().unwrap(),
+                        0 => {
+                            // No box has the stored signature: the record changed, keep this place.
+                            self.sig = found_sig;
+                            self.alone &= matches(root, gestures, &self.sig).len() == 1;
+                            chain
+                        }
+                        _ => return None, // ambiguous: end the gesture
+                    }
+                }
             }
-            None if self.alone => {
-                let found = matches(root, gestures, &self.sig);
-                let [chain] = &found[..] else { return None };
-                chain.clone()
-            }
+            None if self.alone => self.by_signature(root, gestures)?,
             None => return None,
         };
         let mut pins = HashMap::new();
@@ -157,6 +179,13 @@ impl Track {
             chain.push(parent.children.get(level.index)?);
         }
         Some(chain)
+    }
+
+    /// The one box with the stored signature, found by walking the tree. Returns `None` when not alone.
+    fn by_signature<'a>(&self, root: &'a SolvedBox, gestures: &[PanelGesture]) -> Option<Vec<&'a SolvedBox>> {
+        let found = matches(root, gestures, &self.sig);
+        let [chain] = &found[..] else { return None };
+        Some(chain.clone())
     }
 }
 

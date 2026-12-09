@@ -508,13 +508,41 @@ fn a_link_that_does_not_parse_is_not_a_live_link() {
 #[test]
 fn a_number_is_written_as_bench_writes_one() {
     use wb_book::names::parse_number;
-    for good in ["8", "-8", "0.25", "-0.25", "1e5", "1.5E-3", "007"] {
+    for good in [
+        "8",
+        "-8",
+        "0.25",
+        "-0.25",
+        "1e5",
+        "1.5E-3",
+        "007",
+        // hex: the lexer accepts 0x/0X followed by hex digits
+        "0x10",
+        "0X10",
+        "0xff",
+        "0xFF",
+        "0xdeadbeef",
+        "0x0",
+        "-0x10",
+    ] {
         assert!(parse_number(good).is_some(), "{good}");
     }
     // Bench has no trailing dot, no digit separators and no padding in a number
     for bad in [
-        " 8 ", "5.", "1_000", "8 ", "-", "+5", ".5", "1e", "1e+", "--1", "1.2.3", "1-2", "0x10", "NaN", "inf", "",
+        " 8 ", "5.", "1_000", "8 ", "-", "+5", ".5", "1e", "1e+", "--1", "1.2.3", "1-2", "NaN", "inf", "", "0x", "0X",
+        "0xg", "0b101", "0o7", "0x1.5",
     ] {
         assert_eq!(parse_number(bad), None, "{bad:?}");
     }
+}
+
+#[test]
+fn hex_numbers_parse_to_the_right_value() {
+    use wb_book::names::parse_number;
+    assert_eq!(parse_number("0x10"), Some(16.0));
+    assert_eq!(parse_number("0X10"), Some(16.0));
+    assert_eq!(parse_number("0xff"), Some(255.0));
+    assert_eq!(parse_number("0x0"), Some(0.0));
+    assert_eq!(parse_number("-0x10"), Some(-16.0));
+    assert_eq!(parse_number("0xdeadbeef"), Some(3735928559.0));
 }

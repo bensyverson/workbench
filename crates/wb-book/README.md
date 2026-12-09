@@ -17,7 +17,7 @@ let findings = wb_book::check_book(&book, &names, &probe);
 | `Book::new(files)` | pages in reading order (Quick Start, `contents`, then file name) and the `book/*.json` logs |
 | `Page::command(target)` | the `wb_verbs::Command` a link of the page names, a fence reference (`with=#<id>`) made the fence's text: the page's click and `wb run --book` read a link by it |
 | `Page` | `title`, `summary` (the paragraph right after the title), `headings` (anchors in document order; a repeated text gets `-1`, `-2` from `reader::Anchors`, which wb-core's renderer uses too, so the check and the page agree), `blocks`, `links()`, `fences()`, `words()` |
-| `names::parse_number(text)` | a number as Bench writes it: no padding, no `_`, no trailing `.` |
+| `names::parse_number(text)` | a number as Bench writes it (decimal, hex `0x`/`0X`): no padding, no `_`, no trailing `.` |
 | `names::Names` | the addressable names, as plain data, spelled as the page spells them |
 | `names::Probe` | the questions that need the built workbench: a write's result, an edited file's check, a declaration's count |
 | `check_book(book, names, probe)` | every finding of the book |

@@ -512,20 +512,22 @@ pub let dev = Dev()
 
 // ---- review78b probes ----
 
-/// Two unkeyed boxes of one kind that trade places in a redraw change no sibling list's shape, so the press goes on by
-/// place: it began on "a" and the click, on the node it began on, sends what that node now holds.
+/// Two unkeyed boxes of one kind that trade places in a redraw change no sibling list's shape, so by_place alone
+/// would follow the wrong box. The signature comparison catches it: the press finds "a" by signature and sends a's
+/// record, not b's.
 #[test]
-#[ignore = "red probe for a press kept by place across a reorder of like-kind unkeyed boxes (ruled: by place, whatever its record now)"]
-fn red_probe_a_press_does_not_reach_another_box_when_unkeyed_boxes_trade_places() {
+fn a_press_does_not_reach_another_box_when_unkeyed_boxes_trade_places() {
     let mut r = Rig::new();
     r.show("state_ab");
     let a = r.button_with("a");
     r.panel.down(a);
     r.show("state_ba");
-    assert!(
-        matches!(r.panel.click(a, true), Click::Nothing),
-        "the press began on a and sent b's record"
-    );
+    // The press found "a" by signature (not by place, which would have found "b"): it sends a's record.
+    let Click::Press(g) = r.panel.click(a, true) else {
+        panic!("a's press goes on after a reorder");
+    };
+    assert_eq!(g.kind, GestureKind::Send);
+    assert!(g.val.show().contains("{1}"), "a's record (node: 1): {}", g.val.show());
 }
 
 /// A slider drag a redraw lost, whose release never comes (a browser fires no change when the value is back where the

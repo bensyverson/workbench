@@ -81,11 +81,24 @@ pub enum Value {
     Text(String),
 }
 
-/// A number as Bench writes one (`8`, `-0.25`, `1.5e-3`): digits, an optional `.` with digits after it, an optional
-/// exponent, an optional leading `-`, and no padding, separators or trailing dot; `None` for any other text.
+/// A number as Bench writes one (`8`, `-0.25`, `1.5e-3`, `0x10`): digits, an optional `.` with digits after it, an
+/// optional exponent, an optional leading `-`, hex (`0x`/`0X` followed by hex digits), and no padding, separators
+/// or trailing dot; `None` for any other text.
 pub fn parse_number(text: &str) -> Option<f64> {
-    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let t = text.strip_prefix('-').unwrap_or(text);
+    let negative = text.len() > t.len();
+
+    // Hex: 0x or 0X followed by one or more hex digits (no sign inside, no fraction, no exponent).
+    if t.len() > 2 && (t.as_bytes()[0] == b'0') && (t.as_bytes()[1] == b'x' || t.as_bytes()[1] == b'X') {
+        let digits = &t[2..];
+        if !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let v = u128::from_str_radix(digits, 16).ok()? as f64;
+        return Some(if negative { -v } else { v }).filter(|v| v.is_finite());
+    }
+
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let (mantissa, exponent) = match t.find(['e', 'E']) {
         Some(i) => (&t[..i], Some(t[i + 1..].trim_start_matches(['+', '-']))),
         None => (t, None),

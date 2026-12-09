@@ -89,3 +89,16 @@ Three runs, all landed with no rework, each started as a background `pi -p --pro
 - **It found a defect while probing** (`VJYWgS`, filed from qwen79b's run) and a second instance of it in an existing fixture (qwen79c).
 - **Weak:** small API surface added without weighing it (`Session::refusal_frame` as a one-line wrapper); a new test file named the same as one another agent added meanwhile (`rev79c_probes.rs`, renamed at integration). Its README edits on long rows collided with a parallel bulk rewrite and had to be hand-applied: a cost of the carve, not of its quality.
 - **Sizing:** two or three leaves per run fit; qwen79c's 163k in is near the top of its window.
+
+## Session 80 (2026-12-09)
+
+Same launch and counting as session 79, under four Claude agents building Rust.
+
+| Run | Work | Wall | Tokens in / out | Tools (errored) |
+|---|---|---|---|---|
+| qwen80 | `6Uk6rY` (a press by place also checks the signature, Ben's option b), `ohaYF2` (the book reads hex numbers) | 7 min | 53k / 33k | 128 (1) |
+
+- **Its refinement of a ruling was right.** A literal "fall back to the signature search" would end the gesture on a lone box whose record moves every frame; it kept the box when the old signature is found nowhere, which is what makes the ruling's "only when a reorder and a moving record coincide" true. It said so under DEVIATIONS.
+- **It weighed a dependency and declined it with a reason** (bench-syntax's `js_number` also takes `0b`/`0o`, which the lexer does not).
+- **Massage:** the now-green probe kept its `red_probe_` name (the prerelease runner skips that prefix), and the VIEWS rule it wrote did not state the found-nowhere case; both fixed at integration.
+
