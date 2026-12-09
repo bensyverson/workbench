@@ -201,14 +201,14 @@ fn explained(edge: &str, a: &Value) -> bool {
     }
 }
 
-#[test]
-fn the_analysis_of_every_golden_case_is_the_original_playgrounds() {
+/// The analysis of every `stride`th golden case, from the first, against the original playground's.
+fn the_analysis_of_every_nth_golden_case_is_the_original_playgrounds(stride: usize) {
     let golden = parse(GOLDEN).expect("the golden");
     let cases = golden.as_array().expect("an array");
     assert!(cases.len() > 130, "{} cases", cases.len());
     let f = fixture();
     let mut problems: Vec<String> = Vec::new();
-    for c in cases {
+    for c in cases.iter().step_by(stride) {
         let name = c.get("name").and_then(Value::as_str).expect("name").to_owned();
         let edge = c.get("edge").and_then(Value::as_str).unwrap_or("");
         let (a, text) = play_case(&f, c);
@@ -241,4 +241,16 @@ fn the_analysis_of_every_golden_case_is_the_original_playgrounds() {
         problems.len(),
         problems.join("\n")
     );
+}
+
+/// The fast suite's sample of the sweep below: one case in seven.
+#[test]
+fn a_sample_of_the_golden_cases_is_the_original_playgrounds() {
+    the_analysis_of_every_nth_golden_case_is_the_original_playgrounds(7);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn the_analysis_of_every_golden_case_is_the_original_playgrounds() {
+    the_analysis_of_every_nth_golden_case_is_the_original_playgrounds(1);
 }

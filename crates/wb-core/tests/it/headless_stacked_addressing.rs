@@ -19,15 +19,28 @@ fn piano_lines(page: &mut Page) -> Vec<String> {
         .collect()
 }
 
-#[test]
-fn every_element_address_names_prints_for_the_piano_runs_as_printed() {
+/// Each `stride`th piano key's printed address, from the first, runs as printed (a fresh page for each: half a second of
+/// a debug build's work).
+fn the_piano_addresses_run_as_printed(stride: usize) {
     let mut page = fm();
     let lines = piano_lines(&mut page);
     assert_eq!(lines.len(), 25, "{lines:?}");
-    for l in lines {
+    for l in lines.into_iter().step_by(stride) {
         let b = fm().run_script(&format!("{l}\n"));
         assert!(!b.failed(), "`{l}` did not run: {}", batch_text(&b));
     }
+}
+
+/// The fast suite's sample of the 25 keys below: every ninth, which takes a white and a black key.
+#[test]
+fn a_sample_of_the_element_addresses_names_prints_for_the_piano_runs_as_printed() {
+    the_piano_addresses_run_as_printed(9);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_element_address_names_prints_for_the_piano_runs_as_printed() {
+    the_piano_addresses_run_as_printed(1);
 }
 
 #[test]
@@ -52,12 +65,12 @@ fn a_point_on_a_key_holds_that_key() {
     assert!(!b.failed(), "{}", batch_text(&b));
 }
 
-#[test]
-fn the_point_names_prints_for_a_key_hits_that_key() {
+/// Each `stride`th piano key's landed point hits that key; returns how many keys it checked of the 25.
+fn the_landed_points_hit_their_keys(stride: usize) -> usize {
     let mut page = fm();
     let text = batch_text(&page.run_script("names\n"));
     let mut checked = 0;
-    for l in text.lines().filter(|l| l.contains("el=piano/")) {
+    for l in text.lines().filter(|l| l.contains("el=piano/")).step_by(stride) {
         let path = l.split("el=").nth(1).and_then(|r| r.split_whitespace().next()).unwrap();
         let at = l
             .split("# ")
@@ -73,7 +86,19 @@ fn the_point_names_prints_for_a_key_hits_that_key() {
         assert!(!b.failed(), "{l}");
         checked += 1;
     }
-    assert_eq!(checked, 25);
+    checked
+}
+
+/// The fast suite's sample of the 25 keys below: every ninth.
+#[test]
+fn a_sample_of_the_point_names_prints_for_a_key_hits_that_key() {
+    assert_eq!(the_landed_points_hit_their_keys(9), 3);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn the_point_names_prints_for_a_key_hits_that_key() {
+    assert_eq!(the_landed_points_hit_their_keys(1), 25);
 }
 
 #[test]

@@ -497,10 +497,10 @@ fn has_main(c: &bench_check::Checked) -> bool {
         .any(|d| matches!(d, bench_syntax::ast::Decl::Fn(f) if f.head.name == "main"))
 }
 
-#[test]
-fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
+/// Every `stride`th corpus program, from the first, runs over the grid; returns the number of runs.
+fn a_grid_of_budgets_over_every_nth_corpus_program(stride: usize) -> usize {
     let (mut runs, mut programs, mut bad) = (0, 0, Vec::new());
-    for Case { name, src, budget } in corpus() {
+    for Case { name, src, budget } in corpus().into_iter().step_by(stride) {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
         if !c.ok() || !has_main(&c) {
@@ -545,7 +545,19 @@ fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
         "{}",
         bad.iter().take(8).cloned().collect::<Vec<_>>().join("\n")
     );
-    assert!(runs > 500);
+    runs
+}
+
+/// The fast suite's sample of the grid below: one program in eight.
+#[test]
+fn a_sample_of_the_step_and_depth_budget_grid_over_the_corpus() {
+    assert!(a_grid_of_budgets_over_every_nth_corpus_program(8) > 60);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn a_grid_of_step_and_depth_budgets_over_the_corpus() {
+    assert!(a_grid_of_budgets_over_every_nth_corpus_program(1) > 500);
 }
 
 #[test]

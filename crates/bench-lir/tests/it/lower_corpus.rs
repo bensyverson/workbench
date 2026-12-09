@@ -52,10 +52,10 @@ fn every_corpus_program_the_lir_compiles_runs_as_bench_eval_runs_it() {
     );
 }
 
-#[test]
-fn a_budget_one_short_traps_where_bench_eval_traps() {
+/// Every `stride`th corpus program, from the first, runs once with each budget one short; returns `(compiled, trapped)`.
+fn budgets_one_short_over_every_nth_corpus_program(stride: usize) -> (usize, usize) {
     let (mut bad, mut compiled, mut trapped) = (Vec::new(), 0, 0);
-    for Case { name, src, budget } in corpus() {
+    for Case { name, src, budget } in corpus().into_iter().step_by(stride) {
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
         if !c.ok() || !has_main(&c) {
@@ -109,5 +109,19 @@ fn a_budget_one_short_traps_where_bench_eval_traps() {
     }
     println!("cut runs compiled {compiled}, trapped {trapped}");
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n"));
+    (compiled, trapped)
+}
+
+/// The fast suite's sample of the sweep below: one program in eight.
+#[test]
+fn a_sample_of_the_budgets_one_short_traps_where_bench_eval_traps() {
+    let (compiled, trapped) = budgets_one_short_over_every_nth_corpus_program(8);
+    assert!(compiled >= 20 && trapped >= 3, "{compiled} {trapped}");
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn a_budget_one_short_traps_where_bench_eval_traps() {
+    let (_, trapped) = budgets_one_short_over_every_nth_corpus_program(1);
     assert!(trapped >= 10, "{trapped}");
 }

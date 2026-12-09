@@ -243,13 +243,24 @@ const PRESETS: [&str; 13] = [
 
 // ---- the page: the Program opens, its views and Controls --------------------------------------------------------
 
-#[test]
-fn every_patch_of_the_entry_file_checks_and_opens_with_no_finding() {
+fn the_presets_check_and_open_with_no_finding(names: &[&str]) {
     // COMPLETE 19 (presets), 20 (the text is the patch)
-    for name in PRESETS {
+    for name in names {
         let live = open_preset(name);
         assert!(live.findings().is_empty(), "{name}: {:?}", live.findings());
     }
+}
+
+/// The fast suite's sample of the sweep below: a plain patch, one with self-feedback and the one that clips.
+#[test]
+fn a_sample_of_the_entry_files_patches_checks_and_opens_with_no_finding() {
+    the_presets_check_and_open_with_no_finding(&["epiano", "hat", "organ"]);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_patch_of_the_entry_file_checks_and_opens_with_no_finding() {
+    the_presets_check_and_open_with_no_finding(&PRESETS);
 }
 
 #[test]
@@ -551,7 +562,10 @@ fn the_electric_piano_exports_the_samples_the_js_renderer_gave_bit_for_bit() {
     assert!(c.identical, "{} strided samples differ, worst {}", c.differing, c.worst);
 }
 
+/// Two renders of the organ, each seconds of a debug build's work, so this is a prerelease test; the fast suite holds the
+/// organ's clip flag (`a_clipping_patch_is_flagged_with_the_count_of_samples`).
 #[test]
+#[ignore = "prerelease"]
 fn a_patch_that_clips_clamps_at_full_scale_as_the_js_renderer_does() {
     // COMPLETE 22 (output above full scale is clamped): the organ's sum is 1.34 of full scale, 2040 samples past it
     let c = compare("organ");

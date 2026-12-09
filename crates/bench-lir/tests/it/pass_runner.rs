@@ -213,10 +213,10 @@ fn the_first_failing_pass_is_the_one_named() {
     assert_eq!(pass, "forget-depth");
 }
 
-#[test]
-fn every_corpus_program_the_lir_compiles_is_accepted_after_each_default_pass() {
+/// Every `stride`th corpus program, from the first, runs the parity check after each default pass.
+fn corpus_programs_are_accepted_after_each_default_pass(stride: usize) -> (usize, usize) {
     let (mut held, mut skipped) = (0, 0);
-    for Case { name, src, budget } in corpus() {
+    for Case { name, src, budget } in corpus().into_iter().step_by(stride) {
         let c = bench_check::check_source(&format!("bench 1\n{src}\n"));
         let has_main = c.ok()
             && c.file(bench_check::FileId(0))
@@ -239,6 +239,20 @@ fn every_corpus_program_the_lir_compiles_is_accepted_after_each_default_pass() {
         held += 1;
     }
     println!("held {held}, skipped {skipped}");
+    (held, skipped)
+}
+
+/// The fast suite's sample of the sweep below: one program in four.
+#[test]
+fn a_sample_of_the_corpus_is_accepted_after_each_default_pass() {
+    let (held, _) = corpus_programs_are_accepted_after_each_default_pass(4);
+    assert!(held >= 50, "{held}");
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_corpus_program_the_lir_compiles_is_accepted_after_each_default_pass() {
+    let (held, _) = corpus_programs_are_accepted_after_each_default_pass(1);
     assert!(held >= 255, "{held}");
 }
 

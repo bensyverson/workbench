@@ -170,13 +170,26 @@ fn a_program_without_audio_has_nothing_to_hear() {
     assert_eq!(code(&b, 2), "WB026");
 }
 
-#[test]
-fn a_long_run_keeps_no_samples() {
-    // two minutes of stereo at 48 kHz would be 46 MB of samples; the meter holds a few numbers and one chunk
+/// Runs the synth for `seconds` of audio clock (a multiple of 2) and reads its audio row.
+fn the_audio_after(seconds: u32) {
     let mut page = Page::open(synth("0.5"));
-    let b = page.run_script("wait for=60\nwait for=60\naudio\n");
+    let half = seconds / 2;
+    let b = page.run_script(&format!("wait for={half}\nwait for={half}\naudio\n"));
     assert!(!b.failed(), "{}", batch_text(&b));
     let a = &audio_rows(&b, 2)[0];
-    assert!(a.samples >= 48_000 * 119, "{a:?}");
+    assert!(a.samples >= 48_000 * (seconds as usize - 1), "{a:?}");
     assert_eq!(a.pitch.as_ref().map(|p| p.note.as_str()), Some("A4"));
+}
+
+/// The fast suite's sample of the two-minute run below.
+#[test]
+fn a_short_run_counts_its_samples_and_keeps_the_pitch() {
+    the_audio_after(4);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn a_long_run_keeps_no_samples() {
+    // two minutes of stereo at 48 kHz would be 46 MB of samples; the meter holds a few numbers and one chunk
+    the_audio_after(120);
 }

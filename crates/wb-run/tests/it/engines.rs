@@ -119,13 +119,24 @@ fn the_playground_legs_give_the_same_record_on_every_engine() {
     assert!(stopped >= 2, "the cuts stopped {stopped} runs in a step");
 }
 
-#[test]
-fn the_data_legs_give_the_same_record_on_every_engine() {
+fn the_data_legs_give_the_same_record_on_every_engine(legs: &[&str]) {
     let mut stopped = 0;
-    for leg in ["data-sonnet", "data-haiku"] {
+    for leg in legs {
         stopped += same_on_both(checked_leg(leg, "sales.bench"), &parity::data());
     }
-    assert!(stopped >= 2, "the cuts stopped {stopped} runs in a step");
+    assert!(stopped >= legs.len(), "the cuts stopped {stopped} runs in a step");
+}
+
+/// The fast suite's sample of the two legs below: the first.
+#[test]
+fn the_first_data_leg_gives_the_same_record_on_every_engine() {
+    the_data_legs_give_the_same_record_on_every_engine(&["data-sonnet"]);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn the_data_legs_give_the_same_record_on_every_engine_both() {
+    the_data_legs_give_the_same_record_on_every_engine(&["data-sonnet", "data-haiku"]);
 }
 
 /// The seeded scenario, with its `Rng` draws, held on every engine at each cut budget.

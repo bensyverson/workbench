@@ -9674,3 +9674,4 @@
 {"v":1,"rep":"OddpJO","seq":9674,"ts":1796838260095,"actor":"heal80","type":"released","task":"rQcIK5","data":{"was_claimed_by":"heal80","was_expires_at":1796844722}}
 {"v":1,"rep":"OddpJO","seq":9675,"ts":1796838370854,"actor":"hold80","type":"done","task":"1kLYl3","data":{"note":"Landed in 64654b5e (hold80): releases at the head what the page let go of while scrubbed; Downs::holds.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":9676,"ts":1796838377633,"actor":"time80","type":"released","task":"4uPY4Y","data":{"was_claimed_by":"time80","was_expires_at":1796843551}}
+{"v":1,"rep":"OddpJO","seq":9677,"ts":1796838561523,"actor":"heal80","type":"done","task":"rQcIK5","data":{"note":"Landed in 8ca7725a (heal80): a step applies only when it makes the box the frame's text (length, hash); otherwise replace_text of the whole box; deferred during composition.","cascade":false,"was_status":"available"}}

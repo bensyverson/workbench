@@ -322,22 +322,29 @@ fn a_clean_program_lists_no_error_and_diagnostics_is_ok() {
     assert_eq!(b.blocks[0].status, Status::Ok, "{}", batch_text(&b));
 }
 
-#[test]
-fn two_runs_of_the_same_commands_print_the_same() {
+/// Two runs of one script over a page, printed as text and as JSON.
+fn two_runs_print_the_same(open: fn() -> Open) {
     let script = "wait for=0.75\nprint\nnames\n@1.25 print\nseek t=0.5\nresume\nwait for=0.25\nprint\ndiagnostics\n";
-    let run = |open: Open| {
-        let mut p = Page::open(open);
+    let run = || {
+        let mut p = Page::open(open());
         let b = p.run_script(script);
         (batch_text(&b), batch_json(&b))
     };
-    for open in [
-        || program(&counter_text()),
-        || example("fm-synth", "fm-synth.bench"),
-        || example("lens-bench", "lens-bench.bench"),
-    ] {
-        let (a, b) = (run(open()), run(open()));
-        assert_eq!(a, b);
-    }
+    assert_eq!(run(), run());
+}
+
+#[test]
+fn two_runs_of_the_same_commands_print_the_same() {
+    two_runs_print_the_same(|| program(&counter_text()));
+}
+
+/// The two example workbenches are seconds of a debug build's work each (the FM synth renders audio on its wait), so
+/// the fast suite runs the counter above.
+#[test]
+#[ignore = "prerelease"]
+fn two_runs_of_the_same_commands_print_the_same_on_the_example_workbenches() {
+    two_runs_print_the_same(|| example("fm-synth", "fm-synth.bench"));
+    two_runs_print_the_same(|| example("lens-bench", "lens-bench.bench"));
 }
 
 #[test]

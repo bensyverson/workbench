@@ -358,8 +358,8 @@ fn live_of(language: &str, example: usize) -> wb_core::live::Live {
         .expect("has views")
 }
 
-#[test]
-fn every_view_of_every_starter_and_example_passes_the_render_check() {
+/// Every view of the first `per_language` examples of each language, drawn and checked; returns how many views it drew.
+fn the_views_of_the_first_examples_pass_the_render_check(per_language: usize) -> usize {
     let catalog =
         parse(&fs::read_to_string(Path::new(ROOT).join("packages/langplay/data/languages.json")).expect("catalog"))
             .expect("JSON");
@@ -368,7 +368,7 @@ fn every_view_of_every_starter_and_example_passes_the_render_check() {
     for l in languages {
         let id = l.get("id").and_then(Value::as_str).expect("id");
         let count = l.get("samples").and_then(Value::as_array).expect("samples").len();
-        for example in 0..count {
+        for example in 0..count.min(per_language) {
             let mut live = live_of(id, example);
             let names: Vec<String> = live.views().iter().map(|v| v.name.clone()).collect();
             assert!(names.len() >= 9, "{names:?}");
@@ -392,8 +392,20 @@ fn every_view_of_every_starter_and_example_passes_the_render_check() {
             assert!(found.is_empty(), "{id} {example}: {found:?}");
         }
     }
+    drawn
+}
+
+/// The fast suite's sample of the sweep below: the first example of each language.
+#[test]
+fn the_views_of_each_languages_first_example_pass_the_render_check() {
+    assert!(the_views_of_the_first_examples_pass_the_render_check(1) >= 10);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn every_view_of_every_starter_and_example_passes_the_render_check() {
     assert_eq!(
-        drawn,
+        the_views_of_the_first_examples_pass_the_render_check(usize::MAX),
         37 * 10,
         "the nine views and the generated controls, of each of the 37 examples"
     );

@@ -6,7 +6,10 @@
 use bench_check::MemorySources;
 use wb_run::{EngineKind, Run, RunOptions};
 
+/// Starting the example runs its slow work (the point of it), about six seconds of a debug build, so this is a
+/// prerelease test; the slow-probe's own check holds it in the page.
 #[test]
+#[ignore = "prerelease"]
 fn the_slow_example_falls_back_from_the_compiled_engine() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/slow/slow.bench"))
         .expect("the example");

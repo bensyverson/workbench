@@ -69,7 +69,9 @@ fn probe_compare_deep_type_chain_250() {
     small_stack(250);
 }
 
+/// Five seconds of a debug build's work; the 250-deep chain above is the fast suite's sample.
 #[test]
+#[ignore = "prerelease"]
 fn probe_compare_deep_type_chain_2000() {
     small_stack(2000);
 }
@@ -226,8 +228,8 @@ fn probe_keep_history_interleaves_with_a_new_input_at_the_same_stamp() {
     }
 }
 
-#[test]
-fn probe_default_reading_a_param_survives_every_rewind_target() {
+/// Every rewind target `step` ms apart, from 0 to 2000, under each checkpoint spacing and each `Later`.
+fn a_default_reading_a_param_survives_every_rewind_target(step: usize) {
     for every in [Seconds::ZERO, ms(250), ms(1000)] {
         let start = || {
             Run::start(
@@ -245,7 +247,7 @@ fn probe_default_reading_a_param_survives_every_rewind_target() {
         a.run_until(s(2, 1)).unwrap();
         let want = th(&a);
         let state = wb_base::canonical(&a.state_json());
-        for k in (0..=2000).step_by(7) {
+        for k in (0..=2000).step_by(step) {
             for later in [Later::Keep, Later::Drop] {
                 let mut r = start();
                 script(&mut r);
@@ -263,4 +265,16 @@ fn probe_default_reading_a_param_survives_every_rewind_target() {
             }
         }
     }
+}
+
+/// The fast suite's sample of the sweep below: a target every 211 ms.
+#[test]
+fn a_sample_of_the_rewind_targets_keeps_a_default_reading_a_param() {
+    a_default_reading_a_param_survives_every_rewind_target(211);
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn probe_default_reading_a_param_survives_every_rewind_target() {
+    a_default_reading_a_param_survives_every_rewind_target(7);
 }

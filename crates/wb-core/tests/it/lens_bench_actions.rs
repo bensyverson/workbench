@@ -346,14 +346,11 @@ fn the_optimizer_improves_the_triplets_spot_and_holds_its_focal_length_as_one_ed
     );
 }
 
-/// COMPLETE 19: the same input gives the same radii (the optimizer is deterministic), and the edit is one undo step of
-/// the editor core that takes the text back exactly.
+/// COMPLETE 19: the edit is one undo step of the editor core that takes the text back exactly.
 #[test]
-fn the_optimizer_is_deterministic_and_one_undo_takes_its_edit_back() {
+fn one_undo_takes_the_optimizers_edit_back() {
     let text = triplet_workbench();
     let (_, a) = triplet_run("spotFocalCompact", false);
-    let (_, b) = triplet_run("spotFocalCompact", true);
-    assert_eq!(a, b, "a second run from the same text proposes the same edit");
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut editor = Session::new();
     editor.init();
@@ -366,8 +363,20 @@ fn the_optimizer_is_deterministic_and_one_undo_takes_its_edit_back() {
     assert_eq!(editor.text_units(), units, "the text is back, exactly");
 }
 
-/// COMPLETE 19: the ranking decides. With compactness first the optimizer gives a shorter lens than with the spot first.
+/// COMPLETE 19: the same input gives the same radii (the optimizer is deterministic). A second whole run is seconds of
+/// a debug build's work, so this is a prerelease test.
 #[test]
+#[ignore = "prerelease"]
+fn the_optimizer_is_deterministic() {
+    let (_, a) = triplet_run("spotFocalCompact", false);
+    let (_, b) = triplet_run("spotFocalCompact", true);
+    assert_eq!(a, b, "a second run from the same text proposes the same edit");
+}
+
+/// COMPLETE 19: the ranking decides. With compactness first the optimizer gives a shorter lens than with the spot first.
+/// A run under each priority is seconds of a debug build's work, so this is a prerelease test.
+#[test]
+#[ignore = "prerelease"]
 fn the_ranked_priorities_decide_what_the_optimizer_trades() {
     let text = triplet_workbench();
     let track = |priority: &'static str| {

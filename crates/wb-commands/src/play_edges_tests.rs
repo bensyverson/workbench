@@ -55,16 +55,24 @@ pub language B {
 pub let b = B()
 "#;
 
+/// A run to the cap is about three seconds of a debug build's work, so the text form is a prerelease test and the fast
+/// suite runs the JSON form once.
 #[test]
-fn an_until_that_would_play_past_the_cap_stops_there_and_says_so() {
+#[ignore = "prerelease"]
+fn an_until_that_would_play_past_the_cap_stops_there_and_says_so_in_text() {
     let o = play(TICK, Vec::new(), &["--program", "b", "--until", "100000"]);
     assert_eq!(o.exit, Exit::Conflict, "{} {}", o.stdout.len(), o.stderr);
     assert!(o.stderr.contains("stopped after 100000 steps"), "{}", o.stderr);
+}
+
+#[test]
+fn an_until_that_would_play_past_the_cap_stops_there_and_says_so() {
     let o = play(
         TICK,
         Vec::new(),
         &["--program", "b", "--until", "100000", "--json", "--last"],
     );
+    assert_eq!(o.exit, Exit::Conflict, "{} {}", o.stdout.len(), o.stderr);
     assert!(
         o.stdout.contains("\"capped\":true") && o.stdout.contains("\"ok\":false"),
         "{}",
