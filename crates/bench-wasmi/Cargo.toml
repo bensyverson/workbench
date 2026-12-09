@@ -1,0 +1,29 @@
+[package]
+name = "bench-wasmi"
+description = "The native host's compiled engine: bench-wasm's Backend over wasmi, a pure-Rust wasm interpreter. No unsafe, no threads."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+bench-lir = { path = "../bench-lir" }
+bench-math = { path = "../bench-math" }
+bench-rt = { path = "../bench-rt" }
+bench-wasm = { path = "../bench-wasm" }
+# No `wat` (a text-format parser the kit never reads) and no `memory64`; `validate` stays, since a module that does
+# not validate must be refused, not run.
+wasmi = { version = "2.0.5", default-features = false, features = ["std", "stable", "validate", "auto-dispatch"] }
+
+[dev-dependencies]
+bench-check = { path = "../bench-check" }
+bench-eval = { path = "../bench-eval" }
+bench-ir = { path = "../bench-ir" }
+bench-syntax = { path = "../bench-syntax" }
+wb-abi = { path = "../wb-abi" }
+wb-base = { path = "../wb-base" }
+wb-commands = { path = "../wb-commands" }
+wb-core = { path = "../wb-core" }
+wb-run = { path = "../wb-run" }
+
+[lints]
+workspace = true

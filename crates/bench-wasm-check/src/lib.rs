@@ -14,7 +14,9 @@ use {
     bench_wasm as _, wb_abi as _, wb_base as _, wb_commands as _, wb_core as _, wb_run as _, wb_wasm as _,
 };
 
-// wb-run's scenarios, shared with its native tests by path.
+// The cases' logic is shared with the native tests of `bench-wasmi` by path (each gives it a `new_compiler`).
+#[cfg(target_arch = "wasm32")]
+mod case;
 #[cfg(target_arch = "wasm32")]
 mod host;
 #[cfg(target_arch = "wasm32")]
@@ -34,3 +36,9 @@ mod seeded;
 mod session;
 #[cfg(target_arch = "wasm32")]
 pub use host::*;
+
+/// The compiler every check case runs on: the page's, here in the core's own wasm.
+#[cfg(target_arch = "wasm32")]
+fn new_compiler() -> bench_wasm::engine::Compiler {
+    host::WasmBackend::compiler()
+}

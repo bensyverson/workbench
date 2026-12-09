@@ -17,14 +17,13 @@ use bench_wasm::session::SessionId;
 use std::cell::RefCell;
 use std::rc::Rc;
 use wb_base::Value;
-use wb_wasm::compiled::WasmBackend;
 
 /// bench-rt's type-directed value generator, the tests' own file.
 #[path = "../../bench-rt/tests/common/mod.rs"]
 mod values;
 
 thread_local! {
-    static COMPILER: RefCell<Compiler> = RefCell::new(WasmBackend::compiler());
+    static COMPILER: RefCell<Compiler> = RefCell::new(crate::new_compiler());
 }
 
 fn hex(h: [u8; 32]) -> String {

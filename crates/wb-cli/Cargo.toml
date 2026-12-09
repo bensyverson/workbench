@@ -11,6 +11,8 @@ path = "src/main.rs"
 
 [dependencies]
 bench-check = { path = "../bench-check" }
+bench-wasm = { path = "../bench-wasm" }
+bench-wasmi = { path = "../bench-wasmi" }
 wb-book = { path = "../wb-book" }
 wb-commands = { path = "../wb-commands" }
 wb-core = { path = "../wb-core" }

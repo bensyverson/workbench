@@ -12,10 +12,9 @@ use bench_wasm::engine::Compiler;
 use std::cell::RefCell;
 use wb_base::Value;
 use wb_run::{CompilerRef, EngineKind};
-use wb_wasm::compiled::WasmBackend;
 
 thread_local! {
-    static COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(WasmBackend::compiler())));
+    static COMPILER: &'static RefCell<Compiler> = Box::leak(Box::new(RefCell::new(crate::new_compiler())));
 }
 
 /// A program a leaf's source checks as, leaked for the run's lifetime.
@@ -57,7 +56,7 @@ fn engine_of(name: &str) -> Option<EngineKind> {
 }
 
 pub fn parity_case(req: &Value) -> String {
-    let compiler = COMPILER.with(|c| CompilerRef(*c));
+    let compiler = COMPILER.with(|c| CompilerRef(c));
     let text = |k: &str| req.get(k).and_then(Value::as_str);
     let Some(scenario) = text("scenario") else {
         return "DIFF the request has no scenario".into();

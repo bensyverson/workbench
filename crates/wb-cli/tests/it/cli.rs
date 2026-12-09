@@ -308,16 +308,81 @@ fn run_engine_lir_gives_the_tree_engines_answers() {
     }
 }
 
-/// A native host cannot instantiate wasm: `--engine wasm` says so and names the engine to use.
+/// The native `wb` runs compiled code (wasmi, `bench-wasmi`): `--engine wasm` gives the tree walker's row, exit code and
+/// stderr, with no fallback note, and a program with no `--engine` still runs on the tree walker.
 #[test]
-fn run_engine_wasm_natively_says_to_use_lir() {
+fn run_engine_wasm_natively_runs_compiled_and_agrees_with_the_tree_walker() {
     let f = temp(
         "engine_wasm_native.bench",
-        "bench 1\nfn main() -> int { return 6 * 7 }\n",
+        "bench 1\nfn main() -> int { return 6 * 7 }\nfn near(x: f64, y: f64) -> f64 { return hypot(x, y) + sin(x) }\nfn bad(z: int) -> int { return 10 / z }\n",
     );
+    for (func, args) in [
+        ("main", None),
+        ("near", Some("[3.0, 4.0]")),
+        ("bad", Some("[0]")),
+        ("bad", Some("[5]")),
+    ] {
+        let run = |engine: Option<&str>| {
+            let mut argv = vec!["bench", "run", f.as_str(), func];
+            argv.extend(args);
+            argv.extend(engine.iter().flat_map(|e| ["--engine", *e]));
+            wb(&argv)
+        };
+        let (tree, wasm, default) = (run(Some("tree")), run(Some("wasm")), run(None));
+        assert_eq!(out(&wasm), out(&tree), "{func} {args:?}");
+        assert_eq!(code(&wasm), code(&tree), "{func} {args:?}");
+        assert_eq!(
+            err(&wasm),
+            err(&tree),
+            "{func} {args:?}: a compiled run says nothing on stderr"
+        );
+        assert_eq!(
+            (out(&default), err(&default)),
+            (out(&tree), err(&tree)),
+            "no default change: {func}"
+        );
+    }
     let o = wb(&["bench", "run", &f, "main", "--engine", "wasm"]);
-    assert_eq!(code(&o), 5, "{}", err(&o));
-    assert!(err(&o).contains("--engine lir"), "{}", err(&o));
+    assert_eq!((code(&o), out(&o).trim()), (0, "42"), "{}", err(&o));
+}
+
+/// `wb bench play --engine wasm` plays a Program's hooks as a resident session in wasmi: the record is the tree walker's.
+#[test]
+fn bench_play_engine_wasm_natively_gives_the_tree_walkers_record() {
+    let f = temp(
+        "engine_wasm_play.bench",
+        "bench 1\npub builder B { x: int = 0 }\nrecord State { n: int = 0, xs: [int] = [int]() }\npub language B {\n  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }\n  fn init(p: B) -> State { return State() }\n  fn step(st: inout State, p: B, t: Time) {\n    st.n += 1\n    st.xs.push(st.n * st.n)\n  }\n  fn text(st: State, p: B) -> String { return \"n {st.n} of {st.xs.count}\" }\n}\npub let b = B()\n",
+    );
+    let play = |engine: &str| {
+        wb(&[
+            "bench",
+            "play",
+            &f,
+            "--program",
+            "b",
+            "--until",
+            "5",
+            "--json",
+            "--engine",
+            engine,
+        ])
+    };
+    let (tree, wasm) = (play("tree"), play("wasm"));
+    assert_eq!(code(&wasm), 0, "{}", err(&wasm));
+    let strip = |o: &Output| {
+        let v = wb_base::parse(&out(o)).expect("JSON");
+        let wb_base::Value::Object(mut m) = v else {
+            panic!("an object")
+        };
+        let engine = m.remove("engine").expect("an engine report");
+        (
+            wb_base::canonical(&wb_base::Value::Object(m)),
+            engine.get("used").and_then(wb_base::Value::as_str).map(String::from),
+        )
+    };
+    let (t, w) = (strip(&tree), strip(&wasm));
+    assert_eq!(w.0, t.0);
+    assert_eq!(w.1.as_deref(), Some("wasm"), "the hooks ran compiled: {}", out(&wasm));
 }
 
 #[test]

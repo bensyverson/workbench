@@ -1,7 +1,8 @@
 //! The `wb` binary: reads files from disk, hands the arguments to `wb-commands`, prints the answer.
 
 use bench_check::{PackageNote, SourceProvider};
-use std::cell::RefCell;
+use bench_wasm::engine::Compiler;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
@@ -21,6 +22,9 @@ struct DiskHost {
     disk: RefCell<HashMap<String, Option<&'static [u8]>>>,
     /// The `packages/<name>/` folders `use <name>` found.
     packages: DiskPackages,
+    /// The compiled-code engine (`--engine wasm`): wasmi, made on first use so a command that never asks for it
+    /// pays nothing.
+    compiler: OnceCell<RefCell<Compiler>>,
 }
 
 impl DiskHost {
@@ -129,6 +133,9 @@ impl Host for DiskHost {
             bytes: e.bytes,
             build: e.build,
         })
+    }
+    fn compiler(&self) -> Option<&RefCell<Compiler>> {
+        Some(self.compiler.get_or_init(|| RefCell::new(bench_wasmi::compiler())))
     }
 }
 
