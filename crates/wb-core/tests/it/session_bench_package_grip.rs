@@ -38,13 +38,13 @@ fn workbench() -> String {
     text.replace(controls, "(1, .controls),\n      (1, lens.view.fields),")
 }
 
-fn open() -> LiveBench {
+pub(super) fn open() -> LiveBench {
     LiveBench::open("camera.bench", &workbench(), &files(&lens()))
         .expect("composes")
         .expect("holds a workbench")
 }
 
-fn pointer(kind: u32, node: u32, at: [f32; 2]) -> Event {
+pub(super) fn pointer(kind: u32, node: u32, at: [f32; 2]) -> Event {
     Event {
         node,
         target: node,
@@ -70,7 +70,7 @@ fn change(node: u32, value: &str) -> Event {
 }
 
 /// The handle: the one circle that listens for a press.
-fn handle(patches: &[Patch]) -> u32 {
+pub(super) fn handle(patches: &[Patch]) -> u32 {
     let circles: Vec<u32> = patches
         .iter()
         .filter_map(|p| match p {

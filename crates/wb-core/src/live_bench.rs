@@ -207,6 +207,20 @@ impl Owned {
         // grows; the list drops with `self`.
         Some(unsafe { &*at })
     }
+
+    /// Every Version this holds — the one it opened with and each `hold` has kept — as their count and the total
+    /// bytes of their files' text. Read by the C8KSPq probe (`tests/it/live_bench_memory.rs`), which measures what
+    /// a long drag on a package literal keeps.
+    fn held(&self) -> (usize, usize) {
+        let mut count = 1;
+        let mut bytes: usize = 0;
+        for v in self.versions.borrow().iter() {
+            count += 1;
+            bytes += v.files.iter().map(|f| f.text.len()).sum::<usize>();
+        }
+        bytes += self.opened.files.iter().map(|f| f.text.len()).sum::<usize>();
+        (count, bytes)
+    }
 }
 
 /// The name a version of the package files goes by in the run's log: a hash of what the files say.
@@ -578,6 +592,13 @@ impl LiveBench {
     /// preview of a package literal writes it, as an edit's files do.
     pub fn package_file(&self, path: &str) -> Option<&str> {
         self.inner.owned.now().file(path)
+    }
+
+    /// The Versions of the package files this run holds — the files it opened with and each a gesture or a settled
+    /// edit has kept — as their count and the total bytes of their files' text. Read by the C8KSPq probe
+    /// (`tests/it/live_bench_memory.rs`); no product code reads it.
+    pub fn versions_held(&self) -> (usize, usize) {
+        self.inner.owned.held()
     }
 
     /// The run's instant at 0 (`[wb.instant-zero]`), made as the page opens when nothing else would make it: a run the

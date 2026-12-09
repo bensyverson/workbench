@@ -66,6 +66,7 @@ mod live_actions_gaps;
 mod live_actions_peg;
 mod live_audio;
 mod live_audio_fm;
+mod live_bench_memory;
 mod live_compiled;
 mod live_control_auto;
 mod live_control_shows;
