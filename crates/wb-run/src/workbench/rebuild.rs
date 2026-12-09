@@ -79,6 +79,14 @@ impl<'a> WorkbenchRun<'a> {
         }
     }
 
+    /// Takes back what `add_version` gave for `version`, in every part (see `Run::remove_version`): a refused
+    /// `prepare_rebuild_in` leaves no Version registered.
+    pub fn remove_version(&mut self, version: &str) {
+        for p in &mut self.parts {
+            p.remove_version(version);
+        }
+    }
+
     /// Whether `rebuild_now(text, composed)` would take the text in place, with nothing moved: the
     /// composition kept, and every part able to build it (tried now; a part's run keeps the build for
     /// the rebuild that follows). Returns what `rebuild_now` would, or its error.

@@ -152,6 +152,20 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Takes back the files of version `label` that `add_version` gave, and the build tried on them: for a host
+    /// whose rebuild on those files was refused (`prepare_rebuild_in`), which must judge the parts on them and
+    /// so is given them first. Only for a version no logged input names: a rewind and a replay need each the
+    /// log names, so the host calls this before any rebuild is logged against it.
+    pub fn remove_version(&mut self, label: &str) {
+        if let Some(source) = self.source.as_mut() {
+            source.versions.remove(label);
+        }
+        let tried_on_it = self.trial.borrow().as_ref().is_some_and(|t| t.version == label);
+        if tried_on_it {
+            self.trial.borrow_mut().take();
+        }
+    }
+
     /// How many times the build has changed, from 1: a text with another key, or a param that
     /// build-time constants read.
     pub fn revision(&self) -> u32 {

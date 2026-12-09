@@ -149,6 +149,14 @@ impl Owned {
         self.find(&cand.label).expect("held just now")
     }
 
+    /// Drops the version `label` `hold` just kept, for a caller whose edit the run's own `prepare_rebuild_in`
+    /// refused: that check judges the parts on the version's files, so it runs after the version is held (leaf
+    /// IS9AOD). The caller has taken the version back from the run (`remove_version`) and holds no borrow of it.
+    fn release(&self, label: &str) {
+        debug_assert!(self.now().label != label, "the version in force cannot be released");
+        self.versions.borrow_mut().retain(|v| v.label != label);
+    }
+
     /// Each version a rebuild in `log` names, with its files that differ from those the run opened with
     /// (`WorkbenchRecord::versions`).
     fn record_versions(&self, log: &[wb_run::Input]) -> Vec<wb_run::RecordVersion> {
@@ -706,9 +714,10 @@ impl LiveBench {
     /// when a part cannot build it (the message says why): the session then judges it as a new run.
     pub fn retext(&mut self, text: &str) -> Result<Vec<Patch>, String> {
         let i = &mut *self.inner;
-        // a text from outside ends a drag: its release is described against the text in force then
-        i.drag = None;
         i.take_text(text)?;
+        // a text from outside ends a drag: its release is described against the text in force then; a refused one
+        // leaves the drag in flight
+        i.drag = None;
         i.settle(None);
         Ok(i.redraw())
     }
@@ -727,8 +736,8 @@ impl LiveBench {
             return self.retext(text);
         }
         let i = &mut *self.inner;
-        i.drag = None;
         i.take_text_in(&cand, text)?;
+        i.drag = None;
         i.settle(None);
         Ok(i.redraw())
     }
@@ -766,17 +775,26 @@ impl<'a> Inner<'a> {
         }
         // Every refusal check that needs no held version has passed (leaf IS9AOD): the version is held now, and
         // the run is given its files before it judges the rebuild against them — `prepare_rebuild_in` builds
-        // the parts on them. A refusal from here on leaves the version held; the run cannot take one back.
+        // the parts on them. Its refusal takes the version back: a refused edit leaves none.
+        let fresh = !v.label.is_empty() && owned.find(&v.label).is_none();
         let v = owned.hold(v);
         let (version, provider): (&str, &dyn SourceProvider) = (v.label.as_str(), v);
         if changed_files && !version.is_empty() {
             self.run.add_version(version, v);
         }
         // the run's own refusal comes before anything moves: a refused edit leaves a drag and its preview alone
-        match self.run.prepare_rebuild_in(version, text, &c.composed) {
-            Ok(Taken::InPlace) => {}
-            Ok(Taken::NewRun(why)) => return Err(why),
-            Err(e) => return Err(format!("{} {}", e.code, e.message)),
+        let refused = match self.run.prepare_rebuild_in(version, text, &c.composed) {
+            Ok(Taken::InPlace) => None,
+            Ok(Taken::NewRun(why)) => Some(why),
+            Err(e) => Some(format!("{} {}", e.code, e.message)),
+        };
+        if let Some(why) = refused {
+            if fresh {
+                let label = version.to_owned();
+                self.run.remove_version(&label);
+                owned.release(&label);
+            }
+            return Err(why);
         }
         // what a drag previews is described against the text it began on, which this replaces
         self.cancel_drag();
@@ -819,8 +837,8 @@ impl<'a> Inner<'a> {
     fn preview_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
         let version = v.label.clone();
         // the version is given to the run before its refusal check: `prepare_rebuild_in` judges the parts on
-        // these files, and a run that was not given them refuses (N024). A refusal from here on leaves the
-        // version held: the run cannot take one back (leaf IS9AOD).
+        // these files, and a run that was not given them refuses (N024). Its caller holds the version, and a
+        // refusal here leaves it held: only `take_text_in` takes back a version it just held (leaf IS9AOD).
         if !std::ptr::eq(v, self.owned.now()) && !version.is_empty() {
             self.run.add_version(&version, v);
         }

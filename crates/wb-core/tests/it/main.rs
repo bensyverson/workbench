@@ -91,6 +91,8 @@ mod live_review;
 mod live_script;
 mod live_seen;
 mod log_clone_cost;
+mod mem80_drag_growth;
+mod mem80_refused_prepare;
 mod package_delivery;
 mod package_names;
 mod package_pane;

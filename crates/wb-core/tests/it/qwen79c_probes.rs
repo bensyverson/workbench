@@ -192,3 +192,31 @@ fn a_refused_put_boxes_no_version() {
     assert_eq!(after, before, "a refused put left a Version behind");
     assert_eq!(b.in_force(), text.as_str(), "the refused write changed the text");
 }
+
+/// A refused `retext_files` leaves a Control's drag in flight alone: its release still commits what the drag
+/// previewed (the last preview's log entry becomes the commit). Before the fix the refused retext dropped the drag
+/// first, and the preview stayed a preview for good.
+#[test]
+fn a_refused_retext_files_leaves_a_drag_alone() {
+    let text = camera();
+    let mut b = LiveBench::open("camera.bench", &text, &files(&lensbench()))
+        .expect("composes")
+        .expect("holds a workbench");
+    let node = control_input(&mut b, "Front radius");
+    b.event(&event_at(event::INPUT, node, "55"));
+    let touched = format!("{}\n// touched\n", lensbench());
+    b.retext_files("bench 1\n", &files(&touched))
+        .expect_err("the text holds no workbench");
+    b.event(&event_at(event::CHANGE_VALUE, node, "55"));
+    let last = b
+        .record()
+        .inputs
+        .iter()
+        .rfind(|i| i.kind == wb_run::InputKind::Rebuild)
+        .map(|i| i.phase);
+    assert_eq!(
+        last,
+        Some(wb_run::Phase::Commit),
+        "the refused retext cost the drag its commit"
+    );
+}

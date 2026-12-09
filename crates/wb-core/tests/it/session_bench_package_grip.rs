@@ -13,7 +13,7 @@ use wb_core::session_run::{SessionRun, Taken};
 
 /// The lens package of the camera fixture with a handle on its cross-section that drags `surface[0].radius` along the
 /// axis, and a view that binds a number input to `surface[1].t`.
-fn lens() -> String {
+pub(super) fn lens() -> String {
     let lens = lensbench();
     let uses = "use view { Node, View, Extent, el, text }";
     let label = "    kids.push(el(.text, .(at: vec2(-11.0, -22.0)";
@@ -31,7 +31,7 @@ fn lens() -> String {
 }
 
 /// The camera workbench showing the lens package's `fields` view beside its Controls.
-fn workbench() -> String {
+pub(super) fn workbench() -> String {
     let text = camera();
     let controls = "(1, .controls),";
     assert!(text.contains(controls), "the camera's page moved");
