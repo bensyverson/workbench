@@ -206,8 +206,9 @@ fn a_read_only_file_is_changed_by_no_path() {
         assert!(t.edit(0, 0, "x", 1.0).is_err());
         assert!(matches!(t.replace_text("x".into(), 1, 1.0), Err(Refused::ReadOnly(_))));
         assert!(matches!(
-            t.edit_files_alone(&[(0, 0, 0, "z".into()), (i, 0, 0, "x".into())], 1.0),
-            Err(Refused::Range | Refused::ReadOnly(_))
+            t.edit_files_alone(&[(0, 0, 0, "z".into()), (i, 0, 0, "x".into())], 1.0)
+                .map_err(|e| (e.file, e.reason)),
+            Err((_, Refused::Range | Refused::ReadOnly(_)))
         ));
         assert_eq!(snapshot(&t), before, "{path}");
         assert_eq!(t.history().depths(), (0, 0));
@@ -230,8 +231,9 @@ fn size_counts_crlf_and_a_refused_edit_set_moves_nothing() {
     let over = format!("{model}{line}x\n");
     let before = snapshot(&t);
     assert!(matches!(
-        t.edit_files_alone(&[(0, 0, 0, "program\n".into()), (i, 0, len16, over.clone())], 1.0),
-        Err(Refused::TooLarge)
+        t.edit_files_alone(&[(0, 0, 0, "program\n".into()), (i, 0, len16, over.clone())], 1.0)
+            .map_err(|e| (e.file, e.reason)),
+        Err((_, Refused::TooLarge))
     ));
     assert_eq!(snapshot(&t), before);
     t.edit_files_alone(&[(i, 0, len16, ok)], 2.0).unwrap();
@@ -346,4 +348,22 @@ fn probe_refused_rows_are_per_file_and_cleared_by_that_files_edit_and_by_open() 
     );
     t.edit_files_alone(&[(0, 0, 0, "// p\n".into())], 4.0).unwrap();
     assert_eq!(t.refused_edits().len(), 1);
+}
+
+/// The ruling (leaf BnMqi4): a refused-edit row stays until an edit of that file lands, and an
+/// undo or redo of that file counts as an edit that lands.
+#[test]
+fn an_undo_or_redo_of_a_file_clears_its_refused_edit_row() {
+    let mut t = open_with(&[("lang.bench", b"bench 1\n")]);
+    let lang = index(&t, "lang.bench");
+    t.show(lang);
+    t.edit(0, 0, "// e\n", 1.0).unwrap();
+    assert!(t.edit(9999, 9999, "x", 2.0).is_err());
+    assert_eq!(t.refused_edits().len(), 1, "the refusal is listed");
+    t.undo(3.0).unwrap();
+    assert_eq!(t.refused_edits().len(), 0, "an undo of that file is an edit that lands");
+    assert!(t.edit(9999, 9999, "x", 4.0).is_err());
+    assert_eq!(t.refused_edits().len(), 1);
+    t.redo(5.0).unwrap();
+    assert_eq!(t.refused_edits().len(), 0, "a redo of that file is one too");
 }

@@ -98,7 +98,11 @@ fn a_refused_apply_keeps_every_draft() {
     let held = text_of(&t, "lang.bench");
     // a step where one edit is refused (a NUL in a package file): nothing moves anywhere
     let r = t.edit_files_alone(&[(other, 0, 0, "// fine\n".into()), (lang, 0, 0, "\0".into())], 2.0);
-    assert_eq!(r, Err(Refused::Nul), "the refusal is answered, not swallowed");
+    assert_eq!(
+        r.map_err(|e| (e.file, e.reason)),
+        Err((lang, Refused::Nul)),
+        "the refusal is answered, not swallowed"
+    );
     assert_eq!(
         text_of(&t, "lang.bench"),
         held,

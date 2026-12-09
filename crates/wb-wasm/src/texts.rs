@@ -6,10 +6,6 @@ use super::{BAD_RUN_MESSAGE, answer, bytes, code, with};
 /// [`BAD_RUN_MESSAGE`] (-3).
 pub const BAD_TEXTS: i32 = -5;
 
-/// An edit the shown text refuses: it is read only (the manifest, a binary or missing file), or the edit
-/// would put a NUL in a package file or leave it over 200,000 bytes. The text did not change.
-pub const REFUSED_TEXT: i32 = -6;
-
 const _: () = assert!(BAD_TEXTS != BAD_RUN_MESSAGE);
 
 /// Opens a workbench: the Program and the files of the packages it uses, in one buffer

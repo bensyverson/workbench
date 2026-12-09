@@ -628,35 +628,42 @@ impl Texts {
         &self.refused_edits
     }
 
-    /// Lists `why` as the refused edit of text `i` made at byte `at`, replacing the file's last
-    /// one (never stacking), and answers it for the caller to return.
-    fn note_refusal(&mut self, i: usize, at: usize, why: Refused) -> Refused {
-        let line = self
-            .items
+    /// The 1-based line byte `at` of text `i` falls on.
+    fn line_at(&self, i: usize, at: usize) -> u32 {
+        self.items
             .get(i)
             .and_then(|t| t.model.map.position(at.min(t.model.text.len())))
-            .map_or(1, |p| p.line);
-        match self.refused_edits.iter().position(|r| r.file == i) {
-            Some(at) => {
-                self.refused_edits[at] = RefusedEdit {
-                    file: i,
-                    line,
-                    reason: why,
-                }
-            }
-            None => self.refused_edits.push(RefusedEdit {
-                file: i,
-                line,
-                reason: why,
-            }),
-        }
-        why
+            .map_or(1, |p| p.line)
     }
 
-    /// Forgets the refused edit of text `i`: its edit landed, or a commit listed the file itself
+    /// Builds the file's [`RefusedEdit`](Texts::refused_edits) at byte `at` and lists it (replacing
+    /// the file's last one, never stacking), answering it for the caller to return.
+    fn note_refusal(&mut self, i: usize, at: usize, why: Refused) -> RefusedEdit {
+        let r = RefusedEdit {
+            file: i,
+            line: self.line_at(i, at),
+            reason: why,
+        };
+        match self.refused_edits.iter().position(|x| x.file == i) {
+            Some(at) => self.refused_edits[at] = r.clone(),
+            None => self.refused_edits.push(r.clone()),
+        }
+        r
+    }
+
+    /// Forgets the refused edit of text `i`: its edit landed, an undo or redo of it moved (which
+    /// is an edit that lands, leaf BnMqi4), or a commit listed the file itself
     /// (`Session::commit`, session 78: the drop note says it, so the per-file finding would list it twice).
     pub fn forget_refusal(&mut self, i: usize) {
         self.refused_edits.retain(|r| r.file != i);
+    }
+
+    /// Forgets the refused-edit rows of every file the step `a` touched: an undo or redo of a file
+    /// is an edit of that file that landed (leaf BnMqi4).
+    fn forget_step_refusals(&mut self, a: &crate::history::Applied) {
+        for part in std::iter::once(a).chain(a.more.iter()) {
+            self.forget_refusal(part.file);
+        }
     }
 
     /// The workbench as held now (the Program's text, the packages' files with their edits and their hashes rewritten, the
@@ -837,7 +844,7 @@ impl Texts {
     /// clears the file's.
     fn edit_at(&mut self, i: usize, s: usize, e: usize, with: &str, now: f64) -> Result<(), Refused> {
         if let Err(why) = self.check(i, s, e, with) {
-            return Err(self.note_refusal(i, s, why));
+            return Err(self.note_refusal(i, s, why).reason);
         }
         let package = self.items[i].is_code();
         let m = &mut self.items[i].model;
@@ -858,7 +865,7 @@ impl Texts {
                 .items
                 .get(i)
                 .map_or(0, |t| t.model.map.byte(start16).unwrap_or(t.model.text.len()));
-            return Err(self.note_refusal(i, at, Refused::Range));
+            return Err(self.note_refusal(i, at, Refused::Range).reason);
         };
         let with = if self.items[i].is_package_file() {
             lf(with)
@@ -896,23 +903,33 @@ impl Texts {
 
     /// Edits of several texts (or one) as one step of their own, all or none: each is a text, a range in its UTF-16
     /// units and the replacement, each text once. Typing before and after never merges into it (a workbench's release
-    /// that wrote the Program and a package file). Nothing moves when one is refused.
-    pub fn edit_files_alone(&mut self, edits: &[(usize, usize, usize, String)], now: f64) -> Result<(), Refused> {
+    /// that wrote the Program and a package file). Nothing moves when one is refused, and the refusal answers the
+    /// [`RefusedEdit`](Self::refused_edits) it lists: which file, where and why (leaf w7nnOO), so the caller need not
+    /// search the list for what changed.
+    pub fn edit_files_alone(&mut self, edits: &[(usize, usize, usize, String)], now: f64) -> Result<(), RefusedEdit> {
         let mut plan: Vec<(usize, usize, usize, String)> = Vec::new();
         for (i, start16, end16, with) in edits {
             let found = self.items.get(*i).and_then(|t| t.model.locate(*start16, *end16));
+            let at = self
+                .items
+                .get(*i)
+                .map_or(0, |t| t.model.map.byte(*start16).unwrap_or(t.model.text.len()));
             let Some((s, e)) = found else {
                 if plan.iter().any(|p| p.0 == *i) {
-                    return Err(Refused::Range);
+                    return Err(RefusedEdit {
+                        file: *i,
+                        line: self.line_at(*i, at),
+                        reason: Refused::Range,
+                    });
                 }
-                let at = self
-                    .items
-                    .get(*i)
-                    .map_or(0, |t| t.model.map.byte(*start16).unwrap_or(t.model.text.len()));
                 return Err(self.note_refusal(*i, at, Refused::Range));
             };
             if plan.iter().any(|p| p.0 == *i) {
-                return Err(Refused::Range);
+                return Err(RefusedEdit {
+                    file: *i,
+                    line: self.line_at(*i, at),
+                    reason: Refused::Range,
+                });
             }
             let with = if self.items[*i].is_package_file() {
                 lf(with)
@@ -960,7 +977,7 @@ impl Texts {
             return Ok(AgentWrite::Step(self.history.current(), cur));
         };
         self.check(0, s, e, &text[from..to])
-            .map_err(|why| self.note_refusal(0, s, why))?;
+            .map_err(|why| self.note_refusal(0, s, why).reason)?;
         let m = &mut self.items[0].model;
         let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
         m.splice(s, e, &text[from..to], now, r16);
@@ -997,12 +1014,16 @@ impl Texts {
 
     pub fn undo(&mut self, now: f64) -> Option<Moved> {
         let a = self.history.undo()?;
-        Some(self.replay(&a, now))
+        let moved = self.replay(&a, now);
+        self.forget_step_refusals(&a);
+        Some(moved)
     }
 
     pub fn redo(&mut self, now: f64) -> Option<Moved> {
         let a = self.history.redo()?;
-        Some(self.replay(&a, now))
+        let moved = self.replay(&a, now);
+        self.forget_step_refusals(&a);
+        Some(moved)
     }
 
     /// Moves the history to the step `id` names (0: before any), putting each text as that moment had it; one `Moved` for

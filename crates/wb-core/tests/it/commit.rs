@@ -148,11 +148,11 @@ fn a_commit_asks_for_a_new_settle_like_any_edit() {
     assert!(f.requests.iter().any(|r| matches!(r, Request::Timer { .. })));
 }
 
-/// Probe (rev78c): a refused commit identical to a refusal already listed (same file, line, reason)
-/// is not "fresh" to `Session::commit`, so the old per-file row stays beside the drop note.
+/// A refused commit whose refusal is identical to one already listed (same file, line, reason) is
+/// still listed once: the drop note is the listing, so the per-file row is forgotten whatever the
+/// equality (leaf w7nnOO).
 #[test]
-#[ignore = "red probe for a refused commit listed twice when an identical refusal is already listed"]
-fn red_probe_refused_commit_listed_twice_beside_an_identical_listed_refusal() {
+fn a_refused_commit_is_listed_once_when_an_identical_refusal_is_already_listed() {
     let mut s = opened();
     assert!(s.edit(9999, 9999, &units("x"), 1.0).is_err());
     let f = s.commit(&[edit(9999, 1, "2", hash_of(DOC))], 0, 2.0).expect("frame");

@@ -393,14 +393,22 @@ fn edits_where_one_is_refused_move_nothing_at_all() {
         ],
         1.0,
     );
-    assert_eq!(r, Err(Refused::ReadOnly(ReadOnly::Manifest)));
+    assert_eq!(
+        r.map_err(|e| (e.file, e.reason)),
+        Err((man, Refused::ReadOnly(ReadOnly::Manifest)))
+    );
     assert_eq!(before, (text_of(&t, 0), text_of(&t, lang), text_of(&t, man)));
     assert_eq!(t.history().depths(), (0, 0));
     assert_eq!(
-        t.edit_files_alone(&[(lang, 0, 0, "a\0".into())], 2.0),
-        Err(Refused::Nul)
+        t.edit_files_alone(&[(lang, 0, 0, "a\0".into())], 2.0)
+            .map_err(|e| (e.file, e.reason)),
+        Err((lang, Refused::Nul))
     );
-    assert_eq!(t.edit_files_alone(&[(99, 0, 0, "x".into())], 2.0), Err(Refused::Range));
+    assert_eq!(
+        t.edit_files_alone(&[(99, 0, 0, "x".into())], 2.0)
+            .map_err(|e| (e.file, e.reason)),
+        Err((99, Refused::Range))
+    );
 }
 
 #[test]

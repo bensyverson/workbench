@@ -324,3 +324,39 @@ fn views_past_the_row_cap_are_tabs_of_the_first_tile_not_new_tiles() {
     assert_eq!(over[0], vec![BASE, BASE + cap]);
     assert!(over[1..].iter().all(|t| t.len() == 1));
 }
+
+/// Ben's ruling (2026-12-09, leaf ZCn9yq): a reveal maps the finding's line through the unapplied
+/// edit of a draft that differs from the text in force. The Rust page holds no such draft: every
+/// edit lands in the text as it is made (`Session::edit`, and `apply_drafts` was retired in
+/// session 78), so a reveal after an edit marks the line in the shown text as it stands. This
+/// test pins that: the defect cannot arise.
+#[test]
+fn a_reveal_after_an_edit_marks_the_line_in_the_shown_text() {
+    let (mut s, now) = typed();
+    // the finding starts on line 2 of the unedited text
+    let before = s.diagnostics();
+    assert_eq!(before[0].line, Some(2), "the fixture's finding is on line 2");
+    // the edit lands as it is made: the text in force is the shown text, with no draft apart
+    s.edit(7, 7, &units("\n"), now).unwrap();
+    let text = String::from_utf16_lossy(&s.text_units());
+    assert!(
+        text.starts_with("bench 1\n\n"),
+        "the edit is in the text in force: {text:?}"
+    );
+    // the finding the reveal will mark describes the edited text: line 3 now
+    let list = s.diagnostics();
+    assert!(!list.is_empty());
+    let want = list[0].offset.expect("an offset");
+    let line = text[..want as usize].matches('\n').count() + 1;
+    assert_eq!(
+        list[0].line,
+        Some(line as u32),
+        "the row names a line of the shown text"
+    );
+    assert_eq!(line, 3, "the finding moved down with the shown text");
+    // the click marks that line's offset in the shown text
+    let row = s.pane_node("d0").expect("a row");
+    let f = s.event(row, event::CLICK, 0, now + 1.0);
+    let step = f.edit.expect("a caret step");
+    assert_eq!((step.start, step.del, step.text.len(), step.caret), (want, 0, 0, want));
+}

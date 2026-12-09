@@ -4,7 +4,7 @@
     reason = "the tests are the page: they write into memory the exports handed out"
 )]
 
-use wb_abi::Frame;
+use wb_abi::{Frame, Patch};
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_wasm::*;
 
@@ -75,15 +75,26 @@ fn a_buffer_that_is_not_a_workbench_and_a_text_that_is_not_there_are_codes() {
     assert_eq!(show_text(9, 1.0), code::NOTHING);
 }
 
+/// The ruling (leaf BnMqi4): an edit the text refuses is answered with a frame that carries the
+/// refusal's H012 row, so the Diagnostics pane shows it at once (it was the bare `REFUSED_TEXT`
+/// code, and the row waited for a later frame). A range off a character boundary is still the
+/// page's own code, whose replace path already answers with a frame.
 #[test]
-fn an_edit_a_text_refuses_is_a_code_of_its_own_not_a_bad_range() {
+fn a_refused_edit_answers_a_frame_carrying_its_row_at_once() {
     frame(init());
     let (p, n) = put(&workbench().encode());
     frame(load_texts(p, n, 0.0));
     // The manifest is the last text, and it is read only.
     frame(show_text(2, 1.0));
     let (t, _) = put(&[b'x', 0]);
-    assert_eq!(edit(0, 0, t.cast(), 1, 2.0), REFUSED_TEXT);
+    let f = frame(edit(0, 0, t.cast(), 1, 2.0));
+    assert!(
+        f.patches
+            .iter()
+            .any(|p| matches!(p, Patch::TextNode { text, .. } if text.contains("the edit was refused"))),
+        "the row rides in the refusal's own frame: {:?}",
+        f.patches
+    );
     // A range off a character boundary is still the page's own code.
     frame(show_text(1, 3.0));
     assert_eq!(edit(99, 99, t.cast(), 1, 4.0), code::REFUSED_RANGE);

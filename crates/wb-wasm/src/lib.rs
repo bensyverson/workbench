@@ -10,7 +10,7 @@ pub use live::{live_event, live_show};
 pub mod page;
 pub mod stamp;
 mod texts;
-pub use texts::{BAD_TEXTS, REFUSED_TEXT, load_texts, show_text};
+pub use texts::{BAD_TEXTS, load_texts, show_text};
 
 use std::cell::RefCell;
 use wb_core::Session;
@@ -160,13 +160,20 @@ pub extern "C" fn panic_len() -> usize {
 
 #[unsafe(no_mangle)]
 pub extern "C" fn edit(start: u32, end: u32, text: *const u16, len: usize, now: f64) -> i32 {
-    with(
-        |s| match s.session.edit(start as usize, end as usize, units(text, len), now) {
+    with(|s| {
+        match s.session.edit(start as usize, end as usize, units(text, len), now) {
             Ok(f) => answer(s, f),
+            // the page's own code for a range off the character boundaries: `web/text-input.js`
+            // falls back to `replace_text`, whose frame the refusal rides in (leaf BnMqi4)
             Err(wb_core::Refused::Range) => code::REFUSED_RANGE,
-            Err(_) => REFUSED_TEXT,
-        },
-    )
+            // a text refusal (read only, a NUL, over the size) answers a frame carrying the
+            // H012 row, so the Diagnostics pane shows it at once (leaf BnMqi4)
+            Err(_) => {
+                let f = s.session.refusal_frame(now);
+                answer(s, f)
+            }
+        }
+    })
 }
 
 #[unsafe(no_mangle)]

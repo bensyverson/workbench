@@ -280,6 +280,13 @@ impl Session {
         Ok(self.frame(now, None))
     }
 
+    /// The frame after a refused edit ([`Session::edit`] answered `Err`): the refusal is listed
+    /// (the load slot was written there), and this frame shows the row at once, as
+    /// [`Session::replace_text`] answers refusals with frames (leaf BnMqi4).
+    pub fn refusal_frame(&mut self, now: f64) -> Frame {
+        self.frame(now, None)
+    }
+
     /// The findings of every slot, in order.
     pub fn diagnostics(&self) -> Vec<Entry> {
         self.diag.list()
@@ -378,26 +385,15 @@ impl Session {
         if edits.is_empty() {
             return Some(self.frame(now, None));
         }
-        let before = self.texts.refused_edits().to_vec();
-        if self.texts.edit_files_alone(&edits, now).is_err() {
+        if let Err(r) = self.texts.edit_files_alone(&edits, now) {
             // The drop note is this refusal's listing for the whole commit; the per-file finding
-            // edit_files_alone recorded would name the same file twice (session 78), so it is
-            // cleared and the note names the file and the reason instead.
-            let fresh = self.texts.refused_edits().iter().find(|r| !before.contains(r)).cloned();
-            match fresh {
-                Some(r) => {
-                    let why = r.reason.words();
-                    let file = self.texts.get(r.file).map(|t| t.path.clone()).unwrap_or_default();
-                    self.texts.forget_refusal(r.file);
-                    self.drop_note_for("text", &format!("the write to {file} was refused: {why}"));
-                }
-                None => {
-                    self.drop_note_for(
-                        "text",
-                        "the write's range is not in the editor's text, or the file is read only",
-                    );
-                }
-            }
+            // edit_files_alone recorded would name the same file twice (session 78), so the refused
+            // file's row is forgotten whatever its equality with a row already listed, and the note
+            // names the file and the reason instead.
+            let why = r.reason.words();
+            let file = self.texts.get(r.file).map(|t| t.path.clone()).unwrap_or_default();
+            self.texts.forget_refusal(r.file);
+            self.drop_note_for("text", &format!("the write to {file} was refused: {why}"));
             return Some(self.frame(now, None));
         }
         self.edited(now);
