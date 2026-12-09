@@ -281,10 +281,27 @@ impl Session {
     }
 
     /// The frame after a refused edit ([`Session::edit`] answered `Err`): the refusal is listed
-    /// (the load slot was written there), and this frame shows the row at once, as
-    /// [`Session::replace_text`] answers refusals with frames (leaf BnMqi4).
-    pub fn refusal_frame(&mut self, now: f64) -> Frame {
-        self.frame(now, None)
+    /// (the load slot was written there), so this frame shows the H012 row at once, and it carries
+    /// the one edit step that undoes the box's change (the browser typed it before asking), so the
+    /// box is the core's text again. The caret ends at `start` for an insertion, at `end` where a
+    /// selection was restored (leaf BnMqi4, e1kwcX).
+    pub fn refusal_frame(&mut self, start: usize, end: usize, with: &[u16], now: f64) -> Frame {
+        let core = self.text_units();
+        let (start, end) = (start.min(core.len()), end.min(core.len()).max(start.min(core.len())));
+        let mut boxed = core.clone();
+        boxed.splice(start..end, with.iter().copied());
+        self.healing_frame(&boxed, end, now)
+    }
+
+    /// The frame that makes a box holding `boxed` the shown text again, when it differs; `caret`
+    /// (UTF-16 units) is held inside the text.
+    fn healing_frame(&mut self, boxed: &[u16], caret: usize, now: f64) -> Frame {
+        let core = self.text_units();
+        let step = net_edit(boxed, &core).map(|s| EditStep {
+            caret: caret.min(core.len()) as u32,
+            ..s
+        });
+        self.frame(now, step)
     }
 
     /// The findings of every slot, in order.
@@ -414,8 +431,12 @@ impl Session {
 
     /// The page hands over the box's whole text: the core finds the one edit it differs by.
     pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
-        // A refused text (read only, a NUL, too large) changes nothing; the frame's hash tells the page.
-        if self.texts.replace_text(from_utf16(text), caret, now).is_ok() && !self.texts.shown_is_book() {
+        // A refused text (read only, a NUL, too large) changes nothing: the frame carries the step that
+        // puts the box back, the caret kept inside the text.
+        if self.texts.replace_text(from_utf16(text), caret, now).is_err() {
+            return self.healing_frame(text, caret, now);
+        }
+        if !self.texts.shown_is_book() {
             self.edited(now);
         }
         self.frame(now, None)

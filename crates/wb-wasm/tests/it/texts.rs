@@ -100,32 +100,99 @@ fn a_refused_edit_answers_a_frame_carrying_its_row_at_once() {
     assert_eq!(edit(99, 99, t.cast(), 1, 4.0), code::REFUSED_RANGE);
 }
 
-/// rev79c F3 (older than 7f6db708, which kept it): the page has already typed the character into
-/// the box when the core refuses it (a read-only file), and nothing brings the box back. The
-/// refusal's frame carries no step; the box's quiet check (`web/text-input.js` `verify`) sees the
-/// length differ and sends the box's text by `replace_text`, which is refused the same way and
-/// also answers no step, so the box keeps text the core does not hold.
-#[test]
-#[ignore = "red probe for e1kwcX: a refused edit leaves the box diverged (rev79c F3)"]
-fn red_probe_a_refused_edit_leaves_the_box_holding_text_the_core_refused() {
+/// The box after a frame's edit step lands in it, as the page applies it (`setRangeText`).
+fn apply(boxed: &mut Vec<u16>, f: &Frame) -> Option<usize> {
+    let e = f.edit.as_ref()?;
+    let (s, d) = (e.start as usize, e.del as usize);
+    boxed.splice(s..s + d, e.text.iter().copied());
+    Some(e.caret as usize)
+}
+
+fn replace(units: &[u16], caret: u32, now: f64) -> Frame {
+    let bytes: Vec<u8> = units.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let (b, _) = put(&bytes);
+    frame(replace_text(b.cast(), units.len(), caret, now))
+}
+
+fn manifest_shown() -> Vec<u16> {
     frame(init());
     let (p, n) = put(&workbench().encode());
     frame(load_texts(p, n, 0.0));
-    let shown = frame(show_text(2, 1.0));
-    let core: Vec<u16> = shown.window.text.clone();
-    // the box, after the browser put the typed `x` at 0
+    frame(show_text(2, 1.0)).window.text
+}
+
+/// rev79c F3 (leaf e1kwcX): the browser has already typed the character into the box when the core
+/// refuses it (a read-only file). The refusal's frame carries the one edit step that undoes the
+/// box's change (`Session::healing_frame`: the step the frame already says for undo), so the box
+/// equals the core's text and its hash with no logic in the page, and the caret is where the
+/// refused edit began.
+#[test]
+fn a_refused_edit_answers_the_step_that_puts_the_box_back() {
+    let core = manifest_shown();
     let mut boxed: Vec<u16> = vec![u16::from(b'x')];
     boxed.extend(&core);
     let (t, _) = put(&[b'x', 0]);
     let f = frame(edit(0, 0, t.cast(), 1, 2.0));
-    assert!(f.edit.is_none(), "the refusal's frame says nothing of the box");
-    // verify: the box's length is not the core's, so the page sends the box's whole text
-    assert_ne!(boxed.len() as u32, f.text_len);
-    let bytes: Vec<u8> = boxed.iter().flat_map(|u| u.to_le_bytes()).collect();
-    let (b, _) = put(&bytes);
-    let f = frame(replace_text(b.cast(), boxed.len(), 1, 3.0));
-    assert!(
-        f.edit.is_some() || f.text_hash == wb_abi::text_hash(boxed.iter().copied()),
-        "the box keeps `x` the core refused: no step brings it back"
+    let caret = apply(&mut boxed, &f);
+    assert_eq!(boxed, core, "the box is the core's text again");
+    assert_eq!(boxed.len() as u32, f.text_len);
+    assert_eq!(wb_abi::text_hash(boxed.iter().copied()), f.text_hash);
+    assert_eq!(caret, Some(0), "the caret is where the refused edit began");
+}
+
+/// A refused edit that replaced a selection puts the selection's text back, and the caret ends at
+/// the selection's end (where a restored selection leaves it).
+#[test]
+fn a_refused_replacement_of_a_selection_puts_the_selection_back() {
+    let core = manifest_shown();
+    let mut boxed = core.clone();
+    boxed.splice(2..5, [u16::from(b'x')]);
+    let (t, _) = put(&[b'x', 0]);
+    let f = frame(edit(2, 5, t.cast(), 1, 2.0));
+    assert_eq!(apply(&mut boxed, &f), Some(5));
+    assert_eq!(boxed, core);
+}
+
+/// The fallback path: a range off the character boundaries is the page's `-1`, then it sends the
+/// whole box by `replace_text`, which when refused heals too (the caret kept, within the text).
+#[test]
+fn a_refused_replace_text_answers_the_step_that_puts_the_box_back() {
+    let core = manifest_shown();
+    let (t, _) = put(&[b'x', 0]);
+    assert_eq!(edit(9999, 9999, t.cast(), 1, 2.0), code::REFUSED_RANGE);
+    let mut boxed: Vec<u16> = vec![u16::from(b'x')];
+    boxed.extend(&core);
+    let f = replace(&boxed, 1, 3.0);
+    let caret = apply(&mut boxed, &f);
+    assert_eq!(boxed, core);
+    assert_eq!(wb_abi::text_hash(boxed.iter().copied()), f.text_hash);
+    assert_eq!(caret, Some(1));
+    // a caret past the text is held inside it
+    let mut boxed: Vec<u16> = vec![u16::from(b'x')];
+    boxed.extend(&core);
+    let f = replace(&boxed, 99_999, 4.0);
+    assert_eq!(apply(&mut boxed, &f), Some(core.len()));
+}
+
+/// A refusal (a NUL) leaves the file editable: the next good edit lands and the box needs no step.
+#[test]
+fn a_good_edit_after_a_refusal_lands_normally() {
+    frame(init());
+    let (p, n) = put(&workbench().encode());
+    frame(load_texts(p, n, 0.0));
+    let core = frame(show_text(1, 1.0)).window.text;
+    let mut boxed: Vec<u16> = vec![0];
+    boxed.extend(&core);
+    let (t, _) = put(&[0, 0]);
+    let f = frame(edit(0, 0, t.cast(), 1, 2.0));
+    apply(&mut boxed, &f);
+    assert_eq!(boxed, core);
+    let (t, _) = put(&[b'x', 0]);
+    let f = frame(edit(0, 0, t.cast(), 1, 3.0));
+    assert!(f.edit.is_none(), "an accepted edit is already in the box");
+    assert_eq!(f.text_len, core.len() as u32 + 1);
+    assert_eq!(
+        f.text_hash,
+        wb_abi::text_hash(std::iter::once(u16::from(b'x')).chain(core.iter().copied()))
     );
 }

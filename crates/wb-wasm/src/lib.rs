@@ -169,7 +169,9 @@ pub extern "C" fn edit(start: u32, end: u32, text: *const u16, len: usize, now: 
             // a text refusal (read only, a NUL, over the size) answers a frame carrying the
             // H012 row, so the Diagnostics pane shows it at once (leaf BnMqi4)
             Err(_) => {
-                let f = s.session.refusal_frame(now);
+                let f = s
+                    .session
+                    .refusal_frame(start as usize, end as usize, units(text, len), now);
                 answer(s, f)
             }
         }
