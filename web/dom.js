@@ -1,6 +1,6 @@
 // Applies the core's DOM patches by node id and forwards events from the nodes it was told to
 // listen on. It knows nothing about what the nodes mean.
-import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, HOLD_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, GRIP_MARK, HOLD_MARK, KEY_MARK, KEY_MODS, MODS, OP, PATCH_ARGS, REVEAL_MARK, ROOT_NODE, SCROLL_MARK, STRIDE, VIEW_NODE_BASE, encodeEvent, encodeSeen, readKeyTable } from "./abi.js";
 
 
 /** @typedef {{ left: number, top: number, right: number, bottom: number }} Box */
@@ -511,6 +511,8 @@ export function createDom(root, hooks) {
     const s = f.str;
     // a box marked to keep its end in view is pinned again after the patches if it was at its end before them
     const pinned = new Set();
+    /** The nodes whose `REVEAL_MARK` was set in this frame, scrolled to after it. */
+    const reveals = new Set();
     for (const el of scrollers) if (el.scrollTop + el.clientHeight >= el.scrollHeight - SCROLL_SLACK) pinned.add(el);
     for (let i = 0; i < p.length; ) {
       const op = p[i];
@@ -551,6 +553,8 @@ export function createDom(root, hooks) {
             held.delete(el);
           }
           if (LIVE_PROPS.has(name)) setProp(el, name, name === "value" ? value : "true");
+          // a node asked into view (the Book pane's heading a link named) is scrolled to once the frame's patches are in
+          if (name === REVEAL_MARK.ATTR) reveals.add(el);
           if (name === SCROLL_MARK.ATTR) {
             if (value === SCROLL_MARK.END) {
               scrollers.add(el);
@@ -615,6 +619,8 @@ export function createDom(root, hooks) {
       }
     }
     for (const el of pinned) if (scrollers.has(el)) el.scrollTop = el.scrollHeight;
+    for (const el of reveals) if (el.isConnected !== false) /** @type {any} */ (el).scrollIntoView({ block: "start" });
+    reveals.clear();
   }
 
   /** Forgets every node but the root, for a restarted core. */

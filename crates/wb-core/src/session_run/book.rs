@@ -11,7 +11,7 @@
 use super::SessionRun;
 use super::frames::patches_frame;
 use wb_abi::schema::event;
-use wb_abi::{Event, Frame};
+use wb_abi::{Event, Frame, Request};
 use wb_ui::controls_view::read_generated;
 use wb_ui::dom::DomNode;
 use wb_verbs::{Command, Verb};
@@ -21,6 +21,10 @@ const POINTER: u32 = 1;
 
 /// A tap lasts one display frame.
 pub const TAP_SECONDS: f64 = 1.0 / 60.0;
+
+/// The most seconds one move of the clock may make: a held trigger's `hold=`, a `wait` or `@<T>` of the headless page. The
+/// page and the headless page refuse a longer one alike, before the pointer goes down.
+pub const MOST_SECONDS_A_MOVE: f64 = 3600.0;
 
 /// An event on a node, as the page forwards one.
 pub fn node_event(node: u32, kind: u32, value: &str) -> Event {
@@ -181,11 +185,16 @@ impl SessionRun {
             .ok_or_else(|| format!("the Run pane draws no button for `{name}` (the run may still be starting)"))
     }
 
-    /// [`book_frame`](Self::book_frame) for a command written as a `wb:` URL (a `Request::Book`'s). `Err` when the text is no
-    /// command; `Ok(None)` when the run could not do it.
-    pub fn book_url_frame(&mut self, url: &str) -> Result<Option<Frame>, String> {
-        let cmd = wb_verbs::parse_url(url, wb_verbs::Surface::Link).map_err(|e| e.message)?;
-        Ok(self.book_frame(&cmd).ok())
+    /// [`book_frame`](Self::book_frame) for a command written as a `wb:` URL (a `Request::Book`'s). A command the run cannot
+    /// do, or text that is no command, is told to the editor core as a [`Request::BookRefused`], which says why in the pane.
+    pub fn book_url_frame(&mut self, url: &str) -> Frame {
+        let done = wb_verbs::parse_url(url, wb_verbs::Surface::Link)
+            .map_err(|e| e.message)
+            .and_then(|cmd| self.book_frame(&cmd));
+        done.unwrap_or_else(|message| Frame {
+            requests: vec![Request::BookRefused { message }],
+            ..Frame::default()
+        })
     }
 
     /// Does the run-owned verb `cmd` as the page's run worker does it: the events that can go now are sent, the rest wait
@@ -195,6 +204,19 @@ impl SessionRun {
         match cmd.verb {
             Verb::Control => {
                 let plan = self.control_plan(cmd)?;
+                // a hold the clock may not make is refused before the pointer goes down, so no input is left held
+                let held: f64 = plan
+                    .iter()
+                    .filter_map(|a| match a {
+                        Act::Wait(s) => Some(*s),
+                        Act::Send(_) => None,
+                    })
+                    .sum();
+                if held.is_nan() || held > MOST_SECONDS_A_MOVE {
+                    return Err(format!(
+                        "`hold=` of {held} seconds is more than one move may make ({MOST_SECONDS_A_MOVE}); hold in steps of an hour or less"
+                    ));
+                }
                 let mut waited = 0.0;
                 for act in plan {
                     match act {

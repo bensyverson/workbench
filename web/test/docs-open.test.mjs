@@ -45,6 +45,19 @@ test("a document whose role is book is a page of the book: not a Program and not
   assert.deepEqual(open.book.map((b) => [b.path, dec(b.bytes)]), [["book/quick-start.md", "# Q\n"], ["book/two.md", "# Two\n"]]);
 });
 
+test("the live text goes to the Program only: a page of the book that shares the Program's name keeps its own text", () => {
+  const open = openOfDocs(
+    [
+      { name: "main.bench", text: "old" },
+      { name: "main.bench", text: "# A page named like the Program\n", role: "book" },
+    ],
+    "main.bench",
+    "new",
+  );
+  assert.deepEqual(open.program, { name: "main.bench", text: "new" });
+  assert.deepEqual(open.book.map((b) => [b.path, dec(b.bytes)]), [["main.bench", "# A page named like the Program\n"]]);
+});
+
 test("the core opens the encoded files, and the editor bar's picker lists each of them", async () => {
   const core = makeCore((await instantiateCore()).instance.exports);
   core.run("init", []);

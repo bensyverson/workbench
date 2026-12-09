@@ -105,17 +105,13 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
 }
 
 /// A book link's command for the run worker (a `wb:` URL: `control`, `action`, `seek`, `pause` or `resume`; the editor core
-/// resolved and checked it): done as a person would, on what the run drew. 0 when it changed nothing or the run could not do
-/// it (the editor core already resolved the names, so a refusal here is a form that is not drawn yet), -3 when the bytes
-/// are no command.
+/// resolved and checked it): done as a person would, on what the run drew. A command the run could not do (a form not drawn
+/// yet, an action while it starts, a hold too long) or bytes that are no command answer a frame whose one request,
+/// `BOOK_REFUSED`, says why for the editor core's `book_refused`. 0 when it changed nothing.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_book(url: *const u8, len: usize) -> i32 {
     let text = String::from_utf8_lossy(bytes(url, len)).into_owned();
-    match session(|s| s.book_url_frame(&text)) {
-        Ok(Some(frame)) => say_if_any(frame),
-        Ok(None) => 0,
-        Err(_) => crate::BAD_RUN_MESSAGE,
-    }
+    say_if_any(session(|s| s.book_url_frame(&text)))
 }
 
 /// A pointer-up and what the page sees of the view (an encoded `wb_abi::Event` and `wb_abi::Seen`): a release outside what
@@ -138,6 +134,16 @@ pub extern "C" fn commit(commits: *const u8, len: usize, moves: u32, now: f64) -
         return -3;
     };
     with(|s| match s.session.commit(&list, moves, now) {
+        Some(f) => answer(s, f),
+        None => crate::code::NOTHING,
+    })
+}
+
+/// The editor core's side of a `BOOK_REFUSED` request the run worker made: the Book pane says why the link did nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn book_refused(why: *const u8, len: usize, now: f64) -> i32 {
+    let why = String::from_utf8_lossy(bytes(why, len)).into_owned();
+    with(|s| match s.session.book_refused_by_run(&why, now) {
         Some(f) => answer(s, f),
         None => crate::code::NOTHING,
     })

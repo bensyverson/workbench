@@ -195,6 +195,11 @@ export function makeCore(x) {
       const [p, n] = putBytes(bytes);
       try { return x.commit(p, n, moves, t); } finally { free(p, n); }
     },
+    // why the run worker could not do a book link (a `BOOK_REFUSED` request): the editor core's Book pane says it
+    bookrefused: (/** @type {string} */ message) => {
+      const [p, n] = putBytes(new TextEncoder().encode(message));
+      try { return x.book_refused(p, n, 0); } finally { free(p, n); }
+    },
     // The in-page agent (web/agent.js forwards): `sample`'s resolution, the model's call of the one tool (its code in; the core's
     // frame out, and the result text read after it), and how `sample` ended.
     agentenable: (/** @type {number} */ on) => x.agent_enable(on),

@@ -10,11 +10,12 @@
 use super::Session;
 use crate::chrome::tree::Tree;
 use crate::headless::book_world::{diff_commit, world_over};
-use crate::markdown::{LINK_ATTR, Style, render_styled_into};
+use crate::markdown::{ANCHOR_ATTR, LINK_ATTR, Style, render_styled_into};
 use crate::page;
+use crate::session_run::log::{entry_of, start_of};
 use crate::texts::{Role, Texts};
-use wb_abi::schema::event;
-use wb_abi::{EditStep, Event, Frame, Patch, Request};
+use wb_abi::schema::{event, reveal_mark};
+use wb_abi::{EditStep, Event, Frame, LogTail, Patch, Request};
 use wb_book::{Book, Value as BookValue, check_command};
 use wb_ui::dom::DomNode;
 use wb_ui::view::View;
@@ -30,6 +31,7 @@ struct Shown {
     fingerprint: u64,
     page: String,
     notice: Option<String>,
+    reveal: Option<(String, u32)>,
 }
 
 pub(super) struct BookPane {
@@ -42,6 +44,10 @@ pub(super) struct BookPane {
     current: Option<String>,
     /// Why the last link did nothing, shown until the next link or page turn.
     notice: Option<String>,
+    /// The heading (by anchor) the page asks the browser to scroll into view, and the turn that asked: the page scrolls when
+    /// the heading's mark changes, so a second link to the same heading counts again.
+    reveal: Option<(String, u32)>,
+    turns: u32,
     shown: Option<Shown>,
 }
 
@@ -54,6 +60,8 @@ impl Default for BookPane {
             book: Book::default(),
             current: None,
             notice: None,
+            reveal: None,
+            turns: 0,
             shown: None,
         }
     }
@@ -73,6 +81,17 @@ fn fingerprint(files: &[(String, String)]) -> u64 {
         }
     }
     h
+}
+
+/// Marks the heading whose anchor is `anchor` with the page's scroll-into-view mark, valued `turn`.
+fn mark_reveal(n: &mut DomNode, anchor: &str, turn: u32) {
+    if n.attrs.get(ANCHOR_ATTR).is_some_and(|a| a == anchor) {
+        n.attrs.insert(reveal_mark::ATTR.to_owned(), turn.to_string());
+        return;
+    }
+    for k in &mut n.kids {
+        mark_reveal(k, anchor, turn);
+    }
 }
 
 fn button(t: &mut Tree, parent: usize, key: &str, label: &str, title: &str, off: bool) {
@@ -170,7 +189,11 @@ impl BookPane {
         }
         let body = t.el(0, "div", &[("class", "wb-book-page")]);
         render_styled_into(&mut t, body, self.text_of(&pages[at].path), Style::BOOK);
-        Some(t.finish())
+        let mut tree = t.finish();
+        if let Some((anchor, turn)) = &self.reveal {
+            mark_reveal(&mut tree, anchor, *turn);
+        }
+        Some(tree)
     }
 
     /// The patches that bring the pane to what the texts hold now.
@@ -183,6 +206,7 @@ impl BookPane {
             fingerprint: self.fingerprint,
             page: stem,
             notice: self.notice.clone(),
+            reveal: self.reveal.clone(),
         };
         if self.shown.as_ref() == Some(&now) {
             return Vec::new();
@@ -209,13 +233,17 @@ impl BookPane {
         self.view.node(node).and_then(|n| n.attrs.get(LINK_ATTR).cloned())
     }
 
-    /// Turns to page `stem`; false when the book has none.
-    fn turn_to(&mut self, stem: &str) -> bool {
+    /// Turns to page `stem`, and to its heading `at` when one is named; false when the book has no such page.
+    fn turn_to(&mut self, stem: &str, at: Option<&str>) -> bool {
         if self.book.page(stem).is_none() {
             return false;
         }
         self.current = Some(stem.to_owned());
         self.notice = None;
+        self.reveal = at.map(|a| {
+            self.turns += 1;
+            (a.to_owned(), self.turns)
+        });
         true
     }
 
@@ -228,7 +256,7 @@ impl BookPane {
         };
         if let Some(p) = at.checked_add_signed(by).and_then(|i| pages.get(i)) {
             let stem = p.stem.clone();
-            self.turn_to(&stem);
+            self.turn_to(&stem, None);
         }
     }
 }
@@ -266,7 +294,7 @@ impl Session {
             ("book_page", event::CHANGE) => {
                 let stem = self.book.book.pages().get(value as usize).map(|p| p.stem.clone());
                 if let Some(stem) = stem {
-                    self.book.turn_to(&stem);
+                    self.book.turn_to(&stem, None);
                 }
             }
             _ => return None,
@@ -296,6 +324,52 @@ impl Session {
         self.frame(now, None)
     }
 
+    /// The run worker could not do the link it was handed (`Request::BookRefused`): the pane says why, as it does for a link
+    /// the resolver refused.
+    pub fn book_refused_by_run(&mut self, why: &str, now: f64) -> Option<Frame> {
+        Some(self.book_refused(why, now))
+    }
+
+    /// `play log=`: the run goes back to the log's start and its inputs are logged again in order, as a recovery replays them.
+    /// The editor core holds the run's log, whose first entry is the text the run opened on, so it makes the story's log, puts
+    /// it where the run worker's was and asks for a recovery on a fresh run; the Program's text becomes the story's last.
+    fn link_play(&mut self, cmd: &Command, now: f64) -> Frame {
+        let path = cmd.get("log").unwrap_or_default();
+        let text = self.book.book.log(path).unwrap_or_default();
+        let log = match wb_base::parse(text)
+            .map_err(|e| format!("{e:?}"))
+            .and_then(|j| wb_run::RunLog::from_json(&j))
+        {
+            Ok(l) => l,
+            Err(why) => return self.book_refused(&format!("M007 `{path}` is not a run log: {why}"), now),
+        };
+        let Some((name, start)) = self.run_log.first().and_then(start_of) else {
+            return self.book_refused(
+                "there is no single Program's run to play the log on (a workbench's record is played by `wb bench play`)",
+                now,
+            );
+        };
+        let mut last = start.clone();
+        let mut entries = vec![crate::session_run::log::start_entry(&name, &start)];
+        entries.extend(log.inputs.iter().map(|i| entry_of(i, &mut last)));
+        self.log_tail(LogTail { cut_to: 0, entries });
+        // the Editor takes the story's last text, so a later edit is made against what the run stands on
+        let entry = self.texts.entry().map(|e| (e.path.clone(), e.model.text.clone()));
+        let edited = match entry {
+            Some((file, old)) if old != last => Some(self.write_file(&file, &last, now)),
+            _ => None,
+        };
+        let Some(mut f) = self.run_lost(now) else {
+            return edited.unwrap_or_else(|| self.frame(now, None));
+        };
+        if let Some(e) = edited {
+            f.patches.splice(0..0, e.patches);
+            f.requests.splice(0..0, e.requests);
+            f.edit = e.edit;
+        }
+        f
+    }
+
     /// Does `cmd`, a link's command, after the resolver has said it would work.
     pub(super) fn run_link(&mut self, cmd: &Command, now: f64) -> Frame {
         let findings = world_over(&self.texts, |_, w, names| check_command(&self.book.book, cmd, names, w));
@@ -314,7 +388,7 @@ impl Session {
         match cmd.verb {
             Verb::Book => {
                 let page = cmd.get("page").unwrap_or_default().to_owned();
-                self.book.turn_to(&page);
+                self.book.turn_to(&page, cmd.get("at"));
                 self.frame(now, None)
             }
             Verb::Show => {
@@ -336,10 +410,7 @@ impl Session {
                 self.requests.push(Request::Book { url: cmd.to_url() });
                 self.frame(now, None)
             }
-            Verb::Play => self.book_refused(
-                "`play` runs a log on the headless page (`wb run --book`); the page does not replay logs yet",
-                now,
-            ),
+            Verb::Play => self.link_play(cmd, now),
             other => self.book_refused(&format!("`{}` is not a verb a link can name", other.name()), now),
         }
     }

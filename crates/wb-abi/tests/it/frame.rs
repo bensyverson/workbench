@@ -80,6 +80,9 @@ fn full() -> Frame {
             Request::Book {
                 url: "wb:control?name=a&press=go".into(),
             },
+            Request::BookRefused {
+                message: "the run has no action `a`".into(),
+            },
         ],
         edit: Some(EditStep {
             start: 3,

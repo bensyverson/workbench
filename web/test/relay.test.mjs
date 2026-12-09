@@ -119,6 +119,13 @@ test("a book link the editor core resolved goes to the run worker as the URL it 
   assert.deepEqual(to.log, [["live", "livebook", "wb:control?name=a&press=go"]]);
 });
 
+test("a link the run worker could not do goes to the editor core as the reason it wrote, unread", () => {
+  const to = sinks();
+  const { f, r } = request(REQUEST.BOOK_REFUSED, { a: "the run has no action `a`" });
+  assert.equal(relayFromRun(f, r, to), true);
+  assert.deepEqual(to.log, [["core", "bookrefused", "the run has no action `a`"]]);
+});
+
 test("a key table is kept for the instance that sent it", () => {
   const to = sinks();
   const run = request(REQUEST.KEYS, { a: Uint8Array.of(1, 2) });

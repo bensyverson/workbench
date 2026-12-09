@@ -21,7 +21,7 @@ fn wall_ms(k: u64) -> f64 {
 
 /// The most seconds one `wait` or `@<T>` may move the clock: a script's time is a test's, and an hour of 60 frames a
 /// second is already 216,000 frames. A larger ask is refused (`WB025`), not looped.
-pub(crate) const MOST_SECONDS_A_MOVE: f64 = 3600.0;
+pub(crate) use crate::session_run::book::MOST_SECONDS_A_MOVE;
 
 /// The display frame at or before `seconds` of clock, as the page's `requestAnimationFrame` would have reached it. The
 /// nudge keeps a sum like ten times 0.01 s (0.09999999999999999) on its frame.

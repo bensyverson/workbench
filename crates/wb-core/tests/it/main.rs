@@ -12,6 +12,7 @@ mod bench_grips;
 mod bench_hold;
 mod book_markdown;
 mod book_pane;
+mod book_run_refusals;
 mod bound_inputs;
 mod commit;
 mod console_lines;

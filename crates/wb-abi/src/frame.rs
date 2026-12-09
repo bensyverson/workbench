@@ -243,6 +243,11 @@ pub enum Request {
     Book {
         url: String,
     },
+    /// The run worker could not do a book link's command: `message` says why, for the editor core to show in the Book pane
+    /// (the page hands it to the core's `book_refused`).
+    BookRefused {
+        message: String,
+    },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
     GpuProgram {
         id: u32,
@@ -446,6 +451,10 @@ impl Frame {
                 Request::Book { url } => {
                     let (a, b) = blob.put(url.as_bytes());
                     [s::request::BOOK, a, b, 0, 0, 0, 0]
+                }
+                Request::BookRefused { message } => {
+                    let (a, b) = blob.put(message.as_bytes());
+                    [s::request::BOOK_REFUSED, a, b, 0, 0, 0, 0]
                 }
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
@@ -704,6 +713,9 @@ impl Frame {
                     line: text(c[1], c[2])?,
                 },
                 s::request::BOOK => Request::Book { url: text(c[1], c[2])? },
+                s::request::BOOK_REFUSED => Request::BookRefused {
+                    message: text(c[1], c[2])?,
+                },
                 s::request::GPU_PROGRAM => Request::GpuProgram {
                     id: c[5],
                     glsl: text(c[1], c[2])?,

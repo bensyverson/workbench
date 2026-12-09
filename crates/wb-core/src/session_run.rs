@@ -533,6 +533,7 @@ impl SessionRun {
         self.bench = Some(bench);
         self.fresh = true;
         self.pending.clear();
+        self.book_pending.clear();
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;
@@ -547,6 +548,7 @@ impl SessionRun {
         self.live = Some(live);
         self.fresh = true;
         self.pending.clear();
+        self.book_pending.clear();
         self.last_wall = None;
         self.name = name.to_owned();
         self.log_sent = None;

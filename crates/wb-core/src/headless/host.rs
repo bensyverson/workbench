@@ -188,9 +188,8 @@ impl Host {
                 | Request::SampleAbort { .. } => {}
                 // a book link's command for the run worker: done on what it drew, as the page's relay hands it over
                 Request::Book { url } => {
-                    if let Ok(Some(f)) = self.run.book_url_frame(&url) {
-                        self.queue.push_back(Carry::Run(f));
-                    }
+                    let f = self.run.book_url_frame(&url);
+                    self.queue.push_back(Carry::Run(f));
                 }
                 // the run worker's own kinds never come from the editor core
                 _ => {}
@@ -258,6 +257,12 @@ impl Host {
                     }
                 }
                 Request::Report { bytes } => self.report(&bytes),
+                // a book link the run worker could not do: the pane says why
+                Request::BookRefused { message } => {
+                    if let Some(f) = self.editor.book_refused_by_run(&message, now) {
+                        self.queue.push_back(Carry::Core(f));
+                    }
+                }
                 Request::Open { label, pkg, path } => {
                     if let Some(f) = self.editor.open_file(&label, pkg as usize, &path, now) {
                         self.queue.push_back(Carry::Core(f));

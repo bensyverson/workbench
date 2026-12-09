@@ -10,7 +10,7 @@
  */
 export function openOfDocs(docs, docName, text) {
   const enc = new TextEncoder();
-  const held = docs.map((d) => (d.package || d.name !== docName ? d : { ...d, text }));
+  const held = docs.map((d) => (d.package || d.role === "book" || d.name !== docName ? d : { ...d, text }));
   const first = held.find((d) => !d.package && d.role !== "book");
   const book = held.filter((d) => d.role === "book").map((d) => ({ path: d.name, bytes: enc.encode(d.text) }));
   /** @type {Array<{ label: string, files: Array<{ path: string, bytes: Uint8Array }> }>} */

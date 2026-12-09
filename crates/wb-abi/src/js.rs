@@ -30,11 +30,12 @@ const GROUPS: [(&str, &[(&str, u32)]); 21] = [
 ];
 
 /// Groups of text constants: the JS object holds strings.
-const STRING_GROUPS: [(&str, &[(&str, &str)]); 6] = [
+const STRING_GROUPS: [(&str, &[(&str, &str)]); 7] = [
     ("HOLD_MARK", s::hold_mark::ALL),
     ("KEY_MARK", s::key_mark::ALL),
     ("ENTER_MARK", s::enter_mark::ALL),
     ("SCROLL_MARK", s::scroll_mark::ALL),
+    ("REVEAL_MARK", s::reveal_mark::ALL),
     ("CLEAR_MARK", s::clear_mark::ALL),
     ("GRIP_MARK", s::grip_mark::ALL),
 ];

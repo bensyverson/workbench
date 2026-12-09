@@ -3,7 +3,7 @@
 // it grows, unless the person scrolled up). No browser: view-dom.mjs is a fake.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CLEAR_MARK, ENTER_MARK, EVENT, EVENT_WORDS, OP, SCROLL_MARK, VIEW_NODE_BASE } from "../abi.js";
+import { CLEAR_MARK, ENTER_MARK, EVENT, EVENT_WORDS, OP, REVEAL_MARK, SCROLL_MARK, VIEW_NODE_BASE } from "../abi.js";
 import { createDom } from "../dom.js";
 import { installViewDom } from "./view-dom.mjs";
 
@@ -147,6 +147,26 @@ test("a changed clear mark empties the box even where a person is in it; its fir
   box.value = "the next words";
   dom.apply(frame([[O.PROP, A, "value", "something the page holds"]]));
   assert.equal(box.value, "the next words", "a value is still not written under a person's typing");
+});
+
+test("a node whose reveal mark is set or changes is scrolled into view once the frame's patches are all in, and a removed mark does nothing", () => {
+  const { doc, root, dom } = rig();
+  const seen = [];
+  const create = doc.createElement.bind(doc);
+  doc.createElement = (t) => {
+    const e = create(t);
+    e.scrollIntoView = (opts) => seen.push([e, root.childNodes.length, opts]);
+    return e;
+  };
+  dom.apply(frame([[O.CREATE, A, 0, 0, "h2"], [O.ATTR, A, REVEAL_MARK.ATTR, "1"], [O.CREATE, A + 1, 0, 0, "p"]]));
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0][0], root.childNodes[0]);
+  assert.equal(seen[0][1], 2, "the later sibling was in before the scroll");
+  assert.deepEqual(seen[0][2], { block: "start" });
+  dom.apply(frame([[O.ATTR, A, REVEAL_MARK.ATTR, "2"]]));
+  assert.equal(seen.length, 2, "a new value asks again");
+  dom.apply(frame([[O.REMOVE_ATTR, A, REVEAL_MARK.ATTR]]));
+  assert.equal(seen.length, 2, "taking the mark off scrolls nothing");
 });
 
 test("a box made with the clear mark is not emptied by it", () => {

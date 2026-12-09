@@ -170,6 +170,8 @@ table! {
         CONSOLE = 27,
         /// A book link's command for the run worker (additive, no `VERSION` bump): `a`/`b` the command as a `wb:` URL (blob offset, length). The page hands it to the run worker's `live_book`; the editor core has already resolved and checked it.
         BOOK = 28,
+        /// Why the run worker could not do a book link's command (additive, no `VERSION` bump): `a`/`b` the message (blob offset, length). The page hands it to the editor core's `book_refused`, which says it in the Book pane.
+        BOOK_REFUSED = 29,
     }
 }
 
@@ -377,6 +379,14 @@ strings! {
     hold_mark {
         ATTR = "data-hold",
         HELD = "data-held",
+    }
+}
+
+strings! {
+    /// The attribute that asks the page to scroll a node into view when it is set or its value changes (the Book pane's heading
+    /// that a `wb:book?...&at=<anchor>` link names; the value is a counter, so the same heading can be asked again).
+    reveal_mark {
+        ATTR = "data-wb-reveal",
     }
 }
 

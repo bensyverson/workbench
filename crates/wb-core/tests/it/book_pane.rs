@@ -271,3 +271,92 @@ fn a_book_cell_places_the_pane_and_an_unplaced_one_joins_the_editors_tile_in_fro
     assert!(tile.views.contains(&PANE_BOOK));
     assert_eq!(tile.active, Some(PANE_BOOK));
 }
+
+/// A run log of `dev`: a Control's edit of the literal is among its inputs, so a page that plays it lands on `rate 4.0`.
+fn story_log() -> Vec<u8> {
+    use wb_core::headless::Row;
+    let mut first = Page::open(dev(&[]));
+    let b = first.run_script("control name=rate value=4\nwait for=1\nprint\nrecord file=r.json\n");
+    let rec = b
+        .blocks
+        .iter()
+        .flat_map(|bl| bl.rows.iter())
+        .find_map(|r| match r {
+            Row::File { bytes, .. } => Some(wb_base::parse(&String::from_utf8_lossy(bytes)).expect("a record")),
+            _ => None,
+        })
+        .expect("a record");
+    wb_base::canonical(&rec.get("log").cloned().expect("a log")).into_bytes()
+}
+
+#[test]
+fn a_play_link_plays_the_log_in_the_page_core_and_the_run_lands_where_the_story_did() {
+    let mut open = dev(&[("book/quick-start.md", "# Q\n\n[replay](wb:play?log=book/story.json)\n")]);
+    open.book.push(Doc {
+        path: "book/story.json".into(),
+        bytes: story_log(),
+    });
+    let mut page = Page::open(open);
+    assert!(page.click_book_link("wb:play?log=book/story.json"));
+    let md = page.session().book_markup();
+    assert!(!md.contains("That link did nothing"), "{md}");
+    let b = page.run_script("print\n");
+    assert!(
+        wb_core::headless::batch_text(&b).contains("rate 4.0"),
+        "{}",
+        wb_core::headless::batch_text(&b)
+    );
+    assert!(entry_text(&page).contains(".rate(4.0)"), "{}", entry_text(&page));
+}
+
+#[test]
+fn an_at_link_turns_to_the_page_and_marks_the_heading_to_scroll_to_once() {
+    let mut page = Page::open(dev(&[
+        (
+            "book/quick-start.md",
+            "# Quick\n\n[there](wb:book?page=two&at=the-second-part) [plain](wb:book?page=two)\n",
+        ),
+        (
+            "book/two.md",
+            "# Second\n\n[back](wb:book?page=quick-start)\n\nIntro.\n\n## The first part\n\nA.\n\n## The second part\n\nB.\n",
+        ),
+    ]));
+    assert!(page.click_book_link("wb:book?page=two"));
+    assert!(
+        !page.session().book_markup().contains("data-wb-reveal"),
+        "a plain turn scrolls to nothing"
+    );
+    assert!(page.click_book_link("wb:book?page=quick-start"));
+    assert!(page.click_book_link("wb:book?page=two&at=the-second-part"));
+    let md = page.session().book_markup();
+    assert!(md.contains("Intro"), "turned to the page: {md}");
+    let at = md.find("data-wb-anchor=\"the-second-part\"").expect("the heading");
+    let tag_start = md[..at].rfind('<').unwrap();
+    let tag_end = at + md[at..].find('>').unwrap();
+    let tag = &md[tag_start..tag_end];
+    assert!(
+        tag.contains("data-wb-reveal"),
+        "the heading asks to be scrolled to: {tag}"
+    );
+    assert_eq!(md.matches("data-wb-reveal").count(), 1, "only that heading: {md}");
+}
+
+#[test]
+fn a_link_the_run_worker_cannot_do_says_why_in_the_pane() {
+    let mut open = lens_bench();
+    let (name, text) = open.program.take().expect("the entry");
+    assert!(text.contains("(2, .controls),"), "the fixture's pane moved");
+    open.program = Some((name, text.replace("(2, .controls),", "")));
+    open.book = vec![Doc {
+        path: "book/quick-start.md".into(),
+        bytes: b"# Q\n\n[wider](wb:control?name=design.sensor&value=20)\n".to_vec(),
+    }];
+    let mut page = Page::open(open);
+    assert!(page.click_book_link("wb:control?name=design.sensor&value=20"));
+    let md = page.session().book_markup();
+    assert!(
+        md.contains("That link did nothing"),
+        "the run's refusal reaches the pane: {md}"
+    );
+    assert!(md.contains("design.sensor"), "{md}");
+}
