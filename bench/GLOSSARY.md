@@ -42,6 +42,10 @@ The terms the Bench documents and the Rust crates still use, as ruled on 2026-11
 - **Target**: a param or a literal in the Program's text, which a Grip, a Control with `to` or an action's edit changes.
 - **Write-back**: a release, an action's edits or an applied edit, written into the Program's text as literals, one undo step each.
 
+## The workflow
+
+- **Dream Code**: example Programs a model writes before it reads Bench's rules, in a domain language of its own design (a fluent builder in JavaScript), so the design starts from the domain and not from our API. A hypothesis, not yet the guide's workflow (Ben, 2026-12-09): after a few examples the model reads the rest of the guide and revises its Dream Code into Bench, a second chance to design once it has seen its own examples ([backlog](../project/backlog.md), "Dream Code first").
+
 ## Dropped with the JavaScript kit
 
-Domain Language, Runtime Subset, Tier, CPU tier, Growable list, Definition API, Dream Code, Language Definition (Dialect, Grammar, Library), Skin, Workbench Declaration, Seam type, Render view, Tool, Shell, Named shape, Argument address, Runtime, Diagnostics slot, Lambda (Build-time and Runtime), Default number type, Environment, Kernel, Iteration Space, Reference interpreter, DMG Spec. They name machinery of the retired JavaScript kit; `git show f17fc1ef:the retired JS glossary.md` has them.
+Domain Language, Runtime Subset, Tier, CPU tier, Growable list, Definition API, Language Definition (Dialect, Grammar, Library), Skin, Workbench Declaration, Seam type, Render view, Tool, Shell, Named shape, Argument address, Runtime, Diagnostics slot, Lambda (Build-time and Runtime), Default number type, Environment, Kernel, Iteration Space, Reference interpreter, DMG Spec. They name machinery of the retired JavaScript kit; `git show f17fc1ef:kit/glossary.md` has them.

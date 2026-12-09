@@ -496,3 +496,7 @@ Leaf `c2okgM`: the page reads its Bench files from sibling content files listed 
 ## 2026-12-09: the hosted public demo page
 
 The example workbenches on a public page, with the in-page agent on the visitor's own API key (leaf `DvQsZm`, canceled; design and taste calls in `project/2026-12-09-hosted-demo-design.md`). **Parked:** Ben ruled on 2026-12-09 that v1 ships without it. **Un-park:** after the v1 release, when Ben answers the design doc's taste calls (address, key storage, default model, "Start from scratch").
+
+## 2026-12-09: Dream Code first, then revise into Bench (a hypothesis to test)
+
+Ben's hypothesis: the guide's workflow could start with the model writing Dream Code, a fluent builder DSL in JavaScript of its own design, for a few example Programs, before it reads the rest of the guide; then it reads Bench's rules and revises the Dream Code into the full language. Two aims: the model's thinking is not narrowed by our API and language design, and it gets a chance to revise after it has generated examples. The JS is a sketch the model throws away, never runtime code, so the "no lasting JavaScript escape hatch" ruling is not touched. **Parked:** a hypothesis, not a direction (Ben). **Un-park:** when the guide trial runner (`scripts/` guide trials, leaf `2Hklyq`) next runs blind legs: add an arm that does Dream Code first, judged qualitatively against the plain arm (the language each designs, how much the revision changed, where the guide misled them). Related, older: the dream-code checker entry above (2026-11-23).
