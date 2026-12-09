@@ -96,3 +96,55 @@ test("a stacked layer over a bottom that fills its pane keeps the core's percent
   fitLayers(pane);
   assert.equal(layer.getAttribute("style"), "left:150px;top:75px;width:300px;height:150px");
 });
+
+test("a stacked pane marked wb-fit is watched, so its layers are placed again when the pane is resized", async () => {
+  const { OP, VIEW_NODE_BASE } = await import("../abi.js");
+  const { createDom } = await import("../dom.js");
+  const A = VIEW_NODE_BASE;
+  const enc = new TextEncoder();
+  const frame = (ops) => {
+    const words = [];
+    const chunks = [];
+    let at = 0;
+    for (const [op, ...args] of ops) {
+      words.push(op);
+      for (const a of args) {
+        if (typeof a === "string") {
+          const b = enc.encode(a);
+          words.push(at, b.length);
+          chunks.push(b);
+          at += b.length;
+        } else words.push(a);
+      }
+    }
+    const blob = new Uint8Array(at);
+    let o = 0;
+    for (const c of chunks) { blob.set(c, o); o += c.length; }
+    const dec = new TextDecoder();
+    return { patches: Uint32Array.from(words), str: (off, len) => dec.decode(blob.subarray(off, off + len)) };
+  };
+  const observed = [];
+  const cbs = [];
+  globalThis.ResizeObserver = class {
+    constructor(cb) { cbs.push(cb); }
+    observe(el) { observed.push(el); }
+    unobserve() {}
+    disconnect() {}
+  };
+  try {
+    const { root } = installViewDom();
+    const dom = createDom(root, { event: () => {}, mountEditor() {}, view: () => {} });
+    dom.apply(frame([
+      [OP.CREATE, A, 0, 0, "div"], [OP.CREATE, A + 1, A, 0, "div"],
+      [OP.ATTR, A + 1, "wb-fx", "0.25"], [OP.ATTR, A + 1, "wb-fy", "0.25"], [OP.ATTR, A + 1, "wb-fw", "0.5"], [OP.ATTR, A + 1, "wb-fh", "0.5"],
+      [OP.ATTR, A, "wb-aspect", "1"], [OP.ATTR, A, "wb-fit", "uniform"],
+    ]));
+    const pane = root.childNodes[0];
+    assert.ok(observed.includes(pane), "the pane is observed for resizes");
+    pane.box = { left: 0, top: 0, width: 600, height: 300 };
+    for (const cb of cbs) cb([{ target: pane, contentRect: { width: 600, height: 300 } }]);
+    assert.equal(pane.childNodes[0].getAttribute("style"), "left:225px;top:75px;width:150px;height:150px");
+  } finally {
+    delete globalThis.ResizeObserver;
+  }
+});

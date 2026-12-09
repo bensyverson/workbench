@@ -135,6 +135,8 @@ export function createDom(root, hooks) {
   let observer = null;
   /** The roots marked `wb-fit="uniform"`, whose lifted layers the page places (`fitLayers`). @type {Set<Element>} */
   const fits = new Set();
+  /** Watches the size of each `wb-fit` element, so its layers are placed again when the page lays it out anew (a stacked pane is no marked box). @type {ResizeObserver | null} */
+  let fitObserver = null;
   /** The nodes that listen to pointer moves: a drag's handle, which holds the pointer from its press to its release. @type {Set<Element>} */
   const draggable = new Set();
   /** The pointers captured by a handle and not yet let go, by id, with the handle's node id. @type {Map<number, { el: Element, id: number }>} */
@@ -174,7 +176,7 @@ export function createDom(root, hooks) {
     if (boxes.delete(/** @type {Element} */ (el))) observer?.unobserve(/** @type {Element} */ (el));
     live.delete(/** @type {Element} */ (el));
     scrollers.delete(/** @type {Element} */ (el));
-    fits.delete(/** @type {Element} */ (el));
+    if (fits.delete(/** @type {Element} */ (el))) fitObserver?.unobserve(/** @type {Element} */ (el));
     held.delete(/** @type {Element} */ (el));
   };
 
@@ -608,7 +610,15 @@ export function createDom(root, hooks) {
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
           const was = name === CLEAR_MARK.ATTR ? el.getAttribute(name) : null;
           el.setAttribute(name, value);
-          if (name === "wb-fit") fits.add(el);
+          if (name === "wb-fit" && !fits.has(el)) {
+            fits.add(el);
+            if (typeof ResizeObserver !== "undefined") {
+              fitObserver ??= new ResizeObserver((entries) => {
+                for (const e of entries) if (fits.has(e.target)) fitLayers(e.target);
+              });
+              fitObserver.observe(el);
+            }
+          }
           // a changed clear mark empties the box, though a person is in it: the core says its words were taken
           if (name === CLEAR_MARK.ATTR && was !== null && was !== value) {
             /** @type {any} */ (el).value = "";
@@ -630,6 +640,7 @@ export function createDom(root, hooks) {
           const name = s(a[1], a[2]);
           el.removeAttribute(name);
           if (name === SCROLL_MARK.ATTR) scrollers.delete(el);
+          if (name === "wb-fit" && fits.delete(el)) fitObserver?.unobserve(el);
           break;
         }
         case OP.PROP: {
@@ -690,6 +701,7 @@ export function createDom(root, hooks) {
   function reset() {
     for (const el of boxes) observer?.unobserve(el);
     boxes.clear();
+    fitObserver?.disconnect();
     fits.clear();
     draggable.clear();
     captured.clear();
