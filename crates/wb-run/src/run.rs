@@ -36,7 +36,7 @@ pub use debug::{HookCall, HookName};
 pub use display::Pacing;
 use display::Slowdown;
 pub(crate) use display::{grid_frames, min_frame};
-use epoch::{Epoch, Fresh, build_epoch};
+use epoch::{Epoch, Fresh, Given, build_epoch};
 pub use rebuild::Note;
 pub(crate) use rebuild::SharedCheck;
 use redo::Redo;
@@ -276,6 +276,17 @@ impl<'a> Run<'a> {
     /// not build or has no `init` (N022), a clock that is not one (N006), a trap in `clock` or
     /// `init` (N015). A run started so cannot rebuild from text (N024); see `start_source`.
     pub fn start(ck: &'a Checked, name: &str, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
+        Run::start_from(ck, name, None, options)
+    }
+
+    /// `start`, starting on `first` (the state `init` gave on a build of the same files, a composition's) instead of
+    /// evaluating `init`, when it was made on the files `ck` checked and under the run's budget; otherwise as `start`.
+    pub fn start_from(
+        ck: &'a Checked,
+        name: &str,
+        first: Option<&crate::FirstState>,
+        options: RunOptions<'a>,
+    ) -> Result<Run<'a>, RunError> {
         let fresh = build_epoch(
             ck.into(),
             name,
@@ -283,7 +294,10 @@ impl<'a> Run<'a> {
             options.pacing,
             (options.engine, options.compiler),
             &[],
-            None,
+            Given {
+                first,
+                ..Given::default()
+            },
         )?;
         Ok(Run::from_fresh(fresh, name, options, None))
     }

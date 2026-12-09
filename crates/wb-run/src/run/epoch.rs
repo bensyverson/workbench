@@ -34,6 +34,9 @@ pub(super) struct Epoch<'a> {
     pub build: Option<Build>,
     /// The entry text a rebuild input put in force; none before any.
     pub text: Option<String>,
+    /// The params as the build of the same checked text with no param values given reads them (names, kinds,
+    /// ranges): what a later build of this text with values reads them from (`Given::params`).
+    pub base_params: Vec<crate::ports::ParamInfo>,
 }
 
 impl Epoch<'_> {
@@ -139,9 +142,20 @@ pub(super) fn override_of(param: &crate::ports::ParamInfo, x: f64) -> (DeclRef, 
     (param.decl, if param.int { Val::Int(x as i64) } else { Val::F64(x) })
 }
 
+/// What a build may take instead of making it again, each only when it was made on the same checked text
+/// under the same budget.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Given<'g> {
+    /// The state `init` gave (`FirstState`), taken when no param value is given.
+    pub first: Option<&'g crate::FirstState>,
+    /// The params as a build with no param values read them (an epoch's `base_params`): a build with values
+    /// then makes no build without them to read the params' names and ranges.
+    pub params: Option<&'g [crate::ports::ParamInfo]>,
+}
+
 /// Builds the checked program with the params in `set` (name and value) taking the values given, finds
 /// the Program `name` (a workbench part's `let` included), reads its clock and runs `init`, or starts on
-/// `first` when it was made on this build (`FirstState`). Refused:
+/// `given.first` when it was made on this build (`FirstState`). Refused:
 /// N009 (no such Program), N022 (it does not build or has no `init`), N006 (a clock that is not
 /// one), N015 (a trap in `clock` or `init`).
 pub(super) fn build_epoch<'a>(
@@ -151,13 +165,22 @@ pub(super) fn build_epoch<'a>(
     pacing: Pacing,
     (engine, compiler): (EngineKind, Option<crate::run::CompilerRef<'a>>),
     set: &[(String, f64)],
-    first: Option<&crate::FirstState>,
+    given: Given<'_>,
 ) -> Result<Fresh<'a>, RunError> {
-    let (mut program, mut lang) = stage(&ck, name, budget, &[])?;
+    // The build without values reads the params; one made before on this text has (a build is a function of the
+    // checked text and the budget), so with values given it is not made again.
+    let (mut built, base_params) = match given.params.filter(|_| !set.is_empty()) {
+        Some(params) => (None, params.to_vec()),
+        None => {
+            let (program, lang) = stage(&ck, name, budget, &[])?;
+            let params = lang.params.clone();
+            (Some((program, lang)), params)
+        }
+    };
     let mut misfits = Vec::new();
     let mut overrides = Vec::new();
     for (n, x) in set {
-        let Some(param) = lang.params.iter().find(|p| p.name == *n) else {
+        let Some(param) = base_params.iter().find(|p| p.name == *n) else {
             misfits.push((n.clone(), "the Program has no such param".to_string()));
             continue;
         };
@@ -167,8 +190,12 @@ pub(super) fn build_epoch<'a>(
         }
     }
     if !overrides.is_empty() {
-        (program, lang) = stage(&ck, name, budget, &overrides)?;
+        built = Some(stage(&ck, name, budget, &overrides)?);
     }
+    let (program, lang) = match built {
+        Some(b) => b,
+        None => stage(&ck, name, budget, &[])?,
+    };
     if program.with(|p| p.program_value(name).is_none()) {
         return Err(refuse(N009, format!("no Program `{name}`")));
     }
@@ -220,7 +247,8 @@ pub(super) fn build_epoch<'a>(
     }
     // A first state made on this build (the same files, the same budget, no param overrides) is the state `init` would
     // give: it is put in force instead, when the engine takes it and hashes it as it was made.
-    let given = first
+    let given = given
+        .first
         .filter(|_| overrides.is_empty())
         .and_then(|f| f.state_for(&ck, budget, state_ty));
     let tried = given.is_some();
@@ -254,6 +282,7 @@ pub(super) fn build_epoch<'a>(
         revision: 1,
         build: None,
         text: None,
+        base_params,
     };
     Ok(Fresh {
         epoch,

@@ -217,3 +217,26 @@ pub let b = B()
     );
     assert!(d.tip.to_lowercase().contains("rename"), "{}", d.tip);
 }
+
+/// A param a constant reads builds the Program again once in full (leaf `joJ8zm`): the constants are built with the
+/// value to see that one reads it, then the whole Program with it. The params' names and ranges are the build in
+/// force's, of the same text, so the build without the value is not made again.
+#[test]
+fn a_param_a_constant_reads_builds_the_program_once_in_full() {
+    let src = program("cfg.k").replace("Cfg(speed: boost)", "Cfg(speed: boost, k: boost.value)");
+    let ck = checked(&src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    run.run_until(s(1, 2)).unwrap();
+    let before = bench_eval::builds_on_this_thread();
+    run.input(Input::param(s(3, 4), "boost", json("20"))).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    assert_eq!(run.revision(), 2);
+    assert_eq!(total(&run), 20.0);
+    assert_eq!(
+        bench_eval::builds_on_this_thread() - before,
+        2,
+        "the constants with the value, then the Program with it"
+    );
+    // a value out of the param's range is still refused by the range the build in force reads
+    assert!(run.input(Input::param(s(5, 4), "boost", json("200"))).is_err());
+}

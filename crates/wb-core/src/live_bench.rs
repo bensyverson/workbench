@@ -791,7 +791,8 @@ impl<'a> Inner<'a> {
             self.run.add_version(version, v);
         }
         // the run's own refusal comes before anything moves: a refused edit leaves a drag and its preview alone
-        let refused = match self.run.prepare_rebuild_in(version, text, &c.composed) {
+        // the parts that build the text again start on the states composing it evaluated, so `init` is evaluated once
+        let refused = match self.run.prepare_rebuild_from(version, text, &c.composed, &c.first) {
             Ok(Taken::InPlace) => None,
             Ok(Taken::NewRun(why)) => Some(why),
             Err(e) => Some(format!("{} {}", e.code, e.message)),
@@ -941,7 +942,15 @@ impl<'a> Inner<'a> {
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
-        let cache = Cache::new(&owned.opened, &owned.name, &owned.text)?;
+        // the parts hold the text's check, of the files the page opened with: the views' cache takes it
+        let held = run
+            .part_names()
+            .first()
+            .and_then(|n| run.part(n)?.checked_of(&owned.text));
+        let cache = match held {
+            Some(ck) => Cache::of_checked(ck, &owned.opened, &owned.text)?,
+            None => Cache::new(&owned.opened, &owned.name, &owned.text)?,
+        };
         let label_findings = PartControls::label_findings(&cache, &c.composed);
         let mut findings = c.findings;
         findings.extend(label_findings.iter().cloned());

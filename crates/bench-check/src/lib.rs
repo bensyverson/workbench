@@ -5,6 +5,7 @@ mod advice_match;
 mod builtin;
 mod call;
 mod chain;
+mod check_count;
 pub mod checked;
 pub mod codes;
 mod compare;
@@ -50,6 +51,7 @@ mod typeres;
 pub mod visit;
 
 pub use builtin::is_builtin as is_builtin_package;
+pub use check_count::checks_on_this_thread;
 pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
 pub use format::{Format, MAX_DECIMALS};
@@ -74,6 +76,7 @@ pub fn check(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider) 
 /// [`check`] with `host_decls` added to the core file: signatures written as the core's are (`fn name(x: T) -> U {}`),
 /// which the host that runs the program answers itself (`bench_eval::HostCalls`).
 pub fn check_with_core(entry_path: &str, entry_text: &str, provider: &dyn SourceProvider, host_decls: &str) -> Checked {
+    check_count::note_check();
     let mut diags: Vec<FileDiagnostic> = Vec::new();
     let mut src = load(entry_path, entry_text, provider, &mut diags);
     // The core is the last file: its declarations are the built-in signatures.

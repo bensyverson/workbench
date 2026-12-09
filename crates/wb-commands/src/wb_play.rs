@@ -165,7 +165,7 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
         &composed.warnings,
         &file_warnings(c),
     );
-    play(c, file, rec, &log, &a, host, &findings)
+    play(c, file, (rec, &composition.first), &log, &a, host, &findings)
 }
 
 fn replay_record(
@@ -322,14 +322,24 @@ fn compose_rebuilt(
 /// One instant that stepped: its stamp and what each stepped part left.
 type Instant = (Seconds, Vec<(String, Snapshot)>);
 
-fn play(c: &Checked, file: &str, rec: &Composed, log: &RunLog, a: &Args, host: &dyn Host, findings: &str) -> Output {
+/// Plays `log` on the composed record `rec` of `c`, each part starting on its state in `first` (the composition's).
+fn play(
+    c: &Checked,
+    file: &str,
+    (rec, first): (&Composed, &wb_run::FirstStates),
+    log: &RunLog,
+    a: &Args,
+    host: &dyn Host,
+    findings: &str,
+) -> Output {
     let options = RunOptions {
         seed: log.seed,
         engine: a.engine.unwrap_or_default(),
         compiler: host.compiler().map(wb_run::CompilerRef),
         ..RunOptions::default()
     };
-    let mut run = match WorkbenchRun::start(c, rec, options) {
+    // each part starts on the state composing it evaluated, so `init` is evaluated once
+    let mut run = match WorkbenchRun::start_from(c, rec, first, options) {
         Ok(r) => r,
         Err(e) => {
             let remedy = format!("`wb check {file}` shows the composition; a part must start on its own.");

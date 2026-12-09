@@ -110,6 +110,7 @@ mod preview_equals_commit;
 mod program_page;
 mod qwen79c_probes;
 mod qwen81_probes;
+mod rebuild_counts;
 mod refusing;
 mod remote;
 mod rev61c_probes;

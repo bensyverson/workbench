@@ -149,3 +149,63 @@ fn a_first_state_from_other_files_or_another_budget_is_not_taken() {
     );
     assert_eq!(own.init_hashes(), other.init_hashes());
 }
+
+/// A rebuild in place of a text composed anew takes the composition's first states (leaf `joJ8zm`): the parts that
+/// build the text again evaluate no `init`, and the run records, hashes and logs as one whose parts evaluate their own,
+/// on every engine.
+#[test]
+fn a_rebuild_on_the_composition_s_first_states_makes_the_same_record_on_every_engine() {
+    let (m, a) = (sources(), text());
+    let b: &'static str = Box::leak(a.replace("radius: 321.0", "radius: 322.0").into_boxed_str());
+    assert_ne!(a, b);
+    let (ca, cb) = (compose(m, a), compose(m, b));
+    let composed = cb.record.as_ref().expect("composes");
+    assert_eq!(cb.first.len(), 2, "both parts' frames declare extents");
+    for engine in [EngineKind::Tree, EngineKind::Ir, EngineKind::Lir] {
+        let (mut own, _) = start(m, a, &ca, &ca.first, options(engine));
+        let (mut taken, _) = start(m, a, &ca, &ca.first, options(engine));
+        let before = init_evaluations();
+        own.prepare_rebuild_in("", b, composed).expect("takes the edit");
+        let evaluated_own = init_evaluations() - before;
+        let before = init_evaluations();
+        taken
+            .prepare_rebuild_from("", b, composed, &cb.first)
+            .expect("takes the edit");
+        assert_eq!(
+            init_evaluations() - before,
+            0,
+            "{engine:?}: each part took its first state"
+        );
+        assert_eq!(evaluated_own, 2, "{engine:?}: each part evaluates its own");
+        // the build each tried is the one the rebuild puts in force: no `init` is evaluated again
+        let before = init_evaluations();
+        own.rebuild_now_in("", b, composed).expect("takes the edit");
+        taken.rebuild_now_in("", b, composed).expect("takes the edit");
+        assert_eq!(init_evaluations() - before, 0, "{engine:?}");
+        let until = Seconds::new(1, 2).expect("half a second");
+        own.run_until(until);
+        taken.run_until(until);
+        assert_eq!(engine_uses(&own), engine_uses(&taken), "{engine:?}");
+        assert_eq!(own.record(), taken.record(), "{engine:?}");
+        assert_eq!(own.log(), taken.log(), "{engine:?}");
+        for p in own.part_names() {
+            let (o, t) = (own.part(p).expect("a part"), taken.part(p).expect("a part"));
+            assert_eq!(o.record(), t.record(), "{engine:?} {p}");
+            assert_eq!(o.hashes(), t.hashes(), "{engine:?} {p}");
+        }
+    }
+}
+
+/// A first state made on another text is not taken by a rebuild: each part evaluates its own `init`.
+#[test]
+fn a_rebuild_takes_no_first_state_of_another_text() {
+    let (m, a) = (sources(), text());
+    let b: &'static str = Box::leak(a.replace("radius: 321.0", "radius: 322.0").into_boxed_str());
+    let ca = compose(m, a);
+    let cb = compose(m, b);
+    let (run, _) = start(m, a, &ca, &ca.first, RunOptions::default());
+    let before = init_evaluations();
+    run.prepare_rebuild_from("", b, cb.record.as_ref().expect("composes"), &ca.first)
+        .expect("takes the edit");
+    assert_eq!(init_evaluations() - before, 2);
+}

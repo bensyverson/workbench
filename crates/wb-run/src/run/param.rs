@@ -130,7 +130,11 @@ impl<'a> Run<'a> {
             self.pacing,
             (self.engine, self.compiler),
             set,
-            None,
+            // the build in force is of this text: it read the params with no values given
+            Given {
+                params: Some(&self.cur.base_params),
+                ..Given::default()
+            },
         ) {
             Ok(mut f) => {
                 f.epoch.build = self.cur.build.clone();

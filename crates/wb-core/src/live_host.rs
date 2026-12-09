@@ -113,7 +113,12 @@ pub(crate) struct Cache<'a> {
 impl<'a> Cache<'a> {
     /// A cache on `text`, checked here, with no params set (a run at open sets none).
     pub fn new(provider: &dyn SourceProvider, name: &str, text: &str) -> Result<Cache<'a>, String> {
-        let slot = Cache::build(check(name, text, provider).into(), provider, text, &[])?;
+        Cache::of_checked(check(name, text, provider).into(), provider, text)
+    }
+
+    /// A cache on `text`, whose check against `provider` is `ck` (one a run of the same text holds), with no params set.
+    pub fn of_checked(ck: CheckedRef<'a>, provider: &dyn SourceProvider, text: &str) -> Result<Cache<'a>, String> {
+        let slot = Cache::build(ck, provider, text, &[])?;
         Ok(Cache {
             slots: vec![slot],
             set: Vec::new(),

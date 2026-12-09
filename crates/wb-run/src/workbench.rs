@@ -172,7 +172,20 @@ impl<'a> WorkbenchRun<'a> {
     /// start (its run's code, the part named). A run started so cannot rebuild from text (N024); see
     /// `start_source`.
     pub fn start(ck: &'a Checked, composed: &Composed, options: RunOptions<'a>) -> Result<WorkbenchRun<'a>, RunError> {
-        WorkbenchRun::begin(composed, options, |name, opts| Run::start(ck, name, opts))
+        WorkbenchRun::start_from(ck, composed, &FirstStates::default(), options)
+    }
+
+    /// `start`, each part starting on its state in `first` (the composition's of `ck`, wb-workbench's
+    /// `Composition::first`) instead of evaluating its `init` again, as `start_source_from` does.
+    pub fn start_from(
+        ck: &'a Checked,
+        composed: &Composed,
+        first: &FirstStates,
+        options: RunOptions<'a>,
+    ) -> Result<WorkbenchRun<'a>, RunError> {
+        WorkbenchRun::begin(composed, options, |name, opts| {
+            Run::start_from(ck, name, first.get(name), opts)
+        })
     }
 
     /// Starts a run that can rebuild from text: each part is started from `source`'s entry text (the
@@ -196,6 +209,8 @@ impl<'a> WorkbenchRun<'a> {
         first: &FirstStates,
         options: RunOptions<'a>,
     ) -> Result<WorkbenchRun<'a>, RunError> {
+        // every part is built from the whole text: one check serves them all
+        let shared = crate::run::SharedCheck::default();
         WorkbenchRun::begin(composed, options, |name, opts| {
             // each part's build keys on its own package's files, so an edit of another package leaves it be
             let scoped = composed
@@ -203,7 +218,7 @@ impl<'a> WorkbenchRun<'a> {
                 .iter()
                 .find(|p| p.name == name)
                 .map_or_else(|| source.clone(), |p| source.scoped(&p.package));
-            Run::start_source_from(&scoped, name, first.get(name), opts)
+            Run::start_shared(&scoped, name, first.get(name), &shared, opts)
         })
     }
 

@@ -6,6 +6,7 @@ use super::WorkbenchRun;
 use super::plan::Plan;
 use crate::codes::*;
 use crate::composed::Composed;
+use crate::first::FirstStates;
 use crate::log::Input;
 use crate::run::{RunError, refuse};
 use crate::seconds::Seconds;
@@ -97,8 +98,23 @@ impl<'a> WorkbenchRun<'a> {
 
     /// `prepare_rebuild` against package version `version`.
     pub fn prepare_rebuild_in(&self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
+        self.prepare_rebuild_from(version, text, composed, &FirstStates::default())
+    }
+
+    /// `prepare_rebuild_in`, each part that builds the text again starting its build on its state in `first` (the
+    /// composition's of the same text, wb-workbench's `Composition::first`) instead of evaluating its `init` again,
+    /// when the state was made on the files the part checks and under its budget, with no param set. The `init` it
+    /// stands for was evaluated as the text was composed, so a fault in it still refuses the rebuild (the part then
+    /// evaluates its own and meets the fault). The build is kept for the rebuild that follows, as `prepare_rebuild`'s.
+    pub fn prepare_rebuild_from(
+        &self,
+        version: &str,
+        text: &str,
+        composed: &Composed,
+        first: &FirstStates,
+    ) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        Ok(match self.prepare(stamp, version, &Text::new(text), composed)? {
+        Ok(match self.prepare(stamp, version, &Text::new(text), composed, first)? {
             Prepared::NewRun(why) => Taken::NewRun(why),
             Prepared::Plan(_) => Taken::InPlace,
         })
@@ -119,7 +135,7 @@ impl<'a> WorkbenchRun<'a> {
         composed: &Composed,
         drop_later: bool,
     ) -> Result<Taken, RunError> {
-        match self.prepare(stamp, version, text, composed)? {
+        match self.prepare(stamp, version, text, composed, &FirstStates::default())? {
             Prepared::NewRun(why) => Ok(Taken::NewRun(why)),
             Prepared::Plan(plan) => {
                 self.commit(stamp, version, text, plan, drop_later);
@@ -129,7 +145,14 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Everything that can refuse a rebuild, with nothing moved.
-    fn prepare(&self, stamp: Seconds, version: &str, text: &Text, composed: &Composed) -> Result<Prepared, RunError> {
+    fn prepare(
+        &self,
+        stamp: Seconds,
+        version: &str,
+        text: &Text,
+        composed: &Composed,
+        first: &FirstStates,
+    ) -> Result<Prepared, RunError> {
         if let Some(why) = self.plan.changed_by(composed) {
             return Ok(Prepared::NewRun(why));
         }
@@ -154,7 +177,7 @@ impl<'a> WorkbenchRun<'a> {
         )?);
         // Every part tries the text before any takes it; a part's own run keeps the build it tried
         // for the rebuild that follows.
-        let shared = crate::run::SharedCheck::default();
+        let shared = crate::run::SharedCheck::with_first(first.clone());
         for (name, part) in self.names.iter().zip(&self.parts) {
             if let Some(e) = part.fault_of_shared(&input, &shared) {
                 return Err(RunError {

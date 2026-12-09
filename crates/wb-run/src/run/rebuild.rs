@@ -3,7 +3,7 @@
 //! read builds the Program again, and either is all or none: a build that fails changes nothing and
 //! is reported. An unchanged build key keeps the Program and the revision.
 
-use super::epoch::{Fresh, build_epoch};
+use super::epoch::{Fresh, Given, build_epoch};
 use super::{Logged, Run, RunError, RunOptions, Via, nominal_frame, refuse};
 use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
 use crate::build_key::Reads;
@@ -61,10 +61,12 @@ pub(super) struct Trial<'a> {
 /// (`WorkbenchRun::prepare`): each part is built from the whole file, so each would check the
 /// same text against the same files. Keyed by the files (the provider, by address: the memo lives
 /// only while the parts try the one text, so every provider it saw is alive), the entry's path and
-/// the text.
+/// the text. It also carries the first states composing the text made (`FirstState`), which a
+/// part's build of the same files takes instead of evaluating `init` again.
 #[derive(Default)]
 pub(crate) struct SharedCheck {
     last: RefCell<Option<CheckKey>>,
+    first: crate::FirstStates,
 }
 
 struct CheckKey {
@@ -76,6 +78,14 @@ struct CheckKey {
 }
 
 impl SharedCheck {
+    /// A shared check whose parts may start on the states in `first`.
+    pub(crate) fn with_first(first: crate::FirstStates) -> SharedCheck {
+        SharedCheck {
+            first,
+            ..SharedCheck::default()
+        }
+    }
+
     /// The check of `text` at `entry` against `provider`, and what it read: the one made before
     /// for the same files and text, else a new one.
     fn check(&self, provider: &dyn bench_check::SourceProvider, entry: &str, text: &str) -> (Rc<Checked>, Reads) {
@@ -128,12 +138,23 @@ impl<'a> Run<'a> {
         first: Option<&crate::FirstState>,
         options: RunOptions<'a>,
     ) -> Result<Run<'a>, RunError> {
-        let rec = RecordingSources::new(source.provider);
-        let ck = check(source.entry_path, source.entry_text, &rec);
+        Run::start_shared(source, name, first, &SharedCheck::default(), options)
+    }
+
+    /// `start_source_from`, with the text's check taken from (or put in) `shared`: the parts of a composed run
+    /// start on one text, and share its check.
+    pub(crate) fn start_shared(
+        source: &Source<'a>,
+        name: &str,
+        first: Option<&crate::FirstState>,
+        shared: &SharedCheck,
+        options: RunOptions<'a>,
+    ) -> Result<Run<'a>, RunError> {
+        let (ck, reads) = shared.check(source.provider, source.entry_path, source.entry_text);
         let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
         spec.budget = options.budget;
         let (reads, packages) = scope_of(
-            rec.reads(),
+            reads,
             &source.packages,
             source.scope.as_deref(),
             source.entry_text,
@@ -151,7 +172,10 @@ impl<'a> Run<'a> {
             options.pacing,
             (options.engine, options.compiler),
             &[],
-            first,
+            Given {
+                first,
+                ..Given::default()
+            },
         )?;
         fresh.epoch.build = Some(build);
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
@@ -370,7 +394,10 @@ impl<'a> Run<'a> {
             self.pacing,
             (self.engine, self.compiler),
             set,
-            None,
+            Given {
+                first: shared.first.get(&self.name),
+                ..Given::default()
+            },
         ) {
             Ok(mut f) => {
                 f.epoch.build = Some(build.clone());
