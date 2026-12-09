@@ -32,4 +32,4 @@ pub mod sources;
 pub mod tab_title;
 pub mod texts;
 
-pub use session::{Refused, Session, TIMELINE_DROPPED};
+pub use session::{EDIT_REFUSED, Refused, Session, TIMELINE_DROPPED};

@@ -289,8 +289,6 @@ fn a_draft_equal_but_for_line_endings_is_no_step() {
     t.replace_text("a\r\nb\r\n".into(), 6, 1.0).unwrap();
     t.replace_text("a\nb\n".into(), 4, 2.0).unwrap();
     assert_eq!(t.history().depths(), (0, 0));
-    assert_eq!(t.apply_drafts(vec![(i, "a\r\nb\r\n".into())], 3.0), Ok(None));
-    assert_eq!(t.history().depths(), (0, 0));
     t.replace_text("a\r\nbc\r\n".into(), 4, 4.0).unwrap();
     assert_eq!(t.history().depths(), (1, 0));
     assert_eq!(t.bytes(i), b"a\r\nbc\r\n");
@@ -354,48 +352,55 @@ fn switching_files_closes_the_typing_run() {
 }
 
 #[test]
-fn drafts_for_several_files_are_one_step_and_one_undo_takes_them_all_back() {
+fn edits_for_several_files_are_one_step_and_one_undo_takes_them_all_back() {
     let mut t = open(vec![grammar()]);
     let lang = index(&t, "lang.bench");
     let ex = index(&t, "ex.bench");
     let before: Vec<String> = [0, lang, ex].iter().map(|&i| text_of(&t, i)).collect();
-    let step = t
-        .apply_drafts(
-            vec![
-                (0, "bench 1\n// one\n".into()),
-                (lang, "bench 1\n// two\n".into()),
-                (ex, "bench 1\n// three\n".into()),
-            ],
-            1.0,
-        )
-        .unwrap()
-        .expect("a step");
+    // a package edit with the Program as one step (the live path: `Session::commit`'s)
+    t.edit_files_alone(
+        &[
+            (0, 0, 0, "// one\n".into()),
+            (lang, 0, 0, "// two\n".into()),
+            (ex, 0, 0, "// three\n".into()),
+        ],
+        1.0,
+    )
+    .unwrap();
+    let step = t.history().top().unwrap();
     assert_eq!(step.files, vec![0, lang, ex]);
     assert!(step.package_code);
     assert_eq!(t.history().depths(), (1, 0));
-    assert_eq!(text_of(&t, lang), "bench 1\n// two\n");
+    assert_eq!(text_of(&t, lang), format!("// two\n{}", before[1]));
     t.undo(2.0).unwrap();
     let after: Vec<String> = [0, lang, ex].iter().map(|&i| text_of(&t, i)).collect();
     assert_eq!(after, before);
     t.redo(3.0).unwrap();
-    assert_eq!(text_of(&t, ex), "bench 1\n// three\n");
+    assert_eq!(text_of(&t, ex), format!("// three\n{}", before[2]));
 }
 
 #[test]
-fn drafts_where_one_is_refused_move_nothing_at_all() {
+fn edits_where_one_is_refused_move_nothing_at_all() {
     let mut t = open(vec![grammar()]);
     let lang = index(&t, "lang.bench");
     let man = index(&t, "wb-package.json");
     let before = (text_of(&t, 0), text_of(&t, lang), text_of(&t, man));
-    let r = t.apply_drafts(
-        vec![(0, "// new\n".into()), (lang, "// also\n".into()), (man, "{}".into())],
+    let r = t.edit_files_alone(
+        &[
+            (0, 0, 0, "// new\n".into()),
+            (lang, 0, 0, "// also\n".into()),
+            (man, 0, 0, "{}".into()),
+        ],
         1.0,
     );
     assert_eq!(r, Err(Refused::ReadOnly(ReadOnly::Manifest)));
     assert_eq!(before, (text_of(&t, 0), text_of(&t, lang), text_of(&t, man)));
     assert_eq!(t.history().depths(), (0, 0));
-    assert_eq!(t.apply_drafts(vec![(lang, "a\0".into())], 2.0), Err(Refused::Nul));
-    assert_eq!(t.apply_drafts(vec![(99, "x".into())], 2.0), Err(Refused::Range));
+    assert_eq!(
+        t.edit_files_alone(&[(lang, 0, 0, "a\0".into())], 2.0),
+        Err(Refused::Nul)
+    );
+    assert_eq!(t.edit_files_alone(&[(99, 0, 0, "x".into())], 2.0), Err(Refused::Range));
 }
 
 #[test]

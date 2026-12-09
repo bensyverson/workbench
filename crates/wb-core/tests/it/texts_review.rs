@@ -100,11 +100,12 @@ fn the_files_always_hold_what_the_step_in_force_names() {
                 5 => {
                     let a = rng.next(t.len());
                     let b = rng.next(t.len());
-                    let mut drafts = vec![(a, format!("{}q", t.get(a).unwrap().model.text))];
+                    let len16 = |t: &Texts, i: usize| t.get(i).unwrap().model.text.encode_utf16().count();
+                    let mut edits = vec![(a, 0, len16(&t, a), format!("q{}", t.get(a).unwrap().model.text))];
                     if b != a {
-                        drafts.push((b, format!("w{}", t.get(b).unwrap().model.text)));
+                        edits.push((b, 0, len16(&t, b), format!("w{}", t.get(b).unwrap().model.text)));
                     }
-                    let _ = t.apply_drafts(drafts, now);
+                    let _ = t.edit_files_alone(&edits, now);
                 }
                 6 => {
                     let k = rng.next(t.len());
@@ -205,10 +206,6 @@ fn a_read_only_file_is_changed_by_no_path() {
         assert!(t.edit(0, 0, "x", 1.0).is_err());
         assert!(matches!(t.replace_text("x".into(), 1, 1.0), Err(Refused::ReadOnly(_))));
         assert!(matches!(
-            t.apply_drafts(vec![(0, "z".into()), (i, "x".into())], 1.0),
-            Err(Refused::ReadOnly(_))
-        ));
-        assert!(matches!(
             t.edit_files_alone(&[(0, 0, 0, "z".into()), (i, 0, 0, "x".into())], 1.0),
             Err(Refused::Range | Refused::ReadOnly(_))
         ));
@@ -217,9 +214,9 @@ fn a_read_only_file_is_changed_by_no_path() {
     }
 }
 
-/// A NUL typed over the Program is fine; the limit counts CRLF bytes; a draft past it moves nothing.
+/// A NUL typed over the Program is fine; the limit counts CRLF bytes; a refused edit set moves nothing.
 #[test]
-fn size_counts_crlf_and_a_refused_draft_set_moves_nothing() {
+fn size_counts_crlf_and_a_refused_edit_set_moves_nothing() {
     let line = "x".repeat(98);
     let body: String = (0..1999).map(|_| format!("{line}\r\n")).collect(); // 1999 * 100 = 199,900
     let mut t = open_with(&[("lang.bench", body.as_bytes())]);
@@ -227,15 +224,17 @@ fn size_counts_crlf_and_a_refused_draft_set_moves_nothing() {
     t.show(i);
     assert_eq!(t.get(i).unwrap().read_only, None);
     // 100 bytes on disk per line; one more line of 98 chars is 200,000 exactly; one more char is over.
-    let ok = format!("{}{line}\n", t.get(i).unwrap().model.text);
-    let over = format!("{}{line}x\n", t.get(i).unwrap().model.text);
+    let model = t.get(i).unwrap().model.text.clone();
+    let len16 = model.encode_utf16().count();
+    let ok = format!("{model}{line}\n");
+    let over = format!("{model}{line}x\n");
     let before = snapshot(&t);
     assert!(matches!(
-        t.apply_drafts(vec![(0, "program\n".into()), (i, over)], 1.0),
+        t.edit_files_alone(&[(0, 0, 0, "program\n".into()), (i, 0, len16, over.clone())], 1.0),
         Err(Refused::TooLarge)
     ));
     assert_eq!(snapshot(&t), before);
-    t.apply_drafts(vec![(i, ok)], 2.0).unwrap();
+    t.edit_files_alone(&[(i, 0, len16, ok)], 2.0).unwrap();
     assert_eq!(t.bytes(i).len(), 200_000);
 }
 
@@ -294,7 +293,9 @@ fn a_middle_edit_of_a_mixed_ending_file_keeps_every_other_line_ending() {
     assert_eq!(t.bytes(i), b"one\r\ntwXo\nthree\r\nfour\n");
     t.replace_text("one\ntwXo\nthreefour\n".into(), 14, 2.0).unwrap();
     assert_eq!(t.bytes(i), b"one\r\ntwXo\nthreefour\n");
-    t.apply_drafts(vec![(i, "onetwXo\nthreefour\n".into())], 3.0).unwrap();
+    let len16 = t.get(i).unwrap().model.text.encode_utf16().count();
+    t.edit_files_alone(&[(i, 0, len16, "onetwXo\nthreefour\n".into())], 3.0)
+        .unwrap();
     assert_eq!(t.bytes(i), b"onetwXo\nthreefour\n");
     t.undo(4.0).unwrap();
     t.undo(4.0).unwrap();

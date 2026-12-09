@@ -75,6 +75,31 @@ pub enum Refused {
     /// The edit would leave a package file over [`MAX_SHOWN_BYTES`].
     TooLarge,
 }
+
+impl Refused {
+    /// The reason in words, for the page to say (the Diagnostics row's message).
+    pub fn words(self) -> String {
+        match self {
+            Refused::Range => "the edit's range is not in the text".into(),
+            Refused::ReadOnly(why) => format!("the file is read only ({why:?})"),
+            Refused::Nul => "the edit would put a NUL in the file".into(),
+            Refused::TooLarge => format!("the edit would leave the file over {MAX_SHOWN_BYTES} bytes"),
+        }
+    }
+}
+
+/// An edit that was refused and kept nowhere: the file it was made on, the line where it was
+/// refused, and why. [`Texts::refused_edits`] lists one per file, replaced (never stacked) by the
+/// file's next edit, so the page's Diagnostics names every refused edit until the person's next
+/// edit of that file lands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusedEdit {
+    /// The text's index in the set (see [`Texts::get`]).
+    pub file: usize,
+    /// The 1-based line the edit was made at, in that text.
+    pub line: u32,
+    pub reason: Refused,
+}
 pub use wb_abi::{Doc, Open, PackageDoc};
 
 /// The Program alone, from UTF-16 units, the way the page hands a text over.
@@ -218,6 +243,8 @@ pub struct Texts {
     items: Vec<Text>,
     refused: Vec<PackageRefusal>,
     warned: Vec<PackageWarning>,
+    /// One refused edit per file, replaced by that file's next edit ([`Texts::refused_edits`]).
+    refused_edits: Vec<RefusedEdit>,
     shown: usize,
     history: History,
     /// What is shown when there is nothing to show (packages alone with no files).
@@ -499,6 +526,7 @@ impl Texts {
             items: Vec::new(),
             refused: Vec::new(),
             warned: Vec::new(),
+            refused_edits: Vec::new(),
             shown: 0,
             history: History::default(),
             blank: Model::default(),
@@ -512,6 +540,7 @@ impl Texts {
         self.items.clear();
         self.refused.clear();
         self.warned.clear();
+        self.refused_edits.clear();
         if let Some((name, text)) = open.program {
             self.items.push(Text::program(name, text));
         }
@@ -591,6 +620,43 @@ impl Texts {
 
     fn refused_pkg(&self, pkg: usize) -> bool {
         self.refused.iter().any(|r| r.pkg == pkg)
+    }
+
+    /// The refused edits still listed, one per file: what the page's Diagnostics names until each
+    /// file's next edit lands or is refused again.
+    pub fn refused_edits(&self) -> &[RefusedEdit] {
+        &self.refused_edits
+    }
+
+    /// Lists `why` as the refused edit of text `i` made at byte `at`, replacing the file's last
+    /// one (never stacking), and answers it for the caller to return.
+    fn note_refusal(&mut self, i: usize, at: usize, why: Refused) -> Refused {
+        let line = self
+            .items
+            .get(i)
+            .and_then(|t| t.model.map.position(at.min(t.model.text.len())))
+            .map_or(1, |p| p.line);
+        match self.refused_edits.iter().position(|r| r.file == i) {
+            Some(at) => {
+                self.refused_edits[at] = RefusedEdit {
+                    file: i,
+                    line,
+                    reason: why,
+                }
+            }
+            None => self.refused_edits.push(RefusedEdit {
+                file: i,
+                line,
+                reason: why,
+            }),
+        }
+        why
+    }
+
+    /// Forgets the refused edit of text `i`: its edit landed, or a commit listed the file itself
+    /// (`Session::commit`, session 78: the drop note says it, so the per-file finding would list it twice).
+    pub fn forget_refusal(&mut self, i: usize) {
+        self.refused_edits.retain(|r| r.file != i);
     }
 
     /// The workbench as held now (the Program's text, the packages' files with their edits and their hashes rewritten, the
@@ -767,23 +833,34 @@ impl Texts {
     }
 
     /// An edit of text `i` by bytes, checked and recorded. `with` is already in the model's line endings.
+    /// A refusal is listed as the file's [`RefusedEdit`](Texts::refused_edits); an edit that lands
+    /// clears the file's.
     fn edit_at(&mut self, i: usize, s: usize, e: usize, with: &str, now: f64) -> Result<(), Refused> {
-        self.check(i, s, e, with)?;
+        if let Err(why) = self.check(i, s, e, with) {
+            return Err(self.note_refusal(i, s, why));
+        }
         let package = self.items[i].is_code();
         let m = &mut self.items[i].model;
         let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
         let removed = m.text[s..e].to_string();
         self.history.record_in(i, package, s, &removed, with, now, m.composing);
         m.splice(s, e, with, now, r16);
+        self.forget_refusal(i);
         Ok(())
     }
 
     /// An edit of the shown text in UTF-16 units.
     pub fn edit(&mut self, start16: usize, end16: usize, with: &str, now: f64) -> Result<(), Refused> {
         let i = self.shown;
-        let t = self.items.get(i).ok_or(Refused::Range)?;
-        let (s, e) = t.model.locate(start16, end16).ok_or(Refused::Range)?;
-        let with = if t.is_package_file() {
+        let found = self.items.get(i).and_then(|t| t.model.locate(start16, end16));
+        let Some((s, e)) = found else {
+            let at = self
+                .items
+                .get(i)
+                .map_or(0, |t| t.model.map.byte(start16).unwrap_or(t.model.text.len()));
+            return Err(self.note_refusal(i, at, Refused::Range));
+        };
+        let with = if self.items[i].is_package_file() {
             lf(with)
         } else {
             with.to_string()
@@ -805,46 +882,6 @@ impl Texts {
         self.edit_at(i, s, e, &text[from..to], now)
     }
 
-    /// Several texts' new contents as one step (a package edit with the Program): all of them
-    /// are checked first and either all are taken or none. A draft equal to its text, but for line
-    /// endings in a package file, changes nothing; with none different there is no step (`None`).
-    pub fn apply_drafts(&mut self, drafts: Vec<(usize, String)>, now: f64) -> Result<Option<StepInfo>, Refused> {
-        let mut plan: Vec<(usize, usize, usize, String)> = Vec::new();
-        for (i, draft) in drafts {
-            let t = self.items.get(i).ok_or(Refused::Range)?;
-            if plan.iter().any(|p| p.0 == i) {
-                return Err(Refused::Range);
-            }
-            let draft = if t.is_package_file() { lf(&draft) } else { draft };
-            let (s, e, from, to) = diff_in_model(&t.model.text, &draft, 0, t.is_package_file());
-            if s == e && from == to {
-                continue;
-            }
-            let with = draft[from..to].to_string();
-            self.check(i, s, e, &with)?;
-            plan.push((i, s, e, with));
-        }
-        if plan.is_empty() {
-            return Ok(None);
-        }
-        let mut edits = Vec::new();
-        let mut package = false;
-        for (i, s, e, with) in plan {
-            package |= self.items[i].is_code();
-            let m = &mut self.items[i].model;
-            let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
-            edits.push(Edit {
-                file: i,
-                start: s,
-                removed: m.text[s..e].to_string(),
-                inserted: with.clone(),
-            });
-            m.splice(s, e, &with, now, r16);
-        }
-        self.history.record_step(edits, package);
-        Ok(self.history.top())
-    }
-
     /// The index of the package file a run job names `path` (`<package label>/<path in the package>`, as
     /// [`run_files`](Self::run_files) writes it): the first package of that label that holds it. `None` for a path no
     /// job carries.
@@ -863,13 +900,28 @@ impl Texts {
     pub fn edit_files_alone(&mut self, edits: &[(usize, usize, usize, String)], now: f64) -> Result<(), Refused> {
         let mut plan: Vec<(usize, usize, usize, String)> = Vec::new();
         for (i, start16, end16, with) in edits {
-            let t = self.items.get(*i).ok_or(Refused::Range)?;
+            let found = self.items.get(*i).and_then(|t| t.model.locate(*start16, *end16));
+            let Some((s, e)) = found else {
+                if plan.iter().any(|p| p.0 == *i) {
+                    return Err(Refused::Range);
+                }
+                let at = self
+                    .items
+                    .get(*i)
+                    .map_or(0, |t| t.model.map.byte(*start16).unwrap_or(t.model.text.len()));
+                return Err(self.note_refusal(*i, at, Refused::Range));
+            };
             if plan.iter().any(|p| p.0 == *i) {
                 return Err(Refused::Range);
             }
-            let (s, e) = t.model.locate(*start16, *end16).ok_or(Refused::Range)?;
-            let with = if t.is_package_file() { lf(with) } else { with.clone() };
-            self.check(*i, s, e, &with)?;
+            let with = if self.items[*i].is_package_file() {
+                lf(with)
+            } else {
+                with.clone()
+            };
+            if let Err(why) = self.check(*i, s, e, &with) {
+                return Err(self.note_refusal(*i, s, why));
+            }
             plan.push((*i, s, e, with));
         }
         let mut done = Vec::new();
@@ -885,6 +937,7 @@ impl Texts {
                 inserted: with.clone(),
             });
             m.splice(s, e, &with, now, r16);
+            self.forget_refusal(i);
         }
         self.history.record_step(done, package);
         Ok(())
@@ -906,7 +959,8 @@ impl Texts {
             self.history.close();
             return Ok(AgentWrite::Step(self.history.current(), cur));
         };
-        self.check(0, s, e, &text[from..to])?;
+        self.check(0, s, e, &text[from..to])
+            .map_err(|why| self.note_refusal(0, s, why))?;
         let m = &mut self.items[0].model;
         let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
         m.splice(s, e, &text[from..to], now, r16);

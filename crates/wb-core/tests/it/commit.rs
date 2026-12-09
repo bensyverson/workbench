@@ -86,6 +86,33 @@ fn a_commit_outside_the_text_is_refused_not_a_panic() {
     assert_eq!(text_of(&s), DOC);
 }
 
+/// A refused commit is listed once, not twice: the drop note is the listing, so it names the file
+/// and the reason, and the per-file refused-edit finding does not repeat it (session 78).
+#[test]
+fn a_refused_commit_lists_its_file_once_not_twice() {
+    let mut s = opened();
+    let f = s
+        .commit(&[edit(9999, 1, "2", hash_of(DOC))], 0, 2.0)
+        .expect("a frame that lists the drop");
+    assert!(f.edit.is_none(), "nothing is written");
+    let list = s.diagnostics();
+    let named: Vec<_> = list.iter().filter(|e| e.message.contains("a.bench")).collect();
+    assert_eq!(
+        named.len(),
+        1,
+        "the file is named exactly once, in the drop note: {list:?}"
+    );
+    assert!(
+        named[0].message.contains("the edit's range is not in the text"),
+        "the drop note carries the reason in words: {}",
+        named[0].message
+    );
+    assert!(
+        !list.iter().any(|e| e.message.contains("nothing of it is kept")),
+        "the per-file finding does not list the same refusal again: {list:?}"
+    );
+}
+
 #[test]
 fn a_commit_made_before_the_timeline_moved_is_dropped_and_listed_as_h012() {
     let mut s = opened();

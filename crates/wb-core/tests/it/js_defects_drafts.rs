@@ -85,36 +85,29 @@ fn text_of(t: &Texts, path: &str) -> String {
 
 // ---- FEyabd: a refused Apply loses the person's draft ----------------------------------------
 
-/// A refused Apply is all-or-none and moves nothing: the drafts the person holds stay in the texts,
-/// and the refusal comes back as a `Refused` for the page to say, never a silent ok.
+/// A refused step is all-or-none and moves nothing: the person's held edits stay in the texts,
+/// and the refusal comes back as a `Refused` for the page to say, never a silent ok. (Was an
+/// `apply_drafts` probe; the live path for several texts as one step is `edit_files_alone`,
+/// `Session::commit`'s own.)
 #[test]
 fn a_refused_apply_keeps_every_draft() {
     let mut t = Texts::open(open());
     let (lang, other) = (index(&t, "lang.bench"), index(&t, "other.bench"));
-    // the person's draft: one package file edited and held in the texts
-    assert!(
-        t.apply_drafts(vec![(lang, "bench 1\nlet mine = 1\n".into())], 1.0)
-            .is_ok()
-    );
+    // the person's edit: one package file edited and held in the texts
+    t.edit_files_alone(&[(lang, 0, 0, "// mine\n".into())], 1.0).unwrap();
     let held = text_of(&t, "lang.bench");
-    // Apply all where one draft is refused (a NUL in a package file): nothing moves anywhere
-    let r = t.apply_drafts(
-        vec![
-            (other, "bench 1\nlet fine = 2\n".into()),
-            (lang, "bench 1\nlet \0 = 0\n".into()),
-        ],
-        2.0,
-    );
+    // a step where one edit is refused (a NUL in a package file): nothing moves anywhere
+    let r = t.edit_files_alone(&[(other, 0, 0, "// fine\n".into()), (lang, 0, 0, "\0".into())], 2.0);
     assert_eq!(r, Err(Refused::Nul), "the refusal is answered, not swallowed");
     assert_eq!(
         text_of(&t, "lang.bench"),
         held,
-        "a refused Apply keeps the person's draft"
+        "a refused step keeps the person's edit"
     );
     assert_eq!(
         text_of(&t, "other.bench"),
         "bench 1\nlet extra = 7\n",
-        "and all-or-none: the good draft of the same call did not land"
+        "and all-or-none: the good edit of the same call did not land"
     );
 }
 
@@ -245,30 +238,12 @@ fn an_edit_made_while_another_workbench_opens_is_kept_and_paints() {
     );
 }
 
-// ---- 45JHYc: Apply all overwrites a file that changed under its draft --------------------------
-
-/// RED PROBE. The rule (Ben, h3qCQx): neither text is lost and it is said. `apply_drafts` records
-/// no base for a draft, so a draft whose file changed under it applies over the change in silence.
-#[test]
-#[ignore = "red probe for h3qCQx: apply_drafts has no record of what a draft was made on, so Apply all puts it over a file that changed under it with no word (Ben must rule: refuse, or apply and say)"]
-fn red_probe_apply_all_over_a_file_that_changed_under_its_draft() {
-    let mut t = Texts::open(open());
-    let lang = index(&t, "lang.bench");
-    // a person drafts lang.bench from the text as delivered...
-    let draft = "bench 1\nlet pi = 4\n".to_string();
-    // ...and the file changes under the draft: another Apply writes a new version in its place
-    assert!(
-        t.apply_drafts(vec![(lang, "bench 1\nlet pi = 99\nlet note = 1\n".into())], 1.0)
-            .is_ok()
-    );
-    // Apply all now puts the draft over the change. The settled rule is that neither text is
-    // lost and it is said; today it is a silent overwrite.
-    let r = t.apply_drafts(vec![(lang, draft)], 2.0);
-    assert!(
-        r.is_err(),
-        "a draft applied over a file that changed under it must be refused or listed, never a silent overwrite (got {r:?})"
-    );
-}
+// ---- 45JHYc (an Apply all over a file that changed under its draft): retired, not fixed --------
+//
+// There is no Apply all on the Rust page: every edit is applied as it is made (session 78), so a
+// held draft cannot sit over a file that changed underneath it. The `Texts::apply_drafts` /
+// `Draft` / `Refused::BaseMoved` machinery that briefly served a probe for this was deleted as an
+// API nothing calls. Do not re-add it.
 
 // ---- wWFMjR: nothing to reveal an error from ---------------------------------------------------
 
@@ -307,26 +282,68 @@ fn an_unbuilt_workbench_lists_findings_with_file_and_line_to_reveal_from() {
     );
 }
 
-/// RED PROBE. A refused edit answers a `Refused` to its caller and lists nothing in the
-/// Diagnostics, so when the page's own words do not reach the person there is no finding to
-/// reveal the refusal from (wWFMjR; the shell-floor design, leaf 1TmpOf, must rule).
+// ---- wWFMjR: a refused edit lists something to reveal from -----------------------------------
+
+/// A refused edit lists one finding in Diagnostics naming the file, the line the edit was refused
+/// at and why in words: when the page's own words do not reach the person there is a finding for a
+/// tool to reveal from.
 #[test]
-#[ignore = "red probe for h3qCQx: a refused edit lists nothing in Diagnostics, so there is no finding to reveal the refusal from (wWFMjR awaits the shell-floor design)"]
-fn red_probe_a_refused_apply_lists_something_to_reveal_from() {
+fn a_refused_edit_lists_a_finding_naming_file_line_and_why() {
     let mut s = Session::new().with_remote_runs();
     s.init();
     s.load_texts(open(), 0.0);
     let at = index(s.texts(), "wb-package.json");
     s.show_text(at, 1.0).unwrap();
     s.replace_text(&units("junk edit\n"), 0, 2.0);
-    let listed = s
+    let d = s
         .diagnostics()
-        .iter()
-        .any(|d| d.file.as_deref() == Some("wb-package.json") && !d.message.is_empty());
+        .into_iter()
+        .find(|d| d.file.as_deref() == Some("wb-package.json") && !d.message.is_empty())
+        .unwrap_or_else(|| {
+            panic!(
+                "THE RULE: a refusal is said in words the person sees, at a place a tool can reveal from: {:?}",
+                s.diagnostics()
+            )
+        });
+    assert_eq!(d.line, Some(1), "the line where the edit was refused");
     assert!(
-        listed,
-        "THE RULE: a refusal is said in words the person sees, at a place a tool can reveal from"
+        d.message.contains("read only"),
+        "the reason in words (the Refused reason): {}",
+        d.message
     );
+}
+
+/// The refused edit's finding is replaced by the file's next edit and gone after a good edit of
+/// that file lands: it never stacks, and a refused edit of another file does not remove it.
+#[test]
+fn a_refused_edit_finding_is_replaced_by_the_next_edit_of_that_file_alone() {
+    let mut s = Session::new().with_remote_runs();
+    s.init();
+    s.load_texts(open(), 0.0);
+    let (lang, other) = (index(s.texts(), "lang.bench"), index(s.texts(), "other.bench"));
+    let finding = |s: &Session, path: &str| s.diagnostics().into_iter().find(|d| d.file.as_deref() == Some(path));
+    // a refused edit: a NUL in a package file, at line 2 of lang.bench
+    s.show_text(lang, 1.0).unwrap();
+    assert_eq!(s.edit(8, 8, &units("\0"), 2.0), Err(Refused::Nul));
+    let first = finding(&s, "lang.bench").expect("the refusal lists a finding");
+    assert_eq!(first.line, Some(2), "the line where the edit was refused");
+    assert!(first.message.contains("NUL"), "the reason in words: {}", first.message);
+    // a refused edit of another file does not remove it, and lists its own
+    s.show_text(other, 3.0).unwrap();
+    assert_eq!(s.edit(8, 8, &units("\0"), 3.0), Err(Refused::Nul));
+    assert!(
+        finding(&s, "lang.bench").is_some(),
+        "another file's refusal does not remove this one"
+    );
+    assert!(finding(&s, "other.bench").is_some(), "and the other file lists its own");
+    // a good edit of that file lands: its finding goes away, and only its
+    s.show_text(lang, 4.0).unwrap();
+    s.edit(8, 8, &units("// ok\n"), 4.0).unwrap();
+    assert!(
+        finding(&s, "lang.bench").is_none(),
+        "a good edit of the file clears its finding"
+    );
+    assert!(finding(&s, "other.bench").is_some(), "the other file's finding stands");
 }
 
 // ---- LsnVKB: an Apply says ok when a rebuilt record cannot be put in force ----------------------

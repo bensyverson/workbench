@@ -37,6 +37,12 @@ pub use crate::texts::Refused;
 /// refused as stale, or typing and a job in flight when the run moved to a moment with another text.
 pub const TIMELINE_DROPPED: &str = "H012";
 
+/// The warning listed under `editor` when an edit is refused (kit's H012, a write that cannot apply: kit/page/codes.js):
+/// the edit is kept nowhere and the text is unchanged, and the message says the refusal's reason in words
+/// ([`crate::texts::Refused::words`]) at the file and line the edit was made at. One row per file,
+/// replaced by that file's next edit ([`crate::texts::Texts::refused_edits`]).
+pub const EDIT_REFUSED: &str = "H012";
+
 /// What the page's chrome shows now, to patch only what changed.
 #[derive(Default)]
 struct Shown {
@@ -261,7 +267,12 @@ impl Session {
     }
 
     pub fn edit(&mut self, start: usize, end: usize, with: &[u16], now: f64) -> Result<Frame, Refused> {
-        self.texts.edit(start, end, &from_utf16(with), now)?;
+        if let Err(why) = self.texts.edit(start, end, &from_utf16(with), now) {
+            // the refusal is listed (the file's [`RefusedEdit`](crate::texts::Texts::refused_edits)); the load slot
+            // says it even when no frame follows the refusal
+            self.write_load_slot();
+            return Err(why);
+        }
         // a page of the book is read by the Book pane, not run
         if !self.texts.shown_is_book() {
             self.edited(now);
@@ -367,11 +378,26 @@ impl Session {
         if edits.is_empty() {
             return Some(self.frame(now, None));
         }
+        let before = self.texts.refused_edits().to_vec();
         if self.texts.edit_files_alone(&edits, now).is_err() {
-            self.drop_note_for(
-                "text",
-                "the write's range is not in the editor's text, or the file is read only",
-            );
+            // The drop note is this refusal's listing for the whole commit; the per-file finding
+            // edit_files_alone recorded would name the same file twice (session 78), so it is
+            // cleared and the note names the file and the reason instead.
+            let fresh = self.texts.refused_edits().iter().find(|r| !before.contains(r)).cloned();
+            match fresh {
+                Some(r) => {
+                    let why = r.reason.words();
+                    let file = self.texts.get(r.file).map(|t| t.path.clone()).unwrap_or_default();
+                    self.texts.forget_refusal(r.file);
+                    self.drop_note_for("text", &format!("the write to {file} was refused: {why}"));
+                }
+                None => {
+                    self.drop_note_for(
+                        "text",
+                        "the write's range is not in the editor's text, or the file is read only",
+                    );
+                }
+            }
             return Some(self.frame(now, None));
         }
         self.edited(now);
@@ -1123,6 +1149,20 @@ impl Session {
                     None => entry,
                 }
             }));
+        }
+        for r in self.texts.refused_edits() {
+            if let Some(t) = self.texts.get(r.file) {
+                list.push(
+                    Entry::new(
+                        "editor",
+                        EDIT_REFUSED,
+                        Severity::Warning,
+                        &format!("the edit was refused and nothing of it is kept: {}", r.reason.words()),
+                        "make the edit again on the text now shown",
+                    )
+                    .at(&t.path, Some(r.line)),
+                );
+            }
         }
         list.extend(self.dropped.iter().cloned());
         self.diag.replace(Slot::Load, list);
