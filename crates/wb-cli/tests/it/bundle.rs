@@ -541,11 +541,11 @@ fn bundle_writes_the_hashes_of_the_package_folder_into_the_bundled_manifest() {
     );
 }
 
-/// A package folder that holds a non-text file (a screenshot, say) cannot be bundled: `wb bundle` reads every
-/// file of the folder as UTF-8 text, not only the modules, and refuses with exit 4.
+/// A package folder that holds a non-text file (a screenshot, say): a package holds text files only, so
+/// `wb bundle` skips the file with a warning and bundles the rest (the same file is a K024 warning in
+/// `wb bench check`; the manifest `wb bundle` writes does not list the file either).
 #[test]
-#[ignore = "red probe for a package with a binary file refusing to bundle"]
-fn red_probe_bundle_of_a_package_with_a_binary_file() {
+fn bundle_skips_a_non_text_file_in_a_package_and_warns() {
     let wasm = scratch("core-binary.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
     let root = fresh("binary-file");
     let dir = root.join("packages").join("lang");
@@ -566,4 +566,8 @@ fn red_probe_bundle_of_a_package_with_a_binary_file() {
     let page = root.join("page.html");
     let o = bundle(&main, &wasm, &page);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let said = format!("{}{}", out(&o), err(&o));
+    assert!(said.contains("skipped") && said.contains("shot.png"), "{said}");
+    let html = std::fs::read_to_string(&page).expect("page written");
+    assert!(!html.contains("shot.png"), "the file is not carried in the bundle");
 }

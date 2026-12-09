@@ -87,6 +87,24 @@ fn hash_fills_the_manifests_files_so_the_package_checks() {
 }
 
 #[test]
+fn a_non_text_file_is_skipped_and_said_so() {
+    let d = hand_written("skip-binary");
+    std::fs::write(d.join("shot.png"), [0x89u8, 0xff]).expect("write");
+    let dir = d.display().to_string();
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let said = out(&o);
+    assert!(said.contains("skipped") && said.contains("shot.png"), "{said}");
+    let text = std::fs::read_to_string(d.join("wb-package.json")).expect("read");
+    assert!(!text.contains("shot.png"), "{text}");
+    assert!(d.join("shot.png").exists(), "the file is left on disk");
+    // A second run is unchanged: the skip is stable and the manifest stays as written.
+    let o = wb(&["package", "hash", &dir]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).starts_with("unchanged"), "{}", out(&o));
+}
+
+#[test]
 fn a_second_run_changes_nothing() {
     let d = hand_written("again");
     let dir = d.display().to_string();

@@ -35,8 +35,8 @@ fn by_utf16(a: &&String, b: &&String) -> std::cmp::Ordering {
 }
 
 /// Checks a package: the manifest, that the files and the manifest's `files` list the same set, each file's
-/// hash (over its bytes), that every `.bench` file is UTF-8 text and (a warning, K023) that `modules` lists every
-/// `.bench` file. A path with a part starting with "."
+/// hash (over its bytes), that every `.bench` file is UTF-8 text, (a warning, K024, for an `Authored` package)
+/// that every file is text, and (a warning, K023) that `modules` lists every `.bench` file. A path with a part starting with "."
 /// is ignored (an upload may carry `.DS_Store` and the like). Imports are the checker's, not this crate's.
 pub fn check_package(all: &Files) -> Checked {
     check_package_from(all, PackageSource::Delivered)
@@ -138,6 +138,14 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     paths.sort_by(by_utf16);
     for p in &paths {
         if !manifest.files.contains_key(p.as_str()) {
+            // A non-text file of an author's package gets K024 instead: `wb package hash` skips it, so
+            // K005's "list it with its hash" would name no fix.
+            if source == PackageSource::Authored
+                && !is_module_path(p)
+                && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err()
+            {
+                continue;
+            }
             ds.push(source.hash_finding(
                 "K005",
                 format!("{p} is in the package but not listed in {MANIFEST_PATH}"),
@@ -154,6 +162,20 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
                 format!("save {p} as UTF-8"),
                 Some(p),
             ));
+        }
+    }
+    // A package holds text files only. For an author's own package that is a warning naming the file;
+    // a Delivered package says nothing (a bundle may carry bytes as base64).
+    if source == PackageSource::Authored {
+        for p in &paths {
+            if !is_module_path(p) && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err() {
+                ds.push(warn(
+                    "K024",
+                    format!("{p} is not UTF-8 text, but a package holds text files only"),
+                    format!("remove {p} from the package, or move it out"),
+                    Some(p),
+                ));
+            }
         }
     }
     for p in &paths {

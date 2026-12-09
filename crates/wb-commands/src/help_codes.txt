@@ -137,6 +137,7 @@ K006 | a file edited after the package was hashed (a warning for a package on yo
 K007 | a `.bench` module that is not UTF-8 text | save the file as UTF-8
 K010 | a bundle file that is not `{"format": "wb-bundle", "files": {...}}` | export it again from the page
 K023 | a `.bench` file in the package that the manifest's `modules` does not list | list it in `modules`, or move it out
+K024 | a file in the package that is not UTF-8 text (a package holds text files only): `wb bench check` warns, `wb package hash` and `wb bundle` skip it | remove the file from the package, or move it out
 N001 | a rebuild dropped records the new Program could not carry over | no action; edit again if it mattered
 N004 | the interpreter met a tree it cannot run | report it: a kit bug
 N005 | `--replay` ran the record again and a state hash differed | the Program or the kit changed since the record; record again if the change is intended

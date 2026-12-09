@@ -44,6 +44,10 @@ pub const CODES: &[Code] = &[
         "K023",
         "A .bench file the package holds that the manifest's modules does not list: the package is the files it lists",
     ),
+    warning(
+        "K024",
+        "A file in the package that is not UTF-8 text: a package holds text files only",
+    ),
     error(
         "K010",
         "A bundle that is not { \"format\": \"wb-bundle\", \"files\": { path: text | { \"base64\": bytes } } }",

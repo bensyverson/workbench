@@ -147,7 +147,7 @@ fn file_hashes_are_every_file_but_the_manifest_and_dotfiles() {
 
 #[test]
 fn every_code_check_package_gives_is_registered() {
-    for c in ["K001", "K004", "K005", "K006", "K007", "K023"] {
+    for c in ["K001", "K004", "K005", "K006", "K007", "K023", "K024"] {
         assert!(CODES.iter().any(|k| k.code == c), "{c}");
     }
 }
@@ -236,6 +236,37 @@ fn an_authored_package_with_a_manifest_k004_still_gets_its_file_checks() {
             ("K006", wb_base::Severity::Warning)
         ]
     );
+}
+
+#[test]
+fn an_authored_package_holding_a_non_text_file_warns_k024_naming_the_file() {
+    let list: [(&str, &[u8]); 3] = [
+        ("a.bench", MODULE.as_bytes()),
+        ("data/x.json", b"{}"),
+        ("shot.png", &[0x89, 0xff]),
+    ];
+    let f = files(&list, &manifest_for(&list, ""));
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K024", wb_base::Severity::Warning)]);
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("shot.png"));
+    assert!(
+        c.diagnostics[0].message.contains("shot.png"),
+        "{}",
+        c.diagnostics[0].message
+    );
+    // A Delivered package says nothing about a binary data file: a bundle may carry base64 bytes.
+    assert!(check_package(&f).diagnostics.is_empty());
+}
+
+#[test]
+fn an_unlisted_non_text_file_of_an_authored_package_is_k024_alone() {
+    // K005's fix ("list it with its hash") is no fix: `wb package hash` skips a non-text file, so the
+    // K024 finding stands in for the K005 one.
+    let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("data/x.json", b"{}")];
+    let mut f = files(&list, &manifest_for(&list, ""));
+    f.insert("shot.png".to_string(), vec![0x89, 0xff]);
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K024", wb_base::Severity::Warning)]);
 }
 
 #[test]
