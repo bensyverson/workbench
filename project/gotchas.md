@@ -30,3 +30,14 @@ The next calls then run in the worktree, and the harness announces it as the pri
 ## 2026-12-08: rule: an agent cannot merge main into its branch, and the integrator's squash then meets every conflict alone
 
 Extends the session 66 line above. When main moves under a running agent's files, the squash at integration conflicts in many files the integrator never read (session 72: 9 files). What worked: the integrator snapshots the agent's tree onto its branch with no hook (`git -C <wt> add -A`, `write-tree`, `commit-tree -p HEAD`, `update-ref refs/heads/<branch>`), then tells the agent to `git merge --no-commit main`, resolve, and leave the merge uncommitted for the squash. The agent holds the context; the agent refused to make the snapshot itself, rightly. Worth a step in delegation.md's Workflow.
+
+## 2026-12-09: rule: a leaf that gains children keeps criteria no leaf owns, and its auto-close skips them (for Jobs)
+
+`jobs.md` says "if a parent has work of its own, model that work as a leaf child", but the trigger is phrased for something already a parent, not for the moment a leaf becomes one. On 2026-12-08 the integrator added a small preliminary leaf (`5Gy1eI`, delete three gallery tools) as a child of the working leaf `r5jDw0` (retire the JavaScript kit, with two pending criteria). When the child closed, `r5jDw0` auto-closed in the same second, its two criteria still pending: `job done` refuses a leaf with pending criteria, but the cascade never checks a parent's own. `kit/` was never deleted, and session 78 reported v1 item 4 as done from the tree's status.
+
+**The rule:** when a leaf gets children, its children must hold all of its work and all of its criteria; a parent's criteria have no owner, so nothing ever marks them. Suggested for the `job` tool:
+- `job add <leaf>` refuses when the leaf has criteria (or a description of work), and points to `job split`.
+- `job split` carries the criteria down: each moves to the new leaf that meets it, or the split asks where each goes.
+- An auto-close that finds a parent with pending criteria stops and names them, instead of closing (for trees made before the above).
+- A way to move or remove a criterion (`job edit` can add, set and reword one, not remove it): session 78 could only copy `r5jDw0`'s two onto `NSEkRU` and reword the parent's as "Held by NSEkRU".
+Suggested wording for `jobs.md`: "**Adding a child to a leaf makes it a parent: its children must then hold all of its work and its criteria.** Add a leaf for the rest, or use `job split`."

@@ -4,7 +4,7 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## Headline
 
-**v1's scope is settled, and its page leaves are mostly done.** Ben confirmed that the Claude.ai path works, inside his org and outside it, so the CDN loader (`7I6SDe`) and Fork 1's public path (`BDa5zr`) are closed. The Diagnostics verb and the `wb play` gestures had already been built as `wb run`, so they are closed too. Live page control (`JeBOAg`) is canceled by Ben's ruling that our own tests guarantee host capabilities, and host conformance (`tPzlDR`) is filed in Chapter 2. Workbench vs Vanilla (`EMGRQ2`) moved to Chapter 2. **Left in v1:** the hosted demo (`DvQsZm`, waiting on Ben's taste calls) and the v1.2 tail listed below.
+**v1's scope is settled, and its page leaves are mostly done.** Ben confirmed that the Claude.ai path works, inside his org and outside it, so the CDN loader (`7I6SDe`) and Fork 1's public path (`BDa5zr`) are closed. The Diagnostics verb and the `wb play` gestures had already been built as `wb run`, so they are closed too. Live page control (`JeBOAg`) is canceled by Ben's ruling that our own tests guarantee host capabilities, and host conformance (`tPzlDR`) is filed in Chapter 2. Workbench vs Vanilla (`EMGRQ2`) moved to Chapter 2. **Left in v1:** the hosted demo (`DvQsZm`, waiting on Ben's taste calls), the v1.2 tail listed below, and **the JS kit's retirement (`r5jDw0`), which was never done**: it auto-closed when its only child closed, and `kit/` still holds 564 test files (reopened, work leaf `NSEkRU`).
 
 ## What landed (1ad8faf9..HEAD)
 
@@ -69,10 +69,13 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 1. **Verifier:** rerun rev78b's fail-closed fix and its reproductions (`biv7So`), including the main thread's chord case: a buttons Control with a and b held, branched by `{a:false, b:true}`, releases a twice.
 2. **`C8KSPq`, measured:** a 60 s drag on a package literal keeps 3,599 Versions (29.5 MB of copied file text; the process grows 173 MiB, about 3 MB a second of dragging, heavy on the M1 Air). Rewind and replay need every one, so none can be dropped. Build the leaf's recommendation: store a Version as its base plus the files that differ, about 30 times smaller. Give it to Sonnet, since it touches the provider lifetimes `Source.versions` borrows.
 3. The v1.2 tail: `ZCn9yq` (build the ruling), `BnMqi4`, `w7nnOO`, `3yEShi`, `biv7So`, `Qa4rM2`, `GJoJ9o`, `io4G2y` (design first: params in the record), `6Uk6rY` (after Ben's ruling). Most suit Qwen; `io4G2y` goes to Sonnet (a record format).
-4. `DvQsZm` once Ben rules on the taste calls.
-5. Then v1 release, and Chapter 2.
+4. **`NSEkRU`, retire the JS kit** (v1 item 4): map every live import of `kit/` first (`web/`, `npm test`'s `verify-lowering` import, scripts, examples, docs), then delete and rewrite the docs. A chain for one Sonnet agent.
+5. `DvQsZm` once Ben rules on the taste calls.
+6. Then v1 release, and Chapter 2.
 
 ## Lessons
+
+- **A parent with one child auto-closes when that child closes.** `r5jDw0` (retire the JS kit) closed when its small first leaf did, and session 78 opened by telling Ben v1 item 4 was done. Before you report a container done, check its own description against the repo; give a container a leaf for its main work up front.
 
 - **Read a dissolved leaf before you brief it.** Two v1.1 leaves were already built under another name, and two cases in the briefs were already settled by later rulings. `job show` on each leaf and the leaves its notes name would have caught them.
 - **A rule I gave can be the bug.** The first panel identity rule included the send value in the signature, so a button whose record carries run state would never fire. I caught it while reading the diff; a reviewer would have too. State rules as narrowly as the problem needs.
