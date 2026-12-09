@@ -184,3 +184,19 @@ fn a_late_phase_change_names_the_lowest_entry_it_touched_until_taken() {
     assert_eq!(run.take_phase_floor(), Some(1));
     assert_eq!(run.take_phase_floor(), None, "taken once");
 }
+
+/// rev78: setting an entry to the phase it already has changes nothing a host's copy of the log would need to hear.
+#[test]
+fn setting_the_phase_an_entry_already_has_names_no_floor() {
+    let mut run = start(&source(&text(TICK, 1, "0...100")), ms(250));
+    for n in 1..=3 {
+        run.input(Input::event(ms(n), "add", json(r#"{"n": 1}"#)))
+            .expect("logged");
+    }
+    assert!(run.set_phase(0, Phase::Commit), "the entry is there");
+    assert_eq!(
+        run.take_phase_floor(),
+        None,
+        "a Commit entry put in Commit is no change"
+    );
+}

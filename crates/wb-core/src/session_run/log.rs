@@ -94,7 +94,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
     let value = || j.get("value").cloned().unwrap_or(Value::Null);
     // the record's own reader refuses a phase that is neither one
     let phase = match j.get("phase") {
-        None => Phase::default(),
+        None | Some(Value::Null) => Phase::default(),
         Some(p) => p
             .as_str()
             .and_then(Phase::parse)
@@ -200,5 +200,17 @@ mod tests {
         e.value = e.value.replacen('}', r#","phase":"draft"}"#, 1);
         let err = input_of(&e, &mut String::new()).expect_err("refused");
         assert!(err.contains("phase"), "{err}");
+    }
+
+    /// The record's reader (`Input::from_json`) takes a null phase as none: an entry that says null reads as a commit
+    /// there and so must here, or a log one reader accepts stops the replay in the other.
+    #[test]
+    fn an_entry_with_a_null_phase_reads_as_a_commit_as_the_records_reader_does() {
+        let at = Seconds::parse("1").expect("a time");
+        let mut e = entry_of(&Input::param(at, "x", Value::Number(2.0)), &mut String::new());
+        e.value = e.value.replacen('}', r#","phase":null}"#, 1);
+        assert_eq!(input_of(&e, &mut String::new()).expect("reads").phase, Phase::Commit);
+        e.value = e.value.replace("null", "3");
+        assert!(input_of(&e, &mut String::new()).is_err(), "a number is no phase");
     }
 }

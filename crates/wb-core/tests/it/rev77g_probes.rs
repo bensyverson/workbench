@@ -362,3 +362,98 @@ fn p8_duplicate_refused_download_keeps_both_copies() {
     let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
     assert_eq!(p.files.len(), n);
 }
+
+// rev78 probes of the missing-kept manifest rewrite (commit 93c8165b).
+
+fn saved_manifest(p: &PackageDoc) -> wb_base::json::Value {
+    let m = p
+        .files
+        .iter()
+        .find(|d| d.path == "wb-package.json")
+        .expect("the manifest");
+    wb_base::json::parse(&String::from_utf8(m.bytes.clone()).unwrap()).expect("JSON")
+}
+
+fn without_files(v: &wb_base::json::Value) -> Vec<(String, wb_base::json::Value)> {
+    let wb_base::json::Value::Object(o) = v else {
+        panic!("an object")
+    };
+    o.iter()
+        .filter(|(k, _)| *k != "files")
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect()
+}
+
+/// Every manifest field but `files` (modules, examples, refusals, name, ...) is what was delivered, with a file missing.
+#[test]
+fn rev78_download_with_a_missing_file_changes_no_other_manifest_field() {
+    let delivered = lens_bench();
+    let was = {
+        let p = delivered.packages.iter().find(|p| p.label == "lensbench").unwrap();
+        saved_manifest(p)
+    };
+    let mut open = lens_bench();
+    lens(&mut open).files.retain(|d| d.path != "glass.bench");
+    let mut s = opened(open);
+    let saved = download(&mut s);
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    assert_eq!(without_files(&saved_manifest(p)), without_files(&was));
+    assert!(
+        p.files.iter().all(|d| d.path != "glass.bench"),
+        "the missing file is not invented"
+    );
+}
+
+/// A dotfile the upload carried is dropped by Download, and the saved package reopens unrefused.
+#[test]
+fn rev78_download_drops_a_dotfile_and_reopens_unrefused() {
+    let mut open = lens_bench();
+    lens(&mut open).files.push(Doc {
+        path: ".DS_Store".into(),
+        bytes: b"junk".to_vec(),
+    });
+    let mut s = opened(open);
+    let saved = download(&mut s);
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    assert!(p.files.iter().all(|d| !d.path.starts_with('.')), "dotfiles dropped");
+    let s2 = opened(saved);
+    assert!(
+        !s2.diagnostics()
+            .iter()
+            .any(|d| d.message.contains("refused and not loaded")),
+        "{:?}",
+        s2.diagnostics()
+    );
+}
+
+/// Two files missing, one other edited: every present file verifies, both missing ones warn K004.
+#[test]
+fn rev78_two_missing_files_each_warn_and_nothing_is_refused() {
+    let mut open = lens_bench();
+    let names: Vec<String> = lens(&mut open)
+        .files
+        .iter()
+        .filter(|d| d.path.ends_with(".bench"))
+        .map(|d| d.path.clone())
+        .collect();
+    assert!(names.len() >= 3, "{names:?}");
+    let gone = [names[0].clone(), names[1].clone()];
+    lens(&mut open).files.retain(|d| !gone.contains(&d.path));
+    let mut s = opened(open);
+    let saved = download(&mut s);
+    let s2 = opened(saved);
+    let k004: Vec<_> = s2
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.code == "K004")
+        .map(|d| d.message)
+        .collect();
+    for g in &gone {
+        assert!(k004.iter().any(|m| m.contains(g.as_str())), "{g}: {k004:?}");
+    }
+    assert!(
+        !codes(&s2).iter().any(|c| c == "K005" || c == "K006"),
+        "{:?}",
+        s2.diagnostics()
+    );
+}

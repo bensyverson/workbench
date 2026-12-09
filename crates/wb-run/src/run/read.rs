@@ -118,11 +118,15 @@ impl<'a> Run<'a> {
     /// Puts the logged input at `at` in `phase` (the host that logged it knows whether it was a gesture's
     /// preview); false when the log has no such entry.
     pub fn set_phase(&mut self, at: usize, phase: crate::log::Phase) -> bool {
-        let found = self.log.get_mut(at).map(|l| l.input.phase = phase).is_some();
-        if found {
+        let Some(l) = self.log.get_mut(at) else {
+            return false;
+        };
+        // a host's copy is stale only where the phase differs
+        if l.input.phase != phase {
+            l.input.phase = phase;
             self.phase_floor = Some(self.phase_floor.map_or(at, |f| f.min(at)));
         }
-        found
+        true
     }
 
     /// The lowest entry `set_phase` changed since the last call, if any: a host's copy of the log is stale from there.

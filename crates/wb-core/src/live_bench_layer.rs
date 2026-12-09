@@ -434,4 +434,23 @@ mod tests {
             .any(|p| matches!(p, Patch::Attr { id: 7, name, value } if name == "style" && value.is_empty()));
         assert!(cleared, "the box's style is written empty");
     }
+
+    /// rev78: a placement that only moves (the bottom's extent changed, still uniform) leaves the page's pixel style alone.
+    #[test]
+    fn a_placement_that_moves_does_not_clear_the_pages_style() {
+        let mut pane = LayerPane::new("p", "v", Some((vec![1.0], vec![0.0])), 7, 6, 200, false);
+        pane.extent = Some(uniform());
+        let mut nodes = Nodes::new(300);
+        pane.restyle(&mut nodes, Some(uniform()));
+        nodes.take();
+        let mut wider = uniform();
+        wider.max = [20.0, 10.0];
+        pane.restyle(&mut nodes, Some(wider));
+        assert!(pane.placed.is_some());
+        let cleared = nodes
+            .take()
+            .into_iter()
+            .any(|p| matches!(p, Patch::Attr { id: 7, name, .. } if name == "style"));
+        assert!(!cleared, "no style patch while the layer is still placed");
+    }
 }

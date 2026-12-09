@@ -139,15 +139,7 @@ pub fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option
 /// [`hashed_manifest`] over every file given, whatever its bytes: for a page that carries a package's files as it was
 /// delivered (a file it shows no text of included), so a Download lists each one it writes back.
 pub fn hashed_manifest_all(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
-    let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
-        return None;
-    };
-    let hashes = file_hashes(files);
-    let mut listed: Vec<(&String, &String)> = hashes.iter().collect();
-    listed.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
-    let files_value = Value::Object(listed.iter().map(|(p, h)| ((*p).clone(), Value::string(*h))).collect());
-    manifest.insert("files".to_string(), files_value);
-    Some(pretty(&Value::Object(manifest)))
+    rewrite(manifest_text, files, MissingFiles::Drop)
 }
 
 /// [`hashed_manifest_all`] with the manifest's own listing kept for a file the given set does not hold: a path the
@@ -155,12 +147,27 @@ pub fn hashed_manifest_all(manifest_text: &str, files: &wb_package::Files) -> Op
 /// and `refusals` naming it stay, so a package the page hands on while missing such a file reopens as the delivered one
 /// did, with its K004 warning, not refused. The page's Download uses this (leaf KEZvUr).
 pub fn hashed_manifest_all_missing_kept(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+    rewrite(manifest_text, files, MissingFiles::Keep)
+}
+
+/// What a rewrite does with a path the manifest's `files` lists and the given set does not hold.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MissingFiles {
+    /// Not listed: the manifest names what the set holds.
+    Drop,
+    /// Listed as delivered, hash included.
+    Keep,
+}
+
+fn rewrite(manifest_text: &str, files: &wb_package::Files, missing: MissingFiles) -> Option<String> {
     let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
         return None;
     };
     let hashes = file_hashes(files);
     let mut listed: Vec<(String, Value)> = hashes.iter().map(|(p, h)| (p.clone(), Value::string(h))).collect();
-    if let Some(Value::Object(old)) = manifest.get("files") {
+    if missing == MissingFiles::Keep
+        && let Some(Value::Object(old)) = manifest.get("files")
+    {
         for (p, v) in old.iter() {
             if !hashes.contains_key(p) {
                 listed.push((p.clone(), v.clone()));
