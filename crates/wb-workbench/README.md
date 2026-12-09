@@ -1,6 +1,6 @@
 # wb-workbench: the workbench composition check
 
-From a built `Workbench` value (a workbench file, `kit/bench/WORKBENCH.md`), it reads every part's ports, clock and frames, plans every wire as data and reports what does not fit, each finding at the step that caused it. It runs nothing but a part's `clock` hook. The result is the **composed record**: one Rust struct (`Composed`) with a JSON form, which the composed run (wb-run's `WorkbenchRun`), `wb show --json` and a page read: no second definition. The struct is defined in wb-run (`wb_run::composed`, re-exported here), below both crates. It is the kit's `check` for the `Workbench` language (`[wb.check]`), and the Rust side of [kit/workbench](../../kit/workbench/README.md)'s composition ([the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 3). No I/O, no crate beyond the workspace's.
+From a built `Workbench` value (a workbench file, `bench/WORKBENCH.md`), it reads every part's ports, clock and frames, plans every wire as data and reports what does not fit, each finding at the step that caused it. It runs nothing but a part's `clock` hook. The result is the **composed record**: one Rust struct (`Composed`) with a JSON form, which the composed run (wb-run's `WorkbenchRun`), `wb show --json` and a page read: no second definition. The struct is defined in wb-run (`wb_run::composed`, re-exported here), below both crates. It is the kit's `check` for the `Workbench` language (`[wb.check]`), and the Rust side of retired JS workbench's composition ([the design](../../project/2026-12-05-workbench-files-in-bench-design.md), section 3). No I/O, no crate beyond the workspace's.
 
 ```rust,ignore
 let checked = bench_check::check("main.bench", &text, &sources);
@@ -30,7 +30,7 @@ Each code has a file that is refused and one that must still compose, in `tests/
 | S112 | an input, an input of a port per declared name, or a slider wired twice | `wires.rs`, `rules.rs` |
 | S113 | an input with no default, or an input per declared name, with no wire | `rules.rs` |
 | S114, S115 | a part wired to itself; a loop of wires with no delayed wire (names the loop, the same whatever order the wires are written in) | `wires.rs` |
-| S116 | an Event wire whose queue can hold more than the consumer takes a step: an error, or a warning with `overflow:`. The bound is kit/workbench's `queues.js`: producer steps between two consumer steps (from both clocks, exact) times the producer's `max`. A wire into a union input's case is held to that case's own limit (`[port.case-max]`), and the wires into the cases of one port together to its total, since the cases share one queue | `rules.rs`, `composed.rs`, `review55e_probes.rs` |
+| S116 | an Event wire whose queue can hold more than the consumer takes a step: an error, or a warning with `overflow:`. The bound is retired JS workbench's `queues.js`: producer steps between two consumer steps (from both clocks, exact) times the producer's `max`. A wire into a union input's case is held to that case's own limit (`[port.case-max]`), and the wires into the cases of one port together to its total, since the cases share one queue | `rules.rs`, `composed.rs`, `review55e_probes.rs` |
 | S117, S118 | a param wire from the part that reads the slider, or a loop of param wires alone; a warning when the producer steps at a rate | `rules.rs` |
 | S123, S128 | `.clock(.none)` beside a part that ticks, once for each; a part whose `clock` traps or gives a tick that never steps (S122, the workbench's audio clock, is retired: a part's own audio clock paces the run) | `rules.rs` |
 | S201 to S204, S209 | wb-run's exact seam compare, after renames and sets, with both sides printed in Bench's type syntax | `wires.rs` |
@@ -51,7 +51,7 @@ S210 to S212 are wb-run's seam codes and pass through (`seam::compare` gives the
 
 Each is reported to the integrator; a ruling can overturn one.
 
-- **Frames and units are nodes of one graph.** A frame is its part's (`<part>.<frame>`), a unit of the kit's `units` is one node whichever part names it. Each unit's own `in <G>(scale: <n>)` is an edge, so two units of a module need no `.edge`. Paths are shortest by edges, an edge run backward where needed (kit/seam's `frames.js`); a second path must agree (S253). A quantity converts by the scale's magnitude (S254 if the axes differ), a point by scale and offset, a vector by scale; `/s` as its kind.
+- **Frames and units are nodes of one graph.** A frame is its part's (`<part>.<frame>`), a unit of the kit's `units` is one node whichever part names it. Each unit's own `in <G>(scale: <n>)` is an edge, so two units of a module need no `.edge`. Paths are shortest by edges, an edge run backward where needed (retired JS seam's `frames.js`); a second path must agree (S253). A quantity converts by the scale's magnitude (S254 if the axes differ), a point by scale and offset, a vector by scale; `/s` as its kind.
 - **An edge to a frame no port uses is accepted** (decided here): a part names any frame its package declares, as WORKBENCH.md says (review of 3f837d40). Passed over: refusing it, which would refuse the survey fixture, whose `d`, `m` and `c` are declared and no field is tagged with.
 - **A refused wire plans nothing**: its conversions are skipped, so one mistake is one finding where it can be (a refused `.edge` also silences the S251 of the wire across it).
 - **`.rename` and `.set` are exported step functions, so the build records no site for them**; their site is read from the chain's syntax (the nth call of that name), from its dot to its parenthesis.
@@ -63,9 +63,9 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A `.set` constant with no JSON form is S211** (issue `o6iY94`), not a `null` the run would carry; it needs a value nested past JSON's depth, which the type's own depth check refuses first, so no file shows it.
 - **The tag walk** (`src/leaves.rs`) goes through a port's type and its syntax together (the checker keeps a tag beside the type's node), through records, unions, lists and aliases found by name in the same file or any other.
 
-## kit/workbench's cases
+## retired JS workbench's cases
 
-The JS suite (`kit/workbench/test/`) is the reference for meaning. Where a case's meaning carries over, a test here holds it (the JS names in parentheses). Where it does not, why:
+The JS suite (`retired JS workbench/test/`) is the reference for meaning. Where a case's meaning carries over, a test here holds it (the JS names in parentheses). Where it does not, why:
 
 | JS tests | Here |
 |---|---|

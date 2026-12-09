@@ -1,4 +1,4 @@
-//! Run control (kit/run's `driver.js`). The driver advances a display run's time by each display
+//! Run control (retired JS run's `driver.js`). The driver advances a display run's time by each display
 //! frame's wall time, capped: no logged frame covers more than the run's `catch_up` since the frame
 //! before it, so a machine that cannot keep up runs in slow motion and drops nothing. Each frame it
 //! runs is logged (a capped one with its wall time), so a replay steps the frame Programs at the

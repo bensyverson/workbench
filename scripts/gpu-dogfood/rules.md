@@ -15,7 +15,7 @@ Everything else is yours to fix (an `f64` the shader reads, a float `%`, a `whil
 
 ## The rules
 
-1. **Use only what the four pages give you** (`README.md`, `LANGUAGE.md`, `MODULES.md`, `VIEWS.md` of `kit/bench/`; the GPU sections of the last two are the drafts). Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
+1. **Use only what the four pages give you** (`README.md`, `LANGUAGE.md`, `MODULES.md`, `VIEWS.md` of `bench/`; the GPU sections of the last two are the drafts). Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
 2. **Where they force a shape you find awkward**, write it their way and mark the line `// STRAIN: <what you wanted to write instead, and why>`.
 3. **Mark each line a known gap makes you write around** `// GAP: <what you wrote and what you would have written>`.
 4. **No string may stand for a type, a name or a field.** A string is for text a person reads.

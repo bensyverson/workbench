@@ -1,4 +1,4 @@
-//! What a page draws of a solved panel (`kit/panel`'s "What a page must do with a solved box"): each box at the
+//! What a page draws of a solved panel (`retired JS panel`'s "What a page must do with a solved box"): each box at the
 //! solver's place, each line of text its own element, the scroll gutter, a header row that sticks, tabs whose choice
 //! is the page's own, a slider as a native range input. The result is a [`DomNode`] tree that `View` diffs against
 //! the last one, so an element keeps its scroll position, and a slider a person is moving stays under their hand,

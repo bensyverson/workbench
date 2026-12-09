@@ -8,9 +8,9 @@ files, which put several packages together into one workbench. Your difficulty i
 pages and on the checker's messages, not on you: report honestly where either was hard, unclear or wrong.
 
 Read exactly these files, and no others in the repository:
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                       (the language)
-- /Users/ben/git/workbench/kit/bench/MODULES.md                        (modules, Programs and packages)
-- /Users/ben/git/workbench/kit/bench/WORKBENCH.md                      (workbench files: how packages are put together)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                       (the language)
+- /Users/ben/git/workbench/bench/MODULES.md                        (modules, Programs and packages)
+- /Users/ben/git/workbench/bench/WORKBENCH.md                      (workbench files: how packages are put together)
 - /Users/ben/git/workbench/scripts/bench-wb-dogfood/rules.md           (the rules, how you work, your report)
 - /Users/ben/git/workbench/scripts/bench-wb-dogfood/tasks/<task>.md    (your task)
 - the files already in your folder, /Users/ben/git/workbench/scripts/bench-wb-dogfood/legs/<leg>/

@@ -1,6 +1,6 @@
 //! Devices in the live views (leaf p8UBsO): a MIDI message or a gamepad's state the page forwards raw is read by wb-ui's
 //! adapters against each Control's declaration and played; nothing plays before the page's first gesture when a Control
-//! declares a device (kit/page locks for MIDI, gamepad or latency too, not only for keys).
+//! declares a device (retired JS page locks for MIDI, gamepad or latency too, not only for keys).
 
 use wb_abi::schema::event;
 use wb_abi::{Event, Patch};

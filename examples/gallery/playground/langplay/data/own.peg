@@ -1,6 +1,0 @@
-# Your own language. The first rule is where parsing starts; this one greets someone.
-# Try the examples above: each changes this grammar to show one idea or one trap.
-Start = "hello" _ Name "!"? __ !.
-Name  = [A-Za-z]+
-_     = " "+
-__    = [ \r\n]*

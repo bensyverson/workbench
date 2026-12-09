@@ -1,6 +1,6 @@
 //! Seams: the structural compare of two port types across packages, the refusals, and frame
-//! conversion (`[port.shape]`, `[settle.port-shape]`). The first table is kit/seam's cases
-//! (`kit/seam/test/seam.test.js`, `defaults.test.js`) ported to Bench types.
+//! conversion (`[port.shape]`, `[settle.port-shape]`). The first table is retired JS seam's cases
+//! (`retired JS seam/test/seam.test.js`, `defaults.test.js`) ported to Bench types.
 
 use bench_check::{Checked, DeclInfo, FileId, TyId, check_source};
 use bench_rt::json::json_to_val;
@@ -48,7 +48,7 @@ fn codes(ms: &[Mismatch]) -> Vec<&'static str> {
     ms.iter().map(|m| m.code).collect()
 }
 
-// ---- kit/seam's cases, ported -------------------------------------------------------------
+// ---- retired JS seam's cases, ported -------------------------------------------------------------
 
 const TYPES: &str = r#"
 enum Coin { coin, key }
@@ -70,7 +70,7 @@ record Mode2 { k: Coin1 }
 record Defaulted { at: vec2, speed: f64 = 40 }
 "#;
 
-/// kit/seam's rows: (from, to, the codes). Where the JS lets a pair cross (`dropped`, `filled`,
+/// retired JS seam's rows: (from, to, the codes). Where the JS lets a pair cross (`dropped`, `filled`,
 /// a narrower list, `'coin'` into `str`) Bench refuses it: see the README, "Decisions".
 const TABLE: &[(&str, &str, &[&str])] = &[
     // "identical untagged seams cross unchanged"
@@ -94,7 +94,7 @@ const TABLE: &[(&str, &str, &[&str])] = &[
     ("(int, f64)", "(int, f64, int)", &[S201]),
     ("[String: int]", "[String: f64]", &[S201]),
     ("Set<int>", "Set<u8>", &[S201]),
-    // S202: a record's fields. kit/seam's rows: `pos` missing and `at` dropped.
+    // S202: a record's fields. retired JS seam's rows: `pos` missing and `at` dropped.
     ("At", "Pos", &[S202, S202]),
     ("At", "AtKind", &[S202]),
     ("AtKind", "At", &[S202]),
@@ -447,7 +447,7 @@ fn a_value_nested_past_the_limit_is_refused_not_a_stack_overflow() {
     assert_eq!(shape_hash(a, &v).unwrap_err().code, S211);
 }
 
-/// kit/seam's cases that need frames, units or tagged leaves (`point2@cell`, `f64@px`, rates,
+/// retired JS seam's cases that need frames, units or tagged leaves (`point2@cell`, `f64@px`, rates,
 /// `tagged`, the frame graph, S252/S255): Bench ports have no frames yet, and whether to add them
 /// is Ben's pending call. Kept as a table so they port when the call is made.
 #[test]

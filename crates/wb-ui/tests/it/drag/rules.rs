@@ -1,4 +1,4 @@
-//! kit/view/drag.js's rules as the typed design keeps them (`[drag.record]`, `[drag.over]`,
+//! retired JS view/drag.js's rules as the typed design keeps them (`[drag.record]`, `[drag.over]`,
 //! `[drag.point]`, `[drag.skip]`): the record a drag makes, the targets that fit, the thing dragged
 //! skipped and not what is around it, the point, and what a drag needs. Cases that were about reading
 //! attribute text (`wb-drag="move" wb-value=...`) are the checker's now and are not here.

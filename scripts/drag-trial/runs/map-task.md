@@ -1,1 +1,0 @@
-Write `map.js`: a render view (`export function render(snapshot)`) in a frame of 100 by 60 meters (x right, y down) showing survey stakes from `snapshot.state.stakes` (each `{ id, at: [x, y] }`) and three named zones as rectangles. A person drags a stake to move it, and the stake follows while they drag. Dropping a stake outside every zone must put it back where it was.

@@ -1,6 +1,6 @@
 # bench-syntax: Bench's lexer and parser
 
-UTF-8 source in; a typed syntax tree in an arena, and diagnostics, out. It replaced the JS parser that was in `kit/bench` (deleted 2026-12-04, [the ports findings](../../project/2026-12-04-bench-ports-findings.md)); that parser's answers are kept as frozen goldens (below) ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). The language is specified in [kit/bench/LANGUAGE.md](../../kit/bench/LANGUAGE.md). One dependency, `wb-base`; no I/O; builds for `wasm32-unknown-unknown`.
+UTF-8 source in; a typed syntax tree in an arena, and diagnostics, out. It replaced the JS parser that was in `bench` (deleted 2026-12-04, [the ports findings](../../project/2026-12-04-bench-ports-findings.md)); that parser's answers are kept as frozen goldens (below) ([the migration plan](../../project/2026-12-04-rust-core-migration-plan.md)). The language is specified in [bench/LANGUAGE.md](../../bench/LANGUAGE.md). One dependency, `wb-base`; no I/O; builds for `wasm32-unknown-unknown`.
 
 ```rust
 use bench_syntax::{parse, ast::*};
@@ -83,7 +83,7 @@ The invariants, each a test in `tests/it/format.rs`: idempotent; the tree with s
 
 ## Codes
 
-E001 to E021, the same codes and messages as the retired `kit/bench/codes.js` (the meanings are in [kit/bench's README](../../kit/bench/README.md#codes)); `codes::CODES` holds one-line titles. All are errors. A test per code (`tests/it/ast.rs`, `each_code_is_reported_by_a_source_that_earns_it`) keeps each reachable.
+E001 to E021, the same codes and messages as the retired `bench/codes.js` (the meanings are in [bench's README](../../bench/README.md#codes)); `codes::CODES` holds one-line titles. All are errors. A test per code (`tests/it/ast.rs`, `each_code_is_reported_by_a_source_that_earns_it`) keeps each reachable.
 
 ## Deviations from the JS parser
 

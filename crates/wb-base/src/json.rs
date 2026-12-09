@@ -1,6 +1,6 @@
 //! JSON values with insertion-ordered objects, a canonical writer and a reader.
 //!
-//! The canonical form is kit/build's `canonical`: every object's keys sorted by UTF-16 code
+//! The canonical form is retired JS build's `canonical`: every object's keys sorted by UTF-16 code
 //! unit, numbers spelled as JavaScript spells them, and `NaN`, `Infinity`, `-Infinity` and
 //! `-0` written out. The reader accepts the same four tokens, so canonical text reads back.
 

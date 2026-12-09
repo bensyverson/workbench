@@ -11,11 +11,11 @@ feedback on the draft pages, not on you: report honestly where they were hard, u
 
 Read exactly these files, and no others in the repository, each to its last line (they are longer than one read
 of a file tool returns: read in parts if your reader stops early):
-- /Users/ben/git/workbench/kit/bench/README.md                         (what Bench is; its codes)
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                       (the language)
-- /Users/ben/git/workbench/kit/bench/MODULES.md                        (modules, Programs, packages; "Audio out (draft)" is the audio spec)
-- /Users/ben/git/workbench/kit/bench/VIEWS.md                          (views; "Actions (draft)" is the actions spec)
-- /Users/ben/git/workbench/kit/bench/WORKBENCH.md                      (workbench files; `[wb.audio]` is the audio clock of a workbench)
+- /Users/ben/git/workbench/bench/README.md                         (what Bench is; its codes)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                       (the language)
+- /Users/ben/git/workbench/bench/MODULES.md                        (modules, Programs, packages; "Audio out (draft)" is the audio spec)
+- /Users/ben/git/workbench/bench/VIEWS.md                          (views; "Actions (draft)" is the actions spec)
+- /Users/ben/git/workbench/bench/WORKBENCH.md                      (workbench files; `[wb.audio]` is the audio clock of a workbench)
 - /Users/ben/git/workbench/scripts/bench-page-dogfood/rules.md         (the rules, how you work, your report)
 - /Users/ben/git/workbench/scripts/bench-page-dogfood/tasks/<task>.md  (your task)
 - the files already in your folder, /Users/ben/git/workbench/scripts/bench-page-dogfood/legs/<leg>/

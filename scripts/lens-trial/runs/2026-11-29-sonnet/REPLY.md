@@ -1,5 +1,0 @@
-*The leg's closing reply, from its transcript, saved by the integrator.*
-
-**Difficulty: 2 of 5.** The Lens Bench is built (the `lensbench/` package, `workbench.js` and `REPORT.md`), and `./check.sh` exits 0. The Double Gauss comes out at EFL 99.913 mm and BFL 65.329 mm, and the Sonnar at 100.030 mm and 48.366 mm, matching the checker's own trace. I haven't tried the page by hand; I only rendered the geometry with my own throwaway script. One thing is unresolved: the checker's drag wrote a radius of 44.4 on a surface with a 44.5 semi-diameter, which my own check should refuse, and I couldn't tell why (section 2 of the report).
-
-**Hardest part:** keeping the person's settings alive while they drag a surface. Each drag preview rebuilds the part and runs `init` again, which `API.md` doesn't mention (the run documentation does). My first design held the field angle and aperture in state from Event inputs, so any drag would have silently reset them. I changed them to params, with Controls that write the value back into the Program. The catch is that a Control's starting value is fixed in the UI, so the f-number form may show 2 on the f/1.4 Double Gauss.

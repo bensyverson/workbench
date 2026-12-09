@@ -3,8 +3,13 @@
     "target": "es2024",
     "module": "nodenext",
     "moduleResolution": "nodenext",
-    "lib": ["es2024", "dom"],
-    "types": ["node"],
+    "lib": [
+      "es2024",
+      "dom"
+    ],
+    "types": [
+      "node"
+    ],
     "allowJs": true,
     "checkJs": true,
     "strict": true,
@@ -13,6 +18,13 @@
     "noUnusedParameters": true,
     "noImplicitReturns": true
   },
-  "include": ["kit/**/*", "scripts/**/*.js", "scripts/**/*.d.ts", "examples/**/*.js", "test/**/*.js", "web/**/*.js"],
-  "exclude": ["node_modules", "kit/vendor", "examples/rings.js", "scripts/m0-probe", "scripts/m0-probe-ui", "scripts/m0-probe-pkg", "scripts/define-trial/fixtures", "scripts/define-trial/runs", "scripts/compose-trial/fixtures", "scripts/compose-trial/runs", "scripts/api-pilot/reference", "scripts/api-pilot/hidden", "scripts/api-pilot/runs", "scripts/particles/hidden", "scripts/particles/reference", "scripts/particles/h5/runs", "scripts/ui-trial/fixtures", "scripts/ui-trial/packages", "scripts/ui-trial/runs", "scripts/pkg-trial/fixtures", "scripts/pkg-trial/runs", "scripts/seams-trial/fixtures", "scripts/seams-trial/runs", "scripts/draw-trial/fixtures", "scripts/draw-trial/runs", "scripts/draw-trial/massaged", "scripts/why-trial/runs", "scripts/lens-trial/runs", "scripts/lens-trial/fixtures", "scripts/lens-bench-trial/fixtures/ref", "scripts/roll-trial/fixtures", "scripts/roll-trial/runs", "scripts/camera-trial/fixtures", "scripts/camera-trial/lens", "scripts/camera-trial/runs", "scripts/workbench-trial/fixtures", "scripts/workbench-trial/runs", "scripts/workbench-design-probe/runs", "scripts/shape-probes", "scripts/stage2-probes","scripts/shape-dogfood/runs", "scripts/stage2-dogfood/runs", "scripts/holder-dogfood/runs", "scripts/holder-dogfood/built/packages", "scripts/workbench-language-dogfood/packages", "scripts/workbench-language-dogfood/runs", "scripts/workbench-language-dogfood/built/packages", "scripts/workbench-language-dogfood/built/reference", "scripts/controls-dogfood/runs", "scripts/feasibility", "scripts/bench-port/legs", "scripts/bench-port/fixtures", "examples/lens", "examples/views", "examples/render", "examples/drag", "examples/survey", "examples/gallery", "scripts/seams-trial", "scripts/draw-trial", "scripts/m4-trial", "scripts/panel-trial/runs", "scripts/tool-dogfood/runs", "scripts/tool-dogfood/given", "scripts/tool-dogfood/reference","scripts/drag-trial/runs", "scripts/why-trial/scenario", "scripts/why-trial/run-scenario.js", "scripts/why-trial/verify.js", "scripts/why-trial/packet.js", "**/out/**"]
+  "include": [
+    "scripts/**/*.js",
+    "scripts/**/*.d.ts",
+    "web/**/*.js"
+  ],
+  "exclude": [
+    "node_modules",
+    "**/out/**"
+  ]
 }

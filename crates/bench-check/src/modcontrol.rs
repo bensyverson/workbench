@@ -332,7 +332,7 @@ pub(crate) fn check_control(
                 && let ExprKind::Int { value, .. } = &ast[c.value].kind
                 && items.len() as f64 > *value
             {
-                // kit/page: at most one key per trigger; fewer bind the first triggers.
+                // retired JS page: at most one key per trigger; fewer bind the first triggers.
                 bad(
                     sema,
                     format!(

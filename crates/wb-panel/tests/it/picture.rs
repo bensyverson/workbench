@@ -1,4 +1,4 @@
-//! The picture: a PNG with stored deflate blocks, drawn as kit/panel's picture.js draws it. The PNG is read back here by
+//! The picture: a PNG with stored deflate blocks, drawn as retired JS panel's picture.js draws it. The PNG is read back here by
 //! a small decoder, so the tests say what is in the pixels.
 
 use wb_base::Value;

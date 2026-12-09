@@ -1,4 +1,4 @@
-//! kit/agent's error table: every `SampleErrorCode`, an unknown code as `upstream_error`, the text left on screen.
+//! retired JS agent's error table: every `SampleErrorCode`, an unknown code as `upstream_error`, the text left on screen.
 
 use wb_agent::{FailureAct, SAMPLE_FAILURES, failure_of};
 

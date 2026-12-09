@@ -1,7 +1,7 @@
 //! Controls: their kinds read from Bench, the key map and the held state, the device adapters, the
 //! judge (N012, never clamped), playing a Control with a target (one text edit at the commit, a rebuild
 //! at a preview), a view's clicks and bound inputs, and the generated controls view. Goldens are the
-//! cases of kit/page's `controls.test.js` (35, 41), `devices.test.js` (43a, 43b) and
+//! cases of retired JS page's `controls.test.js` (35, 41), `devices.test.js` (43a, 43b) and
 //! `control-range.test.js`, over a synth that is not a founding example.
 
 use crate::common::page::Page;
@@ -139,7 +139,7 @@ fn keyed(cs: &[Control], over: &[(&str, &str)]) -> std::collections::BTreeMap<St
     key_map(cs, over).unwrap()
 }
 
-/// kit/page's test 35, in the order it plays the keys.
+/// retired JS page's test 35, in the order it plays the keys.
 #[test]
 fn keys_from_declarations_buttons_repeats_triggers_a_number_a_choice_a_toggle_and_an_override() {
     let c = checked();
@@ -268,7 +268,7 @@ fn pad(pressed: &[bool], axes: &[f64]) -> Pad {
     }
 }
 
-/// kit/page's test 43a.
+/// retired JS page's test 43a.
 #[test]
 fn a_gamepads_buttons_and_an_axis_make_records_only_when_they_change() {
     let c = checked();
@@ -296,7 +296,7 @@ fn a_gamepads_buttons_and_an_axis_make_records_only_when_they_change() {
     cutoff.judge(&hi[0]).unwrap();
 }
 
-/// kit/page's test 43b and `control-range`'s device case.
+/// retired JS page's test 43b and `control-range`'s device case.
 #[test]
 fn midi_notes_and_a_cc_scaled_by_the_curve_with_a_channel_filter() {
     let c = checked();
@@ -923,7 +923,7 @@ fn the_generated_controls_view_draws_every_control_but_a_record_one_and_routes_i
         ],
         "a held button hears the press, the slide, the release and a lost pointer"
     );
-    // a press on a button sends its record with that button true, and its release sends it false (kit/page's hold)
+    // a press on a button sends its record with that button true, and its release sends it false (retired JS page's hold)
     let go = |id: u32, kind, v: &str| route(&ck, &view, &cs, &ev(id, kind, v)).unwrap();
     let rec = |p: &Record| p.json();
     let mut held = Held::new();

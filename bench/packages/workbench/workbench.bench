@@ -1,0 +1,129 @@
+bench 1
+// The kit's `workbench` package: the builder a workbench file chains (bench/WORKBENCH.md).
+// `use workbench { Workbench }` is built in ([wb.kit-package]).
+// The handle types `Part`, `In`, `Out`, `Frame` and `Field<T>` are the kit's own, like `Site` and
+// `Param<T>`: opaque, made only by the checker from a Program value ([wb.handles]).
+// The composition check is the kit's own, in Rust (crates/wb-workbench), registered as this
+// language's `check` ([wb.check]); nothing here runs a part.
+
+/// What an Event wire drops when its consumer cannot take every record in one step ([wb.wire-options]).
+export enum Overflow { keepLast, keepFirst }
+
+/// Where a wire starts: an output of a part, or a Control the page plays (`page.out.<control>`, [wb.page-controls]).
+export union Source {
+  out(at: Out),
+  page(at: PageOut),
+}
+
+/// Where a wire ends: an input of a part, or a slider ([wb.param-wire]). A bare handle or slider
+/// picks its case ([wb.bare-handles]).
+export union Sink {
+  port(at: In),
+  real(at: Param<f64>),
+  count(at: Param<int>),
+}
+
+/// One wire, as data ([wb.wire]): a wire does not compute ([wb.no-compute]).
+export record Wire {
+  from: Source,
+  to: Sink,
+  delay: bool = false,
+  overflow: Overflow? = none,
+}
+
+/// A word that reads both frames' extents ([wb.edge]): `fit` puts `from`'s extent inside `to`'s with one scale,
+/// centered; `stretch` maps one onto the other with a scale per axis.
+export enum Fit { fit, stretch }
+
+/// A point of an extent ([wb.edge]): its least, its middle or its greatest, on one axis.
+export enum Place { min, center, max }
+
+/// Which point of `from`'s extent lands on which point of `to`'s ([wb.edge]): a place per axis, or one place for every
+/// axis.
+export record Anchor {
+  from: [Place max 3] = [.min],
+  to: [Place max 3] = [.min],
+}
+
+/// Where frame `from` sits in frame `to`: a point `p` in `from` is `p * scale + offset` in `to`.
+/// Each is one number for every axis, or one per axis ([wb.edge]). `word` or `anchor` has the kit compute the offset
+/// (and, for a word, the scale) from the two frames' extents.
+export record Edge {
+  from: Frame,
+  to: Frame,
+  scale: [f64 max 3] = [1.0],
+  offset: [f64 max 3] = [0.0],
+  word: Fit? = none,
+  anchor: Anchor? = none,
+}
+
+/// One field of a wire's record renamed ([wb.rename]): a field of the producer's output and one of
+/// the consumer's input.
+export record Rename {
+  from: Field,
+  to: Field,
+}
+
+/// One field of a wire's record given a constant ([wb.set]).
+export record FieldSet {
+  at: Field,
+  value: Value,
+}
+
+/// What steps the composed run ([wb.clock]). A part's own audio clock paces it by the device ([wb.audio]), so there is no
+/// audio case here.
+export enum Pace { display, none }
+
+/// Which hits a stacked view takes ([wb.stack]): `marked`, only its marked elements (the default), `all`, every hit in
+/// its box, `none`, no hit.
+export enum Hits { marked, all, none }
+
+/// One layer of a stack, the first at the bottom ([wb.stack]): a view, or a view with its `hits`.
+export union Layer {
+  view(at: PartView),
+  over(view: PartView, hits: Hits),
+}
+
+/// What the page shows ([wb.page]). A share is a positive number.
+export union Cell {
+  part(at: Part),
+  view(at: PartView),
+  stack(items: [Layer]),
+  row(items: [(f64, Cell)]),
+  column(items: [(f64, Cell)]),
+  tabs(items: [Cell]),
+  editor,
+  diagnostics,
+  controls,
+  params,
+  readouts,
+  traces,
+  state,
+  text,
+}
+
+export builder Workbench {
+  part: [Part min 1],
+  wire: [Wire],
+  renames: [Rename],
+  sets: [FieldSet],
+  edge: [Edge],
+  hide: [In],
+  clock: Pace = .display,
+  show: Cell,
+}
+
+/// `.rename(<from field>, <to field>)` ([wb.rename]). The two fields' types are the wire's to
+/// compare ([wb.wire-fit]), so `Field` here is any field.
+export fn rename(w: Workbench, from: Field, to: Field) -> Workbench {
+  return w.with(renames: w.renames + [Rename(from: from, to: to)])
+}
+
+/// `.set(<to field>, <value>)` ([wb.set]): `<value>` is the field's own type, checked where it is
+/// written.
+export fn set<T>(w: Workbench, at: Field<T>, value: T) -> Workbench {
+  return w.with(sets: w.sets + [FieldSet(at: at, value: value)])
+}
+
+// The check hook is native: the kit adds it, and no package may ([wb.check]).
+pub language Workbench {}

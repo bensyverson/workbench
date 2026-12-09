@@ -8,9 +8,9 @@
 
 use std::collections::BTreeMap;
 
-const SPEC: &str = include_str!("../../../../kit/bench/MODULES.md");
+const SPEC: &str = include_str!("../../../../bench/MODULES.md");
 /// The workbench file reference (stage 4): its `[wb.*]` rules are covered the same way, below.
-const WB_SPEC: &str = include_str!("../../../../kit/bench/WORKBENCH.md");
+const WB_SPEC: &str = include_str!("../../../../bench/WORKBENCH.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("modules_numbers.rs", include_str!("modules_numbers.rs")),
     ("modules_parts.rs", include_str!("modules_parts.rs")),

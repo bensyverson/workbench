@@ -1,4 +1,4 @@
-//! Exact run time: a rational number of seconds (kit/run's "One workbench time, exact"). A tick's
+//! Exact run time: a rational number of seconds (retired JS run's "One workbench time, exact"). A tick's
 //! instants are multiples of its period, so 1/8 and 1/30 meet exactly at 1/2, and a stamp read back
 //! from a log is the stamp written.
 
@@ -20,7 +20,7 @@ fn gcd(mut a: i128, mut b: i128) -> i128 {
     a
 }
 
-/// The largest denominator a float is read as exactly (kit/run's `seconds.js`).
+/// The largest denominator a float is read as exactly (retired JS run's `seconds.js`).
 const EXACT_DENOMINATOR: i64 = 1000;
 /// How close a float must be to a fraction to be read as it.
 const EXACT_WITHIN: f64 = 1e-12;

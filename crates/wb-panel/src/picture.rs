@@ -1,6 +1,6 @@
 //! A picture of an inspected panel as PNG bytes: the cell as a person first sees it, with what spills past its edge,
 //! and beside it all that each scrolling box holds. Only problems are outlined, numbered as the text numbers them
-//! (kit/panel's picture.js).
+//! (retired JS panel's picture.js).
 
 use crate::canvas::{Canvas, Ink, Rect};
 use crate::measure::LINE;

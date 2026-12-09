@@ -1,4 +1,4 @@
-//! Keys to declared Controls (kit/page's `keys.js`): the page knows no key of its own. Each Control's
+//! Keys to declared Controls (retired JS page's `keys.js`): the page knows no key of its own. Each Control's
 //! `keys` map `KeyboardEvent.code`s to its targets, and a host override replaces a target's codes. The
 //! held state turns key events into records: one per change for buttons, triggers and a toggle (a
 //! repeat sends nothing), a nudge per key down for a number and a choice.

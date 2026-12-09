@@ -1,5 +1,5 @@
 //! The in-page agent over the real session: a request through a stand-in `sample` edits a Bench workbench as one undo
-//! step, is undone by request, and keeps kit/agent's invariants that still apply (wb-agent's README lists them).
+//! step, is undone by request, and keeps retired JS agent's invariants that still apply (wb-agent's README lists them).
 
 use wb_abi::Request;
 use wb_agent::{Done, Phase};

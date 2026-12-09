@@ -2,7 +2,7 @@
 //! text arrives as a job tagged with the editor core's history step. It is checked; a text that does not build keeps the
 //! run. Then it is taken in place (`Live::retext`, the run's `rebuild_now`) or, when the run refuses it there, judged
 //! whole as a new run: accepted with a note that the timeline restarted, or refused with nothing moved. New package code
-//! always starts a new run (kit/core's "One history"). A text that holds a workbench opens its composed run
+//! always starts a new run (retired JS core's "One history"). A text that holds a workbench opens its composed run
 //! ([`LiveBench`], leaf 4jWnye) in place of the single Program's: its in-place rebuild is `WorkbenchRun::rebuild_now`,
 //! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
@@ -180,7 +180,7 @@ impl SessionRun {
         self
     }
 
-    /// Takes a settled text (kit/core's commit point): everything that can fail comes first, then the run takes the text
+    /// Takes a settled text (retired JS core's commit point): everything that can fail comes first, then the run takes the text
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
     pub fn take(&mut self, job: &RunJob, compiler: Option<&RefCell<Compiler>>) -> Answer {

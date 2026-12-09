@@ -1,0 +1,9 @@
+{
+  "name": "view",
+  "version": "0.1.0",
+  "description": "The kit's view vocabulary: typed nodes, gestures, Controls and panels, as data.",
+  "modules": ["view.bench"],
+  "files": {
+    "view.bench": "sha256-orctLvnSBQobSAvkiqn92C1D8UPNwALCmbrviOC8IsY="
+  }
+}

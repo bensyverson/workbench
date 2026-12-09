@@ -1,5 +1,5 @@
-//! The run worker's session (leaf uE2G9V): one run across settles, all or none. Each test quotes the kit/core rule it
-//! holds (kit/core/README.md, "Invariants"), over an FM-shaped tick Program with a view and over Lens Bench (demand, no
+//! The run worker's session (leaf uE2G9V): one run across settles, all or none. Each test quotes the retired JS core rule it
+//! holds (retired JS core/README.md, "Invariants"), over an FM-shaped tick Program with a view and over Lens Bench (demand, no
 //! frames).
 
 use wb_abi::schema::{job_kind, severity};
@@ -106,7 +106,7 @@ fn the_run_lives_until_the_next_text_it_cannot_take_as_an_edit_an_edit_in_place_
     play(&mut s, 60);
     let before = t(&s);
     assert!(before > 0.9, "a second of play: {before}");
-    // a new default changes the build's content key, so init runs again on it, at the rebuild's stamp (kit/run,
+    // a new default changes the build's content key, so init runs again on it, at the rebuild's stamp (retired JS run,
     // "Rebuilds land between instants"): the run, its T and its log go on
     let edited = SYNTH.replace("ratio: f64 = 2.0", "ratio: f64 = 3.0");
     let a = s.take(&job(2, "synth.bench", &edited), None);

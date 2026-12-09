@@ -6,7 +6,7 @@ use bench_check::SourceProvider;
 use std::collections::BTreeMap;
 
 /// What a run needs to rebuild from text: where the entry file is and what it says now, where every
-/// other file comes from, and each package's content key (kit/package's, for the build key). Cheap
+/// other file comes from, and each package's content key (retired JS package's, for the build key). Cheap
 /// to copy.
 ///
 /// A package edit is a *version* of the files: `provider` is the version the run started with (named

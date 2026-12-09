@@ -1,6 +1,6 @@
 # wb-book: a workbench's book
 
-A book is Markdown pages in `book/` beside the entry file (`quick-start.md`, and chapters), whose links act on the page: `[stop down](wb:set?param=fnumber&value=8)`. This crate reads the pages and checks every link against the built workbench. It has no rendering, no checker and no page: the page's renderer (`wb-core`'s `markdown`) and `wb check` both read the one tree here, so the check sees what the page will do. Design and rulings: [the book design](../../project/2026-12-08-book-design.md) and [the trial findings](../../project/2026-12-08-book-trial-findings.md). The reference an author reads is [kit/bench/BOOK.md](../../kit/bench/BOOK.md).
+A book is Markdown pages in `book/` beside the entry file (`quick-start.md`, and chapters), whose links act on the page: `[stop down](wb:set?param=fnumber&value=8)`. This crate reads the pages and checks every link against the built workbench. It has no rendering, no checker and no page: the page's renderer (`wb-core`'s `markdown`) and `wb check` both read the one tree here, so the check sees what the page will do. Design and rulings: [the book design](../../project/2026-12-08-book-design.md) and [the trial findings](../../project/2026-12-08-book-trial-findings.md). The reference an author reads is [bench/BOOK.md](../../bench/BOOK.md).
 
 ```rust,ignore
 let book = wb_book::Book::new(&[("book/quick-start.md".into(), text)]);

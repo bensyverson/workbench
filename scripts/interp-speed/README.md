@@ -1,5 +1,7 @@
 # interp-speed: how fast is interpreted Bench?
 
+> **JS arms removed 2026-12-09** (the JS kit retired; last commit holding them `f17fc1ef`): `time.mjs`, `fm.js` and the JavaScript columns below are gone with the JS originals they timed. `step-time.mjs`, `wasm-mode.mjs` and the `.bench` workloads stay; the Rust tests read the `.bench` files.
+
 Times hot Bench code through the Rust core's two interpreters (bench-eval's tree walker, `--engine tree`, and the bench-ir interpreter, `--engine ir`), natively and in wasm, against the same computation in plain JavaScript. Written for the spike in [the interpreter speed findings](../../project/2026-12-05-interpreter-speed-spike.md) (leaf `Kc6Hr9`).
 
 ## Workloads

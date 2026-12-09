@@ -1,4 +1,4 @@
-//! Display frames (kit/run's `frames.js`): the frames a display run steps its `.frame` Program at,
+//! Display frames (retired JS run's `frames.js`): the frames a display run steps its `.frame` Program at,
 //! the nominal-grid frames `run_until` logs when it moves such a run itself, and the one N001 note
 //! a run of capped frames writes. The real-time driver is `crate::driver`.
 
@@ -11,12 +11,12 @@ use crate::seconds::Seconds;
 /// How a run's time passes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pacing {
-    /// Headless: a `.frame` Program steps at every multiple of 1/60 s (kit/run's `frames: "nominal"`).
+    /// Headless: a `.frame` Program steps at every multiple of 1/60 s (retired JS run's `frames: "nominal"`).
     Nominal,
-    /// A display: a `.frame` Program steps at the frames logged as inputs, one at T = 0 first (kit/run's
+    /// A display: a `.frame` Program steps at the frames logged as inputs, one at T = 0 first (retired JS run's
     /// `frames: "display"`); `run_until` logs the nominal grid's frames up to its target.
     Display,
-    /// No clock (kit/run's clock source `"none"`): T is no time. Only a `.demand` Program plays (a tick
+    /// No clock (retired JS run's clock source `"none"`): T is no time. Only a `.demand` Program plays (a tick
     /// or frame clock is N016), it steps at inputs, the run keeps no checkpoint after its start (a
     /// rewind replays from the start), and the driver moves nothing.
     None,
@@ -41,7 +41,7 @@ impl Pacing {
     }
 }
 
-/// A frame no nearer than this to the last is merged into the next (kit/workbench's `MIN_FRAME`).
+/// A frame no nearer than this to the last is merged into the next (retired JS workbench's `MIN_FRAME`).
 pub(crate) fn min_frame() -> Seconds {
     Seconds::new(1, 240).unwrap_or(Seconds::MILLI)
 }

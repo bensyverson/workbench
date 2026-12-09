@@ -17,12 +17,12 @@ const top = Number(flag("--top", "25"));
 let xml = flag("--xml", "");
 if (!xml) {
   xml = join(mkdtempSync(join(tmpdir(), "suite-times-")), "junit.xml");
-  // npm test's own file patterns, so this times exactly the fast suite (the kit's tests are `npm run test:kit`)
+  // npm test's own file patterns, so this times exactly the fast suite
   const script = JSON.parse(readFileSync("package.json", "utf8")).scripts.test;
   const patterns = [...script.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   spawnSync(
     process.execPath,
-    ["--import", "./kit/test/verify-lowering.js", "--test", "--test-reporter=junit", `--test-reporter-destination=${xml}`, ...patterns],
+    ["--test", "--test-reporter=junit", `--test-reporter-destination=${xml}`, ...patterns],
     { stdio: "ignore" },
   );
 }

@@ -1,4 +1,4 @@
-//! Hashes and the content key. (kit/package's bytes are the golden, in golden.rs.)
+//! Hashes and the content key. (retired JS package's bytes are the golden, in golden.rs.)
 
 use wb_base::sha256_sri;
 use wb_package::{FileHashes, MANIFEST_PATH, content_key, hash_bytes};

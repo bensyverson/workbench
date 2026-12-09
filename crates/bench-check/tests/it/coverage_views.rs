@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-const SPEC: &str = include_str!("../../../../kit/bench/VIEWS.md");
+const SPEC: &str = include_str!("../../../../bench/VIEWS.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("views_paths.rs", include_str!("views_paths.rs")),
     ("views_decls.rs", include_str!("views_decls.rs")),

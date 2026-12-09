@@ -1,5 +1,5 @@
 //! A message the `wb` release prints may not send the reader to a path the release lacks. The release ships the
-//! references as `reference/<NAME>.md` at its root (scripts/release-wb/assemble.sh), never `kit/bench/`, and a
+//! references as `reference/<NAME>.md` at its root (scripts/release-wb/assemble.sh), never `bench/`, and a
 //! bare `VIEWS.md` names no place. Source lines that are comments are skipped: they speak to the repo's own readers.
 
 use std::path::Path;

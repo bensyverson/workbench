@@ -1,5 +1,7 @@
 # peg-profile: where compiled PEG's time goes
 
+> **JS twins removed 2026-12-09** (`fm-js.mjs`, `fm-variants.mjs` timed `interp-speed/fm.js`, deleted with the JS kit; last commit holding them `f17fc1ef`). The Bench-side scripts stay.
+
 Attributes the compiled engine's time on interp-speed's `peg` workload (the PEG port parsing a generated program) by timing source variants that each remove one suspected cost, by counting bridged calls and copies on the LIR engine, and by pricing the primitive bridge with micro-benchmarks. Written for [the compiler-toolkit study](../../project/2026-12-06-compiler-toolkit-study.md) (leaf `hmeV71`). Nothing here changes the product: the variants edit a copy of the port.
 
 ## Tools

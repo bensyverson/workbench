@@ -47,7 +47,7 @@ fn setup(test: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
     std::fs::copy(here("tests/fixtures/preview/tally.bench"), dir.join("tally.bench")).expect("copy");
-    copy_dir(&here("../../kit/bench/packages/view"), &dir.join("packages/view"));
+    copy_dir(&here("../../bench/packages/view"), &dir.join("packages/view"));
     dir
 }
 

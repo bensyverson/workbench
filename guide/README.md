@@ -1,6 +1,6 @@
 # guide/: for writers of the guide
 
-`guide/` is what a model reads to build a workbench in Bench, told only "Make a <thing> using bensyverson/wb". Its readers start at `SETUP.md`; this file is for whoever edits the pages. The structure is the one [the bootstrap design](../project/2026-12-08-wb-bootstrap-design.md) sets: `SETUP.md` routes by place, `start.md` is read by everyone, `places/` says how to work where the model runs, `topics/` is read only when a task needs it, and `skeleton/` is a whole package to copy. A release script will copy `guide/`, the references (`kit/bench/*.md`, to `guide/reference/`) and `SETUP.md` (to the root) into `bensyverson/wb`.
+`guide/` is what a model reads to build a workbench in Bench, told only "Make a <thing> using bensyverson/wb". Its readers start at `SETUP.md`; this file is for whoever edits the pages. The structure is the one [the bootstrap design](../project/2026-12-08-wb-bootstrap-design.md) sets: `SETUP.md` routes by place, `start.md` is read by everyone, `places/` says how to work where the model runs, `topics/` is read only when a task needs it, and `skeleton/` is a whole package to copy. A release script will copy `guide/`, the references (`bench/*.md`, to `guide/reference/`) and `SETUP.md` (to the root) into `bensyverson/wb`.
 
 ## Writer rules
 
@@ -39,4 +39,4 @@ After the book leaf (`ypfWEI`, 2026-12-08) `topics/book.md` is new (a help page 
 
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
-Measure with `node scripts/api-pilot/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.
+Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

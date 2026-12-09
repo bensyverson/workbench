@@ -1,4 +1,4 @@
-//! The check of a view's drags (kit/view/check-drag.js; `[render.check]`): every record each handle
+//! The check of a view's drags (retired JS view/check-drag.js; `[render.check]`): every record each handle
 //! can send, at each target, in each phase and at a frame's corners and center, judged by type and
 //! range with no build; a drag that can never send (W012); a sample above 2,000 records (W013).
 

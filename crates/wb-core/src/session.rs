@@ -33,11 +33,11 @@ const MAX_DIAGS: usize = 500;
 
 pub use crate::texts::Refused;
 
-/// The warning listed under `editor` for a write the timeline dropped (kit/core's H012, cause timeline): a job the run worker
+/// The warning listed under `editor` for a write the timeline dropped (retired JS core's H012, cause timeline): a job the run worker
 /// refused as stale, or typing and a job in flight when the run moved to a moment with another text.
 pub const TIMELINE_DROPPED: &str = "H012";
 
-/// The warning listed under `editor` when an edit is refused (kit's H012, a write that cannot apply: kit/page/codes.js):
+/// The warning listed under `editor` when an edit is refused (kit's H012, a write that cannot apply: retired JS page/codes.js):
 /// the edit is kept nowhere and the text is unchanged, and the message says the refusal's reason in words
 /// ([`crate::texts::Refused::words`]) at the file and line the edit was made at. One row per file,
 /// replaced by that file's next edit ([`crate::texts::Texts::refused_edits`]).
@@ -837,7 +837,7 @@ impl Session {
 
     /// The text changed: checks are stale and a new settle is due.
     fn edited(&mut self, now: f64) {
-        // the run worker is not stopped: its report, now stale, is dropped when it comes (kit/core's "Nothing replaced
+        // the run worker is not stopped: its report, now stale, is dropped when it comes (retired JS core's "Nothing replaced
         // is heard"), and the run takes the next settled text as it takes any
         self.running = None;
         self.checked = None;

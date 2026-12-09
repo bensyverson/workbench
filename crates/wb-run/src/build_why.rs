@@ -1,4 +1,4 @@
-//! The why text (kit/build's `why`, format version 2): a pure formatter from build events to text an
+//! The why text (retired JS build's `why`, format version 2): a pure formatter from build events to text an
 //! agent reads cold. It says what rebuilt and into which revision, at which boundary, what input
 //! changed, what the key and the declarations did, and who sees the new revision. A function of the
 //! events alone, so a replay gives the same text.

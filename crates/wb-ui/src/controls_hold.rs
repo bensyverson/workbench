@@ -1,5 +1,5 @@
 //! A held trigger or button (`GestureKind::Hold`, VIEWS.md `[gesture.hold]`): the buttons and triggers of the generated
-//! controls view (kit/page/host's `hold()`) and any element of a view that says `on: hold(<input>, <index>)`. The press
+//! controls view (retired JS page/host's `hold()`) and any element of a view that says `on: hold(<input>, <index>)`. The press
 //! sends down, the release, a cancelled pointer or a lost capture sends up, one record each, and the release is never
 //! skipped. A pointer that moves onto another hold element of the same Control moves its hold (up for the old place, down
 //! for the new), and one that moves off every such element sends the up. `Held` is the state it needs: which pointer holds

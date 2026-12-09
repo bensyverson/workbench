@@ -77,7 +77,7 @@ The verbs are tested by running the binary: `crates/wb-cli/tests/it/trace.rs` (`
 
 - **`wb bench run` exits 1 and prints findings** → the file does not check; `wb bench check <file>` shows the same rows. (confirmed 2026-12-04)
 - **Two files named `x.bench` (a Program and a package module) read as one in a finding** → every verb now names a package's file `packages/<name>/<file>` (`bench::shown_path`: the host's `package_dir`, relative to the cwd when under it; `--json` `file` the same), the Program as typed. Do not print `CheckedFile::path` directly. (confirmed 2026-12-08)
-- **A message cites `kit/bench/<X>.md` or a bare `VIEWS.md`** → the release ships `reference/<X>.md` at its root; write that, with the rule id. `crates/wb-cli/tests/it/release_paths.rs` sweeps the user-facing crates' non-comment lines for `kit/` and bare reference names. (confirmed 2026-12-08)
+- **A message cites `bench/<X>.md` or a bare `VIEWS.md`** → the release ships `reference/<X>.md` at its root; write that, with the rule id. `crates/wb-cli/tests/it/release_paths.rs` sweeps the user-facing crates' non-comment lines for `kit/` and bare reference names. (confirmed 2026-12-08)
 
 ## The book beside an entry (`src/book_check.rs`)
 

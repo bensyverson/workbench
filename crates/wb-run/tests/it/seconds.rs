@@ -1,4 +1,4 @@
-//! Exact run time (kit/run's `seconds.js` rule for reading a float, and its rational text).
+//! Exact run time (retired JS run's `seconds.js` rule for reading a float, and its rational text).
 
 use wb_run::Seconds;
 

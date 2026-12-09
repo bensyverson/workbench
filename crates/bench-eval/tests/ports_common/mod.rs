@@ -5,7 +5,7 @@
 //!
 //! The three trial ports (`tests/ports/*.bench`: Lens Bench's optics, the playground's PEG runner and calculator
 //! evaluator) run by the interpreter and compared with their JavaScript originals' answers
-//! (`tests/golden/ports-*.json`, written by `node scripts/parity/parity.js bench-ports`).
+//! (`tests/golden/ports-*.json`, written by the retired JS parity job).
 //!
 //! Discrete results are compared exactly. Floats are compared exactly where the original calls no `Math` function that
 //! V8 and Bench compute differently (`sqrt` and `sign` are exact in both), and within `TOL` where it does (`sin`, `cos`,

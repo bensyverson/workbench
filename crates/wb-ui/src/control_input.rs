@@ -1,8 +1,8 @@
 //! A view's clicks and bound inputs turned into what they send (`[gesture.send]`, `[gesture.play]`,
-//! `[gesture.bind]`, `[gesture.set]`; kit/view's input rules): a click on `send(<input>, <record>)`
+//! `[gesture.bind]`, `[gesture.set]`; retired JS view's input rules): a click on `send(<input>, <record>)`
 //! sends that record, a native control bound by `play` sends `{ value: <its value> }` as a preview on
 //! each `input` and a commit at `change`, and `bind` and `set` give a target's value. A value is held to
-//! the element's own `min` and `max` as a range input already holds its own (kit/view's `clampInput`);
+//! the element's own `min` and `max` as a range input already holds its own (retired JS view's `clampInput`);
 //! the Control's range is then checked, never clamped.
 
 use crate::controls::{Control, Field, FieldTy, Kind, N012, Record, Refusal};
@@ -35,7 +35,7 @@ pub enum Routed {
     },
 }
 
-/// What the value of a native input is as the run takes it (kit/view's `inputSends`).
+/// What the value of a native input is as the run takes it (retired JS view's `inputSends`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sends {
     Number,

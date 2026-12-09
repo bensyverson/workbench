@@ -1,5 +1,5 @@
-//! The kit's own Bench packages (`kit/bench/packages/`: `workbench`, `units`, `view`) check clean through
-//! `kit/bench/packages/check.bench`, so a stale manifest hash or a bad edit fails the suite.
+//! The kit's own Bench packages (`bench/packages/`: `workbench`, `units`, `view`) check clean through
+//! `bench/packages/check.bench`, so a stale manifest hash or a bad edit fails the suite.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -17,7 +17,7 @@ fn all(o: &Output) -> String {
     )
 }
 fn kit_packages() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../kit/bench/packages")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/packages")
 }
 
 fn copy_dir(from: &Path, to: &Path) {
@@ -41,8 +41,8 @@ fn the_kit_packages_check_clean_with_warnings_denied() {
     assert_eq!(
         o.status.code(),
         Some(0),
-        "kit/bench/packages/check.bench must check clean; after editing a package, run \
-         `wb package hash kit/bench/packages/<package>`:\n{}",
+        "bench/packages/check.bench must check clean; after editing a package, run \
+         `wb package hash bench/packages/<package>`:\n{}",
         all(&o)
     );
     assert!(all(&o).contains("ok "), "{}", all(&o));
@@ -65,7 +65,7 @@ fn an_edit_without_a_rehash_fails_the_check() {
     assert!(all(&o).contains("K006"), "{}", all(&o));
 }
 
-/// A view written against the `view` package (kit/bench/VIEWS.md), over a fixture state: a framed
+/// A view written against the `view` package (bench/VIEWS.md), over a fixture state: a framed
 /// view with a length Grip on each surface's radius (Lens Bench's case) and a recursive tree with a
 /// click that sends a Control's record (the PEG playground's). The views are `ui` entries; the demo
 /// runs the functions they return (an entry is a host's to call, so `demo` cannot).

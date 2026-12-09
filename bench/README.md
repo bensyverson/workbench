@@ -1,0 +1,55 @@
+# bench: the Bench language
+
+Bench is the kit's own small language for computation: values only, no references, failure as values, the same answer on every backend. This folder holds the language's spec. The implementation is Rust, in three crates ([the native definitions design](../project/2026-12-04-bench-native-definitions-design.md), [the migration plan](../project/2026-12-04-rust-core-migration-plan.md)); the JavaScript parser that used to live here was deleted 2026-12-04.
+
+[`LANGUAGE.md`](LANGUAGE.md) is the spec. Every rule has an id (`[num.literal-place]`), and tests and diagnostics cite it; the crates `include_str!` it to check that each rule is covered. A language change edits the spec and its tests together. The trial drafts it came from are in [`scripts/bench-lang-trial/drafts/`](../scripts/bench-lang-trial/drafts/).
+
+[`MODULES.md`](MODULES.md) is the spec for modules (stage 2: builders, name kinds, ranges, the `language` block, checks, files, params, ports), promoted from the `modules7` draft. Its ids follow the same rules and never repeat one of LANGUAGE.md's. The rule-coverage tests read LANGUAGE.md only; the module checker's tests will cite MODULES.md. Rulings still waiting for the main thread are marked **OPEN Q<n>** in it.
+
+[`WORKBENCH.md`](WORKBENCH.md) is the spec for workbench files (stage 4: parts and typed handles, wires as data, params, the clock and the instant at 0, frames and edges, the page tree before stage 3, and what each of the retired JS workbench's codes becomes). Its ids are `[wb.*]`, unique across all three files; the port per declared name and frames are MODULES.md's (`[port.each*]`, `[frame.*]`), pending in bench-check's coverage test until the stage 4 leaves build them.
+
+[`VIEWS.md`](VIEWS.md) is the spec for views (stage 3: the `ui` block, typed nodes and attributes, gestures, key paths as targets, Grips, Controls, the drag, panels, and what each of the retired JS view's W, wb-panel's G and the page's H codes becomes, whose table is [`VIEW-CODES.md`](VIEW-CODES.md)). Its ids are unique across all four files. The checker (`ui` block, `Control<R>`, `Path<T>`) and the interpreter hold it; the `view` package is its vocabulary, built in (`use view`); wb-ui's Grips, Controls, panels and the render check are later leaves.
+
+[`packages/`](packages/) holds the kit's own Bench packages: `workbench` (the builder a workbench file chains; its handle types `Part`, `In`, `Out`, `Frame`, `Field<T>` and `Value` are the checker's own) and `units` (common units against SI bases, as `frame` declarations). `view` (the vocabulary [VIEWS.md](VIEWS.md) specifies: nodes, attributes, gestures, Controls, panels) and `shade` (shader helpers in Bench: `fract`, `clamp`, `smoothstep`, `pmod` over `f32` and `vec2f` to `vec4f`, `ihash`, `vnoise`, `fbm`; MODULES.md "The `shade` package") are here too. All four are built into bench-check (`crates/bench-check/src/builtin.rs`; `use <name>` needs no folder): these files are their text. *(Corrected 2026-12-08: this said `view` and `shade` were found on disk, not built in.)* `wb bench check --deny-warnings bench/packages/check.bench` checks all four; after editing one, `wb package hash bench/packages/<package>` refills its manifest.
+
+| Crate | Does |
+|---|---|
+| [bench-syntax](../crates/bench-syntax/README.md) | the lexer and parser: source to a typed syntax tree, with the `E` codes below |
+| [bench-check](../crates/bench-check/README.md) | names, declarations, types, then flow (narrowing, definite assignment): a checked tree, with the `A` codes and others |
+| [bench-eval](../crates/bench-eval/README.md) | the reference interpreter every later backend is compared with |
+
+`wb bench check <file>` and `wb bench run <file>` are the command-line face, with `wb bench build <file>` (build time: every top-level `let`, each Program's `check`) and `wb bench play <file> <log.json>` (run a Program's `init` and `step` from a scripted input log, printing `text`, outputs and a state hash per step; `--record` and `--replay` write and check a run's record; `wb bench play --help` shows the log's JSON shape) ([crates/wb-cli](../crates/wb-cli/README.md)). There is no JavaScript API.
+
+## Codes
+
+Syntax diagnostics (`bench-syntax`) use letter `E`. The codes and messages are in `crates/bench-syntax/src/codes.rs`; the other phases' are in their crates' READMEs.
+
+| Code | Meaning | Fixit |
+|---|---|---|
+| E001 | Unexpected token; the message says what was expected. Three have their own words: `f32 in <lo>...<hi>` (a ranged `f32` is drafted and not built, `[range.type]`), an arm `=> return <v>` (an arm that returns is a block, `=> { return <v> }`), and a builder field on a new line with no comma before it | |
+| E002 | Unterminated string, Char literal or `{` interpolation | |
+| E003 | Unexpected character, bad escape, or a lone `}` in a string | |
+| E004 | Malformed number (underscore, suffix, `0x` with no digits) | |
+| E005 | The edition line `bench 1` is missing, not first, or not edition 1 | inserts `bench 1` when missing |
+| E006 | Module syntax (stage 2): `name`, `builder`, `language`, `file`, `...`, a field range | |
+| E007 | A refused word: `throw`, `catch`, `do`, `guard`, `if let`; the tip names the replacement | |
+| E008 | A line starts with a binary operator ([settle.lex-continuation]) | |
+| E009 | Comparisons or `is` chained without parentheses ([decide.precedence]) | |
+| E010 | `??` next to unparenthesized arithmetic ([absent.chain-fallback]) | |
+| E011 | A unary minus directly on a `**` base ([decide.precedence]) | |
+| E012 | A bad interpolation format (`:.<n>`, `:,` and `:,.<n>` are the formats) | |
+| E013 | A semicolon ([lines.statements]) | deletes it |
+| E014 | `..` without `<` ([loop.no-bare-range]) | |
+| E015 | A pattern the language has no form for: nested, guarded, tuple, range, bare name ([settle.patterns]) | |
+| E016 | A `use` after another declaration ([settle.namespace]) | |
+| E017 | A block comment | |
+| E018 | `else` on a new line ([settle.lex-continuation]) | |
+| E019 | `..<` outside a `for` ([settle.for]) | |
+| E020 | A top-level `var` ([lines.constants]) | |
+| E021 | Too big to check: the tree is more than 150 levels deep, counting each link of a chain ([decide.too-big]) | |
+
+## Traps
+
+- **`wb package hash` is refused in an isolated agent worktree** ("runs a string through hash") → the harness reads `hash` as the shell builtin; call `wb package hash <dir>` from a one-line script file. (confirmed 2026-12-06)
+
+[`BOOK.md`](BOOK.md) is the reference for a workbench's book (the `book/` folder beside the entry: the Quick Start, its live `wb:` links, the fences, and the `M` codes `wb check` gives). Its ids are unique across the five files.

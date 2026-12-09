@@ -192,7 +192,7 @@ fn a_whole_block_that_does_not_check_is_refused_as_file_and_package() {
 // START.md and API.md together were 8,000 tokens. The per-page budgets are targets and only warn; the first read
 // (SETUP.md, places/shell.md, start.md and the largest topic page) is held to FIRST_READ_BUDGET and fails. Tokens
 // are estimated from bytes, each run of spaces counted as one (alignment costs few tokens), with BYTES_PER_TOKEN, set below the lowest ratio measured on these pages with
-// scripts/api-pilot/count-tokens.js (claude-sonnet-5-5), so the estimate never under-counts: guide/README.md
+// scripts/count-tokens/count-tokens.js (claude-sonnet-5-5), so the estimate never under-counts: guide/README.md
 // has the measured counts.
 const BYTES_PER_TOKEN: f64 = 2.0;
 const SETUP_BUDGET: usize = 600;

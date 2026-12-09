@@ -1,4 +1,4 @@
-//! Device adapters as pure functions of a Control's declaration (kit/page's `devices.js`, `[control.devices]`):
+//! Device adapters as pure functions of a Control's declaration (retired JS page's `devices.js`, `[control.devices]`):
 //! a gamepad's buttons and an axis (the browser's standard layout), MIDI note on and off and a CC
 //! (velocity over 127; a note on with velocity 0 is off; a CC scaled to its range by the Control's
 //! curve). The page forwards raw pad state and MIDI bytes (`web/devices.js`); nothing else here is the browser's.

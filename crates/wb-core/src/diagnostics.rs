@@ -1,4 +1,4 @@
-//! The findings list as kit/core's slots: one list, written by several sources, in a fixed order.
+//! The findings list as retired JS core's slots: one list, written by several sources, in a fixed order.
 //!
 //! `host` (problems the host or a tool reported, appended to and never emptied), `tests` (the
 //! package tests'), `load` (what the texts in force produced: the parser's findings, then the
@@ -107,8 +107,8 @@ impl Entry {
         )
     }
 
-    /// The entry as kit/core prints it: `<code> <message>`, then the fix on its own line. What
-    /// "differs" compares (kit/core's `listedDiagnostic` text, without the run's `at T=`).
+    /// The entry as retired JS core prints it: `<code> <message>`, then the fix on its own line. What
+    /// "differs" compares (retired JS core's `listedDiagnostic` text, without the run's `at T=`).
     pub fn text(&self) -> String {
         let mut t = format!("{} {}", self.code, self.message);
         if !self.fix.is_empty() {

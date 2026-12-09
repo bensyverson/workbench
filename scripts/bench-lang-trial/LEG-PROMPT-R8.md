@@ -1,6 +1,6 @@
 # The brief for round 8: a blind leg against the real checker (leaf gJ6zjb)
 
-The first round where Bench has a checker. Two fresh legs, one Sonnet and one Haiku (never Opus), port Lens Bench's ray tracer (`task-optics.md`, task 5 again) into Bench as written in [`kit/bench/LANGUAGE.md`](../../kit/bench/LANGUAGE.md), and iterate against the native `wb bench check` until `check-r8.sh` passes. The checker's messages are the thing under test: which ones misled a reader who had only the language reference, and which fix the checker never offered. Process: [project/dogfooding.md](../../project/dogfooding.md). How to dispatch and read the legs: the round 8 entry in README.md.
+The first round where Bench has a checker. Two fresh legs, one Sonnet and one Haiku (never Opus), port Lens Bench's ray tracer (`task-optics.md`, task 5 again) into Bench as written in [`bench/LANGUAGE.md`](../../bench/LANGUAGE.md), and iterate against the native `wb bench check` until `check-r8.sh` passes. The checker's messages are the thing under test: which ones misled a reader who had only the language reference, and which fix the checker never offered. Process: [project/dogfooding.md](../../project/dogfooding.md). How to dispatch and read the legs: the round 8 entry in README.md.
 
 Dispatch: one agent per model, each with its own empty leg folder `scripts/bench-lang-trial/legs-r8/<leg>/` (`optics-sonnet`, `optics-haiku`). The folder is outside `legs/` because `crates/bench-syntax/tests` and `crates/bench-check/tests` hash every `.bench` under `legs/`. The harness refuses a subagent's write of a report file, so the main thread saves each leg's final message as `REPORT.md` in its leg folder. `check-r8.sh` needs `target/release/wb` (`cargo build -p wb-cli --release`, done by the main thread before dispatch; the script builds it when missing).
 
@@ -14,7 +14,7 @@ is feedback on the language's reference and on the checker's messages, not on yo
 either was hard, unclear or wrong.
 
 Read exactly these files, and no others in the repository:
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                      (the language: your only authority)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                      (the language: your only authority)
 - /Users/ben/git/workbench/scripts/bench-lang-trial/task.md           (read only its "The rules" section, rules 1 to 5; its source is not your task)
 - /Users/ben/git/workbench/scripts/bench-lang-trial/task-optics.md    (your task)
 - the three JavaScript files task-optics.md names, under /Users/ben/git/workbench/examples/gallery/lens-bench/lensbench/optics/

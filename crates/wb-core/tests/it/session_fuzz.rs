@@ -1,5 +1,5 @@
 //! The core never panics on a seeded sequence of edits, settles, frames, refusals and recoveries (leaf uE2G9V, criterion
-//! 99A; the plan's triage replaces kit/core's "What throws after the commit point leaves one state" with this). Each seed
+//! 99A; the plan's triage replaces retired JS core's "What throws after the commit point leaves one state" with this). Each seed
 //! drives one session through texts that go in place, need a new run, do not build, trap in init, bring package code,
 //! or hold no live Program; frames at odd wall times; pause, resume and step; pointer events on any node; and a recovery
 //! from the log kept so far. A panic fails the test with the seed and step.

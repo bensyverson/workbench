@@ -3,7 +3,7 @@
 //! The Program (the entry) and every file of every package it uses, each with its own [`Model`]
 //! (text, spans, findings) and its own window; one is shown at a time. One [`History`] serves all
 //! of them: a step names the files it changed and says whether one is package code (a new run is
-//! due). The rules of a package file are kit/core's (`kit/core/README.md`, "Package files"),
+//! due). The rules of a package file are retired JS core's (`retired JS core/README.md`, "Package files"),
 //! re-cut for a Bench package: roles, the reasons a file is read only, CRLF and a byte order mark
 //! kept, a draft equal but for line endings no step, NUL and over-size refused.
 
@@ -15,7 +15,7 @@ use wb_package::{
     duplicate_paths,
 };
 
-/// A file larger than this is not shown, and an edit may not leave one larger (kit/core's `MAX_SHOWN_BYTES`).
+/// A file larger than this is not shown, and an edit may not leave one larger (retired JS core's `MAX_SHOWN_BYTES`).
 pub const MAX_SHOWN_BYTES: usize = 200_000;
 /// Lines with text and spans in a frame until the page says which it is looking at.
 pub const DEFAULT_WINDOW: (usize, usize) = (0, 120);

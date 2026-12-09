@@ -6,7 +6,7 @@ The FM synth gallery example ([`examples/gallery/fm-synth/`](../gallery/fm-synth
 |---|---|
 | `fm-synth.bench` | the Program file: thirteen patches, each a `pub let` (`epiano` first, which the page opens); the text is the patch |
 | `packages/fm/` | the `fm` package: `fm.bench` (builder, hooks, `ui` block, whose `page` entry gives the Patch panel a column of its own beside the editor, the pictures and the keys' form: VIEWS.md `[ui.page]`) and sixteen modules (`types`, `pitch`, `env`, `graph`, `voice`, `phrase`, `player`, `wav`, `fft`, `scope`, `draw`, `keyboard`, `plots`, `diagram`, `envpic`, `rows`), each under 400 lines. Its `piano` view draws the `keys` Control as a keyboard (white keys, black keys over them, the computer key on each), every key `on: hold(keys, <note>)`: press one to play it, slide for a glissando, two fingers for a chord, and a key held from the screen, the computer or MIDI is drawn pressed |
-| `golden.json` | the JS renderer's output for every preset, from `scripts/fm-synth-bench/golden.mjs` |
+| `golden.json` | the JS renderer's output for every preset, from the retired JS fm-synth-bench script |
 
 ## Play it
 

@@ -20,7 +20,7 @@ pub struct Timeline {
 }
 
 impl Live {
-    /// The run's timeline; `None` for a run with none: the demand clock, or clock none (kit/run's `Pacing::None`).
+    /// The run's timeline; `None` for a run with none: the demand clock, or clock none (retired JS run's `Pacing::None`).
     pub fn timeline(&self) -> Option<Timeline> {
         let i = &*self.inner;
         i.has_timeline().then(|| Timeline {

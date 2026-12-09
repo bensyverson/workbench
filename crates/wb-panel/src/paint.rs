@@ -1,5 +1,5 @@
 //! A solved box and what is in it, drawn: the picture's look, which shows where things are, not how a page would
-//! (kit/panel's paint.js).
+//! (retired JS panel's paint.js).
 
 use crate::canvas::{Canvas, Ink, Rect};
 use crate::layout::SCROLLBAR;

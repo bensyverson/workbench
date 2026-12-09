@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-const LANGUAGE: &str = include_str!("../../../../kit/bench/LANGUAGE.md");
+const LANGUAGE: &str = include_str!("../../../../bench/LANGUAGE.md");
 const TEST_FILES: &[(&str, &str)] = &[
     ("names.rs", include_str!("names.rs")),
     ("quarry.rs", include_str!("quarry.rs")),

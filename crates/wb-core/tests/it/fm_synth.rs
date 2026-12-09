@@ -133,7 +133,7 @@ fn rendered(text: &str) -> Vec<f64> {
     samples16(&wav).1.iter().map(|v| f64::from(*v) / 32767.0).collect()
 }
 
-/// FNV-1a over each sample's four little-endian bytes: scripts/fm-synth-bench/golden.mjs's hash.
+/// FNV-1a over each sample's four little-endian bytes: the retired JS fm-synth-bench script's hash.
 fn fnv(ints: &[i32]) -> u32 {
     let mut h: u32 = 0x811c_9dc5;
     for v in ints {
@@ -568,7 +568,7 @@ fn a_patch_that_clips_clamps_at_full_scale_as_the_js_renderer_does() {
 
 /// Eleven presets are the JS renderer's stream exactly. `hat` (feedback 3.5) and `lead` (2.5) are not: a self-feedback
 /// above 1 grows a phase error each sample, so the one-unit-in-the-last-place difference between Bench's own `sin` and
-/// V8's (a 200,000-point sum of each differs at the 13th digit; `scripts/fm-synth-bench/chaos.mjs` shows a 1-ulp nudge
+/// V8's (a 200,000-point sum of each differs at the 13th digit; the retired JS fm-synth-bench script shows a 1-ulp nudge
 /// changes the JS render itself within 17 and 83 frames) shows from frame 291 and 216: the same sound by level, not
 /// the same numbers.
 #[test]

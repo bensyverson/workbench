@@ -4,7 +4,7 @@ bench 1
 // params into `f32` locals, which the GPU takes as uniforms (so a slider drag changes numbers and never recompiles
 // the shader).
 //
-// Its first Program is `swirl`, the Uncommon Math book's uv remap (13-filters/uv-remaps) as kit/dialects/fields
+// Its first Program is `swirl`, the Uncommon Math book's uv remap (13-filters/uv-remaps) as the retired JS fields dialect
 // writes it in JavaScript (programs/uv-remaps.js). The book's remap works on pixel coordinates in a 150-pixel
 // panel, so `uv` is scaled back to pixels and the numbers are the book's. The lens center is a pair of params
 // (the book moves it with the mouse); its radius is fixed at 0.42 * 150.

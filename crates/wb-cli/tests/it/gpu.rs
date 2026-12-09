@@ -35,7 +35,7 @@ fn setup(test: &str) -> PathBuf {
         dir.join("fields.bench"),
     )
     .expect("copy");
-    copy_dir(&here("../../kit/bench/packages/view"), &dir.join("packages/view"));
+    copy_dir(&here("../../bench/packages/view"), &dir.join("packages/view"));
     dir
 }
 

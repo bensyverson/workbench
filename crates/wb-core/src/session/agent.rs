@@ -15,9 +15,9 @@ use wb_agent::{Done, PackageText, PromptInput, State, Step, build_prompt, run_in
 
 /// How a workbench file is written: the language and the workbench file's rules, as the page's docs hold them.
 const GUIDE: &str = concat!(
-    include_str!("../../../../kit/bench/LANGUAGE.md"),
+    include_str!("../../../../bench/LANGUAGE.md"),
     "\n\n",
-    include_str!("../../../../kit/bench/WORKBENCH.md"),
+    include_str!("../../../../bench/WORKBENCH.md"),
 );
 
 /// The agent's state in a session.

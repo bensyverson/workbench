@@ -1,5 +1,5 @@
 //! Reviewer probes (review-syntax46): operator precedence and layout rules checked against
-//! kit/bench/LANGUAGE.md ([decide.precedence], [lines.statements], [settle.lex-*]), not the JS parser.
+//! bench/LANGUAGE.md ([decide.precedence], [lines.statements], [settle.lex-*]), not the JS parser.
 
 use bench_syntax::ast::*;
 use bench_syntax::{Parsed, parse};

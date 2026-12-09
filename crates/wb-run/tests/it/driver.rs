@@ -1,4 +1,4 @@
-//! The driver and real time (kit/run's "Real time slows instead of dropping", "Run control", "No
+//! The driver and real time (retired JS run's "Real time slows instead of dropping", "Run control", "No
 //! timeline with no clock"): display frames are logged inputs a `.frame` Program steps at, the
 //! catch-up cap slows T instead of dropping, a run of capped frames is one N001 note, pause and step,
 //! and `Pacing::None` (no clock) steps only at inputs. The host passes the times; the driver has no

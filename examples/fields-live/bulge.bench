@@ -1,5 +1,5 @@
 bench 1
-// The Uncommon Math book's bulge (13-filters/uv-remaps), the fields Program of kit/dialects/fields/programs/uv-remaps.js
+// The Uncommon Math book's bulge (13-filters/uv-remaps), the fields Program of the retired JS fields program uv-remaps.js
 // as Bench, beside swirl (fields.bench): inside the lens a point moves toward or away from the center by a smoothstep.
 // A package has one `language` and one `ui`, so each fields sketch is a file of its own; the GPU parity check
 // (scripts/gpu-parity) draws each and holds it to the IR interpreter. `grid` is swirl's, copied: the files share no code.

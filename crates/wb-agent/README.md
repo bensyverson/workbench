@@ -1,6 +1,6 @@
 # wb-agent: the in-page agent's decisions
 
-A person asks for a change to a running workbench and an agent in the page makes it, with one tool, over the `wb` commands. This is the library: the prompt, the request's state, the tool's input, undo by request and the error table. It is pure: no page, no `claude` object, no history of its own, no Node built-ins. [wb-core](../wb-core/README.md) holds the session the verbs act on and the history the writes land in (`session/agent*.rs`); [wb-wasm](../wb-wasm/README.md) exports it; `web/agent.js` calls `claude.use("sample")` and forwards. Reference: [kit/agent](../../kit/agent/README.md), which this replaces. Builds for `wasm32-unknown-unknown`.
+A person asks for a change to a running workbench and an agent in the page makes it, with one tool, over the `wb` commands. This is the library: the prompt, the request's state, the tool's input, undo by request and the error table. It is pure: no page, no `claude` object, no history of its own, no Node built-ins. [wb-core](../wb-core/README.md) holds the session the verbs act on and the history the writes land in (`session/agent*.rs`); [wb-wasm](../wb-wasm/README.md) exports it; `web/agent.js` calls `claude.use("sample")` and forwards. Reference: retired JS agent, which this replaces. Builds for `wasm32-unknown-unknown`.
 
 **The tool is ruled** ([delivery decisions](../../project/2026-11-23-delivery-decisions.md), 2026-12-04, Ben): one tool, `wb`, whose input `{ code }` is a Bench snippet calling the `wb` verbs as functions; the core checks and runs it with no page privileges. A bare command line is accepted as shorthand. There is no JavaScript to evaluate and no `new Function`.
 
@@ -43,7 +43,7 @@ A request whose prompt cannot be made (`Done::Unsent`) fails with "The request c
 | | |
 |---|---|
 | `tool_json()` | `{ name: "wb", description, inputSchema: { code } }`, what the page passes to `sample` |
-| `build_prompt(&PromptInput { guide, packages, text, diagnostics, request })` | the one prompt, a pure function of strings; `Err` over `MAX_PROMPT_BYTES` (256 KiB) or for an empty request. The packages come as data (`PackageText`): the prompt names none. wb-core's `guide` is `kit/bench/LANGUAGE.md` and `WORKBENCH.md` |
+| `build_prompt(&PromptInput { guide, packages, text, diagnostics, request })` | the one prompt, a pure function of strings; `Err` over `MAX_PROMPT_BYTES` (256 KiB) or for an empty request. The packages come as data (`PackageText`): the prompt names none. wb-core's `guide` is `bench/LANGUAGE.md` and `WORKBENCH.md` |
 | `run_input(input, &mut dyn World) -> Call { result, error }` | one tool call: the snippet is the body of `fn main() -> String`, checked by bench-check with the verbs as core signatures (`check_with_core`) and run by bench-eval (`Program::set_host`), whose call of a verb asks the `World`. A bare command line (`command_to_snippet`) is the one-line snippet that calls the same verb. A finding or a trap comes back with its line in the code; a call is stopped by bench-eval's budget (steps, depth, cells), so no timer is needed |
 | `cut(text)`, `MAX_RESULT_BYTES` | a result is at most 16 KiB as a JSON string; a longer one is cut, with advice |
 
@@ -61,9 +61,9 @@ The verbs (`VERBS`; each answers a `String`; the prompt names every one and no o
 
 **Undo by request** (`Ledger`). Each write's history step id is noted; `plan_undo(history ids, newest first)` says how many steps to undo, or why not: another step is in force since, or came between. A step that left the history (undone, then written over) is not asked for. Steps are told apart by identity, so the person's undo and redo of a request's step leaves it the request's, and an equal text applied anew is theirs. wb-core folds the writes of one request into one history step (`History::amend_top`), so the person's Cmd+Z takes the whole request back.
 
-## kit/agent's invariants here
+## retired JS agent's invariants here
 
-| kit/agent invariant | Here |
+| retired JS agent invariant | Here |
 |---|---|
 | A text that does not build changes nothing: no text, no history, no run | kept: `apply` builds first; `tests/it/snippet.rs` (`apply_builds_first...`), wb-core `tests/it/agent.rs` (`a_text_that_does_not_build_changes_nothing`: no step, no edit) |
 | It built and cannot be taken (a part cannot start by it): nothing changes, and Core lists the refusal | changed: there is no in-place take to refuse in the editor core; the settle's own check lists a text that composes badly (`WB001`), and `check()` gives the findings to the agent (no gate on composition: decision below) |
@@ -91,7 +91,7 @@ The verbs (`VERBS`; each answers a `String`; the prompt names every one and no o
 - **A write is gated on `wb bench build`, not on composition** (2026-12-07). Bench has files that are not workbenches, so the gate is the one every file has; the answer to `apply` and `edit` says to `check()`, and the settle lists a composition that fails. Passed over: gating on `wb check` (a file with no workbench would never be taken). Un-park if blind legs apply texts that compose badly.
 - **One history step for a request** (2026-12-07). The brief asked for one undo step per request, so a write that follows the request's own step, still newest, folds into it; the person's typing between writes ends the fold (the next write is a step of its own, and the request's undo is then refused until their step is undone).
 - **The Ask view is its own dock pane** (2026-12-07, Ben): `page::PANE_ASK` with host `page::ASK_HOST`, in the pane list only while the page has `sample`, a tab beside Run in the default layouts; it was first a section of the Run pane (`page::RUN_ASK`, retired) to avoid the pane lists other leaves were editing. One view: `session/agent_view.rs`.
-- **The guide is `kit/bench`'s `LANGUAGE.md` and `WORKBENCH.md`** (`include_str!`, about 107 KB of the wasm before compression), which stay while the language is specified there; a prompt of the camera workbench is about 120 KB of the 256 KB cap (estimated from the file sizes, not measured by a tool).
+- **The guide is `bench`'s `LANGUAGE.md` and `WORKBENCH.md`** (`include_str!`, about 107 KB of the wasm before compression), which stay while the language is specified there; a prompt of the camera workbench is about 120 KB of the 256 KB cap (estimated from the file sizes, not measured by a tool).
 
 - **`fix()` runs the checker's fix engine, not the edits of `wb bench check --json`** (2026-12-08, leaf `PnQ1lk`; [design](../../project/2026-12-08-position-query-design.md)). Reading the command's JSON back would mean parsing text the core wrote and telling the open file's path from an imported one's; `bench_check::fix` is the one engine and passes to a fixed point. Passed over: `fix(place)` for one finding's fix (the page's button, later), and applying suggested fixes (a person or the model judges those; `check()` lists them).
 

@@ -1,5 +1,5 @@
-//! Inputs the goldens did not reach, found by comparing the solver with kit/panel on trees no one wrote
-//! (rev57a's review of 9061ce3a). Each says what kit/panel answers for the same tree.
+//! Inputs the goldens did not reach, found by comparing the solver with retired JS panel on trees no one wrote
+//! (rev57a's review of 9061ce3a). Each says what retired JS panel answers for the same tree.
 
 use wb_base::Value;
 use wb_panel::{Child, Monospace, inspect, ui};
@@ -50,7 +50,7 @@ fn a_grid_alone_in_a_column_that_is_too_tall_does_not_panic() {
     );
 }
 
-/// A prop that is a list inside a list inside a list, thousands deep, is a G003 in kit/panel (its message quotes the
+/// A prop that is a list inside a list inside a list, thousands deep, is a G003 in retired JS panel (its message quotes the
 /// value, or says it cannot be written when `JSON.stringify` runs out); here writing it ran the stack out and aborted.
 #[test]
 fn a_prop_nested_thousands_deep_is_a_mistake_and_not_an_abort() {

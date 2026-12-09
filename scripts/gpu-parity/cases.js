@@ -13,15 +13,15 @@ const SWIRL = "examples/fields-live/fields.bench";
 const SWIRL_SETS = ["angle=2.4,cx=75,cy=75", "angle=-5.5,cx=40,cy=110", "angle=0,cx=150,cy=0"];
 // Continuous value noise and fbm (the shade package), whose lattice step is floor, clamp, convert and a mask: the proof
 // leaf's path to the GPU. Unlike swirl it has no hard edges, so its worst difference is the driver's rounding itself.
-const NOISE = "kit/bench/examples/noise-gpu.bench";
+const NOISE = "bench/examples/noise-gpu.bench";
 const NOISE_SETS = ["scale=6", "scale=23.7", "scale=1"];
 // A captured `[Optic max 16]` (a list of records, a uniform struct with an array) looped over for every pixel: the shape
 // of Lens Bench's per-pixel view. Continuous, so it measures the figure.
-const LENS = "kit/bench/examples/lens-gpu.bench";
+const LENS = "bench/examples/lens-gpu.bench";
 const LENS_SETS = ["power=0.02", "power=0.045", "power=0.005"];
 
 // The other fields sketches, one file each (a package has one `language`), at the harness's recorded grids and param sets
-// (kit/harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
+// (retired JS harness/cases.js, the JS kit's shader-diff): bulge at the book's 150-pixel panel; domain-warp at 132 by 90 over every
 // palette crossed with every level, each with its own t, seed and k; coverage at 64 by 48. Bulge's picture is piecewise
 // constant like swirl's, so it runs only at 150, where the centers sit between the grid's edges; the warp and the coverage
 // sketch are continuous and measure the figure itself.
@@ -35,7 +35,7 @@ const WARP_STRESS_SETS = [0, 1, 2].flatMap((pal) => [0, 600].map((t) => `palette
 const COVERAGE = "examples/fields-live/coverage.bench";
 const COVERAGE_SETS = ["k=3,shift=0.25,t=0", "k=5.5,shift=-0.7,t=2", "k=1.2,shift=0.9,t=0.5"];
 
-// The one override of the figure: domain-warp at the edge of its ranges (kit/harness's stressCase, the M2 findings'
+// The one override of the figure: domain-warp at the edge of its ranges (retired JS harness's stressCase, the M2 findings'
 // open ruling 1), whose reason the verb prints with the figure.
 const STRESS_FIGURE = {
   tolerance: 1e-2,
@@ -98,7 +98,7 @@ export const FAULTS = [
     kind: "constant",
     what: "the grid's red `0.886` becomes `0.8865` (5e-4 higher, under the figure)",
     plant: swap("vec4(0.886,", "vec4(0.8865,"),
-    escapes: "5e-4 is under the kit's figure (1e-3), so no readback can tell it from the driver's rounding; it is the width of the figure, not a hole in the check (the same fault escapes kit/harness's GLSL pair, and only its exact JS pair catches it)",
+    escapes: "5e-4 is under the kit's figure (1e-3), so no readback can tell it from the driver's rounding; it is the width of the figure, not a hole in the check (the same fault escapes retired JS harness's GLSL pair, and only its exact JS pair catches it)",
   },
   { id: "grid-reads-y", kind: "swizzle", what: "the grid's first coordinate reads `q.y`", plant: swap("float gx = pmod(q.x, 10.0);", "float gx = pmod(q.y, 10.0);") },
   { id: "uv-swapped", kind: "swizzle", what: "main passes the pixel as `wb_uv.yx`", plant: swap("(wb_uv)", "(wb_uv.yx)") },
@@ -134,6 +134,6 @@ export const FAULTS = [
     kind: "spelling",
     what: "`precision highp float` becomes `mediump`",
     plant: swap("precision highp float;", "precision mediump float;"),
-    escapes: "recorded on the renderer of the first run (Apple GPU through WebKit), where mediump behaves as 32-bit floats; a property of that GPU, not of GLSL (kit/harness found the same, 2026-11-23)",
+    escapes: "recorded on the renderer of the first run (Apple GPU through WebKit), where mediump behaves as 32-bit floats; a property of that GPU, not of GLSL (retired JS harness found the same, 2026-11-23)",
   },
 ];

@@ -2,7 +2,7 @@
 //! spot diagrams, MTF, longitudinal spherical aberration, field curvature and distortion. The numbers are compared with
 //! the JS reference's optics (`optics/fans.js`, `optics/spots.js`) on the double Gauss (f/2) and the triplet (f/3.5),
 //! full frame, at infinity; the reference's values are `lens_bench_plots_golden.json`, which
-//! `node scripts/lens-bench-golden/plots.mjs` prints. The tolerance is 1e-6 in the plot's own unit (micrometers for a
+//! the retired JS lens-bench-golden script prints. The tolerance is 1e-6 in the plot's own unit (micrometers for a
 //! spot, mm for a fan, focus shift and image height, percent for distortion, a fraction for MTF).
 //! Bench traces fewer rays than the reference (37 per spot, every second fan, aberration and curvature point: a solve
 //! runs on every Grip move), so the golden is the reference's functions on that grid. The trace is the

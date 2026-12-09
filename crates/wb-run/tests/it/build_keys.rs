@@ -1,4 +1,4 @@
-//! Build keys, revisions, build events and the why text (kit/build): a key changes with every input
+//! Build keys, revisions, build events and the why text (retired JS build): a key changes with every input
 //! the build reads (one test per kind of input), equal keys give equal runs (a seeded test), and an
 //! event says which input changed.
 

@@ -11,10 +11,10 @@ the draft pages, not on you: report honestly where they were hard, unclear or wr
 
 Read exactly these files, and no others in the repository, each to its last line (they are longer than one read
 of a file tool returns: read in parts if your reader stops early):
-- /Users/ben/git/workbench/kit/bench/README.md                         (what Bench is; its codes)
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                       (the language)
-- /Users/ben/git/workbench/kit/bench/MODULES.md                        (modules, Programs, packages; "GPU functions (draft)" is the subset and the `shade` package)
-- /Users/ben/git/workbench/kit/bench/VIEWS.md                          (views; "A GPU surface (draft)" is the node)
+- /Users/ben/git/workbench/bench/README.md                         (what Bench is; its codes)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                       (the language)
+- /Users/ben/git/workbench/bench/MODULES.md                        (modules, Programs, packages; "GPU functions (draft)" is the subset and the `shade` package)
+- /Users/ben/git/workbench/bench/VIEWS.md                          (views; "A GPU surface (draft)" is the node)
 - /Users/ben/git/workbench/scripts/gpu-dogfood/rules.md                (the rules, the known gaps, how you work, your report)
 - /Users/ben/git/workbench/scripts/gpu-dogfood/tasks/<task>.md         (your task)
 - the files already in your folder, /Users/ben/git/workbench/scripts/gpu-dogfood/legs/<leg>/

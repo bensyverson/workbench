@@ -1,4 +1,4 @@
-//! Build events (kit/build's `buildEvent`): what one rebuild did, as data complete enough to write
+//! Build events (retired JS build's `buildEvent`): what one rebuild did, as data complete enough to write
 //! its why text later. A cause is found by comparing the two builds' inputs, so it cannot be
 //! forgotten by the host and cannot disagree with the key.
 
@@ -18,14 +18,14 @@ pub enum Change {
 /// One input that differs between a build and the one before it, in the order the key sees them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Cause {
-    /// The kit's version (kit/build's `kit` trigger).
+    /// The kit's version (retired JS build's `kit` trigger).
     Kit { from: String, to: String },
     /// The Program the build is for.
     Program { from: String, to: String },
     /// The budget `Program::build` ran under.
     Budget { from: Budget, to: Budget },
     /// A package's content key (wb-package's), the manifest and licenses included
-    /// (kit/build's `package` trigger; `None` is a package that was not there).
+    /// (retired JS build's `package` trigger; `None` is a package that was not there).
     Package {
         name: String,
         from: Option<String>,
@@ -94,9 +94,9 @@ pub struct BuildEvent {
     pub changed: bool,
     pub key: KeyPair,
     pub revision: RevisionPair,
-    /// What the build read, compared by label: files, packages, data files and globs. kit/build's `record`.
+    /// What the build read, compared by label: files, packages, data files and globs. retired JS build's `record`.
     pub reads: Diff,
-    /// Declarations by `<source>#<name>`, compared by their text. kit/build's `kernels`.
+    /// Declarations by `<source>#<name>`, compared by their text. retired JS build's `kernels`.
     pub decls: Diff,
     /// Who sees the new revision: the host's list (the ports the Program feeds).
     pub consumers: Vec<String>,

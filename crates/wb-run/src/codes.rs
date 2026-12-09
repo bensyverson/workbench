@@ -1,5 +1,5 @@
-//! The run's codes. N is kit/run's letter; a code keeps its kit/run number where the meaning
-//! carries over (kit/run's README, "Codes"), and the new ones start at N021, past kit/run's last.
+//! The run's codes. N is retired JS run's letter; a code keeps its retired JS run number where the meaning
+//! carries over (retired JS run's README, "Codes"), and the new ones start at N021, past retired JS run's last.
 
 use wb_base::{Code, Severity};
 

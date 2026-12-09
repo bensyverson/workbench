@@ -36,7 +36,7 @@ impl Ink {
         })
     }
 
-    /// The ink on a view's paper, which is light in both of the host's themes (`[paper.light]`): kit/panel's light palette.
+    /// The ink on a view's paper, which is light in both of the host's themes (`[paper.light]`): retired JS panel's light palette.
     pub fn rgb(self) -> [u8; 3] {
         match self {
             Ink::Paper => [255, 255, 255],

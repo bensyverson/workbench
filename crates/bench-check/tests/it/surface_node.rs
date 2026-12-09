@@ -1,4 +1,4 @@
-//! The kit's `surface` node (kit/bench/VIEWS.md "A GPU surface"): a case of `Node` that holds a
+//! The kit's `surface` node (bench/VIEWS.md "A GPU surface"): a case of `Node` that holds a
 //! `gpu` function. `Node` is the one union that may hold a function, so a function may return it and a
 //! view may build it, where any other holder of a function is refused (`A032`).
 

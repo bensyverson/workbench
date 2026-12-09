@@ -103,7 +103,7 @@ impl Trap {
     }
 }
 
-/// The host's budgets. The defaults are `kit/ir`'s `DEFAULT_BUDGET`.
+/// The host's budgets. The defaults are `retired JS ir`'s `DEFAULT_BUDGET`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
     pub steps: u64,

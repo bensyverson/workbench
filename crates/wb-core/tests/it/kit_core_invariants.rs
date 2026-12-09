@@ -1,5 +1,5 @@
-//! Tests the kit/core invariant audit (leaf `eWoDnA`) found missing: each quotes the kit/core rule it holds
-//! (kit/core/README.md, "Invariants"). The table of every invariant and its test is in wb-core's README.
+//! Tests the retired JS core invariant audit (leaf `eWoDnA`) found missing: each quotes the retired JS core rule it holds
+//! (retired JS core/README.md, "Invariants"). The table of every invariant and its test is in wb-core's README.
 
 use wb_abi::RunJob;
 use wb_abi::schema::{job_kind, severity};
@@ -41,7 +41,7 @@ fn job(n: u32, name: &str, text: &str) -> RunJob {
     }
 }
 
-/// "A part whose init throws is shown stopped and listed under `run`" (kit/core, "An open ... does not reject"):
+/// "A part whose init throws is shown stopped and listed under `run`" (retired JS core, "An open ... does not reject"):
 /// changed here. A Program whose `init` traps has no live run at all: the open answers `NoRun` with the one warning,
 /// WB001 naming the trap, and a text that then fixes it opens a run. (A text taken while a good run exists and whose
 /// new run would trap is refused with nothing moved: `session_run.rs`.)

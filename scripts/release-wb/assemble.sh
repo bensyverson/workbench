@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assembles the `bensyverson/wb` docs tree as a release will: the router at the root, the guide, the
-# references copied from kit/bench, a README and a VERSION. Writes only <out-dir>.
+# references copied from bench, a README and a VERSION. Writes only <out-dir>.
 # Usage: assemble.sh <out-dir>        Refuses an out-dir that is not empty or missing.
 # Env:   GUIDE_DIR  the guide source folder (default <repo>/guide); the tests point it at a stub.
 #        WB_VERSION overrides the VERSION text.
@@ -13,7 +13,7 @@ out="${1:?$usage}"
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 guide="${GUIDE_DIR:-$repo/guide}"
-refs="$repo/kit/bench"
+refs="$repo/bench"
 ref_files=(LANGUAGE.md MODULES.md VIEWS.md WORKBENCH.md VIEW-CODES.md BOOK.md)
 
 if [ -e "$out" ] && [ -n "$(ls -A "$out" 2>/dev/null)" ]; then
@@ -25,12 +25,12 @@ out="$(cd "$out" && pwd)"
 
 warn() { echo "warning: $*" >&2; }
 
-# rewrite_links <file> <prefix>: kit/bench/<REF>.md (with any ../ before it) becomes <prefix>reference/<REF>.md,
+# rewrite_links <file> <prefix>: bench/<REF>.md (with any ../ before it) becomes <prefix>reference/<REF>.md,
 # where <prefix> climbs from the file's folder to the tree's root.
 rewrite_links() {
   local file="$1" prefix="$2"
   # `guide/SETUP.md` is the repo's path; in the tree the playbook is at the root.
-  sed -E -e "s#(\\.\\./)*kit/bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" \
+  sed -E -e "s#(\\.\\./)*bench/(LANGUAGE|MODULES|VIEWS|WORKBENCH|VIEW-CODES|BOOK)\\.md#${prefix}reference/\\2.md#g" \
     -e "s#guide/SETUP\\.md#SETUP.md#g" "$file" > "$file.tmp"
   mv "$file.tmp" "$file"
 }
@@ -132,5 +132,5 @@ EOF
 # A link out of the tree is a dead end for a model that cannot fetch it.
 dead_re='\]\(((\.\./)+(project|kit|crates|web)/|packages/)'
 dead="$(grep -rEoh "$dead_re" "$out" 2>/dev/null | wc -l | tr -d ' ')"
-if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/, crates/ or kit/bench/packages/): see grep -rEno '$dead_re' $out"; fi
+if [ "$dead" != "0" ]; then warn "$dead link(s) still point outside the tree (e.g. into project/, crates/ or bench/packages/): see grep -rEno '$dead_re' $out"; fi
 echo "$out"

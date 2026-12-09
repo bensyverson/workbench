@@ -1,4 +1,4 @@
-//! The timeline (kit/run's README, "Checkpoints", "The later history", "A demand part's wake test
+//! The timeline (retired JS run's README, "Checkpoints", "The later history", "A demand part's wake test
 //! survives a rewind"): checkpoints, a rewind to an instant, the later history a rewind keeps, and
 //! the invariant that a rewind followed by the same inputs reaches the same state hashes.
 

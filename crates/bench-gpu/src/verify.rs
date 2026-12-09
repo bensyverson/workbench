@@ -4,7 +4,7 @@
 //! refused earlier, by [`crate::lower`]. It reads the module alone and never panics.
 //!
 //! The letter is Y: A, B, E, G, H, K, L, N, P, S, V, W and X are other families' in this
-//! workspace and kit/, and R (the refusals) is lowering's.
+//! workspace and the retired JS kit, and R (the refusals) is lowering's.
 
 use crate::lir::*;
 use crate::names::identifier_problem;

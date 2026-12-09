@@ -9,9 +9,9 @@ is feedback on the reference pages and on the checker's messages, not on you: re
 hard, unclear or wrong.
 
 Read exactly these files, and no others in the repository:
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                       (the language)
-- /Users/ben/git/workbench/kit/bench/MODULES.md                        (modules, Programs and packages)
-- /Users/ben/git/workbench/kit/bench/VIEWS.md                          (views and Controls: what a package shows and what a person plays)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                       (the language)
+- /Users/ben/git/workbench/bench/MODULES.md                        (modules, Programs and packages)
+- /Users/ben/git/workbench/bench/VIEWS.md                          (views and Controls: what a package shows and what a person plays)
 - /Users/ben/git/workbench/scripts/control-to-dogfood/rules.md         (the rules, how you work, your report)
 - /Users/ben/git/workbench/scripts/control-to-dogfood/tasks/<task>.md  (your task)
 - the files already in your folder, /Users/ben/git/workbench/scripts/control-to-dogfood/legs/<leg>/

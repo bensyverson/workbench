@@ -1,5 +1,5 @@
-//! One send per gesture (kit/view/press.js) and a release outside cancels (kit/view/release.js): the
-//! cases of kit/view's own tests, over node ids and the boxes the page reports.
+//! One send per gesture (retired JS view/press.js) and a release outside cancels (retired JS view/release.js): the
+//! cases of retired JS view's own tests, over node ids and the boxes the page reports.
 
 use wb_ui::press::{Passes, Presses};
 use wb_ui::release::{Rect, released_off_page};

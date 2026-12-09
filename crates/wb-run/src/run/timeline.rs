@@ -1,4 +1,4 @@
-//! The timeline (kit/run's README, "Checkpoints" and "The later history"): checkpoints of the
+//! The timeline (retired JS run's README, "Checkpoints" and "The later history"): checkpoints of the
 //! run between instants, a rewind to an instant from the nearest one, and the later history a
 //! keeping rewind holds out of the log and plays again as the run moves forward.
 

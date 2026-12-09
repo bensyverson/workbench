@@ -1,7 +1,7 @@
 //! The language playground as a Bench workbench (`examples/playground/`, leaf IM6MxK): the workbench file checks and
 //! composes, a headless play of every starter and example reaches the outcome its lesson states, and the analysis of
 //! every case in `tests/golden/playground.json` (the JavaScript playground's `analyze`, written by
-//! `node scripts/parity/parity.js playground`) is the Bench playground's, field by field. The checks of
+//! the retired JS parity job) is the Bench playground's, field by field. The checks of
 //! `examples/gallery/playground/COMPLETE.md` that can be tested without a page are named in the tests that hold them.
 
 use bench_check::{MemorySources, check};

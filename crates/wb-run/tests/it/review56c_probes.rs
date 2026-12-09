@@ -73,7 +73,7 @@ fn a_part_that_traps_stops_alone_and_a_wire_to_it_makes_no_noise() {
     // b went on stepping from c's value.
     let b = run.state_json("b").expect("a state");
     assert_eq!(b.get("steps").and_then(wb_base::Value::as_f64), Some(2.0));
-    // A record sent to a stopped part is dropped (kit/run), not reported as a refusal of the wire.
+    // A record sent to a stopped part is dropped (retired JS run), not reported as a refusal of the wire.
     assert!(run.notes().is_empty(), "{:?}", run.notes());
 }
 

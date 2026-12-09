@@ -120,7 +120,7 @@ fn previewed(test: &str, body: &str) -> String {
         .join(test);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("mkdir");
-    copy_dir(&here("../../kit/bench/packages/view"), &dir.join("packages/view"));
+    copy_dir(&here("../../bench/packages/view"), &dir.join("packages/view"));
     let text = format!(
         "bench 1\nuse view {{ View, Node, el, text }}\n\nrecord St {{ n: int }}\npub builder Cfg {{ title: String = \"a\" }}\npub language Cfg {{\n  fn init(p: Cfg) -> St {{ return St(n: 0) }}\n  fn step(st: inout St, p: Cfg) {{}}\n}}\npub ui Cfg {{\n  /// Board\n  fn board(st: St, p: Cfg, v: View) -> Node {{\n{body}\n  }}\n  preview rest() -> (St, Cfg) {{ return (St(n: 0), Cfg()) }}\n}}\npub let cfg = Cfg()\n"
     );

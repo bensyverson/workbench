@@ -1,5 +1,5 @@
 bench 1
-// The fields coverage sketch (kit/dialects/fields/programs/coverage.js) as Bench, without its image half (images are
+// The fields coverage sketch (the retired JS fields program coverage.js) as Bench, without its image half (images are
 // parked): the shading helpers and the core's math calls over one grid, so the parity check runs each spelling on the GPU.
 // It is no picture: every term stays where the GPU and the interpreter agree (no `sqrt` of a negative, no `atan2(0, 0)`, no
 // divisor near zero). The JS original's vector calls (`vmul`, `vdiv`, ...) are Bench's operators where Bench has them and

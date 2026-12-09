@@ -31,7 +31,7 @@ fn number(node: &DomNode, attr: &str) -> Option<f64> {
 }
 
 /// The least and greatest value a person can leave a bound input at, as a browser models it
-/// (kit/view's `inputStates`): a range runs from its `min` to its last step before `max`, a number input has no
+/// (retired JS view's `inputStates`): a range runs from its `min` to its last step before `max`, a number input has no
 /// limit where it names none. An end the element leaves out is the target's (`[gesture.range]`: the page fills it
 /// in), and a range with none at either is a browser's 0 to 100. `None` for an input that sends no number.
 fn held_range(node: &DomNode, target: &Bounds) -> Option<(f64, f64)> {

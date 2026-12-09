@@ -1,9 +1,0 @@
-bench 1
-// Checks the kit's own Bench packages, which live in this folder (kit/bench/README.md):
-// `wb bench check --deny-warnings kit/bench/packages/check.bench`. After editing one, refill its
-// manifest's hashes with `wb package hash kit/bench/packages/<package>`. `view` is not built in yet
-// (kit/bench/VIEWS.md): this file finds it on disk, beside the other two. `shade` is on disk too.
-use workbench
-use units
-use view
-use shade

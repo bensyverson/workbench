@@ -1,4 +1,4 @@
-//! A value or record carried across a wire, as the composition planned it (kit/run's `carry.js`,
+//! A value or record carried across a wire, as the composition planned it (retired JS run's `carry.js`,
 //! ported to bench-rt's JSON form): the producer's fields renamed (a record's, or each item's of a
 //! list of records), each tagged leaf converted along its frame path, then each wire constant given.
 //! Nothing is dropped or filled: the plan matched the two sides exactly (`[wb.wire-fit]`). A

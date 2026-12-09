@@ -1,5 +1,5 @@
 //! One Program's run: build, clock, init, step with event and value ports, text, value outputs,
-//! event outputs and params (kit/run's invariants that carry over to one Program; MODULES.md
+//! event outputs and params (retired JS run's invariants that carry over to one Program; MODULES.md
 //! "Ports" and "Build time and run time").
 
 use crate::common;

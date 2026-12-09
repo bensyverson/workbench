@@ -1,4 +1,4 @@
-// Writes crates/wb-panel/src/tables.rs: the Unicode ranges kit/panel's measure.js asks V8 about with \p{...}, as sorted
+// Writes crates/wb-panel/src/tables.rs: the Unicode ranges retired JS panel's measure.js asks V8 about with \p{...}, as sorted
 // ranges a Rust crate with no dependencies can search. Usage: node scripts/parity/panel-tables.mjs [--check]
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -20,13 +20,8 @@ function ranges(test) {
   return out;
 }
 
-/** The ranges the measuring calls covered, read from measure.js so the two cannot drift. @type {[number, number][]} */
-const covered = (() => {
-  const source = readFileSync(join(dirname(target), "..", "..", "..", "kit", "panel", "measure.js"), "utf8");
-  const found = /const COVERED = (\[\[.*?\]\]);/.exec(source);
-  if (!found) throw new Error("kit/panel/measure.js no longer says const COVERED = [[...]]");
-  return Function(`return ${found[1]}`)();
-})();
+/** The ranges the measuring calls covered, as the retired JS panel's measure.js had them (copied from its `COVERED`, f17fc1ef:kit/panel/measure.js). @type {[number, number][]} */
+const covered = [[0x20, 0x7e], [0xa0, 0x24f], [0x370, 0x3ff], [0x400, 0x52f], [0x1e00, 0x1eff], [0x2010, 0x205e], [0x20a0, 0x20c0]];
 const isCovered = (/** @type {number} */ cp) => covered.some(([lo, hi]) => cp >= lo && cp <= hi);
 /** The first code point of a character's canonical decomposition: what the measuring counts as its base. */
 const baseOf = (/** @type {number} */ cp) => /** @type {number} */ (String.fromCodePoint(cp).normalize("NFD").codePointAt(0));
@@ -47,7 +42,7 @@ const lines = [
   "// Sorted, inclusive ranges of code points.",
   "",
 ];
-lines.push("/// The ranges the nominal advance stands for: Latin, Greek, Cyrillic and punctuation (kit/panel/measure.js).", "#[rustfmt::skip]", "pub const COVERED: &[(u32, u32)] = &[");
+lines.push("/// The ranges the nominal advance stands for: Latin, Greek, Cyrillic and punctuation (retired JS panel/measure.js).", "#[rustfmt::skip]", "pub const COVERED: &[(u32, u32)] = &[");
 for (let i = 0; i < covered.length; i += 6) lines.push(`    ${covered.slice(i, i + 6).map(([lo, hi]) => `(0x${lo.toString(16)}, 0x${hi.toString(16)})`).join(", ")},`);
 lines.push("];", "");
 for (const [name, about, test] of TABLES) {

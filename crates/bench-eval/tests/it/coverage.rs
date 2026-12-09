@@ -2,7 +2,7 @@
 //! test here (`rt!(name, "rule.id", ...)` or `let _rule = "rule.id"`). A rule that is only
 //! parsed or checked belongs to `bench-syntax`'s and `bench-check`'s coverage tests.
 
-const LANGUAGE: &str = include_str!("../../../../kit/bench/LANGUAGE.md");
+const LANGUAGE: &str = include_str!("../../../../bench/LANGUAGE.md");
 const TEST_FILES: &[&str] = &[
     include_str!("numbers.rs"),
     include_str!("strings.rs"),

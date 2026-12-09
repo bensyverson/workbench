@@ -1,4 +1,4 @@
-//! The run log, the record, and replay by state hashes (kit/run: "A run is a pure function of the
+//! The run log, the record, and replay by state hashes (retired JS run: "A run is a pure function of the
 //! composed record, the params and the input log. Replay compares every instant's state hashes").
 
 use crate::common;

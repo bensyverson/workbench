@@ -5,7 +5,7 @@
 // The stamp is FNV-1a (64 bits) over the files the core is built from: the `src/` folder, `Cargo.toml` and
 // `build.rs` of `wb-wasm` and of every crate it links through a `path` dependency (found by reading the manifests), and
 // the files outside the crates those crates `include_str!` (the web layer, the guide, the two reference documents the
-// agent reads and the kit's packages), and the root build configuration (`BUILD_CONFIG`). A hash of the sources, not their times, so a checkout or a touch changes nothing.
+// agent reads and the Bench packages), and the root build configuration (`BUILD_CONFIG`). A hash of the sources, not their times, so a checkout or a touch changes nothing.
 
 use std::path::{Path, PathBuf};
 
@@ -22,9 +22,9 @@ const CORE_CRATE: &str = "wb-wasm";
 const EMBEDDED_OUTSIDE: [&str; 5] = [
     "web",
     "guide",
-    "kit/bench/LANGUAGE.md",
-    "kit/bench/WORKBENCH.md",
-    "kit/bench/packages",
+    "bench/LANGUAGE.md",
+    "bench/WORKBENCH.md",
+    "bench/packages",
 ];
 
 /// The stamp of the sources and the paths to watch for a change to them.
@@ -46,7 +46,7 @@ fn is_embedded(root: &Path, file: &Path) -> bool {
     let rel = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
     !(rel.ends_with("/README.md")
         || rel.starts_with("guide/skeleton/")
-        || (rel.starts_with("kit/bench/packages/") && rel.ends_with(".json")))
+        || (rel.starts_with("bench/packages/") && rel.ends_with(".json")))
 }
 
 /// `manifest` without its `members = [ ... ]` list.

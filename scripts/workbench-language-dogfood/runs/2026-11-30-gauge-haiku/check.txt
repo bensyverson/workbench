@@ -1,1 +1,0 @@
-0 violations. This check only reads your files: it runs none of them.

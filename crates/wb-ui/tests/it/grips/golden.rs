@@ -1,12 +1,12 @@
-//! `[grip.kinds]` and `[grip.clamp]`: each kind's value, clamp, step and rounding is kit/page's
-//! grips.js and round.js, on the cases of `scripts/parity/grips.js` (`crates/wb-ui/tests/golden/grips.json`).
+//! `[grip.kinds]` and `[grip.clamp]`: each kind's value, clamp, step and rounding is retired JS page's
+//! grips.js and round.js, on the cases of the retired JS parity job (`crates/wb-ui/tests/golden/grips.json`).
 
 use wb_base::json::{Value, parse};
 use wb_ui::grip_math::{Bounds, Drag, GripValue, Kind, Unit, grip_value, round_number};
 
 fn golden() -> Value {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/grips.json"))
-        .expect("the golden is committed: node scripts/parity/parity.js grips");
+        .expect("the golden is a committed, frozen fixture");
     parse(&text).expect("json")
 }
 

@@ -12,7 +12,7 @@ Write all of them as the drafts say. The checker cannot see inside an action or 
 
 ## The rules
 
-1. **Use only what the five pages give you** (`README.md`, `LANGUAGE.md`, `MODULES.md`, `VIEWS.md`, `WORKBENCH.md` of `kit/bench/`). Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
+1. **Use only what the five pages give you** (`README.md`, `LANGUAGE.md`, `MODULES.md`, `VIEWS.md`, `WORKBENCH.md` of `bench/`). Where they don't say how to do something, choose the most natural spelling, and mark the line `// GUESS: <what you assumed>`.
 2. **Where they force a shape you find awkward**, write it their way and mark the line `// STRAIN: <what you wanted to write instead, and why>`.
 3. **No string may stand for a type, a name, a field, a port or a path.** A string is for text a person reads, or data that is text: a file's name, its media type, a line of the file's body.
 4. **An action or a step is Bench.** No JavaScript, no host call, no custom element. Everything a task asks for must be doable with what the pages give; where it is not, say what was missing and do the nearest thing the pages allow, marked `// STRAIN:`.

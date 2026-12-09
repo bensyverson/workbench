@@ -1,7 +1,7 @@
 //! A seeded generator (mulberry32) whose stream equals the JS kit's seeded streams.
 
 /// mulberry32: a 32-bit state, one `u32` per step, the same stream on every machine and in
-/// the JS tests that use it (`scripts/bench-port/checker/random.js`, `kit/run/test/*-walk.js`).
+/// the JS tests that use it (the retired JS bench-port checker's random.js, `retired JS run/test/*-walk.js`).
 #[derive(Clone, Debug)]
 pub struct Rng {
     state: u32,
@@ -48,7 +48,7 @@ impl Rng {
 mod tests {
     use super::*;
 
-    // From the JS reference, `scripts/bench-port/checker/random.js` (parity: scripts/parity).
+    // From the JS reference, the retired JS bench-port checker's random.js (parity: scripts/parity).
     const STREAMS: [(u32, [u32; 4]); 4] = [
         (0, [1144304738, 1416247, 958946056, 627933444]),
         (1, [2693262067, 11749833, 2265367787, 4213581821]),

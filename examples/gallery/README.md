@@ -23,11 +23,9 @@ node scripts/gallery-index/build.js examples/gallery/gallery.json <index folder>
 
 `build.js` refuses an entry with no artifact URL or no picture. [scripts/gallery-index](../../scripts/gallery-index/README.md) has the rest.
 
-## The JavaScript gallery (retiring)
+## The JavaScript gallery (deleted)
 
-The earlier gallery was the JS kit's page over `examples/gallery/<folder>/` (trial sketches built for the JS kit, built by `scripts/slice-artifact` `--gallery`). It is no longer published. Its last commit is tagged `js-gallery-final`; the folders below stay until the JS kit is deleted (job `r5jDw0`), and the chapter 2 showcase leaves read their originals from them or from the tag. They are excluded from the type check and tests; each was a sketch, not a showcase.
-
-`grotesk`, `grotesk-page`, `lens-bench` (the JS original), `playground`, `fm-synth`, `page-layout`, `sequencer-studio`, `virtual-camera`, `designed-camera`, `glue`, `strings-parser-sonnet-r2`, `strings-layout-sonnet`.
+The earlier gallery was the JS kit's page over `examples/gallery/<folder>/` (trial sketches built for the JS kit). It was deleted with the JS kit on 2026-12-09; its last commit is tagged `js-gallery-final`, and the commit before the deletion holds the folders too: `grotesk`, `grotesk-page`, `lens-bench` (the JS original), `playground`, `fm-synth`, `page-layout`, `sequencer-studio`, `virtual-camera`, `designed-camera`, `glue`, `strings-parser-sonnet-r2`, `strings-layout-sonnet`.
 
 Findings behind them: [rung 1 Lens Bench](../../project/2026-12-01-rung1-lens-bench-findings.md), [rungs 2, 3 and 6](../../project/2026-12-01-rungs-2-3-6-findings.md), [rungs 4, 5 and 7](../../project/2026-12-02-rungs-4-5-7-findings.md), [composing the rung packages](../../project/2026-12-03-composing-rung-packages-findings.md).
 

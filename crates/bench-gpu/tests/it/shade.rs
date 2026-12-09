@@ -1,6 +1,6 @@
-//! The kit's `shade` package (`kit/bench/packages/shade`): each export held to bench-eval, the IR
+//! The kit's `shade` package (`bench/packages/shade`): each export held to bench-eval, the IR
 //! interpreter and this crate's lowering with its test-only interpreter, bit for bit, and `ihash`
-//! to the fields reference's recorded answers (`scripts/parity/ihash.js`).
+//! to the fields reference's recorded answers (the retired JS parity job).
 
 use crate::common::*;
 use crate::lir_interp::{LirInterp, V};
@@ -10,7 +10,7 @@ use bench_gpu::*;
 use bench_ir::{lower as lower_ir, verify as verify_ir};
 use bench_rt::Val;
 
-const SHADE: &str = include_str!("../../../../kit/bench/packages/shade/shade.bench");
+const SHADE: &str = include_str!("../../../../bench/packages/shade/shade.bench");
 
 /// A parameter or result type of an export.
 #[derive(Clone, Copy, PartialEq, Debug)]

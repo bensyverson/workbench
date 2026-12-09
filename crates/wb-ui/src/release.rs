@@ -8,7 +8,7 @@
 //! The page reports the viewport (`wb_abi::Seen`), which is a browser fact. The points and the box are in the one
 //! space the page reports pointer events in: CSS pixels from the top left of the marked box.
 
-/// How far a press may travel and still be a click, in CSS pixels (kit/view's `DRAG_SLOP`).
+/// How far a press may travel and still be a click, in CSS pixels (retired JS view's `DRAG_SLOP`).
 pub const DRAG_SLOP: f64 = 3.0;
 
 /// A box in the page's pointer space.

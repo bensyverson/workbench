@@ -1,1 +1,0 @@
-Write `roll.js`: a render view (`export function render(snapshot)`) for a step sequencer's piano roll. Notes come from `snapshot.state.notes` (each `{ id, pitch, start, length }`, pitches 48 to 71, 16 steps). A person adds a note by clicking an empty cell, removes one by clicking it, moves one by dragging it, and changes its length by dragging its right end.

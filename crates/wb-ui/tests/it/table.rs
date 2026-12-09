@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use wb_ui::table::{ATTRS, AttrTy, Dom, TAGS, TagSel, attr, tag};
 
 fn read(rel: &str) -> String {
-    let path = format!("{}/../../kit/bench/{rel}", env!("CARGO_MANIFEST_DIR"));
+    let path = format!("{}/../../bench/{rel}", env!("CARGO_MANIFEST_DIR"));
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 

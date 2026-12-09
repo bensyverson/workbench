@@ -1,5 +1,5 @@
 bench 1
-// The Uncommon Math book's 04-noise/domain-warp (kit/dialects/fields/programs/domain-warp.js) as Bench: Quilez-style domain
+// The Uncommon Math book's 04-noise/domain-warp (the retired JS fields program domain-warp.js) as Bench: Quilez-style domain
 // warping, `f(p + k * r)` with `r = fbm(p + k * q)` and `q = fbm(p)`, over the shade package's `fbm`. The JS original takes `t`
 // and the frame's aspect from the page; here `t` is a param and the aspect is the book's 440 by 300 panel. `levels`,
 // `palette` and `seed` are `int` params: palette 0 is fog, 1 grey, 2 marble. One file per fields sketch: a package has one

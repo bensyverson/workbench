@@ -1,5 +1,0 @@
-*The leg's closing reply, from its transcript, saved by the integrator.*
-
-**Difficulty: 2 out of 5.** `./check.sh` exits 0 with no violations after 7 runs, and the package, `workbench.js` and `REPORT.md` are in place. I haven't tried it in a browser.
-
-**Hardest part:** the drag handle. A render view reports no pointer position, and a Grip can only write a param or a Program argument. A note that a person added exists only in run state, so neither could lengthen it. That forced a custom element, with its own pointer capture, preview, commit and cancel, and each drag packed into a `vec3` Control record. The checker doesn't run custom elements, so I only drove it once against a throwaway stand-in DOM. Pixels, scrolling, sticky headers, real pointer capture and touch are all untested. The drag-follows behavior also rests on my reading that a `preview` record reaches the runtime the way a `commit` does. A person should check that first in a browser. Edits also don't get written back to the Program's text, which is listed under Gaps in `REPORT.md`.

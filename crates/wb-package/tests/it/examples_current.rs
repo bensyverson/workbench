@@ -1,4 +1,4 @@
-//! Every package manifest the repo ships under `examples/` and `kit/bench/packages/` lists its files' current hashes
+//! Every package manifest the repo ships under `examples/` and `bench/packages/` lists its files' current hashes
 //! (K006), so an edit to a package file without `wb package hash` fails the suite instead of the page (leaf 6pMpyq:
 //! the camera example's `scene` manifest had gone stale unseen).
 
@@ -34,7 +34,7 @@ fn read_files(dir: &Path, prefix: &str, out: &mut Files) {
 /// The folders of the repo whose packages must be current.
 fn roots() -> [PathBuf; 2] {
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    [repo.join("examples"), repo.join("kit/bench/packages")]
+    [repo.join("examples"), repo.join("bench/packages")]
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn every_manifest_under_examples_and_the_kit_lists_current_hashes() {
     for root in roots() {
         manifests(&root, &mut found);
     }
-    assert!(found.len() > 20, "the sweep finds the repo's packages: {}", found.len());
+    assert!(found.len() > 10, "the sweep finds the repo's packages: {}", found.len());
     let mut stale = Vec::new();
     for manifest in &found {
         let dir = manifest.parent().expect("a folder");

@@ -28,7 +28,7 @@ const FILES: &[&str] = &[
     include_str!("page.rs"),
 ];
 
-const SPEC: &str = include_str!("../../../../kit/bench/WORKBENCH.md");
+const SPEC: &str = include_str!("../../../../bench/WORKBENCH.md");
 
 #[test]
 fn every_owned_rule_is_in_the_spec_and_named_by_a_test() {

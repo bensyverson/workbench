@@ -1,4 +1,4 @@
-//! A solved panel as plain data, in the shape kit/panel's `solve` and `inspect` return it: what a page draws and what
+//! A solved panel as plain data, in the shape retired JS panel's `solve` and `inspect` return it: what a page draws and what
 //! a golden compares.
 
 use crate::node::NodeType;

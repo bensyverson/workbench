@@ -4,7 +4,7 @@
 use bench_ir::{FuncId, SrcSpan};
 use std::fmt;
 
-/// The R codes. R001 to R006 keep the numbers kit/lir gave them; R007 and up are new.
+/// The R codes. R001 to R006 keep the numbers retired JS lir gave them; R007 and up are new.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Code {
     /// An `f64` the shader depends on (other than a narrowed param read or literal).
@@ -15,7 +15,7 @@ pub enum Code {
     R003,
     /// Recursion, or a helper that is missing.
     R004,
-    /// Retired: kit/lir's "a uniform the program does not declare". Captures are the uniforms now,
+    /// Retired: retired JS lir's "a uniform the program does not declare". Captures are the uniforms now,
     /// so nothing emits it; the number stays taken.
     R005,
     /// A float `%`: GLSL cannot reproduce Bench's truncating remainder.

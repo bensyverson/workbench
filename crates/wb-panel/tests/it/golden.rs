@@ -1,4 +1,4 @@
-//! Holds the solver to kit/panel: `scripts/parity/parity.js panel` runs the JS over trees written as data and writes
+//! Holds the solver to retired JS panel: the retired JS parity job runs the JS over trees written as data and writes
 //! what it solved, what it found and what the report says; each is rebuilt here from the same data.
 
 use std::path::PathBuf;
@@ -10,8 +10,12 @@ fn golden(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run node scripts/parity/parity.js panel", path.display()));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; the golden is a frozen fixture of a retired JS reference",
+            path.display()
+        )
+    });
     parse(&text).unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 

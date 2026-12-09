@@ -300,7 +300,7 @@ pub fn listens_of(e: &Element, g: &Gestures) -> Vec<u32> {
     if let Some(on) = &g.on {
         match on.kind {
             GestureKind::Grip => out.extend(POINTER),
-            // a click is held to its press (kit/view's press.js), so the press is forwarded too
+            // a click is held to its press (retired JS view's press.js), so the press is forwarded too
             GestureKind::Send => out.extend([event::POINTER_DOWN, event::ACTIVATE]),
             GestureKind::Set if is_choice_input(e) => out.push(event::CHANGE_VALUE),
             // an option's pick is its select's `change` (`own_options`)

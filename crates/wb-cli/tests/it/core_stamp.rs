@@ -43,9 +43,9 @@ fn repo(name: &str) -> PathBuf {
     put(&root, "web/boot.js", "// page\n");
     put(&root, "web/test/t.mjs", "// tests\n");
     put(&root, "guide/start.md", "# start\n");
-    put(&root, "kit/bench/LANGUAGE.md", "# language\n");
-    put(&root, "kit/bench/OTHER.md", "# not embedded\n");
-    put(&root, "kit/bench/packages/view/view.bench", "bench 1\n");
+    put(&root, "bench/LANGUAGE.md", "# language\n");
+    put(&root, "bench/OTHER.md", "# not embedded\n");
+    put(&root, "bench/packages/view/view.bench", "bench 1\n");
     root
 }
 
@@ -73,8 +73,8 @@ fn a_change_to_any_linked_source_changes_the_stamp() {
         ("web/boot.js", "// page, edited\n"),
         ("web/new.js", "// a new page file\n"),
         ("guide/start.md", "# start, edited\n"),
-        ("kit/bench/LANGUAGE.md", "# language, edited\n"),
-        ("kit/bench/packages/view/view.bench", "bench 2\n"),
+        ("bench/LANGUAGE.md", "# language, edited\n"),
+        ("bench/packages/view/view.bench", "bench 2\n"),
     ] {
         let root = repo("changed");
         let before = stamp(&root);
@@ -89,7 +89,7 @@ fn a_change_to_what_the_core_does_not_link_leaves_the_stamp() {
         ("crates/wb-cli/src/main.rs", "// the binary, edited\n"),
         ("crates/wb-test/src/lib.rs", "// dev only, edited\n"),
         ("web/test/t.mjs", "// tests, edited\n"),
-        ("kit/bench/OTHER.md", "# not embedded, edited\n"),
+        ("bench/OTHER.md", "# not embedded, edited\n"),
     ] {
         let root = repo("unchanged");
         let before = stamp(&root);
@@ -302,7 +302,7 @@ fn documents_beside_the_embedded_files_are_no_change_to_the_core() {
         ("web/README.md", "# page notes\n"),
         ("guide/README.md", "# editors\n"),
         ("guide/skeleton/program.bench", "// skeleton\n"),
-        ("kit/bench/packages/view/wb-package.json", "{}\n"),
+        ("bench/packages/view/wb-package.json", "{}\n"),
     ] {
         let root = repo("noise");
         let before = stamp(&root);

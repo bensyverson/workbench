@@ -1,4 +1,4 @@
-//! The dock's layout model, by the behavior kit/page/host's dock-model.js had: tiles and splits, move, split with, close,
+//! The dock's layout model, by the behavior retired JS page/host's dock-model.js had: tiles and splits, move, split with, close,
 //! toggle, resize with its floor, normalize, and serialize with its garbage fallback. Panes are opaque numbers.
 
 use wb_core::chrome::dock_model::{Dir, Layout, MIN_FRACTION, Node, Side, Tile};

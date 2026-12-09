@@ -1,4 +1,4 @@
-//! The hold (`[land.extent]`; kit/page/host/view-hold.js): while a pointer is held on a view, the
+//! The hold (`[land.extent]`; retired JS page/host/view-hold.js): while a pointer is held on a view, the
 //! view keeps the geometry the pointer went down on. A drag's previews rebuild the part, a rebuild
 //! can move a frame's extent, and a view fitted again under a still pointer would turn it into a
 //! new value, which moves the extent again. `PointerHold` says when a pointer is held and when its

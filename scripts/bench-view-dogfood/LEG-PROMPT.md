@@ -9,9 +9,9 @@ person does to the drawing. Your difficulty is feedback on the reference pages a
 messages, not on you: report honestly where either was hard, unclear or wrong.
 
 Read exactly these files, and no others in the repository:
-- /Users/ben/git/workbench/kit/bench/LANGUAGE.md                       (the language)
-- /Users/ben/git/workbench/kit/bench/MODULES.md                        (modules, Programs and packages)
-- /Users/ben/git/workbench/kit/bench/VIEWS.md                          (views: what a package shows and what a person does to it)
+- /Users/ben/git/workbench/bench/LANGUAGE.md                       (the language)
+- /Users/ben/git/workbench/bench/MODULES.md                        (modules, Programs and packages)
+- /Users/ben/git/workbench/bench/VIEWS.md                          (views: what a package shows and what a person does to it)
 - /Users/ben/git/workbench/scripts/bench-view-dogfood/rules.md         (the rules, how you work, your report)
 - /Users/ben/git/workbench/scripts/bench-view-dogfood/tasks/<task>.md  (your task)
 - the files already in your folder, /Users/ben/git/workbench/scripts/bench-view-dogfood/legs/<leg>/

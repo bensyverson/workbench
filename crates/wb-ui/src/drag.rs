@@ -1,5 +1,5 @@
 //! A render view's record drag (`[drag.record]`, `[drag.over]`, `[drag.point]`, `[drag.skip]`;
-//! kit/view/drag.js): what a handle sends and where its record comes from, with no DOM. A drag names
+//! retired JS view/drag.js): what a handle sends and where its record comes from, with no DOM. A drag names
 //! a `record` Control and a record; the kit fills the record's phase field, its point field and the
 //! slot a target under the pointer fits, all by type (`drag_schema`). The thin layer sends the node
 //! ids painted under the pointer, in the browser's `elementsFromPoint` order (a browser fact, in the

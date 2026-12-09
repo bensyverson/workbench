@@ -1,4 +1,4 @@
-//! Reads the goldens `scripts/parity/parity.js` writes from the JS reference.
+//! Reads the goldens the retired JS parity job writes from the JS reference.
 
 use std::path::PathBuf;
 use wb_base::{Rng, Value, canonical, parse, sha256_sri};
@@ -7,8 +7,12 @@ fn golden(name: &str) -> Value {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/golden")
         .join(name);
-    let text = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}; run node scripts/parity/parity.js", path.display()));
+    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; the golden is a frozen fixture of a retired JS reference",
+            path.display()
+        )
+    });
     parse(&text).unwrap_or_else(|e| panic!("{name}: {e:?}"))
 }
 

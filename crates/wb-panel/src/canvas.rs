@@ -1,4 +1,4 @@
-//! Boxes, rules and bitmap text into a palette image at 2x (kit/panel's canvas.js). Places are the solver's layout px; a
+//! Boxes, rules and bitmap text into a palette image at 2x (retired JS panel's canvas.js). Places are the solver's layout px; a
 //! font pixel is one image pixel, and each character starts where the solver's advances put it.
 
 use crate::font;

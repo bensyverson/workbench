@@ -54,7 +54,7 @@ test("a file with no views opens none", async () => {
   assert.equal(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length, 0);
 });
 
-test("a text that does not build keeps the run and its views (kit/core); one with no views has no run and nothing to draw", async () => {
+test("a text that does not build keeps the run and its views (retired JS core); one with no views has no run and nothing to draw", async () => {
   const { editor, runner, send } = await opened();
   assert.ok(listeners(readFrame(send(runner, "liveshow", 0)), EVENT.POINTER_DOWN).length > 0);
   const settle = (at) => {
