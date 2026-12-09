@@ -131,9 +131,9 @@ H012 | a write-back that cannot apply: the text changed since, or the edit would
 I001 | the formatter's own output would not parse to the same tree: a kit bug | report it; do not rely on the formatted file | A formatter bug refused: the file is untouched
 K001 | no `wb-package.json`, or one that is not a JSON object with unique keys | create it: `name`, `version`, `modules`, then run `wb package hash <dir>`
 K002 | a manifest field missing, unknown, or malformed (a bad name, version, path, hash, or a module that does not end in `.bench`) | read the message: it names the field; fix its shape
-K004 | the manifest names a file that `files` does not list or the folder does not hold | run `wb package hash <dir>`, or remove the name
-K005 | a file in the folder that `files` does not list | run `wb package hash <dir>`
-K006 | a file edited after the package was hashed | run `wb package hash packages/<package>` after every edit
+K004 | the manifest names a file that `files` does not list or the folder does not hold (a warning for a package on your own disk when the folder lacks a file `files` lists) | run `wb package hash <dir>`, or remove the name
+K005 | a file in the folder that `files` does not list (a warning for a package on your own disk) | run `wb package hash <dir>`
+K006 | a file edited after the package was hashed (a warning for a package on your own disk; an error for a bundled or uploaded one) | run `wb package hash packages/<package>` to clear it
 K007 | a `.bench` module that is not UTF-8 text | save the file as UTF-8
 K010 | a bundle file that is not `{"format": "wb-bundle", "files": {...}}` | export it again from the page
 K023 | a `.bench` file in the package that the manifest's `modules` does not list | list it in `modules`, or move it out

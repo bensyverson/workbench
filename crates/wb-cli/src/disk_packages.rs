@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use wb_commands::{Package, PackageProblem, PackageReport, load_package};
-use wb_package::Files;
+use wb_package::{Files, PackageSource};
 
 /// What the search for one name ended in.
 enum Found {
@@ -63,11 +63,12 @@ impl DiskPackages {
     }
 
     /// What to report for a package that was asked for and was not usable: where the search looked,
-    /// or what is wrong with the folder. Empty for one that loaded (or was never asked for).
+    /// or what is wrong with the folder; for one that loaded, its warnings. Empty for one never asked for.
     pub fn notes(&self, name: &str) -> Vec<PackageNote> {
         match self.found.borrow().get(name) {
             Some(Found::Report(r)) => r.notes(),
-            _ => Vec::new(),
+            Some(Found::Package(p)) => p.notes(),
+            None => Vec::new(),
         }
     }
 
@@ -124,7 +125,8 @@ fn load(name: &str, dir: &Path) -> Found {
             }],
         });
     }
-    match load_package(name, &shown, files) {
+    // A folder found under the entry file's folder is the author's own: its hashes protect nothing.
+    match load_package(name, &shown, files, PackageSource::Authored) {
         Ok(p) => Found::Package(Box::leak(Box::new(p))),
         Err(r) => Found::Report(r),
     }

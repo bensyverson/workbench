@@ -2,7 +2,9 @@
 //! each file's hash and that every module is text.
 
 use wb_package::codes::CODES;
-use wb_package::{Checked, Files, MANIFEST_PATH, check_package, file_hashes, hash_bytes};
+use wb_package::{
+    Checked, Files, MANIFEST_PATH, PackageSource, check_package, check_package_from, file_hashes, hash_bytes,
+};
 
 const MODULE: &str = "pub fn f() {}\n";
 
@@ -148,4 +150,52 @@ fn every_code_check_package_gives_is_registered() {
     for c in ["K001", "K004", "K005", "K006", "K007", "K023"] {
         assert!(CODES.iter().any(|k| k.code == c), "{c}");
     }
+}
+
+fn severities(c: &Checked) -> Vec<(&'static str, wb_base::Severity)> {
+    c.diagnostics.iter().map(|d| (d.code, d.severity)).collect()
+}
+
+#[test]
+fn an_authored_package_with_a_stale_hash_is_a_k006_warning_naming_the_fix() {
+    let mut f = good();
+    f.insert("data/x.json".to_string(), b"{ }".to_vec());
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K006", wb_base::Severity::Warning)]);
+    assert!(
+        c.diagnostics[0].fix.contains("wb package hash"),
+        "{}",
+        c.diagnostics[0].fix
+    );
+    assert!(c.manifest.is_some());
+}
+
+#[test]
+fn an_authored_package_with_a_missing_or_extra_hash_warns_k005_and_k004() {
+    let mut f = good();
+    f.insert("extra.txt".to_string(), b"x".to_vec());
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K005", wb_base::Severity::Warning)]);
+    assert!(c.diagnostics[0].fix.contains("wb package hash"));
+    let mut f = good();
+    f.remove("data/x.json");
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K004", wb_base::Severity::Warning)]);
+    assert!(c.diagnostics[0].fix.contains("wb package hash"));
+}
+
+#[test]
+fn a_delivered_package_keeps_the_errors_and_a_clean_one_is_clean_either_way() {
+    let mut f = good();
+    f.insert("data/x.json".to_string(), b"{ }".to_vec());
+    f.insert("extra.txt".to_string(), b"x".to_vec());
+    let c = check_package_from(&f, PackageSource::Delivered);
+    assert_eq!(
+        severities(&c),
+        [("K006", wb_base::Severity::Error), ("K005", wb_base::Severity::Error)]
+    );
+    assert_eq!(
+        codes(&check_package_from(&good(), PackageSource::Authored)),
+        Vec::<&str>::new()
+    );
 }

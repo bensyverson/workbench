@@ -104,6 +104,20 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
+/// `manifest_text` with its `files` rewritten from `files`' hashes, as `wb package hash` writes it; `None` when the
+/// text is not a JSON object. `wb bundle` carries a package's manifest this way, so a bundle is always hashed.
+pub(crate) fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+    let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
+        return None;
+    };
+    let hashes = file_hashes(files);
+    let mut listed: Vec<(&String, &String)> = hashes.iter().collect();
+    listed.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+    let files_value = Value::Object(listed.iter().map(|(p, h)| ((*p).clone(), Value::string(*h))).collect());
+    manifest.insert("files".to_string(), files_value);
+    Some(pretty(&Value::Object(manifest)))
+}
+
 /// One row per file the new hashes add, change or drop, by path, against the manifest's own `files`.
 fn changes(manifest: &OrderedMap<String, Value>, new: &FileHashes) -> Vec<String> {
     let old: Vec<(&str, &str)> = match manifest.get("files") {

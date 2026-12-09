@@ -168,6 +168,7 @@ impl SourceProvider for RecordingSources<'_> {
                         ("code", Value::string(&n.code)),
                         ("message", Value::string(&n.message)),
                         ("tip", Value::string(&n.tip)),
+                        ("severity", Value::string(n.severity.as_str())),
                     ])
                 })
                 .collect(),

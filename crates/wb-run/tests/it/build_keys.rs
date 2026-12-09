@@ -445,7 +445,7 @@ fn the_why_text_for_a_changed_build() {
          build counter@2 after instant T=1/4 (0.25 s), before instant T=1/2 (0.5 s)\n\
          \x20 because: file util.bench changed\n\
          \x20 key: {} to {}\n\
-         \x20 reads: changed file util.bench; 9 unchanged\n\
+         \x20 reads: changed file util.bench; 10 unchanged\n\
          \x20 decls: changed file util.bench#f; 11 unchanged\n\
          \x20 consumers: fx.in.burst read counter@1 before the boundary and counter@2 from it",
         a.key.short(),

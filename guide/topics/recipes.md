@@ -27,7 +27,7 @@ Find the key for your goal, then read only that recipe. Most point at checked co
 
 ## loop
 
-Copy `guide/skeleton/`, rename, then repeat: edit, `wb package hash packages/<package>`, `wb bench check <program>.bench`, `wb bench play <program>.bench log.json`, `wb preview <program>.bench`. Bundle when it is clean (`guide/places/shell.md`).
+Copy `guide/skeleton/`, rename, then repeat: edit, `wb bench check <program>.bench`, `wb bench play <program>.bench log.json`, `wb preview <program>.bench`. Bundle when it is clean (`guide/places/shell.md`).
 
 ## pick, drag, mistake
 

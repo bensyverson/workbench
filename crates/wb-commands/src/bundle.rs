@@ -310,14 +310,23 @@ fn package_docs(dir: &str, host: &dyn Host, command: &str) -> Result<Vec<(String
         )
     };
     let manifest_path = format!("{dir}/{}", wb_package::MANIFEST_PATH);
-    let manifest = host
-        .read_entry(&manifest_path)
-        .map_err(|e| unreadable(&manifest_path, &e))?;
+    // The folder's own files, not the manifest's list of them: the hashes are written fresh (below), so a package
+    // its author edited and never rehashed still bundles, whole.
+    let files = host.read_folder(dir).map_err(|e| unreadable(dir, &e))?;
+    let old = files
+        .get(wb_package::MANIFEST_PATH)
+        .ok_or_else(|| unreadable(&manifest_path, "the folder has no wb-package.json"))?;
+    let old = String::from_utf8(old.clone()).map_err(|_| unreadable(&manifest_path, "it is not UTF-8 text"))?;
+    let manifest = crate::package_hash::hashed_manifest(&old, &files)
+        .ok_or_else(|| unreadable(&manifest_path, "it is not a JSON object"))?;
     let m = wb_package::check_manifest(&manifest).map_err(|e| unreadable(&manifest_path, &format!("{e:?}")))?;
-    let mut out = vec![(m.name.clone(), wb_package::MANIFEST_PATH.to_owned(), manifest.clone())];
-    for path in m.files.keys() {
-        let full = format!("{dir}/{path}");
-        let text = host.read_entry(&full).map_err(|e| unreadable(&full, &e))?;
+    let mut out = vec![(m.name.clone(), wb_package::MANIFEST_PATH.to_owned(), manifest)];
+    let mut paths: Vec<&String> = m.files.keys().collect();
+    paths.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    for path in paths {
+        let bytes = files.get(path.as_str()).expect("hashed from the folder's own files");
+        let text = String::from_utf8(bytes.clone())
+            .map_err(|_| unreadable(&format!("{dir}/{path}"), "it is not UTF-8 text"))?;
         out.push((m.name.clone(), path.clone(), text));
     }
     Ok(out)

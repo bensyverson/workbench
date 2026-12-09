@@ -44,7 +44,8 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | Item | Does |
 |---|---|
 | `check_manifest(text)` | `Result<Manifest, Vec<PackageDiagnostic>>`: every rule above; a leading byte order mark is ignored; all the shape problems come back together |
-| `check_package(&Files)` | `Checked { manifest, diagnostics }`: the manifest, every listed file held (K004), every held file listed (K005), each hash (K006), each `.bench` file UTF-8 (K007), a held `.bench` file `modules` does not list (K023, a warning). Dotfiles are dropped first |
+| `check_package(&Files)` | `Checked { manifest, diagnostics }`: the manifest, every listed file held (K004), every held file listed (K005), each hash (K006), each `.bench` file UTF-8 (K007), a held `.bench` file `modules` does not list (K023, a warning). Dotfiles are dropped first. It checks a `PackageSource::Delivered` package |
+| `check_package_from(&Files, PackageSource)` | the same for a stated source. `Delivered` (pasted, dropped, uploaded, bundled, fetched): the hashes are the content key and the integrity check, so K004 (a listed file not held), K005 and K006 are errors. `Authored` (found under the entry file's folder, or pasted by the person editing it): the same three are warnings whose fix is `wb package hash`; the manifest's own K004 (a name `files` does not list) stays an error. `wb bundle` hashes the folder into the bundle, so a bundle is always `Delivered`-clean |
 | `Files` | `OrderedMap<String, Vec<u8>>`: path to bytes (text as its UTF-8 bytes) |
 | `file_hashes(&Files)` | the `files` a manifest should hold: every file but the manifest and dotfiles |
 | `hash_bytes(bytes)` | `sha256-<base64>` (wb-base's `sha256_sri`) |
@@ -85,8 +86,8 @@ Unknown keys are K002, so a `dependencies` key is caught, not ignored: a package
 | K001 | No `wb-package.json`, or one that is not UTF-8 text, JSON with no repeated key, or a JSON object |
 | K002 | A manifest field that is missing, unknown or the wrong shape: a glob, a path that is not a normalized relative path, holds a format control, names a dotfile or is a file and a folder of another,  a module that does not end in `.bench`, a bad name (`page` and the reserved words among them), version, license expression, hash, refusal code or origin entry, a module that is both an example and a refusal |
 | K004 | A file the manifest names (in `files`, `modules`, `examples` or `refusals`) that `files` does not list, a declared license with no `LICENSE` in `files`, or a file in `files` that the package does not hold |
-| K005 | A file in the package that the manifest's `files` does not list |
-| K006 | A file whose hash is not the one the manifest lists: it changed after the package was hashed |
+| K005 | A file in the package that the manifest's `files` does not list (a warning for an `Authored` package) |
+| K006 | A file whose hash is not the one the manifest lists: it changed after the package was hashed (a warning for an `Authored` package) |
 | K007 | A `.bench` module that is not UTF-8 text |
 | K010 | A bundle that is not `{ "format": "wb-bundle", "files": { path: text \| { "base64": bytes } } }` |
 | K023 | Warning: a `.bench` file the package holds that `modules` does not list |

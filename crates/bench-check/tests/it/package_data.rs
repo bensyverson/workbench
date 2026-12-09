@@ -78,16 +78,12 @@ impl SourceProvider for Notes {
     }
     fn package_notes(&self, name: &str) -> Vec<PackageNote> {
         vec![
-            PackageNote {
-                code: "K001".to_string(),
-                message: format!("Package `{name}` is refused: no manifest."),
-                tip: "Add wb-package.json.".to_string(),
-            },
-            PackageNote {
-                code: "K002".to_string(),
-                message: "second".to_string(),
-                tip: String::new(),
-            },
+            PackageNote::error(
+                "K001",
+                format!("Package `{name}` is refused: no manifest."),
+                "Add wb-package.json.",
+            ),
+            PackageNote::error("K002", "second", ""),
         ]
     }
 }
@@ -98,4 +94,44 @@ fn a_host_explains_a_missing_package_in_place_of_a005() {
     let got = c.codes();
     assert!(got.contains(&"K001") && got.contains(&"K002"), "{}", describe(&c));
     assert!(!got.contains(&codes::USE_UNRESOLVED), "{}", describe(&c));
+}
+
+/// A package a host loads, with a finding of its own at a lower severity.
+struct Loaded(MemorySources);
+
+impl SourceProvider for Loaded {
+    fn file(&self, path: &str) -> Option<String> {
+        self.0.file(path)
+    }
+    fn package(&self, name: &str) -> Option<String> {
+        self.0.package(name)
+    }
+    fn package_paths(&self, name: &str) -> Option<Vec<String>> {
+        self.0.package_paths(name)
+    }
+    fn package_file(&self, name: &str, path: &str) -> Option<String> {
+        self.0.package_file(name, path)
+    }
+    fn package_notes(&self, _name: &str) -> Vec<PackageNote> {
+        vec![PackageNote::warning(
+            "K006",
+            "a.bench changed since it was hashed.",
+            "Run `wb package hash`.",
+        )]
+    }
+}
+
+#[test]
+fn a_host_note_on_a_package_it_loaded_is_a_warning_at_the_use_and_the_program_still_checks() {
+    let m = Loaded(
+        MemorySources::new().with_package_files("a", &[("a.bench", "bench 1\nexport fn a() -> int { return 1 }\n")]),
+    );
+    let c = check(
+        "main.bench",
+        "bench 1\nuse a { a }\nfn main() -> int { return a() }\n",
+        &m,
+    );
+    assert!(c.ok(), "{}", describe(&c));
+    let w: Vec<_> = c.warnings().map(|d| d.diagnostic.code.as_str()).collect();
+    assert_eq!(w, ["K006"], "{}", describe(&c));
 }

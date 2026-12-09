@@ -444,3 +444,41 @@ fn bundle_refuses_a_workbench_file_that_does_not_check() {
     assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
     assert!(!page.exists());
 }
+
+/// An author edits a package and never rehashes it: the bundle computes the hashes from the folder and writes them
+/// into the manifest it carries, so what the page receives is a hashed package.
+#[test]
+fn bundle_writes_the_hashes_of_the_package_folder_into_the_bundled_manifest() {
+    let wasm = scratch("core-hashes.wasm", &[0, 97, 115, 109]);
+    let root = fresh("rehash");
+    let dir = root.join("packages").join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    let module = "bench 1\nexport fn pi() -> f64 { return 3.14 }\n";
+    std::fs::write(dir.join("lang.bench"), module).expect("write");
+    std::fs::write(dir.join("notes.txt"), "an unlisted file").expect("write");
+    let stale = wb_package::hash_bytes(b"an older edit");
+    let manifest = format!(
+        r#"{{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"], "files": {{"lang.bench": "{stale}"}}}}"#
+    );
+    std::fs::write(dir.join("wb-package.json"), manifest).expect("write");
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page written");
+    let json = |h: &str| h.replace('/', "\\/");
+    let fresh_hash = wb_package::hash_bytes(module.as_bytes());
+    assert!(
+        html.contains(&fresh_hash) || html.contains(&json(&fresh_hash)),
+        "the module's current hash is in the bundled manifest"
+    );
+    assert!(
+        !html.contains(&stale) && !html.contains(&json(&stale)),
+        "the stale hash is gone"
+    );
+    assert!(
+        html.contains(r#""name":"notes.txt""#),
+        "an unlisted file is carried and hashed"
+    );
+}

@@ -4,7 +4,7 @@
 
 use bench_check::PackageNote;
 use wb_base::Severity;
-use wb_package::{Files, check_package};
+use wb_package::{Files, PackageSource, check_package_from};
 
 /// One problem with a package folder, in `wb-package`'s terms (a `K` code, what it means, the fix).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,23 +32,25 @@ impl PackageReport {
     /// where the host looked, or one finding per problem the folder has, each with its fix.
     pub fn notes(&self) -> Vec<PackageNote> {
         match self {
-            PackageReport::NotFound { name, searched } => vec![PackageNote {
-                code: bench_check::codes::USE_UNRESOLVED.to_string(),
-                message: format!("No package named `{name}`."),
-                tip: format!(
+            PackageReport::NotFound { name, searched } => vec![PackageNote::error(
+                bench_check::codes::USE_UNRESOLVED,
+                format!("No package named `{name}`."),
+                format!(
                     "Looked for `packages/{name}/wb-package.json` in: {}. Put the package in a `packages/{name}/` folder beside the program or in a folder above it, then run this again.",
                     searched.join(", ")
                 ),
-            }],
+            )],
             PackageReport::Refused { name, dir, problems } => problems
                 .iter()
-                .map(|p| PackageNote {
-                    code: p.code.clone(),
-                    message: format!(
-                        "Package `{name}` ({dir}) is refused: {}.",
-                        p.message.trim_end_matches('.')
-                    ),
-                    tip: p.fix.clone(),
+                .map(|p| {
+                    PackageNote::error(
+                        &p.code,
+                        format!(
+                            "Package `{name}` ({dir}) is refused: {}.",
+                            p.message.trim_end_matches('.')
+                        ),
+                        p.fix.clone(),
+                    )
                 })
                 .collect(),
         }
@@ -61,10 +63,19 @@ pub struct Package {
     pub dir: String,
     /// The manifest's `modules`, in its order: what `use <name>` loads.
     pub modules: Vec<String>,
+    /// What the check found that does not refuse the package (a stale hash on the author's own).
+    warnings: Vec<PackageProblem>,
     files: Files,
 }
 
 impl Package {
+    /// The findings on a package that loaded, each a warning at the `use` (`SourceProvider::package_notes`).
+    pub fn notes(&self) -> Vec<PackageNote> {
+        self.warnings
+            .iter()
+            .map(|p| PackageNote::warning(&p.code, p.message.clone(), p.fix.clone()))
+            .collect()
+    }
     /// The text of one module, by a path in `modules`.
     pub fn module(&self, path: &str) -> Option<String> {
         if !self.modules.iter().any(|m| m == path) {
@@ -84,22 +95,27 @@ impl Package {
 
 /// Validates the files of `packages/<name>/` (path to bytes, the manifest among them): the
 /// manifest, the file set, the hashes and the modules (`check_package`), and that the manifest's
-/// `name` is the folder's, since `use <name>` finds the package by the folder.
-pub fn load_package(name: &str, dir: &str, files: Files) -> Result<Package, PackageReport> {
-    let checked = check_package(&files);
-    let mut problems: Vec<PackageProblem> = checked
-        .diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .map(|d| PackageProblem {
-            code: d.code.to_string(),
-            message: match &d.file {
-                Some(f) => format!("{} ({f})", d.message),
-                None => d.message.clone(),
-            },
-            fix: d.fix.clone(),
-        })
-        .collect();
+/// `name` is the folder's, since `use <name>` finds the package by the folder. `source` says whether a bad
+/// hash refuses the package (`Delivered`) or only warns (`Authored`, found under the entry file's folder).
+pub fn load_package(name: &str, dir: &str, files: Files, source: PackageSource) -> Result<Package, PackageReport> {
+    let checked = check_package_from(&files, source);
+    let found = |severity: Severity| -> Vec<PackageProblem> {
+        checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.severity == severity)
+            .map(|d| PackageProblem {
+                code: d.code.to_string(),
+                message: match &d.file {
+                    Some(f) => format!("{} ({f})", d.message),
+                    None => d.message.clone(),
+                },
+                fix: d.fix.clone(),
+            })
+            .collect()
+    };
+    let warnings = found(Severity::Warning);
+    let mut problems = found(Severity::Error);
     let manifest = checked.manifest;
     if let Some(m) = manifest.as_ref().filter(|m| m.name != name) {
         problems.push(PackageProblem {
@@ -115,6 +131,7 @@ pub fn load_package(name: &str, dir: &str, files: Files) -> Result<Package, Pack
         Some(m) if problems.is_empty() => Ok(Package {
             dir: dir.to_string(),
             modules: m.modules,
+            warnings,
             files,
         }),
         _ => Err(PackageReport::Refused {

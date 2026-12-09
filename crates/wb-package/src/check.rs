@@ -39,6 +39,39 @@ fn by_utf16(a: &&String, b: &&String) -> std::cmp::Ordering {
 /// `.bench` file. A path with a part starting with "."
 /// is ignored (an upload may carry `.DS_Store` and the like). Imports are the checker's, not this crate's.
 pub fn check_package(all: &Files) -> Checked {
+    check_package_from(all, PackageSource::Delivered)
+}
+
+/// Where a checked package came from, which decides what a stale, missing or extra hash means.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PackageSource {
+    /// Pasted, dropped, uploaded, bundled or fetched: the hashes are the package's content key and its
+    /// integrity check, so K004, K005 and K006 refuse it.
+    Delivered,
+    /// Found on the author's own disk under the entry file's folder (or pasted into the page by the
+    /// person editing it): the hashes protect nothing, so the same findings are warnings whose fix is
+    /// `wb package hash`.
+    Authored,
+}
+
+impl PackageSource {
+    /// A hash finding as this source reports it: an error, or for an author's own package a warning
+    /// whose fix is to rehash.
+    fn hash_finding(self, code: &'static str, message: String, delivered_fix: &str, file: &str) -> PackageDiagnostic {
+        match self {
+            PackageSource::Delivered => diag(code, message, delivered_fix, Some(file)),
+            PackageSource::Authored => warn(
+                code,
+                message,
+                "run `wb package hash <the package's folder>` to rewrite the manifest's \"files\" from the folder",
+                Some(file),
+            ),
+        }
+    }
+}
+
+/// [`check_package`] for a package of a stated [`PackageSource`].
+pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     let held: Files = visible(all).map(|(p, b)| (p.clone(), b.clone())).collect();
     let none = |d| Checked {
         manifest: None,
@@ -75,20 +108,20 @@ pub fn check_package(all: &Files) -> Checked {
     for p in listed {
         let want = &manifest.files.get(p.as_str()).expect("listed");
         match held.get(p.as_str()) {
-            None => ds.push(diag(
+            None => ds.push(source.hash_finding(
                 "K004",
                 format!("{p} is listed in {MANIFEST_PATH} but the package does not hold it"),
                 "add the file, or rewrite \"files\" from the package's files",
-                Some(p),
+                p,
             )),
             Some(bytes) => {
                 let got = hash_bytes(bytes);
                 if &got != *want {
-                    ds.push(diag(
+                    ds.push(source.hash_finding(
                         "K006",
                         format!("{p} does not match its hash in {MANIFEST_PATH} (the file is {got}, the manifest says {want})"),
                         "the file changed after the package was hashed: get a fresh copy of the package, or, as its author, rehash it",
-                        Some(p),
+                        p,
                     ));
                 }
             }
@@ -98,11 +131,11 @@ pub fn check_package(all: &Files) -> Checked {
     paths.sort_by(by_utf16);
     for p in &paths {
         if !manifest.files.contains_key(p.as_str()) {
-            ds.push(diag(
+            ds.push(source.hash_finding(
                 "K005",
                 format!("{p} is in the package but not listed in {MANIFEST_PATH}"),
                 "list it with its hash, or remove the file",
-                Some(p),
+                p,
             ));
         }
     }

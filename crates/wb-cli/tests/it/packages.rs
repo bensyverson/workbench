@@ -155,7 +155,7 @@ fn a_missing_package_is_a005_and_names_where_it_looked() {
 }
 
 #[test]
-fn a_package_whose_hash_is_wrong_is_a_k006_finding() {
+fn an_edited_package_on_disk_checks_with_a_k006_warning_naming_the_fix() {
     let d = root("bad-hash");
     package(&d, "geo", &["geo.bench", "pt.bench"], GEO);
     put(
@@ -164,14 +164,33 @@ fn a_package_whose_hash_is_wrong_is_a_k006_finding() {
     );
     let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
     let o = wb(&["bench", "check", &f]);
-    assert_eq!(code(&o), 1, "{}", all(&o));
+    assert_eq!(code(&o), 0, "{}", all(&o));
     let s = out(&o);
     assert!(s.contains("K006") && s.contains("pt.bench"), "{s}");
-    assert!(s.contains("packages/geo"), "{s}");
-    assert!(!s.contains("A005"), "the K finding replaces the not-found: {s}");
+    assert!(s.contains("wb package hash"), "{s}");
+    assert!(!s.contains("A005"), "{s}");
     let j = wb(&["bench", "check", &f, "--json"]);
-    assert_eq!(code(&j), 1);
+    assert_eq!(code(&j), 0, "{}", out(&j));
     assert!(out(&j).contains("\"code\":\"K006\""), "{}", out(&j));
+    let strict = wb(&["bench", "check", "--deny-warnings", &f]);
+    assert_eq!(code(&strict), 1, "{}", all(&strict));
+    // The author's fix clears it.
+    let h = wb(&["package", "hash", d.join("packages/geo").to_str().expect("utf-8")]);
+    assert_eq!(code(&h), 0, "{}", all(&h));
+    let o = wb(&["bench", "check", "--deny-warnings", &f]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(!all(&o).contains("K006"), "{}", all(&o));
+}
+
+#[test]
+fn an_unlisted_file_in_an_own_package_is_a_k005_warning() {
+    let d = root("own-extra");
+    package(&d, "geo", &["geo.bench", "pt.bench"], GEO);
+    put(&d.join("packages/geo/notes.txt"), "scratch");
+    let f = program(&d, "main.bench", "bench 1\nuse geo\nfn f() {}\n");
+    let o = wb(&["bench", "check", &f]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    assert!(out(&o).contains("K005") && out(&o).contains("notes.txt"), "{}", out(&o));
 }
 
 #[test]

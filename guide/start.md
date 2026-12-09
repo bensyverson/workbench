@@ -32,7 +32,7 @@ Keep every word a person would change in the Program, even one that changes whil
   <workbench>.bench              only to compose packages (guide/topics/composing.md)
 ```
 
-**Copy `guide/skeleton/` to start** (a checked package, a Program, an input log) and rename every name to your domain's. After **every** edit to a package file run `wb package hash packages/<package>`, or the next check fails with K006. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
+**Copy `guide/skeleton/` to start** (a checked package, a Program, an input log) and rename every name to your domain's. Edit package files freely: a stale hash is only a K006 warning, and `wb package hash packages/<package>` clears it. One file also works, every declaration `pub` (`export` is A054), but the editor then shows the machinery: prefer the package.
 
 ```bench-shape
 export builder <B> {

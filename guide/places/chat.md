@@ -16,5 +16,5 @@ The public page, and a decision on which of the two ways comes first (the "chat 
 ## What to do today
 
 1. Tell the person, in one or two sentences, that building a workbench needs a shell with `wb` for now (`guide/places/shell.md`), and that a way to do it from chat is planned.
-2. If they want the files anyway, write them (`guide/start.md` and the topic pages): the Program file, `packages/<package>/<package>.bench` and its `wb-package.json`. Say clearly that you could not check them, and that `wb bench check <program>.bench` and `wb package hash packages/<package>` are the first two commands to run.
+2. If they want the files anyway, write them (`guide/start.md` and the topic pages): the Program file, `packages/<package>/<package>.bench` and its `wb-package.json`. Say clearly that you could not check them, and that `wb bench check <program>.bench` is the first command to run (`wb package hash packages/<package>` clears the hash warnings it may print).
 3. Do not paste or publish a built page: you cannot build one here.

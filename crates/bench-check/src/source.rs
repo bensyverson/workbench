@@ -53,6 +53,27 @@ pub struct PackageNote {
     pub code: String,
     pub message: String,
     pub tip: String,
+    /// An error for a package that could not be used; a warning for one the host loaded and still has a finding on.
+    pub severity: wb_base::Severity,
+}
+
+impl PackageNote {
+    /// A finding that keeps the package from being used.
+    pub fn error(code: &str, message: impl Into<String>, tip: impl Into<String>) -> Self {
+        Self::at(wb_base::Severity::Error, code, message, tip)
+    }
+    /// A finding on a package the host did load.
+    pub fn warning(code: &str, message: impl Into<String>, tip: impl Into<String>) -> Self {
+        Self::at(wb_base::Severity::Warning, code, message, tip)
+    }
+    fn at(severity: wb_base::Severity, code: &str, message: impl Into<String>, tip: impl Into<String>) -> Self {
+        PackageNote {
+            code: code.to_string(),
+            message: message.into(),
+            tip: tip.into(),
+            severity,
+        }
+    }
 }
 
 /// A data file or glob as the checker keys it: the package that declared it, and its resolved path.
@@ -360,20 +381,7 @@ impl Loader<'_> {
                     let notes = self.provider.package_notes(&u.path);
                     if !notes.is_empty() {
                         // The host's codes are its own (a package's `K` findings), not the registry's.
-                        for n in notes {
-                            self.diags.push(FileDiagnostic {
-                                file: from,
-                                diagnostic: wb_base::Diagnostic {
-                                    code: n.code,
-                                    severity: wb_base::Severity::Error,
-                                    message: n.message,
-                                    tip: n.tip,
-                                    range: u.span,
-                                    edits: Vec::new(),
-                                    applicability: wb_base::Applicability::Safe,
-                                },
-                            });
-                        }
+                        self.push_notes(from, u, notes);
                         return None;
                     }
                 }
@@ -404,25 +412,13 @@ impl Loader<'_> {
         // A folder the host holds under the kit's name that is itself wrong (a stale manifest hash) is
         // reported as the host reports any package's findings.
         // (Not "no such package": the kit's own is built in, so a folder need not exist.)
-        for n in self
+        let notes = self
             .provider
             .package_notes(&u.path)
             .into_iter()
             .filter(|n| n.code != codes::USE_UNRESOLVED)
-        {
-            self.diags.push(FileDiagnostic {
-                file: from,
-                diagnostic: wb_base::Diagnostic {
-                    code: n.code,
-                    severity: wb_base::Severity::Error,
-                    message: n.message,
-                    tip: n.tip,
-                    range: u.span,
-                    edits: Vec::new(),
-                    applicability: wb_base::Applicability::Safe,
-                },
-            });
-        }
+            .collect();
+        self.push_notes(from, u, notes);
         if let Some(h) = held
             && h.trim_end() != text.trim_end()
         {
@@ -441,8 +437,34 @@ impl Loader<'_> {
     }
 
     /// Loads every file a manifest package lists; the first stands for the package in `uses`.
+    /// The host's findings on a package, at the `use`; the codes are the host's own, outside the registry.
+    fn push_notes(&mut self, from: FileId, u: &Use, notes: Vec<PackageNote>) {
+        for n in notes {
+            self.diags.push(FileDiagnostic {
+                file: from,
+                diagnostic: wb_base::Diagnostic {
+                    code: n.code,
+                    severity: n.severity,
+                    message: n.message,
+                    tip: n.tip,
+                    range: u.span,
+                    edits: Vec::new(),
+                    applicability: wb_base::Applicability::Safe,
+                },
+            });
+        }
+    }
+
     fn load_manifest(&mut self, from: FileId, u: &Use, paths: &[String]) -> Option<FileId> {
         let name = u.path.clone();
+        if !self
+            .keys
+            .contains_key(&format!("pkg:{name}/{}", paths.first().map_or("", String::as_str)))
+        {
+            // A package the host loaded can still carry findings (an author's package with a stale hash).
+            let notes = self.provider.package_notes(&name);
+            self.push_notes(from, u, notes);
+        }
         let Some(first_path) = paths.first() else {
             self.err(
                 from,

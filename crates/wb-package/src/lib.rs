@@ -12,7 +12,7 @@ pub mod paths;
 pub mod zip;
 
 pub use bundle::{BUNDLE_FORMAT, read_bundle, write_bundle};
-pub use check::{Checked, Files, check_package, file_hashes};
+pub use check::{Checked, Files, PackageSource, check_package, check_package_from, file_hashes};
 pub use codes::{CODES, PackageDiagnostic};
 pub use hash::{FileHashes, content_key, hash_bytes};
 pub use manifest::{MANIFEST_PATH, Manifest, OriginEntry, Refusal, check_manifest};
