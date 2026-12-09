@@ -110,6 +110,21 @@ fn with_controls(expr: &str) -> String {
 
 const FRAMED: &str = "  fn sec(st: State, p: Lens, v: View) -> Node @ section { return el(.svg, .(), []) }\n  frame section(st: State, p: Lens) -> Extent { return Extent(min: vec2(0.0, 0.0), max: vec2(1.0, 1.0)) }\n";
 
+// ---- [frame.decl] a frame entry records the unit its declaration names ----
+#[test]
+fn ui_frame_entry_records_its_unit() {
+    let framed = |unit: &str| {
+        let c = crate::common::accepts(&ui_after(
+            &format!("frame floor: 2{unit}"),
+            &FRAMED.replace("section", "floor"),
+        ));
+        let ui = &c.uis[0];
+        ui.entries.iter().find(|e| e.kind == UiEntryKind::Frame).unwrap().unit
+    };
+    assert!(framed(" in image").is_some());
+    assert!(framed("").is_none());
+}
+
 // ---- [ui.view] a function of the state, the Program and the kit's View, returning Node ----
 ok!(ui_view_framed_ok, "ui.view", &ui(FRAMED));
 bad!(

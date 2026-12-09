@@ -152,15 +152,21 @@ fn summary(dom: &DomNode) -> String {
 }
 
 /// A view's result drawn as the page draws it (read, landed in its frame, lowered), then written as rows.
-pub(crate) fn render(c: &Checked, val: &Val, extent: Option<&Val>, markup_rows: bool) -> Result<Rendered, String> {
+pub(crate) fn render(
+    c: &Checked,
+    val: &Val,
+    extent: Option<&Val>,
+    frame: Option<&str>,
+    markup_rows: bool,
+) -> Result<Rendered, String> {
     let reader = Reader::new(c);
     let node = reader
         .node(val)
         .map_err(|e| format!("the view's result is no node: {e:?}"))?;
-    let extent = match extent {
-        Some(v) => Some(
+    let extent = match extent.zip(frame) {
+        Some((v, frame)) => Some(
             reader
-                .extent(v)
+                .extent_of(v, frame)
                 .map_err(|e| format!("the frame's extent is no extent: {e:?}"))?,
         ),
         None => None,

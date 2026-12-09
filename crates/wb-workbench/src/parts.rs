@@ -120,7 +120,8 @@ fn extents_of(
                 )
                 .ok()?;
             let Outcome::Value(v) = got else { return None };
-            Some((name, reader.extent(&v).ok()?))
+            let extent = reader.extent_of(&v, &name).ok()?;
+            Some((name, extent))
         })
         .collect()
 }

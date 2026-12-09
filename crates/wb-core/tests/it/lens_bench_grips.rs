@@ -241,7 +241,9 @@ fn a_semi_diameter_handle_drags_up_the_rim_and_commits_the_clear_aperture() {
     let (before, after) = drag(2, Kind::Semi, 0.0, -50.0);
     assert_eq!(field(&before, "semi"), 40.5);
     let s = field(&after, "semi");
-    assert!(s > 44.0 && s < 47.0, "50 px up is about 5 mm: {after}");
+    // the section's frame is declared `in mm`, so it fits the box with one scale for both axes (width-bound here); a
+    // stretched frame made y 2.3 times as many pixels a millimeter and 50 px was about 5 mm
+    assert!(s > 50.0 && s < 54.0, "50 px up is about 11.5 mm at one scale: {after}");
     only(Kind::Semi, &before, &after);
     let (_, down) = drag(2, Kind::Semi, 0.0, 50.0);
     assert!(field(&down, "semi") < 37.0, "{down}");

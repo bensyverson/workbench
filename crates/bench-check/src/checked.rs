@@ -102,6 +102,9 @@ pub struct FrameInfo {
     pub dims: Option<u8>,
     /// `unit in <G>(scale: <n>)`: the unit it is measured in, and `<n>`.
     pub base: Option<(DeclRef, f64)>,
+    /// `frame <F>: <dims> in <unit>`: the one unit all of a space's axes are measured in. Such a frame
+    /// fits its view's box uniformly (VIEWS.md `[land.units]`).
+    pub unit: Option<DeclRef>,
 }
 
 /// What a tag makes of a number (`[frame.tag]`): converts by the scale's magnitude, by scale and
@@ -652,6 +655,9 @@ pub struct UiEntryInfo {
     pub first_local: u32,
     /// The frame a view draws in (`-> Node @ <F>`).
     pub frame: Option<String>,
+    /// For a `frame <F>(st, p) -> Extent` entry: the unit its declaration `frame <F>: <dims> in <unit>`
+    /// names; the view fits uniformly in its box when there is one (VIEWS.md `[land.units]`).
+    pub unit: Option<DeclRef>,
     /// A Control's type, `Control<R>`: `R` its Event input's record, or `Value<T>` for a `to:`.
     pub control: Option<TyId>,
     /// The type of a Control's `to:` target, as the path reads (`[control.to]`): the `T` of its

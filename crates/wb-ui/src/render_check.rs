@@ -225,7 +225,10 @@ fn run_one(
         Ok(n) => n,
         Err(e) => return vec![say("W007", format!("the nodes cannot be read: {e:?}"), "")],
     };
-    let extent = extent_val.as_ref().and_then(|v| reader.extent(v).ok());
+    let extent = extent_val
+        .as_ref()
+        .zip(item.entry.frame.as_deref())
+        .and_then(|(v, frame)| reader.extent_of(v, frame).ok());
     let mut view = View::new(1, VIEW_NODE_BASE, 100_000);
     let mut out: Vec<Found> = Vec::new();
     match view.render(&node, extent.as_ref(), &Options::default()) {

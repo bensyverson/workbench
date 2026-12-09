@@ -23,6 +23,7 @@ pub ui <B> {
 ```
 
 - `frame <F>: 2` declares a frame; the number is its axes (2 for a plane, 1 for a line, 3 for space), not a size. The origin and unit belong in its `///` comment.
+- **`frame <F>: 2 in <unit>` fits the drawing uniformly** (`use units { <unit> }` first, or a `frame <U>: unit` of your own): one scale for both axes, centered in the box, the spare space empty, so a circle stays round. Write it when both axes measure the same thing (millimeters across a lens, meters across a floor). A frame with no `in` stretches each axis to the box, which is right when the axes differ (seconds against volts). A name after `in` that is no unit is refused with the nearest one.
 - A framed view returns **one `.svg` with no size**. Geometry (`x`, `y`, `width`, `points`, `d`) is in frame units; `strokeWidth`, `fontSize`, `dx`, `dy` and a dashed line's `dash: [<on>, <off>]` are pixels (`[land.units]`; the attribute table in `reference/VIEWS.md`).
 - **Text and handles are lifted with `at:`**: placed at a frame point, drawn in pixels, upright. A `.text` with no `at:` in a frame is W007 (`[land.at]`).
 - Import `Extent` from `"view"`.

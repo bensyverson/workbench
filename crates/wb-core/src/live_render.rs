@@ -94,7 +94,15 @@ pub(crate) fn draw(
     let node = reader
         .node(&val)
         .map_err(|e| format!("the nodes of `{name}` cannot be read: {e:?}"))?;
-    let extent = extent_val.as_ref().and_then(|v| reader.extent(v).ok());
+    let frame = program
+        .ui_items()
+        .iter()
+        .find(|i| i.entry.kind == UiEntryKind::View && i.entry.name == name)
+        .and_then(|i| i.entry.frame.clone());
+    let extent = extent_val
+        .as_ref()
+        .zip(frame.as_deref())
+        .and_then(|(v, frame)| reader.extent_of(v, frame).ok());
     Ok(Drawn { node, extent })
 }
 

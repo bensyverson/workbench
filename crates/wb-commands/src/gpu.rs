@@ -170,7 +170,9 @@ fn build(a: &Args, text: &str, set: &[(&str, f64)], host: &dyn Host) -> Result<B
         let node = reader
             .node(&val)
             .map_err(|e| failed(Exit::No, format!("the view's result is no node: {e:?}\n")))?;
-        let extent = extent.and_then(|v| reader.extent(&v).ok());
+        let extent = extent
+            .zip(item.entry.frame.as_deref())
+            .and_then(|(v, frame)| reader.extent_of(&v, frame).ok());
         let mut view = View::new(1, wb_abi::schema::VIEW_NODE_BASE, 1_000_000);
         view.render(&node, extent.as_ref(), &Options::default()).map_err(|t| {
             failed(

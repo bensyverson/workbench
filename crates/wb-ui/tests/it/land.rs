@@ -379,3 +379,65 @@ fn a_uniform_frame_is_fitted_whole_and_centered_and_a_stretched_one_is_not() {
         "alike axes keep one scale"
     );
 }
+
+#[test]
+fn a_uniform_frame_gives_the_page_what_it_places_the_lifted_layers_by() {
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::el(
+            "circle",
+            vec![("at", at(25.0, 10.0)), ("r", num(6.0))],
+            vec![],
+        )],
+    );
+    let mut e = extent([0.0, 0.0], [100.0, 40.0]);
+    e.fit = wb_ui::node::Fit::Uniform;
+    let (d, _) = landed(&n, Some(&e));
+    assert_eq!(
+        d.attrs.get("wb-aspect").map(String::as_str),
+        Some("2.5"),
+        "the proportions the drawing keeps in the box"
+    );
+    let handle = &d.kids[1];
+    assert_eq!(handle.attrs.get("wb-fx").map(String::as_str), Some("0.25"));
+    assert_eq!(handle.attrs.get("wb-fy").map(String::as_str), Some("0.25"));
+    let (d, _) = landed(&n, Some(&extent([0.0, 0.0], [100.0, 40.0])));
+    assert!(
+        !d.attrs.contains_key("wb-aspect"),
+        "a stretched frame has nothing to place by"
+    );
+    assert!(!d.kids[1].attrs.contains_key("wb-fx"));
+}
+
+#[test]
+fn a_surface_in_a_uniform_frame_says_its_rectangle_as_fractions_of_the_drawing() {
+    let mut attrs = wb_ui::node::Attrs::new();
+    for (name, v) in [("x", 50.0), ("y", 10.0), ("width", 25.0), ("height", 20.0)] {
+        attrs.set(wb_ui::table::attr_id(name).expect("an attribute"), Value::Num(v));
+    }
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::Surface(wb_ui::node::Surface {
+            shader: bench_rt::Val::Int(0),
+            attrs,
+        })],
+    );
+    let canvas_box = |d: &DomNode| d.kids[1].kids[0].clone();
+    let mut e = extent([0.0, 0.0], [100.0, 40.0]);
+    e.fit = wb_ui::node::Fit::Uniform;
+    let o = canvas_box(&landed(&n, Some(&e)).0);
+    let attr = |k: &str| o.attrs.get(k).cloned();
+    assert_eq!(attr("wb-fx").as_deref(), Some("0.5"));
+    assert_eq!(attr("wb-fy").as_deref(), Some("0.25"));
+    assert_eq!(attr("wb-fw").as_deref(), Some("0.25"));
+    assert_eq!(attr("wb-fh").as_deref(), Some("0.5"));
+    let o = canvas_box(&landed(&n, Some(&extent([0.0, 0.0], [100.0, 40.0]))).0);
+    for k in ["wb-fx", "wb-fy", "wb-fw", "wb-fh"] {
+        assert!(
+            !o.attrs.contains_key(k),
+            "a stretched frame's canvas keeps its percents: {k}"
+        );
+    }
+}

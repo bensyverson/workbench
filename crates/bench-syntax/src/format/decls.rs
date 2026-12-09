@@ -166,7 +166,13 @@ impl Fmt<'_> {
                 concat(vec![text(format!("{public}ui {} {{", head.name)), body, text("}")])
             }
             Decl::Frame { kind, .. } => match kind {
-                FrameDecl::Space { dims, .. } => text(format!("{public}frame {}: {}", head.name, dims)),
+                FrameDecl::Space { dims, unit, .. } => {
+                    let unit = unit.as_ref().map_or(String::new(), |u| {
+                        let q = u.qualifier.as_ref().map_or(String::new(), |q| format!("{q}."));
+                        format!(" in {q}{}", u.name)
+                    });
+                    text(format!("{public}frame {}: {}{unit}", head.name, dims))
+                }
                 FrameDecl::Unit { of: None } => text(format!("{public}frame {}: unit", head.name)),
                 FrameDecl::Unit { of: Some(u) } => concat(vec![
                     text(format!("{public}frame {}: unit in {}(scale: ", head.name, u.base)),

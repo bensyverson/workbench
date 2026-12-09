@@ -61,6 +61,42 @@ const deviceSize = (e) => {
   return [Math.round(e.contentRect.width * ratio), Math.round(e.contentRect.height * ratio)];
 };
 
+/** @param {number} n @returns {string} */
+const px = (n) => String(Math.round(n * 1e4) / 1e4);
+
+/**
+ * Places a uniform frame's lifted layers inside the fitted drawing. The core says the root's proportions (`wb-aspect`) and
+ * each layer's place as fractions of the drawing (`wb-fx`, `wb-fy`; a canvas's `foreignObject` also `wb-fw`, `wb-fh`); the
+ * drawing is the largest rectangle of those proportions that fits the box, centered, as the geometry's `meet` draws it. A
+ * box with no size yet keeps the percents the core wrote.
+ * @param {Element} box a root marked `wb-fit="uniform"`
+ */
+export function fitLayers(box) {
+  const { width: w, height: h } = box.getBoundingClientRect();
+  const aspect = Number(box.getAttribute("wb-aspect"));
+  if (!(w > 0 && h > 0 && aspect > 0)) return;
+  const fitW = Math.min(w, h * aspect);
+  const fitH = fitW / aspect;
+  const [ox, oy] = [(w - fitW) / 2, (h - fitH) / 2];
+  const at = (/** @type {Element} */ el, /** @type {string} */ k) => Number(el.getAttribute(k));
+  for (const layer of Array.from(box.childNodes)) {
+    const el = /** @type {Element} */ (layer);
+    if (el.nodeType !== 1 || el.getAttribute("wb-layer") !== "at") continue;
+    if (el.hasAttribute("wb-fx")) {
+      el.setAttribute("x", px(ox + at(el, "wb-fx") * fitW));
+      el.setAttribute("y", px(oy + at(el, "wb-fy") * fitH));
+    }
+    for (const kid of Array.from(el.childNodes)) {
+      const c = /** @type {Element} */ (kid);
+      if (c.nodeType !== 1 || !c.hasAttribute("wb-fx")) continue;
+      c.setAttribute("x", px(ox + at(c, "wb-fx") * fitW));
+      c.setAttribute("y", px(oy + at(c, "wb-fy") * fitH));
+      c.setAttribute("width", px(at(c, "wb-fw") * fitW));
+      c.setAttribute("height", px(at(c, "wb-fh") * fitH));
+    }
+  }
+}
+
 /**
  * @param {HTMLElement} root the element node id 0 names
  * @param {{ event: (node: number, kind: number, value: number) => void, mountEditor: (id: number, parent: HTMLElement) => void, view?: (event: Uint8Array, seen?: Uint8Array, node?: number, kind?: number, replaces?: boolean) => void, key?: (instance: number, event: Uint8Array) => void }} hooks
@@ -76,6 +112,8 @@ export function createDom(root, hooks) {
   const boxes = new Set();
   /** @type {ResizeObserver | null} */
   let observer = null;
+  /** The roots marked `wb-fit="uniform"`, whose lifted layers the page places (`fitLayers`). @type {Set<Element>} */
+  const fits = new Set();
   /** The nodes that listen to pointer moves: a drag's handle, which holds the pointer from its press to its release. @type {Set<Element>} */
   const draggable = new Set();
   /** The pointers captured by a handle and not yet let go, by id, with the handle's node id. @type {Map<number, { el: Element, id: number }>} */
@@ -115,6 +153,7 @@ export function createDom(root, hooks) {
     if (boxes.delete(/** @type {Element} */ (el))) observer?.unobserve(/** @type {Element} */ (el));
     live.delete(/** @type {Element} */ (el));
     scrollers.delete(/** @type {Element} */ (el));
+    fits.delete(/** @type {Element} */ (el));
     held.delete(/** @type {Element} */ (el));
   };
 
@@ -238,6 +277,7 @@ export function createDom(root, hooks) {
     if (typeof ResizeObserver === "undefined") return;
     observer ??= new ResizeObserver((entries) => {
       for (const e of entries) {
+        if (fits.has(e.target)) fitLayers(e.target);
         const id = ids.get(e.target);
         if (id === undefined) continue;
         // a canvas is drawn on a grid of device pixels, so that is the size it reports (the core draws that many)
@@ -547,6 +587,7 @@ export function createDom(root, hooks) {
           const name = s(a[1], a[2]), value = s(a[3], a[4]);
           const was = name === CLEAR_MARK.ATTR ? el.getAttribute(name) : null;
           el.setAttribute(name, value);
+          if (name === "wb-fit") fits.add(el);
           // a changed clear mark empties the box, though a person is in it: the core says its words were taken
           if (name === CLEAR_MARK.ATTR && was !== null && was !== value) {
             /** @type {any} */ (el).value = "";
@@ -619,6 +660,7 @@ export function createDom(root, hooks) {
       }
     }
     for (const el of pinned) if (scrollers.has(el)) el.scrollTop = el.scrollHeight;
+    for (const el of fits) if (el.isConnected) fitLayers(el);
     for (const el of reveals) if (el.isConnected !== false) /** @type {any} */ (el).scrollIntoView({ block: "start" });
     reveals.clear();
   }
@@ -627,6 +669,7 @@ export function createDom(root, hooks) {
   function reset() {
     for (const el of boxes) observer?.unobserve(el);
     boxes.clear();
+    fits.clear();
     draggable.clear();
     captured.clear();
     live.clear();

@@ -630,7 +630,7 @@ pub enum Decl {
         head: Head,
         entries: Vec<UiEntry>,
     },
-    /// `frame <F>: <dims>` or `frame <F>: unit [in <G>(scale: <n>)]` (`[frame.decl]`, `[frame.unit]`).
+    /// `frame <F>: <dims> [in <unit>]` or `frame <F>: unit [in <G>(scale: <n>)]` (`[frame.decl]`, `[frame.unit]`).
     Frame {
         head: Head,
         kind: FrameDecl,
@@ -665,10 +665,23 @@ pub enum UiEntry {
 /// What follows `frame <F>:`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FrameDecl {
-    /// `<dims>`: a space of that many axes (the checker holds it to 1, 2 or 3).
-    Space { dims: f64, dims_span: Span },
+    /// `<dims>`: a space of that many axes (the checker holds it to 1, 2 or 3), with `in <unit>` when
+    /// all its axes share one unit (`[frame.decl]`).
+    Space {
+        dims: f64,
+        dims_span: Span,
+        unit: Option<FrameUnit>,
+    },
     /// `unit`, with `in <G>(scale: <n>)` for a unit measured against another of its module.
     Unit { of: Option<UnitOf> },
+}
+
+/// `in <unit>` after a space's axes: the unit all of them are measured in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FrameUnit {
+    pub name: String,
+    pub qualifier: Option<String>,
+    pub span: Span,
 }
 
 /// `in <G>(scale: <n>)`: one of this unit is `scale` of `<base>`.

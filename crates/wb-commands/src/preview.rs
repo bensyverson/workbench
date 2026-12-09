@@ -332,7 +332,7 @@ fn lay(
     let (st, p) = sample(program, &name).map_err(failed)?;
     let (val, extent) = call_view(c, program, items, item, &st, &p)?;
     if item.entry.kind == UiEntryKind::View {
-        let r = render(c, &val, extent.as_ref(), a.markup).map_err(failed)?;
+        let r = render(c, &val, extent.as_ref(), item.entry.frame.as_deref(), a.markup).map_err(failed)?;
         return Ok(Shown {
             header: format!("{view_name} · state {name}"),
             view: view_name.to_string(),

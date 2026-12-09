@@ -1,4 +1,4 @@
-//! Frames, units and tags (MODULES.md "Frames: units and spaces on ports"): `frame <F>: <dims>`,
+//! Frames, units and tags (MODULES.md "Frames: units and spaces on ports"): `frame <F>: <dims> [in <unit>]`,
 //! `frame <F>: unit [in <G>(scale: <n>)]` and `<T> @ <F>`. A tag is erased in module code
 //! (`[frame.erased]`): the type is the plain one, and the tag is kept beside it for ports
 //! (`CheckedFile::tags`), where the composition compares it (`[frame.ports]`).
@@ -58,7 +58,7 @@ pub(crate) fn resolve_frame_decl(
         );
     }
     match kind {
-        FrameDecl::Space { dims, dims_span } => {
+        FrameDecl::Space { dims, dims_span, unit } => {
             if !(*dims == 1.0 || *dims == 2.0 || *dims == 3.0) {
                 return bad(
                     sema,
@@ -67,12 +67,24 @@ pub(crate) fn resolve_frame_decl(
                     "Write `frame <F>: 1`, `2` or `3`; a scale with no axes is `frame <F>: unit`.",
                 );
             }
+            let unit = match unit {
+                None => None,
+                Some(u) => match resolve_axes_unit(src, sema, file, u) {
+                    Ok(d) => Some(d),
+                    Err((span, msg, tip)) => return bad(sema, span, msg, &tip),
+                },
+            };
             DeclInfo::Frame(FrameInfo {
                 dims: Some(*dims as u8),
                 base: None,
+                unit,
             })
         }
-        FrameDecl::Unit { of: None } => DeclInfo::Frame(FrameInfo { dims: None, base: None }),
+        FrameDecl::Unit { of: None } => DeclInfo::Frame(FrameInfo {
+            dims: None,
+            base: None,
+            unit: None,
+        }),
         FrameDecl::Unit { of: Some(u) } => {
             sema.set_slot(d, Slot::InProgress);
             let scale = const_f64(src, file, u.scale, 0).filter(|n| *n > 0.0 && n.is_finite());
@@ -119,9 +131,80 @@ pub(crate) fn resolve_frame_decl(
             DeclInfo::Frame(FrameInfo {
                 dims: None,
                 base: Some((base, scale)),
+                unit: None,
             })
         }
     }
+}
+
+/// The unit `frame <F>: <dims> in <unit>` names: a unit of this module, one it imports, or `<q>.<unit>`.
+/// A refusal is the span, the message and the tip.
+fn resolve_axes_unit(
+    src: &Sources,
+    sema: &mut Sema,
+    file: FileId,
+    u: &FrameUnit,
+) -> Result<DeclRef, (Span, String, String)> {
+    let shown = u
+        .qualifier
+        .as_ref()
+        .map_or(u.name.clone(), |q| format!("{q}.{}", u.name));
+    let is_unit = |d: DeclRef| {
+        matches!(
+            decl_of(src, d),
+            Decl::Frame {
+                kind: FrameDecl::Unit { .. },
+                ..
+            }
+        )
+    };
+    let scope = &src.scopes[file.0 as usize];
+    let Some(d) = find_frame(src, file, &u.name, u.qualifier.as_deref()) else {
+        let mut names: Vec<String> = Vec::new();
+        match &u.qualifier {
+            None => {
+                names.extend(scope.own.iter().filter(|(_, d)| is_unit(**d)).map(|(n, _)| n.clone()));
+                names.extend(
+                    scope
+                        .imports
+                        .iter()
+                        .filter(|(_, ds)| ds.iter().any(|d| is_unit(*d)))
+                        .map(|(n, _)| n.clone()),
+                );
+            }
+            Some(q) => {
+                for f in scope.qualifiers.get(q).into_iter().flatten() {
+                    names.extend(
+                        src.scopes[f.0 as usize]
+                            .own
+                            .iter()
+                            .filter(|(_, d)| is_unit(**d))
+                            .map(|(n, _)| n.clone()),
+                    );
+                }
+            }
+        }
+        names.sort();
+        names.dedup();
+        return Err((
+            u.span,
+            format!("`{shown}` is no unit in scope."),
+            format!(
+                "`in <unit>` takes a unit this module declares (`frame <U>: unit`) or imports (`use units {{ <unit> }}`). {}",
+                crate::chain::nearest_tip(&u.name, &names)
+            ),
+        ));
+    };
+    if !is_unit(d) {
+        return Err((
+            u.span,
+            format!("`{shown}` is not a unit."),
+            "Only a unit goes after `in`: a frame whose axes differ in kind has none (`frame <F>: <dims>`)."
+                .to_string(),
+        ));
+    }
+    crate::decls::resolve_decl(src, sema, d);
+    Ok(d)
 }
 
 /// A positive number written as a literal or as a constant whose value is one.
@@ -147,7 +230,7 @@ fn const_f64(src: &Sources, file: FileId, e: ExprId, depth: u32) -> Option<f64> 
 }
 
 /// The frame `<qualifier>.<name>` names in `file`, when it is one.
-fn find_frame(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
+pub(crate) fn find_frame(src: &Sources, file: FileId, name: &str, qualifier: Option<&str>) -> Option<DeclRef> {
     let scope = &src.scopes[file.0 as usize];
     let d = match qualifier {
         None => match scope.lookup(name) {

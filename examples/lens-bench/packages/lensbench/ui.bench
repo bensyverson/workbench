@@ -1,6 +1,7 @@
 bench 1
 // The language's `ui` block: its Controls, frames and views. Each view is one line that calls its module; a new view
 // is a function in its own module and one entry here (README.md, "Adding a view").
+use units { mm }
 use view { Node, Box, View, Extent, col, row, label, heading, slider, play, Gives, Step, edit }
 use "lens.bench" { LensBench, State }
 use "export.bench" { prescriptionCsv, prescriptionZmx }
@@ -17,7 +18,7 @@ use "mtfplot.bench" { mtfNodes }
 use "aberrplot.bench" { aberrationNodes }
 
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
-frame section: 2
+frame section: 2 in mm
 
 /// The canvas the plots are drawn on: 400 by 200 units (the 2 : 1 box of a laptop-size cell), y running down.
 frame plot: 2

@@ -7,6 +7,8 @@
 //!   svg wb-layer=frame viewBox=<extent>    the geometry, stretched to the box (strokes stay in pixels)
 //!     [g transform=scale(1 -1)]            only where y runs up (`[land.y]`): the geometry flipped, nothing else
 //!   svg wb-layer=at x=<percent> y=<percent>   one per lifted element: its origin is the frame point
+//!                                          (a uniform fit also says `wb-fx`, `wb-fy`: the point as a fraction of the
+//!                                          fitted drawing, which the page places inside the box; the root says `wb-aspect`)
 //!     g class=wb-upright                   flipped back where a stack mirrors the view (`[land.mirror]`)
 //!       g …                                one per gesture-holding element that held it, outermost first
 //!         <the element>
@@ -116,6 +118,10 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
     if extent.fit == Fit::Uniform {
         // a lifted layer's percents are of the fitted drawing, which the page places inside the box (`[land.units]`)
         dom.attrs.insert("wb-fit".into(), "uniform".into());
+        dom.attrs.insert(
+            "wb-aspect".into(),
+            num((extent.max[0] - extent.min[0]) / (extent.max[1] - extent.min[1])),
+        );
     }
     let mut around: Vec<Holder> = Vec::new();
     let geometry = cx.geometry(&framed.kids, &mut around);
@@ -242,6 +248,17 @@ impl Ctx<'_, '_> {
             .with_attr("y", &format!("{}%", num(y)))
             .with_attr("width", &format!("{}%", num(rw / w * 100.0)))
             .with_attr("height", &format!("{}%", num(rh / h * 100.0)));
+        if e.fit == Fit::Uniform {
+            // the fractions of the fitted drawing the page places the canvas by
+            for (k, v) in [
+                ("wb-fx", x / 100.0),
+                ("wb-fy", y / 100.0),
+                ("wb-fw", rw / w),
+                ("wb-fh", rh / h),
+            ] {
+                o = o.with_attr(k, &num(v));
+            }
+        }
         o.key = canvas.key.take();
         o.kids = vec![canvas];
         self.lifted.push(layer("at").with_kids(vec![o]));
@@ -267,10 +284,16 @@ impl Ctx<'_, '_> {
         let upright = DomNode::element("g", true)
             .with_attr("class", "wb-upright")
             .with_kids(vec![held]);
-        let at_layer = layer("at")
+        let mut at_layer = layer("at")
             .with_attr("x", &format!("{}%", num(x)))
             .with_attr("y", &format!("{}%", num(y)))
             .with_kids(vec![upright]);
+        if e.fit == Fit::Uniform {
+            // the page places this layer by these fractions of the fitted drawing, over the percents of the box
+            at_layer = at_layer
+                .with_attr("wb-fx", &num(x / 100.0))
+                .with_attr("wb-fy", &num(y / 100.0));
+        }
         self.lifted.push(at_layer);
     }
 }

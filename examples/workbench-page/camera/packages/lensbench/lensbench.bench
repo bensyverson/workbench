@@ -9,7 +9,7 @@ use view { Node, View, Extent, el, text }
 frame ahead: 1
 
 /// Millimeters across the cross-section view: x along the axis from the first vertex, y up from it.
-frame section: 2
+frame section: 2 in mm
 
 /// One surface of the lens: its radius and thickness in mm (0 radius is flat), and the glass's index.
 export record Surface {

@@ -2,9 +2,9 @@
 //! positions: the case, field and member names come from the checked program, so a reordered field of
 //! the package does not misread, and an attribute the table lacks is refused, never dropped.
 
-use crate::node::{Attrs, Color, Element, Extent, Gesture, GestureKind, Ink, Node, Surface, Transform, Value};
+use crate::node::{Attrs, Color, Element, Extent, Fit, Gesture, GestureKind, Ink, Node, Surface, Transform, Value};
 use crate::table::{AttrId, AttrTy, attr_id, tag};
-use bench_check::{Checked, DeclInfo, DeclRef, FieldSig};
+use bench_check::{Checked, DeclInfo, DeclRef, FieldSig, UiEntryKind};
 use bench_rt::{Rec, Val};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -100,7 +100,23 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// A frame's extent.
+    /// The extent of the frame `frame` (a `frame <F>(st, p) -> Extent` entry): a frame declared
+    /// `frame <F>: <dims> in <unit>` fits its view's box uniformly, any other stretches (`[land.units]`).
+    pub fn extent_of(&self, v: &Val, frame: &str) -> Result<Extent, ReadError> {
+        let mut e = self.extent(v)?;
+        let unit = self
+            .ck
+            .uis
+            .iter()
+            .flat_map(|u| &u.entries)
+            .any(|en| en.kind == UiEntryKind::Frame && en.name == frame && en.unit.is_some());
+        if unit {
+            e.fit = Fit::Uniform;
+        }
+        Ok(e)
+    }
+
+    /// A frame's extent, stretched: the caller knows no frame.
     pub fn extent(&self, v: &Val) -> Result<Extent, ReadError> {
         let bad = || ReadError::NotAnExtent(v.show());
         let Val::Record(rec) = v else { return Err(bad()) };

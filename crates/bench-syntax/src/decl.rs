@@ -426,9 +426,28 @@ impl Parser<'_> {
         let kind = if t.kind == Kind::Int {
             self.next();
             let dims = if let Val::Num(n) = t.value { n } else { 0.0 };
+            let mut unit = None;
+            if self.is_kw("in") && !self.tok().nl {
+                self.next();
+                let first = self.expect_ident("the unit the axes are measured in, as `frame Plan: 2 in mm`")?;
+                let (mut name, mut qualifier) = (first.text.to_string(), None);
+                let (start, mut end) = (first.start, first.end);
+                if self.is_p(".") {
+                    self.next();
+                    let second = self.expect_ident("a unit name after the `.`")?;
+                    qualifier = Some(std::mem::replace(&mut name, second.text.to_string()));
+                    end = second.end;
+                }
+                unit = Some(FrameUnit {
+                    name,
+                    qualifier,
+                    span: Span::new(start, end),
+                });
+            }
             FrameDecl::Space {
                 dims,
                 dims_span: Span::new(t.start, t.end),
+                unit,
             }
         } else if t.kind == Kind::Ident && t.text == "unit" {
             self.next();

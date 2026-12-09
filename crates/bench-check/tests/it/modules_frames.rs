@@ -58,6 +58,39 @@ ok!(
     "use units { mm }\nframe Plate: 2\ntype Len = f64 @ mm"
 );
 
+// ---- [frame.decl] `frame <F>: <dims> in <unit>`: all axes in one unit ----
+ok!(
+    frame_decl_in_unit_ok,
+    "frame.decl",
+    "use units { mm }\nframe u: unit\nframe Plan: 2 in mm\nframe Own: 2 in u\nframe Deep: 3 in mm\ntype P = point2 @ Plan"
+);
+ok!(
+    frame_decl_in_qualified_unit_ok,
+    "frame.decl",
+    "use units\nframe Plan: 2 in units.mm\ntype P = point2 @ Plan"
+);
+bad!(
+    frame_decl_in_unknown_unit_bad,
+    "frame.decl",
+    codes::FRAME,
+    "use units { mm }\nframe Plan: 2 in mmm",
+    "Did you mean `mm`"
+);
+bad!(
+    frame_decl_in_space_bad,
+    "frame.decl",
+    codes::FRAME,
+    "frame Map: 2\nframe Plan: 2 in Map",
+    "`Map` is not a unit"
+);
+bad!(
+    frame_decl_in_not_a_frame_bad,
+    "frame.decl",
+    codes::FRAME,
+    "record R { a: int }\nframe Plan: 2 in R",
+    "no unit"
+);
+
 // ---- [frame.unit] `frame <F>: unit [in <G>(scale: <n>)]` ----
 ok!(
     frame_unit_ok,

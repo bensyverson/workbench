@@ -8,6 +8,7 @@ bench 1
 // best leg of the stage 3 dogfood (scripts/bench-view-dogfood/kept/lens.bench), changed to draw rays and spots.
 use view { Node, Box, GridRow, Color, Size, View, Extent, YAxis, el, text, grip, send, heading, field, table, label, col, row, gridRow, surface, bind }
 use shade { clamp, smoothstep, pmod }
+use units { mm }
 
 // ---- optics: the port's geometry, paraxial and trace ---------------------------------------------------
 
@@ -181,7 +182,7 @@ fn atPlane(r: Ray, zPlane: f64) -> vec2 {
 // ---- the lens, as a Program ---------------------------------------------------------------------------
 
 /// Millimeters across the cross-section: x along the axis from the first vertex toward the image, y up from the axis.
-frame section: 2
+frame section: 2 in mm
 
 /// Micrometers on the image plane around each field point's centroid; field f's spots center at x = f * spotPitch.
 frame spot: 2

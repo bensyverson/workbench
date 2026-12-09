@@ -290,6 +290,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: Some(sig),
                     first_local: first_param_local(sema, d, before),
                     frame: frame.map(|x| x.0),
+                    unit: None,
                     control: None,
                     target: None,
                 });
@@ -302,6 +303,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                 let before = sema.files[file.0 as usize].bodies[d.index as usize].locals.len();
                 check_fn_body(src, sema, d, f, &sig);
                 sema.current_hook = None;
+                let unit = frame_unit(src, sema, file, &name);
                 infos.push(UiEntryInfo {
                     name,
                     kind: UiEntryKind::Frame,
@@ -309,6 +311,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: Some(sig),
                     first_local: first_param_local(sema, d, before),
                     frame: None,
+                    unit,
                     control: None,
                     target: None,
                 });
@@ -322,6 +325,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: None,
                     first_local: 0,
                     frame: None,
+                    unit: None,
                     control: None,
                     target: None,
                 });
@@ -338,6 +342,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: None,
                     first_local: 0,
                     frame: None,
+                    unit: None,
                     control: ty,
                     target,
                 });
@@ -356,6 +361,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: Some(sig),
                     first_local: first_param_local(sema, d, before),
                     frame: None,
+                    unit: None,
                     control: None,
                     target: None,
                 });
@@ -369,6 +375,7 @@ pub(crate) fn check_ui(src: &Sources, sema: &mut Sema, d: DeclRef, head: &Head, 
                     sig: None,
                     first_local: 0,
                     frame: None,
+                    unit: None,
                     control: None,
                     target: None,
                 });
@@ -847,5 +854,14 @@ impl crate::cx::Cx<'_> {
                 &format!("Write an index in {lo}...{hi}."),
             );
         }
+    }
+}
+
+/// The unit a `frame <F>: <dims> in <unit>` declaration names, for the frame entry of the same name.
+fn frame_unit(src: &Sources, sema: &Sema, file: FileId, name: &str) -> Option<DeclRef> {
+    let fd = crate::frames::find_frame(src, file, name, None)?;
+    match sema.info(fd) {
+        Some(DeclInfo::Frame(fi)) => fi.unit,
+        _ => None,
     }
 }

@@ -94,3 +94,41 @@ fn frames_and_tags_format_and_roundtrip() {
     assert!(once.contains("b: vec2 @ Map/s"), "{once}");
     assert_eq!(format(&once).unwrap(), once);
 }
+
+#[test]
+fn frame_in_a_unit() {
+    let p = ok("use units { mm }\nframe Plan: 2 in mm\nframe Q: 3 in units.m");
+    let Decl::Frame { kind, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    let FrameDecl::Space { dims, unit, .. } = kind else {
+        panic!()
+    };
+    let u = unit.as_ref().unwrap();
+    assert_eq!((*dims, u.name.as_str(), u.qualifier.is_none()), (2.0, "mm", true));
+    let Decl::Frame { kind, .. } = &p.file.decls[1] else {
+        panic!()
+    };
+    let FrameDecl::Space { unit, .. } = kind else { panic!() };
+    assert_eq!(unit.as_ref().unwrap().qualifier.as_deref(), Some("units"));
+    let p = ok("frame Map: 2");
+    let Decl::Frame { kind, .. } = &p.file.decls[0] else {
+        panic!()
+    };
+    assert!(matches!(kind, FrameDecl::Space { unit: None, .. }));
+}
+
+#[test]
+fn frame_in_that_does_not_parse() {
+    assert!(refused("frame Map: 2 in"));
+    assert!(refused("frame Map: 2 in 3"));
+    assert!(refused("frame Map: 2 in mm(scale: 2.0)"));
+}
+
+#[test]
+fn frame_in_a_unit_formats_and_roundtrips() {
+    let once = format("bench 1\nframe Plan: 2   in mm\nframe Q: 3 in units.m\n").unwrap();
+    assert!(once.contains("frame Plan: 2 in mm\n"), "{once}");
+    assert!(once.contains("frame Q: 3 in units.m\n"), "{once}");
+    assert_eq!(format(&once).unwrap(), once);
+}
