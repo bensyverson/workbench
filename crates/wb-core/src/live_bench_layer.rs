@@ -342,14 +342,20 @@ impl LayerPane {
     /// the bottom's extent. Patched only when it changed.
     pub fn restyle(&mut self, nodes: &mut Nodes, bottom: Option<Extent>) {
         let (style, placed) = self.layout(bottom);
-        if style != self.style {
+        let restyled = style != self.style;
+        if restyled {
             nodes.attr(self.host, "style", &style);
             self.style = style;
         }
         if placed != self.placed {
+            let was_placed = self.placed.is_some();
             self.placed = placed;
             match placed {
                 None => {
+                    // a uniform layer carries no style of its own: the pixels on the box are the page's, and go with the placement
+                    if was_placed && !restyled {
+                        nodes.attr(self.host, "style", "");
+                    }
                     for name in ["wb-fx", "wb-fy", "wb-fw", "wb-fh"] {
                         nodes.remove_attr(self.host, name);
                     }
@@ -394,5 +400,38 @@ impl LayerPane {
         // page knows the size of, so the style is the page's to write
         let aspect = (b.max[0] - b.min[0]) / (b.max[1] - b.min[1]);
         (String::new(), Some((f, aspect)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uniform() -> Extent {
+        Extent {
+            min: [0.0, 0.0],
+            max: [10.0, 10.0],
+            y_up: false,
+            fit: Fit::Uniform,
+        }
+    }
+
+    /// A uniform bottom's layer carries no style, the page writes its pixels; when the placement goes the page's pixel
+    /// style must be cleared though the style held was already empty.
+    #[test]
+    fn a_layer_placed_on_a_uniform_bottom_clears_the_pages_style_when_its_placement_goes() {
+        let mut pane = LayerPane::new("p", "v", Some((vec![1.0], vec![0.0])), 7, 6, 200, false);
+        pane.extent = Some(uniform());
+        let mut nodes = Nodes::new(300);
+        pane.restyle(&mut nodes, Some(uniform()));
+        assert!(pane.placed.is_some());
+        nodes.take();
+        pane.restyle(&mut nodes, None);
+        assert!(pane.placed.is_none());
+        let cleared = nodes
+            .take()
+            .into_iter()
+            .any(|p| matches!(p, Patch::Attr { id: 7, name, value } if name == "style" && value.is_empty()));
+        assert!(cleared, "the box's style is written empty");
     }
 }

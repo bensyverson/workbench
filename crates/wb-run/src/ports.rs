@@ -441,6 +441,13 @@ pub fn param_overrides(ck: &Checked, set: &[(String, f64)]) -> Vec<(DeclRef, Val
             let Some(x) = set.iter().find(|(n, _)| *n == head.name) else {
                 continue;
             };
+            // a value played reaches the first let of its name, as the run's `set_param` does
+            if out.iter().any(|(d, _): &(DeclRef, Val)| {
+                matches!(ck.file(d.file).parsed.file.decls.get(d.index as usize),
+                    Some(Decl::Const { head: h, .. }) if h.name == head.name)
+            }) {
+                continue;
+            }
             let Some(DeclInfo::Const { ty }) = f.decls.get(di) else {
                 continue;
             };

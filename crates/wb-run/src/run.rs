@@ -198,6 +198,8 @@ pub struct Run<'a> {
     /// The hash of the state each landed rebuild's `init` made, in order.
     rebuild_inits: Vec<[u8; 32]>,
     log: Vec<Logged>,
+    /// The lowest entry whose phase changed since a host last took it: a host holding a copy of the log sends from there.
+    phase_floor: Option<usize>,
     /// Log indexes not yet applied, in stamp order, then log order.
     pending: Vec<usize>,
     /// Per port: the waiting records of an event input, each with its stamp.
@@ -308,6 +310,7 @@ impl<'a> Run<'a> {
             init_hash: fresh.hash,
             rebuild_inits: Vec::new(),
             log: Vec::new(),
+            phase_floor: None,
             pending: Vec::new(),
             queues: vec![VecDeque::new(); n],
             values: vec![None; n],

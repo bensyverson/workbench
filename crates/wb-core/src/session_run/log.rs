@@ -92,11 +92,14 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         .and_then(Seconds::parse)
         .ok_or("a log entry has no T")?;
     let value = || j.get("value").cloned().unwrap_or(Value::Null);
-    let phase = j
-        .get("phase")
-        .and_then(Value::as_str)
-        .and_then(Phase::parse)
-        .unwrap_or_default();
+    // the record's own reader refuses a phase that is neither one
+    let phase = match j.get("phase") {
+        None => Phase::default(),
+        Some(p) => p
+            .as_str()
+            .and_then(Phase::parse)
+            .ok_or("a log entry's phase is neither commit nor preview")?,
+    };
     let kind = match e.kind {
         log_kind::EVENT => InputKind::Event,
         log_kind::VALUE => InputKind::Value,
@@ -187,5 +190,15 @@ mod tests {
             input_of(&commit, &mut String::new()).expect("reads").phase,
             Phase::Commit
         );
+    }
+
+    /// An entry with a phase that is no phase does not read, as the record's reader refuses it.
+    #[test]
+    fn an_entry_with_an_unknown_phase_is_refused() {
+        let at = Seconds::parse("1").expect("a time");
+        let mut e = entry_of(&Input::param(at, "x", Value::Number(2.0)), &mut String::new());
+        e.value = e.value.replacen('}', r#","phase":"draft"}"#, 1);
+        let err = input_of(&e, &mut String::new()).expect_err("refused");
+        assert!(err.contains("phase"), "{err}");
     }
 }

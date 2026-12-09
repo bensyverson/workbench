@@ -716,6 +716,10 @@ impl SessionRun {
         if self.replaying() {
             return None;
         }
+        // an entry promoted or demoted after it was sent is stale in the editor core's copy
+        if let Some(at) = self.live.as_mut()?.take_phase_floor() {
+            self.log_floor = Some(self.log_floor.map_or(at, |f| f.min(at)));
+        }
         let live = self.live.as_ref()?;
         let len = live.log_len();
         let (cut_to, from, mut entries) = match self.log_sent {

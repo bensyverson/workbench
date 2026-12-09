@@ -169,3 +169,18 @@ fn the_last_rebuild_takes_a_phase_whatever_was_logged_after_it() {
     assert_eq!(run.log_from(at)[0].phase, Phase::Preview);
     assert_eq!(run.log_from(at + 1)[0].phase, Phase::Commit);
 }
+
+#[test]
+fn a_late_phase_change_names_the_lowest_entry_it_touched_until_taken() {
+    let mut run = start(&source(&text(TICK, 1, "0...100")), ms(250));
+    for n in 1..=3 {
+        run.input(Input::event(ms(n), "add", json(r#"{"n": 1}"#)))
+            .expect("logged");
+    }
+    assert_eq!(run.take_phase_floor(), None, "nothing changed yet");
+    assert!(run.set_phase(2, Phase::Preview));
+    assert!(run.set_phase(1, Phase::Preview));
+    assert!(!run.set_phase(9, Phase::Preview), "no such entry");
+    assert_eq!(run.take_phase_floor(), Some(1));
+    assert_eq!(run.take_phase_floor(), None, "taken once");
+}

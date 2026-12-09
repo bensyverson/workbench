@@ -173,3 +173,43 @@ pub let b = B()
         assert!(again.diverged.is_none(), "{engine:?}: {:?}", again.diverged);
     }
 }
+
+/// The checker lets a package file hold a param of the entry's name; a played value reaches the first of them (the
+/// run's `set_param`), so the views' overrides name that one alone and read what the run plays.
+#[test]
+fn a_played_param_is_overridden_in_the_first_let_of_its_name_only_as_the_run_plays_it() {
+    let m = bench_check::MemorySources::new().with_package(
+        "pk",
+        "bench 1\nlet gain = param(3, in: 0...100)\nexport fn modgain() -> int { return gain.value }\n",
+    );
+    let entry = r#"bench 1
+use pk { modgain }
+let gain = param(10, in: 0...100)
+record State { a: int = 0, b: int = 0 }
+pub builder B { x: int = 0 }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> State { return State() }
+  fn step(st: inout State, p: B, t: Time) {
+    st.a = gain.value
+    st.b = modgain()
+  }
+}
+pub let b = B()
+"#;
+    let ck = bench_check::check("main.bench", entry, &m);
+    assert!(ck.diagnostics.is_empty(), "the checker takes both lets");
+    let over = wb_run::param_overrides(&ck, &[("gain".to_string(), 7.0)]);
+    assert_eq!(over.len(), 1, "one let is played");
+    assert_eq!(over[0].0.file, bench_check::FileId(0), "the first, the entry's");
+    let mut run = Run::start(&ck, "b", RunOptions::default()).unwrap();
+    run.input(Input::param(s(3, 4), "gain", json("7"))).unwrap();
+    run.run_until(s(1, 1)).unwrap();
+    let state = run.state_json();
+    assert_eq!(state.get("a").and_then(|v| v.as_f64()), Some(7.0));
+    assert_eq!(
+        state.get("b").and_then(|v| v.as_f64()),
+        Some(3.0),
+        "the run plays the first only"
+    );
+}

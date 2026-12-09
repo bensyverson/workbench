@@ -118,7 +118,16 @@ impl<'a> Run<'a> {
     /// Puts the logged input at `at` in `phase` (the host that logged it knows whether it was a gesture's
     /// preview); false when the log has no such entry.
     pub fn set_phase(&mut self, at: usize, phase: crate::log::Phase) -> bool {
-        self.log.get_mut(at).map(|l| l.input.phase = phase).is_some()
+        let found = self.log.get_mut(at).map(|l| l.input.phase = phase).is_some();
+        if found {
+            self.phase_floor = Some(self.phase_floor.map_or(at, |f| f.min(at)));
+        }
+        found
+    }
+
+    /// The lowest entry `set_phase` changed since the last call, if any: a host's copy of the log is stale from there.
+    pub fn take_phase_floor(&mut self) -> Option<usize> {
+        self.phase_floor.take()
     }
 
     /// Puts the last rebuild in the log in `phase`, whatever was logged after it (a frame); false when there is none.
