@@ -18,6 +18,7 @@ mod debug;
 mod device_gesture;
 mod gesture;
 mod gpu_findings;
+mod holds;
 pub(crate) mod key_play;
 mod panel_findings;
 mod params;
@@ -199,6 +200,9 @@ struct Inner<'a> {
     /// The trigger and button places a branch released for the page (see `release_log_holds`): the page's next up for one is
     /// swallowed, and a down clears it.
     branch_released: std::collections::BTreeSet<(String, Option<String>, String)>,
+    /// The places only the history a branch discarded held down (see `release_log_holds`): the page's up for one has
+    /// nothing to let go of, so it is swallowed whenever it comes (a seek does not clear it), and a down clears it.
+    branch_orphaned: std::collections::BTreeSet<(String, Option<String>, String)>,
     /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
     clock_ms: f64,
     nodes: Nodes,
@@ -717,6 +721,7 @@ impl<'a> Inner<'a> {
             keys,
             pad: None,
             branch_released: Default::default(),
+            branch_orphaned: Default::default(),
             clock_ms: 0.0,
             controls,
             slider_rows: vec![Drawn::default(); sliders.len()],
@@ -1215,7 +1220,7 @@ impl<'a> Inner<'a> {
         if self.panel.take_lost_drag() {
             self.drop_previews();
             reply.patches.extend(self.render_all(self.chosen));
-            reply.wake = false;
+            reply.wake = self.previewing || self.player.gestures_open();
         }
         reply
     }

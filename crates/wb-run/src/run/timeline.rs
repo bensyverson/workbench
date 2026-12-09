@@ -300,6 +300,11 @@ impl<'a> Run<'a> {
         self.later.top.filter(|&top| self.t < top)
     }
 
+    /// The inputs the later history holds, in order: what a branch from here would discard.
+    pub fn later_inputs(&self) -> Vec<crate::log::Input> {
+        self.later.held.iter().map(|l| l.input.clone()).collect()
+    }
+
     /// Discards the later history. A host calls it before it logs an input made from an earlier
     /// point; an input logged without it joins the history, which goes on playing around it.
     pub fn drop_later(&mut self) {

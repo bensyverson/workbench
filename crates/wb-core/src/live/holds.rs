@@ -1,0 +1,116 @@
+//! The trigger and button places a log holds down, and the places one record names: what a branch from a scrubbed
+//! moment reads to release each held place exactly once (`controls.rs`, `release_log_holds`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use wb_run::Input;
+use wb_ui::controls::{Control, Kind};
+
+/// A trigger's or buttons place: the Control, its instance's key and the place (`trigger:<index>` or `button:<name>`).
+pub(super) type Slot = (String, Option<String>, String);
+
+/// What a run of inputs leaves held.
+#[derive(Default)]
+pub(super) struct Held {
+    /// Each place down at the end.
+    pub on: BTreeSet<Slot>,
+    /// The record that lets go of a trigger place, or (keyed `buttons`) of a Control's buttons, as the inputs last
+    /// spelled it, every bool field false.
+    pub ups: BTreeMap<Slot, wb_base::Value>,
+}
+
+impl Held {
+    /// Plays `inputs` over what is held so far.
+    pub fn read<'i>(&mut self, controls: &[Control], inputs: impl IntoIterator<Item = &'i Input>) {
+        for input in inputs {
+            if input.kind != wb_run::InputKind::Event {
+                continue;
+            }
+            let Some(c) = controls.iter().find(|c| c.name == input.name) else {
+                continue;
+            };
+            let Some(named) = Named::of(c, &input.value) else {
+                continue;
+            };
+            for slot in &named.lets_go {
+                self.on.remove(slot);
+            }
+            self.on.extend(named.presses.iter().cloned());
+            let up = with_bools_false(&input.value);
+            match &c.kind {
+                Kind::Triggers { .. } => {
+                    for slot in named.lets_go.iter().chain(&named.presses) {
+                        self.ups.insert(slot.clone(), up.clone());
+                    }
+                }
+                _ => {
+                    self.ups.insert((c.name.clone(), named.key, "buttons".to_owned()), up);
+                }
+            }
+        }
+    }
+}
+
+/// The places one record of a trigger or buttons Control names, by what it does to each.
+pub(super) struct Named {
+    pub key: Option<String>,
+    pub presses: BTreeSet<Slot>,
+    pub lets_go: BTreeSet<Slot>,
+}
+
+impl Named {
+    /// `None` for a record of another kind of Control, or one that names no place.
+    pub fn of(c: &Control, value: &wb_base::Value) -> Option<Named> {
+        let key = value.get("key").and_then(wb_base::Value::as_str).map(str::to_owned);
+        let mut named = Named {
+            key: key.clone(),
+            presses: BTreeSet::new(),
+            lets_go: BTreeSet::new(),
+        };
+        let mut put = |place: String, down: bool| {
+            let slot = (c.name.clone(), key.clone(), place);
+            if down {
+                named.presses.insert(slot);
+            } else {
+                named.lets_go.insert(slot);
+            }
+        };
+        match &c.kind {
+            Kind::Triggers { .. } => {
+                let (Some(index), Some(wb_base::Value::Bool(down))) =
+                    (value.get("index").and_then(wb_base::Value::as_f64), value.get("on"))
+                else {
+                    return None;
+                };
+                put(format!("trigger:{index}"), *down);
+            }
+            Kind::Buttons { buttons, .. } => {
+                for b in buttons {
+                    if let Some(wb_base::Value::Bool(down)) = value.get(b) {
+                        put(format!("button:{b}"), *down);
+                    }
+                }
+            }
+            _ => return None,
+        }
+        Some(named)
+    }
+
+    /// Every place the record names.
+    pub fn all(&self) -> BTreeSet<Slot> {
+        self.presses.union(&self.lets_go).cloned().collect()
+    }
+}
+
+/// The record with each bool field false.
+fn with_bools_false(v: &wb_base::Value) -> wb_base::Value {
+    match v {
+        wb_base::Value::Object(m) => wb_base::Value::object(m.iter().map(|(k, x)| {
+            let x = match x {
+                wb_base::Value::Bool(_) => wb_base::Value::Bool(false),
+                other => other.clone(),
+            };
+            (k.clone(), x)
+        })),
+        other => other.clone(),
+    }
+}

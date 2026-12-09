@@ -5,9 +5,10 @@
 //! from `Inner`, which applies the record after the call.
 
 use super::gesture::{Made, Owner};
+use super::holds::{Held, Named, Slot};
 use super::{Inner, Reply};
 use crate::live_host::RunHost;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wb_abi::schema::event;
 use wb_base::Literal;
 use wb_run::{Input, Seconds};
@@ -16,9 +17,6 @@ use wb_ui::controls::{Control, Field, Kind, Latency, Record};
 use wb_ui::devices::{Pad, gamepad_records, midi_records};
 use wb_ui::grips::{Basis, GripHost, apply_edits};
 use wb_ui::play::{Phase, Seams, WriteProblem};
-
-/// A trigger's or buttons place: the Control, its instance's key and the place.
-type Slot = (String, Option<String>, String);
 
 /// What the player decided, in order.
 pub(super) enum Op {
@@ -242,12 +240,12 @@ impl Inner<'_> {
 
     /// Logs the record as an input of the Control's port, a millisecond on, and runs the instant it makes.
     fn deliver(&mut self, control: &str, record: &Record) {
-        if self.swallowed_up(control, record) {
-            return;
-        }
         let Ok(value) = wb_base::parse(&record.json()) else {
             return;
         };
+        if self.swallowed_up(control, &value) {
+            return;
+        }
         self.deliver_value(control, value);
     }
 
@@ -255,8 +253,24 @@ impl Inner<'_> {
         let input = self.stamped(control, value.clone());
         // an input made from an earlier point discards the later history, once the run would take it; what the log held
         // down at that point and the page has let go of is released first, so no note stays on for good
-        if self.run.refusal(&input).is_none() {
-            self.branch_by(Some((control, &value)));
+        if self.run.refusal(&input).is_none() && self.run.later().is_some() {
+            let (kept, discarded) = self.branch_holds();
+            // the up of a place only the later history holds changes nothing in the kept world: it logs nothing and
+            // keeps the history, as any input that changes nothing does
+            let orphan = self
+                .controls
+                .iter()
+                .find(|c| c.name == control)
+                .and_then(|c| Named::of(c, &value))
+                .is_some_and(|n| {
+                    n.presses.is_empty()
+                        && n.lets_go.iter().all(|s| !kept.on.contains(s))
+                        && n.lets_go.iter().any(|s| discarded.contains(s))
+                });
+            if orphan {
+                return;
+            }
+            self.branch_with(Some((control, &value)), kept, discarded);
         }
         let input = self.stamped(control, value);
         let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
@@ -278,113 +292,64 @@ impl Inner<'_> {
         Input::event(t, control, value)
     }
 
+    /// What the kept log holds down, and the places the later history leaves down that the kept log does not: what a
+    /// branch from here reads.
+    fn branch_holds(&self) -> (Held, BTreeSet<Slot>) {
+        let mut kept = Held::default();
+        kept.read(&self.controls, &self.run.log_from(0));
+        let mut full = Held {
+            on: kept.on.clone(),
+            ups: BTreeMap::new(),
+        };
+        full.read(&self.controls, &self.run.later_inputs());
+        let discarded = full.on.difference(&kept.on).cloned().collect();
+        (kept, discarded)
+    }
+
     /// Logs a release for each trigger or button the kept log holds down: the page let go of
     /// them (a seek lets go of every hold), and the release that did so is in the history being discarded.
     ///
     /// `by` is the input that makes the branch, if one does: it is itself the press or release of the places it names, so
     /// a release of a place the log holds is that input (not logged twice), and a press of one is a real press whose own
-    /// up is no leftover (never marked for swallowing).
-    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>) {
-        // each place on, by (Control, instance key, `trigger:<index>` or `button:<name>`), and the record that lets go of a
-        // trigger, or of a Control's buttons, as the log last spelled it
-        let mut on: std::collections::BTreeSet<Slot> = Default::default();
-        let mut ups: BTreeMap<Slot, wb_base::Value> = BTreeMap::new();
-        for input in self.run.log_from(0) {
-            if input.kind != wb_run::InputKind::Event {
-                continue;
-            }
-            let Some(c) = self.controls.iter().find(|c| c.name == input.name) else {
-                continue;
-            };
-            let key = input
-                .value
-                .get("key")
-                .and_then(wb_base::Value::as_str)
-                .map(str::to_owned);
-            let up = with_fields(&input.value, |_, v| match v {
-                wb_base::Value::Bool(_) => Some(wb_base::Value::Bool(false)),
-                _ => None,
-            });
-            match &c.kind {
-                Kind::Triggers { .. } => {
-                    let (Some(index), Some(wb_base::Value::Bool(down))) = (
-                        input.value.get("index").and_then(wb_base::Value::as_f64),
-                        input.value.get("on"),
-                    ) else {
-                        continue;
-                    };
-                    let slot = (c.name.clone(), key, format!("trigger:{index}"));
-                    if *down {
-                        on.insert(slot.clone());
-                    } else {
-                        on.remove(&slot);
-                    }
-                    ups.insert(slot, up);
-                }
-                Kind::Buttons { buttons, .. } => {
-                    for b in buttons {
-                        if let Some(wb_base::Value::Bool(down)) = input.value.get(b) {
-                            let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
-                            if *down {
-                                on.insert(slot);
-                            } else {
-                                on.remove(&slot);
-                            }
-                        }
-                    }
-                    ups.insert((c.name.clone(), key, "buttons".to_owned()), up);
-                }
-                _ => {}
-            }
-        }
-        let mut named: std::collections::BTreeSet<Slot> = Default::default();
-        let mut lets_go: std::collections::BTreeSet<Slot> = Default::default();
-        if let Some((control, value)) = by
-            && let Some(c) = self.controls.iter().find(|c| c.name == control)
-        {
-            let key = value.get("key").and_then(wb_base::Value::as_str).map(str::to_owned);
-            match &c.kind {
-                Kind::Triggers { .. } => {
-                    if let (Some(index), Some(wb_base::Value::Bool(down))) =
-                        (value.get("index").and_then(wb_base::Value::as_f64), value.get("on"))
-                    {
-                        let slot = (c.name.clone(), key, format!("trigger:{index}"));
-                        if !down {
-                            lets_go.insert(slot.clone());
-                        }
-                        named.insert(slot);
-                    }
-                }
-                Kind::Buttons { buttons, .. } => {
-                    for b in buttons {
-                        let Some(wb_base::Value::Bool(down)) = value.get(b) else {
-                            continue;
-                        };
-                        let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
-                        if !down {
-                            lets_go.insert(slot.clone());
-                        }
-                        named.insert(slot);
-                    }
-                }
-                _ => {}
-            }
-        }
+    /// up is no leftover (never marked for swallowing). A place only the `discarded` history holds is marked: its up,
+    /// whenever it comes, has nothing to let go of.
+    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held, discarded: BTreeSet<Slot>) {
+        let Held { mut on, ups } = kept;
+        let (named, lets_go) = by
+            .and_then(|(control, value)| {
+                let c = self.controls.iter().find(|c| c.name == control)?;
+                Named::of(c, value)
+            })
+            .map(|n| (n.all(), n.lets_go))
+            .unwrap_or_default();
+        self.branch_orphaned
+            .extend(discarded.into_iter().filter(|slot| !named.contains(slot)));
+        // a button the input lets go of stays down in its Control's release record: the input is its one release
+        let released_by_input: BTreeSet<Slot> = on.intersection(&lets_go).cloned().collect();
         on.retain(|slot| !lets_go.contains(slot));
         // one release per trigger place, one per Control's buttons (a record is every button at once)
         let mut sent: Vec<(String, wb_base::Value)> = Vec::new();
-        let mut buttons_done: std::collections::BTreeSet<(String, Option<String>)> = Default::default();
+        let mut buttons_done: BTreeSet<(String, Option<String>)> = Default::default();
         for slot in &on {
             let (control, key, place) = slot;
             let up = if place.starts_with("button:") {
                 if !buttons_done.insert((control.clone(), key.clone())) {
                     continue;
                 }
-                ups.get(&(control.clone(), key.clone(), "buttons".to_owned()))
+                ups.get(&(control.clone(), key.clone(), "buttons".to_owned())).map(|u| {
+                    with_fields(u, |b, v| match v {
+                        wb_base::Value::Bool(_)
+                            if released_by_input.contains(&(control.clone(), key.clone(), format!("button:{b}"))) =>
+                        {
+                            Some(wb_base::Value::Bool(true))
+                        }
+                        _ => None,
+                    })
+                })
             } else {
-                ups.get(slot)
+                ups.get(slot).cloned()
             };
-            sent.extend(up.map(|u| (control.clone(), u.clone())));
+            sent.extend(up.map(|u| (control.clone(), u)));
         }
         self.branch_released
             .extend(on.into_iter().filter(|slot| !named.contains(slot)));
@@ -393,64 +358,48 @@ impl Inner<'_> {
         }
     }
 
-    /// Whether the page's `record` for `control` is the up of a place a branch already released: it is swallowed (the log
-    /// holds the release once), and the mark clears. A down clears the marks of the places it presses.
-    fn swallowed_up(&mut self, control: &str, record: &Record) -> bool {
-        if self.branch_released.is_empty() {
+    /// Whether the page's record `value` for `control` is the up of a place a branch already released, or of one only
+    /// the discarded history held: it is swallowed (the log holds the release once, or never held the press), and the
+    /// mark clears. A down clears the marks of the places it presses, and a record that presses anything is a real
+    /// input, whatever else it lets go of.
+    fn swallowed_up(&mut self, control: &str, value: &wb_base::Value) -> bool {
+        if self.branch_released.is_empty() && self.branch_orphaned.is_empty() {
             return false;
         }
-        let Some(c) = self.controls.iter().find(|c| c.name == control) else {
+        let Some(named) = self
+            .controls
+            .iter()
+            .find(|c| c.name == control)
+            .and_then(|c| Named::of(c, value))
+        else {
             return false;
         };
-        let key = match record.get("key") {
-            Some(Field::Str(k)) => Some(k.clone()),
-            _ => None,
-        };
-        let mark = |place: String| (control.to_owned(), key.clone(), place);
-        match &c.kind {
-            Kind::Triggers { .. } => {
-                let (Some(index), Some(Field::Bool(down))) =
-                    (record.get("index").and_then(Field::as_f64), record.get("on"))
-                else {
-                    return false;
-                };
-                // the place's mark, spelled as `release_log_holds` spells the logged index
-                let was = self.branch_released.remove(&mark(format!("trigger:{index}")));
-                was && !down
+        let mut swallow = false;
+        for marks in [&mut self.branch_released, &mut self.branch_orphaned] {
+            for slot in &named.presses {
+                marks.remove(slot);
             }
-            Kind::Buttons { buttons, .. } => {
-                let mut swallow = false;
-                for b in buttons {
-                    let Some(Field::Bool(down)) = record.get(b) else {
-                        continue;
-                    };
-                    if self.branch_released.remove(&mark(format!("button:{b}"))) && !down {
-                        swallow = true;
-                    }
-                }
-                // a record that presses anything is a real input, whatever else it lets go of
-                swallow
-                    && buttons
-                        .iter()
-                        .all(|b| !matches!(record.get(b), Some(Field::Bool(true))))
+            for slot in &named.lets_go {
+                swallow |= marks.remove(slot);
             }
-            _ => false,
         }
+        swallow && named.presses.is_empty()
     }
 
     /// A branch from a scrubbed moment: what the kept log holds that the page let go of is taken back, a preview no
     /// commit released is withdrawn (the withdrawal seek logged goes with the history), and the later history goes.
     pub(super) fn branch(&mut self) {
-        self.branch_by(None);
-    }
-
-    /// `branch`, made by the input `by` (a Control and its record) when one does.
-    fn branch_by(&mut self, by: Option<(&str, &wb_base::Value)>) {
         if self.run.later().is_none() {
             return;
         }
+        let (kept, discarded) = self.branch_holds();
+        self.branch_with(None, kept, discarded);
+    }
+
+    /// `branch`, made by the input `by` (a Control and its record) when one does, over the holds `branch_holds` read.
+    fn branch_with(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held, discarded: BTreeSet<Slot>) {
         self.run.drop_later();
-        self.release_log_holds(by);
+        self.release_log_holds(by, kept, discarded);
         self.withdraw_open_preview();
     }
 

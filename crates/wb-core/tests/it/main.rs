@@ -14,6 +14,7 @@ mod book_markdown;
 mod book_pane;
 mod book_run_refusals;
 mod bound_inputs;
+mod branch_release_verify;
 mod commit;
 mod console_lines;
 mod debugger;

@@ -229,6 +229,19 @@ fn a_step_plays_the_held_history_on_a_demand_clock() {
     assert_eq!(run.later(), None);
 }
 
+/// What a branch from a scrubbed moment would discard: the held inputs, in order, and none once dropped.
+#[test]
+fn later_inputs_are_the_held_history_in_order_and_none_once_dropped() {
+    let straight = ticked(s(1, 1));
+    let mut run = ticked(s(1, 1));
+    run.rewind(s(3, 4), Later::Keep).unwrap();
+    let held: Vec<Input> = straight.log().inputs.into_iter().filter(|i| i.t > s(3, 4)).collect();
+    assert!(!held.is_empty());
+    assert_eq!(run.later_inputs(), held);
+    run.drop_later();
+    assert!(run.later_inputs().is_empty());
+}
+
 #[test]
 fn drop_later_discards_the_history_and_a_dropping_rewind_does_too() {
     let mut run = ticked(s(1, 1));
