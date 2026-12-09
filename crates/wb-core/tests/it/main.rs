@@ -113,6 +113,7 @@ mod rev72b_probes;
 mod rev72d_probes;
 mod rev75a_probes;
 mod rev76a_probes;
+mod rev77_manifest_gate;
 mod rev77a_probes;
 mod rev77d_probes;
 mod review64_probes;
