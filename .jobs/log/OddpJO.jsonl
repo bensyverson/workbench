@@ -9275,3 +9275,5 @@
 {"v":1,"rep":"OddpJO","seq":9275,"ts":1796777902489,"actor":"claude","type":"unblocked","task":"JeBOAg","data":{"blocked_id":"JeBOAg","blocker_id":"QhbqGq","reason":"blocker_done"}}
 {"v":1,"rep":"OddpJO","seq":9276,"ts":1796777902490,"actor":"claude","type":"unblocked","task":"V4YhK9","data":{"blocked_id":"V4YhK9","blocker_id":"QhbqGq","reason":"blocker_done"}}
 {"v":1,"rep":"OddpJO","seq":9277,"ts":1796777902491,"actor":"claude","type":"unblocked","task":"jKEgqR","data":{"blocked_id":"jKEgqR","blocker_id":"QhbqGq","reason":"blocker_done"}}
+{"v":1,"rep":"OddpJO","seq":9278,"ts":1796778210825,"actor":"claude","type":"noted","task":"cAtiGX","data":{"text":"Correction: the earlier close note named 41a26ae2; the work landed in 2c59391f (the first commit attempt failed the hook on a sibling test missing Open.book)."}}
+{"v":1,"rep":"OddpJO","seq":9279,"ts":1796778210849,"actor":"claude","type":"noted","task":"Z6tc9c","data":{"text":"Correction: the earlier close note named 41a26ae2; the work landed in 2c59391f (the first commit attempt failed the hook on a sibling test missing Open.book)."}}

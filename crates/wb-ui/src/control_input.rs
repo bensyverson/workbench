@@ -7,6 +7,9 @@
 
 use crate::controls::{Control, Field, FieldTy, Kind, N012, Record, Refusal};
 use crate::dom::DomNode;
+use crate::drag_schema::DragSchema;
+use crate::events::frame_point;
+use crate::node::Extent;
 use crate::play::Phase;
 use crate::view::View;
 use bench_check::{Checked, DeclInfo};
@@ -203,6 +206,19 @@ pub fn play_shows(ck: &Checked, g: &crate::node::Gesture) -> Option<String> {
 /// which a record is read; a payload that is no well-typed record, or a Control the page lacks, is an
 /// N012 refusal, never a crash. An event that sends nothing gives `Ok(None)`.
 pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Result<Option<Routed>, Refusal> {
+    route_in(ck, view, controls, ev, None)
+}
+
+/// `route` for a view drawn in a frame of `extent`: a click's `send` whose record has the one plain `vec2` field a drag
+/// fills (`DragSchema::point`) gets the press's frame point there, so a click says where it happened (`[gesture.send]`).
+/// Every other field keeps the written value, and with no extent, no press point or no such field the record is as written.
+pub fn route_in(
+    ck: &Checked,
+    view: &View,
+    controls: &[Control],
+    ev: &Event,
+    extent: Option<&Extent>,
+) -> Result<Option<Routed>, Refusal> {
     let phase = match ev.kind {
         event::ACTIVATE => None,
         event::INPUT => Some(Phase::Preview),
@@ -245,7 +261,17 @@ pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Res
             let cname = text_of(val_field(&fields, "control")).ok_or_else(|| bad("its control is no name".into()))?;
             let c = find(&cname)?;
             let payload = val_field(&fields, "record").ok_or_else(|| bad("it has no record".into()))?;
-            let record = Record::read(ck, payload, &c.schema)?;
+            let mut record = Record::read(ck, payload, &c.schema)?;
+            if let (Some(extent), Val::Record(r)) = (extent, payload)
+                && let Some(point) = DragSchema::of_decl(ck, r.decl).and_then(|s| s.point().map(str::to_owned))
+                && let Some([x, y]) = frame_point(
+                    [f64::from(ev.x), f64::from(ev.y)],
+                    [f64::from(ev.box_w), f64::from(ev.box_h)],
+                    extent,
+                )
+            {
+                record.set(&point, Field::Vec(vec![x, y]));
+            }
             Ok(Some(Routed::Control {
                 control: cname,
                 record,

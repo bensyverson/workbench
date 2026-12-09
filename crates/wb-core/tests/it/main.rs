@@ -28,6 +28,7 @@ mod headless_audio;
 mod headless_audio_bounds;
 mod headless_audio_review;
 mod headless_book_verbs;
+mod headless_click_point;
 mod headless_expect_refusal;
 mod headless_gestures;
 mod headless_gestures_review;

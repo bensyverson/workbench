@@ -1,0 +1,39 @@
+bench 1
+use view { Node, View, Extent, el, text, send }
+
+frame Plot: 2
+
+record Sample { to: point2 @ Plot = vec2(7.0, 7.0), tag: int in 0...9 = 0 }
+record State { out count: int, out x: f64, out y: f64, out tag: int }
+export builder Scatter { gain: int in 1...5 = 1 }
+pub language Scatter {
+  fn init(p: Scatter) -> State { return State(count: 0, x: -1.0, y: -1.0, tag: 0) }
+  fn step(st: inout State, p: Scatter, sample: [Sample max 8]) {
+    for s in sample {
+      st.count += 1
+      st.x = s.to.x
+      st.y = s.to.y
+      st.tag = s.tag
+    }
+  }
+  fn text(st: State, p: Scatter) -> String { return "n {st.count}" }
+}
+
+pub let scatter = Scatter()
+
+pub ui Scatter {
+  control sample = .record
+  frame Plot(st: State, p: Scatter) -> Extent { {{EXTENT}} }
+  /// Plot
+  fn plot(st: State, p: Scatter, w: View) -> Node @ Plot {
+    return el(.svg, .(), [
+      el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 50.0, on: send(sample, Sample(tag: 3))), []),
+    ])
+  }
+  /// Bare
+  fn bare(st: State, p: Scatter, w: View) -> Node {
+    return el(.svg, .(), [
+      el(.rect, .(x: 0.0, y: 0.0, width: 100.0, height: 50.0, on: send(sample, Sample(tag: 4))), []),
+    ])
+  }
+}

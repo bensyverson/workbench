@@ -11,7 +11,7 @@ use crate::nodes::Nodes;
 use bench_check::{Checked, UiEntryKind};
 use bench_eval::Val;
 use wb_abi::Patch;
-use wb_ui::control_input::{Routed, route};
+use wb_ui::control_input::{Routed, route_in};
 use wb_ui::controls::Control;
 use wb_ui::controls_hold::Held;
 use wb_ui::hold_marks::Marker;
@@ -192,7 +192,9 @@ impl LayerPane {
     /// plain view route alike.
     pub fn route(&self, ck: &Checked, ev: &wb_abi::Event) -> Option<Routed> {
         let view = self.panel.as_ref().map_or(&self.ui, Panel::view);
-        route(ck, view, &self.controls, ev).ok().flatten()
+        // a panel has no frame; a plain view's click says where it happened in its frame (`[gesture.send]`)
+        let extent = self.panel.is_none().then_some(self.extent.as_ref()).flatten();
+        route_in(ck, view, &self.controls, ev, extent).ok().flatten()
     }
 
     /// The patches a panel's outcome comes to. A panel whose tree has a mistake is replaced by its first finding.

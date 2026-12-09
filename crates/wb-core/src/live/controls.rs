@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use wb_abi::schema::event;
 use wb_base::Literal;
 use wb_run::{Input, Seconds};
-use wb_ui::control_input::{Routed, route};
+use wb_ui::control_input::{Routed, route, route_in};
 use wb_ui::controls::{Control, Field, Kind, Latency, Record};
 use wb_ui::devices::{Pad, gamepad_records, midi_records};
 use wb_ui::grips::{Basis, GripHost, apply_edits};
@@ -75,7 +75,9 @@ impl Inner<'_> {
     /// `send(<input>, <record>)` (`[gesture.send]`): the value is written to the target as a commit, the record played.
     /// `None` for a click on anything else (a Grip's press), which the pointer path has.
     pub(super) fn set_click(&mut self, ev: &wb_abi::Event) -> Option<Reply> {
-        let Ok(Some(r)) = route(&self.cache.checked(), &self.view, &self.controls, ev) else {
+        // a click says where it happened in the view's frame (`[gesture.send]`)
+        let extent = self.extent();
+        let Ok(Some(r)) = route_in(&self.cache.checked(), &self.view, &self.controls, ev, extent.as_ref()) else {
             return None;
         };
         Some(self.play_routed(vec![r]))

@@ -76,6 +76,8 @@ One `on:` per element (`[gesture.one]`):
     play(<input>, <value>)   a native input                             each value to a one-value Control; shows <value>
     grip(.<move>(…))         an element of a framed view                a drag's value (drawing.md)
 
+A click's `send` fills its record's point field with the click's frame point, as a drag does.
+
 A **target** is a key path written as the read: `p.<field>`, `p.<list>[<i>].<field>`, `p.<map>[<name>].<field>`, `p.<param>.value` (`[path.target]`).
 
 ```bench
@@ -117,14 +119,14 @@ pub ui Sheet {
 }
 ```
 
-- `play(edit, st.source)` shows what the run holds now. A `.textarea` takes no children.
+- `play(edit, st.source)` shows what the run holds now.
 - `bind` takes `min`, `max` and step from the target's range: write none (`[gesture.range]`).
 - A dropdown of an enum: `el(.select, .(on: bind(p.<field>)), [])`. Of other options: one `.option` each with `on: set(<target>, <value>)` (`[gesture.options]`).
 
 ## Markup
 
 - `el(.<tag>, .(<attr>: <value>), [<children>])`. Tags are closed: SVG shapes, HTML blocks, lists, tables, native inputs; no `script`, `canvas` or `img` (`[node.tags]`).
-- **Colors**: markup (`fill`, `stroke`, `color`, `background`) takes a `Color`: `.rgb(r:, g:, b:)` 0 to 1, `hex(0x<rrggbb>)`, `.ink(of: <Ink>)`, `.noPaint`, `.current`, and no other case (`.shade` is A033). A panel's props take a bare `Ink` name (`.shade`). Import `Color`, `hex`, `Anchor` from `"view"` when you write them (`anchor: .middle` needs none). On HTML, leave `background` out to paint nothing.
+- **Colors**: markup (`fill`, `stroke`, `color`, `background`) takes a `Color`: `.rgb(r:, g:, b:)` 0 to 1, `hex(0x<rrggbb>)`, `.ink(of: <Ink>)`, `.noPaint`, `.current`, and no other case (`.shade` is A033). A panel's props take a bare `Ink` name (`.shade`). Import `Color`, `hex`, `Anchor` from `"view"` when you write them (`anchor: .middle` needs none).
 - A leading-dot value needs a typed place: `let <c>: Color = if … { .ink(of: .accent) } else { … }`, else A034.
-- An attribute on the wrong tag is W007, seen by `wb preview` (`[attr.table]`). Give list items a `key:`.
+- An attribute on the wrong tag is W007, seen by `wb preview`. Give list items a `key:`.
 - A Program file may hold the `ui` block of a builder it imports (`[ui.block]`), but a package has one `ui` block at most.
