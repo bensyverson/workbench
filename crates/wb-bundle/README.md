@@ -12,6 +12,7 @@ let html = wb_bundle::build(&wasm_bytes, &[wb_bundle::Doc { name: "a.bench", tex
 |---|---|
 | `build(wasm, docs, title) -> String` | `web/index.html` with its three markers filled (the stylesheet, the data (`#wb-wasm` base64, `#wb-docs` JSON) and one module script) and its `<title>` set: `title`, else the first Program document's stem, else `Bench` |
 | `join_modules(files)` | concatenates the modules in dependency order, dropping each one-line `import` and a leading `export ` |
+| `declaration(set) -> String` | the JSON a Claude.ai artifact host's `declare_capabilities` needs for a capability set (`Capability::Downloads`, `Capability::Sample`), in the host's order, each once: `{"downloads": true, "sample": {}}` for `PAGE_SET`, the set every page uses today. A published page must declare each capability it uses or it does nothing (`downloads` for Download and the Run view's Actions, `sample` for the Ask box). It lives here beside the page it describes, in a crate that builds for wasm as well as the host; `wb bundle` prints it as `artifact declaration: <json>`. Chapter 2 derives the set from the Program and extends this function (`project/2026-12-08-chapter-2-converge.md`, agreement 9) |
 | `Doc { name, text }` | a document; the first is the one the page opens |
 
 ## Invariants

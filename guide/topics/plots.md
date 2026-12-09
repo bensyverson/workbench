@@ -87,7 +87,7 @@ pub let first = Decay()
   .steps(100)
 ```
 
-Text in a frame is lifted with `at:`, so a label sits at its point at any size, offset in pixels by `dx` and `dy`; `fill: .noPaint` leaves a line unfilled.
+Text in a frame is lifted with `at:`, so a label sits at its point at any size, offset in pixels by `dx` and `dy`; `fill: .noPaint` leaves a line unfilled. A dashed line (a marker, a grid) takes `dash: [<on>, <off>]` in pixels, not `strokeDasharray`.
 
 ## Rolling: a series over time, as it runs
 

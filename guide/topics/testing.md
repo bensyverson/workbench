@@ -79,6 +79,11 @@ A package's `wb-package.json` may list Programs that must check clean and Progra
 
 The page lists the examples as presets a person can open, and runs both lists as the package's tests. In a shell, `wb bench check` each example (`ok`) and each refusal (its code, or `wb bench build` for a `check` case). Every listed file is hashed like a module.
 
+## In a `wb run` script: floats and pictures
+
+- `expect out=<output> value=<number>` is exact: a float that reads `135` is not `135.2`. Add `within=<tolerance>`, an absolute difference in the output's own units, or bound it with `above=<n> below=<n>`.
+- `shot file=<name>.png` writes each pane as it is at that instant, `<name>-<pane>.<ext>`, into a folder that must exist: a panel is a PNG, a view an `.svg` (open it in a browser, or read its markup), the controls an `.html`. It is the only way to see a picture from a shell; `wb preview` prints text.
+
 ## Before you call it done
 
 - `wb bench check --deny-warnings` is `ok` for the Program and each example.

@@ -9,7 +9,10 @@ pub struct Doc<'a> {
     pub package: Option<&'a str>,
 }
 
+mod artifact;
 mod gzip;
+
+pub use artifact::{Capability, PAGE_SET, declaration};
 
 const INDEX: &str = include_str!("../../../web/index.html");
 const CSS: &str = include_str!("../../../web/host.css");

@@ -35,6 +35,8 @@ After the A/B trial's fixes (leaf Fe0yqy, 2026-12-08), not measured (the API cou
 
 After `places/shell.md` gained its `wb run` section (leaf o6ByIY, 2026-12-08) the estimates are `places/shell.md` 1,619 (over its 1,500 target: a warning) and the first read 8,099, one token under the 8,100 gate (`views-and-controls.md` still the largest topic page at 2,870); it kept the first read there by cutting the `wb bench play` output block and a few clauses. Computed by the test's own proxy (bytes / 2.0, a run of spaces as one), by a script because the Rust test could not be run in that worktree. `places/shell.md` then gained one pointer line to `wb help run-verbs` (leaf Vapghi, 2026-12-08) and its `wb run` sketch shows `hold` and `release`; trimmed three clauses elsewhere in it, the first read is 8,088 by the same proxy.
 
+After the book leaf (`ypfWEI`, 2026-12-08) `topics/book.md` is new (a help page too) and the first read is 8,091 by the same proxy: `places/shell.md` gained `within=`, `shot`, the book clause in "Done when" and the `artifact declaration:` line, and gave back clauses in itself and in `start.md` (the "A finding's code" section folded into the loop; the rule-id grep line, which SETUP.md says too). `testing.md`, `drawing.md` and `artifact.md` took the rest of the leaf `gvdXS9` and `8vGG9N` text, since only the largest topic page counts in the first read.
+
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
 Measure with `node scripts/api-pilot/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

@@ -22,7 +22,8 @@ pub ui <B> {
 }
 ```
 
-- A framed view returns **one `.svg` with no size**. Geometry (`x`, `y`, `width`, `points`, `d`) is in frame units; `strokeWidth`, `fontSize`, `dx`, `dy` are pixels (`[land.units]`).
+- `frame <F>: 2` declares a frame; the number is its axes (2 for a plane, 1 for a line, 3 for space), not a size. The origin and unit belong in its `///` comment.
+- A framed view returns **one `.svg` with no size**. Geometry (`x`, `y`, `width`, `points`, `d`) is in frame units; `strokeWidth`, `fontSize`, `dx`, `dy` and a dashed line's `dash: [<on>, <off>]` are pixels (`[land.units]`; the attribute table in `reference/VIEWS.md`).
 - **Text and handles are lifted with `at:`**: placed at a frame point, drawn in pixels, upright. A `.text` with no `at:` in a frame is W007 (`[land.at]`).
 - Import `Extent` from `"view"`.
 

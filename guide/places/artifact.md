@@ -13,6 +13,17 @@ If you also have a code sandbox with a shell (such as a code tool that runs comm
 - **The page must load content files.** Today the page reads its Bench files from a block inside its own HTML. A type needs it to read sibling files listed in a manifest, and to save edits back to them. That is not built.
 - **The type must be set up** in the organization that offers it. Until then `list_types` shows no "Workbench" type, and `guide/SETUP.md` will not send you here.
 
+## Publishing a built page: declare what it uses
+
+If you publish the page `wb bundle` built (with `publish_files`, from its path), the host does nothing for a capability the page has not declared: Download and the page's Actions need `downloads`, its Ask box needs `sample`. After the publish, call `declare_capabilities` with exactly the object `wb bundle` printed on its `artifact declaration:` line. Copy it; do not write it from memory.
+
+```bench-shape
+artifact declaration: <json>        # the line wb bundle prints after "wrote <page>.html"
+declare_capabilities(<that json>)   # once, after the page is published, and again after a republish that changes the page's uses
+```
+
+Then open the artifact and press Download once to see that it answers.
+
 ## What to do today
 
 1. **If you can run commands**, you are in the shell place: follow `guide/places/shell.md`. Build the page with `wb bundle` and hand the person the file.

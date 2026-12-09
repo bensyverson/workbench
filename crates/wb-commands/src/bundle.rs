@@ -193,6 +193,10 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                     format!(", {} in the book", book.len())
                 }
             ));
+            notes.stdout.push_str(&format!(
+                "artifact declaration: {}\n",
+                wb_bundle::declaration(&wb_bundle::PAGE_SET)
+            ));
             notes
         }
         Err(e) => Output::fail(

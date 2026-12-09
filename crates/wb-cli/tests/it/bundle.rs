@@ -393,6 +393,22 @@ fn bundle_prints_warnings_and_still_writes() {
 }
 
 #[test]
+fn bundle_prints_the_declaration_an_artifact_host_needs() {
+    let wasm = scratch("core-declare.wasm", &[0, 97, 115, 109]);
+    let root = fresh("declaration");
+    let main = root.join("w.bench");
+    std::fs::write(&main, WARNING_ONLY).expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(
+        out(&o).contains("artifact declaration: {\"downloads\": true, \"sample\": {}}\n"),
+        "{}",
+        out(&o)
+    );
+}
+
+#[test]
 fn allow_errors_writes_the_page_anyway_and_says_so() {
     let wasm = scratch("core-allow.wasm", &[0, 97, 115, 109]);
     let root = fresh("allow-errors");

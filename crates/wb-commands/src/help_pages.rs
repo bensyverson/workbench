@@ -83,6 +83,11 @@ pub(crate) const PAGES: &[Page] = &[
     ),
     page!("testing", "topics/testing.md", "proof it works: logs, samples, presets"),
     page!(
+        "book",
+        "topics/book.md",
+        "a Quick Start and a full book: when to offer, how to write and check them"
+    ),
+    page!(
         "data-files",
         "topics/data-files.md",
         "a catalog, data files, a button that saves a file"
