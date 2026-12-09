@@ -1,5 +1,5 @@
 //! rev79c: an independent review's probes of the fail-closed release a branch from a scrubbed moment makes (abb69748)
-//! and of the editor core's refusal path (7f6db708).
+//! and of the editor core's refusal path (7f6db708). Its F1 and F2 probes are green since Nnfj9g (`up_by_state.rs`).
 
 use wb_abi::Event;
 use wb_abi::Patch;
@@ -124,12 +124,11 @@ fn releases_match_presses(log: &[(f64, bool)]) -> Result<(), String> {
     Ok(())
 }
 
-/// F1: a key held across a branch the kept log released (its `branch_released` mark), then a second seek: the seek
-/// clears the mark (`clocked.rs` `seek_to`), so the key's physical up logs a release of a place the kept log no
-/// longer holds. Here the second seek lands after the branch, still scrubbed: the up branches and logs `held -1`.
+/// F1 (fixed by Nnfj9g): a key held across a branch the kept log released, then a second seek, after the branch and
+/// still scrubbed. The seek used to clear the branch's mark for A, so A's up logged `held -1`; now the up lands only
+/// where the kept log holds A, and here it does not, so it logs nothing.
 #[test]
-#[ignore = "red probe for Nnfj9g: a seek clears a released mark (rev79c F1)"]
-fn red_probe_a_seek_after_a_branch_unmarks_a_released_hold_so_its_up_logs_a_release_with_no_press() {
+fn the_up_of_a_hold_a_branch_released_logs_nothing_after_a_later_scrubbed_seek() {
     let mut p = Probe::open();
     p.play(20);
     p.key(true, "KeyA");
@@ -152,10 +151,9 @@ fn red_probe_a_seek_after_a_branch_unmarks_a_released_hold_so_its_up_logs_a_rele
     releases_match_presses(&p.notes()).unwrap();
 }
 
-/// F1, the same at the live head: the second seek goes back to the top, and A's up is simply logged.
+/// F1, the same at the live head: the second seek goes back to the top, where the log no longer holds A either.
 #[test]
-#[ignore = "red probe for Nnfj9g: a seek clears a released mark (rev79c F1)"]
-fn red_probe_a_seek_back_to_the_head_after_a_branch_unmarks_a_released_hold() {
+fn the_up_of_a_hold_a_branch_released_logs_nothing_back_at_the_head() {
     let mut p = Probe::open();
     p.play(20);
     p.key(true, "KeyA");
@@ -174,12 +172,11 @@ fn red_probe_a_seek_back_to_the_head_after_a_branch_unmarks_a_released_hold() {
     releases_match_presses(&p.notes()).unwrap();
 }
 
-/// F2 (a branch suppressed): an orphan mark outlives a seek by design, but here the seek goes back to where the kept
-/// log does hold the place (an earlier press of it). The up of a place the kept log holds is a real input (the chord
-/// test's seek, then up, branches), yet the stale orphan mark swallows it and the history stays.
+/// F2 (fixed by Nnfj9g): after a branch that discarded A's press, a seek back to where the kept log does hold A (an
+/// earlier press of it). The up of a place the kept log holds is a real input, so it lands and branches; a stale
+/// orphan mark used to swallow it.
 #[test]
-#[ignore = "red probe for Nnfj9g: an orphan mark outlives a seek (rev79c F2)"]
-fn red_probe_an_orphan_mark_swallows_the_up_of_a_place_the_kept_log_holds_after_a_seek() {
+fn the_up_of_a_place_the_kept_log_holds_after_a_seek_lands_and_branches() {
     let mut p = Probe::open();
     p.play(10);
     p.key(true, "KeyA"); // ~0.5

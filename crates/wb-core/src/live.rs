@@ -197,12 +197,9 @@ struct Inner<'a> {
     keys: KeyState<'static>,
     /// The last gamepad reading, which the next is compared with.
     pad: Option<wb_ui::devices::Pad>,
-    /// The trigger and button places a branch released for the page (see `release_log_holds`): the page's next up for one is
-    /// swallowed, and a down clears it.
-    branch_released: std::collections::BTreeSet<(String, Option<String>, String)>,
-    /// The places only the history a branch discarded held down (see `release_log_holds`): the page's up for one has
-    /// nothing to let go of, so it is swallowed whenever it comes (a seek does not clear it), and a down clears it.
-    branch_orphaned: std::collections::BTreeSet<(String, Option<String>, String)>,
+    /// The trigger and button places the run's log holds down, read as it grows: an up of none of them is swallowed
+    /// (`controls.rs`, `deliver`), and a branch releases each of them once.
+    log_holds: holds::LogHolds,
     /// Device time in ms: a device's own stamp, advanced by a frame at each tick.
     clock_ms: f64,
     nodes: Nodes,
@@ -720,8 +717,7 @@ impl<'a> Inner<'a> {
             unlocked: !controls.iter().any(controls::declares_device) && keys.map().is_empty() && !has_sound,
             keys,
             pad: None,
-            branch_released: Default::default(),
-            branch_orphaned: Default::default(),
+            log_holds: Default::default(),
             clock_ms: 0.0,
             controls,
             slider_rows: vec![Drawn::default(); sliders.len()],

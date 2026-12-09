@@ -1,5 +1,6 @@
-//! The trigger and button places a log holds down, and the places one record names: what a branch from a scrubbed
-//! moment reads to release each held place exactly once (`controls.rs`, `release_log_holds`).
+//! The trigger and button places a log holds down, and the places one record names: what decides whether an up lands
+//! (it lands only when the kept log holds a place it lets go of) and what a branch from a scrubbed moment reads to
+//! release each held place exactly once (`controls.rs`, `deliver` and `release_log_holds`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use wb_run::Input;
@@ -9,7 +10,7 @@ use wb_ui::controls::{Control, Kind};
 pub(super) type Slot = (String, Option<String>, String);
 
 /// What a run of inputs leaves held.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Held {
     /// Each place down at the end.
     pub on: BTreeSet<Slot>,
@@ -47,6 +48,37 @@ impl Held {
                 }
             }
         }
+    }
+}
+
+/// What the run's log holds, read as the log grows: an up asks it on every event, so it must not cost the log's length.
+/// It reads only the inputs logged since it last read; a log shorter than what it read (a rewind), or a call to
+/// [`stale`](Self::stale), has it read the whole log again at its next use.
+#[derive(Default)]
+pub(super) struct LogHolds {
+    held: Held,
+    /// How many of the log's inputs `held` has read.
+    read: usize,
+    stale: bool,
+}
+
+impl LogHolds {
+    /// The log may have lost or changed inputs (a seek rewound it): the next use reads it from the start.
+    pub fn stale(&mut self) {
+        self.stale = true;
+    }
+
+    /// What the run's log holds now.
+    pub fn of(&mut self, controls: &[Control], run: &wb_run::Run<'_>) -> &Held {
+        let len = run.log_len();
+        if self.stale || len < self.read {
+            *self = LogHolds::default();
+        }
+        if len > self.read {
+            self.held.read(controls, &run.log_from(self.read));
+            self.read = len;
+        }
+        &self.held
     }
 }
 
@@ -93,11 +125,6 @@ impl Named {
             _ => return None,
         }
         Some(named)
-    }
-
-    /// Every place the record names.
-    pub fn all(&self) -> BTreeSet<Slot> {
-        self.presses.union(&self.lets_go).cloned().collect()
     }
 }
 

@@ -111,7 +111,8 @@ impl Live {
         }
         i.cancel_drag();
         i.drop_previews();
-        i.branch_released.clear();
+        // the rewind takes inputs off the log
+        i.log_holds.stale();
         i.seeking = None;
         let to = to.min(i.run.later().unwrap_or(i.run.t()));
         if to > i.run.t() {

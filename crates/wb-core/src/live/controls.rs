@@ -243,10 +243,32 @@ impl Inner<'_> {
         let Ok(value) = wb_base::parse(&record.json()) else {
             return;
         };
-        if self.swallowed_up(control, &value) {
+        if self.lets_go_of_nothing(control, &value) {
             return;
         }
         self.deliver_value(control, value);
+    }
+
+    /// Whether the record `value` for `control` is an up (it presses no place and lets go of at least one) of places
+    /// the kept log holds none of, where it would apply: it changes nothing in the kept world, so it logs nothing and
+    /// branches nothing, as any input that changes nothing. This is the state both a branch's own releases and a press
+    /// only the discarded history held leave behind, so no mark is kept that a seek could make stale (ruling of
+    /// session 79). An up that lets go of a held place and an unheld one lands: a buttons record spells every button,
+    /// and its `false` for one already up changes nothing.
+    fn lets_go_of_nothing(&mut self, control: &str, value: &wb_base::Value) -> bool {
+        let Some(named) = self
+            .controls
+            .iter()
+            .find(|c| c.name == control)
+            .and_then(|c| Named::of(c, value))
+        else {
+            return false;
+        };
+        if !named.presses.is_empty() || named.lets_go.is_empty() {
+            return false;
+        }
+        let held = self.log_holds.of(&self.controls, &self.run);
+        named.lets_go.iter().all(|slot| !held.on.contains(slot))
     }
 
     fn deliver_value(&mut self, control: &str, value: wb_base::Value) {
@@ -254,23 +276,8 @@ impl Inner<'_> {
         // an input made from an earlier point discards the later history, once the run would take it; what the log held
         // down at that point and the page has let go of is released first, so no note stays on for good
         if self.run.refusal(&input).is_none() && self.run.later().is_some() {
-            let (kept, discarded) = self.branch_holds();
-            // the up of a place only the later history holds changes nothing in the kept world: it logs nothing and
-            // keeps the history, as any input that changes nothing does
-            let orphan = self
-                .controls
-                .iter()
-                .find(|c| c.name == control)
-                .and_then(|c| Named::of(c, &value))
-                .is_some_and(|n| {
-                    n.presses.is_empty()
-                        && n.lets_go.iter().all(|s| !kept.on.contains(s))
-                        && n.lets_go.iter().any(|s| discarded.contains(s))
-                });
-            if orphan {
-                return;
-            }
-            self.branch_with(Some((control, &value)), kept, discarded);
+            let kept = self.log_holds.of(&self.controls, &self.run).clone();
+            self.branch_with(Some((control, &value)), kept);
         }
         let input = self.stamped(control, value);
         let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
@@ -292,38 +299,22 @@ impl Inner<'_> {
         Input::event(t, control, value)
     }
 
-    /// What the kept log holds down, and the places the later history leaves down that the kept log does not: what a
-    /// branch from here reads.
-    fn branch_holds(&self) -> (Held, BTreeSet<Slot>) {
-        let mut kept = Held::default();
-        kept.read(&self.controls, &self.run.log_from(0));
-        let mut full = Held {
-            on: kept.on.clone(),
-            ups: BTreeMap::new(),
-        };
-        full.read(&self.controls, &self.run.later_inputs());
-        let discarded = full.on.difference(&kept.on).cloned().collect();
-        (kept, discarded)
-    }
-
     /// Logs a release for each trigger or button the kept log holds down: the page let go of
-    /// them (a seek lets go of every hold), and the release that did so is in the history being discarded.
+    /// them (a seek lets go of every hold), and the release that did so is in the history being discarded. The page's
+    /// own up of one of them, whenever it comes, then finds the kept log not holding it and is swallowed
+    /// (`lets_go_of_nothing`).
     ///
-    /// `by` is the input that makes the branch, if one does: it is itself the press or release of the places it names, so
-    /// a release of a place the log holds is that input (not logged twice), and a press of one is a real press whose own
-    /// up is no leftover (never marked for swallowing). A place only the `discarded` history holds is marked: its up,
-    /// whenever it comes, has nothing to let go of.
-    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held, discarded: BTreeSet<Slot>) {
+    /// `by` is the input that makes the branch, if one does: it is itself the release of the places it lets go of, so a
+    /// release of a place the log holds is that input (not logged twice).
+    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held) {
         let Held { mut on, ups } = kept;
-        let (named, lets_go) = by
+        let lets_go = by
             .and_then(|(control, value)| {
                 let c = self.controls.iter().find(|c| c.name == control)?;
                 Named::of(c, value)
             })
-            .map(|n| (n.all(), n.lets_go))
+            .map(|n| n.lets_go)
             .unwrap_or_default();
-        self.branch_orphaned
-            .extend(discarded.into_iter().filter(|slot| !named.contains(slot)));
         // a button the input lets go of stays down in its Control's release record: the input is its one release
         let released_by_input: BTreeSet<Slot> = on.intersection(&lets_go).cloned().collect();
         on.retain(|slot| !lets_go.contains(slot));
@@ -351,39 +342,9 @@ impl Inner<'_> {
             };
             sent.extend(up.map(|u| (control.clone(), u)));
         }
-        self.branch_released
-            .extend(on.into_iter().filter(|slot| !named.contains(slot)));
         for (control, value) in sent {
             self.deliver_value(&control, value);
         }
-    }
-
-    /// Whether the page's record `value` for `control` is the up of a place a branch already released, or of one only
-    /// the discarded history held: it is swallowed (the log holds the release once, or never held the press), and the
-    /// mark clears. A down clears the marks of the places it presses, and a record that presses anything is a real
-    /// input, whatever else it lets go of.
-    fn swallowed_up(&mut self, control: &str, value: &wb_base::Value) -> bool {
-        if self.branch_released.is_empty() && self.branch_orphaned.is_empty() {
-            return false;
-        }
-        let Some(named) = self
-            .controls
-            .iter()
-            .find(|c| c.name == control)
-            .and_then(|c| Named::of(c, value))
-        else {
-            return false;
-        };
-        let mut swallow = false;
-        for marks in [&mut self.branch_released, &mut self.branch_orphaned] {
-            for slot in &named.presses {
-                marks.remove(slot);
-            }
-            for slot in &named.lets_go {
-                swallow |= marks.remove(slot);
-            }
-        }
-        swallow && named.presses.is_empty()
     }
 
     /// A branch from a scrubbed moment: what the kept log holds that the page let go of is taken back, a preview no
@@ -392,14 +353,14 @@ impl Inner<'_> {
         if self.run.later().is_none() {
             return;
         }
-        let (kept, discarded) = self.branch_holds();
-        self.branch_with(None, kept, discarded);
+        let kept = self.log_holds.of(&self.controls, &self.run).clone();
+        self.branch_with(None, kept);
     }
 
-    /// `branch`, made by the input `by` (a Control and its record) when one does, over the holds `branch_holds` read.
-    fn branch_with(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held, discarded: BTreeSet<Slot>) {
+    /// `branch`, made by the input `by` (a Control and its record) when one does, over what the kept log holds.
+    fn branch_with(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held) {
         self.run.drop_later();
-        self.release_log_holds(by, kept, discarded);
+        self.release_log_holds(by, kept);
         self.withdraw_open_preview();
     }
 
