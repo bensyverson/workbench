@@ -387,6 +387,25 @@ fn outputs_of(ck: &Checked, state: TyId) -> Vec<Output> {
         .collect()
 }
 
+/// The names of the top-level params (`params_of`'s), which need no build to read.
+pub(crate) fn param_names(ck: &Checked) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    for (fi, f) in ck.files.iter().enumerate() {
+        if FileId(fi as u32) == ck.core_file {
+            continue;
+        }
+        for (di, decl) in f.parsed.file.decls.iter().enumerate() {
+            let (Decl::Const { head, .. }, Some(DeclInfo::Const { ty })) = (decl, f.decls.get(di)) else {
+                continue;
+            };
+            if matches!(core_record(ck, *ty), Some("ParamInt" | "ParamF64")) {
+                out.insert(head.name.clone());
+            }
+        }
+    }
+    out
+}
+
 /// Every top-level `let` of a user file whose type is `Param<f64>` or `Param<int>`, in file order.
 fn params_of(ck: &Checked, program: &Program) -> Vec<ParamInfo> {
     let mut out = Vec::new();

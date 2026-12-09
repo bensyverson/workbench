@@ -67,8 +67,11 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
             // a part that kept its build holds the files it was built on, not those in force
             return None;
         }
-        let first = self.run.part_names().first()?;
-        self.run.part(first)?.checked_of(text)
+        // a part whose reads an edit left alone keeps its build of the older text: another part may hold this one's
+        self.run
+            .part_names()
+            .iter()
+            .find_map(|n| self.run.part(n)?.checked_of(text))
     }
 
     fn rebuild_now(&mut self, to: &Basis) -> Result<(), String> {

@@ -7,7 +7,7 @@ use super::epoch::{Fresh, Given, build_epoch};
 use super::{Logged, Run, RunError, RunOptions, Via, nominal_frame, refuse};
 use crate::build_event::{Boundary, BuildEvent, EventNote, StateFate};
 use crate::build_key::Reads;
-use crate::build_key::{Build, BuildSpec, RecordingSources, Revision, scope_of};
+use crate::build_key::{Build, BuildSpec, RecordingSources, Revision, entry_of, scope_of};
 use crate::codes::*;
 use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
@@ -111,6 +111,25 @@ impl SharedCheck {
     }
 }
 
+/// The build of the Program `name` from the entry text `text` of `source`'s files, which the check `ck` read
+/// (`reads`): a composed part's keys on its package's files (`scope_of`) and on the part of the entry its chain
+/// reaches (`entry_of`), so an edit of another part's literal is none of its business.
+fn build_of(name: &str, source: &Source, text: &str, budget: bench_eval::Budget, ck: &Checked, reads: Reads) -> Build {
+    let params = ck.ok().then(|| crate::ports::param_names(ck));
+    let entry = entry_of(
+        &reads,
+        source.scope.as_deref(),
+        text,
+        (name, &source.parts),
+        params.as_ref(),
+    );
+    let mut spec = BuildSpec::new(name, source.entry_path, entry.as_deref().unwrap_or(text));
+    spec.budget = budget;
+    let (reads, packages) = scope_of(reads, &source.packages, source.scope.as_deref(), text, name);
+    spec.packages = packages;
+    Build::new(&spec, &reads)
+}
+
 fn failed_check(ck: &Checked) -> RunError {
     let msgs: Vec<String> = ck
         .diagnostics
@@ -151,17 +170,7 @@ impl<'a> Run<'a> {
         options: RunOptions<'a>,
     ) -> Result<Run<'a>, RunError> {
         let (ck, reads) = shared.check(source.provider, source.entry_path, source.entry_text);
-        let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
-        spec.budget = options.budget;
-        let (reads, packages) = scope_of(
-            reads,
-            &source.packages,
-            source.scope.as_deref(),
-            source.entry_text,
-            name,
-        );
-        spec.packages = packages;
-        let build = Build::new(&spec, &reads);
+        let build = build_of(name, source, source.entry_text, options.budget, &ck, reads);
         if !ck.ok() {
             return Err(failed_check(&ck));
         }
@@ -376,11 +385,7 @@ impl<'a> Run<'a> {
             );
         };
         let (ck, reads) = shared.check(provider, src.entry_path, text);
-        let mut spec = BuildSpec::new(&self.name, src.entry_path, text);
-        spec.budget = self.budget;
-        let (reads, packages) = scope_of(reads, &src.packages, src.scope.as_deref(), text, &self.name);
-        spec.packages = packages;
-        let build = Build::new(&spec, &reads);
+        let build = build_of(&self.name, src, text, self.budget, &ck, reads);
         if self.cur.build.as_ref().is_some_and(|b| b.key == build.key) {
             return Tried::Same;
         }

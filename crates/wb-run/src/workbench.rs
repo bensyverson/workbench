@@ -211,13 +211,14 @@ impl<'a> WorkbenchRun<'a> {
     ) -> Result<WorkbenchRun<'a>, RunError> {
         // every part is built from the whole text: one check serves them all
         let shared = crate::run::SharedCheck::default();
+        let parts: Vec<String> = composed.parts.iter().map(|p| p.name.clone()).collect();
         WorkbenchRun::begin(composed, options, |name, opts| {
             // each part's build keys on its own package's files, so an edit of another package leaves it be
             let scoped = composed
                 .parts
                 .iter()
                 .find(|p| p.name == name)
-                .map_or_else(|| source.clone(), |p| source.scoped(&p.package));
+                .map_or_else(|| source.clone(), |p| source.part_of(&p.package, &parts));
             Run::start_shared(&scoped, name, first.get(name), &shared, opts)
         })
     }

@@ -123,9 +123,17 @@ fn an_edit_that_keeps_the_parts_and_wires_is_taken_in_place_and_replays() {
     assert_eq!(rebuild.kind, InputKind::Rebuild);
     assert_eq!(rebuild.rebuild_source().as_deref(), Some(edit.text.as_str()));
     assert_eq!(run.edited(), Some(edit.text.as_str()));
-    for p in ["design", "stage"] {
-        assert_eq!(run.part(p).expect("a part").revision(), 2, "{p} was rebuilt once");
-    }
+    // a part builds again only when what its own chain reads changed (leaf `joJ8zm`): the radius is the design's
+    assert_eq!(
+        run.part("design").expect("a part").revision(),
+        2,
+        "the design was rebuilt once"
+    );
+    assert_eq!(
+        run.part("stage").expect("a part").revision(),
+        1,
+        "the stage reads nothing the edit changed, and keeps its build"
+    );
     assert!((focal(&run) - before).abs() > 1.0, "the lens changed: {}", focal(&run));
     run.input(Input::event(s(3, 1), "stage.tap", json(r#"{"x": 0.9}"#)))
         .expect("logged");

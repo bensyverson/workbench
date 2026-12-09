@@ -23,6 +23,9 @@ pub struct Source<'a> {
     /// part is built from the whole workbench file, and an edit of another package is none of its
     /// business. `None`: every file the check read.
     pub scope: Option<String>,
+    /// Every part's `let`, for a composed run's part (`part_of`): what the part's key reads of the entry is found
+    /// against them (`build_key::entry_of`). Empty: the whole entry.
+    pub parts: Vec<String>,
 }
 
 impl<'a> Source<'a> {
@@ -34,6 +37,7 @@ impl<'a> Source<'a> {
             packages: BTreeMap::new(),
             versions: BTreeMap::new(),
             scope: None,
+            parts: Vec::new(),
         }
     }
 
@@ -54,6 +58,15 @@ impl<'a> Source<'a> {
         Source {
             scope: Some(package.to_string()),
             ..self.clone()
+        }
+    }
+
+    /// The same source, for one part of a composed run whose parts are the `let`s `parts`: its build's key covers the
+    /// files of `package` and what it uses (`scoped`), and only the part of the entry text the part reads.
+    pub fn part_of(&self, package: &str, parts: &[String]) -> Source<'a> {
+        Source {
+            parts: parts.to_vec(),
+            ..self.scoped(package)
         }
     }
 

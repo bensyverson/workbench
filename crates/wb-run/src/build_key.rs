@@ -424,6 +424,20 @@ fn collect_words<'a>(src: &'a str, start: usize, end: usize, out: &mut Vec<&'a s
 /// A whole-package `use` (no names) is taken whenever a declaration of its file is reached. `None`
 /// when no declaration is named `program`: the caller then keys on every read.
 fn chain_packages(reads: &Reads, entry_text: &str, program: &str) -> Option<BTreeSet<String>> {
+    chain(reads, entry_text, &[program], &[]).map(|c| c.packages)
+}
+
+/// What a part's builder chain reaches: the declaration names of the entry and its entry-local files, and the
+/// packages it takes names from (`chain_packages`).
+struct Chain {
+    names: BTreeSet<String>,
+    packages: BTreeSet<String>,
+}
+
+/// The chain from `roots` (the part's `let` first): each declaration named, and transitively each one a reached
+/// declaration's text mentions by name, save the names in `stop`, which are not followed. `None` when no declaration
+/// is named `roots[0]`.
+fn chain(reads: &Reads, entry_text: &str, roots: &[&str], stop: &[&str]) -> Option<Chain> {
     let mut files: Vec<&str> = vec![entry_text];
     for (label, text) in &reads.texts {
         if label.starts_with("file ") {
@@ -459,9 +473,9 @@ fn chain_packages(reads: &Reads, entry_text: &str, program: &str) -> Option<BTre
             decls.entry(d.head().name.clone()).or_default().push((i, slice));
         }
     }
-    decls.get(program)?;
-    let mut seen: BTreeSet<&str> = BTreeSet::from([program]);
-    let mut todo = vec![program];
+    decls.get(*roots.first()?)?;
+    let mut seen: BTreeSet<&str> = roots.iter().copied().filter(|r| decls.contains_key(*r)).collect();
+    let mut todo: Vec<&str> = seen.iter().copied().collect();
     let mut out = BTreeSet::new();
     let mut whole_taken = BTreeSet::new();
     while let Some(name) = todo.pop() {
@@ -473,12 +487,110 @@ fn chain_packages(reads: &Reads, entry_text: &str, program: &str) -> Option<BTre
                 if let Some(p) = imports[file].get(w) {
                     out.insert(p.clone());
                 }
-                if decls.contains_key(w) && seen.insert(w) {
+                if decls.contains_key(w) && !stop.contains(&w) && seen.insert(w) {
                     todo.push(w);
                 }
             }
         }
     }
+    Some(Chain {
+        names: seen.into_iter().map(str::to_string).collect(),
+        packages: out,
+    })
+}
+
+/// A declaration that does nothing unless named: a part's build reads it only when its chain reaches it. Every other
+/// kind is kept in every part's key (A079 refuses a `language`, `ui`, `file`, `name`, `builder` or `frame` in a
+/// workbench file, so this list is what a workbench file can hold; a kind added later is kept until it is listed).
+fn inert_unless_named(d: &Decl) -> bool {
+    matches!(
+        d,
+        Decl::Fn(_)
+            | Decl::Record { .. }
+            | Decl::Enum { .. }
+            | Decl::Union { .. }
+            | Decl::Alias { .. }
+            | Decl::Const { .. }
+    )
+}
+
+/// The entry text a composed part's build keys on: the entry less the declarations it does not read (of the kinds
+/// that do nothing unless named, `inert_unless_named`), each cut with the comment lines before it, and with no blank
+/// line between declarations (a kept declaration's own text is whole), so adding or deleting a declaration no part
+/// reads leaves the key as it was. A part reads what its chain reaches
+/// from its `let` and every top-level param (every part's language reads the params). Every top-level `let` is
+/// evaluated as any part builds, so a `let` no part's chain reaches (the workbench's own, one nothing reads) is kept in
+/// every part's key, with what it reaches short of another part's `let`, which that part keys on: an edit of it builds
+/// every part again, and a `let` that traps is refused. `parts` is every part's `let`. `None` (key on the whole entry)
+/// when the text does not check (`params` none), when no parts are given, when the build is not scoped to a package
+/// any read names (as `scope_of`), or when the entry declares no `program`.
+pub(crate) fn entry_of(
+    reads: &Reads,
+    scope: Option<&str>,
+    entry_text: &str,
+    (program, parts): (&str, &[String]),
+    params: Option<&BTreeSet<String>>,
+) -> Option<String> {
+    let params = params?;
+    if parts.is_empty() {
+        return None;
+    }
+    scope.filter(|p| reads.fingerprints.keys().any(|l| label_package(l) == Some(p)))?;
+    let params: Vec<&str> = params.iter().map(String::as_str).collect();
+    let own_roots: Vec<&str> = std::iter::once(program).chain(params.iter().copied()).collect();
+    let mut reached = chain(reads, entry_text, &own_roots, &[])?.names;
+    let parsed = parse(entry_text);
+    let decls = &parsed.file.decls;
+    // what some part reads: a `let` outside it is read by none, yet evaluated by every build
+    let all_roots: Vec<&str> = parts.iter().map(String::as_str).chain(params.iter().copied()).collect();
+    let read_by_some = chain(reads, entry_text, &all_roots, &[])
+        .map(|c| c.names)
+        .unwrap_or_default();
+    let unread_lets: Vec<&str> = decls
+        .iter()
+        .filter(|d| matches!(d, Decl::Const { .. }) && !read_by_some.contains(d.head().name.as_str()))
+        .map(|d| d.head().name.as_str())
+        .collect();
+    if !unread_lets.is_empty() {
+        let others: Vec<&str> = parts.iter().map(String::as_str).filter(|p| *p != program).collect();
+        if let Some(c) = chain(reads, entry_text, &unread_lets, &others) {
+            reached.extend(c.names);
+        }
+    }
+    let starts: Vec<usize> = decls
+        .iter()
+        .map(|d: &Decl| d.head().span.start.min(entry_text.len()))
+        .collect();
+    // where each declaration's own text ends: its leading comments and the blank lines before them are the gap
+    let ends: Vec<usize> = (0..decls.len())
+        .map(|i| {
+            let next = starts.get(i + 1).copied().unwrap_or(entry_text.len()).max(starts[i]);
+            starts[i] + trim_leading_comments(&entry_text[starts[i]..next]).len()
+        })
+        .collect();
+    // The header and the `use`s, then each kept declaration with the comment lines before it; the blank lines between
+    // declarations are left out, so a cut declaration leaves no trace. A kept declaration's own text is whole.
+    let header_end = starts
+        .first()
+        .map_or(entry_text.len(), |&s0| trim_leading_comments(&entry_text[..s0]).len());
+    let comments = |gap: &str, out: &mut String| {
+        out.push('\n');
+        for line in gap.split_inclusive('\n').filter(|l| !l.trim().is_empty()) {
+            out.push_str(line);
+        }
+    };
+    let mut out = String::with_capacity(entry_text.len());
+    out.push_str(&entry_text[..header_end]);
+    let mut prev_end = header_end;
+    for (i, d) in decls.iter().enumerate() {
+        let read = !inert_unless_named(d) || reached.contains(d.head().name.as_str());
+        if read {
+            comments(&entry_text[prev_end.min(starts[i])..starts[i]], &mut out);
+            out.push_str(&entry_text[starts[i]..ends[i]]);
+        }
+        prev_end = ends[i];
+    }
+    comments(&entry_text[prev_end.min(entry_text.len())..], &mut out);
     Some(out)
 }
 

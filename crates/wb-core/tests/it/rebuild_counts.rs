@@ -189,3 +189,17 @@ fn a_retext_of_lens_bench_evaluates_each_part_s_init_once() {
     assert!(b.retext(&broken).is_err(), "a lens with no stop is refused");
     assert_eq!(b.in_force(), text, "and nothing moved");
 }
+
+/// A Grip's preview of a design literal builds the design alone (Ben's ruling, 2026-12-09): the stage's chain reads
+/// nothing the drag writes, so it keeps its build and state, and only the design and the views' cache build.
+#[test]
+fn a_grip_preview_of_the_design_builds_the_design_alone() {
+    let (mut b, _) = open();
+    let h = handles(&b.show())[0];
+    b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
+    let (_, frame) = counted(|| {
+        b.event(&pointer(event::POINTER_MOVE, h, [520.0, 500.0]));
+        b.frame(0.016)
+    });
+    assert_eq!((frame.builds, frame.inits), (2, 1), "{frame:?}");
+}

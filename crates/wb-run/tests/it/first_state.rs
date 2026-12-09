@@ -156,7 +156,8 @@ fn a_first_state_from_other_files_or_another_budget_is_not_taken() {
 #[test]
 fn a_rebuild_on_the_composition_s_first_states_makes_the_same_record_on_every_engine() {
     let (m, a) = (sources(), text());
-    let b: &'static str = Box::leak(a.replace("radius: 321.0", "radius: 322.0").into_boxed_str());
+    // a param's default: every part's language reads the params, so both parts build the text again
+    let b: &'static str = Box::leak(a.replace("param(2.0,", "param(2.5,").into_boxed_str());
     assert_ne!(a, b);
     let (ca, cb) = (compose(m, a), compose(m, b));
     let composed = cb.record.as_ref().expect("composes");
@@ -200,7 +201,8 @@ fn a_rebuild_on_the_composition_s_first_states_makes_the_same_record_on_every_en
 #[test]
 fn a_rebuild_takes_no_first_state_of_another_text() {
     let (m, a) = (sources(), text());
-    let b: &'static str = Box::leak(a.replace("radius: 321.0", "radius: 322.0").into_boxed_str());
+    // a param's default: every part's language reads the params, so both parts build the text again
+    let b: &'static str = Box::leak(a.replace("param(2.0,", "param(2.5,").into_boxed_str());
     let ca = compose(m, a);
     let cb = compose(m, b);
     let (run, _) = start(m, a, &ca, &ca.first, RunOptions::default());
