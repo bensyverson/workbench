@@ -64,15 +64,20 @@ fn page_script() -> String {
     )
 }
 
-/// What plain text in a `<script>` cannot hold: a closing tag (it would end the element and truncate the file) or a
-/// comment opener (after which a `<script` changes how the parser finds the end). `wb bundle --loader` refuses a file
-/// with either rather than escape it, so the text in the page is always the file's own bytes.
+/// What plain text in a `<script>` cannot hold: a closing tag (it would end the element and truncate the file), a
+/// comment opener (after which a `<script` changes how the parser finds the end), or a character the HTML parser
+/// rewrites (CR and CRLF become LF, NUL becomes U+FFFD, so a hashed package file would fail its hash on the page).
+/// `wb bundle --loader` refuses a file with any rather than alter it, so the text in the page is always the file's own bytes.
 fn script_hazard(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     if lower.contains("</script") {
         Some("</script")
     } else if lower.contains("<!--") {
         Some("<!--")
+    } else if text.contains('\r') {
+        Some("a carriage return (CR or CRLF line endings)")
+    } else if text.contains('\0') {
+        Some("a NUL character")
     } else {
         None
     }
@@ -92,7 +97,7 @@ pub fn page(docs: &[Doc], book: &[Doc], title: Option<&str>) -> Result<String, S
         };
         if let Some(hazard) = script_hazard(d.text) {
             return Err(format!(
-                "`{path}` holds `{hazard}`, which a plain-text loader page cannot carry (it would end the file early). Remove it from the file, or write the single-file page (`wb bundle` without --loader), which escapes it.\n"
+                "`{path}` holds `{hazard}`, which a plain-text loader page cannot carry (the page would hold other text than the file). Remove it from the file, or write the single-file page (`wb bundle` without --loader), which escapes it.\n"
             ));
         }
         let attr = escape_html(&path).replace('"', "&quot;");
@@ -228,5 +233,18 @@ mod tests {
             page(&[doc("a.bench", "a < b && c > d")], &[], None).is_ok(),
             "ordinary angle brackets are fine"
         );
+    }
+
+    #[test]
+    fn a_file_the_html_parser_would_rewrite_is_refused_by_name() {
+        // The HTML parser turns CR and CRLF into LF and NUL into U+FFFD in a script's text, so the page would hold other
+        // bytes than the file: a hashed package file would then fail its hash on the page (K006), an honest one refused.
+        for bad in ["a\r\nb\r\n", "a\rb", "a\0b"] {
+            let e = page(&[doc("a.bench", "ok")], &[doc("book/x.md", bad)], None).expect_err(&format!("{bad:?}"));
+            assert!(e.contains("book/x.md"), "names the file: {e}");
+        }
+        for ok in ["", "\n", "\n\n", "\u{feff}caf\u{e9} \u{1f600}\n", "a\tb\u{85}c\u{2028}"] {
+            assert!(page(&[doc("a.bench", ok)], &[], None).is_ok(), "{ok:?}");
+        }
     }
 }

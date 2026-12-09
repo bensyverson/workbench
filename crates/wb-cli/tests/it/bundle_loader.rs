@@ -251,3 +251,26 @@ fn a_file_holding_a_closing_script_tag_refuses_the_loader_by_name_and_writes_not
         err(&o)
     );
 }
+
+#[test]
+fn a_file_with_crlf_line_endings_refuses_the_loader_by_name_and_the_single_file_page_keeps_it() {
+    // The browser's HTML parser turns CRLF into LF in a script's text, so a plain-text page would hold another file.
+    let dir = scratch_dir("crlf");
+    let wasm = scratch(&dir, "in.wasm", &CORE);
+    let doc = scratch(&dir, "a.bench", b"bench 1\r\nfn one() -> int { return 1 }\r\n");
+    let dest = dir.join("out");
+    std::fs::create_dir_all(&dest).expect("mkdir");
+    let o = wb(&["bundle", &doc, "--wasm", &wasm, "--loader", "--out", s(&dest)]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    assert!(
+        err(&o).contains("a.bench") && err(&o).contains("carriage return"),
+        "{}",
+        err(&o)
+    );
+    assert!(!dest.join("loader.html").exists(), "nothing is written");
+    let page = dir.join("page.html");
+    let o = wb(&["bundle", &doc, "--wasm", &wasm, "--out", s(&page)]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page");
+    assert!(html.contains("\\r\\nfn one()"), "the JSON keeps the CR as an escape");
+}

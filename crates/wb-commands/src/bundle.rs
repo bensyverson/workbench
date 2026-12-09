@@ -25,7 +25,7 @@ and nothing is written. Warnings are printed and do not refuse.
 --loader            write the CDN loader instead of the single file: --out names an existing folder, and `loader.html`
                     (a short page: each file inline as plain text in its own <script type=\"text/plain\" data-wb-doc=\"path\">
                     element, no escaping; two <script src> tags pinned to this release's version of the npm
-                    package @bensyverson/wb; a file holding `</script` or `<!--` is refused) goes into it beside the package's files (package.json, page.js, core.js: the
+                    package @bensyverson/wb; a file holding `</script`, `<!--`, a carriage return or a NUL is refused) goes into it beside the package's files (package.json, page.js, core.js: the
                     page's code and the core as a base64 script). The package must be published at that exact
                     version for the loader to run; `npm publish` in the folder does it.
 

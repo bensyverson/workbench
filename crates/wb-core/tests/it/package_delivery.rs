@@ -252,3 +252,51 @@ fn download_does_not_launder_a_refused_package() {
     let checked = check_package_from(&as_files(pkg), PackageSource::Delivered);
     assert!(checked.diagnostics.iter().any(|d| d.code == "K006"), "still tampered");
 }
+
+/// rev77b probe: a delivered package whose manifest does not even parse is not hash-checked (check_package_from returns
+/// at the manifest), and its files still run (`sources_of` loads every file of a package with no valid manifest).
+#[test]
+#[ignore = "red (44Rc9h): a delivered package with no valid manifest loads unhashed"]
+fn rev77b_a_package_with_a_broken_manifest_is_not_loaded() {
+    let mut open = tampered();
+    let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
+    let m = pkg.files.iter_mut().find(|d| d.path == "wb-package.json").unwrap();
+    m.bytes = b"{ not json".to_vec();
+    let s = opened(open);
+    let paths = run_paths(&s);
+    assert!(
+        !paths.iter().any(|p| p.starts_with("lensbench/")),
+        "a package that fails its manifest must not load: {paths:?}\n{:?}",
+        s.diagnostics()
+    );
+}
+
+/// rev77b probe: a package file over the page's size cap (200,000 bytes; a NUL-holding file is dropped the same way) is
+/// hashed and bundled by `wb bundle`, held by the page as read-only with no text, and so left out of Download.
+#[test]
+#[ignore = "red (XPKYg2): Download drops a package file the page holds no text of"]
+fn rev77b_download_keeps_a_large_package_file() {
+    let mut open = lens_bench();
+    let big = format!("// {}\n", "x".repeat(200_100));
+    let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
+    pkg.files.push(Doc {
+        path: "big.txt".into(),
+        bytes: big.into_bytes(),
+    });
+    let held = as_files(pkg);
+    let m = pkg.files.iter_mut().find(|d| d.path == "wb-package.json").unwrap();
+    let text = String::from_utf8(m.bytes.clone()).unwrap();
+    m.bytes = wb_commands::hashed_manifest(&text, &held).unwrap().into_bytes();
+    let mut s = opened(open);
+    assert!(
+        !codes(&s).iter().any(|c| c == "K006" || c == "K005"),
+        "{:?}",
+        s.diagnostics()
+    );
+    let saved = docs_of(&downloaded(&mut s));
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    assert!(
+        p.files.iter().any(|d| d.path == "big.txt"),
+        "the saved page lost big.txt"
+    );
+}
