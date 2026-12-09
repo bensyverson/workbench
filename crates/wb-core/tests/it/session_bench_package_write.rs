@@ -200,14 +200,14 @@ fn the_editors_job_after_the_commit_and_after_its_undo_is_taken_in_place() {
     let a = s.take(&job(2, &camera(), &written), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
     assert_eq!(
-        s.bench().expect("bench").package_file(LENS_PATH),
+        s.bench().expect("bench").package_file(LENS_PATH).as_deref(),
         Some(written.as_str())
     );
     let back = s.take(&job(3, &camera(), &lensbench()), None);
     assert_eq!(back.taken, Taken::InPlace, "{:?}", back.report.diags);
     assert_eq!(shown_value(&mut s, node), "60", "the undo's files put the literal back");
     assert_eq!(
-        s.bench().expect("bench").package_file(LENS_PATH),
+        s.bench().expect("bench").package_file(LENS_PATH).as_deref(),
         Some(lensbench().as_str())
     );
 }

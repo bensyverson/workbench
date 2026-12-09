@@ -117,7 +117,7 @@ impl<'a> Inner<'a> {
             Some(d) => (d.base.clone(), d.files),
             None => (self.text.clone(), owned.now()),
         };
-        self.cache.on_text(&files.provider, &owned.name, &base)?;
+        self.cache.on_text(files, &owned.name, &base)?;
         let written = write(&self.cache, &base).map_err(|r| format!("{} {}", r.code, r.message))?;
         let (text, now) = if written.file == FileId(0) {
             (apply_edits(&base, &[written.edit]), files)
@@ -161,7 +161,7 @@ impl<'a> Inner<'a> {
         let f = ck.file(file);
         let path = f.pkg.as_ref().map(|label| format!("{label}/{}", f.path));
         match path.as_deref().and_then(|p| Some((p, files.file(p)?))) {
-            Some((p, text)) if text == f.text => Ok((p.to_owned(), text.to_owned())),
+            Some((p, text)) if text == f.text.as_str() => Ok((p.to_owned(), text.into_owned())),
             _ => Err(f.path.clone()),
         }
     }
@@ -218,8 +218,8 @@ impl<'a> Inner<'a> {
         if std::ptr::eq(files, now) {
             return;
         }
-        for f in &now.files {
-            if let Some(was) = files.file(&f.path)
+        for f in now.files() {
+            if let Some(was) = files.file(&f.path).as_deref()
                 && was != f.text
             {
                 self.commit.record(Some(&f.path), was, &f.text);

@@ -11,8 +11,9 @@
 use super::{Inner, Owned, Version};
 use crate::live::viewport_of;
 use crate::live_host::{Cache, HostRun, RunHost};
-use bench_check::MemorySources;
+use bench_check::SourceProvider;
 use bench_eval::CheckedRef;
+use std::borrow::Cow;
 use wb_abi::schema::{VIEW_NODE_BASE, event};
 use wb_abi::{Event, MeasureDecodeError, Patch, RunDiag};
 use wb_base::Literal;
@@ -60,9 +61,9 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         self.owned.version()
     }
 
-    fn checked_of(&self, provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>> {
+    fn checked_of(&self, provider: &dyn SourceProvider, text: &str) -> Option<CheckedRef<'a>> {
         // each part's run builds the whole file: any of them holds the text's check, of the files it was opened with
-        if !self.owned.version().is_empty() || !std::ptr::eq(provider, &self.owned.opened.provider) {
+        if !self.owned.version().is_empty() || !std::ptr::addr_eq(provider, &self.owned.opened) {
             // a part that kept its build holds the files it was built on, not those in force
             return None;
         }
@@ -76,7 +77,7 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
             .find(&to.version)
             .ok_or_else(|| format!("H012 no version `{}` of the package files is held", to.version))?;
         if !std::ptr::eq(v, self.owned.now()) && !v.label.is_empty() {
-            self.run.add_version(&v.label, &v.provider);
+            self.run.add_version(&v.label, v);
         }
         match self.run.rebuild_now_in(&v.label, &to.text, self.composed) {
             Ok(Taken::InPlace) => {}
@@ -93,21 +94,16 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         self.run.set_last_rebuild_phase(phase);
     }
 
-    fn files_of(&self, version: &str) -> Option<&'a MemorySources> {
-        self.owned.find(version).map(|v| &v.provider)
+    fn files_of(&self, version: &str) -> Option<&'a dyn SourceProvider> {
+        self.owned.find(version).map(|v| v as &dyn SourceProvider)
     }
 
-    fn file_text(&self, version: &str, path: &str) -> Option<&'a str> {
-        self.owned.find(version)?.file(path)
+    fn file_text(&self, version: &str, path: &str) -> Option<String> {
+        self.owned.find(version)?.file(path).map(Cow::into_owned)
     }
 
     fn with_files(&mut self, version: &str, files: &[(String, String)]) -> Option<String> {
-        let mut now = self.owned.find(version)?.files.clone();
-        for f in &mut now {
-            if let Some((_, text)) = files.iter().find(|(p, _)| *p == f.path) {
-                f.text.clone_from(text);
-            }
-        }
+        let now = self.owned.find(version)?.with_files(files);
         Some(self.owned.hold(now).label.clone())
     }
 }

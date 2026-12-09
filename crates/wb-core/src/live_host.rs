@@ -6,7 +6,7 @@
 //! A checked text lives as long as a holder of it (this cache, a build the run can bring back) and no longer, so a drag
 //! that previews a new text every frame keeps a bounded number of them (issue `AwBTjS`).
 
-use bench_check::{Checked, FileId, MemorySources, check};
+use bench_check::{Checked, FileId, SourceProvider, check};
 use bench_eval::{Budget, CheckedRef, HeldProgram, Literal, Program, Val, WriteRefusal, Written};
 use std::collections::BTreeMap;
 use wb_base::Edit;
@@ -28,7 +28,7 @@ pub(crate) trait HostRun<'a> {
         String::new()
     }
     /// The checked text of a build the run holds of `text` over the package files `provider`.
-    fn checked_of(&self, provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>>;
+    fn checked_of(&self, provider: &dyn SourceProvider, text: &str) -> Option<CheckedRef<'a>>;
     /// Puts `to` in force at once, all or none, through the run's log: the message when it does not build.
     fn rebuild_now(&mut self, to: &Basis) -> Result<(), String>;
     /// Puts the last rebuild the run logged in `phase`: a gesture's preview is no input of the person's.
@@ -39,12 +39,12 @@ pub(crate) trait HostRun<'a> {
         Vec::new()
     }
     /// The package files of the version named `version`, when the run keeps versions.
-    fn files_of(&self, _version: &str) -> Option<&'a MemorySources> {
+    fn files_of(&self, _version: &str) -> Option<&'a dyn SourceProvider> {
         None
     }
     /// The text of the package file `path` (`<package label>/<path in the package>`) in the version named `version`,
     /// when it is one the run can write.
-    fn file_text(&self, _version: &str, _path: &str) -> Option<&'a str> {
+    fn file_text(&self, _version: &str, _path: &str) -> Option<String> {
         None
     }
     /// The name of the version that is `version` with each file `(path, text)` holding that text, held for the run's
@@ -63,7 +63,7 @@ impl<'a> HostRun<'a> for Run<'a> {
         self.set_params().iter().map(|(n, x)| (n.clone(), *x)).collect()
     }
 
-    fn checked_of(&self, _provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>> {
+    fn checked_of(&self, _provider: &dyn SourceProvider, text: &str) -> Option<CheckedRef<'a>> {
         // the run holds the one set of package files it was opened with
         Run::checked_of(self, text)
     }
@@ -92,13 +92,13 @@ struct Slot<'a> {
     text: String,
     /// Where the files are: only compared, never read. A gesture that writes a package file previews the same text over
     /// other files, which is another Program.
-    files: *const MemorySources,
+    files: *const (),
     program: HeldProgram<'a>,
 }
 
 impl Slot<'_> {
-    fn is(&self, provider: &MemorySources, text: &str) -> bool {
-        self.text == text && std::ptr::eq(self.files, provider)
+    fn is(&self, provider: &dyn SourceProvider, text: &str) -> bool {
+        self.text == text && std::ptr::eq(self.files, std::ptr::from_ref(provider).cast::<()>())
     }
 }
 
@@ -112,7 +112,7 @@ pub(crate) struct Cache<'a> {
 
 impl<'a> Cache<'a> {
     /// A cache on `text`, checked here, with no params set (a run at open sets none).
-    pub fn new(provider: &MemorySources, name: &str, text: &str) -> Result<Cache<'a>, String> {
+    pub fn new(provider: &dyn SourceProvider, name: &str, text: &str) -> Result<Cache<'a>, String> {
         let slot = Cache::build(check(name, text, provider).into(), provider, text, &[])?;
         Ok(Cache {
             slots: vec![slot],
@@ -122,7 +122,7 @@ impl<'a> Cache<'a> {
 
     fn build(
         ck: CheckedRef<'a>,
-        provider: &MemorySources,
+        provider: &dyn SourceProvider,
         text: &str,
         set: &[(String, f64)],
     ) -> Result<Slot<'a>, String> {
@@ -133,7 +133,7 @@ impl<'a> Cache<'a> {
         let program = HeldProgram::with_params(ck, Budget::default(), &overrides).map_err(|e| format!("{e:?}"))?;
         Ok(Slot {
             text: text.to_owned(),
-            files: provider,
+            files: std::ptr::from_ref(provider).cast::<()>(),
             program,
         })
     }
@@ -157,7 +157,7 @@ impl<'a> Cache<'a> {
     pub fn on(
         &mut self,
         run: &dyn HostRun<'a>,
-        provider: &MemorySources,
+        provider: &dyn SourceProvider,
         name: &str,
         text: &str,
     ) -> Result<(), String> {
@@ -178,7 +178,7 @@ impl<'a> Cache<'a> {
     /// Moves the cache to `text`, checked here (a composed run holds no single `Run` whose build could be shared).
     /// The Programs take the params the last [`on`](Self::on) saw in force: a set that has moved is taken at the
     /// next `on`, which drops these slots.
-    pub fn on_text(&mut self, provider: &MemorySources, name: &str, text: &str) -> Result<(), String> {
+    pub fn on_text(&mut self, provider: &dyn SourceProvider, name: &str, text: &str) -> Result<(), String> {
         if let Some(at) = self.slots.iter().position(|s| s.is(provider, text)) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
@@ -246,7 +246,7 @@ pub(crate) struct RunHost<'r, 'a> {
     pub run: &'r mut dyn HostRun<'a>,
     pub cache: &'r mut Cache<'a>,
     /// The package files of a version the run does not name (a run that keeps none: the files it began with).
-    pub provider: &'a MemorySources,
+    pub provider: &'a dyn SourceProvider,
     pub name: &'r str,
     /// The text the run began on, in force until a rebuild.
     pub original: &'r str,
@@ -256,7 +256,7 @@ pub(crate) struct RunHost<'r, 'a> {
 
 impl<'a> RunHost<'_, 'a> {
     /// The package files of the version named `version`.
-    fn provider_of(&self, version: &str) -> &'a MemorySources {
+    fn provider_of(&self, version: &str) -> &'a dyn SourceProvider {
         self.run.files_of(version).unwrap_or(self.provider)
     }
 
@@ -367,7 +367,7 @@ impl<'a> RunHost<'_, 'a> {
         let f = ck.file(w.file);
         let path = f.pkg.as_ref().map(|label| format!("{label}/{}", f.path));
         match path {
-            Some(p) if self.run.file_text(&base.version, &p) == Some(f.text.as_str()) => Ok(FileEdit {
+            Some(p) if self.run.file_text(&base.version, &p).as_deref() == Some(f.text.as_str()) => Ok(FileEdit {
                 file: Some(p),
                 replaced: replaced(&f.text),
                 edit: w.edit,
@@ -480,7 +480,7 @@ impl GripHost for RunHost<'_, '_> {
         let mut changed = Vec::new();
         for (path, es) in files {
             let held = self.run.file_text(&base.version, &path).ok_or_else(|| refused(&path))?;
-            changed.push((path, apply_edits(held, &bench_eval::join_inserts(&es))));
+            changed.push((path, apply_edits(&held, &bench_eval::join_inserts(&es))));
         }
         let version = self
             .run

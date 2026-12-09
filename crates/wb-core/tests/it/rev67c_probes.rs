@@ -20,7 +20,7 @@ fn a_text_job_mid_drag_puts_the_package_files_back_to_the_editors() {
     let a = s.take(&job(2, &format!("{}\n", camera()), &lensbench()), None);
     assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
     assert_eq!(
-        s.bench().unwrap().package_file(LENS_PATH),
+        s.bench().unwrap().package_file(LENS_PATH).as_deref(),
         Some(lensbench().as_str()),
         "the editor holds the base package file; the run must too"
     );

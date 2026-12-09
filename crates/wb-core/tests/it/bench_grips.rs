@@ -258,7 +258,7 @@ fn a_part_the_package_holds_has_its_literals_in_the_package_file_and_its_handles
     assert_eq!(c.len(), 1, "{c:?}");
     assert_eq!(c[0].file.as_deref(), Some("plots/plots.bench"));
     let written = apply(PLOTS, &c[0]);
-    assert_eq!(b.package_file("plots/plots.bench"), Some(written.as_str()));
+    assert_eq!(b.package_file("plots/plots.bench").as_deref(), Some(written.as_str()));
     let changed = changed_lines(PLOTS, &written);
     assert_eq!(changed.len(), 1, "{changed:?}");
     assert!(changed[0].1.starts_with("  .spot(x: 60"), "10 m right: {changed:?}");

@@ -14,6 +14,7 @@ mod panel_play;
 mod pending_commit;
 mod places;
 mod query;
+mod version;
 pub use places::{Place, layer_box, layer_px};
 pub use query::PaneShows;
 
@@ -25,13 +26,14 @@ use crate::nodes::Nodes;
 use crate::page;
 use crate::slider_row::{Drawn, Slider};
 use crate::tab_title::{readable, title_of, told_apart};
-use bench_check::{FileId, MemorySources, UiEntryKind, check};
+use bench_check::{FileId, SourceProvider, UiEntryKind, check};
 use bench_eval::{Budget, Program};
 use grips::parts;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::mem::ManuallyDrop;
 use std::ptr::NonNull;
+use version::Version;
 use wb_abi::schema::{VIEW_NODE_BASE, VIEW_NODE_SPAN, event, severity};
 use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFile, Seen};
 use wb_base::{Severity, Value};
@@ -77,37 +79,6 @@ enum Follows {
     Pane(usize),
 }
 
-/// One version of the package files: its name in the run's log (empty: the files the run opened with), the files a job
-/// brought (or a gesture wrote), and the sources they make.
-pub(super) struct Version {
-    label: String,
-    files: Vec<RunFile>,
-    provider: MemorySources,
-}
-
-impl Version {
-    fn of(label: String, files: Vec<RunFile>) -> Version {
-        let provider = crate::sources::sources_of(&files);
-        Version { label, files, provider }
-    }
-
-    /// The text of the file a job names `path` (`<package label>/<path in the package>`).
-    fn file(&self, path: &str) -> Option<&str> {
-        self.files.iter().find(|f| f.path == path).map(|f| f.text.as_str())
-    }
-
-    /// These files with the one at `path` holding `text`.
-    fn with_file(&self, path: &str, text: &str) -> Vec<RunFile> {
-        let mut files = self.files.clone();
-        for f in &mut files {
-            if f.path == path {
-                f.text = text.to_owned();
-            }
-        }
-        files
-    }
-}
-
 struct Owned {
     /// The files the run opened with.
     opened: Version,
@@ -144,8 +115,8 @@ impl Owned {
     }
 
     /// The package files in force.
-    fn provider(&self) -> &MemorySources {
-        &self.now().provider
+    fn provider(&self) -> &dyn SourceProvider {
+        self.now()
     }
 
     fn set_version(&self, v: &Version) {
@@ -155,14 +126,14 @@ impl Owned {
     /// The version `files` make, held for as long as `self` lives: the opened one when they are its files, one held
     /// before when its name is theirs, else a new one.
     fn hold(&self, files: Vec<RunFile>) -> &Version {
-        if files == self.opened.files {
+        if self.opened.is_files_of_opened(&files) {
             return &self.opened;
         }
         let label = version_label(&files);
         if let Some(v) = self.find(&label) {
             return v;
         }
-        let boxed = Box::new(Version::of(label.clone(), files));
+        let boxed = Box::new(self.opened.derive(label.clone(), files));
         self.versions.borrow_mut().push(boxed);
         self.find(&label).expect("held just now")
     }
@@ -178,15 +149,9 @@ impl Owned {
             let Some(v) = self.find(&i.name).filter(|v| v.label != self.opened.label) else {
                 continue;
             };
-            let files = v
-                .files
-                .iter()
-                .filter(|f| self.opened.file(&f.path) != Some(f.text.as_str()))
-                .map(|f| (f.path.clone(), f.text.clone()))
-                .collect();
             out.push(wb_run::RecordVersion {
                 version: i.name.clone(),
-                files,
+                files: v.differing(),
             });
         }
         out
@@ -209,17 +174,12 @@ impl Owned {
     }
 
     /// Every Version this holds — the one it opened with and each `hold` has kept — as their count and the total
-    /// bytes of their files' text. Read by the C8KSPq probe (`tests/it/live_bench_memory.rs`), which measures what
-    /// a long drag on a package literal keeps.
+    /// bytes of file text they store (a Version stores only the files that differ from the opened ones). Read by the
+    /// C8KSPq test (`tests/it/live_bench_memory.rs`), which holds what a long drag on a package literal keeps.
     fn held(&self) -> (usize, usize) {
-        let mut count = 1;
-        let mut bytes: usize = 0;
-        for v in self.versions.borrow().iter() {
-            count += 1;
-            bytes += v.files.iter().map(|f| f.text.len()).sum::<usize>();
-        }
-        bytes += self.opened.files.iter().map(|f| f.text.len()).sum::<usize>();
-        (count, bytes)
+        let list = self.versions.borrow();
+        let bytes = list.iter().map(|v| v.stored_bytes()).sum::<usize>() + self.opened.stored_bytes();
+        (list.len() + 1, bytes)
     }
 }
 
@@ -340,7 +300,7 @@ struct Composition {
 
 /// Composes the first workbench of `text`. `Ok(None)` when it holds none; the message when it holds one that does not
 /// compose (the composition's first error).
-fn compose_text(provider: &MemorySources, name: &str, text: &str) -> Result<Option<Composition>, String> {
+fn compose_text(provider: &dyn SourceProvider, name: &str, text: &str) -> Result<Option<Composition>, String> {
     let ck = check(name, text, provider);
     if !ck.ok() {
         return Ok(None);
@@ -495,7 +455,7 @@ impl LiveBench {
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<LiveBench>, String> {
         let owned = Box::into_raw(Box::new(Owned {
-            opened: Version::of(String::new(), files.to_vec()),
+            opened: Version::opened(files.to_vec()),
             versions: RefCell::new(Vec::new()),
             now: RefCell::new(None),
             name: name.to_owned(),
@@ -590,8 +550,8 @@ impl LiveBench {
 
     /// The text in force of the package file a job names `path` (`<package label>/<path in the package>`): a gesture's
     /// preview of a package literal writes it, as an edit's files do.
-    pub fn package_file(&self, path: &str) -> Option<&str> {
-        self.inner.owned.now().file(path)
+    pub fn package_file(&self, path: &str) -> Option<String> {
+        self.inner.owned.now().file(path).map(std::borrow::Cow::into_owned)
     }
 
     /// The Versions of the package files this run holds — the files it opened with and each a gesture or a settled
@@ -769,7 +729,7 @@ impl<'a> Inner<'a> {
 
     fn take_text_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
         let owned: &Owned = self.owned;
-        let (version, provider) = (v.label.as_str(), &v.provider);
+        let (version, provider): (&str, &dyn SourceProvider) = (v.label.as_str(), v);
         let c = compose_text(provider, &owned.name, text)?.ok_or("the text holds no workbench")?;
         let changed_files = !std::ptr::eq(v, owned.now());
         if changed_files {
@@ -792,7 +752,7 @@ impl<'a> Inner<'a> {
             return Err("the page's Controls changed".to_owned());
         }
         if changed_files && !version.is_empty() {
-            self.run.add_version(version, provider);
+            self.run.add_version(version, v);
         }
         // the run's own refusal comes before anything moves: a refused edit leaves a drag and its preview alone
         match self.run.prepare_rebuild_in(version, text, &c.composed) {
@@ -841,7 +801,7 @@ impl<'a> Inner<'a> {
     fn preview_in(&mut self, v: &'a Version, text: &str) -> Result<(), String> {
         let version = v.label.clone();
         if !std::ptr::eq(v, self.owned.now()) && !version.is_empty() {
-            self.run.add_version(&version, &v.provider);
+            self.run.add_version(&version, v);
         }
         // the run's own refusal comes before anything moves: a refused preview leaves a drag in flight alone
         match self.run.prepare_rebuild_in(&version, text, &self.composed) {
@@ -909,10 +869,10 @@ fn sliders_of(run: &WorkbenchRun, composed: &Composed) -> Vec<Slider> {
 
 impl<'a> Inner<'a> {
     fn new(owned: &'a Owned) -> Result<Option<Inner<'a>>, String> {
-        let Some(c) = compose_text(&owned.opened.provider, &owned.name, &owned.text)? else {
+        let Some(c) = compose_text(&owned.opened, &owned.name, &owned.text)? else {
             return Ok(None);
         };
-        let source = Source::new(&owned.opened.provider, &owned.name, &owned.text);
+        let source = Source::new(&owned.opened, &owned.name, &owned.text);
         let options = RunOptions {
             pacing: Pacing::Display,
             engine: if owned.compiler.is_some() {
@@ -933,7 +893,7 @@ impl<'a> Inner<'a> {
         names.truncate(page::MAX_VIEWS);
         shows.truncate(page::MAX_VIEWS);
         let sliders = sliders_of(&run, &c.composed);
-        let cache = Cache::new(&owned.opened.provider, &owned.name, &owned.text)?;
+        let cache = Cache::new(&owned.opened, &owned.name, &owned.text)?;
         let label_findings = PartControls::label_findings(&cache, &c.composed);
         let mut findings = c.findings;
         findings.extend(label_findings.iter().cloned());

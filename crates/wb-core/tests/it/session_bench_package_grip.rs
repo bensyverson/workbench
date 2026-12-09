@@ -156,7 +156,7 @@ fn the_release_commits_one_edit_naming_the_package_file() {
     assert_eq!(c[0].base_hash, wb_abi::text_hash(lens().encode_utf16()));
     let written = applied(&lens(), &c[0]);
     assert_eq!(
-        b.package_file(LENS_PATH),
+        b.package_file(LENS_PATH).as_deref(),
         Some(written.as_str()),
         "what the editor will hold is what the run holds"
     );
@@ -178,13 +178,13 @@ fn a_release_off_the_page_takes_the_package_file_back() {
     let h = handle(&b.show());
     drag(&mut b, h);
     assert_ne!(
-        b.package_file(LENS_PATH),
+        b.package_file(LENS_PATH).as_deref(),
         Some(lens().as_str()),
         "the preview is in force"
     );
     b.event_seen(&pointer(event::POINTER_UP, h, [-50.0, 500.0]), &seen);
     assert!(b.take_commits().is_empty(), "off the page is a cancel");
-    assert_eq!(b.package_file(LENS_PATH), Some(lens().as_str()));
+    assert_eq!(b.package_file(LENS_PATH).as_deref(), Some(lens().as_str()));
     // the handle takes a second drag, from the files it began on
     drag(&mut b, h);
     b.event(&pointer(event::POINTER_UP, h, [600.0, 500.0]));
@@ -204,7 +204,7 @@ fn a_number_input_bound_to_a_package_literal_writes_the_package_file() {
     assert_eq!(c[0].file.as_deref(), Some(LENS_PATH));
     let written = applied(&lens(), &c[0]);
     assert!(written.contains(".surface(radius: -60, t: 5"), "{written}");
-    assert_eq!(b.package_file(LENS_PATH), Some(written.as_str()));
+    assert_eq!(b.package_file(LENS_PATH).as_deref(), Some(written.as_str()));
 }
 
 /// End to end through the editor core: the Grip's commit is one undo step of the package file, and the jobs the editor
@@ -235,7 +235,10 @@ fn the_editor_core_takes_the_grips_commit_as_one_step_and_its_undo_puts_the_file
     assert_eq!(sent.iter().find(|f| f.path == LENS_PATH).expect("sent").text, lens);
     let back = s.take(&job(3, &text, &lens), None);
     assert_eq!(back.taken, Taken::InPlace, "{:?}", back.report.diags);
-    assert_eq!(s.bench().expect("bench").package_file(LENS_PATH), Some(lens.as_str()));
+    assert_eq!(
+        s.bench().expect("bench").package_file(LENS_PATH).as_deref(),
+        Some(lens.as_str())
+    );
 }
 
 /// What the status line says the shown state comes after (clock none: a count of what a person did, apart from T).
