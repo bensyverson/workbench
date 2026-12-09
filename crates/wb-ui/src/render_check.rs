@@ -12,7 +12,7 @@
 use crate::check_bind::check_binds;
 use crate::check_drag::check_drags;
 use crate::controls::Control;
-use crate::findings::Finding;
+use crate::findings::{Finding, unhittable_transforms};
 use crate::lower::Options;
 use crate::measure::{Measurer, PANEL_FACE};
 use crate::panel_read::{BoxReader, PanelOptions};
@@ -236,6 +236,7 @@ fn run_one(
             "",
         )),
     }
+    out.extend(unhittable_transforms(&node).into_iter().map(found));
     if let Val::Record(r) = &s.program {
         out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }

@@ -10,12 +10,16 @@
 use super::hit::{self, Bounds};
 use super::host::Host;
 use super::print::{Shown, number, panes, quote_always, quoted};
+use crate::live_bench::Place;
 use wb_ui::dom::{DomNode, Kind};
-use wb_ui::node::{Extent, GestureKind};
+use wb_ui::events::box_point;
+use wb_ui::node::{Extent, Fit, GestureKind};
 
 /// The width of a view's box, in CSS pixels.
 pub(super) const BOX_WIDTH: f64 = 600.0;
 /// The height of the box of a view with no frame to give it a shape.
+/// The page's view box is twice as wide as high (web/host.css), which a uniform frame is fitted in.
+pub(super) const PAGE_ASPECT: f64 = 2.0;
 pub(super) const UNFRAMED_HEIGHT: f64 = 400.0;
 /// How near a point is to an element's landed point for the element to be what is under it, in pixels.
 pub(super) const HIT_RADIUS: f64 = 12.0;
@@ -41,8 +45,12 @@ pub(super) struct Entry {
     pub(super) fallback: Option<String>,
     /// The box its shapes draw, in the view's units, every transform above and on it applied.
     pub(super) bounds: Option<Bounds>,
+    /// Each shape it and what is inside it draws, in the same units: a pointer is on it only in one of these.
+    pub(super) regions: Vec<Bounds>,
     /// The transform on it or above it that the hit test cannot honor: it is refused rather than hit in the wrong place.
     pub(super) refusal: Option<String>,
+    /// The box its own shape draws (not its children's), in the view's units, `None` for a group or a refused element.
+    pub(super) shape: Option<Bounds>,
     /// The path of the element drawn over all of it, when it takes a gesture and none of it is left to hit.
     pub(super) covered_by: Option<String>,
     /// The nodes at or above it that listen, nearest first, each with the event kinds it listens to.
@@ -68,6 +76,46 @@ pub(super) struct View {
     pub(super) extent: Option<Extent>,
     pub(super) size: [f64; 2],
     pub(super) entries: Vec<Entry>,
+    /// A layer that takes every hit (`hits: .all`): a shape of it that takes no gesture still stops the pointer.
+    pub(super) blocks: bool,
+    /// Where its frame sits in its pane's bottom layer's, `None` for the bottom or an equal frame.
+    pub(super) place: Option<Place>,
+}
+
+impl Entry {
+    /// Whether a pointer at `p` is on a shape of it.
+    pub(super) fn holds(&self, p: [f64; 2]) -> bool {
+        self.regions.iter().any(|b| hit::contains(b, p))
+    }
+}
+
+impl View {
+    /// A point of the pane's bottom frame, as this layer's own frame has it.
+    pub(super) fn local(&self, at: [f64; 2]) -> [f64; 2] {
+        let Some((scale, offset)) = &self.place else { return at };
+        let pick = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied();
+        let one = |i: usize| match (pick(scale, i), pick(offset, i)) {
+            (Some(s), o) if s != 0.0 && s.is_finite() => (at[i] - o.unwrap_or(0.0)) / s,
+            _ => at[i],
+        };
+        [one(0), one(1)]
+    }
+
+    /// A point of this layer's frame in the pane's bottom frame: the inverse of `local`.
+    pub(super) fn to_bottom(&self, p: [f64; 2]) -> [f64; 2] {
+        let Some((scale, offset)) = &self.place else { return p };
+        let pick = |v: &[f64], i: usize| v.get(i).or_else(|| v.first()).copied();
+        let one = |i: usize| match (pick(scale, i), pick(offset, i)) {
+            (Some(s), o) if s != 0.0 && s.is_finite() => p[i] * s + o.unwrap_or(0.0),
+            _ => p[i],
+        };
+        [one(0), one(1)]
+    }
+
+    /// What a pointer finds at `at`, a point of the pane's bottom frame.
+    pub(super) fn under(&self, at: [f64; 2]) -> Option<usize> {
+        hit::under(&self.entries, self.blocks, self.local(at))
+    }
 }
 
 /// A place a gesture is aimed at.
@@ -93,15 +141,7 @@ impl Target {
 }
 
 pub(super) fn to_px(extent: Option<&Extent>, size: [f64; 2], p: [f64; 2]) -> [f64; 2] {
-    let Some(e) = extent else { return p };
-    let (w, h) = (e.max[0] - e.min[0], e.max[1] - e.min[1]);
-    let u = (p[0] - e.min[0]) / w;
-    let v = if e.y_up {
-        (e.max[1] - p[1]) / h
-    } else {
-        (p[1] - e.min[1]) / h
-    };
-    [u * size[0], v * size[1]]
+    extent.and_then(|e| box_point(p, size, e)).unwrap_or(p)
 }
 
 /// The frame a framed view's root stretches over its box: the `viewBox` of its `frame` layer, and which way y runs.
@@ -117,6 +157,10 @@ pub(super) fn extent_of(root: &DomNode) -> Option<Extent> {
         .filter_map(|n| n.parse().ok())
         .collect();
     let [x, top, w, h] = v[..] else { return None };
+    let fit = match layer.attrs.get("preserveAspectRatio").map(String::as_str) {
+        Some("none") | None => Fit::Stretch,
+        Some(_) => Fit::Uniform,
+    };
     let flipped = layer.kids.first().is_some_and(|g| {
         g.attrs
             .get("transform")
@@ -127,12 +171,14 @@ pub(super) fn extent_of(root: &DomNode) -> Option<Extent> {
             min: [x, -top - h],
             max: [x + w, -top],
             y_up: true,
+            fit,
         }
     } else {
         Extent {
             min: [x, top],
             max: [x + w, top + h],
             y_up: false,
+            fit,
         }
     })
 }
@@ -301,7 +347,18 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         let bounds = bounds
             .filter(|_| refusal.is_none())
             .map(|b| hit::apply(above.matrix, b));
+        let regions: Vec<Bounds> = hit::regions_of(n)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|_| refusal.is_none())
+            .map(|b| hit::apply(above.matrix, b))
+            .collect();
+        let shape = hit::own_shape(n)
+            .filter(|_| refusal.is_none())
+            .map(|b| hit::apply(above.matrix, b));
         Entry {
+            regions,
+            shape,
             refusal,
             covered_by: None,
             path: path.to_owned(),
@@ -321,6 +378,8 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
     }
     let extent = extent_of(root);
     let size = match &extent {
+        // a uniform frame is letterboxed in the page's box (`PAGE_ASPECT`), not drawn in its own proportions
+        Some(e) if e.fit == Fit::Uniform => [BOX_WIDTH, BOX_WIDTH / PAGE_ASPECT],
         Some(e) => [
             BOX_WIDTH,
             (BOX_WIDTH * (e.max[1] - e.min[1]) / (e.max[0] - e.min[0])).max(1.0),
@@ -362,7 +421,7 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
             entries[i].point = hit::landed(&entries, i);
         }
         if entries[i].point.is_none() {
-            let b = entries[i].bounds.unwrap_or_default();
+            let b = entries[i].regions.first().copied().unwrap_or_default();
             let center = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
             entries[i].covered_by = hit::topmost(&entries, center).map(|o| entries[o].path.clone());
         }
@@ -372,6 +431,8 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         extent,
         size,
         entries,
+        blocks: false,
+        place: None,
     }
 }
 
@@ -390,8 +451,11 @@ pub(super) fn views(host: &Host) -> Vec<View> {
         };
         // a layer set to `hits: .none` is never hit: a pointer passes through to the layer below
         let hits = host.run.bench().map(|b| b.pane_hits(i)).unwrap_or_default();
+        let places = host.run.bench().map(|b| b.pane_places(i)).unwrap_or_default();
         out.extend(trees.into_iter().enumerate().map(|(at, t)| {
             let mut v = view_of(&name, t, &grips);
+            v.blocks = hits.get(at) == Some(&wb_run::composed::Hits::All);
+            v.place = places.get(at).cloned().flatten();
             if hits.get(at) == Some(&wb_run::composed::Hits::None) {
                 for e in &mut v.entries {
                     e.takes = Takes::Nothing;

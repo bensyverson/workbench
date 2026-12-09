@@ -17,7 +17,7 @@
 use crate::dom::DomNode;
 use crate::findings::{Finding, is_grip, misplaced, visit};
 use crate::lower::{Lowering, Options};
-use crate::node::{Extent, Node, Value};
+use crate::node::{Extent, Fit, Node, Value};
 
 /// A tree landed in its frame, and what could not land.
 pub struct Landed {
@@ -113,6 +113,10 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
     dom.mark_box = true;
     dom.attrs.insert("width".into(), "100%".into());
     dom.attrs.insert("height".into(), "100%".into());
+    if extent.fit == Fit::Uniform {
+        // a lifted layer's percents are of the fitted drawing, which the page places inside the box (`[land.units]`)
+        dom.attrs.insert("wb-fit".into(), "uniform".into());
+    }
     let mut around: Vec<Holder> = Vec::new();
     let geometry = cx.geometry(&framed.kids, &mut around);
     let e = cx.extent;
@@ -123,7 +127,13 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
             "viewBox",
             &format!("{} {} {} {}", num(e.min[0]), num(top), num(w), num(h)),
         )
-        .with_attr("preserveAspectRatio", "none")
+        .with_attr(
+            "preserveAspectRatio",
+            match e.fit {
+                Fit::Stretch => "none",
+                Fit::Uniform => "xMidYMid meet",
+            },
+        )
         .with_attr("width", "100%")
         .with_attr("height", "100%");
     layer.kids = if e.y_up {

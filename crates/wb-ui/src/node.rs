@@ -78,6 +78,14 @@ pub enum Transform {
     Scale(f64, f64),
 }
 
+impl Transform {
+    /// Whether a headless pointer can be aimed through the step: a rectangle stays one under a translate, a scale and a
+    /// quarter turn, and does not under another turn (wb-core's hit test refuses the same).
+    pub fn keeps_rectangles(&self) -> bool {
+        !matches!(self, Transform::Rotate(d) if d.rem_euclid(90.0) != 0.0)
+    }
+}
+
 /// What an element's one `on:` gesture is, by the case of `Gesture` (`[gesture.one]`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GestureKind {
@@ -248,13 +256,24 @@ impl Node {
     }
 }
 
-/// A frame's extent (`[land.extent]`): its least and greatest point in the frame's units, and which way y runs.
+/// How a frame's extent fills the view's box (`[land.units]`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Fit {
+    /// Each axis stretched to the box's: the frame's axes differ in dimension (time against voltage).
+    #[default]
+    Stretch,
+    /// One scale for both axes, the drawing centered, the spare space empty: the axes are the same dimension (mm and mm).
+    Uniform,
+}
+
+/// A frame's extent (`[land.extent]`): its least and greatest point in the frame's units, which way y runs, and how it fills the box.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Extent {
     pub min: [f64; 2],
     pub max: [f64; 2],
     /// `y: .up` (`[land.y]`): `min` is then the bottom left.
     pub y_up: bool,
+    pub fit: Fit,
 }
 
 impl Extent {

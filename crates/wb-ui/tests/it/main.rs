@@ -24,6 +24,7 @@ mod panel;
 mod read;
 mod render_check;
 mod render_check_bound;
+mod render_check_transform;
 mod rev60a_probes;
 mod rev61c_probes;
 mod rev69_ui_probes;

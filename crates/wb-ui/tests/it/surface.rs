@@ -277,6 +277,7 @@ fn a_framed_surface_is_placed_by_the_frame_and_gets_its_points_in_frame_units() 
         min: [0.0, 0.0],
         max: [2.0, 1.0],
         y_up: true,
+        fit: Default::default(),
     };
     let landed = land(&rig.node("framed_pic"), Some(&extent), &Options::default());
     assert!(landed.findings.is_empty(), "{:?}", landed.findings);

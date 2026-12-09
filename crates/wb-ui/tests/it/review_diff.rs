@@ -279,7 +279,16 @@ fn an_extent_that_runs_backward_or_overflows_is_no_frame_and_writes_no_negative_
         ([-1e308, 0.0], [1e308, 5.0]),
     ] {
         for y_up in [false, true] {
-            let l = land(&n, Some(&Extent { min, max, y_up }), &Options::default());
+            let l = land(
+                &n,
+                Some(&Extent {
+                    min,
+                    max,
+                    y_up,
+                    fit: Default::default(),
+                }),
+                &Options::default(),
+            );
             let m = l.dom.markup();
             assert!(!m.contains("viewBox"), "{min:?} {max:?}: {m}");
             assert!(!m.contains("inf") && !m.contains("NaN"), "{min:?} {max:?}: {m}");
@@ -301,6 +310,7 @@ fn an_at_inside_a_lifted_element_is_a_finding() {
         min: [0.0, 0.0],
         max: [10.0, 10.0],
         y_up: false,
+        fit: Default::default(),
     };
     let l = land(&n, Some(&e), &Options::default());
     assert!(

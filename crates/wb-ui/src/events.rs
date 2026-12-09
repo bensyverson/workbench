@@ -3,7 +3,7 @@
 //! CSS pixels from the top left of the marked box and the box's size (`wb_abi::Event`); the frame's
 //! extent turns it into the frame's own units (`[land.extent]`, `[land.y]`).
 
-use crate::node::Extent;
+use crate::node::{Extent, Fit};
 use wb_abi::Event;
 use wb_abi::schema::{event, mods};
 
@@ -58,20 +58,51 @@ impl PointerEvent {
     }
 }
 
-/// The frame point under `at`, a point in a box of `size` pixels that the frame's `extent` is
-/// stretched to fill. y runs down the box unless the extent says `y: .up` (`[land.y]`), where the
-/// box's top is the extent's greatest y. `None` for a box with no area or an extent that is no box
-/// (nothing lands there, so there is no frame to point into).
+/// Where the extent's drawing sits in a box of `size`: its left and top pixel and pixels per frame unit on each axis.
+/// A stretched frame fills the box; a uniform one takes one scale for both axes (`[land.units]`), centered.
+fn placed(size: [f64; 2], extent: &Extent) -> ([f64; 2], [f64; 2]) {
+    let (w, h) = (extent.max[0] - extent.min[0], extent.max[1] - extent.min[1]);
+    match extent.fit {
+        Fit::Stretch => ([0.0, 0.0], [size[0] / w, size[1] / h]),
+        Fit::Uniform => {
+            let s = (size[0] / w).min(size[1] / h);
+            ([(size[0] - w * s) / 2.0, (size[1] - h * s) / 2.0], [s, s])
+        }
+    }
+}
+
+fn boxed(size: [f64; 2], extent: &Extent) -> bool {
+    extent.is_box() && size[0] > 0.0 && size[1] > 0.0 && size[0].is_finite() && size[1].is_finite()
+}
+
+/// The frame point under `at`, a point in a box of `size` pixels that the frame's `extent` fills as its `fit` says
+/// (`[land.units]`; spare space of a uniform fit is frame points outside the extent). y runs down the box unless
+/// the extent says `y: .up` (`[land.y]`), where the box's top is the extent's greatest y. `None` for a box with no
+/// area or an extent that is no box (nothing lands there, so there is no frame to point into).
 pub fn frame_point(at: [f64; 2], size: [f64; 2], extent: &Extent) -> Option<[f64; 2]> {
-    if !extent.is_box() || !(size[0] > 0.0 && size[1] > 0.0 && size[0].is_finite() && size[1].is_finite()) {
+    if !boxed(size, extent) {
         return None;
     }
-    let (w, h) = (extent.max[0] - extent.min[0], extent.max[1] - extent.min[1]);
-    let (u, v) = (at[0] / size[0], at[1] / size[1]);
+    let (o, k) = placed(size, extent);
+    let (u, v) = ((at[0] - o[0]) / k[0], (at[1] - o[1]) / k[1]);
     let y = if extent.y_up {
-        extent.max[1] - v * h
+        extent.max[1] - v
     } else {
-        extent.min[1] + v * h
+        extent.min[1] + v
     };
-    Some([extent.min[0] + u * w, y])
+    Some([extent.min[0] + u, y])
+}
+
+/// The point of the box where frame point `p` is drawn: the inverse of `frame_point`.
+pub fn box_point(p: [f64; 2], size: [f64; 2], extent: &Extent) -> Option<[f64; 2]> {
+    if !boxed(size, extent) {
+        return None;
+    }
+    let (o, k) = placed(size, extent);
+    let v = if extent.y_up {
+        extent.max[1] - p[1]
+    } else {
+        p[1] - extent.min[1]
+    };
+    Some([o[0] + (p[0] - extent.min[0]) * k[0], o[1] + v * k[1]])
 }

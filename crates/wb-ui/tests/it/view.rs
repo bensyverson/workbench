@@ -223,6 +223,7 @@ fn an_extent_with_no_area_lands_nothing_and_says_so() {
         min: [0.0, 0.0],
         max: [0.0, 0.0],
         y_up: false,
+        fit: Default::default(),
     };
     let out = r.view.render(&n, Some(&flat), &Options::default()).expect("fits");
     assert!(out.findings.iter().any(|f| f.code == "W007"), "{:?}", out.findings);

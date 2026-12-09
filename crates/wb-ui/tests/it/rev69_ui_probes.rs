@@ -102,6 +102,7 @@ fn w007s(n: &wb_ui::node::Node) -> Vec<String> {
         min: [0.0, 0.0],
         max: [10.0, 10.0],
         y_up: false,
+        fit: Default::default(),
     };
     land(n, Some(&e), &Options::default())
         .findings

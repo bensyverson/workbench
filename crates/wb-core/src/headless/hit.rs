@@ -101,6 +101,11 @@ fn round(n: &DomNode) -> Option<Bounds> {
     Some([cx - rx, cy - ry, cx + rx, cy + ry])
 }
 
+/// The box the element's own shape draws (not its children's), `None` for one that draws none.
+pub(super) fn own_shape(n: &DomNode) -> Option<Bounds> {
+    shape(n).or_else(|| round(n))
+}
+
 fn union(a: Option<Bounds>, b: Bounds) -> Option<Bounds> {
     Some(match a {
         None => b,
@@ -121,6 +126,17 @@ pub(super) fn bounds_of(n: &DomNode) -> Result<Option<Bounds>, String> {
     Ok(all)
 }
 
+/// Every shape `n` and everything inside it draws, each in `n`'s own units: where a pointer is on `n`. A group's regions are
+/// its shapes', so the gap between two of them is not the group's.
+pub(super) fn regions_of(n: &DomNode) -> Result<Vec<Bounds>, String> {
+    let mut all: Vec<Bounds> = shape(n).or_else(|| round(n)).into_iter().collect();
+    for k in &n.kids {
+        let m = own_transform(n, k)?;
+        all.extend(regions_of(k)?.into_iter().map(|b| apply(m, b)));
+    }
+    Ok(all)
+}
+
 pub(super) fn contains(b: &Bounds, p: [f64; 2]) -> bool {
     b[0] <= p[0] && p[0] <= b[2] && b[1] <= p[1] && p[1] <= b[3]
 }
@@ -128,22 +144,42 @@ pub(super) fn contains(b: &Bounds, p: [f64; 2]) -> bool {
 /// The element that takes a gesture at `p`: of those whose bounds hold it, the one drawn last (entries are in drawing
 /// order, a parent before its children), as a person's pointer finds it.
 pub(super) fn topmost(entries: &[Entry], p: [f64; 2]) -> Option<usize> {
-    entries
-        .iter()
-        .rposition(|e| e.takes != Takes::Nothing && e.bounds.is_some_and(|b| contains(&b, p)))
+    entries.iter().rposition(|e| e.takes != Takes::Nothing && e.holds(p))
+}
+
+/// What a pointer finds at `p` of one layer: the element that takes a gesture there, and in a layer that takes every hit
+/// (`blocks`, `hits: .all`) also a shape that takes none, which stops the pointer all the same. The one drawn last wins, so
+/// a shape over a handle covers it. An element's own shape under a listener is the listener's.
+pub(super) fn under(entries: &[Entry], blocks: bool, p: [f64; 2]) -> Option<usize> {
+    entries.iter().rposition(|e| {
+        let takes = e.takes != Takes::Nothing && e.holds(p);
+        let stops =
+            blocks && e.takes == Takes::Nothing && e.chain.is_empty() && e.shape.is_some_and(|b| contains(&b, p));
+        takes || stops
+    })
+}
+
+/// Points to try for one that shows an element: each shape it draws, its center first, then a grid over it.
+pub(super) fn candidates(e: &Entry) -> Vec<[f64; 2]> {
+    const STEPS: usize = 8;
+    let mut tries = Vec::new();
+    for b in &e.regions {
+        let at = |u: f64, v: f64| [b[0] + u * (b[2] - b[0]), b[1] + v * (b[3] - b[1])];
+        tries.push(at(0.5, 0.5));
+        for r in 0..=STEPS {
+            for c in 0..=STEPS {
+                tries.push(at(c as f64 / STEPS as f64, r as f64 / STEPS as f64));
+            }
+        }
+    }
+    tries
 }
 
 /// A point of entry `i` that `topmost` hands back to it: its bounds' center, else the first point of a grid over them that
 /// no element drawn over it covers; `None` when the bounds are all covered.
 pub(super) fn landed(entries: &[Entry], i: usize) -> Option<[f64; 2]> {
-    let b = entries[i].bounds?;
-    const STEPS: usize = 8;
-    let at = |u: f64, v: f64| [b[0] + u * (b[2] - b[0]), b[1] + v * (b[3] - b[1])];
-    let mut tries = vec![at(0.5, 0.5)];
-    for r in 0..=STEPS {
-        for c in 0..=STEPS {
-            tries.push(at(c as f64 / STEPS as f64, r as f64 / STEPS as f64));
-        }
-    }
-    tries.into_iter().find(|p| topmost(entries, *p) == Some(i))
+    entries[i].bounds?;
+    candidates(&entries[i])
+        .into_iter()
+        .find(|p| topmost(entries, *p) == Some(i))
 }

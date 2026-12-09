@@ -65,6 +65,42 @@ fn aimed(t: Target) -> Result<Target, Status> {
     Ok(t)
 }
 
+/// `t`, unless a layer drawn over its view takes every point of it that its own view shows: a stacked pane's layers cover
+/// each other as a pane's pointer finds them, and the check inside one view (`aimed`) cannot see across.
+fn aimed_in(views: &[View], v: &View, t: Target) -> Result<Target, Status> {
+    let t = aimed(t)?;
+    let e = &t.entry;
+    if e.takes == Takes::Nothing || e.regions.is_empty() {
+        return Ok(t);
+    }
+    let Some(me) = views.iter().position(|w| std::ptr::eq(w, v)) else {
+        return Ok(t);
+    };
+    let above: Vec<&View> = views[me + 1..].iter().filter(|w| w.pane == v.pane).collect();
+    if above.is_empty() {
+        return Ok(t);
+    }
+    let over = |p: [f64; 2]| {
+        let b = v.to_bottom(p);
+        above.iter().find_map(|w| w.under(b).map(|j| w.entries[j].path.clone()))
+    };
+    // a point of it the layers above leave bare, and that its own layer gives it
+    let shows = hit::candidates(e)
+        .into_iter()
+        .any(|p| hit::topmost(&v.entries, p).is_some_and(|i| v.entries[i].path == e.path) && over(p).is_none());
+    if shows {
+        return Ok(t);
+    }
+    let top = hit::candidates(e).first().and_then(|p| over(*p));
+    match top {
+        Some(path) => Err(unresolved(
+            format!("`{}` is covered by `{path}`: a pointer cannot reach it", e.path),
+            format!("`el={path}` is what a person's pointer finds there"),
+        )),
+        None => Ok(t),
+    }
+}
+
 /// The element a command names, or the refusal that says why none.
 pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, Status> {
     let views = views(host);
@@ -98,7 +134,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .filter(|(_, e)| e.path == path)
             .collect();
         return match found.as_slice() {
-            [(v, e)] => aimed(target(v, e, None)),
+            [(v, e)] => aimed_in(&views, v, target(v, e, None)),
             [] => {
                 // the nearest path that exists, and what is under it
                 let mut up = path.to_owned();
@@ -130,7 +166,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
                     .rev()
                     .find(|(_, e)| e.takes != Takes::Nothing)
                     .unwrap_or(&many[many.len() - 1]);
-                aimed(target(v, e, None))
+                aimed_in(&views, v, target(v, e, None))
             }
         };
     }
@@ -141,7 +177,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .filter(|(_, e)| e.writes.iter().any(|w| w == address))
             .collect();
         return match found.as_slice() {
-            [(v, e)] => aimed(target(v, e, None)),
+            [(v, e)] => aimed_in(&views, v, target(v, e, None)),
             [] => {
                 let all = views.iter().flat_map(|v| &v.entries).flat_map(|e| e.writes.clone());
                 Err(unresolved(
@@ -190,7 +226,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .copied()
             .collect();
         return match hits.as_slice() {
-            [(v, e)] => aimed(target(v, e, None)),
+            [(v, e)] => aimed_in(&views, v, target(v, e, None)),
             [] => {
                 let labels = scoped
                     .iter()
@@ -221,7 +257,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
         many if layers => many
             .iter()
             .rev()
-            .find(|v| hit::topmost(&v.entries, at).is_some())
+            .find(|v| v.under(at).is_some())
             .unwrap_or(&many[many.len() - 1]),
         _ => {
             return Err(unresolved(
@@ -231,8 +267,9 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
         }
     };
     // under the point: the topmost element whose drawn shapes hold it; else the nearest landed within `HIT_RADIUS`
+    let at = v.local(at);
     let px = to_px(v.extent.as_ref(), v.size, at);
-    let near = hit::topmost(&v.entries, at)
+    let near = hit::under(&v.entries, v.blocks, at)
         .map(|i| &v.entries[i])
         .or_else(|| {
             v.entries

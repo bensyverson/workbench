@@ -119,6 +119,7 @@ impl<'a> Reader<'a> {
             min: vec2("min").ok_or_else(bad)?,
             max: vec2("max").ok_or_else(bad)?,
             y_up,
+            fit: Default::default(),
         })
     }
 

@@ -46,6 +46,7 @@ fn a_point_drag_is_judged_at_the_frames_corners_and_center_in_the_phases_it_can_
         min: [0.0, 0.0],
         max: [100.0, 50.0],
         y_up: false,
+        fit: Default::default(),
     };
     let r = run("roll", Some(&frame));
     let slide: Vec<&_> = r.judged.iter().filter(|s| s.control == "slide").collect();

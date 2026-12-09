@@ -85,6 +85,7 @@ fn a_point_is_where_the_pointer_is_or_the_start_moved_as_far_as_it_traveled_held
         min: [0.0, 0.0],
         max: [100.0, 50.0],
         y_up: false,
+        fit: Default::default(),
     };
     assert_eq!(framed_point(None, [10.0, 10.0], [30.0, 20.0], &extent), [30.0, 20.0]);
     assert_eq!(
@@ -242,6 +243,7 @@ fn a_pointer_events_ids_and_frame_point_come_from_the_event_the_page_forwarded()
         min: [0.0, 0.0],
         max: [10.0, 10.0],
         y_up: false,
+        fit: Default::default(),
     };
     let p = Pointer::of(&ev(event::POINTER_MOVE, &[9, 4, 2]), Some(&frame)).expect("a pointer event");
     assert_eq!(

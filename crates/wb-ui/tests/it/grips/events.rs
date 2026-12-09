@@ -4,16 +4,17 @@
 use wb_abi::Event;
 use wb_abi::schema::{event, mods};
 use wb_ui::dom::DomNode;
-use wb_ui::events::{Phase, PointerEvent, frame_point};
+use wb_ui::events::{Phase, PointerEvent, box_point, frame_point};
 use wb_ui::land::land;
 use wb_ui::lower::Options;
-use wb_ui::node::{Extent, Node, Value};
+use wb_ui::node::{Extent, Fit, Node, Value};
 
 fn extent(y_up: bool) -> Extent {
     Extent {
         min: [0.0, -10.0],
         max: [100.0, 10.0],
         y_up,
+        fit: Default::default(),
     }
 }
 
@@ -23,6 +24,7 @@ fn y_runs_down_by_default() {
         min: [10.0, 20.0],
         max: [110.0, 70.0],
         y_up: false,
+        fit: Default::default(),
     };
     assert_eq!(frame_point([0.0, 0.0], [200.0, 100.0], &e), Some([10.0, 20.0]));
     assert_eq!(frame_point([100.0, 50.0], [200.0, 100.0], &e), Some([60.0, 45.0]));
@@ -75,6 +77,7 @@ fn no_frame_point_without_a_box_or_an_extent_with_area() {
         min: [0.0, 0.0],
         max: [0.0, 5.0],
         y_up: false,
+        fit: Default::default(),
     };
     assert_eq!(frame_point([1.0, 1.0], [100.0, 100.0], &flat), None);
 }
@@ -118,4 +121,69 @@ fn the_page_s_event_is_read_with_its_phase_alt_and_box() {
     );
     assert_eq!(PointerEvent::from_abi(&abi(event::INPUT, 0)), None);
     assert_eq!(PointerEvent::from_abi(&abi(event::RESIZE, 0)), None);
+}
+
+/// A plan 100 wide by 50 high (a floor plan in meters, axes alike).
+fn plan(y_up: bool) -> Extent {
+    Extent {
+        min: [0.0, 0.0],
+        max: [100.0, 50.0],
+        y_up,
+        fit: Fit::Uniform,
+    }
+}
+
+#[test]
+fn a_uniform_frame_is_one_scale_centered_in_a_box_of_another_aspect() {
+    // a 200 by 200 box: scale 2, the drawing 200 by 100 with 50 spare above and below
+    let e = plan(false);
+    assert_eq!(frame_point([0.0, 50.0], [200.0, 200.0], &e), Some([0.0, 0.0]));
+    assert_eq!(frame_point([200.0, 150.0], [200.0, 200.0], &e), Some([100.0, 50.0]));
+    assert_eq!(frame_point([100.0, 100.0], [200.0, 200.0], &e), Some([50.0, 25.0]));
+    // the spare space is outside the frame, not stretched into it
+    assert_eq!(frame_point([100.0, 0.0], [200.0, 200.0], &e), Some([50.0, -25.0]));
+    // a wide box: scale 1 from the height, 100 spare on each side
+    assert_eq!(frame_point([100.0, 0.0], [300.0, 50.0], &e), Some([0.0, 0.0]));
+    // the same box stretched is the old mapping
+    let s = Extent { fit: Fit::Stretch, ..e };
+    assert_eq!(frame_point([100.0, 100.0], [200.0, 200.0], &s), Some([50.0, 25.0]));
+    assert_eq!(frame_point([100.0, 0.0], [200.0, 200.0], &s), Some([50.0, 0.0]));
+}
+
+#[test]
+fn a_uniform_frame_with_y_up_flips_inside_the_fitted_area() {
+    let e = plan(true);
+    assert_eq!(frame_point([0.0, 50.0], [200.0, 200.0], &e), Some([0.0, 50.0]));
+    assert_eq!(frame_point([200.0, 150.0], [200.0, 200.0], &e), Some([100.0, 0.0]));
+}
+
+#[test]
+fn a_frame_point_in_the_box_and_back_is_the_same_point_under_both_fits() {
+    for fit in [Fit::Stretch, Fit::Uniform] {
+        for y_up in [false, true] {
+            let e = Extent {
+                fit,
+                y_up,
+                ..plan(false)
+            };
+            let size = [320.0, 90.0];
+            let handle = [37.5, 12.0];
+            let px = box_point(handle, size, &e).expect("a pixel");
+            let back = frame_point(px, size, &e).expect("a point");
+            assert!(
+                (back[0] - handle[0]).abs() < 1e-9 && (back[1] - handle[1]).abs() < 1e-9,
+                "{fit:?} y_up {y_up}: {back:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_handle_under_a_letterboxed_uniform_frame_is_under_the_pointer_at_its_pixel() {
+    // the box is wider than the plan: the plan's left edge is not the box's
+    let e = plan(false);
+    let size = [400.0, 100.0];
+    assert_eq!(box_point([0.0, 0.0], size, &e), Some([100.0, 0.0]));
+    assert_eq!(box_point([100.0, 50.0], size, &e), Some([300.0, 100.0]));
+    assert_eq!(frame_point([100.0, 0.0], size, &e), Some([0.0, 0.0]));
 }

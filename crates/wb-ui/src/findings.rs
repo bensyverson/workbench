@@ -2,7 +2,7 @@
 //! does not take it, a frame rule broken, two siblings with one key. Each finding is a code, what is
 //! wrong and what to write. The checker owns what it can read without a run; these need a rendered tree.
 
-use crate::node::{Element, GestureKind, Node, Value};
+use crate::node::{Element, GestureKind, Node, Transform, Value};
 use crate::table::attr_id;
 
 /// One finding of the render check.
@@ -15,9 +15,9 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// A code the table of VIEW-CODES.md calls a warning (W013); every other is an error.
+    /// A code the table of VIEW-CODES.md calls a warning (W013, W015); every other is an error.
     pub fn is_warning(&self) -> bool {
-        self.code == "W013"
+        matches!(self.code, "W013" | "W015")
     }
 
     pub fn w007(message: impl Into<String>, fix: impl Into<String>) -> Finding {
@@ -134,6 +134,40 @@ fn option_rules(n: &Node, in_select: bool, out: &mut Vec<Finding>) {
     for k in &e.kids {
         option_rules(k, e.tag.name() == "select", out);
     }
+}
+
+/// A `transform` the headless hit test cannot honor (W015, a warning): a turn that is not a multiple of 90 degrees, on an
+/// element that takes a gesture, above one, or inside one. The page points through it; `wb run` cannot aim a pointer at
+/// what it moves, and refuses the element when it is addressed.
+pub fn unhittable_transforms(n: &Node) -> Vec<Finding> {
+    fn takes(e: &Element) -> bool {
+        e.attrs.get("on").is_some_and(|v| matches!(v, Value::Gesture(_))) || e.attrs.get("drag").is_some()
+    }
+    fn has_gesture(e: &Element) -> bool {
+        takes(e) || e.kids.iter().any(|k| matches!(k, Node::El(k) if has_gesture(k)))
+    }
+    fn walk(n: &Node, under_gesture: bool, out: &mut Vec<Finding>) {
+        let Node::El(e) = n else { return };
+        if let Some(Value::Transforms(steps)) = e.attrs.get("transform")
+            && let Some(Transform::Rotate(d)) = steps.iter().find(|s| !s.keeps_rectangles())
+            && (under_gesture || has_gesture(e))
+        {
+            out.push(Finding {
+                code: "W015",
+                message: format!(
+                    "`.{}` is turned by `rotate({d})`, which a headless pointer cannot be aimed through: `wb run` refuses the gesture it holds, or sits under",
+                    e.tag.name()
+                ),
+                fix: "turn by a multiple of 90 degrees, or draw the shape already turned in the view's own units".into(),
+            });
+        }
+        for k in &e.kids {
+            walk(k, under_gesture || takes(e), out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(n, false, &mut out);
+    out
 }
 
 /// Every surface of the tree, parents first.

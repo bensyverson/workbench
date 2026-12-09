@@ -15,6 +15,8 @@ pub(crate) mod book_world;
 mod clock;
 mod exec;
 mod expect;
+#[cfg(test)]
+mod fit_tests;
 mod gestures;
 mod hit;
 mod host;

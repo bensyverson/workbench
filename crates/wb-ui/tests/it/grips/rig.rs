@@ -111,6 +111,7 @@ impl Rig {
                 min: [0.0, -100.0],
                 max: [100.0, 100.0],
                 y_up: true,
+                fit: Default::default(),
             },
             dom_ck: ck,
         };

@@ -12,7 +12,9 @@ mod control_to;
 mod grips;
 mod panel_play;
 mod pending_commit;
+mod places;
 mod query;
+pub use places::Place;
 pub use query::PaneShows;
 
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};

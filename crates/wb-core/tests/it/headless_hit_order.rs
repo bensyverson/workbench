@@ -63,6 +63,25 @@ fn a_partly_covered_element_is_pressed_where_it_shows() {
 }
 
 #[test]
+fn a_listening_group_is_hit_where_one_of_its_shapes_is_not_over_the_gap_between_them() {
+    // a rect in the middle, then a group of two corner rects: the group's union holds the middle, its shapes do not
+    let group = "el(.g, .(on: hold(notes, 37)), [el(.rect, .(x: 0.0, y: 0.0, width: 10.0, height: 10.0), []), el(.rect, .(x: 90.0, y: 90.0, width: 10.0, height: 10.0), [])])";
+    let mut page = board(&format!("{}, {group}", rect(45, 45, 10, 10, 36)));
+    let (failed, text) = run(&mut page, "hold el=board/0 for=0.2\nexpect out=last value=36\n");
+    assert!(!failed, "the middle rect shows in the group's gap: {text}");
+    let (failed, text) = run(
+        &mut page,
+        "hold view=board at=50,50 for=0.2\nexpect out=last value=36\n",
+    );
+    assert!(!failed, "{text}");
+    let (failed, text) = run(
+        &mut page,
+        "hold view=board at=95,95 for=0.2\nexpect out=last value=37\n",
+    );
+    assert!(!failed, "the group is hit on its own shape: {text}");
+}
+
+#[test]
 fn a_translate_moves_the_bounds_names_prints_and_press_aims_at() {
     let body = group(".translate(x: 100.0, y: 0.0)", &[rect(0, 0, 10, 10, 36)]);
     let mut page = board(&body);

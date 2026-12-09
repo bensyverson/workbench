@@ -193,6 +193,7 @@ fn red_probe_a_surface_with_no_rectangle_in_a_frame_shows_the_frames_own_units()
         min: [-1.0, 0.0],
         max: [1.0, 1.0],
         y_up: true,
+        fit: Default::default(),
     };
     let landed = wb_ui::land::land(&node(&ck, "whole"), Some(&extent), &Options::default());
     let mut v = View::new(1, VIEW_NODE_BASE, VIEW_NODE_SPAN);

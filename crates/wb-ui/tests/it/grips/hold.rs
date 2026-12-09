@@ -83,11 +83,13 @@ fn the_view_is_shown_in_the_extent_it_was_pressed_in() {
         min: [0.0, 0.0],
         max: [200.0, 100.0],
         y_up: false,
+        fit: Default::default(),
     };
     let grown = Extent {
         min: [0.0, 0.0],
         max: [230.0, 100.0],
         y_up: false,
+        fit: Default::default(),
     };
     let mut hold = ExtentHold::default();
     assert_eq!(hold.extent(Some(grown)), Some(grown), "nothing held: the extent now");

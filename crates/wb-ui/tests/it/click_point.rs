@@ -88,6 +88,7 @@ fn extent(y_up: bool) -> Extent {
         min: [0.0, 0.0],
         max: [200.0, 100.0],
         y_up,
+        fit: Default::default(),
     }
 }
 

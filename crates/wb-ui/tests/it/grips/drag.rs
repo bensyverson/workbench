@@ -351,6 +351,7 @@ fn the_view_keeps_the_extent_it_was_pressed_in_until_the_release() {
         min: [0.0, -100.0],
         max: [300.0, 100.0],
         y_up: true,
+        fit: Default::default(),
     });
     assert_eq!(desk.extent(grown), grown);
     let (node, _) = press(&mut rig, &mut desk, R0, [40.0, 0.0]);

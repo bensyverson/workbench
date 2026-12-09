@@ -16,7 +16,12 @@ fn at(x: f64, y: f64) -> Value {
     Value::Vec2([x, y])
 }
 fn extent(min: [f64; 2], max: [f64; 2]) -> Extent {
-    Extent { min, max, y_up: false }
+    Extent {
+        min,
+        max,
+        y_up: false,
+        fit: Default::default(),
+    }
 }
 fn landed(n: &Node, e: Option<&Extent>) -> (DomNode, Vec<String>) {
     let l = land(n, e, &Options::default());
@@ -119,6 +124,7 @@ fn y_runs_down_unless_the_extent_says_it_runs_up_and_a_lifted_element_stays_upri
     );
     let up = Extent {
         y_up: true,
+        fit: Default::default(),
         ..frame_ext()
     };
     let (d, found) = landed(&n, Some(&up));
@@ -155,6 +161,7 @@ fn y_up_puts_the_view_box_at_the_negated_top() {
         min: [-1.0, 2.0],
         max: [3.0, 10.0],
         y_up: true,
+        fit: Default::default(),
     };
     // min y of the box is -(max y) = -10, its height 8
     assert!(landed(&n, Some(&e)).0.markup().contains(r#"viewBox="-1 -10 4 8""#));
@@ -329,4 +336,46 @@ fn a_transparent_handle_keeps_its_fill_so_it_takes_the_pointer() {
     );
     let m = landed(&n, Some(&frame_ext())).0.markup();
     assert!(m.contains(r#"<circle fill="rgba(0,0,0,0)">"#), "{m}");
+}
+
+#[test]
+fn a_uniform_frame_is_fitted_whole_and_centered_and_a_stretched_one_is_not() {
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::el(
+            "rect",
+            vec![
+                ("x", num(0.0)),
+                ("y", num(0.0)),
+                ("width", num(10.0)),
+                ("height", num(5.0)),
+            ],
+            vec![],
+        )],
+    );
+    let layer_of = |e: &Extent| {
+        let (d, _) = landed(&n, Some(e));
+        d.kids[0].attrs["preserveAspectRatio"].clone()
+    };
+    let e = extent([0.0, 0.0], [10.0, 5.0]);
+    assert_eq!(layer_of(&e), "none", "mixed axes stretch");
+    assert!(!landed(&n, Some(&e)).0.attrs.contains_key("wb-fit"));
+    let u = Extent {
+        fit: wb_ui::node::Fit::Uniform,
+        ..e
+    };
+    assert_eq!(
+        landed(&n, Some(&u)).0.attrs.get("wb-fit").map(String::as_str),
+        Some("uniform"),
+        "the root says the lifted layers' percents are of the fitted drawing, not the box"
+    );
+    assert_eq!(
+        layer_of(&Extent {
+            fit: wb_ui::node::Fit::Uniform,
+            ..e
+        }),
+        "xMidYMid meet",
+        "alike axes keep one scale"
+    );
 }

@@ -139,6 +139,7 @@ pub const FRAME: Extent = Extent {
     min: [0.0, 0.0],
     max: [200.0, 100.0],
     y_up: false,
+    fit: wb_ui::node::Fit::Stretch,
 };
 
 /// The node a view function renders.
