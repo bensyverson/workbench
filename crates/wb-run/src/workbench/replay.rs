@@ -3,7 +3,7 @@
 use super::{InstantHash, Taken, WorkbenchRecord, WorkbenchRun};
 use crate::codes::N005;
 use crate::composed::Composed;
-use crate::log::InputKind;
+use crate::log::{InputKind, param_difference};
 use crate::run::{RunError, RunOptions, refuse};
 use crate::seconds::Seconds;
 use crate::source::Source;
@@ -106,6 +106,17 @@ fn finish<'a>(
 
 fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> Option<RunError> {
     let diverged = |message: String, t: Option<Seconds>| Some(RunError { code: N005, message, t });
+    if let (Some(a), Some(b)) = (&now.params, &was.params) {
+        for (part, params) in b {
+            let message = match a.get(part) {
+                Some(mine) => param_difference(mine, params),
+                None => Some("the replay has no such part".to_string()),
+            };
+            if let Some(m) = message {
+                return diverged(format!("part `{part}`: {m}"), None);
+            }
+        }
+    }
     if now.init != was.init {
         return diverged("a part's `init` hash differs".to_string(), None);
     }

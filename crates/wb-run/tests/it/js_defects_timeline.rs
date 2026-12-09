@@ -71,11 +71,10 @@ fn a_replay_on_a_different_param_default_diverges_when_the_state_reads_it() {
     assert_eq!(r.diverged.as_ref().map(|e| e.code), Some("N005"));
 }
 
-/// EWZCld: a param only a `text` hook reads leaves the state alone, so a replay on another default is not seen.
-/// Whether a record should carry the params is a record-format question; the issue only says the replay is wrong.
+/// EWZCld: a param only a `text` hook reads leaves the state alone, so the hashes agree; the record's params
+/// (`RunRecord::params`) are what show the replay's Program has another default (`params_record.rs` has the rest).
 #[test]
-#[ignore = "red probe for 34EPQi: EWZCld, a replay on another param default answers ok when only a hook outside the state reads it"]
-fn red_probe_a_replay_on_a_different_param_default_diverges_though_no_state_reads_it() {
+fn a_replay_on_a_different_param_default_diverges_though_no_state_reads_it() {
     let mut run = Run::start(checked(&with_default(GAIN_IN_TEXT_ONLY, 3)), "b", RunOptions::default()).unwrap();
     run.run_until(s(1, 1)).unwrap();
     let r = replay(checked(GAIN_IN_TEXT_ONLY), &run.record(), RunOptions::default()).unwrap();

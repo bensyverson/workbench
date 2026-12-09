@@ -1,7 +1,7 @@
 //! Replay: the record's log run again, compared hash for hash (retired JS run's `replay`, N005).
 
 use crate::codes::N005;
-use crate::log::{InputKind, RunRecord};
+use crate::log::{InputKind, RunRecord, param_difference};
 use crate::run::{Run, RunError, RunOptions};
 use crate::source::Source;
 use bench_check::Checked;
@@ -85,6 +85,12 @@ fn diverged(t: Option<crate::Seconds>, message: String) -> Option<RunError> {
 }
 
 fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
+    // A param that differs is the root of any later hash that differs: it is named first.
+    if let Some(p) = &record.params
+        && let Some(message) = param_difference(run.start_params(), p)
+    {
+        return diverged(None, message);
+    }
     if run.init_hash() != record.init {
         return diverged(None, "the state `init` makes differs".to_string());
     }
@@ -99,6 +105,15 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
                 marks.len()
             ),
         );
+    }
+    if let Some(marks) = &record.rebuild_params {
+        let landed = run.rebuild_params();
+        if let Some((t, _)) = landed.iter().zip(marks).find(|((_, h), m)| h != *m).map(|(l, _)| l) {
+            return diverged(
+                None,
+                format!("the params in force after the rebuild at {} differ", t.text()),
+            );
+        }
     }
     let (now, then) = (run.hashes(), &record.hashes);
     for (a, b) in now.iter().zip(then) {

@@ -41,7 +41,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         N005,
-        "A replay diverged: a state hash differs at an instant, the instants differ, or the run stopped elsewhere",
+        "A replay diverged: a state hash differs at an instant, the instants differ, the run stopped elsewhere, or a param's value at the start (or after a rebuild) differs",
     ),
     error(
         N006,

@@ -187,6 +187,9 @@ impl<'a> Run<'a> {
             catch_up: self.catch_up,
             init: self.init_hash,
             rebuild_inits: Some(self.rebuild_inits.clone()),
+            params: Some(self.start_params.clone()),
+            rebuild_params: (!self.rebuild_params.is_empty())
+                .then(|| self.rebuild_params.iter().map(|(_, h)| *h).collect()),
             hashes: self.hashes.clone(),
             t: self.t,
             stopped: self.stopped.as_ref().and_then(|e| e.t),

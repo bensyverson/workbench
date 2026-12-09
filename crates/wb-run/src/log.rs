@@ -2,7 +2,58 @@
 //! JSON form (bench-rt's, `bench_eval::json`), so a log reads without the program that wrote it.
 
 use crate::seconds::Seconds;
-use wb_base::{Value, canonical};
+use std::collections::BTreeMap;
+use wb_base::{Value, canonical, sha256};
+
+/// The top-level params of a build by name, each as the number it holds.
+pub type Params = BTreeMap<String, f64>;
+
+pub(crate) fn params_to_json(p: &Params) -> Value {
+    Value::object(p.iter().map(|(n, x)| (n.as_str(), Value::Number(*x))))
+}
+
+pub(crate) fn params_from_json(v: &Value, at: &str) -> Result<Params, String> {
+    let Value::Object(fields) = v else {
+        return Err(format!("{at}: expected an object of numbers"));
+    };
+    fields
+        .iter()
+        .map(|(n, x)| {
+            x.as_f64()
+                .map(|x| (n.clone(), x))
+                .ok_or_else(|| format!("{at}.{n}: expected a number"))
+        })
+        .collect()
+}
+
+/// The sha256 of the canonical JSON of `p`: the mark a landed rebuild leaves for the params it put
+/// in force.
+pub(crate) fn params_hash(p: &Params) -> [u8; 32] {
+    sha256(canonical(&params_to_json(p)).as_bytes())
+}
+
+/// The first difference between the params a replay started with and the record's, as a sentence
+/// naming the param and both values; `None` when they agree.
+pub(crate) fn param_difference(replay: &Params, record: &Params) -> Option<String> {
+    let num = |x: f64| canonical(&Value::Number(x));
+    for (n, x) in replay {
+        match record.get(n) {
+            None => return Some(format!("the replay has a param `{n}` the record lacks")),
+            Some(y) if y.to_bits() != x.to_bits() => {
+                return Some(format!(
+                    "the param `{n}` is {} in the replay and {} in the record",
+                    num(*x),
+                    num(*y)
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    record
+        .keys()
+        .find(|n| !replay.contains_key(*n))
+        .map(|n| format!("the record has a param `{n}` the replay lacks"))
+}
 
 /// What an input does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +313,14 @@ pub struct RunRecord {
     /// nothing or failed makes none): a rebuild whose `init` alone differs, with no step after
     /// it, shows only here. `None` is a record written before the marks; it is not compared.
     pub rebuild_inits: Option<Vec<[u8; 32]>>,
+    /// The params in force at the start, by name, before any input: what the run's first build had.
+    /// A param no state hook reads moves no hash, so only these show that a replay's Program has
+    /// another default. `None` is a record written before them; it is not compared.
+    pub params: Option<Params>,
+    /// The sha256 of the params in force after each landed rebuild (`rebuild_inits`' order): a
+    /// rebuild that read package files the replaying folder changed shows only here. Absent when
+    /// no rebuild landed, and in a record written before it; not compared then.
+    pub rebuild_params: Option<Vec<[u8; 32]>>,
     pub hashes: Vec<StepHash>,
     pub t: Seconds,
     pub stopped: Option<Seconds>,
@@ -283,19 +342,17 @@ pub(crate) fn unhex(s: &str) -> Option<[u8; 32]> {
 }
 
 impl RunRecord {
+    /// The record's JSON. A key that carries nothing is left out (`rebuildInits` of a record that has
+    /// none, `rebuildParams` of a run with no landed rebuild), so a record written before a key
+    /// writes back as it was.
     pub fn to_json(&self) -> Value {
-        Value::object([
+        let marks = |h: &[[u8; 32]]| Value::Array(h.iter().map(|h| Value::string(hex(h))).collect());
+        let mut fields = vec![
             ("format", Value::string(RECORD_FORMAT)),
             ("log", self.log.to_json()),
             ("pacing", Value::string(self.pacing.as_str())),
             ("catchUp", Value::string(self.catch_up.text())),
             ("init", Value::string(hex(&self.init))),
-            (
-                "rebuildInits",
-                self.rebuild_inits.as_ref().map_or(Value::Null, |marks| {
-                    Value::Array(marks.iter().map(|h| Value::string(hex(h))).collect())
-                }),
-            ),
             (
                 "hashes",
                 Value::Array(
@@ -316,7 +373,17 @@ impl RunRecord {
             ),
             ("T", Value::string(self.t.text())),
             ("stopped", self.stopped.map_or(Value::Null, |t| Value::string(t.text()))),
-        ])
+        ];
+        if let Some(m) = &self.rebuild_inits {
+            fields.push(("rebuildInits", marks(m)));
+        }
+        if let Some(p) = &self.params {
+            fields.push(("params", params_to_json(p)));
+        }
+        if let Some(m) = self.rebuild_params.as_ref().filter(|m| !m.is_empty()) {
+            fields.push(("rebuildParams", marks(m)));
+        }
+        Value::object(fields)
     }
 
     /// The record as canonical JSON text, a newline after it.
@@ -395,12 +462,29 @@ impl RunRecord {
                     .collect::<Result<_, _>>()?,
             ),
         };
+        let rebuild_params = match j.get("rebuildParams") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(
+                v.as_array()
+                    .ok_or("$.rebuildParams: expected an array")?
+                    .iter()
+                    .enumerate()
+                    .map(|(i, x)| hash_at(Some(x), &format!("$.rebuildParams[{i}]")))
+                    .collect::<Result<_, _>>()?,
+            ),
+        };
+        let params = match j.get("params") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(params_from_json(v, "$.params")?),
+        };
         Ok(RunRecord {
             log,
             pacing,
             catch_up,
             init: hash_at(j.get("init"), "$.init")?,
             rebuild_inits,
+            params,
+            rebuild_params,
             hashes,
             t: time_at(j.get("T"), "$.T")?,
             stopped,

@@ -1,8 +1,9 @@
 //! A composed run's record, as data and as JSON: what a replay of a workbench reads.
 
-use crate::log::{Input, hex, unhex};
+use crate::log::{Input, Params, hex, params_from_json, params_to_json, unhex};
 use crate::run::Pacing;
 use crate::seconds::Seconds;
+use std::collections::BTreeMap;
 use wb_base::{Value, canonical};
 
 /// The `format` field of a workbench record's JSON.
@@ -40,6 +41,9 @@ pub struct WorkbenchRecord {
     pub instants: Vec<InstantHash>,
     pub stopped: Vec<(String, Seconds)>,
     pub t: Seconds,
+    /// Each part's params at the start, by name, as its first build had them (`RunRecord::params`'
+    /// reason); `None` is a record written before them, not compared.
+    pub params: Option<BTreeMap<String, Params>>,
     /// Left out of the JSON when empty, so a record with no package edit reads as it always has.
     pub versions: Vec<RecordVersion>,
 }
@@ -89,6 +93,10 @@ impl WorkbenchRecord {
             ),
             ("T", s(&self.t.text())),
         ]);
+        if let (Value::Object(fields), Some(params)) = (&mut out, &self.params) {
+            let parts = params.iter().map(|(p, x)| (p.as_str(), params_to_json(x)));
+            fields.insert("params".to_owned(), Value::object(parts));
+        }
         if let (Value::Object(fields), false) = (&mut out, self.versions.is_empty()) {
             let versions = self.versions.iter().map(|v| {
                 let files = v.files.iter().map(|(path, text)| Value::Array(vec![s(path), s(text)]));
@@ -195,6 +203,16 @@ impl WorkbenchRecord {
                 files,
             });
         }
+        let params = match j.get("params") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(parts)) => Some(
+                parts
+                    .iter()
+                    .map(|(p, x)| Ok((p.clone(), params_from_json(x, &format!("$.params.{p}"))?)))
+                    .collect::<Result<BTreeMap<_, _>, String>>()?,
+            ),
+            Some(_) => return Err("$.params: expected an object of objects of numbers".to_string()),
+        };
         Ok(WorkbenchRecord {
             workbench: text(j.get("workbench"), "$.workbench")?,
             seed,
@@ -204,6 +222,7 @@ impl WorkbenchRecord {
             instants,
             stopped,
             t: time(j.get("T"), "$.T")?,
+            params,
             versions,
         })
     }

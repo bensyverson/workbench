@@ -36,6 +36,7 @@ mod modules_run;
 mod package_reload;
 mod param_fields;
 mod param_ranges;
+mod params_record;
 mod ports_each;
 mod rebuild;
 mod rebuild_landing;

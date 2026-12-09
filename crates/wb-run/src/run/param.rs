@@ -16,6 +16,16 @@ impl<'a> Run<'a> {
         &self.set_params
     }
 
+    /// The params the run's first build had, by name, before any input.
+    pub fn start_params(&self) -> &crate::log::Params {
+        &self.start_params
+    }
+
+    /// The stamp and the hash of the params each landed rebuild put in force, in order.
+    pub fn rebuild_params(&self) -> &[(Seconds, [u8; 32])] {
+        &self.rebuild_params
+    }
+
     /// A param input: set live when no constant reads it; otherwise the Program is built again with
     /// it (retired JS run: a param build-time code reads rebuilds the part), which init then restarts. A
     /// value the Program no longer takes, or a build that fails, is noted and the param left.

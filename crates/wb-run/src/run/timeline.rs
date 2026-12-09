@@ -34,6 +34,7 @@ pub(super) struct Checkpoint {
     set_params: std::collections::BTreeMap<String, f64>,
     build_events: usize,
     rebuild_inits: usize,
+    rebuild_params: usize,
     notes: usize,
     slowdown: super::Slowdown,
     /// The slowdown note as it stood (it is rewritten in place).
@@ -83,6 +84,7 @@ impl<'a> Run<'a> {
             set_params: self.set_params.clone(),
             build_events: self.build_events.len(),
             rebuild_inits: self.rebuild_inits.len(),
+            rebuild_params: self.rebuild_params.len(),
             notes: self.notes.len(),
             slowdown: self.slowdown.clone(),
             slow_note: self.slowdown.note_index().and_then(|i| self.notes.get(i).cloned()),
@@ -158,6 +160,7 @@ impl<'a> Run<'a> {
         self.hashes.truncate(cp.hashes);
         self.build_events.truncate(cp.build_events);
         self.rebuild_inits.truncate(cp.rebuild_inits);
+        self.rebuild_params.truncate(cp.rebuild_params);
         self.notes.truncate(cp.notes);
         self.slowdown = cp.slowdown.clone();
         if let (Some(i), Some(n)) = (cp.slowdown.note_index(), cp.slow_note.clone()) {

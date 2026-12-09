@@ -452,6 +452,8 @@ impl<'a> Run<'a> {
             hash,
         } = fresh;
         self.rebuild_inits.push(hash);
+        self.rebuild_params
+            .push((t, crate::log::params_hash(&epoch.param_numbers())));
         epoch.id = self.next_epoch;
         self.next_epoch += 1;
         epoch.revision = self.cur.revision + 1;

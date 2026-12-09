@@ -197,6 +197,11 @@ pub struct Run<'a> {
     init_hash: [u8; 32],
     /// The hash of the state each landed rebuild's `init` made, in order.
     rebuild_inits: Vec<[u8; 32]>,
+    /// The params the first build had, by name: before any input, and kept through every rebuild,
+    /// rewind and restore.
+    start_params: crate::log::Params,
+    /// The stamp and the hash of the params each landed rebuild put in force, in order.
+    rebuild_params: Vec<(Seconds, [u8; 32])>,
     log: Vec<Logged>,
     /// Log indexes not yet applied, in stamp order, then log order.
     pending: Vec<usize>,
@@ -284,6 +289,7 @@ impl<'a> Run<'a> {
 
     fn from_fresh(fresh: Fresh<'a>, name: &str, options: RunOptions<'a>, source: Option<Source<'a>>) -> Run<'a> {
         let n = fresh.epoch.lang.ports.len();
+        let start_params = fresh.epoch.param_numbers();
         let mut run = Run {
             cur: fresh.epoch,
             parked: Vec::new(),
@@ -307,6 +313,8 @@ impl<'a> Run<'a> {
             peak: bench_rt::Counts::default(),
             init_hash: fresh.hash,
             rebuild_inits: Vec::new(),
+            start_params,
+            rebuild_params: Vec::new(),
             log: Vec::new(),
             pending: Vec::new(),
             queues: vec![VecDeque::new(); n],

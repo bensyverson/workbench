@@ -9601,3 +9601,8 @@
 {"v":1,"rep":"OddpJO","seq":9601,"ts":1796831053106,"actor":"qwen79a","type":"done","task":"ZCn9yq","data":{"cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":9602,"ts":1796831069704,"actor":"claude","type":"created","task":"VJYWgS","data":{"short_id":"VJYWgS","parent_id":"BI6Bzz","title":"A bound slider's write is silent when the builder let calls no param (Dev())","description":"Found by qwen79b (session 79, probing Qa4rM2): a builder let with no param call (pub let dev = Dev()) makes a bound slider's write silent; the same fixture with .n(0.5) writes. Bisected, not probed in the tree. Probe it against the live host (crates/wb-core live/controls.rs play_routed) and the render check; fix or rule.","sort_key":"V0000e"}}
 {"v":1,"rep":"OddpJO","seq":9603,"ts":1796831069715,"actor":"claude","type":"found_in_set","task":"VJYWgS","data":{"task_id":"VJYWgS","source_id":"Qa4rM2"}}
+{"v":1,"rep":"OddpJO","seq":9604,"ts":1796831298217,"actor":"qwen79b","type":"done","task":"3yEShi","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9605,"ts":1796831298250,"actor":"qwen79b","type":"done","task":"Qa4rM2","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9606,"ts":1796831298272,"actor":"qwen79b","type":"done","task":"GJoJ9o","data":{"cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9607,"ts":1796831301332,"actor":"qwen79c","type":"claimed","task":"VJYWgS","data":{"duration":"4h","expires_at":1796845701}}
+{"v":1,"rep":"OddpJO","seq":9608,"ts":1796831301374,"actor":"qwen79c","type":"claimed","task":"IS9AOD","data":{"duration":"4h","expires_at":1796845701}}

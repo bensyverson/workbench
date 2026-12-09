@@ -437,6 +437,13 @@ impl<'a> WorkbenchRun<'a> {
                 .filter_map(|(n, e)| e.as_ref().and_then(|e| e.t).map(|t| (n.clone(), t)))
                 .collect(),
             t: self.t,
+            params: Some(
+                self.names
+                    .iter()
+                    .zip(&self.parts)
+                    .map(|(n, p)| (n.clone(), p.start_params().clone()))
+                    .collect(),
+            ),
             // the run holds its versions' sources, not their texts: the host that made them fills these
             versions: Vec::new(),
         }

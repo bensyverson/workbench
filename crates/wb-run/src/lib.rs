@@ -29,7 +29,7 @@ pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
 pub use log::{
-    Input, InputKind, LOG_FORMAT, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash, committed_through, hex,
+    Input, InputKind, LOG_FORMAT, Params, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash, committed_through, hex,
 };
 pub use ports::{
     Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of, param_curve, param_overrides,

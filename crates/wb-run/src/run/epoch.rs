@@ -42,6 +42,22 @@ impl Epoch<'_> {
         self.program.with(|p| p.json_to_val(program, ty, j))
     }
 
+    /// Each top-level param's number in this build, by name.
+    pub fn param_numbers(&self) -> crate::log::Params {
+        self.lang
+            .params
+            .iter()
+            .filter_map(|p| {
+                let v = self.constant_value(p.decl)?;
+                let x = match &v {
+                    Val::Record(r) | Val::Param(_, r) => r.fields.first()?.as_f64(),
+                    v => v.as_f64(),
+                };
+                Some((p.name.clone(), x))
+            })
+            .collect()
+    }
+
     /// The value of the constant `d` in this build.
     pub fn constant_value(&self, d: DeclRef) -> Option<Val> {
         self.program.with(|p| p.constant_value(d).cloned())
