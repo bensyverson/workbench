@@ -5,7 +5,7 @@ use wb_abi::schema::event;
 use wb_abi::{Frame, Patch, Request};
 use wb_base::Severity;
 use wb_core::Session;
-use wb_core::chrome::panes::{BarState, Panes, RunState, diagnostics_title};
+use wb_core::chrome::panes::{BarState, Panes, RunState, bar_nodes, diagnostics_title, editor_bar};
 use wb_core::diagnostics::Entry;
 use wb_core::result::Outcome;
 
@@ -88,6 +88,63 @@ fn a_pane_tree_past_the_views_range_is_refused_and_tried_again() {
     });
     assert!(!ps.is_empty(), "a state that fits is shown after a refusal");
     assert!(!p.take_refused());
+}
+
+/// A tree past the bar's range is refused before it is built (leaf Ty07Wu): the refusal counts the rows, so it costs
+/// nothing however many there are. The same state built whole took about 4 s in a debug build.
+#[test]
+fn a_refusal_of_a_tree_past_the_views_range_costs_nothing() {
+    let mut p = Panes::default();
+    p.show_bar(&bar());
+    let huge = huge_bar(600_000);
+    let started = std::time::Instant::now();
+    let ps = p.show_bar(&huge);
+    let took = started.elapsed();
+    assert!(ps.is_empty(), "nothing is shown of a tree too big");
+    assert!(p.take_refused(), "the refusal is said");
+    assert!(
+        took < std::time::Duration::from_millis(500),
+        "the refusal took {took:?}: the tree was built before it was refused"
+    );
+}
+
+/// The bar's node count is what its tree really makes, so the pane can refuse on it without building the tree: the
+/// shapes here are the ones the picker takes (no files, files, a group per file, both optional lines).
+#[test]
+fn the_bar_node_count_is_what_the_builder_makes() {
+    let mut grouped = bar();
+    for (i, f) in grouped.files.iter_mut().enumerate() {
+        f.group = Some(format!("pkg{}", i % 2));
+    }
+    let mut noted = BarState {
+        read_only: Some("a package file".into()),
+        download_line: "saved".into(),
+        ..bar()
+    };
+    for f in noted.files.iter_mut() {
+        f.read_only = Some("a package file".into());
+    }
+    for s in [bar(), BarState { files: vec![], ..bar() }, grouped, noted] {
+        assert_eq!(
+            bar_nodes(&s),
+            wb_ui::diff::count(&editor_bar(&s)),
+            "{} files",
+            s.files.len()
+        );
+    }
+}
+
+fn huge_bar(rows: usize) -> BarState {
+    BarState {
+        files: (0..rows)
+            .map(|i| wb_core::chrome::panes::FileRow {
+                path: format!("f{i}"),
+                role: "Program".into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..bar()
+    }
 }
 
 #[test]
@@ -272,7 +329,7 @@ fn a_late_finding_from_the_run_worker_reaches_the_list_and_the_pane() {
 
 #[test]
 fn the_picker_groups_package_files_with_their_role_and_why_a_file_is_read_only() {
-    use wb_core::chrome::panes::{FileRow, editor_bar};
+    use wb_core::chrome::panes::FileRow;
     let row = |path: &str, group: Option<&str>, role: &str, ro: Option<&str>| FileRow {
         path: path.into(),
         group: group.map(Into::into),

@@ -166,11 +166,12 @@ fn cuts(lo: f64, hi: f64, edges: impl Iterator<Item = f64>) -> Vec<f64> {
 }
 
 /// Points to try for one that shows an element: each shape it draws, its center first, then a grid over it, then the middle
-/// of every cell the `rivals`' edges cut it into, so a bare strip narrower than the grid's step is still tried.
+/// of every cell the `rivals`' edges cut it into, so a bare strip narrower than the grid's step is still tried. Every
+/// rival that overlaps a shape cuts it, whatever their number (leaf 5zRexY): the cells grow as the square of how many
+/// overlap one shape, and `landed` stops at the first that shows the element, so a thin element among many bars tries
+/// few of them.
 pub(super) fn candidates(e: &Entry, rivals: &[Bounds]) -> Vec<[f64; 2]> {
     const STEPS: usize = 8;
-    /// Past this many rivals the cells are not tried (their count grows as the square).
-    const MOST_RIVALS: usize = 48;
     let mut tries = Vec::new();
     for b in &e.regions {
         let at = |u: f64, v: f64| [b[0] + u * (b[2] - b[0]), b[1] + v * (b[3] - b[1])];
@@ -184,7 +185,7 @@ pub(super) fn candidates(e: &Entry, rivals: &[Bounds]) -> Vec<[f64; 2]> {
             .iter()
             .filter(|r| r[0] <= b[2] && b[0] <= r[2] && r[1] <= b[3] && b[1] <= r[3])
             .collect();
-        if near.is_empty() || near.len() > MOST_RIVALS {
+        if near.is_empty() {
             continue;
         }
         let xs = cuts(b[0], b[2], near.iter().flat_map(|r| [r[0], r[2]]));

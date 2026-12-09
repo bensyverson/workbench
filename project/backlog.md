@@ -500,3 +500,14 @@ The example workbenches on a public page, with the in-page agent on the visitor'
 ## 2026-12-09: Dream Code first, then revise into Bench (a hypothesis to test)
 
 Ben's hypothesis: the guide's workflow could start with the model writing Dream Code, a fluent builder DSL in JavaScript of its own design, for a few example Programs, before it reads the rest of the guide; then it reads Bench's rules and revises the Dream Code into the full language. Two aims: the model's thinking is not narrowed by our API and language design, and it gets a chance to revise after it has generated examples. The JS is a sketch the model throws away, never runtime code, so the "no lasting JavaScript escape hatch" ruling is not touched. **Parked:** a hypothesis, not a direction (Ben). **Un-park:** when the guide trial runner (`scripts/` guide trials, leaf `2Hklyq`) next runs blind legs: add an arm that does Dream Code first, judged qualitatively against the plain arm (the language each designs, how much the revision changed, where the guide misled them). Related, older: the dream-code checker entry above (2026-11-23).
+
+## 2026-12-09: A node count before every pane tree is built
+
+`chrome::panes::show_bar` refuses a state whose tree would pass the pane's id range *before* it builds it, on
+`bar_nodes` (leaf `Ty07Wu`), because building 600,000 rows took about 4 s to arrive at the same refusal.
+`show_diagnostics` and `show_run` still build the tree and let `wb_ui::view::View::show` refuse it.
+**Parked:** the leaf named the bar, and the other two are bounded by what they are handed —
+`diagnostics` takes only `MAX_ROWS` 500 entries and `result` cuts a table at its own `MAX_ROWS` 200 — so the
+unbounded inputs are the bar's file list alone; and each builder would need its own node count the way
+`bar_nodes` is one, a second definition to hold to the builder's. **Un-park:** a state that reaches one of them past the range (a checker that reports thousands of
+findings in one job, a result whose render is huge), or a third pane with an unbounded list.

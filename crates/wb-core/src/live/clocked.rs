@@ -119,6 +119,13 @@ impl Live {
             i.seeking = Some(to);
             return Vec::new();
         }
+        if to == i.run.t() {
+            // A move to where the run already stands is no move: a rewind restores a checkpoint and replays to the
+            // target, which logs the nominal frames between the last logged one and T (frames the run stands past
+            // without having logged, as an input's instant may put it) and rewrites the record from the checkpoint.
+            // A rewind is free, so nothing happens here at all (leaf DjvI1J).
+            return Vec::new();
+        }
         // a trap on the way is the run's stop, which `stopped` reads
         let _ = i.run.rewind(to, Later::Keep);
         // a scrub plays nothing (`[audio.transport]`)

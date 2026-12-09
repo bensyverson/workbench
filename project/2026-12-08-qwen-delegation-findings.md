@@ -97,8 +97,11 @@ Same launch and counting as session 79, under four Claude agents building Rust.
 | Run | Work | Wall | Tokens in / out | Tools (errored) |
 |---|---|---|---|---|
 | qwen80 | `6Uk6rY` (a press by place also checks the signature, Ben's option b), `ohaYF2` (the book reads hex numbers) | 7 min | 53k / 33k | 128 (1) |
+| qwen81 | `DjvI1J` (a seek to where the run stands logs nothing), `Ty07Wu` (a pane tree refused before it is built: 875 ms to 2 ms), `5zRexY` (the hit test's rival cap gone, exact per-axis cuts) | 14 min | 128k / 58k | 108 (4) |
 
 - **Its refinement of a ruling was right.** A literal "fall back to the signature search" would end the gesture on a lone box whose record moves every frame; it kept the box when the old signature is found nowhere, which is what makes the ruling's "only when a reorder and a moving record coincide" true. It said so under DEVIATIONS.
 - **It weighed a dependency and declined it with a reason** (bench-syntax's `js_number` also takes `0b`/`0o`, which the lexer does not).
 - **Massage:** the now-green probe kept its `red_probe_` name (the prerelease runner skips that prefix), and the VIEWS rule it wrote did not state the found-nowhere case; both fixed at integration.
-
+- **qwen81 found the cause, not only the fix.** On `DjvI1J` it traced the logged frames to a rewind's replay catching up grid frames the run stood past, and kept a replay-fidelity guard that was green before and after, saying so.
+- **It parked a widening instead of building it** (the other panes' node counts, in `project/backlog.md`, with an un-park condition).
+- **Review found what it missed:** revB81 showed qwen80's `6Uk6rY` refinement followed a twin when the gesture began beside one (fixed with an `alone` guard). The miss was a case the brief did not name.

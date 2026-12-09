@@ -140,6 +140,37 @@ pub fn editor_bar(s: &BarState) -> DomNode {
     t.finish()
 }
 
+/// The bar's fixed nodes: the root and the picker, and each button's own and its label's.
+const BAR_FIXED: usize = 2 + 4 * 2;
+/// What one row of the picker costs: its `option` and the text in it.
+const BAR_ROW: usize = 2;
+/// What one of the bar's optional lines costs: its `span` and the text in it.
+const BAR_LINE: usize = 2;
+
+/// How many nodes the bar's tree makes for `s` (leaf Ty07Wu), so a pane can refuse a state whose tree would pass its
+/// range before it builds it: the fixed nodes, one row's cost a row, one for each heading a row opens, and one line's
+/// cost for each optional line. Held to what `editor_bar` really makes by `the_bar_node_count_is_what_the_builder_makes`.
+pub fn bar_nodes(s: &BarState) -> usize {
+    // a heading opens at a row whose group is not the one open (`editor_bar`'s own rule, from the Program's none)
+    let mut open: Option<&str> = None;
+    let mut headings = 0;
+    for f in &s.files {
+        match (&f.group, open) {
+            (Some(g), Some(now)) if g == now => {}
+            (Some(_), _) => {
+                headings += 1;
+                open = f.group.as_deref();
+            }
+            (None, _) => open = None,
+        }
+    }
+    BAR_FIXED
+        + s.files.len() * BAR_ROW
+        + headings
+        + usize::from(!s.download_line.is_empty()) * BAR_LINE
+        + usize::from(s.read_only.is_some()) * BAR_LINE
+}
+
 /// The tab's title: the pane's name and the number of errors and warnings (a note is listed, not counted).
 pub fn diagnostics_title(count: usize) -> String {
     if count == 0 {
@@ -271,6 +302,12 @@ impl Panes {
     }
 
     pub fn show_bar(&mut self, s: &BarState) -> Vec<Patch> {
+        // the refusal comes before the tree is built: a state past the range would cost seconds to build (leaf Ty07Wu).
+        // `RANGE` is the bar view's span (its `View` keeps it private), which is what `View::show` refuses against.
+        if bar_nodes(s) > RANGE as usize {
+            self.refused = true;
+            return Vec::new();
+        }
         shown(&mut self.bar, editor_bar(s), &mut self.refused)
     }
 
