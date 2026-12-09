@@ -388,13 +388,7 @@ impl Surfaces {
         let mut uniforms: Vec<GpuUniform> = crate::uniform_words::table_rows(&module);
         uniforms.push(host_row(bench_gpu::RESOLUTION, 2));
         uniforms.push(host_row(bench_gpu::FRAME, 4));
-        let mut fixed = Vec::new();
-        for u in &module.uniforms {
-            if let UniformSource::Param(c) = u.source {
-                let v = lowered.program.consts.get(c.index()).and_then(|k| k.value.as_ref());
-                fixed.push((u.offset as usize, param_words(u, v)?));
-            }
-        }
+        let fixed = fixed_param_words(&lowered.program, &module)?;
         Ok(Rc::new(Compiled {
             glsl,
             entry,
@@ -413,6 +407,22 @@ fn host_row(name: &str, size: u32) -> GpuUniform {
         size,
         len: 1,
     }
+}
+
+/// The words of every top-level param the shader reads, by offset in the uniform block: what the page uploads once. An
+/// `Err` is a param whose value cannot be uploaded, which refuses the surface (`wb check` asks this too).
+pub fn fixed_param_words(
+    program: &bench_ir::Program,
+    module: &bench_gpu::Module,
+) -> Result<Vec<(usize, Vec<u32>)>, String> {
+    let mut fixed = Vec::new();
+    for u in &module.uniforms {
+        if let UniformSource::Param(c) = u.source {
+            let v = program.consts.get(c.index()).and_then(|k| k.value.as_ref());
+            fixed.push((u.offset as usize, param_words(u, v)?));
+        }
+    }
+    Ok(fixed)
 }
 
 /// A top-level param's value as its uniform's words: an `f64` rounded to `f32`, or an `int`.

@@ -761,6 +761,46 @@ test("a record from fewer calls than JUDGE_CALLS is marked, tally flags it, and 
   assert.match(sh("judge.sh", [w.trial], w.env).stdout, /judged already/);
 });
 
+test("a rejudge that gets fewer answers than the partial record it would replace keeps the better record", () => {
+  const w = world();
+  delete w.env.JUDGE_CALLS;
+  mkdirSync(w.trial);
+  const leg = legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  const full = "READS: 4 | full\nWORDS: 4 | full\nLEARN: 4 | full";
+  const worse = "READS: 2 | worse\nWORDS: 2 | worse\nLEARN: 2 | worse";
+  scriptedJudge(w.root, [full, "no", "no", full, worse, "no", worse, "no", "no"]);
+  sh("judge.sh", [w.trial], w.env);
+  const out = join(w.trial, "drums-haiku.run/judge.txt");
+  assert.match(readFileSync(out, "utf8"), /\[4\] 1\/3/);
+  const two = sh("judge.sh", [w.trial], w.env);
+  assert.match(two.stdout, /rejudged/);
+  assert.match(readFileSync(out, "utf8"), /^READS: 2 \| spread 2 \[2,4\] 2\/3/, "two answers beat one");
+  const kept = readFileSync(out, "utf8");
+  const partial = readFileSync(`${leg}.run/judge.partial.txt`, "utf8");
+  assert.match(partial, /\[4\] 1\/3/);
+  const three = sh("judge.sh", [w.trial], w.env);
+  assert.match(three.stdout, /kept the record/);
+  assert.equal(readFileSync(out, "utf8"), kept, "one answer does not replace two");
+  assert.equal(readFileSync(`${leg}.run/judge.partial.txt`, "utf8"), partial, "the archived record is not overwritten");
+});
+
+test("a call that answers one key twice and another not at all is no answer: each call counts once, with all three keys", () => {
+  const w = world();
+  delete w.env.JUDGE_CALLS;
+  mkdirSync(w.trial);
+  legWith(w.trial, "drums-haiku", { "main.bench": "PROGRAM" });
+  const full = "READS: 4 | full\nWORDS: 4 | full\nLEARN: 4 | full";
+  scriptedJudge(w.root, ["READS: 5 | a\nREADS: 5 | b\nWORDS: 5 | c", full, full]);
+  const r = sh("judge.sh", [w.trial], w.env);
+  assert.match(r.stdout, /call 1 did not answer/);
+  const lines = readFileSync(join(w.trial, "drums-haiku.run/judge.txt"), "utf8").trim().split("\n");
+  assert.deepEqual(lines.slice(0, 3), [
+    "READS: 4 | spread 0 [4,4] 2/3 | full",
+    "WORDS: 4 | spread 0 [4,4] 2/3 | full",
+    "LEARN: 4 | spread 0 [4,4] 2/3 | full",
+  ]);
+});
+
 test("judge.sh refuses a JUDGE_CALLS that is not a positive whole number", () => {
   for (const bad of ["0", "abc", "-1", "2.5", ""]) {
     const w = world();

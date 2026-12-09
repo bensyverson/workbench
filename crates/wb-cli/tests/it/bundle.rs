@@ -223,6 +223,64 @@ fn bundle_finds_the_packages_a_file_uses_beside_it_and_above_it() {
     }
 }
 
+/// The files of the package `name` as a bundled page carries them (its `wb-docs` script): path to bytes.
+fn page_package(html: &str, name: &str) -> wb_package::Files {
+    let open = r#"id="wb-docs">"#;
+    let start = html.find(open).expect("a wb-docs script") + open.len();
+    let end = start + html[start..].find("</script>").expect("its end");
+    let docs = wb_base::parse(&html[start..end]).expect("the documents are JSON");
+    docs.as_array()
+        .expect("an array")
+        .iter()
+        .filter(|d| d.get("package").and_then(|p| p.as_str()) == Some(name))
+        .map(|d| {
+            let path = d.get("name").and_then(|v| v.as_str()).expect("a name");
+            let text = d.get("text").and_then(|v| v.as_str()).expect("a text");
+            (path.to_string(), text.as_bytes().to_vec())
+        })
+        .collect()
+}
+
+/// What `wb bundle` carries passes the `Delivered` check (a caller that runs it on a page's documents refuses a tampered file): a bundled package passes, and one of its files
+/// changed after bundling is a K006 error where the same files on the author's disk would only warn.
+#[test]
+fn a_bundled_package_with_a_file_tampered_after_bundling_is_a_k006_error_when_delivered() {
+    use wb_package::{PackageSource, check_package, check_package_from};
+    let wasm = scratch("core-tamper.wasm", &[0, 97, 115, 109]);
+    let root = fresh("tamper");
+    lang_package(&root);
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let html = std::fs::read_to_string(&page).expect("page written");
+
+    let files = page_package(&html, "lang");
+    assert!(files.contains_key("lang.bench") && files.contains_key("wb-package.json"));
+    let clean = check_package(&files);
+    assert_eq!(
+        clean.diagnostics,
+        vec![],
+        "the bundled package checks clean as delivered"
+    );
+
+    let mut tampered = files.clone();
+    let module = tampered.get_mut("lang.bench").expect("module");
+    *module = String::from_utf8(module.clone())
+        .expect("text")
+        .replace("3.0", "4.0")
+        .into_bytes();
+    let c = check_package(&tampered);
+    assert_eq!(
+        c.diagnostics.iter().map(|d| (d.code, d.severity)).collect::<Vec<_>>(),
+        [("K006", wb_base::Severity::Error)]
+    );
+    assert_eq!(c.diagnostics[0].file.as_deref(), Some("lang.bench"));
+    let own = check_package_from(&tampered, PackageSource::Authored);
+    assert_eq!(own.diagnostics[0].severity, wb_base::Severity::Warning);
+}
+
 #[test]
 fn bundle_finds_the_packages_of_the_repos_own_workbench_files() {
     let wasm = scratch("core-repo.wasm", &[0, 97, 115, 109]);

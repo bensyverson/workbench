@@ -24,17 +24,30 @@ function script(path, body) {
 }
 
 /** A stage with install.sh pinned to 1.2.3, made by the real assemble.sh over a stub guide. */
-function stage(version = "1.2.3") {
+function stage(version = "1.2.3", extraEnv = {}) {
   const guide = tmp();
   writeFileSync(join(guide, "SETUP.md"), "router\n");
   writeFileSync(join(guide, "start.md"), "start\n");
   const out = join(tmp(), "stage");
   const r = spawnSync("bash", [join(dir, "assemble.sh"), out], {
     encoding: "utf8",
-    env: { ...process.env, GUIDE_DIR: guide, WB_VERSION: version },
+    env: { ...process.env, GUIDE_DIR: guide, WB_VERSION: version, ...extraEnv },
   });
   assert.equal(r.status, 0, r.stderr);
   return out;
+}
+
+/** A one-commit git checkout in a temp folder: the checkout a release is built from in the tests. */
+function fixtureRepo() {
+  const repo = tmp();
+  const git = (/** @type {string[]} */ ...a) =>
+    spawnSync("git", ["-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" });
+  git("init", "-q");
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  git("add", "-A");
+  const c = git("commit", "-q", "-m", "one");
+  assert.equal(c.status, 0, c.stderr);
+  return { repo, head: git("rev-parse", "HEAD").stdout.trim() };
 }
 
 const sha = (/** @type {string} */ buf) => createHash("sha256").update(buf).digest("hex");
@@ -191,7 +204,8 @@ test("publish dry run prints every step and runs none", () => {
   ]) {
     assert.ok(r.stdout.includes(step), `missing: ${step}\n${r.stdout}`);
   }
-  assert.equal(readFileSync(w.log, "utf8"), "", "a dry run called git or gh");
+  // a dry run may read (HEAD, the remote branches, the tree's status) and may never change anything
+  assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit|fetch|add)/m, "a dry run called gh or a git that writes");
 });
 
 test("publish --publish runs the steps in order: clone, push the tree, tags, then the release", () => {
@@ -232,7 +246,7 @@ test("publish with no --publish flag never publishes even with real-looking inpu
   const w = publishWorld();
   const r = publish(w, ["--stage", w.st]);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(readFileSync(w.log, "utf8"), "");
+  assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit|fetch|add)/m);
 });
 
 const HOST_ASSET = `wb-${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "x86_64"}`;
@@ -529,8 +543,9 @@ test("install.sh does nothing when a curl|sh pipe truncates it before its last l
 });
 
 test("assemble records the commit it was run at, and publish refuses a stage or assets built from another commit", () => {
-  const out = stage();
-  const head = spawnSync("git", ["-C", join(dir, "../.."), "rev-parse", "HEAD"], { encoding: "utf8" }).stdout.trim();
+  // a fixture checkout, not this repo: the suite runs in a dirty dev tree, where the real COMMIT is `<sha>+dirty`
+  const { repo, head } = fixtureRepo();
+  const out = stage("1.2.3", { WB_SRC_REPO: repo });
   assert.equal(readFileSync(join(out, "COMMIT"), "utf8").trim(), head);
 
   const a = publishWorld();
@@ -556,4 +571,52 @@ test("publish refuses a HEAD that is not pushed, before cloning or pushing anyth
   assert.equal(r.status, 1);
   assert.match(r.stderr, /not pushed/);
   assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit)/m);
+});
+
+test("COMMIT is `<sha>+dirty` when the checkout has changes, for assemble.sh and the build's commit.sh alike", () => {
+  const { repo, head } = fixtureRepo();
+  const stamp = () => spawnSync("bash", [join(dir, "commit.sh"), repo], { encoding: "utf8" }).stdout.trim();
+  assert.equal(stamp(), head);
+  writeFileSync(join(repo, "a.txt"), "changed\n");
+  assert.equal(stamp(), `${head}+dirty`);
+  assert.equal(readFileSync(join(stage("1.2.3", { WB_SRC_REPO: repo }), "COMMIT"), "utf8").trim(), `${head}+dirty`);
+  // reverting the change makes it clean again, which is why the stamp is taken at build time
+  writeFileSync(join(repo, "a.txt"), "a\n");
+  assert.equal(stamp(), head);
+  writeFileSync(join(repo, "new.txt"), "untracked\n");
+  assert.equal(stamp(), `${head}+dirty`, "an untracked file counts");
+});
+
+test("publish refuses a stage or assets built from a dirty tree, naming it", () => {
+  for (const which of /** @type {const} */ (["st", "assets"])) {
+    const w = publishWorld();
+    writeFileSync(join(w[which], "COMMIT"), `${HEAD_SHA}+dirty\n`);
+    const r = publish(w, ["--publish"]);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /dirty tree/, which);
+    assert.doesNotMatch(readFileSync(w.log, "utf8"), /^gh |git -C \S+ (push|tag|commit)/m);
+  }
+});
+
+test("a dry run runs the commit and pushed checks too, as warnings a real run would refuse", () => {
+  const w = publishWorld();
+  writeFileSync(join(w.assets, "COMMIT"), "b".repeat(40) + "\n");
+  writeFileSync(join(w.bin, "git.unpushed"), "");
+  const r = publish(w, []);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /DRY RUN/);
+  assert.match(r.stderr, /warning.*assets were built from/);
+  assert.match(r.stderr, /warning.*not pushed/);
+  assert.match(r.stderr, /local remote-tracking refs/, "the pushed check says it reads local refs, no fetch");
+  const clean = publish(publishWorld(), []);
+  assert.doesNotMatch(clean.stderr, /warning/);
+});
+
+test("the formula leaves version to Homebrew: its own GitHub-release url pattern reads it from the download path", () => {
+  const w = brewWorld();
+  homebrew(w, ["1.2.3", "--write"]);
+  const f = readFileSync(join(w.tap, "Formula/wb.rb"), "utf8");
+  // the pattern in Homebrew's Library/Homebrew/version.rb ("GitHub releases"); an explicit `version` would be redundant with it
+  const pattern = /github\.com\/.+\/releases\/download\/(?:[rvV]_?)?(\d+(?:\.\d+)*)\//;
+  for (const [, u] of f.matchAll(/url "([^"]+)"/g)) assert.equal(u.match(pattern)?.[1], "1.2.3", u);
 });

@@ -2,7 +2,7 @@
 
 use crate::codes::{PackageDiagnostic, diag, warn};
 use crate::hash::{FileHashes, hash_bytes};
-use crate::manifest::{MANIFEST_PATH, Manifest, check_manifest};
+use crate::manifest::{MANIFEST_PATH, Manifest, manifest_from};
 use crate::paths::{is_dot_path, is_module_path};
 use wb_base::OrderedMap;
 
@@ -46,10 +46,12 @@ pub fn check_package(all: &Files) -> Checked {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PackageSource {
     /// Pasted, dropped, uploaded, bundled or fetched: the hashes are the package's content key and its
-    /// integrity check, so K004, K005 and K006 refuse it.
+    /// integrity check, so K004, K005 and K006 refuse it. This is what [`check_package`] checks; which of the
+    /// page's paths call it is the caller's, not this crate's.
     Delivered,
-    /// Found on the author's own disk under the entry file's folder (or pasted into the page by the
-    /// person editing it): the hashes protect nothing, so the same findings are warnings whose fix is
+    /// Found on the author's own disk by `use <name>`'s search: `packages/<name>/` in the entry file's folder or
+    /// any folder above it, a symlinked one too (the disk host's `find_dir`): the hashes protect nothing, so the same
+    /// findings, and the manifest's own K004 (a name `files` does not list), are warnings whose fix is
     /// `wb package hash`.
     Authored,
 }
@@ -57,7 +59,13 @@ pub enum PackageSource {
 impl PackageSource {
     /// A hash finding as this source reports it: an error, or for an author's own package a warning
     /// whose fix is to rehash.
-    fn hash_finding(self, code: &'static str, message: String, delivered_fix: &str, file: &str) -> PackageDiagnostic {
+    pub(crate) fn hash_finding(
+        self,
+        code: &'static str,
+        message: String,
+        delivered_fix: &str,
+        file: &str,
+    ) -> PackageDiagnostic {
         match self {
             PackageSource::Delivered => diag(code, message, delivered_fix, Some(file)),
             PackageSource::Authored => warn(
@@ -93,8 +101,8 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
             Some(MANIFEST_PATH),
         ));
     };
-    let manifest = match check_manifest(manifest_text) {
-        Ok(m) => m,
+    let (manifest, mut ds) = match manifest_from(manifest_text, source) {
+        Ok(read) => read,
         Err(diagnostics) => {
             return Checked {
                 manifest: None,
@@ -102,7 +110,6 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
             };
         }
     };
-    let mut ds = Vec::new();
     let mut listed: Vec<&String> = manifest.files.keys().collect();
     listed.sort_by(by_utf16);
     for p in listed {

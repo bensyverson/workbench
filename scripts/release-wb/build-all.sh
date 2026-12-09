@@ -2,7 +2,8 @@
 # Builds every release asset except install.sh (assemble.sh writes that, pinned): `wb` for four targets, SHA256SUMS
 # and workbench.html (the page with no workbench). Writes only <assets-dir> and cargo's target/.
 # Usage: build-all.sh <assets-dir>     Refuses a folder that is not empty or missing.
-# Env:   WB_TARGETS  space-separated asset names to build (default: all four).
+# Env:   WB_SRC_REPO  the checkout whose commit COMMIT records (default <repo>).
+#        WB_TARGETS  space-separated asset names to build (default: all four).
 #        Every other target is tried and listed; the exit is 1 if any failed, with what built still in <assets-dir>.
 #
 # The Linux binaries are static musl builds linked with the toolchain's own rust-lld (`rustup target add` for the
@@ -21,7 +22,8 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 cd "$repo"
 # publish.sh refuses assets built from a commit other than the HEAD it tags (CI's binaries must be this commit's).
-git rev-parse HEAD > "$out/COMMIT"
+# `<sha>+dirty` when the checkout has changes (commit.sh), which publish.sh refuses.
+"$here/commit.sh" "${WB_SRC_REPO:-$repo}" > "$out/COMMIT"
 
 # asset name:rust triple
 all_targets="darwin-arm64:aarch64-apple-darwin darwin-x86_64:x86_64-apple-darwin linux-x86_64:x86_64-unknown-linux-musl linux-arm64:aarch64-unknown-linux-musl"

@@ -10,6 +10,8 @@
 # judge.v<n>.txt and the leg rejudged.
 # Usage: judge.sh <trial dir> [<trial dir> ...]     (several dirs, e.g. both arms, are shuffled together)
 # Env:   JUDGE_MODEL (default sonnet), JUDGE_CALLS (calls per leg, default 3), JUDGE_MAX_BYTES (per leg, default 60000; longer is cut, with a note).
+# A partial record (fewer calls answered than asked) is rejudged, and replaced only by a record with more answering calls;
+# a call answers when each of READS, WORDS and LEARN is there.
 # Needs `claude` with the sandbox off. Never rejudges a leg whose judge.txt is of the current rubric version.
 set -u
 [ "$#" -ge 1 ] || { echo "usage: judge.sh <trial dir> [<trial dir> ...]"; exit 2; }
@@ -43,6 +45,7 @@ LEARN: <1-5> | <one-line reason>'
 # follows the bracket: such a record is not a full one, tally flags it and the next run rejudges the leg.
 aggregate() {
   awk -v want="$calls" '
+    FNR == 1 { calls++ }
     { i = index($0, " | "); split(substr($0, 1, i - 1), k, ": "); key = k[1]; n[key]++; s[key, n[key]] = k[2]; r[key, n[key]] = substr($0, i + 3) }
     END {
       split("READS WORDS LEARN", order, " ")
@@ -53,7 +56,7 @@ aggregate() {
         med = v[int((m + 1) / 2)]
         list = v[1]; for (i = 2; i <= m; i++) list = list "," v[i]
         why = ""; for (i = 1; i <= m; i++) if (s[key, i] + 0 == med) { why = r[key, i]; break }
-        part = (m < want) ? " " m "/" want : ""
+        part = (calls < want) ? " " calls "/" want : ""
         printf "%s: %d | spread %d [%s]%s | %s\n", key, med, v[m] - v[1], list, part, why
       }
     }' "$@"
@@ -152,8 +155,14 @@ while IFS= read -r leg; do
     c=$((c + 1))
     raw="$(cd "$work" && claude -p --model "$model" --output-format text --tools "" --setting-sources project \
       --strict-mcp-config --disable-slash-commands --no-session-persistence -- "$(cat "$work/prompt.txt")" 2>"$work/err.txt" < /dev/null)"
-    lines="$(printf '%s\n' "$raw" | grep -E '^(READS|WORDS|LEARN): [1-5] \|' | head -3)"
-    if [ "$(printf '%s\n' "$lines" | grep -c .)" = 3 ]; then
+    # One call, one answer per key: a call that repeats a key and omits another is no answer (counting lines would pass it).
+    lines=""
+    keys=0
+    for key in READS WORDS LEARN; do
+      one="$(printf '%s\n' "$raw" | grep -E "^$key: [1-5] \|" | head -1)"
+      [ -z "$one" ] || { keys=$((keys + 1)); lines="${lines:+$lines$'\n'}$one"; }
+    done
+    if [ "$keys" = 3 ]; then
       got=$((got + 1))
       printf '%s\n' "$lines" > "$work/answer.$got"
     else
@@ -161,6 +170,14 @@ while IFS= read -r leg; do
     fi
   done
   [ "$got" -gt 0 ] || continue
+  if [ "$archive" = partial ]; then
+    # Rejudging a partial record: it is replaced only by one with more answering calls.
+    had="$(sed -n '1s#.*\] \([0-9][0-9]*\)/[0-9][0-9]* |.*#\1#p' "$out")"
+    if [ -n "$had" ] && [ "$got" -le "$had" ]; then
+      echo "$name: kept the record of $had answering call(s): this run got $got"
+      continue
+    fi
+  fi
   lines="$(aggregate "$work"/answer.*)"
   [ -z "$rejudged" ] || mv "$out" "$run/judge.$archive.txt"
   printf '%s\nRUBRIC: %s\n' "$lines" "$RUBRIC_VERSION" > "$out"

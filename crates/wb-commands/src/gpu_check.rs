@@ -51,23 +51,118 @@ fn lowering_refusals(c: &Checked, found: &[bench_ir::SlotFinding]) -> Vec<FileDi
             .get(func.index())
             .map_or(0, |f| f.params.len().saturating_sub(1));
         let entry = bench_gpu::Entry { func, captures };
-        let Err(bench_gpu::Failure::Refused(refused)) = bench_gpu::compile_framed(&program, entry) else {
-            continue;
-        };
-        for n in refused {
-            out.push(FileDiagnostic {
-                file: n.span.file,
-                diagnostic: Diagnostic {
-                    code: n.code.as_str().to_string(),
-                    severity: Severity::Error,
-                    message: n.message,
-                    tip: "the page draws nothing for this surface until it is fixed; `wb gpu <file> --grid 8` shows the refusal in place".to_string(),
-                    range: n.span.range,
-                    edits: Vec::new(),
-                    applicability: Applicability::Safe,
-                },
-            });
-        }
+        out.extend(entry_diagnostics(&program, entry, slot.span));
     }
     out
+}
+
+/// What the page's compile of one shader refuses, as the page does it: the lowering's refusals, a bug in the lowering, and a
+/// param whose value cannot be uploaded. Each stops the surface being drawn, so each is an error at the lambda.
+fn entry_diagnostics(
+    program: &bench_ir::Program,
+    entry: bench_gpu::Entry,
+    site: bench_ir::SrcSpan,
+) -> Vec<FileDiagnostic> {
+    match bench_gpu::compile_framed(program, entry) {
+        Err(failure) => failure_diagnostics(site, failure),
+        Ok((module, _)) => match wb_ui::surface::fixed_param_words(program, &module) {
+            Ok(_) => Vec::new(),
+            Err(message) => vec![surface_error(site, SURFACE_NOT_DRAWN, message)],
+        },
+    }
+}
+
+fn failure_diagnostics(site: bench_ir::SrcSpan, failure: bench_gpu::Failure) -> Vec<FileDiagnostic> {
+    match failure {
+        bench_gpu::Failure::Refused(refused) => refused
+            .into_iter()
+            .map(|n| surface_error(n.span, n.code.as_str(), n.message))
+            .collect(),
+        bench_gpu::Failure::KitBug(found) => {
+            vec![surface_error(
+                site,
+                SURFACE_NOT_DRAWN,
+                format!("a bug in the GPU lowering: {found:?}"),
+            )]
+        }
+    }
+}
+
+/// The page's own code for a surface it does not draw (`wb_core::live::WB_SURFACE`; wb-core depends on this crate).
+const SURFACE_NOT_DRAWN: &str = "WB002";
+
+fn surface_error(span: bench_ir::SrcSpan, code: &str, message: String) -> FileDiagnostic {
+    FileDiagnostic {
+        file: span.file,
+        diagnostic: Diagnostic {
+            code: code.to_string(),
+            severity: Severity::Error,
+            message,
+            tip: "the page draws nothing for this surface until it is fixed; `wb gpu <file> --grid 8` shows the refusal in place".to_string(),
+            range: span.range,
+            edits: Vec::new(),
+            applicability: Applicability::Safe,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bench_ir::SrcSpan;
+
+    const SHADER: &str = "bench 1\n\
+pub builder Shader { pixel: gpu (vec2f) -> vec4f }\n\
+pub language Shader {}\n\
+let gain = param(0.5, in: 0.0...1.0)\n\
+pub let p = Shader().pixel((uv) => vec4f(uv.x * f32(gain.value), uv.y, 0.0, 1.0))\n";
+
+    fn slot_entry(c: &Checked) -> (bench_ir::Program, bench_gpu::Entry, SrcSpan) {
+        let (program, slots) = bench_ir::lower_gpu_slots(c).expect("lowers");
+        let slot = slots.iter().find(|s| s.func.is_some()).expect("a slot");
+        let func = slot.func.expect("func");
+        let captures = program.funcs[func.index()].params.len().saturating_sub(1);
+        (program, bench_gpu::Entry { func, captures }, slot.span)
+    }
+
+    #[test]
+    fn a_clean_shader_has_no_entry_diagnostics() {
+        let c = bench_check::check_source(SHADER);
+        assert!(c.ok(), "{:?}", c.diagnostics);
+        let (program, entry, span) = slot_entry(&c);
+        assert!(entry_diagnostics(&program, entry, span).is_empty());
+    }
+
+    #[test]
+    fn a_lowering_bug_is_an_error_at_the_slot() {
+        let span = SrcSpan::new(0, 3, 9);
+        let bug = bench_gpu::Failure::KitBug(vec![bench_gpu::Finding {
+            rule: bench_gpu::Rule::Y001,
+            func: None,
+            message: "boom".to_string(),
+            span: None,
+        }]);
+        let d = failure_diagnostics(span, bug);
+        assert_eq!(d.len(), 1);
+        assert_eq!(d[0].diagnostic.severity, Severity::Error);
+        assert_eq!(d[0].diagnostic.range, span.range);
+        assert!(
+            d[0].diagnostic.message.contains("a bug in the GPU lowering"),
+            "{}",
+            d[0].diagnostic.message
+        );
+    }
+
+    #[test]
+    fn a_param_the_page_cannot_upload_is_an_error_at_the_slot() {
+        let c = bench_check::check_source(SHADER);
+        let (mut program, entry, span) = slot_entry(&c);
+        for k in &mut program.consts {
+            k.value = None;
+        }
+        let d = entry_diagnostics(&program, entry, span);
+        assert_eq!(d.len(), 1, "{d:?}");
+        assert_eq!(d[0].diagnostic.severity, Severity::Error);
+        assert!(d[0].diagnostic.message.contains("gain"), "{}", d[0].diagnostic.message);
+    }
 }

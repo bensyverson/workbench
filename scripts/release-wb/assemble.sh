@@ -4,6 +4,7 @@
 # Usage: assemble.sh <out-dir>        Refuses an out-dir that is not empty or missing.
 # Env:   GUIDE_DIR  the guide source folder (default <repo>/guide); the tests point it at a stub.
 #        WB_VERSION overrides the VERSION text.
+#        WB_SRC_REPO the checkout whose commit COMMIT records (default <repo>); the tests point it at a fixture repo.
 # Whatever part of the guide exists is copied; a missing part is a warning, not an error, so the
 # script works while the guide is being written. guide/README.md is for writers and is left out.
 set -eu
@@ -94,7 +95,8 @@ fi
 version="${version:-unknown}"
 echo "$version" > "$out/VERSION"
 # publish.sh refuses a stage whose commit is not the HEAD it tags.
-git -C "$repo" rev-parse HEAD > "$out/COMMIT" 2>/dev/null || echo unknown > "$out/COMMIT"
+# `<sha>+dirty` when the checkout has changes (commit.sh), which publish.sh refuses.
+"$here/commit.sh" "${WB_SRC_REPO:-$repo}" > "$out/COMMIT"
 
 # A reader who fetched SETUP.md alone (the README's curl) has no clone: say where every relative path lives, pinned
 # to this release's tag, and what the skeleton folder holds, since a folder cannot be fetched whole. It goes after

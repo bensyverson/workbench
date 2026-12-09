@@ -63,14 +63,25 @@ else
   echo "note: no runnable wb for this machine in $assets, so its --version was not checked" >&2
 fi
 
+# problem <message>: a real run refuses; a dry run prints it as a warning, so a dry run that looks fine is one a real run accepts.
+problem() {
+  if [ "$real" = 1 ]; then die "$*"; else echo "warning (a real run refuses this): $*" >&2; fi
+}
+case "$(cat "$stage/COMMIT" 2>/dev/null)$(cat "$assets/COMMIT" 2>/dev/null)" in
+  *+dirty*) problem "the stage ($(cat "$stage/COMMIT" 2>/dev/null)) or the assets ($(cat "$assets/COMMIT" 2>/dev/null)) were built from a dirty tree: commit, then run assemble.sh and build-all.sh again" ;;
+esac
+if [ -n "$(git -C "$src" status --porcelain)" ]; then problem "$src has uncommitted changes: tag a clean commit"; fi
+# The tag lands on HEAD, so HEAD must be what was built, and it must already be on the remote: a tag on an
+# unpushed commit points at nothing anyone can fetch.
+if head="$(git -C "$src" rev-parse HEAD)"; then
+  [ "$(cat "$stage/COMMIT" 2>/dev/null)" = "$head" ] || problem "the stage was assembled from $(cat "$stage/COMMIT" 2>/dev/null || echo "an unknown commit"), not HEAD $head: run assemble.sh again at HEAD"
+  [ "$(cat "$assets/COMMIT" 2>/dev/null)" = "$head" ] || problem "the assets were built from $(cat "$assets/COMMIT" 2>/dev/null || echo "an unknown commit"), not HEAD $head: run build-all.sh again at HEAD"
+  # `branch -r --contains` reads this checkout's remote-tracking refs as of its last fetch; it does not ask the remote.
+  [ -n "$(git -C "$src" branch -r --contains "$head")" ] || problem "HEAD $head is not pushed (checked against the local remote-tracking refs, no fetch: run \`git fetch\` if you just pushed): push it first"
+else
+  problem "cannot read HEAD of $src"
+fi
 if [ "$real" = 1 ]; then
-  if [ -n "$(git -C "$src" status --porcelain)" ]; then die "$src has uncommitted changes: tag a clean commit"; fi
-  # The tag lands on HEAD, so HEAD must be what was built, and it must already be on the remote: a tag on an
-  # unpushed commit points at nothing anyone can fetch.
-  head="$(git -C "$src" rev-parse HEAD)" || die "cannot read HEAD of $src"
-  [ "$(cat "$stage/COMMIT" 2>/dev/null)" = "$head" ] || die "the stage was assembled from $(cat "$stage/COMMIT" 2>/dev/null || echo "an unknown commit"), not HEAD $head: run assemble.sh again at HEAD"
-  [ "$(cat "$assets/COMMIT" 2>/dev/null)" = "$head" ] || die "the assets were built from $(cat "$assets/COMMIT" 2>/dev/null || echo "an unknown commit"), not HEAD $head: run build-all.sh again at HEAD"
-  [ -n "$(git -C "$src" branch -r --contains "$head")" ] || die "HEAD $head is not pushed: push it first"
   echo "PUBLISHING $version to $dest"
 else
   echo "DRY RUN (pass --publish to run these): $version to $dest"

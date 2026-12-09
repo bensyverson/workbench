@@ -1,5 +1,6 @@
 //! The manifest, `wb-package.json`: data a host reads before it runs any of the package's code.
 
+use crate::check::PackageSource;
 use crate::codes::{PackageDiagnostic, diag};
 use crate::hash::FileHashes;
 use crate::license::{LICENSE_PATH, is_license_expression};
@@ -406,6 +407,16 @@ impl Check {
 
 /// Reads and checks a manifest's text. A leading byte order mark is ignored.
 pub fn check_manifest(text: &str) -> Result<Manifest, Vec<PackageDiagnostic>> {
+    manifest_from(text, PackageSource::Delivered).map(|(m, _)| m)
+}
+
+/// [`check_manifest`] for a manifest of a stated [`PackageSource`]: an author's own manifest that names a file its `files`
+/// does not list (K004: a module, example, refusal or the license text) is read anyway, the finding a warning beside it.
+pub(crate) fn manifest_from(
+    text: &str,
+    source: PackageSource,
+) -> Result<(Manifest, Vec<PackageDiagnostic>), Vec<PackageDiagnostic>> {
+    let mut warned = Vec::new();
     let k001 = |message: String| {
         vec![diag(
             "K001",
@@ -542,39 +553,52 @@ pub fn check_manifest(text: &str) -> Result<Manifest, Vec<PackageDiagnostic>> {
     };
     if let Some(files) = &files {
         if license.is_some() && !files.contains_key(LICENSE_PATH) {
-            c.ds.push(diag(
+            let d = source.hash_finding(
                 "K004",
                 format!("\"license\" is declared but {LICENSE_PATH}, the license's text, is not in \"files\""),
-                format!("put the text in a file named {LICENSE_PATH} at the package root (one file, with every text the expression names) and list it; or remove \"license\""),
-                Some(MANIFEST_PATH),
-            ));
+                &format!("put the text in a file named {LICENSE_PATH} at the package root (one file, with every text the expression names) and list it; or remove \"license\""),
+                MANIFEST_PATH,
+            );
+            if source == PackageSource::Delivered {
+                c.ds.push(d);
+            } else {
+                warned.push(d);
+            }
         }
         if c.ds.is_empty() {
             let mut seen = std::collections::HashSet::new();
             for p in &named {
                 if seen.insert(p.as_str()) && !files.contains_key(p.as_str()) {
-                    c.ds.push(diag(
+                    let d = source.hash_finding(
                         "K004",
                         format!("{p} is named in the manifest but is not in \"files\""),
                         "list the file with its hash after adding it, or remove the name",
-                        Some(MANIFEST_PATH),
-                    ));
+                        MANIFEST_PATH,
+                    );
+                    if source == PackageSource::Delivered {
+                        c.ds.push(d);
+                    } else {
+                        warned.push(d);
+                    }
                 }
             }
         }
     }
     match (c.ds.is_empty(), files) {
-        (true, Some(files)) => Ok(Manifest {
-            name,
-            version,
-            description,
-            license,
-            modules,
-            examples,
-            refusals,
-            files,
-            origin,
-        }),
+        (true, Some(files)) => Ok((
+            Manifest {
+                name,
+                version,
+                description,
+                license,
+                modules,
+                examples,
+                refusals,
+                files,
+                origin,
+            },
+            warned,
+        )),
         _ => Err(c.ds),
     }
 }

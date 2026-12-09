@@ -199,3 +199,54 @@ fn a_delivered_package_keeps_the_errors_and_a_clean_one_is_clean_either_way() {
         Vec::<&str>::new()
     );
 }
+
+fn naming_a_file_the_list_lacks() -> Files {
+    let list: [(&str, &[u8]); 2] = [("a.bench", MODULE.as_bytes()), ("data/x.json", b"{}")];
+    let m = manifest_for(&list, "").replace(r#""modules":["a.bench"]"#, r#""modules":["a.bench","b.bench"]"#);
+    files(&list, &m)
+}
+
+#[test]
+fn a_name_in_modules_that_files_does_not_list_is_a_k004_warning_when_authored_and_an_error_when_delivered() {
+    let authored = check_package_from(&naming_a_file_the_list_lacks(), PackageSource::Authored);
+    assert_eq!(severities(&authored), [("K004", wb_base::Severity::Warning)]);
+    assert!(
+        authored.diagnostics[0].fix.contains("wb package hash"),
+        "{}",
+        authored.diagnostics[0].fix
+    );
+    assert!(
+        authored.manifest.is_some(),
+        "the file checks still ran on an authored package"
+    );
+    let delivered = check_package_from(&naming_a_file_the_list_lacks(), PackageSource::Delivered);
+    assert_eq!(severities(&delivered), [("K004", wb_base::Severity::Error)]);
+    assert!(delivered.manifest.is_none());
+}
+
+#[test]
+fn an_authored_package_with_a_manifest_k004_still_gets_its_file_checks() {
+    let mut f = naming_a_file_the_list_lacks();
+    f.insert("data/x.json".to_string(), b"{ }".to_vec());
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(
+        severities(&c),
+        [
+            ("K004", wb_base::Severity::Warning),
+            ("K006", wb_base::Severity::Warning)
+        ]
+    );
+}
+
+#[test]
+fn a_license_whose_text_is_not_listed_is_a_k004_warning_when_authored() {
+    let list: [(&str, &[u8]); 1] = [("a.bench", MODULE.as_bytes())];
+    let f = files(&list, &manifest_for(&list, r#","license":"MIT""#));
+    let c = check_package_from(&f, PackageSource::Authored);
+    assert_eq!(severities(&c), [("K004", wb_base::Severity::Warning)]);
+    assert!(c.manifest.is_some());
+    assert_eq!(
+        severities(&check_package_from(&f, PackageSource::Delivered)),
+        [("K004", wb_base::Severity::Error)]
+    );
+}
