@@ -14,7 +14,7 @@ use std::rc::{Rc, Weak};
 
 /// Under this many bytes a text is held whole: a patch would save less than it costs.
 const PATCH_FROM: usize = 1024;
-/// The table is swept of dead entries when it passes this many.
+/// The table is swept of dead entries when it passes this many (or twice what its last sweep left).
 const SWEEP_AT: usize = 4096;
 
 enum Repr {
@@ -82,6 +82,11 @@ struct Table {
     by_hash: HashMap<u64, Weak<Inner>>,
     /// The latest text held whole: the one a new text is tried as a patch on.
     base: Option<Weak<Inner>>,
+    /// The size the next sweep waits for: twice what the last one left, and never under `SWEEP_AT`, so a table of live
+    /// texts is not swept on every new one.
+    sweep_at: usize,
+    #[cfg(test)]
+    sweeps: usize,
 }
 
 thread_local! {
@@ -147,8 +152,13 @@ impl Text {
             if whole && s.len() >= PATCH_FROM {
                 t.base = Some(Rc::downgrade(&inner));
             }
-            if t.by_hash.len() >= SWEEP_AT {
+            if t.by_hash.len() >= t.sweep_at.max(SWEEP_AT) {
                 t.by_hash.retain(|_, w| w.strong_count() > 0);
+                t.sweep_at = 2 * t.by_hash.len();
+                #[cfg(test)]
+                {
+                    t.sweeps += 1;
+                }
             }
             t.by_hash.insert(hash, Rc::downgrade(&inner));
             Text(inner)
@@ -262,6 +272,21 @@ mod tests {
         let b = Text::new(&changed);
         assert_eq!(&*a.get(), base);
         assert_eq!(&*b.get(), changed);
+    }
+
+    /// revC81: with more texts alive than `SWEEP_AT`, a sweep frees nothing, so the next sweep waits for the table to
+    /// grow again; a sweep on every new text would make a long session's edits quadratic.
+    #[test]
+    fn a_table_of_live_texts_is_not_swept_on_every_new_text() {
+        let live: Vec<Text> = (0..3 * SWEEP_AT).map(|i| Text::new(&format!("live {i}"))).collect();
+        let sweeps = TABLE.with(|t| t.borrow().sweeps);
+        assert!(sweeps < 8, "{sweeps} sweeps for {} live texts", live.len());
+        // a dead text is still swept away in time
+        drop(live);
+        for i in 0..3 * SWEEP_AT {
+            Text::new(&format!("next {i}"));
+        }
+        assert!(TABLE.with(|t| t.borrow().by_hash.len()) <= 2 * SWEEP_AT + 1);
     }
 
     #[test]

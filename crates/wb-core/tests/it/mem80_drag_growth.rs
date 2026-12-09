@@ -97,8 +97,8 @@ fn entry_drag(kib: usize) -> (u64, usize) {
     (grew, rebuilds)
 }
 
-/// The growth a child process measured for one drag (`MEM80_MODE`), by reading its report.
-fn child_growth(mode: &str) -> u64 {
+/// The growth a child process measured for one drag (`MEM80_MODE`), and the rebuilds it logged, by reading its report.
+fn child_growth(mode: &str) -> (u64, usize) {
     let out = std::process::Command::new(std::env::current_exe().expect("this binary"))
         .args([
             "mem80_drag_growth::mem80_drag_growth",
@@ -116,7 +116,15 @@ fn child_growth(mode: &str) -> u64 {
         .iter()
         .position(|w| *w == "grew")
         .unwrap_or_else(|| panic!("no report: {report}"));
-    words[at + 1].parse().unwrap_or_else(|_| panic!("no figure: {report}"))
+    let grew = words[at + 1].parse().unwrap_or_else(|_| panic!("no figure: {report}"));
+    let over = words
+        .iter()
+        .position(|w| *w == "over")
+        .unwrap_or_else(|| panic!("no rebuild count: {report}"));
+    let rebuilds = words[over + 1]
+        .parse()
+        .unwrap_or_else(|_| panic!("no rebuild count: {report}"));
+    (grew, rebuilds)
 }
 
 /// One drag, as `MEM80_MODE` names it, over `MEM80_KIB` of padding; or, with no mode, the budget.
@@ -138,8 +146,10 @@ fn mem80_drag_growth() {
         }
         _ => {
             for mode in ["package", "entry"] {
-                let grew = child_growth(mode);
-                eprintln!("{mode} drag on a {PADDED_KIB} KiB pad: grew {grew} KiB");
+                let (grew, rebuilds) = child_growth(mode);
+                eprintln!("{mode} drag on a {PADDED_KIB} KiB pad: grew {grew} KiB over {rebuilds} logged rebuilds");
+                // a drag that logs few rebuilds would meet the budget without holding what the budget is about
+                assert!(rebuilds >= FRAMES / 2, "the {mode} drag logged {rebuilds} rebuilds");
                 assert!(
                     grew < BUDGET_KIB,
                     "a {mode} drag on a ~100 KB entry grew the process by {} MiB, over the {} MiB budget",

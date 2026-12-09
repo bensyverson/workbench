@@ -17,13 +17,14 @@ type Slot = (String, Option<String>, String);
 /// button it says is down every time it says so, and lets go of each it says is up; a place is on while any source holds it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
-    /// The pointer: a view's `hold` element and the generated form's buttons.
+    /// The pointer: a view's `hold` element or `send`, a part's panel and the generated form's buttons. Every `Held` the page keeps
+    /// is this one source, so two pointers in two views (or a view and the form) on one button count as one holder.
     Pointer,
     /// The keyboard.
     Key,
     /// A device: a gamepad reading or a MIDI message.
     Device,
-    /// Anything else the page cannot name (a view's `send`, a part's panel).
+    /// Anything else (`Player::play`): no path of the page plays as it today.
     #[default]
     Other,
 }
@@ -81,8 +82,9 @@ impl Downs {
     /// as one holder of its place, and each field of a buttons record adds or takes the source from its button. Says whether
     /// the record is to be delivered: a down for a place another holder already holds, and an up while another holder remains,
     /// are not (the run's note neither begins twice nor is cut). A trigger's up for a place nobody holds passes, as it was
-    /// sent; a buttons record is the run's only when one of its places goes on or off, since it names every button and its
-    /// `off` fields may be buttons other sources hold. Any other kind has no place.
+    /// sent; a buttons record is the run's only when one of its places goes on or off (or it names no place: no button field, or
+    /// one that is no bool), since it names every button and its `off` fields may be buttons other sources hold. Any other
+    /// kind has no place.
     pub fn observe(&mut self, c: &Control, record: &Record, source: Source) -> bool {
         let key = match record.get("key") {
             Some(Field::Str(k)) => Some(k.clone()),
@@ -98,18 +100,21 @@ impl Downs {
                 !matches!(self.hold(&slot, on, Holder::Press), Some(Took::Still))
             }
             Kind::Buttons { buttons, .. } => {
-                // each field is one place, held by its source; the record is the run's when one of them goes on or off
+                // each field is one place, held by its source; the record is the run's when one of them goes on or off, or
+                // when it names no place at all (no button field), as a trigger record with no `on` is
                 let mut said = false;
+                let mut named = false;
                 for b in buttons {
                     let Some(on) = record.get(b) else { continue };
+                    named = true;
                     let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
                     // a field that is no bool names no place: the record is the run's, to be refused where it belongs
                     said |= matches!(
                         self.hold(&slot, on, Holder::Source(source)),
-                        Some(Took::On) | Some(Took::Off)
+                        None | Some(Took::On) | Some(Took::Off)
                     );
                 }
-                said
+                said || !named
             }
             _ => true,
         }

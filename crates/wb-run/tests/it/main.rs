@@ -48,6 +48,7 @@ mod rev64b_dbg_probes;
 mod rev65r_probes;
 mod rev69run_probes;
 mod rev69run_wb;
+mod revc81_text_probes;
 mod review53d_edges;
 mod review53d_probes;
 mod review54a_probes;

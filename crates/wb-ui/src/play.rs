@@ -114,7 +114,7 @@ impl<S: Seams> Player<S> {
         self.play_with(name, record, phase, true, source)
     }
 
-    /// [`Player::play_from`] from a source the page cannot name (a view's `send`, a part's panel): one holder for all of them.
+    /// [`Player::play_from`] from `Source::Other`: one holder for every record played this way.
     pub fn play(&mut self, name: &str, record: &Record, phase: Phase) -> Result<Played, PlayError> {
         self.play_from(name, record, phase, Source::Other)
     }
