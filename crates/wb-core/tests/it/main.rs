@@ -140,6 +140,8 @@ mod session_stage3;
 mod session_texts;
 mod session_timeline;
 mod session_views;
+mod stack_letterbox_fit;
+mod stack_page_fit;
 mod tab_title;
 mod texts;
 mod texts_review;

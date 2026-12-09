@@ -14,7 +14,7 @@ mod panel_play;
 mod pending_commit;
 mod places;
 mod query;
-pub use places::{Place, layer_box};
+pub use places::{Place, layer_box, layer_px};
 pub use query::PaneShows;
 
 use crate::live::{CHROME_BASE, Commit, FIRST_VIEW_SLOT};
@@ -1091,7 +1091,15 @@ impl<'a> Inner<'a> {
                 // the page reports a panel's size (`RESIZE`), which it is solved for
                 self.nodes.mark_box(host);
             }
-            self.layers[slot].push(LayerPane::new(&sp.part, &sp.view, sp.place.clone(), host, first, panel));
+            self.layers[slot].push(LayerPane::new(
+                &sp.part,
+                &sp.view,
+                sp.place.clone(),
+                host,
+                pane,
+                first,
+                panel,
+            ));
         }
     }
 

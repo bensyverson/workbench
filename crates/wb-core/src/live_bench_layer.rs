@@ -17,7 +17,7 @@ use wb_ui::controls::Control;
 use wb_ui::controls_hold::Held;
 use wb_ui::hold_marks::Marker;
 use wb_ui::measure::Measurer;
-use wb_ui::node::Extent;
+use wb_ui::node::{Extent, Fit};
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
 use wb_ui::render_check::program_controls;
 use wb_ui::view::View;
@@ -39,9 +39,14 @@ pub(crate) struct LayerPane {
     first: u32,
     /// The layer's box in its pane.
     host: u32,
+    /// The pane the layer's box sits in, marked `wb-fit` and `wb-aspect` when the bottom's frame is uniform.
+    pane: u32,
     extent: Option<Extent>,
     /// The style last given to the box, so a redraw patches only a change.
     style: String,
+    /// The placement last given to the box — its fractions of the bottom's extent and the bottom's proportions — so a
+    /// redraw patches only a change.
+    placed: Option<([f64; 4], f64)>,
     /// Why the view is not drawn, while it is not.
     failed: Option<String>,
     /// What the view was last drawn on (the Controls' picks are played into the part's state), which a refresh on the
@@ -60,6 +65,7 @@ impl LayerPane {
         view: &str,
         place: Option<(Vec<f64>, Vec<f64>)>,
         host: u32,
+        pane: u32,
         first: u32,
         panel: bool,
     ) -> Self {
@@ -74,8 +80,10 @@ impl LayerPane {
             controls: Vec::new(),
             first,
             host,
+            pane,
             extent: None,
             style: String::new(),
+            placed: None,
             failed: None,
             drawn_on: None,
             held: Held::new(),
@@ -325,30 +333,61 @@ impl LayerPane {
         }
     }
 
-    /// The CSS of the layer's box in its pane: the hits it takes, and for a stacked layer where its frame lies in the
-    /// bottom's extent. Patched only when it changed.
+    /// The placement of the layer's box in its pane: the hits it takes, and for a stacked layer where its frame lies in
+    /// the bottom's extent. Patched only when it changed.
     pub fn restyle(&mut self, nodes: &mut Nodes, bottom: Option<Extent>) {
-        let style = self.css(bottom);
+        let (style, placed) = self.layout(bottom);
         if style != self.style {
             nodes.attr(self.host, "style", &style);
             self.style = style;
         }
+        if placed != self.placed {
+            self.placed = placed;
+            match placed {
+                None => {
+                    for name in ["wb-fx", "wb-fy", "wb-fw", "wb-fh"] {
+                        nodes.remove_attr(self.host, name);
+                    }
+                    nodes.remove_attr(self.pane, "wb-fit");
+                    nodes.remove_attr(self.pane, "wb-aspect");
+                }
+                Some((f, aspect)) => {
+                    for (name, v) in [("wb-fx", f[0]), ("wb-fy", f[1]), ("wb-fw", f[2]), ("wb-fh", f[3])] {
+                        nodes.attr(self.host, name, &v.to_string());
+                    }
+                    nodes.attr(self.pane, "wb-fit", "uniform");
+                    nodes.attr(self.pane, "wb-aspect", &aspect.to_string());
+                }
+            }
+        }
     }
 
-    fn css(&self, bottom: Option<Extent>) -> String {
+    /// The style and the placement of the layer's box: where its extent lies in the bottom's, as percents of the pane
+    /// for a stretched bottom that fills it, else as fractions of the bottom's extent for the page to place inside the
+    /// bottom's letterboxed drawing (`fitLayers`).
+    fn layout(&self, bottom: Option<Extent>) -> (String, Option<([f64; 4], f64)>) {
         let (Some(place), Some(mine), Some(b)) = (&self.place, self.extent, bottom) else {
-            return String::new();
+            return (String::new(), None);
         };
-        let Some([left, top, width, height]) = layer_box(place, &mine, &b) else {
-            return String::new();
+        let Some(f) = layer_box(place, &mine, &b) else {
+            return (String::new(), None);
         };
-        let pct = |f: f64| f * 100.0;
-        format!(
-            "left:{:.4}%;top:{:.4}%;width:{:.4}%;height:{:.4}%",
-            pct(left),
-            pct(top),
-            pct(width),
-            pct(height)
-        )
+        if b.fit != Fit::Uniform {
+            let pct = |x: f64| x * 100.0;
+            return (
+                format!(
+                    "left:{:.4}%;top:{:.4}%;width:{:.4}%;height:{:.4}%",
+                    pct(f[0]),
+                    pct(f[1]),
+                    pct(f[2]),
+                    pct(f[3])
+                ),
+                None,
+            );
+        }
+        // a uniform bottom letterboxes its drawing in the pane: the fractions are of the fitted drawing, which only the
+        // page knows the size of, so the style is the page's to write
+        let aspect = (b.max[0] - b.min[0]) / (b.max[1] - b.min[1]);
+        (String::new(), Some((f, aspect)))
     }
 }

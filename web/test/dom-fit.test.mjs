@@ -65,3 +65,34 @@ test("a box with no size yet is left as the core drew it", () => {
   fitLayers(root);
   assert.equal(handle.getAttribute("x"), "25%");
 });
+
+/** A stacked pane of `w` by `h` pixels and proportions `aspect`, one partial layer's box at drawing fractions `f`. */
+function stackPane(w, h, aspect, f) {
+  const { doc } = installViewDom();
+  const el = (tag, attrs = {}) => {
+    const e = new El_(tag);
+    e.ownerDocument = doc;
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    return e;
+  };
+  const pane = el("div", { class: "wb-bench-pane wb-stack", "wb-fit": "uniform", "wb-aspect": aspect });
+  pane.box = { left: 0, top: 0, width: w, height: h };
+  const layer = el("div", { class: "wb-layer wb-hits-marked", ...f });
+  pane.appendChild(layer);
+  return { pane, layer };
+}
+
+test("a stacked layer's box is placed inside the fitted drawing, not the whole pane", () => {
+  // a square drawing letterboxed in the wide pane: 300 by 300 at x 150; the layer at fractions 0.25, 0.25, 0.5, 0.5
+  // of the drawing lies at pixels 225, 75, 150, 150
+  const { pane, layer } = stackPane(600, 300, "1", { "wb-fx": "0.25", "wb-fy": "0.25", "wb-fw": "0.5", "wb-fh": "0.5" });
+  fitLayers(pane);
+  assert.equal(layer.getAttribute("style"), "left:225px;top:75px;width:150px;height:150px");
+});
+
+test("a stacked layer over a bottom that fills its pane keeps the core's percents", () => {
+  // the drawing is the pane's proportions: no spare space, and the fractions are the pane's own
+  const { pane, layer } = stackPane(600, 300, "2", { "wb-fx": "0.25", "wb-fy": "0.25", "wb-fw": "0.5", "wb-fh": "0.5" });
+  fitLayers(pane);
+  assert.equal(layer.getAttribute("style"), "left:150px;top:75px;width:300px;height:150px");
+});

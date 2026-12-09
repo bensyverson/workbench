@@ -73,6 +73,11 @@ impl Nodes {
         });
     }
 
+    /// Takes an attribute off an element.
+    pub fn remove_attr(&mut self, id: u32, name: &str) {
+        self.patches.push(Patch::RemoveAttr { id, name: name.into() });
+    }
+
     pub fn text(&mut self, id: u32, text: &str) {
         self.patches.push(Patch::Text { id, text: text.into() });
     }

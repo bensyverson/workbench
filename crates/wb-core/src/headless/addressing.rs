@@ -10,7 +10,7 @@
 use super::hit::{self, Bounds};
 use super::host::Host;
 use super::print::{Shown, number, panes, quote_always, quoted};
-use crate::live_bench::layer_box;
+use crate::live_bench::layer_px;
 use wb_ui::dom::{DomNode, Kind};
 use wb_ui::events::{box_point, frame_point};
 use wb_ui::node::{Extent, Fit, GestureKind};
@@ -86,7 +86,7 @@ pub(super) struct View {
     pub(super) solid: bool,
     /// The pane's box in pixels: the bottom layer's.
     pub(super) pane_size: [f64; 2],
-    /// Where this layer's box lies in the pane, `[left, top, width, height]` as fractions of it; `None` when it fills it.
+    /// Where this layer's box lies in the pane, `[left, top, width, height]` in pixels; `None` when it fills it.
     pub(super) boxed: Option<[f64; 4]>,
 }
 
@@ -103,7 +103,7 @@ impl View {
         let [w, h] = self.pane_size;
         match self.boxed {
             None => ([0.0, 0.0], [w, h]),
-            Some([l, t, bw, bh]) => ([l * w, t * h], [bw * w, bh * h]),
+            Some([l, t, bw, bh]) => ([l, t], [bw, bh]),
         }
     }
 
@@ -518,12 +518,13 @@ pub(super) fn views(host: &Host) -> Vec<View> {
                 v
             })
             .collect();
-        // each layer lies where the frame edge puts its extent in the bottom layer's, in the bottom layer's box
+        // each layer lies where the frame edge puts its extent in the bottom layer's, drawn in the pane as the bottom's
+        // fit says: a uniform bottom letterboxes its drawing, and the box lies inside that rectangle (`[land.units]`)
         if let Some((bottom, rest)) = layers.split_first_mut() {
             for (at, v) in rest.iter_mut().enumerate() {
                 v.pane_size = bottom.size;
                 v.boxed = match (places.get(at + 1).and_then(Option::as_ref), v.extent, bottom.extent) {
-                    (Some(place), Some(mine), Some(base)) => layer_box(place, &mine, &base),
+                    (Some(place), Some(mine), Some(base)) => layer_px(place, &mine, &base, bottom.size),
                     _ => None,
                 };
             }

@@ -68,33 +68,54 @@ const px = (n) => String(Math.round(n * 1e4) / 1e4);
  * Places a uniform frame's lifted layers inside the fitted drawing. The core says the root's proportions (`wb-aspect`) and
  * each layer's place as fractions of the drawing (`wb-fx`, `wb-fy`; a canvas's `foreignObject` also `wb-fw`, `wb-fh`); the
  * drawing is the largest rectangle of those proportions that fits the box, centered, as the geometry's `meet` draws it. A
- * box with no size yet keeps the percents the core wrote.
- * @param {Element} box a root marked `wb-fit="uniform"`
+ * box with no size yet keeps the percents the core wrote. A stacked pane (`wb-fit` on the pane itself, `[wb.stack]`)
+ * places its layer boxes the same way, in the `style` that positions them.
+ * @param {Element} box a root or a stacked pane marked `wb-fit="uniform"`
  */
 export function fitLayers(box) {
   const { width: w, height: h } = box.getBoundingClientRect();
-  const aspect = Number(box.getAttribute("wb-aspect"));
-  if (!(w > 0 && h > 0 && aspect > 0)) return;
-  const fitW = Math.min(w, h * aspect);
-  const fitH = fitW / aspect;
-  const [ox, oy] = [(w - fitW) / 2, (h - fitH) / 2];
+  const fit = fitRect(w, h, Number(box.getAttribute("wb-aspect")));
+  if (!fit) return;
+  const [ox, oy, fitW, fitH] = fit;
   const at = (/** @type {Element} */ el, /** @type {string} */ k) => Number(el.getAttribute(k));
   for (const layer of Array.from(box.childNodes)) {
     const el = /** @type {Element} */ (layer);
-    if (el.nodeType !== 1 || el.getAttribute("wb-layer") !== "at") continue;
-    if (el.hasAttribute("wb-fx")) {
-      el.setAttribute("x", px(ox + at(el, "wb-fx") * fitW));
-      el.setAttribute("y", px(oy + at(el, "wb-fy") * fitH));
-    }
-    for (const kid of Array.from(el.childNodes)) {
-      const c = /** @type {Element} */ (kid);
-      if (c.nodeType !== 1 || !c.hasAttribute("wb-fx")) continue;
-      c.setAttribute("x", px(ox + at(c, "wb-fx") * fitW));
-      c.setAttribute("y", px(oy + at(c, "wb-fy") * fitH));
-      c.setAttribute("width", px(at(c, "wb-fw") * fitW));
-      c.setAttribute("height", px(at(c, "wb-fh") * fitH));
+    if (el.nodeType !== 1) continue;
+    if (el.getAttribute("wb-layer") === "at") {
+      if (el.hasAttribute("wb-fx")) {
+        el.setAttribute("x", px(ox + at(el, "wb-fx") * fitW));
+        el.setAttribute("y", px(oy + at(el, "wb-fy") * fitH));
+      }
+      for (const kid of Array.from(el.childNodes)) {
+        const c = /** @type {Element} */ (kid);
+        if (c.nodeType !== 1 || !c.hasAttribute("wb-fx")) continue;
+        c.setAttribute("x", px(ox + at(c, "wb-fx") * fitW));
+        c.setAttribute("y", px(oy + at(c, "wb-fy") * fitH));
+        c.setAttribute("width", px(at(c, "wb-fw") * fitW));
+        c.setAttribute("height", px(at(c, "wb-fh") * fitH));
+      }
+    } else if (el.hasAttribute("wb-fx")) {
+      // a stacked layer's box: placed in the pane's style, the fractions of the drawing the core wrote
+      el.setAttribute(
+        "style",
+        `left:${px(ox + at(el, "wb-fx") * fitW)}px;top:${px(oy + at(el, "wb-fy") * fitH)}px;` +
+          `width:${px(at(el, "wb-fw") * fitW)}px;height:${px(at(el, "wb-fh") * fitH)}px`,
+      );
     }
   }
+}
+
+/**
+ * The fitted drawing of a `w` by `h` box at proportions `aspect`: the largest rectangle of those proportions that fits
+ * the box, centered, as the geometry's `meet` draws it — its left, top, width and height in pixels — or `null` for a box
+ * or a proportion with no size.
+ * @param {number} w @param {number} h @param {number} aspect
+ */
+export function fitRect(w, h, aspect) {
+  if (!(w > 0 && h > 0 && aspect > 0)) return null;
+  const fitW = Math.min(w, h * aspect);
+  const fitH = fitW / aspect;
+  return [(w - fitW) / 2, (h - fitH) / 2, fitW, fitH];
 }
 
 /**
