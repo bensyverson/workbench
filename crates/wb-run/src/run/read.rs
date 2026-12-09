@@ -121,29 +121,37 @@ impl<'a> Run<'a> {
         let Some(l) = self.log.get_mut(at) else {
             return false;
         };
-        // a host's copy is stale only where the phase differs
-        if l.input.phase != phase {
-            l.input.phase = phase;
-            self.phase_floor = Some(self.phase_floor.map_or(at, |f| f.min(at)));
-        }
+        l.input.phase = phase;
         true
-    }
-
-    /// The lowest entry `set_phase` changed since the last call, if any: a host's copy of the log is stale from there.
-    pub fn take_phase_floor(&mut self) -> Option<usize> {
-        self.phase_floor.take()
     }
 
     /// Puts the last rebuild in the log in `phase`, whatever was logged after it (a frame); false when there is none.
     pub fn set_last_rebuild_phase(&mut self, phase: crate::log::Phase) -> bool {
-        match self
-            .log
-            .iter()
-            .rposition(|l| l.input.kind == crate::log::InputKind::Rebuild)
-        {
+        match self.last_rebuild_at() {
             Some(at) => self.set_phase(at, phase),
             None => false,
         }
+    }
+
+    /// The index of the last rebuild in the log, if there is one.
+    fn last_rebuild_at(&self) -> Option<usize> {
+        self.log
+            .iter()
+            .rposition(|l| l.input.kind == crate::log::InputKind::Rebuild)
+    }
+
+    /// The last rebuild the log holds, borrowed: a scan that reads only its phase must not clone the whole log.
+    pub fn last_rebuild(&self) -> Option<&crate::log::Input> {
+        self.last_rebuild_at().map(|at| &self.log[at].input)
+    }
+
+    /// The last event input named `name`, borrowed: as for [`last_rebuild`](Self::last_rebuild).
+    pub fn last_event(&self, name: &str) -> Option<&crate::log::Input> {
+        self.log
+            .iter()
+            .rev()
+            .find(|l| l.input.kind == crate::log::InputKind::Event && l.input.name == name)
+            .map(|l| &l.input)
     }
 
     /// How many inputs the log holds.

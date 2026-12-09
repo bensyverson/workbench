@@ -225,11 +225,6 @@ impl Live {
         self.inner.run.log_len()
     }
 
-    /// The lowest logged entry whose phase changed since the last call: a host's copy of the log is stale from there.
-    pub fn take_phase_floor(&mut self) -> Option<usize> {
-        self.inner.run.take_phase_floor()
-    }
-
     /// The run's logged inputs from index `at` on.
     pub fn log_from(&self, at: usize) -> Vec<Input> {
         self.inner.run.log_from(at)

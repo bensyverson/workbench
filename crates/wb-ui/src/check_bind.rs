@@ -1,6 +1,7 @@
 //! The render check of a view's bound inputs (`[render.check]`; VIEW-CODES.md's W009). A native range or number
 //! input holds the values from its `min` to its `max`; the host refuses one outside its target's range, so the
-//! input's range must lie inside it. The target's own range is the checker's type range
+//! input's range must lie inside it. A number sent to a member-typed target is refused outright: the host has no
+//! literal for a member from a number (leaf Qa4rM2). The target's own range is the checker's type range
 //! ([`target_bounds`]) narrowed by a param's `in:` (`Program::param_range`), which the page lays the same way. Only
 //! the ends are judged: no value is sent and nothing is built. An element that sends nothing is never judged (gO9SUj,
 //! bm7IOu): a disabled input sends nothing, and so does an `<input>` inside an `<svg>` and outside a `foreignObject`,
@@ -10,7 +11,7 @@ use crate::control_input::{Sends, bind_target, input_sends};
 use crate::dom::DomNode;
 use crate::findings::Finding;
 use crate::grip_math::Bounds;
-use crate::grip_target::target_bounds;
+use crate::grip_target::{target_bounds, target_member};
 use crate::view::View;
 use bench_check::{Checked, DeclRef};
 use bench_eval::Program;
@@ -81,24 +82,41 @@ fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, in_sv
         && let Some(g) = node.gestures.as_ref().and_then(|g| g.on.as_ref())
         && let Some(address) = bind_target(ck, g)
     {
-        let mut target = target_bounds(ck, own, &address);
-        if let Ok(Some((a, b))) = program.param_range(&address) {
-            target = target.within(a, b);
-        }
-        if let Some((lo, hi)) = held_range(node, &target) {
-            let below = target.min.is_some_and(|m| lo < m);
-            let above = target.max.is_some_and(|m| hi > m);
-            if below || above {
-                out.push(Finding {
-                    code: "W009",
-                    message: format!(
-                        "an input bound to `{address}` can send {}...{}, outside the target's range {}, which the host refuses",
-                        show(lo),
-                        show(hi),
-                        range_text(&target)
-                    ),
-                    fix: "narrow the input's `min` and `max` to the target's range, or leave them out to take it".into(),
-                });
+        let ty = node.attrs.get("type").map(String::as_str);
+        let sends = node.tag().map(|t| input_sends(t, ty));
+        if sends == Some(Sends::Number)
+            && let Some(d) = target_member(ck, own, &address)
+        {
+            // a member-typed target (leaf Qa4rM2): the host has no literal for a member from a number
+            // (`literal_for` of `Field::Num` writes a float), so the write is dropped and the check refuses it
+            out.push(Finding {
+                code: "W009",
+                message: format!(
+                    "an input bound to `{address}` can only send a number, but `{address}` holds a member of `{}`, which no number writes",
+                    ck.decl_name(d).unwrap_or("the member type")
+                ),
+                fix: "bind the input to a number target, or pick the member in a `select` that lists its options".into(),
+            });
+        } else {
+            let mut target = target_bounds(ck, own, &address);
+            if let Ok(Some((a, b))) = program.param_range(&address) {
+                target = target.within(a, b);
+            }
+            if let Some((lo, hi)) = held_range(node, &target) {
+                let below = target.min.is_some_and(|m| lo < m);
+                let above = target.max.is_some_and(|m| hi > m);
+                if below || above {
+                    out.push(Finding {
+                        code: "W009",
+                        message: format!(
+                            "an input bound to `{address}` can send {}...{}, outside the target's range {}, which the host refuses",
+                            show(lo),
+                            show(hi),
+                            range_text(&target)
+                        ),
+                        fix: "narrow the input's `min` and `max` to the target's range, or leave them out to take it".into(),
+                    });
+                }
             }
         }
     }

@@ -494,27 +494,6 @@ fn the_up_that_branches_is_the_only_release_the_log_holds() {
     assert!(said_now.contains(&"held 0 played 1"), "{said_now:?}");
 }
 
-/// Measures the per-input cost of the log scans (`in_force_input` clones the whole log per MIDI event, `preview_in_force`
-/// per slider write): a CC's time at 2k and at 20k logged inputs.
-#[test]
-#[ignore = "red probe for the per-input log clone: a CC costs the whole log (4 ms at 20k, 56 us without the scan); run with --release --nocapture"]
-fn red_probe_a_cc_costs_the_whole_log_clone() {
-    let mut live = open_controls();
-    live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
-    let mut n = 0u32;
-    for total in [2_000u32, 20_000] {
-        while n < total {
-            n += 1;
-            live.event(&midi(((n % 126) + 1) as u8, n));
-        }
-        let t0 = std::time::Instant::now();
-        for k in 0..200u32 {
-            live.event(&midi(((k % 2) * 60 + 1) as u8, n + k));
-        }
-        eprintln!("log {total}: {:?} per cc", t0.elapsed() / 200);
-    }
-}
-
 /// The up that branches is the button's only release: no second record lets it go.
 #[test]
 fn the_button_up_that_branches_is_the_only_release_the_log_holds() {

@@ -146,3 +146,56 @@ fn the_cli_fixture_is_judged_with_no_build() {
         "{found:#?}"
     );
 }
+
+// ---- a member-typed target (leaf Qa4rM2) --------------------------------------------------------------------------------
+
+/// A range input bound to a member-typed target: the host has no literal to write for a member, so the check refuses
+/// it with W009 naming the member type (session 79's ruling).
+const MEMBER_SOURCE: &str = "bench 1
+use view { Node, View, el, bind, slider }
+record Voice { tick: int }
+enum Shape { disc, ring }
+pub builder Fm { shape: Shape = .disc, level: f64 in 0...10 = 5.0 }
+pub language Fm {
+  fn init(p: Fm) -> Voice { return Voice(tick: 0) }
+  fn step(st: inout Voice, p: Fm, tweak: [Tweak max 4]) {}
+}
+record Tweak { ratio: f64 in 0...10 }
+pub ui Fm {
+  /// A range over a member, and a range over a number beside it.
+  fn tune(st: Voice, p: Fm, v: View) -> Node {
+    return el(.div, .(), [
+      el(.input, .(kind: .range, on: bind(p.shape)), []),
+      el(.input, .(kind: .range, on: bind(p.level)), []),
+    ])
+  }
+}
+fn make_st() -> Voice { return Voice(tick: 0) }
+pub let a = Fm()
+";
+
+#[test]
+fn a_range_input_bound_to_a_member_target_is_a_w009_naming_the_member_type() {
+    let c = check_source(MEMBER_SOURCE);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    let mut p = Program::build(&c, Budget::default()).expect("builds").program;
+    let program = p.program_value("a").cloned().expect("a");
+    let Ok(Outcome::Value(state)) = p.call("make_st", vec![]) else {
+        panic!("make_st")
+    };
+    let s = vec![Situation {
+        name: "make_st".into(),
+        state,
+        program,
+    }];
+    let found = RenderCheck::new().check(&c, &mut p, [0; 32], c.uis[0].root, &s, None);
+    assert_eq!(codes(&found, "tune"), vec!["W009"], "{found:#?}");
+    let message = found
+        .iter()
+        .find(|f| f.view == "tune")
+        .expect("the finding")
+        .finding
+        .message
+        .clone();
+    assert!(message.contains("a.shape") && message.contains("Shape"), "{message}");
+}

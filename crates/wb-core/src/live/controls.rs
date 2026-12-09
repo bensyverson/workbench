@@ -413,21 +413,13 @@ impl Inner<'_> {
         let Ok(want) = wb_base::parse(&record.json()) else {
             return false;
         };
-        number
-            && self
-                .run
-                .log_from(0)
-                .iter()
-                .rfind(|i| i.kind == wb_run::InputKind::Event && i.name == control)
-                .is_some_and(|i| i.value == want)
+        number && self.run.last_event(control).is_some_and(|i| i.value == want)
     }
 
     /// Whether the last rebuild the log holds is a gesture's preview, not yet released.
     fn preview_in_force(&self) -> bool {
         self.run
-            .log_from(0)
-            .iter()
-            .rfind(|i| i.kind == wb_run::InputKind::Rebuild)
+            .last_rebuild()
             .is_some_and(|i| i.phase == wb_run::Phase::Preview)
     }
 

@@ -177,17 +177,14 @@ fn record_of(ck: &Checked, t: TyId) -> Option<DeclRef> {
 }
 
 /// The range of the target `address` names in the Program whose builder is `root`: the bounds of its
-/// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer and held to its width (`u8` is 0...255, a plain
-/// `int` is 32 bits, as the write-back holds it); none for a float with no range, and for a place the checker's types do not reach (a param's `.value`: its range is the
-/// run's, `Program::param_range`, which the host merges with [`Bounds::within`]).
-pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
-    let Some(segs) = segments(address) else {
-        return Bounds::default();
-    };
+/// The type the target `address` names in the Program whose builder is `root`, with its `Optional`s and `in:`
+/// ranges stripped: `None` for an address no place answers or the types do not reach.
+fn target_ty(ck: &Checked, root: DeclRef, address: &str) -> Option<TyId> {
+    let segs = segments(address)?;
     let (mut decl, mut ty): (Option<DeclRef>, Option<TyId>) = (Some(root), None);
     for seg in segs {
         let Seg::Field(name) = seg else { continue };
-        let Some(d) = decl else { return Bounds::default() };
+        let d = decl?;
         let found = if let Some(steps) = ck.builders.get(&d) {
             steps.iter().find(|s| s.name == name).and_then(|s| s.item)
         } else if let Some(DeclInfo::Record { fields }) = ck.decl(d) {
@@ -195,11 +192,39 @@ pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
         } else {
             None
         };
-        let Some(t) = found else { return Bounds::default() };
+        let t = found?;
         ty = Some(t);
         decl = record_of(ck, t);
     }
-    let Some(mut t) = ty else { return Bounds::default() };
+    let mut t = ty?;
+    while let TyKind::Optional(inner) = ck.types.kind(t) {
+        t = *inner;
+    }
+    Some(t)
+}
+
+/// The enum the target `address` holds a member of, if it holds one: a native range or number input sends a
+/// number, and no number is a member, so the host has no literal to write there (leaf Qa4rM2).
+pub fn target_member(ck: &Checked, root: DeclRef, address: &str) -> Option<DeclRef> {
+    let mut t = target_ty(ck, root, address)?;
+    t = match ck.types.kind(t) {
+        TyKind::Range { base, .. } => *base,
+        _ => t,
+    };
+    match ck.types.kind(t) {
+        TyKind::Enum(d) => Some(*d),
+        _ => None,
+    }
+}
+
+/// `f64 in <lo>...<hi>` (or `int in …`) type, whole for an integer and held to its width (`u8` is 0...255, a plain
+/// `int` is 32 bits, as the write-back holds it); none for a float with no range, and for a place the checker's types do not reach (a param's `.value`: its range is the
+/// run's, `Program::param_range`, which the host merges with [`Bounds::within`]).
+pub fn target_bounds(ck: &Checked, root: DeclRef, address: &str) -> Bounds {
+    let Some(t) = target_ty(ck, root, address) else {
+        return Bounds::default();
+    };
+    let mut t = t;
     while let TyKind::Optional(inner) = ck.types.kind(t) {
         t = *inner;
     }

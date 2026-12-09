@@ -721,6 +721,20 @@ impl Checked {
     pub fn decl(&self, d: DeclRef) -> Option<&DeclInfo> {
         self.files.get(d.file.0 as usize)?.decls.get(d.index as usize)
     }
+    /// A declaration's name as written, for a message (a `DeclInfo` carries no name).
+    pub fn decl_name(&self, d: DeclRef) -> Option<&str> {
+        Some(
+            self.files
+                .get(d.file.0 as usize)?
+                .parsed
+                .file
+                .decls
+                .get(d.index as usize)?
+                .head()
+                .name
+                .as_str(),
+        )
+    }
     /// The codes of every diagnostic, in order.
     pub fn codes(&self) -> Vec<&str> {
         self.diagnostics.iter().map(|d| d.diagnostic.code.as_str()).collect()

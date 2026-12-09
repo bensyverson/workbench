@@ -10,6 +10,7 @@ mod ask_markdown;
 mod bench_audio;
 mod bench_grips;
 mod bench_hold;
+mod bind_member_target;
 mod book_markdown;
 mod book_pane;
 mod book_run_refusals;
@@ -89,6 +90,7 @@ mod live_review;
 #[path = "../live_script/mod.rs"]
 mod live_script;
 mod live_seen;
+mod log_clone_cost;
 mod package_delivery;
 mod package_names;
 mod package_pane;
