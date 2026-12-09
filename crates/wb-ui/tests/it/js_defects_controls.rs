@@ -94,6 +94,16 @@ fn state_go3() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: se
 fn state_go4_like_above() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 9)))), button("go", .(on: send(pick, Pick(node: 4))))]) }
 fn state_go3_like_above() -> Box { return col(.(pad: 8.0, gap: 6.0), [button("go", .(on: send(pick, Pick(node: 9)))), button("go", .(on: send(pick, Pick(node: 3))))]) }
 fn state_retargeted() -> Box { return retargeted(cfg) }
+fn state_ba() -> Box {
+  return col(.(pad: 8.0, gap: 6.0), [
+    button("b", .(on: send(pick, Pick(node: 2)))),
+    button("a", .(on: send(pick, Pick(node: 1)))),
+  ])
+}
+fn twin_sliders(p: Cfg) -> Box {
+  return col(.(pad: 8.0), [slider(.(on: bind(p.size[0]))), slider(.(on: bind(p.size[0])))])
+}
+fn state_twin_sliders() -> Box { return twin_sliders(cfg) }
 fn state_keyed() -> Box { return keyed(cfg) }
 fn state_keyed_above() -> Box { return keyed_above(cfg) }
 "#;
@@ -498,4 +508,38 @@ pub let dev = Dev()
         !c.ok(),
         "a vector Control took min and max, which ControlKind does not declare"
     );
+}
+
+// ---- review78b probes ----
+
+/// Two unkeyed boxes of one kind that trade places in a redraw change no sibling list's shape, so the press goes on by
+/// place: it began on "a" and the click, on the node it began on, sends what that node now holds.
+#[test]
+#[ignore = "red probe for a press kept by place across a reorder of like-kind unkeyed boxes (ruled: by place, whatever its record now)"]
+fn red_probe_a_press_does_not_reach_another_box_when_unkeyed_boxes_trade_places() {
+    let mut r = Rig::new();
+    r.show("state_ab");
+    let a = r.button_with("a");
+    r.panel.down(a);
+    r.show("state_ba");
+    assert!(
+        matches!(r.panel.click(a, true), Click::Nothing),
+        "the press began on a and sent b's record"
+    );
+}
+
+/// A slider drag a redraw lost, whose release never comes (a browser fires no change when the value is back where the
+/// drag began), must not swallow the next drag on the same element.
+#[test]
+fn the_next_drag_after_a_lost_drag_with_no_change_plays() {
+    let mut r = Rig::new();
+    r.show("state_solo");
+    let id = r.slider().id;
+    assert!(r.panel.slide(id, false));
+    r.show("state_twin_sliders");
+    assert!(r.panel.take_lost_drag(), "a twin appeared: the drag is lost");
+    assert!(!r.panel.slide(id, false), "an input of the lost drag plays nothing");
+    // no change event comes; the pointer goes down on the slider again, a new gesture
+    r.panel.down(id);
+    assert!(r.panel.slide(id, false), "the new drag's first input plays");
 }

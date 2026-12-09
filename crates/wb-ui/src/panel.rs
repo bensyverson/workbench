@@ -346,6 +346,11 @@ impl Panel {
 
     /// The primary pointer went down on `target`.
     pub fn down(&mut self, target: u32) {
+        // a new gesture: a drag a redraw lost, whose release never came (a browser fires no change when the slider is back
+        // where the drag began), is over, and must not swallow the next drag on the element
+        if matches!(self.sliding, Some(Began::Lost { .. })) {
+            self.sliding = None;
+        }
         self.pressed = Some(self.began(target));
     }
 

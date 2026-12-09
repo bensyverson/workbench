@@ -64,9 +64,9 @@ fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunErr
     // A stop is compared below, as a divergence when it differs. The run stops once it has stepped
     // more often than the record says it did: a forged `T` must not make a replay run every tick
     // up to it, and the count differs anyway.
-    // A record taken before the first instant (T 0, no hash) has not run the instant at 0 that is due: the replay
-    // does not run it either.
-    let before_first = record.hashes.is_empty() && record.t == crate::Seconds::ZERO;
+    // A record taken before the first instant (T 0, no hash, no stop) has not run the instant at 0 that is due: the
+    // replay does not run it either. A run that trapped in that instant has a stop there, and the replay must reach it.
+    let before_first = record.hashes.is_empty() && record.t == crate::Seconds::ZERO && record.stopped.is_none();
     while !before_first
         && run.hashes().len() <= record.hashes.len()
         && let Some(next) = run.next_instant()

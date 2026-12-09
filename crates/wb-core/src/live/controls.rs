@@ -256,7 +256,7 @@ impl Inner<'_> {
         // an input made from an earlier point discards the later history, once the run would take it; what the log held
         // down at that point and the page has let go of is released first, so no note stays on for good
         if self.run.refusal(&input).is_none() {
-            self.branch();
+            self.branch_by(Some((control, &value)));
         }
         let input = self.stamped(control, value);
         let paced = matches!(self.run.clock(), wb_run::Clock::Audio { .. });
@@ -280,7 +280,11 @@ impl Inner<'_> {
 
     /// Logs a release for each trigger or button the kept log holds down: the page let go of
     /// them (a seek lets go of every hold), and the release that did so is in the history being discarded.
-    fn release_log_holds(&mut self) {
+    ///
+    /// `by` is the input that makes the branch, if one does: it is itself the press or release of the places it names, so
+    /// a release of a place the log holds is that input (not logged twice), and a press of one is a real press whose own
+    /// up is no leftover (never marked for swallowing).
+    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>) {
         // each place on, by (Control, instance key, `trigger:<index>` or `button:<name>`), and the record that lets go of a
         // trigger, or of a Control's buttons, as the log last spelled it
         let mut on: std::collections::BTreeSet<Slot> = Default::default();
@@ -333,6 +337,40 @@ impl Inner<'_> {
                 _ => {}
             }
         }
+        let mut named: std::collections::BTreeSet<Slot> = Default::default();
+        let mut lets_go: std::collections::BTreeSet<Slot> = Default::default();
+        if let Some((control, value)) = by
+            && let Some(c) = self.controls.iter().find(|c| c.name == control)
+        {
+            let key = value.get("key").and_then(wb_base::Value::as_str).map(str::to_owned);
+            match &c.kind {
+                Kind::Triggers { .. } => {
+                    if let (Some(index), Some(wb_base::Value::Bool(down))) =
+                        (value.get("index").and_then(wb_base::Value::as_f64), value.get("on"))
+                    {
+                        let slot = (c.name.clone(), key, format!("trigger:{index}"));
+                        if !down {
+                            lets_go.insert(slot.clone());
+                        }
+                        named.insert(slot);
+                    }
+                }
+                Kind::Buttons { buttons, .. } => {
+                    for b in buttons {
+                        let Some(wb_base::Value::Bool(down)) = value.get(b) else {
+                            continue;
+                        };
+                        let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
+                        if !down {
+                            lets_go.insert(slot.clone());
+                        }
+                        named.insert(slot);
+                    }
+                }
+                _ => {}
+            }
+        }
+        on.retain(|slot| !lets_go.contains(slot));
         // one release per trigger place, one per Control's buttons (a record is every button at once)
         let mut sent: Vec<(String, wb_base::Value)> = Vec::new();
         let mut buttons_done: std::collections::BTreeSet<(String, Option<String>)> = Default::default();
@@ -348,7 +386,8 @@ impl Inner<'_> {
             };
             sent.extend(up.map(|u| (control.clone(), u.clone())));
         }
-        self.branch_released.extend(on);
+        self.branch_released
+            .extend(on.into_iter().filter(|slot| !named.contains(slot)));
         for (control, value) in sent {
             self.deliver_value(&control, value);
         }
@@ -402,11 +441,16 @@ impl Inner<'_> {
     /// A branch from a scrubbed moment: what the kept log holds that the page let go of is taken back, a preview no
     /// commit released is withdrawn (the withdrawal seek logged goes with the history), and the later history goes.
     pub(super) fn branch(&mut self) {
+        self.branch_by(None);
+    }
+
+    /// `branch`, made by the input `by` (a Control and its record) when one does.
+    fn branch_by(&mut self, by: Option<(&str, &wb_base::Value)>) {
         if self.run.later().is_none() {
             return;
         }
         self.run.drop_later();
-        self.release_log_holds();
+        self.release_log_holds(by);
         self.withdraw_open_preview();
     }
 

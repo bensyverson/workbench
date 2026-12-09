@@ -180,3 +180,31 @@ fn an_edit_after_a_scrub_back_plays_no_held_input_and_leaves_no_later_history() 
         assert_eq!(r.diverged.as_ref().map(|e| e.message.clone()), None, "{pacing:?}");
     }
 }
+
+/// review78b: a run that trapped in its very first instant (T 0, and the trap leaves no hash) still replays to the same
+/// stop: `finish` must not mistake it for a record taken before the first instant.
+#[test]
+fn a_run_that_trapped_in_its_first_instant_replays_to_the_same_stop() {
+    let src = r#"
+pub builder B { n: int = 0 }
+record S { xs: [int] = [int]() }
+pub language B {
+  fn clock(p: B) -> Clock { return .tick(seconds: 0.25) }
+  fn init(p: B) -> S { return S() }
+  fn step(st: inout S, p: B) { st.xs.push(st.xs[5]) }
+}
+pub let b = B()
+"#;
+    let ck = checked(src);
+    let mut run = Run::start(ck, "b", RunOptions::default()).unwrap();
+    assert!(run.run_until(s(1, 1)).is_err());
+    let record = run.record();
+    eprintln!(
+        "stopped {:?} hashes {} t {:?}",
+        record.stopped,
+        record.hashes.len(),
+        record.t
+    );
+    let rp = replay(ck, &record, Default::default()).unwrap();
+    assert!(rp.diverged.is_none(), "{:?}", rp.diverged);
+}

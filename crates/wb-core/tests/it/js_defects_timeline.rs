@@ -450,3 +450,83 @@ fn a_branch_after_a_chord_loses_a_button_releases_only_the_button_still_held() {
     // n counts the three records, the one release and the press; a is down again because the key is still physically down
     assert!(said.contains(&"n 5 a 1 b 1".to_string()), "{said:?}");
 }
+
+// ---- review78b probes -------------------------------------------------------------------------------------------
+
+/// The press that is itself the branch, on the place the kept log holds: the branch releases it and marks the release for
+/// swallowing, then the press goes in; the key's own up, later, must still play, or the note stays held for good.
+#[test]
+fn the_pointer_press_of_a_place_the_kept_log_holds_that_branches_keeps_its_own_up() {
+    let (mut live, keys) = open_hold();
+    play(&mut live, 10);
+    live.event(&ev(event::POINTER_DOWN, keys[0], 1, vec![keys[0]], ""));
+    play(&mut live, 20);
+    live.seek(at(1.0));
+    let down = live.event(&ev(event::POINTER_DOWN, keys[0], 2, vec![keys[0]], ""));
+    assert!(
+        said(&down.patches).contains(&"held 1 played 2"),
+        "{:?}",
+        said(&down.patches)
+    );
+    let up = live.event(&ev(event::POINTER_UP, 0, 2, vec![], ""));
+    assert!(
+        said(&up.patches).contains(&"held 0 played 2"),
+        "the real up was swallowed: {:?}",
+        said(&up.patches)
+    );
+}
+
+/// The key's own up is the input that branches: the branch releases the note the kept log holds, and the up is that same
+/// release, so the log holds one release (a Program counting `held -= 1` stays at 0, not -1).
+#[test]
+fn the_up_that_branches_is_the_only_release_the_log_holds() {
+    let (mut live, _keys) = open_hold();
+    let key = |kind: u32, code: &str| ev(kind, 0, 0, vec![], code);
+    play(&mut live, 10);
+    live.event(&key(event::KEY_DOWN, "KeyA"));
+    play(&mut live, 20);
+    live.seek(at(1.0));
+    assert!(live.holds_later());
+    let up = live.event(&key(event::KEY_UP, "KeyA"));
+    assert!(!live.holds_later());
+    let said_now = said(&up.patches);
+    eprintln!("{said_now:?}");
+    assert!(said_now.contains(&"held 0 played 1"), "{said_now:?}");
+}
+
+/// Measures the per-input cost of the log scans (`in_force_input` clones the whole log per MIDI event, `preview_in_force`
+/// per slider write): a CC's time at 2k and at 20k logged inputs.
+#[test]
+#[ignore = "red probe for the per-input log clone: a CC costs the whole log (4 ms at 20k, 56 us without the scan); run with --release --nocapture"]
+fn red_probe_a_cc_costs_the_whole_log_clone() {
+    let mut live = open_controls();
+    live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
+    let mut n = 0u32;
+    for total in [2_000u32, 20_000] {
+        while n < total {
+            n += 1;
+            live.event(&midi(((n % 126) + 1) as u8, n));
+        }
+        let t0 = std::time::Instant::now();
+        for k in 0..200u32 {
+            live.event(&midi(((k % 2) * 60 + 1) as u8, n + k));
+        }
+        eprintln!("log {total}: {:?} per cc", t0.elapsed() / 200);
+    }
+}
+
+/// The up that branches is the button's only release: no second record lets it go.
+#[test]
+fn the_button_up_that_branches_is_the_only_release_the_log_holds() {
+    let mut live = Live::open("b.bench", BUTTONS).expect("opens").expect("views");
+    live.show(0);
+    live.event(&ev(event::GESTURE, 0, 0, vec![], ""));
+    play(&mut live, 4);
+    live.event(&ev(event::KEY_DOWN, 0, 0, vec![], "KeyA"));
+    play(&mut live, 10);
+    live.seek(at(0.4));
+    assert!(live.holds_later());
+    let r = live.event(&ev(event::KEY_UP, 0, 0, vec![], "KeyA"));
+    let said: Vec<String> = said(&r.patches).iter().map(|s| s.to_string()).collect();
+    assert!(said.contains(&"n 2 a 0 b 0".to_string()), "{said:?}");
+}
