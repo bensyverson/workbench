@@ -79,33 +79,33 @@ fn timed(name: &str, src: impl Fn(usize) -> String) {
 }
 
 #[test]
-fn many_unclosed_parens_are_not_quadratic() {
+fn timed_many_unclosed_parens_are_not_quadratic() {
     timed("parens", |n| format!("bench 1\nfn f() {{\n{}}}\n", "x = (\n".repeat(n)));
 }
 
 #[test]
-fn many_unclosed_brackets_are_not_quadratic() {
+fn timed_many_unclosed_brackets_are_not_quadratic() {
     timed("brackets", |n| {
         format!("bench 1\nfn f() {{\n{}}}\n", "x = [\n".repeat(n))
     });
 }
 
 #[test]
-fn many_lambda_probes_are_not_quadratic() {
+fn timed_many_lambda_probes_are_not_quadratic() {
     timed("lambda", |n| {
         format!("bench 1\nfn f() {{\n{}}}\n", "x = (a, b\n".repeat(n))
     });
 }
 
 #[test]
-fn many_broken_statements_are_not_quadratic() {
+fn timed_many_broken_statements_are_not_quadratic() {
     timed("broken", |n| {
         format!("bench 1\nfn f() {{\n{}}}\n", "let = {\n".repeat(n))
     });
 }
 
 #[test]
-fn many_dot_lines_are_not_quadratic() {
+fn timed_many_dot_lines_are_not_quadratic() {
     timed("dots", |n| {
         format!("bench 1\nfn f() {{\nmatch x {{\n{}}}\n}}\n", ".a(\n".repeat(n))
     });

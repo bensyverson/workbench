@@ -43,8 +43,10 @@ cargo clippy --workspace --all-targets --quiet -- -D warnings
 start=$(date +%s)
 cargo test --workspace --lib --bins --tests --no-run --quiet
 built=$(( $(date +%s) - start ))
+# cargo test runs its binaries one after another; scripts/rust-tests runs them all at once (each in its package's
+# folder), then the tests named timed_* (they assert on wall time) one binary at a time.
 start=$(date +%s)
-cargo test --workspace --lib --bins --tests --quiet
+node scripts/rust-tests/rust-tests.js
 elapsed=$(( $(date +%s) - start ))
 echo "rust: tests built in ${built}s, ran in ${elapsed}s"
 if [ "$elapsed" -gt "$budget" ]; then

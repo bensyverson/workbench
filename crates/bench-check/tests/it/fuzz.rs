@@ -338,7 +338,7 @@ fn long_declaration_chains_do_not_overflow_a_small_stack() {
 
 /// Hundreds of declarations and a long file stay fast.
 #[test]
-fn a_big_program_checks_quickly() {
+fn timed_a_big_program_checks_quickly() {
     let mut s = String::from("bench 1\n");
     for i in 0..400 {
         s.push_str(&format!("record R{i} {{ a: int, b: [int] }}\nfn fun{i}(r: R{i}) -> int {{ var t = 0\nfor v in r.b {{ t += v * r.a }}\nreturn t + {i} }}\n"));

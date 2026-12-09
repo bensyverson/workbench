@@ -388,7 +388,7 @@ fn probe_a_four_backtick_fence_can_quote_a_three_backtick_fence() {
 }
 
 #[test]
-fn probe_repeated_open_brackets_are_not_quadratic() {
+fn timed_probe_repeated_open_brackets_are_not_quadratic() {
     // scaling, not wall time, so a loaded machine does not fail it: four times the input must not cost 16 times
     let best = |n: usize| {
         let md = format!("# T\n\nS.\n\n{}]\n", "[".repeat(n));

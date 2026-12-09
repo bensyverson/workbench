@@ -7,7 +7,7 @@ use std::time::Instant;
 use wb_base::{OffsetMap, Rng};
 
 #[test]
-fn deep_soup_neither_panics_nor_stalls() {
+fn timed_deep_soup_neither_panics_nor_stalls() {
     let pieces = [
         "bench 1\n",
         "fn f<T>(a: [T max 3], b: (int) -> bool fails) -> Set<Set<T>>? {\n",

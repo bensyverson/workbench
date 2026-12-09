@@ -155,7 +155,7 @@ fn main() -> int {{
 
 /// A hot loop of place writes in a program with a derived field costs a bounded multiple of the same loop without one.
 #[test]
-fn hot_loop_cost_with_derived_field_is_bounded() {
+fn timed_hot_loop_cost_with_derived_field_is_bounded() {
     let plain = counter_time(false, 200_000);
     let derived = counter_time(true, 200_000);
     eprintln!("hot loop plain {plain:?} derived {derived:?}");
@@ -168,7 +168,7 @@ fn hot_loop_cost_with_derived_field_is_bounded() {
 /// A derived field that ends at a list shares its buffer; `push` to it must not go quadratic (it does not:
 /// measured 24 ms vs 30 ms for 200k pushes).
 #[test]
-fn derived_list_push_stays_linear() {
+fn timed_derived_list_push_stays_linear() {
     let plain = push_time(false, 200_000);
     let derived = push_time(true, 200_000);
     eprintln!("plain {plain:?} derived {derived:?}");

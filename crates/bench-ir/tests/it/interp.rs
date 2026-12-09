@@ -125,7 +125,7 @@ fn a_hundred_thousand_pushes_in_a_loop_copy_nothing() {
 }
 
 #[test]
-fn a_list_set_in_a_nested_place_is_not_copied_each_pass() {
+fn timed_a_list_set_in_a_nested_place_is_not_copied_each_pass() {
     let n = 100_000;
     let src = format!(
         "record B {{ xs: [int] }}\nfn main() -> int {{ var b = B(xs: [])\nfor i in 0 ..< {n} {{ b.xs.push(i)\nb.xs[0] = i }}\nreturn b.xs.count }}"

@@ -127,3 +127,49 @@ fn a_button_held_from_two_views_is_released_by_its_last_pointer() {
     b.frame(1.0 / 60.0);
     assert_eq!(logged(&b), vec![r#"{"x":true}"#, r#"{"x":false}"#]);
 }
+
+#[test]
+fn rev82_the_second_pointer_lets_go_first_and_the_first_is_the_last() {
+    let (mut b, h) = page();
+    b.event(&pointer(event::POINTER_DOWN, h[0], 1));
+    b.event(&pointer(event::POINTER_DOWN, h[1], 2));
+    b.event(&pointer(event::POINTER_UP, h[1], 2));
+    b.frame(1.0 / 60.0);
+    assert_eq!(logged(&b), vec![r#"{"x":true}"#], "released while pointer 1 holds");
+    b.event(&pointer(event::POINTER_UP, h[0], 1));
+    b.frame(1.0 / 60.0);
+    assert_eq!(logged(&b), vec![r#"{"x":true}"#, r#"{"x":false}"#]);
+}
+
+#[test]
+fn rev82_a_reshow_while_held_from_two_views_releases_once_and_nothing_sticks() {
+    let (mut b, h) = page();
+    b.event(&pointer(event::POINTER_DOWN, h[0], 1));
+    b.event(&pointer(event::POINTER_DOWN, h[1], 2));
+    b.frame(1.0 / 60.0);
+    let shown = b.show();
+    b.frame(1.0 / 60.0);
+    assert_eq!(
+        logged(&b),
+        vec![r#"{"x":true}"#, r#"{"x":false}"#],
+        "the re-show lets go once"
+    );
+    let h2 = holds(&shown);
+    assert_eq!(h2.len(), 2);
+    // the reissued ranges press and release afresh
+    b.event(&pointer(event::POINTER_DOWN, h2[0], 3));
+    b.event(&pointer(event::POINTER_UP, h2[0], 3));
+    b.frame(1.0 / 60.0);
+    assert_eq!(logged(&b).len(), 4);
+    assert_eq!(logged(&b)[3], r#"{"x":false}"#);
+}
+
+#[test]
+fn rev82_a_reshow_while_held_from_one_view_releases() {
+    let (mut b, h) = page();
+    b.event(&pointer(event::POINTER_DOWN, h[1], 1));
+    b.frame(1.0 / 60.0);
+    b.show();
+    b.frame(1.0 / 60.0);
+    assert_eq!(logged(&b), vec![r#"{"x":true}"#, r#"{"x":false}"#]);
+}

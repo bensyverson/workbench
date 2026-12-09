@@ -93,7 +93,7 @@ fn a_pane_tree_past_the_views_range_is_refused_and_tried_again() {
 /// A tree past the bar's range is refused before it is built (leaf Ty07Wu): the refusal counts the rows, so it costs
 /// nothing however many there are. The same state built whole took about 4 s in a debug build.
 #[test]
-fn a_refusal_of_a_tree_past_the_views_range_costs_nothing() {
+fn timed_a_refusal_of_a_tree_past_the_views_range_costs_nothing() {
     let mut p = Panes::default();
     p.show_bar(&bar());
     let huge = huge_bar(600_000);

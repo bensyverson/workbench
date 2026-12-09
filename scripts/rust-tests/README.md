@@ -1,0 +1,19 @@
+# rust-tests
+
+The pre-commit hook's Rust test run. `cargo test` runs the workspace's test binaries one after another (about 33 s, 2026-12-09, M5 Pro); this builds the same binaries and runs them all at once, each in its package's folder, then runs the tests named `timed_*` one binary at a time (about 19 s, the same tests, the same counts).
+
+```
+node scripts/rust-tests/rust-tests.js                       # the hook's run: prints one summary line, or each failing binary's output
+node scripts/rust-tests/rust-tests.js --jobs 4 --top 10     # at most 4 binaries at once; name the 10 slowest
+node scripts/rust-tests/rust-tests.js -- --ignored          # every binary at once with these args, in one phase
+```
+
+Exit 0 when every binary passes, 1 when one fails, 2 on a bad flag, 4 when the test build fails.
+
+**A test that asserts on wall time is named `timed_<name>`.** In the first phase every other binary is running, and the load changes as binaries start and end, so a timing (even a ratio of two timings) is skewed. The `timed_` phase runs while nothing else does. A test that only prints a time needs no prefix.
+
+The figures come from five runs of `node scripts/rust-tests/rust-tests.js` and `cargo test --workspace --lib --bins --tests` on a quiet M5 Pro (18 cores). The run is bound by CPU: about 256 s of test CPU, 140 s of it wb-core's integration tests (`/usr/bin/time -p <binary> -q` per binary). On 8 cores it cannot drop below about 30 s, so cutting test CPU still counts.
+
+## Traps
+
+- **A `*_not_quadratic` or other timing test fails in the hook but passes alone** → it asserts on wall time without the `timed_` prefix, so it ran beside other binaries. Rename it `timed_<name>`. (confirmed 2026-12-09)

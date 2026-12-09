@@ -37,7 +37,7 @@ fn dag(k: usize, leaf: Val) -> Val {
 const FAST: Duration = Duration::from_millis(100);
 
 #[test]
-fn a_doubling_dag_compares_and_hashes_in_linear_time_both_ways() {
+fn timed_a_doubling_dag_compares_and_hashes_in_linear_time_both_ways() {
     for z in [false, true] {
         let (a, b) = (dag(48, Val::Int(1)), dag(48, Val::Int(1)));
         let t = Instant::now();
@@ -56,7 +56,7 @@ fn a_doubling_dag_compares_and_hashes_in_linear_time_both_ways() {
 }
 
 #[test]
-fn a_nan_inside_makes_a_value_unequal_to_itself_even_through_one_shared_pointer() {
+fn timed_a_nan_inside_makes_a_value_unequal_to_itself_even_through_one_shared_pointer() {
     let leaf = Val::list(vec![Val::F64(f64::NAN)]);
     let shared = pair(leaf.clone(), leaf);
     // The very same Rc on both sides: IEEE `==` still says no, SameValueZero says yes.
@@ -79,7 +79,7 @@ fn a_nan_inside_makes_a_value_unequal_to_itself_even_through_one_shared_pointer(
 }
 
 #[test]
-fn equal_values_hash_alike_across_shared_and_unshared_builds() {
+fn timed_equal_values_hash_alike_across_shared_and_unshared_builds() {
     // The same structure built with sharing and without.
     let shared = {
         let x = Val::list(vec![Val::Int(1), Val::F64(-0.0)]);
@@ -114,7 +114,7 @@ fn equal_values_hash_alike_across_shared_and_unshared_builds() {
 }
 
 #[test]
-fn a_dag_of_maps_and_sets_is_linear_too() {
+fn timed_a_dag_of_maps_and_sets_is_linear_too() {
     let mut v = Val::Int(0);
     for _ in 0..40 {
         let mut m: OrderedMap<Key, Val> = OrderedMap::new();

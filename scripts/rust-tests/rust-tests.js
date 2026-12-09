@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+// Usage: node scripts/rust-tests/rust-tests.js [--jobs N] [--top N] [-- <test binary args>]
+// Builds the workspace's test binaries (cargo test --workspace --lib --bins --tests --no-run) and runs them all at
+// once, each in its package's folder, as cargo test would run them one after another; then the tests named timed_*
+// one binary at a time. With -- args, one run of every binary at once with those args. See README.md.
+import { spawn, spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { dirname, basename } from "node:path";
+import { pathToFileURL } from "node:url";
+
+/** @typedef {{ exe: string, dir: string, name: string }} Binary */
+/** @typedef {{ passed: number, failed: number, ignored: number }} Counts */
+/** @typedef {{ bin: Binary, code: number, output: string, counts: Counts, seconds: number }} Result */
+
+/**
+ * The test executables in cargo's `--message-format=json` output, in its order.
+ * @param {string} text
+ * @returns {Binary[]}
+ */
+export function binariesOf(text) {
+  /** @type {Binary[]} */
+  const bins = [];
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("{")) continue;
+    const m = JSON.parse(line);
+    if (m.reason !== "compiler-artifact" || !m.profile?.test || !m.executable) continue;
+    const dir = dirname(m.manifest_path);
+    bins.push({ exe: m.executable, dir, name: `${basename(dir)} ${m.target.name}` });
+  }
+  return bins;
+}
+
+/**
+ * The sum of every `test result:` line in a binary's output.
+ * @param {string} output
+ * @returns {Counts}
+ */
+export function countsOf(output) {
+  const counts = { passed: 0, failed: 0, ignored: 0 };
+  for (const m of output.matchAll(/^test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored/gm)) {
+    counts.passed += Number(m[1]);
+    counts.failed += Number(m[2]);
+    counts.ignored += Number(m[3]);
+  }
+  return counts;
+}
+
+/**
+ * Runs one binary in its folder, its stdout and stderr kept together.
+ * @param {Binary} bin
+ * @param {string[]} args
+ * @returns {Promise<Result>}
+ */
+function runOne(bin, args) {
+  const started = performance.now();
+  return new Promise((resolve) => {
+    let output = "";
+    /** @param {number} code */
+    const done = (code) =>
+      resolve({ bin, code, output, counts: countsOf(output), seconds: (performance.now() - started) / 1000 });
+    const child = spawn(bin.exe, args, { cwd: bin.dir, env: { ...process.env, CARGO_MANIFEST_DIR: bin.dir } });
+    child.stdout.on("data", (d) => (output += d));
+    child.stderr.on("data", (d) => (output += d));
+    child.on("error", (e) => {
+      output += `could not start ${bin.exe}: ${e.message}\n`;
+      done(127);
+    });
+    // a binary killed by a signal has no code: a failure all the same
+    child.on("close", (code, signal) => {
+      if (signal) output += `killed by ${signal}\n`;
+      done(code ?? 128);
+    });
+  });
+}
+
+/**
+ * Runs every binary, at most `jobs` at a time, and gives the results in the binaries' order.
+ * @param {Binary[]} bins
+ * @param {{ jobs: number, args: string[] }} options
+ * @returns {Promise<Result[]>}
+ */
+export async function runAll(bins, { jobs, args }) {
+  /** @type {Result[]} */
+  const results = new Array(bins.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < bins.length) {
+      const i = next++;
+      results[i] = await runOne(bins[i], args);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(jobs, bins.length)) }, worker));
+  return results;
+}
+
+/** The name prefix of a test that asserts on wall time: it runs only while no other binary does. */
+export const TIMED = "timed_";
+
+/**
+ * The hook's run: every binary at once without its timed tests, then each binary's timed tests alone, so another
+ * binary's load cannot skew a timing.
+ * @param {Binary[]} bins
+ * @param {number} jobs
+ * @returns {Promise<Result[]>}
+ */
+export async function runPhased(bins, jobs) {
+  const rest = await runAll(bins, { jobs, args: ["-q", "--skip", TIMED] });
+  const timed = await runAll(bins, { jobs: 1, args: ["-q", TIMED] });
+  return [...rest, ...timed];
+}
+
+/**
+ * What the run prints: each failing binary's output, then one summary line (and the failures' names).
+ * @param {Result[]} results
+ * @param {number} wall seconds
+ * @param {number} top how many of the slowest binaries to name
+ * @returns {{ ok: boolean, text: string }}
+ */
+export function summary(results, wall, top) {
+  const failed = results.filter((r) => r.code !== 0);
+  let text = "";
+  for (const r of failed) text += `---- ${r.bin.name} (exit ${r.code}) ----\n${r.output}\n`;
+  const sum = { passed: 0, failed: 0, ignored: 0 };
+  for (const r of results) {
+    sum.passed += r.counts.passed;
+    sum.failed += r.counts.failed;
+    sum.ignored += r.counts.ignored;
+  }
+  const slowest = [...results]
+    .sort((a, b) => b.seconds - a.seconds)
+    .slice(0, top)
+    .map((r) => `${r.bin.name} ${r.seconds.toFixed(1)}s`)
+    .join(", ");
+  text +=
+    `rust: ${new Set(results.map((r) => r.bin)).size} binaries, ${sum.passed} passed, ${sum.failed} failed, ${sum.ignored} ignored` +
+    ` in ${wall.toFixed(1)}s; slowest: ${slowest}\n`;
+  if (failed.length) text += `failed: ${failed.map((r) => r.bin.name).join(", ")}\n`;
+  return { ok: failed.length === 0, text };
+}
+
+/** @param {string[]} argv */
+async function main(argv) {
+  const cut = argv.indexOf("--");
+  const own = cut < 0 ? argv : argv.slice(0, cut);
+  const args = cut < 0 ? null : argv.slice(cut + 1);
+  /** @param {string} name @param {number} dflt */
+  const num = (name, dflt) => {
+    const i = own.indexOf(name);
+    if (i < 0) return dflt;
+    const n = Number(own[i + 1]);
+    if (!Number.isInteger(n) || n < 1) {
+      process.stderr.write(`rust-tests: ${name} takes a whole number of at least 1, got ${own[i + 1]}\n`);
+      process.exit(2);
+    }
+    return n;
+  };
+  const jobs = num("--jobs", availableParallelism());
+  const top = num("--top", 3);
+  const build = spawnSync(
+    "cargo",
+    ["test", "--workspace", "--lib", "--bins", "--tests", "--no-run", "--quiet", "--message-format=json-render-diagnostics"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 },
+  );
+  if (build.status !== 0) {
+    process.stderr.write("rust-tests: the test build failed (cargo's errors above)\n");
+    process.exit(4);
+  }
+  const bins = binariesOf(build.stdout);
+  const started = performance.now();
+  const results = args ? await runAll(bins, { jobs, args }) : await runPhased(bins, jobs);
+  const { ok, text } = summary(results, (performance.now() - started) / 1000, top);
+  process.stdout.write(text);
+  process.exit(ok ? 0 : 1);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

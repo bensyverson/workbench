@@ -118,7 +118,7 @@ fn red_probe_a_surface_the_gpu_refuses_says_so_in_the_page() {
 }
 
 #[test]
-fn a_drag_step_on_the_fields_file_is_cheap() {
+fn timed_a_drag_step_on_the_fields_file_is_cheap() {
     // a preview rewrites a param's literal (`Live::in_force` changes); `Surfaces::on_build` sees that the build differs in
     // param values only and keeps its lowering and programs (once, it lowered the file again for each step).
     let mut live = open();

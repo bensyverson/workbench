@@ -9709,3 +9709,17 @@
 {"v":1,"rep":"OddpJO","seq":9709,"ts":1796842977522,"actor":"qwen83","type":"released","task":"PIw3IJ","data":{"was_claimed_by":"qwen83","was_expires_at":1796849816}}
 {"v":1,"rep":"OddpJO","seq":9710,"ts":1796843154125,"actor":"qwen83","type":"done","task":"PIw3IJ","data":{"note":"Landed in cf29ec7e (qwen83): Source::Pointer(u32), one holder per tracker.","cascade":false,"was_status":"available"}}
 {"v":1,"rep":"OddpJO","seq":9711,"ts":1796843566643,"actor":"claude","type":"noted","task":"4uPY4Y","data":{"text":"Session 80 state: ee38c6f2 (time80) and f39c1ec0 (time81) landed. Quiet M5 Pro, the hook's own lines: npm test under 30 s (about 13 s), `cargo test --workspace --lib --bins --tests` ran in 36 s. Still over the Rust budget (and Ben's M1 Air budget wants half). The binaries run one after another, about 29 s of binary time; wb-core's it is about 9.5 s with a long tail of 1 to 4 s tests whose time is opening a workbench in debug. Options left: more wb-core sampling (headless_gestures, headless_stacked_addressing, preview_equals_commit, lens_bench_actions), sharing one opened workbench across a file's tests, or cargo-nextest to run binaries in parallel (a new dev tool: ask Ben). A profile change was measured and rejected (time80)."}}
+{"v":1,"rep":"OddpJO","seq":9712,"ts":1796847896735,"actor":"claude","type":"labeled","task":"PIw3IJ","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9713,"ts":1796847905437,"actor":"claude","type":"labeled","task":"1D6wCS","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9714,"ts":1796847905438,"actor":"claude","type":"labeled","task":"I7QMlM","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9715,"ts":1796847905439,"actor":"claude","type":"labeled","task":"Ty07Wu","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9716,"ts":1796847905440,"actor":"claude","type":"labeled","task":"DjvI1J","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9717,"ts":1796847905441,"actor":"claude","type":"labeled","task":"Nnfj9g","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9718,"ts":1796847905442,"actor":"claude","type":"labeled","task":"VJYWgS","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9719,"ts":1796847905443,"actor":"claude","type":"labeled","task":"e1kwcX","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9720,"ts":1796847905444,"actor":"claude","type":"labeled","task":"gO9SUj","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9721,"ts":1796847905445,"actor":"claude","type":"labeled","task":"h3qCQx","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9722,"ts":1796847905446,"actor":"claude","type":"labeled","task":"jKEgqR","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9723,"ts":1796847905447,"actor":"claude","type":"labeled","task":"V4YhK9","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9724,"ts":1796847905448,"actor":"claude","type":"labeled","task":"BDa5zr","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":9725,"ts":1796847905449,"actor":"claude","type":"labeled","task":"7I6SDe","data":{"names":["reviewed"],"existing":[]}}

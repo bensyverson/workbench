@@ -157,7 +157,7 @@ fn deep_recursion_on_a_default_thread_traps_depth() {
 /// A record whose two fields share one child is a DAG, and `==` and hashing once walked it as a
 /// tree: 2^k visits for k statements of the program, uncharged to any budget.
 #[test]
-fn a_doubling_dag_compares_in_linear_time() {
+fn timed_a_doubling_dag_compares_in_linear_time() {
     let src = "record N { a: N?, b: N? }\nfn build(k: int) -> N { var n = N(a: none, b: none)\nfor i in 0 ..< k { n = N(a: n, b: n) }\nreturn n }";
     let c = common::checked(src);
     let mut p = Program::new(&c, Budget::default()).unwrap();

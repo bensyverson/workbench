@@ -107,7 +107,7 @@ fn an_input_outside_its_targets_range_says_whose_range_it_is() {
 }
 
 #[test]
-fn a_dial_of_a_thousand_values_is_checked_with_no_build_for_each() {
+fn timed_a_dial_of_a_thousand_values_is_checked_with_no_build_for_each() {
     // the fixture's dial has 1,000 steps; the whole check takes one build of the file and one run of each part
     let dir = setup("dial", str::to_string);
     let started = std::time::Instant::now();
