@@ -41,18 +41,13 @@ fn join(path: &str, name: &str) -> String {
 }
 
 impl Walk<'_> {
-    /// The alias a `Named` type node names, found in its file or any other (a package's own or an import).
+    /// The alias a type name's node stands for, as the checker resolved it in its file (a package's own or an import).
     fn alias_of(&self, file: FileId, node: TypeId) -> Option<(FileId, TypeId)> {
-        let TypeKind::Named { name, .. } = &self.ck.file(file).parsed.ast[node].kind else {
-            return None;
-        };
-        let find = |f: FileId| {
-            self.ck.file(f).parsed.file.decls.iter().find_map(|d| match d {
-                Decl::Alias { head, alias_of } if &head.name == name => Some((f, *alias_of)),
-                _ => None,
-            })
-        };
-        find(file).or_else(|| (0..self.ck.files.len()).filter_map(|i| find(FileId(i as u32))).next())
+        let d = self.ck.file(file).alias(node)?;
+        match self.ck.file(d.file).parsed.file.decls.get(d.index as usize)? {
+            Decl::Alias { alias_of, .. } => Some((d.file, *alias_of)),
+            _ => None,
+        }
     }
 
     fn go(&mut self, ty: TyId, file: FileId, node: Option<TypeId>, path: &str, depth: usize) {

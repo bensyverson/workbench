@@ -141,9 +141,7 @@ fn resolve_type_in(src: &Sources, sema: &mut Sema, file: FileId, tparams: TParam
     let node = &ast[t];
     let span = node.span;
     match &node.kind {
-        TypeKind::Named { name, qualifier } => {
-            resolve_named(src, sema, file, tparams, name, qualifier.as_deref(), span)
-        }
+        TypeKind::Named { name, qualifier } => resolve_named(src, sema, file, tparams, t, name, qualifier.as_deref()),
         TypeKind::Ranged { base, lo, hi } => {
             let b = resolve_type(src, sema, file, tparams, *base);
             crate::ranges::resolve_ranged(src, sema, file, b, *lo, *hi, span)
@@ -376,15 +374,26 @@ pub(crate) fn func_stored(sema: &mut Sema, file: FileId, span: wb_base::Span) ->
     ERROR
 }
 
+/// Records that the type name `node` of `file` stands for the alias `d`, when it is one (`CheckedFile::alias`).
+fn note_alias(src: &Sources, sema: &mut Sema, file: FileId, node: TypeId, d: DeclRef) {
+    if matches!(decl_of(src, d), Decl::Alias { .. }) {
+        let aliases = &mut sema.files[file.0 as usize].aliases;
+        if !aliases.iter().any(|(n, _)| *n == node) {
+            aliases.push((node, d));
+        }
+    }
+}
+
 fn resolve_named(
     src: &Sources,
     sema: &mut Sema,
     file: FileId,
     tparams: TParams,
+    node: TypeId,
     name: &str,
     qualifier: Option<&str>,
-    span: wb_base::Span,
 ) -> TyId {
+    let span = src.files[file.0 as usize].parsed.ast[node].span;
     if let Some(q) = qualifier
         && name == "Value"
         && !src.scopes[file.0 as usize].qualifiers.contains_key(q)
@@ -433,7 +442,10 @@ fn resolve_named(
             return ERROR;
         }
         return match crate::scope::exported(&src.files, &src.scopes, file, files[0], name) {
-            Some(d) => decl_type(src, sema, d, file, name, span),
+            Some(d) => {
+                note_alias(src, sema, file, node, d);
+                decl_type(src, sema, d, file, name, span)
+            }
             None => {
                 sema.err(
                     file,
@@ -463,7 +475,10 @@ fn resolve_named(
             );
             ERROR
         }
-        Lookup::One(d) => decl_type(src, sema, d, file, name, span),
+        Lookup::One(d) => {
+            note_alias(src, sema, file, node, d);
+            decl_type(src, sema, d, file, name, span)
+        }
         Lookup::Clash => {
             sema.err(
                 file,

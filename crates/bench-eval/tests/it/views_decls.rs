@@ -81,7 +81,7 @@ macro_rules! bad {
 
 fn run_view(p: &mut Program, name: &str) -> String {
     let (st, a, v) = (value(p, "st"), p.program_value("a").cloned().unwrap(), value(p, "vw"));
-    match p.call_ui(UiEntryKind::View, name, vec![st, a, v]) {
+    match p.call_ui(p.ui_items()[0].root, UiEntryKind::View, name, vec![st, a, v]) {
         Ok(Outcome::Value(v)) => v.show(),
         other => panic!("{other:?}"),
     }
@@ -141,7 +141,7 @@ ok!(ui_frame_extent_ok, "ui.frame", {
     let c = checked();
     let mut p = built(&c);
     let (st, a) = (value(&mut p, "st"), p.program_value("a").cloned().unwrap());
-    let Ok(Outcome::Value(v)) = p.call_ui(UiEntryKind::Frame, "section", vec![st, a]) else {
+    let Ok(Outcome::Value(v)) = p.call_ui(p.ui_items()[0].root, UiEntryKind::Frame, "section", vec![st, a]) else {
         panic!()
     };
     assert!(v.show().contains("4"), "{}", v.show());
@@ -151,29 +151,35 @@ ok!(ui_frame_extent_ok, "ui.frame", {
 ok!(control_decl_read_ok, "control.decl", {
     let c = checked();
     let mut p = built(&c);
-    let d = p.control_decl("level").unwrap().unwrap();
+    let d = p.control_decl(p.ui_items()[0].root, "level").unwrap().unwrap();
     assert!(d.kind.show().contains("0.25"), "{}", d.kind.show());
     assert_eq!(c.types.show(d.record), "Level");
-    assert!(p.control_decl("absent").unwrap().is_none());
+    assert!(p.control_decl(p.ui_items()[0].root, "absent").unwrap().is_none());
 });
 
 // ---- [control.shows] a Control with `shows:` names the fields of the state it shows ----
 ok!(control_shows_decl_ok, "control.shows", {
     let c = checked();
     let mut p = built(&c);
-    let d = p.control_decl("level").unwrap().unwrap();
+    let d = p.control_decl(p.ui_items()[0].root, "level").unwrap().unwrap();
     assert_eq!(d.shows, Some(vec!["held".to_owned(), "depth".to_owned()]));
     assert!(d.target.is_none(), "it plays an input");
     assert_eq!(c.types.show(d.record), "Level");
-    assert_eq!(p.control_decl("choose").unwrap().unwrap().shows, None);
-    assert_eq!(p.control_decl("gapc").unwrap().unwrap().shows, None);
+    assert_eq!(
+        p.control_decl(p.ui_items()[0].root, "choose").unwrap().unwrap().shows,
+        None
+    );
+    assert_eq!(
+        p.control_decl(p.ui_items()[0].root, "gapc").unwrap().unwrap().shows,
+        None
+    );
 });
 
 // ---- [control.to] a Control with `to:` is evaluated to its target's address ----
 ok!(control_to_decl_ok, "control.to", {
     let c = checked();
     let mut p = built(&c);
-    let d = p.control_decl("gapc").unwrap().unwrap();
+    let d = p.control_decl(p.ui_items()[0].root, "gapc").unwrap().unwrap();
     let target = d.target.expect("a Control with `to:` has its target");
     assert_eq!(target.address, "a.gap", "the first Program of the block's builder");
     assert!(
@@ -188,7 +194,7 @@ ok!(control_to_decl_ok, "control.to", {
     );
     assert!(d.kind.show().contains("0.5"), "{}", d.kind.show());
     assert_eq!(d.item.label, "The gap");
-    let plain = p.control_decl("level").unwrap().unwrap();
+    let plain = p.control_decl(p.ui_items()[0].root, "level").unwrap().unwrap();
     assert!(plain.target.is_none(), "a Control with an input has no target");
 });
 ok!(control_to_decl_for_a_program_ok, "control.to", {
@@ -202,7 +208,7 @@ ok!(control_to_record_is_value_ok, "control.to", {
     // B7gMem: a to-Control plays `Value<T>`, `T` its target's type with its range.
     let c = checked();
     let mut p = built(&c);
-    let d = p.control_decl("gapc").unwrap().unwrap();
+    let d = p.control_decl(p.ui_items()[0].root, "gapc").unwrap().unwrap();
     assert_eq!(c.types.show(d.record), "Value<f64 in 0...5>");
 });
 
@@ -234,11 +240,11 @@ ok!(control_to_fm_settings_ok, "control.to", {
     let c = check_source(FM);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let mut p = built(&c);
-    let t = p.control_decl("transpose").unwrap().unwrap();
+    let t = p.control_decl(p.ui_items()[0].root, "transpose").unwrap().unwrap();
     assert_eq!(t.target.expect("target").address, "patch.settings.transpose");
-    let r = p.control_decl("rate").unwrap().unwrap();
+    let r = p.control_decl(p.ui_items()[0].root, "rate").unwrap().unwrap();
     assert_eq!(c.types.show(r.record), "Value<int in 8000...96000>");
-    let w = p.control_decl("wave").unwrap().unwrap();
+    let w = p.control_decl(p.ui_items()[0].root, "wave").unwrap().unwrap();
     assert_eq!(w.target.expect("target").address, "patch.settings.wave");
     assert_eq!(
         w.labels,
@@ -262,7 +268,10 @@ fn a_trapping_label_function_keeps_the_control_and_reports_the_trap() {
     let c = check_source(&src);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let mut p = built(&c);
-    let w = p.control_decl("wave").unwrap().expect("the Control is declared");
+    let w = p
+        .control_decl(p.ui_items()[0].root, "wave")
+        .unwrap()
+        .expect("the Control is declared");
     assert_eq!(w.labels, vec![("sine".to_string(), "Sine".to_string())]);
     assert_eq!(w.label_traps.len(), 1, "{:?}", w.label_traps);
     assert_eq!(w.label_traps[0].member, "saw");
@@ -273,6 +282,9 @@ fn a_trapping_label_function_keeps_the_control_and_reports_the_trap() {
     );
     // a label that does not trap reports nothing
     let c = check_source(FM);
-    let ok = built(&c).control_decl("wave").unwrap().unwrap();
+    let ok = built(&c)
+        .control_decl(built(&c).ui_items()[0].root, "wave")
+        .unwrap()
+        .unwrap();
     assert!(ok.label_traps.is_empty());
 }

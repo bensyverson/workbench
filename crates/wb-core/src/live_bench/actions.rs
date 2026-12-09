@@ -60,7 +60,7 @@ impl Inner<'_> {
             .cache()
             .with(|_, program| program.program_value(part).cloned())
             .ok_or_else(|| format!("the Program of `{part}` is gone"))?;
-        call_on(p.cache(), name, state, pv, work)
+        call_on(p.cache(), part, name, state, pv, work)
     }
 
     /// The edits written into the workbench file's text in force: one `Commit`, or every refusal, one line each.

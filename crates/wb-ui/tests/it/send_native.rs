@@ -66,7 +66,10 @@ fn a_button_that_sends_is_no_finding_and_a_click_on_it_sends_the_record() {
     let mut program = Program::build(&ck, Budget::default())
         .unwrap_or_else(|e| panic!("{e:?}"))
         .program;
-    let decl = program.control_decl("pick").unwrap().unwrap();
+    let decl = program
+        .control_decl(program.ui_items()[0].root, "pick")
+        .unwrap()
+        .unwrap();
     let controls = vec![Control::read(&ck, &decl).expect("pick reads")];
     assert_eq!(
         route(&ck, &view, &controls, &click).expect("routes"),

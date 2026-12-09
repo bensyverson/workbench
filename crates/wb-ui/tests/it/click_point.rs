@@ -76,7 +76,13 @@ fn routed(entry: &str, extent: Option<&Extent>) -> Option<Routed> {
         .program;
     let controls: Vec<Control> = ["drop", "pair", "dir", "mixed", "twin", "bare"]
         .iter()
-        .map(|n| Control::read(&ck, &program.control_decl(n).unwrap().unwrap()).expect("reads"))
+        .map(|n| {
+            Control::read(
+                &ck,
+                &program.control_decl(program.ui_items()[0].root, n).unwrap().unwrap(),
+            )
+            .expect("reads")
+        })
         .collect();
     let ev = click(&view, [25.0, 10.0], [100.0, 50.0]);
     route_in(&ck, &view, &controls, &ev, extent).expect("routes")
@@ -165,7 +171,16 @@ fn route_is_route_in_with_no_extent() {
     let mut program = Program::build(&ck, Budget::default())
         .unwrap_or_else(|e| panic!("{e:?}"))
         .program;
-    let controls = vec![Control::read(&ck, &program.control_decl("drop").unwrap().unwrap()).expect("reads")];
+    let controls = vec![
+        Control::read(
+            &ck,
+            &program
+                .control_decl(program.ui_items()[0].root, "drop")
+                .unwrap()
+                .unwrap(),
+        )
+        .expect("reads"),
+    ];
     let ev = click(&view, [25.0, 10.0], [100.0, 50.0]);
     assert_eq!(
         route(&ck, &view, &controls, &ev).expect("routes"),

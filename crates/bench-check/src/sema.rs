@@ -42,6 +42,7 @@ pub(crate) struct FileSema {
     pub narrow_uses: Vec<ExprId>,
     pub gpu_sites: Vec<crate::checked::GpuSite>,
     pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,
+    pub aliases: Vec<(bench_syntax::ast::TypeId, DeclRef)>,
 }
 
 pub(crate) struct Sema {
@@ -118,6 +119,7 @@ impl Sema {
                 narrow_uses: Vec::new(),
                 gpu_sites: Vec::new(),
                 tags: Vec::new(),
+                aliases: Vec::new(),
             })
             .collect();
         Sema {

@@ -7,7 +7,7 @@
 
 use bench_check::{Checked, DeclInfo, DeclRef, FileId, TagKind, TyId, TyKind};
 use bench_rt::Val;
-use bench_syntax::ast::{Decl, TypeId, TypeKind};
+use bench_syntax::ast::{Decl, TypeId};
 
 /// The names a drag's phase field is told, in the order the kit's `DragPhase` declares them.
 pub const PHASE_MEMBERS: [&str; 4] = ["preview", "commit", "outside", "cancel"];
@@ -70,18 +70,15 @@ fn names_point2(ck: &Checked, file: FileId, node: TypeId) -> bool {
         if is(file, node) {
             return true;
         }
-        let TypeKind::Named { name, .. } = &ck.file(file).parsed.ast[node].kind else {
+        // the alias the checker resolved this name to: two packages may each declare one `Spot`, and a name means the one
+        // its own file sees
+        let Some(d) = ck.file(file).alias(node) else {
             return false;
         };
-        let next = (0..ck.files.len()).find_map(|i| {
-            let f = FileId(i as u32);
-            ck.file(f).parsed.file.decls.iter().find_map(|d| match d {
-                Decl::Alias { head, alias_of } if &head.name == name => Some((f, *alias_of)),
-                _ => None,
-            })
-        });
-        let Some((f, n)) = next else { return false };
-        (file, node) = (f, n);
+        let Some(Decl::Alias { alias_of, .. }) = ck.file(d.file).parsed.file.decls.get(d.index as usize) else {
+            return false;
+        };
+        (file, node) = (d.file, *alias_of);
     }
     false
 }

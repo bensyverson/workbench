@@ -326,7 +326,7 @@ fn derive(ck: &bench_check::Checked, chosen: Option<&str>) -> Option<Derived> {
     let slot = gpu_findings::slot_findings(ck);
     let slot_refused = !slot.is_empty();
     findings.extend(slot);
-    let controls = program_controls(ck, &mut built.program).unwrap_or_default();
+    let controls = program_controls(ck, &mut built.program, root).unwrap_or_default();
     // the kit's own form of the Controls, when one has a form to draw (a record Control has none)
     if controls.iter().any(|c| !matches!(c.kind, Kind::Record)) {
         // a `ui` function may be named like the form: then the form takes a name no declaration can (not an identifier)
@@ -946,11 +946,11 @@ impl<'a> Inner<'a> {
         }
         if self.is_panel() {
             let controls = self.controls.clone();
-            let read = draw_panel(&mut self.host(), name, state, &pv, &controls)?;
+            let read = draw_panel(&mut self.host(), &part, name, state, &pv, &controls)?;
             let outcome = self.panel.render(read, self.cell, &mut self.measurer);
             return Ok(self.panel_patches(outcome, host_id));
         }
-        let drawn = self.cache.with(|ck, p| draw(ck, p, name, state, &pv))?;
+        let drawn = self.cache.with(|ck, p| draw(ck, p, &part, name, state, &pv))?;
         let mut view = std::mem::replace(
             &mut self.view,
             View::new(host_id, range_of(self.chosen), VIEW_NODE_SPAN),
@@ -1277,7 +1277,10 @@ impl<'a> Inner<'a> {
         self.cache.on(&self.run, &owned.provider, &owned.name, &base).ok()?;
         let state = self.run.state();
         let pv = self.cache.with(|_, p| p.program_value(&part).cloned())?;
-        self.cache.with(|ck, p| draw(ck, p, &name, &state, &pv)).ok()?.extent
+        self.cache
+            .with(|ck, p| draw(ck, p, &part, &name, &state, &pv))
+            .ok()?
+            .extent
     }
 }
 

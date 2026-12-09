@@ -552,9 +552,18 @@ pub struct CheckedFile {
     /// Each tagged type written in the file (`<T> @ <F>`), by the type's syntax node: the tag its
     /// erased type lost (`[frame.erased]`, `[frame.ports]`).
     pub tags: Vec<(bench_syntax::ast::TypeId, FrameTag)>,
+    /// Each type name written in the file that stands for an alias, by the type's syntax node: the alias the name
+    /// means where it is written (its own file's, or the one the file imports), which two packages may each declare
+    /// under one name.
+    pub aliases: Vec<(bench_syntax::ast::TypeId, DeclRef)>,
 }
 
 impl CheckedFile {
+    /// The alias a type name's node stands for, when the node is one.
+    pub fn alias(&self, t: bench_syntax::ast::TypeId) -> Option<DeclRef> {
+        self.aliases.iter().find(|(n, _)| *n == t).map(|(_, d)| *d)
+    }
+
     /// The tag of a tagged type's node, when the node is one.
     pub fn tag(&self, t: bench_syntax::ast::TypeId) -> Option<FrameTag> {
         self.tags.iter().find(|(n, _)| *n == t).map(|(_, g)| *g)

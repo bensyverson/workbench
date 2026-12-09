@@ -1,6 +1,6 @@
 //! `wb preview` of a render view: its nodes as markup, the gestures they carry and what the render check says of them.
 
-use bench_check::{Checked, DeclInfo};
+use bench_check::{Checked, DeclInfo, DeclRef};
 use bench_rt::Val;
 use std::collections::BTreeMap;
 use wb_abi::schema::{VIEW_NODE_BASE, hold_mark};
@@ -156,6 +156,7 @@ pub(crate) fn render(
     c: &Checked,
     val: &Val,
     extent: Option<&Val>,
+    root: DeclRef,
     frame: Option<&str>,
     markup_rows: bool,
 ) -> Result<Rendered, String> {
@@ -166,7 +167,7 @@ pub(crate) fn render(
     let extent = match extent.zip(frame) {
         Some((v, frame)) => Some(
             reader
-                .extent_of(v, frame)
+                .extent_of(v, root, frame)
                 .map_err(|e| format!("the frame's extent is no extent: {e:?}"))?,
         ),
         None => None,

@@ -67,8 +67,13 @@ fn controls_of(ck: &Checked, root: DeclRef) -> Vec<(String, String)> {
 }
 
 /// The key codes each of `controls` claims, read as the page reads them.
-fn keys_of(ck: &Checked, program: &mut Program, controls: &[(String, String)]) -> Vec<(String, Vec<String>)> {
-    let declared = wb_ui::render_check::program_controls(ck, program).unwrap_or_default();
+fn keys_of(
+    ck: &Checked,
+    program: &mut Program,
+    root: DeclRef,
+    controls: &[(String, String)],
+) -> Vec<(String, Vec<String>)> {
+    let declared = wb_ui::render_check::program_controls(ck, program, root).unwrap_or_default();
     controls
         .iter()
         .map(|(name, _)| {
@@ -114,13 +119,14 @@ fn extents_of(
         .filter_map(|name| {
             let got = program
                 .call_ui(
+                    language.root,
                     bench_check::UiEntryKind::Frame,
                     &name,
                     vec![state.clone(), value.clone()],
                 )
                 .ok()?;
             let Outcome::Value(v) = got else { return None };
-            let extent = reader.extent_of(&v, &name).ok()?;
+            let extent = reader.extent_of(&v, language.root, &name).ok()?;
             Some((name, extent))
         })
         .collect()
@@ -180,7 +186,7 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
         held_params(ck, v, &mut holds, 0);
     }
     let controls = controls_of(ck, language.root);
-    let keys = keys_of(ck, program, &controls);
+    let keys = keys_of(ck, program, language.root, &controls);
     let extents = extents_of(ck, program, &language, value.as_ref());
     Ok(PartInfo {
         controls,

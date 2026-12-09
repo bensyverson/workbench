@@ -516,15 +516,15 @@ impl LiveBench {
     /// The title each pane's tab shows, in the order of [`views`](Self::views): a view's own `///` title, else its name
     /// made readable; the part's name is added to the titles that two panes share.
     pub fn view_titles(&self) -> Vec<String> {
-        let label_of = |view: &str| {
+        let label_of = |part: &str, view: &str| {
             self.inner.cache.with(|_, p| {
-                p.ui_items()
+                p.ui_items_of(p.root_of(part)?)
                     .iter()
                     .find(|i| i.entry.name == view && matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel))
                     .map(|i| i.label.clone())
             })
         };
-        let layer_title = |l: &LayerSpec| title_of(&label_of(&l.view).unwrap_or_default(), &l.view);
+        let layer_title = |l: &LayerSpec| title_of(&label_of(&l.part, &l.view).unwrap_or_default(), &l.view);
         let titles = self
             .inner
             .names
@@ -1075,9 +1075,11 @@ impl<'a> Inner<'a> {
         for sp in specs {
             let first = self.next_range();
             let panel = self.cache.with(|_, p| {
-                p.ui_items()
-                    .iter()
-                    .any(|i| i.entry.name == sp.view && i.entry.kind == UiEntryKind::Panel)
+                p.root_of(&sp.part).is_some_and(|root| {
+                    p.ui_items_of(root)
+                        .iter()
+                        .any(|i| i.entry.name == sp.view && i.entry.kind == UiEntryKind::Panel)
+                })
             });
             let kind = if panel { "wb-panel" } else { "wb-view" };
             let class = match (stacked, sp.hits) {

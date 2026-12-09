@@ -134,7 +134,10 @@ fn build(a: &Args, text: &str, set: &[(&str, f64)], host: &dyn Host) -> Result<B
     let name = pick_program(a, &c)?;
     let mut program = Program::new(&c, Budget::default())
         .map_err(|e| failed(Exit::Env, format!("cannot build `{}`: {e:?}\n", a.target)))?;
-    let items = program.ui_items();
+    let root = program
+        .root_of(&name)
+        .ok_or_else(|| failed(Exit::Env, format!("the Program `{name}` has no language\n")))?;
+    let items = program.ui_items_of(root);
     let views: Vec<&bench_eval::UiItem> = items
         .iter()
         .filter(|i| i.entry.kind == UiEntryKind::View && a.view.is_none_or(|v| v == i.entry.name))
@@ -172,7 +175,7 @@ fn build(a: &Args, text: &str, set: &[(&str, f64)], host: &dyn Host) -> Result<B
             .map_err(|e| failed(Exit::No, format!("the view's result is no node: {e:?}\n")))?;
         let extent = extent
             .zip(item.entry.frame.as_deref())
-            .and_then(|(v, frame)| reader.extent_of(&v, frame).ok());
+            .and_then(|(v, frame)| reader.extent_of(&v, item.root, frame).ok());
         let mut view = View::new(1, wb_abi::schema::VIEW_NODE_BASE, 1_000_000);
         view.render(&node, extent.as_ref(), &Options::default()).map_err(|t| {
             failed(

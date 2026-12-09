@@ -229,7 +229,6 @@ impl<'a> World<'a> {
                 _ => None,
             })
             .collect();
-        let entry_text = &ck.file(FileId(0)).text;
         let mut program = self.program.borrow_mut();
         // The parts and the clock are the composed workbenches' own, not a search of the text: a comment, a string or
         // another spelling of the call must not change them. The book describes the file's workbenches as one, so a
@@ -262,80 +261,67 @@ impl<'a> World<'a> {
             .collect();
         let scoped = !parts.is_empty();
         let items = program.ui_items();
-        // A part is its `let`'s builder (`<Builder>()`); a name belongs to the parts whose builder's `ui` block declares
-        // it. A part whose builder cannot be read takes every name.
-        let builder_of = |part: &str| -> Option<String> {
-            let Some(Decl::Const { value, .. }) = decls
-                .iter()
-                .find(|d| matches!(d, Decl::Const { head, .. } if head.name == part))
-            else {
-                return None;
-            };
-            let span = ast[*value].span;
-            let text = entry_text.get(span.start..span.end)?;
-            let id: String = text.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-            (text[id.len()..].starts_with('(')).then_some(id)
-        };
-        let root_of = |block: bench_check::DeclRef| -> Option<String> {
-            let u = ck.uis.iter().find(|u| u.decl == block)?;
-            Some(
-                ck.file(u.root.file)
-                    .parsed
-                    .file
-                    .decls
-                    .get(u.root.index as usize)?
-                    .head()
-                    .name
-                    .clone(),
-            )
-        };
+        // A name belongs to the parts whose language's `ui` block declares it; the part's language is the checker's own
+        // reading of its `let`, not its spelling (`use <package> { <Builder> as <Alias> }`). A part whose language cannot
+        // be read takes every name.
+        let part_roots: Vec<(String, Option<bench_check::DeclRef>)> =
+            parts.iter().map(|p| (p.clone(), program.root_of(p))).collect();
         let spell_in = |name: &str, block: bench_check::DeclRef| -> Vec<String> {
             if !scoped {
                 return vec![name.to_owned()];
             }
-            let root = root_of(block);
-            parts
+            let root = ck.uis.iter().find(|u| u.decl == block).map(|u| u.root);
+            part_roots
                 .iter()
-                .filter(|p| match (builder_of(p), &root) {
-                    (Some(b), Some(r)) => b == *r,
+                .filter(|(_, r)| match (r, &root) {
+                    (Some(r), Some(root)) => r == root,
                     _ => true,
                 })
-                .map(|p| format!("{p}.{name}"))
+                .map(|(p, _)| format!("{p}.{name}"))
                 .collect()
         };
-        let control_block = |name: &str| {
+        // each language's Controls are its own: two packages may each declare a Control of one name
+        let mut roots: Vec<bench_check::DeclRef> = Vec::new();
+        for u in &ck.uis {
+            if !roots.contains(&u.root) {
+                roots.push(u.root);
+            }
+        }
+        let control_block = |root: bench_check::DeclRef, name: &str| {
             items
                 .iter()
-                .find(|i| i.entry.name == name && i.entry.kind == bench_check::UiEntryKind::Control)
+                .find(|i| i.root == root && i.entry.name == name && i.entry.kind == bench_check::UiEntryKind::Control)
                 .map(|i| i.block)
         };
         let mut controls = Vec::new();
-        for c in wb_ui::render_check::program_controls(ck, &mut program).unwrap_or_default() {
-            let (buttons, triggers) = match &c.kind {
-                wb_ui::controls::Kind::Buttons { buttons, .. } => (buttons.clone(), 0),
-                wb_ui::controls::Kind::Triggers { count, .. } => (Vec::new(), *count),
-                _ => (Vec::new(), 0),
-            };
-            let value = match c.schema.fields.iter().find(|f| f.name == "value").map(|f| &f.ty) {
-                Some(wb_ui::controls::FieldTy::F64 { lo, hi }) => ValueTy::Number { lo: *lo, hi: *hi },
-                Some(wb_ui::controls::FieldTy::Int { lo, hi }) => ValueTy::Int { lo: *lo, hi: *hi },
-                Some(wb_ui::controls::FieldTy::Bool) => ValueTy::Bool,
-                Some(wb_ui::controls::FieldTy::Str) => ValueTy::Text,
-                Some(wb_ui::controls::FieldTy::Member(m)) => ValueTy::Member(m.clone()),
-                _ => ValueTy::Any,
-            };
-            let names = match control_block(&c.name) {
-                Some(b) => spell_in(&c.name, b),
-                None => vec![c.name.clone()],
-            };
-            for name in names {
-                controls.push(ControlName {
-                    name,
-                    kind: c.kind.name().to_owned(),
-                    buttons: buttons.clone(),
-                    triggers,
-                    value: value.clone(),
-                });
+        for root in roots {
+            for c in wb_ui::render_check::program_controls(ck, &mut program, root).unwrap_or_default() {
+                let (buttons, triggers) = match &c.kind {
+                    wb_ui::controls::Kind::Buttons { buttons, .. } => (buttons.clone(), 0),
+                    wb_ui::controls::Kind::Triggers { count, .. } => (Vec::new(), *count),
+                    _ => (Vec::new(), 0),
+                };
+                let value = match c.schema.fields.iter().find(|f| f.name == "value").map(|f| &f.ty) {
+                    Some(wb_ui::controls::FieldTy::F64 { lo, hi }) => ValueTy::Number { lo: *lo, hi: *hi },
+                    Some(wb_ui::controls::FieldTy::Int { lo, hi }) => ValueTy::Int { lo: *lo, hi: *hi },
+                    Some(wb_ui::controls::FieldTy::Bool) => ValueTy::Bool,
+                    Some(wb_ui::controls::FieldTy::Str) => ValueTy::Text,
+                    Some(wb_ui::controls::FieldTy::Member(m)) => ValueTy::Member(m.clone()),
+                    _ => ValueTy::Any,
+                };
+                let names = match control_block(root, &c.name) {
+                    Some(b) => spell_in(&c.name, b),
+                    None => vec![c.name.clone()],
+                };
+                for name in names {
+                    controls.push(ControlName {
+                        name,
+                        kind: c.kind.name().to_owned(),
+                        buttons: buttons.clone(),
+                        triggers,
+                        value: value.clone(),
+                    });
+                }
             }
         }
         let of_kind = |kinds: &[bench_check::UiEntryKind]| -> Vec<String> {

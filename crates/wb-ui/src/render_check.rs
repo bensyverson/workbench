@@ -192,9 +192,14 @@ fn run_one(
     if let Some(frame) = &item.entry.frame
         && let Some(f) = items
             .iter()
-            .find(|i| i.entry.kind == UiEntryKind::Frame && &i.entry.name == frame)
+            .find(|i| i.root == item.root && i.entry.kind == UiEntryKind::Frame && &i.entry.name == frame)
     {
-        let got = program.call_ui(UiEntryKind::Frame, frame, vec![s.state.clone(), s.program.clone()]);
+        let got = program.call_ui(
+            item.root,
+            UiEntryKind::Frame,
+            frame,
+            vec![s.state.clone(), s.program.clone()],
+        );
         match got {
             Ok(Outcome::Value(v)) => {
                 if let Some(ret) = f.entry.sig.as_ref().map(|g| g.ret)
@@ -212,7 +217,7 @@ fn run_one(
         return Vec::new();
     };
     let args = vec![s.state.clone(), s.program.clone(), view_val];
-    let val = match program.call_ui(item.entry.kind, &name, args) {
+    let val = match program.call_ui(item.root, item.entry.kind, &name, args) {
         Ok(Outcome::Value(v)) => v,
         Ok(Outcome::Failed(v)) => return vec![say("W001", format!("`{name}` failed: {}", v.show()), "")],
         Err(e) => return vec![found(trap_finding(e))],
@@ -228,7 +233,7 @@ fn run_one(
     let extent = extent_val
         .as_ref()
         .zip(item.entry.frame.as_deref())
-        .and_then(|(v, frame)| reader.extent_of(v, frame).ok());
+        .and_then(|(v, frame)| reader.extent_of(v, item.root, frame).ok());
     let mut view = View::new(1, VIEW_NODE_BASE, 100_000);
     let mut out: Vec<Found> = Vec::new();
     match view.render(&node, extent.as_ref(), &Options::default()) {
@@ -243,7 +248,7 @@ fn run_one(
     if let Val::Record(r) = &s.program {
         out.extend(check_binds(ck, &view, program, r.decl).into_iter().map(found));
     }
-    if let Some(controls) = program_controls(ck, program) {
+    if let Some(controls) = program_controls(ck, program, item.root) {
         out.extend(
             check_drags(ck, &view, &controls, extent.as_ref())
                 .findings
@@ -291,17 +296,18 @@ fn panel(
         .collect()
 }
 
-/// Every Control of the package, read as the page does (`None` when one cannot be read).
-pub fn program_controls(ck: &Checked, program: &mut Program) -> Option<Vec<Control>> {
+/// Every Control of the `ui` blocks of the language rooted at `root`, read as the page does (`None` when one cannot be
+/// read). Another package's Control of the same name is not it.
+pub fn program_controls(ck: &Checked, program: &mut Program, root: bench_check::DeclRef) -> Option<Vec<Control>> {
     let names: Vec<String> = program
-        .ui_items()
+        .ui_items_of(root)
         .iter()
         .filter(|i| i.entry.kind == UiEntryKind::Control)
         .map(|i| i.entry.name.clone())
         .collect();
     let mut out = Vec::new();
     for n in names {
-        let d = program.control_decl(&n).ok()??;
+        let d = program.control_decl(root, &n).ok()??;
         out.push(Control::read(ck, &d)?);
     }
     Some(out)

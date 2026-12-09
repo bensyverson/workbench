@@ -8,7 +8,7 @@ use crate::preview_args::{Args, Parsed, parse};
 use crate::preview_view::render;
 use crate::view_call::{Stop, call_view};
 use crate::{Exit, Host, Output};
-use bench_check::{Checked, UiEntryKind};
+use bench_check::{Checked, DeclRef, UiEntryKind};
 use bench_eval::{Budget, Outcome, Program, RunError, UiItem};
 use bench_rt::Val;
 use std::collections::HashSet;
@@ -60,8 +60,8 @@ fn run_failed(c: &Checked, host: &dyn Host, text: &str, e: RunError) -> Output {
 }
 
 /// A sample's state and Program, from calling its `preview`.
-fn sample(program: &mut Program, name: &str) -> Result<(Val, Val), String> {
-    match program.call_ui(UiEntryKind::Preview, name, Vec::new()) {
+fn sample(program: &mut Program, root: DeclRef, name: &str) -> Result<(Val, Val), String> {
+    match program.call_ui(root, UiEntryKind::Preview, name, Vec::new()) {
         Ok(Outcome::Value(Val::Tuple(ref t))) if t.len() == 2 => Ok((t[0].clone(), t[1].clone())),
         Ok(Outcome::Value(v)) => Err(format!("preview `{name}` gave {}, not (state, Program)", v.show())),
         Ok(Outcome::Failed(v)) => Err(format!("preview `{name}` failed: {}", v.show())),
@@ -237,7 +237,8 @@ pub(crate) fn preview_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let mut states = Vec::new();
     for item in item_views {
-        for preview in &chosen {
+        // a view is laid out on its own package's previews: another's state is no state of its Program
+        for preview in chosen.iter().filter(|p| p.root == item.root) {
             match lay(&c, &mut program, &items, item, preview, &a) {
                 Ok(s) => states.push(s),
                 Err(Stop::Said(why)) => return Output::fail(Exit::No, format!("{why}\n")),
@@ -329,10 +330,18 @@ fn lay(
     let view_name = item.entry.name.as_str();
     let name = preview.entry.name.clone();
     let failed = Stop::Said;
-    let (st, p) = sample(program, &name).map_err(failed)?;
+    let (st, p) = sample(program, preview.root, &name).map_err(failed)?;
     let (val, extent) = call_view(c, program, items, item, &st, &p)?;
     if item.entry.kind == UiEntryKind::View {
-        let r = render(c, &val, extent.as_ref(), item.entry.frame.as_deref(), a.markup).map_err(failed)?;
+        let r = render(
+            c,
+            &val,
+            extent.as_ref(),
+            item.root,
+            item.entry.frame.as_deref(),
+            a.markup,
+        )
+        .map_err(failed)?;
         return Ok(Shown {
             header: format!("{view_name} · state {name}"),
             view: view_name.to_string(),

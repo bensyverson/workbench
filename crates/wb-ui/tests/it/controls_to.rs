@@ -41,7 +41,8 @@ fn controls(c: &Checked) -> Vec<Control> {
     let mut p = Program::build(c, Budget::default())
         .unwrap_or_else(|e| panic!("{e:?}"))
         .program;
-    program_controls(c, &mut p).expect("every Control reads")
+    let root = p.ui_items()[0].root;
+    program_controls(c, &mut p, root).expect("every Control reads")
 }
 
 fn get<'a>(cs: &'a [Control], n: &str) -> &'a Control {

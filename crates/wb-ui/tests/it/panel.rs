@@ -668,7 +668,7 @@ fn a_played_slider_reads_its_range_step_and_value_from_its_control() {
     let controls: Vec<Control> = names
         .iter()
         .map(|n| {
-            let d = p.control_decl(n).unwrap().unwrap();
+            let d = p.control_decl(p.ui_items()[0].root, n).unwrap().unwrap();
             Control::read(&ck, &d).unwrap()
         })
         .collect();

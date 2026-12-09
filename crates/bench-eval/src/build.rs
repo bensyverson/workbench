@@ -123,6 +123,12 @@ impl<'a> Program<'a> {
         self.m.consts.get(d)
     }
 
+    /// The root builder of the Program `name`'s language: the scope its views, frames, panels and actions are named in
+    /// (`Program::ui_items_of`).
+    pub fn root_of(&self, name: &str) -> Option<DeclRef> {
+        self.language_of(self.program_decl(name)?).map(|l| l.root)
+    }
+
     /// The `let` of the Program `name`.
     pub fn program_decl(&self, name: &str) -> Option<DeclRef> {
         self.programs.iter().find(|(n, _)| n == name).map(|(_, d)| *d)

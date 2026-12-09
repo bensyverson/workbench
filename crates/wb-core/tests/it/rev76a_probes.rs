@@ -87,27 +87,15 @@ fn mixed(bottom_y: &str, top_y: &str, top: &str, hits: &str) -> Page {
 /// The workbench of `a` (the `down` package, `bottom_y`) with `b` (the `up` package, `top_y`) stacked over it.
 pub(super) fn mixed_of(pad: &str, bottom_y: &str, top_y: &str, top: &str, hits: &str) -> Page {
     let text = format!(
-        "bench 1\nuse workbench {{ Workbench }}\nuse down {{ Pad }}\nuse up {{ UpPad }}\nlet a = Pad()\nlet b = UpPad()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Plane, to: b.frame.UpPlane, scale: [1.0], offset: [0.0, 0.0])\n  .show(.stack(items: [a.view.face, .over(view: b.view.{top}, hits: {hits})]))\n"
+        "bench 1\nuse workbench {{ Workbench }}\nuse down {{ Pad }}\nuse up {{ Pad as UpPad }}\nlet a = Pad()\nlet b = UpPad()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Plane, to: b.frame.Plane, scale: [1.0], offset: [0.0, 0.0])\n  .show(.stack(items: [a.view.face, .over(view: b.view.{top}, hits: {hits})]))\n"
     );
-    // a workbench finds a view by its name in any part, so the two packages share no view, frame or builder name
-    let doc = |label: &str, y: &str| {
-        let mut text = pad.replace("{{Y}}", y);
-        text = if label == "up" {
-            text.replace("Pad", "UpPad")
-                .replace("Plane", "UpPlane")
-                .replace("fn face", "fn upface")
-        } else {
-            text.replace("fn half", "fn lowhalf")
-                .replace("fn outline", "fn lowoutline")
-                .replace("fn under", "fn lowunder")
-        };
-        wb_core::texts::PackageDoc {
-            label: label.into(),
-            files: vec![wb_core::texts::Doc {
-                path: format!("{label}.bench"),
-                bytes: text.into_bytes(),
-            }],
-        }
+    // the two packages share their view, frame and builder names: each part's are its own package's
+    let doc = |label: &str, y: &str| wb_core::texts::PackageDoc {
+        label: label.into(),
+        files: vec![wb_core::texts::Doc {
+            path: format!("{label}.bench"),
+            bytes: pad.replace("{{Y}}", y).into_bytes(),
+        }],
     };
     Page::open(wb_core::texts::Open {
         program: Some(("w.bench".into(), text)),

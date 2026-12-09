@@ -16,6 +16,9 @@ use wb_base::Span;
 #[derive(Clone, Debug)]
 pub struct UiItem {
     pub block: DeclRef,
+    /// The root builder of the block's language: the part whose package declares the entry. A view, panel, frame or
+    /// action name means one entry within a root, never across roots (`[frame.nominal]`).
+    pub root: DeclRef,
     pub entry: UiEntryInfo,
     /// The first line of the entry's doc comment, else its name.
     pub label: String,
@@ -170,6 +173,7 @@ impl Program<'_> {
                 let (label, note) = split_doc(doc, &e.name);
                 out.push(UiItem {
                     block: ui.decl,
+                    root: ui.root,
                     entry: e.clone(),
                     label,
                     note,
@@ -179,33 +183,50 @@ impl Program<'_> {
         out
     }
 
-    /// Calls the view, panel, frame extent or preview `name` of the `ui` block with `args`
+    /// The entries of the `ui` blocks of the language whose root builder is `root`: what a part of that builder names.
+    /// Two packages that each declare an entry of one name stay apart; this is the one lookup of an entry by name.
+    pub fn ui_items_of(&self, root: DeclRef) -> Vec<UiItem> {
+        let mut items = self.ui_items();
+        items.retain(|i| i.root == root);
+        items
+    }
+
+    /// Calls the view, panel, frame extent or preview `name` of the `ui` blocks of `root`'s language with `args`
     /// (`(st, p, v)` for a view or panel, `(st, p)` for an extent, none for a preview).
-    pub fn call_ui(&mut self, kind: UiEntryKind, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {
+    pub fn call_ui(
+        &mut self,
+        root: DeclRef,
+        kind: UiEntryKind,
+        name: &str,
+        args: Vec<Val>,
+    ) -> Result<Outcome, RunError> {
         let budget = self.budget;
-        self.call_ui_with_inouts(kind, name, args, budget).map(|(out, _)| out)
+        self.call_ui_with_inouts(root, kind, name, args, budget)
+            .map(|(out, _)| out)
     }
 
     /// Calls the action `name` with `(st, p)`, or `(st, p, w)` for a sliced one, under `budget` (each call starts its counts
     /// over): what it gave, and the work record as the slice left it (`None` for an action with no `inout` work).
     pub fn call_action(
         &mut self,
+        root: DeclRef,
         name: &str,
         args: Vec<Val>,
         budget: Budget,
     ) -> Result<(Outcome, Option<Val>), RunError> {
-        self.call_ui_with_inouts(UiEntryKind::Action, name, args, budget)
+        self.call_ui_with_inouts(root, UiEntryKind::Action, name, args, budget)
             .map(|(out, mut inouts)| (out, inouts.pop().map(|(_, w)| w)))
     }
 
     fn call_ui_with_inouts(
         &mut self,
+        root: DeclRef,
         kind: UiEntryKind,
         name: &str,
         args: Vec<Val>,
         budget: Budget,
     ) -> Result<(Outcome, Vec<(usize, Val)>), RunError> {
-        let Some(item) = self.ui_items().into_iter().find(|i| {
+        let Some(item) = self.ui_items_of(root).into_iter().find(|i| {
             i.entry.name == name
                 && match kind {
                     UiEntryKind::View | UiEntryKind::Panel => {
@@ -256,21 +277,29 @@ impl Program<'_> {
         Ok(page_tree_of(ck, &v))
     }
 
-    /// The Control `name` as declared: its kind's value, evaluated now, and its record type. A
-    /// Control with `to:` takes the first Program of the block's builder as its `p`.
-    pub fn control_decl(&mut self, name: &str) -> Result<Option<ControlDecl>, RunError> {
-        self.control_decl_in(name, None)
+    /// The Control `name` of the `ui` blocks of `root`'s language as declared: its kind's value, evaluated now, and its
+    /// record type. A Control with `to:` takes the first Program of the block's builder as its `p`.
+    pub fn control_decl(&mut self, root: DeclRef, name: &str) -> Result<Option<ControlDecl>, RunError> {
+        self.control_decl_in(root, name, None)
     }
 
     /// The Control `name` as declared, its `to:` read over the Program `program` (`None` when the
     /// package has no such Program, or it is of another builder).
     pub fn control_decl_for(&mut self, name: &str, program: &str) -> Result<Option<ControlDecl>, RunError> {
-        self.control_decl_in(name, Some(program))
+        let Some(root) = self.root_of(program) else {
+            return Ok(None);
+        };
+        self.control_decl_in(root, name, Some(program))
     }
 
-    fn control_decl_in(&mut self, name: &str, program: Option<&str>) -> Result<Option<ControlDecl>, RunError> {
+    fn control_decl_in(
+        &mut self,
+        root: DeclRef,
+        name: &str,
+        program: Option<&str>,
+    ) -> Result<Option<ControlDecl>, RunError> {
         let Some(item) = self
-            .ui_items()
+            .ui_items_of(root)
             .into_iter()
             .find(|i| i.entry.kind == UiEntryKind::Control && i.entry.name == name)
         else {

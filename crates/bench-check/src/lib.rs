@@ -219,6 +219,7 @@ fn assemble(
             narrow_uses: t.narrow_uses,
             gpu_sites: t.gpu_sites,
             tags: t.tags,
+            aliases: t.aliases,
         })
         .collect();
     Checked {

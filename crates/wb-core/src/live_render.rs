@@ -29,18 +29,20 @@ pub(crate) struct Drawn {
     pub extent: Option<Extent>,
 }
 
-/// Calls the entry `name` (a view or a panel) of the `ui` blocks on `state` and the Program value `program_value`, with
+/// Calls the entry `name` (a view or a panel) of the part `part`'s `ui` blocks on `state` and the Program value `program_value`, with
 /// the `View` a host hands it: a live run at no time, and the extent of its frame. Gives what it returned and the
 /// frame's extent value.
 fn call_entry(
     ck: &Checked,
     program: &mut Program,
+    part: &str,
     kind: UiEntryKind,
     name: &str,
     state: &Val,
     program_value: &Val,
 ) -> Result<(Val, Option<Val>), String> {
-    let items = program.ui_items();
+    let root = program.root_of(part).ok_or_else(|| format!("no part `{part}`"))?;
+    let items = program.ui_items_of(root);
     let item = items
         .iter()
         .find(|i| i.entry.kind == kind && i.entry.name == name)
@@ -59,7 +61,12 @@ fn call_entry(
     let mut extent_val = None;
     if let Some(frame) = &item.entry.frame {
         let got = program
-            .call_ui(UiEntryKind::Frame, frame, vec![state.clone(), program_value.clone()])
+            .call_ui(
+                root,
+                UiEntryKind::Frame,
+                frame,
+                vec![state.clone(), program_value.clone()],
+            )
             .map_err(|e| format!("frame `{frame}` stopped: {e:?}"))?;
         let Outcome::Value(v) = got else {
             return Err(format!("frame `{frame}` failed"));
@@ -73,7 +80,7 @@ fn call_entry(
     }
     let view_val = json_to_val(ck, view_ty, &Value::object(fields))?;
     let out = program
-        .call_ui(kind, name, vec![state.clone(), program_value.clone(), view_val])
+        .call_ui(root, kind, name, vec![state.clone(), program_value.clone(), view_val])
         .map_err(|e| format!("`{name}` stopped: {e:?}"))?;
     let Outcome::Value(val) = out else {
         return Err(format!("`{name}` failed"));
@@ -85,24 +92,26 @@ fn call_entry(
 pub(crate) fn draw(
     ck: &Checked,
     program: &mut Program,
+    part: &str,
     name: &str,
     state: &Val,
     program_value: &Val,
 ) -> Result<Drawn, String> {
-    let (val, extent_val) = call_entry(ck, program, UiEntryKind::View, name, state, program_value)?;
+    let (val, extent_val) = call_entry(ck, program, part, UiEntryKind::View, name, state, program_value)?;
+    let root = program.root_of(part).ok_or_else(|| format!("no part `{part}`"))?;
     let reader = Reader::new(ck);
     let node = reader
         .node(&val)
         .map_err(|e| format!("the nodes of `{name}` cannot be read: {e:?}"))?;
     let frame = program
-        .ui_items()
+        .ui_items_of(root)
         .iter()
         .find(|i| i.entry.kind == UiEntryKind::View && i.entry.name == name)
         .and_then(|i| i.entry.frame.clone());
     let extent = extent_val
         .as_ref()
         .zip(frame.as_deref())
-        .and_then(|(v, frame)| reader.extent_of(v, frame).ok());
+        .and_then(|(v, frame)| reader.extent_of(v, root, frame).ok());
     Ok(Drawn { node, extent })
 }
 
@@ -110,6 +119,7 @@ pub(crate) fn draw(
 /// bound to a target, the bounds and literal the Grip host gives (`wb_ui::grips::slider_state`, the one reader).
 pub(crate) fn draw_panel(
     host: &mut RunHost<'_, '_>,
+    part: &str,
     name: &str,
     state: &Val,
     program_value: &Val,
@@ -118,7 +128,7 @@ pub(crate) fn draw_panel(
     let ck = host.cache.checked();
     let (val, _) = host
         .cache
-        .with(|ck, p| call_entry(ck, p, UiEntryKind::Panel, name, state, program_value))?;
+        .with(|ck, p| call_entry(ck, p, part, UiEntryKind::Panel, name, state, program_value))?;
     let host = RefCell::new(host);
     let target_state = |address: &str| slider_state(&mut **host.borrow_mut(), address);
     let opts = PanelOptions {

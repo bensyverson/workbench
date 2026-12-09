@@ -100,14 +100,16 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The extent of the frame `frame` (a `frame <F>(st, p) -> Extent` entry): a frame declared
+    /// The extent of the frame `frame` of the language whose root builder is `root` (a `frame <F>(st, p) -> Extent`
+    /// entry; another package's frame of the same name is another frame, `[frame.nominal]`): a frame declared
     /// `frame <F>: <dims> in <unit>` fits its view's box uniformly, any other stretches (`[land.units]`).
-    pub fn extent_of(&self, v: &Val, frame: &str) -> Result<Extent, ReadError> {
+    pub fn extent_of(&self, v: &Val, root: DeclRef, frame: &str) -> Result<Extent, ReadError> {
         let mut e = self.extent(v)?;
         let unit = self
             .ck
             .uis
             .iter()
+            .filter(|u| u.root == root)
             .flat_map(|u| &u.entries)
             .any(|en| en.kind == UiEntryKind::Frame && en.name == frame && en.unit.is_some());
         if unit {

@@ -56,7 +56,9 @@ fn a_one_call_action_gives_its_file() {
         (UiEntryKind::Action, "Export")
     );
     let (st, a) = (value(&mut p, "st"), p.program_value("a").cloned().unwrap());
-    let (out, work) = p.call_action("export", vec![st, a], Budget::default()).unwrap();
+    let (out, work) = p
+        .call_action(p.ui_items()[0].root, "export", vec![st, a], Budget::default())
+        .unwrap();
     let Outcome::Value(v) = out else { panic!("{out:?}") };
     assert!(
         v.show().contains("lens.csv") && v.show().contains("n,7"),
@@ -78,7 +80,12 @@ fn a_sliced_action_hands_back_its_work_for_the_next_slice() {
     let mut shown = Vec::new();
     for _ in 0..3 {
         let (out, next) = p
-            .call_action("count", vec![st.clone(), a.clone(), w.clone()], Budget::default())
+            .call_action(
+                p.ui_items()[0].root,
+                "count",
+                vec![st.clone(), a.clone(), w.clone()],
+                Budget::default(),
+            )
             .unwrap();
         let Outcome::Value(v) = out else { panic!("{out:?}") };
         shown.push(v.show());
@@ -104,17 +111,23 @@ fn a_call_runs_under_the_budget_it_is_given_not_the_programs() {
         steps: 0,
         ..Budget::default()
     };
-    match p.call_action("export", vec![st.clone(), a.clone()], tight) {
+    match p.call_action(p.ui_items()[0].root, "export", vec![st.clone(), a.clone()], tight) {
         Err(bench_eval::RunError::Trap(t)) => assert_eq!(t.kind, bench_eval::TrapKind::Steps),
         other => panic!("{other:?}"),
     }
     // the Program's own budget is untouched: the next call under it runs
-    assert!(p.call_action("export", vec![st, a], Budget::default()).is_ok());
+    assert!(
+        p.call_action(p.ui_items()[0].root, "export", vec![st, a], Budget::default())
+            .is_ok()
+    );
 }
 
 #[test]
 fn an_action_that_is_not_there_is_named() {
     let c = checked();
     let mut p = Program::build(&c, Budget::default()).unwrap().program;
-    assert!(p.call_action("nope", vec![], Budget::default()).is_err());
+    assert!(
+        p.call_action(p.ui_items()[0].root, "nope", vec![], Budget::default())
+            .is_err()
+    );
 }

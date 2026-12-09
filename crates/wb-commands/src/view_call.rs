@@ -43,13 +43,13 @@ pub(crate) fn call_view(
     if let Some(frame) = &item.entry.frame {
         let f = items
             .iter()
-            .find(|i| i.entry.kind == UiEntryKind::Frame && &i.entry.name == frame)
+            .find(|i| i.root == item.root && i.entry.kind == UiEntryKind::Frame && &i.entry.name == frame)
             .ok_or_else(|| {
                 failed(format!(
                     "the view draws in frame `{frame}`, which the `ui` block does not declare"
                 ))
             })?;
-        let got = program.call_ui(UiEntryKind::Frame, frame, vec![st.clone(), p.clone()]);
+        let got = program.call_ui(item.root, UiEntryKind::Frame, frame, vec![st.clone(), p.clone()]);
         let Ok(Outcome::Value(v)) = got else {
             return Err(failed(format!("frame `{frame}` gave no extent: {got:?}")));
         };
@@ -63,7 +63,7 @@ pub(crate) fn call_view(
         extent = Some(v);
     }
     let view = json_to_val(c, view_ty, &Value::object(fields)).map_err(failed)?;
-    let val = match program.call_ui(item.entry.kind, view_name, vec![st.clone(), p.clone(), view]) {
+    let val = match program.call_ui(item.root, item.entry.kind, view_name, vec![st.clone(), p.clone(), view]) {
         Ok(Outcome::Value(v)) => v,
         Ok(Outcome::Failed(v)) => return Err(failed(format!("`{view_name}` failed: {}", v.show()))),
         Err(e) => return Err(Stop::Run(e)),

@@ -243,7 +243,7 @@ impl LayerPane {
         nodes: &mut Nodes,
     ) -> Result<Vec<Patch>, String> {
         let kind = host.cache.with(|_, p| {
-            p.ui_items()
+            p.ui_items_of(p.root_of(&self.part)?)
                 .iter()
                 .find(|i| i.entry.name == self.view && matches!(i.entry.kind, UiEntryKind::View | UiEntryKind::Panel))
                 .map(|i| i.entry.kind)
@@ -262,16 +262,21 @@ impl LayerPane {
             .cache
             .with(|_, p| p.program_value(&self.part).cloned())
             .ok_or_else(|| format!("the Program of `{}` is gone", self.part))?;
-        let controls = host.cache.with(program_controls).unwrap_or_default();
+        let controls = host
+            .cache
+            .with(|ck, p| program_controls(ck, p, p.root_of(&self.part)?))
+            .unwrap_or_default();
         if self.panel.is_some() {
-            let read = draw_panel(host, &self.view, state, &pv, &controls)?;
+            let read = draw_panel(host, &self.part, &self.view, state, &pv, &controls)?;
             self.controls = controls;
             let cell = self.cell;
             let outcome = self.panel.as_mut().map(|p| p.render(read, cell, m));
             return Ok(outcome.map_or_else(Vec::new, |o| self.panel_patches(o, nodes)));
         }
         self.controls = controls;
-        let drawn = host.cache.with(|ck, p| draw(ck, p, &self.view, state, &pv))?;
+        let drawn = host
+            .cache
+            .with(|ck, p| draw(ck, p, &self.part, &self.view, state, &pv))?;
         let ck = host.cache.checked();
         let (patches, _findings) = show(&mut self.ui, &ck, host, &drawn)?;
         self.extent = drawn.extent;

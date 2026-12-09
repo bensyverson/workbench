@@ -25,8 +25,12 @@ pub struct ActionInfo {
 
 impl Inner<'_> {
     fn actions(&mut self) -> Vec<ActionInfo> {
+        let part = self.part.clone();
         self.cache.with(|_, p| {
-            p.ui_items()
+            let Some(root) = p.root_of(&part) else {
+                return Vec::new();
+            };
+            p.ui_items_of(root)
                 .into_iter()
                 .filter(|i| i.entry.kind == UiEntryKind::Action)
                 .map(|i| ActionInfo {
@@ -51,7 +55,7 @@ impl Inner<'_> {
             .cache
             .with(|_, p| p.program_value(&part).cloned())
             .ok_or("the Program is gone")?;
-        call_on(&self.cache, name, state, pv, work)
+        call_on(&self.cache, &part, name, state, pv, work)
     }
 
     /// The edits written into the text in force: one `Commit`, or every refusal, one line each, with nothing written.
@@ -91,6 +95,7 @@ impl Inner<'_> {
 /// One call of the action `name` of the Program `cache` holds, on the part's `state` and Program value `pv`.
 pub(crate) fn call_on(
     cache: &Cache<'_>,
+    part: &str,
     name: &str,
     state: Val,
     pv: Val,
@@ -98,8 +103,9 @@ pub(crate) fn call_on(
 ) -> Result<(Step, Option<Val>), String> {
     let ck = cache.checked();
     cache.with(|_, p| {
+        let root = p.root_of(part).ok_or_else(|| format!("no part `{part}`"))?;
         let item = p
-            .ui_items()
+            .ui_items_of(root)
             .into_iter()
             .find(|i| i.entry.kind == UiEntryKind::Action && i.entry.name == name)
             .ok_or_else(|| format!("no action `{name}`"))?;
@@ -117,7 +123,7 @@ pub(crate) fn call_on(
         } else {
             GIVES_BUDGET
         };
-        let (out, next) = p.call_action(name, args, budget).map_err(|e| match e {
+        let (out, next) = p.call_action(root, name, args, budget).map_err(|e| match e {
             RunError::Trap(t) => format!("H013 `{name}` trapped, {}: {}", t.kind.code(), t.kind.message()),
             e => format!("`{name}` stopped: {e:?}"),
         })?;

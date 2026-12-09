@@ -80,6 +80,7 @@ let who = view.holders(event.target);                         // the gestures an
 
 ## Traps
 
+- **A part's view, frame or Control reads another package's of the same name** → look it up within the part's language root (`Program::ui_items_of(root)`, `Reader::extent_of(v, root, frame)`, `program_controls(ck, program, root)`), and an alias through `CheckedFile::alias`, never by name over every file. (confirmed 2026-12-08)
 - **A surface draws nothing** → it draws once the page reports the canvas's size (`RESIZE` on its node, in device pixels) and the shader lowers: read `Update::refused`, or `wb check` for the R codes; a framed view's surface is above the geometry (a canvas composites above what shares its pixels), so keep handles off it, or put them beside it. (confirmed 2026-12-07)
 - **A canvas in a nested `svg` that has `x` or `y` paints at the wrong place in WebKit** → put the offset on the `foreignObject` (`land` does), never on the `svg` layer around it. (confirmed 2026-12-07)
 - **A drag finds no target** → a pointer event's `under` is the node ids under the pointer, top first, set by `web/dom.js`'s `underPointer` for down, move and up only; a test event must fill it. (confirmed 2026-12-06)

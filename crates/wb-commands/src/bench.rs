@@ -455,7 +455,12 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
         Some(f) => (f, true),
         None => (entry, false),
     };
-    let items = program.ui_items();
+    // a Program names the language its entries are looked up in: another package's view of the same name is not it
+    let root = words.get(1).and_then(|w| program.root_of(w));
+    let mut items = program.ui_items();
+    if let Some(root) = root {
+        items.retain(|i| i.root == root);
+    }
     let callable = |i: &&bench_eval::UiItem| match i.entry.kind {
         UiEntryKind::Frame => want_frame,
         UiEntryKind::View | UiEntryKind::Panel => !want_frame,
@@ -508,7 +513,7 @@ fn run_ui(c: &Checked, host: &dyn Host, text: &str, program: &mut Program, entry
             }
         }
     }
-    let ran = program.call_ui(kind, entry, args);
+    let ran = program.call_ui(item.root, kind, entry, args);
     finish(ran, c, host, text, entry, ret, &fails)
 }
 

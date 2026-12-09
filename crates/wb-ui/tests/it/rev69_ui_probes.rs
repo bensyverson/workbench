@@ -83,7 +83,7 @@ fn red_probe_a_tie_rounds_the_same_from_a_gamepad_as_from_a_typed_input() {
     let c = check_source(TIE);
     assert!(c.ok(), "{:?}", c.diagnostics);
     let mut p = Program::build(&c, Budget::default()).expect("builds").program;
-    let d = p.control_decl("mid").unwrap().unwrap();
+    let d = p.control_decl(p.ui_items()[0].root, "mid").unwrap().unwrap();
     let ctl = Control::read(&c, &d).expect("reads");
     let typed = fit(&ctl, Field::Num(-0.5));
     let pad = Pad {

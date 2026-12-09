@@ -79,7 +79,7 @@ fn situations(
                 },
             }
         };
-        match program.call_ui(UiEntryKind::Preview, &item.entry.name, Vec::new()) {
+        match program.call_ui(root, UiEntryKind::Preview, &item.entry.name, Vec::new()) {
             Ok(Outcome::Value(Val::Tuple(ref t))) if t.len() == 2 => out.push(Situation {
                 name: format!("preview {}", item.entry.name),
                 state: t[0].clone(),

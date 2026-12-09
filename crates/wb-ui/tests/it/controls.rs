@@ -91,7 +91,7 @@ fn controls(c: &Checked, p: &mut Program) -> Vec<Control> {
     names
         .iter()
         .map(|n| {
-            let d = p.control_decl(n).unwrap().unwrap();
+            let d = p.control_decl(p.ui_items()[0].root, n).unwrap().unwrap();
             Control::read(c, &d).unwrap_or_else(|| panic!("{n} reads"))
         })
         .collect()
@@ -758,7 +758,7 @@ fn shown_view(c: &Checked) -> View {
             };
             v
         };
-        let Ok(Outcome::Value(n)) = p.call_ui(UiEntryKind::View, "forms", vec![s, a, v]) else {
+        let Ok(Outcome::Value(n)) = p.call_ui(p.ui_items()[0].root, UiEntryKind::View, "forms", vec![s, a, v]) else {
             panic!("forms")
         };
         Reader::new(c).node(&n).unwrap()

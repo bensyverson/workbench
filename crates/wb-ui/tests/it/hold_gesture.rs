@@ -82,7 +82,7 @@ fn controls_of(ck: &bench_check::Checked) -> Vec<Control> {
     ["keys", "pads", "pick"]
         .iter()
         .map(|n| {
-            let decl = program.control_decl(n).unwrap().unwrap();
+            let decl = program.control_decl(program.ui_items()[0].root, n).unwrap().unwrap();
             Control::read(ck, &decl).expect("reads")
         })
         .collect()
