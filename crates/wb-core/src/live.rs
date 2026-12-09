@@ -906,6 +906,7 @@ impl<'a> Inner<'a> {
                     .range(range..range + VIEW_NODE_SPAN)
                     .map(|(id, size)| (*id, *size))
                     .collect(),
+                params: self.cache.set(),
             };
             DrawnOn::new(
                 &self.cache.checked(),

@@ -10,6 +10,12 @@ use crate::seconds::Seconds;
 use bench_eval::Program;
 
 impl<'a> Run<'a> {
+    /// The params the run has set, by name: what a played slider or a wire's delivery put in force. A
+    /// host that draws a Program of the same text builds it with these, so it reads what the run reads.
+    pub fn set_params(&self) -> &std::collections::BTreeMap<String, f64> {
+        &self.set_params
+    }
+
     /// A param input: set live when no constant reads it; otherwise the Program is built again with
     /// it (kit/run: a param build-time code reads rebuilds the part), which init then restarts. A
     /// value the Program no longer takes, or a build that fails, is noted and the param left.

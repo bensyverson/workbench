@@ -5,7 +5,7 @@
 //! borrow of the `Checked` for one call. Dropping the last holder frees the `Checked`. No `unsafe`.
 
 use crate::interp::Loose;
-use crate::{Budget, Program, RunError};
+use crate::{Budget, Program, RunError, Val};
 use bench_check::{Checked, DeclRef};
 use std::cell::RefCell;
 use std::ops::Deref;
@@ -112,6 +112,16 @@ impl<'a> HeldProgram<'a> {
     /// `Program::new`, held.
     pub fn new(ck: impl Into<CheckedRef<'a>>, budget: Budget) -> Result<HeldProgram<'a>, RunError> {
         HeldProgram::hold(ck, |ck| Program::new(ck, budget).map(|p| (p, ()))).map(|(p, ())| p)
+    }
+
+    /// `Program::new_with_params`, held: each param in `params` (a `let` holding a `ParamF64` or
+    /// `ParamInt`) takes the number given as the constants computed from it are built.
+    pub fn with_params(
+        ck: impl Into<CheckedRef<'a>>,
+        budget: Budget,
+        params: &[(DeclRef, Val)],
+    ) -> Result<HeldProgram<'a>, RunError> {
+        HeldProgram::hold(ck, |ck| Program::new_with_params(ck, budget, params).map(|p| (p, ()))).map(|(p, ())| p)
     }
 
     /// The checked program it runs.

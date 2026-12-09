@@ -41,6 +41,21 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         self.run.edited()
     }
 
+    fn set_params(&self) -> Vec<(String, f64)> {
+        // a wire's param input goes to every part that reads the slider, so the parts agree; first sight of a name wins
+        let mut out: Vec<(String, f64)> = Vec::new();
+        for name in self.run.part_names() {
+            if let Some(part) = self.run.part(name) {
+                for (n, x) in part.set_params() {
+                    if !out.iter().any(|(seen, _)| seen == n) {
+                        out.push((n.clone(), *x));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     fn version(&self) -> String {
         self.owned.version()
     }

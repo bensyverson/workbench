@@ -424,6 +424,43 @@ fn params_of(ck: &Checked, program: &Program) -> Vec<ParamInfo> {
     out
 }
 
+/// The overrides for each param named in `set` in the checked text `ck`: its `let` and its value
+/// (`Val::Int` for a `Param<int>`), as `Program::new_with_params` reads them. A name no user file's
+/// `let` holds is skipped. A host that draws a Program of a text checks itself builds with these,
+/// so its views read the params' values a run has set.
+pub fn param_overrides(ck: &Checked, set: &[(String, f64)]) -> Vec<(DeclRef, Val)> {
+    let mut out = Vec::new();
+    for (fi, f) in ck.files.iter().enumerate() {
+        if FileId(fi as u32) == ck.core_file {
+            continue;
+        }
+        for (di, decl) in f.parsed.file.decls.iter().enumerate() {
+            let Decl::Const { head, .. } = decl else {
+                continue;
+            };
+            let Some(x) = set.iter().find(|(n, _)| *n == head.name) else {
+                continue;
+            };
+            let Some(DeclInfo::Const { ty }) = f.decls.get(di) else {
+                continue;
+            };
+            let int = match core_record(ck, *ty) {
+                Some("ParamInt") => true,
+                Some("ParamF64") => false,
+                _ => continue,
+            };
+            out.push((
+                DeclRef {
+                    file: FileId(fi as u32),
+                    index: di as u32,
+                },
+                if int { Val::Int(x.1 as i64) } else { Val::F64(x.1) },
+            ));
+        }
+    }
+    out
+}
+
 /// The labeled argument `label` of the `param(…)` call the constant `d` is made by.
 fn param_arg<'a>(ck: &'a Checked, d: DeclRef, label: &str) -> Option<(&'a bench_syntax::ast::Ast, ExprId)> {
     let file = ck.file(d.file);

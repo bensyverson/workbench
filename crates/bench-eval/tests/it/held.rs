@@ -59,3 +59,28 @@ fn hold_takes_any_constructor_and_passes_on_what_it_gives() {
     let refused = HeldProgram::new(check_source("bench 1\nlet x: int = \"a\"\n"), Budget::default());
     assert!(refused.is_err(), "a text that does not check builds nothing");
 }
+
+/// `with_params`: a param the build's constants read takes the number given, so a constant computed
+/// from it (and the calls reading it) show the played value, not the source's (`[param.slider]`).
+#[test]
+fn with_params_builds_the_constants_with_the_values_given() {
+    let source = "bench 1\nlet gain = param(0.5, in: 0.0...2.0)\nlet doubled: f64 = gain.value * 2.0\npub fn main() -> f64 { return doubled }\n";
+    let ck = check_source(source);
+    let plain = HeldProgram::new(&ck, Budget::default()).expect("builds");
+    assert_eq!(value(plain.with(|p| p.call("main", vec![]))).show(), "1");
+    let gain = ck
+        .const_order
+        .iter()
+        .copied()
+        .find(|d| {
+            ck.file(d.file)
+                .parsed
+                .file
+                .decls
+                .get(d.index as usize)
+                .is_some_and(|decl| decl.head().name == "gain")
+        })
+        .expect("the gain let");
+    let held = HeldProgram::with_params(&ck, Budget::default(), &[(gain, Val::F64(1.5))]).expect("builds");
+    assert_eq!(value(held.with(|p| p.call("main", vec![]))).show(), "3");
+}

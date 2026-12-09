@@ -10,13 +10,15 @@ use bench_rt::value::same_value_zero;
 /// Grips' marks are the text's), the version of the package files (`live_bench::version_label`'s hash, so a new set of
 /// files never takes an old one's key; empty where the files cannot change), the size of a panel's box, the sizes the
 /// page reported for its canvases, and the parts of the state the view and its frame read (`Checked::view_reads`: a
-/// view that reads none of it is not drawn again as the run moves). The page's text widths are not in it: an answer
+/// view that reads none of it is not drawn again as the run moves) and the params the run has set (a played slider or
+/// a wire's delivery: the Program's views read them, and a view that reads no state would not otherwise move). The page's text widths are not in it: an answer
 /// re-solves a panel's held tree (`settle`), not through a draw, and the held tree is the last one drawn.
 pub(crate) struct DrawnOn {
     text: String,
     files: String,
     cell: (f64, f64),
     canvases: Vec<(u32, (u32, u32))>,
+    params: Vec<(String, f64)>,
     reads: StateReads,
     parts: Vec<Val>,
 }
@@ -27,6 +29,7 @@ pub(crate) struct Inputs<'i> {
     pub files: &'i str,
     pub cell: (f64, f64),
     pub canvases: Vec<(u32, (u32, u32))>,
+    pub params: &'i [(String, f64)],
 }
 
 impl DrawnOn {
@@ -47,6 +50,7 @@ impl DrawnOn {
             files: inputs.files.to_owned(),
             cell: inputs.cell,
             canvases: inputs.canvases,
+            params: inputs.params.to_vec(),
             reads,
             parts,
         }
@@ -58,6 +62,7 @@ impl DrawnOn {
             && self.files == other.files
             && self.cell == other.cell
             && self.canvases == other.canvases
+            && self.params == other.params
             && self.parts.len() == other.parts.len()
             && self.parts.iter().zip(&other.parts).all(|(a, b)| same_value_zero(a, b))
     }
@@ -108,6 +113,7 @@ pub ui Synth {{
             files,
             cell: (0.0, 0.0),
             canvases: Vec::new(),
+            params: &[],
         }
     }
 

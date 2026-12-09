@@ -286,6 +286,7 @@ impl LayerPane {
                 files,
                 cell: self.cell,
                 canvases: Vec::new(),
+                params: host.cache.set(),
             };
             DrawnOn::new(&ck, &self.view, inputs, s, self.drawn_on.as_ref())
         });

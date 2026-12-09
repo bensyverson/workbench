@@ -33,6 +33,11 @@ pub(crate) trait HostRun<'a> {
     fn rebuild_now(&mut self, to: &Basis) -> Result<(), String>;
     /// Puts the last rebuild the run logged in `phase`: a gesture's preview is no input of the person's.
     fn set_last_rebuild_phase(&mut self, phase: Phase);
+    /// The params the run has set (a played slider or a wire's delivery): name and value. A Program built
+    /// from the run's text reads them too, so the views read what the run reads.
+    fn set_params(&self) -> Vec<(String, f64)> {
+        Vec::new()
+    }
     /// The package files of the version named `version`, when the run keeps versions.
     fn files_of(&self, _version: &str) -> Option<&'a MemorySources> {
         None
@@ -52,6 +57,10 @@ pub(crate) trait HostRun<'a> {
 impl<'a> HostRun<'a> for Run<'a> {
     fn edited(&self) -> Option<&str> {
         Run::edited(self)
+    }
+
+    fn set_params(&self) -> Vec<(String, f64)> {
+        self.set_params().iter().map(|(n, x)| (n.clone(), *x)).collect()
     }
 
     fn checked_of(&self, _provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>> {
@@ -96,25 +105,51 @@ impl Slot<'_> {
 /// The Programs of the last texts shown, the one it is on first.
 pub(crate) struct Cache<'a> {
     slots: Vec<Slot<'a>>,
+    /// The params in force when the slots' Programs were built: when the run's set has moved past it, the Programs
+    /// are of another build and the slots are dropped.
+    set: Vec<(String, f64)>,
 }
 
 impl<'a> Cache<'a> {
-    /// A cache on `text`, checked here.
+    /// A cache on `text`, checked here, with no params set (a run at open sets none).
     pub fn new(provider: &MemorySources, name: &str, text: &str) -> Result<Cache<'a>, String> {
-        let slot = Cache::build(check(name, text, provider).into(), provider, text)?;
-        Ok(Cache { slots: vec![slot] })
+        let slot = Cache::build(check(name, text, provider).into(), provider, text, &[])?;
+        Ok(Cache {
+            slots: vec![slot],
+            set: Vec::new(),
+        })
     }
 
-    fn build(ck: CheckedRef<'a>, provider: &MemorySources, text: &str) -> Result<Slot<'a>, String> {
+    fn build(
+        ck: CheckedRef<'a>,
+        provider: &MemorySources,
+        text: &str,
+        set: &[(String, f64)],
+    ) -> Result<Slot<'a>, String> {
         if !ck.ok() {
             return Err(format!("the text does not check: {:?}", ck.codes()));
         }
-        let program = HeldProgram::new(ck, Budget::default()).map_err(|e| format!("{e:?}"))?;
+        let overrides = wb_run::param_overrides(&ck, set);
+        let program = HeldProgram::with_params(ck, Budget::default(), &overrides).map_err(|e| format!("{e:?}"))?;
         Ok(Slot {
             text: text.to_owned(),
             files: provider,
             program,
         })
+    }
+
+    /// The params the Programs held were built with.
+    pub fn set(&self) -> &[(String, f64)] {
+        &self.set
+    }
+
+    /// Drops the slots when the run's set params have moved past the ones the Programs were built with: a played
+    /// param rebuilds what the views read, through the same `param_overrides` a run's build takes.
+    fn sync(&mut self, set: &[(String, f64)]) {
+        if set != self.set.as_slice() {
+            self.slots.clear();
+            self.set = set.to_vec();
+        }
     }
 
     /// Moves the cache to `text`: nothing when it is on it, the Program it holds when it holds one, else one built on the
@@ -126,6 +161,7 @@ impl<'a> Cache<'a> {
         name: &str,
         text: &str,
     ) -> Result<(), String> {
+        self.sync(&run.set_params());
         if let Some(at) = self.slots.iter().position(|s| s.is(provider, text)) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
@@ -134,20 +170,24 @@ impl<'a> Cache<'a> {
         let ck = run
             .checked_of(provider, text)
             .unwrap_or_else(|| check(name, text, provider).into());
-        self.slots.insert(0, Cache::build(ck, provider, text)?);
+        self.slots.insert(0, Cache::build(ck, provider, text, &self.set)?);
         self.slots.truncate(SLOTS);
         Ok(())
     }
 
     /// Moves the cache to `text`, checked here (a composed run holds no single `Run` whose build could be shared).
+    /// The Programs take the params the last [`on`](Self::on) saw in force: a set that has moved is taken at the
+    /// next `on`, which drops these slots.
     pub fn on_text(&mut self, provider: &MemorySources, name: &str, text: &str) -> Result<(), String> {
         if let Some(at) = self.slots.iter().position(|s| s.is(provider, text)) {
             let slot = self.slots.remove(at);
             self.slots.insert(0, slot);
             return Ok(());
         }
-        self.slots
-            .insert(0, Cache::build(check(name, text, provider).into(), provider, text)?);
+        self.slots.insert(
+            0,
+            Cache::build(check(name, text, provider).into(), provider, text, &self.set)?,
+        );
         self.slots.truncate(SLOTS);
         Ok(())
     }

@@ -288,10 +288,10 @@ fn a_retext_that_changes_whether_a_range_is_readable_is_refused() {
     );
 }
 
-/// A played param (one whose literal cannot be written) reaches the run and the slider row, not the Program's own views:
-/// they read the build's constants, which a played value does not rebuild (`[param.slider]` says so).
+/// A played param (one whose literal cannot be written) reaches the run and the Program's own views: the views read the
+/// run's set params, so they show the played value, not the build's (`[param.slider]`).
 #[test]
-fn a_played_param_reaches_the_run_but_not_the_views_the_documented_limit() {
+fn a_played_param_reaches_the_run_and_the_views() {
     let text = SOURCE.replace("param(0.5, in: 0.0...2.0)", "param(0.25 + 0.25, in: 0.0...2.0)");
     let mut live = open(&text);
     let drawn = live.show(index_of(&live, "params"));
@@ -304,7 +304,38 @@ fn a_played_param_reaches_the_run_but_not_the_views_the_documented_limit() {
             .any(|p| matches!(p, Patch::Text { text, .. } | Patch::TextNode { text, .. } if text.contains(want)))
     };
     assert!(says("st 1.50"), "the run took the played value: {readout:?}");
-    assert!(says("gain 0.50"), "a view still reads the build's value: {readout:?}");
+    assert!(says("gain 1.50"), "the views read what the run reads: {readout:?}");
+}
+
+/// A view that reads a played param and no state is drawn again when the param is played (the key of a draw holds the
+/// params set), and is not when nothing moved since.
+#[test]
+fn a_view_reading_only_a_played_param_is_drawn_again_when_it_is_played_and_not_when_it_is_not() {
+    let text = SOURCE
+        .replace("param(0.5, in: 0.0...2.0)", "param(0.25 + 0.25, in: 0.0...2.0)")
+        .replace(
+            "  fn readout",
+            "  fn face(st: State, p: Dev, v: View) -> Node { return el(.div, .(), [text(\"only {gain.value:.2}\")]) }\n  fn readout",
+        );
+    let mut live = open(&text);
+    let params = live.show(index_of(&live, "params"));
+    let face = index_of(&live, "face");
+    let gain = nodes_with(&params, "data-slider", "gain")[0];
+    let first = live.event(&ev(gain, event::INPUT, "1.0")).patches;
+    assert!(says(&first, "only 1.00"), "the played value is drawn: {first:?}");
+    let drawn = live.draws()[face];
+    let again = live.event(&ev(gain, event::INPUT, "1.0")).patches;
+    assert!(!says(&again, "only"), "the same set again: skipped {again:?}");
+    assert_eq!(live.draws()[face], drawn);
+    let moved = live.event(&ev(gain, event::INPUT, "1.5")).patches;
+    assert!(says(&moved, "only 1.50"), "the new value is drawn: {moved:?}");
+    assert_eq!(live.draws()[face], drawn + 1);
+}
+
+fn says(patches: &[Patch], want: &str) -> bool {
+    patches
+        .iter()
+        .any(|p| matches!(p, Patch::Text { text, .. } | Patch::TextNode { text, .. } if text.contains(want)))
 }
 
 /// A drag whose rebuild is refused after an earlier preview was put in force: the release commits that last good preview
