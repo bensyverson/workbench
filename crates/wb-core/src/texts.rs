@@ -163,6 +163,8 @@ pub struct Moved {
     pub id: u32,
     /// The step changed package code: a new run is due.
     pub package_code: bool,
+    /// Every file the step changed is a page of the book: no check and no run is due.
+    pub book_only: bool,
     /// The change to the shown text, in UTF-16 units; `None` when the step changed no shown text
     /// (the shown file then moved to what it changed).
     pub step: Option<Step>,
@@ -848,6 +850,9 @@ impl Texts {
         Moved {
             id: a.id,
             package_code: a.package_code,
+            book_only: std::iter::once(a)
+                .chain(a.more.iter())
+                .all(|p| self.items[p.file].role == Role::Book),
             step: shown_step,
         }
     }

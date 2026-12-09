@@ -31,7 +31,7 @@
 | `wb:seek?t=<seconds>`, `wb:pause`, `wb:resume` | moves the timeline; only a workbench with a clock (no `.clock(.none)`) |
 | `wb:play?log=book/<story>.json` | plays a run log from its start |
 | `wb:ask?q=<words>` | puts the words in the Ask box; it does not send |
-| `wb:book?page=<stem>&at=<anchor>` | turns the book to a page; `at=` is optional |
+| `wb:book?page=<stem>&at=<anchor>` | turns the book to a page; `at=` is optional (the page's Book pane turns to the page but does not scroll to the anchor yet) |
 
 - **[book.names]** **A link's names are the page's names.** In a single Program they are bare: `<control>`, `<action>`, `<view>`, `<param>`. In a workbench file a name of a part's package is `<part>.<name>` (`design.format`), as `page.out["<part>.<control>"]` spells it (`[wb.page-controls]`); a part's name is a top-level `let` the workbench `.part`s, and the name belongs to the part whose package's `ui` block declares it. A param is named by its `let`, bare (`[wb.params]`). Files are named as the Editor's picker shows them: the entry's file name, and a package's file as `<package>/<path>`.
 - **[book.values]** **A value is written as Bench writes it, then percent-encoded as `encodeURIComponent` does**: a number `8` or `0.25`, `true` or `false`, an enum case `.<case>`; a `.text` Control's value and `find=`, `with=` and `q=` are the raw text, not a quoted string. Encode a space as `%20`, `&` as `%26`, `(` and `)` as `%28` and `%29` (an unencoded parenthesis ends the Markdown link), a newline as `%0A`. A list index counts from 0 and a map key is written bare (`op[m]`). A value out of its range, or of another type, is M003.

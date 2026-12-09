@@ -103,6 +103,7 @@ mod rev68c_probes;
 mod rev71_slider_probes;
 mod rev72b_probes;
 mod rev72d_probes;
+mod rev75a_probes;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;

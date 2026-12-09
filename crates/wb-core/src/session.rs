@@ -401,13 +401,17 @@ impl Session {
 
     pub fn undo(&mut self, now: f64) -> Option<Frame> {
         let moved = self.texts.undo(now)?;
-        self.edited(now);
+        if !moved.book_only {
+            self.edited(now);
+        }
         Some(self.frame(now, moved.step.map(edit_step)))
     }
 
     pub fn redo(&mut self, now: f64) -> Option<Frame> {
         let moved = self.texts.redo(now)?;
-        self.edited(now);
+        if !moved.book_only {
+            self.edited(now);
+        }
         Some(self.frame(now, moved.step.map(edit_step)))
     }
 
