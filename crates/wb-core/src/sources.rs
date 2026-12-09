@@ -9,7 +9,8 @@ use wb_abi::RunFile;
 use wb_package::{MANIFEST_PATH, check_manifest};
 
 /// The files of a package `use` may load: with a valid manifest, all but the manifest, the examples and the
-/// refusals (those are the package's own tests, run alone); without one, every file.
+/// refusals (those are the package's own tests, run alone); with no manifest at all (loose files), every file. A package
+/// whose manifest is present and invalid never reaches here: the page refuses it (`Texts::run_files`).
 fn loadable<'a>(list: Vec<(&'a str, &'a str)>) -> Vec<(&'a str, &'a str)> {
     let manifest = list
         .iter()

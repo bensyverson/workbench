@@ -571,3 +571,33 @@ fn bundle_skips_a_non_text_file_in_a_package_and_warns() {
     let html = std::fs::read_to_string(&page).expect("page written");
     assert!(!html.contains("shot.png"), "the file is not carried in the bundle");
 }
+
+/// D6TArU: a package module that is not UTF-8 is refused with one K007 line naming it, the skip warnings before it
+/// still printed, and no Debug dump.
+#[test]
+fn bundle_names_a_module_that_is_not_utf8_and_prints_its_warnings() {
+    let wasm = scratch("core-k007.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
+    let root = fresh("non-utf8-module");
+    let dir = root.join("packages").join("pk");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("wb-package.json"),
+        r#"{"name": "pk", "version": "1.0.0", "modules": ["tiles.bench"], "files": {}}"#,
+    )
+    .expect("write");
+    std::fs::write(dir.join("tiles.bench"), b"bench 1\n\xff\n").expect("write");
+    std::fs::write(dir.join("shot.png"), b"\x89PNG\xff").expect("write");
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse pk\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    let all = format!("{}{}", out(&o), err(&o));
+    assert_eq!(code(&o), 4, "{all}");
+    assert!(all.contains("K007") && all.contains("tiles.bench"), "{all}");
+    assert!(all.contains("skipped") && all.contains("shot.png"), "{all}");
+    assert!(
+        !all.contains("PackageDiagnostic") && !all.contains("severity:"),
+        "{all}"
+    );
+    assert!(!page.exists());
+}

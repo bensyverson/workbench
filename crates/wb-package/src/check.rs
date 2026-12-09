@@ -78,6 +78,16 @@ impl PackageSource {
     }
 }
 
+/// K007 for the `.bench` module at `path` in a package: the one finding every tool gives for it.
+pub fn not_utf8_module(path: &str) -> PackageDiagnostic {
+    diag(
+        "K007",
+        format!("{path} is not UTF-8 text, so it cannot be read as a module"),
+        format!("save {path} as UTF-8"),
+        Some(path),
+    )
+}
+
 /// [`check_package`] for a package of a stated [`PackageSource`].
 pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     let held: Files = visible(all).map(|(p, b)| (p.clone(), b.clone())).collect();
@@ -156,12 +166,7 @@ pub fn check_package_from(all: &Files, source: PackageSource) -> Checked {
     }
     for p in &paths {
         if is_module_path(p) && std::str::from_utf8(held.get(p.as_str()).expect("held")).is_err() {
-            ds.push(diag(
-                "K007",
-                format!("{p} is not UTF-8 text, so it cannot be read as a module"),
-                format!("save {p} as UTF-8"),
-                Some(p),
-            ));
+            ds.push(not_utf8_module(p));
         }
     }
     // A package holds text files only. For an author's own package that is a warning naming the file;

@@ -386,6 +386,19 @@ fn package_docs(
     command: &str,
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(String, String, String)>, Output> {
+    package_docs_inner(dir, host, command, warnings).map_err(|mut o| {
+        // what was skipped so far is still said: a refusal returns before the bundle prints its warnings
+        o.stderr = format!("{}{}", warnings.concat(), o.stderr);
+        o
+    })
+}
+
+fn package_docs_inner(
+    dir: &str,
+    host: &dyn Host,
+    command: &str,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<(String, String, String)>, Output> {
     let unreadable = |path: &str, e: &str| {
         Output::fail(
             Exit::Target,
@@ -402,13 +415,33 @@ fn package_docs(
             "skipped {dir}/{p}: not UTF-8 text; a package holds text files only\n"
         ));
     }
+    // A module that is not text is the one K007 finding, as every tool words it, before the manifest is read.
+    let mut bad: Vec<&String> = files
+        .iter()
+        .filter(|(p, b)| wb_package::paths::is_module_path(p) && std::str::from_utf8(b).is_err())
+        .map(|(p, _)| p)
+        .collect();
+    bad.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+    if let Some(p) = bad.first() {
+        let d = wb_package::not_utf8_module(p);
+        return Err(Output::fail(
+            Exit::Target,
+            format!(
+                "{dir}/{p}: {} {}. {}, then run `{command}` again.\n",
+                d.code, d.message, d.fix
+            ),
+        ));
+    }
     let old = files
         .get(wb_package::MANIFEST_PATH)
         .ok_or_else(|| unreadable(&manifest_path, "the folder has no wb-package.json"))?;
     let old = String::from_utf8(old.clone()).map_err(|_| unreadable(&manifest_path, "it is not UTF-8 text"))?;
     let manifest = crate::package_hash::hashed_manifest(&old, &files)
         .ok_or_else(|| unreadable(&manifest_path, "it is not a JSON object"))?;
-    let m = wb_package::check_manifest(&manifest).map_err(|e| unreadable(&manifest_path, &format!("{e:?}")))?;
+    let m = wb_package::check_manifest(&manifest).map_err(|e| {
+        let found: Vec<String> = e.iter().map(|d| format!("{} {}", d.code, d.message)).collect();
+        unreadable(&manifest_path, &found.join("; "))
+    })?;
     let mut out = vec![(m.name.clone(), wb_package::MANIFEST_PATH.to_owned(), manifest)];
     let mut paths: Vec<&String> = m.files.keys().collect();
     paths.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));

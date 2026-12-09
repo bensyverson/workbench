@@ -157,6 +157,9 @@ pub struct Text {
     pub win: (usize, usize),
     /// Every line of the file ended in CRLF; the model holds LF and the bytes put CRLF back.
     crlf: bool,
+    /// The bytes of a package file the page shows no text of (binary or over the size cap), as delivered: Download writes
+    /// them back unchanged. The file is read only, so they never go stale.
+    kept: Option<Vec<u8>>,
 }
 
 /// What an undo or redo moved.
@@ -286,6 +289,7 @@ impl Text {
             model,
             win: DEFAULT_WINDOW,
             crlf: false,
+            kept: None,
         }
     }
 
@@ -323,6 +327,9 @@ impl Text {
             model,
             win: DEFAULT_WINDOW,
             crlf,
+            kept: bytes
+                .filter(|_| matches!(why, Some(ReadOnly::Binary | ReadOnly::Large)))
+                .map(<[u8]>::to_vec),
         }
     }
 
@@ -347,11 +354,15 @@ impl Text {
             model,
             win: DEFAULT_WINDOW,
             crlf,
+            kept: None,
         }
     }
 
     /// The file's bytes: what a download holds.
     pub fn bytes(&self) -> Vec<u8> {
+        if let Some(kept) = &self.kept {
+            return kept.clone();
+        }
         if self.crlf {
             self.model.text.replace('\n', "\r\n").into_bytes()
         } else {
@@ -405,7 +416,13 @@ fn rank(r: Role) -> u8 {
 /// page is not checked again (the page rewrites the hashes where it hands the package on, see [`Texts::package_files`]).
 fn hash_findings(given: &[&Doc]) -> Vec<PackageDiagnostic> {
     let files: Files = given.iter().map(|d| (d.path.clone(), d.bytes.clone())).collect();
-    check_package_from(&files, PackageSource::Delivered)
+    let checked = check_package_from(&files, PackageSource::Delivered);
+    // A manifest that is there and fails its own check (K001, K002, ...) refuses the package whole: with no hashes read, none
+    // of its files can be trusted. No manifest at all is loose files, an author's work in progress.
+    if checked.manifest.is_none() && files.contains_key(MANIFEST_PATH) {
+        return checked.diagnostics;
+    }
+    checked
         .diagnostics
         .into_iter()
         .filter(|d| HASH_CODES.contains(&d.code))
@@ -501,20 +518,14 @@ impl Texts {
 
     /// The files of package number `pkg` (see [`Text::pkg`]) as path and bytes, in picker order, as the package stands now:
     /// its edits, and (unless it was refused) a manifest whose hashes match them, so the package passes the delivered check
-    /// wherever it is opened next. A file the page holds no text of (binary, over the size cap, listed and not given) is
-    /// not carried, and so not listed.
+    /// wherever it is opened next. A file the page shows no text of (binary, over the size cap) is carried as it was
+    /// delivered; one listed and never given is not, and so not listed.
     pub fn package_files(&self, pkg: usize) -> Vec<(String, Vec<u8>)> {
         let mut files: Vec<(String, Vec<u8>)> = self
             .items
             .iter()
             .filter(|t| t.pkg == pkg && t.package.is_some())
-            .filter(|t| {
-                self.refused_pkg(pkg)
-                    || !matches!(
-                        t.read_only,
-                        Some(ReadOnly::Binary | ReadOnly::Large | ReadOnly::Missing)
-                    )
-            })
+            .filter(|t| self.refused_pkg(pkg) || !matches!(t.read_only, Some(ReadOnly::Missing)))
             .map(|t| (t.path.clone(), t.bytes()))
             .collect();
         if self.refused_pkg(pkg) {
@@ -524,7 +535,7 @@ impl Texts {
         if let Some((_, bytes)) = files.iter_mut().find(|(p, _)| p == MANIFEST_PATH)
             && let Some(text) = std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|t| wb_commands::hashed_manifest(t, &held))
+                .and_then(|t| wb_commands::hashed_manifest_all(t, &held))
         {
             *bytes = text.into_bytes();
         }

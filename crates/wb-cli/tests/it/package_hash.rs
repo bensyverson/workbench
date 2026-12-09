@@ -236,3 +236,24 @@ fn usage_and_help_work_without_a_folder() {
     let o = wb(&["help"]);
     assert!(out(&o).contains("wb package"), "{}", out(&o));
 }
+
+/// D6TArU: a `.bench` module that is not UTF-8 is one finding naming it (K007), as `wb check` words it, not a skip
+/// line and then a K004 for the module the skip dropped.
+#[test]
+fn a_module_that_is_not_utf8_is_one_k007_finding() {
+    let d = root("non-utf8-module");
+    put(
+        &d.join("wb-package.json"),
+        r#"{"name": "pk", "version": "1.0.0", "modules": ["tiles.bench"], "files": {}}"#,
+    );
+    std::fs::write(d.join("tiles.bench"), b"bench 1\n\xff\n").expect("write");
+    let o = wb(&["package", "hash", d.to_str().expect("path")]);
+    assert_eq!(code(&o), 1, "{}", all(&o));
+    assert!(
+        all(&o).contains("K007") && all(&o).contains("tiles.bench"),
+        "{}",
+        all(&o)
+    );
+    assert!(!all(&o).contains("K004"), "{}", all(&o));
+    assert!(!all(&o).contains("skipped tiles.bench"), "{}", all(&o));
+}

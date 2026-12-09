@@ -256,7 +256,6 @@ fn download_does_not_launder_a_refused_package() {
 /// rev77b probe: a delivered package whose manifest does not even parse is not hash-checked (check_package_from returns
 /// at the manifest), and its files still run (`sources_of` loads every file of a package with no valid manifest).
 #[test]
-#[ignore = "red (44Rc9h): a delivered package with no valid manifest loads unhashed"]
 fn rev77b_a_package_with_a_broken_manifest_is_not_loaded() {
     let mut open = tampered();
     let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
@@ -274,7 +273,6 @@ fn rev77b_a_package_with_a_broken_manifest_is_not_loaded() {
 /// rev77b probe: a package file over the page's size cap (200,000 bytes; a NUL-holding file is dropped the same way) is
 /// hashed and bundled by `wb bundle`, held by the page as read-only with no text, and so left out of Download.
 #[test]
-#[ignore = "red (XPKYg2): Download drops a package file the page holds no text of"]
 fn rev77b_download_keeps_a_large_package_file() {
     let mut open = lens_bench();
     let big = format!("// {}\n", "x".repeat(200_100));
@@ -299,4 +297,65 @@ fn rev77b_download_keeps_a_large_package_file() {
         p.files.iter().any(|d| d.path == "big.txt"),
         "the saved page lost big.txt"
     );
+}
+
+/// 44Rc9h: the refusal names why (the manifest's own findings), so the person can fix it.
+#[test]
+fn a_broken_manifest_shows_its_findings() {
+    let mut open = lens_bench();
+    let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
+    let m = pkg.files.iter_mut().find(|d| d.path == "wb-package.json").unwrap();
+    m.bytes = b"{ not json".to_vec();
+    let s = opened(open);
+    assert!(codes(&s).iter().any(|c| c == "K001"), "{:?}", s.diagnostics());
+}
+
+/// 44Rc9h: a package with no manifest at all is loose files, an author's work in progress, and still loads.
+#[test]
+fn a_package_with_no_manifest_still_loads() {
+    let mut open = lens_bench();
+    let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
+    pkg.files.retain(|d| d.path != "wb-package.json");
+    let s = opened(open);
+    let paths = run_paths(&s);
+    assert!(
+        paths.iter().any(|p| p.starts_with("lensbench/glass.bench")),
+        "a manifest-less package loads: {paths:?}"
+    );
+}
+
+/// XPKYg2: a package file holding a NUL is kept by Download as delivered, and the saved package still verifies.
+#[test]
+fn download_keeps_a_package_file_holding_a_nul() {
+    let mut open = lens_bench();
+    let pkg = open.packages.iter_mut().find(|p| p.label == "lensbench").unwrap();
+    let raw = b"a\0b data".to_vec();
+    pkg.files.push(Doc {
+        path: "blob.txt".into(),
+        bytes: raw.clone(),
+    });
+    let held = as_files(pkg);
+    let m = pkg.files.iter_mut().find(|d| d.path == "wb-package.json").unwrap();
+    let text = String::from_utf8(m.bytes.clone()).unwrap();
+    m.bytes = wb_commands::hashed_manifest(&text, &held).unwrap().into_bytes();
+    let mut s = opened(open);
+    assert!(
+        !codes(&s).iter().any(|c| c == "K006" || c == "K005"),
+        "{:?}",
+        s.diagnostics()
+    );
+    let saved = docs_of(&downloaded(&mut s));
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    let d = p.files.iter().find(|d| d.path == "blob.txt").expect("kept");
+    assert_eq!(d.bytes, raw);
+    let checked = check_package_from(&as_files(p), PackageSource::Delivered);
+    assert!(
+        checked
+            .diagnostics
+            .iter()
+            .all(|d| d.severity != wb_base::Severity::Error),
+        "{:?}",
+        checked.diagnostics
+    );
+    assert!(!codes(&opened(saved)).iter().any(|c| c == "K006" || c == "K005"));
 }

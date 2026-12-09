@@ -111,13 +111,14 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
     }
 }
 
-/// The files a package may carry: every UTF-8 file, and the paths of the rest (sorted), which a package
-/// skips because a package holds text files only (K024). `wb package hash` and `wb bundle` read a folder this way.
+/// The files a package may carry: every UTF-8 file and every `.bench` module (a module that is not UTF-8 is kept so the
+/// package check names it, K007), and the paths of the rest (sorted), which a package skips because a package holds text
+/// files only (K024). `wb package hash` and `wb bundle` read a folder this way.
 pub(crate) fn text_files(files: &wb_package::Files) -> (wb_package::Files, Vec<String>) {
     let mut kept = wb_package::Files::new();
     let mut skipped = Vec::new();
     for (p, b) in files.iter() {
-        if std::str::from_utf8(b).is_ok() {
+        if std::str::from_utf8(b).is_ok() || wb_package::paths::is_module_path(p) {
             kept.insert(p.clone(), b.clone());
         } else {
             skipped.push(p.clone());
@@ -131,11 +132,17 @@ pub(crate) fn text_files(files: &wb_package::Files) -> (wb_package::Files, Vec<S
 /// text is not a JSON object. `wb bundle` carries a package's manifest this way, so a bundle is always hashed.
 /// Only text files are listed: a package holds text files only (K024).
 pub fn hashed_manifest(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+    let (text_files, _) = text_files(files);
+    hashed_manifest_all(manifest_text, &text_files)
+}
+
+/// [`hashed_manifest`] over every file given, whatever its bytes: for a page that carries a package's files as it was
+/// delivered (a file it shows no text of included), so a Download lists each one it writes back.
+pub fn hashed_manifest_all(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
     let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
         return None;
     };
-    let (text_files, _) = text_files(files);
-    let hashes = file_hashes(&text_files);
+    let hashes = file_hashes(files);
     let mut listed: Vec<(&String, &String)> = hashes.iter().collect();
     listed.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
     let files_value = Value::Object(listed.iter().map(|(p, h)| ((*p).clone(), Value::string(*h))).collect());
