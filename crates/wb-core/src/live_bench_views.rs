@@ -14,7 +14,7 @@ use wb_ui::control_input::{Routed, route};
 use wb_ui::controls::{Control, Field, Record};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
-use wb_ui::hold_marks::{Downs, Marker};
+use wb_ui::hold_marks::{Downs, Marker, Source};
 use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::lower::Options;
 use wb_ui::play::{Phase, Player, Seams, WriteProblem};
@@ -149,7 +149,8 @@ impl PartControls {
     }
 
     /// What a part's panel routed (a record for one of the part's Controls, by the name the part's `ui` block gives it),
-    /// played as the form's would: into the run, or the text for a Control with `to:`. The patches that redraw the form.
+    /// played as the form's would: into the run, or the text for a Control with `to:`. The patches that redraw the form. The
+    /// records are a pointer's, the panel's presses and holds (a part's keys come through `key_event`).
     pub fn play_in(&mut self, part: &str, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>) -> Vec<Patch> {
         let routed = routed
             .into_iter()
@@ -162,7 +163,7 @@ impl PartControls {
                 Routed::Target { .. } => None,
             })
             .collect();
-        self.play(run, routed)
+        self.play(run, routed, Source::Pointer)
     }
 
     /// The Controls the page shows for the parts, as the packages' `ui` blocks declare them, and whom each plays into.
@@ -291,12 +292,12 @@ impl PartControls {
             }
             _ => return None,
         };
-        Some(self.play(run, routed))
+        Some(self.play(run, routed, Source::Pointer))
     }
 
     /// Plays what the form or a key made: each record goes into the run as an input of the part's Event input, a millisecond
     /// on, and the instant they make runs. The patches that redraw the form.
-    fn play(&mut self, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>) -> Vec<Patch> {
+    fn play(&mut self, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>, source: Source) -> Vec<Patch> {
         for r in routed {
             if let Routed::Control { control, record, phase } = r {
                 if let Some(f) = record.get("value") {
@@ -308,7 +309,7 @@ impl PartControls {
                 }
                 // a release the player refuses (a value no literal can hold) still ends the gesture of its target: the last
                 // good preview is the commit
-                if self.player.play(&control, &record, phase).is_err()
+                if self.player.play_from(&control, &record, phase, source).is_err()
                     && phase == Phase::Commit
                     && let Some(to) = self.player.control(&control).and_then(|c| c.target_of(&record))
                 {
@@ -414,7 +415,7 @@ impl PartControls {
     pub fn release_pointers(&mut self, run: &mut WorkbenchRun<'_>) {
         let routed = self.held.release_all(self.player.controls());
         if !routed.is_empty() {
-            self.play(run, routed);
+            self.play(run, routed, Source::Pointer);
         }
     }
 
@@ -522,6 +523,6 @@ impl PartControls {
                 phase: Phase::Commit,
             })
             .collect();
-        (!routed.is_empty()).then(|| self.play(run, routed))
+        (!routed.is_empty()).then(|| self.play(run, routed, Source::Key))
     }
 }

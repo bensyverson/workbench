@@ -16,6 +16,7 @@ use wb_ui::control_input::{Routed, route, route_in};
 use wb_ui::controls::{Control, Field, Kind, Latency, Record};
 use wb_ui::devices::{Pad, gamepad_records, midi_records};
 use wb_ui::grips::{Basis, GripHost, apply_edits};
+use wb_ui::hold_marks::Source;
 use wb_ui::play::{Phase, Seams, WriteProblem};
 
 /// What the player decided, in order.
@@ -69,7 +70,7 @@ impl Inner<'_> {
             // a payload that is no record is refused by the judge: nothing is sent and the run is unchanged
             _ => return Reply::default(),
         };
-        self.play_routed(vec![routed])
+        self.play_routed(vec![routed], Source::Pointer)
     }
 
     /// A click on an element of the shown view that is a `set(<target>, <value>)` (`[gesture.set]`) or a
@@ -81,7 +82,7 @@ impl Inner<'_> {
         let Ok(Some(r)) = route_in(&self.cache.checked(), &self.view, &self.controls, ev, extent.as_ref()) else {
             return None;
         };
-        Some(self.play_routed(vec![r]))
+        Some(self.play_routed(vec![r], Source::Pointer))
     }
 
     /// A pointer event on the generated controls view: a form's input or change plays its Control, and a button or
@@ -91,14 +92,15 @@ impl Inner<'_> {
             event::INPUT | event::CHANGE_VALUE => self.play_event(ev),
             event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL => {
                 let routed = self.held.route(&self.controls, &self.view, ev);
-                self.play_routed(routed)
+                self.play_routed(routed, Source::Pointer)
             }
             _ => Reply::default(),
         }
     }
 
-    /// Plays what was routed, in order, then applies the run's changes once.
-    pub(super) fn play_routed(&mut self, routed: Vec<Routed>) -> Reply {
+    /// Plays what was routed, in order, from the source `source` that routed it (a key, the pointer), then applies the run's
+    /// changes once.
+    pub(super) fn play_routed(&mut self, routed: Vec<Routed>, source: Source) -> Reply {
         let mut reply = Reply::default();
         for r in routed {
             match r {
@@ -115,7 +117,7 @@ impl Inner<'_> {
                         };
                         self.shown.insert((control.clone(), key), f.clone());
                     }
-                    let _ = self.player.play(&control, &record, phase);
+                    let _ = self.player.play_from(&control, &record, phase, source);
                     self.previewing |= phase == Phase::Preview;
                 }
                 Routed::Target { address, value, phase } => {
@@ -172,7 +174,7 @@ impl Inner<'_> {
         // a button still held goes up first: the view that would have heard its release is going
         for r in self.held.release_all(&self.controls) {
             if let Routed::Control { control, record, phase } = r {
-                let _ = self.player.play(&control, &record, phase);
+                let _ = self.player.play_from(&control, &record, phase, Source::Pointer);
             }
         }
         for op in std::mem::take(&mut self.player.seams.ops) {

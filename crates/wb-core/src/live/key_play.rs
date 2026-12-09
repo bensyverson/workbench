@@ -5,6 +5,7 @@
 use super::{Inner, Reply};
 use wb_abi::schema::{event, key_mods, mods};
 use wb_abi::{KeyEntry, KeyTable};
+use wb_ui::hold_marks::Source;
 use wb_ui::keys::{Hit, Pressed};
 use wb_ui::play::Phase;
 
@@ -57,6 +58,6 @@ impl Inner<'_> {
         if routed.is_empty() {
             return Reply::default();
         }
-        self.play_routed(routed)
+        self.play_routed(routed, Source::Key)
     }
 }

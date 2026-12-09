@@ -1142,7 +1142,7 @@ impl<'a> Inner<'a> {
             let held = self.held.holds_pointer(ev.pointer);
             let routed = self.held.route(&self.controls, &self.view, ev);
             if !routed.is_empty() {
-                return self.play_routed(routed);
+                return self.play_routed(routed, wb_ui::hold_marks::Source::Pointer);
             }
             if held {
                 return Reply::default();

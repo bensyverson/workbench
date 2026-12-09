@@ -396,3 +396,30 @@ fn a_pads_up_that_lets_go_of_a_held_button_and_an_unheld_one_lands() {
     assert_eq!(d.edges(), vec![(1, true), (1, false)]);
     d.releases_match_presses().unwrap();
 }
+
+/// A buttons Control's button held by a key and the pad together is one hold, not two (leaf 1D6wCS, the ruling of session
+/// 80): the pad's press tells the run nothing the key's press did not, the pad's up cuts nothing while the key holds it, and
+/// only the key's up is the release. Key J is the `pads` Control's first button.
+#[test]
+fn a_button_held_by_a_key_and_the_pad_is_released_by_the_key_its_last_holder() {
+    let mut d = Deck::open(Via::Key);
+    d.play(4);
+    d.live.event(&ev(event::KEY_DOWN, "KeyJ")); // key J holds `a`
+    d.play(4);
+    // the pad presses button 0 (`a`) too, then lets go of it while the key still holds
+    d.pad[0] = true;
+    d.pad_reading();
+    d.play(4);
+    d.pad[0] = false;
+    d.pad_reading();
+    d.play(4);
+    assert_eq!(
+        d.edges(),
+        vec![(0, true)],
+        "the run heard the key's press and nothing else"
+    );
+    d.live.event(&ev(event::KEY_UP, "KeyJ"));
+    d.play(4);
+    assert_eq!(d.edges(), vec![(0, true), (0, false)], "the key's up is the release");
+    d.releases_match_presses().unwrap();
+}

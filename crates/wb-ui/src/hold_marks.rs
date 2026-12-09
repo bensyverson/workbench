@@ -6,78 +6,160 @@
 use crate::controls::{Control, Field, Kind, Record};
 use crate::controls_hold::press_of;
 use crate::node::Gesture;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 /// A place that is on: the Control (by the page's name), its instance's key and the place as `trigger:<n>` (from the
 /// Control's `first`) or `button:<name>`.
 type Slot = (String, Option<String>, String);
 
+/// Who played a record: the source that holds a button. A buttons record spells every button, so one source holds each
+/// button it says is down every time it says so, and lets go of each it says is up; a place is on while any source holds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Source {
+    /// The pointer: a view's `hold` element and the generated form's buttons.
+    Pointer,
+    /// The keyboard.
+    Key,
+    /// A device: a gamepad reading or a MIDI message.
+    Device,
+    /// Anything else the page cannot name (a view's `send`, a part's panel).
+    #[default]
+    Other,
+}
+
 /// What a view asks of the downs: whether a hold gesture's place is on.
 pub type Marker = Rc<dyn Fn(&Gesture) -> bool>;
 
-/// The places that are on now, each with how many holders it has: a trigger's place stays on until the last holder (a pointer, a
-/// computer key, a MIDI note) lets go.
+/// What holds one place. A trigger's holder is the record that pressed it, each of its own (a note on twice is two notes, as
+/// wb-core's log takes them); a buttons place is held by *sources*, since one source's record names every button and repeats
+/// `on` for each it holds.
+#[derive(Clone, Debug, Default)]
+struct Holders {
+    presses: u32,
+    sources: BTreeSet<Source>,
+}
+
+impl Holders {
+    /// Whether the place is on: some record of a trigger, or some source of a button, holds it.
+    fn on(&self) -> bool {
+        self.presses > 0 || !self.sources.is_empty()
+    }
+}
+
+/// What one record's field did to a place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Took {
+    /// The place went on: it has its first holder.
+    On,
+    /// The place went off: it had its last holder.
+    Off,
+    /// A holder was added or taken away and the place is on still.
+    Still,
+    /// An `off` found the place with no holder: it was off already.
+    Loose,
+}
+
+/// What one record's field names as a holder: a trigger's press, or the source of a buttons record.
+#[derive(Clone, Copy)]
+enum Holder {
+    Press,
+    Source(Source),
+}
+
+/// The places that are on now, each with what holds it: a place stays on until the last holder (a pointer, a computer key, a
+/// device, a MIDI note) lets go.
 #[derive(Clone, Debug, Default)]
 pub struct Downs {
-    on: BTreeMap<Slot, u32>,
+    on: BTreeMap<Slot, Holders>,
     /// How many times the places that are on changed: a view marked at one version is current while it stays.
     version: u64,
 }
 
 impl Downs {
-    /// A record the Control `c` (named as the page names it) plays: a trigger's `on` adds or takes away one holder of its place,
-    /// and a buttons record is every button at once (one holder each). Says whether the record is to be delivered: a trigger's
-    /// down for a place another holder already holds, and its up while another holder remains, are not (the run's note neither
-    /// begins twice nor is cut), and an up for a place nobody holds passes, as it was sent. Any other kind has no place.
-    pub fn observe(&mut self, c: &Control, record: &Record) -> bool {
+    /// A record the Control `c` (named as the page names it) plays, from the source `source`: a trigger's `on` adds the record
+    /// as one holder of its place, and each field of a buttons record adds or takes the source from its button. Says whether
+    /// the record is to be delivered: a down for a place another holder already holds, and an up while another holder remains,
+    /// are not (the run's note neither begins twice nor is cut). A trigger's up for a place nobody holds passes, as it was
+    /// sent; a buttons record is the run's only when one of its places goes on or off, since it names every button and its
+    /// `off` fields may be buttons other sources hold. Any other kind has no place.
+    pub fn observe(&mut self, c: &Control, record: &Record, source: Source) -> bool {
         let key = match record.get("key") {
             Some(Field::Str(k)) => Some(k.clone()),
             _ => None,
         };
         match &c.kind {
             Kind::Triggers { first, .. } => {
-                let (Some(index), Some(Field::Bool(on))) =
-                    (record.get("index").and_then(Field::as_f64), record.get("on"))
-                else {
+                let (Some(index), Some(on)) = (record.get("index").and_then(Field::as_f64), record.get("on")) else {
                     return true;
                 };
                 let slot = (c.name.clone(), key, format!("trigger:{}", index as i64 - *first));
-                let held = self.on.get(&slot).copied().unwrap_or(0);
-                if *on {
-                    self.on.insert(slot, held + 1);
-                    if held == 0 {
-                        self.version += 1;
-                    }
-                    held == 0
-                } else if held > 1 {
-                    self.on.insert(slot, held - 1);
-                    false
-                } else {
-                    if self.on.remove(&slot).is_some() {
-                        self.version += 1;
-                    }
-                    true
-                }
+                // a record whose `on` is no bool names no place: it is the run's, to be refused where it belongs
+                !matches!(self.hold(&slot, on, Holder::Press), Some(Took::Still))
             }
             Kind::Buttons { buttons, .. } => {
+                // each field is one place, held by its source; the record is the run's when one of them goes on or off
+                let mut said = false;
                 for b in buttons {
-                    if let Some(Field::Bool(on)) = record.get(b) {
-                        let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
-                        let changed = if *on {
-                            self.on.insert(slot, 1).is_none()
-                        } else {
-                            self.on.remove(&slot).is_some()
-                        };
-                        if changed {
-                            self.version += 1;
-                        }
-                    }
+                    let Some(on) = record.get(b) else { continue };
+                    let slot = (c.name.clone(), key.clone(), format!("button:{b}"));
+                    // a field that is no bool names no place: the record is the run's, to be refused where it belongs
+                    said |= matches!(
+                        self.hold(&slot, on, Holder::Source(source)),
+                        Some(Took::On) | Some(Took::Off)
+                    );
                 }
-                true
+                said
             }
             _ => true,
         }
+    }
+
+    /// One holder of one place: an `on` adds it, an `off` takes it away, and the place is on while any remains. `None` when the
+    /// field is no bool.
+    fn hold(&mut self, slot: &Slot, on: &Field, holder: Holder) -> Option<Took> {
+        let Field::Bool(on) = on else {
+            return None;
+        };
+        let held = self.on.entry(slot.clone()).or_default();
+        let was = held.on();
+        let took = if *on {
+            let added = match holder {
+                Holder::Source(s) => held.sources.insert(s),
+                Holder::Press => {
+                    held.presses += 1;
+                    true
+                }
+            };
+            match added {
+                // a holder the place already had: the record says nothing the run has not got
+                false => None,
+                true if was => Some(Took::Still),
+                true => Some(Took::On),
+            }
+        } else {
+            let taken = match holder {
+                Holder::Source(s) => held.sources.remove(&s),
+                Holder::Press if held.presses > 0 => {
+                    held.presses -= 1;
+                    true
+                }
+                Holder::Press => false,
+            };
+            match taken {
+                // an `off` that took no holder: the place was off already
+                false => Some(Took::Loose),
+                true if held.on() => Some(Took::Still),
+                true => Some(Took::Off),
+            }
+        };
+        if !held.on() {
+            self.on.remove(slot);
+        }
+        if matches!(took, Some(Took::On) | Some(Took::Off)) {
+            self.version += 1;
+        }
+        Some(took.unwrap_or(Took::Loose))
     }
 
     /// Changes with each change of the places that are on.
@@ -89,12 +171,12 @@ impl Downs {
     /// `control`'s instance `key` is on: held by at least one holder.
     pub fn holds(&self, control: &str, key: Option<&str>, place: &str) -> bool {
         let slot = (control.to_owned(), key.map(str::to_owned), place.to_owned());
-        self.on.contains_key(&slot)
+        self.on.get(&slot).is_some_and(Holders::on)
     }
 
     /// Whether any place is on.
     pub fn any(&self) -> bool {
-        !self.on.is_empty()
+        self.on.values().any(Holders::on)
     }
 
     /// A snapshot a view keeps (`View::set_held`): `controls` are the Controls a view's gestures name, and `page_name` says
@@ -106,7 +188,7 @@ impl Downs {
             let Some(p) = press_of(&controls, g) else {
                 return false;
             };
-            page_name(&p.control).is_some_and(|c| on.contains_key(&(c, p.key, p.role)))
+            page_name(&p.control).is_some_and(|c| on.get(&(c, p.key, p.role)).is_some_and(Holders::on))
         })
     }
 }

@@ -9,11 +9,13 @@ use std::collections::BTreeSet;
 use wb_abi::Event;
 use wb_abi::schema::{VIEW_NODE_BASE, event, hold_mark};
 use wb_ui::control_input::Routed;
-use wb_ui::controls::{Control, Field, Record};
+use wb_ui::controls::{Control, Field, Kind, Record};
 use wb_ui::controls_hold::Held;
+use wb_ui::devices::{Pad, gamepad_records};
 use wb_ui::dom::DomNode;
 use wb_ui::findings::misplaced;
-use wb_ui::hold_marks::Downs;
+use wb_ui::hold_marks::{Downs, Source};
+use wb_ui::keys::{KeyState, Pressed, declared_key_map};
 use wb_ui::lower::{Options, lower};
 use wb_ui::node::{GestureKind, Node};
 use wb_ui::play::Phase;
@@ -517,11 +519,11 @@ fn a_down_place_is_marked_held_and_the_mark_goes_with_the_up() {
     let mut r = Rig::new("board");
     let mut downs = Downs::default();
     let c = r.controls[0].clone();
-    downs.observe(&c, &note(60, true));
+    downs.observe(&c, &note(60, true), Source::Other);
     let p = marks(&mut r, &downs);
     assert_eq!(p.len(), 1, "one patch: {p:?}");
     assert_eq!(held_ids(&r), vec![r.at("c")]);
-    downs.observe(&c, &note(60, false));
+    downs.observe(&c, &note(60, false), Source::Other);
     marks(&mut r, &downs);
     assert_eq!(held_ids(&r), Vec::<u32>::new());
 }
@@ -531,7 +533,7 @@ fn a_mark_does_not_churn_when_nothing_changed_and_survives_a_new_render() {
     let mut r = Rig::new("board");
     let mut downs = Downs::default();
     let c = r.controls[0].clone();
-    downs.observe(&c, &note(61, true));
+    downs.observe(&c, &note(61, true), Source::Other);
     marks(&mut r, &downs);
     assert_eq!(marks(&mut r, &downs), vec![], "the same marks patch nothing");
     // the next render of an equal tree patches nothing either: the mark is part of what the page holds
@@ -546,7 +548,7 @@ fn a_view_drawn_while_a_place_is_down_is_drawn_marked() {
     let mut r = Rig::new("after");
     let mut downs = Downs::default();
     let c = r.controls[0].clone();
-    downs.observe(&c, &note(60, true));
+    downs.observe(&c, &note(60, true), Source::Other);
     marks(&mut r, &downs);
     r.show("board");
     assert_eq!(held_ids(&r), vec![r.at("c")]);
@@ -562,6 +564,7 @@ fn a_button_place_is_marked_by_its_field_and_a_record_that_leaves_it_off_clears_
         &Record::new()
             .with("latch", Field::Bool(false))
             .with("tap", Field::Bool(true)),
+        Source::Other,
     );
     marks(&mut r, &downs);
     assert_eq!(held_ids(&r), vec![r.at("tap")]);
@@ -570,6 +573,7 @@ fn a_button_place_is_marked_by_its_field_and_a_record_that_leaves_it_off_clears_
         &Record::new()
             .with("latch", Field::Bool(true))
             .with("tap", Field::Bool(false)),
+        Source::Other,
     );
     marks(&mut r, &downs);
     assert_eq!(held_ids(&r), vec![r.at("latch")]);
@@ -581,7 +585,7 @@ fn a_mark_follows_a_control_renamed_for_the_page() {
     let mut downs = Downs::default();
     let mut c = r.controls[0].clone();
     c.name = "fm.keys".into();
-    downs.observe(&c, &note(62, true));
+    downs.observe(&c, &note(62, true), Source::Other);
     let p = r
         .view
         .set_held(downs.marker(r.controls.clone(), |local| Some(format!("fm.{local}"))));
@@ -598,22 +602,152 @@ fn holds_says_whether_a_place_is_on_whoever_holds_it() {
     let mut downs = Downs::default();
     let (keys, pads) = (r.controls[0].clone(), r.controls[1].clone());
     assert!(!downs.holds("keys", None, "trigger:0"), "nothing is down yet");
-    downs.observe(&keys, &note(60, true));
-    downs.observe(&keys, &note(60, true));
+    downs.observe(&keys, &note(60, true), Source::Other);
+    downs.observe(&keys, &note(60, true), Source::Other);
     assert!(downs.holds("keys", None, "trigger:0"));
     assert!(!downs.holds("keys", None, "trigger:1"), "another place");
     assert!(!downs.holds("keys", Some("k"), "trigger:0"), "another instance");
     assert!(!downs.holds("pads", None, "trigger:0"), "another Control");
-    downs.observe(&keys, &note(60, false));
+    downs.observe(&keys, &note(60, false), Source::Other);
     assert!(downs.holds("keys", None, "trigger:0"), "a second holder remains");
-    downs.observe(&keys, &note(60, false));
+    downs.observe(&keys, &note(60, false), Source::Other);
     assert!(!downs.holds("keys", None, "trigger:0"), "the last holder let go");
     downs.observe(
         &pads,
         &Record::new()
             .with("latch", Field::Bool(true))
             .with("tap", Field::Bool(false)),
+        Source::Other,
     );
     assert!(downs.holds("pads", None, "button:latch"));
     assert!(!downs.holds("pads", None, "button:tap"));
+}
+
+/// The Rig's `pads` Control with each button also on the gamepad: `latch` on keyA and pad button 0, `tap` on keyB and pad
+/// button 1, so one button can be held by a key and a pad at once.
+fn both_ways_pads(base: &Control) -> Control {
+    let mut c = base.clone();
+    let Kind::Buttons { buttons, keys, .. } = &c.kind else {
+        panic!("the Rig's second Control is a buttons Control")
+    };
+    c.kind = Kind::Buttons {
+        buttons: buttons.clone(),
+        keys: keys.clone(),
+        gamepad: (0..buttons.len() as i64).collect(),
+    };
+    c
+}
+
+fn pad(buttons: &[bool]) -> Pad {
+    Pad {
+        buttons: buttons.to_vec(),
+        axes: vec![],
+    }
+}
+
+/// A button held by a key and a pad together is one hold, as a trigger place held by several sources is: the first holder's
+/// down is the run's, a second holder adds nothing it is told, and only the last up is the release (leaf 1D6wCS).
+#[test]
+fn a_button_held_by_a_key_and_a_pad_is_released_by_its_last_holder() {
+    let r = Rig::new("board");
+    let mut downs = Downs::default();
+    let pads = both_ways_pads(&r.controls[1]);
+    let mut keys = KeyState::owned(vec![pads.clone()], declared_key_map(std::slice::from_ref(&pads)));
+    keys.unlock();
+    let Pressed::Record { record: held, .. } = keys.press("KeyB", true) else {
+        panic!("the key plays the button")
+    };
+    assert!(
+        downs.observe(&pads, &held, Source::Key),
+        "the first holder's down is the run's"
+    );
+    let on = pad(&[false, true]);
+    let reading = gamepad_records(&pads, &on, None);
+    assert_eq!(reading.len(), 1, "the pad's press makes a record: {reading:?}");
+    assert!(
+        !downs.observe(&pads, &reading[0], Source::Device),
+        "another holder of a button held tells the run nothing"
+    );
+    assert!(downs.holds("pads", None, "button:tap"));
+    // the pad lets go: the key still holds the button, so nothing is released
+    let off = pad(&[false, false]);
+    let reading = gamepad_records(&pads, &off, Some(&on));
+    assert_eq!(reading.len(), 1, "the pad's release makes a record: {reading:?}");
+    let said = downs.observe(&pads, &reading[0], Source::Device);
+    assert!(downs.holds("pads", None, "button:tap"), "the key still holds it");
+    assert!(
+        !said,
+        "the pad's up cuts nothing while the key holds it: the run is not told of a release"
+    );
+    // the key lets go: the last holder's up is the release
+    let Pressed::Record { record: let_go, .. } = keys.press("KeyB", false) else {
+        panic!("the key's up plays the button")
+    };
+    assert!(
+        downs.observe(&pads, &let_go, Source::Key),
+        "the last holder's up is the release"
+    );
+    assert!(!downs.holds("pads", None, "button:tap"), "no holder remains");
+}
+
+/// A holder that presses twice is one holder, the way a trigger place is kept from counting one press twice: a key repeat
+/// and a pad reading that repeats a button down send no record at all, so one up from each holder is the release.
+#[test]
+fn a_button_pressed_twice_by_one_holder_is_released_by_one_up() {
+    let r = Rig::new("board");
+    let mut downs = Downs::default();
+    let pads = both_ways_pads(&r.controls[1]);
+    let mut keys = KeyState::owned(vec![pads.clone()], declared_key_map(std::slice::from_ref(&pads)));
+    keys.unlock();
+    let Pressed::Record { record: held, .. } = keys.press("KeyB", true) else {
+        panic!("the key plays the button")
+    };
+    assert!(downs.observe(&pads, &held, Source::Key));
+    assert_eq!(keys.press("KeyB", true), Pressed::Nothing, "a key repeat sends nothing");
+    let on = pad(&[false, true]);
+    let first = gamepad_records(&pads, &on, None);
+    assert_eq!(first.len(), 1, "the pad's press makes a record: {first:?}");
+    assert!(!downs.observe(&pads, &first[0], Source::Device));
+    let same = pad(&[false, true]);
+    assert_eq!(
+        gamepad_records(&pads, &same, Some(&on)),
+        Vec::<Record>::new(),
+        "a pad reading that repeats a button down sends nothing"
+    );
+    // one up from each holder is the release: the pad's, then the key's
+    let off = pad(&[false, false]);
+    let reading = gamepad_records(&pads, &off, Some(&same));
+    assert_eq!(reading.len(), 1, "the pad's release makes a record: {reading:?}");
+    assert!(
+        !downs.observe(&pads, &reading[0], Source::Device),
+        "the key still holds it"
+    );
+    assert!(downs.holds("pads", None, "button:tap"));
+    let Pressed::Record { record: let_go, .. } = keys.press("KeyB", false) else {
+        panic!("the key's up plays the button")
+    };
+    assert!(downs.observe(&pads, &let_go, Source::Key));
+    assert!(!downs.holds("pads", None, "button:tap"), "one holder, one up");
+}
+
+/// One source that sends a button down twice holds it once (leaf 1D6wCS): a button's holder is a source, not a record, so the
+/// source's up is the release however many times its record said the button was down.
+#[test]
+fn a_source_that_sends_a_button_down_twice_holds_it_once() {
+    let r = Rig::new("board");
+    let mut downs = Downs::default();
+    let pads = both_ways_pads(&r.controls[1]);
+    let held = Record::new()
+        .with("latch", Field::Bool(false))
+        .with("tap", Field::Bool(true));
+    assert!(downs.observe(&pads, &held, Source::Key), "the down is the run's");
+    assert!(
+        !downs.observe(&pads, &held, Source::Key),
+        "a source's own second down tells the run nothing"
+    );
+    let up = Record::new()
+        .with("latch", Field::Bool(false))
+        .with("tap", Field::Bool(false));
+    assert!(downs.observe(&pads, &up, Source::Key), "the source's up is the release");
+    assert!(!downs.holds("pads", None, "button:tap"), "the source let go");
 }

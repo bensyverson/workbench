@@ -5,7 +5,7 @@
 
 use crate::controls::{Control, Field, FieldTy, Record, Refusal};
 use crate::grip_math::round_number;
-use crate::hold_marks::Downs;
+use crate::hold_marks::{Downs, Source};
 use std::collections::BTreeMap;
 
 /// Whether a record is in flight or final.
@@ -100,16 +100,35 @@ impl<S: Seams> Player<S> {
         self.controls.iter().find(|c| c.name == name)
     }
 
-    /// Plays a Control's record. Judged first (N012 and nothing logged, nothing previewed); then
-    /// delivered if the Control has an input; then, for a Control with a target, a preview waits for
+    /// Plays a Control's record, from the source `source`: a place a buttons record holds is held by that source, so a key,
+    /// the pointer and a device each hold it on their own ([`Source`]). Judged first (N012 and nothing logged, nothing
+    /// previewed); then delivered if the Control has an input; then, for a Control with a target, a preview waits for
     /// `flush` and a commit writes once.
+    pub fn play_from(
+        &mut self,
+        name: &str,
+        record: &Record,
+        phase: Phase,
+        source: Source,
+    ) -> Result<Played, PlayError> {
+        self.play_with(name, record, phase, true, source)
+    }
+
+    /// [`Player::play_from`] from a source the page cannot name (a view's `send`, a part's panel): one holder for all of them.
     pub fn play(&mut self, name: &str, record: &Record, phase: Phase) -> Result<Played, PlayError> {
-        self.play_with(name, record, phase, true)
+        self.play_from(name, record, phase, Source::Other)
     }
 
     /// [`Player::play`], delivering the record to the Control's input only when `deliver` (a device gesture's end
     /// writes its last record, which was delivered when it arrived).
-    fn play_with(&mut self, name: &str, record: &Record, phase: Phase, deliver: bool) -> Result<Played, PlayError> {
+    fn play_with(
+        &mut self,
+        name: &str,
+        record: &Record,
+        phase: Phase,
+        deliver: bool,
+        source: Source,
+    ) -> Result<Played, PlayError> {
         let Some(c) = self.controls.iter().find(|c| c.name == name) else {
             let names: Vec<&str> = self.controls.iter().map(|c| c.name.as_str()).collect();
             return Err(PlayError::NoControl(format!(
@@ -124,7 +143,7 @@ impl<S: Seams> Player<S> {
         c.judge(record)?;
         // a holder of a place another holds, or one that leaves while another remains, changes nothing the run is told
         let deliver = if deliver {
-            self.downs.observe(c, record)
+            self.downs.observe(c, record, source)
         } else {
             deliver
         };
@@ -173,9 +192,9 @@ impl<S: Seams> Player<S> {
     pub fn device(&mut self, name: &str, record: &Record, at_ms: f64) -> Result<Played, PlayError> {
         let has_target = self.control(name).is_some_and(|c| c.target_of(record).is_some());
         if !has_target {
-            return self.play(name, record, Phase::Commit);
+            return self.play_from(name, record, Phase::Commit, Source::Device);
         }
-        let played = self.play(name, record, Phase::Preview)?;
+        let played = self.play_from(name, record, Phase::Preview, Source::Device)?;
         self.gestures.insert(name.to_owned(), (record.clone(), at_ms));
         Ok(played)
     }
@@ -193,7 +212,7 @@ impl<S: Seams> Player<S> {
             .filter_map(|n| {
                 let (record, _) = self.gestures.remove(&n)?;
                 // every record of the gesture was logged as it arrived, `device`'s previews: the end only writes
-                let played = self.play_with(&n, &record, Phase::Commit, false);
+                let played = self.play_with(&n, &record, Phase::Commit, false, Source::Device);
                 Some((n, played))
             })
             .collect()

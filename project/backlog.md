@@ -511,3 +511,17 @@ Ben's hypothesis: the guide's workflow could start with the model writing Dream 
 unbounded inputs are the bar's file list alone; and each builder would need its own node count the way
 `bar_nodes` is one, a second definition to hold to the builder's. **Un-park:** a state that reaches one of them past the range (a checker that reports thousands of
 findings in one job, a result whose render is huge), or a third pane with an unbounded list.
+
+## 2026-12-09: the page merges a buttons Control's sources into one record
+
+**What:** a `.buttons` Control's record is one source's snapshot of every button (`wb-ui`'s `KeyState`, `controls_hold::Held` and
+`devices::gamepad_records` each spell every field), so the run's log holds the last source's word: a pads record releasing `latch`
+while a key holds `tap` says `tap: false`, and the `step` reads `tap` up though the key still holds it. The page's own answer is
+right since leaf 1D6wCS ([by source](2026-12-09-button-holders-by-source.md)): each button is held by a source, and it is on while
+any source holds it. What is left is the record sent: merge the sources' state (the three states the page already keeps) into one
+record, and send it when the union changes.
+
+**Parked:** the merge is a change to what the run receives, which touches the log, `Named`, the branch machinery and wb-core's
+`Held`, not one crate's hold table; and the only thing wrong today is a workbench with two sources on one buttons Control at once
+(a keyboard and a gamepad), which no founding example has. **Un-park:** a workbench played by two sources on one Control at once
+(a piano on keys and a pad), or a `step` whose `bool` field is read as a state rather than an edge.
