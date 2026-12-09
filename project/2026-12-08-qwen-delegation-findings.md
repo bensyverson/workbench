@@ -12,6 +12,7 @@ Ben asked to try Sonnet-level leaves on Qwen4 35B-A3B through `pi`, reviewed car
 |---|---|---|---|---|---|
 | `5Gy1eI` | Deletion with a reference sweep: three JS-era tools and every live pointer to them | 574 s | 49 (2) | 41k / 20k | **Good.** Landed as bc09afa6 with two integrator touches |
 | `eZ4NCZ` | Rust behavior change across three crates under a ruling, with a red probe to turn green | 520 s | 80 (5) | 57k / 27k | **Very good.** Landed with one integrator edit, to its commit message |
+| `6cpPeW` | Runtime-state change in the page core's live paths (count a person's inputs apart from T) | 1,350 s | 123 (2) | 126k / 86k | **Works, not landed.** Gate green; its design (a side record of preview log indexes) needs a review first. Kept on branch `qwen76b-result` |
 
 ### `5Gy1eI`: delete the JS-era gallery readers
 
@@ -29,3 +30,11 @@ Run interactive in tmux, watched by a background idle-watcher. It needed no inpu
 - **Right:** it took the next free K code (K024) after reading the reserved ones, and built one `text_files` helper that both `wb package hash` and `wb bundle` use, so the two cannot drift. Each new test was seen failing for the right reason, with the failing line pasted. It renamed the probe and extended an existing registry sweep. It also ran the built binary end to end beyond the brief's gate, and that run found a real friction: an unlisted binary file drew K005, whose fix (`wb package hash`) now skips the file. It fixed that red first and flagged it as a deviation. The integrator agrees with the call. It left Delivered behavior alone, as the brief said for an unsettled case.
 - **Missed or weak:** its commit message gave an invented reason ("a bundle may carry base64 bytes") for Delivered saying nothing. The integrator removed it.
 - **Lesson:** a Rust change across crates, under a stated rule with a red probe, suits it as well as Sonnet would here. The brief's "if the rule does not settle it, leave it and say so" worked: it kept to the rule and reported the gaps. Check its stated reasons, not only its code.
+
+### `6cpPeW`: the status line counts what a person did
+
+Run interactive in tmux. It needed no input, but it used 70% of its 262k context, against about 25% for the other runs, and took 22 minutes.
+
+- **Right:** it found the real obstacle and said so: the run's log cannot tell a gesture's preview rebuild from its commit. Its tests failed first for the right reasons, with the lines pasted. It changed one existing test and explained why: a lone `input` event is a preview, so it now counts none. It refused to fake the scrub test: a run with no time has no timeline to scrub, and it unit-tested the rule underneath instead. The gate was green.
+- **Weak:** its design keeps a side record of the log indexes that are previews (`Previews`, with mark and promote). That record is set at five call sites across the live paths, and a drag's last preview is promoted when the release logs nothing. This is the "second counter that can drift" the brief asked it to avoid, written as marks. It may still be the least bad option short of logging the phase. A log cut on rewind or recovery could leave stale indexes, and no test shows otherwise. It was not landed in session 76: a fresh reviewer, and probably a design call (log the phase on the entry instead), come first.
+- **Lesson:** where a task touches runtime state across several call sites and the clean fix needs a design choice the brief did not make, it builds a working mechanism, not the cleanest one, and spends far more context getting there. Give it work where the design is settled. Changes to runtime state need a stated contract, as the harness notes say for Sonnet.
