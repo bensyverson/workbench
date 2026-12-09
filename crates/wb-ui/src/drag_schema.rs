@@ -60,22 +60,30 @@ impl Shape {
     }
 }
 
-/// Whether the type node is `point2 @ <F>`, written out or through an alias (`[frame.tag]`).
+/// Whether the type node is `point2 @ <F>`, written out or through aliases (`[frame.tag]`), however many link the name to it.
 fn names_point2(ck: &Checked, file: FileId, node: TypeId) -> bool {
+    /// Aliases of aliases a chain follows before it gives up (a cycle is the checker's to refuse).
+    const MOST_LINKS: usize = 16;
     let is = |f: FileId, n: TypeId| ck.file(f).tag(n).is_some_and(|t| t.kind == TagKind::Point(2));
-    if is(file, node) {
-        return true;
+    let (mut file, mut node) = (file, node);
+    for _ in 0..=MOST_LINKS {
+        if is(file, node) {
+            return true;
+        }
+        let TypeKind::Named { name, .. } = &ck.file(file).parsed.ast[node].kind else {
+            return false;
+        };
+        let next = (0..ck.files.len()).find_map(|i| {
+            let f = FileId(i as u32);
+            ck.file(f).parsed.file.decls.iter().find_map(|d| match d {
+                Decl::Alias { head, alias_of } if &head.name == name => Some((f, *alias_of)),
+                _ => None,
+            })
+        });
+        let Some((f, n)) = next else { return false };
+        (file, node) = (f, n);
     }
-    let TypeKind::Named { name, .. } = &ck.file(file).parsed.ast[node].kind else {
-        return false;
-    };
-    (0..ck.files.len()).any(|i| {
-        let f = FileId(i as u32);
-        ck.file(f).parsed.file.decls.iter().any(|d| match d {
-            Decl::Alias { head, alias_of } => &head.name == name && is(f, *alias_of),
-            _ => false,
-        })
-    })
+    false
 }
 
 /// What the kit does with one field of a drag's record.

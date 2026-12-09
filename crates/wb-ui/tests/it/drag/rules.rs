@@ -305,3 +305,36 @@ pub language B {
     assert_eq!(point_of("Named").as_deref(), Some("at"));
     assert_eq!(point_of("Vect"), None);
 }
+
+#[test]
+fn an_alias_of_an_alias_of_a_point_is_still_the_point() {
+    use bench_check::{DeclRef, FileId};
+    use wb_ui::drag_schema::DragSchema;
+    let ck = checked_from(
+        "bench 1
+frame F: 2
+type Spot = point2 @ F
+type Pt = Spot
+record Chain { at: Pt = vec2(1.0, 1.0) }
+record St { n: int }
+pub builder B { title: String }
+pub language B {
+  fn init(p: B) -> St { return St(n: 0) }
+  fn step(st: inout St, p: B, c: [Chain max 2]) {}
+}
+",
+    );
+    let i = ck.files[0]
+        .parsed
+        .file
+        .decls
+        .iter()
+        .position(|d| matches!(d, bench_syntax::ast::Decl::Record { head, .. } if head.name == "Chain"))
+        .unwrap();
+    let d = DeclRef {
+        file: FileId(0),
+        index: i as u32,
+    };
+    let p = DragSchema::of_decl(&ck, d).unwrap().point().map(str::to_owned);
+    assert_eq!(p.as_deref(), Some("at"));
+}
