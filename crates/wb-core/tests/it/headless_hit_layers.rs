@@ -75,12 +75,13 @@ fn a_hits_all_layers_shape_that_takes_no_gesture_still_stops_the_pointer() {
         !failed,
         "the room did not hear the press: {held}\n(the hold said: {text})"
     );
-    // beside the wall the pointer passes to the room
-    let (failed, text) = run(
-        &mut page,
-        "hold view=\"a.face + b.shade\" at=15,5 for=0.2\nexpect out=a.last value=36\n",
+    // beside the wall the layer's own box (`.wb-hits-all` on it) still takes the pointer: the room hears nothing either
+    let (_, text) = run(&mut page, "hold view=\"a.face + b.shade\" at=15,5 for=0.2\n");
+    let (failed, held) = run(&mut page, "expect out=a.last value=0\n");
+    assert!(
+        !failed,
+        "the room heard a press the .all layer's box takes: {held} ({text})"
     );
-    assert!(!failed, "{text}");
 }
 
 #[test]

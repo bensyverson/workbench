@@ -80,9 +80,15 @@ fn aimed_in(views: &[View], v: &View, t: Target) -> Result<Target, Status> {
     if above.is_empty() {
         return Ok(t);
     }
+    // what a person's pointer finds there: the topmost layer over it that holds the point, by the element it hits, or
+    // `None` for a layer that takes every hit and has no element there
     let over = |p: [f64; 2]| {
         let b = v.to_bottom(p);
-        above.iter().find_map(|w| w.under(b).map(|j| w.entries[j].path.clone()))
+        above.iter().rev().find_map(|w| {
+            w.under(b)
+                .map(|j| Some(w.entries[j].path.clone()))
+                .or_else(|| w.walls(b).then_some(None))
+        })
     };
     // a point of it the layers above leave bare, and that its own layer gives it
     let shows = hit::candidates(e)
@@ -93,9 +99,16 @@ fn aimed_in(views: &[View], v: &View, t: Target) -> Result<Target, Status> {
     }
     let top = hit::candidates(e).first().and_then(|p| over(*p));
     match top {
-        Some(path) => Err(unresolved(
+        Some(Some(path)) => Err(unresolved(
             format!("`{}` is covered by `{path}`: a pointer cannot reach it", e.path),
             format!("`el={path}` is what a person's pointer finds there"),
+        )),
+        Some(None) => Err(unresolved(
+            format!(
+                "`{}` is covered by a layer drawn over it that takes every hit in its box: a pointer cannot reach it",
+                e.path
+            ),
+            "set that layer's `hits` to `.marked` or `.none`".to_owned(),
         )),
         None => Ok(t),
     }
@@ -257,7 +270,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
         many if layers => many
             .iter()
             .rev()
-            .find(|v| v.under(at).is_some())
+            .find(|v| v.under(at).is_some() || v.walls(at))
             .unwrap_or(&many[many.len() - 1]),
         _ => {
             return Err(unresolved(

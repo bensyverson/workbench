@@ -112,6 +112,13 @@ impl View {
         [one(0), one(1)]
     }
 
+    /// Whether this layer's box takes a pointer at `at`, a point of the pane's bottom frame: a layer that takes every hit
+    /// (`hits: .all`) holds its whole box, drawn or bare, as the page's layer element does (`[wb.stack]`).
+    pub(super) fn walls(&self, at: [f64; 2]) -> bool {
+        let p = to_px(self.extent.as_ref(), self.size, self.local(at));
+        self.blocks && (0.0..=self.size[0]).contains(&p[0]) && (0.0..=self.size[1]).contains(&p[1])
+    }
+
     /// What a pointer finds at `at`, a point of the pane's bottom frame.
     pub(super) fn under(&self, at: [f64; 2]) -> Option<usize> {
         hit::under(&self.entries, self.blocks, self.local(at))

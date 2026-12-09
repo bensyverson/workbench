@@ -540,3 +540,30 @@ fn bundle_writes_the_hashes_of_the_package_folder_into_the_bundled_manifest() {
         "an unlisted file is carried and hashed"
     );
 }
+
+/// A package folder that holds a non-text file (a screenshot, say) cannot be bundled: `wb bundle` reads every
+/// file of the folder as UTF-8 text, not only the modules, and refuses with exit 4.
+#[test]
+#[ignore = "red probe for a package with a binary file refusing to bundle"]
+fn red_probe_bundle_of_a_package_with_a_binary_file() {
+    let wasm = scratch("core-binary.wasm", &[0, 97, 115, 109, 1, 0, 0, 0]);
+    let root = fresh("binary-file");
+    let dir = root.join("packages").join("lang");
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    std::fs::write(
+        dir.join("lang.bench"),
+        "bench 1\nexport fn pi() -> f64 { return 3.14 }\n",
+    )
+    .expect("write");
+    std::fs::write(dir.join("shot.png"), [0xff, 0xfe, 1, 2]).expect("write");
+    std::fs::write(
+        dir.join("wb-package.json"),
+        r#"{"name": "lang", "version": "0.1.0", "modules": ["lang.bench"]}"#,
+    )
+    .expect("write");
+    let main = root.join("w.bench");
+    std::fs::write(&main, "bench 1\nuse lang { pi }\n").expect("write");
+    let page = root.join("page.html");
+    let o = bundle(&main, &wasm, &page);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
