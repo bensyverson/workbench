@@ -99,3 +99,33 @@ fn a_refused_edit_answers_a_frame_carrying_its_row_at_once() {
     frame(show_text(1, 3.0));
     assert_eq!(edit(99, 99, t.cast(), 1, 4.0), code::REFUSED_RANGE);
 }
+
+/// rev79c F3 (older than 7f6db708, which kept it): the page has already typed the character into
+/// the box when the core refuses it (a read-only file), and nothing brings the box back. The
+/// refusal's frame carries no step; the box's quiet check (`web/text-input.js` `verify`) sees the
+/// length differ and sends the box's text by `replace_text`, which is refused the same way and
+/// also answers no step, so the box keeps text the core does not hold.
+#[test]
+#[ignore = "red probe for e1kwcX: a refused edit leaves the box diverged (rev79c F3)"]
+fn red_probe_a_refused_edit_leaves_the_box_holding_text_the_core_refused() {
+    frame(init());
+    let (p, n) = put(&workbench().encode());
+    frame(load_texts(p, n, 0.0));
+    let shown = frame(show_text(2, 1.0));
+    let core: Vec<u16> = shown.window.text.clone();
+    // the box, after the browser put the typed `x` at 0
+    let mut boxed: Vec<u16> = vec![u16::from(b'x')];
+    boxed.extend(&core);
+    let (t, _) = put(&[b'x', 0]);
+    let f = frame(edit(0, 0, t.cast(), 1, 2.0));
+    assert!(f.edit.is_none(), "the refusal's frame says nothing of the box");
+    // verify: the box's length is not the core's, so the page sends the box's whole text
+    assert_ne!(boxed.len() as u32, f.text_len);
+    let bytes: Vec<u8> = boxed.iter().flat_map(|u| u.to_le_bytes()).collect();
+    let (b, _) = put(&bytes);
+    let f = frame(replace_text(b.cast(), boxed.len(), 1, 3.0));
+    assert!(
+        f.edit.is_some() || f.text_hash == wb_abi::text_hash(boxed.iter().copied()),
+        "the box keeps `x` the core refused: no step brings it back"
+    );
+}
