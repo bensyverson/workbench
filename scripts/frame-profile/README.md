@@ -5,7 +5,7 @@ The scripts behind [the frame profile](../../project/2026-12-04-frame-profile.md
 - `7soE7c-drive.mjs <workbench.js> [--reps n] [--rebuilds n] [--prof dir]`: kit/wb's `open` and `play` in-process, timed per phase, with optional CPU profiles and a count of rebuilds.
 - `7soE7c-drive-copy.mjs`: the same, against a kit copy whose `scripts/wb/env.js` loads modules from short `file://` URLs instead of `data:` URLs (made by hand, as the profile's Method says).
 - `7soE7c-agg.mjs`, `7soE7c-groups.mjs <profile>`: group a `.cpuprofile`'s self time by kit folder and inclusive time by named function.
-- `7soE7c-edit.js`, `7soE7c-inject.js`, `7soE7c-loadfacts.js`: page snippets (not modules), the page-side timers and module-request counts used with headless WebKit (`scripts/stall-probe`).
+- `7soE7c-edit.js`, `7soE7c-inject.js`, `7soE7c-loadfacts.js`: page snippets (not modules), the page-side timers and module-request counts used with headless WebKit (`scripts/stall-probe`, deleted 2026-12-08; at the tag `js-gallery-final`).
 - `7soE7c-note.txt`: the agent's working notes.
 
 ## Traps

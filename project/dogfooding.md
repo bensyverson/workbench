@@ -9,7 +9,7 @@
 3. **Run blind legs** on a set of tasks, with a non-game leg, and no checker where the thing does not exist yet. Gang the changes first (see Cadence).
 4. **Read them as research** (the philosophy and method below): behaviors wanted, then every way to enable each, then the options that cover several, then weigh, then recommend.
 5. **Build the cheap pieces** first: a documentation fix, an example edit, a change using a mechanism the kit already has. Delegate builders to Sonnet in worktrees; the main thread keeps the design call and reads every merged diff.
-6. **Score regressions with the request suite** (`scripts/request-suite`), so a gap shows up before a person meets it, and an expected failure that starts to pass is a tripwire.
+6. **Score regressions**, so a gap shows up before a person meets it, and an expected failure that starts to pass is a tripwire. The request suite (`scripts/request-suite`) that did this was retired with the JS gallery: it read the old `gallery.json`, which c9a42b10 replaced (2026-12-08). No replacement yet.
 7. **Record it** in a dated findings doc, correcting an earlier doc in place when a finding overturns it. The decisions made without the user go in the report, with the options passed over.
 
 

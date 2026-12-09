@@ -8,6 +8,8 @@
 
 [`scripts/stall-probe`](../scripts/stall-probe/README.md): the published folder built by `scripts/slice-artifact/build.js`, timing spans patched into the temp copy, run in headless WebKit (`sleepy` 0.2.0, 1280x800, 60 frames a second, `performance.now` stepping by 1 ms). "Framed" is `<iframe sandbox="allow-scripts allow-same-origin">` of another origin. A **long frame** is a gap over 1/15 s.
 
+> **Note (2026-12-08, session 76):** `scripts/stall-probe` and the `slice-artifact` build it ran were deleted with the JS gallery; both are at the tag `js-gallery-final`.
+
 **Calibration** (`measure.js inject-span inject-task inject-render --seconds 20`): each of the three kinds of injected stall, 9 times, gave 9 long frames, 9 driver-capped frames and an N001 counting 9. An injected span was named; a task between frames read as `(busy outside the spans)`; a heavy repaint read as `(idle: the frame came late)`. So **"idle" does not mean "throttled"**. A `--bare` run (no spans, 20 s) had no long frames, as the instrumented one had.
 
 **Load.** Other agents ran `npm test` on this machine throughout (about 28 s of heavy CPU each; load average up to 19). From 12:08:48 CST the processes and load were sampled every 5 s. A long frame counts as "under tests" if a `node --test` process was seen within 5 s of it. The sampler and that classification were scratch scripts and are not kept.

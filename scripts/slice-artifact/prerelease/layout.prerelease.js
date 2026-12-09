@@ -1,16 +1,10 @@
 // What goes into the publishable folder: the modules, the files the page fetches, the entry page and the local pages.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, writeFile, stat, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join, posix } from "node:path";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import { readFile } from "node:fs/promises";
 import { importGraph, staticImports, groupFiles, entryPage, wrapped, contentTypeOf, GROUP_LIMIT, QUERY, CAPABILITIES } from "../layout.js";
 
 const root = new URL("../../../", import.meta.url);
-const run = promisify(execFile);
-const builder = new URL("../build.js", import.meta.url).pathname;
 const hostPage = () => readFile(new URL("kit/page/host/index.html", root), "utf8");
 
 test("contentTypeOf names the type of every file the publisher would not infer one for from its extension", () => {
@@ -94,53 +88,4 @@ test("a local page wraps the entry page, and the fake one defines claude before 
   assert.ok(fake.includes(page));
   assert.ok(fake.indexOf('<script src="fake-claude.js"></script>') < fake.indexOf('type="module"'));
   assert.ok(fake.includes('<script src="fake-claude.js"></script>'));
-});
-
-test("the build writes a folder closed under its imports, with what the page fetches, and lists no local file", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "slice-artifact-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const { stdout } = await run(process.execPath, [builder, dir, "--json"]);
-  const out = JSON.parse(stdout);
-  assert.deepEqual([out.root, out.page, out.capabilities], [dir, "index.html", { sample: {}, downloads: true }]);
-  const paths = out.groups.flat().map((/** @type {any} */ f) => f.path);
-  assert.equal(new Set(paths).size, paths.length);
-  assert.ok(out.groups.every((/** @type {any[]} */ g) => g.length <= GROUP_LIMIT));
-  const needed = ["LICENSE", "kit/vendor/acorn/LICENSE", "examples/survey/site/LICENSE", "examples/survey/diagnostics/LICENSE",
-    "kit/page/host/main.js", "kit/page/host/ask-panel.js", "kit/agent/ask.js", "kit/agent/tool.js", "kit/wb/play.js", "kit/page/host/host.css",
-    "kit/define/index.js", "kit/workbench/index.js", "kit/workbench/README.md", "examples/survey/workbench.js", "examples/survey/site/wb-package.json",
-    "examples/survey/diagnostics/list.js", "examples/survey/rover/rover.runtime.js", "examples/survey/tally/examples/log.js"];
-  for (const p of needed) assert.ok(paths.includes(p), p);
-  assert.ok(!paths.some((/** @type {string} */ p) => /\.html$|fake|\/test\/|prerelease|\.d\.ts$/.test(p)));
-  assert.deepEqual(paths.filter((/** @type {string} */ p) => p.endsWith(".md")), ["kit/workbench/README.md"]);
-  assert.equal(await readFile(join(dir, "LICENSE"), "utf8"), await readFile(new URL("LICENSE", root), "utf8"));
-  for (const f of out.groups.flat()) {
-    assert.equal((await stat(join(dir, f.path))).size, f.size, f.path);
-    assert.equal(f.contentType, f.path.endsWith(".mjs") ? "text/javascript" : f.path.endsWith(".md") ? "text/markdown" : /(^|\/)LICENSE$/.test(f.path) ? "text/plain" : undefined, f.path);
-    if (f.path.startsWith("kit/") && /\.m?js$/.test(f.path)) {
-      for (const spec of staticImports(f.path, await readFile(join(dir, f.path), "utf8"))) assert.ok(paths.includes(posix.join(posix.dirname(f.path), spec)), `${f.path} imports ${spec}`);
-    }
-  }
-  const page = await readFile(join(dir, "index.html"), "utf8");
-  assert.equal(page, entryPage(await hostPage()));
-  assert.equal(await readFile(join(dir, "local.html"), "utf8"), wrapped(page));
-  assert.equal(await readFile(join(dir, "local-fake.html"), "utf8"), wrapped(page, { fake: true }));
-  assert.equal(await readFile(join(dir, "fake-claude.js"), "utf8"), await readFile(new URL("../fake-claude.js", import.meta.url), "utf8"));
-});
-
-test("the build prints each file with its size, by group", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "slice-artifact-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const { stdout } = await run(process.execPath, [builder, dir]);
-  assert.match(stdout, /^group 1 of \d+: \d+ files, \d+ bytes$/m);
-  assert.match(stdout, /^ *\d+ {2}kit\/page\/host\/main\.js$/m);
-  assert.match(stdout, /capabilities \{"sample":\{\},"downloads":true\}/);
-});
-
-test("the build refuses a folder with something in it, and no folder", async (t) => {
-  const dir = await mkdtemp(join(tmpdir(), "slice-artifact-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  await writeFile(join(dir, "keep.txt"), "keep");
-  await assert.rejects(run(process.execPath, [builder, dir]), (/** @type {any} */ e) => e.code === 2 && /not empty/.test(e.stderr));
-  assert.equal(await readFile(join(dir, "keep.txt"), "utf8"), "keep");
-  await assert.rejects(run(process.execPath, [builder]), (/** @type {any} */ e) => e.code === 2 && /usage/.test(e.stderr));
 });

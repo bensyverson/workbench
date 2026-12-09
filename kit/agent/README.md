@@ -1,6 +1,6 @@
 # kit/agent: the in-page agent's one tool and its prompt
 
-A person asks for a change to a running workbench and an agent in the page makes it, with one tool, `eval`, over `wb` ([ruled](../../project/2026-11-29-lab-api-and-cli-draft.md), section 6). This is the library: no DOM, no `claude` object, no Node built-ins; `sample` is handed in. The page's box is [kit/page/host](../page/host/README.md#asking-claude). First cut: every write applies and can be undone; there is no `send`, so no Ask or Read-only mode. Terminal trials: [scripts/slice-trial](../../scripts/slice-trial/README.md); the artifact that holds it: [scripts/slice-artifact](../../scripts/slice-artifact/README.md).
+A person asks for a change to a running workbench and an agent in the page makes it, with one tool, `eval`, over `wb` ([ruled](../../project/2026-11-29-lab-api-and-cli-draft.md), section 6). This is the library: no DOM, no `claude` object, no Node built-ins; `sample` is handed in. The page's box is [kit/page/host](../page/host/README.md#asking-claude). First cut: every write applies and can be undone; there is no `send`, so no Ask or Read-only mode. Terminal trials: [scripts/slice-trial](../../scripts/slice-trial/README.md).
 
 ## A request, start to end
 
