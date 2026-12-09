@@ -13,7 +13,8 @@ Bench goes from a toy language in a browser to a credible application language. 
 3. **A second backend: emit C.** The user can build on the C, and the C compiler does the optimizing. `wb` uses the environment's compiler; the compilation and link pipeline is defined per OS (host libraries per capability). Direct machine code (x86, AArch64 from LIR) stays possible later; Ben's view is that it is not a big lift with LIR. No large dependency (no wasm2c or wasmtime) to save a little time.
 4. **Regex and Unicode bridge to host capabilities**, not our own. A host-versioned result is logged as an input, so replay holds; that is an accepted, declared exception to "same answer on every backend".
 5. **Replay is guaranteed across hosts; live state transfer is not.** Capability results are logged, so a record replays with no device; a handle whose content was not stored marks the record not portable. Per-step state hashing should give way to checkpoints (it costs O(state) every step today).
-6. **No lasting JavaScript escape hatch** still holds (`AGENTS.md`): capabilities are the kit's host code, never package JS.
+6. **Rewind is something we get for free, never something we work around** (Ben, later the same day). Three tiers: determinism always (the language's semantics, and the C backend's parity oracle); recording on by default in the page and `wb run`, bounded, with content-hashed payloads, and off by default in an exported app; rewind and hash verification as dev tools (checkpoints, not every step). Rewind never un-does an effect. A design choice that bends a capability or the language to keep rewind working is the wrong choice.
+7. **No lasting JavaScript escape hatch** still holds (`AGENTS.md`): capabilities are the kit's host code, never package JS.
 
 ## What the design must answer
 
