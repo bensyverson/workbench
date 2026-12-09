@@ -2,7 +2,9 @@
 //! input holds the values from its `min` to its `max`; the host refuses one outside its target's range, so the
 //! input's range must lie inside it. The target's own range is the checker's type range
 //! ([`target_bounds`]) narrowed by a param's `in:` (`Program::param_range`), which the page lays the same way. Only
-//! the ends are judged: no value is sent and nothing is built.
+//! the ends are judged: no value is sent and nothing is built. An element that sends nothing is never judged (gO9SUj,
+//! bm7IOu): a disabled input sends nothing, and so does an `<input>` inside an `<svg>` and outside a `foreignObject`,
+//! which the browser renders as an inert SVG element with no control in it.
 
 use crate::control_input::{Sends, bind_target, input_sends};
 use crate::dom::DomNode;
@@ -65,8 +67,17 @@ fn range_text(b: &Bounds) -> String {
     format!("{}...{}", end(b.min), end(b.max))
 }
 
-fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, out: &mut Vec<Finding>) {
-    if node.holds.is_none()
+fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, in_svg: bool, out: &mut Vec<Finding>) {
+    // the browser's reading of the tree: an input inside an `<svg>` (outside a `foreignObject`) is an inert
+    // SVG element, and a disabled input is not operable; neither sends anything (gO9SUj, bm7IOu)
+    let in_svg = match node.tag() {
+        Some("svg") => true,
+        Some("foreignObject") => false,
+        _ => in_svg,
+    };
+    let sends_something = !in_svg && !node.attrs.contains_key("disabled");
+    if sends_something
+        && node.holds.is_none()
         && let Some(g) = node.gestures.as_ref().and_then(|g| g.on.as_ref())
         && let Some(address) = bind_target(ck, g)
     {
@@ -92,7 +103,7 @@ fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, out: 
         }
     }
     for k in &node.kids {
-        walk(ck, k, program, own, out);
+        walk(ck, k, program, own, in_svg, out);
     }
 }
 
@@ -100,7 +111,7 @@ fn walk(ck: &Checked, node: &DomNode, program: &mut Program, own: DeclRef, out: 
 pub fn check_binds(ck: &Checked, view: &View, program: &mut Program, own: DeclRef) -> Vec<Finding> {
     let mut out = Vec::new();
     if let Some(root) = view.dom() {
-        walk(ck, root, program, own, &mut out);
+        walk(ck, root, program, own, false, &mut out);
     }
     out
 }
