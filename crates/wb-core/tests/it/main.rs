@@ -45,6 +45,7 @@ mod headless_shot;
 mod headless_stacked_addressing;
 mod headless_view_spelling;
 mod honest;
+mod js_defects_controls;
 mod js_defects_drafts;
 mod js_defects_timeline;
 mod kit_core_invariants;

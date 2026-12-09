@@ -17,6 +17,7 @@ mod drag;
 mod golden;
 mod grips;
 mod hold_gesture;
+mod js_defects_controls;
 mod land;
 mod lower;
 mod measure;

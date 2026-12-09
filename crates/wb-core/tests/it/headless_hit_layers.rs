@@ -6,7 +6,7 @@ use wb_core::headless::{Page, batch_text};
 
 /// A floor plan of rooms 20 by 20: `face` is a room whose whole floor takes a press, `half` a closet in its left half
 /// that takes another, `shade` a wall drawn over the left half that takes none.
-const PAD: &str = r#"bench 1
+pub(crate) const PAD: &str = r#"bench 1
 use view { Node, View, Extent, el, hold }
 
 frame Plane: 2
