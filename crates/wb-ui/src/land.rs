@@ -118,9 +118,10 @@ pub fn land(root: &Node, extent: Option<&Extent>, opts: &Options) -> Landed {
     if extent.fit == Fit::Uniform {
         // a lifted layer's percents are of the fitted drawing, which the page places inside the box (`[land.units]`)
         dom.attrs.insert("wb-fit".into(), "uniform".into());
+        // not `num`: six decimals would round a very tall drawing's proportions to 0, and the page then keeps the percents
         dom.attrs.insert(
             "wb-aspect".into(),
-            num((extent.max[0] - extent.min[0]) / (extent.max[1] - extent.min[1])),
+            ((extent.max[0] - extent.min[0]) / (extent.max[1] - extent.min[1])).to_string(),
         );
     }
     let mut around: Vec<Holder> = Vec::new();

@@ -441,3 +441,42 @@ fn a_surface_in_a_uniform_frame_says_its_rectangle_as_fractions_of_the_drawing()
         );
     }
 }
+
+// ---- rev77a probes
+
+#[test]
+fn rev77a_a_y_up_uniform_frame_gives_fractions_from_the_top() {
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::el(
+            "circle",
+            vec![("at", at(25.0, 10.0)), ("r", num(6.0))],
+            vec![],
+        )],
+    );
+    let mut e = extent([0.0, 0.0], [100.0, 40.0]);
+    e.y_up = true;
+    e.fit = wb_ui::node::Fit::Uniform;
+    let (d, _) = landed(&n, Some(&e));
+    let handle = &d.kids[1];
+    // y = 10 of 0..40 running up is 30 below the top: 0.75 of the drawing
+    assert_eq!(handle.attrs.get("wb-fy").map(String::as_str), Some("0.75"));
+}
+
+#[test]
+fn rev77a_a_very_tall_uniform_drawings_proportions_are_not_rounded_to_nothing() {
+    let n = Node::el(
+        "svg",
+        vec![],
+        vec![Node::el("circle", vec![("at", at(0.0, 0.0)), ("r", num(6.0))], vec![])],
+    );
+    let mut e = extent([0.0, 0.0], [1.0, 3_000_000.0]);
+    e.fit = wb_ui::node::Fit::Uniform;
+    let (d, _) = landed(&n, Some(&e));
+    let aspect: f64 = d.attrs.get("wb-aspect").expect("aspect").parse().expect("number");
+    assert!(
+        aspect > 0.0,
+        "wb-aspect is {aspect}: the page skips its fit and keeps percents"
+    );
+}
