@@ -109,8 +109,7 @@ fn the_probe_page_shows_two_hold_elements_and_one_pointer_plays_a_press_and_a_re
 }
 
 #[test]
-#[ignore = "red probe: two pointer layers of one part count as one holder (both Source::Pointer), so the first up releases (PIw3IJ)"]
-fn red_probe_a_button_held_from_two_views_is_released_by_its_last_pointer() {
+fn a_button_held_from_two_views_is_released_by_its_last_pointer() {
     let (mut b, h) = page();
     assert_eq!(h.len(), 2, "two hold elements, one per view: {h:?}");
     b.event(&pointer(event::POINTER_DOWN, h[0], 1)); // pointer 1 holds `x` in the left view

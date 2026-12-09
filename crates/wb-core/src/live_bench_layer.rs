@@ -15,7 +15,7 @@ use wb_abi::Patch;
 use wb_ui::control_input::{Routed, route_in};
 use wb_ui::controls::Control;
 use wb_ui::controls_hold::Held;
-use wb_ui::hold_marks::Marker;
+use wb_ui::hold_marks::{Marker, Source};
 use wb_ui::measure::Measurer;
 use wb_ui::node::{Extent, Fit};
 use wb_ui::panel::{Click, Outcome as PanelOutcome, Panel};
@@ -89,6 +89,13 @@ impl LayerPane {
             held: Held::new(),
             marked: None,
         }
+    }
+
+    /// The `Source` of the records this layer's pointer tracker plays: the tracker is one holder of its own, named by the
+    /// layer's first node id — unique among the live layers and stable for the layer's life, since a range is reissued
+    /// only when `show` rebuilds the layers, after `release_held` has let go of every place they held.
+    pub fn source(&self) -> Source {
+        Source::Pointer(self.first)
     }
 
     /// What a pointer event on a plain view sends as holds: the records of a press, a slide, a release or a lost pointer, for

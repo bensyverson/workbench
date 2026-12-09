@@ -20,6 +20,11 @@ use wb_ui::lower::Options;
 use wb_ui::play::{Phase, Player, Seams, WriteProblem};
 use wb_ui::view::View;
 
+/// The identity of the page's generated form pointer tracker (`PartControls::held`): plays from it are one holder of a
+/// button. The page keeps one player of Controls, and the panels-only variant routes no pointer event; a view layer's
+/// tracker is named by its first node id (`live_bench_layer`), a node id being never 0.
+pub(crate) const FORM_POINTER: u32 = 0;
+
 /// What the Controls' player decided: the records to log, and the writes of the Controls with a target, in order.
 #[derive(Default)]
 struct Deliveries {
@@ -148,10 +153,17 @@ impl PartControls {
         self.player.controls().iter().any(|c| c.name == name).then_some(name)
     }
 
-    /// What a part's panel routed (a record for one of the part's Controls, by the name the part's `ui` block gives it),
-    /// played as the form's would: into the run, or the text for a Control with `to:`. The patches that redraw the form. The
-    /// records are a pointer's, the panel's presses and holds (a part's keys come through `key_event`).
-    pub fn play_in(&mut self, part: &str, run: &mut WorkbenchRun<'_>, routed: Vec<Routed>) -> Vec<Patch> {
+    /// What a part's panel or view routed (a record for one of the part's Controls, by the name the part's `ui` block gives
+    /// it), played as the form's would: into the run, or the text for a Control with `to:`. The patches that redraw the form.
+    /// The records are a pointer's, and `source` is the pointer tracker's (`LayerPane::source`, the form's `FORM_POINTER`);
+    /// a part's keys come through `key_event`.
+    pub fn play_in(
+        &mut self,
+        part: &str,
+        run: &mut WorkbenchRun<'_>,
+        routed: Vec<Routed>,
+        source: Source,
+    ) -> Vec<Patch> {
         let routed = routed
             .into_iter()
             .filter_map(|r| match r {
@@ -163,7 +175,7 @@ impl PartControls {
                 Routed::Target { .. } => None,
             })
             .collect();
-        self.play(run, routed, Source::Pointer)
+        self.play(run, routed, source)
     }
 
     /// The Controls the page shows for the parts, as the packages' `ui` blocks declare them, and whom each plays into.
@@ -292,7 +304,7 @@ impl PartControls {
             }
             _ => return None,
         };
-        Some(self.play(run, routed, Source::Pointer))
+        Some(self.play(run, routed, Source::Pointer(FORM_POINTER)))
     }
 
     /// Plays what the form or a key made: each record goes into the run as an input of the part's Event input, a millisecond
@@ -415,7 +427,7 @@ impl PartControls {
     pub fn release_pointers(&mut self, run: &mut WorkbenchRun<'_>) {
         let routed = self.held.release_all(self.player.controls());
         if !routed.is_empty() {
-            self.play(run, routed, Source::Pointer);
+            self.play(run, routed, Source::Pointer(FORM_POINTER));
         }
     }
 

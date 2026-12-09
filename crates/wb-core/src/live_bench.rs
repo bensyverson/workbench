@@ -986,7 +986,8 @@ impl<'a> Inner<'a> {
         for layer in self.layers.iter_mut().flatten() {
             let routed = layer.release_all();
             if !routed.is_empty() {
-                pc.play_in(&layer.part, &mut self.run, routed);
+                let source = layer.source();
+                pc.play_in(&layer.part, &mut self.run, routed, source);
             }
         }
         pc.release_pointers(&mut self.run);

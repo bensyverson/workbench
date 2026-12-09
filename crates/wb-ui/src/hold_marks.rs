@@ -17,9 +17,13 @@ type Slot = (String, Option<String>, String);
 /// button it says is down every time it says so, and lets go of each it says is up; a place is on while any source holds it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Source {
-    /// The pointer: a view's `hold` element or `send`, a part's panel and the generated form's buttons. Every `Held` the page keeps
-    /// is this one source, so two pointers in two views (or a view and the form) on one button count as one holder.
-    Pointer,
+    /// The pointer: a view's `hold` element or `send`, a part's panel and the generated form's buttons. Carries the
+    /// identity of the `Held` tracker that played the record, so every tracker the page keeps — each view layer's, the
+    /// generated form's, the single Program page's — is one holder of its own: two pointers in two views (or a view and
+    /// the form) on one button are two holders, and the button is released only when its last tracker lets go. The page
+    /// names the trackers it keeps (wb-core: a view layer by its first node id, the form and the single Program page by
+    /// a fixed id of their own), stable for the tracker's life.
+    Pointer(u32),
     /// The keyboard.
     Key,
     /// A device: a gamepad reading or a MIDI message.

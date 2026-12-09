@@ -25,6 +25,11 @@ mod params;
 mod query;
 pub use query::SliderInfo;
 
+/// The identity of the single Program page's one pointer tracker (`Inner::held`, the generated controls view's `Held`):
+/// every `Source::Pointer` the page plays — from the tracker and from a one-shot click or `send` — names it, the page
+/// keeping one pointer against its Downs. It is fixed: there is exactly one tracker, for the page's life.
+pub(super) const PAGE_POINTER: u32 = 0;
+
 use crate::drawn_on::{DrawnOn, Inputs};
 use crate::live_host::{Cache, RunHost};
 use crate::live_render::{draw, draw_panel, show};
@@ -1142,7 +1147,7 @@ impl<'a> Inner<'a> {
             let held = self.held.holds_pointer(ev.pointer);
             let routed = self.held.route(&self.controls, &self.view, ev);
             if !routed.is_empty() {
-                return self.play_routed(routed, wb_ui::hold_marks::Source::Pointer);
+                return self.play_routed(routed, wb_ui::hold_marks::Source::Pointer(PAGE_POINTER));
             }
             if held {
                 return Reply::default();

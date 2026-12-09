@@ -106,4 +106,4 @@ Same launch and counting as session 79, under four Claude agents building Rust.
 - **It parked a widening instead of building it** (the other panes' node counts, in `project/backlog.md`, with an un-park condition).
 - **Review found what it missed:** revB81 showed qwen80's `6Uk6rY` refinement followed a twin when the gesture began beside one (fixed with an `alone` guard). The miss was a case the brief did not name.
 - **qwen82 (`1D6wCS`, 17 min) overturned the brief's ruling with evidence.** Told to count a button's holders as a trigger's, it built that, watched five wb-core tests go red (a buttons record spells every button, so a chord re-says the first key's button), and counted holders by source instead, with a dated doc of why. A bigger change than the leaf; reviewed with text80's.
-
+- **qwen83 (`PIw3IJ`)** gave each pointer tracker its own holder id, chose ids from existing node ranges rather than a new counter and said why, and corrected the earlier dated doc with a marked block quote, as the repo rules ask.

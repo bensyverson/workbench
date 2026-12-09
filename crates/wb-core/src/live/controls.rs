@@ -70,7 +70,7 @@ impl Inner<'_> {
             // a payload that is no record is refused by the judge: nothing is sent and the run is unchanged
             _ => return Reply::default(),
         };
-        self.play_routed(vec![routed], Source::Pointer)
+        self.play_routed(vec![routed], Source::Pointer(super::PAGE_POINTER))
     }
 
     /// A click on an element of the shown view that is a `set(<target>, <value>)` (`[gesture.set]`) or a
@@ -82,7 +82,7 @@ impl Inner<'_> {
         let Ok(Some(r)) = route_in(&self.cache.checked(), &self.view, &self.controls, ev, extent.as_ref()) else {
             return None;
         };
-        Some(self.play_routed(vec![r], Source::Pointer))
+        Some(self.play_routed(vec![r], Source::Pointer(super::PAGE_POINTER)))
     }
 
     /// A pointer event on the generated controls view: a form's input or change plays its Control, and a button or
@@ -92,7 +92,7 @@ impl Inner<'_> {
             event::INPUT | event::CHANGE_VALUE => self.play_event(ev),
             event::POINTER_DOWN | event::POINTER_MOVE | event::POINTER_UP | event::POINTER_CANCEL => {
                 let routed = self.held.route(&self.controls, &self.view, ev);
-                self.play_routed(routed, Source::Pointer)
+                self.play_routed(routed, Source::Pointer(super::PAGE_POINTER))
             }
             _ => Reply::default(),
         }
@@ -174,7 +174,9 @@ impl Inner<'_> {
         // a button still held goes up first: the view that would have heard its release is going
         for r in self.held.release_all(&self.controls) {
             if let Routed::Control { control, record, phase } = r {
-                let _ = self.player.play_from(&control, &record, phase, Source::Pointer);
+                let _ = self
+                    .player
+                    .play_from(&control, &record, phase, Source::Pointer(super::PAGE_POINTER));
             }
         }
         for op in std::mem::take(&mut self.player.seams.ops) {

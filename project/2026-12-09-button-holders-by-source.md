@@ -33,3 +33,11 @@ record whose other fields another source holds — the bug again.
 page's `Downs` is right; the log and the `step` see the last record. Fixing that means the page merging the sources' state into
 one record before it is sent (wb-core has all three states: `KeyState`, `controls_hold::Held`, the last `Pad`), which is a larger
 change than this leaf and belongs with the log's own `Held`/branch machinery.
+
+> **Corrected the same day (leaf PIw3IJ).** "The pointer paths `Pointer`" below meant one `Pointer` for every pointer path:
+> two pointers holding one button through two view layers counted as one holder, and the first pointer's up logged a release
+> while the other still held (revC81's probe `revc81_button_sources.rs`). `Source::Pointer` now carries the identity of the
+> `Held` tracker that played the record: wb-core names each view layer's tracker by its first node id (unique among the live
+> layers, stable for the layer's life — a range is reissued only when `show` releases every hold first), and gives the
+> generated form's tracker (`FORM_POINTER`) and the single Program page's one tracker (`PAGE_POINTER`) a fixed id of their
+> own. A button is released only when its last tracker lets go, as VIEWS.md `[gesture.hold]` says.
