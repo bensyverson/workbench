@@ -16,6 +16,14 @@ use wb_base::{Severity, Value, canonical};
 #[derive(Default)]
 pub(crate) struct Readings(HashMap<String, String>);
 
+/// The key a reading is kept under: another tab of a pane is another reading.
+fn reading_key(subject: &str, arg: &str, tab: Option<&str>) -> String {
+    match tab {
+        Some(t) => format!("{subject}={arg} tab={t}"),
+        None => format!("{subject}={arg}"),
+    }
+}
+
 /// What a subject reads: its text, and its value when it has a typed one.
 struct Reading {
     text: String,
@@ -48,9 +56,9 @@ fn parts(host: &Host) -> Vec<String> {
 }
 
 /// The lines `print pane=<name>` prints for a pane or a part.
-fn printed(host: &mut Host, name: &str) -> Result<String, Status> {
+fn printed(host: &mut Host, name: &str, tab: Option<&str>) -> Result<String, Status> {
     let mut rows = Vec::new();
-    match print::print(host, Some(name), &mut rows) {
+    match print::print(host, Some(name), tab, &mut rows) {
         Status::Error { code, message, tip } => Err(Status::Error { code, message, tip }),
         _ => Ok(rows
             .into_iter()
@@ -63,7 +71,7 @@ fn printed(host: &mut Host, name: &str) -> Result<String, Status> {
     }
 }
 
-fn read(host: &mut Host, subject: &str, arg: &str) -> Result<Reading, Status> {
+fn read(host: &mut Host, subject: &str, arg: &str, tab: Option<&str>) -> Result<Reading, Status> {
     match subject {
         "out" => {
             let found = match (host.run.live(), host.run.bench()) {
@@ -92,12 +100,12 @@ fn read(host: &mut Host, subject: &str, arg: &str) -> Result<Reading, Status> {
                 ));
             }
             Ok(Reading {
-                text: printed(host, arg)?,
+                text: printed(host, arg, None)?,
                 json: None,
             })
         }
         "pane" => Ok(Reading {
-            text: printed(host, arg)?,
+            text: printed(host, arg, tab)?,
             json: None,
         }),
         "path" => {
@@ -250,8 +258,9 @@ pub(crate) fn expect(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Ro
     } else {
         arg
     };
-    let label = format!("{subject}={arg}");
-    let reading = match read(host, subject, &arg) {
+    let tab = cmd.get("tab").filter(|_| subject == "pane");
+    let label = reading_key(subject, &arg, tab);
+    let reading = match read(host, subject, &arg, tab) {
         Ok(r) => r,
         Err(e) => return e,
     };
@@ -273,7 +282,7 @@ pub(crate) fn expect(host: &mut Host, cmd: &wb_verbs::Command, rows: &mut Vec<Ro
 }
 
 /// What a `print` showed is what `changed=` compares with later: the text of each part and pane it printed.
-pub(crate) fn remember_printed(host: &mut Host, pane: Option<&str>) {
+pub(crate) fn remember_printed(host: &mut Host, pane: Option<&str>, tab: Option<&str>) {
     let mut subjects: Vec<(&str, String)> = Vec::new();
     let known = parts(host);
     match pane {
@@ -285,8 +294,9 @@ pub(crate) fn remember_printed(host: &mut Host, pane: Option<&str>) {
         }
     }
     for (subject, name) in subjects {
-        if let Ok(r) = read(host, subject, &name) {
-            host.readings.0.insert(format!("{subject}={name}"), r.text);
+        let tab = tab.filter(|_| subject == "pane");
+        if let Ok(r) = read(host, subject, &name, tab) {
+            host.readings.0.insert(reading_key(subject, &name, tab), r.text);
         }
     }
 }

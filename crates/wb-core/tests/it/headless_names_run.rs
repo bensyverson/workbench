@@ -79,6 +79,15 @@ fn walk(entries: &[(&str, &str)]) {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The survey stacks panes (a field with a track over it): a line `names` prints for an element of a stacked pane runs.
+#[test]
+fn the_surveys_stacked_panes_names_run_as_printed() {
+    let open = example("workbench-page/survey", "survey.bench");
+    let (n, bad) = refused(&open);
+    assert!(n >= 1, "the survey names an element that acts: {n}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// The fast subset: Lens Bench's live file (a page of Controls, Grips and buttons).
 #[test]
 fn lens_bench_lives_names_run_as_printed() {

@@ -39,6 +39,20 @@ impl LiveBench {
         })
     }
 
+    /// What each drawn layer of pane `i` lets a pointer hit, in the order of [`pane_shows`](Self::pane_shows)'s layers that
+    /// have a tree.
+    pub fn pane_hits(&self, i: usize) -> Vec<wb_run::composed::Hits> {
+        let (Some(Shows::Layers(specs)), Some(layers)) = (self.inner.shows.get(i), self.inner.layers.get(i)) else {
+            return Vec::new();
+        };
+        specs
+            .iter()
+            .zip(layers)
+            .filter(|(_, l)| l.dom().is_some())
+            .map(|(s, _)| s.hits)
+            .collect()
+    }
+
     /// The panels pane `i` stacks: the part, the view, and its tree as last rendered (`None` while unrendered).
     pub fn pane_panels(&self, i: usize) -> Vec<(&str, &str, Option<&wb_panel::Node>)> {
         self.inner.layers.get(i).map_or_else(Vec::new, |ls| {

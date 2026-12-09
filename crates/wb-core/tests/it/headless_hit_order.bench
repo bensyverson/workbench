@@ -1,0 +1,28 @@
+bench 1
+use view { Node, View, el, hold }
+
+record Notes { index: int in 0...127, on: bool, velocity: f64 in 0...1 }
+record State { out last: int }
+pub builder Hits { gain: int in 1...5 = 1 }
+pub language Hits {
+  fn clock(p: Hits) -> Clock { return .tick(seconds: 0.1) }
+  fn init(p: Hits) -> State { return State(last: 0) }
+  fn step(st: inout State, p: Hits, notes: [Notes max 8]) {
+    for x in notes {
+      if x.on { st.last = x.index }
+    }
+  }
+  fn text(st: State, p: Hits) -> String { return "last {st.last}" }
+}
+
+pub let hits = Hits()
+
+pub ui Hits {
+  control notes = .triggers(count: 4, first: 36, keys: [.keyA, .keyS, .keyD, .keyF])
+  /// Board
+  fn board(st: State, p: Hits, w: View) -> Node {
+    return el(.svg, .(), [
+{{BODY}}
+    ])
+  }
+}

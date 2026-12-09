@@ -129,11 +129,41 @@ pub(crate) fn text_rows(host: &mut Host, part: Option<&str>, rows: &mut Vec<Row>
     Ok(())
 }
 
-/// `print [pane=<p>]`: the text hooks and every view pane, or the one pane named.
-pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) -> Status {
+/// A `tab=` that names no tab of any panel in scope (the pane named, else every pane), with the tabs there are.
+fn unknown_tab(host: &Host, pane: Option<&str>, tab: &str) -> Option<Status> {
+    let mut labels = Vec::new();
+    for (n, _, shown) in panes(host) {
+        if let Shown::Panels(panels, _) = shown
+            && pane.is_none_or(|p| p == n)
+        {
+            labels.extend(panels.iter().flat_map(|p| super::panel_text::labels(p)));
+        }
+    }
+    if labels.iter().any(|l| l == tab) {
+        return None;
+    }
+    let tip = if labels.is_empty() {
+        "no panel in scope has a tabs box".to_owned()
+    } else {
+        format!(
+            "the tabs are {}",
+            labels.iter().map(|l| quote_always(l)).collect::<Vec<_>>().join(", ")
+        )
+    };
+    Some(Status::error(UNRESOLVED, format!("no tab \"{tab}\""), tip))
+}
+
+/// `print [pane=<p>] [tab=<label>]`: the text hooks and every view pane, or the one pane named; `tab` shows another tab
+/// of each tabs box that has it.
+pub(crate) fn print(host: &mut Host, pane: Option<&str>, tab: Option<&str>, rows: &mut Vec<Row>) -> Status {
     let has_run = host.run.live().is_some() || host.run.bench().is_some();
     let pane = pane.map(book_spelling);
     let pane = pane.as_deref();
+    if let Some(t) = tab
+        && let Some(e) = unknown_tab(host, pane, t)
+    {
+        return e;
+    }
     let Some(name) = pane else {
         if has_run && let Err(e) = text_rows(host, None, rows) {
             return e;
@@ -142,7 +172,7 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
         for (name, id, shown) in panes(host) {
             match shown {
                 Shown::Trees(trees) => view_rows(&name, &trees, &mut out),
-                Shown::Panels(panels, trees) => panel_rows(&name, &panels, &trees, &mut out),
+                Shown::Panels(panels, trees) => panel_rows(&name, &panels, &trees, tab, &mut out),
                 // the text panes said their parts' text above
                 Shown::Text(_) => {}
                 Shown::Drawn => out.extend(mirror_rows(host, &name, id)),
@@ -173,7 +203,7 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
         found = true;
         match shown {
             Shown::Trees(trees) => view_rows(&n, &trees, &mut out),
-            Shown::Panels(panels, trees) => panel_rows(&n, &panels, &trees, &mut out),
+            Shown::Panels(panels, trees) => panel_rows(&n, &panels, &trees, tab, &mut out),
             Shown::Text(p) => text_of = Some(p.map(str::to_owned)),
             Shown::Drawn => out.extend(mirror_rows(host, &n, id)),
         }
@@ -202,9 +232,9 @@ pub(crate) fn print(host: &mut Host, pane: Option<&str>, rows: &mut Vec<Row>) ->
 }
 
 /// A panel is read, not outlined: its boxes' text in reading order (`panel_text`), then any view the pane also stacks.
-fn panel_rows(pane: &str, panels: &[&wb_panel::Node], trees: &[&DomNode], out: &mut Vec<Row>) {
+fn panel_rows(pane: &str, panels: &[&wb_panel::Node], trees: &[&DomNode], tab: Option<&str>, out: &mut Vec<Row>) {
     for p in panels {
-        out.extend(super::panel_text::lines(p).into_iter().map(|line| Row::View {
+        out.extend(super::panel_text::lines(p, tab).into_iter().map(|line| Row::View {
             pane: pane.to_owned(),
             line,
         }));

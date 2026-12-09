@@ -30,6 +30,7 @@ mod headless_book_verbs;
 mod headless_expect_refusal;
 mod headless_gestures;
 mod headless_gestures_review;
+mod headless_hit_order;
 mod headless_layouts;
 mod headless_names_run;
 mod headless_page;

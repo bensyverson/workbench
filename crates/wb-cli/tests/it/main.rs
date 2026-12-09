@@ -19,6 +19,7 @@ mod help;
 mod kit_packages;
 mod package_hash;
 mod packages;
+mod page_only_errors;
 mod play;
 mod play_input;
 mod preview;

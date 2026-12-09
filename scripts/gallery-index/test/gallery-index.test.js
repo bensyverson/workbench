@@ -24,6 +24,15 @@ test("the index has a card per entry: title, about and a link to its artifact, a
   assert.ok(html.includes('target="_blank"') && html.includes('rel="noopener"'));
 });
 
+test("the index meets the artifact host's page rules: a viewport meta and a claude:search summary naming each entry", () => {
+  const html = renderIndex("The gallery", [entry(), entry({ name: "c", title: "C", artifact: "https://claude.ai/artifact/CCCC" })]);
+  assert.match(html, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
+  const search = html.match(/<meta name="claude:search" content="([^"]*)">/);
+  assert.ok(search, "a claude:search meta");
+  assert.ok(search[1].includes("A &lt;b&gt;") && search[1].includes("C"), search[1]);
+  assert.ok(search[1].length < 600, `${search[1].length} characters`);
+});
+
 test("checkEntries refuses an entry with no artifact URL, a URL that is not https, and a repeated or odd name", () => {
   assert.doesNotThrow(() => checkEntries([entry()]));
   assert.throws(() => checkEntries([entry({ artifact: "" })]), /a-b.*artifact/);

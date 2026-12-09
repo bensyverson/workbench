@@ -27,6 +27,18 @@ export function checkEntries(entries) {
 }
 
 /**
+ * The artifact host's search summary (its page rules: plain sentences under 600 characters): what the page is and
+ * which workbenches it opens, by title.
+ * @param {Entry[]} entries
+ */
+function searchSummary(entries) {
+  const lead = "A gallery of Bench workbenches: small languages with an editor, pictures and controls in one page. Screenshot cards open ";
+  let titles = entries.map((e) => e.title).join(", ");
+  if (lead.length + titles.length + 1 > 590) titles = `${titles.slice(0, 590 - lead.length - 4)}...`;
+  return `${lead}${titles}.`;
+}
+
+/**
  * The index page's body content (the publisher wraps it in its own document): a card per entry with its picture.
  * @param {string} title
  * @param {Entry[]} entries
@@ -45,7 +57,9 @@ export function renderIndex(title, entries) {
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
+<meta name="claude:search" content="${esc(searchSummary(entries))}">
 <style>
   body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 2rem; background: #f6f6f3; color: #222; }
   h1 { margin: 0 0 .25rem; }

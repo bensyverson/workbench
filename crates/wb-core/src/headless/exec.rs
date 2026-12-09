@@ -71,8 +71,8 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
             Status::Ok
         }
         Verb::Print => {
-            let status = print::print(host, cmd.get("pane"), rows);
-            expect::remember_printed(host, cmd.get("pane"));
+            let status = print::print(host, cmd.get("pane"), cmd.get("tab"), rows);
+            expect::remember_printed(host, cmd.get("pane"), cmd.get("tab"));
             status
         }
         Verb::Diagnostics => print::diagnostics(host, rows),

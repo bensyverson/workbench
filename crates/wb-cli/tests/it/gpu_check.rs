@@ -158,3 +158,29 @@ fn wb_check_lists_a_gpu_refusal_of_the_workbench_file_and_a_clean_one_is_quiet()
     assert_eq!(code(&o), 1, "{text}");
     assert!(text.contains("voice.bench:") && text.contains(" R001 "), "{text}");
 }
+
+/// A shader that captures a list: `max` is how many items it may hold, each a row of the page's uniforms.
+fn captures_list(max: u32) -> String {
+    format!(
+        "{GPU_FUNCTIONS}fn a(big: [vec4f max {max}]) -> vec4f {{ return run((uv) => vec4f(f32(big.count), uv.y, 0.0, 1.0)) }}"
+    )
+}
+
+#[test]
+fn a_shader_the_page_refuses_for_its_uniforms_fails_bench_check_and_check() {
+    // 300 rows is past the 224 a fragment shader is promised: the page refuses the surface (R008), and so does the check
+    let d = dir("uniform-rows-bench");
+    std::fs::write(d.join("a.bench"), format!("bench 1\n{}", captures_list(300))).expect("write");
+    let o = wb(&d, &["bench", "check", "a.bench"]);
+    assert_eq!(code(&o), 1, "{}", out(&o));
+    assert!(out(&o).contains(" R008 "), "{}", out(&o));
+    // the same file with a list that fits is clean
+    std::fs::write(d.join("a.bench"), format!("bench 1\n{}", captures_list(20))).expect("write");
+    let o = wb(&d, &["bench", "check", "a.bench"]);
+    assert_eq!((code(&o), out(&o)), (0, "ok a.bench\n".to_string()));
+    // and a workbench file's check lists it too
+    let w = workbench("uniform-rows-check", &captures_list(300));
+    let o = wb(&w, &["check", "voice.bench"]);
+    assert_eq!(code(&o), 1, "{}", out(&o));
+    assert!(out(&o).contains(" R008 "), "{}", out(&o));
+}

@@ -39,8 +39,12 @@ pub(super) struct Entry {
     pub(super) label: Option<String>,
     /// Its `aria-label` or `title`, which is its label when nothing is drawn on it.
     pub(super) fallback: Option<String>,
-    /// The box its shapes draw, in the view's units.
+    /// The box its shapes draw, in the view's units, every transform above and on it applied.
     pub(super) bounds: Option<Bounds>,
+    /// The transform on it or above it that the hit test cannot honor: it is refused rather than hit in the wrong place.
+    pub(super) refusal: Option<String>,
+    /// The path of the element drawn over all of it, when it takes a gesture and none of it is left to hit.
+    pub(super) covered_by: Option<String>,
     /// The nodes at or above it that listen, nearest first, each with the event kinds it listens to.
     pub(super) chain: Vec<(u32, Vec<u32>)>,
     pub(super) takes: Takes,
@@ -48,6 +52,14 @@ pub(super) struct Entry {
     pub(super) point: Option<[f64; 2]>,
     /// The addresses a Grip's move writes.
     pub(super) writes: Vec<String>,
+}
+
+/// What the elements above one carry down to it.
+struct Above {
+    /// Their transforms, composed, down to its parent and its own.
+    matrix: hit::Affine,
+    /// The first transform among them the hit test cannot honor.
+    refusal: Option<String>,
 }
 
 /// One rendered tree of a pane (a workbench pane stacks several): its elements and the box pointers are reported in.
@@ -144,6 +156,11 @@ pub(super) fn lift_of(n: &DomNode, extent: Option<&Extent>) -> Option<[f64; 2]> 
     ])
 }
 
+/// Whether `own_point` reads the element's SVG geometry, which its transforms move, and not a pixel position.
+fn is_svg_point(n: &DomNode) -> bool {
+    (num(n, "cx").is_some() && num(n, "cy").is_some()) || (num(n, "x").is_some() && num(n, "y").is_some())
+}
+
 /// Where an element landed by its own attributes: a shape's center, or an absolutely placed box's left and top.
 pub(super) fn own_point(n: &DomNode) -> Option<[f64; 2]> {
     if let (Some(x), Some(y)) = (num(n, "cx"), num(n, "cy")) {
@@ -207,10 +224,11 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         path: &str,
         chain: &mut Vec<(u32, Vec<u32>)>,
         lift: Option<[f64; 2]>,
-        extent: Option<&Extent>,
-        grips: &[(u32, Vec<String>)],
+        scene: (Option<&Extent>, &[(u32, Vec<String>)]),
+        above: &Above,
         out: &mut (Vec<Entry>, Vec<([f64; 2], String)>),
     ) {
+        let (extent, grips) = scene;
         let mut place = 0;
         let keys: Vec<&str> = n.kids.iter().filter_map(|k| k.key.as_deref()).collect();
         for k in &n.kids {
@@ -236,8 +254,32 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
             if let (Some(p), Some(t)) = (lift_of(k, extent), drawn_text(k)) {
                 out.1.push((p, t));
             }
-            out.0.push(entry(k, &p, chain, lift.or_else(|| own_point(k)), grips));
-            walk(k, &p, chain, lift, extent, grips, out);
+            // the transforms down to `k`, its own included; the first one the hit test cannot honor stays
+            let here = match (&above.refusal, hit::own_transform(n, k)) {
+                (None, Ok(t)) => Above {
+                    matrix: hit::then(above.matrix, t),
+                    refusal: None,
+                },
+                (None, Err(step)) => Above {
+                    matrix: above.matrix,
+                    refusal: Some(step),
+                },
+                (Some(r), _) => Above {
+                    matrix: above.matrix,
+                    refusal: Some(r.clone()),
+                },
+            };
+            let point = lift.or_else(|| {
+                own_point(k).map(|q| {
+                    if is_svg_point(k) {
+                        hit::apply_point(here.matrix, q)
+                    } else {
+                        q
+                    }
+                })
+            });
+            out.0.push(entry(k, &p, chain, point, grips, &here));
+            walk(k, &p, chain, lift, scene, &here, out);
             if pushed {
                 chain.remove(0);
             }
@@ -249,13 +291,24 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         chain: &[(u32, Vec<u32>)],
         point: Option<[f64; 2]>,
         grips: &[(u32, Vec<String>)],
+        above: &Above,
     ) -> Entry {
+        let (bounds, inside) = match hit::bounds_of(n) {
+            Ok(b) => (b, None),
+            Err(step) => (None, Some(step)),
+        };
+        let refusal = above.refusal.clone().or(inside);
+        let bounds = bounds
+            .filter(|_| refusal.is_none())
+            .map(|b| hit::apply(above.matrix, b));
         Entry {
+            refusal,
+            covered_by: None,
             path: path.to_owned(),
             id: n.id,
             label: drawn_text(n),
             fallback: n.attrs.get("aria-label").or_else(|| n.attrs.get("title")).cloned(),
-            bounds: hit::bounds_of(n),
+            bounds,
             chain: chain.to_vec(),
             takes: takes(n, chain),
             point,
@@ -278,8 +331,15 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
     if !root.listens.is_empty() {
         chain.push((root.id, root.listens.clone()));
     }
-    let mut acc = (vec![entry(root, pane, &chain, own_point(root), grips)], Vec::new());
-    walk(root, pane, &mut chain, None, extent.as_ref(), grips, &mut acc);
+    let top = Above {
+        matrix: hit::IDENTITY,
+        refusal: None,
+    };
+    let mut acc = (
+        vec![entry(root, pane, &chain, own_point(root), grips, &top)],
+        Vec::new(),
+    );
+    walk(root, pane, &mut chain, None, (extent.as_ref(), grips), &top, &mut acc);
     let (mut entries, texts) = acc;
     // a letter drawn in a pixel layer lifted off its key is that key's text: the element that takes a gesture there
     for (p, t) in texts {
@@ -292,8 +352,19 @@ pub(super) fn view_of(pane: &str, root: &DomNode, grips: &[(u32, Vec<String>)]) 
         if entries[i].label.is_none() {
             entries[i].label = entries[i].fallback.clone();
         }
-        if entries[i].point.is_none() && entries[i].takes != Takes::Nothing {
+        let aimable = entries[i].takes != Takes::Nothing && entries[i].bounds.is_some();
+        if !aimable {
+            continue;
+        }
+        // a point that lands on another element is not where this one is: aim at a part of it that shows, else it is covered
+        let hit_self = entries[i].point.is_some_and(|p| hit::topmost(&entries, p) == Some(i));
+        if !hit_self {
             entries[i].point = hit::landed(&entries, i);
+        }
+        if entries[i].point.is_none() {
+            let b = entries[i].bounds.unwrap_or_default();
+            let center = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+            entries[i].covered_by = hit::topmost(&entries, center).map(|o| entries[o].path.clone());
         }
     }
     View {
@@ -317,7 +388,18 @@ pub(super) fn views(host: &Host) -> Vec<View> {
             (None, Some(b)) => b.grip_targets(i),
             (None, None) => Vec::new(),
         };
-        out.extend(trees.into_iter().map(|t| view_of(&name, t, &grips)));
+        // a layer set to `hits: .none` is never hit: a pointer passes through to the layer below
+        let hits = host.run.bench().map(|b| b.pane_hits(i)).unwrap_or_default();
+        out.extend(trees.into_iter().enumerate().map(|(at, t)| {
+            let mut v = view_of(&name, t, &grips);
+            if hits.get(at) == Some(&wb_run::composed::Hits::None) {
+                for e in &mut v.entries {
+                    e.takes = Takes::Nothing;
+                    e.covered_by = None;
+                }
+            }
+            v
+        }));
     }
     out
 }
@@ -333,12 +415,22 @@ pub(crate) fn element_names(host: &Host) -> Vec<(String, String)> {
             .count()
     };
     let mut out = Vec::new();
-    for v in &views {
+    for (at, v) in views.iter().enumerate() {
         for e in v.entries.iter().filter(|e| e.takes != Takes::Nothing) {
             let el = format!("el={}", quoted(&e.path));
+            // a Grip is named by the literal it writes, when no other Grip writes the same one
+            let by_literal = e.takes == Takes::Grip && e.writes.first().is_some_and(|a| writes(a) == 1);
+            // a path a layer drawn over this one also has is the upper layer's: `el=` finds that one
+            let shadowed = !by_literal
+                && views[at + 1..]
+                    .iter()
+                    .filter(|w| w.pane == v.pane)
+                    .any(|w| w.entries.iter().any(|o| o.path == e.path && o.takes != Takes::Nothing));
+            if shadowed {
+                continue;
+            }
             let line = match e.takes {
-                // a Grip is named by the literal it writes, when no other Grip writes the same one
-                Takes::Grip => match e.writes.first().filter(|a| writes(a) == 1) {
+                Takes::Grip => match e.writes.first().filter(|_| by_literal) {
                     Some(a) => format!("drag grip={} by=0,0", quoted(a)),
                     None => format!("drag {el} by=0,0"),
                 },
@@ -353,6 +445,18 @@ pub(crate) fn element_names(host: &Host) -> Vec<(String, String)> {
             if let Some(l) = &e.label {
                 about.push(format!("label {}", quote_always(l)));
             }
+            // a line that would be refused is a comment, so `names` offers nothing that cannot run
+            let line = match (&e.refusal, &e.covered_by) {
+                (Some(step), _) => {
+                    about.push(format!("not reachable: under transform {step}"));
+                    format!("# {line}")
+                }
+                (None, Some(over)) => {
+                    about.push(format!("not reachable: covered by {}", quoted(over)));
+                    format!("# {line}")
+                }
+                (None, None) => line,
+            };
             out.push((line, about.join(" ")));
         }
     }

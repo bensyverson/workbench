@@ -99,7 +99,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         GESTURES,
         "el",
-        "an element by key path: `<pane>/<key>/<key>` (`names` lists them); an unkeyed node is its place among its siblings",
+        "an element by key path: `<pane>/<key>/<key>` (`names` lists them); an unkeyed node is its place among its siblings; one drawn over entirely by another, or under a transform a pointer cannot be aimed through, is refused with the reason (`names` prints it as a comment)",
     ),
     arg(
         GESTURES,
@@ -114,7 +114,7 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     arg(
         GESTURES,
         "at",
-        "a place, with view=: `<x>,<y>` in the view's frame units (the units the author wrote), else CSS pixels from the box's top left",
+        "a place, with view=: `<x>,<y>` in the view's frame units (the units the author wrote), else CSS pixels from the box's top left; the element drawn last there takes the gesture, as under a person's pointer",
     ),
     arg(
         GESTURES,
@@ -155,6 +155,11 @@ pub const ARG_DOCS: &[ArgDoc] = &[
         &[Verb::Print, Verb::Shot],
         "pane",
         "one pane or one part; without it every pane",
+    ),
+    arg(
+        &[Verb::Print, Verb::Expect],
+        "tab",
+        "with `pane=`: a panel reads its shown tab and every tab's label; `tab=<label>` shows that tab instead",
     ),
     arg(
         &[Verb::Layouts],

@@ -39,6 +39,32 @@ pub(super) fn some(items: impl IntoIterator<Item = String>) -> String {
     }
 }
 
+/// A target a pointer can reach: one a transform the hit test cannot honor sits on, or one another element covers all of,
+/// is refused with the reason, not pressed where it is not.
+fn aimed(t: Target) -> Result<Target, Status> {
+    let e = &t.entry;
+    if e.takes == Takes::Nothing {
+        return Ok(t);
+    }
+    if let Some(step) = &e.refusal {
+        return Err(unresolved(
+            format!(
+                "`{}` is under `transform` `{step}`, which a headless pointer cannot be aimed through",
+                e.path
+            ),
+            "use a transform of translate, scale or a quarter-turn rotate, or draw the element in the view's own units"
+                .to_owned(),
+        ));
+    }
+    if let Some(over) = &e.covered_by {
+        return Err(unresolved(
+            format!("`{}` is covered by `{over}`: a pointer cannot reach it", e.path),
+            format!("`el={over}` is what a person's pointer finds there"),
+        ));
+    }
+    Ok(t)
+}
+
 /// The element a command names, or the refusal that says why none.
 pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, Status> {
     let views = views(host);
@@ -72,7 +98,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .filter(|(_, e)| e.path == path)
             .collect();
         return match found.as_slice() {
-            [(v, e)] => Ok(target(v, e, None)),
+            [(v, e)] => aimed(target(v, e, None)),
             [] => {
                 // the nearest path that exists, and what is under it
                 let mut up = path.to_owned();
@@ -97,10 +123,15 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
                     format!("under `{up}` there are {}; `names` lists them", some(kids)),
                 ))
             }
-            many => Err(unresolved(
-                format!("`el={path}` is in {} stacked layers of the pane", many.len()),
-                "address an element by `label=` or `grip=` instead".to_owned(),
-            )),
+            // a path in several stacked layers: the layer drawn last is the one a pointer finds, so it is the one named
+            many => {
+                let (v, e) = many
+                    .iter()
+                    .rev()
+                    .find(|(_, e)| e.takes != Takes::Nothing)
+                    .unwrap_or(&many[many.len() - 1]);
+                aimed(target(v, e, None))
+            }
         };
     }
     if let Some(address) = cmd.get("grip") {
@@ -110,7 +141,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .filter(|(_, e)| e.writes.iter().any(|w| w == address))
             .collect();
         return match found.as_slice() {
-            [(v, e)] => Ok(target(v, e, None)),
+            [(v, e)] => aimed(target(v, e, None)),
             [] => {
                 let all = views.iter().flat_map(|v| &v.entries).flat_map(|e| e.writes.clone());
                 Err(unresolved(
@@ -159,7 +190,7 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
             .copied()
             .collect();
         return match hits.as_slice() {
-            [(v, e)] => Ok(target(v, e, None)),
+            [(v, e)] => aimed(target(v, e, None)),
             [] => {
                 let labels = scoped
                     .iter()
@@ -183,11 +214,21 @@ pub(super) fn resolve(host: &Host, cmd: &wb_verbs::Command) -> Result<Target, St
     // by place: the nearest element that takes a gesture, landed within `HIT_RADIUS`; else the view's own box
     let text = cmd.get("at").unwrap_or("");
     let at = point_arg("at", text)?;
-    let [v] = scoped.as_slice() else {
-        return Err(unresolved(
-            format!("{} views are named `{}`", scoped.len(), wanted_view.unwrap_or("")),
-            "name one view with `view=<pane>`".to_owned(),
-        ));
+    // the layers of one stacked pane: the topmost layer with an element at the point takes it, else the top layer
+    let layers = scoped.len() > 1 && scoped.iter().all(|v| v.pane == scoped[0].pane);
+    let v: &View = match scoped.as_slice() {
+        [v] => v,
+        many if layers => many
+            .iter()
+            .rev()
+            .find(|v| hit::topmost(&v.entries, at).is_some())
+            .unwrap_or(&many[many.len() - 1]),
+        _ => {
+            return Err(unresolved(
+                format!("{} views are named `{}`", scoped.len(), wanted_view.unwrap_or("")),
+                "name one view with `view=<pane>`".to_owned(),
+            ));
+        }
     };
     // under the point: the topmost element whose drawn shapes hold it; else the nearest landed within `HIT_RADIUS`
     let px = to_px(v.extent.as_ref(), v.size, at);

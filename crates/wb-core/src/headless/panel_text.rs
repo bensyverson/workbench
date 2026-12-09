@@ -5,14 +5,43 @@ use super::print::number;
 use wb_panel::{Node, NodeType};
 
 /// The lines a panel's tree reads as: a text's string, a button's label, a slider's or meter's value, and each box's
-/// children in order. A tabs box reads every tab, not only the chosen one.
-pub(super) fn lines(node: &Node) -> Vec<String> {
+/// children in order. A tabs box reads what the page shows: one `tab "<label>"` line for each tab (the shown one marked
+/// `(shown)`), then the shown tab's content. The page shows a tabs box's first tab; `tab` names another, for each tabs
+/// box that has a tab of that label.
+pub(super) fn lines(node: &Node, tab: Option<&str>) -> Vec<String> {
     let mut out = Vec::new();
-    walk(node, &mut out);
+    walk(node, tab, &mut out);
     out
 }
 
-fn walk(node: &Node, out: &mut Vec<String>) {
+/// Every tab label of every tabs box in the tree.
+pub(super) fn labels(node: &Node) -> Vec<String> {
+    let mut out = Vec::new();
+    if node.kind == NodeType::Tabs {
+        out.extend(node.props.labels());
+    }
+    for (child, _) in node.kids() {
+        out.extend(labels(child));
+    }
+    out
+}
+
+fn walk(node: &Node, tab: Option<&str>, out: &mut Vec<String>) {
+    if node.kind == NodeType::Tabs {
+        let names = node.props.labels();
+        let shown = tab
+            .and_then(|t| names.iter().position(|n| n == t))
+            .filter(|i| *i < node.children.len())
+            .unwrap_or(0);
+        for (i, name) in names.iter().enumerate() {
+            let mark = if i == shown { " (shown)" } else { "" };
+            out.push(format!("tab {}{mark}", super::print::quote_always(name)));
+        }
+        if let Some(child) = node.children.get(shown) {
+            walk(child, tab, out);
+        }
+        return;
+    }
     match node.kind {
         NodeType::Text | NodeType::Button => out.extend(node.text.lines().map(str::to_owned)),
         NodeType::Slider | NodeType::Meter => {
@@ -22,6 +51,6 @@ fn walk(node: &Node, out: &mut Vec<String>) {
         _ => {}
     }
     for (child, _) in node.kids() {
-        walk(child, out);
+        walk(child, tab, out);
     }
 }

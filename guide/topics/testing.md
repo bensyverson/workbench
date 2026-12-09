@@ -68,6 +68,8 @@ pub language <B> {
 
 Each `preview` entry is a state and a Program. `wb preview <program>.bench` draws every view and panel on each, and fails on a trap, a misplaced attribute or a panel that overflows. Write one for an empty Program and one for a full one.
 
+For a workbench file, `wb check` shows what the page shows only in a pane: a view that traps when it renders (W001), a render-check finding (W007), a panel mistake (G003) and a GPU surface the page refuses (R-codes, also `wb gpu`), each with a nonzero exit; `wb play` does not render views.
+
 ## 5. Presets and refusals in the manifest
 
 A package's `wb-package.json` may list Programs that must check clean and Programs that must be refused, with the code:
