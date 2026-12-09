@@ -28,6 +28,13 @@ function world() {
     `#!/bin/bash\nprintf '%s\\n' "$@" > "${root}/claude-args-$$.txt"\nprintf 'WBI=%s\\nPATH=%s\\n' "$WB_INSTALL_DIR" "$PATH" > "${root}/claude-env-$$.txt"\nif [ -n "$FAKE_INSTALL" ] && [ -n "$WB_INSTALL_DIR" ]; then mkdir -p "$WB_INSTALL_DIR"; printf '#!/bin/sh\\necho "wb 9.9.9"\\n' > "$WB_INSTALL_DIR/wb"; chmod +x "$WB_INSTALL_DIR/wb"; fi\nprintf 'READS: 4 | fine\\nWORDS: 3 | ok\\nLEARN: 5 | clear\\n'\n`,
   );
   chmodSync(join(fake, "claude"), 0o755);
+  // check.sh drives `sleepy` (headless WebKit) twice, each after a 4 s in-page wait: the real one costs ~8 s a check.sh run.
+  // The stub answers `console` with no lines and `shot` by writing --out; the real one runs in prerelease/sleepy.prerelease.js.
+  writeFileSync(
+    join(fake, "sleepy"),
+    `#!/bin/bash\nif [ "$1" = shot ]; then while [ $# -gt 0 ]; do [ "$1" = --out ] && : > "$2"; shift; done; fi\nexit 0\n`,
+  );
+  chmodSync(join(fake, "sleepy"), 0o755);
   /** @type {Record<string, string | undefined>} */
   const env = { ...process.env, WB_MAIN: main, HOME: root, PATH: `${fake}:${process.env.PATH}` };
   delete env.ARM;

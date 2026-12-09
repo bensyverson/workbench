@@ -38,12 +38,13 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 cargo fmt --check
 cargo clippy --workspace --all-targets --quiet -- -D warnings
-# Build the tests first so the run below times the tests, not the compiler.
+# Build the tests first so the run below times the tests, not the compiler. Doctests (the crates' README examples, each
+# a rustc invocation of about a second) run in the prerelease suite: `cargo test --workspace --doc`.
 start=$(date +%s)
-cargo test --workspace --no-run --quiet
+cargo test --workspace --lib --bins --tests --no-run --quiet
 built=$(( $(date +%s) - start ))
 start=$(date +%s)
-cargo test --workspace --quiet
+cargo test --workspace --lib --bins --tests --quiet
 elapsed=$(( $(date +%s) - start ))
 echo "rust: tests built in ${built}s, ran in ${elapsed}s"
 if [ "$elapsed" -gt "$budget" ]; then

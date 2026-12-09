@@ -292,11 +292,22 @@ fn check(dock: &mut Dock, page: &mut Page, n: u32, seed: u64, bytes: &mut Vec<u8
     }
 }
 
+/// The fast suite's sample of the 40 seeds below: the first ten.
 #[test]
+fn a_sample_of_the_fuzz_every_host_survives_and_the_layout_stays_sound() {
+    fuzz(10);
+}
+
+#[test]
+#[ignore = "prerelease"]
 fn fuzz_every_host_survives_and_the_layout_stays_sound() {
+    fuzz(40);
+}
+
+fn fuzz(seeds: u64) {
     let mut seen = std::collections::HashSet::new();
     let mut splits = 0;
-    for seed in 0..40u64 {
+    for seed in 0..seeds {
         let mut rng = Lcg(seed + 1);
         let mut page = Page::default();
         page.kids.insert(0, vec![]);
@@ -410,6 +421,13 @@ fn fuzz_every_host_survives_and_the_layout_stays_sound() {
             splits += usize::from(dock.layout().tiles().len() >= 3);
         }
     }
-    assert!(seen.len() > 200, "the fuzz reached only {} layouts", seen.len());
-    assert!(splits > 500, "too few steps with three tiles: {splits}");
+    assert!(
+        seen.len() as u64 > 5 * seeds,
+        "the fuzz reached only {} layouts",
+        seen.len()
+    );
+    assert!(
+        splits as u64 > 25 * seeds / 2,
+        "too few steps with three tiles: {splits}"
+    );
 }

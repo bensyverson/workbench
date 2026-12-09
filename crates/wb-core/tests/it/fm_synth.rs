@@ -152,6 +152,8 @@ fn golden() -> wb_base::json::Value {
 
 /// How a preset's export compares with the JS renderer's golden.
 struct Compared {
+    /// The export's length in samples.
+    frames: usize,
     /// Every sample of the stream is the JS renderer's (the hash is equal).
     identical: bool,
     /// The strided samples that differ at all, and the largest difference in steps of the bit depth.
@@ -200,6 +202,7 @@ fn compare(name: &str) -> Compared {
     let head = list("head").iter().zip(&ints).take_while(|(a, b)| a == b).count();
     let rms = (ints.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / ints.len() as f64).sqrt() / num("scale");
     Compared {
+        frames: ints.len(),
         identical: f64::from(fnv(&ints)) == num("fnv"),
         differing,
         worst,
@@ -463,8 +466,8 @@ fn a_midi_note_plays_and_its_velocity_sets_loudness_and_a_note_on_with_velocity_
     midi(&mut live, 144, 60, 100);
     live.pull_audio(10);
     midi(&mut live, 144, 60, 0);
-    let after = live.pull_audio(400);
-    assert!(!loud(&after[399..]), "the velocity-0 note on let go");
+    let after = live.pull_audio(200);
+    assert!(!loud(&after[199..]), "the velocity-0 note on let go");
 }
 
 #[test]
@@ -476,12 +479,12 @@ fn space_plays_the_phrase_from_its_start_and_backspace_stops_it() {
     live.event(&ev(event::KEY_UP, "Space"));
     let first = live.pull_audio(2);
     assert!(loud(&first[..1]), "the first note starts at once");
-    let a_while = live.pull_audio(300);
+    let a_while = live.pull_audio(100);
     assert!(loud(&a_while), "the later notes follow");
     live.event(&ev(event::KEY_DOWN, "Backspace"));
     live.event(&ev(event::KEY_UP, "Backspace"));
-    let gone = live.pull_audio(400);
-    assert!(!loud(&gone[399..]), "stopped: the notes are let go and die away");
+    let gone = live.pull_audio(200);
+    assert!(!loud(&gone[199..]), "stopped: the notes are let go and die away");
 }
 
 #[test]
@@ -520,20 +523,11 @@ fn more_notes_than_voices_steal_the_oldest_and_the_voices_are_counted_on_the_pag
 #[test]
 fn the_wav_action_writes_a_riff_file_of_the_phrase_at_the_patch_s_rate_and_depth() {
     // COMPLETE 13 (export with the chosen bit depth and sample rate, a declared action)
+    // The epiano's own file (name, 44.1 kHz, its length, a sound) is the next test's export.
     let mut live = open_preset("epiano");
     let labels: Vec<String> = live.actions().into_iter().map(|a| a.label).collect();
     assert_eq!(labels.len(), 1, "{labels:?}");
     assert!(labels[0].starts_with("Export .wav"), "{labels:?}");
-    let (name, wav) = export(&mut live);
-    assert_eq!(name, "epiano.wav");
-    let (rate, ints) = samples16(&wav);
-    assert_eq!(rate, 44100);
-    assert_eq!(
-        ints.len(),
-        156_114,
-        "the phrase's end plus 1.4 releases plus 50 ms, at 44.1 kHz"
-    );
-    assert!(ints.iter().any(|v| v.abs() > 5000), "it holds a sound");
     // 8 and 24 bits: the container follows the depth
     let text = patch(
         "sampleRate: 8000, voices: 2, bits: 8, gain: 0.5, transpose: 0.0, stretch: 1.0, window: 20.0",
@@ -560,6 +554,8 @@ fn the_electric_piano_exports_the_samples_the_js_renderer_gave_bit_for_bit() {
     // COMPLETE 1 to 9: operators, cables, ADSR, detune, velocity, voices, bit depth
     let c = compare("epiano");
     assert!(c.identical, "{} strided samples differ, worst {}", c.differing, c.worst);
+    // `compare` holds the name and the 44.1 kHz rate; the length is the phrase's end plus 1.4 releases plus 50 ms
+    assert_eq!(c.frames, 156_114);
 }
 
 /// Two renders of the organ, each seconds of a debug build's work, so this is a prerelease test; the fast suite holds the
@@ -951,7 +947,7 @@ fn a_clipping_patch_is_flagged_with_the_count_of_samples() {
     // COMPLETE 14: the organ goes past full scale
     let mut live = open_preset("organ");
     live.event(&ev(event::KEY_DOWN, "Space"));
-    live.pull_audio(400);
+    live.pull_audio(40);
     let shown = texts(&live.frame(16.0).patches);
     assert!(
         shown.iter().any(|t| t.contains("CLIP") && t.contains("samples")),

@@ -92,6 +92,8 @@ Cached input is counted as input in all three harnesses, so a cache hit does not
 - **`program_files` finds a workbench file by a `use workbench { ... }` line (or `= Workbench()`), not by name** (`check.sh` shares the test, `is_workbench_file`, to decide on `wb check`; it once looked only for the older `workbench <Name>` form, so `wb check` never ran on a current workbench file; no 2026-12-08 leg held one). A leg whose Program has none of a workbench block, `main.bench` or a `pub let` hands the judge every `.bench` outside `packages/`, scratch files included. (confirmed 2026-12-08)
 - **Tasks one sentence apart are not the same size.** `drums` needs sound and a hold; the `pendulum` a drag and a frame clock. Do not rank tasks by score.
 
+The fast suite (`test/`) puts a stub `sleepy` on PATH: the real one waits 4 s in the page twice per `check.sh` run. `prerelease/sleepy.prerelease.js` runs `check.sh` against the real `sleepy` (skipped when it is not installed).
+
 ## Traps
 
 - **A leg opens its page on the person's screen** → the guide's shell page says to open the page when done; the Claude legs' settings deny `open` and `xdg-open` (added mid-run 2026-12-08); a Qwen leg (pi, no permissions) still can. (confirmed 2026-12-08)
