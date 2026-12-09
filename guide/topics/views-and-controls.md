@@ -76,7 +76,7 @@ One `on:` per element (`[gesture.one]`):
     play(<input>, <value>)   a native input                             each value to a one-value Control; shows <value>
     grip(.<move>(…))         an element of a framed view                a drag's value (drawing.md)
 
-A click's `send` fills its record's point field with the click's frame point, as a drag does.
+A click's `send` fills its one `point2 @ <F>` field with the click point, as a drag does; a plain `vec2` keeps your value.
 
 A **target** is a key path written as the read: `p.<field>`, `p.<list>[<i>].<field>`, `p.<map>[<name>].<field>`, `p.<param>.value` (`[path.target]`).
 

@@ -1,11 +1,13 @@
 //! What a drag's record type says about the drag, by type and never by name (`[drag.record]`,
 //! `[drag.over]`): which field the kit fills with the phase (the one of `DragPhase`), which with the
-//! point (the one `vec2` that is no option), and which are slots a target fills (an optional field,
-//! by the type of the value an `over` gives). The checker erases a point's frame (`[frame.erased]`), so
-//! a record with two plain `vec2` fields has no point the kit can tell: it has none.
+//! point (the one field typed `point2 @ <F>`), and which are slots a target fills (an optional field,
+//! by the type of the value an `over` gives). The checker erases a tag from the type (`[frame.erased]`),
+//! so the field's syntax is read for it: a plain `vec2` is never the point, and a record with two
+//! `point2` fields has no point the kit can tell: it has none.
 
-use bench_check::{Checked, DeclInfo, DeclRef, TyId, TyKind};
+use bench_check::{Checked, DeclInfo, DeclRef, FileId, TagKind, TyId, TyKind};
 use bench_rt::Val;
+use bench_syntax::ast::{Decl, TypeId, TypeKind};
 
 /// The names a drag's phase field is told, in the order the kit's `DragPhase` declares them.
 pub const PHASE_MEMBERS: [&str; 4] = ["preview", "commit", "outside", "cancel"];
@@ -58,6 +60,24 @@ impl Shape {
     }
 }
 
+/// Whether the type node is `point2 @ <F>`, written out or through an alias (`[frame.tag]`).
+fn names_point2(ck: &Checked, file: FileId, node: TypeId) -> bool {
+    let is = |f: FileId, n: TypeId| ck.file(f).tag(n).is_some_and(|t| t.kind == TagKind::Point(2));
+    if is(file, node) {
+        return true;
+    }
+    let TypeKind::Named { name, .. } = &ck.file(file).parsed.ast[node].kind else {
+        return false;
+    };
+    (0..ck.files.len()).any(|i| {
+        let f = FileId(i as u32);
+        ck.file(f).parsed.file.decls.iter().any(|d| match d {
+            Decl::Alias { head, alias_of } => &head.name == name && is(f, *alias_of),
+            _ => false,
+        })
+    })
+}
+
 /// What the kit does with one field of a drag's record.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -89,17 +109,24 @@ impl DragSchema {
         let Some(DeclInfo::Record { fields }) = ck.decl(d) else {
             return None;
         };
-        let plain_vec2 = |t: TyId| {
+        // the checker erases a tag in the type, so the field's own syntax says which `vec2` is a `point2 @ <F>`
+        let syntax: Vec<TypeId> = match ck.file(d.file).parsed.file.decls.get(d.index as usize) {
+            Some(Decl::Record { fields, .. }) => fields.iter().map(|f| f.field_type).collect(),
+            _ => Vec::new(),
+        };
+        let is_point = |i: usize, t: TyId| {
             matches!(ck.types.kind(ck.types.decay(t)), TyKind::Vec(2) | TyKind::VecF(2))
                 && !matches!(ck.types.kind(t), TyKind::Optional(_))
+                && syntax.get(i).is_some_and(|n| names_point2(ck, d.file, *n))
         };
-        let points = fields.iter().filter(|f| plain_vec2(f.ty)).count();
+        let points = fields.iter().enumerate().filter(|(i, f)| is_point(*i, f.ty)).count();
         let fields = fields
             .iter()
-            .map(|f| {
+            .enumerate()
+            .map(|(i, f)| {
                 let role = if Shape::is_phase(ck, f.ty) {
                     Role::Phase
-                } else if plain_vec2(f.ty) {
+                } else if is_point(i, f.ty) {
                     if points == 1 { Role::Point } else { Role::Plain }
                 } else if let TyKind::Optional(inner) = ck.types.kind(f.ty) {
                     Shape::of_ty(ck, *inner).map_or(Role::Plain, Role::Slot)

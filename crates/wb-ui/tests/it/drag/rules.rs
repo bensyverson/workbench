@@ -3,7 +3,7 @@
 //! skipped and not what is around it, the point, and what a drag needs. Cases that were about reading
 //! attribute text (`wb-drag="move" wb-value=...`) are the checker's now and are not here.
 
-use super::fixture::{FRAME, all, checked, shown, spec_of, with_over, with_text};
+use super::fixture::{FRAME, all, checked, checked_from, shown, spec_of, with_over, with_text};
 use bench_check::Checked;
 use wb_ui::controls::Field;
 use wb_ui::drag::{DragPhase, OverValue, framed_point, overs_for, target_under};
@@ -259,4 +259,49 @@ fn a_pointer_events_ids_and_frame_point_come_from_the_event_the_page_forwarded()
         Pointer::of(&ev(event::INPUT, &[9]), Some(&frame)).is_none(),
         "not a pointer event"
     );
+}
+
+#[test]
+fn only_a_field_typed_as_a_point_is_the_drags_point_never_a_plain_vec2() {
+    use bench_check::{DeclRef, FileId};
+    use wb_ui::drag_schema::DragSchema;
+    let ck = checked_from(
+        "bench 1
+frame F: 2
+type Spot = point2 @ F
+record Aim { card: int in 0...9, dir: vec2 = vec2(0.0, -1.0) }
+record Mixed { at: point2 @ F = vec2(1.0, 1.0), dir: vec2 = vec2(0.0, -1.0) }
+record Twin { a: point2 @ F = vec2(1.0, 1.0), b: point2 @ F = vec2(1.0, 1.0) }
+record Named { at: Spot = vec2(1.0, 1.0) }
+record Vect { v: vec2 @ F = vec2(1.0, 1.0) }
+record St { n: int }
+pub builder B { title: String }
+pub language B {
+  fn init(p: B) -> St { return St(n: 0) }
+  fn step(st: inout St, p: B, a: [Aim max 2], m: [Mixed max 2], t: [Twin max 2], n: [Named max 2], v: [Vect max 2]) {}
+}
+",
+    );
+    let point_of = |name: &str| {
+        let i = ck.files[0]
+            .parsed
+            .file
+            .decls
+            .iter()
+            .position(|d| matches!(d, bench_syntax::ast::Decl::Record { head, .. } if head.name == name))
+            .expect("declared");
+        let d = DeclRef {
+            file: FileId(0),
+            index: i as u32,
+        };
+        DragSchema::of_decl(&ck, d)
+            .expect("a record")
+            .point()
+            .map(str::to_owned)
+    };
+    assert_eq!(point_of("Aim"), None);
+    assert_eq!(point_of("Mixed").as_deref(), Some("at"));
+    assert_eq!(point_of("Twin"), None);
+    assert_eq!(point_of("Named").as_deref(), Some("at"));
+    assert_eq!(point_of("Vect"), None);
 }

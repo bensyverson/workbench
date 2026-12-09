@@ -133,8 +133,7 @@ fn an_all_layer_takes_the_empty_part_of_its_box_and_covers_what_is_below_it() {
 }
 
 #[test]
-#[ignore = "red probe for a click's send overwriting a vec2 field that is not a point"]
-fn red_probe_click_send_keeps_a_vec2_that_is_no_point() {
+fn click_send_keeps_a_vec2_that_is_no_point() {
     // a `vec2` that is a direction, not `point2 @ <F>`: the checker erases the frame, so the kit fills it with the click
     let fixture = include_str!("headless_click_point.bench")
         .replace("to: point2 @ Plot = vec2(7.0, 7.0)", "to: vec2 = vec2(7.0, 7.0)")

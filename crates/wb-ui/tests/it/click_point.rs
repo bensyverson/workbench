@@ -1,6 +1,6 @@
-//! A click reports where it happened (`[gesture.send]`): `route_in` fills the one plain `vec2` field of a `send`'s record
-//! with the press's frame point, as a drag's record is filled, and leaves every other field as written. With no extent, or
-//! with no such field (none, or two: which one is meant is a guess), the record is what the view wrote.
+//! A click reports where it happened (`[gesture.send]`): `route_in` fills the one `point2 @ <F>` field of a `send`'s record
+//! with the press's frame point, as a drag's record is filled (a plain `vec2` is never a point), and leaves every other field as written. With no extent, or
+//! with no such field (none, or two points: which one is meant is a guess), the record is what the view wrote.
 
 use crate::common;
 use bench_eval::{Budget, Program};
@@ -21,22 +21,31 @@ frame Plane: 2
 
 record Drop { tag: int in 0...9, to: point2 @ Plane = vec2(7.0, 7.0) }
 record Pair { a: vec2 = vec2(1.0, 1.0), b: vec2 = vec2(2.0, 2.0) }
+record Dir { tag: int in 0...9, dir: vec2 = vec2(0.0, -1.0) }
+record Mixed { at: point2 @ Plane = vec2(7.0, 7.0), dir: vec2 = vec2(0.0, -1.0) }
+record Twin { a: point2 @ Plane = vec2(1.0, 1.0), b: point2 @ Plane = vec2(2.0, 2.0) }
 record Bare { tag: int in 0...9 }
 record St { n: int }
 pub builder Cfg { title: String = "a" }
 pub language Cfg {
   fn init(p: Cfg) -> St { return St(n: 0) }
-  fn step(st: inout St, p: Cfg, drop: [Drop max 4], pair: [Pair max 4], bare: [Bare max 4]) {}
+  fn step(st: inout St, p: Cfg, drop: [Drop max 4], pair: [Pair max 4], dir: [Dir max 4], mixed: [Mixed max 4], twin: [Twin max 4], bare: [Bare max 4]) {}
 }
 pub ui Cfg {
   control drop = .record
   control pair = .record
+  control dir = .record
+  control mixed = .record
+  control twin = .record
   control bare = .record
 }
 pub let cfg = Cfg()
 
 fn one() -> Node { return el(.div, .(on: send(drop, Drop(tag: 3))), []) }
 fn two() -> Node { return el(.div, .(on: send(pair, Pair())), []) }
+fn aimed() -> Node { return el(.div, .(on: send(dir, Dir(tag: 1))), []) }
+fn blend() -> Node { return el(.div, .(on: send(mixed, Mixed())), []) }
+fn pair2() -> Node { return el(.div, .(on: send(twin, Twin())), []) }
 fn plain() -> Node { return el(.div, .(on: send(bare, Bare(tag: 5))), []) }
 "#;
 
@@ -65,7 +74,7 @@ fn routed(entry: &str, extent: Option<&Extent>) -> Option<Routed> {
     let mut program = Program::build(&ck, Budget::default())
         .unwrap_or_else(|e| panic!("{e:?}"))
         .program;
-    let controls: Vec<Control> = ["drop", "pair", "bare"]
+    let controls: Vec<Control> = ["drop", "pair", "dir", "mixed", "twin", "bare"]
         .iter()
         .map(|n| Control::read(&ck, &program.control_decl(n).unwrap().unwrap()).expect("reads"))
         .collect();
@@ -116,6 +125,26 @@ fn with_no_extent_the_record_is_as_written() {
 #[test]
 fn two_plain_vectors_are_no_point_field_and_stay_as_written() {
     let r = record_of(routed("two", Some(&extent(false))));
+    assert_eq!(r.get("a"), Some(&Field::Vec(vec![1.0, 1.0])));
+    assert_eq!(r.get("b"), Some(&Field::Vec(vec![2.0, 2.0])));
+}
+
+#[test]
+fn a_plain_vec2_is_no_point_even_alone_and_keeps_its_value() {
+    let r = record_of(routed("aimed", Some(&extent(false))));
+    assert_eq!(r.get("dir"), Some(&Field::Vec(vec![0.0, -1.0])));
+}
+
+#[test]
+fn a_point_field_is_filled_beside_a_plain_vec2_that_keeps_its_value() {
+    let r = record_of(routed("blend", Some(&extent(false))));
+    assert_eq!(r.get("at"), Some(&Field::Vec(vec![50.0, 20.0])));
+    assert_eq!(r.get("dir"), Some(&Field::Vec(vec![0.0, -1.0])));
+}
+
+#[test]
+fn two_point_fields_are_no_point_and_stay_as_written() {
+    let r = record_of(routed("pair2", Some(&extent(false))));
     assert_eq!(r.get("a"), Some(&Field::Vec(vec![1.0, 1.0])));
     assert_eq!(r.get("b"), Some(&Field::Vec(vec![2.0, 2.0])));
 }

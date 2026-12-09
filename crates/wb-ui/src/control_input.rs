@@ -209,7 +209,7 @@ pub fn route(ck: &Checked, view: &View, controls: &[Control], ev: &Event) -> Res
     route_in(ck, view, controls, ev, None)
 }
 
-/// `route` for a view drawn in a frame of `extent`: a click's `send` whose record has the one plain `vec2` field a drag
+/// `route` for a view drawn in a frame of `extent`: a click's `send` whose record has the one `point2 @ <F>` field a drag
 /// fills (`DragSchema::point`) gets the press's frame point there, so a click says where it happened (`[gesture.send]`).
 /// Every other field keeps the written value, and with no extent, no press point or no such field the record is as written.
 pub fn route_in(

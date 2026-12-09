@@ -9350,3 +9350,4 @@
 {"v":1,"rep":"OddpJO","seq":9350,"ts":1796783889274,"actor":"pkgpage76","type":"claimed","task":"UC8ExQ","data":{"duration":"4h","expires_at":1796798289}}
 {"v":1,"rep":"OddpJO","seq":9351,"ts":1796783889300,"actor":"qwen76c","type":"claimed","task":"eZ4NCZ","data":{"duration":"4h","expires_at":1796798289}}
 {"v":1,"rep":"OddpJO","seq":9352,"ts":1796783889323,"actor":"claude","type":"noted","task":"16Hu0V","data":{"text":"Roster wave 2 (session 76): hits76 -\u003e NqZHDg, ETWdR9; point76 -\u003e 2vTHRv; pkgpage76 -\u003e MTndZN, UC8ExQ; qwen76c (Qwen4 via pi) -\u003e eZ4NCZ; qwen76b (Qwen4) -\u003e 6cpPeW running."}}
+{"v":1,"rep":"OddpJO","seq":9353,"ts":1796785071549,"actor":"qwen76c","type":"done","task":"eZ4NCZ","data":{"note":"Landed in 20270d62, done by Qwen4 via pi (qwen76c). K024: a non-text file in an authored package warns; hash and bundle skip it.","cascade":false,"was_status":"claimed","was_claimed_by":"qwen76c","was_expires_at":1796798289}}
