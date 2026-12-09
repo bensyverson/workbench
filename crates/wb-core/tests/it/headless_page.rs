@@ -43,6 +43,7 @@ pub(super) fn open_dir(root: &Path, entry: &str) -> Open {
         });
     }
     Open {
+        book: Vec::new(),
         program: Some((entry.to_owned(), text)),
         packages,
     }
@@ -50,6 +51,7 @@ pub(super) fn open_dir(root: &Path, entry: &str) -> Open {
 
 pub(super) fn program(text: &str) -> Open {
     Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), text.into())),
         packages: Vec::new(),
     }

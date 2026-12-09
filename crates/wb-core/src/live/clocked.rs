@@ -272,13 +272,15 @@ impl Inner<'_> {
         }
         let Derived {
             part,
+            programs,
             views,
             page,
             controls,
             sliders,
             findings,
             slot_refused,
-        } = derive(&ck).ok_or("the text holds no Program whose language declares views")?;
+        } = derive(&ck, self.owned.program.as_deref())
+            .ok_or("the text holds no Program whose language declares views")?;
         if part != self.part {
             return Err(format!("the Program with views is now `{part}`, not `{}`", self.part));
         }
@@ -305,6 +307,7 @@ impl Inner<'_> {
         self.run
             .rebuild_now(text)
             .map_err(|e| format!("{} {}", e.code, e.message))?;
+        self.programs = programs;
         self.sliders = sliders;
         self.findings = findings;
         self.slot_refused = slot_refused;

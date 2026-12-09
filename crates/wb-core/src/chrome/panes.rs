@@ -67,6 +67,10 @@ pub struct RunState {
     pub functions: Vec<String>,
     pub chosen: Option<String>,
     pub outcome: Option<Outcome>,
+    /// The Programs of the file the page can open (its `pub let`s with views), and the one open now. The picker shows when
+    /// the file has more than one.
+    pub programs: Vec<String>,
+    pub program: Option<String>,
 }
 
 fn button(t: &mut Tree, key: &str, label: &str, title: &str, off: bool) {
@@ -204,6 +208,24 @@ pub fn run_pane(s: &RunState) -> DomNode {
         }
         let o = t.el_text(pick, "option", &attrs, f);
         t.node(o).key = Some(format!("o{i}"));
+    }
+    if s.programs.len() > 1 {
+        let which = t.el(row, "select", &[("aria-label", "Program to open")]);
+        let n = t.node(which);
+        n.key = Some("program".into());
+        n.listens = vec![event::CHANGE];
+        if let Some(i) = s.program.as_ref().and_then(|c| s.programs.iter().position(|p| p == c)) {
+            n.props.insert("value".into(), i.to_string());
+        }
+        for (i, p) in s.programs.iter().enumerate() {
+            let value = i.to_string();
+            let mut attrs = vec![("value", value.as_str())];
+            if Some(p) == s.program.as_ref() {
+                attrs.push(("selected", ""));
+            }
+            let o = t.el_text(which, "option", &attrs, p);
+            t.node(o).key = Some(format!("p{i}"));
+        }
     }
     let result = t.el(0, "div", &[("class", "wb-result")]);
     if let Some(o) = &s.outcome {

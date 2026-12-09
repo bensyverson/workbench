@@ -161,6 +161,7 @@ fn stacked() -> Page {
                 bytes: PAD.as_bytes().to_vec(),
             }],
         }],
+        book: Vec::new(),
     })
 }
 
@@ -197,6 +198,7 @@ fn stack_with(hits: &str) -> Page {
                 bytes: PAD.as_bytes().to_vec(),
             }],
         }],
+        book: Vec::new(),
     })
 }
 

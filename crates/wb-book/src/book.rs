@@ -90,6 +90,33 @@ impl Page {
         out
     }
 
+    /// The command a link of this page names, with each fence reference made the fence's text (as the resolver reads it):
+    /// `Ok(None)` for a link that is no command (`https:` or text), an error for a `wb:` link that does not parse or
+    /// names a fence the page lacks. The page's click and `wb run --book` both read a link by this.
+    pub fn command(&self, target: &str) -> Result<Option<wb_verbs::Command>, String> {
+        use crate::link::{Target, classify};
+        use wb_verbs::{Surface, Value};
+        match classify(target) {
+            Target::Wb(Ok(_)) => {}
+            Target::Wb(Err(why)) => return Err(why),
+            Target::Https(_) | Target::Text => return Ok(None),
+        }
+        let mut cmd =
+            wb_verbs::parse_url_with(target, Surface::Link, crate::link::FENCE_ARGS).map_err(|e| e.message)?;
+        for arg in &mut cmd.args {
+            if let Value::Fence(id) = &arg.value {
+                let body = self
+                    .fences()
+                    .iter()
+                    .find(|f| f.id.as_deref() == Some(id.as_str()))
+                    .map(|f| f.body.strip_suffix('\n').unwrap_or(&f.body).to_owned())
+                    .ok_or_else(|| format!("`{}=#{id}` names no fence of the page", arg.name))?;
+                arg.value = Value::Text(body);
+            }
+        }
+        Ok(Some(cmd))
+    }
+
     /// The words of the prose: headings, paragraphs, items, quotes and tables, not fences or link targets.
     pub fn words(&self) -> usize {
         let mut n = 0;

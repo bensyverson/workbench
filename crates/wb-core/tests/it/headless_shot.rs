@@ -34,6 +34,7 @@ fn example(dir: &str, entry: &str) -> Open {
         });
     }
     Open {
+        book: Vec::new(),
         program: Some((entry.to_owned(), text)),
         packages,
     }

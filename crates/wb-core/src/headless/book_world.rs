@@ -15,9 +15,6 @@ use wb_book::{Finding, check_command};
 use wb_commands::{BookWorld, Host as FileHost, with_book_world};
 use wb_verbs::Command;
 
-/// The pointer a script plays with: one finger.
-const POINTER: u32 = 1;
-
 /// The page's texts as a command-line host: the entry's name and text and each package's files, which is what the
 /// resolver's world reads of the workbench.
 struct PageHost {
@@ -87,16 +84,36 @@ fn refused(findings: &[Finding]) -> Option<Status> {
         .map(|f| Status::error(f.code, f.message.clone(), f.fix.clone()))
 }
 
-/// The page's texts checked, and the resolver's world over them: `f` asks it. A refusal when the page holds no Program, or
-/// the Program does not build.
-pub(crate) fn with_world<R>(host: &Host, f: impl FnOnce(&Checked, &BookWorld, &Names) -> R) -> Result<R, Status> {
-    let texts = host.editor.texts();
+/// Why the resolver's world could not be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NoWorld {
+    /// The page holds no Program.
+    NoProgram,
+    /// The Program does not build, so its names cannot be resolved.
+    DoesNotBuild,
+}
+
+impl NoWorld {
+    /// The refusal a link or a command gets, in words.
+    pub(crate) fn why(self) -> (&'static str, &'static str) {
+        match self {
+            NoWorld::NoProgram => ("the page holds no Program", "open a file with a Program"),
+            NoWorld::DoesNotBuild => (
+                "the Program does not build, so its names cannot be resolved",
+                "run `diagnostics` to see why",
+            ),
+        }
+    }
+}
+
+/// `texts` checked, and the resolver's world over them: `f` asks it. Both the headless page and the page's Book pane ask the
+/// world through here, so a command and a link are refused by one set of rules.
+pub(crate) fn world_over<R>(
+    texts: &crate::texts::Texts,
+    f: impl FnOnce(&Checked, &BookWorld, &Names) -> R,
+) -> Result<R, NoWorld> {
     let Some(entry) = texts.entry() else {
-        return Err(Status::error(
-            NO_RUN,
-            "the page holds no Program",
-            "open a file with a Program",
-        ));
+        return Err(NoWorld::NoProgram);
     };
     let manifests = (0..texts.len())
         .filter_map(|i| {
@@ -119,12 +136,15 @@ pub(crate) fn with_world<R>(host: &Host, f: impl FnOnce(&Checked, &BookWorld, &N
         let names = w.names();
         f(&ck, w, &names)
     })
-    .ok_or_else(|| {
-        Status::error(
-            NO_RUN,
-            "the Program does not build, so its names cannot be resolved",
-            "run `diagnostics` to see why",
-        )
+    .ok_or(NoWorld::DoesNotBuild)
+}
+
+/// The headless page's texts checked, and the resolver's world over them: `f` asks it. A refusal when the page holds no
+/// Program, or the Program does not build.
+pub(crate) fn with_world<R>(host: &Host, f: impl FnOnce(&Checked, &BookWorld, &Names) -> R) -> Result<R, Status> {
+    world_over(host.editor.texts(), f).map_err(|e| {
+        let (message, fix) = e.why();
+        Status::error(NO_RUN, message, fix)
     })
 }
 
@@ -183,25 +203,33 @@ pub(crate) fn edit_rows(before: &[(String, String)], after: &[(String, String)],
 
 /// An event on a node the run worker or the editor core drew.
 pub(crate) fn ev(node: u32, kind: u32, value: &str) -> Event {
-    Event {
-        node,
-        target: node,
-        kind,
-        mods: 0,
-        pointer: POINTER,
-        x: 0.0,
-        y: 0.0,
-        box_w: 0.0,
-        box_h: 0.0,
-        value: value.to_owned(),
-        under: Vec::new(),
-    }
+    crate::session_run::book::node_event(node, kind, value)
 }
 
 /// Sends an event to the run worker as the page does, and carries what comes back.
 pub(crate) fn send(host: &mut Host, ev: &Event) {
     let f = host.live_event(ev);
     host.carry_run(f);
+}
+
+/// The one commit that turns `old` into `new`: what differs between the common head and the common tail, as a Control's
+/// release or a Grip's writes it (`file` is `None` for the Program, else a package file's run path).
+pub(crate) fn diff_commit(old: &str, new: &str, file: Option<String>) -> Commit {
+    let (old16, new16): (Vec<u16>, Vec<u16>) = (old.encode_utf16().collect(), new.encode_utf16().collect());
+    let head = old16.iter().zip(&new16).take_while(|(a, b)| a == b).count();
+    let tail = old16[head..]
+        .iter()
+        .rev()
+        .zip(new16[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    Commit {
+        file,
+        start: head as u32,
+        del: (old16.len() - head - tail) as u32,
+        text: new16[head..new16.len() - tail].to_vec(),
+        base_hash: wb_abi::text_hash(old16.iter().copied()),
+    }
 }
 
 /// The one edit of `file`'s text into `new`: a commit as a Control's release or a Grip's makes it, so it is one undo step
@@ -222,21 +250,7 @@ pub(crate) fn write_text(host: &mut Host, file: &str, new: &str) -> Result<(), S
         },
     };
     let old = &texts.get(index).expect("an index the texts gave").model.text;
-    let (old16, new16): (Vec<u16>, Vec<u16>) = (old.encode_utf16().collect(), new.encode_utf16().collect());
-    let head = old16.iter().zip(&new16).take_while(|(a, b)| a == b).count();
-    let tail = old16[head..]
-        .iter()
-        .rev()
-        .zip(new16[head..].iter().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let commit = Commit {
-        file: run_path,
-        start: head as u32,
-        del: (old16.len() - head - tail) as u32,
-        text: new16[head..new16.len() - tail].to_vec(),
-        base_hash: wb_abi::text_hash(old16.iter().copied()),
-    };
+    let commit = diff_commit(old, new, run_path);
     host.commit_edit(&[commit]);
     if host.editor.texts().get(index).map(|t| t.model.text.as_str()) != Some(new) {
         return Err(Status::error(

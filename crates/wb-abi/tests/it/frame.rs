@@ -77,6 +77,9 @@ fn full() -> Frame {
                 severity: schema::severity::NOTE,
                 line: "a.bench 3:1 WB007 a note".into(),
             },
+            Request::Book {
+                url: "wb:control?name=a&press=go".into(),
+            },
         ],
         edit: Some(EditStep {
             start: 3,

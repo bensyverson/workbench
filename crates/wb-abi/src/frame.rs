@@ -238,6 +238,11 @@ pub enum Request {
         severity: u32,
         line: String,
     },
+    /// A book link's command for the run worker (`control`, `action`, `seek`, `pause`, `resume`), as a `wb:` URL: the editor
+    /// core resolved and checked it, and the page hands it to the run worker's `live_book`.
+    Book {
+        url: String,
+    },
     /// Keep a GPU program: its GLSL text and an encoded [`crate::GpuTable`] under `id`.
     GpuProgram {
         id: u32,
@@ -437,6 +442,10 @@ impl Frame {
                 Request::Console { severity, line } => {
                     let (a, b) = blob.put(line.as_bytes());
                     [s::request::CONSOLE, a, b, *severity, 0, 0, 0]
+                }
+                Request::Book { url } => {
+                    let (a, b) = blob.put(url.as_bytes());
+                    [s::request::BOOK, a, b, 0, 0, 0, 0]
                 }
                 Request::GpuProgram { id, glsl, table } => {
                     let (a, b) = blob.put(glsl.as_bytes());
@@ -694,6 +703,7 @@ impl Frame {
                     severity: c[3],
                     line: text(c[1], c[2])?,
                 },
+                s::request::BOOK => Request::Book { url: text(c[1], c[2])? },
                 s::request::GPU_PROGRAM => Request::GpuProgram {
                     id: c[5],
                     glsl: text(c[1], c[2])?,

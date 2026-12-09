@@ -2,8 +2,8 @@
 //! the core reads it with [`Open::decode`], the page writes it with `encodeOpen` in `web/abi.js` (generated).
 //!
 //! Layout: a flag byte (1 when a Program follows), the Program's name and text, a `u32` count of packages, then each as its
-//! label, a `u32` count of files and each file's path and bytes. A string or bytes is a `u32` length and the content;
-//! numbers are little-endian.
+//! label, a `u32` count of files and each file's path and bytes, then the book: a `u32` count of files and each file's
+//! path and bytes. A string or bytes is a `u32` length and the content; numbers are little-endian.
 
 /// A file as given: its path in the package and its bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,10 +20,12 @@ pub struct PackageDoc {
 }
 
 /// A workbench to open: the Program (name and text), if one is, and the packages it uses.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Open {
     pub program: Option<(String, String)>,
     pub packages: Vec<PackageDoc>,
+    /// The workbench's book: its `book/` files by path (`book/<file>`), in reading order. They belong to no package.
+    pub book: Vec<Doc>,
 }
 
 fn put_bytes(out: &mut Vec<u8>, b: &[u8]) {
@@ -70,6 +72,11 @@ impl Open {
                 put_bytes(&mut out, &f.bytes);
             }
         }
+        out.extend_from_slice(&(self.book.len() as u32).to_le_bytes());
+        for f in &self.book {
+            put_bytes(&mut out, f.path.as_bytes());
+            put_bytes(&mut out, &f.bytes);
+        }
         out
     }
 
@@ -93,6 +100,17 @@ impl Open {
             }
             packages.push(PackageDoc { label, files });
         }
-        r.0.is_empty().then_some(Open { program, packages })
+        let mut book = Vec::new();
+        for _ in 0..r.u32()? {
+            book.push(Doc {
+                path: r.string()?,
+                bytes: r.bytes()?.to_vec(),
+            });
+        }
+        r.0.is_empty().then_some(Open {
+            program,
+            packages,
+            book,
+        })
     }
 }

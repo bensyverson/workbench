@@ -34,6 +34,7 @@ const DOC: &str = "bench 1\nlet gain: int = 1\nfn one() -> int { return gain }\n
 fn a_request_goes_through_the_exports_and_is_undone() {
     frame_at(wb_wasm::init());
     let open = wb_core::texts::Open {
+        book: Vec::new(),
         program: Some(("a.bench".into(), DOC.into())),
         packages: vec![],
     }
@@ -70,6 +71,7 @@ fn a_request_goes_through_the_exports_and_is_undone() {
 fn an_error_of_sample_is_told_by_its_code() {
     frame_at(wb_wasm::init());
     let open = wb_core::texts::Open {
+        book: Vec::new(),
         program: Some(("a.bench".into(), DOC.into())),
         packages: vec![],
     }

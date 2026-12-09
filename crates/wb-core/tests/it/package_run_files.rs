@@ -36,6 +36,7 @@ fn lens_bench() -> Texts {
         }
     };
     Texts::open(Open {
+        book: Vec::new(),
         program: Some((
             "lens-bench.bench".into(),
             std::fs::read_to_string(root.join("lens-bench.bench")).expect("the workbench"),
@@ -118,6 +119,7 @@ fn opening_a_preset_puts_its_example_in_force_as_the_program() {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: t.entry().map(|e| (e.path.clone(), e.model.text.clone())),
             packages: vec![docs("lensbench"), docs("scene")],
         },

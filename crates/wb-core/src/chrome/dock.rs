@@ -313,6 +313,25 @@ impl Dock {
         }
     }
 
+    /// Brings `pane` to the front of its tile, opening it first when a person closed it (a book link's `show`). False when
+    /// the dock has no such pane.
+    pub fn show_pane(&mut self, pane: PaneId) -> bool {
+        let known = self.known();
+        if !known.contains(&pane) {
+            return false;
+        }
+        let mut layout = self.layout.clone();
+        if layout.tile_of(pane).is_none() {
+            layout = layout.toggle_view(pane, None, &known);
+        }
+        if let Some(tile) = layout.tile_of(pane).map(|t| t.id) {
+            layout = layout.activate(tile, pane);
+        }
+        self.arrange(layout);
+        self.dirty = true;
+        true
+    }
+
     /// A click on a node the dock made. True when the page changed.
     pub fn click(&mut self, node: u32) -> bool {
         let known = self.known();

@@ -45,6 +45,7 @@ fn example(dir: &str, entry: &str) -> Open {
         });
     }
     Open {
+        book: Vec::new(),
         program: Some((entry.to_owned(), text)),
         packages,
     }
@@ -54,6 +55,7 @@ fn dev() -> Page {
     let text = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it/headless_verbs.bench"))
         .expect("the fixture");
     Page::open(Open {
+        book: Vec::new(),
         program: Some(("dev.bench".into(), text)),
         packages: Vec::new(),
     })
@@ -291,15 +293,21 @@ fn show_brings_a_pane_to_front_and_names_the_panes_when_it_is_none() {
 }
 
 #[test]
-fn open_takes_the_open_program_and_a_package_example_and_refuses_another_pub_let_saying_why() {
+fn open_takes_a_pub_let_other_than_the_first_a_package_example_and_refuses_a_name_that_is_neither() {
     let mut page = dev();
     ok(&page.run_script("open name=dev"));
-    let b = page.run_script("open name=other");
-    assert!(
-        matches!(&b.blocks[0].status, Status::Error { message, .. } if message.contains("runs the first one (dev)")),
-        "{}",
-        batch_text(&b)
-    );
+    let b = page.run_script("open name=other\nwait for=0.3\nprint\n");
+    ok(&b);
+    let text = last_text(&b);
+    assert!(text.contains("rate 2.0"), "the run is now on `other`: {text}");
+    let (listed, open) = page.session().programs();
+    assert_eq!(listed, ["dev", "other"], "the Run pane's picker lists both");
+    assert_eq!(open, Some("other"));
+    // and back: the first is the default, so the choice is cleared
+    let b = page.run_script("open name=dev\nwait for=0.3\nprint\n");
+    ok(&b);
+    assert!(last_text(&b).contains("rate 1.0"), "{}", last_text(&b));
+    assert_eq!(page.session().programs().1, Some("dev"));
     let mut page = lens();
     let b = page.run_script("open name=singlet\n");
     ok(&b);

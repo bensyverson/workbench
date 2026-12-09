@@ -79,6 +79,7 @@ fn a_report_carries_its_step_and_a_refusal() {
         views: None,
         view_titles: vec![],
         page: None,
+        programs: Vec::new(),
     };
     assert_eq!(RunReport::decode(&r.encode()), Ok(r));
     let deferred = RunReport {
@@ -95,6 +96,21 @@ fn a_report_carries_its_step_and_a_refusal() {
         RunReport::decode(&bad.encode()),
         Err(RunDecodeError::Corrupt("refusal"))
     );
+}
+
+#[test]
+fn a_job_names_the_program_chosen_and_a_report_lists_the_programs_it_can_open() {
+    let j = RunJob {
+        program: Some("epiano".into()),
+        ..job()
+    };
+    assert_eq!(RunJob::decode(&j.encode()), Ok(j));
+    let r = RunReport {
+        job: 2,
+        programs: vec!["epiano".into(), "bell".into()],
+        ..RunReport::default()
+    };
+    assert_eq!(RunReport::decode(&r.encode()), Ok(r));
 }
 
 #[test]

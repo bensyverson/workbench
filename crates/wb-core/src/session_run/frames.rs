@@ -20,7 +20,7 @@ pub(super) struct Told {
 pub const MOST_BLOCKS_A_PULL: usize = 64;
 
 /// A frame of `patches` alone.
-fn patches_frame(patches: Vec<Patch>) -> Frame {
+pub(super) fn patches_frame(patches: Vec<Patch>) -> Frame {
     Frame {
         patches,
         ..Frame::default()
@@ -133,8 +133,20 @@ impl SessionRun {
 
     /// A display frame at the page's clock `wall_ms` (`live_frame`): a clocked run advances, a drag's preview is flushed.
     pub fn display_frame(&mut self, wall_ms: f64) -> Frame {
+        let since = self
+            .last_wall
+            .map_or(super::book::TAP_SECONDS, |w| ((wall_ms - w) / 1000.0).max(0.0));
         let reply = self.frame(wall_ms);
         let mut f = reply_frame(reply);
+        // what a played control left for later (a button's release, a trigger's end) goes when its time has come
+        if !self.book_pending.is_empty() {
+            let due = self.release_due(since);
+            f.patches.extend(due.patches);
+            f.requests.extend(due.requests);
+            if !due.commits.is_empty() {
+                f.commits.extend(due.commits);
+            }
+        }
         if !f.commits.is_empty() {
             f.commit_moves = self.moves();
         }

@@ -108,6 +108,7 @@ fn messages() -> Vec<Case> {
                     text: "x".into(),
                 }],
                 log,
+                program: Some("p".into()),
             }
             .encode(),
             |b| RunJob::decode(b).is_ok(),
@@ -123,6 +124,7 @@ fn messages() -> Vec<Case> {
                 views: None,
                 view_titles: vec![],
                 page: None,
+                programs: vec!["a".into(), "b".into()],
             }
             .encode(),
             |b| RunReport::decode(b).is_ok(),

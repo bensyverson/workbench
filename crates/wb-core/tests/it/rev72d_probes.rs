@@ -41,6 +41,7 @@ pub ui Synth {{
 "#
     );
     Open {
+        book: Vec::new(),
         program: Some(("synth.bench".into(), source)),
         packages: Vec::new(),
     }
@@ -122,6 +123,7 @@ fn a_gpu_surface_in_a_shot_is_noted_not_silently_missing() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/fields-live");
     let text = std::fs::read_to_string(root.join("fields.bench")).expect("fields");
     let mut page = Page::open(Open {
+        book: Vec::new(),
         program: Some(("fields.bench".into(), text)),
         packages: Vec::new(),
     });
@@ -151,6 +153,7 @@ fn the_layouts_cell_is_the_panels_content_box_inside_its_border() {
             "label(\"back focus behind the last glass\", .()),",
         );
     let mut page = Page::open(Open {
+        book: Vec::new(),
         program: Some(("lens.bench".into(), text)),
         packages: Vec::new(),
     });
@@ -164,6 +167,7 @@ fn dev() -> Page {
         std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/it/headless_verbs.bench"))
             .expect("the fixture");
     Page::open(Open {
+        book: Vec::new(),
         program: Some(("dev.bench".into(), text)),
         packages: Vec::new(),
     })

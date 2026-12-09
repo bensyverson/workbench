@@ -36,6 +36,7 @@ pub ui Synth {{
 "#
     );
     Page::open(Open {
+        book: Vec::new(),
         program: Some(("synth.bench".into(), source)),
         packages: Vec::new(),
     })

@@ -87,6 +87,7 @@ fn key_down(code: &str, held: u32, entry: u32) -> Vec<u8> {
 /// Opens `text` as the one document `name`, through `load_texts` as the page does.
 fn load_doc(name: &str, text: &str) -> i32 {
     let bytes = wb_core::texts::Open {
+        book: Vec::new(),
         program: Some((name.into(), text.into())),
         packages: vec![],
     }

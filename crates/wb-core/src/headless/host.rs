@@ -74,6 +74,12 @@ impl Host {
     /// Opens `open` as the page's `open()` does (`init`, then `loadTexts`), and settles it: the run is asked for, taken
     /// and shown before this returns.
     pub(crate) fn open(open: Open) -> Host {
+        // the book the page's texts carry is the one `book` and `play` read, until a caller gives another
+        let book_files: Vec<(String, String)> = open
+            .book
+            .iter()
+            .map(|d| (d.path.clone(), String::from_utf8_lossy(&d.bytes).into_owned()))
+            .collect();
         let mut h = Host {
             editor: Session::new().with_remote_runs(),
             run: SessionRun::new(),
@@ -94,7 +100,7 @@ impl Host {
             audio_owed: 0,
             time: 0.0,
             carried: 0,
-            book: wb_book::Book::default(),
+            book: wb_book::Book::new(&book_files),
             gestures: Default::default(),
             readings: Default::default(),
         };
@@ -180,6 +186,12 @@ impl Host {
                 | Request::NeedWasm
                 | Request::Sample { .. }
                 | Request::SampleAbort { .. } => {}
+                // a book link's command for the run worker: done on what it drew, as the page's relay hands it over
+                Request::Book { url } => {
+                    if let Ok(Some(f)) = self.run.book_url_frame(&url) {
+                        self.queue.push_back(Carry::Run(f));
+                    }
+                }
                 // the run worker's own kinds never come from the editor core
                 _ => {}
             }
@@ -351,8 +363,26 @@ impl Host {
         self.run.event_frame(ev).unwrap_or_default()
     }
 
+    /// A click on the live link of the Book pane whose target is `target`, as the page forwards it. False when the pane
+    /// draws no such link.
+    pub(crate) fn activate_book_link(&mut self, target: &str) -> bool {
+        let Some(node) = self.editor.book_link_node(target) else {
+            return false;
+        };
+        let ev = super::book_world::ev(node, wb_abi::schema::event::ACTIVATE, "");
+        if let Some(f) = self.editor.chrome_event(&ev, self.editor_ms) {
+            self.carry_editor(f);
+        }
+        true
+    }
+
+    /// The editor core's clock, in ms (a call the caller makes on it is made at this time).
+    pub(crate) fn editor_ms(&self) -> f64 {
+        self.editor_ms
+    }
+
     /// A frame the editor core made (a call the caller made on it), carried and settled.
-    fn carry_editor(&mut self, f: Frame) {
+    pub(crate) fn carry_editor(&mut self, f: Frame) {
         self.queue.push_back(Carry::Core(f));
         self.settle();
     }

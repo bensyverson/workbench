@@ -168,6 +168,8 @@ table! {
         SAMPLE_ABORT = 26,
         /// Print a finding to the browser console as one line (additive, no `VERSION` bump): `a`/`b` the line (blob offset, length), `c` its `severity`. The page reads none of the line.
         CONSOLE = 27,
+        /// A book link's command for the run worker (additive, no `VERSION` bump): `a`/`b` the command as a `wb:` URL (blob offset, length). The page hands it to the run worker's `live_book`; the editor core has already resolved and checked it.
+        BOOK = 28,
     }
 }
 

@@ -40,6 +40,9 @@ pub struct RunJob {
     pub files: Vec<RunFile>,
     /// What a recovery replays; empty otherwise.
     pub log: LogTail,
+    /// The Program the person chose to open (`wb:open`, the Run pane's Program picker); `None` opens the file's first
+    /// Program with views.
+    pub program: Option<String>,
 }
 
 /// A package file of a step: its path and its text.
@@ -99,6 +102,9 @@ pub struct RunReport {
     /// A workbench file's page tree over those views (version 12): the default arrangement of their panes. `None` for a
     /// file that is not a workbench, or when `views` is.
     pub page: Option<PageCell>,
+    /// Every Program of the file the page can open (its language has views), in file order: the Run pane's Program picker.
+    /// Empty for a workbench file, which runs whole, and when the run did not look.
+    pub programs: Vec<String>,
 }
 
 pub(crate) fn write_diag(w: &mut Writer, d: &RunDiag) {
@@ -145,6 +151,8 @@ impl RunJob {
             w.str(&f.text);
         }
         self.log.write(&mut w);
+        w.word(u32::from(self.program.is_some()));
+        w.str(self.program.as_deref().unwrap_or(""));
         w.0
     }
 
@@ -173,6 +181,12 @@ impl RunJob {
             });
         }
         let log = LogTail::read(&mut r)?;
+        let chosen = match r.word()? {
+            0 => false,
+            1 => true,
+            _ => return Err(RunDecodeError::Corrupt("program flag")),
+        };
+        let program = r.str()?;
         r.end()?;
         Ok(RunJob {
             job,
@@ -185,6 +199,7 @@ impl RunJob {
             kind,
             files,
             log,
+            program: chosen.then_some(program),
         })
     }
 }
@@ -220,6 +235,10 @@ impl RunReport {
         w.word(u32::from(self.page.is_some()));
         if let Some(c) = &self.page {
             write_cell(&mut w, c);
+        }
+        w.word(self.programs.len() as u32);
+        for p in &self.programs {
+            w.str(p);
         }
         w.0
     }
@@ -271,6 +290,11 @@ impl RunReport {
             1 => Some(read_cell(&mut r, 0)?),
             _ => return Err(RunDecodeError::Corrupt("page flag")),
         };
+        let n = r.count(4)?;
+        let mut programs = Vec::with_capacity(n);
+        for _ in 0..n {
+            programs.push(r.str()?);
+        }
         r.end()?;
         Ok(RunReport {
             job,
@@ -281,6 +305,7 @@ impl RunReport {
             views: has.then_some(names),
             view_titles,
             page,
+            programs,
         })
     }
 }

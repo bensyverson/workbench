@@ -26,6 +26,7 @@ fn opened() -> Session {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("main.bench".into(), MAIN.into())),
             packages: vec![PackageDoc {
                 label: "lang".into(),

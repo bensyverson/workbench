@@ -26,6 +26,7 @@ const MANIFEST: &str = "{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\"
 
 fn workbench() -> Open {
     Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\n".into())),
         packages: vec![PackageDoc {
             label: "lang".into(),

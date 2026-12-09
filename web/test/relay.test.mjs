@@ -112,6 +112,13 @@ test("a finding's line from the editor core goes to the console sink with its se
   assert.deepEqual(to.log, [["console", SEVERITY.ERROR, "a.bench 1:1 E005 error: bad"]]);
 });
 
+test("a book link the editor core resolved goes to the run worker as the URL it wrote, unread", () => {
+  const to = sinks();
+  const { f, r } = request(REQUEST.BOOK, { a: "wb:control?name=a&press=go" });
+  assert.equal(relayFromCore(f, r, to), true);
+  assert.deepEqual(to.log, [["live", "livebook", "wb:control?name=a&press=go"]]);
+});
+
 test("a key table is kept for the instance that sent it", () => {
   const to = sinks();
   const run = request(REQUEST.KEYS, { a: Uint8Array.of(1, 2) });

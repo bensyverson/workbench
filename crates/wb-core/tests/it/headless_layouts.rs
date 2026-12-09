@@ -9,6 +9,7 @@ const LENS_LIVE: &str = include_str!("../../../../examples/lens-bench-live/lens.
 
 fn program(text: &str) -> Open {
     Open {
+        book: Vec::new(),
         program: Some(("lens.bench".into(), text.into())),
         packages: Vec::new(),
     }
@@ -98,6 +99,7 @@ fn lens_bench() -> Open {
         });
     }
     Open {
+        book: Vec::new(),
         program: Some(("lens-bench.bench".into(), text)),
         packages,
     }

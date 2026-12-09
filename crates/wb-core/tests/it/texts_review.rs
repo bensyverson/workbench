@@ -31,6 +31,7 @@ fn package(files: &[(&str, &[u8])]) -> PackageDoc {
 
 fn open_with(files: &[(&str, &[u8])]) -> Texts {
     Texts::open(Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\nfn two() -> int { return 2 }\n".into())),
         packages: vec![package(files)],
     })
@@ -241,6 +242,7 @@ fn size_counts_crlf_and_a_refused_draft_set_moves_nothing() {
 #[test]
 fn a_forged_buffer_is_refused_without_reading_past_its_end() {
     let good = Open {
+        book: Vec::new(),
         program: Some(("a".into(), "b".into())),
         packages: vec![package(&[("lang.bench", b"x")])],
     }

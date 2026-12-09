@@ -74,6 +74,7 @@ fn the_prompt_carries_a_workbenchs_packages_as_data() {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("a.bench".into(), DOC.into())),
             packages: vec![PackageDoc {
                 label: "extras".into(),
@@ -402,6 +403,7 @@ pub(super) fn camera() -> Session {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("camera.bench".into(), CAMERA.into())),
             packages: vec![
                 package("lensbench", LENSBENCH, LENSBENCH_MANIFEST),

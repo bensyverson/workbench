@@ -28,6 +28,8 @@ pub struct Agent {
     /// What the person has typed in the box, and how many requests it has sent (each empties the box).
     draft: String,
     sent: u32,
+    /// Words a book's `ask` link put in the box (it does not send them); the box takes them when this changes.
+    fill: String,
     writes: Writes,
 }
 
@@ -78,8 +80,14 @@ impl Session {
         let open = self.texts.entry().is_some_and(|e| e.read_only.is_none());
         self.agent.requests.set_file_open(open);
         let state = self.agent.requests.state();
-        let patches = self.agent.view.show(&state, self.agent.sent);
+        let patches = self.agent.view.show(&state, self.agent.sent, &self.agent.fill);
         self.nodes.patches.extend(patches);
+    }
+
+    /// A book's `ask` link: `words` go in the Ask box for the person to read, change and send. Nothing is asked.
+    pub(super) fn agent_prefill(&mut self, words: &str) {
+        self.agent.draft = words.to_owned();
+        self.agent.fill = words.to_owned();
     }
 
     /// Another workbench was opened: a request that ran is dropped, and its `sample` call aborted.

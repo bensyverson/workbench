@@ -27,7 +27,22 @@ test("the Program is the first document of no package, with the text the page ho
 });
 
 test("a page with no documents opens its one text under the page's name", () => {
-  assert.deepEqual(openOfDocs([], "page.bench", "bench 1\n"), { program: { name: "page.bench", text: "bench 1\n" }, packages: [] });
+  assert.deepEqual(openOfDocs([], "page.bench", "bench 1\n"), { program: { name: "page.bench", text: "bench 1\n" }, packages: [], book: [] });
+});
+
+test("a document whose role is book is a page of the book: not a Program and not a package's file", () => {
+  const open = openOfDocs(
+    [
+      { name: "main.bench", text: "old" },
+      { name: "book/quick-start.md", text: "# Q\n", role: "book" },
+      { name: "book/two.md", text: "# Two\n", role: "book" },
+    ],
+    "main.bench",
+    "new",
+  );
+  assert.deepEqual(open.program, { name: "main.bench", text: "new" });
+  assert.deepEqual(open.packages, []);
+  assert.deepEqual(open.book.map((b) => [b.path, dec(b.bytes)]), [["book/quick-start.md", "# Q\n"], ["book/two.md", "# Two\n"]]);
 });
 
 test("the core opens the encoded files, and the editor bar's picker lists each of them", async () => {

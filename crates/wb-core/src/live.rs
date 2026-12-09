@@ -150,6 +150,8 @@ struct Owned {
     /// The run worker's compiled-code engine the hooks play on (`EngineKind::Wasm`); `None` plays them on the tree
     /// walker.
     compiler: Option<CompilerRef<'static>>,
+    /// The Program the person chose to open (`wb:open`, the Run pane's Program picker); `None` opens the first one with views.
+    program: Option<String>,
 }
 
 struct Inner<'a> {
@@ -157,6 +159,8 @@ struct Inner<'a> {
     run: Run<'a>,
     cache: Cache<'a>,
     part: String,
+    /// Every Program of the file whose language has views: the ones the page can open.
+    programs: Vec<String>,
     views: Vec<ViewInfo>,
     /// The package's `page` over the views' names (`[ui.page]`).
     page: Option<wb_abi::PageCell>,
@@ -268,6 +272,8 @@ fn page_cell(tree: &PageTree, views: &[ViewInfo]) -> Option<wb_abi::PageCell> {
 /// controls view last, when a Control has a form), its Controls and the render check's findings.
 struct Derived {
     part: String,
+    /// Every Program of the file whose language has views, in file order.
+    programs: Vec<String>,
     views: Vec<ViewInfo>,
     /// The package's `page` as the dock's tree over the views' names (`[ui.page]`); `None` when it has none.
     page: Option<wb_abi::PageCell>,
@@ -280,16 +286,24 @@ struct Derived {
 }
 
 /// What `ck` offers the live views; `None` when it holds no Program whose language declares views.
-fn derive(ck: &bench_check::Checked) -> Option<Derived> {
+fn derive(ck: &bench_check::Checked, chosen: Option<&str>) -> Option<Derived> {
     let mut built = Program::build(ck, Budget::default()).ok()?;
-    // the first Program whose language has views
-    let (part, root, sliders) = find_programs(ck).into_iter().find_map(|(name, _)| {
-        let lang = language_of(ck, &built.program, &name)?;
-        ck.uis
-            .iter()
-            .any(|u| u.root == lang.info.root)
-            .then(|| (name, lang.info.root, params::sliders_of(&lang.params)))
-    })?;
+    // the Programs whose language has views: the first, or the one chosen when it is among them
+    let with_views: Vec<(String, bench_check::DeclRef, Vec<Slider>)> = find_programs(ck)
+        .into_iter()
+        .filter_map(|(name, _)| {
+            let lang = language_of(ck, &built.program, &name)?;
+            ck.uis
+                .iter()
+                .any(|u| u.root == lang.info.root)
+                .then(|| (name, lang.info.root, params::sliders_of(&lang.params)))
+        })
+        .collect();
+    let programs: Vec<String> = with_views.iter().map(|(n, ..)| n.clone()).collect();
+    let at = chosen
+        .and_then(|c| with_views.iter().position(|(n, ..)| n == c))
+        .unwrap_or(0);
+    let (part, root, sliders) = with_views.into_iter().nth(at)?;
     let mut views: Vec<ViewInfo> = built
         .program
         .ui_items()
@@ -377,6 +391,7 @@ fn derive(ck: &bench_check::Checked) -> Option<Derived> {
         .and_then(|t| page_cell(&t, &views));
     Some(Derived {
         part,
+        programs,
         views,
         page,
         controls,
@@ -445,11 +460,28 @@ impl Live {
         provider: MemorySources,
         compiler: Option<CompilerRef<'static>>,
     ) -> Result<Option<Live>, String> {
+        Live::open_program(name, text, provider, compiler, None)
+    }
+
+    /// As [`open_on`](Self::open_on), opening the Program called `program` when the file has one with views (any other name,
+    /// or `None`, opens the first).
+    #[allow(
+        unsafe_code,
+        reason = "the run borrows the allocation this leaks; `Drop` frees it after the run"
+    )]
+    pub fn open_program(
+        name: &str,
+        text: &str,
+        provider: MemorySources,
+        compiler: Option<CompilerRef<'static>>,
+        program: Option<&str>,
+    ) -> Result<Option<Live>, String> {
         let owned = Box::into_raw(Box::new(Owned {
             provider,
             name: name.to_owned(),
             text: text.to_owned(),
             compiler,
+            program: program.map(str::to_owned),
         }));
         // SAFETY: `owned` is a live allocation from `Box::into_raw`; the reference lasts until `Drop` (or, on every
         // early return below, until the end of this function, which frees it after the borrower is gone).
@@ -470,6 +502,11 @@ impl Live {
     /// The package's `page` as the page tree over [`views`](Self::views)' names (`[ui.page]`); `None` when it declares none.
     pub fn page(&self) -> Option<wb_abi::PageCell> {
         self.inner.page.clone()
+    }
+
+    /// Every Program of the file the page can open (its language has views), in file order.
+    pub fn programs(&self) -> &[String] {
+        &self.inner.programs
     }
 
     /// The views the language offers.
@@ -615,13 +652,14 @@ impl<'a> Inner<'a> {
         let cache = Cache::new(&owned.provider, &owned.name, &owned.text)?;
         let Some(Derived {
             part,
+            programs,
             views,
             page,
             controls,
             sliders,
             findings,
             slot_refused,
-        }) = derive(&cache.checked())
+        }) = derive(&cache.checked(), owned.program.as_deref())
         else {
             return Ok(None);
         };
@@ -649,6 +687,7 @@ impl<'a> Inner<'a> {
             run,
             cache,
             part,
+            programs,
             views,
             page,
             chosen: 0,

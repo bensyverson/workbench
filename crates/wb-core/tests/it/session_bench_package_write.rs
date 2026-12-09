@@ -241,6 +241,7 @@ pub(super) fn editor_on(text: &str, lens: &str) -> Session {
     editor.init();
     editor.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("camera.bench".into(), text.to_owned())),
             packages: vec![
                 PackageDoc {

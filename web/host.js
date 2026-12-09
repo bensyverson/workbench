@@ -126,6 +126,11 @@ export function makeCore(x) {
       const [p, n] = putBytes(ev);
       try { return x.live_event(p, n); } finally { free(p, n); }
     },
+    // a book link's command for the run worker (a `wb:` URL the editor core resolved): a control played, an action, the clock
+    livebook: (/** @type {string} */ url) => {
+      const [p, n] = putBytes(new TextEncoder().encode(url));
+      try { return x.live_book(p, n); } finally { free(p, n); }
+    },
     // a pointer-up with the page's viewport (`encodeSeen`): a release off the page cancels
     liveeventseen: (/** @type {Uint8Array} */ ev, /** @type {Uint8Array} */ seen) => {
       const [p, n] = putBytes(ev);

@@ -5,6 +5,7 @@ mod agent;
 mod agent_kind;
 mod agent_view;
 mod agent_world;
+mod book;
 
 use crate::chrome::dock::Dock;
 use crate::chrome::panes::{BarState, FileRow, Panes, RunState};
@@ -72,6 +73,10 @@ pub struct Session {
     /// What the chosen function came to; `None` before the first report.
     outcome: Option<Outcome>,
     chosen: Option<String>,
+    /// The Program the person opened (the Program picker, `wb:open`); `None` runs the file's first Program with views.
+    program: Option<String>,
+    /// Every Program of the file the page can open, as the last report listed them.
+    programs: Vec<String>,
     settle_due: Option<f64>,
     /// The checker's findings for the current text; `None` once an edit makes them stale.
     checked: Option<Vec<Finding>>,
@@ -105,6 +110,8 @@ pub struct Session {
     boxed: Option<(usize, u32)>,
     /// The in-page agent: the Ask view and the request in front (leaf `KaGZWY`).
     agent: agent::Agent,
+    /// The workbench's book: the Book pane's pages and the page shown (leaf `AdtNby`).
+    book: book::BookPane,
     /// A document has been opened (`load_texts`). Until then the session holds an empty placeholder Program whose findings
     /// (a false E005) are not listed: the page's first load can take seconds, and the placeholder is not the user's.
     opened: bool,
@@ -138,6 +145,8 @@ impl Session {
             view_tree: None,
             outcome: None,
             chosen: None,
+            program: None,
+            programs: Vec::new(),
             settle_due: None,
             checked: None,
             notice: None,
@@ -156,6 +165,7 @@ impl Session {
             mark: None,
             boxed: None,
             agent: agent::Agent::default(),
+            book: book::BookPane::default(),
             opened: false,
         }
     }
@@ -199,6 +209,8 @@ impl Session {
         // the old Program's views are gone with its run: a file that does not check sends no list to replace them
         self.set_views(&[], &[], None);
         self.chosen = None;
+        self.program = None;
+        self.programs.clear();
         self.boxed = None;
         self.edited(now);
         self.frame(now, None)
@@ -226,6 +238,8 @@ impl Session {
                     label: label.to_owned(),
                     files: docs,
                 }],
+                // the book stays with the workbench a Preset was opened from
+                book: self.texts.book_docs(),
             },
             now,
         ))
@@ -248,7 +262,10 @@ impl Session {
 
     pub fn edit(&mut self, start: usize, end: usize, with: &[u16], now: f64) -> Result<Frame, Refused> {
         self.texts.edit(start, end, &from_utf16(with), now)?;
-        self.edited(now);
+        // a page of the book is read by the Book pane, not run
+        if !self.texts.shown_is_book() {
+            self.edited(now);
+        }
         Ok(self.frame(now, None))
     }
 
@@ -376,7 +393,7 @@ impl Session {
     /// The page hands over the box's whole text: the core finds the one edit it differs by.
     pub fn replace_text(&mut self, text: &[u16], caret: usize, now: f64) -> Frame {
         // A refused text (read only, a NUL, too large) changes nothing; the frame's hash tells the page.
-        if self.texts.replace_text(from_utf16(text), caret, now).is_ok() {
+        if self.texts.replace_text(from_utf16(text), caret, now).is_ok() && !self.texts.shown_is_book() {
             self.edited(now);
         }
         self.frame(now, None)
@@ -469,6 +486,9 @@ impl Session {
     pub fn chrome_event(&mut self, ev: &wb_abi::Event, now: f64) -> Option<Frame> {
         if ev.kind == event::KEY_DOWN {
             return self.key(ev, now);
+        }
+        if let Some(f) = self.book_link(ev, now) {
+            return Some(f);
         }
         if let Some(f) = self.agent_input(ev, now) {
             return Some(f);
@@ -570,6 +590,9 @@ impl Session {
 
     /// An event on a node the page was told to listen on.
     pub fn event(&mut self, node: u32, kind: u32, value: u32, now: f64) -> Frame {
+        if let Some(f) = self.book_control(node, kind, value, now) {
+            return f;
+        }
         if kind == event::CLICK
             && let Some(f) = self.agent_click(node, now)
         {
@@ -602,6 +625,11 @@ impl Session {
                         self.settle();
                     }
                 }
+                ("program", event::CHANGE) => {
+                    if let Some(p) = self.programs.get(value as usize).cloned() {
+                        return self.open_program(&p, now).unwrap_or_default();
+                    }
+                }
                 (k, event::CLICK) if k.starts_with('d') => {
                     if let Ok(i) = k[1..].parse::<usize>() {
                         return self.reveal(i, now);
@@ -611,6 +639,30 @@ impl Session {
             }
         }
         self.frame(now, None)
+    }
+
+    /// Opens the Program `name` of the file (the picker's choice, `wb:open`): the next settled job names it and the run
+    /// worker starts a new run on it; `None` when the file has no such Program with views. The first Program is the one the
+    /// page opens by default, so choosing it clears the choice.
+    pub fn open_program(&mut self, name: &str, now: f64) -> Option<Frame> {
+        if !self.programs.iter().any(|p| p == name) {
+            return None;
+        }
+        let first = self.programs.first().is_some_and(|p| p == name);
+        let now_open = self.program.clone().or_else(|| self.programs.first().cloned());
+        if now_open.as_deref() != Some(name) {
+            self.program = (!first).then(|| name.to_owned());
+            self.settle();
+        }
+        Some(self.frame(now, None))
+    }
+
+    /// The Programs of the file the page can open, as the last report listed them, and the one open now.
+    pub fn programs(&self) -> (&[String], Option<&str>) {
+        (
+            &self.programs,
+            self.program.as_deref().or(self.programs.first().map(String::as_str)),
+        )
     }
 
     /// A click on finding `i` of the list: its file is shown, and when it already was, the editor puts its caret at the
@@ -765,6 +817,7 @@ impl Session {
             base_step: self.sent_step,
             moves: self.moves,
             files: self.texts.run_files(),
+            program: self.program.clone(),
             ..RunJob::default()
         };
         // A recovery asked for and not yet answered may have been replaced at the runner by this very job, which would open
@@ -830,6 +883,19 @@ impl Session {
         self.place_panes();
     }
 
+    /// The panes the page has now: the fixed ones, the Ask pane while the page has `sample`, the Book pane while the workbench
+    /// carries a book, and the Program's views.
+    fn chrome_panes(&self, findings: usize) -> Vec<crate::chrome::dock::Pane> {
+        let mut panes = page::panes_with(findings, &self.views, &self.view_titles);
+        if self.agent.requests.enabled() {
+            panes = page::with_ask(panes);
+        }
+        if self.book.exists() {
+            panes = page::with_book(panes);
+        }
+        panes
+    }
+
     /// Hands the dock the page's panes (the fixed ones, the Ask pane while the page has `sample`, the views) and their
     /// default arrangement.
     pub(super) fn place_panes(&mut self) {
@@ -838,12 +904,20 @@ impl Session {
             Some(t) => page::workbench_layout(t, &self.views),
             None => page::default_layout(&ids),
         };
-        let mut panes = page::panes_with(self.shown.count, &self.views, &self.view_titles);
-        if self.agent.requests.enabled() {
-            panes = page::with_ask(panes);
-        }
-        self.dock
-            .set_panes_placing(panes, default, page::PANE_EDITOR, &[(page::PANE_ASK, page::PANE_RUN)]);
+        let panes = self.chrome_panes(self.shown.count);
+        // a workbench with a book opens it first, in the Editor's tile (until the person arranges the page)
+        let default = if self.book.exists() {
+            let known: Vec<u32> = panes.iter().map(|p| p.id).collect();
+            page::with_book_first(default, &known)
+        } else {
+            default
+        };
+        self.dock.set_panes_placing(
+            panes,
+            default,
+            page::PANE_EDITOR,
+            &[(page::PANE_ASK, page::PANE_RUN), (page::PANE_BOOK, page::PANE_EDITOR)],
+        );
     }
 
     /// A tail of the run worker's log (`LOG`, forwarded by the page): the kept log is cut to `cut_to`, then the entries
@@ -870,6 +944,7 @@ impl Session {
             base_step: self.sent_step,
             moves: self.moves,
             kind: wb_abi::schema::job_kind::RECOVER,
+            program: self.program.clone(),
             files: self.texts.run_files(),
             log: wb_abi::LogTail {
                 cut_to: 0,
@@ -911,6 +986,13 @@ impl Session {
                 .collect(),
         );
         self.outcome = Some(from_wire(&report.outcome));
+        if report.views.is_some() {
+            self.programs.clone_from(&report.programs);
+            // a Program that has left the file is not the one chosen any more
+            if self.program.as_ref().is_some_and(|p| !self.programs.contains(p)) {
+                self.program = None;
+            }
+        }
         // a late finding of the last run (the run slot) belongs to that run, not to this one
         self.diag.replace(Slot::Run, Vec::new());
     }
@@ -1005,6 +1087,9 @@ impl Session {
     fn file_rows(&self) -> Vec<FileRow> {
         let texts: Vec<_> = (0..self.texts.len()).filter_map(|i| self.texts.get(i)).collect();
         let heading = |t: &crate::texts::Text| {
+            if t.role == crate::texts::Role::Book {
+                return Some("Book".to_owned());
+            }
             let label = t.package.as_deref()?;
             let mut same: Vec<usize> = texts
                 .iter()
@@ -1094,6 +1179,9 @@ impl Session {
             functions,
             chosen: self.chosen.clone(),
             outcome: self.outcome.clone(),
+            programs: self.programs.clone(),
+            // the one open: the one chosen, else the file's first
+            program: self.program.clone().or_else(|| self.programs.first().cloned()),
         };
         if self.shown.run.as_ref() != Some(&run) {
             self.nodes.patches.extend(self.panes.show_run(&run));
@@ -1111,10 +1199,7 @@ impl Session {
             let count = list.iter().filter(|e| e.severity != Severity::Note).count();
             if count != self.shown.count {
                 self.shown.count = count;
-                let mut panes = page::panes_with(count, &self.views, &self.view_titles);
-                if self.agent.requests.enabled() {
-                    panes = page::with_ask(panes);
-                }
+                let panes = self.chrome_panes(count);
                 self.dock.retitle(panes);
             }
             if !self.panes.take_refused() {
@@ -1180,6 +1265,7 @@ impl Session {
         self.write_load_slot();
         self.sync_chrome();
         self.sync_agent();
+        self.sync_book();
         let hash = wb_abi::text_hash(self.texts.model().text.encode_utf16());
         // a mark of the shown text goes with the first change to it
         let shown_path = self.texts.shown_path().map(str::to_owned);

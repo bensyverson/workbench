@@ -72,6 +72,7 @@ fn the_open_workbench_hands_the_run_its_modules_its_data_files_and_its_manifest(
         bytes: text.as_bytes().to_vec(),
     };
     let t = Texts::open(Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), "bench 1\n".into())),
         packages: vec![PackageDoc {
             label: "grammar".into(),

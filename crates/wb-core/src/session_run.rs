@@ -7,6 +7,7 @@
 //! and its report carries the workbench's page tree. The packages are the job's files (`crate::sources`).
 
 mod action_run;
+pub mod book;
 mod debug;
 mod frames;
 pub(crate) mod log;
@@ -146,6 +147,8 @@ pub struct SessionRun {
     hooks: Option<CompilerRef<'static>>,
     /// What the page was last told of the run's want of frames and its audio format (`requests`).
     told: frames::Told,
+    /// What a played control still has to send, each with the display seconds until its time (`book.rs`).
+    book_pending: Vec<(f64, Event)>,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -327,6 +330,18 @@ impl SessionRun {
                 }
             } else {
                 match (&mut self.live, same_code) {
+                    // another Program of the file was chosen: a new run, which judges it whole
+                    (Some(live), true)
+                        if job
+                            .program
+                            .as_deref()
+                            .or_else(|| live.programs().first().map(String::as_str))
+                            .is_some_and(|want| {
+                                want != live.program() && live.programs().iter().any(|p| p == want)
+                            }) =>
+                    {
+                        self.judge_whole(job, "another Program was opened", &mut report)
+                    }
                     (Some(live), true) => match retext_noting(live, &job.text) {
                         Ok((patches, at, was)) => {
                             self.pending.extend(patches);
@@ -394,6 +409,8 @@ impl SessionRun {
             (None, None, _) if open_failed => None,
             (None, None, _) => Some(Vec::new()),
         };
+        // the Programs the page can open, for the Run pane's picker (a workbench runs whole, and lists none)
+        report.programs = self.live.as_ref().map(|l| l.programs().to_vec()).unwrap_or_default();
         if let Some(views) = &report.views {
             report.view_titles = match (&self.live, &self.bench) {
                 (Some(l), _) => l.view_titles(),
@@ -425,7 +442,13 @@ impl SessionRun {
                 return Taken::NoRun;
             }
         }
-        match Live::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
+        match Live::open_program(
+            &job.name,
+            &job.text,
+            sources_of(&job.files),
+            self.hooks,
+            job.program.as_deref(),
+        ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 Taken::Opened
@@ -468,7 +491,13 @@ impl SessionRun {
                 return Taken::Refused;
             }
         }
-        match Live::open_on(&job.name, &job.text, sources_of(&job.files), self.hooks) {
+        match Live::open_program(
+            &job.name,
+            &job.text,
+            sources_of(&job.files),
+            self.hooks,
+            job.program.as_deref(),
+        ) {
             Ok(Some(live)) => {
                 self.replace(live, &job.name);
                 report.diags.push(note(
@@ -886,7 +915,9 @@ impl SessionRun {
 
     /// Whether the page should send display frames.
     pub fn wants_frames(&self) -> bool {
-        self.live.as_ref().is_some_and(Live::wants_frames) || self.bench.as_ref().is_some_and(LiveBench::wants_frames)
+        !self.book_pending.is_empty()
+            || self.live.as_ref().is_some_and(Live::wants_frames)
+            || self.bench.as_ref().is_some_and(LiveBench::wants_frames)
     }
 
     pub fn pause(&mut self) {

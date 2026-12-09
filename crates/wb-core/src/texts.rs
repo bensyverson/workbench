@@ -38,6 +38,9 @@ pub enum Role {
     Other,
     /// `wb-package.json`, last of its package.
     Manifest,
+    /// A page of the workbench's book (`book/<file>`): Markdown the Book pane reads. It belongs to no package, and an edit
+    /// of it is never package code, so it asks no run.
+    Book,
 }
 
 /// Why a text cannot be edited.
@@ -76,6 +79,7 @@ pub fn open_single(name: &str, text: &[u16]) -> Open {
     Open {
         program: Some((name.to_string(), from_utf16(text))),
         packages: Vec::new(),
+        book: Vec::new(),
     }
 }
 
@@ -83,14 +87,15 @@ pub fn open_single(name: &str, text: &[u16]) -> Open {
 /// naming their `"package"`. The first document of no package is the Program. `None` when the text is not such a list.
 pub fn open_from_docs(json: &str) -> Option<Open> {
     let list = wb_base::parse(json).ok()?;
-    let mut open = Open {
-        program: None,
-        packages: Vec::new(),
-    };
+    let mut open = Open::default();
     for d in list.as_array()? {
         let name = d.get("name")?.as_str()?;
         let text = d.get("text")?.as_str()?;
         if is_book_doc(d) {
+            open.book.push(Doc {
+                path: name.to_owned(),
+                bytes: text.as_bytes().to_vec(),
+            });
             continue;
         }
         match d.get("package").map(|p| p.as_str()) {
@@ -186,7 +191,7 @@ impl Default for Texts {
     fn default() -> Texts {
         Texts::open(Open {
             program: Some((DEFAULT_NAME.into(), String::new())),
-            packages: Vec::new(),
+            ..Open::default()
         })
     }
 }
@@ -302,6 +307,30 @@ impl Text {
         }
     }
 
+    /// A page of the book: plain text, editable like a package file, in no package.
+    fn book(doc: &Doc) -> Text {
+        let (text, why) = match decode(&doc.bytes) {
+            Ok(t) => (t.to_owned(), None),
+            Err(why) => (String::new(), Some(why)),
+        };
+        let crlf = every_line_is_crlf(&text);
+        let mut model = Model {
+            plain: true,
+            ..Model::default()
+        };
+        model.set_text(if crlf { lf(&text) } else { text });
+        Text {
+            path: doc.path.clone(),
+            package: None,
+            pkg: 0,
+            role: Role::Book,
+            read_only: why,
+            model,
+            win: DEFAULT_WINDOW,
+            crlf,
+        }
+    }
+
     /// The file's bytes: what a download holds.
     pub fn bytes(&self) -> Vec<u8> {
         if self.crlf {
@@ -311,8 +340,15 @@ impl Text {
         }
     }
 
+    /// A file of the set that is not the Program: its text is held as a file's (line endings kept, no NUL, size bounded).
     fn is_package_file(&self) -> bool {
         self.role != Role::Program
+    }
+
+    /// An edit of this file is package code (a new run is due): a package's files are, the Program (the run takes its text in
+    /// place) and a page of the book (no run reads it) are not.
+    fn is_code(&self) -> bool {
+        self.is_package_file() && self.role != Role::Book
     }
 }
 
@@ -342,6 +378,7 @@ fn rank(r: Role) -> u8 {
         Role::Data => 4,
         Role::Other => 5,
         Role::Manifest => 6,
+        Role::Book => 7,
     }
 }
 
@@ -406,6 +443,7 @@ impl Texts {
                 t.pkg = k + 1;
             }
         }
+        self.items.extend(open.book.iter().map(Text::book));
         self.shown = 0;
     }
 
@@ -452,7 +490,20 @@ impl Texts {
         Open {
             program: self.entry().map(|e| (e.path.clone(), e.model.text.clone())),
             packages,
+            book: self.book_docs(),
         }
+    }
+
+    /// The book's pages as held now, each a path (`book/<file>`) and its bytes, in picker order.
+    pub fn book_docs(&self) -> Vec<Doc> {
+        self.items
+            .iter()
+            .filter(|t| t.role == Role::Book)
+            .map(|t| Doc {
+                path: t.path.clone(),
+                bytes: t.bytes(),
+            })
+            .collect()
     }
 
     pub fn len(&self) -> usize {
@@ -470,6 +521,11 @@ impl Texts {
     /// The index of the text shown.
     pub fn shown(&self) -> usize {
         self.shown
+    }
+
+    /// Whether the text shown is a page of the book: its edits ask no check and no run.
+    pub fn shown_is_book(&self) -> bool {
+        self.items.get(self.shown).is_some_and(|t| t.role == Role::Book)
     }
 
     /// The path of the text shown, when there is one.
@@ -587,7 +643,7 @@ impl Texts {
     /// An edit of text `i` by bytes, checked and recorded. `with` is already in the model's line endings.
     fn edit_at(&mut self, i: usize, s: usize, e: usize, with: &str, now: f64) -> Result<(), Refused> {
         self.check(i, s, e, with)?;
-        let package = self.items[i].is_package_file();
+        let package = self.items[i].is_code();
         let m = &mut self.items[i].model;
         let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
         let removed = m.text[s..e].to_string();
@@ -648,7 +704,7 @@ impl Texts {
         let mut edits = Vec::new();
         let mut package = false;
         for (i, s, e, with) in plan {
-            package |= self.items[i].is_package_file();
+            package |= self.items[i].is_code();
             let m = &mut self.items[i].model;
             let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
             edits.push(Edit {
@@ -693,7 +749,7 @@ impl Texts {
         let mut done = Vec::new();
         let mut package = false;
         for (i, s, e, with) in plan {
-            package |= self.items[i].is_package_file();
+            package |= self.items[i].is_code();
             let m = &mut self.items[i].model;
             let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
             done.push(Edit {

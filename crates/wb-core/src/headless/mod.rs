@@ -10,8 +10,8 @@
 
 mod addressing;
 mod audio;
-mod book_verbs;
-mod book_world;
+pub(crate) mod book_verbs;
+pub(crate) mod book_world;
 mod clock;
 mod exec;
 mod expect;
@@ -23,7 +23,7 @@ mod meter;
 mod mirror;
 mod names;
 mod panel_text;
-mod print;
+pub(crate) mod print;
 mod render;
 mod resolve;
 mod shot;
@@ -333,6 +333,12 @@ impl Page {
         self
     }
 
+    /// Clicks the Book pane's link whose target is `target` (`wb:open?name=...`), as the page does, and settles. False
+    /// when the pane draws no such link (the page shows another page of the book, or none).
+    pub fn click_book_link(&mut self, target: &str) -> bool {
+        self.host.activate_book_link(target)
+    }
+
     /// Runs one command and answers its block.
     pub fn exec(&mut self, cmd: &Command) -> Block {
         exec::exec(&mut self.host, cmd, None)
@@ -385,6 +391,12 @@ impl Page {
     /// The clock: seconds of display time since the page opened.
     pub fn clock(&self) -> f64 {
         self.host.clock_seconds()
+    }
+
+    /// Shows text `i` of the Editor's picker and hands the box `text` as its whole text, as typing does (one edit, settled).
+    pub fn edit_text(&mut self, i: usize, text: &str) {
+        self.host.show_text(i);
+        self.host.set_editor_text(text);
     }
 
     /// The editor core, as the page holds it.

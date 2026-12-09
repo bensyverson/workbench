@@ -18,6 +18,10 @@ fn sample() -> Open {
                 },
             ],
         }],
+        book: vec![Doc {
+            path: "book/quick-start.md".into(),
+            bytes: b"# Q\n".to_vec(),
+        }],
     }
 }
 
@@ -28,6 +32,7 @@ fn an_open_round_trips() {
     let none = Open {
         program: None,
         packages: Vec::new(),
+        book: Vec::new(),
     };
     assert_eq!(Open::decode(&none.encode()), Some(none));
 }
@@ -46,7 +51,7 @@ fn a_cut_or_padded_buffer_is_refused() {
 
 #[test]
 fn the_layout_is_pinned_so_the_pages_encoder_can_match_it() {
-    // flag, name (len + bytes), text, package count, label, file count, path, bytes
+    // flag, name (len + bytes), text, package count, label, file count, path, bytes, book file count, path, bytes
     let open = Open {
         program: Some(("a".into(), "b".into())),
         packages: vec![PackageDoc {
@@ -55,6 +60,10 @@ fn the_layout_is_pinned_so_the_pages_encoder_can_match_it() {
                 path: "p".into(),
                 bytes: vec![9],
             }],
+        }],
+        book: vec![Doc {
+            path: "q".into(),
+            bytes: vec![8],
         }],
     };
     let hex: String = open.encode().iter().map(|b| format!("{b:02x}")).collect();
@@ -73,5 +82,10 @@ fn the_layout_is_pinned_so_the_pages_encoder_can_match_it() {
             + "70"
             + "01000000"
             + "09"
+            + "01000000"
+            + "01000000"
+            + "71"
+            + "01000000"
+            + "08"
     );
 }

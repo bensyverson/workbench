@@ -13,7 +13,7 @@ export const SENTINEL = Object.freeze({ NO_CARET: 4294967295 });
 export const SPAN_KIND = Object.freeze({ KEYWORD: 1, NUMBER: 2, STRING: 3, CHAR: 4, COMMENT: 5, TYPE_NAME: 6, FN_NAME: 7, DOC_COMMENT: 8, MARK: 9 });
 export const SEVERITY = Object.freeze({ ERROR: 0, WARNING: 1, NOTE: 2 });
 export const STRIDE = Object.freeze({ SPAN: 3, DIAG: 6, REQUEST: 7 });
-export const REQUEST = Object.freeze({ TIMER: 1, DOWNLOAD: 2, NEED_WASM: 3, RUN: 4, MEASURE: 6, DEVICES: 7, STORAGE_GET: 8, STORAGE_SET: 9, MARK: 10, KEYS: 11, FRAMES: 12, STEP: 13, LOG: 14, SLOTS: 15, MORE: 16, OPEN: 17, GPU_PROGRAM: 18, GPU_DRAW: 19, GPU_READ: 20, LOCKED: 21, REPORT: 22, AUDIO_FORMAT: 23, AUDIO_BLOCKS: 24, SAMPLE: 25, SAMPLE_ABORT: 26, CONSOLE: 27 });
+export const REQUEST = Object.freeze({ TIMER: 1, DOWNLOAD: 2, NEED_WASM: 3, RUN: 4, MEASURE: 6, DEVICES: 7, STORAGE_GET: 8, STORAGE_SET: 9, MARK: 10, KEYS: 11, FRAMES: 12, STEP: 13, LOG: 14, SLOTS: 15, MORE: 16, OPEN: 17, GPU_PROGRAM: 18, GPU_DRAW: 19, GPU_READ: 20, LOCKED: 21, REPORT: 22, AUDIO_FORMAT: 23, AUDIO_BLOCKS: 24, SAMPLE: 25, SAMPLE_ABORT: 26, CONSOLE: 27, BOOK: 28 });
 export const MIME = Object.freeze({ HTML: 0, TEXT: 1, BINARY: 2, ZIP: 3 });
 export const EVENT = Object.freeze({ CLICK: 1, CHANGE: 2, POINTER_DOWN: 3, POINTER_MOVE: 4, POINTER_UP: 5, POINTER_CANCEL: 6, INPUT: 7, CHANGE_VALUE: 8, RESIZE: 9, ACTIVATE: 10, GAMEPAD: 11, MIDI: 12, GESTURE: 13, KEY_DOWN: 14, KEY_UP: 15, BLUR: 16 });
 export const MODS = Object.freeze({ SHIFT: 1, ALT: 2, CTRL: 4, META: 8 });
@@ -167,7 +167,7 @@ export function encodeSeen(s) {
 
 /**
  * The buffer `load_texts` reads: the core's `wb_abi::Open`. A string or bytes is a `u32` length then the content.
- * @param {{ program?: { name: string, text: string } | null, packages?: Array<{ label: string, files: OpenDoc[] }> }} open
+ * @param {{ program?: { name: string, text: string } | null, packages?: Array<{ label: string, files: OpenDoc[] }>, book?: OpenDoc[] }} open
  * @returns {Uint8Array}
  */
 export function encodeOpen(open) {
@@ -185,6 +185,9 @@ export function encodeOpen(open) {
     num(p.files.length);
     for (const f of p.files) { put(enc.encode(f.path)); put(f.bytes); }
   }
+  const book = open.book ?? [];
+  num(book.length);
+  for (const f of book) { put(enc.encode(f.path)); put(f.bytes); }
   const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
   let at = 0;
   for (const b of parts) { out.set(b, at); at += b.length; }

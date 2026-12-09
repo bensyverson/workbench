@@ -90,6 +90,7 @@ pub ui Dial {
 fn the_same_view_of_two_parts_in_one_pane_is_two_files_named_by_part() {
     let text = "bench 1\nuse workbench { Workbench }\nuse dial { Dial }\nlet a = Dial()\nlet b = Dial()\npub let w = Workbench()\n  .part(a)\n  .part(b)\n  .edge(from: a.frame.Plane, to: b.frame.Plane, scale: [2.0], offset: [1.0, 3.0])\n  .clock(.none)\n  .show(.stack(items: [a.view.face, .over(view: b.view.face, hits: .all)]))\n";
     let mut page = Page::open(Open {
+        book: Vec::new(),
         program: Some(("w.bench".into(), text.into())),
         packages: vec![PackageDoc {
             label: "dial".into(),

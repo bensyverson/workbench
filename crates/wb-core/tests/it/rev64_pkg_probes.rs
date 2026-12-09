@@ -84,6 +84,7 @@ fn download_name_has_no_path_from_a_label() {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("main.bench".into(), "bench 1\n".into())),
             packages: vec![PackageDoc {
                 label: "../evil".into(),
@@ -117,6 +118,7 @@ fn a_preset_of_the_second_package_with_a_shared_label_opens_that_package() {
         s.init();
         s.load_texts(
             Open {
+                book: Vec::new(),
                 program: Some(("main.bench".into(), "bench 1\n".into())),
                 packages: vec![pk("FIRST"), pk("SECOND")],
             },

@@ -19,6 +19,7 @@ fn open() -> Open {
         "{{\"name\": \"lang\", \"version\": \"0.1.0\", \"modules\": [\"lang.bench\"], \"files\": {{\"lang.bench\": \"{HASH}\"}}}}"
     );
     Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), MAIN.into())),
         packages: vec![PackageDoc {
             label: "lang".into(),

@@ -38,7 +38,7 @@ fn button(t: &mut Tree, parent: usize, key: &str, label: &str, off: bool) {
 }
 
 /// The view for `state`; `sent` counts the requests begun: the box is emptied each time it changes (`clear_mark`).
-pub fn ask_tree(state: &State, sent: u32) -> DomNode {
+pub fn ask_tree(state: &State, sent: u32, fill: &str) -> DomNode {
     let mut t = Tree::new("div", &[("class", "wb-ask")]);
     if !state.shown {
         return t.finish();
@@ -64,6 +64,8 @@ pub fn ask_tree(state: &State, sent: u32) -> DomNode {
         n.key = Some("ask_words".into());
         n.listens = vec![event::INPUT];
         n.attrs.insert(clear_mark::ATTR.into(), sent.to_string());
+        // words a book's `ask` link left for the person
+        n.props.insert("value".into(), fill.to_owned());
         if !state.can_ask {
             n.attrs.insert("disabled".into(), String::new());
         }
@@ -112,7 +114,7 @@ pub fn ask_tree(state: &State, sent: u32) -> DomNode {
 /// The Ask view over its host.
 pub struct AskView {
     view: View,
-    shown: Option<(State, u32)>,
+    shown: Option<(State, u32, String)>,
 }
 
 impl Default for AskView {
@@ -126,13 +128,13 @@ impl Default for AskView {
 
 impl AskView {
     /// The patches that bring the page to `state`, none when it already shows it.
-    pub fn show(&mut self, state: &State, sent: u32) -> Vec<Patch> {
-        let now = (state.clone(), sent);
+    pub fn show(&mut self, state: &State, sent: u32, fill: &str) -> Vec<Patch> {
+        let now = (state.clone(), sent, fill.to_owned());
         if self.shown.as_ref() == Some(&now) {
             return Vec::new();
         }
         // a tree too big for the range is tried again at the next frame
-        match self.view.show(ask_tree(state, sent)) {
+        match self.view.show(ask_tree(state, sent, fill)) {
             Ok(patches) => {
                 self.shown = Some(now);
                 patches

@@ -49,7 +49,7 @@ async function readWasm() {
   return new Uint8Array(await (await fetch("core.wasm")).arrayBuffer());
 }
 
-/** @returns {Array<{ name: string, text: string, package?: string }>} */
+/** @returns {Array<{ name: string, text: string, package?: string, role?: string }>} */
 function readDocs() {
   const el = document.getElementById("wb-docs");
   return el && el.textContent ? JSON.parse(el.textContent) : [];
@@ -63,7 +63,7 @@ let editor = null;
 let host;
 let docName = "page.bench";
 /** The single-file page's documents; a package's files name their package (`wb bundle --package`). */
-/** @type {Array<{ name: string, text: string, package?: string }>} */
+/** @type {Array<{ name: string, text: string, package?: string, role?: string }>} */
 let docs = [];
 /** The text the page last held, for a restart that happens before an editor exists. */
 let lastText = "";

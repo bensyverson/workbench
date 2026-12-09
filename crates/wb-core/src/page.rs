@@ -31,6 +31,8 @@ pub const RUN_BODY: u32 = 24;
 pub const RUN_EXTRA: u32 = 25;
 /// The Ask pane's host: the editor core draws the in-page agent's view in it (`session/agent_view.rs`).
 pub const ASK_HOST: u32 = 26;
+/// The Book pane's host: the editor core draws the workbench's book in it (`session/book.rs`).
+pub const BOOK_HOST: u32 = 27;
 /// The Diagnostics pane's host: the slots' one list.
 pub const DIAG_HOST: u32 = 18;
 /// The Timeline pane's host: the run worker draws the transport and the scrubber in it (`chrome::run_pane`).
@@ -46,6 +48,8 @@ pub const PANE_DIAGNOSTICS: PaneId = 4;
 pub const PANE_TIMELINE: PaneId = 5;
 /// The Ask pane (the in-page agent's): in the page's panes only while the page has `sample`.
 pub const PANE_ASK: PaneId = 6;
+/// The Book pane: in the page's panes only while the workbench carries a book.
+pub const PANE_BOOK: PaneId = 7;
 /// The Debugger pane: closed until a person opens it from the Views menu, so no default arrangement changes.
 pub const PANE_DEBUGGER: PaneId = crate::debugger::PANE_ID;
 
@@ -139,6 +143,43 @@ pub fn with_ask(mut all: Vec<Pane>) -> Vec<Pane> {
     all
 }
 
+/// `all` with the Book pane after the Editor's.
+pub fn with_book(mut all: Vec<Pane>) -> Vec<Pane> {
+    let at = all
+        .iter()
+        .position(|p| p.id == PANE_EDITOR)
+        .map_or(all.len(), |i| i + 1);
+    all.insert(
+        at,
+        Pane {
+            id: PANE_BOOK,
+            title: "Book".to_owned(),
+            tip: String::new(),
+            host: BOOK_HOST,
+        },
+    );
+    all
+}
+
+/// `layout` for a first visit to a workbench with a book: the Book pane is in the Editor's tile, in front, so the person
+/// meets the Quick Start before the source (Ben's ruling, 2026-12-08). A layout that placed the Book pane in a tile of its
+/// own (a `.book` cell) is left as written. Once a person arranges anything, their arrangement wins (the dock keeps it).
+pub fn with_book_first(layout: Layout, known: &[PaneId]) -> Layout {
+    let Some(tile) = layout.tile_of(PANE_EDITOR).map(|t| t.id) else {
+        return layout;
+    };
+    let layout = if layout.tile_of(PANE_BOOK).is_none() {
+        layout.move_view(PANE_BOOK, tile, Some(0), known)
+    } else {
+        layout
+    };
+    if layout.tile_of(PANE_BOOK).map(|t| t.id) == Some(tile) {
+        layout.activate(tile, PANE_BOOK)
+    } else {
+        layout
+    }
+}
+
 /// The panes of a page that shows the views named `views`, each with the pane id it was given: the fixed panes, then one
 /// per view, titled by the title the run gave it in `titles` (by slot), else by its declared name; a title that is not the
 /// name keeps the name as the tab's tooltip.
@@ -228,6 +269,7 @@ pub fn default_layout(views: &[PaneId]) -> Layout {
 pub fn workbench_layout(tree: &PageCell, views: &[(PaneId, String)]) -> Layout {
     let pane_of = |name: &str| match name {
         EDITOR_CELL => Some(PANE_EDITOR),
+        BOOK_CELL => Some(PANE_BOOK),
         DIAGNOSTICS_CELL => Some(PANE_DIAGNOSTICS),
         _ => views.iter().find(|(_, n)| n == name).map(|(id, _)| *id),
     };
@@ -259,6 +301,8 @@ pub fn workbench_layout(tree: &PageCell, views: &[(PaneId, String)]) -> Layout {
 /// The cell that places the editor, and the one that places the findings.
 const EDITOR_CELL: &str = ".editor";
 const DIAGNOSTICS_CELL: &str = ".diagnostics";
+/// The cell that places the workbench's book.
+const BOOK_CELL: &str = ".book";
 
 /// The panes a cell places, in reading order.
 fn panes_in(c: &PageCell, pane_of: &dyn Fn(&str) -> Option<PaneId>) -> Vec<PaneId> {
@@ -336,6 +380,7 @@ pub fn chrome(n: &mut Nodes) {
     n.put(RUN_EXTRA, RUN_HOST, "div", &[("class", "wb-run-extra")]);
     n.put(TIMELINE_HOST, STASH, "div", &[("class", "wb-pane wb-timeline-pane")]);
     n.put(ASK_HOST, STASH, "div", &[("class", "wb-pane wb-ask-pane")]);
+    n.put(BOOK_HOST, STASH, "div", &[("class", "wb-pane wb-book-pane")]);
     n.put(DIAG_HOST, STASH, "div", &[("class", "wb-pane")]);
     n.put(DEBUGGER_HOST, STASH, "div", &[("class", "wb-pane wb-debugger-pane")]);
 }

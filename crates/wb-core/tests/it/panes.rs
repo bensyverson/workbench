@@ -154,10 +154,28 @@ fn choosing_a_function_leaves_the_result_alone() {
         functions: vec!["one".into(), "two".into()],
         chosen: Some(chosen.into()),
         outcome: Some(Outcome::Stopped("trap".into())),
+        programs: Vec::new(),
+        program: None,
     };
     p.show_run(&state("one"));
     let ps = p.show_run(&state("two"));
     assert_eq!(creates(&ps), 0, "{ps:?}");
+}
+
+#[test]
+fn the_run_pane_offers_a_program_picker_only_when_the_file_holds_more_than_one() {
+    let state = |programs: &[&str], open: &str| RunState {
+        functions: vec!["one".into()],
+        chosen: Some("one".into()),
+        outcome: None,
+        programs: programs.iter().map(|p| (*p).to_owned()).collect(),
+        program: Some(open.into()),
+    };
+    let one = wb_core::chrome::panes::run_pane(&state(&["epiano"], "epiano")).markup();
+    assert!(!one.contains("Program to open"), "{one}");
+    let two = wb_core::chrome::panes::run_pane(&state(&["epiano", "bell"], "bell")).markup();
+    assert!(two.contains("Program to open"), "{two}");
+    assert!(two.contains(">epiano<") && two.contains(">bell<"), "{two}");
 }
 
 fn units(s: &str) -> Vec<u16> {

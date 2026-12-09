@@ -172,7 +172,7 @@ export function encodeSeen(s) {
 
 /**
  * The buffer `load_texts` reads: the core's `wb_abi::Open`. A string or bytes is a `u32` length then the content.
- * @param {{ program?: { name: string, text: string } | null, packages?: Array<{ label: string, files: OpenDoc[] }> }} open
+ * @param {{ program?: { name: string, text: string } | null, packages?: Array<{ label: string, files: OpenDoc[] }>, book?: OpenDoc[] }} open
  * @returns {Uint8Array}
  */
 export function encodeOpen(open) {
@@ -190,6 +190,9 @@ export function encodeOpen(open) {
     num(p.files.length);
     for (const f of p.files) { put(enc.encode(f.path)); put(f.bytes); }
   }
+  const book = open.book ?? [];
+  num(book.length);
+  for (const f of book) { put(enc.encode(f.path)); put(f.bytes); }
   const out = new Uint8Array(parts.reduce((n, b) => n + b.length, 0));
   let at = 0;
   for (const b of parts) { out.set(b, at); at += b.length; }

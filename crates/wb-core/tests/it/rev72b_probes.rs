@@ -9,6 +9,7 @@ fn counter() -> Open {
     )
     .expect("the counter fixture");
     Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), text)),
         packages: Vec::new(),
     }

@@ -12,13 +12,12 @@ use super::book_world::{edit_rows, ev, resolve, send, snapshot, with_world, writ
 use super::codes::{NO_RUN, UNRESOLVED};
 use super::host::Host;
 use super::{Row, Status};
+use crate::session_run::book::Act;
 use crate::session_run::log::{entry_of, start_entry};
 use crate::texts::Role;
 use wb_abi::schema::event;
 use wb_book::Value as BookValue;
-use wb_book::names::ValueTy;
 use wb_commands::BookWorld;
-use wb_ui::controls_view::read_generated;
 use wb_ui::dom::DomNode;
 use wb_verbs::{Command, Verb};
 
@@ -129,183 +128,48 @@ fn write_literal(
     }
 }
 
-/// What the form drew for one Control: its elements' nodes by role, with the tag/type of the element.
-struct Element {
-    node: u32,
-    role: String,
-    number: bool,
-}
-
-/// The elements of Control `name` in a form's tree, in document order.
-fn elements_of(dom: &DomNode, name: &str, out: &mut Vec<Element>) {
-    if let Some(g) = dom.gestures.as_ref().and_then(|g| g.on.as_ref())
-        && let Some(gen_) = read_generated(g)
-        && gen_.control == name
-    {
-        out.push(Element {
-            node: dom.id,
-            role: gen_.role,
-            number: dom.attrs.get("type").is_some_and(|t| t == "number"),
-        });
-    }
-    for k in &dom.kids {
-        elements_of(k, name, out);
-    }
-}
-
-/// The nodes the generated form drew for Control `name`: a single Program's `controls` view, or a workbench's `.controls`.
-fn control_elements(host: &Host, name: &str) -> Vec<Element> {
-    let mut out = Vec::new();
-    if let Some(l) = host.run.live() {
-        if let Some(i) = l.views().iter().position(|v| v.generated)
-            && let Some(dom) = l.view_dom(i)
-        {
-            elements_of(dom, name, &mut out);
-        }
-    } else if let Some(dom) = host.run.bench().and_then(|b| b.controls_dom()) {
-        elements_of(dom, name, &mut out);
-    }
-    out
-}
-
-/// `control name= value=|press=|index= hold=`: the Control played through the form's own node, as a person would: a value
-/// is a change on its input; `press=` taps a button (down, a display frame, up); `index=` holds a trigger for `hold=`
-/// seconds of clock.
+/// `control name= value=|press=|index= hold=`: the Control played through the form's own node, as a person would, by the
+/// plan the run worker makes (`SessionRun::control_plan`): a value is a change on its input; `press=` taps a button (down,
+/// a display frame, up); `index=` holds a trigger for `hold=` seconds of clock.
 fn control(host: &mut Host, cmd: &Command) -> Status {
-    let name = cmd.get("name").unwrap_or_default();
-    let (kind, ty) = with_world(host, |_, _, names| {
-        names
-            .controls
-            .iter()
-            .find(|c| c.name == name)
-            .map(|c| (c.kind.clone(), c.value.clone()))
-    })
-    .ok()
-    .flatten()
-    .unwrap_or_else(|| (String::new(), ValueTy::Any));
-    let els = control_elements(host, name);
-    let missing = |what: &str| {
-        Status::error(
-            UNRESOLVED,
-            format!("the form draws no {what} for `{name}`"),
-            "`names` lists the Controls the page can play; a `record` Control has no form",
-        )
+    let plan = match host.run.control_plan(cmd) {
+        Ok(p) => p,
+        Err(why) => return Status::error(UNRESOLVED, why, "play the Control the form draws"),
     };
-    if let Some(button) = cmd.get("press") {
-        let Some(el) = els.iter().find(|e| e.role == format!("button:{button}")) else {
-            return missing(&format!("`{button}` button"));
-        };
-        return tap(host, el.node, 1.0 / super::clock::FPS as f64);
-    }
-    if let Some(index) = cmd.get("index") {
-        let Some(el) = els.iter().find(|e| e.role == format!("trigger:{index}")) else {
-            return missing(&format!("trigger {index}"));
-        };
-        let hold = cmd.get("hold").and_then(|h| h.parse::<f64>().ok()).unwrap_or(0.0);
-        return tap(host, el.node, hold);
-    }
-    let value = cmd.get("value").unwrap_or_default();
-    let node = match &ty {
-        ValueTy::Member(_) => {
-            let member = value.trim_start_matches('.');
-            // radios take the member as their own element; a menu takes it as its value
-            let radio = els.iter().find(|e| e.role == format!("option:{member}"));
-            match radio {
-                Some(r) => {
-                    send(host, &ev(r.node, event::CHANGE_VALUE, "true"));
-                    return Status::Ok;
-                }
-                None => {
-                    if !send_value(host, &els, member) {
-                        return missing(&format!("{kind} input"));
-                    }
-                    return Status::Ok;
-                }
-            }
-        }
-        _ if kind == "vector" => return vector(host, &els, value),
-        _ => value,
-    };
-    if !send_value(host, &els, node) {
-        return missing(&format!("{kind} input"));
-    }
-    Status::Ok
-}
-
-/// A vector's `value=<x>,<y>[,<z>]`: each component is a change on its own number field (a component left empty is left
-/// as the form shows it, so `value=,0.5` moves y alone).
-fn vector(host: &mut Host, els: &[Element], value: &str) -> Status {
-    for (i, part) in value.split(',').enumerate() {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let role = format!("vec:{i}");
-        let of_it: Vec<&Element> = els.iter().filter(|e| e.role == role).collect();
-        let Some(e) = of_it.iter().find(|e| e.number).or(of_it.first()) else {
-            return Status::error(
-                UNRESOLVED,
-                format!("the vector has no component {i}"),
-                "a vector takes `value=<x>,<y>`, as many numbers as its components",
-            );
-        };
-        send(host, &ev(e.node, event::CHANGE_VALUE, part));
-    }
-    Status::Ok
-}
-
-/// A change on the Control's value input: its number field when it has one (the slider's twin), else the one input.
-/// False when the form drew no such input, so nothing was sent.
-fn send_value(host: &mut Host, els: &[Element], text: &str) -> bool {
-    let value_els: Vec<&Element> = els.iter().filter(|e| e.role == "value").collect();
-    let target = value_els.iter().find(|e| e.number).or(value_els.first());
-    let Some(e) = target else { return false };
-    send(host, &ev(e.node, event::CHANGE_VALUE, text));
-    true
-}
-
-/// A button or trigger held: down, the clock moves `seconds`, up.
-/// A hold the clock may not make is refused before the pointer goes down, so no input is left held.
-fn tap(host: &mut Host, node: u32, seconds: f64) -> Status {
-    if let Err(e) = Host::check_move(seconds, "`hold=`") {
+    // a hold the clock may not make is refused before the pointer goes down, so no input is left held
+    let waits: f64 = plan
+        .iter()
+        .filter_map(|a| match a {
+            Act::Wait(s) => Some(*s),
+            Act::Send(_) => None,
+        })
+        .sum();
+    if waits > 0.0
+        && let Err(e) = Host::check_move(waits, "`hold=`")
+    {
         return e;
     }
-    send(host, &ev(node, event::POINTER_DOWN, ""));
-    let _ = host.advance(seconds);
-    send(host, &ev(node, event::POINTER_UP, ""));
+    for act in plan {
+        match act {
+            Act::Send(ev) => send(host, &ev),
+            Act::Wait(seconds) => {
+                let _ = host.advance(seconds);
+            }
+        }
+    }
     Status::Ok
 }
 
 /// `action name=`: the Run pane's button for it, pressed; the run worker slices it until it ends and its edits land.
 fn action(host: &mut Host, cmd: &Command) -> Status {
     let name = cmd.get("name").unwrap_or_default();
-    let list = match host.run.live_mut() {
-        Some(l) => l.actions(),
-        None => host.run.bench_mut().map(|b| b.actions()).unwrap_or_default(),
-    };
-    let spelled = |a: &crate::live::ActionInfo| {
-        if a.part.is_empty() {
-            a.name.clone()
-        } else {
-            format!("{}.{}", a.part, a.name)
+    match host.run.action_named(name) {
+        Ok(node) => {
+            send(host, &ev(node, event::ACTIVATE, ""));
+            Status::Ok
         }
-    };
-    let Some(i) = list.iter().position(|a| spelled(a) == name) else {
-        return Status::error(
-            UNRESOLVED,
-            format!("the run has no action `{name}`"),
-            "`names` lists the actions",
-        );
-    };
-    let Some(node) = host.run.action_node(i, false) else {
-        return Status::error(
-            UNRESOLVED,
-            format!("the Run pane draws no button for `{name}`"),
-            "the run may still be starting: `wait for=0.1` and try again",
-        );
-    };
-    send(host, &ev(node, event::ACTIVATE, ""));
-    Status::Ok
+        Err(why) => Status::error(UNRESOLVED, why, "`names` lists the actions"),
+    }
 }
 
 /// `open name=`: a package example is its Preset's button. A `pub let` of the entry is what the function picker would
@@ -318,17 +182,21 @@ fn open(host: &mut Host, cmd: &Command) -> Status {
         Err(e) => return e,
     };
     if programs.iter().any(|p| p == name) {
-        if programs.first().is_some_and(|p| p == name) {
-            return Status::Ok;
-        }
-        return Status::error(
-            UNRESOLVED,
-            format!(
-                "`{name}` is a Program of the file, but the page runs the first one ({}) and has no picker for the others",
-                programs[0]
+        // the Program picker's choice: a new run on that `pub let` (a file that holds only one has nothing to switch)
+        return match host.editor.open_program(name, host.editor_ms()) {
+            Some(f) => {
+                host.carry_editor(f);
+                Status::Ok
+            }
+            None if programs.len() == 1 => Status::Ok,
+            None => Status::error(
+                UNRESOLVED,
+                format!(
+                    "`{name}` is a Program of the file, but the page cannot open it (its language declares no views)"
+                ),
+                "`names` lists the Programs the page opens",
             ),
-            "open it by moving its `pub let` first, or from a package example",
-        );
+        };
     }
     let texts = host.editor.texts();
     let preset = (0..texts.len()).find_map(|i| {
@@ -473,7 +341,7 @@ fn reveal(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
 
 /// The line a declaration of `name` starts on: a top-level `let`, `fn`, `ui`, `builder`..., or a `control`, `action` or `fn`
 /// entry of a `ui` block.
-fn declaration_line(lines: &[&str], name: &str) -> Option<usize> {
+pub(crate) fn declaration_line(lines: &[&str], name: &str) -> Option<usize> {
     const WORDS: &[&str] = &[
         "let", "fn", "ui", "builder", "language", "record", "enum", "union", "alias", "control", "action", "panel",
         "file", "frame",

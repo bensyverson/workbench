@@ -59,6 +59,7 @@ fn program() -> Option<(String, String)> {
 
 fn open(packages: Vec<PackageDoc>) -> Texts {
     Texts::open(Open {
+        book: Vec::new(),
         program: program(),
         packages,
     })
@@ -144,6 +145,7 @@ fn a_file_of_exactly_the_limit_is_shown_and_editable() {
 #[test]
 fn with_no_program_open_every_package_file_is_read_only() {
     let t = Texts::open(Open {
+        book: Vec::new(),
         program: None,
         packages: vec![grammar()],
     });
@@ -415,6 +417,7 @@ fn opening_another_workbench_clears_the_history_and_never_reuses_an_id() {
     let id = t.step_id();
     t.show(2);
     t.replace(Open {
+        book: Vec::new(),
         program: program(),
         packages: vec![],
     });
@@ -462,6 +465,7 @@ fn every_text_keeps_its_own_window() {
 #[test]
 fn the_texts_load_through_one_encoded_buffer() {
     let open = Open {
+        book: Vec::new(),
         program: program(),
         packages: vec![grammar()],
     };
@@ -470,6 +474,7 @@ fn the_texts_load_through_one_encoded_buffer() {
     assert_eq!(Open::decode(&bytes[..bytes.len() - 1]), None, "a cut buffer is refused");
     assert_eq!(Open::decode(&[]), None);
     let none = Open {
+        book: Vec::new(),
         program: None,
         packages: vec![],
     };

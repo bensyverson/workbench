@@ -85,6 +85,7 @@ fn open_of(g: &Gathered) -> Open {
         }
     }
     Open {
+        book: Vec::new(),
         program: g.texts.first().cloned(),
         packages,
     }

@@ -154,6 +154,8 @@ export function relayFromCore(f, r, to) {
     case REQUEST.DOWNLOAD: carryDownload(f, r, to, (tag, outcome, code) => to.core("saved", [tag, outcome, code])); return true;
     case REQUEST.SAMPLE: to.agent.ask(r.e, f.str(r.a, r.b), f.str(r.c, r.d)); return true;
     case REQUEST.SAMPLE_ABORT: to.agent.abort(r.a); return true;
+    // a book link the editor core resolved: the run worker plays it (a control, an action, its clock)
+    case REQUEST.BOOK: void to.live("livebook", [f.str(r.a, r.b)]); return true;
     case REQUEST.CONSOLE: to.console(r.c, f.str(r.a, r.b)); return true;
     default: return false;
   }

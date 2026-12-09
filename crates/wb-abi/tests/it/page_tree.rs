@@ -42,8 +42,9 @@ fn a_page_tree_with_an_unknown_cell_is_refused() {
         ..RunReport::default()
     };
     let mut bytes = r.encode();
-    // the cell's tag is the word before the pane's name (its length, then its one byte)
-    let tag_at = bytes.len() - 9;
+    // the cell's tag is the word before the pane's name (its length, then its one byte), and the report's last word is the
+    // count of the Programs it lists (none here)
+    let tag_at = bytes.len() - 9 - 4;
     bytes[tag_at] = 9;
     assert_eq!(RunReport::decode(&bytes), Err(RunDecodeError::Corrupt("page cell")));
 }

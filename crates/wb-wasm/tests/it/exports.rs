@@ -27,6 +27,7 @@ fn open(doc: &str) -> Frame {
     frame(init());
     // opened through `load_texts`, as the page opens every file
     let bytes = wb_core::texts::Open {
+        book: Vec::new(),
         program: Some(("a.bench".into(), doc.into())),
         packages: vec![],
     }

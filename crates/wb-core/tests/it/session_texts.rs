@@ -32,6 +32,7 @@ fn package() -> PackageDoc {
 
 fn open() -> Open {
     Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), MAIN.into())),
         packages: vec![package()],
     }
@@ -179,6 +180,7 @@ fn packages_alone_have_no_program_to_run() {
     s.init();
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: None,
             packages: vec![package()],
         },
@@ -313,6 +315,7 @@ fn a_program_that_uses_a_package_checks_and_runs_with_the_jobs_files() {
     lang.files[1] = doc("lang.bench", "bench 1\nexport fn pi() -> f64 { return 3.0 }\n");
     s.load_texts(
         Open {
+            book: Vec::new(),
             program: Some(("main.bench".into(), main.into())),
             packages: vec![lang],
         },

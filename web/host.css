@@ -269,6 +269,20 @@ h2.wb-section-title { margin: 0 0 6px; }
 .debugger-value { color: var(--num); }
 .debugger-by-line { margin: 4px 0 0; font-size: 12px; }
 
+/* The Book pane (wb-core, the page's book): a bar to turn pages, a note when a link did nothing, and the page, which scrolls.
+   The page's own elements are `.wb-md` (below). */
+.wb-book-pane { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }
+.wb-book-pane[hidden] { display: none; }
+.wb-book { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.wb-book-bar { display: flex; gap: 6px; flex: none; align-items: center; }
+.wb-book-bar select { flex: 1 1 auto; min-width: 0; font: inherit; }
+.wb-book-bar button { font: inherit; padding: 2px 10px; }
+.wb-book-notice { margin: 0; padding: 4px 8px; flex: none; border: 1px solid #e6d28a; background: #fff3cd; color: #5c4400; border-radius: 4px; font-size: 13px; }
+@media (prefers-color-scheme: dark) { .wb-book-notice { background: #3b3216; color: #f0dc9a; border-color: #5b4d1f; } }
+.wb-book-page { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; line-height: 1.5; }
+.wb-book-page .wb-md { gap: 10px; }
+.wb-book-page .wb-md ol, .wb-book-page .wb-md ul { display: flex; flex-direction: column; gap: 6px; }
+
 /* The Ask pane (wb-core, the in-page agent): a chat. The transcript takes the height and scrolls (the page keeps its end in view,
    `data-wb-scroll`); the box and its bar are pinned under it. */
 .wb-ask-pane { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; }

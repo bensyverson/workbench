@@ -104,6 +104,20 @@ pub extern "C" fn live_event(event: *const u8, len: usize) -> i32 {
     say(session(|s| s.event_frame(&ev)))
 }
 
+/// A book link's command for the run worker (a `wb:` URL: `control`, `action`, `seek`, `pause` or `resume`; the editor core
+/// resolved and checked it): done as a person would, on what the run drew. 0 when it changed nothing or the run could not do
+/// it (the editor core already resolved the names, so a refusal here is a form that is not drawn yet), -3 when the bytes
+/// are no command.
+#[unsafe(no_mangle)]
+pub extern "C" fn live_book(url: *const u8, len: usize) -> i32 {
+    let text = String::from_utf8_lossy(bytes(url, len)).into_owned();
+    match session(|s| s.book_url_frame(&text)) {
+        Ok(Some(frame)) => say_if_any(frame),
+        Ok(None) => 0,
+        Err(_) => crate::BAD_RUN_MESSAGE,
+    }
+}
+
 /// A pointer-up and what the page sees of the view (an encoded `wb_abi::Event` and `wb_abi::Seen`): a release outside what
 /// is seen cancels. Bytes that are not a `Seen` are taken as an event alone.
 #[unsafe(no_mangle)]

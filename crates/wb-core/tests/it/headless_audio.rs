@@ -34,6 +34,7 @@ pub ui Synth {{
 "#
     );
     Open {
+        book: Vec::new(),
         program: Some(("synth.bench".into(), source)),
         packages: Vec::new(),
     }
@@ -155,6 +156,7 @@ fn a_program_without_audio_has_nothing_to_hear() {
     )
     .expect("the counter fixture");
     let mut page = Page::open(Open {
+        book: Vec::new(),
         program: Some(("main.bench".into(), text)),
         packages: Vec::new(),
     });
