@@ -317,6 +317,8 @@ impl Drop for LiveBench {
 struct Composition {
     composed: Composed,
     findings: Vec<RunDiag>,
+    /// The first states composing evaluated, which the run started on the same text takes.
+    first: wb_run::FirstStates,
 }
 
 /// Composes the first workbench of `text`. `Ok(None)` when it holds none; the message when it holds one that does not
@@ -354,7 +356,11 @@ fn compose_text(provider: &dyn SourceProvider, name: &str, text: &str) -> Result
         .collect();
     // what the parts' languages' `check` warns of, at its place in the workbench file
     findings.extend(crate::build_findings::entry_diags(&built.warnings));
-    Ok(Some(Composition { composed, findings }))
+    Ok(Some(Composition {
+        composed,
+        findings,
+        first: c.first,
+    }))
 }
 
 /// The pane a cell names, and the cell as the report carries it; `None` for a cell that is no pane of the run's.
@@ -926,7 +932,8 @@ impl<'a> Inner<'a> {
             collect_audio: true,
             ..RunOptions::default()
         };
-        let run = WorkbenchRun::start_source(&source, &c.composed, options)
+        // each part starts on the state composing it evaluated, so an open evaluates each `init` once
+        let run = WorkbenchRun::start_source_from(&source, &c.composed, &c.first, options)
             .map_err(|e| format!("{} {}", e.code, e.message))?;
         let (mut names, mut shows) = (Vec::new(), Vec::new());
         let page = c.composed.page.as_ref().map(|p| tree_of(p, &mut names, &mut shows));

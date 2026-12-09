@@ -9,6 +9,7 @@ pub mod codes;
 pub mod composed;
 mod driver;
 mod engine;
+mod first;
 mod log;
 mod ports;
 mod replay;
@@ -29,6 +30,7 @@ pub use codes::CODES;
 pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
+pub use first::{FirstState, FirstStates, init_evaluations};
 pub use log::{
     Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
     committed_through, hex,

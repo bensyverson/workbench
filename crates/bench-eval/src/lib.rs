@@ -387,6 +387,11 @@ impl<'a> Program<'a> {
         self.m.meter.counts()
     }
 
+    /// The budget the program was built with, which `call` and every hook run under.
+    pub fn budget(&self) -> Budget {
+        self.budget
+    }
+
     /// Calls the function `name` of the entry file with `args`; trailing parameters with a
     /// default may be left off. Each call has the full budget the program was built with.
     pub fn call(&mut self, name: &str, args: Vec<Val>) -> Result<Outcome, RunError> {

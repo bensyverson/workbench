@@ -111,6 +111,7 @@ impl Fresh<'_> {
         // A write that did not take leaves the engine with another state, or none: `init` makes one.
         if wrote {
             let ep = &mut self.epoch;
+            crate::first::counted();
             let _ = ep.program.with(|p| ep.engine.init(p));
             self.hash = ep.engine.hash().unwrap_or(self.hash);
         }
@@ -139,7 +140,8 @@ pub(super) fn override_of(param: &crate::ports::ParamInfo, x: f64) -> (DeclRef, 
 }
 
 /// Builds the checked program with the params in `set` (name and value) taking the values given, finds
-/// the Program `name` (a workbench part's `let` included), reads its clock and runs `init`. Refused:
+/// the Program `name` (a workbench part's `let` included), reads its clock and runs `init`, or starts on
+/// `first` when it was made on this build (`FirstState`). Refused:
 /// N009 (no such Program), N022 (it does not build or has no `init`), N006 (a clock that is not
 /// one), N015 (a trap in `clock` or `init`).
 pub(super) fn build_epoch<'a>(
@@ -149,6 +151,7 @@ pub(super) fn build_epoch<'a>(
     pacing: Pacing,
     (engine, compiler): (EngineKind, Option<crate::run::CompilerRef<'a>>),
     set: &[(String, f64)],
+    first: Option<&crate::FirstState>,
 ) -> Result<Fresh<'a>, RunError> {
     let (mut program, mut lang) = stage(&ck, name, budget, &[])?;
     let mut misfits = Vec::new();
@@ -184,8 +187,8 @@ pub(super) fn build_epoch<'a>(
     .into_iter()
     .filter_map(|(h, has)| has.then_some(h))
     .collect();
-    let (mut engine, engine_use) =
-        program.with(|p| hooks_for(engine, compiler, &ck, p, name, &hooks, budget, state_ty));
+    let kind = engine;
+    let (mut engine, engine_use) = program.with(|p| hooks_for(kind, compiler, &ck, p, name, &hooks, budget, state_ty));
     let clock = if lang.has_clock {
         let v = program
             .with(|p| engine.clock(p))
@@ -215,10 +218,30 @@ pub(super) fn build_epoch<'a>(
             format!("the Program's clock is {clock:?}, and a run with no clock plays only a `.demand` Program"),
         ));
     }
-    program
-        .with(|p| engine.init(p))
-        .map_err(|f| fault_error(f, None, "`init`"))?;
-    let hash = engine.hash().map_err(|why| hash_error(why, None))?;
+    // A first state made on this build (the same files, the same budget, no param overrides) is the state `init` would
+    // give: it is put in force instead, when the engine takes it and hashes it as it was made.
+    let given = first
+        .filter(|_| overrides.is_empty())
+        .and_then(|f| f.state_for(&ck, budget, state_ty));
+    let tried = given.is_some();
+    let taken =
+        given.and_then(|(state, hash)| (engine.set_state(state) && engine.hash().ok() == Some(hash)).then_some(hash));
+    if tried && taken.is_none() {
+        // A write that did not take may have discarded a compiled session: `init` runs on hooks made afresh.
+        engine = program
+            .with(|p| hooks_for(kind, compiler, &ck, p, name, &hooks, budget, state_ty))
+            .0;
+    }
+    let hash = match taken {
+        Some(hash) => hash,
+        None => {
+            crate::first::counted();
+            program
+                .with(|p| engine.init(p))
+                .map_err(|f| fault_error(f, None, "`init`"))?;
+            engine.hash().map_err(|why| hash_error(why, None))?
+        }
+    };
     let epoch = Epoch {
         id: 0,
         ck,

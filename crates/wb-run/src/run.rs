@@ -283,6 +283,7 @@ impl<'a> Run<'a> {
             options.pacing,
             (options.engine, options.compiler),
             &[],
+            None,
         )?;
         Ok(Run::from_fresh(fresh, name, options, None))
     }

@@ -358,10 +358,13 @@ fn a_key_is_heard_in_the_next_block_and_dies_away_after_it_comes_up() {
     let held = live.pull_audio(8);
     assert!(loud(&held[..1]), "heard in the very next block");
     live.event(&ev(event::KEY_UP, "KeyQ"));
-    let tail = live.pull_audio(400);
+    // The tail is pulled only to reach the point past the release the assertion checks: 150 blocks of 256 samples at
+    // 44.1 kHz are 0.87 s, about two and a half of epiano's 0.35 s release. 400 blocks rendered a debug build's audio
+    // only to sit in silence at the end.
+    let tail = live.pull_audio(150);
     assert!(loud(&tail[..2]), "it rings on through its release");
     assert!(
-        !loud(&tail[399..]),
+        !loud(&tail[149..]),
         "and is silent after it: epiano's release is 0.35 s"
     );
     assert!(
@@ -424,9 +427,11 @@ fn a_piano_key_pressed_with_the_pointer_sounds_until_it_is_let_go_and_is_drawn_p
     assert!(loud(&live.pull_audio(8)[..1]), "heard in the very next block");
     let up = live.event(&pointer(event::POINTER_UP, keys[0], 1));
     assert!(marks(&up.patches, keys[0], false), "and drawn released");
-    let tail = live.pull_audio(400);
+    // The tail is pulled only to reach the point past the release: 150 blocks of 256 samples at 44.1 kHz are 0.87 s,
+    // about two and a half of epiano's 0.35 s release (see `a_key_is_heard_in_the_next_block...`). It was 400.
+    let tail = live.pull_audio(150);
     assert!(loud(&tail[..2]), "it rings on through its release");
-    assert!(!loud(&tail[399..]), "and is silent after it");
+    assert!(!loud(&tail[149..]), "and is silent after it");
 }
 
 #[test]

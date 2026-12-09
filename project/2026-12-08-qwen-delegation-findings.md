@@ -107,3 +107,16 @@ Same launch and counting as session 79, under four Claude agents building Rust.
 - **Review found what it missed:** revB81 showed qwen80's `6Uk6rY` refinement followed a twin when the gesture began beside one (fixed with an `alone` guard). The miss was a case the brief did not name.
 - **qwen82 (`1D6wCS`, 17 min) overturned the brief's ruling with evidence.** Told to count a button's holders as a trigger's, it built that, watched five wb-core tests go red (a buttons record spells every button, so a chord re-says the first key's button), and counted holders by source instead, with a dated doc of why. A bigger change than the leaf; reviewed with text80's.
 - **qwen83 (`PIw3IJ`)** gave each pointer tracker its own holder id, chose ids from existing node ranges rather than a new counter and said why, and corrected the earlier dated doc with a marked block quote, as the repo rules ask.
+
+## Session 81 (2026-12-09)
+
+Same launch and counting, beside one Opus agent building Rust (load average 11 to 31).
+
+| Run | Work | Wall | Tokens in / out |
+|---|---|---|---|
+| qwen84 | `fT9dTa`: sample wb-core's sweep-like integration tests, as time80 did | 18 min | 114k / 62k |
+
+- **Its main result was a finding that the brief's premise was spent.** time80 had already sampled every sweep; the slow tests left are single checks costly per check (a 0.4 to 0.5 s page open, an optimizer run, FM audio at about real time in debug). It analyzed each file the brief named, left them alone with a reason per test, and said the brief ranked files by total time where cost per test against case count was the discriminator. Right.
+- **It applied the brief's rule to existing code:** two time80 samples skipped the last of 25 keys; it re-strided them to take the first and last, at no cost.
+- **It cut only what the brief allowed** (four FM waits to about three releases, assertions unchanged, a comment each: 1.3 s serial), and measured honestly: the whole-binary change was inside the noise, so it gave single-threaded per-test figures instead.
+- **No massage.** The diff landed as it came.

@@ -116,6 +116,18 @@ impl<'a> Run<'a> {
     /// builds it and runs `init` as `start` does, and keeps the build key so a rebuild with the same
     /// key keeps the Program. Refused as `start` refuses, and N022 when the text does not check.
     pub fn start_source(source: &Source<'a>, name: &str, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
+        Run::start_source_from(source, name, None, options)
+    }
+
+    /// `start_source`, starting on `first` (the state `init` gave on the same text, a composition's) instead of
+    /// evaluating `init`, when it was made on the files this check reads and under the run's budget; otherwise as
+    /// `start_source`.
+    pub fn start_source_from(
+        source: &Source<'a>,
+        name: &str,
+        first: Option<&crate::FirstState>,
+        options: RunOptions<'a>,
+    ) -> Result<Run<'a>, RunError> {
         let rec = RecordingSources::new(source.provider);
         let ck = check(source.entry_path, source.entry_text, &rec);
         let mut spec = BuildSpec::new(name, source.entry_path, source.entry_text);
@@ -139,6 +151,7 @@ impl<'a> Run<'a> {
             options.pacing,
             (options.engine, options.compiler),
             &[],
+            first,
         )?;
         fresh.epoch.build = Some(build);
         Ok(Run::from_fresh(fresh, name, options, Some(source.clone())))
@@ -357,6 +370,7 @@ impl<'a> Run<'a> {
             self.pacing,
             (self.engine, self.compiler),
             set,
+            None,
         ) {
             Ok(mut f) => {
                 f.epoch.build = Some(build.clone());

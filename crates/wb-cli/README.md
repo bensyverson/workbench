@@ -31,7 +31,7 @@ Integration tests are one binary, `tests/it/main.rs` (`cargo test -p wb-cli --te
 
 - **A release `wb` build panics "the core ... was built from other sources"** → the core is older than the sources: run `scripts/release-wb/build.sh` (core, then binary). A debug build only warns. (confirmed 2026-12-08)
 
-- **`wb bundle` says the wb was built without the wasm core, or `bundle_core` tests fail naming it** → build the core first, then rebuild wb-cli: the build script looks for the core when it runs. (confirmed 2026-12-08)
+- **`wb bundle` says the wb was built without the wasm core, or `bundle_core` tests fail naming it** → build the core first, then rebuild wb-cli: the build script looks for the core when it runs. (confirmed 2026-12-09)
 
 - **A hand-written package warns K006 or K005, or fails K004 (a name `files` does not list)** → `files` needs `sha256-<base64>` of every file: run `wb package hash <dir>` (tests compute them with `wb_package::hash_bytes`). A package under the entry's folder is `Authored`, so stale, missing or extra hashes only warn; `wb bundle` rewrites them. (confirmed 2026-12-08)
 

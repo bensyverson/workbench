@@ -130,6 +130,7 @@ impl<'a> Run<'a> {
             self.pacing,
             (self.engine, self.compiler),
             set,
+            None,
         ) {
             Ok(mut f) => {
                 f.epoch.build = self.cur.build.clone();

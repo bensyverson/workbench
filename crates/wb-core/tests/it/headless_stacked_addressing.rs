@@ -31,10 +31,11 @@ fn the_piano_addresses_run_as_printed(stride: usize) {
     }
 }
 
-/// The fast suite's sample of the 25 keys below: every ninth, which takes a white and a black key.
+/// The fast suite's sample of the 25 keys below: every twelfth from the first, which takes the first key, a middle
+/// white and the last (the view draws the whites first, so it is a black one).
 #[test]
 fn a_sample_of_the_element_addresses_names_prints_for_the_piano_runs_as_printed() {
-    the_piano_addresses_run_as_printed(9);
+    the_piano_addresses_run_as_printed(12);
 }
 
 #[test]
@@ -89,10 +90,10 @@ fn the_landed_points_hit_their_keys(stride: usize) -> usize {
     checked
 }
 
-/// The fast suite's sample of the 25 keys below: every ninth.
+/// The fast suite's sample of the 25 keys below: every twelfth, the first, a middle and the last.
 #[test]
 fn a_sample_of_the_point_names_prints_for_a_key_hits_that_key() {
-    assert_eq!(the_landed_points_hit_their_keys(9), 3);
+    assert_eq!(the_landed_points_hit_their_keys(12), 3);
 }
 
 #[test]

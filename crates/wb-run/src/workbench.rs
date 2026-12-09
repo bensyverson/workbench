@@ -32,6 +32,7 @@ pub use replay::{Compose, WorkbenchReplay, replay_workbench, replay_workbench_so
 
 use crate::codes::*;
 use crate::composed::{Composed, ConvRec, SetRec};
+use crate::first::FirstStates;
 use crate::log::Input;
 use crate::ports::PortKind;
 use crate::run::{Clock, Note, Pacing, Run, RunError, RunOptions, refuse};
@@ -182,6 +183,19 @@ impl<'a> WorkbenchRun<'a> {
         composed: &Composed,
         options: RunOptions<'a>,
     ) -> Result<WorkbenchRun<'a>, RunError> {
+        WorkbenchRun::start_source_from(source, composed, &FirstStates::default(), options)
+    }
+
+    /// `start_source`, each part starting on its state in `first` (the composition's, wb-workbench's
+    /// `Composition::first`, made on the same text) instead of evaluating its `init` again: an open evaluates
+    /// each `init` once. A part with none there, or one made on other files or under another budget, evaluates
+    /// its own.
+    pub fn start_source_from(
+        source: &Source<'a>,
+        composed: &Composed,
+        first: &FirstStates,
+        options: RunOptions<'a>,
+    ) -> Result<WorkbenchRun<'a>, RunError> {
         WorkbenchRun::begin(composed, options, |name, opts| {
             // each part's build keys on its own package's files, so an edit of another package leaves it be
             let scoped = composed
@@ -189,7 +203,7 @@ impl<'a> WorkbenchRun<'a> {
                 .iter()
                 .find(|p| p.name == name)
                 .map_or_else(|| source.clone(), |p| source.scoped(&p.package));
-            Run::start_source(&scoped, name, opts)
+            Run::start_source_from(&scoped, name, first.get(name), opts)
         })
     }
 

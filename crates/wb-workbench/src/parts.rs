@@ -6,7 +6,7 @@ use bench_eval::Program;
 use bench_rt::Outcome;
 use bench_rt::value::Val;
 use bench_syntax::ast::TypeId;
-use wb_run::{Clock, Port};
+use wb_run::{Clock, FirstState, Port};
 
 /// A `step` port with the syntax node of its type, which carries a frame's tag.
 #[derive(Clone, Debug)]
@@ -44,6 +44,9 @@ pub struct PartInfo {
     /// The extent each of the package's frames has at the part's first state (`frame <F>(st, p) -> Extent` in its `ui`
     /// block), by frame name: what `fit`, `stretch` and an anchor read (S256).
     pub extents: Vec<(String, wb_ui::node::Extent)>,
+    /// The part's first state, when reading its extents evaluated `init`: the run that starts on the same text takes it
+    /// rather than evaluate `init` again (`WorkbenchRun::start_source_from`).
+    pub first: Option<FirstState>,
 }
 
 /// The `control` entries of the `ui` blocks of the language rooted at `root`.
@@ -87,15 +90,19 @@ fn keys_of(
         .collect()
 }
 
-/// The extents of the frames the language's `ui` blocks give one, called on the part's first state. A frame whose extent
-/// cannot be called or read has none.
+/// The extents of the frames the language's `ui` blocks give one, called on the part's first state, and that state as a run
+/// takes it. A frame whose extent cannot be called or read has none; a language that gives no frame one evaluates no
+/// `init`.
 fn extents_of(
     ck: &Checked,
     program: &mut Program,
     language: &LanguageInfo,
+    state_ty: Option<TyId>,
     value: Option<&Val>,
-) -> Vec<(String, wb_ui::node::Extent)> {
-    let Some(value) = value else { return Vec::new() };
+) -> (Vec<(String, wb_ui::node::Extent)>, Option<FirstState>) {
+    let (Some(value), Some(state_ty)) = (value, state_ty) else {
+        return (Vec::new(), None);
+    };
     let names: Vec<String> = ck
         .uis
         .iter()
@@ -105,16 +112,13 @@ fn extents_of(
         .map(|e| e.name.clone())
         .collect();
     if names.is_empty() {
-        return Vec::new();
+        return (Vec::new(), None);
     }
-    let Ok(init) = program.hook_of(language.decl, "init", vec![value.clone()]) else {
-        return Vec::new();
-    };
-    let Outcome::Value(state) = init.outcome else {
-        return Vec::new();
+    let Some((state, first)) = FirstState::evaluate(ck, program, language.decl, state_ty, value.clone()) else {
+        return (Vec::new(), None);
     };
     let reader = wb_ui::read::Reader::new(ck);
-    names
+    let extents = names
         .into_iter()
         .filter_map(|name| {
             let got = program
@@ -129,7 +133,8 @@ fn extents_of(
             let extent = reader.extent_of(&v, language.root, &name).ok()?;
             Some((name, extent))
         })
-        .collect()
+        .collect();
+    (extents, first)
 }
 
 /// A part's clock as the composition schedules it: an audio part steps on its block grid and plays nothing
@@ -187,11 +192,12 @@ pub fn read(ck: &Checked, program: &mut Program, name: &str) -> Result<PartInfo,
     }
     let controls = controls_of(ck, language.root);
     let keys = keys_of(ck, program, language.root, &controls);
-    let extents = extents_of(ck, program, &language, value.as_ref());
+    let (extents, first) = extents_of(ck, program, &language, lang.state_ty, value.as_ref());
     Ok(PartInfo {
         controls,
         keys,
         extents,
+        first,
         name: name.to_string(),
         language,
         package,

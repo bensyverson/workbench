@@ -109,8 +109,10 @@ fn the_computer_key_a_control_takes_goes_through_the_key_table() {
 #[test]
 fn an_fm_synth_key_held_half_a_second_by_its_label_sounds_and_its_release_ends_it() {
     let mut page = Page::open(example("fm-synth", "fm-synth.bench"));
+    // The wait renders the FM synth's audio (about real time in a debug build), so it is only long enough to outlast
+    // the release: epiano's is 0.35 s, and a second after the key comes up is nearly three of them. It was 2.
     let b = page.run_script(
-        "expect text=epiano has=\"0 of 6 voices sounding\"\nhold label=\"60\" for=0.5\nexpect text=epiano has=\"1 of 6 voices sounding\"\nwait for=2\nexpect text=epiano has=\"0 of 6 voices sounding\"\n",
+        "expect text=epiano has=\"0 of 6 voices sounding\"\nhold label=\"60\" for=0.5\nexpect text=epiano has=\"1 of 6 voices sounding\"\nwait for=1\nexpect text=epiano has=\"0 of 6 voices sounding\"\n",
     );
     assert!(!b.failed(), "{}", batch_text(&b));
     // the clock moved the half second the key was held
@@ -124,8 +126,11 @@ fn an_fm_synth_key_held_half_a_second_by_its_label_sounds_and_its_release_ends_i
 #[test]
 fn an_fm_synth_key_held_with_no_for_sounds_until_released() {
     let mut page = Page::open(example("fm-synth", "fm-synth.bench"));
+    // The waits render the FM synth's audio (about real time in a debug build); they need only outlast the release:
+    // epiano's is 0.35 s, so a second after the release is nearly three of them, and the voice is gone and the text
+    // has changed by then. The second wait was 3.
     let b = page.run_script(
-        "hold label=\"60\"\nwait for=1\nexpect text=epiano has=\"1 of 6 voices sounding\"\nexpect text=epiano changed=no\nrelease\nwait for=3\nexpect text=epiano changed=yes\nexpect text=epiano has=\"0 of 6 voices sounding\"\n",
+        "hold label=\"60\"\nwait for=1\nexpect text=epiano has=\"1 of 6 voices sounding\"\nexpect text=epiano changed=no\nrelease\nwait for=1\nexpect text=epiano changed=yes\nexpect text=epiano has=\"0 of 6 voices sounding\"\n",
     );
     assert!(!b.failed(), "{}", batch_text(&b));
 }
