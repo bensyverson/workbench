@@ -9671,3 +9671,6 @@
 {"v":1,"rep":"OddpJO","seq":9671,"ts":1796837979955,"actor":"hold80","type":"claimed","task":"1kLYl3","data":{"duration":"1h","expires_at":1796841579}}
 {"v":1,"rep":"OddpJO","seq":9672,"ts":1796838029642,"actor":"text80","type":"claimed","task":"I7QMlM","data":{"duration":"3h","expires_at":1796848829}}
 {"v":1,"rep":"OddpJO","seq":9673,"ts":1796838091669,"actor":"hold80","type":"released","task":"1kLYl3","data":{"was_claimed_by":"hold80","was_expires_at":1796841579}}
+{"v":1,"rep":"OddpJO","seq":9674,"ts":1796838260095,"actor":"heal80","type":"released","task":"rQcIK5","data":{"was_claimed_by":"heal80","was_expires_at":1796844722}}
+{"v":1,"rep":"OddpJO","seq":9675,"ts":1796838370854,"actor":"hold80","type":"done","task":"1kLYl3","data":{"note":"Landed in 64654b5e (hold80): releases at the head what the page let go of while scrubbed; Downs::holds.","cascade":false,"was_status":"available"}}
+{"v":1,"rep":"OddpJO","seq":9676,"ts":1796838377633,"actor":"time80","type":"released","task":"4uPY4Y","data":{"was_claimed_by":"time80","was_expires_at":1796843551}}

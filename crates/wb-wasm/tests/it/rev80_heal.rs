@@ -62,11 +62,12 @@ fn a_refused_paste_puts_the_caret_where_the_paste_began() {
 }
 
 /// Two keystrokes typed before the first refusal's reply landed (the editor core runs in a worker, and nothing blocks
-/// typing while an edit is in flight): the page applies each heal step to the box as it then is, but each step is
-/// described against the box as it was when its edit was sent.
+/// typing while an edit is in flight): each heal step is described against the box as it was when its edit was sent.
+/// The frame names the core's text after the step (`text_len`, `text_hash`), so the page, as `applyStep` in
+/// `web/text-input.js` does, applies a step only when that makes the box the core's text, and otherwise sends the
+/// whole box with `replace_text`, whose answer heals from the true state (leaf rQcIK5).
 #[test]
-#[ignore = "red probe: a heal step is positioned for the box at send time, so two refusals in flight corrupt the box (rQcIK5)"]
-fn red_probe_two_refused_edits_in_flight_leave_the_box_equal_to_the_core() {
+fn two_refused_edits_in_flight_leave_the_box_equal_to_the_core() {
     manifest_shown();
     let core = frame(show_text(1, 1.0)).window.text;
     let (n, _) = put(&[0, 0]);
@@ -75,7 +76,22 @@ fn red_probe_two_refused_edits_in_flight_leave_the_box_equal_to_the_core() {
     boxed.splice(4..4, [0, 0]);
     let f1 = frame(edit(4, 4, n.cast(), 1, 2.0));
     let f2 = frame(edit(5, 5, n.cast(), 1, 3.0));
-    apply(&mut boxed, &f1);
-    apply(&mut boxed, &f2);
-    assert_eq!(boxed, core, "the box after both replies landed");
+    // the page's rule: a step fits the box only if applying it gives the core's text
+    let fits = |boxed: &[u16], f: &wb_abi::Frame| {
+        let e = f.edit.as_ref().expect("a heal step");
+        let mut after = boxed.to_vec();
+        after.splice(e.start as usize..(e.start + e.del) as usize, e.text.iter().copied());
+        after.len() as u32 == f.text_len && wb_abi::text_hash(after.iter().copied()) == f.text_hash
+    };
+    // the first reply's step was described for a box with one NUL: against this box it would delete a core character
+    assert!(
+        !fits(&boxed, &f1),
+        "a step for another box must be detectable from the frame alone"
+    );
+    let f = replace(&boxed, 6, 4.0);
+    assert!(fits(&boxed, &f), "the answer to the whole box heals it exactly");
+    apply(&mut boxed, &f);
+    assert_eq!(boxed, core, "the box after the page sent its whole box");
+    // the second reply's step arrives to a box that is already healed: it no longer fits, and is not applied
+    assert!(!fits(&boxed, &f2));
 }

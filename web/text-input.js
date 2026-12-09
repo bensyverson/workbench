@@ -143,6 +143,8 @@ export function createEditor(host, hooks) {
     lastLen: 0,
     /** The core's hash of its text, from the last frame. */
     lastHash: /** @type {number | undefined} */ (undefined),
+    /** The last frame with a step that arrived during a composition: applied when it ends, if the box is still its box. */
+    pendingStep: /** @type {import("./abi.js").Frame | undefined} */ (undefined),
     /** Undos and redos posted whose steps are not yet applied: the box's offsets are about to move. */
     stepping: 0,
     painted: { lo: 0, hi: 0, nlines: 0 },
@@ -314,6 +316,9 @@ export function createEditor(host, hooks) {
     state.endTimer = undefined;
     state.composing = false;
     void hooks.compose(false);
+    const waiting = state.pendingStep;
+    state.pendingStep = undefined;
+    if (waiting) applyStep(waiting);
     scheduleVerify();
   }
 
@@ -354,11 +359,27 @@ export function createEditor(host, hooks) {
   });
 
   /**
-   * Applies an undo or redo step a frame carries to the box.
+   * Applies the step a frame carries (an undo, a redo, or a refused edit's heal) to the box, if the box is the
+   * one the step was made for: the frame's length and hash are the core's text after the step, so the step fits
+   * exactly when applying it makes the box that text. An edit sent before a reply landed moves the box under a
+   * step described against the one sent from, and that step would delete a character the core holds: the
+   * box's whole text goes to the core instead, whose answer heals from the true state. A step that arrives
+   * during a composition waits for its end, and is checked then.
    * @param {import("./abi.js").Frame} f
    */
   function applyStep(f) {
     if (!f.hasEdit) return;
+    if (state.composing) {
+      state.pendingStep = f;
+      return;
+    }
+    const box = ta.value;
+    const after = box.length - f.editDel + f.editText.length;
+    if (after !== f.textLen || hashUnits(box.slice(0, f.editStart) + f.editText + box.slice(f.editStart + f.editDel)) !== f.textHash) {
+      hooks.log?.("  step is for another box: the box's text goes to the core");
+      void hooks.replace(boxText(), ta.selectionEnd, performance.now());
+      return;
+    }
     ta.setRangeText(f.editText, f.editStart, f.editStart + f.editDel, "end");
     if (f.caret === SENTINEL.NO_CARET) return;
     ta.setSelectionRange(f.caret, f.caret);

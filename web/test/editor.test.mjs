@@ -3,6 +3,7 @@
 // undo is cancelled. No browser: this checks the logic, not layout or IME.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { hashUnits } from "../abi.js";
 import { createEditor } from "../text-input.js";
 
 function fakeBox() {
@@ -106,7 +107,7 @@ test("the box's own undo and redo are cancelled and sent to the core", () => {
 
 test("a step from the core is applied to the box with the caret where the core says", () => {
   const { box, editor } = setup();
-  editor.applyStep({ hasEdit: true, editText: "HELLO", editStart: 0, editDel: 5, caret: 5 });
+  editor.applyStep({ hasEdit: true, editText: "HELLO", editStart: 0, editDel: 5, caret: 5, textLen: 11, textHash: hashUnits("HELLO world") });
   assert.equal(box.ta.value, "HELLO world");
   assert.equal(box.ta.selectionStart, 5);
 });
@@ -116,7 +117,7 @@ test("another file chosen in the picker replaces the box's text, drops its selec
   box.ta.setSelectionRange(2, 8);
   box.ta.scrollTop = 500;
   const text = "bench 1\nlet pi = 3\n";
-  editor.applyStep({ hasEdit: true, editText: text, editStart: 0, editDel: 11, caret: 0, textLen: text.length });
+  editor.applyStep({ hasEdit: true, editText: text, editStart: 0, editDel: 11, caret: 0, textLen: text.length, textHash: hashUnits(text) });
   assert.equal(box.ta.value, text, "copy reads the box: it holds the shown file");
   assert.deepEqual([box.ta.selectionStart, box.ta.selectionEnd], [0, 0], "no selection of the old file's text");
   assert.equal(box.ta.scrollTop, 0);
