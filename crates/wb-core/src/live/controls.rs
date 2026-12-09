@@ -299,14 +299,16 @@ impl Inner<'_> {
         Input::event(t, control, value)
     }
 
-    /// Logs a release for each trigger or button the kept log holds down: the page let go of
-    /// them (a seek lets go of every hold), and the release that did so is in the history being discarded. The page's
+    /// Logs a release for each trigger or button the kept log holds down, save those in `stay`: for a branch, the page
+    /// let go of them (a seek lets go of every hold), and the release that did so is in the history being discarded; at
+    /// the head, the page let go of them while scrubbed (`release_at_head`). The page's
     /// own up of one of them, whenever it comes, then finds the kept log not holding it and is swallowed
     /// (`lets_go_of_nothing`).
     ///
     /// `by` is the input that makes the branch, if one does: it is itself the release of the places it lets go of, so a
-    /// release of a place the log holds is that input (not logged twice).
-    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held) {
+    /// release of a place the log holds is that input (not logged twice). The places in `stay` are not released: a
+    /// button among them stays down in its Control's release record.
+    fn release_log_holds(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held, stay: BTreeSet<Slot>) {
         let Held { mut on, ups } = kept;
         let lets_go = by
             .and_then(|(control, value)| {
@@ -315,9 +317,11 @@ impl Inner<'_> {
             })
             .map(|n| n.lets_go)
             .unwrap_or_default();
-        // a button the input lets go of stays down in its Control's release record: the input is its one release
-        let released_by_input: BTreeSet<Slot> = on.intersection(&lets_go).cloned().collect();
-        on.retain(|slot| !lets_go.contains(slot));
+        // a button the input lets go of stays down in its Control's release record (the input is its one release), as
+        // does one that stays held
+        let mut stays_down: BTreeSet<Slot> = on.intersection(&lets_go).cloned().collect();
+        stays_down.extend(on.intersection(&stay).cloned());
+        on.retain(|slot| !lets_go.contains(slot) && !stay.contains(slot));
         // one release per trigger place, one per Control's buttons (a record is every button at once)
         let mut sent: Vec<(String, wb_base::Value)> = Vec::new();
         let mut buttons_done: BTreeSet<(String, Option<String>)> = Default::default();
@@ -330,7 +334,7 @@ impl Inner<'_> {
                 ups.get(&(control.clone(), key.clone(), "buttons".to_owned())).map(|u| {
                     with_fields(u, |b, v| match v {
                         wb_base::Value::Bool(_)
-                            if released_by_input.contains(&(control.clone(), key.clone(), format!("button:{b}"))) =>
+                            if stays_down.contains(&(control.clone(), key.clone(), format!("button:{b}"))) =>
                         {
                             Some(wb_base::Value::Bool(true))
                         }
@@ -360,8 +364,45 @@ impl Inner<'_> {
     /// `branch`, made by the input `by` (a Control and its record) when one does, over what the kept log holds.
     fn branch_with(&mut self, by: Option<(&str, &wb_base::Value)>, kept: Held) {
         self.run.drop_later();
-        self.release_log_holds(by, kept);
+        self.release_log_holds(by, kept, BTreeSet::new());
         self.withdraw_open_preview();
+    }
+
+    /// The run moved forward (play, a step, a forward seek, an audio pull); `had_later` says whether it held a later
+    /// history before the move. When the move reached the head (the later history ended), what the kept log holds that
+    /// the page no longer does is let go of there, as a branch's releases are made: the person let go while scrubbed,
+    /// and the up the page sent then was swallowed, since the kept log held nothing at that point (ruling of session
+    /// 80). The history up to the head is unchanged; a place the page still holds stays held, its own up to come.
+    pub(super) fn release_at_head(&mut self, had_later: bool) {
+        if !had_later || self.run.later().is_some() {
+            return;
+        }
+        let kept = self.log_holds.of(&self.controls, &self.run).clone();
+        let stay: BTreeSet<Slot> = kept.on.iter().filter(|s| self.page_holds(s)).cloned().collect();
+        if stay.len() == kept.on.len() {
+            return;
+        }
+        self.release_log_holds(None, kept, stay);
+    }
+
+    /// Whether the page holds `slot` (a place as the log names it) now, by its own record of every holder
+    /// (`player.downs`, which every record played goes through, swallowed or not). The log names a trigger's place by
+    /// the record's index, the page's record from the Control's `first`. A place that cannot be named for the page (an
+    /// unknown Control, an unparseable place) counts as held, so nothing is released for it.
+    fn page_holds(&self, slot: &Slot) -> bool {
+        let (control, key, place) = slot;
+        let Some(c) = self.controls.iter().find(|c| &c.name == control) else {
+            return true;
+        };
+        let place = match (&c.kind, place.strip_prefix("trigger:")) {
+            (Kind::Triggers { first, .. }, Some(index)) => match index.parse::<f64>() {
+                Ok(i) => format!("trigger:{}", i as i64 - *first),
+                Err(_) => return true,
+            },
+            (Kind::Buttons { .. }, None) if place.starts_with("button:") => place.clone(),
+            _ => return true,
+        };
+        self.player.downs.holds(control, key.as_deref(), &place)
     }
 
     /// Whether the kept log's last input of a number Control, up to T, is this very record: a device resending the value in

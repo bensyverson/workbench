@@ -1,6 +1,7 @@
 //! The trigger and button places a log holds down, and the places one record names: what decides whether an up lands
 //! (it lands only when the kept log holds a place it lets go of) and what a branch from a scrubbed moment reads to
-//! release each held place exactly once (`controls.rs`, `deliver` and `release_log_holds`).
+//! release each held place exactly once, and what the run lets go of when it reaches the head (`controls.rs`, `deliver`,
+//! `release_log_holds` and `release_at_head`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use wb_run::Input;

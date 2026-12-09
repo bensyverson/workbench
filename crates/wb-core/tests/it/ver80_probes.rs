@@ -206,7 +206,8 @@ fn an_up_after_a_forward_seek_moves_its_press_into_the_kept_log_lands() {
     assert_eq!(d.notes(), vec![(60, true), (60, false)]);
 }
 
-/// A seek to the very start: the kept log holds nothing, so a held key's up logs nothing and keeps the history.
+/// A seek to the very start: the kept log holds nothing, so a held key's up logs nothing and keeps the history. Back at
+/// the head, the history's press is followed by the release the person made while scrubbed (1kLYl3).
 #[test]
 fn an_up_right_after_a_seek_to_the_start_is_swallowed() {
     let mut d = Deck::open();
@@ -218,9 +219,9 @@ fn an_up_right_after_a_seek_to_the_start_is_swallowed() {
     d.key("KeyA", false);
     assert!(d.live.holds_later(), "an up of nothing branched");
     assert_eq!(d.notes(), vec![], "the kept log at 0 holds no record");
-    // the history still holds the press: play it back to its end
+    // the history still holds the press: play it back to its end, where the key's release is appended
     d.live.seek(at(d.live.timeline().expect("a timeline").top));
-    assert_eq!(d.notes(), vec![(60, true)]);
+    assert_eq!(d.notes(), vec![(60, true), (60, false)]);
 }
 
 /// A held key, a seek back (reading the holds there with another key's up), then a seek to the very end: the kept
@@ -241,12 +242,10 @@ fn an_up_right_after_a_seek_back_to_the_end_lands() {
 }
 
 /// A held key, a seek back to before its press, and its up there (swallowed: the kept log holds nothing), then a seek
-/// back to the end: the history's press is in the kept log again and nothing will ever let go of it, though no key is
-/// down. Behavior older than 893eadf6 (the orphan path swallowed the same up), so this probe says what is, to be
-/// judged: a seek lets go of every hold only for a branch, and the head is never a branch.
+/// back to the end: the history's press is in the kept log again, and no key is down, so the run appends its release
+/// at the head (1kLYl3, ruling of session 80; `hold80_head_releases.rs` covers the rest).
 #[test]
-#[ignore = "red probe: a hold let go of while scrubbed stays held in the log once the run is back at the head (1kLYl3)"]
-fn red_probe_a_hold_let_go_of_while_scrubbed_stays_held_back_at_the_head() {
+fn a_hold_let_go_of_while_scrubbed_is_let_go_of_back_at_the_head() {
     let mut d = Deck::open();
     d.play(10);
     d.key("KeyA", true);

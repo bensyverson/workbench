@@ -588,3 +588,32 @@ fn a_mark_follows_a_control_renamed_for_the_page() {
     r.page.apply(&p);
     assert_eq!(held_ids(&r), vec![r.at("e")]);
 }
+
+/// `Downs::holds` says whether a place is on, by the Control's name, its instance's key and the place as `trigger:<n>`
+/// (from `first`) or `button:<name>`: a trigger stays held while any holder remains, a button by its last record, and
+/// another key or Control is another place.
+#[test]
+fn holds_says_whether_a_place_is_on_whoever_holds_it() {
+    let r = Rig::new("board");
+    let mut downs = Downs::default();
+    let (keys, pads) = (r.controls[0].clone(), r.controls[1].clone());
+    assert!(!downs.holds("keys", None, "trigger:0"), "nothing is down yet");
+    downs.observe(&keys, &note(60, true));
+    downs.observe(&keys, &note(60, true));
+    assert!(downs.holds("keys", None, "trigger:0"));
+    assert!(!downs.holds("keys", None, "trigger:1"), "another place");
+    assert!(!downs.holds("keys", Some("k"), "trigger:0"), "another instance");
+    assert!(!downs.holds("pads", None, "trigger:0"), "another Control");
+    downs.observe(&keys, &note(60, false));
+    assert!(downs.holds("keys", None, "trigger:0"), "a second holder remains");
+    downs.observe(&keys, &note(60, false));
+    assert!(!downs.holds("keys", None, "trigger:0"), "the last holder let go");
+    downs.observe(
+        &pads,
+        &Record::new()
+            .with("latch", Field::Bool(true))
+            .with("tap", Field::Bool(false)),
+    );
+    assert!(downs.holds("pads", None, "button:latch"));
+    assert!(!downs.holds("pads", None, "button:tap"));
+}

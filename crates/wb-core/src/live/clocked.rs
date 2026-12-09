@@ -142,7 +142,9 @@ impl Live {
         let i = &mut *self.inner;
         let Some(to) = i.seeking else { return Vec::new() };
         let next = span.and_then(|s| i.run.t().plus(s)).map_or(to, |t| t.min(to));
+        let had_later = i.run.later().is_some();
         let ran = i.run.run_until(next);
+        i.release_at_head(had_later);
         i.run.take_audio();
         if ran.is_err() || i.run.t() >= to {
             i.seeking = None;
@@ -195,7 +197,9 @@ impl Live {
     pub fn step(&mut self) -> Vec<Patch> {
         let i = &mut *self.inner;
         // a step on a stopped run makes nothing: what it would say is the run's stop, which `stopped` reads
+        let had_later = i.run.later().is_some();
         let _ = i.driver.step(&mut i.run);
+        i.release_at_head(had_later);
         let keep = i.chosen;
         i.render_all(keep)
     }
@@ -356,9 +360,10 @@ impl Inner<'_> {
             return reply;
         }
         if self.clocked() && self.plays() && wall > 0.0 {
-            let t = self.run.t();
+            let (t, had_later) = (self.run.t(), self.run.later().is_some());
             // an error is the run's stop (a trap in a step), which `stopped` reads and the next frame does not retry
             let _ = self.driver.frame(&mut self.run, wall);
+            self.release_at_head(had_later);
             if self.run.t() != t || self.run.stopped().is_some() {
                 let keep = self.chosen;
                 reply.patches.extend(self.render_all(keep));

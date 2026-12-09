@@ -46,6 +46,7 @@ mod headless_panel_text;
 mod headless_shot;
 mod headless_stacked_addressing;
 mod headless_view_spelling;
+mod hold80_head_releases;
 mod honest;
 mod js_defects_controls;
 mod js_defects_drafts;

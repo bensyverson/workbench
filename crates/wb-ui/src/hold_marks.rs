@@ -85,6 +85,13 @@ impl Downs {
         self.version
     }
 
+    /// Whether the place `place` (`trigger:<n>`, counted from the Control's `first`, or `button:<name>`) of the Control
+    /// `control`'s instance `key` is on: held by at least one holder.
+    pub fn holds(&self, control: &str, key: Option<&str>, place: &str) -> bool {
+        let slot = (control.to_owned(), key.map(str::to_owned), place.to_owned());
+        self.on.contains_key(&slot)
+    }
+
     /// Whether any place is on.
     pub fn any(&self) -> bool {
         !self.on.is_empty()

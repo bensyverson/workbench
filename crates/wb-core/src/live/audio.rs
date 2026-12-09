@@ -19,11 +19,15 @@ impl Live {
         if i.run.stopped().is_some() {
             return Vec::new();
         }
-        match i.driver.pull(&mut i.run, blocks) {
+        let had_later = i.run.later().is_some();
+        let made = match i.driver.pull(&mut i.run, blocks) {
             Ok(made) => made,
             // the error is the run's stop; the blocks made before it wait in the run
             Err(_) => i.run.take_audio(),
-        }
+        };
+        // an audio run's releases at the head are stamped at the next block, which a later pull makes
+        i.release_at_head(had_later);
+        made
     }
 
     /// The underruns the page's device has counted so far (`[audio.underrun]`): the status line says them.
