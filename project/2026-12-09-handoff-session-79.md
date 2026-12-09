@@ -44,7 +44,8 @@ Three runs, all landed with no rework; rows in [the findings](2026-12-08-qwen-de
 2. **Review f8f0cfae and 0b6b9aa4** (one reviewer: the editor box heal's caret and scroll, W009's unwritable probe on real workbenches: does any shipped example now fail its render check?).
 3. **`6Uk6rY`** (ruled (b); probe `red_probe_a_press_does_not_reach_another_box_when_unkeyed_boxes_trade_places`), **`ohaYF2`** (hex in the book's number reader): one Qwen run.
 4. **`IS9AOD`**: measure the 30 MB per minute a package drag grows beyond file text (`a_long_drag_on_a_package_literal_keeps_a_small_version_each`, release), then decide; plus the residual: a refusal from the run's own prepare still leaves a registered Version (needs `remove_version` in wb-run's workbench). Sonnet.
-5. Ben's M1 pass on the final build; then the v1 release (`scripts/release-wb/`), and Chapter 2.
+5. **The Rust suite ran 96 to 100 s in the hook at session end, against its 30 s budget** (15 to 22 s in session 78). Check it quietly first (load was low at the last run); if it holds, find the slow binaries (`cargo test --workspace -- -Z unstable-options --report-time` or per-crate timing) and mark the long ones `#[ignore = "prerelease"]`. Suspects: this session's new tests that build workbenches per case (`up_by_state.rs`, `params_record.rs`, `rev79b_probes.rs`).
+6. Ben's M1 pass on the final build; then the v1 release (`scripts/release-wb/`), and Chapter 2.
 
 ## Lessons
 
