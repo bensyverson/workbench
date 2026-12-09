@@ -7,7 +7,7 @@
 use crate::model::diff;
 use wb_abi::LogEntry;
 use wb_base::{Value, canonical, parse};
-use wb_run::{Input, InputKind, Seconds};
+use wb_run::{Input, InputKind, Phase, Seconds};
 
 /// What a `LogEntry` is (`LogEntry.kind`).
 pub mod log_kind {
@@ -49,6 +49,15 @@ pub fn start_of(e: &LogEntry) -> Option<(String, String)> {
     Some((e.name.clone(), text))
 }
 
+/// An entry's JSON fields: a commit writes no `phase`.
+fn fields(base: [(&'static str, Value); 2], phase: Phase) -> Vec<(&'static str, Value)> {
+    let mut f = base.to_vec();
+    if phase != Phase::Commit {
+        f.push(("phase", Value::string(phase.as_str())));
+    }
+    f
+}
+
 /// `input` as an entry; a rebuild is an edit against `text`, which then becomes the rebuild's text.
 pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
     let t = ("T", Value::string(input.t.text()));
@@ -61,9 +70,9 @@ pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
                 ("insert", Value::string(&new[start..new_end])),
             ]);
             *text = new.to_owned();
-            Value::object([t, ("edit", edit)])
+            Value::object(fields([t, ("edit", edit)], input.phase))
         }
-        _ => Value::object([t, ("value", input.value.clone())]),
+        _ => Value::object(fields([t, ("value", input.value.clone())], input.phase)),
     };
     LogEntry {
         stamp: (input.t.as_f64() * 1000.0).round().max(0.0) as u64,
@@ -83,6 +92,11 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         .and_then(Seconds::parse)
         .ok_or("a log entry has no T")?;
     let value = || j.get("value").cloned().unwrap_or(Value::Null);
+    let phase = j
+        .get("phase")
+        .and_then(Value::as_str)
+        .and_then(Phase::parse)
+        .unwrap_or_default();
     let kind = match e.kind {
         log_kind::EVENT => InputKind::Event,
         log_kind::VALUE => InputKind::Value,
@@ -104,7 +118,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
                 return Err("a rebuild entry's edit is off the text".into());
             }
             text.replace_range(start..end, insert);
-            return Ok(Input::rebuild_in(t, &e.name, text));
+            return Ok(Input::rebuild_in(t, &e.name, text).with_phase(phase));
         }
         _ => return Err(format!("a log entry of kind {} is not an input", e.kind)),
     };
@@ -113,6 +127,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         kind,
         name: e.name.clone(),
         value: value(),
+        phase,
     })
 }
 
@@ -150,5 +165,27 @@ mod tests {
         );
         let mut base = String::from("bench 1\n");
         assert_eq!(input_of(&old, &mut base).expect("reads").name, "");
+    }
+
+    /// A preview's phase goes through the log the run worker's host keeps, so a recovered run counts as it did; an entry
+    /// written without one is a commit.
+    #[test]
+    fn a_previews_phase_goes_through_the_log_and_an_entry_without_one_is_a_commit() {
+        let at = Seconds::parse("1").expect("a time");
+        let preview = Input::param(at, "x", Value::Number(2.0)).with_phase(Phase::Preview);
+        let e = entry_of(&preview, &mut String::new());
+        assert!(e.value.contains("preview"), "{}", e.value);
+        assert_eq!(input_of(&e, &mut String::new()).expect("reads"), preview);
+        let mut text = String::from("bench 1\n");
+        let rebuild = Input::rebuild(at, "bench 1\nlet x = 1\n").with_phase(Phase::Preview);
+        let e = entry_of(&rebuild, &mut text);
+        let back = input_of(&e, &mut String::from("bench 1\n")).expect("reads");
+        assert_eq!(back.phase, Phase::Preview);
+        let commit = entry_of(&Input::param(at, "x", Value::Number(2.0)), &mut String::new());
+        assert!(!commit.value.contains("phase"), "{}", commit.value);
+        assert_eq!(
+            input_of(&commit, &mut String::new()).expect("reads").phase,
+            Phase::Commit
+        );
     }
 }

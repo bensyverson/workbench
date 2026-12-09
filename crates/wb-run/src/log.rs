@@ -45,6 +45,39 @@ impl InputKind {
     }
 }
 
+/// Where an input stands in what a person did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase {
+    /// What a person did, or what a run logged on its own: it counts.
+    #[default]
+    Commit,
+    /// A rebuild a gesture logged on the way (a drag's move before its release): the drag's commit is the
+    /// person's input, and the count skips this one.
+    Preview,
+}
+
+impl Phase {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Phase::Commit => "commit",
+            Phase::Preview => "preview",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Phase> {
+        Some(match s {
+            "commit" => Phase::Commit,
+            "preview" => Phase::Preview,
+            _ => return None,
+        })
+    }
+}
+
+/// What a person did up to `t`: the log's entries stamped at or before it, a gesture's previews apart.
+pub fn committed_through(log: &[Input], t: Seconds) -> usize {
+    log.iter().filter(|i| i.t <= t && i.phase == Phase::Commit).count()
+}
+
 /// One outside input: stamped, named, with its value as JSON.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Input {
@@ -53,15 +86,23 @@ pub struct Input {
     /// The event input (or a union port's case), the value input, or the param.
     pub name: String,
     pub value: Value,
+    /// A gesture's preview or what counts; a record that lacks it reads as a commit.
+    pub phase: Phase,
 }
 
 impl Input {
+    /// This input in `phase`.
+    pub fn with_phase(self, phase: Phase) -> Input {
+        Input { phase, ..self }
+    }
+
     pub fn event(t: Seconds, name: &str, value: Value) -> Input {
         Input {
             t,
             kind: InputKind::Event,
             name: name.to_string(),
             value,
+            phase: Phase::Commit,
         }
     }
     pub fn value(t: Seconds, name: &str, value: Value) -> Input {
@@ -70,6 +111,7 @@ impl Input {
             kind: InputKind::Value,
             name: name.to_string(),
             value,
+            phase: Phase::Commit,
         }
     }
     /// A display frame at `t`; `capped` is the wall time of the frames merged into one the catch-up cap
@@ -80,6 +122,7 @@ impl Input {
             kind: InputKind::Frame,
             name: String::new(),
             value: capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))])),
+            phase: Phase::Commit,
         }
     }
     /// A rebuild of the Program from `text`, the whole entry file, from `t` on.
@@ -89,6 +132,7 @@ impl Input {
             kind: InputKind::Rebuild,
             name: String::new(),
             value: Value::string(text),
+            phase: Phase::Commit,
         }
     }
     /// A rebuild from `text` against the files of package version `version` (the host names them; the
@@ -105,16 +149,23 @@ impl Input {
             kind: InputKind::Param,
             name: name.to_string(),
             value,
+            phase: Phase::Commit,
         }
     }
 
+    /// The entry's JSON: a commit writes no `phase`, so a record written before phases and one with only commits
+    /// are the same bytes.
     pub(crate) fn to_json(&self) -> Value {
-        Value::object([
+        let mut fields = vec![
             ("T", Value::string(self.t.text())),
             ("kind", Value::string(self.kind.as_str())),
             ("name", Value::string(self.name.clone())),
             ("value", self.value.clone()),
-        ])
+        ];
+        if self.phase != Phase::Commit {
+            fields.push(("phase", Value::string(self.phase.as_str())));
+        }
+        Value::object(fields)
     }
 
     pub fn from_json(j: &Value, at: &str) -> Result<Input, String> {
@@ -129,6 +180,13 @@ impl Input {
                 .ok_or_else(|| format!("{at}.kind: expected event, value, param, rebuild or frame"))?,
             name: text("name")?.to_string(),
             value: j.get("value").cloned().unwrap_or(Value::Null),
+            phase: match j.get("phase") {
+                None | Some(Value::Null) => Phase::Commit,
+                Some(v) => v
+                    .as_str()
+                    .and_then(Phase::parse)
+                    .ok_or_else(|| format!("{at}.phase: expected commit or preview"))?,
+            },
         })
     }
 }

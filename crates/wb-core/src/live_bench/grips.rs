@@ -74,6 +74,10 @@ impl<'a> HostRun<'a> for BenchRun<'_, 'a> {
         Ok(())
     }
 
+    fn set_last_rebuild_phase(&mut self, phase: wb_run::Phase) {
+        self.run.set_last_rebuild_phase(phase);
+    }
+
     fn files_of(&self, version: &str) -> Option<&'a MemorySources> {
         self.owned.find(version).map(|v| &v.provider)
     }

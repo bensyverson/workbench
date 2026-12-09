@@ -138,3 +138,37 @@ fn a_control_with_to_follows_the_literal_after_a_commit_and_an_undo() {
         "the Control shows the restored literal: {back:?}"
     );
 }
+
+fn after(live: &Live) -> String {
+    format!("{:?}", live.status())
+}
+
+#[test]
+fn a_drag_of_a_control_is_one_input_in_the_status_count_and_its_landing_adds_none() {
+    let mut live = open();
+    let range = range_node(&live.show(index_of(&live, "controls")));
+    assert!(after(&live).contains("count: 0"), "{}", after(&live));
+    for v in ["1.5", "2.0", "2.5", "3.0"] {
+        live.event(&ev(range, event::INPUT, v));
+        live.tick();
+    }
+    assert!(
+        after(&live).contains("count: 0"),
+        "previews are no input: {}",
+        after(&live)
+    );
+    live.event(&ev(range, event::CHANGE_VALUE, "3.0"));
+    live.tick();
+    assert!(
+        after(&live).contains("count: 1"),
+        "the release is the one input: {}",
+        after(&live)
+    );
+    // the editor takes the commit as an edit: the text the run already holds is no new input
+    let text = live.in_force().to_owned();
+    live.retext(&text).expect("lands");
+    assert!(after(&live).contains("count: 1"), "{}", after(&live));
+    // a typed edit is an input
+    live.retext(&text.replace(".size(3)", ".size(4)")).expect("lands");
+    assert!(after(&live).contains("count: 2"), "{}", after(&live));
+}

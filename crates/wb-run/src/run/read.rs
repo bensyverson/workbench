@@ -115,6 +115,24 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Puts the logged input at `at` in `phase` (the host that logged it knows whether it was a gesture's
+    /// preview); false when the log has no such entry.
+    pub fn set_phase(&mut self, at: usize, phase: crate::log::Phase) -> bool {
+        self.log.get_mut(at).map(|l| l.input.phase = phase).is_some()
+    }
+
+    /// Puts the last rebuild in the log in `phase`, whatever was logged after it (a frame); false when there is none.
+    pub fn set_last_rebuild_phase(&mut self, phase: crate::log::Phase) -> bool {
+        match self
+            .log
+            .iter()
+            .rposition(|l| l.input.kind == crate::log::InputKind::Rebuild)
+        {
+            Some(at) => self.set_phase(at, phase),
+            None => false,
+        }
+    }
+
     /// How many inputs the log holds.
     pub fn log_len(&self) -> usize {
         self.log.len()

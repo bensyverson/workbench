@@ -10,10 +10,11 @@ use bench_check::{Checked, FileId, MemorySources, check};
 use bench_eval::{Budget, CheckedRef, HeldProgram, Literal, Program, Val, WriteRefusal, Written};
 use std::collections::BTreeMap;
 use wb_base::Edit;
+use wb_run::Phase;
 use wb_run::Run;
 use wb_ui::grip_math::Bounds;
 use wb_ui::grip_target::target_bounds;
-use wb_ui::grips::{Basis, FileEdit, GripHost, Refusal, apply_edits};
+use wb_ui::grips::{Basis, FileEdit, GripHost, Refusal, Standing, apply_edits};
 
 /// What a Grip host needs of the run that holds the Program: the text and package files in force, a build of a text it
 /// can share, and a rebuild through its log. A single Program's `Run` and a workbench's composed run (`live_bench`) both
@@ -30,6 +31,8 @@ pub(crate) trait HostRun<'a> {
     fn checked_of(&self, provider: &MemorySources, text: &str) -> Option<CheckedRef<'a>>;
     /// Puts `to` in force at once, all or none, through the run's log: the message when it does not build.
     fn rebuild_now(&mut self, to: &Basis) -> Result<(), String>;
+    /// Puts the last rebuild the run logged in `phase`: a gesture's preview is no input of the person's.
+    fn set_last_rebuild_phase(&mut self, phase: Phase);
     /// The package files of the version named `version`, when the run keeps versions.
     fn files_of(&self, _version: &str) -> Option<&'a MemorySources> {
         None
@@ -64,6 +67,10 @@ impl<'a> HostRun<'a> for Run<'a> {
             ));
         }
         Run::rebuild_now(self, &to.text).map_err(|e| format!("{} {}", e.code, e.message))
+    }
+
+    fn set_last_rebuild_phase(&mut self, phase: Phase) {
+        Run::set_last_rebuild_phase(self, phase);
     }
 }
 
@@ -396,6 +403,13 @@ impl GripHost for RunHost<'_, '_> {
     fn rebuild(&mut self, to: &Basis) -> Result<(), String> {
         *self.rebuilds += 1;
         self.run.rebuild_now(to)
+    }
+
+    fn set_last_phase(&mut self, standing: Standing) {
+        self.run.set_last_rebuild_phase(match standing {
+            Standing::Preview => Phase::Preview,
+            Standing::Commit => Phase::Commit,
+        });
     }
 
     /// The entry text's edits applied in place; each package file's applied to that file as `base`'s version holds it,

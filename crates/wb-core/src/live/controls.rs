@@ -182,8 +182,11 @@ impl Inner<'_> {
         self.player.drop_previews();
         self.player.seams.ops.clear();
         self.previewing = false;
-        if let Some(g) = self.control_base.take() {
-            let _ = self.host().rebuild(&Basis::of_text(g.text));
+        if let Some(g) = self.control_base.take()
+            && self.host().rebuild(&Basis::of_text(g.text)).is_ok()
+        {
+            // the preview taken back is no input either
+            self.run.set_last_rebuild_phase(wb_run::Phase::Preview);
         }
     }
 
@@ -266,7 +269,10 @@ impl Inner<'_> {
         self.take_gesture(&owner, reply, made);
         self.gesture_base(&owner);
         let base = self.in_force();
-        self.written_from(&base, to, value)
+        let text = self.written_from(&base, to, value)?;
+        // a move on the way: the drag's commit is the person's input
+        self.run.set_last_rebuild_phase(wb_run::Phase::Preview);
+        Some(text)
     }
 
     fn written_from(&mut self, base: &str, to: &str, value: Literal) -> Option<String> {

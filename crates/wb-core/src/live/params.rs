@@ -11,7 +11,7 @@ use bench_check::FileId;
 use wb_abi::Event;
 use wb_abi::schema::event;
 use wb_base::Value;
-use wb_run::{Input, ParamInfo, Seconds};
+use wb_run::{Input, ParamInfo, Phase, Seconds};
 use wb_ui::grips::{Basis, GripHost, apply_edits};
 
 /// The name of the generated params view; when a `ui` function is named so, the form is `params (form)`.
@@ -95,14 +95,17 @@ impl Inner<'_> {
                 // a release on the value the text already holds is no edit
                 made.record(reply, &base, &text);
             }
-            Ok(_) => {}
+            Ok(_) => {
+                // a move on the way: the drag's release is the person's input
+                self.run.set_last_rebuild_phase(Phase::Preview);
+            }
             Err(_) => {
                 if release {
                     // the last good preview is what the gesture made: committed, so the editor holds what is in force
                     self.control_base = None;
                     made.record(reply, &base, &in_force);
                 }
-                self.play_param(&name, v);
+                self.play_param(&name, v, release);
             }
         }
     }
@@ -119,10 +122,16 @@ impl Inner<'_> {
     }
 
     /// Plays `v` into the run as the param's value, a millisecond on: the literal is written nowhere.
-    fn play_param(&mut self, name: &str, v: f64) {
+    /// A move before the release is a drag's preview; the release is the person's one input.
+    fn play_param(&mut self, name: &str, v: f64, release: bool) {
         let now = self.run.t();
         let t = now.plus(Seconds::MILLI).unwrap_or(now);
-        if self.run.input(Input::param(t, name, Value::Number(v))).is_ok() {
+        let phase = if release { Phase::Commit } else { Phase::Preview };
+        if self
+            .run
+            .input(Input::param(t, name, Value::Number(v)).with_phase(phase))
+            .is_ok()
+        {
             let _ = self.run.step();
         }
     }

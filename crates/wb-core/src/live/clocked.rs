@@ -8,7 +8,7 @@ use crate::chrome::status_run::RunStatus;
 use crate::slider_row::sliders_alike;
 use bench_check::check;
 use wb_abi::Patch;
-use wb_run::{Clock, EngineUse, Input, InputKind, Later, Note, Pacing, RunError, Seconds, StepHash};
+use wb_run::{Clock, EngineUse, Input, InputKind, Later, Note, Pacing, Phase, RunError, Seconds, StepHash};
 
 /// Where a run in time stands on its timeline, in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -47,7 +47,7 @@ impl Live {
                 paused,
             },
             None => RunStatus::Inputs {
-                count: (self.t() * 1000.0).round() as i64,
+                count: wb_run::committed_through(&self.inner.run.log_from(0), self.inner.run.t()) as i64,
                 paused,
             },
         }
@@ -304,9 +304,14 @@ impl Inner<'_> {
         // what a drag or a Control previews is described against the text it began on, which this replaces
         self.cancel_drag();
         self.drop_previews();
+        // a text the run already holds, a gesture's commit landing, logs a rebuild that is no new input
+        let landing = self.run.edited() == Some(text);
         self.run
             .rebuild_now(text)
             .map_err(|e| format!("{} {}", e.code, e.message))?;
+        if landing {
+            self.run.set_last_rebuild_phase(Phase::Preview);
+        }
         self.programs = programs;
         self.sliders = sliders;
         self.findings = findings;

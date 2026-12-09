@@ -65,5 +65,6 @@ fn red_probe_a_forged_frame_in_a_ticking_run_is_not_silent() {
         kind: InputKind::Frame,
         name: String::new(),
         value: json("null"),
+        phase: wb_run::Phase::Commit,
     }));
 }

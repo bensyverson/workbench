@@ -379,5 +379,7 @@ fn p9_replay_does_not_inflate_the_inputs_count() {
             "edit {n}: a rebuild stamps one millisecond, and the replay of the pick none: T moved {moved}"
         );
     }
+    // the count is what a person did (the pick and three typed edits), no longer T in milliseconds; they agree here only
+    // because none of the four is a gesture's preview, and a replay logs nothing of its own
     assert_eq!(format!("{:?}", b.status()), "Inputs { count: 4, paused: false }");
 }

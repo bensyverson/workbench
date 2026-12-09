@@ -53,6 +53,15 @@ pub struct FileEdit {
     pub replaced: String,
 }
 
+/// What a rebuild a drag makes stands for, as the host's log is to count it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Standing {
+    /// The drag's move on the way, or a rebuild that takes one back: no input of the person's.
+    Preview,
+    /// The entry the drag's one input stands on.
+    Commit,
+}
+
 /// What a drag needs of the page's Program: its basis, paths' write-back, a target's range and a
 /// rebuild through the log.
 pub trait GripHost {
@@ -67,6 +76,9 @@ pub trait GripHost {
     /// Puts `basis` in force, through the run's log (a rebuild input), all or none: the message
     /// when it does not build.
     fn rebuild(&mut self, basis: &Basis) -> Result<(), String>;
+    /// Says what the rebuild entry `rebuild` last logged stands for: a drag's preview (and a rebuild that takes one back) is
+    /// no input of the person's, the entry the drag's commit stands on is. A host that keeps no count ignores it.
+    fn set_last_phase(&mut self, _standing: Standing) {}
     /// The number the Program holds at `address` of `base`: what a field its step left out holds (its default), which
     /// the text has no literal of (`[path.literal]`). `None` where the host cannot say.
     fn held(&mut self, _base: &Basis, _address: &str) -> Option<f64> {
@@ -307,6 +319,7 @@ impl GripDrag {
         };
         match host.rebuild(&to) {
             Ok(()) => {
+                host.set_last_phase(Standing::Preview);
                 self.last = value;
                 self.shown = true;
                 self.mine = host.in_force();
@@ -338,10 +351,13 @@ impl GripDrag {
             Ok(to) => to,
             Err(r) => return self.put_back(host, r),
         };
-        if host.in_force() != to
-            && let Err(message) = host.rebuild(&to)
-        {
-            return self.put_back(host, Refusal { code: "H012", message });
+        if host.in_force() != to {
+            if let Err(message) = host.rebuild(&to) {
+                return self.put_back(host, Refusal { code: "H012", message });
+            }
+        } else {
+            // the release logs nothing: the last preview is the drag's commit
+            host.set_last_phase(Standing::Commit);
         }
         Released::Committed {
             edits,
@@ -351,7 +367,9 @@ impl GripDrag {
     }
 
     fn put_back(&mut self, host: &mut dyn GripHost, why: Refusal) -> Released {
-        let _ = host.rebuild(&self.base);
+        if host.rebuild(&self.base).is_ok() {
+            host.set_last_phase(Standing::Preview);
+        }
         Released::Refused(why)
     }
 
@@ -362,8 +380,8 @@ impl GripDrag {
             return;
         }
         self.drop_it();
-        if self.shown {
-            let _ = host.rebuild(&self.base);
+        if self.shown && host.rebuild(&self.base).is_ok() {
+            host.set_last_phase(Standing::Preview);
         }
     }
 

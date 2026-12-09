@@ -291,6 +291,10 @@ struct Drag<'a> {
     by: DragBy,
     base: String,
     files: &'a Version,
+    /// The log entry of the drag's last preview: a release that logs no rebuild of its own stands for its commit.
+    last_preview: Option<usize>,
+    /// Whether the release logged a rebuild of its own, which is then the drag's counted entry.
+    release_logged: bool,
 }
 
 /// The composed run of a workbench file and its panes.
@@ -679,7 +683,10 @@ impl LiveBench {
                 underruns: self.inner.audio_underruns,
             }
         } else if self.inner.run.pacing() == Pacing::None {
-            RunStatus::Inputs { count: ms, paused }
+            RunStatus::Inputs {
+                count: wb_run::committed_through(self.inner.run.log(), self.inner.run.t()) as i64,
+                paused,
+            }
         } else {
             RunStatus::Seconds { ms, paused }
         }
@@ -774,8 +781,14 @@ impl<'a> Inner<'a> {
         }
         // what a drag previews is described against the text it began on, which this replaces
         self.cancel_drag();
+        // a text the run already holds, a gesture's commit landing, logs a rebuild that is no new input
+        let landing = !changed_files && text == self.text;
         match self.run.rebuild_now_in(version, text, &c.composed) {
-            Ok(Taken::InPlace) => {}
+            Ok(Taken::InPlace) => {
+                if landing {
+                    self.run.set_phase(self.run.log().len() - 1, wb_run::Phase::Preview);
+                }
+            }
             Ok(Taken::NewRun(why)) => return Err(why),
             Err(e) => return Err(format!("{} {}", e.code, e.message)),
         }
@@ -1301,7 +1314,7 @@ impl<'a> Inner<'a> {
             self.finish_drag();
         }
         let name = self.sliders[k].name.clone();
-        let err = match self.preview(k, v) {
+        let err = match self.preview(k, v, release) {
             Ok(()) => {
                 self.refused.remove(&name);
                 None
@@ -1325,10 +1338,10 @@ impl<'a> Inner<'a> {
 
     /// Writes `v` at the slider's literal in the text its drag began on (or the text in force, for a new drag) and puts
     /// the result in force. Why not, when it cannot be.
-    fn preview(&mut self, k: usize, v: f64) -> Result<(), String> {
+    fn preview(&mut self, k: usize, v: f64, release: bool) -> Result<(), String> {
         let name = self.sliders[k].name.clone();
         let literal = self.sliders[k].literal(v);
-        self.put(DragBy::Slider(k), &name, |cache, base| {
+        self.put(DragBy::Slider(k), &name, release, |cache, base| {
             cache.write_slider(base, &name, literal.clone())
         })
     }

@@ -184,9 +184,18 @@ fn a_workbench_with_clock_none_says_after_n_inputs_and_one_on_a_display_clock_sa
         "no scrubber for a run with no timeline"
     );
     // the run opened on its instant at 0 ([wb.instant-zero]), so a param moved by a slider, an edit of the text, is a
-    // rebuild a millisecond on, as every edit after an instant is (T moves a millisecond per input)
+    // rebuild a millisecond on, as every edit after an instant is (T moves a millisecond per input). The status line's
+    // count is apart from T: a slider's move is a drag's preview until its release commits it, and the commit is the one
+    // input the count says
     let objdist = slider(&shown, "objdist");
     s.bench_event(&input(objdist, "2000")).expect("the workbench answers");
+    s.pane_patches();
+    assert!(
+        s.status_markup().contains("after 0 inputs"),
+        "a preview is no input: {}",
+        s.status_markup()
+    );
+    s.bench_event(&change(objdist, "2000")).expect("the workbench answers");
     s.pane_patches();
     assert!(s.status_markup().contains("after 1 input"), "{}", s.status_markup());
     let mut survey = SessionRun::new();
@@ -277,4 +286,79 @@ fn a_session_on_a_compiler_plays_a_workbenchs_parts_through_it_and_shows_the_sam
         before,
         "the rebuilt part's module came from the shape cache"
     );
+}
+
+fn change(node: u32, value: &str) -> Event {
+    let mut ev = input(node, value);
+    ev.kind = event::CHANGE_VALUE;
+    ev
+}
+
+#[test]
+fn a_drag_of_a_control_counts_as_the_one_input_its_commit_is() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    let objdist = slider(&shown, "objdist");
+    // a drag: a preview per move, and the release at the value the last preview already showed
+    s.bench_event(&input(objdist, "1800"));
+    s.bench_event(&input(objdist, "2000"));
+    s.bench_event(&change(objdist, "2000"));
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 1 input"), "{}", s.status_markup());
+    // a release at a value no preview showed is the drag's one input too
+    let mut t = SessionRun::new();
+    t.take(&camera_job(1, CAMERA), None);
+    let shown = t.show(0);
+    let objdist = slider(&shown, "objdist");
+    t.bench_event(&input(objdist, "1800"));
+    t.bench_event(&change(objdist, "2400"));
+    t.pane_patches();
+    assert!(t.status_markup().contains("after 1 input"), "{}", t.status_markup());
+}
+
+#[test]
+fn two_separate_commits_read_as_two_inputs() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let shown = s.show(0);
+    let objdist = slider(&shown, "objdist");
+    s.bench_event(&change(objdist, "2000"));
+    s.bench_event(&change(objdist, "3000"));
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 2 inputs"), "{}", s.status_markup());
+    // each drag with its previews: still one input each
+    let mut t = SessionRun::new();
+    t.take(&camera_job(1, CAMERA), None);
+    let shown = t.show(0);
+    let objdist = slider(&shown, "objdist");
+    t.bench_event(&input(objdist, "1800"));
+    t.bench_event(&change(objdist, "2000"));
+    t.bench_event(&input(objdist, "3100"));
+    t.bench_event(&change(objdist, "3000"));
+    t.pane_patches();
+    assert!(t.status_markup().contains("after 2 inputs"), "{}", t.status_markup());
+}
+
+#[test]
+fn an_applied_text_edit_counts_one() {
+    let mut s = SessionRun::new();
+    s.take(&camera_job(1, CAMERA), None);
+    let edited = CAMERA.replace("size: 0.5)", "size: 0.6)");
+    let a = s.take(&camera_job(2, &edited), None);
+    assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 1 input"), "{}", s.status_markup());
+    // a take of the text the run already holds — a gesture's commit landing — is no new input
+    let a = s.take(&camera_job(3, &edited), None);
+    assert_eq!(a.taken, Taken::InPlace, "{:?}", a.report.diags);
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 1 input"), "{}", s.status_markup());
+    // a drag's commit is one input on top of the edit
+    let shown = s.show(0);
+    let objdist = slider(&shown, "objdist");
+    s.bench_event(&input(objdist, "2000"));
+    s.bench_event(&change(objdist, "2000"));
+    s.pane_patches();
+    assert!(s.status_markup().contains("after 2 inputs"), "{}", s.status_markup());
 }

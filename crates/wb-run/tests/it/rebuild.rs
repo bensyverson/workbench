@@ -9,7 +9,7 @@ use wb_run::{Input, InputKind, Later, Run, RunOptions, Seconds, Source, replay, 
 
 /// A Program with a union event input, a param `boost` that build-time code (`base`) reads and one
 /// (`gain`) only a hook reads. `mult` and `range` make the text differ.
-fn text(clock: &str, mult: i64, range: &str) -> String {
+pub(crate) fn text(clock: &str, mult: i64, range: &str) -> String {
     format!(
         r#"bench 1
 union Edit {{ add(n: int), reset }}
@@ -38,18 +38,18 @@ pub let b = B()
     )
 }
 
-const TICK: &str = ".tick(seconds: 0.25)";
+pub(crate) const TICK: &str = ".tick(seconds: 0.25)";
 
 fn t1() -> String {
     text(TICK, 1, "0...100")
 }
 
-fn source(entry: &str) -> Source<'static> {
+pub(crate) fn source(entry: &str) -> Source<'static> {
     let provider = Box::leak(Box::new(MemorySources::new()));
     Source::new(provider, "main.bench", Box::leak(entry.to_string().into_boxed_str()))
 }
 
-fn start(src: &Source<'static>, every: Seconds) -> Run<'static> {
+pub(crate) fn start(src: &Source<'static>, every: Seconds) -> Run<'static> {
     let options = RunOptions {
         checkpoint_every: every,
         ..RunOptions::default()

@@ -1,6 +1,6 @@
-//! The run worker's half of the status line (leaves P3xT81, fecTEO): T in seconds for a run in time, or how many inputs
-//! the shown state comes after for a run whose T is no time (a millisecond per input), and whether it is paused. A
-//! `wb_ui::view::View` over `page::STATUS_RUN`, in the run worker's range slot 4; it holds only what it last drew.
+//! The run worker's half of the status line (leaves P3xT81, fecTEO): T in seconds for a run in time, or what a person did
+//! up to the shown state for a run whose T is no time (a gesture's previews count none, `wb_run::Phase`), and whether it
+//! is paused. A `wb_ui::view::View` over `page::STATUS_RUN`, in the run worker's range slot 4; it holds only what it last drew.
 
 use crate::page::STATUS_RUN;
 use wb_abi::Patch;
@@ -20,7 +20,8 @@ pub enum RunStatus {
     Seconds { ms: i64, paused: bool },
     /// A run an audio device paces: T in milliseconds and the underruns the page has counted (`[audio.underrun]`).
     Audio { ms: i64, paused: bool, underruns: u64 },
-    /// A run whose T moves a millisecond per input (the demand clock, clock none): the inputs the shown state comes after.
+    /// A run whose T moves a millisecond per logged entry (the demand clock, clock none): what a person did up to the shown
+    /// state, counted apart from T (`wb_run::committed_through`).
     Inputs { count: i64, paused: bool },
 }
 

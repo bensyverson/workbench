@@ -11,6 +11,7 @@ use crate::live_host::Cache;
 use bench_check::FileId;
 use bench_eval::Written;
 use std::collections::BTreeMap;
+use wb_run::{InputKind, Phase};
 use wb_ui::grips::{Basis, Refusal, apply_edits};
 
 impl<'a> Inner<'a> {
@@ -29,7 +30,9 @@ impl<'a> Inner<'a> {
                 self.finish_drag();
             }
             let put = match &w.literal {
-                Some(literal) => self.put(by, &w.to, |cache, base| cache.write_at(base, &w.to, literal.clone())),
+                Some(literal) => self.put(by, &w.to, w.release, |cache, base| {
+                    cache.write_at(base, &w.to, literal.clone())
+                }),
                 None => Ok(()),
             };
             match put {
@@ -106,6 +109,7 @@ impl<'a> Inner<'a> {
         &mut self,
         by: DragBy,
         what: &str,
+        release: bool,
         write: impl FnOnce(&Cache<'_>, &str) -> Result<Written, Refusal>,
     ) -> Result<(), String> {
         let owned: &'a Owned = self.owned;
@@ -124,10 +128,28 @@ impl<'a> Inner<'a> {
             let changed = apply_edits(&held, &[written.edit]);
             (base.clone(), owned.hold(files.with_file(&path, &changed)))
         };
+        // the entry the run logs for the write: a preview, which the count skips, or the release's own, which is the drag's
+        let (mut last_preview, mut release_logged) = match self.drag.as_ref() {
+            Some(d) if d.by == by => (d.last_preview, d.release_logged),
+            _ => (None, false),
+        };
         if text != self.text || !std::ptr::eq(now, owned.now()) {
             self.preview_in(now, &text)?;
+            let at = self.run.log().len() - 1;
+            if release {
+                release_logged = true;
+            } else {
+                self.run.set_phase(at, Phase::Preview);
+                last_preview = Some(at);
+            }
         }
-        self.drag = Some(Drag { by, base, files });
+        self.drag = Some(Drag {
+            by,
+            base,
+            files,
+            last_preview,
+            release_logged,
+        });
         Ok(())
     }
 
@@ -149,6 +171,13 @@ impl<'a> Inner<'a> {
         let Some(d) = self.drag.take() else {
             return;
         };
+        // a release at the value the text already holds logs no rebuild: the drag's last preview stands for its commit
+        if !d.release_logged
+            && let Some(at) = d.last_preview
+            && self.run.log().get(at).is_some_and(|i| i.kind == InputKind::Rebuild)
+        {
+            self.run.set_phase(at, Phase::Commit);
+        }
         self.record_from(&d.base, d.files);
     }
 

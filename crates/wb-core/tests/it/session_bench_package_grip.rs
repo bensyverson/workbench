@@ -237,3 +237,42 @@ fn the_editor_core_takes_the_grips_commit_as_one_step_and_its_undo_puts_the_file
     assert_eq!(back.taken, Taken::InPlace, "{:?}", back.report.diags);
     assert_eq!(s.bench().expect("bench").package_file(LENS_PATH), Some(lens.as_str()));
 }
+
+/// What the status line says the shown state comes after (clock none: a count of what a person did, apart from T).
+fn after(b: &LiveBench) -> String {
+    format!("{:?}", b.status())
+}
+
+#[test]
+fn a_grips_drag_of_many_previews_is_one_input_and_a_cancelled_drag_none() {
+    let seen = Seen {
+        viewport: [0.0, 0.0, 2000.0, 2000.0],
+    };
+    let mut b = open();
+    let h = handle(&b.show());
+    assert!(after(&b).contains("count: 0"), "{}", after(&b));
+    b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
+    for x in [520.0, 540.0, 560.0, 600.0] {
+        b.event(&pointer(event::POINTER_MOVE, h, [x, 500.0]));
+        b.frame(0.016);
+    }
+    assert!(after(&b).contains("count: 0"), "a preview is no input: {}", after(&b));
+    b.event(&pointer(event::POINTER_UP, h, [600.0, 500.0]));
+    assert!(
+        after(&b).contains("count: 1"),
+        "the release is the one input: {}",
+        after(&b)
+    );
+    // a drag taken back (a release off the page) is none
+    b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
+    for x in [520.0, 560.0] {
+        b.event(&pointer(event::POINTER_MOVE, h, [x, 500.0]));
+        b.frame(0.016);
+    }
+    b.event_seen(&pointer(event::POINTER_UP, h, [-50.0, 500.0]), &seen);
+    assert!(
+        after(&b).contains("count: 1"),
+        "a cancelled drag is none: {}",
+        after(&b)
+    );
+}

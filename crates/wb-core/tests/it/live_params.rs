@@ -179,3 +179,34 @@ fn a_view_change_takes_a_slider_preview_back_through_the_log() {
         "the preview is taken back, not left in the run"
     );
 }
+
+#[test]
+fn a_slider_drag_of_many_previews_is_one_input_and_the_editor_taking_its_commit_adds_none() {
+    let mut live = open(SOURCE);
+    let drawn = live.show(params_view(&live));
+    let gain = nodes_with(&drawn, "data-slider", "gain")[0];
+    let count = |l: &Live| format!("{:?}", l.status());
+    assert!(count(&live).contains("count: 0"), "{}", count(&live));
+    for v in ["0.6", "0.9", "1.2", "1.5"] {
+        live.event(&ev(gain, event::INPUT, v));
+        live.tick();
+    }
+    assert!(
+        count(&live).contains("count: 0"),
+        "previews are no input: {}",
+        count(&live)
+    );
+    live.event(&ev(gain, event::CHANGE_VALUE, "1.5"));
+    assert!(
+        count(&live).contains("count: 1"),
+        "the release is the one input: {}",
+        count(&live)
+    );
+    let text = live.in_force().to_owned();
+    live.retext(&text).expect("lands");
+    assert!(
+        count(&live).contains("count: 1"),
+        "the landing adds none: {}",
+        count(&live)
+    );
+}
