@@ -27,16 +27,16 @@ Start with `job orient`, then this doc. It is current only if nothing was commit
 
 ## For Ben
 
-1. **The frame fit (`7vHb3g`, decision).** My ruling ("the fit follows from the frame's units") was wrong: `frame <F>: 2` carries only an axis count. The mechanism is built and off. Pick how a frame says its axes share a unit: `frame <F>: 2 in <unit>` (recommended: same-unit axes fit uniformly, no other knob), a per-axis unit list, or a fit option on the view.
-2. **Release 0.1.2.** The guide, the declaration line, the book page and the package-hash change reach models only in a release. It pushes to bensyverson/wb and the tap: your yes.
+1. **The frame fit (`7vHb3g`). Ruled by Ben (2026-12-08): `frame <F>: <dims> in <unit>`; a frame whose axes share a unit fits uniformly. Build it next (the leaf's last note).** Earlier text: My ruling ("the fit follows from the frame's units") was wrong: `frame <F>: 2` carries only an axis count. The mechanism is built and off. Pick how a frame says its axes share a unit: `frame <F>: 2 in <unit>` (recommended: same-unit axes fit uniformly, no other knob), a per-axis unit list, or a fit option on the view.
+2. **Release 0.1.2: Ben (2026-12-08): release once v1 is complete, not before.** The guide, the declaration line, the book page and the package-hash change reach models only in a release. It pushes to bensyverson/wb and the tap: your yes.
 3. **Check the two artifacts** if you have not: a card in the gallery opens its workbench; Download in the epidemic explorer saves a file (its declaration went in as `downloads: {}`, the guide teaches `true`).
 4. Rulings I made this session (each in its leaf): `print pane=` reads the shown tab plus labels; hits follow paint order; a click fills its point field by type; an author's own package's hashes warn.
 
 ## Next, in order
 
-1. Ben's fit ruling, then set `Extent::fit` in `crates/wb-ui/src/read.rs` and the web/ at-layer placement (note on `7vHb3g`).
+1. Build the ruled fit (`frame <F>: <dims> in <unit>`): set `Extent::fit` in `crates/wb-ui/src/read.rs` and the web/ at-layer placement (note on `7vHb3g`).
 2. Review the unreviewed range above.
-3. Release 0.1.2 (`scripts/release-wb/README.md`; the assets folder now needs `COMMIT`, written by `build-all.sh`).
+3. Release 0.1.2 only when v1 is complete (Ben) (`scripts/release-wb/README.md`; the assets folder now needs `COMMIT`, written by `build-all.sh`).
 4. The CDN loader (`7I6SDe`: step 1, `wb bundle --loader`; probe already answered), then `BDa5zr`.
 5. Follow-ups filed this session: `cf3U7N` (Book pane `play`, `at=` scroll, and rev75a's four low findings), `vKKPf0` (rev75b's small findings), `yaOCRE` (manifest-level K004).
 6. v1.2 page defects (`BI6Bzz`), then `r5jDw0` (the JS kit; its note lists the old gallery.json readers to delete).
