@@ -529,7 +529,8 @@ impl Texts {
                     diagnostics: findings,
                 });
             }
-            if !missing.is_empty() {
+            // a refused package did not load: "loaded but incomplete" would say what is not so
+            if !missing.is_empty() && !self.refused_pkg(k + 1) {
                 self.warned.push(PackageWarning {
                     pkg: k + 1,
                     label: p.label.clone(),

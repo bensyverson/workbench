@@ -119,6 +119,7 @@ mod rev77a_probes;
 mod rev77d_probes;
 mod rev77e_probes;
 mod rev77f_param_probes;
+mod rev77g_probes;
 mod review64_probes;
 mod review_bench_probes;
 mod review_control_to_probes;
