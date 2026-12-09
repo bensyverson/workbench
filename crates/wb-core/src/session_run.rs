@@ -28,7 +28,7 @@ use std::collections::VecDeque;
 use wb_abi::schema::{job_kind, refusal, severity};
 use wb_abi::{Event, LogEntry, LogTail, MeasureDecodeError, Patch, Request, RunDiag, RunFile, RunJob, RunReport, Seen};
 use wb_base::Severity;
-use wb_run::{CompilerRef, InputKind, Seconds};
+use wb_run::{CompilerRef, Seconds};
 
 /// How many log entries one slice of a recovery's replay takes (design61: at most 64 instants a slice). Counted, not
 /// timed: the core has no clock, and a counted slice keeps tests exact.
@@ -1159,8 +1159,8 @@ impl SessionRun {
 fn text_at(live: &Live, n: usize) -> String {
     let mut text = live.opened_text().to_owned();
     for input in live.log_from(0).into_iter().take(n) {
-        if let (InputKind::Rebuild, Some(new)) = (input.kind, input.value.as_str()) {
-            text = new.to_owned();
+        if let Some(new) = input.rebuild_source() {
+            text = new.into_owned();
         }
     }
     text

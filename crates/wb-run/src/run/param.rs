@@ -44,7 +44,7 @@ impl<'a> Run<'a> {
             }
         };
         let mut next = self.set_params.clone();
-        next.insert(input.name.clone(), input.value.as_f64().unwrap_or_default());
+        next.insert(input.name.clone(), input.json_value().as_f64().unwrap_or_default());
         let set: Vec<(String, f64)> = next.iter().map(|(n, x)| (n.clone(), *x)).collect();
         match self.param_tried(&set) {
             Tried::Same => {
@@ -151,7 +151,7 @@ impl<'a> Run<'a> {
             return Ok(());
         }
         let mut next = self.set_params.clone();
-        next.insert(input.name.clone(), input.value.as_f64().unwrap_or_default());
+        next.insert(input.name.clone(), input.json_value().as_f64().unwrap_or_default());
         let set: Vec<(String, f64)> = next.into_iter().collect();
         let tried = self.param_tried(&set);
         let result = match &tried {

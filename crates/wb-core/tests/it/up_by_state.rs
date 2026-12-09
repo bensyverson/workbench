@@ -158,16 +158,16 @@ impl Deck {
         for i in self.live.log_from(0) {
             match i.name.as_str() {
                 "notes" => {
-                    let Some(index) = i.value.get("index").and_then(wb_base::Value::as_f64) else {
+                    let Some(index) = i.json_value().get("index").and_then(wb_base::Value::as_f64) else {
                         continue;
                     };
-                    let on = matches!(i.value.get("on"), Some(wb_base::Value::Bool(true)));
+                    let on = matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true)));
                     // the place, counted from the first note
                     out.push((index as usize - 60, on));
                 }
                 "pads" => {
                     for (n, b) in ["a", "b"].iter().enumerate() {
-                        let now = matches!(i.value.get(b), Some(wb_base::Value::Bool(true)));
+                        let now = matches!(i.json_value().get(b), Some(wb_base::Value::Bool(true)));
                         if now != pads[n] {
                             out.push((n, now));
                         }
@@ -198,19 +198,23 @@ impl Deck {
         for i in &log {
             match i.name.as_str() {
                 "notes" => {
-                    let k = i.value.get("index").and_then(wb_base::Value::as_f64).unwrap_or(-1.0) as usize;
-                    if matches!(i.value.get("on"), Some(wb_base::Value::Bool(true))) {
+                    let k = i
+                        .json_value()
+                        .get("index")
+                        .and_then(wb_base::Value::as_f64)
+                        .unwrap_or(-1.0) as usize;
+                    if matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true))) {
                         on.insert(k);
                     } else if !on.remove(&k) {
                         return Err(format!("a release of note {k} with no press: {:?}", self.edges()));
                     }
                 }
                 "pads" => {
-                    let now = ["a", "b"].map(|b| matches!(i.value.get(b), Some(wb_base::Value::Bool(true))));
+                    let now = ["a", "b"].map(|b| matches!(i.json_value().get(b), Some(wb_base::Value::Bool(true))));
                     let lets_go = (0..2).any(|n| pads[n] && !now[n]);
                     let presses = (0..2).any(|n| now[n]);
                     if !presses && !lets_go {
-                        return Err(format!("a pads release of nothing: {:?}", i.value));
+                        return Err(format!("a pads release of nothing: {:?}", i.json_value()));
                     }
                     pads = now;
                 }

@@ -121,7 +121,7 @@ fn an_edit_that_keeps_the_parts_and_wires_is_taken_in_place_and_replays() {
     // The log carries the text, stamped a millisecond past the last instant run.
     let rebuild = run.log().last().expect("a log entry");
     assert_eq!(rebuild.kind, InputKind::Rebuild);
-    assert_eq!(rebuild.value.as_str(), Some(edit.text.as_str()));
+    assert_eq!(rebuild.rebuild_source().as_deref(), Some(edit.text.as_str()));
     assert_eq!(run.edited(), Some(edit.text.as_str()));
     for p in ["design", "stage"] {
         assert_eq!(run.part(p).expect("a part").revision(), 2, "{p} was rebuilt once");

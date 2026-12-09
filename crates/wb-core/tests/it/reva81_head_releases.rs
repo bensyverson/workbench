@@ -97,7 +97,12 @@ fn notes(live: &Live) -> Vec<(bool, Seconds)> {
     live.log_from(0)
         .into_iter()
         .filter(|i| i.name == "notes")
-        .map(|i| (matches!(i.value.get("on"), Some(wb_base::Value::Bool(true))), i.t))
+        .map(|i| {
+            (
+                matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true))),
+                i.t,
+            )
+        })
         .collect()
 }
 

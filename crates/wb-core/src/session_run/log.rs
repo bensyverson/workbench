@@ -61,8 +61,9 @@ fn fields(base: [(&'static str, Value); 2], phase: Phase) -> Vec<(&'static str, 
 /// `input` as an entry; a rebuild is an edit against `text`, which then becomes the rebuild's text.
 pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
     let t = ("T", Value::string(input.t.text()));
-    let value = match (input.kind, input.value.as_str()) {
+    let value = match (input.kind, input.rebuild_source()) {
         (InputKind::Rebuild, Some(new)) => {
+            let new: &str = &new;
             let (start, old_end, new_end) = diff(text, new, 0);
             let edit = Value::object([
                 ("start", Value::Number(start as f64)),
@@ -72,7 +73,7 @@ pub fn entry_of(input: &Input, text: &mut String) -> LogEntry {
             *text = new.to_owned();
             Value::object(fields([t, ("edit", edit)], input.phase))
         }
-        _ => Value::object(fields([t, ("value", input.value.clone())], input.phase)),
+        _ => Value::object(fields([t, ("value", input.json_value().into_owned())], input.phase)),
     };
     LogEntry {
         stamp: (input.t.as_f64() * 1000.0).round().max(0.0) as u64,
@@ -129,7 +130,7 @@ pub fn input_of(e: &LogEntry, text: &mut String) -> Result<Input, String> {
         t,
         kind,
         name: e.name.clone(),
-        value: value(),
+        payload: wb_run::Payload::Value(value()),
         phase,
     })
 }

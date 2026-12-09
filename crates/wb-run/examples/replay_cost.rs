@@ -77,7 +77,7 @@ fn measure(name: &str, text: &'static str, program: &str, inputs: &[Input], unti
     let text_bytes: usize = inputs
         .iter()
         .filter(|i| matches!(i.kind, wb_run::InputKind::Rebuild))
-        .map(|i| i.value.as_str().map_or(0, str::len))
+        .map(|i| i.json_value().as_str().map_or(0, str::len))
         .sum();
     let steps = run.hashes().len();
     let t1 = Instant::now();

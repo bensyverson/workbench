@@ -30,14 +30,14 @@ impl Held {
             let Some(c) = controls.iter().find(|c| c.name == input.name) else {
                 continue;
             };
-            let Some(named) = Named::of(c, &input.value) else {
+            let Some(named) = Named::of(c, &input.json_value()) else {
                 continue;
             };
             for slot in &named.lets_go {
                 self.on.remove(slot);
             }
             self.on.extend(named.presses.iter().cloned());
-            let up = with_bools_false(&input.value);
+            let up = with_bools_false(&input.json_value());
             match &c.kind {
                 Kind::Triggers { .. } => {
                     for slot in named.lets_go.iter().chain(&named.presses) {

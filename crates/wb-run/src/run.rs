@@ -419,7 +419,7 @@ impl<'a> Run<'a> {
                     self.pacing.as_str()
                 ),
             )),
-            InputKind::Rebuild => match (&self.source, input.value.as_str()) {
+            InputKind::Rebuild => match (&self.source, input.text()) {
                 (None, _) => Err(refuse(
                     N024,
                     "the run has no source to rebuild from: it was started from a checked program, not from text",

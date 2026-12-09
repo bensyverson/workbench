@@ -175,15 +175,15 @@ fn edges_of(log: &[Input]) -> Vec<(usize, bool)> {
     for i in log {
         match i.name.as_str() {
             "notes" => {
-                let Some(index) = i.value.get("index").and_then(wb_base::Value::as_f64) else {
+                let Some(index) = i.json_value().get("index").and_then(wb_base::Value::as_f64) else {
                     continue;
                 };
-                let on = matches!(i.value.get("on"), Some(wb_base::Value::Bool(true)));
+                let on = matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true)));
                 out.push((index as usize - 60, on));
             }
             "pads" => {
                 for (n, b) in ["a", "b"].iter().enumerate() {
-                    let now = matches!(i.value.get(b), Some(wb_base::Value::Bool(true)));
+                    let now = matches!(i.json_value().get(b), Some(wb_base::Value::Bool(true)));
                     if now != pads[n] {
                         out.push((n, now));
                     }

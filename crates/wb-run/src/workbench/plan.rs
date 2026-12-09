@@ -6,24 +6,57 @@ use super::{Overflow, ParamPlan, WirePlan, handle};
 use crate::codes::N022;
 use crate::composed::Composed;
 use crate::run::{RunError, refuse};
+use crate::text::Text;
+use std::rc::Rc;
 
-/// The composed record and its plan, with the text it was composed from (none for the one a run
-/// started with).
-#[derive(Clone)]
-pub(super) struct Plan {
+/// The composed record and what a run reads off it. A drag rebuilds on an unchanged composition every frame, and each
+/// rebuild's plan shares the one `Shape` (I7QMlM).
+pub(super) struct Shape {
     pub composed: Composed,
-    pub text: Option<String>,
-    /// The version of the package files the text was composed against (empty: the run's own).
-    pub version: String,
     pub order: Vec<usize>,
     pub wires: Vec<WirePlan>,
     pub params: Vec<ParamPlan>,
 }
 
+/// A `Shape` with the text it was composed from (none for the one a run started with); reads as the shape.
+#[derive(Clone)]
+pub(super) struct Plan {
+    shape: Rc<Shape>,
+    pub text: Option<Text>,
+    /// The version of the package files the text was composed against (empty: the run's own).
+    pub version: String,
+}
+
+impl std::ops::Deref for Plan {
+    type Target = Shape;
+    fn deref(&self) -> &Shape {
+        &self.shape
+    }
+}
+
 impl Plan {
-    /// Plans `composed` over the parts `names`, in the order `.part` lists them. Refused (N022): a
-    /// wire that names a port or part the record does not have.
-    pub(super) fn build(composed: &Composed, text: Option<(&str, &str)>, names: &[String]) -> Result<Plan, RunError> {
+    /// The text this plan was composed from, made whole.
+    pub(super) fn edited_text(&self) -> Option<String> {
+        self.text.as_ref().map(|t| t.get().into_owned())
+    }
+
+    /// Plans `composed` over the parts `names`, in the order `.part` lists them; the shape of `like` when its
+    /// composition is this one. Refused (N022): a wire that names a port or part the record does not have.
+    pub(super) fn build(
+        composed: &Composed,
+        text: Option<(&str, &Text)>,
+        names: &[String],
+        like: Option<&Plan>,
+    ) -> Result<Plan, RunError> {
+        let version = text.map(|(v, _)| v.to_string()).unwrap_or_default();
+        let text = text.map(|(_, t)| t.clone());
+        if let Some(like) = like.filter(|l| l.composed == *composed) {
+            return Ok(Plan {
+                shape: like.shape.clone(),
+                text,
+                version,
+            });
+        }
         let index = |n: &str| names.iter().position(|x| x == n);
         let order = composed.order.iter().filter_map(|n| index(n)).collect();
         let mut wires = Vec::new();
@@ -80,12 +113,14 @@ impl Plan {
             });
         }
         Ok(Plan {
-            composed: composed.clone(),
-            text: text.map(|(_, t)| t.to_string()),
-            version: text.map(|(v, _)| v.to_string()).unwrap_or_default(),
-            order,
-            wires,
-            params,
+            shape: Rc::new(Shape {
+                composed: composed.clone(),
+                order,
+                wires,
+                params,
+            }),
+            text,
+            version,
         })
     }
 

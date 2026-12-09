@@ -415,7 +415,7 @@ impl Inner<'_> {
         let Ok(want) = wb_base::parse(&record.json()) else {
             return false;
         };
-        number && self.run.last_event(control).is_some_and(|i| i.value == want)
+        number && self.run.last_event(control).is_some_and(|i| *i.json_value() == want)
     }
 
     /// Whether the last rebuild the log holds is a gesture's preview, not yet released.
@@ -433,11 +433,11 @@ impl Inner<'_> {
             if input.kind != wb_run::InputKind::Rebuild {
                 continue;
             }
-            let Some(text) = input.value.as_str() else { continue };
+            let Some(text) = input.rebuild_source() else { continue };
             if input.phase == wb_run::Phase::Commit {
-                committed = text.to_owned();
+                committed = text.to_string();
             }
-            last = Some((text.to_owned(), input.phase));
+            last = Some((text.into_owned(), input.phase));
         }
         if let Some((text, wb_run::Phase::Preview)) = last
             && text != committed

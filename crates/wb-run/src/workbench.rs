@@ -87,6 +87,8 @@ pub struct WorkbenchRun<'a> {
     /// The plan in force: the composed record and what a run reads off it. A rebuild in place puts
     /// another in force at its stamp.
     plan: Rc<Plan>,
+    /// The text of `plan`, made whole for `edited` to lend (a plan holds it shared, perhaps as a patch).
+    edited_text: Option<String>,
     /// Every plan a rebuild in the log, the later history or a checkpoint stands on.
     plans: Vec<Rc<Plan>>,
     /// Rebuilds logged and not yet in force: their stamp and plan, in stamp order.
@@ -216,7 +218,7 @@ impl<'a> WorkbenchRun<'a> {
             run.wake_at_zero();
             parts.push(run);
         }
-        let plan = Rc::new(Plan::build(composed, None, &names)?);
+        let plan = Rc::new(Plan::build(composed, None, &names, None)?);
         for (p, part) in parts.iter_mut().enumerate() {
             let wired = plan.wires.iter().filter(|w| w.to == p);
             part.set_wired(wired.map(|w| (w.address.clone(), w.text.clone())).collect());
@@ -236,6 +238,7 @@ impl<'a> WorkbenchRun<'a> {
             overflowed: vec![0; plan.wires.len()],
             param_sent: vec![None; plan.params.len()],
             plan,
+            edited_text: None,
             log: Vec::new(),
             frames: Vec::new(),
             jumps: 0,

@@ -116,7 +116,7 @@ fn the_catch_up_cap_slows_t_and_a_run_of_capped_frames_is_one_note() {
         .into_iter()
         .rfind(|i| i.kind == InputKind::Frame)
         .unwrap();
-    assert_eq!(logged.value.get("wall").and_then(|v| v.as_f64()), Some(1.0));
+    assert_eq!(logged.json_value().get("wall").and_then(|v| v.as_f64()), Some(1.0));
     let notes: Vec<_> = run.notes().iter().filter(|n| n.code == "N001").collect();
     assert_eq!(notes.len(), 1);
     assert!(notes[0].message.contains("is behind wall time"), "{}", notes[0].message);

@@ -1,7 +1,13 @@
-//! IS9AOD part 2: what a 60 s package-literal drag holds that an entry-file drag does not. Each rebuild's input
-//! carries the entry text, and the workbench and each part log their own copy; this drives the same drag over
-//! entry texts padded by 0, 20 and 40 KB, so the growth that scales with the text is told from the rest. Run in release, ignored by the suite, one drag a
-//! process: `MEM80_MODE=package MEM80_KIB=20 CARGO_BUILD_JOBS=4 cargo test --release -p wb-core --test it mem80_drag_growth -- --ignored --nocapture`.
+//! IS9AOD part 2, I7QMlM: what a 60 s drag holds. Every rebuild a drag logs names the whole entry text, and the
+//! workbench's log, each part's log and the plans all carried a copy (about 5.8 per rebuild: 937 MiB of growth for a
+//! package-literal drag and 606 MiB for an entry-literal one on a 40 KiB entry, release, M5 Pro); a text is now held once
+//! and a changed one as a patch. The budget: a minute's drag on a 100 KiB entry file grows the process under 100 MiB,
+//! for each kind of drag. Run in release, ignored by the suite (prerelease):
+//! `CARGO_BUILD_JOBS=4 cargo test --release -p wb-core --test it mem80_drag_growth -- --ignored --nocapture`.
+//!
+//! One drag a process (a freed drag's memory would be reused by the next and hide its growth), so the budget runs each
+//! drag in a child of this test binary; to read one drag by hand, set the mode:
+//! `MEM80_MODE=package|entry MEM80_KIB=<pad in KiB>` on the same command.
 
 use super::session_bench_package_grip::{handle, lens, pointer, workbench};
 use super::session_bench_package_write::{CAMERA, LENSBENCH, files};
@@ -10,6 +16,10 @@ use wb_abi::schema::event;
 use wb_core::live_bench::LiveBench;
 
 const FRAMES: usize = 3_600;
+/// The entry text's padding for the budget: a shipped workbench's entry file is 75 to 120 KB.
+const PADDED_KIB: usize = 100;
+/// What a minute's drag may grow the process by.
+const BUDGET_KIB: u64 = 100 * 1024;
 
 fn rss_kib() -> u64 {
     let out = std::process::Command::new("ps")
@@ -52,9 +62,10 @@ fn package_drag(kib: usize) -> (u64, usize, usize) {
         b.event(&pointer(event::POINTER_MOVE, h, [500.0 + 60.0 * i as f32, 500.0]));
         b.frame(1.0 / 60.0);
     }
+    // measured before `record()`, which makes the page's save of every Version's files whole (a copy by design)
+    let grew = rss_kib().saturating_sub(before);
     let r = b.record();
     let rebuilds = r.inputs.iter().filter(|i| i.kind == wb_run::InputKind::Rebuild).count();
-    let grew = rss_kib().saturating_sub(before);
     hold();
     (grew, rebuilds, text.len())
 }
@@ -75,19 +86,40 @@ fn entry_drag(kib: usize) -> (u64, usize) {
         });
         e.frame(1.0 / 60.0);
     }
+    let grew = rss_kib().saturating_sub(before);
     let rebuilds = e
         .record()
         .inputs
         .iter()
         .filter(|i| i.kind == wb_run::InputKind::Rebuild)
         .count();
-    let grew = rss_kib().saturating_sub(before);
     hold();
     (grew, rebuilds)
 }
 
-/// One drag per process (a freed drag's memory would be reused by the next and hide its growth):
-/// `MEM80_MODE=package|entry MEM80_KIB=<pad in KiB>`.
+/// The growth a child process measured for one drag (`MEM80_MODE`), by reading its report.
+fn child_growth(mode: &str) -> u64 {
+    let out = std::process::Command::new(std::env::current_exe().expect("this binary"))
+        .args([
+            "mem80_drag_growth::mem80_drag_growth",
+            "--exact",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("MEM80_MODE", mode)
+        .env("MEM80_KIB", PADDED_KIB.to_string())
+        .output()
+        .expect("runs the drag");
+    let report = String::from_utf8_lossy(&out.stderr).into_owned();
+    let words: Vec<&str> = report.split_whitespace().collect();
+    let at = words
+        .iter()
+        .position(|w| *w == "grew")
+        .unwrap_or_else(|| panic!("no report: {report}"));
+    words[at + 1].parse().unwrap_or_else(|_| panic!("no figure: {report}"))
+}
+
+/// One drag, as `MEM80_MODE` names it, over `MEM80_KIB` of padding; or, with no mode, the budget.
 #[test]
 #[ignore = "prerelease"]
 fn mem80_drag_growth() {
@@ -100,9 +132,21 @@ fn mem80_drag_growth() {
             let (grew, rebuilds) = entry_drag(kib);
             eprintln!("entry drag, {kib} KiB pad: grew {grew} KiB over {rebuilds} logged rebuilds");
         }
-        _ => {
+        Ok("package") => {
             let (grew, rebuilds, len) = package_drag(kib);
             eprintln!("package drag, entry text {len} bytes: grew {grew} KiB over {rebuilds} logged rebuilds");
+        }
+        _ => {
+            for mode in ["package", "entry"] {
+                let grew = child_growth(mode);
+                eprintln!("{mode} drag on a {PADDED_KIB} KiB pad: grew {grew} KiB");
+                assert!(
+                    grew < BUDGET_KIB,
+                    "a {mode} drag on a ~100 KB entry grew the process by {} MiB, over the {} MiB budget",
+                    grew / 1024,
+                    BUDGET_KIB / 1024
+                );
+            }
         }
     }
 }

@@ -184,6 +184,7 @@ impl<'a> WorkbenchRun<'a> {
             // What the part dropped again on its way to the checkpoint is in the notes the checkpoint keeps.
             part.take_forwarded_drops();
         }
+        self.edited_text = cp.plan.edited_text();
         self.plan = cp.plan.clone();
         self.pending = cp.pending.clone();
         self.last_sent = cp.last_sent.clone();

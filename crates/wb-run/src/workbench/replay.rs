@@ -79,8 +79,9 @@ fn finish<'a>(
             run.log_unjudged(i.clone())?;
             continue;
         }
-        match (i.kind, i.value.as_str(), compose) {
+        match (i.kind, i.rebuild_source(), compose) {
             (InputKind::Rebuild, Some(text), Some(compose)) => {
+                let text: &str = &text;
                 let composed = compose(&i.name, text)?;
                 match run.rebuild_at_in(i.t, &i.name, text, &composed)? {
                     Taken::InPlace => {}

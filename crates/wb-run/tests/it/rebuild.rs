@@ -140,7 +140,7 @@ fn the_log_carries_the_text_and_a_replay_reproduces_the_rebuild() {
     let run = played(&t1(), Some(Input::rebuild(s(1, 1), &edited)));
     let record = run.record();
     let rebuild = record.log.inputs.iter().find(|i| i.kind == InputKind::Rebuild).unwrap();
-    assert_eq!(rebuild.value.as_str(), Some(edited.as_str()));
+    assert_eq!(rebuild.rebuild_source().as_deref(), Some(edited.as_str()));
     let again = wb_run::RunRecord::from_json(&wb_base::parse(&record.to_text()).unwrap()).unwrap();
     assert_eq!(again, record);
     let r = replay_source(&source(&t1()), &record, Default::default()).unwrap();

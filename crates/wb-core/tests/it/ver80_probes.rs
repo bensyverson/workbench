@@ -104,8 +104,12 @@ impl Deck {
             .iter()
             .filter(|i| i.name == "notes")
             .map(|i| {
-                let n = i.value.get("index").and_then(wb_base::Value::as_f64).unwrap_or(-1.0) as i64;
-                (n, matches!(i.value.get("on"), Some(wb_base::Value::Bool(true))))
+                let n = i
+                    .json_value()
+                    .get("index")
+                    .and_then(wb_base::Value::as_f64)
+                    .unwrap_or(-1.0) as i64;
+                (n, matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true))))
             })
             .collect()
     }
@@ -117,7 +121,7 @@ impl Deck {
             .iter()
             .filter(|i| i.name == "pads")
             .map(|i| {
-                let b = |k: &str| matches!(i.value.get(k), Some(wb_base::Value::Bool(true)));
+                let b = |k: &str| matches!(i.json_value().get(k), Some(wb_base::Value::Bool(true)));
                 (b("a"), b("b"))
             })
             .collect()

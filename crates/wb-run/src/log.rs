@@ -2,6 +2,7 @@
 //! JSON form (bench-rt's, `bench_eval::json`), so a log reads without the program that wrote it.
 
 use crate::seconds::Seconds;
+use crate::text::Text;
 use std::collections::BTreeMap;
 use wb_base::{Value, canonical, sha256};
 
@@ -136,12 +137,42 @@ pub struct Input {
     pub kind: InputKind,
     /// The event input (or a union port's case), the value input, or the param.
     pub name: String,
-    pub value: Value,
+    /// What the input carries: JSON, or a rebuild's entry text held shared.
+    pub payload: Payload,
     /// A gesture's preview or what counts; a record that lacks it reads as a commit.
     pub phase: Phase,
 }
 
+/// What an input carries. A rebuild's text is held once however many logs, plans and builds carry the input; the
+/// record writes it as the entry's `value`, a string, whole.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Payload {
+    Value(Value),
+    Text(Text),
+}
+
 impl Input {
+    /// A rebuild's entry text, made; `None` for any other input.
+    pub fn rebuild_source(&self) -> Option<std::borrow::Cow<'_, str>> {
+        self.text().map(Text::get)
+    }
+
+    /// A rebuild's entry text, shared; `None` for any other input.
+    pub fn text(&self) -> Option<&Text> {
+        match &self.payload {
+            Payload::Text(t) => Some(t),
+            Payload::Value(_) => None,
+        }
+    }
+
+    /// The input's value as the record writes it: a rebuild's text is the string.
+    pub fn json_value(&self) -> std::borrow::Cow<'_, Value> {
+        match &self.payload {
+            Payload::Value(v) => std::borrow::Cow::Borrowed(v),
+            Payload::Text(t) => std::borrow::Cow::Owned(Value::string(t.get())),
+        }
+    }
+
     /// This input in `phase`.
     pub fn with_phase(self, phase: Phase) -> Input {
         Input { phase, ..self }
@@ -152,7 +183,7 @@ impl Input {
             t,
             kind: InputKind::Event,
             name: name.to_string(),
-            value,
+            payload: Payload::Value(value),
             phase: Phase::Commit,
         }
     }
@@ -161,7 +192,7 @@ impl Input {
             t,
             kind: InputKind::Value,
             name: name.to_string(),
-            value,
+            payload: Payload::Value(value),
             phase: Phase::Commit,
         }
     }
@@ -172,34 +203,35 @@ impl Input {
             t,
             kind: InputKind::Frame,
             name: String::new(),
-            value: capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))])),
+            payload: Payload::Value(capped.map_or(Value::Null, |w| Value::object([("wall", Value::Number(w))]))),
             phase: Phase::Commit,
         }
     }
     /// A rebuild of the Program from `text`, the whole entry file, from `t` on.
     pub fn rebuild(t: Seconds, text: &str) -> Input {
+        Input::rebuild_text(t, "", Text::new(text))
+    }
+    /// A rebuild from `text`, held already, against package version `version`.
+    pub fn rebuild_text(t: Seconds, version: &str, text: Text) -> Input {
         Input {
             t,
             kind: InputKind::Rebuild,
-            name: String::new(),
-            value: Value::string(text),
+            name: version.to_string(),
+            payload: Payload::Text(text),
             phase: Phase::Commit,
         }
     }
     /// A rebuild from `text` against the files of package version `version` (the host names them; the
     /// empty version is the files the run started with, as `rebuild`'s).
     pub fn rebuild_in(t: Seconds, version: &str, text: &str) -> Input {
-        Input {
-            name: version.to_string(),
-            ..Input::rebuild(t, text)
-        }
+        Input::rebuild_text(t, version, Text::new(text))
     }
     pub fn param(t: Seconds, name: &str, value: Value) -> Input {
         Input {
             t,
             kind: InputKind::Param,
             name: name.to_string(),
-            value,
+            payload: Payload::Value(value),
             phase: Phase::Commit,
         }
     }
@@ -211,7 +243,7 @@ impl Input {
             ("T", Value::string(self.t.text())),
             ("kind", Value::string(self.kind.as_str())),
             ("name", Value::string(self.name.clone())),
-            ("value", self.value.clone()),
+            ("value", self.json_value().into_owned()),
         ];
         if self.phase != Phase::Commit {
             fields.push(("phase", Value::string(self.phase.as_str())));
@@ -225,12 +257,19 @@ impl Input {
                 .and_then(Value::as_str)
                 .ok_or_else(|| format!("{at}.{k}: expected a string"))
         };
+        let kind = InputKind::parse(text("kind")?)
+            .ok_or_else(|| format!("{at}.kind: expected event, value, param, rebuild or frame"))?;
+        let value = j.get("value").cloned().unwrap_or(Value::Null);
+        // a rebuild's text is held shared, not as the value
+        let payload = match (kind, value.as_str()) {
+            (InputKind::Rebuild, Some(s)) => Payload::Text(Text::new(s)),
+            _ => Payload::Value(value),
+        };
         Ok(Input {
             t: Seconds::parse(text("T")?).ok_or_else(|| format!("{at}.T: expected \"<n>/<d>\""))?,
-            kind: InputKind::parse(text("kind")?)
-                .ok_or_else(|| format!("{at}.kind: expected event, value, param, rebuild or frame"))?,
+            kind,
             name: text("name")?.to_string(),
-            value: j.get("value").cloned().unwrap_or(Value::Null),
+            payload,
             phase: match j.get("phase") {
                 None | Some(Value::Null) => Phase::Commit,
                 Some(v) => v

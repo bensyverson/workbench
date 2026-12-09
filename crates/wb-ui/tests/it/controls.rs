@@ -562,7 +562,11 @@ fn a_control_with_a_target_commits_one_text_edit_and_previews_by_a_rebuild() {
         panic!()
     };
     assert!(
-        pl.seams.rebuilds[0].value.as_str().unwrap().contains(".gap(2.25)"),
+        pl.seams.rebuilds[0]
+            .json_value()
+            .as_str()
+            .unwrap()
+            .contains(".gap(2.25)"),
         "rounded to its step of 0.25"
     );
     pl.play("gap", &num(2.3), Phase::Preview).unwrap();

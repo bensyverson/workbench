@@ -210,7 +210,7 @@ impl<'a> Run<'a> {
     /// first that is not.
     pub(super) fn apply_frame(&mut self, input: &Input) {
         debug_assert_eq!(input.kind, InputKind::Frame);
-        let capped = input.value.get("wall").and_then(wb_base::Value::as_f64);
+        let capped = input.json_value().get("wall").and_then(wb_base::Value::as_f64);
         let sd = &mut self.slowdown;
         match capped {
             None => {

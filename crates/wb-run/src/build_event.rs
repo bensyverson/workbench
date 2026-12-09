@@ -5,7 +5,11 @@
 use crate::build_key::{Build, BuildKey, Revision};
 use crate::seconds::Seconds;
 use bench_rt::Budget;
-use std::collections::BTreeSet;
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{BTreeSet, HashMap};
+use std::hash::{Hash, Hasher};
+use std::rc::{Rc, Weak};
 
 /// How one input differs between two builds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -46,21 +50,50 @@ pub struct Diff {
     pub changed: Vec<String>,
     pub added: Vec<String>,
     pub removed: Vec<String>,
-    pub unchanged: Vec<String>,
+    /// Shared by the events whose builds left the same names unchanged: a drag logs one event per part a frame, and
+    /// nearly every name stays (I7QMlM).
+    pub unchanged: Rc<Vec<String>>,
+}
+
+thread_local! {
+    static UNCHANGED: RefCell<HashMap<u64, Weak<Vec<String>>>> = RefCell::new(HashMap::new());
+}
+
+/// `names`, as the list another event holds when it is the same.
+fn shared(names: Vec<String>) -> Rc<Vec<String>> {
+    let mut h = DefaultHasher::new();
+    names.hash(&mut h);
+    let key = h.finish();
+    UNCHANGED.with(|t| {
+        let mut t = t.borrow_mut();
+        if let Some(held) = t.get(&key).and_then(Weak::upgrade)
+            && *held == names
+        {
+            return held;
+        }
+        if t.len() >= 1024 {
+            t.retain(|_, w| w.strong_count() > 0);
+        }
+        let held = Rc::new(names);
+        t.insert(key, Rc::downgrade(&held));
+        held
+    })
 }
 
 fn diff_maps(a: &std::collections::BTreeMap<String, String>, b: &std::collections::BTreeMap<String, String>) -> Diff {
     let mut d = Diff::default();
+    let mut unchanged = Vec::new();
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     for n in names {
         match (a.get(n), b.get(n)) {
-            (Some(x), Some(y)) if x == y => d.unchanged.push(n.clone()),
+            (Some(x), Some(y)) if x == y => unchanged.push(n.clone()),
             (Some(_), Some(_)) => d.changed.push(n.clone()),
             (None, Some(_)) => d.added.push(n.clone()),
             (Some(_), None) => d.removed.push(n.clone()),
             (None, None) => {}
         }
     }
+    d.unchanged = shared(unchanged);
     d
 }
 

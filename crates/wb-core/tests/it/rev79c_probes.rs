@@ -102,8 +102,8 @@ impl Probe {
             .filter(|i| i.name == "notes")
             .filter_map(|i| {
                 Some((
-                    i.value.get("index")?.as_f64()?,
-                    matches!(i.value.get("on"), Some(wb_base::Value::Bool(true))),
+                    i.json_value().get("index")?.as_f64()?,
+                    matches!(i.json_value().get("on"), Some(wb_base::Value::Bool(true))),
                 ))
             })
             .collect()

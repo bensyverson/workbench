@@ -13,6 +13,7 @@ use crate::log::{Input, InputKind};
 use crate::ports::PortKind;
 use crate::seconds::Seconds;
 use crate::source::Source;
+use crate::text::Text;
 use bench_check::{Checked, check};
 use bench_eval::CheckedRef;
 use bench_rt::Val;
@@ -49,7 +50,7 @@ pub(super) enum Tried<'a> {
 /// another build back makes the candidate stale).
 pub(super) struct Trial<'a> {
     pub(super) epoch: usize,
-    pub(super) text: Option<String>,
+    pub(super) text: Option<Text>,
     /// The version of the files the text was tried against.
     pub(super) version: String,
     pub(super) set: Vec<(String, f64)>,
@@ -239,7 +240,7 @@ impl<'a> Run<'a> {
         if let Some(e) = self.refusal(input) {
             return Some(e);
         }
-        match (input.kind, input.value.as_str()) {
+        match (input.kind, input.text()) {
             (InputKind::Rebuild, Some(text)) => {
                 let tried = self.tried(&input.name, text, shared);
                 let fault = match &tried {
@@ -259,12 +260,13 @@ impl<'a> Run<'a> {
     pub fn prepare_rebuild(&self, text: &str) -> Result<(), RunError> {
         let input = Input::rebuild(self.rebuild_stamp(), text);
         self.check_input(&input)?;
-        let tried = self.tried("", text, &SharedCheck::default());
+        let held = input.text().expect("a rebuild holds its text");
+        let tried = self.tried("", held, &SharedCheck::default());
         let fault = match &tried {
             Tried::Failed(_, e) => Some(e.clone()),
             _ => None,
         };
-        self.remember("", Some(text), tried);
+        self.remember("", Some(held), tried);
         fault.map_or(Ok(()), Err)
     }
 
@@ -297,10 +299,10 @@ impl<'a> Run<'a> {
         self.set_params.iter().map(|(n, x)| (n.clone(), *x)).collect()
     }
 
-    fn remember(&self, version: &str, text: Option<&str>, tried: Tried<'a>) {
+    fn remember(&self, version: &str, text: Option<&Text>, tried: Tried<'a>) {
         *self.trial.borrow_mut() = Some(Trial {
             epoch: self.cur.id,
-            text: text.map(str::to_string),
+            text: text.cloned(),
             version: version.to_string(),
             set: self.set_list(),
             tried,
@@ -308,11 +310,11 @@ impl<'a> Run<'a> {
     }
 
     /// The candidate for `text` under the params now set: the one tried last when it is the same.
-    fn tried(&self, version: &str, text: &str, shared: &SharedCheck) -> Tried<'a> {
+    fn tried(&self, version: &str, text: &Text, shared: &SharedCheck) -> Tried<'a> {
         let set = self.set_list();
         if let Some(t) = self.trial.borrow_mut().take()
             && t.epoch == self.cur.id
-            && t.text.as_deref() == Some(text)
+            && t.text.as_ref() == Some(text)
             && t.version == version
             && t.set == set
         {
@@ -321,7 +323,9 @@ impl<'a> Run<'a> {
         self.try_text(version, text, &set, shared)
     }
 
-    fn try_text(&self, version: &str, text: &str, set: &[(String, f64)], shared: &SharedCheck) -> Tried<'a> {
+    fn try_text(&self, version: &str, held: &Text, set: &[(String, f64)], shared: &SharedCheck) -> Tried<'a> {
+        let made = held.get();
+        let text: &str = &made;
         let Some(src) = self.source.as_ref() else {
             return Tried::Failed(None, refuse(N024, "the run has no source to rebuild from"));
         };
@@ -400,7 +404,9 @@ impl<'a> Run<'a> {
     }
 
     fn apply_rebuild(&mut self, i: usize, t: Seconds, input: &Input) {
-        let text = input.value.as_str().unwrap_or_default();
+        let Some(text) = input.text() else {
+            return;
+        };
         let tried = self.tried(&input.name, text, &SharedCheck::default());
         let Some((rev, was)) = self.revision_pair() else {
             return;

@@ -85,7 +85,7 @@ fn a_changed_hash_is_a_divergence_at_its_instant() {
 #[test]
 fn a_changed_log_input_is_a_divergence_where_its_effect_shows() {
     let mut record = seeded_run().record();
-    record.log.inputs[2].value = json("-2");
+    record.log.inputs[2].payload = wb_run::Payload::Value(json("-2"));
     let e = replay(run_ck(), &record, Default::default()).unwrap().diverged.unwrap();
     assert_eq!((e.code, e.t), ("N005", Some(s(3, 4))), "{e:?}");
 }
@@ -105,7 +105,7 @@ fn a_record_with_more_or_fewer_instants_diverges() {
 #[test]
 fn a_log_input_the_program_refuses_is_an_error_not_a_divergence() {
     let mut record = seeded_run().record();
-    record.log.inputs[1].value = json("7");
+    record.log.inputs[1].payload = wb_run::Payload::Value(json("7"));
     let e = replay(run_ck(), &record, Default::default()).err().unwrap();
     assert_eq!(e.code, "N008");
 }

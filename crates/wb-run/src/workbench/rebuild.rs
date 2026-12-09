@@ -9,6 +9,7 @@ use crate::composed::Composed;
 use crate::log::Input;
 use crate::run::{RunError, refuse};
 use crate::seconds::Seconds;
+use crate::text::Text;
 use std::rc::Rc;
 
 /// What the run answered a rebuild with.
@@ -44,7 +45,7 @@ impl<'a> WorkbenchRun<'a> {
     /// and state. The empty version is the files the run started with.
     pub fn rebuild_now_in(&mut self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        let taken = self.take(stamp, version, text, composed, true)?;
+        let taken = self.take(stamp, version, &Text::new(text), composed, true)?;
         if taken == Taken::InPlace {
             let jumps = self.jumps;
             self.run_until(stamp);
@@ -56,7 +57,7 @@ impl<'a> WorkbenchRun<'a> {
     /// Logs a rebuild at `stamp` (after the last instant run: N021 otherwise), as `rebuild_now` does
     /// at the next one. It lands when the run reaches the stamp.
     pub fn rebuild_at(&mut self, stamp: Seconds, text: &str, composed: &Composed) -> Result<Taken, RunError> {
-        self.take(stamp, "", text, composed, false)
+        self.take(stamp, "", &Text::new(text), composed, false)
     }
 
     /// `rebuild_at` against the files of package version `version`.
@@ -67,7 +68,7 @@ impl<'a> WorkbenchRun<'a> {
         text: &str,
         composed: &Composed,
     ) -> Result<Taken, RunError> {
-        self.take(stamp, version, text, composed, false)
+        self.take(stamp, version, &Text::new(text), composed, false)
     }
 
     /// Gives every part the files of package version `version`, which a rebuild names to be built
@@ -97,7 +98,7 @@ impl<'a> WorkbenchRun<'a> {
     /// `prepare_rebuild` against package version `version`.
     pub fn prepare_rebuild_in(&self, version: &str, text: &str, composed: &Composed) -> Result<Taken, RunError> {
         let stamp = self.rebuild_stamp();
-        Ok(match self.prepare(stamp, version, text, composed)? {
+        Ok(match self.prepare(stamp, version, &Text::new(text), composed)? {
             Prepared::NewRun(why) => Taken::NewRun(why),
             Prepared::Plan(_) => Taken::InPlace,
         })
@@ -114,7 +115,7 @@ impl<'a> WorkbenchRun<'a> {
         &mut self,
         stamp: Seconds,
         version: &str,
-        text: &str,
+        text: &Text,
         composed: &Composed,
         drop_later: bool,
     ) -> Result<Taken, RunError> {
@@ -128,11 +129,11 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Everything that can refuse a rebuild, with nothing moved.
-    fn prepare(&self, stamp: Seconds, version: &str, text: &str, composed: &Composed) -> Result<Prepared, RunError> {
+    fn prepare(&self, stamp: Seconds, version: &str, text: &Text, composed: &Composed) -> Result<Prepared, RunError> {
         if let Some(why) = self.plan.changed_by(composed) {
             return Ok(Prepared::NewRun(why));
         }
-        let input = Input::rebuild_in(stamp, version, text);
+        let input = Input::rebuild_text(stamp, version, text.clone());
         if let Some(last) = self.last_instant
             && stamp <= last
         {
@@ -145,7 +146,12 @@ impl<'a> WorkbenchRun<'a> {
                 ),
             ));
         }
-        let plan = Rc::new(Plan::build(composed, Some((version, text)), &self.names)?);
+        let plan = Rc::new(Plan::build(
+            composed,
+            Some((version, text)),
+            &self.names,
+            Some(&self.plan),
+        )?);
         // Every part tries the text before any takes it; a part's own run keeps the build it tried
         // for the rebuild that follows.
         let shared = crate::run::SharedCheck::default();
@@ -161,13 +167,13 @@ impl<'a> WorkbenchRun<'a> {
     }
 
     /// Puts a prepared rebuild in force: it cannot refuse.
-    fn commit(&mut self, stamp: Seconds, version: &str, text: &str, plan: Rc<Plan>, drop_later: bool) {
-        let input = Input::rebuild_in(stamp, version, text);
+    fn commit(&mut self, stamp: Seconds, version: &str, text: &Text, plan: Rc<Plan>, drop_later: bool) {
+        let input = Input::rebuild_text(stamp, version, text.clone());
         if drop_later {
             self.drop_later();
         }
         self.plans
-            .retain(|p| !(p.text.as_deref() == Some(text) && p.version == version));
+            .retain(|p| !(p.text.as_ref() == Some(text) && p.version == version));
         self.plans.push(plan);
         self.log_push(input.clone());
         self.forward(&input);
@@ -175,14 +181,20 @@ impl<'a> WorkbenchRun<'a> {
 
     /// The text of the last rebuild in force; `None` before any (or after a rewind to before it).
     pub fn edited(&self) -> Option<&str> {
-        self.plan.text.as_deref()
+        self.edited_text.as_deref()
+    }
+
+    /// Puts `plan` in force.
+    pub(super) fn set_plan(&mut self, plan: Rc<Plan>) {
+        self.edited_text = plan.edited_text();
+        self.plan = plan;
     }
 
     /// The plan a rebuild of `text` put (or will put) in force, while something stands on it.
-    pub(super) fn plan_of(&self, version: &str, text: &str) -> Option<Rc<Plan>> {
+    pub(super) fn plan_of(&self, version: &str, text: &Text) -> Option<Rc<Plan>> {
         self.plans
             .iter()
-            .find(|p| p.text.as_deref() == Some(text) && p.version == version)
+            .find(|p| p.text.as_ref() == Some(text) && p.version == version)
             .cloned()
     }
 
@@ -196,31 +208,27 @@ impl<'a> WorkbenchRun<'a> {
                     self.last_sent[w] = None;
                 }
             }
-            self.plan = plan;
+            self.set_plan(plan);
         }
     }
 
     /// Forgets the plans nothing stands on: not in force, not waiting, not in the log, the later
     /// history or a checkpoint.
     pub(super) fn prune_plans(&mut self) {
-        let texts: Vec<(&str, &str)> = self
+        let texts: Vec<(&str, &Text)> = self
             .log
             .iter()
             .chain(self.later.inputs())
-            .filter_map(|i| {
-                i.value
-                    .as_str()
-                    .filter(|_| i.kind == crate::log::InputKind::Rebuild)
-                    .map(|text| (i.name.as_str(), text))
-            })
+            .filter(|i| i.kind == crate::log::InputKind::Rebuild)
+            .filter_map(|i| i.text().map(|text| (i.name.as_str(), text)))
             .collect();
         let keep = |p: &Rc<Plan>| {
-            let text = p.text.as_deref();
+            let text = p.text.as_ref();
             Rc::ptr_eq(p, &self.plan)
                 || text.is_none()
                 || self.switches.iter().any(|(_, s)| Rc::ptr_eq(s, p))
                 || self.checkpoints.iter().any(|c| c.stands_on(p))
-                || text.is_some_and(|x| texts.contains(&(p.version.as_str(), x)))
+                || text.is_some_and(|x| texts.iter().any(|(v, t)| *v == p.version && *t == x))
         };
         let kept: Vec<Rc<Plan>> = self.plans.iter().filter(|p| keep(p)).cloned().collect();
         self.plans = kept;

@@ -50,7 +50,7 @@ impl<'a> Run<'a> {
         if let Some((i, name)) = self.each_address(input, true) {
             let v = self
                 .cur
-                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
+                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.json_value())
                 .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
             return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
         }
@@ -62,7 +62,7 @@ impl<'a> Run<'a> {
                     PortKind::EventIn { .. } | PortKind::EventLast { .. }
                 ) =>
             {
-                (i, input.value.clone())
+                (i, input.json_value().into_owned())
             }
             Some(_) => return Err(self.no_input(input, "event")),
             None => {
@@ -77,7 +77,7 @@ impl<'a> Run<'a> {
                     .ok_or_else(|| self.no_input(input, "event"))?;
                 // A union port's case is an input of its own (`[port.union]`): its value is the
                 // case's fields, or nothing for a case with none.
-                let fields = match &input.value {
+                let fields = match &*input.json_value() {
                     Value::Null => None,
                     Value::Object(o) if o.is_empty() => None,
                     v => Some(v.clone()),
@@ -101,7 +101,7 @@ impl<'a> Run<'a> {
         if let Some((i, name)) = self.each_address(input, false) {
             let v = self
                 .cur
-                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.value)
+                .json_to_val(&self.name, self.cur.lang.ports[i].item, &input.json_value())
                 .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
             return Ok((i, Val::Tuple(Rc::new(vec![Val::Str(Rc::new(name.to_string())), v]))));
         }
@@ -114,7 +114,7 @@ impl<'a> Run<'a> {
             .ok_or_else(|| self.no_input(input, "value"))?;
         let v = self
             .cur
-            .json_to_val(&self.name, self.cur.lang.ports[i].ty, &input.value)
+            .json_to_val(&self.name, self.cur.lang.ports[i].ty, &input.json_value())
             .map_err(|e| refuse(N012, format!("the value of `{}` does not read: {e}", input.name)))?;
         Ok((i, v))
     }
@@ -129,10 +129,12 @@ impl<'a> Run<'a> {
             .ok_or_else(|| self.no_input(input, "param"))?;
         let param = &self.cur.lang.params[i];
         let misfit = |why: String| refuse(N008, format!("the param `{}` cannot take {why}", input.name));
-        let x = input
-            .value
-            .as_f64()
-            .ok_or_else(|| misfit(format!("{}: it takes a number", wb_base::canonical(&input.value))))?;
+        let x = input.json_value().as_f64().ok_or_else(|| {
+            misfit(format!(
+                "{}: it takes a number",
+                wb_base::canonical(&input.json_value())
+            ))
+        })?;
         if let Some(why) = epoch::misfit(param, x) {
             return Err(misfit(why));
         }

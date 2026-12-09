@@ -168,6 +168,7 @@ mod session_views;
 mod stack_letterbox_fit;
 mod stack_page_fit;
 mod tab_title;
+mod text80_held_texts;
 mod texts;
 mod texts_review;
 mod up_by_state;

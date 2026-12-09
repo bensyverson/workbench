@@ -16,6 +16,7 @@ mod run;
 pub mod seam;
 mod seconds;
 mod source;
+mod text;
 mod text_memo;
 mod workbench;
 
@@ -29,7 +30,8 @@ pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
 pub use log::{
-    Input, InputKind, LOG_FORMAT, Params, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash, committed_through, hex,
+    Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
+    committed_through, hex,
 };
 pub use ports::{
     Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of, param_curve, param_overrides,
@@ -42,6 +44,7 @@ pub use run::{
 };
 pub use seconds::Seconds;
 pub use source::Source;
+pub use text::Text;
 pub use workbench::{
     Compose, InstantHash, RecordVersion, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay,
     WorkbenchRun, replay_workbench, replay_workbench_source,
