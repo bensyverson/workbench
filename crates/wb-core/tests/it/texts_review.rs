@@ -302,3 +302,48 @@ fn a_middle_edit_of_a_mixed_ending_file_keeps_every_other_line_ending() {
     t.undo(4.0).unwrap();
     assert_eq!(t.bytes(i), src);
 }
+
+/// Probe (rev78c): an agent write that lands (folded into the top step) is an edit of the Program
+/// that landed, so the Program's refused-edit row must go, as `edit_at`'s landing clears it.
+#[test]
+fn probe_folded_agent_write_clears_the_refused_row() {
+    let mut t = open_with(&[("lang.bench", b"bench 1\n")]);
+    assert!(t.edit(9999, 9999, "x", 1.0).is_err());
+    assert_eq!(t.refused_edits().len(), 1);
+    let cur = t.get(0).unwrap().model.text.clone();
+    // a first (unfolded) write makes a top step on file 0
+    let w1 = format!("{cur}// a\n");
+    let step = match t.agent_write(&w1, None, 2.0).unwrap() {
+        wb_core::texts::AgentWrite::Step(id, _) => id,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(t.refused_edits().len(), 0, "an unfolded write that lands clears it");
+    assert!(t.edit(9999, 9999, "x", 3.0).is_err());
+    let w2 = format!("{w1}// b\n");
+    t.agent_write(&w2, Some((step, &cur)), 4.0).unwrap();
+    assert_eq!(t.refused_edits().len(), 0, "a folded write that lands clears it too");
+}
+
+/// Probe (rev78c): a good edit of file B leaves file A's row; B's own refusal is one row; load clears all.
+#[test]
+fn probe_refused_rows_are_per_file_and_cleared_by_that_files_edit_and_by_open() {
+    let mut t = open_with(&[("lang.bench", b"bench 1\n")]);
+    let lang = index(&t, "lang.bench");
+    let man = index(&t, "wb-package.json");
+    assert!(t.edit_files_alone(&[(man, 0, 0, "x".into())], 1.0).is_err());
+    assert!(t.edit_files_alone(&[(man, 0, 0, "y".into())], 1.5).is_err());
+    assert_eq!(t.refused_edits().len(), 1, "same file replaced, not stacked");
+    assert_eq!(t.refused_edits()[0].file, man);
+    t.edit_files_alone(&[(lang, 0, 0, "// ok\n".into())], 2.0).unwrap();
+    assert_eq!(t.refused_edits().len(), 1, "another file's good edit leaves the row");
+    assert!(
+        t.edit_files_alone(&[(0, 0, 0, "// p\n".into()), (man, 0, 0, "z".into())], 3.0)
+            .is_err()
+    );
+    assert!(
+        t.refused_edits().iter().all(|r| r.file != 0),
+        "the Program's good plan entry is no row"
+    );
+    t.edit_files_alone(&[(0, 0, 0, "// p\n".into())], 4.0).unwrap();
+    assert_eq!(t.refused_edits().len(), 1);
+}

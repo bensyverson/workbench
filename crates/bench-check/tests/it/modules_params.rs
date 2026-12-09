@@ -376,3 +376,63 @@ fn param_name_reach_one_file_is_a_duplicate_decl_only() {
         common::describe(&c)
     );
 }
+
+/// Probe (rev78c): a param two packages down, reached through another package, clashes with the entry's.
+#[test]
+fn probe_param_name_clash_through_a_package_chain() {
+    let c = common::program(
+        "use \"a.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[
+            ("a.bench", "use \"b.bench\" { B }\npub language B {}"),
+            ("b.bench", "pub builder B { n: int }\nlet gain = param(0.25, in: 0...1)"),
+        ],
+    );
+    let hits = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.diagnostic.code == codes::PARAM_NAME_CLASH)
+        .count();
+    assert_eq!(hits, 1, "{}", common::describe(&c));
+}
+
+/// Probe (rev78c): three places for one name are one error listing all three.
+#[test]
+fn probe_param_name_clash_three_places_one_error() {
+    let c = common::program(
+        "use \"a.bench\" { B }\nuse \"b.bench\" { C }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[
+            (
+                "a.bench",
+                "pub builder B { n: int }\npub language B {}\nlet gain = param(0.25, in: 0...1)",
+            ),
+            (
+                "b.bench",
+                "pub builder C { n: int }\npub language C {}\nlet gain = param(0.75, in: 0...1)",
+            ),
+        ],
+    );
+    let hits: Vec<_> = c
+        .diagnostics
+        .iter()
+        .filter(|d| d.diagnostic.code == codes::PARAM_NAME_CLASH)
+        .collect();
+    assert_eq!(hits.len(), 1, "{}", common::describe(&c));
+    let m = &hits[0].diagnostic.message;
+    assert!(
+        m.contains("a.bench") && m.contains("b.bench") && m.contains("main.bench"),
+        "{m}"
+    );
+}
+
+/// Probe (rev78c): a param shadowed by a local of the same name is no second param.
+#[test]
+fn probe_param_name_shadowed_by_local_ok() {
+    let c = common::program(
+        "use \"a.bench\" { B }\nlet gain = param(0.5, in: 0...1)\npub let p = B().n(1)",
+        &[(
+            "a.bench",
+            "pub builder B { n: int }\npub language B {}\nfn f() -> f64 { let gain = 1.0\n return gain }",
+        )],
+    );
+    assert!(c.diagnostics.is_empty(), "{}", common::describe(&c));
+}

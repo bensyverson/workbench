@@ -169,7 +169,11 @@ test("work a call left is done in later tasks, each slice's frame posted unasked
   core.continueLater((m) => posted.push(m));
   assert.equal(posted.length, 0, "a later task, so a message that arrived meanwhile runs first");
   assert.equal(calls.more, 0);
-  await new Promise((r) => setTimeout(r, 30));
+  // each slice is its own later task: wait for them, not a fixed time, which a loaded machine overruns
+  for (const end = Date.now() + 2000; calls.more < 3 && Date.now() < end; ) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await new Promise((r) => setTimeout(r, 20));
   assert.equal(calls.more, 3);
   assert.equal(posted.length, 3);
   assert.ok(posted.every((m) => m.more === true && m.buf instanceof ArrayBuffer));

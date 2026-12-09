@@ -147,3 +147,44 @@ fn a_commit_asks_for_a_new_settle_like_any_edit() {
     let f = s.commit(&[edit(29, 1, "2", hash_of(DOC))], 0, 5.0).expect("applied");
     assert!(f.requests.iter().any(|r| matches!(r, Request::Timer { .. })));
 }
+
+/// Probe (rev78c): a refused commit identical to a refusal already listed (same file, line, reason)
+/// is not "fresh" to `Session::commit`, so the old per-file row stays beside the drop note.
+#[test]
+#[ignore = "red probe for a refused commit listed twice when an identical refusal is already listed"]
+fn red_probe_refused_commit_listed_twice_beside_an_identical_listed_refusal() {
+    let mut s = opened();
+    assert!(s.edit(9999, 9999, &units("x"), 1.0).is_err());
+    let f = s.commit(&[edit(9999, 1, "2", hash_of(DOC))], 0, 2.0).expect("frame");
+    assert!(f.edit.is_none());
+    let list = s.diagnostics();
+    let h012: Vec<_> = list.iter().filter(|e| e.code == wb_core::EDIT_REFUSED).collect();
+    assert_eq!(h012.len(), 1, "the commit's refusal is listed once: {h012:?}");
+}
+
+/// Probe (rev78c): a listed refusal does not survive opening another workbench, and a landed edit clears it.
+#[test]
+fn probe_refused_row_cleared_by_a_landed_edit_and_by_another_open() {
+    let mut s = opened();
+    assert!(s.edit(9999, 9999, &units("x"), 1.0).is_err());
+    let n = |s: &Session| {
+        s.diagnostics()
+            .iter()
+            .filter(|e| e.code == wb_core::EDIT_REFUSED)
+            .count()
+    };
+    assert_eq!(n(&s), 1);
+    assert!(s.edit(9999, 9999, &units("x"), 1.5).is_err());
+    assert_eq!(n(&s), 1, "never stacked");
+    s.edit(7, 7, &units("\n"), 2.0).unwrap();
+    s.tick(10_000.0);
+    assert_eq!(
+        n(&s),
+        0,
+        "a landed edit clears it from Diagnostics once a frame is built"
+    );
+    assert!(s.edit(9999, 9999, &units("x"), 3.0).is_err());
+    assert_eq!(n(&s), 1);
+    s.load("b.bench", &units(DOC), 4.0);
+    assert_eq!(n(&s), 0, "another workbench starts clean");
+}

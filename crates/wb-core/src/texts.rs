@@ -964,6 +964,7 @@ impl Texts {
         let m = &mut self.items[0].model;
         let r16 = (m.map.utf16(s).unwrap_or(0), m.map.utf16(e).unwrap_or(0));
         m.splice(s, e, &text[from..to], now, r16);
+        self.forget_refusal(0);
         let (ns, ne, nf, nt) = diff_in_model(base, text, 0, false);
         Ok(AgentWrite::Folded(
             self.history.amend_top(0, ns, &base[ns..ne], &text[nf..nt]).unwrap_or(0),
