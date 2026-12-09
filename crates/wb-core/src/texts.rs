@@ -553,7 +553,9 @@ impl Texts {
     /// The files of package number `pkg` (see [`Text::pkg`]) as path and bytes, in picker order, as the package stands now:
     /// its edits, and (unless it was refused) a manifest whose hashes match them, so the package passes the delivered check
     /// wherever it is opened next. A file the page shows no text of (binary, over the size cap) is carried as it was
-    /// delivered; one listed and never given is not, and so not listed.
+    /// delivered; one listed and never given is not carried, but the manifest keeps its listing of it (its `files` entry
+    /// and hash as delivered, and the names in `modules`, `examples` and `refusals`), so the package reopens as the
+    /// delivered one did, with the same K004 warning, not refused (leaf KEZvUr).
     pub fn package_files(&self, pkg: usize) -> Vec<(String, Vec<u8>)> {
         let mut files: Vec<(String, Vec<u8>)> = self
             .items
@@ -569,7 +571,7 @@ impl Texts {
         if let Some((_, bytes)) = files.iter_mut().find(|(p, _)| p == MANIFEST_PATH)
             && let Some(text) = std::str::from_utf8(bytes)
                 .ok()
-                .and_then(|t| wb_commands::hashed_manifest_all(t, &held))
+                .and_then(|t| wb_commands::hashed_manifest_all_missing_kept(t, &held))
         {
             *bytes = text.into_bytes();
         }

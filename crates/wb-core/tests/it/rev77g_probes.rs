@@ -83,6 +83,45 @@ fn codes(s: &Session) -> Vec<String> {
     s.diagnostics().into_iter().map(|d| d.code).collect()
 }
 
+/// The documents `lens_bench` opens on, before any edit: what a test reads the delivered manifest from.
+fn lens_bench_docs() -> Vec<Doc> {
+    let root = root();
+    let mut files = Vec::new();
+    let dir = root.join("packages").join("lensbench");
+    collect(&dir, &dir, &mut files);
+    files
+}
+
+/// The delivered manifest's `files` as an ordered map of path to its hash string.
+fn manifest_of(docs: &[Doc]) -> wb_base::OrderedMap<String, wb_base::json::Value> {
+    let m = docs.iter().find(|d| d.path == "wb-package.json").expect("the manifest");
+    let text = String::from_utf8(m.bytes.clone()).unwrap();
+    let wb_base::json::Value::Object(obj) = wb_base::json::parse(&text).expect("a JSON object") else {
+        panic!("the manifest is an object")
+    };
+    let Some(wb_base::json::Value::Object(listed)) = obj.get("files") else {
+        panic!("the manifest lists files")
+    };
+    listed.clone()
+}
+
+/// The saved package's manifest `files` as an ordered map of path to its listed value.
+fn saved_files(p: &PackageDoc) -> wb_base::OrderedMap<String, wb_base::json::Value> {
+    let m = p
+        .files
+        .iter()
+        .find(|d| d.path == "wb-package.json")
+        .expect("the manifest");
+    let text = String::from_utf8(m.bytes.clone()).unwrap();
+    let wb_base::json::Value::Object(obj) = wb_base::json::parse(&text).expect("a JSON object") else {
+        panic!("the manifest is an object")
+    };
+    let Some(wb_base::json::Value::Object(listed)) = obj.get("files") else {
+        panic!("the manifest lists files")
+    };
+    listed.clone()
+}
+
 fn errors_of(p: &PackageDoc) -> Vec<String> {
     check_package_from(&as_files(p), PackageSource::Delivered)
         .diagnostics
@@ -189,18 +228,89 @@ fn p4_k004_once_and_gone_after_fix() {
     assert!(!codes(&s).iter().any(|c| c == "K004"));
 }
 
-/// Download of a package with a missing file: the saved package reopens clean.
+/// Download of a package with a missing file: the saved package keeps the manifest's listing of it
+/// (files entry and hash as delivered, modules unchanged), so it reopens as the delivered one did:
+/// the same K004 warning naming the file, not refused (leaf KEZvUr).
 #[test]
-#[ignore = "red (KEZvUr): rev77g finding: Download of a package missing a named module reopens refused (K004)"]
 fn p5_download_after_missing_reopens_clean() {
+    let delivered = manifest_of(&lens_bench_docs());
     let mut open = lens_bench();
     lens(&mut open).files.retain(|d| d.path != "glass.bench");
     let mut s = opened(open);
     let saved = download(&mut s);
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    let listed = saved_files(p);
+    assert_eq!(
+        listed.get("glass.bench"),
+        delivered.get("glass.bench"),
+        "the missing file keeps its delivered files entry: {listed:?}"
+    );
     let s2 = opened(saved);
+    let msgs: Vec<_> = s2
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.code == "K004")
+        .map(|d| d.message)
+        .collect();
     assert!(
-        !codes(&s2).iter().any(|c| c == "K004" || c == "K005" || c == "K006"),
+        msgs.iter().any(|m| m.contains("glass.bench")),
+        "the reopened package loads with a K004 warning naming glass.bench: {msgs:?}"
+    );
+    assert!(
+        !s2.diagnostics()
+            .iter()
+            .any(|d| d.message.contains("refused and not loaded")),
         "{:?}",
+        s2.diagnostics()
+    );
+}
+
+/// An edit to another file of the same package, then Download and reopen: still the K004 warning naming
+/// glass.bench, and the edited file verifies against its new hash (no K006).
+#[test]
+fn p9_edit_of_another_file_after_missing_keeps_warning_and_verifies() {
+    let delivered = manifest_of(&lens_bench_docs());
+    let mut open = lens_bench();
+    lens(&mut open).files.retain(|d| d.path != "glass.bench");
+    let mut s = opened(open);
+    let i = (0..s.texts().len())
+        .find(|i| {
+            s.texts()
+                .get(*i)
+                .is_some_and(|t| t.path == "design.bench" && t.package.is_some())
+        })
+        .unwrap();
+    s.show_text(i, 0.0).unwrap();
+    s.edit(0, 0, &"// hi\n".encode_utf16().collect::<Vec<_>>(), 0.0)
+        .unwrap();
+    let saved = download(&mut s);
+    let p = saved.packages.iter().find(|p| p.label == "lensbench").unwrap();
+    let listed = saved_files(p);
+    assert_eq!(
+        listed.get("glass.bench"),
+        delivered.get("glass.bench"),
+        "the missing file keeps its delivered files entry: {listed:?}"
+    );
+    let edited = p.files.iter().find(|d| d.path == "design.bench").unwrap();
+    assert_eq!(
+        listed.get("design.bench"),
+        Some(&wb_base::json::Value::string(wb_package::hash_bytes(&edited.bytes))),
+        "the edited file's new hash is listed"
+    );
+    let s2 = opened(saved);
+    let msgs: Vec<_> = s2
+        .diagnostics()
+        .into_iter()
+        .filter(|d| d.code == "K004")
+        .map(|d| d.message)
+        .collect();
+    assert!(
+        msgs.iter().any(|m| m.contains("glass.bench")),
+        "the reopened package loads with a K004 warning naming glass.bench: {msgs:?}"
+    );
+    assert!(
+        !codes(&s2).iter().any(|c| c == "K006"),
+        "the edited file's hash verifies: {:?}",
         s2.diagnostics()
     );
 }

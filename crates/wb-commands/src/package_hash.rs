@@ -150,6 +150,28 @@ pub fn hashed_manifest_all(manifest_text: &str, files: &wb_package::Files) -> Op
     Some(pretty(&Value::Object(manifest)))
 }
 
+/// [`hashed_manifest_all`] with the manifest's own listing kept for a file the given set does not hold: a path the
+/// manifest's `files` lists and `files` does not carry keeps the entry it was delivered with, and `modules`, `examples`
+/// and `refusals` naming it stay, so a package the page hands on while missing such a file reopens as the delivered one
+/// did, with its K004 warning, not refused. The page's Download uses this (leaf KEZvUr).
+pub fn hashed_manifest_all_missing_kept(manifest_text: &str, files: &wb_package::Files) -> Option<String> {
+    let Ok(Value::Object(mut manifest)) = parse(manifest_text) else {
+        return None;
+    };
+    let hashes = file_hashes(files);
+    let mut listed: Vec<(String, Value)> = hashes.iter().map(|(p, h)| (p.clone(), Value::string(h))).collect();
+    if let Some(Value::Object(old)) = manifest.get("files") {
+        for (p, v) in old.iter() {
+            if !hashes.contains_key(p) {
+                listed.push((p.clone(), v.clone()));
+            }
+        }
+    }
+    listed.sort_by(|a, b| a.0.encode_utf16().cmp(b.0.encode_utf16()));
+    manifest.insert("files".to_string(), Value::Object(listed.into_iter().collect()));
+    Some(pretty(&Value::Object(manifest)))
+}
+
 /// One row per file the new hashes add, change or drop, by path, against the manifest's own `files`.
 fn changes(manifest: &OrderedMap<String, Value>, new: &FileHashes) -> Vec<String> {
     let old: Vec<(&str, &str)> = match manifest.get("files") {
@@ -226,5 +248,57 @@ fn write(v: &Value, depth: usize, out: &mut String) {
             out.push(']');
         }
         other => out.push_str(&canonical(other)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD: &str = "{\"name\":\"tiles\",\"version\":\"1.0.0\",\"modules\":[\"tiles.bench\",\"gone.bench\"],\"files\":{\"tiles.bench\":\"sha256-old=\",\"gone.bench\":\"sha256-gone=\"}}";
+
+    fn files() -> wb_package::Files {
+        let mut f = wb_package::Files::new();
+        f.insert("tiles.bench".into(), b"new bytes".to_vec());
+        f
+    }
+
+    /// A file the manifest lists and the given set does not hold keeps its delivered `files` entry, so the
+    /// package handed on still names it; the given files are rehashed, the manifest's other keys kept.
+    #[test]
+    fn missing_keeps_its_delivered_entry_and_present_files_are_rehashed() {
+        let out = hashed_manifest_all_missing_kept(OLD, &files()).unwrap();
+        let Ok(Value::Object(m)) = parse(&out) else {
+            panic!("the manifest is an object")
+        };
+        let Some(Value::Object(listed)) = m.get("files") else {
+            panic!("files is an object")
+        };
+        assert_eq!(
+            listed.get("tiles.bench"),
+            Some(&Value::string(wb_package::hash_bytes(b"new bytes")))
+        );
+        assert_eq!(listed.get("gone.bench"), Some(&Value::string("sha256-gone=")));
+        let Some(Value::Array(modules)) = m.get("modules") else {
+            panic!("modules is an array")
+        };
+        assert_eq!(modules.len(), 2, "modules are unchanged");
+    }
+
+    /// With every listed file given, the result is [`hashed_manifest_all`]'s: nothing kept, everything rehashed.
+    #[test]
+    fn all_present_matches_hashed_manifest_all() {
+        let mut all = files();
+        all.insert("gone.bench".into(), b"still here".to_vec());
+        assert_eq!(
+            hashed_manifest_all_missing_kept(OLD, &all),
+            hashed_manifest_all(OLD, &all)
+        );
+    }
+
+    /// A manifest that is not a JSON object is not rewritten.
+    #[test]
+    fn a_manifest_that_is_not_an_object_is_none() {
+        assert_eq!(hashed_manifest_all_missing_kept("[1]", &files()), None);
     }
 }
