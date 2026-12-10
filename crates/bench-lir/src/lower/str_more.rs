@@ -621,7 +621,9 @@ pub(super) fn words(space: FuncId, cp: FuncId, sub: FuncId) -> Func {
     b.finish()
 }
 
-/// `str_repeat(s, k) -> s'`: `s` written `k` times.
+/// `str_repeat(s, k) -> s'`: `s` written `k` times. The caller (`str_port.rs`'s `str_repeat`)
+/// traps `memory` when the bytes would not fit the 32-bit multiply below plus the 12-byte header,
+/// so it cannot wrap (leaf `yrNq1i`).
 pub(super) fn repeat() -> Func {
     let mut b = FuncBuilder::new("str_repeat", &[I32, I32], &[I32], false);
     let (s, k) = (b.param(0), b.param(1));

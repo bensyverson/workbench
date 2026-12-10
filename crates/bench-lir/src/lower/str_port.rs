@@ -262,7 +262,10 @@ impl Fx<'_, '_> {
         Ok(Ev::owned(vec![q]))
     }
 
-    /// `s.repeat(k)`: charged `count * k` before the text is made; a negative `k` is 0.
+    /// `s.repeat(k)`: charged `count * k` before the text is made; a negative `k` is 0. The byte
+    /// count is computed in 64 bits and `memory` traps at the call when the block (the bytes plus
+    /// the 12-byte header) would not fit 32: the prelude's 32-bit multiply would wrap and copy
+    /// past it (leaf `yrNq1i`).
     pub fn str_repeat(&mut self, args: &[ExprId], tys: &[TypeId], span: SrcSpan) -> R<Ev> {
         let evs = self.evs(args)?;
         let (s, k) = (evs[0].vals[0], evs[1].vals[0]);
@@ -275,7 +278,6 @@ impl Fx<'_, '_> {
                 b: k,
             },
         );
-        let n = self.load_u32(s, 8);
         let wide = |fx: &mut Self, x: Operand| {
             fx.em.tmp(
                 ScalarTy::I64,
@@ -287,7 +289,19 @@ impl Fx<'_, '_> {
                 },
             )
         };
-        let (wn, wk) = (wide(self, n), wide(self, k));
+        // The byte count, in 64 bits: bytes plus the 12-byte header must stay 32-bit, or the
+        // prelude's block wraps.
+        let wk = wide(self, k);
+        let wbytes = {
+            let ls = self.load_u32(s, 4);
+            let wls = wide(self, ls);
+            self.em
+                .tmp(ScalarTy::I64, Op::Bin(BinKind::Mul, ScalarTy::I64, wls, wk))
+        };
+        let cap = Operand::Const(crate::lir::Const::I64(0xFFFF_FFFF - 12));
+        let over_bytes = self.em.tmp(I32, Op::Bin(BinKind::GtU, ScalarTy::I64, wbytes, cap));
+        let n = self.load_u32(s, 8);
+        let wn = wide(self, n);
         let prod = self.em.tmp(ScalarTy::I64, Op::Bin(BinKind::Mul, ScalarTy::I64, wn, wk));
         let cap = Operand::Const(crate::lir::Const::I64(0xFFFF_FFFF));
         let over = self.em.tmp(I32, Op::Bin(BinKind::GtU, ScalarTy::I64, prod, cap));
@@ -311,6 +325,10 @@ impl Fx<'_, '_> {
             then,
             els: Some(els),
         });
+        // After the charge: past 2^32 code points the `cells` trap above is bench-rt's
+        // (`repeat_past_u32_counts_the_whole_product`), and this one is only for a repeat whose
+        // code points fit the budget but whose bytes would wrap the prelude's 32-bit multiply.
+        self.trap_if(over_bytes, TrapKind::Memory, span);
         let out = self.str_call(StrFn::Repeat, vec![s, k]);
         for (ev, t) in evs.iter().zip(tys) {
             self.release(ev, *t, span)?;

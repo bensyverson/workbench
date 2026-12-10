@@ -3,12 +3,13 @@
 //! click or drop is for, and what the picker filters. The page reads these attributes and nothing else:
 //!
 //! - `data-wb-pick="<control>"`, with `data-wb-accept` and `data-wb-multiple`: a click opens the picker. An empty name
-//!   stops a click on a sender inside such an element from opening it (`[gesture.send]`: the nearest sender wins).
+//!   stops a click on a sender inside such an element from opening it (`[gesture.send]`: the nearest sender wins); a
+//!   sender is a child with `on:` or `drag:`, or a native form control.
 //! - `data-wb-drop="<control>"`: files dropped on the element play into the Control.
 
-use crate::controls::{Control, Kind};
+use crate::controls::{Control, Kind as ControlKind};
 use crate::controls_view::read_generated;
-use crate::dom::DomNode;
+use crate::dom::{DomNode, Kind};
 use crate::node::{Gesture, GestureKind};
 use bench_rt::Val;
 
@@ -54,37 +55,45 @@ pub fn mark_files(dom: &mut DomNode, controls: &[Control]) {
 
 fn mark(d: &mut DomNode, controls: &[Control], in_picker: bool) {
     let mut inside = in_picker;
-    if let Some(g) = &d.gestures {
-        let pick = g.on.as_ref().and_then(picked);
-        let drop = g.drop.as_ref().and_then(dropped);
-        // an element with a gesture of its own is the sender of its clicks, not the picker around it
-        let blocks = in_picker && pick.is_none() && g.on.is_some();
-        if let Some(name) = pick {
-            if let Some((accept, multiple)) = file_of(controls, &name) {
-                if !accept.is_empty() {
-                    d.attrs.insert(ACCEPT.into(), accept.join(","));
-                }
-                if multiple {
-                    d.attrs.insert(MULTIPLE.into(), String::new());
-                }
+    let pick = d.gestures.as_ref().and_then(|g| g.on.as_ref()).and_then(picked);
+    if let Some(name) = &pick {
+        if let Some((accept, multiple)) = file_of(controls, name) {
+            if !accept.is_empty() {
+                d.attrs.insert(ACCEPT.into(), accept.join(","));
             }
-            d.attrs.insert(PICK.into(), name);
-            inside = true;
-        } else if blocks {
-            d.attrs.insert(PICK.into(), String::new());
+            if multiple {
+                d.attrs.insert(MULTIPLE.into(), String::new());
+            }
         }
-        if let Some(name) = drop {
-            d.attrs.insert(DROP.into(), name);
-        }
+        d.attrs.insert(PICK.into(), name.clone());
+        inside = true;
+    } else if in_picker && sender(d) {
+        d.attrs.insert(PICK.into(), String::new());
+    }
+    if let Some(name) = d.gestures.as_ref().and_then(|g| g.drop.as_ref()).and_then(dropped) {
+        d.attrs.insert(DROP.into(), name);
     }
     for k in &mut d.kids {
         mark(k, controls, inside);
     }
 }
 
+/// Whether an element inside a picker is the sender of its own clicks, so the picker around it does
+/// not open: one that takes the pointer itself (`on:` or `drag:`), or a native form control. A
+/// hover or a drop takes no click.
+fn sender(d: &DomNode) -> bool {
+    if d.gestures.as_ref().is_some_and(|g| g.on.is_some() || g.drag.is_some()) {
+        return true;
+    }
+    matches!(
+        &d.kind,
+        Kind::Element { tag, .. } if matches!(tag.as_str(), "button" | "input" | "option" | "select" | "textarea")
+    )
+}
+
 fn file_of<'a>(controls: &'a [Control], name: &str) -> Option<(&'a [String], bool)> {
     controls.iter().find(|c| c.name == name).and_then(|c| match &c.kind {
-        Kind::File { accept, multiple } => Some((accept.as_slice(), *multiple)),
+        ControlKind::File { accept, multiple } => Some((accept.as_slice(), *multiple)),
         _ => None,
     })
 }

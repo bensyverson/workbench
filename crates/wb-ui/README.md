@@ -58,7 +58,7 @@ let who = view.holders(event.target);                         // the gestures an
 
 ## What the page does with it
 
-Files (bench/HOST.md `[host.gestures]`): `file_accept` is the one rule for what a `.file` Control takes, and `file_gestures` writes `data-wb-pick`, `data-wb-accept`, `data-wb-multiple` and `data-wb-drop` on the elements of a view, a panel or the generated form, which `web/files.js` reads.
+Files (bench/HOST.md `[host.gestures]`): `file_accept` is the one rule for what a `.file` Control takes, and `file_gestures` writes `data-wb-pick`, `data-wb-accept`, `data-wb-multiple` and `data-wb-drop` on the elements of a view, a panel or the generated form, which `web/files.js` reads. Inside a picker element, a child with `on:` or `drag:`, or a native form control (`button`, `input`, `option`, `select`, `textarea`) gets the empty `data-wb-pick`, so a click on it opens nothing.
 
 `web/dom.js` applies the patches and forwards the events a `LISTEN` asked for; `web/abi.js` is generated from [wb-abi](../wb-abi/README.md). The browser facts it keeps (focus, caret, a range input not overwritten while it is dragged) are `web/dom.js`'s, tested over a fake DOM in `web/test/dom-views.test.mjs`, which applies the frames this crate writes (`web/test/fixtures/view-frames.json`, kept current by `tests/it/golden.rs`).
 

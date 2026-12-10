@@ -34,7 +34,21 @@ bad!(
 ok!(
     typed_list_types_ok,
     "settle.typed-list",
-    "enum Mode { a, b }\nname Col<T in u8, f64, String, Char, bool, Mode>"
+    "enum Mode { a, b }\nname Col<T in int, u8, f64, String, Char, bool, Mode>"
+);
+bad!(
+    typed_list_wide_i64_bad,
+    "settle.typed-list",
+    codes::NAME_KIND,
+    "name Col<T in i64>",
+    "use `int` or `f64`"
+);
+bad!(
+    typed_list_wide_u64_bad,
+    "settle.typed-list",
+    codes::NAME_KIND,
+    "name Col<T in u64>",
+    "use `int` or `f64`"
 );
 bad!(
     typed_list_types_bad,

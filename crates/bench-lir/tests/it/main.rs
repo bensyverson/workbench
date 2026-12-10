@@ -64,6 +64,7 @@ mod rev59d_counts;
 mod rev59d_probes;
 mod rev60b_probes;
 mod rev86_findings;
+mod rev89c_repeat;
 mod review53c_probes;
 mod review54b_probes;
 mod review54c_probes;

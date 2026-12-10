@@ -127,3 +127,45 @@ fn an_element_with_pick_or_drop_carries_the_controls_name_and_a_senders_child_is
     );
     let _: Option<Element> = None;
 }
+
+/// MLKTpS: inside a picker element, an element with a gesture of its own (a drag-only child counts)
+/// or a native form control is the sender of its clicks, so a click on it must not open the
+/// surrounding picker: each carries the empty name. A plain child does not: a click there opens it.
+#[test]
+fn drag_only_children_and_form_controls_inside_a_picker_block_it() {
+    let cs = files();
+    let node = el(
+        "div",
+        vec![gesture("on", "sheet"), gesture("drop", "sheet")],
+        vec![
+            el("span", vec![], vec![Node::text("open")]),
+            el("div", vec![("drag", Value::Opaque(bench_rt::Val::Unit))], vec![]),
+            el("select", vec![], vec![el("option", vec![], vec![Node::text("a")])]),
+            el("input", vec![], vec![]),
+            el("textarea", vec![], vec![]),
+            el("button", vec![], vec![]),
+        ],
+    );
+    let html = markup(&node, &cs);
+    assert!(html.contains("data-wb-pick=\"sheet\""), "{html}");
+    assert_eq!(
+        html.matches("data-wb-pick=\"\"").count(),
+        6,
+        "the drag-only child and each form control (the option included) is its clicks' sender, the plain span is not: {html}"
+    );
+}
+
+/// A hover or a drop takes no click, so such a child leaves no dead spot in the picker around it.
+#[test]
+fn a_child_that_only_hovers_or_takes_drops_does_not_block_the_picker() {
+    let node = el(
+        "div",
+        vec![gesture("on", "sheet")],
+        vec![
+            el("div", vec![("over", Value::Opaque(bench_rt::Val::Unit))], vec![]),
+            el("div", vec![gesture("drop", "sheet")], vec![]),
+        ],
+    );
+    let html = markup(&node, &files());
+    assert_eq!(html.matches("data-wb-pick=\"\"").count(), 0, "{html}");
+}

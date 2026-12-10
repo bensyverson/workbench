@@ -23,13 +23,21 @@ pub(crate) fn check_name_decl(src: &Sources, sema: &mut Sema, d: DeclRef, head: 
         let span = ast[t].span;
         if !listable(sema, ty) {
             let shown = sema.types.show(ty);
-            sema.err(
-                file,
-                codes::NAME_KIND,
-                span,
-                format!("`{}` cannot be the type of a `{}`'s names.", shown, head.name),
-                "A kind lists number types, `String`, `Char`, `bool` and enums: the types a value can print, order and key a map with.",
-            );
+            // `i64` and `u64` name a base the engines refuse in a typed kind's value:
+            // `<Name>.Value` has cases for `int`, `f64`, `String`, `bool` and `Char` only
+            // (bench-ir's `check_name_forms`), and a `u64` past `2^63` orders as signed on the tree.
+            let (msg, tip) = if wide(sema, ty) {
+                (
+                    format!("`{}` cannot be the type of a `{}`'s names.", shown, head.name),
+                    "`<Name>.Value` gives cases to `int`, `f64`, `String`, `bool` and `Char` only: use `int` or `f64`.",
+                )
+            } else {
+                (
+                    format!("`{}` cannot be the type of a `{}`'s names.", shown, head.name),
+                    "A kind lists number types, `String`, `Char`, `bool` and enums: the types a value can print, order and key a map with.",
+                )
+            };
+            sema.err(file, codes::NAME_KIND, span, msg, tip);
         } else if seen.contains(&ty) {
             let shown = sema.types.show(ty);
             sema.err(
@@ -48,12 +56,19 @@ pub(crate) fn check_name_decl(src: &Sources, sema: &mut Sema, d: DeclRef, head: 
     }
 }
 
-/// A number type, `String`, `Char`, `bool` or an enum (`[settle.typed-list]`).
+/// A number type, `String`, `Char`, `bool` or an enum (`[settle.typed-list]`); not `i64` or `u64`,
+/// which no engine's `<Name>.Value` holds.
 fn listable(sema: &Sema, ty: TyId) -> bool {
-    matches!(
-        sema.types.kind(ty),
-        TyKind::Int(_) | TyKind::Float(_) | TyKind::String | TyKind::Char | TyKind::Bool | TyKind::Enum(_)
-    )
+    !wide(sema, ty)
+        && matches!(
+            sema.types.kind(ty),
+            TyKind::Int(_) | TyKind::Float(_) | TyKind::String | TyKind::Char | TyKind::Bool | TyKind::Enum(_)
+        )
+}
+
+/// Whether `ty` is `i64` or `u64`, the two bases a typed kind refuses (leaf `N8DEz9`).
+fn wide(sema: &Sema, ty: TyId) -> bool {
+    matches!(sema.types.kind(ty), TyKind::Int(IntTy::I64) | TyKind::Int(IntTy::U64))
 }
 
 /// `name <Name> from <file>[.<path>]`: a `file` constant, and a path through its records and
