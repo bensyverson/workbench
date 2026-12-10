@@ -122,6 +122,39 @@ fn check_says_needs_none_for_a_program_that_asks_nothing() {
     let o = wb(&["check", &file]);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
     assert!(out(&o).contains("\nneeds: none\n"), "{}", out(&o));
+    // a Program that needs nothing still gives an empty list, not null
+    let j = wb(&["check", "--json", &file]);
+    assert!(out(&j).contains("\"needs\":{\"w\":[]}"), "{}", out(&j));
+}
+
+/// A Program whose `step` holds a number range's conversion, which checks and runs on the tree
+/// walker but the IR lowering does not lower yet (`tests/fixtures/trace/unlowered.bench`'s form),
+/// so its needs are unknown (`needs: unknown (...)`, `--json` `null`).
+const UNLOWERED: &str = "bench 1
+record State { n: int, u: f64 in 0...1 }
+type Unit = f64 in 0...1
+fn scale() -> f64 in 0...1 {
+  let x = 0.5
+  return Unit(x)
+}
+export builder Unlowered { x: int in 1...5 = 1 }
+pub language Unlowered {
+  fn init(p: Unlowered) -> State { return State(n: 0, u: 0.0) }
+  fn step(st: inout State, p: Unlowered) {
+    st.u = scale()
+  }
+}
+";
+
+#[test]
+fn check_json_says_needs_null_when_the_needs_are_unknown() {
+    let dir = root("needs-unknown");
+    package(&dir, "unlowered", UNLOWERED, None);
+    let file = workbench(&dir, "unlowered", "Unlowered");
+    let o = wb(&["check", &file]);
+    assert!(out(&o).contains("needs: unknown ("), "{}{}", out(&o), err(&o));
+    let j = wb(&["check", "--json", &file]);
+    assert!(out(&j).contains("\"needs\":{\"w\":null}"), "{}", out(&j));
 }
 
 #[test]
@@ -333,4 +366,14 @@ fn a_program_whose_constants_cannot_fit_the_esp32_c3_is_refused_r011_and_fits_fu
     // the same Program is fine where memory is not limited
     let o = wb(&["check", &file, "--target", "full"]);
     assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+}
+
+#[test]
+fn a_promise_is_held_when_the_authors_manifest_only_warns() {
+    let dir = root("promise-warned");
+    // a declared license with no LICENSE file is a warning (K004) for a package found on disk, and the package loads
+    package(&dir, "logger", LOGGER, Some("[\"nope\"], \"license\": \"MIT\""));
+    let file = workbench(&dir, "logger", "Logger");
+    let o = wb(&["check", &file]);
+    assert!(out(&o).contains("K026"), "{}{}", out(&o), err(&o));
 }

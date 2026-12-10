@@ -146,10 +146,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             if !t.figures.is_empty() {
                 limits.push((name.clone(), Value::Array(t.figures.iter().map(|f| f.json()).collect())));
             }
-            needs.push((
-                name.clone(),
-                Value::Array(t.needs.iter().flatten().map(|n| Value::string(n.name())).collect()),
-            ));
+            // Unknown needs (a part's hooks did not lower) are `null`, not an empty list: []
+            // would say the workbench needs nothing.
+            let needs_value = match &t.needs {
+                Ok(ns) => Value::Array(ns.iter().map(|n| Value::string(n.name())).collect()),
+                Err(_) => Value::Null,
+            };
+            needs.push((name.clone(), needs_value));
             uses.push((
                 name.clone(),
                 Value::Array(set.iter().map(|k| Value::string(k.id())).collect()),

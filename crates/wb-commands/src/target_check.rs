@@ -195,7 +195,8 @@ fn promises(
     let Ok(text) = host.read_entry(&format!("{dir}/{}", wb_package::MANIFEST_PATH)) else {
         return (Vec::new(), Vec::new());
     };
-    let Ok(manifest) = wb_package::check_manifest(&text) else {
+    // the author's reading, as `use` has it: a manifest that loads with a warning still promises
+    let Ok((manifest, _)) = wb_package::manifest_from(&text, wb_package::PackageSource::Authored) else {
         return (Vec::new(), Vec::new());
     };
     let known: Vec<&str> = bench_ir::profiles().iter().map(|p| p.name).collect();

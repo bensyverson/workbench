@@ -464,7 +464,7 @@ pub fn check_manifest(text: &str) -> Result<Manifest, Vec<PackageDiagnostic>> {
 
 /// [`check_manifest`] for a manifest of a stated [`PackageSource`]: an author's own manifest that names a file its `files`
 /// does not list (K004: a module, example, refusal or the license text) is read anyway, the finding a warning beside it.
-pub(crate) fn manifest_from(
+pub fn manifest_from(
     text: &str,
     source: PackageSource,
 ) -> Result<(Manifest, Vec<PackageDiagnostic>), Vec<PackageDiagnostic>> {

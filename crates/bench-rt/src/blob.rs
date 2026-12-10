@@ -50,8 +50,14 @@ pub fn read(hash: &str, from: i64, count: i64) -> Option<Vec<u8>> {
     if from < 0 || count <= 0 || from as u64 >= b.len() as u64 {
         return Some(Vec::new());
     }
-    let from = from as usize;
-    let end = from.saturating_add(count as usize).min(b.len());
+    // A plain `as usize` truncates on wasm32 (the page's target), where a `count` past `u32::MAX`
+    // would wrap to a short read; `usize::MAX` past the end reads to the blob's end instead. The
+    // guard above already keeps `from` below `b.len()`, so its conversion cannot fail; the cast is
+    // written the same way so no reader has to re-derive that.
+    let from = usize::try_from(from).unwrap_or(usize::MAX);
+    let end = from
+        .saturating_add(usize::try_from(count).unwrap_or(usize::MAX))
+        .min(b.len());
     Some(b[from..end].to_vec())
 }
 

@@ -94,7 +94,8 @@ no workbench, 2 usage (`--workbench` names none of the file's), 4 when the file 
                   Every check prints a `needs:` line (what the Program asks of its target) beside `uses:`
 --json            {\"ok\", \"workbenches\", \"diagnostics\", \"problems\", \"uses\", \"needs\", \"limits\"}; a diagnostic has
                   wb-base's shape, a `file` and its `workbench` (none for a warning of the file itself); `problems`
-                  are the build's warnings; `uses` and `needs` are lists by workbench; `limits` the `target` lines'
+                  are the build's warnings; `uses` and `needs` are lists by workbench (`needs` is `null` for a
+                  workbench whose needs are unknown: a part's hooks did not lower); `limits` the `target` lines'
                   figures by workbench ({target, part, memory, memoryLimit, stack, stackLimit, depth})
 
 example

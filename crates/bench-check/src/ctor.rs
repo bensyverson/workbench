@@ -228,6 +228,19 @@ impl Cx<'_> {
         if let Some(t) = target
             && let Some((d, fields)) = self.record_fields(t)
         {
+            // The kit-opaque types (1j3grZ): `.(...)` is a constructor too, so it refuses
+            // `Rng`, `Site` and the param records exactly as `record_call` does (`[settle.kit-types]`).
+            if let Some(by) = opaque_kit(self.sema.is_core(d), decl_name(self.src, d)) {
+                let name = self.show(t);
+                self.loose_args(args);
+                self.err(
+                    span,
+                    codes::KIT_OPAQUE,
+                    format!("`{name}` is opaque: it is {by}."),
+                    "Take one from where it is given; it has no fields to write.",
+                );
+                return Out::plain(ERROR);
+            }
             if self.is_host_blob(t) {
                 self.loose_args(args);
                 self.blob_made(span);

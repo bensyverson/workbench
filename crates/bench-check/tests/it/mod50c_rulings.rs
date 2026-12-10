@@ -177,3 +177,36 @@ fn a_name_union_still_takes_a_bare_name() {
         "name Col\nname Src\nunion R { a(x: Col), b(y: Src) }\npub builder T { s: [new Col], r: R? }\npub language T {}\npub let p = T().s(q).r(q)",
     );
 }
+
+// ---- 1j3grZ: `.(...)` is an anonymous record's constructor too, so like `record_call` it must
+// refuse the kit-opaque types: a hand-made `Rng`, `Site` or param record is A073 either way ----
+
+#[test]
+fn anon_record_rng_is_refused() {
+    refuses("fn f() -> Rng { return .(state: 3) }", codes::KIT_OPAQUE);
+}
+
+#[test]
+fn anon_record_site_is_refused() {
+    refuses("fn f() -> Site { return .(id: 3) }", codes::KIT_OPAQUE);
+}
+
+#[test]
+fn anon_record_param_is_refused() {
+    // The name `ParamF64` is already refused where it is written ([param.type]); the reachable
+    // place is `Param<f64>`, which resolves to the same core record.
+    refuses("fn f() -> Param<f64> { return .(value: 3.0) }", codes::KIT_OPAQUE);
+}
+
+#[test]
+fn anon_record_ordinary_record_still_works() {
+    accepts("record P { x: int, y: int }\nfn f() -> P { return .(x: 1, y: 2) }");
+}
+
+#[test]
+fn the_kit_opaque_types_given_by_the_kit_still_work() {
+    // The core still hands out its own values: `next` takes an `inout Rng`, and a `Param<f64>`'s
+    // `.value` reads.
+    accepts("fn f(r: inout Rng) -> f64 { return next(&r) }");
+    accepts("fn f(p: Param<f64>) -> f64 { return p.value }");
+}
