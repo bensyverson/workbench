@@ -117,8 +117,11 @@ fn a_second_seek_to_where_the_run_already_is_logs_nothing() {
 }
 
 /// A step as (T, the state's hash): what a replay must reach, whatever it logged on the way.
-fn record(live: &Live) -> Vec<(f64, Vec<u8>)> {
-    live.hashes().iter().map(|h| (h.t.as_f64(), h.hash.to_vec())).collect()
+fn record(live: &Live) -> Vec<(f64, Option<Vec<u8>>)> {
+    live.hashes()
+        .iter()
+        .map(|h| (h.t.as_f64(), h.hash.map(|x| x.to_vec())))
+        .collect()
 }
 
 /// The log stays what a replay reads: after a seek to where the run stands, a fresh run that replays the log and is
@@ -145,5 +148,26 @@ fn a_replay_of_the_log_after_a_seek_at_the_head_reaches_the_same_state() {
         record(&b.live),
         wants,
         "a replay of the log reached another state, or another T"
+    );
+}
+
+/// The page's run hashes its state at checkpoints, not at every step (leaf RoO1sH): a step keeps its instant and
+/// the hash is there at a checkpoint, and the run's record has the end's too.
+#[test]
+fn the_pages_run_keeps_a_hash_at_checkpoints_not_every_step() {
+    let mut d = Deck::open();
+    d.play(400);
+    let kept = d.live.hashes().iter().filter(|h| h.hash.is_some()).count();
+    assert!(d.live.hashes().len() > 8, "the run stepped");
+    assert!(
+        kept >= 1 && kept < d.live.hashes().len(),
+        "{kept} of {}",
+        d.live.hashes().len()
+    );
+    let record = d.live.record();
+    assert_eq!(record.hash_every, wb_run::HashEvery::Checkpoints);
+    assert!(
+        record.hashes.last().is_some_and(|h| h.hash.is_some()),
+        "the end is hashed"
     );
 }

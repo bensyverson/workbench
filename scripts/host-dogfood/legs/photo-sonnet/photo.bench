@@ -1,0 +1,483 @@
+bench 1
+// A photo filter. A person gives a picture (chooses a file, or drops one on the page), moves
+// three sliders and a switch, sees the original and the result side by side, and saves the result.
+//
+// Time: a picture can have millions of pixels, and a step must stay short, so no step filters a
+// whole picture. The work is a pipeline (tone, then a blur across, then a blur down) that a
+// step advances by WORK_PER_TICK loop passes and then leaves, on a ticking clock. The page
+// shows a small copy of the picture (`previewSide` pixels on its longer side), so dragging a
+// slider restarts a small job, and the old result stays on screen until the new one is done.
+// Saving filters the full-size picture the same way, a slice a tick, while the sliders
+// stay usable (the preview has priority).
+//
+// Types: a pixel's channel is a `u8`; settings are ranged `f64`s (and an `int` for the blur).
+
+use view { Node, View, el, text, image, send, pick, drop }
+use host { Blob, Picture, Decode, Decoded, Encode, Encoded, PictureFormat, Save, Saved, Refusal, File }
+
+// GUESS: one file holds the builder, its language, its ui block and the Program's `let`.
+pub builder Photo {
+  suffix: String = "filtered",
+  previewSide: int in 64...1024 = 400,
+  quality: int in 1...100 = 90,
+}
+
+let WORK_PER_TICK: int = 150000
+// `Decode.fit` takes a pixel count and has no "just tell me the size", so the size probe asks for
+// a fit no picture reaches, which also tells its answer from the full-size decode of a save.
+let PROBE_FIT: int = 65535
+
+// ---------------------------------------------------------------------------------------------
+// What a person plays
+
+record Level { value: f64 in -1...1 = 0.0 }
+record Radius { value: int in 0...8 = 0 }
+record Flag { value: bool = false }
+
+enum Act { reset, save }
+record Command { what: Act }
+
+// ---------------------------------------------------------------------------------------------
+// The state
+
+record Settings {
+  brightness: f64 in -1...1 = 0.0,
+  contrast: f64 in -1...1 = 0.0,
+  blur: int in 0...8 = 0,
+  gray: bool = false,
+}
+
+enum Stage { tone, across, down, finished }
+
+/// A filter job: a copy of a picture and how far the pipeline has got. `buf` ends as the result.
+record Work {
+  width: int = 0,
+  height: int = 0,
+  buf: Bytes = Bytes([]),
+  tmp: Bytes = Bytes([]),
+  stage: Stage = .finished,
+  line: int = 0,
+  settings: Settings = Settings(),
+}
+
+record Dims { width: int, height: int }
+
+/// A file just given, waiting for both of its decodes. Nothing replaces the picture on show until both are in.
+record Incoming {
+  name: String = "",
+  blob: Blob? = none,
+  size: Dims? = none,
+  small: Picture? = none,
+}
+
+enum Saving { idle, decoding, filtering, encoding, writing }
+
+record OutputFile { name: String, media: String, format: PictureFormat }
+
+record State {
+  settings: Settings = Settings(),
+  incoming: Incoming = Incoming(),
+  name: String = "",
+  source: Blob? = none,
+  size: Dims? = none,
+  base: Picture? = none,
+  shown: Bytes = Bytes([]),
+  preview: Work = Work(),
+  saving: Saving = .idle,
+  exportSettings: Settings = Settings(),
+  target: OutputFile = OutputFile(name: "", media: "image/png", format: .png),
+  export: Work = Work(),
+  message: String = "Choose a picture to begin.",
+}
+
+// ---------------------------------------------------------------------------------------------
+// The filter
+
+fn clampIndex(i: int, n: int) -> int {
+  return min(max(i, 0), n - 1)
+}
+
+/// A whole channel from a computed value: rounded, then held to 0...255.
+fn channel(v: f64) -> u8 {
+  let c: f64 in 0...255 = roundHalfUp(v).clamped()
+  return u8(int(c))
+}
+
+fn toneRow(buf: inout Bytes, width: int, row: int, s: Settings) {
+  let scale = 1.0 + s.contrast
+  let shift = s.brightness * 255.0
+  for x in 0 ..< width {
+    let at = (row * width + x) * 4
+    var r = f64(buf[at])
+    var g = f64(buf[at + 1])
+    var b = f64(buf[at + 2])
+    if s.gray {
+      let y = 0.299 * r + 0.587 * g + 0.114 * b
+      r = y
+      g = y
+      b = y
+    }
+    buf[at] = channel((r - 127.5) * scale + 127.5 + shift)
+    buf[at + 1] = channel((g - 127.5) * scale + 127.5 + shift)
+    buf[at + 2] = channel((b - 127.5) * scale + 127.5 + shift)
+  }
+}
+
+/// A box blur of one channel along one line, by a running sum, so its cost does not grow with the radius.
+fn blurLine(src: Bytes, dst: inout Bytes, start: int, stride: int, length: int, radius: int) {
+  let span = 2 * radius + 1
+  var sum = 0
+  for k in -radius ..< radius + 1 {
+    sum += int(src[start + stride * clampIndex(k, length)])
+  }
+  for i in 0 ..< length {
+    dst[start + stride * i] = u8((sum + span / 2) / span)
+    let gone = clampIndex(i - radius, length)
+    let came = clampIndex(i + radius + 1, length)
+    sum += int(src[start + stride * came]) - int(src[start + stride * gone])
+  }
+}
+
+fn lineCount(stage: Stage, width: int, height: int) -> int {
+  return match stage {
+    .tone => height
+    .across => height
+    .down => width
+    .finished => 0
+  }
+}
+
+/// Loop passes one line of the stage takes: what a step's budget is spent in.
+fn lineCost(stage: Stage, width: int, height: int, radius: int) -> int {
+  return match stage {
+    .tone => width * 4
+    .across => 4 * (width + 2 * radius + 1)
+    .down => 4 * (height + 2 * radius + 1)
+    .finished => 0
+  }
+}
+
+fn nextStage(stage: Stage, radius: int) -> Stage {
+  return match stage {
+    .tone => if radius > 0 { Stage.across } else { Stage.finished }
+    .across => Stage.down
+    .down => Stage.finished
+    .finished => Stage.finished
+  }
+}
+
+fn startWork(pic: Picture, s: Settings) -> Work {
+  return Work(width: pic.width, height: pic.height, buf: pic.rgba, tmp: pic.rgba, stage: .tone, line: 0, settings: s)
+}
+
+fn doLine(w: inout Work) {
+  if w.stage == Stage.tone {
+    toneRow(&w.buf, w.width, w.line, w.settings)
+  } else if w.stage == Stage.across {
+    for c in 0 ..< 4 {
+      blurLine(w.buf, &w.tmp, w.line * w.width * 4 + c, 4, w.width, w.settings.blur)
+    }
+  } else if w.stage == Stage.down {
+    for c in 0 ..< 4 {
+      blurLine(w.tmp, &w.buf, w.line * 4 + c, w.width * 4, w.height, w.settings.blur)
+    }
+  }
+}
+
+/// Runs lines until the budget of loop passes is spent or the job is finished.
+fn advance(w: inout Work, budget: int) {
+  var left = budget
+  while left > 0 && w.stage != Stage.finished {
+    left -= lineCost(w.stage, w.width, w.height, w.settings.blur)
+    doLine(&w)
+    w.line += 1
+    if w.line >= lineCount(w.stage, w.width, w.height) {
+      w.line = 0
+      w.stage = nextStage(w.stage, w.settings.blur)
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Names and messages
+
+/// `<stem>-<word>.<ext>`: the extension stays when it is a JPEG's, and is `png` for any other picture.
+fn outputFile(name: String, word: String) -> OutputFile {
+  let dot = name.chars.lastIndexOf('.')
+  var stem = name
+  var ext = ""
+  if dot != none {
+    stem = name.slice(0, dot)
+    ext = name.slice(dot + 1)
+  }
+  if stem == "" {
+    stem = "picture"
+  }
+  if ext == "jpg" || ext == "jpeg" || ext == "JPG" || ext == "JPEG" {
+    return OutputFile(name: "{stem}-{word}.{ext}", media: "image/jpeg", format: .jpeg)
+  }
+  return OutputFile(name: "{stem}-{word}.png", media: "image/png", format: .png)
+}
+
+fn refusalText(why: Refusal) -> String {
+  return match why {
+    .notOffered => "this place cannot do that"
+    .declined => "it was declined"
+    .tooLarge => "it is too large for this place"
+  }
+}
+
+fn statusLine(st: State) -> String {
+  if st.saving == Saving.filtering {
+    return "Saving: filtering the full-size picture..."
+  }
+  if st.preview.stage != Stage.finished {
+    return "Updating the result..."
+  }
+  return st.message
+}
+
+// ---------------------------------------------------------------------------------------------
+// Outcomes of requests
+
+fn tryCommit(st: inout State, p: Photo) {
+  let inc = st.incoming
+  let blob = inc.blob
+  let size = inc.size
+  let small = inc.small
+  if blob != none && size != none && small != none {
+    st.name = inc.name
+    st.source = blob
+    st.size = size
+    st.base = small
+    st.shown = small.rgba
+    st.preview = startWork(small, st.settings)
+    st.incoming = Incoming()
+    st.message = "Loaded {inc.name}."
+  }
+}
+
+fn decodeDone(st: inout State, p: Photo, request: Decode, pic: Picture) {
+  if request.fit == 0 {
+    if st.saving == Saving.decoding {
+      st.export = startWork(pic, st.exportSettings)
+      st.saving = .filtering
+    }
+  } else if st.incoming.blob == request.blob {
+    if request.fit == PROBE_FIT {
+      st.incoming.size = Dims(width: pic.width, height: pic.height)
+    } else {
+      st.incoming.small = pic
+    }
+    tryCommit(&st, p)
+  }
+}
+
+fn decodeFailed(st: inout State, request: Decode, reason: String) {
+  if request.fit == 0 {
+    if st.saving == Saving.decoding {
+      st.saving = .idle
+      st.message = "Not saved: {reason}."
+    }
+  } else if st.incoming.blob == request.blob {
+    st.message = "{st.incoming.name} is not a picture this page can read ({reason}). The earlier picture, if any, stays."
+    st.incoming = Incoming()
+  }
+}
+
+fn saveFailed(st: inout State, reason: String) {
+  st.saving = .idle
+  st.export = Work()
+  st.message = "Not saved: {reason}."
+}
+
+// ---------------------------------------------------------------------------------------------
+// The language
+
+pub language Photo {
+  fn clock(p: Photo) -> Clock {
+    return .tick(seconds: 0.02)
+  }
+
+  fn init(p: Photo) -> State {
+    return State()
+  }
+
+  fn step(
+    st: inout State,
+    p: Photo,
+    given: [File max 1],
+    brightness: [Level last 1],
+    contrast: [Level last 1],
+    blur: [Radius last 1],
+    gray: [Flag last 1],
+    command: [Command max 4],
+    decodes: inout [Decode max 4],
+    encodes: inout [Encode max 1],
+    saves: inout [Save max 1],
+    decoded: [Decoded max 4],
+    encoded: [Encoded max 1],
+    saved: [Saved max 1]
+  ) {
+    // A file arrives: ask for its size and for a small copy; nothing on show changes until both are back.
+    for f in given {
+      st.incoming = Incoming(name: f.name, blob: f.blob)
+      decodes.push(Decode(blob: f.blob, fit: PROBE_FIT))
+      decodes.push(Decode(blob: f.blob, fit: p.previewSide))
+      st.message = "Reading {f.name}..."
+    }
+
+    // Settings. The inputs share no order with the commands: Reset below wins when both come in one step.
+    var changed = false
+    for l in brightness {
+      st.settings.brightness = l.value
+      changed = true
+    }
+    for l in contrast {
+      st.settings.contrast = l.value
+      changed = true
+    }
+    for r in blur {
+      st.settings.blur = r.value
+      changed = true
+    }
+    for f in gray {
+      st.settings.gray = f.value
+      changed = true
+    }
+    for c in command {
+      match c.what {
+        .reset => {
+          st.settings = Settings()
+          changed = true
+        }
+        .save => {
+          let src = st.source
+          if src != none && st.saving == Saving.idle {
+            st.saving = .decoding
+            st.exportSettings = st.settings
+            st.target = outputFile(st.name, p.suffix)
+            decodes.push(Decode(blob: src, fit: 0))
+            st.message = "Saving..."
+          } else if src == none {
+            st.message = "Choose a picture before saving."
+          } else {
+            st.message = "A save is still under way."
+          }
+        }
+      }
+    }
+    let base = st.base
+    if changed && base != none {
+      st.preview = startWork(base, st.settings)
+    }
+
+    // What the host answered.
+    for d in decoded {
+      match d {
+        .done(request, picture: pic) => decodeDone(&st, p, request, pic)
+        .refused(request, why) => decodeFailed(&st, request, refusalText(why))
+        .failed(request, why) => decodeFailed(&st, request, why)
+      }
+    }
+    for e in encoded {
+      match e {
+        .done(bytes) => {
+          saves.push(Save(name: st.target.name, media: st.target.media, bytes: bytes))
+          st.saving = .writing
+        }
+        .refused(why) => saveFailed(&st, refusalText(why))
+        .failed(why) => saveFailed(&st, why)
+      }
+    }
+    for s in saved {
+      match s {
+        .done(request) => {
+          st.saving = .idle
+          st.message = "Saved {request.name}."
+        }
+        .refused(why) => saveFailed(&st, refusalText(why))
+        .failed(why) => saveFailed(&st, why)
+      }
+    }
+
+    // One slice of work: the preview first, so the sliders stay quick, else the save's job.
+    if st.preview.stage != Stage.finished {
+      advance(&st.preview, WORK_PER_TICK)
+      if st.preview.stage == Stage.finished {
+        st.shown = st.preview.buf
+      }
+    } else if st.saving == Saving.filtering {
+      advance(&st.export, WORK_PER_TICK)
+      if st.export.stage == Stage.finished {
+        let result = Picture(width: st.export.width, height: st.export.height, rgba: st.export.buf)
+        encodes.push(Encode(picture: result, format: st.target.format, quality: p.quality))
+        st.saving = .encoding
+        st.export = Work()
+      }
+    }
+  }
+
+  fn text(st: State, p: Photo) -> String {
+    return statusLine(st)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What a person sees
+
+pub ui Photo {
+  /// Picture
+  /// Original on the left, filtered on the right, at one size.
+  fn workspace(st: State, p: Photo, v: View) -> Node {
+    let base = st.base
+    let size = st.size
+    var kids: [Node] = []
+    kids.push(el(.div, .(), [
+      el(.button, .(on: pick(given)), [text("Choose a picture")]),
+      el(.button, .(on: send(command, Command(what: .reset))), [text("Reset")]),
+      el(.button, .(on: send(command, Command(what: .save)), disabled: base == none || st.saving != Saving.idle), [text("Save")]),
+    ]))
+    kids.push(el(.p, .(), [text(statusLine(st))]))
+    if base != none {
+      let w = f64(base.width)
+      let h = f64(base.height)
+      let dims = if size != none { "{size.width} x {size.height} px" } else { "" }
+      kids.push(el(.p, .(), [text("{st.name}  {dims}  (shown at {base.width} x {base.height})")]))
+      kids.push(el(.div, .(style: "display:flex;gap:12px"), [
+        el(.div, .(), [
+          el(.p, .(), [text("Original")]),
+          image(base.width, base.height, base.rgba, .(width: w, height: h)),
+        ]),
+        el(.div, .(), [
+          el(.p, .(), [text("Filtered")]),
+          image(base.width, base.height, st.shown, .(width: w, height: h)),
+        ]),
+      ]))
+    } else {
+      kids.push(el(.div, .(on: pick(given), style: "border:2px dashed #888;padding:48px;text-align:center"), [
+        text("Choose a picture, or drop one here."),
+      ]))
+    }
+    return el(.div, .(drop: drop(given)), kids)
+  }
+
+  /// Picture
+  control given = .file(accept: ["image/*"], max: 200000000, multiple: false)
+  /// Brightness
+  /// Darker to lighter; the middle changes nothing.
+  control brightness = .number(step: 0.01, shows: (st) => st.settings.brightness)
+  /// Contrast
+  /// Flatter to harsher; the middle changes nothing.
+  control contrast = .number(step: 0.01, shows: (st) => st.settings.contrast)
+  /// Blur
+  /// A box blur of this radius; 0 is none.
+  control blur = .number(unit: "px", shows: (st) => st.settings.blur)
+  /// Gray
+  control gray = .toggle(shows: (st) => st.settings.gray)
+  control command = .record
+
+  page = .row(items: [(3.0, .pane(view: workspace)), (1.0, .controls)])
+}
+
+pub let photo = Photo().suffix("filtered").previewSide(400).quality(90)

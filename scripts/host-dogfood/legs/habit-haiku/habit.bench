@@ -1,0 +1,261 @@
+bench 1
+use host { WallTime, localDay }
+use view { Node, View, el, text, play, send }
+
+// Calendar and week helpers. Day numbers count whole days since 1970-01-01 (an i64, as localDay gives).
+
+/// Weekday names, Monday first.
+let weekdayNames: [String] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+
+/// Month names, January first.
+let monthNames: [String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/// Monday is 0. 1970-01-01 was a Thursday, which is 3.
+fn weekdayIndex(day: i64) -> int {
+  return int(((day + 3) % 7 + 7) % 7)
+}
+
+/// The year, month (1 to 12) and day of month for a day number, by the proleptic Gregorian
+/// calendar (days after year 0).
+// STRAIN: the host gives a day number (localDay) but no calendar date, so the Program converts it itself; wanted a host call such as localDate(w) giving year, month and day.
+// GUESS: the conversion is only checked for days after year 0 (no negative day numbers are used here).
+fn civil(days: i64) -> (i64, i64, i64) {
+  let z = days + 719468
+  let era = z / 146097
+  let doe = z - era * 146097
+  let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+  let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+  let mp = (5 * doy + 2) / 153
+  let d = doy - (153 * mp + 2) / 5 + 1
+  let m = if mp < 10 { mp + 3 } else { mp - 9 }
+  let y = yoe + era * 400
+  return (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+/// "Wed 9 Dec 2026"
+fn dateText(day: i64) -> String {
+  let (y, m, d) = civil(day)
+  return "{weekdayNames[weekdayIndex(day)]} {d} {monthNames[int(m) - 1]} {y}"
+}
+
+/// "Wed 9", the label of one day's cell.
+fn cellLabel(day: i64) -> String {
+  let (_, _, d) = civil(day)
+  return "{weekdayNames[weekdayIndex(day)]} {d}"
+}
+
+// Streaks. A day's check is its day number in a habit's `done` list.
+
+/// How many days in a row are checked, counting down from `start`.
+fn countBack(done: [i64], start: i64) -> int {
+  var n = 0
+  var d = start
+  while done.contains(d) {
+    n += 1
+    d -= 1
+  }
+  return n
+}
+
+/// The current streak: it ends today, or yesterday when today is not checked yet.
+fn currentStreak(done: [i64], today: i64) -> int {
+  if done.contains(today) {
+    return countBack(done, today)
+  }
+  return countBack(done, today - 1)
+}
+
+/// The longest run of consecutive checked days ever.
+fn longestRun(done: [i64]) -> int {
+  var best = 0
+  var run = 0
+  var prev: i64? = none
+  for d in done.sorted((a, b) => a < b) {
+    if prev != none && d == prev {
+      continue
+    }
+    if prev != none && d == prev + 1 {
+      run += 1
+    } else {
+      run = 1
+    }
+    if run > best {
+      best = run
+    }
+    prev = d
+  }
+  return best
+}
+
+// The person's habits, and the records that change them.
+
+/// One habit and the days it was done, as day numbers.
+record Habit { name: String, done: [i64] }
+
+/// The whole state. The habits and their checks are kept between visits.
+record State {
+  persist habits: [Habit] = [],
+  today: i64 = 0,
+  draft: String = "",
+  notice: String = "",
+}
+
+/// What the text box holds, as the person types it.
+record Typed { value: String }
+
+/// A request to add a habit with this name.
+record Add { name: String }
+
+/// A request to remove the habit at this position in the list.
+record Remove { index: int }
+
+/// A request to switch one day of one habit on or off.
+record Toggle { habit: int, day: i64 }
+
+/// Adds a habit with a name that is not empty, not too long and not already listed.
+fn addName(st: inout State, raw: String) {
+  let name = raw.trim()
+  if name == "" {
+    st.notice = "A habit needs a name."
+    return
+  }
+  if name.chars.count > 40 {
+    st.notice = "Keep a habit name to 40 characters."
+    return
+  }
+  if st.habits.any((h) => h.name == name) {
+    st.notice = "{name} is already on the list."
+    return
+  }
+  st.habits.push(Habit(name: name, done: []))
+  st.notice = ""
+  // GUESS: clearing the state's draft empties the text box, because a play gesture shows the value the state keeps.
+  st.draft = ""
+}
+
+/// Removes the habit at `index`, and does nothing when there is none there.
+fn removeAt(st: inout State, index: int) {
+  if index < 0 || index >= st.habits.count {
+    return
+  }
+  var kept: [Habit] = []
+  for (i, h) in st.habits.indexed() {
+    if i != index {
+      kept.push(h)
+    }
+  }
+  st.habits = kept
+}
+
+/// Switches a day on or off, for the seven days through today only.
+fn toggleOn(st: inout State, t: Toggle) {
+  if t.habit < 0 || t.habit >= st.habits.count {
+    return
+  }
+  if t.day > st.today || t.day < st.today - 6 {
+    return
+  }
+  let day = t.day
+  if st.habits[t.habit].done.contains(day) {
+    st.habits[t.habit].done = st.habits[t.habit].done.filter((x) => x != day)
+  } else {
+    st.habits[t.habit].done.push(day)
+  }
+}
+
+pub builder Tracker {
+  /// The heading of the page.
+  title: String = "Habits",
+}
+
+pub language Tracker {
+  /// The clock ticks every 30 seconds, so the week moves on at midnight without a press.
+  fn clock(p: Tracker) -> Clock {
+    return .tick(seconds: 30.0)
+  }
+
+  fn init(p: Tracker) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Tracker, w: WallTime, draft: [Typed max 4], addHabit: [Add max 4], removeHabit: [Remove max 4], toggleDay: [Toggle max 40]) {
+    // GUESS: the week moves on at most 30 seconds after midnight, because `today` is read on each tick, not at midnight itself.
+    st.today = localDay(w)
+    for d in draft {
+      st.draft = d.value
+    }
+    for a in addHabit {
+      addName(&st, a.name)
+    }
+    // GUESS: removals and adds in one step are applied in the order of their ports (add, remove, toggle), since the ports share no order.
+    for r in removeHabit {
+      removeAt(&st, r.index)
+    }
+    for t in toggleDay {
+      toggleOn(&st, t)
+    }
+  }
+
+  fn text(st: State, p: Tracker) -> String {
+    return "{p.title}: {st.habits.count} habit(s), today {dateText(st.today)}"
+  }
+}
+
+pub ui Tracker {
+  /// Habit name
+  /// The name to add, as typed.
+  control draft = .text(max: 40)
+
+  // GUESS: a `.record` Control is written with no parentheses after the kind (the table names `.record` bare; no example shows it).
+  /// Add a habit
+  control addHabit = .record
+
+  /// Remove a habit
+  control removeHabit = .record
+
+  /// Check a day
+  control toggleDay = .record
+
+  /// Habits
+  /// Each habit with its last seven days, today at the right, and its streaks.
+  fn habits(st: State, p: Tracker, v: View) -> Node {
+    var rows: [Node] = [
+      el(.h1, .(), [text(p.title)]),
+      el(.p, .(), [text("Today is {dateText(st.today)}. The week moves on at midnight.")]),
+      el(.div, .(), [
+        el(.input, .(kind: .text, placeholder: "A habit, for example: walk", on: play(draft, st.draft)), []),
+        el(.button, .(on: send(addHabit, Add(name: st.draft))), [text("Add")]),
+      ]),
+    ]
+    if st.notice != "" {
+      rows.push(el(.p, .(), [text(st.notice)]))
+    }
+    if st.habits.count == 0 {
+      rows.push(el(.p, .(), [text("No habits yet. Type a habit above and press Add.")]))
+    }
+    for (i, h) in st.habits.indexed() {
+      rows.push(habitRow(st, i, h))
+    }
+    return el(.div, .(), rows)
+  }
+}
+
+/// One habit: its seven day cells, its streaks and its Remove button.
+fn habitRow(st: State, i: int, h: Habit) -> Node {
+  var cells: [Node] = []
+  for k in 0 ..< 7 {
+    let day = st.today - 6 + i64(k)
+    let mark = if h.done.contains(day) { "[x]" } else { "[ ]" }
+    cells.push(el(.button, .(key: "d{k}", title: dateText(day), on: send(toggleDay, Toggle(habit: i, day: day))), [text("{cellLabel(day)} {mark}")]))
+  }
+  let streak = currentStreak(h.done, st.today)
+  let best = longestRun(h.done)
+  return el(.div, .(key: "h{i}"), [
+    el(.h3, .(), [text(h.name)]),
+    el(.div, .(), cells),
+    el(.p, .(), [text("Streak {streak} in a row, longest {best}")]),
+    el(.button, .(on: send(removeHabit, Remove(index: i))), [text("Remove")]),
+  ])
+}
+
+pub let tracker = Tracker()

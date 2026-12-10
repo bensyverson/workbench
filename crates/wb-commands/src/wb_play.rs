@@ -149,7 +149,15 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     };
     let c = &loaded.checked;
     if let Some(record) = &record {
-        return replay_record(c, file, rec, record, a.engine.unwrap_or_default(), a.json, host);
+        return replay_record(
+            c,
+            file,
+            rec,
+            record,
+            (a.engine.unwrap_or_default(), a.bisect),
+            a.json,
+            host,
+        );
     }
     let log = log.unwrap_or_else(|| RunLog {
         program: name.clone(),
@@ -173,7 +181,7 @@ fn replay_record(
     file: &str,
     rec: &Composed,
     record: &WorkbenchRecord,
-    engine: wb_run::EngineKind,
+    (engine, want_bisect): (wb_run::EngineKind, bool),
     json: bool,
     host: &dyn Host,
 ) -> Output {
@@ -277,18 +285,80 @@ fn replay_record(
                     }
                     Output::ok(s)
                 }
-                Some(e) if json => failure(true, &e, "", None, Exit::No),
-                Some(e) => Output::fail(
-                    Exit::No,
-                    format!(
-                        "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n",
-                        e.code,
-                        at(&e),
-                        e.message
-                    ),
-                ),
+                Some(e) => {
+                    let found = want_bisect.then(|| match &r.interval {
+                        Some(i) if record.inputs.iter().any(|x| x.kind == wb_run::InputKind::Rebuild) => format!(
+                            "a record with a rebuild is not bisected (the interval is part `{}`, instants {} to {})",
+                            i.part, i.first, i.last
+                        ),
+                        Some(i) => bisect_note(c, rec, record, engine, i, host),
+                        None => "the difference is not in a part's state hash".to_string(),
+                    });
+                    if json {
+                        return failure(true, &e, "", found.map(|v| ("bisect", Value::string(v))), Exit::No);
+                    }
+                    Output::fail(
+                        Exit::No,
+                        format!(
+                            "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n{}",
+                            e.code,
+                            at(&e),
+                            e.message,
+                            found.map_or(String::new(), |v| format!("bisect: {v}\n"))
+                        ),
+                    )
+                }
             }
         }
+    }
+}
+
+/// `--bisect`: reruns the interval per step on the engine asked for and on a reference (the tree walker, or the IR
+/// interpreter when the tree walker is the one asked for), and says the first instant they differ at. A sparse record
+/// keeps no hash between its checkpoints, so one engine alone cannot name the step.
+fn bisect_note(
+    c: &Checked,
+    rec: &Composed,
+    record: &WorkbenchRecord,
+    engine: wb_run::EngineKind,
+    interval: &wb_run::WorkbenchInterval,
+    host: &dyn Host,
+) -> String {
+    let reference = if engine == wb_run::EngineKind::Tree {
+        wb_run::EngineKind::Ir
+    } else {
+        wb_run::EngineKind::Tree
+    };
+    let start = |engine| {
+        let options = RunOptions {
+            engine,
+            compiler: host.compiler().map(wb_run::CompilerRef),
+            ..RunOptions::default()
+        };
+        wb_run::replay_workbench_start(c, rec, record, options).map(|run| (run, record))
+    };
+    let after = interval.after.map_or("the start".to_string(), |t| t.text());
+    match (start(engine), start(reference)) {
+        (Ok(a), Ok(b)) => match wb_run::bisect_workbench(a, b, None, interval) {
+            Ok(Some(d)) => format!(
+                "`{}` and `{}` first differ at instant {} (T {}) in part `{}`. The interval was after {after} through {}.",
+                engine.as_str(),
+                reference.as_str(),
+                d.instant + 1,
+                d.t.text(),
+                d.part,
+                interval.through.text()
+            ),
+            Ok(None) => format!(
+                "`{}` and `{}` agree at every step of part `{}` after {after} through {}: the record's hash there comes from another build or source, or the record was edited.",
+                engine.as_str(),
+                reference.as_str(),
+                interval.part,
+                interval.through.text()
+            ),
+            Err(e) => format!("the interval could not be rerun: {} {}", e.code, e.message),
+        },
+        (Err(e), _) | (_, Err(e)) => format!("the interval could not be rerun: {} {}", e.code, e.message),
     }
 }
 
@@ -336,6 +406,7 @@ fn play(
         seed: log.seed,
         engine: a.engine.unwrap_or_default(),
         compiler: host.compiler().map(wb_run::CompilerRef),
+        hash_every: a.hash_every.unwrap_or_default(),
         ..RunOptions::default()
     };
     // each part starts on the state composing it evaluated, so `init` is evaluated once
@@ -365,7 +436,7 @@ fn play(
     } = engines(&run);
     let mut init: Vec<(String, Snapshot)> = Vec::new();
     for (part, hash) in run.init_hashes() {
-        match snapshot(&mut run, c, &part, &hash, 0) {
+        match snapshot(&mut run, c, &part, Some(&hash), 0) {
             Ok(s) => init.push((part, s)),
             Err(e) => return failure(a.json, &e, &format!("Fix part `{part}`'s `text` hook."), None, Exit::No),
         }
@@ -391,8 +462,8 @@ fn play(
         for (part, hash) in &stepped {
             let i = names.iter().position(|n| n == part).unwrap_or(0);
             // A stopped part has no `text` to read; its hash is still its state's.
-            let s = snapshot(&mut run, c, part, hash, from[i]).unwrap_or_else(|_| Snapshot {
-                hash: wb_run::hex(hash),
+            let s = snapshot(&mut run, c, part, hash.as_ref(), from[i]).unwrap_or_else(|_| Snapshot {
+                hash: hash.as_ref().map(wb_run::hex),
                 text: String::new(),
                 outputs: Vec::new(),
                 emitted: Vec::new(),

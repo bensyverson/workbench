@@ -5,7 +5,7 @@
 use crate::build_event::BuildEvent;
 use crate::codes::*;
 use crate::engine::{EngineKind, Fault};
-use crate::log::{Input, InputKind, StepHash};
+use crate::log::{HashEvery, Input, InputKind, StepHash};
 use crate::ports::{ParamInfo, Port, core_record};
 use crate::seconds::Seconds;
 use crate::source::Source;
@@ -28,6 +28,7 @@ mod ports;
 mod read;
 mod rebuild;
 mod redo;
+mod seal;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -73,6 +74,9 @@ pub struct RunOptions<'a> {
     pub compiler: Option<CompilerRef<'a>>,
     /// Keep the audio blocks the steps make for `Run::take_audio` (a host that plays them); off, a run keeps none.
     pub collect_audio: bool,
+    /// How often the state is hashed (`HashEvery`): every step by default, which the parity suite and the goldens
+    /// rely on; the page hashes at checkpoints.
+    pub hash_every: HashEvery,
 }
 
 impl Default for RunOptions<'_> {
@@ -87,6 +91,7 @@ impl Default for RunOptions<'_> {
             engine: EngineKind::Tree,
             compiler: None,
             collect_audio: false,
+            hash_every: HashEvery::Step,
         }
     }
 }
@@ -228,6 +233,10 @@ pub struct Run<'a> {
     zero: bool,
     t: Seconds,
     hashes: Vec<StepHash>,
+    hash_every: HashEvery,
+    /// A replay's: which steps to hash, by their place among the steps, so it hashes exactly where its record has a
+    /// hash (and no lazy seal adds one).
+    hash_plan: Option<Vec<bool>>,
     emitted: Vec<Emitted>,
     stopped: Option<RunError>,
     build_events: Vec<BuildEvent>,
@@ -345,6 +354,8 @@ impl<'a> Run<'a> {
             zero: false,
             t: Seconds::ZERO,
             hashes: Vec::new(),
+            hash_every: options.hash_every,
+            hash_plan: None,
             emitted: Vec::new(),
             stopped: None,
             build_events: Vec::new(),

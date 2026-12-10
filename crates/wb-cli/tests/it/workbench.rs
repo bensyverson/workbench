@@ -389,6 +389,39 @@ fn play_records_and_replays_the_same_run_and_a_changed_hash_diverges() {
 }
 
 #[test]
+fn play_hash_every_writes_a_sparse_record_that_replays_and_bisect_reruns_the_interval() {
+    let (dir, file) = camera("play-hash-every");
+    let log = put(&dir, "log.json", CAMERA_LOG);
+    let rec = dir.join("run.json").to_string_lossy().into_owned();
+    let o = wb(&[
+        "play",
+        &file,
+        &log,
+        "--until",
+        "3",
+        "--hash-every",
+        "end",
+        "--record",
+        &rec,
+    ]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let text = std::fs::read_to_string(&rec).expect("record");
+    assert!(text.contains("\"hashEvery\":\"end\""), "{text}");
+    let o = wb(&["play", &file, "--replay", &rec]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    // the end's hash of a part changed: the replay names the part, and --bisect reruns what led to it
+    let last = text.rsplit('"').collect::<Vec<_>>();
+    let end_hash = last.iter().find(|w| is_hash(w)).expect("a hash").to_string();
+    assert_eq!(text.matches(&end_hash).count(), 1);
+    let tampered = put(&dir, "tampered.json", &text.replacen(&end_hash, &"0".repeat(64), 1));
+    let o = wb(&["play", &file, "--replay", &tampered, "--bisect"]);
+    assert_eq!(code(&o), 1, "{}", all(&o));
+    assert!(err(&o).contains("N005") && err(&o).contains("bisect:"), "{}", all(&o));
+    let o = wb(&["play", &file, "--replay", &rec, "--hash-every", "end"]);
+    assert_eq!(code(&o), 2, "{}", all(&o));
+}
+
+#[test]
 fn play_an_input_a_wire_feeds_is_refused_with_the_wire() {
     let (dir, file) = camera("play-wired");
     let log = put(

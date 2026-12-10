@@ -65,7 +65,10 @@ fn start_on(src: &str, every: Seconds, engine: EngineKind) -> Run<'static> {
 
 /// Each instant that stepped, with its hash.
 fn th(hashes: &[wb_run::StepHash]) -> Vec<(Seconds, [u8; 32])> {
-    hashes.iter().map(|h| (h.t, h.hash)).collect()
+    hashes
+        .iter()
+        .map(|h| (h.t, h.hash.expect("hashed every step")))
+        .collect()
 }
 
 fn boost(run: &Run) -> String {

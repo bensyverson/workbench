@@ -65,7 +65,15 @@ fn states(run: &WorkbenchRun) -> Vec<String> {
 fn hashes(run: &WorkbenchRun) -> Vec<(Seconds, Vec<(String, String)>)> {
     run.hashes()
         .iter()
-        .map(|h| (h.t, h.parts.iter().map(|(p, x)| (p.clone(), wb_run::hex(x))).collect()))
+        .map(|h| {
+            (
+                h.t,
+                h.parts
+                    .iter()
+                    .map(|(p, x)| (p.clone(), wb_run::hex(x.as_ref().expect("hashed every step"))))
+                    .collect(),
+            )
+        })
         .collect()
 }
 

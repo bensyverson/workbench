@@ -257,7 +257,7 @@ fn a_replay_finds_a_changed_hash_and_the_record_reads_back() {
     let back = WorkbenchRecord::from_json(&record.to_json()).expect("reads back");
     assert_eq!(back, record);
     let mut changed = record.clone();
-    changed.instants[1].parts[0].1[0] ^= 1;
+    changed.instants[1].parts[0].1.as_mut().expect("hashed")[0] ^= 1;
     let r = replay_workbench(&f.ck, &f.composed, &changed, RunOptions::default()).expect("replays");
     assert_eq!(r.diverged.expect("diverged").code, "N005");
 }

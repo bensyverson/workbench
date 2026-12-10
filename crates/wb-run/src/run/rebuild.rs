@@ -507,6 +507,8 @@ impl<'a> Run<'a> {
     /// mark in `rebuild_inits` is the hash of the state left in force, so a replay that chooses
     /// otherwise diverges.
     pub(super) fn install(&mut self, mut fresh: Fresh<'a>, t: Seconds, keep: bool) -> StateFate {
+        // The state the last step made is about to go: its hash is kept now if the run kept none.
+        let _ = self.seal_tail();
         let fate = if keep {
             fresh.keep_state_of(&self.cur)
         } else {

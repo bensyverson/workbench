@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "bench-check"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-syntax",
  "wb-base",
@@ -12,7 +12,7 @@ dependencies = [
 
 [[package]]
 name = "bench-eval"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-math",
@@ -23,7 +23,7 @@ dependencies = [
 
 [[package]]
 name = "bench-gpu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-ir",
  "bench-rt",
@@ -31,7 +31,7 @@ dependencies = [
 
 [[package]]
 name = "bench-ir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "bench-lir"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-ir",
@@ -54,11 +54,20 @@ dependencies = [
 
 [[package]]
 name = "bench-math"
-version = "0.1.0"
+version = "0.2.0"
+
+[[package]]
+name = "bench-query"
+version = "0.2.0"
+dependencies = [
+ "bench-check",
+ "bench-syntax",
+ "wb-base",
+]
 
 [[package]]
 name = "bench-rt"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-math",
@@ -68,14 +77,14 @@ dependencies = [
 
 [[package]]
 name = "bench-syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "wb-base",
 ]
 
 [[package]]
 name = "bench-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-ir",
@@ -96,11 +105,11 @@ dependencies = [
 
 [[package]]
 name = "wb-abi"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "wb-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
@@ -109,40 +118,51 @@ dependencies = [
 
 [[package]]
 name = "wb-base"
-version = "0.1.0"
+version = "0.2.0"
+
+[[package]]
+name = "wb-book"
+version = "0.2.0"
+dependencies = [
+ "wb-base",
+ "wb-verbs",
+]
 
 [[package]]
 name = "wb-bundle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "wb-base",
 ]
 
 [[package]]
 name = "wb-commands"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
  "bench-gpu",
  "bench-ir",
  "bench-lir",
+ "bench-query",
  "bench-rt",
  "bench-syntax",
  "bench-wasm",
  "wb-abi",
  "wb-base",
+ "wb-book",
  "wb-bundle",
  "wb-package",
  "wb-panel",
  "wb-run",
  "wb-ui",
+ "wb-verbs",
  "wb-workbench",
 ]
 
 [[package]]
 name = "wb-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
@@ -153,32 +173,35 @@ dependencies = [
  "wb-abi",
  "wb-agent",
  "wb-base",
+ "wb-book",
  "wb-bundle",
  "wb-commands",
  "wb-package",
  "wb-panel",
  "wb-run",
  "wb-ui",
+ "wb-verbs",
  "wb-workbench",
 ]
 
 [[package]]
 name = "wb-package"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "bench-syntax",
  "wb-base",
 ]
 
 [[package]]
 name = "wb-panel"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "wb-base",
 ]
 
 [[package]]
 name = "wb-run"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
@@ -192,7 +215,7 @@ dependencies = [
 
 [[package]]
 name = "wb-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",
@@ -207,8 +230,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wb-verbs"
+version = "0.2.0"
+dependencies = [
+ "wb-base",
+]
+
+[[package]]
 name = "wb-wasm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-lir",
  "bench-math",
@@ -221,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "wb-workbench"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bench-check",
  "bench-eval",

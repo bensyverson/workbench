@@ -1,0 +1,441 @@
+bench 1
+// An explorer for a person's own CSV file: a table one screenful at a time, sort, filter and a
+// summary of each numeric column.
+//
+// What it reads, and what it does when a file is bigger. It reads at most the first READ_BYTES
+// bytes of the file (cut back to the last whole line) and at most `maxRows` data rows; the view
+// says so when either limit cut the file short. It never holds the file itself, only the rows it
+// read. A quoted field may hold a comma or a doubled quote but not a line break.
+use host { File, window } // GUESS: `window` must be imported bare for `<blob>.window(…)` to resolve by [call.ufcs]
+use view { Node, View, el, text, send, play, pick, drop }
+
+let READ_BYTES: int = 2097152
+let MAX_COLUMNS: int = 64
+
+pub builder Csv {
+  rowsPerPage: int in 5...200 = 25,
+  maxRows: int in 100...100000 = 20000,
+}
+
+// ---------------------------------------------------------------------------------------------
+// What the file gives
+
+record Column {
+  name: String,
+  numeric: bool,
+  count: int,
+  leftOut: int,
+  least: f64,
+  greatest: f64,
+  mean: f64,
+}
+
+record Table {
+  name: String,
+  size: i64,
+  bytesRead: int,
+  truncated: bool,
+  rowsCapped: bool,
+  columns: [Column],
+  rows: [[String]],
+}
+
+record Problem { file: String, message: String }
+
+enum Where { first, back, forward, last }
+
+// ---------------------------------------------------------------------------------------------
+// What a person plays (each is a Control's record, see the ui block)
+
+record SortBy { column: int }
+record FilterColumn { column: int }
+record FilterText { value: String }
+record Move { to: Where }
+
+record State {
+  table: Table? = none,
+  problem: Problem? = none,
+  shown: [int] = [],
+  start: int = 0,
+  sortColumn: int? = none,
+  descending: bool = false,
+  filterColumn: int = 0,
+  filterText: String = "",
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the text
+
+fn number(cell: String) -> f64? {
+  let v = cell.trim().toF64()
+  if v == none { return none }
+  if !v.isFinite { return none }
+  return v
+}
+
+fn splitLine(line: String) -> [String] {
+  if !line.contains("\"") { return line.split(",") }
+  var cells: [String] = []
+  var cur = ""
+  var quoted = false
+  let cs = line.chars
+  var i = 0
+  while i < cs.count {
+    let c = cs[i]
+    if quoted {
+      if c == '\"' {
+        if i + 1 < cs.count && cs[i + 1] == '\"' {
+          cur += "\""
+          i += 1
+        } else {
+          quoted = false
+        }
+      } else {
+        cur += String([c])
+      }
+    } else if c == '\"' {
+      quoted = true
+    } else if c == ',' {
+      cells.push(cur)
+      cur = ""
+    } else {
+      cur += String([c])
+    }
+    i += 1
+  }
+  cells.push(cur)
+  return cells
+}
+
+fn stripCr(line: String) -> String {
+  if line.endsWith("\r") { return line.slice(0, line.chars.count - 1) }
+  return line
+}
+
+fn summarize(name: String, index: int, rows: [[String]]) -> Column {
+  var count = 0
+  var leftOut = 0
+  var words = 0
+  var sum = 0.0
+  var least = 0.0
+  var greatest = 0.0
+  for row in rows {
+    let cell = row[index].trim()
+    if cell == "" {
+      leftOut += 1
+      continue
+    }
+    let v = number(cell)
+    if v == none {
+      leftOut += 1
+      words += 1
+      continue
+    }
+    if count == 0 {
+      least = v
+      greatest = v
+    } else {
+      least = min(least, v)
+      greatest = max(greatest, v)
+    }
+    count += 1
+    sum += v
+  }
+  // A column is numeric when most of its non-empty cells are numbers.
+  let mean = if count > 0 { sum / f64(count) } else { 0.0 }
+  return Column(name: name, numeric: count > words, count: count, leftOut: leftOut, least: least, greatest: greatest, mean: mean)
+}
+
+fn parseTable(body: String, name: String, size: i64, bytesRead: int, truncated: bool, maxRows: int) -> Table fails {
+  if body == "" { fail("The file is empty.") }
+  let lines = body.split("\n")
+  let headLine = stripCr(lines[0])
+  if headLine.trim() == "" { fail("The file has no header row: its first line is empty.") }
+  let header = splitLine(headLine)
+  if header.count > MAX_COLUMNS {
+    fail("The header has {header.count} columns; this explorer reads at most {MAX_COLUMNS}.")
+  }
+  var rows: [[String]] = []
+  var capped = false
+  for i in 1 ..< lines.count {
+    let line = stripCr(lines[i])
+    if line.trim() == "" { continue }
+    if rows.count >= maxRows {
+      capped = true
+      break
+    }
+    let cells = splitLine(line)
+    if cells.count != header.count {
+      fail("Line {i + 1} has {cells.count} cells, but the header has {header.count}.")
+    }
+    rows.push(cells)
+  }
+  var columns: [Column] = []
+  for (i, head) in header.indexed() {
+    columns.push(summarize(head.trim(), i, rows))
+  }
+  return Table(name: name, size: size, bytesRead: bytesRead, truncated: truncated, rowsCapped: capped, columns: columns, rows: rows)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sorting and filtering: `arrange` gives the row numbers to show, in order
+
+fn numLess(a: f64?, b: f64?, desc: bool) -> bool {
+  if a == none { return false }
+  if b == none { return true }
+  return if desc { a > b } else { a < b }
+}
+
+fn textLess(a: String, b: String, desc: bool) -> bool {
+  return if desc { a > b } else { a < b }
+}
+
+fn arrange(t: Table, filterCol: int, needle: String, sortCol: int?, desc: bool) -> [int] {
+  var kept: [int] = []
+  for i in 0 ..< t.rows.count {
+    if needle == "" {
+      kept.push(i)
+    } else if filterCol < t.columns.count && t.rows[i][filterCol].contains(needle) { // STRAIN: I wanted a filter that ignores case, `lower(cell).contains(lower(needle))`; `lower` is a host call that logs one entry per distinct cell, thousands for each keystroke
+      kept.push(i)
+    }
+  }
+  if sortCol == none { return kept }
+  let col = sortCol ?? 0 // STRAIN: `let col = sortCol` after `if sortCol == none { return … }` is still `int?` (A048), so I wrote a fallback that never runs
+  if col < 0 || col >= t.columns.count { return kept }
+  if t.columns[col].numeric {
+    let keys = t.rows.map((r) => number(r[col]))
+    return kept.sorted((a, b) => numLess(keys[a], keys[b], desc))
+  }
+  return kept.sorted((a, b) => textLess(t.rows[a][col], t.rows[b][col], desc))
+}
+
+fn rearrange(st: inout State) {
+  st.start = 0
+  if st.table == none {
+    st.shown = []
+    return
+  }
+  st.shown = arrange(st.table, st.filterColumn, st.filterText, st.sortColumn, st.descending)
+}
+
+// ---------------------------------------------------------------------------------------------
+// The step
+
+fn load(st: inout State, f: File, p: Csv) {
+  st = State() // GUESS: an `inout` parameter may be assigned whole, so a new file leaves nothing of the old one
+  let size = f.blob.size
+  let truncated = size > i64(READ_BYTES)
+  var bytes = f.blob.window(0, READ_BYTES) // GUESS: a literal 0 is the `i64` `from`, and `window` gives fewer bytes at the end of a small file
+  if bytes.startsWith([0xEF, 0xBB, 0xBF]) { bytes = bytes.slice(3) } // GUESS: Bytes takes `startsWith` and `slice` as a [u8] does ([decide.bytes-lists])
+  if truncated {
+    let cut = bytes.lastIndexOf(10) // GUESS: `lastIndexOf` on Bytes takes a u8 literal; a newline byte never sits inside a multi-byte character
+    if cut == none {
+      st.problem = Problem(file: f.name, message: "No line ends within the first {READ_BYTES:,} bytes, so nothing can be read.")
+      return
+    }
+    bytes = bytes.slice(0, cut)
+  }
+  let body = String(utf8: bytes)
+  if body == none {
+    st.problem = Problem(file: f.name, message: "The file is not text (it is not valid UTF-8).")
+    return
+  }
+  match parseTable(body, f.name, size, bytes.count, truncated, p.maxRows) {
+    .ok(t) => {
+      st.table = t
+      rearrange(&st)
+    }
+    .failed(message) => {
+      st.problem = Problem(file: f.name, message: message)
+    }
+  }
+}
+
+fn applySort(st: inout State, column: int) {
+  if st.table == none { return }
+  if column < 0 || column >= st.table.columns.count { return }
+  if st.sortColumn == column {
+    st.descending = !st.descending
+  } else {
+    st.sortColumn = column
+    st.descending = false
+  }
+  rearrange(&st)
+}
+
+fn applyFilterColumn(st: inout State, column: int) {
+  if st.table == none { return }
+  if column < 0 || column >= st.table.columns.count { return }
+  st.filterColumn = column
+  rearrange(&st)
+}
+
+fn applyMove(st: inout State, to: Where, per: int) {
+  let total = st.shown.count
+  let lastStart = if total == 0 { 0 } else { ((total - 1) / per) * per }
+  st.start = match to {
+    .first => 0
+    .back => max(0, st.start - per)
+    .forward => min(lastStart, st.start + per)
+    .last => lastStart
+  }
+}
+
+pub language Csv {
+  fn init(p: Csv) -> State { // GUESS: a record whose every field has a default is made empty with `State()` ([lang.state])
+    return State()
+  }
+
+  fn step(st: inout State, p: Csv, given: [File max 1], sortBy: [SortBy max 8], filterIn: [FilterColumn max 8], filterFor: [FilterText last 1], pageMove: [Move max 8]) {
+    for f in given { load(&st, f, p) }
+    for s in sortBy { applySort(&st, s.column) }
+    for c in filterIn { applyFilterColumn(&st, c.column) }
+    for t in filterFor {
+      st.filterText = t.value
+      rearrange(&st)
+    }
+    for m in pageMove { applyMove(&st, m.to, p.rowsPerPage) }
+  }
+
+  fn text(st: State, p: Csv) -> String {
+    if st.table != none {
+      return "{st.table.name}: {st.table.rows.count:,} data rows, {st.table.columns.count} columns; {st.shown.count:,} shown after the filter."
+    }
+    if st.problem != none {
+      return "{st.problem.file} could not be read: {st.problem.message}"
+    }
+    return "No file chosen yet."
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The view
+
+fn dropZone(st: State) -> Node {
+  let words = if st.table == none && st.problem == none {
+    "Choose a CSV file from your machine, or drop one here."
+  } else {
+    "Choose another CSV file, or drop one here: it replaces this one."
+  }
+  // GUESS: `pick` and `drop` go on a plain `.div`, and the Control is named bare as `send`'s is
+  return el(.div, .(on: pick(given), drop: drop(given), style: "border: 2px dashed #888; padding: 16px; cursor: pointer"), [text(words)])
+}
+
+fn problemNode(pr: Problem) -> Node {
+  return el(.p, .(color: .ink(of: .bad)), [text("{pr.file} could not be read: {pr.message}")])
+}
+
+fn summaryNode(t: Table) -> Node {
+  var lines: [Node] = []
+  lines.push(el(.p, .(), [text("{t.name}: {t.rows.count:,} data rows, {t.columns.count} columns: {t.columns.map((c) => c.name).join(", ")}")]))
+  if t.truncated {
+    lines.push(el(.p, .(color: .ink(of: .warn)), [text("The file has {t.size:,} bytes; only its first {t.bytesRead:,} bytes were read. Later rows are not here.")]))
+  }
+  if t.rowsCapped {
+    lines.push(el(.p, .(color: .ink(of: .warn)), [text("Reading stopped at {t.rows.count:,} rows. Later rows are not here.")]))
+  }
+  return el(.div, .(), lines)
+}
+
+fn headCell(st: State, t: Table, i: int, c: Column) -> Node {
+  let arrow = if st.sortColumn == i {
+    if st.descending { " ▼" } else { " ▲" }
+  } else {
+    ""
+  }
+  let mark = if st.filterColumn == i { "filter here" } else { "filter" }
+  return el(.th, .(key: "head{i}"), [
+    el(.button, .(on: send(sortBy, SortBy(column: i)), title: "Sort by this column; again to reverse"), [text(c.name + arrow)]),
+    // STRAIN: I wanted to pick the filter column by its name from a menu; a `.choice` needs an enum, so a column is an int sent from its own button
+    el(.button, .(on: send(filterIn, FilterColumn(column: i)), title: "Filter on this column"), [text(mark)]),
+  ])
+}
+
+fn bodyRow(t: Table, n: int) -> Node? {
+  let row = t.rows.get(n)
+  if row == none { return none }
+  let cells = row.map((cell) => el(.td, .(), [text(cell)]))
+  return el(.tr, .(key: "row{n}"), [el(.td, .(), [text("{n + 1}")])] + cells)
+}
+
+fn tableNode(st: State, t: Table, per: int) -> Node {
+  var heads: [Node] = [el(.th, .(), [text("#")])]
+  for (i, c) in t.columns.indexed() {
+    heads.push(headCell(st, t, i, c))
+  }
+  var body: [Node] = []
+  for n in st.shown.slice(st.start, st.start + per) {
+    let r = bodyRow(t, n)
+    if r != none { body.push(r) }
+  }
+  return el(.table, .(), [
+    el(.thead, .(), [el(.tr, .(), heads)]),
+    el(.tbody, .(), body),
+  ])
+}
+
+fn pagerNode(st: State, t: Table, per: int) -> Node {
+  let total = st.shown.count
+  let last = min(total, st.start + per)
+  let range = if total == 0 {
+    "No rows match."
+  } else {
+    "Rows {st.start + 1:,} to {last:,} of {total:,} (the # column is each row's number in the file)."
+  }
+  let atEnd = st.start + per >= total
+  let filterName = t.columns.get(st.filterColumn)?.name ?? ""
+  return el(.div, .(), [
+    el(.button, .(on: send(pageMove, Move(to: .first)), disabled: st.start == 0), [text("First")]),
+    el(.button, .(on: send(pageMove, Move(to: .back)), disabled: st.start == 0), [text("Back")]),
+    el(.button, .(on: send(pageMove, Move(to: .forward)), disabled: atEnd), [text("Forward")]),
+    el(.button, .(on: send(pageMove, Move(to: .last)), disabled: atEnd), [text("Last")]),
+    el(.span, .(), [text(" " + range + " Show only rows where \"{filterName}\" contains: ")]),
+    el(.input, .(kind: .text, on: play(filterFor, st.filterText)), []),
+  ])
+}
+
+fn figuresNode(t: Table) -> Node {
+  var items: [Node] = []
+  for c in t.columns {
+    if c.numeric {
+      items.push(el(.li, .(), [text("{c.name}: {c.count:,} values, least {c.least}, greatest {c.greatest}, mean {c.mean:.3}; {c.leftOut:,} left out (empty or not a number)")]))
+    }
+  }
+  if items.count == 0 {
+    return el(.p, .(), [text("No column holds numbers, so there is no summary.")])
+  }
+  return el(.div, .(), [el(.h3, .(), [text("Numeric columns (of the rows read)")]), el(.ul, .(), items)])
+}
+
+pub ui Csv {
+  fn explorer(st: State, p: Csv, v: View) -> Node {
+    var parts: [Node] = [dropZone(st)]
+    if st.problem != none { parts.push(problemNode(st.problem)) }
+    if st.table != none {
+      parts.push(summaryNode(st.table))
+      parts.push(pagerNode(st, st.table, p.rowsPerPage))
+      parts.push(tableNode(st, st.table, p.rowsPerPage))
+      parts.push(figuresNode(st.table))
+    }
+    return el(.div, .(), parts)
+  }
+
+  /// CSV file
+  /// A comma-separated file with a header row. Larger files are read in part.
+  // STRAIN: `max` refuses a larger file when picked and logs nothing, so the person sees nothing happen; I wanted to take any size, read a part and say so (and `max` is an `int`, under 2 GiB)
+  control given = .file(accept: [".csv", "text/csv", "text/plain"], max: 268435456, multiple: false)
+
+  /// Sort column
+  control sortBy = .record // GUESS: `.record` takes no parentheses, as the table in [control.kinds] shows it
+
+  /// Filter column
+  control filterIn = .record
+
+  /// Filter text
+  control filterFor = .text(max: 200)
+
+  /// Page move
+  control pageMove = .record
+}
+
+pub let csv = Csv()

@@ -22,7 +22,11 @@ fn hashes(engine: EngineKind, seed: u32) -> String {
     run.run_until(Seconds::new(3, 1).expect("seconds")).expect("runs");
     let mut out = String::new();
     for h in run.hashes() {
-        out.push_str(&format!("{} {}\n", h.t.text(), hex(&h.hash)));
+        out.push_str(&format!(
+            "{} {}\n",
+            h.t.text(),
+            hex(&h.hash.expect("hashed every step"))
+        ));
     }
     out.push_str(&run.text().expect("text"));
     out

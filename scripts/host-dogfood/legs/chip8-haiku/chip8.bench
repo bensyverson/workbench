@@ -1,0 +1,607 @@
+bench 1
+// A CHIP-8 machine: a person gives a ROM, the Program runs it at the machine's pace.
+
+use host { File, asBytes } // GUESS: the blob reads come by `use` too, for `.asBytes()` to find them
+use view { Node, View, el, image, hold, pick, drop, text as shown } // STRAIN: the view's text node is renamed, as the language's text hook takes the name `text`
+
+// ---------------------------------------------------------------------------------------------
+// Constants of the machine
+
+let ROM_START: int = 512
+let FONT_START: int = 80
+let ROM_MAX: i64 = 3584
+let FONT: Bytes = Bytes([
+  0xF0, 0x90, 0x90, 0x90, 0xF0,
+  0x20, 0x60, 0x20, 0x20, 0x70,
+  0xF0, 0x10, 0xF0, 0x80, 0xF0,
+  0xF0, 0x10, 0xF0, 0x10, 0xF0,
+  0x90, 0x90, 0xF0, 0x10, 0x10,
+  0xF0, 0x80, 0xF0, 0x10, 0xF0,
+  0xF0, 0x80, 0xF0, 0x90, 0xF0,
+  0xF0, 0x10, 0x20, 0x40, 0x40,
+  0xF0, 0x90, 0xF0, 0x90, 0xF0,
+  0xF0, 0x90, 0xF0, 0x10, 0xF0,
+  0xF0, 0x90, 0xF0, 0x90, 0x90,
+  0xE0, 0x90, 0xE0, 0x90, 0xE0,
+  0xF0, 0x80, 0x80, 0x80, 0xF0,
+  0xE0, 0x90, 0x90, 0x90, 0xE0,
+  0xF0, 0x80, 0xF0, 0x80, 0xF0,
+  0xF0, 0x80, 0xF0, 0x80, 0x80,
+])
+
+// ---------------------------------------------------------------------------------------------
+// Types
+
+enum Phase { waiting, running, paused, halted }
+
+union Fault {
+  romEmpty,
+  romTooLarge(bytes: i64),
+  unknown(op: u16, at: u16),
+  pcOutside(at: u16),
+  memory(at: u16),
+  stackFull(at: u16),
+  stackEmpty(at: u16),
+}
+
+/// The machine's memory, registers and screen: what a run changes.
+record Machine {
+  /// 4096 bytes: the font at 80, the ROM at 512.
+  mem: Bytes,
+  /// V0 to VF, one byte each.
+  v: Bytes,
+  /// The index register I, 16 bits.
+  i: u16,
+  /// The program counter, 16 bits, always below 4096.
+  pc: u16,
+  stack: [u16 max 16],
+  delay: u8,
+  sound: u8,
+  /// 64 by 32 pixels, one byte each: 0 off, 1 on.
+  pixels: Bytes,
+  /// Clock steps' instructions owed, in 60ths of an instruction a second.
+  credit: int,
+}
+
+/// The sixteen keys, as the Control plays them: each is true while held.
+record Pad {
+  k0: bool = false,
+  k1: bool = false,
+  k2: bool = false,
+  k3: bool = false,
+  k4: bool = false,
+  k5: bool = false,
+  k6: bool = false,
+  k7: bool = false,
+  k8: bool = false,
+  k9: bool = false,
+  kA: bool = false,
+  kB: bool = false,
+  kC: bool = false,
+  kD: bool = false,
+  kE: bool = false,
+  kF: bool = false,
+}
+
+/// The step and restart buttons, each true while held.
+record Ops {
+  stepOne: bool = false,
+  restart: bool = false,
+}
+
+/// The run toggle: true to run, false to pause.
+record Running {
+  value: bool = true,
+}
+
+/// Instructions a second.
+record Speed {
+  value: int in 60...1200 = 600,
+}
+
+record State {
+  phase: Phase,
+  fault: Fault?,
+  /// The ROM's bytes, kept so a reset can start it again; empty before one is given.
+  rom: Bytes,
+  romName: String,
+  machine: Machine,
+  held: Pad,
+  lastOps: Ops,
+  speed: int,
+}
+
+// ---------------------------------------------------------------------------------------------
+// Machine functions
+
+fn keyDown(pad: Pad, k: int) -> bool {
+  return match k {
+    0 => pad.k0
+    1 => pad.k1
+    2 => pad.k2
+    3 => pad.k3
+    4 => pad.k4
+    5 => pad.k5
+    6 => pad.k6
+    7 => pad.k7
+    8 => pad.k8
+    9 => pad.k9
+    10 => pad.kA
+    11 => pad.kB
+    12 => pad.kC
+    13 => pad.kD
+    14 => pad.kE
+    15 => pad.kF
+    _ => false
+  }
+}
+
+fn hexDigit(k: int) -> String {
+  return match k {
+    10 => "A"
+    11 => "B"
+    12 => "C"
+    13 => "D"
+    14 => "E"
+    15 => "F"
+    _ => "{k}"
+  }
+}
+
+fn faultText(f: Fault) -> String {
+  return match f {
+    .romEmpty => "The file is empty, so there is nothing to run."
+    .romTooLarge(bytes) => "The file is {bytes} bytes; a CHIP-8 program has at most {ROM_MAX}."
+    .unknown(op, at) => "Unknown instruction {op} at address {at}. Reset to run the ROM again."
+    .pcOutside(at) => "The program counter ran past the end of memory at {at}."
+    .memory(at) => "A memory access at {at} is past the end of memory."
+    .stackFull(at) => "The call stack is full at {at}."
+    .stackEmpty(at) => "A return with an empty call stack at {at}."
+  }
+}
+
+fn summary(st: State) -> String {
+  if st.fault != none {
+    return faultText(st.fault)
+  }
+  return match st.phase {
+    .waiting => "No ROM yet. Give one to start."
+    .running => "Running {st.romName}."
+    .paused => "Paused at address {st.machine.pc}."
+    .halted => "Halted."
+  }
+}
+
+fn freshMachine(rom: Bytes) -> Machine {
+  var mem = Bytes(count: 4096)
+  mem.setBytes(FONT_START, FONT)
+  mem.setBytes(ROM_START, rom)
+  return Machine(mem: mem, v: Bytes(count: 16), i: 0, pc: u16(ROM_START), stack: [], delay: 0, sound: 0, pixels: Bytes(count: 2048), credit: 0)
+}
+
+fn start(st: inout State) {
+  st.machine = freshMachine(st.rom)
+  st.fault = none
+  st.phase = .running
+}
+
+fn stop(st: inout State, f: Fault) {
+  st.fault = f
+  st.phase = .halted
+}
+
+fn load(st: inout State, f: File) {
+  let size = f.blob.size
+  if size == 0 {
+    stop(&st, Fault.romEmpty)
+  } else if size > ROM_MAX {
+    stop(&st, Fault.romTooLarge(bytes: size))
+  } else {
+    st.rom = f.blob.asBytes()
+    st.romName = f.name
+    start(&st)
+  }
+}
+
+fn skip(m: inout Machine) {
+  m.pc = (m.pc +% 2) & 0xFFF
+}
+
+/// Arithmetic and logic, 8XY0 to 8XYE. False for an operation the machine does not have.
+fn alu(m: inout Machine, x: int, y: int, n: int) -> bool {
+  let a = m.v[x]
+  let b = m.v[y]
+  if n == 0 {
+    m.v[x] = b
+  } else if n == 1 {
+    m.v[x] = a | b
+    m.v[15] = 0
+  } else if n == 2 {
+    m.v[x] = a & b
+    m.v[15] = 0
+  } else if n == 3 {
+    m.v[x] = a ^ b
+    m.v[15] = 0
+  } else if n == 4 {
+    let sum = int(a) + int(b)
+    let carry: u8 = if sum > 255 { 1 } else { 0 }
+    m.v[x] = u8(sum % 256)
+    m.v[15] = carry
+  } else if n == 5 {
+    let noBorrow: u8 = if a >= b { 1 } else { 0 }
+    m.v[x] = a -% b
+    m.v[15] = noBorrow
+  } else if n == 6 {
+    m.v[15] = a & 1
+    m.v[x] = a >> 1
+  } else if n == 7 {
+    let noBorrow: u8 = if b >= a { 1 } else { 0 }
+    m.v[x] = b -% a
+    m.v[15] = noBorrow
+  } else if n == 14 {
+    m.v[15] = a >> 7
+    m.v[x] = a << 1
+  } else {
+    return false
+  }
+  return true
+}
+
+/// DXYN: draws n rows of sprite from I at (VX, VY), by exclusive-or; VF is set when a pixel goes off.
+/// False when the sprite reads past the end of memory.
+fn draw(m: inout Machine, x: int, y: int, n: int) -> bool {
+  let x0 = int(m.v[x]) % 64
+  let y0 = int(m.v[y]) % 32
+  let base = int(m.i)
+  var collided: u8 = 0
+  for row in 0 ..< n {
+    if base + row > 4095 {
+      return false
+    }
+    let bits = m.mem.get(base + row) ?? 0
+    for col in 0 ..< 8 {
+      if (bits >> (7 - col)) & 1 == 1 {
+        let px = (x0 + col) % 64
+        let py = (y0 + row) % 32
+        let idx = py * 64 + px
+        let old = m.pixels[idx]
+        m.pixels[idx] = old ^ 1
+        if old == 1 {
+          collided = 1
+        }
+      }
+    }
+  }
+  m.v[15] = collided
+  return true
+}
+
+/// The F-group: timers, I, BCD, and the register stores and loads. A fault when one is not known.
+fn misc(m: inout Machine, op: u16, at: u16, x: int, nn: int, held: Pad) -> Fault? {
+  if nn == 0x07 {
+    m.v[x] = m.delay
+  } else if nn == 0x0A {
+    // Waits: no key held sends the instruction again, at the same address.
+    var found = -1
+    for k in 0 ..< 16 {
+      if found < 0 && keyDown(held, k) {
+        found = k
+      }
+    }
+    if found < 0 {
+      m.pc = m.pc -% 2
+    } else {
+      m.v[x] = u8(found)
+    }
+  } else if nn == 0x15 {
+    m.delay = m.v[x]
+  } else if nn == 0x18 {
+    m.sound = m.v[x]
+  } else if nn == 0x1E {
+    m.i = m.i +% u16(m.v[x])
+  } else if nn == 0x29 {
+    m.i = u16(FONT_START + 5 * int(m.v[x] & 0xF))
+  } else if nn == 0x33 {
+    if int(m.i) + 3 > 4096 {
+      return Fault.memory(at: m.i)
+    }
+    let value = int(m.v[x])
+    m.mem.setBytes(int(m.i), Bytes([u8(value / 100), u8(value / 10 % 10), u8(value % 10)]))
+  } else if nn == 0x55 {
+    if int(m.i) + x > 4095 {
+      return Fault.memory(at: m.i)
+    }
+    // GUESS: I is left as it is after FX55 and FX65 (the newer CHIP-8 reading)
+    for k in 0 ..< x + 1 {
+      m.mem[int(m.i) + k] = m.v[k]
+    }
+  } else if nn == 0x65 {
+    for k in 0 ..< x + 1 {
+      m.v[k] = m.mem.get(int(m.i) + k) ?? 0
+    }
+  } else {
+    return Fault.unknown(op: op, at: at)
+  }
+  return none
+}
+
+/// One instruction. Returns a fault that stops the machine, or none.
+fn execute(m: inout Machine, at: u16, op: u16, held: Pad, rng: inout Rng) -> Fault? {
+  let n1 = int(op >> 12)
+  let x = int((op >> 8) & 0xF)
+  let y = int((op >> 4) & 0xF)
+  let n = int(op & 0xF)
+  let nn = int(op & 0xFF)
+  let nnn = int(op & 0xFFF)
+  var known = true
+  match n1 {
+    0 => {
+      if nnn == 0xE0 {
+        m.pixels = Bytes(count: 2048)
+      } else if nnn == 0xEE {
+        if m.stack.count == 0 {
+          return Fault.stackEmpty(at: at)
+        }
+        m.pc = m.stack.removeLast()
+      } else {
+        known = false
+      }
+    }
+    1 => {
+      m.pc = u16(nnn)
+    }
+    2 => {
+      if m.stack.count == 16 {
+        return Fault.stackFull(at: at)
+      }
+      m.stack.push(m.pc)
+      m.pc = u16(nnn)
+    }
+    3 => {
+      if m.v[x] == u8(nn) {
+        skip(&m)
+      }
+    }
+    4 => {
+      if m.v[x] != u8(nn) {
+        skip(&m)
+      }
+    }
+    5 => {
+      if n != 0 {
+        known = false
+      } else if m.v[x] == m.v[y] {
+        skip(&m)
+      }
+    }
+    6 => {
+      m.v[x] = u8(nn)
+    }
+    7 => {
+      m.v[x] = m.v[x] +% u8(nn)
+    }
+    8 => {
+      if !alu(&m, x, y, n) {
+        known = false
+      }
+    }
+    9 => {
+      if n != 0 {
+        known = false
+      } else if m.v[x] != m.v[y] {
+        skip(&m)
+      }
+    }
+    10 => {
+      m.i = u16(nnn)
+    }
+    11 => {
+      m.pc = u16((int(m.v[0]) + nnn) & 0xFFF)
+    }
+    12 => {
+      let r = int(floor(rng.next() * 256.0))
+      m.v[x] = u8(r) & u8(nn)
+    }
+    13 => {
+      if !draw(&m, x, y, n) {
+        return Fault.memory(at: m.i)
+      }
+    }
+    14 => {
+      if nn == 0x9E && keyDown(held, int(m.v[x])) {
+        skip(&m)
+      } else if nn == 0xA1 && !keyDown(held, int(m.v[x])) {
+        skip(&m)
+      } else if nn != 0x9E && nn != 0xA1 {
+        known = false
+      }
+    }
+    15 => {
+      return misc(&m, op, at, x, nn, held)
+    }
+    _ => {
+      known = false
+    }
+  }
+  if !known {
+    return Fault.unknown(op: op, at: at)
+  }
+  return none
+}
+
+/// One instruction at the program counter: fetch, advance, execute.
+fn cycle(st: inout State, rng: inout Rng) {
+  let at = st.machine.pc
+  if int(at) > 4094 {
+    stop(&st, Fault.pcOutside(at: at))
+    return
+  }
+  let op = st.machine.mem.u16be(int(at))
+  st.machine.pc = (at +% 2) & 0xFFF
+  let held = st.held
+  let fault = execute(&st.machine, at, op, held, &rng)
+  if fault != none {
+    stop(&st, fault)
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The language
+
+pub builder Chip8 {} // GUESS: a builder with no steps is a valid chain, and the Program needs no field of its own
+
+pub language Chip8 {
+  // GUESS: a 60 Hz clock, so the timers count once a step and the speed is a share of each step
+  fn clock(p: Chip8) -> Clock {
+    return .tick(seconds: 1.0 / 60.0)
+  }
+
+  fn init(p: Chip8) -> State {
+    return State(phase: .waiting, fault: none, rom: Bytes(count: 0), romName: "", machine: freshMachine(Bytes(count: 0)), held: Pad(), lastOps: Ops(), speed: 600)
+  }
+
+  fn step(st: inout State, p: Chip8, rom: [File last 1], pad: [Pad last 1], ops: [Ops last 1], running: [Running last 1], speed: [Speed last 1], rng: inout Rng) {
+    for f in rom {
+      load(&st, f)
+    }
+    for r in pad {
+      st.held = r
+    }
+    for s in speed {
+      st.speed = s.value
+    }
+    for r in running {
+      if r.value && st.phase == .paused {
+        st.phase = .running
+      }
+      if !r.value && st.phase == .running {
+        st.phase = .paused
+      }
+    }
+    for o in ops {
+      if o.restart && !st.lastOps.restart && st.rom.count > 0 {
+        start(&st)
+      }
+      if o.stepOne && !st.lastOps.stepOne && st.phase == .paused {
+        cycle(&st, &rng)
+      }
+      st.lastOps = o
+    }
+    if st.phase == .running {
+      // One clock step is one sixtieth of a second: the timers count once, and the
+      // instructions due are the speed's share of it.
+      let budget = st.machine.credit + st.speed
+      st.machine.credit = budget % 60
+      if st.machine.delay > 0 {
+        st.machine.delay -= 1
+      }
+      if st.machine.sound > 0 {
+        st.machine.sound -= 1
+      }
+      for _ in 0 ..< budget / 60 {
+        if st.phase == .running {
+          cycle(&st, &rng)
+        }
+      }
+    }
+  }
+
+  fn text(st: State, p: Chip8) -> String {
+    return summary(st)
+  }
+}
+
+pub let chip8 = Chip8()
+
+// ---------------------------------------------------------------------------------------------
+// The page
+
+pub ui Chip8 {
+  /// Give a ROM
+  /// Choose a CHIP-8 file, or drop one onto the page. A file larger than the machine's memory does not run.
+  // GUESS: no max: the Program refuses a file past ROM_MAX itself, with a message; the place's max would refuse it silently
+  control rom = .file(accept: [".ch8", ".rom", ".bin"])
+
+  /// Keypad
+  /// Hold a key to hold its place on the CHIP-8 keypad.
+  // GUESS: no gamepad: list; the pages do not say whether it may be left out
+  control pad = .buttons(keys: [
+    [.keyX], [.digit1], [.digit2], [.digit3],
+    [.keyQ], [.keyW], [.keyE], [.keyA],
+    [.keyS], [.keyD], [.keyZ], [.keyC],
+    [.digit4], [.keyR], [.keyF], [.keyV],
+  ])
+
+  /// Run and pause
+  /// Space pauses and resumes the machine.
+  control running = .toggle(keys: [.space])
+
+  /// Step and restart
+  /// While paused, N runs one instruction. M starts the same ROM again.
+  // GUESS: N and M are free keys, bound to nothing else in this Program
+  control ops = .buttons(keys: [[.keyN], [.keyM]])
+
+  /// Speed
+  /// Instructions a second.
+  control speed = .number(step: 60, unit: "instructions/s")
+
+  /// Prompt
+  fn prompt(st: State, p: Chip8, v: View) -> Node {
+    if st.phase != .waiting {
+      return el(.div, .(), [])
+    }
+    return el(.div, .(drop: drop(rom), style: "padding: 1em; border: 2px dashed"), [
+      shown("Give a CHIP-8 ROM to start: choose a file, or drop one here."),
+      el(.button, .(on: pick(rom)), [shown("Choose a ROM")]),
+    ])
+  }
+
+  /// Screen
+  /// The 64 by 32 screen, redrawn at every clock step.
+  fn screen(st: State, p: Chip8, v: View) -> Node {
+    var rgba = Bytes(count: 8192)
+    for i in 0 ..< 2048 {
+      let c: u8 = if st.machine.pixels[i] == 1 { 255 } else { 0 }
+      rgba[i * 4] = c
+      rgba[i * 4 + 1] = c
+      rgba[i * 4 + 2] = c
+      rgba[i * 4 + 3] = 255
+    }
+    return image(64, 32, rgba, .(width: 640.0, height: 320.0, key: "screen"))
+  }
+
+  /// Status
+  fn status(st: State, p: Chip8, v: View) -> Node {
+    let mark = if st.machine.sound > 0 { "BEEP" } else { "" }
+    return el(.div, .(), [shown(summary(st)), el(.b, .(), [shown(mark)])])
+  }
+
+  /// Keypad
+  /// The sixteen keys as on the original's pad. Keyboard: 1 2 3 4, Q W E R, A S D F, Z X C V.
+  fn keypad(st: State, p: Chip8, v: View) -> Node {
+    let layout = [1, 2, 3, 12, 4, 5, 6, 13, 7, 8, 9, 14, 10, 0, 11, 15]
+    var cells: [Node] = []
+    for k in layout {
+      cells.push(el(.button, .(on: hold(pad, k), key: "key{k}"), [shown(hexDigit(k))]))
+    }
+    return el(.div, .(style: "display: grid; grid-template-columns: repeat(4, 3em); gap: 0.4em"), cells)
+  }
+
+  /// Registers
+  // STRAIN: registers and the index are wanted in hex; the string format has no hex, so they show in decimal
+  fn readout(st: State, p: Chip8, v: View) -> Node {
+    var rows: [Node] = [
+      el(.div, .(), [shown("PC {st.machine.pc}   I {st.machine.i}   delay {st.machine.delay}   sound {st.machine.sound}")]),
+    ]
+    for k in 0 ..< 16 {
+      rows.push(el(.div, .(key: "v{k}"), [shown("V{k} {st.machine.v[k]}")]))
+    }
+    return el(.section, .(), rows)
+  }
+
+  page = .row(items: [
+    (3.0, .column(items: [(2.0, .pane(view: prompt)), (4.0, .pane(view: screen)), (1.0, .pane(view: status))])),
+    (2.0, .column(items: [(3.0, .pane(view: keypad)), (3.0, .pane(view: readout))])),
+    (2.0, .controls),
+  ])
+}

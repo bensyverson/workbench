@@ -46,7 +46,7 @@ use wb_abi::{Event, MeasureDecodeError, Patch, Request, RunDiag, Seen};
 use wb_base::Severity;
 use wb_commands::{RenderCheck, part_findings, text_hash};
 use wb_panel::DEFAULT_CELL;
-use wb_run::{CompilerRef, Driver, EngineKind, Pacing, Run, RunOptions, Source, language_of};
+use wb_run::{CompilerRef, Driver, EngineKind, HashEvery, Pacing, Run, RunOptions, Source, language_of};
 use wb_ui::controls::{Control, Field, Kind};
 use wb_ui::controls_hold::Held;
 use wb_ui::controls_view::{controls_view, options_of, value_of};
@@ -686,6 +686,9 @@ impl<'a> Inner<'a> {
                 EngineKind::Tree
             },
             compiler: owned.compiler,
+            // the page hashes at checkpoints, not every step: a 1 MB state costs about 8 ms a hash, and rewind and
+            // verification are dev tools at checkpoints (the chapter 2 brief, ruling 6)
+            hash_every: HashEvery::Checkpoints,
             ..RunOptions::default()
         };
         let run = Run::start_source(&source, &part, options).map_err(|e| format!("{} {}", e.code, e.message))?;

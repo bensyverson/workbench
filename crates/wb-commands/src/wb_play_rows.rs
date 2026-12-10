@@ -1,7 +1,7 @@
 //! `wb play`'s answers: what each part of the workbench left at an instant (its hash, `text`,
 //! outputs and the event records it sent), as rows or JSON, prefixed by the part.
 
-use crate::play_print::{Snapshot, read_outputs, snapshot_json};
+use crate::play_print::{Snapshot, hash_text, read_outputs, snapshot_json};
 use bench_check::Checked;
 use wb_base::{Value, canonical};
 use wb_run::{RunError, WorkbenchRun, hex};
@@ -12,13 +12,13 @@ pub(crate) fn snapshot(
     run: &mut WorkbenchRun,
     ck: &Checked,
     part: &str,
-    hash: &[u8; 32],
+    hash: Option<&[u8; 32]>,
     emitted_from: usize,
 ) -> Result<Snapshot, RunError> {
     let text = run.text(part)?;
     let Some(p) = run.part(part) else {
         return Ok(Snapshot {
-            hash: hex(hash),
+            hash: hash.map(hex),
             text,
             outputs: Vec::new(),
             emitted: Vec::new(),
@@ -27,7 +27,7 @@ pub(crate) fn snapshot(
     };
     let read = read_outputs(p, ck, emitted_from);
     Ok(Snapshot {
-        hash: hex(hash),
+        hash: hash.map(hex),
         text,
         outputs: read.outputs,
         emitted: read.emitted,
@@ -36,7 +36,7 @@ pub(crate) fn snapshot(
 }
 
 pub(crate) fn part_rows(name: &str, s: &Snapshot) -> String {
-    let mut out = format!("  {name}  hash {}\n", s.hash);
+    let mut out = format!("  {name}  hash {}\n", hash_text(s));
     if !s.text.is_empty() {
         out.push_str("    text\n");
         for l in s.text.lines() {

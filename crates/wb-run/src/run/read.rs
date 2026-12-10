@@ -164,7 +164,8 @@ impl<'a> Run<'a> {
         self.log.iter().skip(at).map(|l| l.input.clone()).collect()
     }
 
-    /// One hash per instant that stepped.
+    /// One entry per instant that stepped; its hash is there when the run kept one (`HashEvery`: every step, or a
+    /// checkpoint's, a rebuild's and a stop's). A record has the last one too.
     pub fn hashes(&self) -> &[StepHash] {
         &self.hashes
     }
@@ -190,7 +191,8 @@ impl<'a> Run<'a> {
             params: Some(self.start_params.clone()),
             rebuild_params: (!self.rebuild_params.is_empty())
                 .then(|| self.rebuild_params.iter().map(|(_, h)| *h).collect()),
-            hashes: self.hashes.clone(),
+            hash_every: self.hash_every,
+            hashes: self.sealed_hashes(),
             t: self.t,
             stopped: self.stopped.as_ref().and_then(|e| e.t),
         }

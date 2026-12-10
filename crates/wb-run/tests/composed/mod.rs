@@ -204,7 +204,11 @@ pub fn scenario_text(f: &Fixture, inputs: &[Input], until: Seconds, engine: Engi
     }
     for at in run.hashes() {
         for (part, h) in &at.parts {
-            out.push_str(&format!("@ {} {part} {}\n", at.t.text(), hex(h)));
+            out.push_str(&format!(
+                "@ {} {part} {}\n",
+                at.t.text(),
+                hex(&h.expect("the golden run hashes every step"))
+            ));
         }
     }
     for p in &f.composed.parts {

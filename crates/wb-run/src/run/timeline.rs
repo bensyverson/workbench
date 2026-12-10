@@ -113,18 +113,23 @@ impl<'a> Run<'a> {
     }
 
     /// Takes a checkpoint after the instant `t` when it is `checkpoint_every` past the last one.
-    pub(super) fn checkpoint_at(&mut self, t: Seconds) {
+    pub(super) fn checkpoint_at(&mut self, t: Seconds) -> Result<(), RunError> {
         if self.pacing == super::Pacing::None {
-            return;
+            return Ok(());
         }
         let due = match self.checkpoints.last().and_then(|c| c.at) {
             None => true,
             Some(last) => last.plus(self.checkpoint_every).is_none_or(|next| next <= t),
         };
         if due {
+            // A checkpoint is where a state hash is kept when the run does not hash every step.
+            if self.hash_every == super::HashEvery::Checkpoints {
+                self.seal_or_stop(t)?;
+            }
             let cp = self.snapshot(Some(t));
             self.checkpoints.push(cp);
         }
+        Ok(())
     }
 
     /// Drops the parked builds no checkpoint stands on: a rewind lands on a checkpoint, so only

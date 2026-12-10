@@ -6,13 +6,16 @@ use crate::bench::{findings_json, findings_text, plural, unreadable};
 use crate::help;
 use crate::play_args::{Args, parse_play_args, usage};
 use crate::play_print::{
-    Snapshot, at, clock_text, error_json, failure, inputs_line, snapshot, snapshot_json, snapshot_rows,
+    Snapshot, at, clock_text, error_json, failure, hash_text, inputs_line, snapshot, snapshot_json, snapshot_rows,
 };
 use crate::{Exit, Host, Output};
 use bench_check::Checked;
 use bench_eval::{Budget, Program};
 use wb_base::{Value, canonical, parse};
-use wb_run::{Clock, EngineUse, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, replay};
+use wb_run::{
+    Clock, EngineKind, EngineUse, Interval, LOG_FORMAT, Run, RunError, RunLog, RunOptions, RunRecord, Seconds, bisect,
+    replay, replay_start,
+};
 
 /// The most steps one play runs and keeps rows for (`wb play`'s cap too): a clock with a huge `--until` is a run with no
 /// end in sight, and a snapshot is kept for each step.
@@ -100,7 +103,14 @@ pub(crate) fn play_verb(args: &[&str], host: &dyn Host) -> Output {
     if let Some(rec_path) = a.replay {
         let (_, v) = doc.expect("read above");
         return match RunRecord::from_json(&v) {
-            Ok(record) => replay_record(&c, file, &record, a.engine.unwrap_or_default(), a.json, host),
+            Ok(record) => replay_record(
+                &c,
+                file,
+                &record,
+                (a.engine.unwrap_or_default(), a.bisect),
+                a.json,
+                host,
+            ),
             Err(why) => bad_shape(rec_path, "record", &why),
         };
     }
@@ -137,7 +147,7 @@ fn replay_record(
     c: &Checked,
     file: &str,
     record: &RunRecord,
-    engine: wb_run::EngineKind,
+    (engine, want_bisect): (EngineKind, bool),
     json: bool,
     host: &dyn Host,
 ) -> Output {
@@ -169,22 +179,90 @@ fn replay_record(
                     ])) + "\n",
                 ),
                 None => Output::ok(format!(
-                    "replayed {file}: Program `{program}`, {}, same state hashes (init and each step)\n",
-                    plural(steps, "step")
+                    "replayed {file}: Program `{program}`, {}, same state hashes (init and each kept hash: the record's `hashEvery` is `{}`)\n",
+                    plural(steps, "step"),
+                    record.hash_every.as_str()
                 )),
-                Some(e) if json => failure(true, &e, "", None, Exit::No),
-                Some(e) => Output::fail(
-                    Exit::No,
-                    format!(
-                        "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n",
-                        e.code,
-                        at(&e),
-                        e.message
-                    ),
-                ),
+                Some(e) => {
+                    let found = want_bisect
+                        .then(|| r.interval.map(|i| bisect_note(c, record, engine, i, host)))
+                        .map(|n| {
+                            n.unwrap_or_else(|| {
+                                (
+                                    "nothing to bisect",
+                                    Value::string("the difference is not in a step's state hash"),
+                                )
+                            })
+                        });
+                    match (json, found) {
+                        (true, found) => failure(true, &e, "", found.map(|(_, v)| ("bisect", v)), Exit::No),
+                        (false, found) => Output::fail(
+                            Exit::No,
+                            format!(
+                                "replay diverged: {}{}: {}. The source changed since the record was written, or the record was edited. If the change is intended, play the log again with --record to write a new record.\n{}",
+                                e.code,
+                                at(&e),
+                                e.message,
+                                found.map_or(String::new(), |(_, v)| format!(
+                                    "bisect: {}\n",
+                                    v.as_str().unwrap_or_default()
+                                ))
+                            ),
+                        ),
+                    }
+                }
             }
         }
     }
+}
+
+/// `--bisect`: reruns the interval per step on the engine asked for and on a reference (the tree walker, or the IR
+/// interpreter when the tree walker is the one asked for), and says the first step they differ at. A sparse record
+/// keeps no hash between its checkpoints, so one engine alone cannot name the step.
+fn bisect_note(
+    c: &Checked,
+    record: &RunRecord,
+    engine: EngineKind,
+    interval: Interval,
+    host: &dyn Host,
+) -> (&'static str, Value) {
+    let reference = if engine == EngineKind::Tree {
+        EngineKind::Ir
+    } else {
+        EngineKind::Tree
+    };
+    let start = |engine| {
+        let options = RunOptions {
+            engine,
+            compiler: host.compiler().map(wb_run::CompilerRef),
+            ..RunOptions::default()
+        };
+        replay_start(c, record, options).map(|run| (run, record))
+    };
+    let after = interval.after.map_or("the start".to_string(), |t| t.text());
+    let said = match (start(engine), start(reference)) {
+        (Ok(a), Ok(b)) => match bisect(a, b, interval) {
+            Ok(Some(d)) => format!(
+                "`{}` and `{}` first differ at step {} (T {}): {} and {}. The interval was after {after} through {}.",
+                engine.as_str(),
+                reference.as_str(),
+                d.index + 1,
+                d.t.text(),
+                wb_run::hex(&d.first),
+                wb_run::hex(&d.second),
+                interval.through.text()
+            ),
+            Ok(None) => format!(
+                "`{}` and `{}` agree at every step after {after} through {}: the record's hash there comes from another build or source, or the record was edited.",
+                engine.as_str(),
+                reference.as_str(),
+                interval.through.text()
+            ),
+            Err(e) => format!("the interval could not be rerun: {} {}", e.code, e.message),
+        },
+        (Err(e), _) | (_, Err(e)) => format!("the interval could not be rerun: {} {}", e.code, e.message),
+    };
+    ("bisect", Value::string(said))
 }
 
 fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Output {
@@ -196,6 +274,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             budget: Budget::default(),
             engine: a.engine.unwrap_or_default(),
             compiler: host.compiler().map(wb_run::CompilerRef),
+            hash_every: a.hash_every.unwrap_or_default(),
             ..RunOptions::default()
         },
     ) {
@@ -232,7 +311,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
     let program = &log.program;
     let engine = run.engine().clone();
     let hash = run.init_hash();
-    let init = match snapshot(&mut run, c, &hash, 0) {
+    let init = match snapshot(&mut run, c, Some(&hash), 0) {
         Ok(s) => s,
         Err(e) => return failure(a.json, &e, "Fix the `text` hook.", None, Exit::No),
     };
@@ -248,7 +327,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         let emitted_from = run.emitted().len();
         let outcome = run.step().and_then(|_| {
             let h = run.hashes().last().cloned().expect("a step hashed");
-            snapshot(&mut run, c, &h.hash, emitted_from).map(|s| (h.inputs, s))
+            snapshot(&mut run, c, h.hash.as_ref(), emitted_from).map(|s| (h.inputs, s))
         });
         match outcome {
             Ok((inputs, s)) => steps.push((t, inputs, s)),
@@ -341,7 +420,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
             engine.used.as_str()
         ));
     }
-    s.push_str(&format!("init  hash {}\n{}", init.hash, snapshot_rows(&init)));
+    s.push_str(&format!("init  hash {}\n{}", hash_text(&init), snapshot_rows(&init)));
     if shown > 0 {
         s.push_str(&format!("... {} earlier steps not shown (--last)\n", shown));
     }
@@ -354,7 +433,7 @@ fn play(c: &Checked, file: &str, log: &RunLog, a: &Args, host: &dyn Host) -> Out
         s.push_str(&format!(
             "@ {}  hash {}  inputs {ins}\n{}",
             t.text(),
-            snap.hash,
+            hash_text(snap),
             snapshot_rows(snap)
         ));
     }

@@ -486,7 +486,7 @@ fn run_hashes(text: &str) -> Vec<String> {
     run.input(Input::value(s(3, 4), "wind", json("-1"))).unwrap();
     run.run_until(s(3, 2)).unwrap();
     std::iter::once(run.init_hash())
-        .chain(run.hashes().iter().map(|h| h.hash))
+        .chain(run.hashes().iter().map(|h| h.hash.expect("hashed every step")))
         .map(|h| wb_run::hex(&h))
         .collect()
 }

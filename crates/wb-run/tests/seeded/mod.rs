@@ -112,7 +112,11 @@ pub fn run_text_on(engine: EngineKind, compiler: Option<CompilerRef<'_>>) -> Str
     }
     let mut out = format!("init {}\n", hex(&run.init_hash()));
     for h in run.hashes() {
-        out.push_str(&format!("{} {}\n", h.t.text(), hex(&h.hash)));
+        out.push_str(&format!(
+            "{} {}\n",
+            h.t.text(),
+            hex(&h.hash.expect("the golden run hashes every step"))
+        ));
     }
     out.push_str(&run.text().unwrap_or_else(|e| format!("text: {e:?}")));
     out.push('\n');

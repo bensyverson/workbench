@@ -146,7 +146,7 @@ impl<'a> Run<'a> {
         {
             self.run_step(t, applied)?;
         }
-        self.checkpoint_at(t);
+        self.checkpoint_at(t)?;
         Ok(())
     }
 
@@ -181,6 +181,8 @@ impl<'a> Run<'a> {
         let args = match made {
             Ok(args) => args,
             Err(e) => {
+                // The state is as the last step left it: that step's hash is kept for the stop.
+                let _ = self.seal_tail();
                 self.stopped = Some(e.clone());
                 return Err(e);
             }
@@ -200,8 +202,12 @@ impl<'a> Run<'a> {
                 let mut e = fault_error(f, Some(t), "`step`");
                 // A step that lost the state gives back the last good one; failing that, the
                 // internal error is what the run reports.
-                if let Err(lost) = self.recover(t) {
-                    e = lost;
+                match self.recover(t) {
+                    Err(lost) => e = lost,
+                    // the state is back as the last step left it: that step's hash is kept for the stop
+                    Ok(()) => {
+                        let _ = self.seal_tail();
+                    }
                 }
                 self.stopped = Some(e.clone());
                 return Err(e);
@@ -236,14 +242,18 @@ impl<'a> Run<'a> {
         if let Some((name, v)) = audio_out {
             self.read_audio(t, &name, &v)?;
         }
-        let h = match self.cur.engine.hash() {
-            Ok(h) => h,
-            Err(why) => {
-                // A state that does not encode stops the run, as a trap does.
-                let e = hash_error(why, Some(t));
-                self.stopped = Some(e.clone());
-                return Err(e);
+        let h = if self.hashes_step(self.hashes.len()) {
+            match self.cur.engine.hash() {
+                Ok(h) => Some(h),
+                Err(why) => {
+                    // A state that does not encode stops the run, as a trap does.
+                    let e = hash_error(why, Some(t));
+                    self.stopped = Some(e.clone());
+                    return Err(e);
+                }
             }
+        } else {
+            None
         };
         self.kept_step(args, params, h);
         self.hashes.push(StepHash {

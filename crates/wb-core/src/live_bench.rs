@@ -39,7 +39,8 @@ use wb_abi::{Event, MeasureDecodeError, PageCell, Patch, Request, RunDiag, RunFi
 use wb_base::{Severity, Value};
 use wb_run::composed::{Cell, Hits};
 use wb_run::{
-    CompilerRef, Composed, Driver, EngineKind, Pacing, RunError, RunOptions, Source, StateFate, Taken, WorkbenchRun,
+    CompilerRef, Composed, Driver, EngineKind, HashEvery, Pacing, RunError, RunOptions, Source, StateFate, Taken,
+    WorkbenchRun,
 };
 use wb_ui::grip_desk::GripDesk;
 use wb_ui::grips::Basis;
@@ -931,6 +932,9 @@ impl<'a> Inner<'a> {
             compiler: owned.compiler,
             // a part with sound keeps its blocks for the page to pull (`LiveBench::pull_audio`); one without makes none
             collect_audio: true,
+            // the page hashes at checkpoints, not every step: a 1 MB state costs about 8 ms a hash, and rewind and
+            // verification are dev tools at checkpoints (the chapter 2 brief, ruling 6)
+            hash_every: HashEvery::Checkpoints,
             ..RunOptions::default()
         };
         // each part starts on the state composing it evaluated, so an open evaluates each `init` once

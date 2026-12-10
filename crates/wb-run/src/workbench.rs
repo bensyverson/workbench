@@ -28,7 +28,10 @@ mod timeline;
 
 pub use rebuild::Taken;
 pub use record::{InstantHash, RecordVersion, WORKBENCH_RECORD_FORMAT, WorkbenchRecord};
-pub use replay::{Compose, WorkbenchReplay, replay_workbench, replay_workbench_source};
+pub use replay::{
+    Compose, PartStepDifference, WorkbenchInterval, WorkbenchReplay, bisect_workbench, replay_workbench,
+    replay_workbench_source, replay_workbench_start, replay_workbench_start_source,
+};
 
 use crate::codes::*;
 use crate::composed::{Composed, ConvRec, SetRec};
@@ -117,7 +120,11 @@ pub struct WorkbenchRun<'a> {
     /// Per wire: records its overflow policy dropped.
     overflowed: Vec<u64>,
     init: Vec<[u8; 32]>,
+    hash_every: crate::log::HashEvery,
     hashes: Vec<InstantHash>,
+    /// Parallel to `hashes`: for each part that stepped in the instant, which of its own steps it was. An instant's
+    /// hash that was not kept when it was made is read from the part later (`record`), once the part has kept it.
+    hash_steps: Vec<Vec<usize>>,
     notes: Vec<Note>,
     stops: Vec<Option<RunError>>,
     last_instant: Option<Seconds>,
@@ -276,7 +283,9 @@ impl<'a> WorkbenchRun<'a> {
             later: History::default(),
             pending: (0..n).map(|_| Vec::new()).collect(),
             emitted_seen: vec![0; n],
+            hash_every: options.hash_every,
             hashes: Vec::new(),
+            hash_steps: Vec::new(),
             notes: Vec::new(),
             stops: vec![None; n],
             last_instant: None,
@@ -409,9 +418,48 @@ impl<'a> WorkbenchRun<'a> {
         self.names.iter().cloned().zip(self.init.iter().copied()).collect()
     }
 
-    /// One entry per instant at which a part stepped.
+    /// One entry per instant at which a part stepped, with the hashes known as it ran (a part's hash that a checkpoint,
+    /// a rebuild or a stop keeps later is in `record()`'s).
     pub fn hashes(&self) -> &[InstantHash] {
         &self.hashes
+    }
+
+    /// How the parts hash (`HashEvery`).
+    pub fn hash_every(&self) -> crate::log::HashEvery {
+        self.hash_every
+    }
+
+    /// Makes each part hash exactly the steps `instants` marks for it (a replay's, from a record that kept hashes at
+    /// some steps only).
+    pub(crate) fn set_hash_plan_from(&mut self, instants: &[InstantHash]) {
+        for (i, name) in self.names.iter().enumerate() {
+            let plan = instants
+                .iter()
+                .flat_map(|x| x.parts.iter())
+                .filter(|(p, _)| p == name)
+                .map(|(_, h)| h.is_some())
+                .collect();
+            self.parts[i].set_hash_plan(plan);
+        }
+    }
+
+    /// The instants with every hash a part has kept by now filled in, the last step of each part hashed from its state.
+    fn sealed_instants(&self) -> Vec<InstantHash> {
+        let mut out = self.hashes.clone();
+        if out.iter().all(|x| x.parts.iter().all(|(_, h)| h.is_some())) {
+            return out;
+        }
+        let sealed: Vec<_> = self.parts.iter().map(Run::sealed_hashes).collect();
+        for (x, steps) in out.iter_mut().zip(&self.hash_steps) {
+            for ((name, h), &k) in x.parts.iter_mut().zip(steps) {
+                if h.is_none()
+                    && let Some(i) = self.names.iter().position(|n| n == name)
+                {
+                    *h = sealed[i].get(k).and_then(|s| s.hash);
+                }
+            }
+        }
+        out
     }
 
     /// What the run noted and went on from: a wire's delivery its consumer refused (N012 for a
@@ -462,7 +510,8 @@ impl<'a> WorkbenchRun<'a> {
             pacing: self.pacing,
             inputs: self.log.clone(),
             init: self.init_hashes(),
-            instants: self.hashes.clone(),
+            hash_every: self.hash_every,
+            instants: self.sealed_instants(),
             stopped: self
                 .names
                 .iter()

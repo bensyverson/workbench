@@ -93,18 +93,27 @@ pub fn compose_camera(text: &str) -> Result<Composed, RunError> {
 }
 
 pub fn replays_camera(run: &WorkbenchRun<'static>, what: &str) {
+    replays_camera_record(&run.record(), what);
+}
+
+/// A record of the camera replayed from its text: no divergence.
+pub fn replays_camera_record(record: &WorkbenchRecord, what: &str) {
+    let r = replay_camera_record(record);
+    assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);
+}
+
+pub fn replay_camera_record(record: &WorkbenchRecord) -> wb_run::WorkbenchReplay<'static> {
     let m: &'static MemorySources = Box::leak(Box::new(camera_sources()));
     let text: &'static str = Box::leak(CAMERA.to_string().into_boxed_str());
     let f = camera();
-    let r = replay_workbench_source(
+    replay_workbench_source(
         &Source::new(m, "main.bench", text),
         &f.composed,
-        &run.record(),
+        record,
         RunOptions::default(),
         &|_: &str, text: &str| compose_camera(text),
     )
-    .unwrap_or_else(|e| panic!("{what}: {e:?}"));
-    assert!(r.diverged.is_none(), "{what}: {:?}", r.diverged);
+    .unwrap_or_else(|e| panic!("{e:?}"))
 }
 
 #[test]

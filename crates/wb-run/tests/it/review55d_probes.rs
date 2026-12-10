@@ -52,7 +52,12 @@ fn lines(run: &mut Run) -> Vec<String> {
         out.push(format!("rebuild init {}", hex(h)));
     }
     for h in run.hashes() {
-        out.push(format!("step {} {} {:?}", h.t.text(), hex(&h.hash), h.inputs));
+        out.push(format!(
+            "step {} {} {:?}",
+            h.t.text(),
+            hex(&h.hash.expect("hashed every step")),
+            h.inputs
+        ));
     }
     for e in run.emitted() {
         out.push(format!("emitted {} {} {:?}", e.t.text(), e.port, e.record));

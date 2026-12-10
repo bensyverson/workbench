@@ -29,6 +29,7 @@ mod driver;
 mod each_port_log;
 mod engines;
 mod first_state;
+mod hash_every;
 mod held_texts;
 mod input_phase;
 mod js_defects_timeline;

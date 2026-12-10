@@ -62,7 +62,7 @@ fn replays(run: &Run, entry: &str, what: &str) {
 fn a_ratio_edit_keeps_the_phase_and_the_peak_and_steps_from_there() {
     let mut run = playing();
     let (phase, peak) = (field(&run, "phase"), field(&run, "peak"));
-    let last = run.hashes().last().expect("a step").hash;
+    let last = run.hashes().last().expect("a step").hash.expect("hashed");
     run.rebuild_now(&synth(3.0, "")).expect("takes it");
     assert_eq!(run.revision(), 2);
     assert_eq!((field(&run, "phase"), field(&run, "peak")), (phase, peak));
@@ -85,7 +85,7 @@ fn a_ratio_edit_keeps_the_phase_and_the_peak_and_steps_from_there() {
 #[test]
 fn a_new_state_field_runs_init_at_the_stamp() {
     let mut run = playing();
-    let last = run.hashes().last().expect("a step").hash;
+    let last = run.hashes().last().expect("a step").hash.expect("hashed");
     run.rebuild_now(&synth(2.0, "spare: int = 7")).expect("takes it");
     assert_eq!(field(&run, "steps"), 0.0, "init ran again");
     assert_eq!(field(&run, "phase"), 0.0);
@@ -249,7 +249,15 @@ fn each_part_of_a_workbench_decides_by_its_own_state_type() {
     };
     assert_eq!(n(&run, "a", "n"), Some(3.0), "A stepped at 0, 1/4 and 1/2");
     assert_eq!(n(&run, "b", "seen"), Some(2.0));
-    let last = |run: &WorkbenchRun, p: &str| run.part(p).expect("a part").hashes().last().expect("a step").hash;
+    let last = |run: &WorkbenchRun, p: &str| {
+        run.part(p)
+            .expect("a part")
+            .hashes()
+            .last()
+            .expect("a step")
+            .hash
+            .expect("hashed")
+    };
     let (a_hash, b_hash) = (last(&run, "a"), last(&run, "b"));
     // B's state grows a field: A keeps what it made, B starts again.
     switch.0.set(true);
@@ -281,7 +289,15 @@ fn a_demand_workbench_runs_init_on_an_edit_and_replays() {
     run.run_until(s(2, 1));
     let before: Vec<_> = ["design", "stage"]
         .iter()
-        .map(|p| run.part(p).expect("a part").hashes().last().expect("a step").hash)
+        .map(|p| {
+            run.part(p)
+                .expect("a part")
+                .hashes()
+                .last()
+                .expect("a step")
+                .hash
+                .expect("hashed")
+        })
         .collect();
     let edit = crate::composed_rebuild::camera_edit(50);
     assert_eq!(

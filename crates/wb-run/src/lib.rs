@@ -32,14 +32,14 @@ pub use driver::{Driven, Driver};
 pub use engine::{EngineKind, EngineUse};
 pub use first::{FirstState, FirstStates, init_evaluations};
 pub use log::{
-    Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
+    HashEvery, Input, InputKind, LOG_FORMAT, Params, Payload, Phase, RECORD_FORMAT, RunLog, RunRecord, StepHash,
     committed_through, hex,
 };
 pub use ports::{
     Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of, param_curve, param_overrides,
     param_unit,
 };
-pub use replay::{Replay, replay, replay_source};
+pub use replay::{Interval, Replay, StepDifference, bisect, replay, replay_source, replay_start, replay_start_source};
 pub use run::{
     AudioBlock, AudioFormat, Clock, CompilerRef, Emitted, HookCall, HookName, Later, Note, Pacing, Run, RunError,
     RunOptions, clock_of,
@@ -48,6 +48,7 @@ pub use seconds::Seconds;
 pub use source::Source;
 pub use text::Text;
 pub use workbench::{
-    Compose, InstantHash, RecordVersion, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchRecord, WorkbenchReplay,
-    WorkbenchRun, replay_workbench, replay_workbench_source,
+    Compose, InstantHash, PartStepDifference, RecordVersion, Taken, WORKBENCH_RECORD_FORMAT, WorkbenchInterval,
+    WorkbenchRecord, WorkbenchReplay, WorkbenchRun, bisect_workbench, replay_workbench, replay_workbench_source,
+    replay_workbench_start, replay_workbench_start_source,
 };

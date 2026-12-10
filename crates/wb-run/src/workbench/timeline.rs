@@ -192,6 +192,7 @@ impl<'a> WorkbenchRun<'a> {
         self.emitted_seen = cp.emitted_seen.clone();
         self.overflowed = cp.overflowed.clone();
         self.hashes.truncate(cp.hashes);
+        self.hash_steps.truncate(cp.hashes);
         self.notes.truncate(cp.notes);
         self.stops = cp.stops.clone();
         self.last_instant = cp.last_instant;

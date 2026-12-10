@@ -615,3 +615,61 @@ pub let wide1 = Wide()
         out(&o)
     );
 }
+
+#[test]
+fn hash_every_writes_a_sparse_record_that_replays_and_names_the_interval_a_changed_hash_closes() {
+    let d = dir("hash-every");
+    let f = put(&d.join("main.bench"), TICKER);
+    let rec = d.join("run.json").to_string_lossy().into_owned();
+    // 0.5 s ticks to 4 s: nine steps; a checkpoint after the step at 0 and each second
+    let o = wb(&[
+        "bench",
+        "play",
+        &f,
+        "--program",
+        "counter",
+        "--until",
+        "4",
+        "--hash-every",
+        "checkpoints",
+        "--record",
+        &rec,
+    ]);
+    assert_eq!(code(&o), 0, "{}", all(&o));
+    let s = out(&o);
+    assert!(s.contains("hash -"), "a step that kept no hash says so: {s}");
+    let text = std::fs::read_to_string(&rec).unwrap();
+    assert!(text.contains("\"hashEvery\":\"checkpoints\""), "{text}");
+    let r = wb(&["bench", "play", &f, "--replay", &rec]);
+    assert_eq!(code(&r), 0, "{}", all(&r));
+    assert!(
+        out(&r).contains("9 steps") && out(&r).contains("checkpoints"),
+        "{}",
+        out(&r)
+    );
+    // change the last kept hash (the end's): the interval is the steps since the checkpoint before it
+    let kept = hashes(&text);
+    let end = &kept[kept.len() - 2]; // init is last in canonical order, the end's the one before
+    let bad = put(&d.join("bad.json"), &text.replacen(end, &"0".repeat(64), 1));
+    let r = wb(&["bench", "play", &f, "--replay", &bad, "--bisect"]);
+    assert_eq!(code(&r), 1, "{}", all(&r));
+    let m = all(&r);
+    assert!(m.contains("N005") && m.contains("first differing interval"), "{m}");
+    assert!(m.contains("bisect:"), "{m}");
+    // the two engines (tree and the reference) agree on every step of the interval
+    assert!(m.contains("agree at every step"), "{m}");
+    let j = wb(&["bench", "play", &f, "--replay", &bad, "--bisect", "--json"]);
+    assert!(out(&j).contains("\"bisect\":"), "{}", out(&j));
+}
+
+#[test]
+fn hash_every_and_bisect_are_refused_where_they_do_not_apply() {
+    let d = dir("hash-every-refused");
+    let f = put(&d.join("main.bench"), TICKER);
+    let r = wb(&["bench", "play", &f, "--program", "counter", "--hash-every", "sometimes"]);
+    assert_eq!(code(&r), 2, "{}", all(&r));
+    assert!(err(&r).contains("--hash-every sometimes"), "{}", err(&r));
+    let r = wb(&["bench", "play", &f, "--program", "counter", "--bisect"]);
+    assert_eq!(code(&r), 2, "{}", all(&r));
+    assert!(err(&r).contains("--replay"), "{}", err(&r));
+}

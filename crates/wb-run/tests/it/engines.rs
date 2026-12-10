@@ -55,7 +55,7 @@ fn the_seeded_scenarios_draws_agree_on_every_seed() {
             let _ = run.run_until(s(2, 1));
             run.hashes()
                 .iter()
-                .map(|h| (h.t.text(), hex(&h.hash)))
+                .map(|h| (h.t.text(), hex(&h.hash.expect("hashed every step"))))
                 .collect::<Vec<_>>()
         };
         let want = hashes(EngineKind::Tree);
@@ -348,7 +348,7 @@ fn a_rewind_and_a_rebuild_after_a_trapped_step_agree_on_every_engine() {
         let after_trap = (
             wb_base::canonical(&run.state_json()),
             run.text(),
-            run.hashes().last().map(|h| hex(&h.hash)),
+            run.hashes().last().map(|h| hex(&h.hash.expect("hashed every step"))),
         );
         run.rewind(s(10, 1), Later::Drop).unwrap();
         run.input(Input::param(s(11, 1), "k", json("2"))).unwrap();

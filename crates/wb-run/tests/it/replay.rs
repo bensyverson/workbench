@@ -73,7 +73,7 @@ fn the_log_lists_each_instants_inputs_by_their_place_in_the_log() {
 #[test]
 fn a_changed_hash_is_a_divergence_at_its_instant() {
     let mut record = seeded_run().record();
-    record.hashes[5].hash[0] ^= 1;
+    record.hashes[5].hash.as_mut().expect("hashed")[0] ^= 1;
     let e = replay(run_ck(), &record, Default::default()).unwrap().diverged.unwrap();
     assert_eq!((e.code, e.t), ("N005", Some(s(5, 8))), "{e:?}");
     let mut record = seeded_run().record();

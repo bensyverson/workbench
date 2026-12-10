@@ -13,7 +13,22 @@ use bench_check::Checked;
 /// agrees.
 pub struct WorkbenchReplay<'a> {
     pub diverged: Option<RunError>,
+    /// Where a part's state hash first differed, when one did.
+    pub interval: Option<WorkbenchInterval>,
     pub run: WorkbenchRun<'a>,
+}
+
+/// The instants a part's state hash that differs could have gone wrong in: those after the last hash of the part that
+/// agreed (`after`, `None` for the start) up to the instant whose hash differs (`through`), by their place among the
+/// run's instants. `wb play --replay --bisect` reruns them per step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkbenchInterval {
+    pub part: String,
+    pub after: Option<Seconds>,
+    pub through: Seconds,
+    /// The place of the first instant in it, and of the last.
+    pub first: usize,
+    pub last: usize,
 }
 
 /// What a host composes a workbench text with, for a replay across rebuilds: the package version the
@@ -35,8 +50,30 @@ pub fn replay_workbench<'a>(
     record: &WorkbenchRecord,
     options: RunOptions<'a>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
-    let run = WorkbenchRun::start(ck, composed, replay_options(record, options))?;
+    let mut run = replay_workbench_start(ck, composed, record, options)?;
+    run.set_hash_plan_from(&record.instants);
     finish(run, record, None)
+}
+
+/// The run a replay of `record` starts (its seed, pacing and hashing, the options' budget and engine), nothing logged:
+/// what `bisect_workbench` takes two of.
+pub fn replay_workbench_start<'a>(
+    ck: &'a Checked,
+    composed: &Composed,
+    record: &WorkbenchRecord,
+    options: RunOptions<'a>,
+) -> Result<WorkbenchRun<'a>, RunError> {
+    WorkbenchRun::start(ck, composed, replay_options(record, options))
+}
+
+/// `replay_workbench_start` for a run that rebuilds from text.
+pub fn replay_workbench_start_source<'a>(
+    source: &Source<'a>,
+    composed: &Composed,
+    record: &WorkbenchRecord,
+    options: RunOptions<'a>,
+) -> Result<WorkbenchRun<'a>, RunError> {
+    WorkbenchRun::start_source(source, composed, replay_options(record, options))
 }
 
 /// As `replay_workbench`, for a run that rebuilds from text: it starts from `source` and `composed`,
@@ -48,7 +85,8 @@ pub fn replay_workbench_source<'a>(
     options: RunOptions<'a>,
     compose: Compose<'_>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
-    let run = WorkbenchRun::start_source(source, composed, replay_options(record, options))?;
+    let mut run = replay_workbench_start_source(source, composed, record, options)?;
+    run.set_hash_plan_from(&record.instants);
     finish(run, record, Some(compose))
 }
 
@@ -56,6 +94,7 @@ fn replay_options<'a>(record: &WorkbenchRecord, options: RunOptions<'a>) -> RunO
     RunOptions {
         seed: record.seed,
         pacing: record.pacing,
+        hash_every: record.hash_every,
         ..options
     }
 }
@@ -65,6 +104,19 @@ fn finish<'a>(
     record: &WorkbenchRecord,
     compose: Option<Compose<'_>>,
 ) -> Result<WorkbenchReplay<'a>, RunError> {
+    feed(&mut run, record, compose)?;
+    // The record holds every frame the run logged, so the replay logs none of its own.
+    run.run_logged_until(record.t);
+    let (diverged, interval) = compare(&run.record(), record);
+    Ok(WorkbenchReplay {
+        diverged,
+        interval,
+        run,
+    })
+}
+
+/// Logs the record's inputs into a run, rebuilding as they did.
+fn feed(run: &mut WorkbenchRun<'_>, record: &WorkbenchRecord, compose: Option<Compose<'_>>) -> Result<(), RunError> {
     // An input stamped at or after the first rebuild may read only under the build that rebuild put in
     // force, which the replay has not reached: it is refused now only for what no rebuild in place
     // changes, and judged against the build in force as it applies (dropped with a note).
@@ -99,13 +151,50 @@ fn finish<'a>(
             _ => run.input(i.clone())?,
         }
     }
-    // The record holds every frame the run logged, so the replay logs none of its own.
-    run.run_logged_until(record.t);
-    let diverged = compare(&run.record(), record);
-    Ok(WorkbenchReplay { diverged, run })
+    Ok(())
 }
 
-fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> Option<RunError> {
+/// The interval the part's hash that differs at instant `k` closes: back to the last instant at which the record kept a
+/// hash of the part (which agreed, or the replay would have named it first).
+fn interval_of(now: &WorkbenchRecord, was: &WorkbenchRecord, k: usize, part: &str) -> WorkbenchInterval {
+    let agreed = (0..k)
+        .rev()
+        .find(|&i| was.instants[i].parts.iter().any(|(p, h)| p == part && h.is_some()));
+    WorkbenchInterval {
+        part: part.to_string(),
+        after: agreed.map(|i| now.instants[i].t),
+        through: now.instants[k].t,
+        first: agreed.map_or(0, |i| i + 1),
+        last: k,
+    }
+}
+
+fn interval_text(i: &WorkbenchInterval, was: &WorkbenchRecord) -> String {
+    match steps_of(i, was) {
+        0 | 1 => String::new(),
+        steps => format!(
+            "; the first differing interval is the {steps} steps of part `{}` after {} (the last hash that agreed), which keep no hash between them; `wb play --replay --bisect` names the step",
+            i.part,
+            i.after.map_or("the start".to_string(), |t| t.text())
+        ),
+    }
+}
+
+/// How many steps of the part the interval holds.
+fn steps_of(i: &WorkbenchInterval, was: &WorkbenchRecord) -> usize {
+    was.instants[i.first..=i.last]
+        .iter()
+        .filter(|x| x.parts.iter().any(|(p, _)| *p == i.part))
+        .count()
+}
+
+fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> (Option<RunError>, Option<WorkbenchInterval>) {
+    let mut interval = None;
+    let found = differ(now, was, &mut interval);
+    (found, interval)
+}
+
+fn differ(now: &WorkbenchRecord, was: &WorkbenchRecord, interval: &mut Option<WorkbenchInterval>) -> Option<RunError> {
     let diverged = |message: String, t: Option<Seconds>| Some(RunError { code: N005, message, t });
     if let (Some(a), Some(b)) = (&now.params, &was.params) {
         for (part, params) in b {
@@ -128,21 +217,33 @@ fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> Option<RunError> {
                 Some(a.t.min(b.t)),
             );
         }
-        if a.parts != b.parts {
+        // a part's hash is compared where the record kept one
+        let same = a.parts.len() == b.parts.len()
+            && a.parts
+                .iter()
+                .zip(&b.parts)
+                .all(|((p, x), (q, y))| p == q && (y.is_none() || x == y));
+        if !same {
             let names = |x: &InstantHash| x.parts.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>();
             let differ: Vec<String> = a
                 .parts
                 .iter()
-                .filter(|p| !b.parts.contains(p))
+                .filter(|(p, x)| !b.parts.iter().any(|(q, y)| p == q && (y.is_none() || x == y)))
                 .map(|(p, _)| p.clone())
                 .collect();
+            if let Some(p) = differ.first()
+                && names(a) == names(b)
+            {
+                *interval = Some(interval_of(now, was, k, p));
+            }
             return diverged(
                 format!(
-                    "at {}: the parts {:?} stepped (the record: {:?}); differing: {}",
+                    "at {}: the parts {:?} stepped (the record: {:?}); differing: {}{}",
                     a.t.text(),
                     names(a),
                     names(b),
-                    differ.join(", ")
+                    differ.join(", "),
+                    interval.as_ref().map_or(String::new(), |i| interval_text(i, was)),
                 ),
                 Some(a.t),
             );
@@ -168,4 +269,75 @@ fn compare(now: &WorkbenchRecord, was: &WorkbenchRecord) -> Option<RunError> {
         );
     }
     None
+}
+
+/// The first step two runs of one interval made different states at: the part, and the instant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PartStepDifference {
+    pub part: String,
+    /// The instant's place among the run's instants, and its stamp.
+    pub instant: usize,
+    pub t: Seconds,
+    pub first: Option<[u8; 32]>,
+    pub second: Option<[u8; 32]>,
+}
+
+/// `crate::bisect` for a workbench: reruns `interval` of two replays, hashing every step of its part in it and none
+/// before, and names the first instant their part hashes differ at; `None` when they agree through all of it. Each run
+/// is started by `replay_workbench`'s own start (`WorkbenchRun::start` or `start_source`) from its record, nothing
+/// logged yet.
+pub fn bisect_workbench<'a, 'b>(
+    (mut a, ra): (WorkbenchRun<'a>, &WorkbenchRecord),
+    (mut b, rb): (WorkbenchRun<'b>, &WorkbenchRecord),
+    compose: Option<Compose<'_>>,
+    interval: &WorkbenchInterval,
+) -> Result<Option<PartStepDifference>, RunError> {
+    let mut hashed = Vec::new();
+    let mut once = |run: &mut WorkbenchRun<'_>, record: &WorkbenchRecord| -> Result<(), RunError> {
+        // the plan: the interval's steps of the part, and no other step
+        let plan: Vec<InstantHash> = record
+            .instants
+            .iter()
+            .enumerate()
+            .map(|(k, x)| InstantHash {
+                t: x.t,
+                parts: x
+                    .parts
+                    .iter()
+                    .map(|(p, _)| {
+                        (
+                            p.clone(),
+                            (*p == interval.part && (interval.first..=interval.last).contains(&k)).then_some([0; 32]),
+                        )
+                    })
+                    .collect(),
+            })
+            .collect();
+        run.set_hash_plan_from(&plan);
+        feed(run, record, compose)?;
+        run.run_logged_until(record.t);
+        hashed.push(run.record().instants);
+        Ok(())
+    };
+    once(&mut a, ra)?;
+    once(&mut b, rb)?;
+    let (x, y) = (&hashed[0], &hashed[1]);
+    let at = |v: &Vec<InstantHash>, k: usize| {
+        v.get(k)
+            .and_then(|i| i.parts.iter().find(|(p, _)| *p == interval.part).map(|(_, h)| *h))
+    };
+    for k in interval.first..=interval.last {
+        let (p, q) = (at(x, k), at(y, k));
+        if p != q {
+            let t = x.get(k).or(y.get(k)).map_or(interval.through, |i| i.t);
+            return Ok(Some(PartStepDifference {
+                part: interval.part.clone(),
+                instant: k,
+                t,
+                first: p.flatten(),
+                second: q.flatten(),
+            }));
+        }
+    }
+    Ok(None)
 }

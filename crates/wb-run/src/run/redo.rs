@@ -19,6 +19,9 @@ const SPAN: usize = 64;
 #[derive(Default)]
 pub(super) struct Redo {
     base: Option<Val>,
+    /// The base's hash, taken when the run does not hash every step (a run that does has the previous step's), to hold
+    /// the state written back to it.
+    base_hash: Option<[u8; 32]>,
     steps: Vec<Again>,
 }
 
@@ -27,7 +30,7 @@ pub(super) struct Redo {
 struct Again {
     ports: Vec<Val>,
     params: Vec<(ParamId, Val)>,
-    hash: [u8; 32],
+    hash: Option<[u8; 32]>,
 }
 
 /// A top-level param's id (`[param.id]`): its `let`'s place in `const_order`.
@@ -42,8 +45,10 @@ impl<'a> Run<'a> {
     /// Takes the state now as the base: a start, a rebuild's `init`, a restored checkpoint, or
     /// every `SPAN` steps.
     pub(super) fn rebase(&mut self) {
+        let sparse = self.hash_plan.is_none() && self.hash_every != super::HashEvery::Step;
         self.redo = Redo {
             base: self.cur.engine.state(),
+            base_hash: sparse.then(|| self.cur.engine.hash().ok()).flatten(),
             steps: Vec::new(),
         };
     }
@@ -77,7 +82,7 @@ impl<'a> Run<'a> {
     }
 
     /// Keeps a step that finished, for a later restore.
-    pub(super) fn kept_step(&mut self, ports: Vec<Val>, params: Vec<(ParamId, Val)>, hash: [u8; 32]) {
+    pub(super) fn kept_step(&mut self, ports: Vec<Val>, params: Vec<(ParamId, Val)>, hash: Option<[u8; 32]>) {
         self.redo.steps.push(Again { ports, params, hash });
     }
 
@@ -99,6 +104,13 @@ impl<'a> Run<'a> {
         if !self.cur.engine.set_state(base) {
             return Err(internal("the engine could not write the base state back".to_string()));
         }
+        if let Some(kept) = self.redo.base_hash
+            && self.cur.engine.hash().ok() != Some(kept)
+        {
+            return Err(internal(
+                "the base state written back hashes differently from the base".to_string(),
+            ));
+        }
         let steps = std::mem::take(&mut self.redo.steps);
         let mut done = Ok(());
         for again in &steps {
@@ -110,7 +122,7 @@ impl<'a> Run<'a> {
                 break;
             }
             match self.cur.engine.hash() {
-                Ok(h) if h == again.hash => {}
+                Ok(h) if again.hash.is_none_or(|kept| kept == h) => {}
                 Ok(_) => {
                     done = Err(internal("a step run again made another state".to_string()));
                     break;

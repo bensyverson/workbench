@@ -1,6 +1,6 @@
 //! A composed run's record, as data and as JSON: what a replay of a workbench reads.
 
-use crate::log::{Input, Params, hex, params_from_json, params_to_json, unhex};
+use crate::log::{HashEvery, Input, Params, hex, params_from_json, params_to_json, unhex};
 use crate::run::Pacing;
 use crate::seconds::Seconds;
 use std::collections::BTreeMap;
@@ -10,12 +10,15 @@ use wb_base::{Value, canonical};
 pub const WORKBENCH_RECORD_FORMAT: &str = "wb-workbench-record";
 
 /// One instant at which some part stepped: its stamp, and each part that stepped with the hash of
-/// its state after the step, in the order they stepped.
+/// its state after the step (when the run kept one, `HashEvery`), in the order they stepped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstantHash {
     pub t: Seconds,
-    pub parts: Vec<(String, [u8; 32])>,
+    pub parts: Vec<PartHash>,
 }
+
+/// A part that stepped, and its state's hash after the step when the run kept one.
+pub type PartHash = (String, Option<[u8; 32]>);
 
 /// The package files a rebuild of the log names by version (`Input::rebuild_in`): each file that
 /// differs from those the run opened with, by its path (`<package>/<path in the package>`), and its
@@ -38,6 +41,8 @@ pub struct WorkbenchRecord {
     pub pacing: Pacing,
     pub inputs: Vec<Input>,
     pub init: Vec<(String, [u8; 32])>,
+    /// How the parts hashed; not written for `Step`, as `RunRecord`'s.
+    pub hash_every: HashEvery,
     pub instants: Vec<InstantHash>,
     pub stopped: Vec<(String, Seconds)>,
     pub t: Seconds,
@@ -54,6 +59,14 @@ fn s(x: &str) -> Value {
 
 fn pair(part: &str, h: &[u8; 32]) -> Value {
     Value::Array(vec![s(part), s(&hex(h))])
+}
+
+/// A part's entry in an instant: `[part, hash]`, or `[part]` when the run kept no hash at the step.
+fn entry(part: &str, h: &Option<[u8; 32]>) -> Value {
+    match h {
+        Some(h) => pair(part, h),
+        None => Value::Array(vec![s(part)]),
+    }
 }
 
 impl WorkbenchRecord {
@@ -76,7 +89,10 @@ impl WorkbenchRecord {
                         .map(|i| {
                             Value::object([
                                 ("T", s(&i.t.text())),
-                                ("parts", Value::Array(i.parts.iter().map(|(p, h)| pair(p, h)).collect())),
+                                (
+                                    "parts",
+                                    Value::Array(i.parts.iter().map(|(p, h)| entry(p, h)).collect()),
+                                ),
                             ])
                         })
                         .collect(),
@@ -93,6 +109,9 @@ impl WorkbenchRecord {
             ),
             ("T", s(&self.t.text())),
         ]);
+        if let (Value::Object(fields), true) = (&mut out, self.hash_every != HashEvery::Step) {
+            fields.insert("hashEvery".to_owned(), s(self.hash_every.as_str()));
+        }
         if let (Value::Object(fields), Some(params)) = (&mut out, &self.params) {
             let parts = params.iter().map(|(p, x)| (p.as_str(), params_to_json(x)));
             fields.insert("params".to_owned(), Value::object(parts));
@@ -149,6 +168,29 @@ impl WorkbenchRecord {
                 })
                 .collect()
         };
+        // an instant's parts: `[part, hash]`, or `[part]` (or a null hash) where the run kept none
+        let entries = |v: &Value, at: &str| -> Result<Vec<PartHash>, String> {
+            array(Some(v), at)?
+                .iter()
+                .enumerate()
+                .map(|(i, x)| {
+                    let at = format!("{at}[{i}]");
+                    let p = x
+                        .as_array()
+                        .filter(|p| matches!(p.len(), 1 | 2))
+                        .ok_or(format!("{at}: expected [part, hash]"))?;
+                    let h = match p.get(1) {
+                        None | Some(Value::Null) => None,
+                        Some(h) => Some(
+                            h.as_str()
+                                .and_then(unhex)
+                                .ok_or(format!("{at}: expected 64 hex digits"))?,
+                        ),
+                    };
+                    Ok((text(p.first(), &at)?, h))
+                })
+                .collect()
+        };
         let seed = j
             .get("seed")
             .and_then(Value::as_f64)
@@ -165,12 +207,19 @@ impl WorkbenchRecord {
             .map(|(i, x)| Input::from_json(x, &format!("$.inputs[{i}]")))
             .collect::<Result<_, _>>()?;
         let init = pairs(j.get("init").unwrap_or(&Value::Null), "$.init")?;
+        let hash_every = match j.get("hashEvery") {
+            None | Some(Value::Null) => HashEvery::Step,
+            Some(v) => v
+                .as_str()
+                .and_then(HashEvery::parse)
+                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
+        };
         let mut instants = Vec::new();
         for (i, x) in array(j.get("instants"), "$.instants")?.iter().enumerate() {
             let at = format!("$.instants[{i}]");
             instants.push(InstantHash {
                 t: time(x.get("T"), &format!("{at}.T"))?,
-                parts: pairs(x.get("parts").unwrap_or(&Value::Null), &format!("{at}.parts"))?,
+                parts: entries(x.get("parts").unwrap_or(&Value::Null), &format!("{at}.parts"))?,
             });
         }
         let mut stopped = Vec::new();
@@ -219,6 +268,7 @@ impl WorkbenchRecord {
             pacing,
             inputs,
             init,
+            hash_every,
             instants,
             stopped,
             t: time(j.get("T"), "$.T")?,

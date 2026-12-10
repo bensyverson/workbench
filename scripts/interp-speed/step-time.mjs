@@ -2,7 +2,7 @@
 // in wasm, in node's V8): the per-step cost, the hash's cost by state size, the audio block's cost,
 // and a hook program's compile time by phase. See README.md ("step-time.mjs").
 //
-//   node scripts/interp-speed/step-time.mjs steps   [--samples N] [--engines tree,ir,lir,wasm] [--sizes 8,1280,131072]
+//   node scripts/interp-speed/step-time.mjs steps   [--samples N] [--engines tree,ir,lir,wasm] [--sizes 8,1280,131072] [--hash-every step|checkpoints|end]
 //   node scripts/interp-speed/step-time.mjs fm      [--samples N] [--engines ...]
 //   node scripts/interp-speed/step-time.mjs fmsynth [--samples N] [--engines ...] [--voices N] [--program NAME] [--wb PATH]   (examples/fm-synth, keys held; runner and native rows)
 //   node scripts/interp-speed/step-time.mjs compile [--samples N] [--liftoff]
@@ -30,6 +30,7 @@ const flag = (name, dflt) => {
 const cmd = args[0];
 const SAMPLES = Number(flag("--samples", "7"));
 const ENGINES = flag("--engines", "tree,ir,lir,wasm").split(",");
+const HASH_EVERY = flag("--hash-every", null);
 const WASM = flag("--wasm", join(root, "target/interp-speed/wasm32-unknown-unknown/release/interp_speed_wasm_runner.wasm"));
 
 const median = (xs) => {
@@ -218,7 +219,7 @@ if (cmd === "steps") {
     if (only && !only.includes(size)) continue;
     const big = size >= 100000;
     const [t1, t2] = big ? [1, 5] : [5, 25];
-    perStep(`holder: ${label}`, stateProgram(size), "holder", t1, t2, t1 * 100 + 1, t2 * 100 + 1);
+    perStep(`holder: ${label}`, stateProgram(size), "holder", t1, t2, t1 * 100 + 1, t2 * 100 + 1, HASH_EVERY ? ["--hash-every", HASH_EVERY] : []);
   }
 } else if (cmd === "fm") {
   // The block's samples per step, at 48 kHz: the tick period is block/48000 s, so one second of

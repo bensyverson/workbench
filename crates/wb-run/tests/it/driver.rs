@@ -63,7 +63,10 @@ fn steps(run: &Run) -> Vec<String> {
 
 /// Each instant that stepped with its hash: the log's order of inputs is not what a rewind keeps.
 fn th(run: &Run) -> Vec<(Seconds, [u8; 32])> {
-    run.hashes().iter().map(|h| (h.t, h.hash)).collect()
+    run.hashes()
+        .iter()
+        .map(|h| (h.t, h.hash.expect("hashed every step")))
+        .collect()
 }
 
 fn frames(run: &Run) -> Vec<String> {

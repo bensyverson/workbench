@@ -7,9 +7,23 @@ use crate::source::Source;
 use bench_check::Checked;
 
 /// A replay's outcome: `diverged` is the first difference (N005), `None` when every hash agrees.
+/// `interval` is where a state hash first differed, when one did.
 pub struct Replay<'a> {
     pub diverged: Option<RunError>,
+    pub interval: Option<Interval>,
     pub run: Run<'a>,
+}
+
+/// The steps a state hash that differs could have gone wrong in: those after the last hash that agreed
+/// (`after`, `None` for the start) up to and including the step whose hash differs (`through`). A record that
+/// kept a hash at every step has one step in it; `wb play --replay --bisect` reruns it per step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Interval {
+    pub after: Option<crate::Seconds>,
+    pub through: crate::Seconds,
+    /// The place of its first step among the run's steps, and how many it holds.
+    pub first: usize,
+    pub steps: usize,
 }
 
 /// Runs `record.log` again from the start on `ck` and compares `init`'s hash, every step's instant,
@@ -18,8 +32,24 @@ pub struct Replay<'a> {
 /// made on one engine replays on another. An input the new run refuses is an error, not a
 /// divergence.
 pub fn replay<'a>(ck: &'a Checked, record: &RunRecord, options: RunOptions<'a>) -> Result<Replay<'a>, RunError> {
-    let run = Run::start(ck, &record.log.program, from_record(record, options))?;
+    let mut run = replay_start(ck, record, options)?;
+    run.set_hash_plan(plan_of(record));
     finish(run, record)
+}
+
+/// The run a replay of `record` starts: its program, seed and pacing, and the options' engine and budget, with no
+/// input logged yet (`bisect` takes two of these).
+pub fn replay_start<'a>(ck: &'a Checked, record: &RunRecord, options: RunOptions<'a>) -> Result<Run<'a>, RunError> {
+    Run::start(ck, &record.log.program, from_record(record, options))
+}
+
+/// `replay_start` for a run that rebuilds from text.
+pub fn replay_start_source<'a>(
+    source: &Source<'a>,
+    record: &RunRecord,
+    options: RunOptions<'a>,
+) -> Result<Run<'a>, RunError> {
+    Run::start_source(source, &record.log.program, from_record(record, options))
 }
 
 /// `replay` for a run that rebuilds from text: starts from `source`'s entry text, and its log's
@@ -29,8 +59,14 @@ pub fn replay_source<'a>(
     record: &RunRecord,
     options: RunOptions<'a>,
 ) -> Result<Replay<'a>, RunError> {
-    let run = Run::start_source(source, &record.log.program, from_record(record, options))?;
+    let mut run = replay_start_source(source, record, options)?;
+    run.set_hash_plan(plan_of(record));
     finish(run, record)
+}
+
+/// The steps the record kept a hash at: a replay recomputes exactly those.
+fn plan_of(record: &RunRecord) -> Vec<bool> {
+    record.hashes.iter().map(|h| h.hash.is_some()).collect()
 }
 
 fn from_record<'a>(record: &RunRecord, options: RunOptions<'a>) -> RunOptions<'a> {
@@ -38,11 +74,44 @@ fn from_record<'a>(record: &RunRecord, options: RunOptions<'a>) -> RunOptions<'a
         seed: record.log.seed,
         pacing: record.pacing,
         catch_up: record.catch_up,
+        hash_every: record.hash_every,
         ..options
     }
 }
 
 fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunError> {
+    feed(&mut run, record)?;
+    // A stop is compared below, as a divergence when it differs. The run stops once it has stepped
+    // more often than the record says it did: a forged `T` must not make a replay run every tick
+    // up to it, and the count differs anyway.
+    // A record taken before the first instant (T 0, no hash, no stop) has not run the instant at 0 that is due: the
+    // replay does not run it either. A run that trapped in that instant has a stop there, and the replay must reach it.
+    let before_first = record.hashes.is_empty() && record.t == crate::Seconds::ZERO && record.stopped.is_none();
+    if !before_first {
+        step_through(&mut run, record, record.hashes.len() + 1);
+    }
+    let (diverged, interval) = divergence(&run, record);
+    Ok(Replay {
+        diverged,
+        interval,
+        run,
+    })
+}
+
+/// Runs the instants the record reaches until the run has `steps` steps or the record's T.
+fn step_through(run: &mut Run, record: &RunRecord, steps: usize) {
+    while run.hashes().len() < steps
+        && let Some(next) = run.next_instant()
+        && next <= record.t
+    {
+        if run.step().is_err() {
+            break;
+        }
+    }
+}
+
+/// Logs the record's inputs into a run.
+fn feed(run: &mut Run, record: &RunRecord) -> Result<(), RunError> {
     // An input stamped at or after the first rebuild may read only under the build that rebuild put in
     // force, which the replay has not reached: it is logged as the run logged it, and judged as it applies.
     let first_rebuild = record
@@ -61,30 +130,20 @@ fn finish<'a>(mut run: Run<'a>, record: &RunRecord) -> Result<Replay<'a>, RunErr
             _ => run.input(input.clone())?,
         }
     }
-    // A stop is compared below, as a divergence when it differs. The run stops once it has stepped
-    // more often than the record says it did: a forged `T` must not make a replay run every tick
-    // up to it, and the count differs anyway.
-    // A record taken before the first instant (T 0, no hash, no stop) has not run the instant at 0 that is due: the
-    // replay does not run it either. A run that trapped in that instant has a stop there, and the replay must reach it.
-    let before_first = record.hashes.is_empty() && record.t == crate::Seconds::ZERO && record.stopped.is_none();
-    while !before_first
-        && run.hashes().len() <= record.hashes.len()
-        && let Some(next) = run.next_instant()
-        && next <= record.t
-    {
-        if run.step().is_err() {
-            break;
-        }
-    }
-    let diverged = divergence(&run, record);
-    Ok(Replay { diverged, run })
+    Ok(())
 }
 
 fn diverged(t: Option<crate::Seconds>, message: String) -> Option<RunError> {
     Some(RunError { code: N005, message, t })
 }
 
-fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
+fn divergence(run: &Run, record: &RunRecord) -> (Option<RunError>, Option<Interval>) {
+    let mut interval = None;
+    let found = differ(run, record, &mut interval);
+    (found, interval)
+}
+
+fn differ(run: &Run, record: &RunRecord, interval: &mut Option<Interval>) -> Option<RunError> {
     // A param that differs is the root of any later hash that differs: it is named first.
     if let Some(p) = &record.params
         && let Some(message) = param_difference(run.start_params(), p)
@@ -116,7 +175,9 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
         }
     }
     let (now, then) = (run.hashes(), &record.hashes);
-    for (a, b) in now.iter().zip(then) {
+    // The step after which the last hash that agreed was kept.
+    let mut agreed: Option<usize> = None;
+    for (k, (a, b)) in now.iter().zip(then).enumerate() {
         if a.t != b.t {
             return diverged(
                 Some(a.t.min(b.t)),
@@ -134,8 +195,28 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
                 ),
             );
         }
-        if a.hash != b.hash {
-            return diverged(Some(a.t), format!("the state hash differs at {}", a.t.text()));
+        if let Some(want) = b.hash {
+            if a.hash != Some(want) {
+                let first = agreed.map_or(0, |i| i + 1);
+                let steps = k - first + 1;
+                let after = agreed.map(|i| now[i].t);
+                *interval = Some(Interval {
+                    after,
+                    through: a.t,
+                    first,
+                    steps,
+                });
+                let message = match steps {
+                    1 => format!("the state hash differs at {}", a.t.text()),
+                    _ => format!(
+                        "the state hash differs at {}; the first differing interval is the {steps} steps after {} (the last hash that agreed), which keep no hash between them; `wb play --replay --bisect` names the step",
+                        a.t.text(),
+                        after.map_or("the start".to_string(), |t| t.text()),
+                    ),
+                };
+                return diverged(Some(a.t), message);
+            }
+            agreed = Some(k);
         }
     }
     if now.len() != then.len() {
@@ -161,4 +242,65 @@ fn divergence(run: &Run, record: &RunRecord) -> Option<RunError> {
         );
     }
     None
+}
+
+/// The first step two runs of one interval made different states at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepDifference {
+    /// The step's place among the run's steps, and its instant.
+    pub index: usize,
+    pub t: crate::Seconds,
+    /// The state hash each run made there.
+    pub first: [u8; 32],
+    pub second: [u8; 32],
+}
+
+/// Reruns `interval` of two replays per step and names the first step they differ at, `None` when they agree through
+/// all of it. A sparse record keeps no hash between its checkpoints, so one run cannot say which step went wrong;
+/// two (another engine, or a build that is known good) can. Each run is started by `replay_start` or
+/// `replay_start_source` with its record and nothing logged: this logs the record's inputs, hashes none of the steps
+/// before the interval and every step in it.
+pub fn bisect<'a, 'b>(
+    (mut a, ra): (Run<'a>, &RunRecord),
+    (mut b, rb): (Run<'b>, &RunRecord),
+    interval: Interval,
+) -> Result<Option<StepDifference>, RunError> {
+    let upto = interval.first + interval.steps;
+    let mut hashes = Vec::new();
+    let mut once = |run: &mut Run, record: &RunRecord| -> Result<(), RunError> {
+        let mut plan = vec![false; interval.first];
+        plan.resize(upto, true);
+        run.set_hash_plan(plan);
+        feed(run, record)?;
+        step_through(run, record, upto);
+        hashes.push(run.hashes().to_vec());
+        Ok(())
+    };
+    once(&mut a, ra)?;
+    once(&mut b, rb)?;
+    let (x, y) = (&hashes[0], &hashes[1]);
+    for k in interval.first..upto {
+        match (x.get(k), y.get(k)) {
+            (Some(p), Some(q)) if p.hash == q.hash && p.t == q.t => {}
+            (Some(p), Some(q)) => {
+                return Ok(Some(StepDifference {
+                    index: k,
+                    t: p.t.min(q.t),
+                    first: p.hash.unwrap_or_default(),
+                    second: q.hash.unwrap_or_default(),
+                }));
+            }
+            // one run stopped (or ran out of instants) before the other: they differ here
+            (Some(p), None) | (None, Some(p)) => {
+                return Ok(Some(StepDifference {
+                    index: k,
+                    t: p.t,
+                    first: x.get(k).and_then(|h| h.hash).unwrap_or_default(),
+                    second: y.get(k).and_then(|h| h.hash).unwrap_or_default(),
+                }));
+            }
+            (None, None) => break,
+        }
+    }
+    Ok(None)
 }

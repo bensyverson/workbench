@@ -172,8 +172,8 @@ example
   wb show survey.bench --json
 ";
 
-pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
-wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
+pub(crate) const WB_PLAY_HELP: &str = r#"wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]
+wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]
 
 Runs a workbench's parts on one time (`wb-run`'s composed run) and prints what each part does. A read
 verb, unless you pass --record. Checks and composes the file first (as `wb check`); one that does not
@@ -207,6 +207,15 @@ it; with several, pass --workbench <name> (and --seed N, default 0). The log hol
                 state, so an edit of a text that leaves every state as it was (a `text` hook's wording) replays
                 the same. A record carries each package file an edit in it rebuilt on (`wb run`'s `record`), and
                 the replay rebuilds on those texts, not the folder's.
+--hash-every H  how often the state is hashed: `step` (after every step, the default: a hash of a large state
+                costs milliseconds), `checkpoints` (at each checkpoint, rebuild, stop and the end: what the page
+                does) or `end` (rebuilds, a stop and the end). A step that kept no hash prints `hash -`; the record
+                says `"hashEvery"`, and a replay recomputes exactly where the record has a hash
+--bisect        with --replay: when a hash differs and the record kept none between it and the last that agreed,
+                reruns that interval per step on the engine asked for and on a reference (`tree`, or `ir` when
+                `tree` is asked for) and names the first step they differ at, or says they agree there (the
+                record then comes from another build or edit). A record keeps no hash between its checkpoints, so
+                one engine alone cannot name the step
 --engine E      what runs each part's hooks: `tree` (bench-eval, the default), `ir`, `lir` or `wasm` (compiled, state resident); the hashes are the same
                 (a part that fell back says so: a `note:` row, and "fallbacks" in --json)
 --json          one JSON line: {ok, workbench, seed, clock, engine, init, instants: [{T, parts: [{part, hash,
@@ -385,8 +394,8 @@ example
   wb bench lir optics.bench sag
 ";
 
-pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]
-wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]
+pub(crate) const PLAY_HELP: &str = r#"wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]
+wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]
 
 Runs one Program of a `language` that has `init` and `step` (the run the workbench page plays) and
 prints what it does, so you can see your `init` and `step` work. A read verb, unless you pass --record.
@@ -416,6 +425,15 @@ With no log, pass --program <name> (and --seed N, default 0).
 --record FILE   also write the run's record (log, init hash, one hash per step) to FILE
 --replay FILE   run the record's log again on this source and compare every hash: exit 0 when they
                 are the same, exit 1 (N005, with the instant) when not. Takes no other run flags.
+--hash-every H  how often the state is hashed: `step` (after every step, the default: a hash of a large state
+                costs milliseconds), `checkpoints` (at each checkpoint, rebuild, stop and the end: what the page
+                does) or `end` (rebuilds, a stop and the end). A step that kept no hash prints `hash -`; the record
+                says `"hashEvery"`, and a replay recomputes exactly where the record has a hash
+--bisect        with --replay: when a hash differs and the record kept none between it and the last that agreed,
+                reruns that interval per step on the engine asked for and on a reference (`tree`, or `ir` when
+                `tree` is asked for) and names the first step they differ at, or says they agree there (the
+                record then comes from another build or edit). A record keeps no hash between its checkpoints, so
+                one engine alone cannot name the step
 --engine E      what runs the hooks: `tree` (bench-eval, the default), `ir` (the IR interpreter), `lir` or `wasm`
                 (the hooks compiled, the state kept in a region and hashed there; `wasm` needs a host with a compiler). A
                 Program an engine cannot run falls back (lir or wasm, then ir, then bench-eval), with a note saying why. The hashes

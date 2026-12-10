@@ -91,7 +91,11 @@ pub fn parity_case(req: &Value) -> String {
                 .map_err(|e| format!("{e:?}"))?;
             let mut out = String::new();
             for h in r.hashes() {
-                out.push_str(&format!("{} {}\n", h.t.text(), wb_run::hex(&h.hash)));
+                out.push_str(&format!(
+                    "{} {}\n",
+                    h.t.text(),
+                    wb_run::hex(&h.hash.expect("hashed every step"))
+                ));
             }
             Ok(out)
         };

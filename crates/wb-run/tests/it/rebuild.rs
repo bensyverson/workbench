@@ -66,7 +66,10 @@ fn state(run: &Run) -> String {
 }
 
 fn th(run: &Run) -> Vec<(Seconds, [u8; 32])> {
-    run.hashes().iter().map(|h| (h.t, h.hash)).collect()
+    run.hashes()
+        .iter()
+        .map(|h| (h.t, h.hash.expect("hashed every step")))
+        .collect()
 }
 
 /// An add of 2 at 1/2 and one of 3 at 3/2, run to 2, with `edit` logged first (a rebuild or none).

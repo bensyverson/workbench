@@ -1,9 +1,9 @@
 //! `wb bench play`'s command line: its flags, their values and the refusals between them.
 
 use crate::Output;
-use wb_run::{EngineKind, Seconds};
+use wb_run::{EngineKind, HashEvery, Seconds};
 
-pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb bench play --help`.\n";
+pub(super) const USAGE: &str = "usage: wb bench play <file> [<log.json>] [--program NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]\n       wb bench play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]\nSee `wb bench play --help`.\n";
 
 #[derive(Default)]
 pub(super) struct Args<'a> {
@@ -16,8 +16,17 @@ pub(super) struct Args<'a> {
     pub(super) record: Option<&'a str>,
     pub(super) replay: Option<&'a str>,
     pub(super) engine: Option<EngineKind>,
+    pub(super) hash_every: Option<HashEvery>,
+    pub(super) bisect: bool,
     pub(super) json: bool,
     pub(super) help: bool,
+}
+
+/// `--hash-every`'s value, or the refusal that names the three.
+pub(super) fn parse_hash_every(v: &str) -> Result<HashEvery, String> {
+    HashEvery::parse(v).ok_or_else(|| {
+        format!("`--hash-every {v}`: expected `step` (every step, the default), `checkpoints` or `end`.")
+    })
 }
 
 pub(super) fn usage(why: String) -> Output {
@@ -51,6 +60,11 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
             "--program" => a.program = Some(value(w)?),
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
+            "--bisect" => a.bisect = true,
+            "--hash-every" => {
+                let v = value(w)?;
+                a.hash_every = Some(parse_hash_every(v).map_err(usage)?);
+            }
             "--engine" => {
                 let v = value(w)?;
                 a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
@@ -99,12 +113,17 @@ pub(super) fn parse_play_args<'a>(args: &[&'a str]) -> Result<Args<'a>, Output> 
             (a.until.is_some(), "--until"),
             (a.last, "--last"),
             (a.record.is_some(), "--record"),
+            (a.hash_every.is_some(), "--hash-every"),
         ];
         if let Some((_, what)) = stray.iter().find(|(set, _)| *set) {
             return Err(usage(format!(
                 "`--replay` takes the record's own program, seed, log and end, so {what} does not apply."
             )));
         }
+    } else if a.bisect {
+        return Err(usage(
+            "`--bisect` reruns a replay's differing interval: give it with --replay.".to_string(),
+        ));
     } else if a.log.is_some() && a.seed.is_some() {
         return Err(usage(
             "the log holds the seed (`\"seed\"`): edit it there, or leave the log out and pass --seed with --program."

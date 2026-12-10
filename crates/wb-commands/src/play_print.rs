@@ -45,7 +45,8 @@ pub(super) fn inputs_line(run: &Run) -> String {
 /// What one instant (or `init`) left: the hash, the `text` hook, the value outputs and what the
 /// event outputs sent at it.
 pub(super) struct Snapshot {
-    pub(super) hash: String,
+    /// `None` where the run kept no hash at the step (`--hash-every`).
+    pub(super) hash: Option<String>,
     pub(super) text: String,
     pub(super) outputs: Vec<(String, Value)>,
     pub(super) emitted: Vec<(String, Value)>,
@@ -89,13 +90,13 @@ pub(super) fn read_outputs(run: &Run, ck: &Checked, emitted_from: usize) -> Outp
 pub(super) fn snapshot(
     run: &mut Run,
     ck: &Checked,
-    hash: &[u8; 32],
+    hash: Option<&[u8; 32]>,
     emitted_from: usize,
 ) -> Result<Snapshot, RunError> {
     let text = run.text()?;
     let read = read_outputs(run, ck, emitted_from);
     Ok(Snapshot {
-        hash: hex(hash),
+        hash: hash.map(hex),
         text,
         outputs: read.outputs,
         emitted: read.emitted,
@@ -106,7 +107,7 @@ pub(super) fn snapshot(
 pub(super) fn snapshot_json(s: &Snapshot) -> Vec<(&'static str, Value)> {
     let pairs = |v: &[(String, Value)]| Value::object(v.iter().map(|(n, x)| (n.as_str(), x.clone())));
     let mut fields = vec![
-        ("hash", Value::string(s.hash.clone())),
+        ("hash", s.hash.clone().map_or(Value::Null, Value::string)),
         ("text", Value::string(s.text.clone())),
         ("outputs", pairs(&s.outputs)),
         (
@@ -126,6 +127,11 @@ pub(super) fn snapshot_json(s: &Snapshot) -> Vec<(&'static str, Value)> {
         ));
     }
     fields
+}
+
+/// A snapshot's hash as a row shows it.
+pub(super) fn hash_text(s: &Snapshot) -> &str {
+    s.hash.as_deref().unwrap_or("-")
 }
 
 pub(super) fn snapshot_rows(s: &Snapshot) -> String {

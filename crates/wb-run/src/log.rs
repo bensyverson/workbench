@@ -331,12 +331,45 @@ impl RunLog {
 }
 
 /// One instant that stepped: its stamp, the sha256 of the state after it (bench-rt's canonical
-/// binary form) and the log's inputs applied at it, by their place in the log.
+/// binary form) when the run kept one, and the log's inputs applied at it, by their place in the log.
+/// A step keeps its instant and inputs always; the hash is kept at checkpoints, rebuilds, a stop and
+/// the end (`HashEvery`), so a record's list is sparse and a replay compares wherever it has one.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StepHash {
     pub t: Seconds,
-    pub hash: [u8; 32],
+    pub hash: Option<[u8; 32]>,
     pub inputs: Vec<usize>,
+}
+
+/// How often a run hashes its state (the record's `hashEvery`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HashEvery {
+    /// After every step: the parity suite, the goldens and `wb play` (a hash is about 8 ms on a 1 MB state).
+    #[default]
+    Step,
+    /// At each checkpoint, each rebuild, a stop and the end: the page.
+    Checkpoints,
+    /// At each rebuild, a stop and the end only.
+    End,
+}
+
+impl HashEvery {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HashEvery::Step => "step",
+            HashEvery::Checkpoints => "checkpoints",
+            HashEvery::End => "end",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<HashEvery> {
+        match s {
+            "step" => Some(HashEvery::Step),
+            "checkpoints" => Some(HashEvery::Checkpoints),
+            "end" => Some(HashEvery::End),
+            _ => None,
+        }
+    }
 }
 
 /// What a replay compares: the log, the hash of `init`'s state and of each step's, where the run
@@ -360,6 +393,9 @@ pub struct RunRecord {
     /// rebuild that read package files the replaying folder changed shows only here. Absent when
     /// no rebuild landed, and in a record written before it; not compared then.
     pub rebuild_params: Option<Vec<[u8; 32]>>,
+    /// How the run hashed. Not written for `Step`, so a record written before it writes back as it
+    /// was; a step that kept no hash is the entry's own sign.
+    pub hash_every: HashEvery,
     pub hashes: Vec<StepHash>,
     pub t: Seconds,
     pub stopped: Option<Seconds>,
@@ -398,14 +434,12 @@ impl RunRecord {
                     self.hashes
                         .iter()
                         .map(|h| {
-                            Value::object([
-                                ("T", Value::string(h.t.text())),
-                                ("hash", Value::string(hex(&h.hash))),
-                                (
-                                    "inputs",
-                                    Value::Array(h.inputs.iter().map(|&i| Value::Number(i as f64)).collect()),
-                                ),
-                            ])
+                            let inputs = Value::Array(h.inputs.iter().map(|&i| Value::Number(i as f64)).collect());
+                            let mut f = vec![("T", Value::string(h.t.text())), ("inputs", inputs)];
+                            if let Some(x) = &h.hash {
+                                f.push(("hash", Value::string(hex(x))));
+                            }
+                            Value::object(f)
                         })
                         .collect(),
                 ),
@@ -413,6 +447,9 @@ impl RunRecord {
             ("T", Value::string(self.t.text())),
             ("stopped", self.stopped.map_or(Value::Null, |t| Value::string(t.text()))),
         ];
+        if self.hash_every != HashEvery::Step {
+            fields.push(("hashEvery", Value::string(self.hash_every.as_str())));
+        }
         if let Some(m) = &self.rebuild_inits {
             fields.push(("rebuildInits", marks(m)));
         }
@@ -482,7 +519,10 @@ impl RunRecord {
                 .collect::<Result<_, _>>()?;
             hashes.push(StepHash {
                 t: time_at(h.get("T"), &format!("{at}.T"))?,
-                hash: hash_at(h.get("hash"), &format!("{at}.hash"))?,
+                hash: match h.get("hash") {
+                    None | Some(Value::Null) => None,
+                    v => Some(hash_at(v, &format!("{at}.hash"))?),
+                },
                 inputs,
             });
         }
@@ -516,10 +556,18 @@ impl RunRecord {
             None | Some(Value::Null) => None,
             Some(v) => Some(params_from_json(v, "$.params")?),
         };
+        let hash_every = match j.get("hashEvery") {
+            None | Some(Value::Null) => HashEvery::Step,
+            Some(v) => v
+                .as_str()
+                .and_then(HashEvery::parse)
+                .ok_or("$.hashEvery: expected step, checkpoints or end")?,
+        };
         Ok(RunRecord {
             log,
             pacing,
             catch_up,
+            hash_every,
             init: hash_at(j.get("init"), "$.init")?,
             rebuild_inits,
             params,

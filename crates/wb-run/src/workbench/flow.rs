@@ -13,6 +13,7 @@ use wb_base::Value;
 impl<'a> WorkbenchRun<'a> {
     pub(super) fn instant(&mut self, t: Seconds) {
         let mut stepped = Vec::new();
+        let mut steps = Vec::new();
         let mut after: Vec<(usize, Delivery)> = Vec::new();
         self.switch_plans(t);
         let order = self.plan.order.clone();
@@ -36,6 +37,7 @@ impl<'a> WorkbenchRun<'a> {
             }
             if let Some(h) = self.parts[i].hashes().get(before) {
                 stepped.push((self.names[i].clone(), h.hash));
+                steps.push(before);
                 self.send(i, t, &mut after);
             }
             if self.parts[i].stopped().is_some() {
@@ -59,6 +61,7 @@ impl<'a> WorkbenchRun<'a> {
         }
         if !stepped.is_empty() {
             self.hashes.push(InstantHash { t, parts: stepped });
+            self.hash_steps.push(steps);
         }
         self.last_instant = Some(t);
         self.t = self.t.max(t);

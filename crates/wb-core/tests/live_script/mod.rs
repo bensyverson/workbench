@@ -56,11 +56,17 @@ fn node_with(patches: &[Patch], attr: &str, value: &str) -> Option<u32> {
     })
 }
 
-/// The run's hashes so far, one line each.
+/// The run's hashes so far, one line each (`-` where the page's run, which hashes at checkpoints, kept none).
 fn hashes(live: &Live) -> String {
     live.hashes()
         .iter()
-        .map(|h| format!("{} {}\n", h.t.text(), wb_run::hex(&h.hash)))
+        .map(|h| {
+            format!(
+                "{} {}\n",
+                h.t.text(),
+                h.hash.as_ref().map_or("-".to_string(), wb_run::hex)
+            )
+        })
         .collect()
 }
 

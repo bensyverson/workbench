@@ -103,7 +103,10 @@ pub let b = B()
 "#;
 
 fn th(run: &Run) -> Vec<(Seconds, [u8; 32])> {
-    run.hashes().iter().map(|h| (h.t, h.hash)).collect()
+    run.hashes()
+        .iter()
+        .map(|h| (h.t, h.hash.expect("hashed every step")))
+        .collect()
 }
 
 fn ms(n: i64) -> Seconds {

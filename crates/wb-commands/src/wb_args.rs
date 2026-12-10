@@ -2,8 +2,8 @@
 //! refusals between them.
 
 use crate::Output;
-use crate::play_args::{INPUT_RETIRED, read_seconds};
-use wb_run::{EngineKind, Seconds};
+use crate::play_args::{INPUT_RETIRED, parse_hash_every, read_seconds};
+use wb_run::{EngineKind, HashEvery, Seconds};
 
 /// The three verbs over a workbench file.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ impl Verb {
             Verb::Check => "usage: wb check <file> [--workbench NAME] [--json]\nSee `wb check --help`.\n",
             Verb::Show => "usage: wb show <file> [--workbench NAME] [--json]\nSee `wb show --help`.\n",
             Verb::Play => {
-                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--json]\nSee `wb play --help`.\n"
+                "usage: wb play <file> [<log.json>] [--workbench NAME] [--seed N] [--until T] [--last] [--record FILE] [--engine tree|ir|lir|wasm] [--hash-every step|checkpoints|end] [--json]\n       wb play <file> --replay <record.json> [--engine tree|ir|lir|wasm] [--bisect] [--json]\nSee `wb play --help`.\n"
             }
         }
     }
@@ -44,6 +44,8 @@ pub(crate) struct Args<'a> {
     pub(crate) record: Option<&'a str>,
     pub(crate) replay: Option<&'a str>,
     pub(crate) engine: Option<EngineKind>,
+    pub(crate) hash_every: Option<HashEvery>,
+    pub(crate) bisect: bool,
     pub(crate) json: bool,
     pub(crate) help: bool,
 }
@@ -56,7 +58,8 @@ fn usage(verb: Verb, why: String) -> Output {
 fn takes(verb: Verb, flag: &str) -> bool {
     match flag {
         "--help" | "-h" | "--json" | "--workbench" => true,
-        "--seed" | "--until" | "--last" | "--input" | "--record" | "--replay" | "--engine" => verb == Verb::Play,
+        "--seed" | "--until" | "--last" | "--input" | "--record" | "--replay" | "--engine" | "--hash-every"
+        | "--bisect" => verb == Verb::Play,
         _ => false,
     }
 }
@@ -97,6 +100,11 @@ pub(crate) fn parse<'a>(verb: Verb, args: &[&'a str]) -> Result<Args<'a>, Output
             "--workbench" => a.workbench = Some(value(w)?),
             "--record" => a.record = Some(value(w)?),
             "--replay" => a.replay = Some(value(w)?),
+            "--bisect" => a.bisect = true,
+            "--hash-every" => {
+                let v = value(w)?;
+                a.hash_every = Some(parse_hash_every(v).map_err(|why| usage(verb, why))?);
+            }
             "--engine" => {
                 let v = value(w)?;
                 a.engine = Some(EngineKind::parse(v).ok_or_else(|| {
@@ -161,6 +169,7 @@ fn refuse_combinations(a: &Args) -> Result<(), Output> {
             (a.until.is_some(), "--until"),
             (a.last, "--last"),
             (a.record.is_some(), "--record"),
+            (a.hash_every.is_some(), "--hash-every"),
         ];
         if let Some((_, what)) = stray.iter().find(|(set, _)| *set) {
             return Err(usage(
@@ -168,6 +177,11 @@ fn refuse_combinations(a: &Args) -> Result<(), Output> {
                 format!("`--replay` takes the record's own workbench, seed, log and end, so {what} does not apply."),
             ));
         }
+    } else if a.bisect {
+        return Err(usage(
+            Verb::Play,
+            "`--bisect` reruns a replay's differing interval: give it with --replay.".to_string(),
+        ));
     } else if a.log.is_some() && a.seed.is_some() {
         return Err(usage(
             Verb::Play,
