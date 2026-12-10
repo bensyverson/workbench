@@ -36,21 +36,21 @@ Failures are `String`s that say what is wrong and name the line, 1-based: "line 
 
 ## A large file
 
-A call's default budget is 10,000,000 steps. A 1 MB file — 37,038 rows of `Adams,John,"123 Main, St"` — parses in `parse` in **1,964,000 steps**, about one step a code point. Measured by bisecting `--steps` (to within 1,000) on wasm and confirmed equal on the IR and LIR at the boundary (`1964000` passes, `1963000` traps, on both), 2026-12-09, M5 Pro, wb built debug:
+Two budgets bound a call: 10,000,000 steps and 10,000,000 memory cells. The step cost: a 1 MB file — 37,038 rows of `Adams,John,"123 Main, St"` — parses in `parse` in **1,964,000 steps**, about two steps a code point. Measured by bisecting `--steps` (to within 1,000) on wasm and confirmed equal on the IR and LIR at the boundary (`1964000` passes, `1963000` traps, on both), 2026-12-09, M5 Pro, wb built debug:
 
 ```sh
 cargo run -p wb-cli -- bench run bench/tests/csv/tests.bench checkBig --engine wasm   # builds the 1 MB file itself
 cargo run -p wb-cli -- bench run bench/tests/csv/tests.bench checkBig --engine wasm --steps 1964000
 ```
 
-So a file of tens of megabytes parses in one call; beyond that, keep the `Reader` in a Program's state and advance it each step:
+Of the two, cells bind first in one call: `parse` holds the whole text and its rows, so at the default budgets a 2 MB file of the same shape parses and a 3 MB one traps `cells`. Past that, keep the `Reader` in a Program's state and call `next` once a step, which gives each slice its own budget: 5 MB (185,190 rows, 2,000 a step) reads to the end, and 6 MB traps `cells` in `begin`, which holds the text's code points (`wb bench play` on a `.tick` Program, wasm, 2026-12-10, debug build):
 
 ```
 state { r: Reader? }             // sketch: begin it when the file arrives
 try next(&r, 100000)             // each call; stop when isDone(r)
 ```
 
-`progress(r)` goes from 0.0 to 1.0, by position in the text. A call of `maxRows` of 0 or less reads nothing.
+Check a file's size where it arrives, and say so when it is over. `progress(r)` goes from 0.0 to 1.0, by position in the text. A call of `maxRows` of 0 or less reads nothing.
 
 ## Tests
 

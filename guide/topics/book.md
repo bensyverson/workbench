@@ -15,7 +15,7 @@ Ask once, after the page works and before you hand it back, in one sentence: a f
 
 ## The Quick Start
 
-A title, one paragraph saying what the workbench is for in the domain's words, then three to seven numbered steps of one or two sentences, each with one live link. Under 400 words. Across the steps: one opens a starting point, one changes a value so the result moves, one shows that the text is the program, one says where to go next.
+A title, one paragraph saying what the workbench is for in the domain's words, then three to seven numbered steps of one or two sentences, each with one live link. Under 400 words. Across the steps: one opens a starting point, one changes a value so the result moves, one shows that the text is the program, one says where to go next. A page that starts empty, or lives on one file the person brings, has no preset value to move: its moving step adds the first one instead — the entry a person types, the file they drop in — and that input is its starting point.
 
 ```bench-shape
 # <Title>
@@ -36,4 +36,4 @@ A title, a one-paragraph summary directly under it, sections, small "Try it" ste
 
 ## Check it
 
-`wb check <workbench>.bench` (or `wb bench check <program>.bench`) resolves every link of `book/` against the built workbench: a wrong name, a value out of range or an `edit` whose result does not check is an error (M001 to M010), and `wb bundle` refuses the page. A missing Quick Start, one with under three live links or over 400 words, a chapter with no link, a title with no summary and a link that is not `wb:` or `https:` are warnings (M011 to M015): fix them. `wb run <file> --book` then plays each page's links in order on a fresh session and fails on a link refused in the state the page before it left. The check cannot tell whether the prose is true ("the bars shrink"): read the printed `edit` and `view` rows and make the sentence say what they show.
+`wb check <workbench>.bench` (or `wb bench check <program>.bench`) resolves every link of `book/` against the built workbench: a wrong name, a value out of range or an `edit` whose result does not check is an error (M001 to M010), and `wb bundle` refuses the page. A missing Quick Start, one with under three live links or over 400 words, a chapter with no link, a title with no summary and a link that is not `wb:` or `https:` are warnings (M011 to M015): fix them. `wb run <file> --book < /dev/null` then plays each page's links in order on a fresh session and fails on a link refused in the state the page before it left; `--book` does not end the run, which goes on reading commands from stdin, so redirect it when only the book is to play. The check cannot tell whether the prose is true ("the bars shrink"): read the printed `edit` and `view` rows and make the sentence say what they show.

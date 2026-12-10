@@ -41,4 +41,6 @@ With `topics/host.md` (leaf `jvniew`, 2026-12-10), by the test's estimate: `topi
 
 The estimate puts `views-and-controls.md` over its target (the test prints a warning with `--nocapture`); its real count is under.
 
+With the csv ceiling and the book's stdin rule (leaves `6DNYEg`, `WAImmx`, 2026-12-10), by the test's estimate: `topics/host.md` 2,895 — under `views-and-controls.md`, so the first read did not move: the csv ceiling (about 2 MB, cells) and the sliced reader went into the `csv` row, paid for by merging the headless script's general verb lines into one pointer and tightening four clauses. `start.md` 2,910 (`int(<f>)` wants `floor()` first; the duplicate "fix the first finding" clause and the trap-title pointer gave it back), `topics/book.md` 2,138 (the empty-page Quick Start rule, `--book`'s stdin), and the first read 8,089. Not measured by the API counter.
+
 Measure with `node scripts/count-tokens/count-tokens.js --model claude-sonnet-5-5 guide/<page>.md` (needs `ANTHROPIC_API_KEY`: `set -a; . ./.env; set +a` from the repo root). Update this table when a page changes by more than a few lines.

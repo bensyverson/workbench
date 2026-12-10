@@ -19,7 +19,7 @@ pub let <name> = <Domain>()
   .<rule>((<arg>) => <expression>)              // behavior the run calls
 ```
 
-Keep every word a person would change in the Program, even one that changes while it runs (`guide/topics/traps.md`, "An edit that starts the run over").
+Keep every word a person would change in the Program, even one that changes while it runs (`guide/topics/traps.md`).
 
 ## What you write
 
@@ -92,7 +92,7 @@ pub fn demo(xs: [f64]) -> String {
 - A top-level `let` needs its type; there is no top-level `var`.
 - `if` is an expression, no `?:`. A match arm that returns is a block: `=> { return <v> }`.
 - Values are copied. To change an argument: `inout` and `&<x>`.
-- `int` and `f64` never mix: `f64(<i>)`. A plain number into a ranged place needs `.clamped()` there, or a typed `let <x>: f64 in <lo>...<hi> = (<value>).clamped()` (`[range.into]`).
+- `int` and `f64` never mix: `f64(<i>)`; `int(<f>)` traps on a fraction: `floor()` first. A plain number into a ranged place needs `.clamped()` there, or a typed `let <x>: f64 in <lo>...<hi> = (<value>).clamped()` (`[range.into]`).
 - `int` is 32 bits and traps on overflow: `*%`, `+%` wrap, as a hash needs.
 - `for i in 0 ..< <n>`: `...` only bounds a ranged type (E006). A line cannot start with an operator (E008): end the line before with it.
 - `<xs>.get(<i>)` is optional, opened by `?? <fallback>`; `<xs>[<i>]` traps out of range.
@@ -100,7 +100,7 @@ pub fn demo(xs: [f64]) -> String {
 
 ## The loop
 
-1. `wb bench check <program>.bench` until `ok`. Fix the first finding first; `wb help <code>` explains a code and its fix.
+1. `wb bench check <program>.bench` until `ok`; `wb help <code>` explains a code and its fix.
 2. `wb bench play <program>.bench <log>.json` shows `init` and each step; with no log, `--program <name>` (and `--until <seconds>` on a clock).
 3. `wb preview <program>.bench` lays out the views with no browser.
 4. `wb bundle <program>.bench --out <page>.html`, then open it.

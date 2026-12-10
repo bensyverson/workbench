@@ -387,6 +387,95 @@ fn json_keeps_stdout_to_json_lines_when_the_check_has_warnings() {
     assert!(err(&o).contains("M011"), "the warning is still said: {}", err(&o));
 }
 
+/// `wb run <args>` from `dir` as the working folder, with `script` on a piped stdin.
+fn run_in(dir: &Path, args: &[&str], script: &str) -> Output {
+    let mut child = Command::new(WB)
+        .arg("run")
+        .args(args)
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn wb");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(script.as_bytes())
+        .expect("write script");
+    child.wait_with_output().expect("wait")
+}
+
+fn scratch_dir(name: &str) -> std::path::PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    dir
+}
+
+/// `--out` gathers the files a command makes (`shot`, `record`) into its folder, made if it is not there,
+/// and the block names them where they landed (finding, stage 2 dogfood: `shot` wrote beside the working folder).
+#[test]
+fn with_out_a_shot_and_a_record_land_inside_the_out_folder() {
+    let dir = scratch_dir("wb-run-out");
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/run/image.bench")
+        .to_string_lossy()
+        .into_owned();
+    let o = run_in(
+        &dir,
+        &[&f, "--out", "out"],
+        "wait for=0.2\nshot file=shot.png\nrecord file=rec.json\n",
+    );
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(
+        text.contains("wrote out/shot-picture.html"),
+        "the shot is named where it landed: {text}"
+    );
+    assert!(
+        dir.join("out/shot-picture.html").is_file(),
+        "the view's markup is in out"
+    );
+    assert!(
+        dir.join("out/shot-picture-image1.png").is_file(),
+        "the image node is in out"
+    );
+    assert!(dir.join("out/rec.json").is_file(), "the record is in out");
+    assert!(
+        !dir.join("shot-picture.html").exists() && !dir.join("rec.json").exists(),
+        "nothing is left beside the folder: {text}"
+    );
+}
+
+/// A file name that holds a folder goes under `--out`, its folders made.
+#[test]
+fn with_out_a_shot_file_name_with_a_folder_goes_under_it() {
+    let dir = scratch_dir("wb-run-out-sub");
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/run/image.bench")
+        .to_string_lossy()
+        .into_owned();
+    let o = run_in(&dir, &[&f, "--out", "out"], "wait for=0.2\nshot file=sub/shot.png\n");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(dir.join("out/sub/shot-picture.html").is_file(), "{}", out(&o));
+}
+
+/// Without `--out` the file a command makes is written at the path as named, beside the working folder.
+#[test]
+fn without_out_a_shot_lands_beside_the_working_folder() {
+    let dir = scratch_dir("wb-run-no-out");
+    let f = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/run/image.bench")
+        .to_string_lossy()
+        .into_owned();
+    let o = run_in(&dir, &[&f], "wait for=0.2\nshot file=shot.png\n");
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(out(&o).contains("wrote shot-picture.html"), "{}", out(&o));
+    assert!(dir.join("shot-picture.html").is_file());
+}
+
 #[test]
 fn a_file_a_command_made_that_cannot_be_written_is_a_failed_block_and_exit_4() {
     let f = counter();

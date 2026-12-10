@@ -146,20 +146,36 @@ fn say(text: &str) {
     let _ = o.flush();
 }
 
-/// Writes the files a command made (`record`'s): the page's library writes none. A command whose file could not be written
-/// is made a failed block (its stdout must not say `wrote`), and the answer is false.
-fn write_files(blocks: &mut [Block]) -> bool {
+/// Writes the files a command made (`record`, `shot`): the page's library writes none. With `--out`'s folder a file
+/// lands inside it (its folders made; an absolute path stays itself), and the block then names it where it landed.
+/// A command whose file could not be written is made a failed block (its stdout must not say `wrote`), and the answer is false.
+fn write_files(blocks: &mut [Block], out: Option<&std::path::Path>) -> bool {
     let mut all = true;
     for b in blocks {
         let mut why = None;
-        for row in &b.rows {
-            if let Row::File { path, bytes } = row
-                && let Err(e) = std::fs::write(path, bytes)
-            {
+        for row in &mut b.rows {
+            let Row::File { path, bytes } = row else { continue };
+            let to = match out {
+                Some(dir) => dir.join(std::mem::take(path)),
+                None => std::path::PathBuf::from(path.as_str()),
+            };
+            let failed = match out {
+                Some(_) => to
+                    .parent()
+                    .map(std::fs::create_dir_all)
+                    .unwrap_or(Ok(()))
+                    .and_then(|()| std::fs::write(&to, bytes))
+                    .err(),
+                None => std::fs::write(&to, bytes).err(),
+            };
+            if let Some(e) = failed {
                 complain(&format!(
-                    "cannot write `{path}`: {e}. Name a file in a folder that exists.\n"
+                    "cannot write `{}`: {e}. Name a file in a folder that exists.\n",
+                    to.display()
                 ));
-                why.get_or_insert(format!("cannot write `{path}`: {e}"));
+                why.get_or_insert(format!("cannot write `{}`: {e}", to.display()));
+            } else {
+                *path = to.to_string_lossy().into_owned();
             }
         }
         if let Some(message) = why {
@@ -310,6 +326,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         }
     }
     .with_files(|path| std::fs::read(path).ok());
+    let out_dir = a.out.map(std::path::PathBuf::from);
     if let Some(dir) = a.out {
         let dir = std::path::PathBuf::from(dir);
         page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes));
@@ -383,7 +400,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
                 Ok(Some(cmd)) => {
                     let mut b = page.exec(&cmd);
                     failed_any |= b.status.failed();
-                    unwritten |= !write_files(std::slice::from_mut(&mut b));
+                    unwritten |= !write_files(std::slice::from_mut(&mut b), out_dir.as_deref());
                     unwritten |= !keep(&mut store, &page);
                     say(&out.block(&b));
                 }
@@ -417,7 +434,7 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         blocks.append(&mut batch.blocks);
         let mut batch = Batch { blocks };
         failed_any |= batch.failed();
-        unwritten |= !write_files(&mut batch.blocks);
+        unwritten |= !write_files(&mut batch.blocks, out_dir.as_deref());
         unwritten |= !keep(&mut store, &page);
         say(&out.batch(&batch));
     }

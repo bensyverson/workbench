@@ -1,9 +1,9 @@
 # The host: files, today, memory, saving
 
-The built-in `host` package takes a person's own file, reads today's date, keeps values between visits and saves a file. `use host`, `csv`, `json`, `png` and `date` need no folder; a Program declares nothing.
+The built-in `host` package: a person's own file, today's date, values kept between visits, a file saved. `use host`, `csv`, `json`, `png` and `date` need no folder; a Program declares nothing.
 
     First:  the block for your need, below
-    Learn:  `wb help run-verbs` (pick, drop, now, respond)
+    Learn:  `wb help run-verbs`
     Help:   `wb help <code>`; rules `[host.<name>]` in reference/HOST.md
 
     a person's own file       a `.file` Control into a `[File max <n>]` input of `step`
@@ -76,10 +76,10 @@ pub ui Sheet {
 }
 ```
 
-- `.file(accept: [<".ext" or "type/*">], multiple: <bool>)`: no `max:`, so check `f.blob.size` (bytes, an `i64`). A picker opens only on a click (`pick`), not from `step`.
-- A `Blob` reads as `asText()` (a `String?`), `asBytes()` or `window(<from: i64>, <count>)`, each imported from `host`. It may sit in the state; no code makes one. Copy into memory: `<bytes>.copy(from: f.blob.asBytes(), at: <i>)`.
-- `Save` leaves from `step`, and its outcome arrives later on a `Saved` input, which the Program must take. A person may say no, so handle `.refused`.
-- A view `action` (data-files.md) is a simpler Run-pane button with no outcome. `wb run` cannot read its file; use `Save` to check it, or to put the button in your view.
+- `.file(accept: [<".ext" or "type/*">], multiple: <bool>)`: no `max:`, so check `f.blob.size` (bytes). A picker opens only on a click (`pick`), not from `step`.
+- A `Blob` reads as `asText()` (a `String?`), `asBytes()` or `window(<from: i64>, <count>)`, each imported from `host`. It may sit in the state; no code makes one.
+- `Save` leaves from `step`, and its outcome arrives later on a `Saved` input, which the Program must take; a person may say no, so handle `.refused`.
+- A view `action` (data-files.md) is a simpler Run-pane button with no outcome; `wb run` cannot read its file, so use `Save` to check one.
 - There is no `catch` and no `if let`: `match` a call that fails (`.ok`, `.failed`).
 
 ## Today, and memory
@@ -135,7 +135,9 @@ pub language Log {
 
 ## The packages
 
-    csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows)
+    csv   parse(text) -> [[String]] fails; parseTable(text) -> Table{header, rows} fails; write(rows);
+          past about 2 MB keep a Reader in state, one next a step (up to about 5 MB):
+          begin(text), next(&r, <rows>) fails, isDone(r), progress(r)
     json  parse(text) -> Json fails; field(v, key), at(v, i), asString, asNumber, asBool, asList (all optional);
           print(v), pretty(v, indent). Build: Json.null, .bool(b:), .number(n:), .string(s:), .array(items:),
           .object(fields: [Field(key:, value:)])
@@ -144,20 +146,17 @@ pub language Log {
     date  fromDay(day) -> Date{year, month, day} fails; toDay(date) fails; weekday(day) (1 is Monday);
           iso(date), parseIso(text) fails; addMonths, monthName, weekdayName fail. A day is an `i64`: add with `+`.
 
-`csv` and `json` both export `parse`: rename one with `as`. One call of `step` has 10,000,000 steps; near a megapixel `png` runs out: refuse larger, or slice the decode on a ticking clock (`begin(bytes)`, `advance(&d, <work>)` until `isDone(d)`, `image(d)`; all three can fail). `encode` cannot be sliced.
+`csv` and `json` both export `parse`: rename one with `as`. One call of `step` has 10,000,000 steps and cells. Near a megapixel `png` runs out: refuse larger, or slice the decode on a ticking clock (`begin(bytes)`, `advance(&d, <work>)` until `isDone(d)`, `image(d)`; all three can fail). `encode` cannot be sliced.
 
 ## Test it headless
 
-`wb run <program>.bench --store <file> --out <dir> --now <iso> < <script>.txt`; run twice with one store to come back later. `--deny host.file.save` refuses saves.
+`wb run <program>.bench --store <file> --out <dir> --now <iso> < <script>.txt`; run twice with one store to come back later; `--deny host.file.save` refuses saves. The script lines the host's tasks need (`wb help run-verbs` for the rest):
 
 ```bench-shape
 pick input=<control> path=<file>                // or: drop el=<element> path=<file>
 now at=<date>T<time>Z
 wait for=<seconds>                              // a tick first steps after one period
-press el=<element>
 respond to=<port> outcome=refused why=declined  // answers the next request
-expect state=<field> value=<v>
 expect saved=<name> has="<text>"
-expect effect=<port> value=<count>
 expect store=<field> has="<text>"               // an i64 is kept as a string of digits
 ```

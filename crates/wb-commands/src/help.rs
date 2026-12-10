@@ -42,7 +42,8 @@ A terminal: each line runs when typed and a failure does not end the session.
                  object `{\"ok\", \"failed\", \"cascaded\"}`; the same result the text prints
 --diagnostics    run `diagnostics` before stdin
 --layouts        run `layouts` before stdin; with --size <w>x<h> (repeat for each), at those sizes. Findings are information
---book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line
+--book           run each page of `book/` beside the file on a fresh session, its `wb:` links in order, before stdin; a link refused or trapping fails the run (exit 1) naming page and line.
+                 It does not end the run, which goes on reading commands from stdin: redirect `< /dev/null` when only the book is to play
 --package <folder> a package the file uses: its manifest and every file it lists, as `wb bundle --package` takes it (repeat for each);
                  without it `packages/<name>/` is found beside the file or above it
 --deny <capability>  the simulated host does not offer it (`host.file.pick`, `host.date`, `host.store`, `host.file.save`; repeat for each):
@@ -52,11 +53,11 @@ A terminal: each line runs when typed and a failure does not end the session.
 --store <file>   what a Program's `persist` fields keep between runs: a JSON object by field, read at the start (a missing
                  file is empty; one that is not an object is refused) and written when a command changes one (a `store` row
                  says which). `expect store=<field>` reads it. Without it nothing is kept
---out <dir>      where a `Save` writes its files (the folder is made; a file of the same name is replaced). Without it a save
+--out <dir>      where a `Save` writes its files (the folder is made; a file of the same name is replaced), and where the files a command makes (`record file=`, `shot file=`) land. Without it a save
                  is listed (an `effect` row) and answered `done`, and nothing is written. `respond` answers otherwise;
                  `expect saved=<name>` reads what was saved
 Each verb's arguments, units and windows (what `press` and `hold` hold, `within=`, which audio an `expect` reads): `wb help run-verbs`.
-A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder.
+A file a command makes (`record file=`, `shot file=`) is written at the path as named, relative to this folder; with `--out <dir>` it lands inside that folder, its folders made.
 Exit 0 every command ok (notes, warnings and layout findings are not failures); 1 a command failed, or the file does not
 check or build; 2 usage, or a script line that does not parse (bad grammar, reported by its line number; wins over 1; an `expect` refused for its arguments is exit 1); 3 a budget ran
 out; 4 the file or a package cannot be read, or a file a command makes cannot be written; 5 setup (no core to run).
