@@ -244,6 +244,25 @@ test("a write that fails twice is said, tried no more, and still waits for the p
   assert.equal(w.sets[2].data.v, '{"n":1}');
 });
 
+test("a value saved after a write gave up is tried once more too", async () => {
+  const w = artifact({ failSet: ["unavailable", "unavailable", "unavailable"] });
+  const c = clock();
+  const k = createKeeper(w.host, c);
+  await k.load();
+  k.save("habits", enc('{"n":1}'));
+  await c.tick(0);
+  await w.release();
+  await c.tick(1000);
+  await w.release();
+  await c.tick(1000);
+  k.save("habits", enc('{"n":2}'));
+  await c.tick(1000);
+  await w.release();
+  await c.tick(1000);
+  assert.equal(w.sets.length, 4, "tried again");
+  assert.equal(w.sets[3].data.v, '{"n":2}');
+});
+
 test("a newer value gets its own try after a write gave up, and replaces what failed", async () => {
   const w = artifact({ failSet: ["unavailable", "unavailable"] });
   const c = clock();

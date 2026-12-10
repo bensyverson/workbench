@@ -139,7 +139,11 @@ export function createKeeper(host = globalThis, options = {}) {
       .then(() => { w.failures = 0; }, (e) => {
         // `unavailable` passes: one more try. Anything else, or twice, is said and waits to be asked for
         const again = e?.code === "unavailable" && ++w.failures < 2;
-        if (!again) failed(e);
+        if (!again) {
+          // the next value gets its own two tries
+          w.failures = 0;
+          failed(e);
+        }
         if (w.text === null && number === w.sent) {
           w.text = text;
           w.stalled = !again;
