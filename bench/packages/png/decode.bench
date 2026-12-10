@@ -1,0 +1,375 @@
+bench 1
+// Decoding a PNG (the W3C/ISO specification, second edition) to RGBA bytes.
+//
+// `decode` does it in one call. `begin`, `advance` and `image` do the same work as a value that a
+// Program keeps in its state and advances a bounded amount per step, which is how a large picture
+// fits in a host's budget per call (README.md, "A large picture").
+//
+// A decoder reads every color type (gray, RGB, palette, gray with alpha, RGBA) at every depth the
+// specification allows (1, 2, 4, 8 and 16 bits), all five row filters and a `tRNS` chunk. Deliberate
+// limits, each a failure value that says so: interlaced (Adam7) images, and images of more than
+// `MAX_PIXELS` pixels. A 16-bit sample is taken as its high byte. Gamma, color profiles and the
+// other ancillary chunks are ignored. Every chunk's CRC-32 and the zlib stream's Adler-32 are checked.
+
+use "checksum.bench" { crc32Range }
+use "inflate.bench" { Inflater, inflater, inflateSome, finished }
+
+/// A decoded picture: `rgba` holds four bytes a pixel (red, green, blue, alpha), row by row from
+/// the top left, `width * height * 4` bytes in all. Alpha is straight, not premultiplied.
+export record Image { width: int, height: int, rgba: Bytes }
+
+/// The largest picture, in pixels, that `begin` accepts: 8192 by 8192.
+export let MAX_PIXELS: int = 67108864
+
+/// What the chunks before the pixel data said about the picture.
+pub record Header {
+  width: int,
+  height: int,
+  depth: int,
+  colorType: int,
+  channels: int,
+  rowBytes: int,
+  bytesPerPixel: int,
+  maxSample: int,
+  palette: Bytes,
+  paletteSize: int,
+  key: [int],
+}
+
+/// What a `Decoder` is doing.
+pub enum Stage { inflating, rows, done }
+
+/// A decode in progress: the zlib stream being inflated, then the rows being unfiltered and
+/// converted. A value like any other: keep it in a Program's state between steps.
+export record Decoder {
+  header: Header,
+  stage: Stage,
+  inflate: Inflater,
+  row: int,
+  previous: Bytes,
+  rgba: Bytes,
+}
+
+/// The eight bytes every PNG file starts with.
+pub let SIGNATURE: Bytes = Bytes([137, 80, 78, 71, 13, 10, 26, 10])
+
+// Chunk types as the integers their four letters make: the first letter's top bit is always clear
+// in a chunk type, so the case folds into an `int`.
+let IHDR: int = 0x49484452
+let PLTE: int = 0x504c5445
+let TRNS: int = 0x74524e53
+let IDAT: int = 0x49444154
+let IEND: int = 0x49454e44
+
+/// The channels a color type has, or 0 for one that does not exist, and so on.
+fn channelsOf(colorType: int) -> int {
+  return match colorType {
+    0 => 1
+    2 => 3
+    3 => 1
+    4 => 2
+    6 => 4
+    _ => 0
+  }
+}
+
+/// Whether the specification allows this depth with this color type.
+fn depthAllowed(colorType: int, depth: int) -> bool {
+  return match colorType {
+    0 => depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16
+    3 => depth == 1 || depth == 2 || depth == 4 || depth == 8
+    _ => depth == 8 || depth == 16
+  }
+}
+
+/// The header an `IHDR` chunk's 13 bytes at `at` make.
+fn readHeader(file: Bytes, at: int) -> Header fails {
+  let w = file.u32be(at)
+  let h = file.u32be(at + 4)
+  let depth = int(file[at + 8])
+  let colorType = int(file[at + 9])
+  if w == 0 || h == 0 || w > 0x7fffffff || h > 0x7fffffff {
+    fail("the PNG's width or height is zero or too large")
+  }
+  if i64(w) * i64(h) > i64(MAX_PIXELS) {
+    fail("the PNG has more than {MAX_PIXELS:,} pixels")
+  }
+  let channels = channelsOf(colorType)
+  if channels == 0 || !depthAllowed(colorType, depth) {
+    fail("the PNG has a color type and bit depth that PNG does not allow")
+  }
+  if file[at + 10] != 0 || file[at + 11] != 0 {
+    fail("the PNG uses a compression or filter method that PNG does not define")
+  }
+  if file[at + 12] != 0 {
+    fail("interlaced (Adam7) PNGs are not supported")
+  }
+  let bitsPerPixel = channels * depth
+  return Header(
+    width: int(w), height: int(h), depth: depth, colorType: colorType, channels: channels,
+    rowBytes: (int(w) * bitsPerPixel + 7) / 8, bytesPerPixel: max(1, bitsPerPixel / 8),
+    maxSample: (1 << min(depth, 8)) - 1, palette: Bytes(count: 1024), paletteSize: 0, key: [],
+  )
+}
+
+/// Reads the PNG's chunks (checking each one's CRC) and starts a decode: it has read the header, the
+/// palette and the transparency, and joined the pixel data, but not yet inflated any of it.
+export fn begin(file: Bytes) -> Decoder fails {
+  if file.count < 8 || file.slice(0, 8) != SIGNATURE {
+    fail("this is not a PNG: it does not start with the PNG signature")
+  }
+  var header: Header? = none
+  var palette = Bytes(count: 0)
+  var transparency = Bytes(count: 0)
+  var pixels = Bytes(count: 0)
+  var ended = false
+  var at = 8
+  while !ended {
+    if at + 12 > file.count {
+      fail("the PNG ends in the middle of a chunk, or has no IEND chunk")
+    }
+    // A chunk is length, type, data, CRC of type and data. `length` is checked against what is
+    // left in the file before it is used as an int.
+    let length = file.u32be(at)
+    if length > u32(file.count - at - 12) {
+      fail("a chunk of the PNG is longer than the file")
+    }
+    let n = int(length)
+    let kind = int(file.u32be(at + 4) & 0x7fffffff)
+    if crc32Range(file, at + 4, at + 8 + n) != file.u32be(at + 8 + n) {
+      fail("a chunk of the PNG fails its CRC check")
+    }
+    if header == none && kind != IHDR {
+      fail("the PNG's first chunk is not IHDR")
+    }
+    let data = at + 8
+    if kind == IHDR {
+      if header != none || n != 13 {
+        fail("the PNG has a second IHDR chunk, or one of the wrong size")
+      }
+      header = try readHeader(file, data)
+    } else if kind == PLTE {
+      palette = file.slice(data, data + n)
+    } else if kind == TRNS {
+      transparency = file.slice(data, data + n)
+    } else if kind == IDAT {
+      pixels += file.slice(data, data + n)
+    } else if kind == IEND {
+      ended = true
+    } else if file[at + 4] & 0x20 == 0 {
+      // The fifth bit of a chunk type's first letter is the ancillary bit: a capital letter is critical.
+      fail("the PNG has a critical chunk this decoder does not know")
+    }
+    at += 12 + n
+  }
+  var h = header ?? fail("the PNG has no IHDR chunk")
+  try readColors(&h, palette, transparency)
+  if pixels.count == 0 {
+    fail("the PNG has no IDAT chunk")
+  }
+  let rawSize = h.height * (h.rowBytes + 1)
+  return Decoder(
+    header: h, stage: Stage.inflating, inflate: try inflater(pixels, rawSize), row: 0,
+    previous: Bytes(count: h.rowBytes), rgba: Bytes(count: h.width * h.height * 4),
+  )
+}
+
+/// Fills in the header's palette and color key from the `PLTE` and `tRNS` chunks' data.
+fn readColors(h: inout Header, palette: Bytes, transparency: Bytes) fails {
+  if h.colorType == 3 {
+    let entries = palette.count / 3
+    if palette.count == 0 || palette.count % 3 != 0 || entries > (1 << h.depth) {
+      fail("the PNG's palette is missing, or its size is not one PNG allows")
+    }
+    if transparency.count > entries {
+      fail("the PNG's tRNS chunk has more entries than its palette")
+    }
+    // The palette is kept as RGBA, so a pixel is one copy of four bytes.
+    for i in 0 ..< entries {
+      h.palette.copy(from: palette.slice(3 * i, 3 * i + 3), at: 4 * i)
+      h.palette[4 * i + 3] = if i < transparency.count { transparency[i] } else { 255 }
+    }
+    h.paletteSize = entries
+  } else if h.colorType == 0 && transparency.count >= 2 {
+    h.key = [int(transparency.u16be(0))]
+  } else if h.colorType == 2 && transparency.count >= 6 {
+    h.key = [int(transparency.u16be(0)), int(transparency.u16be(2)), int(transparency.u16be(4))]
+  }
+}
+
+/// Undoes one row's filter in place (RFC 2083 6; the specification's section 9). `row` holds the
+/// filtered bytes, `above` the previous row once unfiltered (zeros for the first row), `step` the
+/// bytes in a pixel (at least 1).
+fn unfilter(kind: int, row: inout Bytes, above: Bytes, step: int) fails {
+  let n = row.count
+  if kind == 1 {
+    for i in step ..< n {
+      row[i] = row[i] +% row[i - step]
+    }
+  } else if kind == 2 {
+    // Four bytes at a time: adding the low seven bits of each byte, then the top bit by xor, keeps
+    // a carry from leaving its byte.
+    var i = 0
+    while i + 4 <= n {
+      let a = row.u32le(i)
+      let b = above.u32le(i)
+      row.setU32le(i, ((a & 0x7f7f7f7f) + (b & 0x7f7f7f7f)) ^ ((a ^ b) & 0x80808080))
+      i += 4
+    }
+    while i < n {
+      row[i] = row[i] +% above[i]
+      i += 1
+    }
+  } else if kind == 3 {
+    for i in 0 ..< n {
+      let left = if i >= step { int(row[i - step]) } else { 0 }
+      row[i] = row[i] +% u8((left + int(above[i])) / 2)
+    }
+  } else if kind == 4 {
+    for i in 0 ..< n {
+      let a = if i >= step { int(row[i - step]) } else { 0 }
+      let b = int(above[i])
+      let c = if i >= step { int(above[i - step]) } else { 0 }
+      // Paeth: the neighbor closest to a + b - c, ties going to a, then b.
+      let pa = abs(b - c)
+      let pb = abs(a - c)
+      let pc = abs(a + b - c - c)
+      let predicted = if pa <= pb && pa <= pc { a } else if pb <= pc { b } else { c }
+      row[i] = row[i] +% u8(predicted)
+    }
+  } else if kind != 0 {
+    fail("the PNG has a row with filter type {kind}, which PNG does not define")
+  }
+}
+
+/// Converts one unfiltered row of samples to RGBA, writing `h.width` pixels into `rgba` at `at`.
+fn convertRow(h: Header, row: Bytes, rgba: inout Bytes, at: int) fails {
+  let w = h.width
+  let depth = h.depth
+  if h.colorType == 6 && depth == 8 {
+    // Already the layout wanted.
+    rgba.copy(from: row, at: at)
+  } else if h.colorType == 3 {
+    for x in 0 ..< w {
+      let index = (int(row[(x * depth) >> 3]) >> (8 - depth - ((x * depth) & 7))) & h.maxSample
+      if index >= h.paletteSize {
+        fail("the PNG has a pixel whose palette index is past the palette")
+      }
+      rgba.copy(from: h.palette.slice(4 * index, 4 * index + 4), at: at + 4 * x)
+    }
+  } else if h.colorType == 0 {
+    // A sample below 8 bits is scaled to 0 ... 255 by 255 / maxSample, which is exact for 1, 2 and 4.
+    let scale = 255 / h.maxSample
+    for x in 0 ..< w {
+      let o = at + 4 * x
+      let sample = if depth == 16 {
+        int(row.u16be(2 * x))
+      } else if depth == 8 {
+        int(row[x])
+      } else {
+        (int(row[(x * depth) >> 3]) >> (8 - depth - ((x * depth) & 7))) & h.maxSample
+      }
+      let v = u8(if depth == 16 { sample >> 8 } else { sample * scale })
+      rgba[o] = v
+      rgba[o + 1] = v
+      rgba[o + 2] = v
+      rgba[o + 3] = if h.key.count == 1 && sample == h.key[0] { 0 } else { 255 }
+    }
+  } else {
+    // Colors, with or without alpha, at 8 or 16 bits: each sample is a byte or two, and the high
+    // byte comes first.
+    let step = depth / 8
+    for x in 0 ..< w {
+      let o = at + 4 * x
+      let base = x * h.channels * step
+      let s0 = if step == 2 { int(row.u16be(base)) } else { int(row[base]) }
+      if h.colorType == 4 {
+        rgba[o] = row[base]
+        rgba[o + 1] = row[base]
+        rgba[o + 2] = row[base]
+        rgba[o + 3] = row[base + step]
+      } else {
+        let s1 = if step == 2 { int(row.u16be(base + 2)) } else { int(row[base + 1]) }
+        let s2 = if step == 2 { int(row.u16be(base + 4)) } else { int(row[base + 2]) }
+        rgba[o] = row[base]
+        rgba[o + 1] = row[base + step]
+        rgba[o + 2] = row[base + 2 * step]
+        rgba[o + 3] = if h.colorType == 6 {
+          row[base + 3 * step]
+        } else if h.key.count == 3 && s0 == h.key[0] && s1 == h.key[1] && s2 == h.key[2] {
+          0
+        } else {
+          255
+        }
+      }
+    }
+  }
+}
+
+/// Unfilters and converts the next row of the inflated data.
+fn nextRow(d: inout Decoder) fails {
+  let h = d.header
+  let start = d.row * (h.rowBytes + 1)
+  var row = d.inflate.out.slice(start + 1, start + 1 + h.rowBytes)
+  try unfilter(int(d.inflate.out[start]), &row, d.previous, h.bytesPerPixel)
+  try convertRow(h, row, &d.rgba, d.row * h.width * 4)
+  d.previous = row
+  d.row += 1
+}
+
+/// Whether the decode is complete, and `image` has the picture.
+export fn isDone(d: Decoder) -> bool {
+  return d.stage == Stage.done
+}
+
+/// How far along the decode is, from 0.0 to 1.0: inflating the data is the first half, the rows the second.
+export fn progress(d: Decoder) -> f64 {
+  return match d.stage {
+    .inflating => 0.5 * f64(d.inflate.made) / f64(d.inflate.out.count)
+    .rows => 0.5 + 0.5 * f64(d.row) / f64(d.header.height)
+    .done => 1.0
+  }
+}
+
+/// Does about `work` units of the decode, and stops early when it is done. A unit is meant to be one
+/// step of a call's budget (`inflateSome` says what each part costs; a row costs its bytes plus its
+/// pixels), and it undercounts: on the noisiest picture measured, a call of `work` units took up to
+/// 2 times that many steps (README.md), so pass at most 3,000,000 under the default budget of
+/// 10,000,000. It stops after the unit that passes `work`: a row, or a symbol, can run over it. After
+/// a failure, the decoder must not be advanced again.
+export fn advance(d: inout Decoder, work: int) fails {
+  var left = work
+  if d.stage == Stage.inflating {
+    try inflateSome(&d.inflate, left)
+    if !finished(d.inflate) {
+      return
+    }
+    d.stage = Stage.rows
+  }
+  while d.stage == Stage.rows && left > 0 {
+    try nextRow(&d)
+    left -= d.header.rowBytes + d.header.width
+    if d.row == d.header.height {
+      d.stage = Stage.done
+    }
+  }
+}
+
+/// The finished picture. Fails when the decode is not done (`isDone`).
+export fn image(d: Decoder) -> Image fails {
+  if d.stage != Stage.done {
+    fail("the decode is not finished")
+  }
+  return Image(width: d.header.width, height: d.header.height, rgba: d.rgba)
+}
+
+/// Decodes a PNG file's bytes to its picture, or says why it cannot. Costs about one step per
+/// compressed symbol, plus one per pixel and a few per row: a 1024 by 1024 photograph is more than
+/// one call's default budget, and `begin` and `advance` split it (README.md).
+export fn decode(file: Bytes) -> Image fails {
+  var d = try begin(file)
+  while !isDone(d) {
+    try advance(&d, 1073741824)
+  }
+  return try image(d)
+}

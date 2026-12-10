@@ -1,0 +1,140 @@
+bench 1
+// zlib compression, kept small: one block of DEFLATE's fixed Huffman codes (RFC 1951, 3.2.6), with
+// greedy LZ77 matches found through a hash of each position's next three bytes. The fixed codes
+// need no code table in the stream, so there is no tree to build; the cost is a larger result than
+// a dynamic block would make, and a hash table that remembers only the latest position of each hash.
+
+use "checksum.bench" { adler32 }
+use "inflate.bench" { LEN_BASE, LEN_EXTRA, DIST_BASE, DIST_EXTRA }
+
+/// A growing run of bits: `acc` holds the `n` bits not yet written to `out`, least significant first.
+record BitWriter { out: Bytes, acc: u64, n: int }
+
+/// The fixed code of each of the 288 symbols, already in the order they go into the stream: a
+/// Huffman code is packed most significant bit first, so each is written reversed.
+let FIXED_CODES: [int] = List(288, (s) => reversed(fixedCode(s), fixedLength(s)))
+
+/// The length of the fixed code of symbol `s`: 8, 9, 7, 8 bits for 0 to 143, 144 to 255, 256 to 279 and 280 to 287.
+fn fixedLength(s: int) -> int {
+  return if s < 144 { 8 } else if s < 256 { 9 } else if s < 280 { 7 } else { 8 }
+}
+
+/// The fixed code of symbol `s`, as a number.
+fn fixedCode(s: int) -> int {
+  return if s < 144 { 0x30 + s } else if s < 256 { 0x190 + s - 144 } else if s < 280 { s - 256 } else { 0xc0 + s - 280 }
+}
+
+/// The low `len` bits of `value`, in reverse order.
+fn reversed(value: int, len: int) -> int {
+  var r = 0
+  for i in 0 ..< len {
+    r = r | (((value >> i) & 1) << (len - 1 - i))
+  }
+  return r
+}
+
+/// The number of the length code (0 for 257) that a match length of 3 to 258 uses: the last whose base is not past it.
+let LENGTH_CODE: [int] = List(259, (len) => lengthCode(len))
+
+fn lengthCode(len: int) -> int {
+  var k = 0
+  while k < 28 && LEN_BASE[k + 1] <= len {
+    k += 1
+  }
+  return k
+}
+
+/// The number of the distance code that a distance of 1 to 32768 uses, by binary search of the bases.
+fn distanceCode(distance: int) -> int {
+  var low = 0
+  var high = 29
+  while low < high {
+    let mid = (low + high + 1) / 2
+    if DIST_BASE[mid] <= distance {
+      low = mid
+    } else {
+      high = mid - 1
+    }
+  }
+  return low
+}
+
+/// Appends the `len` low bits of `value` (at most 16) to the stream.
+fn putBits(w: inout BitWriter, value: int, len: int) {
+  w.acc = w.acc | (u64(value) << w.n)
+  w.n += len
+  if w.n >= 32 {
+    let word = u32(w.acc & 0xffffffff)
+    w.out.push(u8(word & 0xff))
+    w.out.push(u8((word >> 8) & 0xff))
+    w.out.push(u8((word >> 16) & 0xff))
+    w.out.push(u8(word >> 24))
+    w.acc = w.acc >> 32
+    w.n -= 32
+  }
+}
+
+/// The 15-bit hash of the three bytes at `i`, which must all exist.
+fn hash3(data: Bytes, i: int) -> int {
+  return ((int(data[i]) << 10) ^ (int(data[i + 1]) << 5) ^ int(data[i + 2])) & 0x7fff
+}
+
+/// Compresses `data` to a zlib stream (RFC 1950): the 2-byte header, one final fixed-Huffman block,
+/// and the Adler-32 of `data`. Costs about two steps a byte of `data`.
+export fn zlibCompress(data: Bytes) -> Bytes {
+  var w = BitWriter(out: Bytes([0x78, 0x01]), acc: 0, n: 0)
+  putBits(&w, 1, 1)
+  putBits(&w, 1, 2)
+  // `latest` holds, for each hash, one more than the latest position with that hash (0: none).
+  var latest = Bytes(count: 4 * 32768)
+  let size = data.count
+  var i = 0
+  while i < size {
+    var length = 0
+    var distance = 0
+    if i + 3 <= size {
+      let h = hash3(data, i)
+      let earlier = int(latest.u32le(4 * h)) - 1
+      latest.setU32le(4 * h, u32(i + 1))
+      if earlier >= 0 && i - earlier <= 32768 {
+        let most = min(258, size - i)
+        var same = 0
+        while same < most && data[earlier + same] == data[i + same] {
+          same += 1
+        }
+        if same >= 3 {
+          length = same
+          distance = i - earlier
+        }
+      }
+    }
+    if length == 0 {
+      let byte = int(data[i])
+      putBits(&w, FIXED_CODES[byte], fixedLength(byte))
+      i += 1
+    } else {
+      let k = LENGTH_CODE[length]
+      putBits(&w, FIXED_CODES[257 + k], fixedLength(257 + k))
+      putBits(&w, length - LEN_BASE[k], LEN_EXTRA[k])
+      let d = distanceCode(distance)
+      putBits(&w, reversed(d, 5), 5)
+      putBits(&w, distance - DIST_BASE[d], DIST_EXTRA[d])
+      // The bytes the match covers are positions later matches can point to.
+      for j in i + 1 ..< i + length {
+        if j + 3 <= size {
+          latest.setU32le(4 * hash3(data, j), u32(j + 1))
+        }
+      }
+      i += length
+    }
+  }
+  putBits(&w, FIXED_CODES[256], 7)
+  while w.n > 0 {
+    w.out.push(u8(w.acc & 0xff))
+    w.acc = w.acc >> 8
+    w.n = max(0, w.n - 8)
+  }
+  var trailer = Bytes(count: 4)
+  trailer.setU32be(0, adler32(data))
+  return w.out + trailer
+}

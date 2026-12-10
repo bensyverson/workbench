@@ -1,0 +1,58 @@
+bench 1
+// Encoding RGBA bytes as a PNG: 8-bit RGBA (color type 6), every row filtered with Up, and the
+// pixel data compressed by `zlibCompress` (one fixed-Huffman block with LZ77 matches, deflate.bench).
+// The file is valid and every decoder reads it; it is larger than a dynamic-Huffman encoder's.
+
+use "checksum.bench" { crc32 }
+use "decode.bench" { Image, MAX_PIXELS, SIGNATURE }
+use "deflate.bench" { zlibCompress }
+
+/// A chunk: the length of `data`, the four letters of `kind`, `data`, and the CRC-32 of kind and data.
+fn chunk(kind: String, data: Bytes) -> Bytes {
+  let body = kind.utf8 + data
+  var length = Bytes(count: 4)
+  length.setU32be(0, u32(data.count))
+  var crc = Bytes(count: 4)
+  crc.setU32be(0, crc32(body))
+  return length + body + crc
+}
+
+/// `x - y` in each of the four bytes of a word, wrapping, with no borrow crossing from one byte to
+/// the next: the top bit of each byte of `x` is set first, and the sum's top bits are put right by xor.
+fn subtractBytes(x: u32, y: u32) -> u32 {
+  return ((x | 0x80808080) - (y & 0x7f7f7f7f)) ^ ((x ^ ~y) & 0x80808080)
+}
+
+/// The image's rows each preceded by their filter type, 2 (Up): each byte less the one above it.
+fn filtered(image: Image) -> Bytes {
+  let rowBytes = image.width * 4
+  var raw = Bytes(count: image.height * (rowBytes + 1))
+  var above = Bytes(count: rowBytes)
+  for y in 0 ..< image.height {
+    let row = image.rgba.slice(y * rowBytes, (y + 1) * rowBytes)
+    let o = y * (rowBytes + 1)
+    raw[o] = 2
+    for i in 0 ..< rowBytes / 4 {
+      raw.setU32le(o + 1 + 4 * i, subtractBytes(row.u32le(4 * i), above.u32le(4 * i)))
+    }
+    above = row
+  }
+  return raw
+}
+
+/// The PNG file's bytes for a picture. Fails when `rgba` is not `width * height * 4` bytes, or the
+/// picture is empty or larger than `MAX_PIXELS`. Costs about three steps for each pixel.
+export fn encode(image: Image) -> Bytes fails {
+  if image.width <= 0 || image.height <= 0 || i64(image.width) * i64(image.height) > i64(MAX_PIXELS) {
+    fail("a PNG needs a width and a height of at least 1, and at most {MAX_PIXELS:,} pixels in all")
+  }
+  if i64(image.rgba.count) != i64(image.width) * i64(image.height) * 4 {
+    fail("the picture's rgba has {image.rgba.count} bytes, not width * height * 4")
+  }
+  var header = Bytes(count: 13)
+  header.setU32be(0, u32(image.width))
+  header.setU32be(4, u32(image.height))
+  header[8] = 8
+  header[9] = 6
+  return SIGNATURE + chunk("IHDR", header) + chunk("IDAT", zlibCompress(filtered(image))) + chunk("IEND", Bytes(count: 0))
+}

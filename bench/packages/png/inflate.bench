@@ -1,0 +1,432 @@
+bench 1
+// zlib inflate (RFC 1950 and 1951): stored, fixed-Huffman and dynamic-Huffman blocks, written as a
+// state machine over a value, so a caller can run it a few thousand symbols at a time and spread a
+// large image over many steps (`inflateSome`), or all at once (`zlibInflate`).
+//
+// The output size is known up front (a PNG's header says it), so the output buffer is made once at
+// that size and filled by index: no growing, and a stream that holds more or less than the size is a
+// failure value, never a trap.
+//
+// Huffman decoding is one table lookup per symbol. A table covers every code of the block's longest
+// length, but is indexed by the next bits *reversed*: DEFLATE packs a code most significant bit
+// first into a stream read least significant bit first, so the table is built in code order (each
+// code fills one run of entries, which a few doubling copies make) and the bits are reversed on the
+// way in, by a 256-entry table.
+
+use "checksum.bench" { adler32Range }
+
+/// Where an `Inflater` is in the stream.
+pub enum Phase { blockHeader, stored, codes, adler, done }
+
+/// A decoding table: `bits` is the longest code's length, and `entries` holds `2 ** bits` entries
+/// of two bytes, each `(symbol << 4) | codeLength`, or 0 where no code reaches.
+pub record Huffman { entries: Bytes, bits: int }
+
+/// A zlib stream being inflated. Make one with `inflater`, run it with `inflateSome`.
+pub record Inflater {
+  data: Bytes,
+  at: int,
+  buf: u64,
+  count: int,
+  out: Bytes,
+  made: int,
+  phase: Phase,
+  last: bool,
+  stored: int,
+  lit: Huffman,
+  dist: Huffman,
+}
+
+pub let LEN_BASE: [int] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+pub let LEN_EXTRA: [int] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+pub let DIST_BASE: [int] = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+pub let DIST_EXTRA: [int] = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+
+/// The order a dynamic block lists its code-length code's own lengths in.
+let CLEN_ORDER: [int] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+
+/// Each byte with its bits in reverse order.
+let REV8: Bytes = reverseTable()
+
+let FIXED_LIT: Huffman = tableOf(fixedLitLengths())
+let FIXED_DIST: Huffman = tableOf(List(30, (i) => 5))
+
+fn reverseTable() -> Bytes {
+  var t = Bytes(count: 256)
+  for n in 0 ..< 256 {
+    var r = 0
+    for bit in 0 ..< 8 {
+      r = r | (((n >> bit) & 1) << (7 - bit))
+    }
+    t[n] = u8(r)
+  }
+  return t
+}
+
+/// The code lengths of the fixed block: 8 bits for symbols 0 to 143, 9 to 255, 7 to 279, 8 to 287.
+fn fixedLitLengths() -> [int] {
+  return List(288, (i) => if i < 144 { 8 } else if i < 256 { 9 } else if i < 280 { 7 } else { 8 })
+}
+
+/// How much of the code space `lengths` use, in units of `2 ** -15`: 32768 is a complete code,
+/// more is an impossible one.
+fn codeSpace(lengths: [int]) -> int {
+  var space = 0
+  for len in lengths {
+    if len > 0 {
+      space += 32768 >> len
+    }
+  }
+  return space
+}
+
+/// The decoding table for a code given by the length of each symbol's code (0: unused), assigned in
+/// the canonical way (RFC 1951, 3.2.2). The code must not be over-subscribed (`codeSpace`).
+fn tableOf(lengths: [int]) -> Huffman {
+  var perLength = List(16, (i) => 0)
+  var bits = 0
+  for len in lengths {
+    if len > 0 {
+      perLength[len] += 1
+      bits = max(bits, len)
+    }
+  }
+  // The first code of each length.
+  var next = List(16, (i) => 0)
+  var code = 0
+  for len in 1 ..< 16 {
+    code = (code + perLength[len - 1]) << 1
+    next[len] = code
+  }
+  var entries = Bytes(count: 2 << bits)
+  for (symbol, len) in lengths.indexed() {
+    if len > 0 {
+      let shift = bits - len
+      let start = next[len] << shift
+      next[len] += 1
+      entries.setU16le(2 * start, u16((symbol << 4) | len))
+      // The code owns `2 ** shift` entries from `start`: write one, then double it.
+      var filled = 1
+      while filled < (1 << shift) {
+        entries.copy(from: entries.slice(2 * start, 2 * (start + filled)), at: 2 * (start + filled))
+        filled *= 2
+      }
+    }
+  }
+  return Huffman(entries: entries, bits: bits)
+}
+
+fn buildTable(lengths: [int]) -> Huffman fails {
+  if codeSpace(lengths) > 32768 {
+    fail("the compressed data has an impossible Huffman code")
+  }
+  return tableOf(lengths)
+}
+
+/// Starts inflating a zlib stream that holds exactly `size` bytes. Fails when the two header bytes
+/// are not a zlib header this decoder reads (deflate with a window of at most 32 KiB, no preset
+/// dictionary).
+pub fn inflater(data: Bytes, size: int) -> Inflater fails {
+  if data.count < 2 {
+    fail("the zlib stream is shorter than its header")
+  }
+  let cmf = int(data[0])
+  let flags = int(data[1])
+  if cmf & 15 != 8 || cmf >> 4 > 7 {
+    fail("the zlib stream does not use deflate with a window of 32 KiB or less")
+  }
+  if (cmf * 256 + flags) % 31 != 0 {
+    fail("the zlib header's check bits are wrong")
+  }
+  if flags & 32 != 0 {
+    fail("the zlib stream asks for a preset dictionary")
+  }
+  return Inflater(
+    data: data, at: 2, buf: 0, count: 0, out: Bytes(count: size), made: 0, phase: Phase.blockHeader,
+    last: false, stored: 0, lit: FIXED_LIT, dist: FIXED_DIST,
+  )
+}
+
+/// Whether the stream is whole and checked: `st.out` holds the inflated bytes.
+pub fn finished(st: Inflater) -> bool {
+  return st.phase == Phase.done
+}
+
+/// Inflates a zlib stream that holds exactly `size` bytes, all at once.
+export fn zlibInflate(data: Bytes, size: int) -> Bytes fails {
+  var st = try inflater(data, size)
+  while !finished(st) {
+    try inflateSome(&st, 1073741824)
+  }
+  return st.out
+}
+
+/// Adds input bytes to the bit buffer, as many as fit (at most 7), until the input is used up.
+fn refill(st: inout Inflater) {
+  if st.at + 4 <= st.data.count && st.count <= 32 {
+    st.buf = st.buf | (u64(st.data.u32le(st.at)) << st.count)
+    st.at += 4
+    st.count += 32
+  } else {
+    while st.count <= 56 && st.at < st.data.count {
+      st.buf = st.buf | (u64(st.data[st.at]) << st.count)
+      st.at += 1
+      st.count += 8
+    }
+  }
+}
+
+/// Takes `n` bits (at most 16) from the stream, least significant first.
+fn getBits(st: inout Inflater, n: int) -> int fails {
+  if st.count < n {
+    refill(&st)
+    if st.count < n {
+      fail("the compressed data ends early")
+    }
+  }
+  let v = int(st.buf & u64((1 << n) - 1))
+  st.buf = st.buf >> n
+  st.count -= n
+  return v
+}
+
+/// The 16 bits of `p` in reverse order.
+fn reverse16(p: int) -> int {
+  return (int(REV8[p & 255]) << 8) | int(REV8[p >> 8])
+}
+
+/// Takes one Huffman-coded symbol from the stream (the slow path, for the header of a dynamic block).
+fn getSymbol(st: inout Inflater, table: Huffman) -> int fails {
+  refill(&st)
+  let p = int(st.buf & u64((1 << table.bits) - 1))
+  let e = int(table.entries.u16le(2 * (reverse16(p) >> (16 - table.bits))))
+  let len = e & 15
+  if len == 0 || len > st.count {
+    fail("the compressed data has a code that no symbol has, or ends early")
+  }
+  st.buf = st.buf >> len
+  st.count -= len
+  return e >> 4
+}
+
+/// Reads the code lengths that start a dynamic block, and builds its two tables.
+fn readDynamic(st: inout Inflater) fails {
+  let literals = try getBits(&st, 5) + 257
+  let distances = try getBits(&st, 5) + 1
+  let lengthCodes = try getBits(&st, 4) + 4
+  if literals > 286 || distances > 30 {
+    fail("a dynamic block counts more codes than DEFLATE has")
+  }
+  var clens = List(19, (i) => 0)
+  for i in 0 ..< lengthCodes {
+    clens[CLEN_ORDER[i]] = try getBits(&st, 3)
+  }
+  let clenTable = try buildTable(clens)
+  var lengths: [int] = []
+  while lengths.count < literals + distances {
+    let symbol = try getSymbol(&st, clenTable)
+    if symbol < 16 {
+      lengths.push(symbol)
+    } else {
+      var value = 0
+      var times = 0
+      if symbol == 16 {
+        if lengths.count == 0 {
+          fail("a dynamic block repeats a code length before it gives one")
+        }
+        value = lengths[lengths.count - 1]
+        times = 3 + (try getBits(&st, 2))
+      } else if symbol == 17 {
+        times = 3 + (try getBits(&st, 3))
+      } else {
+        times = 11 + (try getBits(&st, 7))
+      }
+      if lengths.count + times > literals + distances {
+        fail("a dynamic block's code lengths run past the codes it counts")
+      }
+      for _ in 0 ..< times {
+        lengths.push(value)
+      }
+    }
+  }
+  if lengths[256] == 0 {
+    fail("a dynamic block has no end-of-block code")
+  }
+  st.lit = try buildTable(lengths.slice(0, literals))
+  st.dist = try buildTable(lengths.slice(literals, literals + distances))
+}
+
+/// Gives back the whole bytes the bit buffer holds, after dropping the bits of the byte it is in,
+/// so the next read is at a byte boundary of `data`.
+fn alignToByte(st: inout Inflater) {
+  st.at -= st.count / 8
+  st.buf = 0
+  st.count = 0
+}
+
+/// One step that is not a symbol: a block header, a stored block, or the end of the stream.
+fn controlStep(st: inout Inflater) fails {
+  match st.phase {
+    .blockHeader => {
+      st.last = try getBits(&st, 1) == 1
+      let kind = try getBits(&st, 2)
+      if kind == 0 {
+        // The rest of the byte is padding; then come LEN and its complement NLEN.
+        alignToByte(&st)
+        if st.at + 4 > st.data.count {
+          fail("the compressed data ends early")
+        }
+        let len = st.data.u16le(st.at)
+        if len != ~st.data.u16le(st.at + 2) {
+          fail("a stored block's length and its check do not agree")
+        }
+        st.stored = int(len)
+        st.at += 4
+        st.phase = Phase.stored
+      } else if kind == 1 {
+        st.lit = FIXED_LIT
+        st.dist = FIXED_DIST
+        st.phase = Phase.codes
+      } else if kind == 2 {
+        try readDynamic(&st)
+        st.phase = Phase.codes
+      } else {
+        fail("the compressed data has a block of the reserved type")
+      }
+    }
+    .stored => {
+      if st.at + st.stored > st.data.count {
+        fail("the compressed data ends early")
+      }
+      if st.made + st.stored > st.out.count {
+        fail("the compressed data holds more bytes than the image does")
+      }
+      st.out.copy(from: st.data.slice(st.at, st.at + st.stored), at: st.made)
+      st.at += st.stored
+      st.made += st.stored
+      st.phase = if st.last { Phase.adler } else { Phase.blockHeader }
+    }
+    .adler => {
+      alignToByte(&st)
+      if st.at + 4 > st.data.count {
+        fail("the compressed data ends early")
+      }
+      if st.made != st.out.count {
+        fail("the compressed data holds fewer bytes than the image does")
+      }
+      if st.data.u32be(st.at) != adler32Range(st.out, 0, st.made) {
+        fail("the zlib checksum does not match the image data")
+      }
+      st.phase = Phase.done
+    }
+    _ => {}
+  }
+}
+
+/// Runs the inflater for about `work` units, where a unit is one step of the budget (a literal costs
+/// 1, a match about 4, a block's header 600, the closing checksum a quarter of the output's
+/// size) and the call stops after the unit that passes `work`. Stops early when the stream is
+/// finished (`finished`). A failure ends the stream; the inflater must not be run again.
+pub fn inflateSome(st: inout Inflater, work: int) fails {
+  var left = work
+  while left > 0 && st.phase != Phase.done {
+    left -= 1
+    if st.phase != Phase.codes {
+      left -= match st.phase {
+        .blockHeader => 600
+        .adler => st.made / 4
+        _ => 1
+      }
+      try controlStep(&st)
+      continue
+    }
+    // With 33 bits in the buffer, a literal or length code (15) and its extra bits (5) are there.
+    if st.count <= 32 {
+      if st.at + 4 <= st.data.count {
+        st.buf = st.buf | (u64(st.data.u32le(st.at)) << st.count)
+        st.at += 4
+        st.count += 32
+      } else {
+        refill(&st)
+      }
+    }
+    let p = int(st.buf & u64((1 << st.lit.bits) - 1))
+    let e = int(st.lit.entries.u16le(2 * (reverse16(p) >> (16 - st.lit.bits))))
+    let len = e & 15
+    if len == 0 || len > st.count {
+      fail("the compressed data has a code that no symbol has, or ends early")
+    }
+    st.buf = st.buf >> len
+    st.count -= len
+    let symbol = e >> 4
+    if symbol < 256 {
+      if st.made >= st.out.count {
+        fail("the compressed data holds more bytes than the image does")
+      }
+      st.out[st.made] = u8(symbol)
+      st.made += 1
+    } else if symbol == 256 {
+      st.phase = if st.last { Phase.adler } else { Phase.blockHeader }
+    } else {
+      try copyMatch(&st, symbol - 257)
+      left -= 3
+    }
+  }
+}
+
+/// Handles a length symbol (`k` is its number from 0): reads the length's extra bits, the distance
+/// and its extra bits, and copies that many bytes from that far back.
+fn copyMatch(st: inout Inflater, k: int) fails {
+  if k >= 29 {
+    fail("the compressed data has a length code that DEFLATE does not use")
+  }
+  // 5 extra bits, a 15-bit distance code and 13 extra bits: 33 bits, which a full buffer holds.
+  if st.count < 33 {
+    refill(&st)
+  }
+  let lenBits = LEN_EXTRA[k]
+  if lenBits > st.count {
+    fail("the compressed data ends early")
+  }
+  let length = LEN_BASE[k] + int(st.buf & u64((1 << lenBits) - 1))
+  st.buf = st.buf >> lenBits
+  st.count -= lenBits
+
+  let p = int(st.buf & u64((1 << st.dist.bits) - 1))
+  let e = int(st.dist.entries.u16le(2 * (reverse16(p) >> (16 - st.dist.bits))))
+  let codeLen = e & 15
+  let slot = e >> 4
+  if codeLen == 0 || codeLen > st.count || slot >= 30 {
+    fail("the compressed data has a distance code that no symbol has, or ends early")
+  }
+  st.buf = st.buf >> codeLen
+  st.count -= codeLen
+  let distBits = DIST_EXTRA[slot]
+  if distBits > st.count {
+    fail("the compressed data ends early")
+  }
+  let distance = DIST_BASE[slot] + int(st.buf & u64((1 << distBits) - 1))
+  st.buf = st.buf >> distBits
+  st.count -= distBits
+
+  if distance > st.made {
+    fail("the compressed data copies from before its start")
+  }
+  if st.made + length > st.out.count {
+    fail("the compressed data holds more bytes than the image does")
+  }
+  if distance == 1 {
+    st.out.fill(st.out[st.made - 1], st.made, st.made + length)
+  } else {
+    // The bytes repeat with period `distance`, so each piece comes from the stretch just written,
+    // which has no overlap with it.
+    var done = 0
+    while done < length {
+      let piece = min(distance, length - done)
+      let from = st.made + done - distance
+      st.out.copy(from: st.out.slice(from, from + piece), at: st.made + done)
+      done += piece
+    }
+  }
+  st.made += length
+}

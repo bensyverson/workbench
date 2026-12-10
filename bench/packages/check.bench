@@ -8,3 +8,4 @@ use units
 use view
 use shade
 use host
+use png

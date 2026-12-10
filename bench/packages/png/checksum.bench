@@ -1,0 +1,81 @@
+bench 1
+// The two checksums a PNG carries: CRC-32 on every chunk and Adler-32 at the end of the zlib stream.
+// Both read four bytes at a time (`u32le`), so a run costs one step per four bytes of input.
+
+/// Four CRC-32 tables of 256 entries, end to end, for the slicing-by-4 loop of `crc32Range`. Table 0
+/// is the classic byte table (the reflected polynomial `0xedb88320`); table `k` gives a byte's
+/// effect when `k` more zero bytes follow it.
+let CRC_TABLES: [u32] = crcTables()
+
+fn crcTables() -> [u32] {
+  var t: [u32] = []
+  for n in 0 ..< 256 {
+    var c = u32(n)
+    for _ in 0 ..< 8 {
+      c = if (c & 1) == 1 { 0xedb88320 ^ (c >> 1) } else { c >> 1 }
+    }
+    t.push(c)
+  }
+  for n in 256 ..< 1024 {
+    let before = t[n - 256]
+    t.push((before >> 8) ^ t[int(before & 0xff)])
+  }
+  return t
+}
+
+/// The CRC-32 (the zlib and PNG kind) of the bytes of `data` from `from` up to, not including, `to`.
+/// The range must lie inside `data`, or the call traps `index`.
+pub fn crc32Range(data: Bytes, from: int, to: int) -> u32 {
+  var crc: u32 = 0xffffffff
+  var i = from
+  while i + 4 <= to {
+    let w = crc ^ data.u32le(i)
+    crc = CRC_TABLES[768 + int(w & 0xff)] ^ CRC_TABLES[512 + int((w >> 8) & 0xff)] ^ CRC_TABLES[256 + int((w >> 16) & 0xff)] ^ CRC_TABLES[int(w >> 24)]
+    i += 4
+  }
+  while i < to {
+    crc = CRC_TABLES[int((crc ^ u32(data[i])) & 0xff)] ^ (crc >> 8)
+    i += 1
+  }
+  return crc ^ 0xffffffff
+}
+
+/// The CRC-32 of all of `data`.
+export fn crc32(data: Bytes) -> u32 {
+  return crc32Range(data, 0, data.count)
+}
+
+/// The Adler-32 of the bytes of `data` from `from` up to, not including, `to`. The range must lie
+/// inside `data`, or the call traps `index`.
+pub fn adler32Range(data: Bytes, from: int, to: int) -> u32 {
+  var s1: u32 = 1
+  var s2: u32 = 0
+  var i = from
+  while i < to {
+    // 5552 bytes is the most both sums can take before they must be reduced, in 32 bits (zlib's NMAX).
+    let end = min(to, i + 5552)
+    while i + 4 <= end {
+      let w = data.u32le(i)
+      let b0 = w & 0xff
+      let b1 = (w >> 8) & 0xff
+      let b2 = (w >> 16) & 0xff
+      let b3 = w >> 24
+      s2 += 4 * s1 + 4 * b0 + 3 * b1 + 2 * b2 + b3
+      s1 += b0 + b1 + b2 + b3
+      i += 4
+    }
+    while i < end {
+      s1 += u32(data[i])
+      s2 += s1
+      i += 1
+    }
+    s1 %= 65521
+    s2 %= 65521
+  }
+  return (s2 << 16) | s1
+}
+
+/// The Adler-32 of all of `data`.
+export fn adler32(data: Bytes) -> u32 {
+  return adler32Range(data, 0, data.count)
+}

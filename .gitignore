@@ -36,3 +36,5 @@ scripts/**/out/
 # Rust
 target/
 
+# The png package's 1024x1024 timing pictures (scripts/png-fixtures)
+bench/tests/png/big/

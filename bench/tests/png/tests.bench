@@ -1,0 +1,307 @@
+bench 1
+// The `png` package's tests (crates/wb-cli/tests/it/png_package.rs runs each `check*` function on
+// every engine and wants an empty list). Each returns the problems it found, one String each.
+//
+// The reference PNGs and their expected pixels come from outside the package (fixtures.bench,
+// scripts/png-fixtures/README.md); the encoder's golden file was checked with Node's zlib and macOS's
+// ImageIO (bench/packages/png/README.md).
+
+use png { Image, decode, encode, begin, advance, isDone, image, progress, crc32, adler32, zlibInflate, zlibCompress }
+use "fixtures.bench" { fixture, NAMES }
+
+file encodedGolden: Bytes = "golden/encode-rgb8-fixed-matches.png"
+
+fn note(bad: inout [String], problem: String) {
+  if problem != "" {
+    bad.push(problem)
+  }
+}
+
+// Checksums
+
+pub fn checkChecksums() -> [String] {
+  var bad: [String] = []
+  let pattern = Bytes(List(100000, (i) => u8(i % 251)))
+  if crc32("123456789".utf8) != 0xcbf43926 {
+    bad.push("crc32 of 123456789")
+  }
+  if crc32("The quick brown fox jumps over the lazy dog".utf8) != 0x414fa339 {
+    bad.push("crc32 of the fox")
+  }
+  if crc32(Bytes(count: 0)) != 0 {
+    bad.push("crc32 of nothing")
+  }
+  if crc32(pattern) != 0xb353b8fa {
+    bad.push("crc32 of 100000 bytes")
+  }
+  if adler32("Wikipedia".utf8) != 0x11e60398 {
+    bad.push("adler32 of Wikipedia")
+  }
+  if adler32(Bytes(count: 0)) != 1 {
+    bad.push("adler32 of nothing")
+  }
+  if adler32(pattern) != 0x84cba994 {
+    bad.push("adler32 of 100000 bytes")
+  }
+  return bad
+}
+
+// Decoding
+
+pub fn checkDecode() -> [String] {
+  var bad: [String] = []
+  for name in NAMES {
+    let (png, w, h, want) = fixture(name)
+    match decode(png) {
+      .ok(picture) => {
+        if picture.width != w || picture.height != h {
+          bad.push("{name}: decoded as {picture.width} by {picture.height}")
+        } else if picture.rgba != want {
+          bad.push("{name}: the pixels differ")
+        }
+      }
+      .failed(why) => bad.push("{name}: {why}")
+    }
+  }
+  return bad
+}
+
+/// Decodes `png` by advancing `work` units at a time. Fails when the progress goes backward, `image`
+/// answers before the decode is done, or a unit of work is not small (one unit must take many calls).
+fn sliced(png: Bytes, work: int) -> Image fails {
+  var d = try begin(png)
+  match image(d) {
+    .ok(_) => fail("image gave a picture before the decode was done")
+    .failed(_) => {}
+  }
+  var last = progress(d)
+  var calls = 0
+  while !isDone(d) {
+    try advance(&d, work)
+    calls += 1
+    let now = progress(d)
+    if now < last || now > 1.0 {
+      fail("progress went from {last} to {now}")
+    }
+    last = now
+  }
+  if progress(d) != 1.0 {
+    fail("progress ended at {progress(d)}")
+  }
+  if work == 1 && calls < 10 {
+    fail("{calls} calls of one unit finished the decode")
+  }
+  return try image(d)
+}
+
+fn slicedProblem(name: String, work: int) -> String {
+  let (png, w, h, want) = fixture(name)
+  return match sliced(png, work) {
+    .ok(picture) => if picture.width == w && picture.height == h && picture.rgba == want { "" } else { "{name}: the sliced decode differs" }
+    .failed(why) => "{name}: {why}"
+  }
+}
+
+pub fn checkSliced() -> [String] {
+  var bad: [String] = []
+  for name in ["rgba8", "pal4-trns", "rgb8-dynamic", "rgba8-stored", "rgb8-fixed-matches", "gray1"] {
+    for work in [1, 7, 200] {
+      note(&bad, slicedProblem(name, work))
+    }
+  }
+  return bad
+}
+
+// Encoding
+
+/// A picture of `w` by `h` whose pixel `(x, y)` is `f(x, y)`'s four bytes.
+fn painted(w: int, h: int, f: (int, int) -> u32) -> Image {
+  var rgba = Bytes(count: w * h * 4)
+  for y in 0 ..< h {
+    for x in 0 ..< w {
+      rgba.setU32le(4 * (y * w + x), f(x, y))
+    }
+  }
+  return Image(width: w, height: h, rgba: rgba)
+}
+
+fn roundTrip(picture: Image) -> Image fails {
+  return try decode(try encode(picture))
+}
+
+fn roundTripProblem(label: String, picture: Image) -> String {
+  return match roundTrip(picture) {
+    .ok(back) => if back.width == picture.width && back.height == picture.height && back.rgba == picture.rgba { "" } else { "{label}: decoding the encoded file differs" }
+    .failed(why) => "{label}: {why}"
+  }
+}
+
+pub fn checkEncode() -> [String] {
+  var bad: [String] = []
+  var seed: u32 = 12345
+  let noise = painted(31, 17, (x, y) => 0xff000000 | u32(x * 8) | (u32(y * 14) << 8) | (u32((x * y) % 256) << 16))
+  var random = Bytes(count: 29 * 11 * 4)
+  for i in 0 ..< random.count {
+    seed = seed *% 1103515245 +% 12345
+    random[i] = u8((seed >> 16) & 0xff)
+  }
+  let pictures: [(String, Image)] = [
+    ("one pixel", painted(1, 1, (x, y) => 0x80402010)),
+    ("flat", painted(64, 64, (x, y) => 0xff3366cc)),
+    ("stripes", painted(200, 60, (x, y) => if (x / 5) % 2 == 0 { 0xffffffff } else { 0xff000000 })),
+    ("gradient", noise),
+    ("random", Image(width: 29, height: 11, rgba: random)),
+    ("wide", painted(5000, 2, (x, y) => u32(x % 97) * 0x01010101)),
+  ]
+  for (label, picture) in pictures {
+    note(&bad, roundTripProblem(label, picture))
+  }
+  // Every encoder run gives the same bytes: the golden file, which Node's zlib and ImageIO also read.
+  let (png, w, h, want) = fixture("rgb8-fixed-matches")
+  match encode(Image(width: w, height: h, rgba: want)) {
+    .ok(bytes) => {
+      if bytes != encodedGolden {
+        bad.push("the encoded file differs from the golden file")
+      }
+    }
+    .failed(why) => bad.push("encode failed: {why}")
+  }
+  // A file with matches is smaller than its pixels.
+  if encodedGolden.count * 4 > want.count {
+    bad.push("the golden file is more than a quarter of the pixel bytes")
+  }
+  return bad
+}
+
+pub fn checkEncodeRefusals() -> [String] {
+  var bad: [String] = []
+  let cases: [(String, Image)] = [
+    ("empty", Image(width: 0, height: 4, rgba: Bytes(count: 0))),
+    ("short", Image(width: 2, height: 2, rgba: Bytes(count: 15))),
+    ("long", Image(width: 2, height: 2, rgba: Bytes(count: 17))),
+    ("huge", Image(width: 100000, height: 100000, rgba: Bytes(count: 16))),
+  ]
+  for (label, picture) in cases {
+    match encode(picture) {
+      .ok(_) => bad.push("{label}: encoded")
+      .failed(_) => {}
+    }
+  }
+  return bad
+}
+
+// zlib
+
+pub fn checkZlib() -> [String] {
+  var bad: [String] = []
+  let samples: [(String, Bytes)] = [
+    ("nothing", Bytes(count: 0)),
+    ("text", "to be or not to be, that is the question: to be or not to be".utf8),
+    ("a run", Bytes(count: 1000)),
+    ("a pattern", Bytes(List(100000, (i) => u8(i % 251)))),
+  ]
+  for (label, data) in samples {
+    let packed = zlibCompress(data)
+    match zlibInflate(packed, data.count) {
+      .ok(back) => {
+        if back != data {
+          bad.push("{label}: inflate of compress differs")
+        }
+      }
+      .failed(why) => bad.push("{label}: {why}")
+    }
+    // The wrong size is a failure, whichever way it is wrong.
+    for size in [data.count + 1, data.count - 1] {
+      if size >= 0 {
+        match zlibInflate(packed, size) {
+          .ok(_) => bad.push("{label}: inflated to the wrong size {size}")
+          .failed(_) => {}
+        }
+      }
+    }
+  }
+  return bad
+}
+
+// Bad files
+
+fn be32(n: u32) -> Bytes {
+  var b = Bytes(count: 4)
+  b.setU32be(0, n)
+  return b
+}
+
+fn chunk(kind: String, data: Bytes) -> Bytes {
+  let body = kind.utf8 + data
+  return be32(u32(data.count)) + body + be32(crc32(body))
+}
+
+fn header(w: u32, h: u32, depth: int, colorType: int, interlace: int) -> Bytes {
+  var data = be32(w) + be32(h) + Bytes([u8(depth), u8(colorType), 0, 0, u8(interlace)])
+  return chunk("IHDR", data)
+}
+
+fn signature() -> Bytes {
+  return Bytes([137, 80, 78, 71, 13, 10, 26, 10])
+}
+
+/// A file of one 1 by 1 RGB pixel with these rows (filter byte first) as its data.
+fn tiny(raw: [u8]) -> Bytes {
+  return signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", zlibCompress(Bytes(raw))) + chunk("IEND", Bytes(count: 0))
+}
+
+fn refusal(label: String, input: Bytes, expected: String) -> String {
+  return match decode(input) {
+    .ok(_) => "{label}: decoded without failing"
+    .failed(why) => if why.contains(expected) { "" } else { "{label}: failed with \"{why}\", not \"{expected}\"" }
+  }
+}
+
+/// `file` with the byte at `at` replaced by `value`.
+fn patched(file: Bytes, at: int, value: u8) -> Bytes {
+  var copy = file
+  copy[at] = value
+  return copy
+}
+
+pub fn checkRefusals() -> [String] {
+  var bad: [String] = []
+  let (gray, _, _, _) = fixture("gray8")
+  let idatStart = 8 + 25 + 8
+  note(&bad, refusal("empty", Bytes(count: 0), "not a PNG"))
+  note(&bad, refusal("text", "GIF89a, a different kind of image".utf8, "not a PNG"))
+  note(&bad, refusal("signature", patched(gray, 1, 81), "not a PNG"))
+  note(&bad, refusal("cut in a chunk", gray.slice(0, 60), "longer than the file"))
+  note(&bad, refusal("no IEND", gray.slice(0, gray.count - 12), "middle of a chunk"))
+  note(&bad, refusal("bad CRC", patched(gray, idatStart + 3, gray[idatStart + 3] ^ 1), "CRC"))
+  note(&bad, refusal("long chunk", patched(gray, 8, 0x7f), "longer than the file"))
+  let first = signature() + chunk("tEXt", "k".utf8)
+  note(&bad, refusal("no IHDR first", first + chunk("IEND", Bytes(count: 0)), "not IHDR"))
+  let twice = signature() + header(1, 1, 8, 2, 0) + header(1, 1, 8, 2, 0)
+  note(&bad, refusal("two IHDR", twice, "second IHDR"))
+  note(&bad, refusal("interlaced", signature() + header(1, 1, 8, 2, 1) + chunk("IEND", Bytes(count: 0)), "Adam7"))
+  note(&bad, refusal("depth 4 RGB", signature() + header(1, 1, 4, 2, 0), "does not allow"))
+  note(&bad, refusal("color type 5", signature() + header(1, 1, 8, 5, 0), "does not allow"))
+  note(&bad, refusal("zero width", signature() + header(0, 1, 8, 2, 0), "zero or too large"))
+  note(&bad, refusal("past a signed int", signature() + header(0x80000000, 1, 8, 2, 0), "zero or too large"))
+  note(&bad, refusal("too many pixels", signature() + header(100000, 100000, 8, 2, 0), "pixels"))
+  note(&bad, refusal("no IDAT", signature() + header(1, 1, 8, 2, 0) + chunk("IEND", Bytes(count: 0)), "no IDAT"))
+  note(&bad, refusal("unknown critical chunk", signature() + header(1, 1, 8, 2, 0) + chunk("ABCD", Bytes(count: 0)), "critical chunk"))
+  note(&bad, refusal("filter 7", tiny([7, 1, 2, 3]), "filter type 7"))
+  note(&bad, refusal("data too short", tiny([0, 1, 2]), "fewer bytes"))
+  note(&bad, refusal("data too long", tiny([0, 1, 2, 3, 4]), "more bytes"))
+  let palette = signature() + header(1, 1, 8, 3, 0)
+  let pixel = chunk("IDAT", zlibCompress(Bytes([0, 5])))
+  note(&bad, refusal("no palette", palette + pixel + chunk("IEND", Bytes(count: 0)), "palette"))
+  note(&bad, refusal("index past the palette", palette + chunk("PLTE", Bytes([1, 2, 3])) + pixel + chunk("IEND", Bytes(count: 0)), "past the palette"))
+  note(&bad, refusal("palette of 4 bytes", palette + chunk("PLTE", Bytes([1, 2, 3, 4])) + pixel + chunk("IEND", Bytes(count: 0)), "palette"))
+  // The zlib stream itself: its header, its checksum, its blocks.
+  let good = zlibCompress(Bytes([0, 1, 2, 3]))
+  let tail = good.count - 1
+  note(&bad, refusal("zlib checksum", signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", patched(good, tail, good[tail] ^ 1)) + chunk("IEND", Bytes(count: 0)), "checksum"))
+  note(&bad, refusal("zlib header", signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", patched(good, 1, 0)) + chunk("IEND", Bytes(count: 0)), "check bits"))
+  note(&bad, refusal("zlib dictionary", signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", Bytes([0x78, 0x20]) + good.slice(2)) + chunk("IEND", Bytes(count: 0)), "dictionary"))
+  note(&bad, refusal("zlib cut", signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", good.slice(0, 5)) + chunk("IEND", Bytes(count: 0)), "ends early"))
+  note(&bad, refusal("reserved block", signature() + header(1, 1, 8, 2, 0) + chunk("IDAT", Bytes([0x78, 0x01, 0x07, 0, 0, 0, 0, 0, 0])) + chunk("IEND", Bytes(count: 0)), "reserved"))
+  return bad
+}

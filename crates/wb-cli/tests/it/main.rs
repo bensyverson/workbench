@@ -25,6 +25,7 @@ mod packages;
 mod page_only_errors;
 mod play;
 mod play_input;
+mod png_package;
 mod preview;
 mod release_paths;
 mod render_check;
