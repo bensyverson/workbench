@@ -36,6 +36,7 @@ pub enum Verb {
     Now,
     Pick,
     Drop,
+    Respond,
 }
 
 /// Where a command may come from.
@@ -167,7 +168,9 @@ const fn at_most_one(args: &'static [&'static str]) -> Group {
 }
 
 const ELEMENT: &[&str] = &["el", "label", "grip", "at"];
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "store", "audio", "diag"];
+const SUBJECTS: &[&str] = &[
+    "out", "text", "pane", "path", "state", "store", "effect", "saved", "audio", "diag",
+];
 const COMPARATORS: &[&str] = &["value", "above", "below", "has", "lacks", "changed"];
 
 #[allow(clippy::too_many_arguments)]
@@ -474,6 +477,16 @@ pub const VERBS: &[VerbSpec] = &[
         FILES,
         Some(element_rule),
     ),
+    spec(
+        Verb::Respond,
+        "respond",
+        "set how the host answers the next request on a port",
+        &["to", "outcome"],
+        &[],
+        &["why"],
+        HEADLESS_ONLY,
+        Some(respond_rule),
+    ),
 ];
 
 impl Verb {
@@ -614,6 +627,30 @@ fn element_rule(c: &Command) -> Result<(), VerbError> {
         );
     }
     Ok(())
+}
+
+/// `respond outcome=` is one of the outcome union's cases, and `why=` is what that case carries.
+fn respond_rule(c: &Command) -> Result<(), VerbError> {
+    const REFUSALS: [&str; 3] = ["notOffered", "declined", "tooLarge"];
+    let why = c.get("why");
+    match c.get("outcome").unwrap_or_default() {
+        "done" if why.is_some() => rule_error("outcome=done takes no why=", "leave why= out"),
+        "done" => Ok(()),
+        "refused" => match why {
+            Some(w) if REFUSALS.contains(&w) => Ok(()),
+            Some(_) => rule_error(
+                format!("outcome=refused takes why= {}", REFUSALS.join(", ")),
+                "write why=declined",
+            ),
+            None => rule_error(
+                "outcome=refused needs why=",
+                format!("write why= {}", REFUSALS.join(", ")),
+            ),
+        },
+        "failed" if why.is_none() => rule_error("outcome=failed needs why=", "write why=\"<what went wrong>\""),
+        "failed" => Ok(()),
+        _ => rule_error("outcome= is done, refused or failed", "write outcome=done"),
+    }
 }
 
 fn expect_rule(c: &Command) -> Result<(), VerbError> {

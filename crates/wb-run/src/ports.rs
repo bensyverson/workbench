@@ -3,7 +3,10 @@
 //! as a port, the state's value outputs, and the top-level params.
 
 use crate::composed::ParamCurve;
-use bench_check::{Checked, DeclInfo, DeclRef, FileId, HookInfo, KeptField, LanguageInfo, TyId, TyKind, kept_fields};
+use bench_check::{
+    Checked, DeclInfo, DeclRef, Effect, FileId, HookInfo, KeptField, LanguageInfo, TyId, TyKind, kept_fields,
+    outcome_effect, request_effect,
+};
 use bench_eval::Program;
 use bench_rt::Val;
 use bench_syntax::ast::{Decl, ExprId, ExprKind, StringPart, TypeId, TypeKind};
@@ -58,6 +61,15 @@ pub struct ValueDefault {
     pub expr: ExprId,
 }
 
+/// What an event port is to the host's effects (`[host.outcome-port]`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortEffect {
+    /// An event output of a request record.
+    Request(&'static Effect),
+    /// The event input of that request's outcomes, which the host alone feeds: its cases are no inputs of their own.
+    Outcome(&'static Effect),
+}
+
 /// A `step` parameter: its name, what it is, and its type (an event port's is the list's).
 #[derive(Clone, Debug)]
 pub struct Port {
@@ -68,6 +80,7 @@ pub struct Port {
     pub item: TyId,
     /// The syntax node of the port's type in the language's file, which carries a frame's tag.
     pub node: TypeId,
+    pub effect: Option<PortEffect>,
 }
 
 /// A value output: a field of the state marked `out` (`[port.out]`).
@@ -306,7 +319,21 @@ fn step_ports(ck: &Checked, program: &Program, decl: DeclRef, info: &LanguageInf
             let default = ps.default.map(|expr| ValueDefault { decl: info.decl, expr });
             (PortKind::Value { default }, ps.ty)
         };
+        let effect = match &kind {
+            PortKind::EventOut { .. } => request_effect(ck, item).map(PortEffect::Request),
+            PortKind::EventIn { .. } => outcome_effect(ck, item).map(PortEffect::Outcome),
+            _ => None,
+        };
+        let kind = match kind {
+            PortKind::EventIn { max, case_max, .. } if effect.is_some() => PortKind::EventIn {
+                max,
+                cases: None,
+                case_max,
+            },
+            kind => kind,
+        };
         out.push(Port {
+            effect,
             name: ps.name.clone(),
             kind,
             ty: ps.ty,

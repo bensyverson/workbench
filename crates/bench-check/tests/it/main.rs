@@ -32,6 +32,7 @@ mod gpu_ranges;
 mod gpu_type;
 mod host_blob;
 mod host_date;
+mod host_effect;
 mod host_persist;
 mod image_node;
 mod mod50c_rulings;

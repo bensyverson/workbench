@@ -40,7 +40,9 @@ impl Reading {
     }
 }
 
-const SUBJECTS: &[&str] = &["out", "text", "pane", "path", "state", "store", "audio", "diag"];
+const SUBJECTS: &[&str] = &[
+    "out", "text", "pane", "path", "state", "store", "effect", "saved", "audio", "diag",
+];
 
 fn unresolved(message: String, tip: impl Into<String>) -> Status {
     Status::error(UNRESOLVED, message, tip)
@@ -149,6 +151,27 @@ fn read(host: &mut Host, subject: &str, arg: &str, tab: Option<&str>) -> Result<
                 v => canonical(v),
             };
             Ok(Reading { text, json: Some(v) })
+        }
+        // the requests since the last `expect` of the port: `value=` compares their count
+        "effect" => {
+            let lines = host.files_out.asked.remove(arg).unwrap_or_default();
+            Ok(Reading {
+                json: Some(Value::Number(lines.len() as f64)),
+                text: lines.join("\n"),
+            })
+        }
+        // `value=` compares the size in bytes, `has=` searches the text
+        "saved" => {
+            let bytes = host.files_out.saved.get(arg).ok_or_else(|| {
+                unresolved(
+                    format!("no file `{arg}` was saved"),
+                    "a `Save` answered `done` keeps its file by name; the `effect` rows say what was asked",
+                )
+            })?;
+            Ok(Reading {
+                json: Some(Value::Number(bytes.len() as f64)),
+                text: String::from_utf8_lossy(bytes).into_owned(),
+            })
         }
         "text" => {
             let known = parts(host);

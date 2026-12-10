@@ -45,11 +45,18 @@ impl SessionRun {
         f
     }
 
-    /// What the run has to keep, asked at once (`headless`'s end of a command).
+    /// What the run has to keep and what its steps asked, taken at once (`headless`'s end of a command, which may have
+    /// stepped the run through no frame).
     pub fn kept_frame(&mut self) -> Frame {
         self.collect_kept(true);
+        self.collect_effects();
+        let mut requests = self.keeper.take_requests();
+        requests.append(&mut self.effects.out);
+        if self.has_answers() {
+            requests.push(Request::More);
+        }
         Frame {
-            requests: self.keeper.take_requests(),
+            requests,
             ..Frame::default()
         }
     }
@@ -59,7 +66,9 @@ impl SessionRun {
     /// frames changed since the page was last told, the routing, the slots, and the audio format when it changed.
     pub fn requests(&mut self) -> Vec<Request> {
         self.collect_kept(false);
+        self.collect_effects();
         let mut out = self.keeper.take_requests();
+        out.append(&mut self.effects.out);
         if let Some(tail) = self.take_log_tail() {
             out.push(Request::Log { bytes: tail.encode() });
         }
@@ -202,6 +211,7 @@ impl SessionRun {
         self.sync_wall();
         // before a scrub or a new run, what the run stepped to is asked for
         self.collect_kept(true);
+        self.collect_effects();
         if let Some(patches) = self.pane_event(ev) {
             let mut f = patches_frame(patches);
             self.attach_commits(&mut f);
@@ -259,9 +269,7 @@ impl SessionRun {
         if !self.saved(tag, outcome, code) {
             return None;
         }
-        let mut f = patches_frame(self.pane_patches());
-        f.requests.extend(self.requests());
-        Some(f)
+        Some(self.effects_frame())
     }
 
     /// The device asks for `blocks` blocks (at most [`MOST_BLOCKS_A_PULL`]): the run makes the next ones on its grid,

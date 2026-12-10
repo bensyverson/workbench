@@ -118,6 +118,15 @@ Each is reported to the integrator; a ruling can overturn one.
 - **A rebuild restarts a stopped run** (the retired JS run module: "a rebuild that changes its build restarts it"): it makes an instant even when stopped.
 - **An unchanged key leaves `edited()` as it was.** The text is the same, so there is nothing to put in force.
 
+## Requests and outcomes (leaf `w84dDN`)
+
+`src/effects.rs`, `src/run/effects.rs`; bench/HOST.md `[host.effect]`. The run does no I/O: the host performs.
+
+- `run.take_requests()` after a call that stepped: each request record a committed step pushed on a request port (`PortEffect::Request`), once. It reads the emitted records past the furthest instant already read, so a rewind or a replay of the held later history hands out nothing; a branch (`drop_later`, a dropping rewind) lowers that mark to where it leaves. `skip_requests()` after a recovery's replay. A host takes them before any move that rewinds.
+- `run.answer(&asked, &outcome)` logs the outcome as an event on the paired port at a later stamp: `Logged`, `Later` (scrubbed back: offer it again) or `Gone` (branched away, answered, or the port is gone).
+- The logged value names each `Bytes` field of the request by its blob's hash, so the record's `blobs` holds them once.
+- A workbench has the same three calls, ports and answers addressed `<part>.<port>`.
+
 ## `persist` fields (leaf `4xbe9f`)
 
 `src/run/kept.rs`; bench/HOST.md `[host.persist]`. The run does no I/O: the host reads and writes the store.

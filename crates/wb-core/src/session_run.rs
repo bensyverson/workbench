@@ -9,6 +9,7 @@
 mod action_run;
 pub mod book;
 mod debug;
+mod effects;
 mod files;
 mod frames;
 mod host_gate;
@@ -17,6 +18,7 @@ mod package;
 mod store;
 mod wall;
 
+pub use effects::EffectEvent;
 pub use frames::MOST_BLOCKS_A_PULL;
 pub use log::log_kind;
 pub use wall::WallSource;
@@ -164,6 +166,8 @@ pub struct SessionRun {
     behind: wall::Behind,
     /// The `persist` values the place keeps (`store.rs`).
     keeper: store::Keeper,
+    /// What the Program asked of the host and has not heard of (`effects.rs`).
+    effects: effects::Effects,
 }
 
 /// Takes `text` in place, and answers its patches with the log length and T it was taken at.
@@ -225,6 +229,7 @@ impl SessionRun {
         self.finish_seek();
         // what the run in force has to keep is asked before a new text can replace it
         self.collect_kept(true);
+        self.collect_effects();
         let answer = self.take_text(job, compiler);
         // a job that is in force brings its package files: their tests are planned (a changed package starts again)
         if !matches!(
@@ -340,6 +345,7 @@ impl SessionRun {
         if (self.live.is_some() || self.bench.is_some()) && !recovery && job.name != self.name {
             self.live = None;
             self.bench = None;
+            self.effects.forget_run();
             self.pending.clear();
             self.files.clear();
             self.fresh = false;
@@ -488,6 +494,7 @@ impl SessionRun {
             host_gate::Verdict::Refused => {
                 self.live = None;
                 self.bench = None;
+                self.effects.forget_run();
                 self.pending.clear();
                 self.fresh = false;
                 Some(Taken::NoRun)
@@ -595,6 +602,7 @@ impl SessionRun {
             Ok(None) => {
                 self.live = None;
                 self.bench = None;
+                self.effects.forget_run();
                 self.pending.clear();
                 self.fresh = false;
                 report.diags.extend(crate::build_findings::refused(
@@ -616,6 +624,7 @@ impl SessionRun {
 
     fn replace_bench(&mut self, bench: LiveBench, name: &str) {
         self.keeper.forget_unwritten();
+        self.effects.forget_run();
         self.live = None;
         self.bench = Some(bench);
         self.fresh = true;
@@ -631,6 +640,7 @@ impl SessionRun {
 
     fn replace(&mut self, live: Live, name: &str) {
         self.keeper.forget_unwritten();
+        self.effects.forget_run();
         self.log_text = live.opened_text().to_owned();
         self.bench = None;
         self.live = Some(live);
@@ -705,7 +715,7 @@ impl SessionRun {
 
     /// Whether there is work left for a slice: a recovery's replay, or a package case. An answer then asks for `MORE`.
     pub fn has_more(&self) -> bool {
-        self.replaying() || self.seeking() || self.packages.pending()
+        self.replaying() || self.seeking() || self.packages.pending() || self.has_answers()
     }
 
     /// Whether a forward seek has replay still owed.
@@ -738,8 +748,13 @@ impl SessionRun {
             let drawn = self.replay_slice();
             if !self.replaying() {
                 self.after_recovery();
+                self.skip_replayed_requests();
             }
             drawn
+        } else if self.has_answers() {
+            let mut out = self.take_pending();
+            out.extend(self.deliver_answers());
+            out
         } else {
             if self.packages.act.is_running() {
                 let target = match (self.live.as_mut(), self.bench.as_mut()) {
@@ -920,9 +935,20 @@ impl SessionRun {
         std::mem::take(&mut self.packages.act.commits)
     }
 
-    /// The page's answer to a download this session asked for (an action's file); false when the tag is not its own.
+    /// The page's answer to a download this session asked for (an action's file, or a step's `Save`); false when the
+    /// tag is not its own.
     pub fn saved(&mut self, tag: u32, outcome: u32, code: &str) -> bool {
-        self.packages.act.saved(tag, outcome, code)
+        self.packages.act.saved(tag, outcome, code) || self.effect_saved(tag, outcome, code)
+    }
+
+    /// What a recovery's replay pushed was performed by the worker it replaces.
+    fn skip_replayed_requests(&mut self) {
+        if let Some(l) = self.live.as_mut() {
+            l.skip_requests();
+        }
+        if let Some(b) = self.bench.as_mut() {
+            b.skip_requests();
+        }
     }
 
     /// The node of action `i`'s button (or its Cancel), as drawn now (for tests).

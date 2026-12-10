@@ -19,6 +19,7 @@ use std::rc::Rc;
 mod audio;
 mod debug;
 mod display;
+mod effects;
 mod epoch;
 mod input;
 mod instant;
@@ -284,6 +285,8 @@ pub struct Run<'a> {
     later: History,
     /// What the host's store holds of the `persist` fields (`kept.rs`).
     keeping: Keeping,
+    /// What the host has been asked to do (`effects.rs`).
+    effects: crate::effects::Effects,
 }
 
 pub(super) fn eval_error(e: EvalError, t: Option<Seconds>, what: &str) -> RunError {
@@ -399,6 +402,7 @@ impl<'a> Run<'a> {
             checkpoints: Vec::new(),
             later: History::default(),
             keeping: Keeping::default(),
+            effects: Default::default(),
         };
         run.checkpoints.push(run.snapshot(None));
         run.rebase();

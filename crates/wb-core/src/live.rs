@@ -16,6 +16,7 @@ mod controls;
 mod debug;
 #[cfg(test)]
 mod device_gesture;
+mod effects;
 mod files;
 mod gesture;
 mod gpu_findings;

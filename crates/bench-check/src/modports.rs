@@ -4,6 +4,7 @@
 
 use crate::checked::*;
 use crate::codes;
+use crate::effect::{EFFECTS, Part, part_of};
 use crate::sema::{Sema, decl_of};
 use crate::source::Sources;
 use crate::ty::*;
@@ -54,12 +55,39 @@ pub(crate) fn check_ports(
         }
     };
     let mut names: Vec<String> = Vec::new();
+    // per request type: the event outputs that send it, and the event inputs that take its outcomes
+    let (mut sends, mut takes) = ([0usize; EFFECTS.len()], [0usize; EFFECTS.len()]);
+    let index = |e| EFFECTS.iter().position(|x| x == e).unwrap_or(0);
     let (mut times, mut rngs, mut audios, mut walls) = (0, 0, 0, 0);
     for (p, ps) in step.params.iter().zip(&sig.params).skip(2) {
         if ps.ty == ERROR {
             continue;
         }
         let node = &ast[p.param_type];
+        let effect = part_of(src, sema, ps.ty);
+        match effect {
+            Some(Part::Request(e)) if !p.inout => {
+                sema.err(
+                    file,
+                    codes::REQUEST_DIRECTION,
+                    p.span,
+                    format!("`{}` is a request, which a Program sends: it is no input.", e.request),
+                    "Push it on an event output, `<asks>: inout [<Request> max <n>]` (`[host.outcome-needed]`).",
+                );
+                continue;
+            }
+            Some(Part::Outcome(e)) if p.inout => {
+                sema.err(
+                    file,
+                    codes::REQUEST_DIRECTION,
+                    p.span,
+                    format!("`{}` is an outcome, which the host gives: it is no output.", e.outcome),
+                    "Take it as an event input, `<answers>: [<Outcome> max <m>]` (`[host.outcome-needed]`).",
+                );
+                continue;
+            }
+            _ => {}
+        }
         let port = if Some(ps.ty) == mono || Some(ps.ty) == stereo {
             Port::Audio
         } else if Some(ps.ty) == time {
@@ -88,7 +116,11 @@ pub(crate) fn check_ports(
                 );
                 continue;
             }
-            if let (TyKind::Union(u), false) = (&item, p.inout) {
+            // the host feeds an outcome by its request's port, so its cases are no inputs of their own and clash with
+            // none (`[host.outcome-port]`)
+            if let (TyKind::Union(u), false) = (&item, p.inout)
+                && !matches!(effect, Some(Part::Outcome(_)))
+            {
                 union_cases(src, sema, *u, &mut names);
             }
             if !p.inout && p.default.is_some() {
@@ -157,6 +189,11 @@ pub(crate) fn check_ports(
         } else {
             Port::Value
         };
+        match (&port, effect) {
+            (Port::EventOut, Some(Part::Request(e))) => sends[index(e)] += 1,
+            (Port::EventIn, Some(Part::Outcome(e))) => takes[index(e)] += 1,
+            _ => {}
+        }
         match port {
             Port::Time => {
                 times += 1;
@@ -237,6 +274,39 @@ pub(crate) fn check_ports(
             names.push(p.name.clone());
         }
     }
+    for (i, e) in EFFECTS.iter().enumerate() {
+        let mut why = Vec::new();
+        if sends[i] > 1 {
+            why.push((
+                format!(
+                    "`step` has more than one `{}` output, so an outcome could not say which sent it.",
+                    e.request
+                ),
+                "Keep one output of each request type (`[host.outcome-port]`).",
+            ));
+        }
+        if takes[i] > 1 {
+            why.push((
+                format!(
+                    "`step` has more than one `{}` input, so an outcome could go to either.",
+                    e.outcome
+                ),
+                "Keep one input of each outcome union (`[host.outcome-port]`).",
+            ));
+        }
+        if sends[i] > 0 && takes[i] == 0 {
+            why.push((
+                format!(
+                    "`step` sends `{}` and takes no `{}`: a failure would go unheard.",
+                    e.request, e.outcome
+                ),
+                "Add `<answers>: [<Outcome> max <m>]` and handle `.refused` and `.failed` (`[host.outcome-needed]`).",
+            ));
+        }
+        for (msg, tip) in why {
+            sema.err(file, codes::OUTCOME_MISSING, step.head.span, msg, tip);
+        }
+    }
     for (n, what) in [(times, "Time"), (rngs, "Rng")] {
         if n > 1 {
             bad(
@@ -272,6 +342,21 @@ pub(crate) fn check_ports(
         let st_file = r.file;
         for f in fields.iter().filter(|f| f.out) {
             let fspan = f.span;
+            if let Some(DeclInfo::Record { fields: sigs }) = sema.info(r).cloned()
+                && let Some(s) = sigs.iter().find(|s| s.name == f.name)
+                && let Some(Part::Outcome(e)) = part_of(src, sema, s.ty)
+            {
+                sema.err(
+                    st_file,
+                    codes::REQUEST_DIRECTION,
+                    fspan,
+                    format!(
+                        "The output `{}` gives `{}`, an outcome, which no Program gives.",
+                        f.name, e.outcome
+                    ),
+                    "Keep it in the state without `out`, or give out what you made of it (`[host.outcome-needed]`).",
+                );
+            }
             if let Some(DeclInfo::Record { fields: sigs }) = sema.info(r).cloned()
                 && let Some(s) = sigs.iter().find(|s| s.name == f.name)
                 && crate::typeres::holds_function_strict(src, sema, s.ty)

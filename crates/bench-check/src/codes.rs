@@ -431,7 +431,7 @@ pub const CODES: &[Code] = &[
     ),
     error(
         OUTCOME_MISSING,
-        "A request pushed on an event output with no event input of its outcome union: a failure outside the Program is a value to handle",
+        "A request pushed on an event output with no event input of its outcome union (a failure outside the Program is a value to handle), or two outputs of one request type, or two inputs of one outcome union",
     ),
     error(
         REQUEST_DIRECTION,

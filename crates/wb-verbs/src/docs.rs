@@ -205,6 +205,27 @@ pub const ARG_DOCS: &[ArgDoc] = &[
     ),
     arg(
         &[Verb::Expect],
+        "effect",
+        "the requests pushed on a port (`<part>.<port>` in a workbench file) since the last `expect effect=` of it, as text, one a line; value= compares their count",
+    ),
+    arg(
+        &[Verb::Expect],
+        "saved",
+        "the file a `Save` gave, by its name: has= searches its text, value= compares its size in bytes",
+    ),
+    arg(
+        &[Verb::Respond],
+        "to",
+        "an event output of `step` that takes requests (`<part>.<port>` in a workbench file)",
+    ),
+    arg(&[Verb::Respond], "outcome", "`done`, `refused` or `failed`"),
+    arg(
+        &[Verb::Respond],
+        "why",
+        "with refused, `notOffered`, `declined` or `tooLarge`; with failed, the words (quote them)",
+    ),
+    arg(
+        &[Verb::Expect],
         "path",
         "the number a bound input would show at a literal, named as `set path=` names it: `<let>.<key path>`",
     ),
@@ -356,6 +377,10 @@ pub const VERB_NOTES: &[(Verb, &str)] = &[
     (
         Verb::Record,
         "Writes the run record that `wb play --replay` and `wb bench play --replay` read.",
+    ),
+    (
+        Verb::Respond,
+        "Answers queue up per port: two `respond` lines answer the next two requests there; a request with none queued is `done`, its file written into `wb run --out <dir>` when given. A place told `--deny host.file.save` answers `refused notOffered` whatever is queued.",
     ),
 ];
 

@@ -73,6 +73,8 @@ pub(crate) struct Host {
     pub(crate) readings: super::expect::Readings,
     /// Where `pick` reads a file's bytes from (a path as the script wrote it); `None` has no files.
     pub(crate) files: Option<FileReader>,
+    /// `Save`'s answers and files (`effects.rs`).
+    pub(crate) files_out: super::effects::Files,
     /// The store of `persist` values as the run last asked it kept; `None` for a headless page given none.
     pub(crate) store: Option<wb_base::Value>,
     /// The `store` rows not yet in a command's block.
@@ -123,6 +125,7 @@ impl Host {
             gestures: Default::default(),
             readings: Default::default(),
             files: None,
+            files_out: Default::default(),
             store: store.clone(),
             kept_rows: Vec::new(),
         };
@@ -141,6 +144,7 @@ impl Host {
     /// left work, until nothing is left.
     pub(crate) fn settle(&mut self) {
         self.carried = 0;
+        self.files_out.count = 0;
         let mut timers = 0;
         loop {
             while let Some(c) = self.queue.pop_front() {
@@ -305,9 +309,12 @@ impl Host {
                 }
                 // the blocks a pull made are taken where the clock pulls them; none come unasked
                 Request::AudioBlocks { .. } => {}
-                // an action's file: the headless page saves nothing itself, so the save is refused and the run told
-                Request::Download { tag, .. } => {
-                    if let Some(f) = self.run.saved_frame(tag, save_outcome::REFUSED, "headless") {
+                // a step's `Save` is answered here (`effects.rs`); an action's file the headless page saves nothing of, so
+                // that save is refused and the run told
+                Request::Download { tag, name, bytes, .. } => {
+                    if self.save_file(tag, &name, &bytes).is_none()
+                        && let Some(f) = self.run.saved_frame(tag, save_outcome::REFUSED, "headless")
+                    {
                         self.queue.push_back(Carry::Run(f));
                     }
                 }
@@ -327,11 +334,17 @@ impl Host {
                 _ => {}
             }
         }
+        self.take_effect_rows();
         if !f.commits.is_empty()
             && let Some(f) = self.editor.commit(&f.commits, f.commit_moves, now)
         {
             self.queue.push_back(Carry::Core(f));
         }
+    }
+
+    /// A frame to carry in this settle, after those waiting.
+    pub(super) fn carry_run_later(&mut self, f: Frame) {
+        self.queue.push_back(Carry::Run(f));
     }
 
     /// The page writes its store: here it is held, for `wb run` to write to `--store`'s file, and each field that

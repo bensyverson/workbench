@@ -18,6 +18,7 @@
 
 mod carry;
 mod drive;
+mod effects;
 mod flow;
 mod input;
 mod plan;
@@ -129,6 +130,8 @@ pub struct WorkbenchRun<'a> {
     stops: Vec<Option<RunError>>,
     last_instant: Option<Seconds>,
     t: Seconds,
+    /// What the host has been asked to do (`effects.rs`).
+    effects: crate::effects::Effects,
 }
 
 /// Splits `<part>.<word>.<rest>`.
@@ -290,6 +293,7 @@ impl<'a> WorkbenchRun<'a> {
             stops: vec![None; n],
             last_instant: None,
             t: Seconds::ZERO,
+            effects: Default::default(),
         };
         // A value wire carries the producer's `init` output from the start: a consumer that steps
         // before its producer at 0 (across a delayed wire) reads it.

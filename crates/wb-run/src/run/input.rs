@@ -4,7 +4,7 @@
 use super::{Run, RunError, epoch, refuse};
 use crate::codes::*;
 use crate::log::{Input, InputKind};
-use crate::ports::PortKind;
+use crate::ports::{PortEffect, PortKind};
 use bench_eval::Rec;
 use bench_rt::Val;
 use std::rc::Rc;
@@ -89,10 +89,13 @@ impl<'a> Run<'a> {
                 (i, j)
             }
         };
-        let v = self
-            .cur
-            .json_to_val(&self.name, self.cur.lang.ports[i].item, &j)
-            .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
+        let port = &self.cur.lang.ports[i];
+        let decode = |j: &Value| self.cur.json_to_val(&self.name, port.item, j);
+        let v = match port.effect {
+            Some(PortEffect::Outcome(_)) => crate::effects::outcome_val(&self.cur.ck, port.item, &j, decode),
+            _ => decode(&j),
+        }
+        .map_err(|e| refuse(N012, format!("the event `{}` does not read: {e}", input.name)))?;
         Ok((i, v))
     }
 

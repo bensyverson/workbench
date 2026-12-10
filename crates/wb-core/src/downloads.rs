@@ -42,6 +42,14 @@ fn size(n: usize) -> String {
 }
 
 impl Downloads {
+    /// Tags from `last` + 1, so a second set of downloads of one instance answers apart from the first.
+    pub fn starting_after(last: u32) -> Self {
+        Downloads {
+            last,
+            pending: Vec::new(),
+        }
+    }
+
     /// The request that offers `bytes` as the file `name`, under a tag of its own (never 0).
     pub fn offer(&mut self, name: &str, kind: u32, bytes: Vec<u8>) -> Request {
         self.queue(name, kind, bytes, None)

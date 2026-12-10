@@ -49,3 +49,25 @@ export fn localDay(w: WallTime) -> i64 {
   }
   return day
 }
+
+// ---- save ([host.effect], [host.save]): Refusal, Save, Saved ----
+
+/// Why the host did not perform a request ([host.refused]).
+export enum Refusal {
+  /// This place does not offer the capability, or the run was told to deny it.
+  notOffered,
+  /// The person said no when asked.
+  declined,
+  /// The request or its result is past a limit of this place.
+  tooLarge,
+}
+
+/// Save a file to the person ([host.save]). `name` has its extension and no `/` or `\`.
+export record Save { name: String, media: String, bytes: Bytes }
+
+/// What became of a `Save`: each outcome carries its request ([host.outcome]).
+export union Saved {
+  done(request: Save),
+  refused(request: Save, why: Refusal),
+  failed(request: Save, why: String),
+}

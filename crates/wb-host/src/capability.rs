@@ -123,10 +123,6 @@ pub struct Def {
     pub find: Finder,
 }
 
-fn never(_: &Checked, _: &LanguageInfo) -> bool {
-    false
-}
-
 /// The table. A capability leaf replaces its row's `find` (and adds the places it is not offered in).
 pub const DEFS: [Def; 4] = [
     Def {
@@ -163,7 +159,7 @@ pub const DEFS: [Def; 4] = [
         artifact: &[ArtifactNeed::Downloads],
         without: "a save is refused `.notOffered`",
         headless_default: "`.done`, the file written into `--out <dir>` when given",
-        find: never, // leaf w84dDN: an event output of `Save`
+        find: crate::find::file_save,
     },
 ];
 

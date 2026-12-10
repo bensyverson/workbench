@@ -61,6 +61,10 @@ fn samples() -> Vec<Command> {
             &[("el", "board/zone"), ("path", "a b.csv"), ("media", "text/csv")],
         ),
         c(Verb::Drop, &[("label", nasty), ("view", "board"), ("path", "x")]),
+        c(
+            Verb::Respond,
+            &[("to", "a.asks"), ("outcome", "failed"), ("why", nasty)],
+        ),
     ]
 }
 

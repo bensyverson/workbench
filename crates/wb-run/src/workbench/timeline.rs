@@ -107,7 +107,11 @@ impl<'a> WorkbenchRun<'a> {
     /// Discards the later history. A host calls it before it logs an input made from an earlier
     /// point; an input logged without it joins the history, which goes on playing around it.
     pub fn drop_later(&mut self) {
+        let held = self.holds_later_history();
         self.later = History::default();
+        if held {
+            self.branched();
+        }
         self.prune_plans();
     }
 
@@ -169,6 +173,9 @@ impl<'a> WorkbenchRun<'a> {
         }
         self.prune_plans();
         self.run_until(t);
+        if later == Later::Drop {
+            self.branched();
+        }
         // a scrub writes nothing (`[host.persist-rewind]`)
         for part in &mut self.parts {
             part.forget_stepped();

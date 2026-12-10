@@ -2,7 +2,7 @@
 //! declares it (`[host.by-use]`).
 
 use crate::capability::{CapabilitySet, DEFS, Def};
-use bench_check::{Checked, DeclInfo, DeclRef, LanguageInfo, TyKind};
+use bench_check::{Checked, DeclInfo, DeclRef, LanguageInfo, TyKind, request_effect};
 
 /// The set `lang` uses, by the table [`DEFS`].
 pub fn uses_of_language(ck: &Checked, lang: &LanguageInfo) -> CapabilitySet {
@@ -78,6 +78,18 @@ pub(crate) fn file_pick(ck: &Checked, lang: &LanguageInfo) -> bool {
     step.sig.params.iter().any(|p| match ck.types.kind(p.ty) {
         TyKind::List { elem, .. } => is_host_type(ck, *elem, "File"),
         _ => is_host_type(ck, p.ty, "File"),
+    })
+}
+
+/// `host.file.save`: a `step` list of the `host` package's `Save`, which only an event output can be (`[host.effect]`;
+/// the checker's A099 refuses a request as an input).
+pub(crate) fn file_save(ck: &Checked, lang: &LanguageInfo) -> bool {
+    let Some(step) = lang.hooks.iter().find(|h| h.name == "step") else {
+        return false;
+    };
+    step.sig.params.iter().any(|p| match ck.types.kind(p.ty) {
+        TyKind::List { elem, .. } => request_effect(ck, *elem).is_some_and(|e| e.request == "Save"),
+        _ => false,
     })
 }
 

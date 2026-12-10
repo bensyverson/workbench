@@ -9,6 +9,7 @@ mod build_why;
 pub mod codes;
 pub mod composed;
 mod driver;
+mod effects;
 mod engine;
 mod first;
 mod log;
@@ -31,6 +32,7 @@ pub use build_why::{format_build, time_text, why};
 pub use codes::{CODES, N026};
 pub use composed::{Composed, SetRec};
 pub use driver::{Driven, Driver};
+pub use effects::{Answered, Asked, Outcome, Refusal};
 pub use engine::{EngineKind, EngineUse};
 pub use first::{FirstState, FirstStates, init_evaluations};
 pub use log::{
@@ -38,8 +40,8 @@ pub use log::{
     committed_through, hex,
 };
 pub use ports::{
-    Language, Output, ParamInfo, Port, PortKind, ValueDefault, language_at, language_of, param_curve, param_overrides,
-    param_unit,
+    Language, Output, ParamInfo, Port, PortEffect, PortKind, ValueDefault, language_at, language_of, param_curve,
+    param_overrides, param_unit,
 };
 pub use replay::{Interval, Replay, StepDifference, bisect, replay, replay_source, replay_start, replay_start_source};
 pub use run::{

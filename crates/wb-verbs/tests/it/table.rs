@@ -39,10 +39,11 @@ fn the_table_holds_the_books_thirteen_then_the_run_verbs() {
         "now",
         "pick",
         "drop",
+        "respond",
     ] {
         assert!(names.contains(&run), "{run}");
     }
-    assert_eq!(names.len(), 30);
+    assert_eq!(names.len(), 31);
     for s in VERBS {
         assert_eq!(s.verb.name(), s.name);
         assert_eq!(Verb::from_name(s.name), Some(s.verb));
@@ -216,8 +217,9 @@ fn expect_names_one_subject_and_one_comparator() {
     ok(Verb::Expect, &[("state", "st.n"), ("value", "3")]);
     ok(Verb::Expect, &[("state", "seen[0]"), ("above", "1")]);
     assert!(
-        refused(Verb::Expect, &[("value", "1")])
-            .contains("needs out= or text= or pane= or path= or state= or store= or audio= or diag=")
+        refused(Verb::Expect, &[("value", "1")]).contains(
+            "needs out= or text= or pane= or path= or state= or store= or effect= or saved= or audio= or diag="
+        )
     );
     assert!(refused(Verb::Expect, &[("out", "a"), ("text", "b"), ("value", "1")]).contains("not both"));
     assert!(refused(Verb::Expect, &[("out", "a"), ("value", "1"), ("has", "x")]).contains("not both"));
@@ -242,4 +244,31 @@ fn the_other_run_verbs_take_what_the_design_says() {
     ok(Verb::Names, &[]);
     ok(Verb::Record, &[("file", "r.json")]);
     assert!(refused(Verb::Diagnostics, &[("pane", "a")]).contains("unknown argument"));
+}
+
+#[test]
+fn respond_names_a_port_an_outcome_and_the_reason_the_outcome_takes() {
+    ok(Verb::Respond, &[("to", "asks"), ("outcome", "done")]);
+    for why in ["notOffered", "declined", "tooLarge"] {
+        ok(Verb::Respond, &[("to", "asks"), ("outcome", "refused"), ("why", why)]);
+    }
+    ok(
+        Verb::Respond,
+        &[("to", "a.asks"), ("outcome", "failed"), ("why", "disk full")],
+    );
+    assert!(refused(Verb::Respond, &[("to", "asks")]).contains("needs outcome="));
+    assert!(refused(Verb::Respond, &[("outcome", "done")]).contains("needs to="));
+    assert!(refused(Verb::Respond, &[("to", "asks"), ("outcome", "maybe")]).contains("done, refused or failed"));
+    assert!(refused(Verb::Respond, &[("to", "asks"), ("outcome", "done"), ("why", "x")]).contains("takes no why="));
+    assert!(refused(Verb::Respond, &[("to", "asks"), ("outcome", "refused")]).contains("needs why="));
+    assert!(
+        refused(
+            Verb::Respond,
+            &[("to", "asks"), ("outcome", "refused"), ("why", "busy")]
+        )
+        .contains("notOffered")
+    );
+    assert!(refused(Verb::Respond, &[("to", "asks"), ("outcome", "failed")]).contains("needs why="));
+    ok(Verb::Expect, &[("effect", "asks"), ("value", "1")]);
+    ok(Verb::Expect, &[("saved", "report.csv"), ("has", "a,b")]);
 }

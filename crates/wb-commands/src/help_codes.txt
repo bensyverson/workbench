@@ -97,7 +97,7 @@ A094 | a field marked both `persist` and `out` | choose one: a kept value is sta
 A095 | a `WallTime` parameter of `step` that is `inout`, or a second one | take one `<w>: WallTime`, read-only, and keep what a view needs in the state
 A096 | a `.file` Control with `to:` or `shows:`, or whose input is not `[File max <n>]` or `[File last <n>]` | drop `to:` and `shows:`; type the input `<input>: [File max <n>]`, named as the Control is
 A097 | `pick(...)` or `drop(...)` naming something that is no `.file` Control of the file | declare `control <input> = .file(...)` in the `ui` block and name it
-A098 | a request such as `Save` pushed on an event output with no event input of its outcome union | add `<answers>: [Saved max <n>]` to `step` and handle `.refused` and `.failed`
+A098 | a request such as `Save` pushed on an event output with no event input of its outcome union, or two outputs of one request type or two inputs of one outcome union | add one `<answers>: [Saved max <n>]` to `step` and handle `.refused` and `.failed`; keep one output of each request type
 A099 | a request type taken as an input of `step`, or an outcome type given as an output | the Program pushes requests on an `inout [<Request> max <n>]` output and takes outcomes as an input
 A100 | `Blob(...)` written in code | a `Blob` arrives inside a host record such as `File`; read it with `asBytes`, `window` or `asText`
 A101 | the `persist` fields can write more than 64 KiB of JSON, or a type in them has no bound: a list or map with no `max`, a `Set`, `Bytes`, or a value that holds itself | give every list and map a `max`, or keep less (a `String` counts 64 bytes); the message prints the bound and the cap

@@ -690,6 +690,58 @@ impl LiveBench {
         self.inner.give_files(node, control, files)
     }
 
+    /// The parts' event outputs that take requests, as `<part>.<port>`.
+    pub fn request_ports(&self) -> Vec<String> {
+        let run = &self.inner.run;
+        run.part_names()
+            .iter()
+            .flat_map(|n| {
+                let ports = run.part(n).map(wb_run::Run::request_ports).unwrap_or_default();
+                ports.into_iter().map(move |p| format!("{n}.{p}"))
+            })
+            .collect()
+    }
+
+    /// The requests the parts' committed steps pushed since the last call.
+    pub fn take_requests(&mut self) -> Vec<wb_run::Asked> {
+        self.inner.run.take_requests()
+    }
+
+    /// Nothing the parts pushed so far is to be performed (a recovery's replay).
+    pub fn skip_requests(&mut self) {
+        self.inner.run.skip_requests();
+    }
+
+    /// Whether a later history is held: the run was moved back and has not been edited, or played to its end, since.
+    pub fn holds_later(&self) -> bool {
+        self.inner.run.later().is_some()
+    }
+
+    /// Gives the part that asked the outcome of `asked`. A run with no clock brings no instant of its own, so it is run
+    /// to the outcome's here; the panes are drawn again.
+    pub fn deliver_outcome(
+        &mut self,
+        asked: &wb_run::Asked,
+        outcome: &wb_run::Outcome,
+    ) -> (wb_run::Answered, Vec<Patch>) {
+        let i = &mut *self.inner;
+        let answered = i.run.answer(asked, outcome);
+        let wb_run::Answered::Logged(at) = answered else {
+            return (answered, Vec::new());
+        };
+        // a clocked run takes the outcome at its next instant, and a paused one when it plays on
+        let clocked = i.run.audio_format().is_some()
+            || i.composed
+                .parts
+                .iter()
+                .any(|p| p.clock == "frame" || p.clock.starts_with("tick"));
+        if !clocked {
+            i.run.run_until(at);
+        }
+        i.settle(None);
+        (answered, i.redraw())
+    }
+
     /// Whether `node` is an element of the parts' Controls form.
     pub fn in_form(&self, node: u32) -> bool {
         self.inner.part_controls.as_ref().is_some_and(|pc| pc.in_form(node))

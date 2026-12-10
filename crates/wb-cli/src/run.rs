@@ -11,7 +11,7 @@ use wb_core::headless::{
 use wb_core::texts::{Doc, Open, PackageDoc};
 use wb_verbs::{Command, Surface, Verb, VerbError, parse_line};
 
-const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] See `wb run --help`.\n";
+const USAGE: &str = "usage: wb run <file> [--json] [--layouts] [--size <w>x<h>]... [--diagnostics] [--book] [--package <folder>]... [--deny <capability>]... [--now <instant>] [--store <file>] [--out <dir>] See `wb run --help`.\n";
 
 /// What the command line asked for.
 struct Args<'a> {
@@ -25,6 +25,8 @@ struct Args<'a> {
     host: wb_host::Settings,
     /// `--store`'s file.
     store: Option<&'a str>,
+    /// `--out`'s folder.
+    out: Option<&'a str>,
 }
 
 fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
@@ -39,6 +41,7 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
         packages: Vec::new(),
         host: wb_host::Settings::default(),
         store: None,
+        out: None,
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(w) = it.next() {
@@ -54,6 +57,10 @@ fn parse_args<'a>(args: &'a [String]) -> Result<Args<'a>, String> {
             "--store" => match it.next() {
                 Some(f) => a.store = Some(f),
                 None => return Err(format!("`--store` needs a file. {USAGE}")),
+            },
+            "--out" => match it.next() {
+                Some(d) => a.out = Some(d),
+                None => return Err(format!("`--out` needs a folder. {USAGE}")),
             },
             "--deny" => match it.next() {
                 Some(name) => a.host.deny(name).map_err(|e| format!("`--deny`: {e} {USAGE}"))?,
@@ -181,6 +188,17 @@ fn refusal(why: &VerbError, line: usize) -> String {
     format!("line {line}: {} {}{tip}\n", why.code, why.message)
 }
 
+/// Writes a `Save`'s file into `--out`'s folder, made if it is not there: beside it first, then in its place. The name
+/// has no folder (the host checked it).
+fn save_into(dir: &std::path::Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    let to = dir.join(name);
+    let beside = dir.join(format!("{name}.part"));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(&beside, bytes))
+        .and_then(|()| std::fs::rename(&beside, &to))
+        .map_err(|e| format!("cannot write `{}`: {e}", to.display()))
+}
+
 /// `--store`'s file and the text it holds.
 struct Store<'a> {
     path: &'a str,
@@ -268,6 +286,10 @@ pub fn run(args: &[String], host: &dyn Host) -> i32 {
         }
     }
     .with_files(|path| std::fs::read(path).ok());
+    if let Some(dir) = a.out {
+        let dir = std::path::PathBuf::from(dir);
+        page = page.with_writer(move |name, bytes| save_into(&dir, name, bytes));
+    }
     let mut store = store.and_then(Result::ok);
     // the file is written when what the page keeps differs from what it holds now
     if let Some(s) = store.as_mut() {

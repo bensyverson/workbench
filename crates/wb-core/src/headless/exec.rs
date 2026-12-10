@@ -35,6 +35,7 @@ pub(crate) fn exec(host: &mut Host, cmd: &Command, line: Option<usize>) -> Block
             }
         }
     }
+    rows.append(&mut host.files_out.rows);
     rows.append(&mut host.kept_rows);
     rows.extend(host.notes.drain(..).map(Row::Note));
     Block {
@@ -83,6 +84,7 @@ fn dispatch(host: &mut Host, cmd: &Command, rows: &mut Vec<Row>) -> Status {
         Verb::Now => now(host, cmd, rows),
         Verb::Pick => super::pick::pick(host, cmd),
         Verb::Drop => super::pick::drop(host, cmd),
+        Verb::Respond => super::effects::respond(host, cmd),
         Verb::Ask => Status::Note("not run headless: there is no model to ask".into()),
         // the book's verbs: book_verbs.rs
         Verb::Open

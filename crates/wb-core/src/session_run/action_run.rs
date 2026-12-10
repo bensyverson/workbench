@@ -13,7 +13,7 @@ use wb_abi::schema::mime;
 
 /// The download class the page can carry for the media type an action names (`wb_abi::schema::mime` is a closed table, so a
 /// type outside it, `text/csv` for one, goes as its class: plain text, or bytes). Parameters (`; charset=…`) are ignored.
-fn media_class(kind: &str) -> u32 {
+pub(super) fn media_class(kind: &str) -> u32 {
     let base = kind.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     match base.as_str() {
         "text/html" | "application/xhtml+xml" => mime::HTML,

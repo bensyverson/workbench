@@ -204,6 +204,8 @@ impl<'a> Run<'a> {
         self.log.clear();
         self.frames.clear();
         self.pending.clear();
+        self.last_instant = None;
+        self.branched();
         self.forget_stepped();
         self.moved(from);
         ran
@@ -221,6 +223,9 @@ impl<'a> Run<'a> {
     pub fn rewind(&mut self, t: Seconds, later: Later) -> Result<(), RunError> {
         let from = self.t;
         let ran = self.rewind_to(t, later);
+        if later == Later::Drop {
+            self.branched();
+        }
         // the past plays nothing (`[audio.transport]`): what the replay made is not heard
         self.audio.clear();
         // nor is it kept: a scrub writes nothing (`[host.persist-rewind]`)
@@ -234,7 +239,7 @@ impl<'a> Run<'a> {
         let end = (later == Later::Keep && reached > t).then_some(reached);
         self.release(t);
         if later == Later::Drop {
-            self.drop_later();
+            self.later = History::default();
         }
         let i = self
             .checkpoints
@@ -336,6 +341,9 @@ impl<'a> Run<'a> {
     /// Discards the later history. A host calls it before it logs an input made from an earlier
     /// point; an input logged without it joins the history, which goes on playing around it.
     pub fn drop_later(&mut self) {
-        self.later = History::default();
+        if self.holds_later_history() {
+            self.later = History::default();
+            self.branched();
+        }
     }
 }

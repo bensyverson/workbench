@@ -14,6 +14,7 @@ mod audio;
 pub(crate) mod book_verbs;
 pub(crate) mod book_world;
 mod clock;
+mod effects;
 mod exec;
 mod expect;
 #[cfg(test)]
@@ -151,6 +152,10 @@ pub enum Row {
     Wall(String),
     /// A `persist` field the store now keeps, and its value as JSON.
     Store { field: String, value: String },
+    /// A request a step pushed, performed after the instant, as Bench text.
+    Effect { port: String, request: String },
+    /// An input the host gave the run: a request's outcome, as Bench text.
+    Input { port: String, value: String },
     /// A finding the author said must not happen (a `.fit` box that overflows, a `.px(n)` box squeezed): information
     /// that is warned of. It never fails a command.
     Warn(String),
@@ -369,6 +374,13 @@ impl Page {
     /// not (the core does no I/O of its own: `wb run` reads the disk, a test an in-memory table).
     pub fn with_files(mut self, read: impl Fn(&str) -> Option<Vec<u8>> + 'static) -> Page {
         self.host.files = Some(Box::new(read));
+        self
+    }
+
+    /// Gives `Save` somewhere to write: `write` takes a file's name (checked: no folder) and bytes. Without one a save
+    /// is `done` and written nowhere.
+    pub fn with_writer(mut self, write: impl Fn(&str, &[u8]) -> Result<(), String> + 'static) -> Page {
+        self.host.files_out.writer = Some(Box::new(write));
         self
     }
 

@@ -231,3 +231,33 @@ fn a_program_with_another_records_input_does_not_use_the_file_pick() {
     let c = checked(&PICKER.replace("use host { File }\n", "record File { n: int }\n"));
     assert!(!uses_of_language(&c, &c.languages[0]).contains(Capability::FilePick));
 }
+
+const SAVER: &str = "bench 1
+use host { Save, Saved }
+record State { n: int }
+pub builder Report { step: int in 1...5 = 1 }
+pub language Report {
+  fn init(p: Report) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Report, asks: inout [Save max 1], answers: [Saved max 1]) { st.n += answers.count }
+}
+pub let report = Report()
+";
+
+#[test]
+fn an_event_output_of_save_is_the_file_save_capability() {
+    let c = checked(SAVER);
+    assert_eq!(
+        uses_of_language(&c, &c.languages[0]).uses_line(),
+        "uses: host.file.save"
+    );
+}
+
+#[test]
+fn an_event_output_of_another_record_does_not_save() {
+    let text = SAVER
+        .replace("use host { Save, Saved }\n", "record Save { n: int }\n")
+        .replace(", answers: [Saved max 1]", "")
+        .replace("answers.count", "1");
+    let c = checked(&text);
+    assert_eq!(uses_of_language(&c, &c.languages[0]).uses_line(), "uses: none");
+}
