@@ -70,14 +70,14 @@ pub(crate) fn saved(tag: u32, outcome: u32, code: &str) -> i32 {
 }
 
 /// Where the page runs (`page` or `artifact`) and what `?deny=` took away (capability names, comma-separated): the session
-/// compares a new run's host capabilities with them up front (`wb_host`). A name that is no place or capability is ignored.
+/// compares a new run's host capabilities with them up front (`wb_host`). A word that names no place or capability is not
+/// ignored: the session refuses every run, with a finding listing the known names, until the host gives good ones. The
+/// finding is the session's, not this call's, because only a run's report reaches the page's findings list; the return is 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn live_host(place: *const u8, place_len: usize, deny: *const u8, deny_len: usize) -> i32 {
     let place = String::from_utf8_lossy(bytes(place, place_len)).into_owned();
     let deny = String::from_utf8_lossy(bytes(deny, deny_len)).into_owned();
-    let place = wb_host::Place::parse(&place).unwrap_or(wb_host::Place::Page);
-    let denied = deny.split(',').filter_map(wb_host::Capability::parse).collect();
-    session(|s| s.set_host(place, denied));
+    session(|s| s.set_host_words(&place, &deny));
     0
 }
 

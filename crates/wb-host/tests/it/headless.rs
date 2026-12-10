@@ -24,3 +24,16 @@ fn deny_takes_a_capability_away_and_a_wrong_name_is_refused_with_the_names() {
         "{e}"
     );
 }
+
+#[test]
+fn a_denied_list_trims_each_name_and_refuses_an_unknown_one() {
+    use wb_host::{Capability, parse_denied};
+    assert_eq!(parse_denied("").unwrap(), vec![]);
+    assert_eq!(
+        parse_denied(" host.date , host.store,").unwrap(),
+        vec![Capability::Date, Capability::Store]
+    );
+    let e = parse_denied("host.date,host.nope").unwrap_err();
+    assert_eq!(e.0, "host.nope");
+    assert!(e.to_string().contains("host.file.save"), "{e}");
+}

@@ -11,4 +11,4 @@ pub use find::{
     uses_of_entry, uses_of_language, uses_of_parts, uses_of_parts_with, uses_of_program, uses_of_program_with,
     uses_with,
 };
-pub use headless::{DEFAULT_NOW_EPOCH_MS, DEFAULT_NOW_OFFSET_MINUTES, Settings, UnknownCapability};
+pub use headless::{DEFAULT_NOW_EPOCH_MS, DEFAULT_NOW_OFFSET_MINUTES, Settings, UnknownCapability, parse_denied};

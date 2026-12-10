@@ -3,21 +3,43 @@
 //! lacks refuses the run (N026). An input or effect it lacks holds the run, and the Timeline pane lists it with *Run
 //! anyway*; once the person says so, the run starts and each capability behaves as `Def::without` says.
 
-use super::{Taken, note};
-use crate::live::HOST_HELD;
+use super::note;
+use crate::live::{HOST_HELD, OPEN_FAILED};
 use wb_abi::schema::severity;
 use wb_abi::{RunDiag, RunJob, RunReport};
 use wb_host::{Capability, Offers, Place};
 
-/// Where the session runs and what it was told to deny, and the hold a missing input or effect puts on a run.
+/// What the gate decided for a text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verdict {
+    /// The text may run (or be taken by the run it is for).
+    Go,
+    /// A hold: the person has to say *Run anyway*; a run already going keeps its last accepted text.
+    Held,
+    /// Refused (N026, or a place or `?deny=` the gate could not read): no run.
+    Refused,
+}
+
+/// The job a hold kept back, the capabilities it waits on and what the Program gets without each.
+#[derive(Clone, Debug)]
+struct Hold {
+    job: RunJob,
+    caps: Vec<Capability>,
+    notes: Vec<String>,
+}
+
+/// Where the session runs and what it was told to deny, and the hold a missing input or effect puts on a text.
 #[derive(Clone, Debug)]
 pub struct HostGate {
     place: Place,
     denied: Vec<Capability>,
-    /// The person said *Run anyway* for the file named `anyway_for`.
-    anyway_for: Option<String>,
-    /// The job a hold kept back, and what the Program gets without each missing capability.
-    held: Option<(RunJob, Vec<String>)>,
+    /// The words the host gave that name no place or capability: every text is refused until it gives good ones.
+    setup_error: Option<String>,
+    /// The person said *Run anyway* for these capabilities of the file named so; a text that uses another one is held.
+    accepted: Option<(String, Vec<Capability>)>,
+    /// The capabilities a headless run or an accepted one has already noted (`WB009`), so an edit notes only a new one.
+    noted: Vec<Capability>,
+    held: Option<Hold>,
 }
 
 impl Default for HostGate {
@@ -25,7 +47,9 @@ impl Default for HostGate {
         HostGate {
             place: Place::Headless,
             denied: Vec::new(),
-            anyway_for: None,
+            setup_error: None,
+            accepted: None,
+            noted: Vec::new(),
             held: None,
         }
     }
@@ -35,27 +59,57 @@ impl HostGate {
     pub fn set(&mut self, place: Place, denied: Vec<Capability>) {
         self.place = place;
         self.denied = denied;
+        self.setup_error = None;
     }
 
-    /// What the Timeline pane lists while a run is held: one line per missing capability.
+    /// The host's words: a place (`page`, `artifact`) and a comma-separated `?deny=` list. A word that names nothing
+    /// refuses every text, with a finding naming what is known (as `wb run --deny` refuses), never a quiet default.
+    pub fn set_words(&mut self, place: &str, deny: &str) {
+        let place = Place::parse(place);
+        let denied = wb_host::parse_denied(deny);
+        self.setup_error = match (&place, &denied) {
+            (None, _) => Some(format!(
+                "the host named a place that is none of {}",
+                Place::ALL.map(Place::word).join(", ")
+            )),
+            (_, Err(e)) => Some(format!("`?deny=` is refused: {e}")),
+            _ => None,
+        };
+        self.place = place.unwrap_or(Place::Page);
+        self.denied = denied.unwrap_or_default();
+    }
+
+    /// What the Timeline pane lists while a text is held: one line per missing capability.
     pub fn notes(&self) -> Option<&[String]> {
-        self.held.as_ref().map(|(_, n)| n.as_slice())
+        self.held.as_ref().map(|h| h.notes.as_slice())
     }
 
-    /// *Run anyway*: the held job, to take again with the hold lifted.
+    /// A text that does not check holds nothing back: its card goes, and the next text that checks is judged afresh.
+    pub fn drop_hold(&mut self) {
+        self.held = None;
+    }
+
+    /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on.
     pub fn accept(&mut self) -> Option<RunJob> {
-        let (job, _) = self.held.take()?;
-        self.anyway_for = Some(job.name.clone());
-        Some(job)
+        let h = self.held.take()?;
+        self.accepted = Some((h.job.name.clone(), h.caps));
+        Some(h.job)
     }
 
-    /// The decision for the file `job` holds. `Some` when no run starts: refused (N026) or held. A text that does not
-    /// check is not this gate's to judge (the run reports it).
-    pub fn judge(&mut self, job: &RunJob, report: &mut RunReport) -> Option<Taken> {
+    /// The decision for the file `job` holds. A text that does not check is not this gate's to judge (the run reports it).
+    pub fn judge(&mut self, job: &RunJob, report: &mut RunReport) -> Verdict {
+        if let Some(why) = &self.setup_error {
+            self.held = None;
+            report.diags.push(RunDiag {
+                severity: severity::ERROR,
+                ..note(OPEN_FAILED, format!("the run did not start: {why}"))
+            });
+            return Verdict::Refused;
+        }
         let sources = crate::sources::sources_of(&job.files);
         let ck = bench_check::check(&job.name, &job.text, &sources);
         if !ck.ok() {
-            return None;
+            return Verdict::Go;
         }
         let mut offers = Offers::new(self.place);
         for c in &self.denied {
@@ -68,24 +122,37 @@ impl HostGate {
                 severity: severity::ERROR,
                 ..note(wb_run::N026, why)
             });
-            return Some(Taken::NoRun);
+            return Verdict::Refused;
         }
         if decision.anyway.is_empty() {
             self.held = None;
-            self.anyway_for = None;
-            return None;
+            self.accepted = None;
+            self.noted.clear();
+            return Verdict::Go;
         }
         let said = format!(
             "this place does not offer everything the Program uses: {}",
             decision.anyway_notes.join("; ")
         );
+        let accepted = self
+            .accepted
+            .as_ref()
+            .is_some_and(|(name, caps)| *name == job.name && decision.anyway.iter().all(|c| caps.contains(c)));
         // headless there is nobody to ask: it follows `--deny` and runs without (`[host.headless]`)
-        if self.place == Place::Headless || self.anyway_for.as_deref() == Some(job.name.as_str()) {
-            report.diags.push(note(HOST_HELD, said));
-            return None;
+        if self.place == Place::Headless || accepted {
+            self.held = None;
+            if decision.anyway.iter().any(|c| !self.noted.contains(c)) {
+                report.diags.push(note(HOST_HELD, said));
+            }
+            self.noted = decision.anyway;
+            return Verdict::Go;
         }
         report.diags.push(note(HOST_HELD, said));
-        self.held = Some((job.clone(), decision.anyway_notes));
-        Some(Taken::NoRun)
+        self.held = Some(Hold {
+            job: job.clone(),
+            caps: decision.anyway,
+            notes: decision.anyway_notes,
+        });
+        Verdict::Held
     }
 }

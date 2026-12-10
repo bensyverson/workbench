@@ -145,3 +145,43 @@ fn a_workbench_set_is_the_union_of_its_parts_each_using_a_different_capability()
     assert_eq!(of(&["a", "b"]).uses_line(), "uses: host.file.pick, host.store");
     assert!(of(&["nope"]).is_empty(), "a name no let holds adds nothing");
 }
+
+// ---- review probes (revh87) ----
+
+const PKG_CLOCK: &str = "bench 1
+use host { WallTime }
+record State { n: int }
+export builder Day { step: int in 1...5 = 1 }
+pub language Day {
+  fn init(p: Day) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Day, w: WallTime = WallTime(epochMs: 0, offsetMinutes: 0)) { st.n += p.step }
+}
+export let prog = Day()
+";
+
+#[test]
+fn a_part_held_as_a_package_program_finds_the_packages_clock() {
+    let sources = MemorySources::new().with_package("pc", PKG_CLOCK);
+    let c = check("w.bench", "bench 1\nuse pc\nlet a = pc.prog\n", &sources);
+    assert!(c.ok(), "{:?}", c.diagnostics);
+    assert_eq!(wb_host::uses_of_entry(&c).uses_line(), "uses: host.date");
+    assert_eq!(wb_host::uses_of_parts(&c, ["a"]).uses_line(), "uses: host.date");
+}
+
+#[test]
+fn a_walltime_alias_or_two_hooks_in_a_helper_cannot_hide_it() {
+    // WallTime only enters through `step`'s parameter; a Program that passes it on to a helper still has the parameter
+    let text = "bench 1
+use host { WallTime }
+record State { n: int }
+fn bump(w: WallTime) -> int { return 1 }
+pub builder Day { step: int in 1...5 = 1 }
+pub language Day {
+  fn init(p: Day) -> State { return State(n: 0) }
+  fn step(st: inout State, p: Day, w: WallTime = WallTime(epochMs: 0, offsetMinutes: 0)) { st.n += bump(w) }
+}
+pub let day = Day()
+";
+    let c = checked(text);
+    assert_eq!(uses_of_language(&c, &c.languages[0]).uses_line(), "uses: host.date");
+}

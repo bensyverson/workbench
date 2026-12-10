@@ -21,6 +21,17 @@ impl std::fmt::Display for UnknownCapability {
     }
 }
 
+/// A list of capability names as the page takes them (`?deny=a,b`): each name is trimmed and an empty one skipped, as
+/// `--deny` takes one name at a time. A name that is no capability is an error, never ignored (a denial that quietly
+/// does nothing would offer what the person took away).
+pub fn parse_denied(list: &str) -> Result<Vec<Capability>, UnknownCapability> {
+    list.split(',')
+        .map(str::trim)
+        .filter(|n| !n.is_empty())
+        .map(|n| Capability::parse(n).ok_or_else(|| UnknownCapability(n.to_string())))
+        .collect()
+}
+
 /// How a headless run simulates the host.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {

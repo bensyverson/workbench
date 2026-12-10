@@ -200,6 +200,12 @@ impl SessionRun {
         self.host.set(place, denied);
     }
 
+    /// `set_host` from the words the page's host gives (`page` or `artifact`, and the `?deny=` list): a word that names no
+    /// place or capability refuses every run with a finding that says so, until good words come.
+    pub fn set_host_words(&mut self, place: &str, deny: &str) {
+        self.host.set_words(place, deny);
+    }
+
     /// Takes a settled text (the retired JS core module's commit point): everything that can fail comes first, then the run takes the text
     /// in place or a new run replaces it, all or none. The report carries the checker's findings, the function's
     /// outcome, the render check's findings and the step the run is at.
@@ -327,7 +333,10 @@ impl SessionRun {
         let taken = if recovery {
             self.recover(job, &mut report)
         } else if !clean {
+            self.host.drop_hold();
             Taken::Kept
+        } else if let Some(taken) = self.host_verdict(job, &mut report) {
+            taken
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;
             if let Some(bench) = &mut self.bench {
@@ -447,11 +456,26 @@ impl SessionRun {
         Answer { report, taken }
     }
 
+    /// The host gate's word on a text that checks, for a run going or not (`host_gate.rs`): `Some` when the text does not
+    /// go on. Held, a run that is going keeps its last accepted text, as for a text that does not check; refused, the run
+    /// ends.
+    fn host_verdict(&mut self, job: &RunJob, report: &mut RunReport) -> Option<Taken> {
+        match self.host.judge(job, report) {
+            host_gate::Verdict::Go => None,
+            host_gate::Verdict::Held if self.live.is_some() || self.bench.is_some() => Some(Taken::Kept),
+            host_gate::Verdict::Held => Some(Taken::NoRun),
+            host_gate::Verdict::Refused => {
+                self.live = None;
+                self.bench = None;
+                self.pending.clear();
+                self.fresh = false;
+                Some(Taken::NoRun)
+            }
+        }
+    }
+
     /// No run: the text opens one if it holds a live Program. One that will not start is listed, and there is no run.
     fn open(&mut self, job: &RunJob, report: &mut RunReport) -> Taken {
-        if let Some(taken) = self.host.judge(job, report) {
-            return taken;
-        }
         match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
@@ -496,13 +520,6 @@ impl SessionRun {
 
     /// The text goes to a new run, which judges it whole: accepted with the note saying why, or refused with nothing moved.
     fn judge_whole(&mut self, job: &RunJob, why: &str, report: &mut RunReport) -> Taken {
-        if let Some(taken) = self.host.judge(job, report) {
-            self.live = None;
-            self.bench = None;
-            self.pending.clear();
-            self.fresh = false;
-            return taken;
-        }
         match LiveBench::open_on(&job.name, &job.text, &job.files, self.hooks) {
             Ok(Some(bench)) => {
                 self.replace_bench(bench, &job.name);
@@ -1072,17 +1089,16 @@ impl SessionRun {
 
     /// What the Timeline pane and the status line's run half show now, drawn in their hosts (`page::TIMELINE_HOST`, `page::STATUS_RUN`): the patches since they were last drawn.
     pub fn pane_patches(&mut self) -> Vec<Patch> {
-        let state = match self.timeline() {
-            Some(tl) => PaneState::Timeline {
+        // a held text's card comes first: a run that is going keeps its last text, and the card is for the new one
+        let state = match (self.host.notes(), self.timeline()) {
+            (Some(notes), _) => PaneState::Held(notes.to_vec()),
+            (None, Some(tl)) => PaneState::Timeline {
                 t_ms: (tl.t * 1000.0).round() as i64,
                 top_ms: (tl.top * 1000.0).round() as i64,
                 paused: tl.paused,
             },
-            None if self.live.is_some() => PaneState::NoTimeline,
-            None => match self.host.notes() {
-                Some(notes) => PaneState::Held(notes.to_vec()),
-                None => PaneState::Idle,
-            },
+            (None, None) if self.live.is_some() => PaneState::NoTimeline,
+            (None, None) => PaneState::Idle,
         };
         let mut out = self.pane.draw(state);
         out.extend(self.packages.draw());
@@ -1122,7 +1138,9 @@ impl SessionRun {
             Some(Ask::Pause) => self.pause(),
             Some(Ask::Resume) => self.resume(),
             Some(Ask::RunAnyway) => {
-                if let Some(job) = self.host.accept() {
+                if let Some(mut job) = self.host.accept() {
+                    // the held text is the one the editor holds (a text with errors drops the hold), so it is in force
+                    job.base_step = self.editor_step;
                     let answer = self.take(&job, None);
                     self.report_out = Some(answer.report);
                 }
