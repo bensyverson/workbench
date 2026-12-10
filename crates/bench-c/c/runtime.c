@@ -5,6 +5,10 @@
  * this text. Compile with -ffp-contract=off. -DBOUNDS checks every memory access and integer division
  * and turns a bad one into an internal error (the interpreter's LirError::Internal). */
 
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF /* a fused multiply-add changes bits; the flag says it for other compilers */
+#endif
+
 /* BFN: a helper, BFUNC: a Program function; either may go unused in one unit without a warning */
 #if defined(__GNUC__) || defined(__clang__)
 #define BFN static inline __attribute__((unused))

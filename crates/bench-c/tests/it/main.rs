@@ -11,3 +11,4 @@ mod golden;
 mod harness;
 mod math;
 mod ops;
+mod probes;

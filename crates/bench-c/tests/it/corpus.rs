@@ -184,3 +184,76 @@ fn the_corpus_module_sees_run_common() {
     // the shared harness is the one bench-lir's own tests use
     assert!(!run_common::corpus().is_empty());
 }
+
+#[test]
+fn a_sample_of_the_corpus_is_free_of_undefined_behavior_under_clangs_sanitizers() {
+    run_parity(
+        4,
+        &[
+            "-O1",
+            "-fsanitize=undefined,float-cast-overflow,address",
+            "-fno-sanitize-recover=all",
+        ],
+        false,
+    );
+}
+
+#[test]
+fn the_corpus_programs_that_emit_end_in_a_value_a_failure_or_a_trap_never_in_an_internal_error() {
+    let (progs, _, _) = lowered_corpus();
+    let mut ends = std::collections::BTreeMap::new();
+    for p in &progs {
+        let o = crate::harness::interpret(&p.lir, &entry_case(p));
+        *ends.entry(format!("{:?}", o.end)).or_insert(0) += 1;
+        assert_ne!(
+            o.end,
+            crate::harness::End::Internal,
+            "{}: the interpreter's internal error",
+            p.name
+        );
+    }
+    println!("how the corpus ends: {ends:?}");
+}
+
+/// The budgets at the edge: exactly what a run used, and one less of each, where an off-by-one in the
+/// step, cell or depth count would show as a different trap or none.
+#[test]
+fn budgets_at_the_exact_edge_trap_in_c_as_in_the_interpreter() {
+    let (progs, _, _) = lowered_corpus();
+    let picked: Vec<&Compiled> = progs.iter().step_by(3).collect();
+    let failures = Mutex::new(Vec::new());
+    parallel(&picked, |p| {
+        let used = crate::harness::interpret(&p.lir, &entry_case(p)).counts;
+        let mut cases = Vec::new();
+        let b = p.budget;
+        for (steps, cells, depth) in [
+            (used.0, b.cells, b.depth),
+            (used.0.saturating_sub(1), b.cells, b.depth),
+            (b.steps, used.1, b.depth),
+            (b.steps, used.1.saturating_sub(1), b.depth),
+            (b.steps, b.cells, used.2.max(1)),
+            (b.steps, b.cells, used.2.saturating_sub(1)),
+            (used.0 / 2, used.1 / 2, used.2 / 2),
+        ] {
+            let mut case = entry_case(p);
+            case.budget = bench_rt::Budget { steps, cells, depth };
+            cases.push(case);
+        }
+        let r = std::panic::catch_unwind(|| parity(&p.lir, &cases, &["-O0"], true));
+        if let Err(e) = r {
+            let msg = e
+                .downcast_ref::<String>()
+                .cloned()
+                .or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()))
+                .unwrap_or_default();
+            failures.lock().unwrap().push(format!("{}: {msg}", p.name));
+        }
+    });
+    let failures = failures.into_inner().unwrap();
+    assert!(
+        failures.is_empty(),
+        "{} differ:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

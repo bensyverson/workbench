@@ -15,6 +15,12 @@
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
+/* clang fuses a * b + c within an expression by default, which changes bits: say no here, for a builder
+ * who forgot the flag (an explicit -ffp-contract=fast beats the pragma). gcc ignores the pragma and
+ * contracts by default in its GNU modes (-std=gnu*), not in ISO ones (-std=c11): give it the flag. */
+#if defined(__clang__)
+#pragma STDC FP_CONTRACT OFF
+#endif
 #define V8_INLINE
 #define V8_WARN_UNUSED_RESULT
 static inline uint64_t bits_of(double d) { uint64_t b; memcpy(&b, &d, 8); return b; }
@@ -1237,7 +1243,7 @@ double bm_pow(double x, double y) {
       k = (iy >> 20) - 0x3ff; /* exponent */
       if (k > 20) {
         j = ly >> (52 - k);
-        if ((j << (52 - k)) == (int)(ly)) yisint = 2 - (j & 1);
+        if ((int32_t)((uint32_t)j << (52 - k)) == (int)(ly)) yisint = 2 - (j & 1);
       } else if (ly == 0) {
         j = iy >> (20 - k);
         if ((j << (20 - k)) == iy) yisint = 2 - (j & 1);

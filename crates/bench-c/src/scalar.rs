@@ -113,7 +113,7 @@ pub fn un(k: UnKind, ty: ScalarTy, a: &str) -> Result<String, EmitError> {
         (Ctz, ScalarTy::I64) => format!("ctz64({a})"),
         (Popcnt, ScalarTy::I32) => format!("popcnt32({a})"),
         (Popcnt, ScalarTy::I64) => format!("popcnt64({a})"),
-        (Neg, ScalarTy::F64 | ScalarTy::F32) => format!("(-{a})"),
+        (Neg, ScalarTy::F64 | ScalarTy::F32) => format!("(-({a}))"),
         (Abs, ScalarTy::F64) => format!("fabs({a})"),
         (Abs, ScalarTy::F32) => format!("fabsf({a})"),
         (Sqrt, ScalarTy::F64) => format!("sqrt({a})"),

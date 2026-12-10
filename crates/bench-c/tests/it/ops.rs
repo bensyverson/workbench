@@ -337,3 +337,14 @@ fn every_scalar_operation_matches_ops_at_o0() {
 fn every_scalar_operation_matches_ops_at_o2() {
     every(&["-O2"]);
 }
+
+#[test]
+fn every_scalar_operation_is_free_of_undefined_behavior() {
+    // clang's sanitizers, including its checks of implicit integer conversions and shifts
+    every(&[
+        "-O1",
+        "-fsanitize=undefined,float-cast-overflow,implicit-conversion,address",
+        "-fno-sanitize-recover=all",
+        "-fno-sanitize=implicit-integer-sign-change,implicit-unsigned-integer-truncation,implicit-signed-integer-truncation",
+    ]);
+}
