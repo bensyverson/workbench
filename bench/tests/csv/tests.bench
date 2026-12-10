@@ -1,0 +1,238 @@
+bench 1
+// The `csv` package's checks (crates/wb-cli/tests/it/csv_package.rs runs each `check*` function on
+// every engine and wants an empty list). Each returns the problems it found, one String each.
+//
+// The cases are RFC 4180's: quoted fields, a doubled quote inside quotes, newlines inside quotes,
+// CRLF and LF line ends (mixed is fine), a trailing line end or none, and each malformed input:
+// a quote that is never closed, text after a closing quote, a bare quote in an unquoted field.
+// Each failure names its 1-based line. The big file is built inside `checkBig`, not committed.
+
+use csv { parse, parseTable, write, begin, next, isDone, progress }
+
+fn note(bad: inout [String], problem: String) {
+  if problem != "" {
+    bad.push(problem)
+  }
+}
+
+// Parsing
+
+/// Parses `text` and compares it with `want`, saying which row first differs.
+fn parseProblem(label: String, text: String, want: [[String]]) -> String {
+  var rows: [[String]] = []
+  match parse(text) {
+    .ok(got) => rows = got
+    .failed(why) => { return "{label}: failed with \"{why}\"" }
+  }
+  if rows == want {
+    return ""
+  }
+  if rows.count != want.count {
+    return "{label}: parsed {rows.count} rows, wanted {want.count}"
+  }
+  for (i, row) in rows.indexed() {
+    if row != want[i] {
+      return "{label}: row {i} has {row.count} fields, wanted {want[i].count}"
+    }
+  }
+  return ""
+}
+
+pub fn checkParse() -> [String] {
+  var bad: [String] = []
+  note(&bad, parseProblem("plain", "a,b,c\nd,e,f", [["a", "b", "c"], ["d", "e", "f"]]))
+  note(&bad, parseProblem("crlf", "a,b\r\nc,d\r\n", [["a", "b"], ["c", "d"]]))
+  note(&bad, parseProblem("mixed ends", "a,b\r\nc,d\ne,f", [["a", "b"], ["c", "d"], ["e", "f"]]))
+  note(&bad, parseProblem("trailing newline", "a,b\n", [["a", "b"]]))
+  note(&bad, parseProblem("trailing crlf", "a,b\r\n", [["a", "b"]]))
+  note(&bad, parseProblem("empty", "", []))
+  note(&bad, parseProblem("one field", "abc", [["abc"]]))
+  note(&bad, parseProblem("quoted comma", "\"a,b\",c", [["a,b", "c"]]))
+  note(&bad, parseProblem("doubled quote", "\"say \"\"hi\"\"\",b", [["say \"hi\"", "b"]]))
+  note(&bad, parseProblem("newline in quotes", "\"a\nb\",c", [["a\nb", "c"]]))
+  note(&bad, parseProblem("crlf in quotes", "\"a\r\nb\",c", [["a\r\nb", "c"]]))
+  note(&bad, parseProblem("empty quoted field", "\"\",a", [["", "a"]]))
+  note(&bad, parseProblem("empty quoted row", "\"\"", [[""]]))
+  note(&bad, parseProblem("empty fields", "a,,b", [["a", "", "b"]]))
+  note(&bad, parseProblem("ragged", "a,b\nc\nd,e,f", [["a", "b"], ["c"], ["d", "e", "f"]]))
+  note(&bad, parseProblem("spaces kept", " a , b \n c,d", [[" a ", " b "], [" c", "d"]]))
+  note(&bad, parseProblem("unicode", "\"héllo, wörld\",café", [["héllo, wörld", "café"]]))
+  note(&bad, parseProblem("blank line", "a\n\nb\n", [["a"], [""], ["b"]]))
+  note(&bad, parseProblem("quote at end", "a,\"b\"", [["a", "b"]]))
+  return bad
+}
+
+/// `parse` of `text` must fail with a message that contains `expected` (which names the line).
+fn refusalProblem(label: String, text: String, expected: String) -> String {
+  return match parse(text) {
+    .ok(_) => "{label}: parsed without failing"
+    .failed(why) => if why.contains(expected) { "" } else { "{label}: failed with \"{why}\", not \"{expected}\"" }
+  }
+}
+
+pub fn checkParseFailures() -> [String] {
+  var bad: [String] = []
+  note(&bad, refusalProblem("never closed", "a,\"b\nc, d\r\ne\r\n", "line 1:"))
+  note(&bad, refusalProblem("never closed, later", "h\r\nx\r\n\"y\r\n", "line 3:"))
+  note(&bad, refusalProblem("never closed says so", "a,\"b\r\n", "never closed"))
+  note(&bad, refusalProblem("text after quote", "a,\"b\"c,d", "line 1:"))
+  note(&bad, refusalProblem("text after quote, later", "h\r\nx,\"y\"z", "line 2:"))
+  note(&bad, refusalProblem("text after quote says so", "a,\"b\"c", "closing quote"))
+  note(&bad, refusalProblem("bare quote", "a,b\"c", "line 1:"))
+  note(&bad, refusalProblem("bare quote, later", "h\r\nx,y\"z", "line 2:"))
+  note(&bad, refusalProblem("bare quote says so", "a,b\"c", "unquoted field"))
+  return bad
+}
+
+// The header form
+
+fn tableProblem(label: String, text: String, wantHeader: [String], wantRows: [[String]]) -> String {
+  return match parseTable(text) {
+    .ok(table) => if table.header == wantHeader && table.rows == wantRows { "" } else { "{label}: the table differs" }
+    .failed(why) => "{label}: {why}"
+  }
+}
+
+pub fn checkTable() -> [String] {
+  var bad: [String] = []
+  note(&bad, tableProblem("plain", "a,b\r\nc,d\r\ne,f", ["a", "b"], [["c", "d"], ["e", "f"]]))
+  note(&bad, tableProblem("header only", "a,b", ["a", "b"], []))
+  note(&bad, tableProblem("quoted header", "\"name, note\"\r\nx,y", ["name, note"], [["x", "y"]]))
+  match parseTable("") {
+    .ok(_) => bad.push("empty: parsed a table from nothing")
+    .failed(why) => { if !why.contains("no rows") { bad.push("empty: \"{why}\", which does not say no rows") } }
+  }
+  return bad
+}
+
+// Writing
+
+pub fn checkWrite() -> [String] {
+  var bad: [String] = []
+  let cases: [(String, [[String]], String)] = [
+    ("plain", [["a", "b"], ["c"]], "a,b\r\nc\r\n"),
+    ("nothing", [], ""),
+    ("empty field", [[""]], "\r\n"),
+    ("comma quoted", [["a,b", "c"]], "\"a,b\",c\r\n"),
+    ("quote doubled", [["say \"hi\""]], "\"say \"\"hi\"\"\"\r\n"),
+    ("newline quoted", [["a\nb"]], "\"a\nb\"\r\n"),
+    ("cr quoted", [["a\rb"]], "\"a\rb\"\r\n"),
+    ("quotes inside", [["a\"b\"c"]], "\"a\"\"b\"\"c\"\r\n"),
+    ("no quoting when unneeded", [["a b", "a'b", "a.b"]], "a b,a'b,a.b\r\n"),
+  ]
+  for (label, rows, want) in cases {
+    let got = write(rows)
+    if got != want {
+      bad.push("{label}: wrote \"{got}\", wanted \"{want}\"")
+    }
+  }
+  // parse(write(rows)) gives the rows back, quotes and line ends and all.
+  let tricky: [[String]] = [
+    ["a", "b,c", "d\"e", "f\ng", "h\r", "", " "],
+    [""],
+    ["héllo, wörld"],
+    ["x"],
+  ]
+  match parse(write(tricky)) {
+    .ok(rows) => { if rows != tricky { bad.push("the round trip gives different rows") } }
+    .failed(why) => bad.push("the round trip failed: {why}")
+  }
+  return bad
+}
+
+// The sliced form
+
+/// Reads `text` through a `Reader`, `maxRows` rows at a time, and compares it with `parse`.
+/// Progress must never go backward or past 1.0, and must end at 1.0.
+fn slicedProblem(label: String, text: String, maxRows: int) -> String {
+  var whole: [[String]] = []
+  match parse(text) {
+    .ok(rows) => whole = rows
+    .failed(why) => { return "{label}: parse failed with \"{why}\"" }
+  }
+  var r = begin(text)
+  var got: [[String]] = []
+  var last = progress(r)
+  var calls = 0
+  while !isDone(r) {
+    var more: [[String]] = []
+    match next(&r, maxRows) {
+      .ok(rows) => more = rows
+      .failed(why) => { return "{label}: next failed with \"{why}\"" }
+    }
+    got += more
+    calls += 1
+    let now = progress(r)
+    if now < last || now > 1.0 {
+      return "{label}: progress went from {last} to {now}"
+    }
+    last = now
+    if calls > whole.count + 1 {
+      return "{label}: {calls} calls for {whole.count} rows"
+    }
+  }
+  if progress(r) != 1.0 {
+    return "{label}: progress ended at {progress(r)}"
+  }
+  if got != whole {
+    return "{label}: the sliced parse gives {got.count} rows, parse gives {whole.count}"
+  }
+  return ""
+}
+
+pub fn checkReader() -> [String] {
+  var bad: [String] = []
+  let texts: [(String, String)] = [
+    ("simple", "a,b\nc,d\ne,f\n"),
+    ("quoted across ends", "\"a\nb\",c\r\n\"d,e\"\r\nf\r\n"),
+    ("ragged", "a\r\nb,c\r\n\"d\r\n\""),
+    ("empty", ""),
+    ("one row, no end", "x"),
+    ("nothing but an end", "\n"),
+  ]
+  for (label, text) in texts {
+    for maxRows in [1, 2, 3, 1000] {
+      note(&bad, slicedProblem(label, text, maxRows))
+    }
+  }
+  // A call of 0 rows does nothing and says nothing.
+  var idle = begin("a,b\nc,d\n")
+  match next(&idle, 0) {
+    .ok(rows) => { if rows.count != 0 { bad.push("a call of 0 rows gave {rows.count} rows") } }
+    .failed(why) => bad.push("a call of 0 rows failed: {why}")
+  }
+  if isDone(idle) || progress(idle) != 0.0 {
+    bad.push("a call of 0 rows moved the reader")
+  }
+  // A malformed input fails through the reader too, naming its line.
+  var r = begin("a,\"b\nc\r\n")
+  match next(&r, 10) {
+    .ok(_) => bad.push("the reader parsed an unclosed quote")
+    .failed(why) => { if !why.contains("line 1:") { bad.push("the reader failed with \"{why}\"") } }
+  }
+  return bad
+}
+
+// A large file
+
+pub fn checkBig() -> [String] {
+  var bad: [String] = []
+  let unit = "Adams,John,\"123 Main, St\"\r\n"
+  let times = 1000000 / unit.chars.count + 1
+  let text = unit.repeat(times)
+  if text.chars.count < 1000000 {
+    bad.push("the big file is only {text.chars.count} characters")
+  }
+  match parse(text) {
+    .ok(rows) => {
+      if rows.count != times {
+        bad.push("{times} rows wanted, {rows.count} parsed")
+      }
+      if rows.count > 0 && rows[0] != ["Adams", "John", "123 Main, St"] {
+        bad.push("the first row differs")
+      }
+    }
+    .failed(why) => bad.push("the big file failed: {why}")
+  }
+  return bad
+}

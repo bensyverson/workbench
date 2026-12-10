@@ -1,0 +1,10 @@
+{
+  "name": "csv",
+  "version": "0.1.0",
+  "description": "Parse and write CSV files (RFC 4180) in Bench, in one call or in slices.",
+  "modules": ["csv.bench"],
+  "files": {
+    "README.md": "sha256-5l35Q0maT6DFKXDcRfsdm8wiPUWfk+7uvz/S659NnbU=",
+    "csv.bench": "sha256-rpunZU8nN8a3aFBriVAXIl3t2kz6xRU/Gckr5lkhUWw="
+  }
+}

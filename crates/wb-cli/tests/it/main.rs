@@ -11,6 +11,7 @@ mod bundle_loader;
 mod bytes_file;
 mod cli;
 mod core_stamp;
+mod csv_package;
 mod data;
 mod fix;
 mod format;

@@ -9998,3 +9998,8 @@
 {"v":1,"rep":"OddpJO","seq":9998,"ts":1796907157427,"actor":"claude","type":"labeled","task":"00oq1V","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":9999,"ts":1796907157428,"actor":"claude","type":"labeled","task":"Lls1rQ","data":{"names":["reviewed"],"existing":[]}}
 {"v":1,"rep":"OddpJO","seq":10000,"ts":1796907405822,"actor":"page87","type":"claimed","task":"qyerVR","data":{"duration":"4h","expires_at":1796921805}}
+{"v":1,"rep":"OddpJO","seq":10001,"ts":1796907528144,"actor":"claude","type":"labeled","task":"vjP0RS","data":{"names":["reviewed"],"existing":[]}}
+{"v":1,"rep":"OddpJO","seq":10002,"ts":1796907531140,"actor":"claude","type":"noted","task":"4xbe9f","data":{"text":"From revh87 (session 87, reviewing the host core): with `wb bundle --allow-errors`, the Program's uses stay empty, so the artifact's declaration is the page set only, and once store lands it declares too little (no db). Decide in this leaf: skip the declaration for a bundle with errors, or warn that it may be short."}}
+{"v":1,"rep":"OddpJO","seq":10003,"ts":1796907559623,"actor":"date87","type":"claimed","task":"KgLeO2","data":{"duration":"4h","expires_at":1796921959}}
+{"v":1,"rep":"OddpJO","seq":10004,"ts":1796907559835,"actor":"file87","type":"claimed","task":"ksOMyy","data":{"duration":"5h","expires_at":1796925559}}
+{"v":1,"rep":"OddpJO","seq":10005,"ts":1796907818666,"actor":"qcsv87","type":"released","task":"l5vkBM","data":{"was_claimed_by":"qcsv87","was_expires_at":1796917452}}

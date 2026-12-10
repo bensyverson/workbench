@@ -1,0 +1,200 @@
+bench 1
+// CSV in and out (RFC 4180), written in Bench, so it gives the same rows on every engine.
+//
+// `parse` does the whole file in one call; `begin`, `next` and the rest do the same work as a value
+// a Program keeps in its state and advances a bounded number of rows per step, which is how a large
+// file fits in a host's budget per call (README.md, "A large file").
+//
+// A field may be quoted; inside quotes a doubled `""` is one quote, and a comma, a CR or an LF is
+// content. Line ends are CRLF or LF, mixed is fine, and a trailing line end or none both give no
+// empty last row. Rows may hold different numbers of fields (a Program checks if it cares). A
+// malformed input is a failure value that names its 1-based line, never a trap: a quote that is
+// never closed, text between a closing quote and the next comma or line end, a bare quote inside
+// an unquoted field.
+
+/// A CSV file read as a table: the first row is the header, the rest are the rows.
+export record Table { header: [String], rows: [[String]] }
+
+/// A parse in progress: the text's code points, where reading has reached, and the row and field
+/// being built. A value like any other: keep it in a Program's state between steps. The fields are
+/// the package's own; read a `Reader` only through `next`, `isDone` and `progress`.
+export record Reader {
+  chars: [Char],
+  pos: int,
+  count: int,
+  line: int,
+  quoteLine: int,
+  inQuotes: bool,
+  afterQuote: bool,
+  buf: String,
+  fields: [String],
+  rows: [[String]],
+  started: bool,
+  done: bool,
+}
+
+/// Ends the row at `r`: the field being read joins the row, and the row joins the rows read so far.
+fn endRow(r: inout Reader) {
+  r.fields.push(r.buf)
+  r.rows.push(r.fields)
+  r.fields = []
+  r.buf = ""
+  r.started = false
+  r.afterQuote = false
+}
+
+/// Reads the character at `r.pos` into the row being built. One step per call: `next` drives it.
+fn step(r: inout Reader) fails {
+  let ch = r.chars[r.pos]
+  r.pos += 1
+  r.started = true
+  if r.inQuotes {
+    // Inside a quoted field every character is content, newlines included.
+    if ch == '"' {
+      r.inQuotes = false
+      r.afterQuote = true
+    } else if ch == '\n' {
+      r.line += 1
+      r.buf += "\n"
+    } else if ch == '\r' {
+      r.buf += "\r"
+      if r.pos < r.count && r.chars[r.pos] == '\n' {
+        r.pos += 1
+        r.line += 1
+        r.buf += "\n"
+      }
+    } else {
+      r.buf += "{ch}"
+    }
+  } else if r.afterQuote {
+    // The quote closed the field: only a doubled quote, a comma or a line end may follow.
+    if ch == '"' {
+      r.inQuotes = true
+      r.afterQuote = false
+      r.buf += "\""
+    } else if ch == ',' {
+      r.fields.push(r.buf)
+      r.buf = ""
+      r.afterQuote = false
+    } else if ch == '\n' {
+      r.line += 1
+      endRow(&r)
+    } else if ch == '\r' && r.pos < r.count && r.chars[r.pos] == '\n' {
+      r.pos += 1
+      r.line += 1
+      endRow(&r)
+    } else {
+      fail("line {r.line}: text follows the closing quote of a field")
+    }
+  } else {
+    // An unquoted field: content runs to the comma or the line end, and a quote opens it only first.
+    if ch == '"' {
+      if r.buf == "" {
+        r.inQuotes = true
+        r.quoteLine = r.line
+      } else {
+        fail("line {r.line}: a quote inside an unquoted field")
+      }
+    } else if ch == ',' {
+      r.fields.push(r.buf)
+      r.buf = ""
+    } else if ch == '\n' {
+      r.line += 1
+      endRow(&r)
+    } else if ch == '\r' && r.pos < r.count && r.chars[r.pos] == '\n' {
+      r.pos += 1
+      r.line += 1
+      endRow(&r)
+    } else if ch == '\r' {
+      // A lone CR is not a line end (CRLF and LF are); it is content.
+      r.buf += "\r"
+    } else {
+      r.buf += "{ch}"
+    }
+  }
+}
+
+/// Starts a parse of `text`: nothing read yet, and done at once when the text is empty.
+export fn begin(text: String) -> Reader {
+  let chars = text.chars
+  return Reader(
+    chars: chars, pos: 0, count: chars.count, line: 1, quoteLine: 0, inQuotes: false,
+    afterQuote: false, buf: "", fields: [], rows: [], started: false, done: chars.count == 0,
+  )
+}
+
+/// Reads up to `maxRows` rows from where the last call stopped, and gives them. A `maxRows` of 0 or
+/// less reads nothing. Fails on malformed text, naming its 1-based line; after a failure the reader
+/// must not be read again (as with a `png` Decoder).
+export fn next(r: inout Reader, maxRows: int) -> [[String]] fails {
+  if r.done || maxRows <= 0 {
+    return []
+  }
+  while r.rows.count < maxRows && !r.done {
+    if r.pos >= r.count {
+      if r.inQuotes {
+        fail("line {r.quoteLine}: the quoted field that opens here is never closed")
+      }
+      // A trailing line end or none: the row under way, if any, is the last one; nothing empty follows.
+      if r.started {
+        endRow(&r)
+      }
+      r.done = true
+    } else {
+      try step(&r)
+    }
+  }
+  let out = r.rows
+  r.rows = []
+  return out
+}
+
+/// Whether the parse has reached the end of the text.
+export fn isDone(r: Reader) -> bool {
+  return r.done
+}
+
+/// How far along the parse is, from 0.0 to 1.0, by position in the text.
+export fn progress(r: Reader) -> f64 {
+  if r.done {
+    return 1.0
+  }
+  return f64(r.pos) / f64(r.count)
+}
+
+/// Parses a whole CSV text into rows of fields. Costs about one step a code point: a file of a
+/// megabyte fits a call's default budget of 10,000,000 steps, and a larger one belongs in `next`
+/// slices (README.md).
+export fn parse(text: String) -> [[String]] fails {
+  var r = begin(text)
+  return try next(&r, 1073741824)
+}
+
+/// Parses a whole CSV text with its first row as the header. Fails when there are no rows at all.
+export fn parseTable(text: String) -> Table fails {
+  let rows = try parse(text)
+  if rows.count == 0 {
+    fail("the text has no rows, so there is no header row")
+  }
+  return Table(header: rows[0], rows: rows.slice(1))
+}
+
+/// One field as CSV writes it: quoted only when it holds a comma, a quote, a CR or an LF, and with
+/// its quotes doubled.
+fn writeField(f: String) -> String {
+  if f.contains(",") || f.contains("\"") || f.contains("\r") || f.contains("\n") {
+    return "\"" + f.replace("\"", "\"\"") + "\""
+  }
+  return f
+}
+
+/// Writes rows as CSV (RFC 4180): fields joined by commas, each row ended by CRLF, a field quoted
+/// only when it needs it. `parse(write(rows))` gives `rows` back.
+export fn write(rows: [[String]]) -> String {
+  var out = ""
+  for row in rows {
+    out += row.map(writeField).join(",")
+    out += "\r\n"
+  }
+  return out
+}
