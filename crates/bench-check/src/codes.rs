@@ -437,7 +437,10 @@ pub const CODES: &[Code] = &[
         REQUEST_DIRECTION,
         "A request type taken as an input of `step`, or an outcome type given as an output: the Program sends requests and receives outcomes",
     ),
-    error(BLOB_MADE, "`Blob(...)` written in code: only the host makes a `Blob`"),
+    error(
+        BLOB_MADE,
+        "a `Blob` made or changed in code (`Blob(...)`, `.(...)`, a field written): only the host makes a `Blob`",
+    ),
     error(
         PERSIST_SIZE,
         "The `persist` fields can write more JSON than the cap allows: bound their lists and maps with a smaller `max`",

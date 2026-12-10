@@ -232,7 +232,7 @@ Letter `A` (the parser's are `E`; `J` is reserved; warnings are `W`). `codes::CO
 | A097 | a `pick` or `drop` gesture that names no `.file` Control (`[host.gestures]`; leaf `ksOMyy`) |
 | A098 | a request pushed on an event output with no input of its outcome union (`[host.outcome-needed]`; leaf `w84dDN`) |
 | A099 | a request type taken as an input, or an outcome type given as an output (`[host.outcome-needed]`; leaf `w84dDN`) |
-| A100 | `Blob(...)` written in code (`[host.blob]`; leaf `ksOMyy`) |
+| A100 | `Blob(...)`, `.(...)` for a `Blob`, or a `Blob` field written in code (`[host.blob]`; leaf `ksOMyy`) |
 | A101 | the `persist` fields' bounded size is past the cap (`[host.persist-size]`; leaf `4xbe9f`) |
 | B003 | a handle name the part lacks, or a handle of a workbench: a port, case, declared name, field or frame, with the nearest and the list (`[wb.handle-miss]`) |
 | B004 | a value that is no part where `.part(...)` takes one (`[wb.part]`) |

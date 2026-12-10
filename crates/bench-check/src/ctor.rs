@@ -228,6 +228,11 @@ impl Cx<'_> {
         if let Some(t) = target
             && let Some((d, fields)) = self.record_fields(t)
         {
+            if self.is_host_blob(t) {
+                self.loose_args(args);
+                self.blob_made(span);
+                return Out::plain(ERROR);
+            }
             let name = self.show(t);
             self.sema.note_dep(self.decl, d);
             let made = self.make_fields(&fields, args, &format!("`{name}`"), span);
@@ -261,6 +266,26 @@ impl Cx<'_> {
         Out::plain(ERROR)
     }
 
+    /// Whether `t` is the `host` package's `Blob`, which only the host makes (`[host.blob]`).
+    pub(crate) fn is_host_blob(&self, t: TyId) -> bool {
+        match self.kind(t) {
+            TyKind::Record(d) => {
+                decl_name(self.src, *d) == "Blob" && self.src.files[d.file.0 as usize].pkg.as_deref() == Some("host")
+            }
+            _ => false,
+        }
+    }
+
+    /// A100: code wrote a `Blob`, by a call, an anonymous record or a field.
+    pub(crate) fn blob_made(&mut self, span: Span) {
+        self.err(
+            span,
+            codes::BLOB_MADE,
+            "A `Blob` is made by the host, never by code.".to_string(),
+            "Take one from a `File` the host gave, or from a `.file` Control; its fields are read, never written.",
+        );
+    }
+
     /// `<Record>(field: v, ...)`.
     pub(crate) fn record_call(&mut self, t: TyId, args: &[Arg], span: Span) -> Out {
         let Some(d) = (match self.kind(t) {
@@ -286,14 +311,9 @@ impl Cx<'_> {
             );
             return Out::plain(ERROR);
         }
-        if name == "Blob" && self.src.files[d.file.0 as usize].pkg.as_deref() == Some("host") {
+        if self.is_host_blob(t) {
             self.loose_args(args);
-            self.err(
-                span,
-                codes::BLOB_MADE,
-                "A `Blob` is made by the host, never by code.".to_string(),
-                "Take one from a `File` the host gave, or from a `.file` Control.",
-            );
+            self.blob_made(span);
             return Out::plain(ERROR);
         }
         self.sema.note_dep(self.decl, d);

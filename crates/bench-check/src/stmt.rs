@@ -623,6 +623,12 @@ impl Cx<'_> {
                     );
                     return false;
                 }
+                if let Some(ty) = self.info(*object).map(|i| i.ty)
+                    && self.is_host_blob(ty)
+                {
+                    self.blob_made(span);
+                    return false;
+                }
                 if let Some(Res::Field(i)) = self.info(e).map(|i| i.res.clone())
                     && let Some(TyKind::Record(r)) = self.info(*object).map(|o| self.sema.types.kind(o.ty).clone())
                     && let Some(DeclInfo::Record { fields }) = self.sema.info(r)

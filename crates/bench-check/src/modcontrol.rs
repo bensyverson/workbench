@@ -12,7 +12,7 @@ use crate::cx::{CasePlace, Ctx};
 use crate::decls::{resolve_decl, with_cx};
 use crate::modui::{kit_decl, list_inputs};
 use crate::sema::Sema;
-use crate::sema::decl_of;
+use crate::sema::{decl_name, decl_of};
 use crate::source::Sources;
 use crate::ty::*;
 use bench_syntax::ast::*;
@@ -277,7 +277,20 @@ pub(crate) fn check_control(
     };
     let shown = sema.types.show(rec);
     let bad = |sema: &mut Sema, msg: String, tip: &str| sema.err(file, codes::CONTROL, span, msg, tip);
-    if let Err((msg, tip)) = kind_fits(sema, &kind, &fields, &shown, Plays::Input) {
+    // the host's `File` itself: a record of the same field names is another type (and `host.file.pick` finds only the host's)
+    let host_file = matches!(sema.types.kind(rec), TyKind::Record(fd)
+        if decl_name(src, *fd) == "File" && src.files[fd.file.0 as usize].pkg.as_deref() == Some("host"));
+    let fits = kind_fits(sema, &kind, &fields, &shown, Plays::Input).and_then(|()| {
+        if kind == "file" && !host_file {
+            Err((
+                format!("`.file` plays the `host` package's `File`, and `{shown}` is another record."),
+                "Take `<input>: [File max <n>]`, with `use host { File }`.".to_string(),
+            ))
+        } else {
+            Ok(())
+        }
+    });
+    if let Err((msg, tip)) = fits {
         let code = if kind == "file" {
             codes::FILE_CONTROL
         } else {
