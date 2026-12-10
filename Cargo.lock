@@ -13,6 +13,7 @@ dependencies = [
  "bench-math",
  "bench-rt",
  "bench-syntax",
+ "wb-sweep",
 ]
 
 [[package]]
@@ -56,6 +57,7 @@ dependencies = [
  "bench-rt",
  "bench-syntax",
  "wb-base",
+ "wb-sweep",
 ]
 
 [[package]]
@@ -69,6 +71,7 @@ dependencies = [
  "bench-rt",
  "bench-syntax",
  "wb-base",
+ "wb-sweep",
 ]
 
 [[package]]
@@ -82,6 +85,7 @@ dependencies = [
  "bench-check",
  "bench-syntax",
  "wb-base",
+ "wb-sweep",
 ]
 
 [[package]]
@@ -379,6 +383,7 @@ dependencies = [
  "wb-core",
  "wb-host",
  "wb-package",
+ "wb-sweep",
  "wb-verbs",
 ]
 
@@ -428,6 +433,7 @@ dependencies = [
  "wb-package",
  "wb-panel",
  "wb-run",
+ "wb-sweep",
  "wb-ui",
  "wb-verbs",
  "wb-workbench",
@@ -468,7 +474,15 @@ dependencies = [
  "bench-wasm",
  "wb-base",
  "wb-host",
+ "wb-sweep",
  "wb-workbench",
+]
+
+[[package]]
+name = "wb-sweep"
+version = "0.2.0"
+dependencies = [
+ "wb-base",
 ]
 
 [[package]]

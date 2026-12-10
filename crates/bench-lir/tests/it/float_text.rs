@@ -1,7 +1,7 @@
 //! Float text on the LIR engine against bench-rt's own: `show` of an `f64` and an `f32` is
 //! bench-rt's `fmt::js_f64` and `js_f32` digit for digit, and `toF64` is bench-eval's, over seeded
 //! random values (every bit pattern, short and long decimals, exact ties between neighbors) and
-//! the edge cases. The fast suite takes a sample; the prerelease run is a million of each.
+//! the edge cases. The fast suite takes a fixed sample; the prerelease run a seeded one (12,000 of each); the release run a million.
 
 use crate::run_common;
 
@@ -9,6 +9,7 @@ use bench_lir::lower::LirEngine;
 use bench_rt::{Budget, Engine, Outcome, Val};
 use run_common::*;
 use std::rc::Rc;
+use wb_sweep::Sweep;
 
 const HUGE: Budget = Budget {
     steps: u64::MAX / 2,
@@ -141,10 +142,10 @@ fn engine(p: &bench_ir::Program) -> LirEngine<'_> {
     e
 }
 
-fn show_checks(n: usize) {
+fn show_checks(n: usize, seed: u64) {
     let (_c, p) = setup();
     let mut e = engine(&p);
-    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15 ^ seed);
     let mut f64s = edge_f64();
     let mut f32s = edge_f32();
     for i in 0..n {
@@ -204,8 +205,8 @@ fn midpoint(m: u64, k: u32) -> String {
     format!("{int}.{frac}")
 }
 
-fn parse_strings(n: usize) -> Vec<String> {
-    let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+fn parse_strings(n: usize, seed: u64) -> Vec<String> {
+    let mut rng = Rng(0xD1B5_4A32_D192_ED03 ^ seed);
     let mut v: Vec<String> = [
         "0",
         "-0",
@@ -301,10 +302,10 @@ fn parse_strings(n: usize) -> Vec<String> {
     v
 }
 
-fn parse_checks(n: usize) {
+fn parse_checks(n: usize, seed: u64) {
     let (c, p) = setup();
     let mut e = engine(&p);
-    let texts = parse_strings(n);
+    let texts = parse_strings(n, seed);
     for chunk in texts.chunks(500) {
         let args = vec![Val::List(Rc::new(chunk.iter().map(|s| Val::str(s)).collect()))];
         let run = e.execute("parse", args.clone(), HUGE);
@@ -319,22 +320,35 @@ fn agree_n_value(a: &bench_rt::Execution, b: &bench_rt::Execution) -> bool {
 
 #[test]
 fn show_of_floats_is_bench_rts_on_edge_cases_and_a_sample() {
-    show_checks(1_500);
+    show_checks(1_500, 0);
 }
 
 #[test]
 fn to_f64_is_bench_evals_on_edge_cases_and_a_sample() {
-    parse_checks(1_500);
+    parse_checks(1_500, 0);
+}
+
+/// The prerelease run: the edge cases (which every run holds) and a seeded sample of 12,000 random values; `WB_SWEEP=full`
+/// is a million of each. A new seed each run: see `wb-sweep`.
+fn seeded(sweep: &Sweep) -> (usize, u64) {
+    (
+        sweep.count(12_000, 1_000_000),
+        u64::from(sweep.seed()) | u64::from(sweep.seed()) << 32,
+    )
 }
 
 #[test]
 #[ignore = "prerelease"]
-fn show_of_a_million_random_floats_is_bench_rts() {
-    show_checks(1_000_000);
+fn show_of_random_floats_is_bench_rts() {
+    let sweep = Sweep::new();
+    let (n, seed) = seeded(&sweep);
+    show_checks(n, seed);
 }
 
 #[test]
 #[ignore = "prerelease"]
-fn to_f64_of_a_million_random_texts_is_bench_evals() {
-    parse_checks(1_000_000);
+fn to_f64_of_random_texts_is_bench_evals() {
+    let sweep = Sweep::new();
+    let (n, seed) = seeded(&sweep);
+    parse_checks(n, seed);
 }

@@ -1,14 +1,17 @@
 //! The kit's `date` package (`bench/packages/date`): `bench/tests/date/tests.bench` holds its
 //! checks, each a function that returns the problems it found. Every one must come back empty on
 //! the tree walker, the IR, the LIR and the compiled engine. The criterion's sweep — every day
-//! from year 1 to 9999 round-tripping between day number and date — is run in thousand-year
-//! ranges, one test each so cargo runs them side by side: the whole sweep takes a little over
+//! from year 1 to 9999 round-tripping between day number and date — is the release run's (`WB_SWEEP=full`), in
+//! thousand-year ranges run side by side; the prerelease run takes the calendar's rule changes and a seeded sample. The
+//! whole sweep takes a little over
 //! 20 M steps (bisected 2026-12-09, on tree; the count is the same on every engine) and one
 //! call's default budget is 10,000,000 steps (bench/LANGUAGE.md `[decide.budgets]`), while one
 //! thousand-year range takes about 2.1 M.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use wb_sweep::Sweep;
 
 const WB: &str = env!("CARGO_BIN_EXE_wb");
 
@@ -24,48 +27,64 @@ const CHECKS: [&str; 7] = [
 
 const ENGINES: [&str; 4] = ["tree", "ir", "lir", "wasm"];
 
-/// Every day from `from` to `to` round-trips between day number and date, on every engine.
-fn round_trip(from: i64, to: i64) {
-    for engine in ENGINES {
-        let o = run("checkRoundtrip", Some(&format!("[{from}, {to}]")), engine);
-        let out = String::from_utf8_lossy(&o.stdout);
-        assert!(
-            o.status.success() && out.trim() == "[]",
-            "checkRoundtrip {from}..{to} on {engine}: {out}{}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-    }
-}
-
-macro_rules! round_trip_test {
-    ($name:ident, $from:literal, $to:literal) => {
-        #[test]
-        #[ignore = "prerelease"]
-        fn $name() {
-            round_trip($from, $to);
+/// Every day of the years `from` to `to` round-trips between day number and date, on every engine, 8 runs at a time.
+fn round_trip(ranges: &[(i64, i64)]) {
+    let tasks: Vec<(i64, i64, &str)> = ranges.iter().flat_map(|(f, t)| ENGINES.map(|e| (*f, *t, e))).collect();
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8.min(tasks.len()))
+            .map(|_| {
+                scope.spawn(|| {
+                    while let Some((from, to, engine)) = tasks.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        let o = run("checkRoundtrip", Some(&format!("[{from}, {to}]")), engine);
+                        let out = String::from_utf8_lossy(&o.stdout);
+                        assert!(
+                            o.status.success() && out.trim() == "[]",
+                            "checkRoundtrip {from}..{to} on {engine}: {out}{}",
+                            String::from_utf8_lossy(&o.stderr)
+                        );
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            if let Err(e) = w.join() {
+                std::panic::resume_unwind(e);
+            }
         }
-    };
+    });
 }
 
-/// The fast suite's share of the sweep: the calendar's two ends and the years a Program sees today. The whole sweep,
-/// about 100 s of CPU across the four engines, is the prerelease tests below.
+/// The fast suite's share of the sweep: the calendar's two ends and the years a Program sees today. The rest is the
+/// prerelease test below.
 #[test]
 fn roundtrip_at_the_ends_and_near_now() {
-    round_trip(1, 10);
-    round_trip(1900, 2100);
-    round_trip(9990, 9999);
+    round_trip(&[(1, 10), (1900, 2100), (9990, 9999)]);
 }
 
-round_trip_test!(roundtrip_years_1_to_1000, 1, 1000);
-round_trip_test!(roundtrip_years_1001_to_2000, 1001, 2000);
-round_trip_test!(roundtrip_years_2001_to_3000, 2001, 3000);
-round_trip_test!(roundtrip_years_3001_to_4000, 3001, 4000);
-round_trip_test!(roundtrip_years_4001_to_5000, 4001, 5000);
-round_trip_test!(roundtrip_years_5001_to_6000, 5001, 6000);
-round_trip_test!(roundtrip_years_6001_to_7000, 6001, 7000);
-round_trip_test!(roundtrip_years_7001_to_8000, 7001, 8000);
-round_trip_test!(roundtrip_years_8001_to_9000, 8001, 9000);
-round_trip_test!(roundtrip_years_9001_to_9999, 9001, 9999);
+/// Where the calendar's rules change: the first leap year, each century (a leap year only every fourth), the 400-year
+/// cycle, the first and last years; each with a year either side.
+const EDGE_YEARS: [i64; 21] = [
+    1, 4, 8, 100, 200, 300, 400, 500, 1600, 1700, 1800, 1900, 2000, 2100, 2400, 2800, 4000, 4800, 8000, 9996, 9999,
+];
+
+/// The years to round-trip: the edges, each with one year either side, and 12 windows of 20 years, the first and last of 1..=9999 and ten at seeded places; under `WB_SWEEP=full`, every year, in thousand-year ranges (one range takes about 2.1 M steps and a call's
+/// budget is 10 M, bench/LANGUAGE.md `[decide.budgets]`).
+fn year_ranges(sweep: &Sweep) -> Vec<(i64, i64)> {
+    if sweep.full() {
+        return (0..10).map(|i| (i * 1000 + 1, ((i + 1) * 1000).min(9999))).collect();
+    }
+    let mut ranges: Vec<(i64, i64)> = EDGE_YEARS.iter().map(|e| ((e - 1).max(1), (e + 1).min(9999))).collect();
+    ranges.extend(sweep.ints(1, 9980, &[], 12).into_iter().map(|from| (from, from + 19)));
+    ranges
+}
+
+#[test]
+#[ignore = "prerelease"]
+fn roundtrip_every_year_edges_and_a_sample() {
+    let sweep = Sweep::new();
+    round_trip(&year_ranges(&sweep));
+}
 
 fn tests_file() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/tests/date/tests.bench")

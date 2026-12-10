@@ -1,12 +1,16 @@
 #!/usr/bin/env node
-// Usage: node scripts/rust-tests/rust-tests.js [--jobs N] [--top N] [-- <test binary args>]
+// Usage: node scripts/rust-tests/rust-tests.js [--jobs N] [--top N] [--prerelease] [-- <test binary args>]
 // Builds the workspace's test binaries (cargo test --workspace --lib --bins --tests --no-run) and runs them all at
 // once, each in its package's folder, as cargo test would run them one after another; then the tests named timed_*
-// one binary at a time. With -- args, one run of every binary at once with those args. See README.md.
+// one binary at a time. With --prerelease, the same two phases over the tests ignored as "prerelease" only. With --
+// args, one run of every binary at once with those args. See README.md.
 import { spawn, spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { dirname, basename } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { skipsFor } from "./ignored.js";
+
+const REPO = fileURLToPath(new URL("../..", import.meta.url));
 
 /** @typedef {{ exe: string, dir: string, name: string }} Binary */
 /** @typedef {{ passed: number, failed: number, ignored: number }} Counts */
@@ -101,11 +105,12 @@ export const TIMED = "timed_";
  * binary's load cannot skew a timing.
  * @param {Binary[]} bins
  * @param {number} jobs
+ * @param {string[]} [extra] arguments for both phases (the prerelease run's `--ignored` and its skips)
  * @returns {Promise<Result[]>}
  */
-export async function runPhased(bins, jobs) {
-  const rest = await runAll(bins, { jobs, args: ["-q", "--skip", TIMED] });
-  const timed = await runAll(bins, { jobs: 1, args: ["-q", TIMED] });
+export async function runPhased(bins, jobs, extra = []) {
+  const rest = await runAll(bins, { jobs, args: ["-q", ...extra, "--skip", TIMED] });
+  const timed = await runAll(bins, { jobs: 1, args: ["-q", ...extra, TIMED] });
   return [...rest, ...timed];
 }
 
@@ -169,7 +174,8 @@ async function main(argv) {
   }
   const bins = binariesOf(build.stdout);
   const started = performance.now();
-  const results = args ? await runAll(bins, { jobs, args }) : await runPhased(bins, jobs);
+  const extra = own.includes("--prerelease") ? ["--ignored", ...skipsFor(REPO, process.env.WB_SWEEP === "full").flatMap((n) => ["--skip", n])] : [];
+  const results = args ? await runAll(bins, { jobs, args }) : await runPhased(bins, jobs, extra);
   const { ok, text } = summary(results, (performance.now() - started) / 1000, top);
   process.stdout.write(text);
   process.exit(ok ? 0 : 1);

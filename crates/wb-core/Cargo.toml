@@ -26,5 +26,8 @@ wb-ui = { path = "../wb-ui" }
 wb-verbs = { path = "../wb-verbs" }
 wb-workbench = { path = "../wb-workbench" }
 
+[dev-dependencies]
+wb-sweep = { path = "../wb-sweep" }
+
 [lints]
 workspace = true

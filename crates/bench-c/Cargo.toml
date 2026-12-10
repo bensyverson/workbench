@@ -15,6 +15,7 @@ bench-eval = { path = "../bench-eval" }
 bench-ir = { path = "../bench-ir" }
 bench-math = { path = "../bench-math" }
 bench-syntax = { path = "../bench-syntax" }
+wb-sweep = { path = "../wb-sweep" }
 
 [lints]
 workspace = true

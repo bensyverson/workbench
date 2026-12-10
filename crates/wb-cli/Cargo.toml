@@ -23,6 +23,7 @@ wb-package = { path = "../wb-package" }
 [dev-dependencies]
 wb-abi = { path = "../wb-abi" }
 wb-base = { path = "../wb-base" }
+wb-sweep = { path = "../wb-sweep" }
 
 [lints]
 workspace = true

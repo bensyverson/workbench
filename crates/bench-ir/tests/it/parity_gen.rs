@@ -10,6 +10,7 @@ use crate::run_common;
 use bench_rt::{Budget, Execution, RunError, TrapKind};
 use run_common::*;
 use std::collections::BTreeMap;
+use wb_sweep::Sweep;
 
 /// The default depth, so `deep(400)` runs out of it; steps and cells small enough that a loop of
 /// 100,000 passes or a list grown in one runs out quickly.
@@ -48,9 +49,14 @@ impl Tally {
 
 /// Runs seeds `from..to`; every difference, with its seed and program, fails.
 fn sweep(from: u64, to: u64) -> Tally {
+    sweep_seeds((from..to).collect())
+}
+
+/// Runs each of `seeds`.
+fn sweep_seeds(seeds: Vec<u64>) -> Tally {
     let mut tally = Tally::default();
     let mut bad = Vec::new();
-    for seed in from..to {
+    for seed in seeds {
         let src = progen::program(seed, progen::SIZE);
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
@@ -128,7 +134,14 @@ fn a_short_sweep_agrees() {
 #[test]
 #[ignore = "prerelease"]
 fn a_long_sweep_agrees() {
-    let t = sweep(1_000, 6_000);
+    // Seeds 1000..6000 in full; else both ends and 300 seeded ones (a seed is a program).
+    let draw = Sweep::new();
+    let t = sweep_seeds(
+        draw.ints(1_000, 5_999, &[], 298)
+            .into_iter()
+            .map(|s| s as u64)
+            .collect(),
+    );
     for k in [TrapKind::Steps, TrapKind::Depth, TrapKind::Cells] {
         assert!(t.of(k) > 0, "{k:?}: {:?}", t.ends);
     }

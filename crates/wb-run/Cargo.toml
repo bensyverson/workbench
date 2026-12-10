@@ -20,6 +20,7 @@ wb-host = { path = "../wb-host" }
 # The composed run's tests compose bench-check's workbench fixtures with the check that builds the
 # record (a dev-dependency cycle: wb-workbench depends on wb-run; integration tests share one wb-run).
 wb-workbench = { path = "../wb-workbench" }
+wb-sweep = { path = "../wb-sweep" }
 
 [lints]
 workspace = true

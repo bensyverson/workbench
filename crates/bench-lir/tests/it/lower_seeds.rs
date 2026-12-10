@@ -10,6 +10,7 @@ use crate::run_common;
 use bench_rt::Budget;
 use lir_common::*;
 use run_common::*;
+use wb_sweep::Sweep;
 
 const SWEEP: Budget = Budget {
     steps: 20_000,
@@ -19,8 +20,14 @@ const SWEEP: Budget = Budget {
 
 /// Runs seeds `from..to`; returns (compiled, total, refused by form).
 fn sweep(from: u64, to: u64) -> (usize, usize, Refused) {
+    sweep_seeds((from..to).collect())
+}
+
+/// Runs each of `seeds`.
+fn sweep_seeds(seeds: Vec<u64>) -> (usize, usize, Refused) {
+    let total = seeds.len();
     let (mut bad, mut compiled, mut refused) = (Vec::new(), 0, Refused::default());
-    for seed in from..to {
+    for seed in seeds {
         let src = progen::program(seed, progen::SIZE);
         let full = format!("bench 1\n{src}\n");
         let c = bench_check::check_source(&full);
@@ -68,7 +75,7 @@ fn sweep(from: u64, to: u64) -> (usize, usize, Refused) {
         }
     }
     assert!(bad.is_empty(), "{} differ:\n{}", bad.len(), bad.join("\n\n"));
-    (compiled, (to - from) as usize, refused)
+    (compiled, total, refused)
 }
 
 #[test]
@@ -82,7 +89,14 @@ fn the_fast_seeds_agree_where_they_compile() {
 #[test]
 #[ignore = "prerelease"]
 fn a_long_sweep_agrees_where_it_compiles() {
-    let (compiled, total, refused) = sweep(1_000, 6_000);
+    // Seeds 1000..6000 in full; else both ends and 300 seeded ones (a seed is a program).
+    let draw = Sweep::new();
+    let (compiled, total, refused) = sweep_seeds(
+        draw.ints(1_000, 5_999, &[], 298)
+            .into_iter()
+            .map(|s| s as u64)
+            .collect(),
+    );
     println!("compiled {compiled} of {total}\nrefused by form:\n{}", refused.show());
     // A refusal is allowed (never an internal error, which `sweep` would not survive), but it is
     // listed in the README with its reason: none is expected.

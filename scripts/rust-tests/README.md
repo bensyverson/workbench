@@ -6,7 +6,10 @@ The pre-commit hook's Rust test run. `cargo test` runs the workspace's test bina
 node scripts/rust-tests/rust-tests.js                       # the hook's run: prints one summary line, or each failing binary's output
 node scripts/rust-tests/rust-tests.js --jobs 4 --top 10     # at most 4 binaries at once; name the 10 slowest
 node scripts/rust-tests/rust-tests.js -- --ignored          # every binary at once with these args, in one phase
+node scripts/rust-tests/rust-tests.js --prerelease          # only the tests ignored as "prerelease" (+ "release" under WB_SWEEP=full), same two phases
 ```
+
+`--prerelease` is the Rust part of [`npm run test:prerelease`](../prerelease/README.md). `ignored.js` reads each `#[ignore = "<reason>"]` from `crates/**/*.rs` and skips every test whose reason is not `prerelease`, so a red probe ignored for a filed finding does not fail the run (the Rust half went from 723 s to the figure in [the findings](../../project/2026-12-10-prerelease-suite-times.md)).
 
 Exit 0 when every binary passes, 1 when one fails, 2 on a bad flag, 4 when the test build fails.
 

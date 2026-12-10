@@ -13,5 +13,8 @@ bench-rt = { path = "../bench-rt" }
 bench-syntax = { path = "../bench-syntax" }
 wb-base = { path = "../wb-base" }
 
+[dev-dependencies]
+wb-sweep = { path = "../wb-sweep" }
+
 [lints]
 workspace = true

@@ -10,7 +10,8 @@
   "scripts": {
     "serve": "node scripts/serve/serve.js",
     "test": "node --test \"{web,scripts,crates}/**/*.test.{cjs,mjs,js}\" \"{web,scripts,crates}/**/*-test.{cjs,mjs,js}\" \"{web,scripts,crates}/**/*_test.{cjs,mjs,js}\" \"{web,scripts,crates}/**/test-*.{cjs,mjs,js}\" \"{web,scripts,crates}/**/test.{cjs,mjs,js}\" \"{web,scripts,crates}/**/test/**/*.{cjs,mjs,js}\"",
-    "test:prerelease": "node --test \"**/prerelease/*.prerelease.js\"; js=$?; cargo test --workspace --no-fail-fast -- --ignored --skip red_probe_; rs=$?; cargo test --workspace --doc --no-fail-fast; rd=$?; exit $((js | rs | rd))",
+    "test:prerelease": "node scripts/prerelease/prerelease.js",
+    "test:release": "node scripts/prerelease/prerelease.js --release",
     "typecheck": "tsc --noEmit",
     "prepare": "git config core.hooksPath .githooks"
   },

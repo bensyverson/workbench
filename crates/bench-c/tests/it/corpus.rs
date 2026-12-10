@@ -10,6 +10,7 @@ use bench_check::FileId;
 use bench_lir::lir;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use wb_sweep::Sweep;
 
 struct Compiled {
     name: String,
@@ -142,8 +143,13 @@ fn entry_case(p: &Compiled) -> Case {
 
 /// Every `stride`th program: the interpreter and C agree on value, trap, counts and memory.
 fn run_parity(stride: usize, flags: &[&str], exact: bool) {
+    run_parity_of(|len| (0..len).step_by(stride).collect(), flags, exact);
+}
+
+/// The programs `pick` names of the corpus's `len`: the interpreter and C agree on value, trap, counts and memory.
+fn run_parity_of(pick: impl Fn(usize) -> Vec<usize>, flags: &[&str], exact: bool) {
     let (progs, _, _) = lowered_corpus();
-    let picked: Vec<&Compiled> = progs.iter().step_by(stride).collect();
+    let picked: Vec<&Compiled> = pick(progs.len()).into_iter().map(|i| &progs[i]).collect();
     let failures = Mutex::new(Vec::new());
     parallel(&picked, |p| {
         let r = std::panic::catch_unwind(|| parity(&p.lir, &[entry_case(p)], flags, exact));
@@ -174,9 +180,24 @@ fn a_sample_of_the_corpus_runs_in_c_as_the_interpreter_runs_it() {
 #[test]
 #[ignore = "prerelease"]
 fn every_corpus_program_that_bridges_nothing_runs_in_c_as_the_interpreter_runs_it() {
-    run_parity(1, &["-O0"], true);
-    run_parity(1, &["-O1"], false);
-    run_parity(1, &["-O0", "-DBOUNDS"], true);
+    // The whole corpus under each flag set in full; else the first and last program and a seeded fifth of the rest,
+    // drawn anew for each flag set.
+    let sweep = Sweep::new();
+    for (salt, flags, exact) in [
+        (1, &["-O0"][..], true),
+        (2, &["-O1"], false),
+        (3, &["-O0", "-DBOUNDS"], true),
+    ] {
+        let pick = |len: usize| {
+            let sample = len / 5;
+            sweep
+                .ints_salted(salt, 0, len as i64 - 1, &[], sample)
+                .into_iter()
+                .map(|i| i as usize)
+                .collect()
+        };
+        run_parity_of(pick, flags, exact);
+    }
 }
 
 #[test]

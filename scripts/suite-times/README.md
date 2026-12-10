@@ -5,7 +5,10 @@ Where the JS fast suite's time goes. Runs `npm test`'s file set (its patterns, r
 ```
 node scripts/suite-times/suite-times.js [--top 25]
 node scripts/suite-times/suite-times.js --xml <junit.xml> --top 40   # read a report already written
+node scripts/suite-times/suite-times.js --prerelease                  # the JS prerelease files instead of the fast suite
 ```
+
+The Rust prerelease tests' times: `RUSTC_BOOTSTRAP=1 cargo test --workspace --no-fail-fast -- --ignored --skip red_probe_ -Z unstable-options --report-time` (every ignored test, one binary after another), or `WB_SWEEP=full node scripts/rust-tests/rust-tests.js --prerelease` for the release tier's wall time.
 
 Tests run in parallel across files, so the suite's wall time is bounded by the sum of all test times divided by the cores, and by the longest file. Cut the sum first (move long seeded runs, sweeps and trial-harness checks to `prerelease/`), then the longest files.
 

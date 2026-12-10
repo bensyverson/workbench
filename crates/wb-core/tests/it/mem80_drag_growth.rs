@@ -14,8 +14,11 @@ use super::session_bench_package_write::{CAMERA, LENSBENCH, files};
 use wb_abi::Event;
 use wb_abi::schema::event;
 use wb_core::live_bench::LiveBench;
+use wb_sweep::Sweep;
 
-const FRAMES: usize = 3_600;
+const FULL_FRAMES: usize = 3_600;
+/// A quarter of a minute is a sample: the growth is linear in the frames, so the budget scales with them.
+const SAMPLED_FRAMES: usize = 900;
 /// The entry text's padding for the budget: a shipped workbench's entry file is 75 to 120 KB.
 const PADDED_KIB: usize = 100;
 /// What a minute's drag may grow the process by.
@@ -50,7 +53,7 @@ fn pad(kib: usize) -> String {
     s
 }
 
-fn package_drag(kib: usize) -> (u64, usize, usize) {
+fn package_drag(kib: usize, frames: usize) -> (u64, usize, usize) {
     let text = format!("{}{}", workbench(), pad(kib));
     let mut b = LiveBench::open("camera.bench", &text, &files(&lens()))
         .expect("composes")
@@ -58,7 +61,7 @@ fn package_drag(kib: usize) -> (u64, usize, usize) {
     let h = handle(&b.show());
     let before = rss_kib();
     b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
-    for i in 0..FRAMES {
+    for i in 0..frames {
         b.event(&pointer(event::POINTER_MOVE, h, [500.0 + 60.0 * i as f32, 500.0]));
         b.frame(1.0 / 60.0);
     }
@@ -70,7 +73,7 @@ fn package_drag(kib: usize) -> (u64, usize, usize) {
     (grew, rebuilds, text.len())
 }
 
-fn entry_drag(kib: usize) -> (u64, usize) {
+fn entry_drag(kib: usize, frames: usize) -> (u64, usize) {
     let text = format!("{CAMERA}{}", pad(kib));
     let mut e = LiveBench::open("camera.bench", &text, &files(LENSBENCH))
         .expect("composes")
@@ -78,7 +81,7 @@ fn entry_drag(kib: usize) -> (u64, usize) {
     e.show();
     let (row, _) = e.slider_nodes("sensor").expect("the sensor slider");
     let before = rss_kib();
-    for i in 0..FRAMES {
+    for i in 0..frames {
         e.event(&Event {
             kind: event::INPUT,
             value: format!("{}", 60.0 + i as f64 / 40.0),
@@ -98,7 +101,7 @@ fn entry_drag(kib: usize) -> (u64, usize) {
 }
 
 /// The growth a child process measured for one drag (`MEM80_MODE`), and the rebuilds it logged, by reading its report.
-fn child_growth(mode: &str) -> (u64, usize) {
+fn child_growth(mode: &str, frames: usize) -> (u64, usize) {
     let out = std::process::Command::new(std::env::current_exe().expect("this binary"))
         .args([
             "mem80_drag_growth::mem80_drag_growth",
@@ -108,6 +111,7 @@ fn child_growth(mode: &str) -> (u64, usize) {
         ])
         .env("MEM80_MODE", mode)
         .env("MEM80_KIB", PADDED_KIB.to_string())
+        .env("MEM80_FRAMES", frames.to_string())
         .output()
         .expect("runs the drag");
     let report = String::from_utf8_lossy(&out.stderr).into_owned();
@@ -135,26 +139,39 @@ fn mem80_drag_growth() {
         .ok()
         .and_then(|k| k.parse().ok())
         .unwrap_or(0);
+    let env_frames: usize = std::env::var("MEM80_FRAMES")
+        .ok()
+        .and_then(|k| k.parse().ok())
+        .unwrap_or(FULL_FRAMES);
     match std::env::var("MEM80_MODE").as_deref() {
         Ok("entry") => {
-            let (grew, rebuilds) = entry_drag(kib);
+            let (grew, rebuilds) = entry_drag(kib, env_frames);
             eprintln!("entry drag, {kib} KiB pad: grew {grew} KiB over {rebuilds} logged rebuilds");
         }
         Ok("package") => {
-            let (grew, rebuilds, len) = package_drag(kib);
+            let (grew, rebuilds, len) = package_drag(kib, env_frames);
             eprintln!("package drag, entry text {len} bytes: grew {grew} KiB over {rebuilds} logged rebuilds");
         }
         _ => {
-            for mode in ["package", "entry"] {
-                let (grew, rebuilds) = child_growth(mode);
+            // A sample is a quarter of the minute against a quarter of the budget; the two drags run side by side, each in
+            // its own process.
+            let frames = Sweep::new().count(SAMPLED_FRAMES, FULL_FRAMES);
+            let budget = BUDGET_KIB * frames as u64 / FULL_FRAMES as u64;
+            let grown: Vec<(&str, (u64, usize))> = std::thread::scope(|scope| {
+                let each: Vec<_> = ["package", "entry"]
+                    .map(|mode| scope.spawn(move || (mode, child_growth(mode, frames))))
+                    .into();
+                each.into_iter().map(|t| t.join().expect("a drag")).collect()
+            });
+            for (mode, (grew, rebuilds)) in grown {
                 eprintln!("{mode} drag on a {PADDED_KIB} KiB pad: grew {grew} KiB over {rebuilds} logged rebuilds");
                 // a drag that logs few rebuilds would meet the budget without holding what the budget is about
-                assert!(rebuilds >= FRAMES / 2, "the {mode} drag logged {rebuilds} rebuilds");
+                assert!(rebuilds >= frames / 2, "the {mode} drag logged {rebuilds} rebuilds");
                 assert!(
-                    grew < BUDGET_KIB,
-                    "a {mode} drag on a ~100 KB entry grew the process by {} MiB, over the {} MiB budget",
+                    grew < budget,
+                    "a {mode} drag of {frames} frames on a ~100 KB entry grew the process by {} MiB, over the {} MiB budget",
                     grew / 1024,
-                    BUDGET_KIB / 1024
+                    budget / 1024
                 );
             }
         }

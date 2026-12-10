@@ -1,0 +1,30 @@
+# prerelease
+
+The slow suites, run at once. Two tiers:
+
+```
+npm run test:prerelease    # a session's wrap-up: every sweep is its extremes plus a seeded sample of the middle
+npm run test:release       # a release: every sweep in full (WB_SWEEP=full), the tests ignored as "release" too
+node scripts/prerelease/prerelease.js [--release] [--only js|rust|doc]
+```
+
+It runs three parts at the same time and prints one line each, with each failing part's output first. Exit 0 when all pass, 1 when one fails, 2 on a bad flag.
+
+| Part | Runs |
+|---|---|
+| `js` | `**/prerelease/*.prerelease.js` (`node --test`): the sleepy-driven probes (slow-probe, gpu-parity, the guide trial's check) and the wasm review files |
+| `rust` | `node scripts/rust-tests/rust-tests.js --prerelease`: every test binary at once, only the tests ignored as `"prerelease"` (as `"release"` too under `--release`); `timed_*` tests alone afterward |
+| `doc` | `cargo test --workspace --doc` |
+
+## Which `#[ignore]` runs
+
+Cargo cannot filter ignored tests by reason, so `scripts/rust-tests/ignored.js` reads each `#[ignore = "<reason>"]` from the sources and passes every test whose reason is not `prerelease` (or `release`) to `--skip`. A red probe landed for a filed finding (`#[ignore = "to file: ..."]`), a measuring tool or a timing probe is never run, with no naming convention to remember: give the ignore a reason that says what it is. `--skip` matches substrings, so the script fails when a skipped name sits inside a prerelease test's name; rename one. A test a macro names (`fn $name`) is not seen, so it is always run.
+
+## A sweep: extremes plus a sample
+
+A test that sweeps a domain draws its cases from `wb_sweep::Sweep` ([crate README](../../crates/wb-sweep/README.md)): both ends and every known-hard value, plus a random sample of the middle from a seed that is new each run. A failure prints `replay with WB_SEED=<n>`; run the test with that variable set (and `-- --ignored <name>`) to repeat it. `WB_SWEEP=full` (what `test:release` sets) makes the same test run every case. Keep the fast suite's own samples fixed: they gate every commit and must not flake.
+
+## Traps
+
+- **A sampled prerelease run is green and the release run is red** → a failure in the middle that the sample missed; run the test with `WB_SWEEP=full`, fix it, and add the case to the sweep's extremes. (confirmed 2026-12-10)
+- **`test:prerelease` takes minutes longer in a fresh worktree** → the JS probes build `wb` and the core in release (`cargo build --release`), cold once. (confirmed 2026-12-10)

@@ -5,6 +5,7 @@
 use crate::common;
 use common::{checked, json, s};
 use wb_run::{EngineKind, Input, InputKind, Later, Run, RunError, RunOptions, Seconds, replay};
+use wb_sweep::Sweep;
 
 /// A Program with an event input (a union), a value input with a default, a param, `Time`, `Rng`
 /// and an event output. A `level` of 3 traps (an index past the list), so a run can stop.
@@ -482,9 +483,12 @@ fn seeded_rewinds_reach_the_original_hashes_on_the_ir_interpreter() {
 #[test]
 #[ignore = "prerelease"]
 fn seeded_rewinds_reach_the_original_hashes_long() {
-    for (clock, seeds) in [("", 0..600u32), (FAST_TICK, 0..300u32), (TICK, 0..300u32)] {
+    // Seeds 0..600 and 0..300 in full; else both ends of each and a seeded sample of the rest (a seed is a script).
+    let sweep = Sweep::new();
+    for (clock, last, sample) in [("", 599, 38), (FAST_TICK, 299, 18), (TICK, 299, 18)] {
         let src = program(clock);
-        for seed in seeds {
+        for seed in sweep.ints(0, last, &[], sample) {
+            let seed = seed as u32;
             rewinds_reach_the_original(&src, seed, 40, EngineKind::Tree);
             rewinds_reach_the_original(&src, seed, 40, EngineKind::Ir);
         }

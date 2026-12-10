@@ -147,6 +147,15 @@ test("runPhased runs every binary at once without its timed_ tests, then each bi
   assert.match(summary(results, 1, 1).text, /^rust: 2 binaries, 8 passed/);
 });
 
+test("runPhased passes extra arguments (the prerelease run's --ignored and skips) to both phases", async () => {
+  const { make } = fakes();
+  const results = await runPhased([make("a", 0, 0)], 1, ["--ignored", "--skip", "red_depth"]);
+  assert.deepEqual(
+    results.map((r) => r.output.match(/args (.*)\n/)?.[1]),
+    ["-q --ignored --skip red_depth --skip timed_", "-q --ignored --skip red_depth timed_"],
+  );
+});
+
 test("a run of no binaries is a failure: a gate that ran nothing must not pass", () => {
   const none = summary([], 0, 3);
   assert.equal(none.ok, false);

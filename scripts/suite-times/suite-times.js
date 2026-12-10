@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Usage: node scripts/suite-times/suite-times.js [--top N] [--xml FILE]
-// Runs the fast suite with the junit reporter and prints the slowest files
+// Usage: node scripts/suite-times/suite-times.js [--top N] [--xml FILE] [--prerelease]
+// Runs the fast suite (or, with --prerelease, the JS prerelease files) with the junit reporter and prints the slowest files
 // (sum of test times) and the slowest single tests. With --xml FILE it reads
 // an existing junit report instead of running. See README.md.
 import { spawnSync } from "node:child_process";
@@ -17,9 +17,11 @@ const top = Number(flag("--top", "25"));
 let xml = flag("--xml", "");
 if (!xml) {
   xml = join(mkdtempSync(join(tmpdir(), "suite-times-")), "junit.xml");
-  // npm test's own file patterns, so this times exactly the fast suite
+  // npm test's own file patterns, so this times exactly the fast suite; --prerelease times the prerelease files instead
   const script = JSON.parse(readFileSync("package.json", "utf8")).scripts.test;
-  const patterns = [...script.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const patterns = args.includes("--prerelease")
+    ? ["**/prerelease/*.prerelease.js"]
+    : [...script.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   spawnSync(
     process.execPath,
     ["--test", "--test-reporter=junit", `--test-reporter-destination=${xml}`, ...patterns],

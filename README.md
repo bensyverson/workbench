@@ -16,7 +16,8 @@ cargo build -p wb-cli       # the `wb` command: target/debug/wb
 npm test                    # the web and scripts tests (they need the wasm builds the pre-commit hook makes)
 cargo test --workspace      # the Rust tests
 npm run typecheck           # tsc over web/ and scripts/
-npm run test:prerelease     # slow suites; run before a release
+npm run test:prerelease     # slow suites, sweeps sampled (a few minutes)
+npm run test:release        # the same with every sweep in full; run before a release
 ```
 
 ## Quick Start

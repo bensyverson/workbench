@@ -1,0 +1,12 @@
+[package]
+name = "wb-sweep"
+description = "Test support: a sweep as its extremes plus a seeded random sample of the middle, or all of it."
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wb-base = { path = "../wb-base" }
+
+[lints]
+workspace = true

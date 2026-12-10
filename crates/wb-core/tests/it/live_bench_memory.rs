@@ -13,9 +13,12 @@ use super::session_bench_package_write::{CAMERA, LENSBENCH, files};
 use wb_abi::Event;
 use wb_abi::schema::event;
 use wb_core::live_bench::LiveBench;
+use wb_sweep::Sweep;
 
 /// 60 s at the display rate (one frame, and with it one preview, per frame).
-const FRAMES: usize = 3_600;
+const FULL_FRAMES: usize = 3_600;
+/// A sample of the drag: the budget below is per Version, so it holds at any length.
+const SAMPLED_FRAMES: usize = 600;
 
 /// Resident set size in KiB, from `ps` (as `tests/live_memory.rs` reads it).
 fn rss_kib() -> u64 {
@@ -37,13 +40,14 @@ fn input(node: u32, value: &str) -> Event {
 #[test]
 #[ignore = "prerelease"]
 fn a_long_drag_on_a_package_literal_keeps_a_small_version_each() {
-    // A Grip's drag on a package literal: one distinct value per frame, 60 s at display rate.
+    // A Grip's drag on a package literal: one distinct value per frame, 60 s at display rate (a sample: ten seconds).
+    let frames = Sweep::new().count(SAMPLED_FRAMES, FULL_FRAMES);
     let mut b = open();
     let h = handle(&b.show());
     let (opened, opened_bytes) = b.versions_held();
     let before = rss_kib();
     b.event(&pointer(event::POINTER_DOWN, h, [500.0, 500.0]));
-    for i in 0..FRAMES {
+    for i in 0..frames {
         b.event(&pointer(event::POINTER_MOVE, h, [500.0 + 60.0 * i as f32, 500.0]));
         b.frame(1.0 / 60.0);
     }
@@ -52,7 +56,7 @@ fn a_long_drag_on_a_package_literal_keeps_a_small_version_each() {
     let grew = rss_kib().saturating_sub(before);
     let record = b.record();
     eprintln!(
-        "package literal: {FRAMES} frames kept {held} new Versions ({bytes} bytes of their files' \
+        "package literal: {frames} frames kept {held} new Versions ({bytes} bytes of their files' \
          text; the run opened holding {opened} for {opened_bytes} bytes; the process grew {grew} KiB; \
          the record names {} versions and carries {} rebuild inputs)",
         record.versions.len(),
@@ -67,13 +71,13 @@ fn a_long_drag_on_a_package_literal_keeps_a_small_version_each() {
     let (row, _) = e.slider_nodes("sensor").expect("the sensor slider");
     let (e_opened, _) = e.versions_held();
     let e_before = rss_kib();
-    for i in 0..FRAMES {
+    for i in 0..frames {
         e.event(&input(row, &format!("{}", 60.0 + i as f64 / 40.0)));
         e.frame(1.0 / 60.0);
     }
     let (e_count, e_bytes) = e.versions_held();
     eprintln!(
-        "entry-file literal: {FRAMES} frames kept {} new Versions ({e_bytes} bytes; the process grew \
+        "entry-file literal: {frames} frames kept {} new Versions ({e_bytes} bytes; the process grew \
          {} KiB)",
         e_count - e_opened,
         rss_kib().saturating_sub(e_before)

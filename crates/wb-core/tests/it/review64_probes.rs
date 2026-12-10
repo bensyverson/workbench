@@ -40,7 +40,7 @@ fn a_runaway_function_pick_traps_with_a_truncated_trace() {
 
 #[test]
 #[ignore = "prerelease"]
-fn a_runaway_function_pick_does_not_hold_the_worker() {
+fn timed_a_runaway_function_pick_does_not_hold_the_worker() {
     let took = a_runaway_pick_took();
     assert!(took.as_secs_f64() < 5.0, "{took:?}");
 }
