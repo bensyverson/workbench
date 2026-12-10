@@ -199,12 +199,19 @@ impl<'a> Machine<'a> {
             CallTarget::StringFrom(StringFrom::Name) => Ok(first),
             CallTarget::StringFrom(kind) => {
                 // A string made counts by code point; the source has at least as many items.
-                self.charge(first.as_list().len(), fid, span)?;
+                let n = match &first {
+                    Val::Bytes(b) => b.len(),
+                    other => other.as_list().len(),
+                };
+                self.charge(n, fid, span)?;
                 Ok(match kind {
                     StringFrom::Name => first.clone(),
                     StringFrom::Chars => Val::str(&first.as_list().iter().filter_map(char_of).collect::<String>()),
                     StringFrom::Utf8 => {
-                        let bytes: Vec<u8> = first.as_list().iter().map(|v| v.as_int() as u8).collect();
+                        let bytes: Vec<u8> = match &first {
+                            Val::Bytes(b) => b.to_vec(),
+                            other => other.as_list().iter().map(|v| v.as_int() as u8).collect(),
+                        };
                         String::from_utf8(bytes).map_or(Val::None, |s| Val::Str(Rc::new(s)))
                     }
                     StringFrom::Units => {
@@ -214,9 +221,14 @@ impl<'a> Machine<'a> {
                 })
             }
             CallTarget::BytesOf => {
-                self.charge(first.as_list().len(), fid, span)?;
-                Ok(first)
+                let bytes: Vec<u8> = match &first {
+                    Val::Bytes(b) => b.to_vec(),
+                    other => other.as_list().iter().map(|v| v.as_int() as u8).collect(),
+                };
+                self.charge(bench_rt::bytes_cells(bytes.len()), fid, span)?;
+                Ok(Val::bytes(bytes))
             }
+            CallTarget::BytesCount => bench_rt::core_bytes::zeroed(self, first.as_int(), fid, span),
             CallTarget::SetOf => {
                 let mut s: OrderedMap<Key, ()> = OrderedMap::new();
                 for v in first.as_list() {

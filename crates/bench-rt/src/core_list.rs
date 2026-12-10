@@ -1,7 +1,9 @@
-//! List, map and set functions (`[list.fn]`, `[map.functions]`, `[set.type]`). `Bytes` is a list.
+//! List, map and set functions (`[list.fn]`, `[map.functions]`, `[set.type]`). `Bytes` is a list too, packed: its
+//! functions are in `core_bytes.rs`.
 
 use crate::core::CoreCx;
 use crate::core::CoreHost;
+use crate::core_bytes::BytesOps;
 use crate::trap::{R, TrapKind};
 use crate::value::{Key, Val, same_value_zero};
 use bench_check::TyKind;
@@ -19,6 +21,7 @@ fn slice_bounds(args: &[Val], n: usize) -> (usize, usize) {
 }
 
 pub(crate) trait ListOps: CoreHost {
+    // A `Bytes` takes the list functions through `BytesOps` (a blanket impl over `CoreHost`).
     #[inline(never)]
     fn core_list(&mut self, name: &str, args: &mut [Val], cx: &CoreCx) -> Option<R> {
         match &args[0] {
@@ -30,6 +33,7 @@ pub(crate) trait ListOps: CoreHost {
                 let xs = xs.clone();
                 self.list_fn(name, args, xs, cx)
             }
+            Val::Bytes(_) => self.core_bytes(name, args, cx),
             Val::Map(_) | Val::Set(_) => self.keyed_fn(name, args, cx),
             _ => None,
         }

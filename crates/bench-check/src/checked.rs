@@ -271,6 +271,8 @@ pub enum CallTarget {
     CharOf,
     StringFrom(StringFrom),
     BytesOf,
+    /// `Bytes(count: <n>)`: `n` zero bytes.
+    BytesCount,
     SetOf,
     /// `List(<n>, <f>)`.
     ListOf,
@@ -614,6 +616,9 @@ pub struct Checked {
     /// its type (`[settle.data-checked]`): the build turns it into the constant's value. A file the host
     /// did not hold has no entry.
     pub data_files: wb_base::OrderedMap<DeclRef, wb_base::Value>,
+    /// The raw bytes of each `file <c>: Bytes = "<path>"` declaration whose data file the host held
+    /// (`[file.bytes]`).
+    pub data_bytes: wb_base::OrderedMap<DeclRef, Vec<u8>>,
     /// The names each `name ... from` kind lists, when its file was read, in file order.
     pub data_names: wb_base::OrderedMap<DeclRef, Vec<String>>,
     /// The files each glob `file` declaration matched, by path, when the host could list them.

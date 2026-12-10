@@ -43,7 +43,7 @@ Bench is a language for computation that must give the same answer in a browser,
 | `[<T>]` | a list |
 | `[<K>: <V>]` | a map |
 | `Set< <T> >` | a set (the outer `<` `>` are literal: `Set<String>`) |
-| `Bytes` | a list of `u8`, packed |
+| `Bytes` | a list of `u8`, packed: a byte takes one byte, and a run charges one cell per 16 (`[decide.budgets]`) |
 | `(<T>, <U>)` | a tuple |
 | `vec2`, `vec3`, `vec4` | small vectors of `f64` |
 | `<T>?` | a `<T>` or `none` |
@@ -434,7 +434,7 @@ Rulings on gaps and loose rules; where one changes a sentence above, that senten
   | `findIndex` | `findIndex<T>(<xs>: [T], <test>: (T) -> bool) -> int?` |
   | `List` | `List<T>(<n>: int, <f>: (int) -> T) -> [T]` |
   | `Set` | `Set<T>(<xs>: [T]) -> Set<T>` |
-  | `Bytes` | `Bytes(<xs>: [u8]) -> Bytes` |
+  | `Bytes` | `Bytes(<xs>: [u8]) -> Bytes`, and `Bytes(count: <n>) -> Bytes` (`<n>` zero bytes, none for a negative `<n>`) |
 
   `Bytes` takes every list function as a `[u8]` does (`count`, `<b>[<i>]`, `get`, `first`, `slice`, `+`, `map`, `for` …); `slice`, `reversed`, `filter`, `sorted` and `+` give `Bytes`.
 - **[decide.failing-lambdas]** `map`, `filter`, `flatMap`, `reduce`, `any`, `all`, `find`, `findIndex`, `sorted`, `List` and `unwrap` accept a lambda that fails. The call then fails with the lambda's failure type and must be marked `try` or taken apart with `match`; the lambdas in one call must fail with one type. A function of yours that takes a function gets no such freedom: its parameter type says `fails` or it does not.
@@ -457,6 +457,7 @@ Rulings on gaps and loose rules; where one changes a sentence above, that senten
 - **[decide.reduce-literal]** In `reduce`, a literal `<initial>` waits like any literal (`[decide.inference]`) and settles from the lambda's result: `<xs>.reduce(0, (a, b) => a + b)` on `[f64]` is an `f64`. The place the call stands in never settles it.
 - **[decide.failing-function-values]** `[decide.failing-lambdas]` covers a function value as much as lambda syntax: a named function that fails may be passed to `map`, `filter`, `flatMap`, `reduce`, `any`, `all`, `find`, `findIndex`, `sorted`, `List` and `unwrap`, and the call fails with its failure type. A parameter of your own function that takes a function still says `fails` or does not.
 - **[decide.bytes-lists]** `Bytes` takes every list function as a `[u8]` does, `min` and `max` included. `[u8] == Bytes` compares. `max` is capacity, not identity, for `==`: `[<T>] == [<T> max <n>]` compares.
+- **[decide.bytes-accessors]** The core reads and writes numbers in a `Bytes`, a byte offset `<at>` from its start: `<b>.u16le(<at>)`, `u32le`, `i32le` (an `int`), `f32le` and `f64le`, and the same with `be` for big-endian, give `u16`, `u32`, `int`, `f32` and `f64`. On a `var` or `inout` place, `<b>.setU16le(<at>, <v>)` and the rest (`setU32le`, `setI32le`, `setF32le`, `setF64le`, each with `be`) write them. `<b>.fill(<v>: u8, <from>: int = 0, <to>: int? = none)` sets the bytes from `<from>` up to, not including, `<to>` (the end when `<to>` is left off or `none`), and `<b>.copy(from: <src>, at: <i>)` (the labels are written; `at` defaults to 0) copies all of `<src>` in at `<i>`. A read or write that does not lie wholly inside the bytes, a `fill` range outside `0...count` or reversed, and a `copy` that does not fit trap `index` at the call, before anything changes. None of them makes bytes, so none charges a cell; the floats read and write their IEEE bits, and a NaN keeps its bits. Of the higher-order list functions the IR (and so the LIR and wasm) takes `filter` and `sorted` on a `Bytes` only; `[u8] == Bytes` checks but the IR does not lower it (a verifier refusal, V301): both are open.
 - **[decide.type-param-names]** A type parameter may not be named like a built-in type (`fn f<int>`), as `[settle.keywords]` says of a declaration.
 - **[decide.inout-no-default]** An `inout` parameter has no default: there is no value to bind at a call that omits it, and the caller owes a place.
 - **[decide.expression-statements]** An expression statement must be a call, or a `try` of one (`[decide.discard]`). `<x> + 1` or `<x>` alone is refused, with an edit that removes the line unless the expression holds a call (removing it would drop the call's effects: a tip only).
@@ -482,7 +483,7 @@ Rulings on gaps and loose rules; where one changes a sentence above, that senten
 - **[decide.budgets]** The budgets in `[guarantee.runs]` count alike on every backend, so a run that stops on one stops at the same place on all. The host sets each limit and when the counts start over; the language fixes what is counted: The new map keys one place adds (`<m>[<a>, default: …][<b>, default: …]`) are charged together, once the place is walked.
   - **steps:** one for each pass of a `for` or `while` body, charged as the pass begins (after a `while`'s test), and one for each call of a function you declared or of a lambda, charged as the function is entered, after its arguments and defaults are evaluated. A lambda that a core function calls (`map`, `sorted`, …) is charged like any other; the core function's own work is not.
   - **depth:** the calls of your functions and lambdas in progress. A call that would pass the limit stops at the call. Core functions do not count.
-  - **cells:** what values gain, when an operation makes them: one cell per item of a list or `Bytes`, entry of a map, member of a set, and code point of a string. An operation that makes a new collection or string charges everything in it that is new (`map`, `slice`, `chars`, `keys`, interpolation, each piece of a `split`); `+`, `+=`, `push`, `insert` and storing a new map key charge only what they add. Literals, copies and assignment charge nothing, and changing a copy charges only what the change adds. Cells count what was made, not what is still held, so the count never goes down.
+  - **cells:** what values gain, when an operation makes them: one cell per item of a list, per 16 bytes of `Bytes` (rounded up, for the bytes the operation makes: `Bytes(<xs>)`, `Bytes(count:)`, `slice`, `reversed`, `filter`, `sorted`, `.utf8`, and a `+` or `push` for the bytes it adds), entry of a map, member of a set, and code point of a string. An operation that makes a new collection or string charges everything in it that is new (`map`, `slice`, `chars`, `keys`, interpolation, each piece of a `split`); `+`, `+=`, `push`, `insert` and storing a new map key charge only what they add. Literals, copies and assignment charge nothing, and changing a copy charges only what the change adds. Cells count what was made, not what is still held, so the count never goes down.
 
 ### Flow and scope
 

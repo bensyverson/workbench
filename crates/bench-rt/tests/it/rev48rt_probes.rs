@@ -172,6 +172,7 @@ fn naive_eq(a: &Val, b: &Val, z: bool) -> bool {
         (Val::F64(x), Val::F64(y)) => num(*x, *y),
         (Val::Char(x), Val::Char(y)) => x == y,
         (Val::Str(x), Val::Str(y)) => x == y,
+        (Val::Bytes(x), Val::Bytes(y)) => x == y,
         (Val::List(x), Val::List(y)) | (Val::Tuple(x), Val::Tuple(y)) => {
             x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| naive_eq(p, q, z))
         }
@@ -209,6 +210,7 @@ fn rec(r: &Rec) -> Rc<Rec> {
 fn rebuilt(v: &Val) -> Val {
     match v {
         Val::List(xs) => Val::list(xs.iter().map(rebuilt).collect()),
+        Val::Bytes(b) => Val::bytes(b.to_vec()),
         Val::Tuple(xs) => Val::Tuple(Rc::new(xs.iter().map(rebuilt).collect())),
         Val::Map(m) => {
             let mut o: OrderedMap<Key, Val> = OrderedMap::new();

@@ -866,6 +866,10 @@ impl Cx<'_> {
                 };
                 (ty, CallTarget::StringFrom(from), vec![args[0].value])
             }
+            "Bytes" if args.len() == 1 && args[0].label.as_deref() == Some("count") => {
+                self.expr_as(args[0].value, INT);
+                (BYTES, CallTarget::BytesCount, vec![args[0].value])
+            }
             "Bytes" => {
                 let l = self.sema.types.list(U8);
                 let ids = self.plain_args(args, &[l], "Bytes", span)?;

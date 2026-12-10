@@ -88,16 +88,17 @@ pub fn read_gives(ck: &Checked, v: &Val) -> Result<Gives, String> {
             text: string(get("text")).ok_or_else(bad)?,
         }),
         "bytes" => {
-            let Some(Val::List(items)) = get("bytes") else {
-                return Err(bad());
+            let bytes = match get("bytes") {
+                Some(Val::Bytes(b)) => b.to_vec(),
+                Some(Val::List(items)) => items
+                    .iter()
+                    .map(|b| match b {
+                        Val::Int(i) => u8::try_from(*i).map_err(|_| bad()),
+                        _ => Err(bad()),
+                    })
+                    .collect::<Result<Vec<u8>, String>>()?,
+                _ => return Err(bad()),
             };
-            let bytes = items
-                .iter()
-                .map(|b| match b {
-                    Val::Int(i) => u8::try_from(*i).map_err(|_| bad()),
-                    _ => Err(bad()),
-                })
-                .collect::<Result<Vec<u8>, String>>()?;
             Ok(Gives::Bytes {
                 name: string(get("name")).ok_or_else(bad)?,
                 kind: string(get("type")).ok_or_else(bad)?,

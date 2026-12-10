@@ -129,8 +129,13 @@ impl Cx<'_> {
                 "",
             );
         }
-        for a in args.iter().skip(usize::from(opts.receiver.is_some())) {
+        for (k, a) in args.iter().enumerate().skip(usize::from(opts.receiver.is_some())) {
             if let Some(l) = &a.label {
+                // `<b>.copy(from: <src>, at: <i>)`: the one core function whose labels are written
+                // (`[decide.bytes-accessors]`); a label must be its parameter's name.
+                if opts.name == "copy" && sig.params.get(k).is_some_and(|p| p.name == *l) {
+                    continue;
+                }
                 self.err(
                     a.span,
                     codes::LABEL,

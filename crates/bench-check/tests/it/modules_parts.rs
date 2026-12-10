@@ -321,6 +321,17 @@ bad!(
     "file TEXTS: [String] = \"texts/*.txt\""
 );
 ok!(
+    file_bytes_ok,
+    "file.bytes",
+    "file ROM: Bytes = \"rom.bin\"\nfile PNG: Bytes = \"img/photo.png\"\nfn f() -> int { return ROM.count + int(PNG[0]) + int(ROM.u16le(0)) }"
+);
+bad!(
+    file_bytes_bad,
+    "file.bytes",
+    codes::FILE_TYPE,
+    "file ROMS: [String: Bytes] = \"roms/*.bin\""
+);
+ok!(
     file_constant_ok,
     "file.constant",
     "file BANNER: String = \"banner.txt\"\nlet SHOUT: String = BANNER.trim()\nfn f() -> String { return BANNER }"

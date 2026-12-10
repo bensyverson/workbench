@@ -34,6 +34,15 @@ pub(crate) fn check_file_decl(
     if ty == ERROR {
         return;
     }
+    // `[file.bytes]`: a `Bytes` file is the file's raw bytes, whatever its extension.
+    if ty == BYTES && !glob {
+        let full = crate::source::join_path(&src.files[d.file.0 as usize].path, path);
+        let key = (src.files[d.file.0 as usize].pkg.clone(), full);
+        if let Some(bytes) = src.data.get(&key) {
+            sema.data_bytes.insert(d, bytes.clone());
+        }
+        return;
+    }
     if glob {
         let ok = match sema.types.kind(ty).clone() {
             TyKind::Map(k, v) => k == STRING && (json || v == STRING),

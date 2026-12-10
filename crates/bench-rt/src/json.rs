@@ -95,7 +95,7 @@ fn to_json(ck: &Checked, ty: TyId, v: &Val, depth: usize) -> Result<Value, Strin
         (_, Val::Char(c)) => Ok(Value::String(c.to_string())),
         (_, Val::Str(s)) => Ok(Value::String(s.to_string())),
         (TyKind::List { elem, .. }, Val::List(xs)) => each(*elem, xs).map(Value::Array),
-        (TyKind::Bytes, Val::List(xs)) => each(bench_check::ty::U8, xs).map(Value::Array),
+        (TyKind::Bytes, Val::Bytes(b)) => Ok(Value::Array(b.iter().map(|x| Value::Number(f64::from(*x))).collect())),
         (TyKind::Tuple(items), Val::Tuple(xs)) => {
             let d = room(1)?;
             xs.iter()
@@ -351,7 +351,9 @@ impl Reader<'_, '_> {
                 }
                 self.items(*elem, xs).map(Val::list)
             }
-            (TyKind::Bytes, Value::Array(xs)) => self.items(bench_check::ty::U8, xs).map(Val::list),
+            (TyKind::Bytes, Value::Array(xs)) => self
+                .items(bench_check::ty::U8, xs)
+                .map(|items| Val::bytes(items.iter().map(|v| v.as_int() as u8).collect())),
             (TyKind::Set(elem), Value::Array(xs)) => {
                 let mut s: OrderedMap<Key, ()> = OrderedMap::new();
                 for (i, v) in self.items(*elem, xs)?.into_iter().enumerate() {

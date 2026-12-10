@@ -28,6 +28,7 @@ mod lir_common;
 mod rt_common;
 mod beat;
 mod borrow58;
+mod bytes_packed;
 mod heap;
 mod interp;
 mod layout;

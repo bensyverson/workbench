@@ -61,6 +61,12 @@ impl Machine<'_> {
             }
             return Ok(Val::Map(Rc::new(m)));
         }
+        if ty == bench_check::ty::BYTES {
+            return match ck.data_bytes.get(&d) {
+                Some(b) => Ok(Val::bytes(b.clone())),
+                None => Err("the host did not serve this file".to_string()),
+            };
+        }
         let Some(value) = ck.data_files.get(&d) else {
             return Err("the host did not serve this file".to_string());
         };

@@ -26,7 +26,31 @@ const HIGHER_ORDER: [&str; 10] = [
 /// Functions of `core_bodies.bench` that are primitives of the same name (they have no body
 /// there): the cells a body stands for, charged where bench-rt charges them, and bench-rt's
 /// check before it builds a batch; and `splitBefore`'s and the `Bytes` bodies' helpers.
-const BODY_PRIMS: [&str; 5] = ["charge", "reserve", "charsOf", "joinChars", "rawBytes"];
+const BODY_PRIMS: [&str; 9] = [
+    "charge",
+    "reserve",
+    "charsOf",
+    "joinChars",
+    "rawBytes",
+    "f32FromBits",
+    "f64FromBits",
+    "f32Bits",
+    "f64Half",
+];
+
+/// A `Bytes` accessor, setter, `fill` or `copy`: a core body (`core_bodies.bench`), not a primitive.
+fn is_bytes_body(name: &str) -> bool {
+    if matches!(name, "fill" | "copy") {
+        return true;
+    }
+    let base = match name.strip_prefix("set") {
+        Some(r) => r.to_ascii_lowercase(),
+        None => name.to_string(),
+    };
+    ["u16", "u32", "i32", "f32", "f64"]
+        .iter()
+        .any(|t| base.strip_prefix(t).is_some_and(|e| e == "le" || e == "be"))
+}
 
 /// The core functions that change their first argument's place.
 const CHANGING: &[&str] = &[
@@ -201,6 +225,7 @@ impl Fx<'_, '_> {
                 self.prim_call(name, ci, t, sp)
             }
             CallTarget::BytesOf => self.prim_call("Bytes", ci, t, sp),
+            CallTarget::BytesCount => self.prim_call("Bytes.count", ci, t, sp),
             CallTarget::SetOf => self.prim_call("Set", ci, t, sp),
             CallTarget::Vector(_) | CallTarget::VectorF(_) => {
                 let es = self.in_order(&ci.args.iter().map(|a| a.expr).collect::<Vec<_>>(), |fx, x| fx.expr(x))?;
@@ -308,6 +333,9 @@ impl Fx<'_, '_> {
                 sp,
                 &format!("`{name}` takes a function and has no core body (`splitBefore`, `Bytes` `filter`/`sorted`)"),
             ));
+        }
+        if is_bytes_body(&name) {
+            return self.bytes_call(ci, &name, t, sp);
         }
         if CHANGING.contains(&name.as_str()) {
             return self.change_call(&name, &ast_args, sp);

@@ -74,6 +74,10 @@ impl<R: ValueReader> ValueReader for Counting<'_, R> {
         self.asked.set(self.asked.get() + 1);
         self.inner.string(v)
     }
+    fn bytes(&self, v: R::Item) -> Option<Cow<'_, [u8]>> {
+        self.asked.set(self.asked.get() + 1);
+        self.inner.bytes(v)
+    }
     fn vec(&self, v: R::Item, n: u8) -> Option<[f64; 4]> {
         self.asked.set(self.asked.get() + 1);
         self.inner.vec(v, n)

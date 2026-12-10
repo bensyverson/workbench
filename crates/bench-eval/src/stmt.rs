@@ -251,6 +251,10 @@ impl<'a> Machine<'a> {
                     let xs: Rc<Vec<Val>> = xs.clone();
                     return self.for_items(fr, binding, locals, &xs, body, span);
                 }
+                Val::Bytes(bytes) => {
+                    let bytes = bytes.clone();
+                    return self.for_bytes(fr, binding, locals, &bytes, body, span);
+                }
                 _ => Vec::new(),
             },
         };
@@ -279,6 +283,28 @@ impl<'a> Machine<'a> {
                 Err(e) => return Err(e),
             }
             i += 1;
+        }
+        Ok(())
+    }
+
+    #[inline(never)]
+    fn for_bytes(
+        &mut self,
+        fr: &mut Frame<'a>,
+        binding: &BindingPattern,
+        locals: &[LocalId],
+        bytes: &[u8],
+        body: BlockId,
+        span: wb_base::Span,
+    ) -> R<()> {
+        for b in bytes {
+            self.tick(fr.fid, span)?;
+            bind_pattern(fr, binding, locals, Val::Int(i64::from(*b)));
+            match self.exec_block(fr, body) {
+                Ok(()) | Err(Flow::Continue) => {}
+                Err(Flow::Break) => return Ok(()),
+                Err(e) => return Err(e),
+            }
         }
         Ok(())
     }

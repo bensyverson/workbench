@@ -11,7 +11,7 @@ use std::marker::PhantomData;
 /// The shape of a sequence the encoder asks the length or an item of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// A list, and `Bytes` (whose items are `int`s).
+    /// A list.
     List,
     /// A set: the members in insertion order.
     Set,
@@ -48,7 +48,8 @@ pub enum Dynamic<'a> {
 /// | integers | `int`, the value as an `i64` (the encoder writes the type's width) |
 /// | `f64`, `f32` | `float`; the encoder canonicalizes a NaN and rounds to `f32` |
 /// | `bool`, `Char`, `String`, a name | `bool`, `char`, `string` |
-/// | `Bytes`, list | `len(List)`, `item(List, i)`; a `Bytes` item is read by `int` |
+/// | `Bytes` | `bytes`: all its bytes |
+/// | list | `len(List)`, `item(List, i)` |
 /// | set, tuple | `len`, `item` with `Set` or `Tuple` |
 /// | map | `len(Map)`, `entry(i)`: the key and the value, in insertion order |
 /// | `vecN`, `vecNf` | `vec(n)`, `vecf(n)`: the components (the rest 0) |
@@ -70,6 +71,8 @@ pub trait ValueReader {
     fn char(&self, v: Self::Item) -> Option<char>;
     fn string(&self, v: Self::Item) -> Option<Cow<'_, str>>;
     fn vec(&self, v: Self::Item, n: u8) -> Option<[f64; 4]>;
+    /// A `Bytes`' bytes.
+    fn bytes(&self, v: Self::Item) -> Option<Cow<'_, [u8]>>;
     fn vecf(&self, v: Self::Item, n: u8) -> Option<[f64; 4]>;
     fn len(&self, v: Self::Item, shape: Shape) -> Option<usize>;
     /// Item `i` of a `List`, `Set` or `Tuple`.
@@ -135,6 +138,12 @@ impl<'v> ValueReader for ValReader<'v> {
     fn string(&self, v: &'v Val) -> Option<Cow<'v, str>> {
         match v {
             Val::Str(s) => Some(Cow::Borrowed(s.as_str())),
+            _ => None,
+        }
+    }
+    fn bytes(&self, v: &'v Val) -> Option<Cow<'v, [u8]>> {
+        match v {
+            Val::Bytes(b) => Some(Cow::Borrowed(b.as_slice())),
             _ => None,
         }
     }

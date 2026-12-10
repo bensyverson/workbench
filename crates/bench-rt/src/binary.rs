@@ -309,12 +309,9 @@ pub fn encode_with<R: ValueReader>(ck: &Checked, ty: TyId, r: &R, v: R::Item) ->
                 name(&mut out, &r.string(v).ok_or_else(|| wrong(ty, v))?);
             }
             TyKind::Bytes => {
-                let n = r.len(v, Shape::List).ok_or_else(|| wrong(ty, v))?;
-                leb(&mut out, n as u64);
-                for i in 0..n {
-                    let b = r.int(r.item(v, Shape::List, i)).ok_or_else(|| wrong(ty, v))?;
-                    out.push(b as u8);
-                }
+                let b = r.bytes(v).ok_or_else(|| wrong(ty, v))?;
+                leb(&mut out, b.len() as u64);
+                out.extend_from_slice(&b);
             }
             TyKind::Vec(n) => {
                 let a = r.vec(v, *n).ok_or_else(|| wrong(ty, v))?;
@@ -609,8 +606,8 @@ impl Reader<'_> {
             }
             TyKind::Bytes => {
                 let n = self.count(1)?;
-                self.charge(n as u64)?;
-                Val::list(self.take(n)?.iter().map(|b| Val::Int(i64::from(*b))).collect())
+                self.charge(crate::value::bytes_cells(n) as u64)?;
+                Val::bytes(self.take(n)?.to_vec())
             }
             TyKind::Vec(n) => {
                 let mut a = [0.0; 4];

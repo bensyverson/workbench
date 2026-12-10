@@ -153,10 +153,26 @@ impl Fx<'_, '_> {
         Ok(Ev::borrowed(vals))
     }
 
-    /// `Bytes(<list of u8>)`: the same block, as a `Bytes`; one cell per byte.
+    /// The cells `n` bytes of `Bytes` cost: one per 16, rounded up (bench-rt's `bytes_cells`).
+    pub fn bytes_cells(&mut self, n: Operand) -> Operand {
+        let up = self.bin32(BinKind::Add, n, c32(15));
+        self.bin32(BinKind::ShrU, up, c32(4))
+    }
+
+    /// The cells to charge for `n` items of the list type `lt`: `n`, or `n` bytes' cells.
+    pub fn cells_for(&mut self, lt: TypeId, n: Operand) -> Operand {
+        if matches!(self.lw.ir.types.get(lt), Some(Ty::Bytes)) {
+            self.bytes_cells(n)
+        } else {
+            n
+        }
+    }
+
+    /// `Bytes(<list of u8>)`: the same block, as a `Bytes`; one cell per 16 bytes.
     pub fn bytes_of(&mut self, arg: ExprId, lt: TypeId, span: SrcSpan) -> R<Ev> {
         let ev = self.ev(arg)?;
-        let n = self.load_u32(ev.vals[0], 4);
+        let len = self.load_u32(ev.vals[0], 4);
+        let n = self.bytes_cells(len);
         let site = self.cells_site(span);
         self.em.emit(Stmt::Charge { n, site });
         Ok(Ev::owned(self.own(ev, lt, span)?))
@@ -227,7 +243,8 @@ impl Fx<'_, '_> {
             self.trap_if(over, TrapKind::Capacity, span);
         }
         let site = self.cells_site(span);
-        self.em.emit(Stmt::Charge { n: len_b, site });
+        let cells = self.cells_for(result, len_b);
+        self.em.emit(Stmt::Charge { n: cells, site });
         let q2 = self.grow(q, total, &info);
         // Items are copied, so each pointer in them gains a count.
         if info.item.shape.has_pointers() {
@@ -325,7 +342,8 @@ impl Fx<'_, '_> {
         self.store_u32(q2, 4, total);
         if !self.f.core {
             let site = self.cells_site(span);
-            self.em.emit(Stmt::Charge { n: c32(n), site });
+            let cells = self.cells_for(*lt, c32(n));
+            self.em.emit(Stmt::Charge { n: cells, site });
         }
         Ok(())
     }

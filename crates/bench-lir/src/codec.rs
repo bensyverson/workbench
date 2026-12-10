@@ -213,6 +213,7 @@ fn identity(v: &Val) -> Option<usize> {
     Some(match v {
         Val::Str(r) => Rc::as_ptr(r) as *const () as usize,
         Val::List(r) => Rc::as_ptr(r) as *const () as usize,
+        Val::Bytes(r) => Rc::as_ptr(r) as *const () as usize,
         Val::Map(r) => Rc::as_ptr(r) as *const () as usize,
         Val::Set(r) => Rc::as_ptr(r) as *const () as usize,
         Val::Record(r) | Val::Case(r) => Rc::as_ptr(r) as *const () as usize,
@@ -602,19 +603,31 @@ impl Codec<'_> {
                 m.store(Mem::I32, at + offset, u64::from(p))
             }
             (Ty::Bytes, Shape::Pointer { offset, .. }) => {
-                let Val::List(xs) = v else { return None };
+                let owned;
+                let bytes = match v {
+                    Val::Bytes(bytes) => bytes.as_slice(),
+                    // A host that built a `[u8]` where a `Bytes` is wanted still writes.
+                    Val::List(xs) => {
+                        owned = xs
+                            .iter()
+                            .map(|x| match x {
+                                Val::Int(b) => u8::try_from(*b).ok(),
+                                _ => None,
+                            })
+                            .collect::<Option<Vec<u8>>>()?;
+                        owned.as_slice()
+                    }
+                    _ => return None,
+                };
                 if pending.share(m, ty, v, at + offset)? {
                     return Some(());
                 }
-                let n = u32::try_from(xs.len()).ok()?;
+                let n = u32::try_from(bytes.len()).ok()?;
                 let p = m.alloc(12u32.checked_add(n)?)?;
                 pending.note(ty, v, p);
                 m.store(Mem::I32, p + 4, u64::from(n))?;
                 m.store(Mem::I32, p + 8, u64::from(n))?;
-                for (i, x) in xs.iter().enumerate() {
-                    let Val::Int(b) = x else { return None };
-                    m.store(Mem::I8U, p + 12 + i as u32, *b as u64)?;
-                }
+                m.write_bytes(p + 12, bytes)?;
                 m.store(Mem::I32, at + offset, u64::from(p))
             }
             (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
@@ -783,7 +796,7 @@ impl Codec<'_> {
             (Ty::Bytes, Shape::Pointer { offset, .. }) => {
                 let p = m.load(Mem::I32, at + offset)? as u32;
                 let (_, bytes) = m.read_block(p, 12, 1)?;
-                Val::List(Rc::new(bytes.into_iter().map(|b| Val::Int(i64::from(b))).collect()))
+                Val::Bytes(Rc::new(bytes))
             }
             (Ty::Map { key, val }, Shape::Pointer { offset, .. }) => {
                 let p = m.load(Mem::I32, at + offset)? as u32;

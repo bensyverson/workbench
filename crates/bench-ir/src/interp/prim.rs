@@ -154,10 +154,27 @@ pub fn call_prim<H: CoreHost>(
                 .collect();
             return Ok(Val::str(&text));
         }
-        ("rawBytes", [v]) => return Ok(v.clone()),
+        ("rawBytes", [v]) => return Ok(pack(v)),
         ("Bytes", [v]) => {
-            h.charge(v.as_list().len(), fid, span)?;
-            return Ok(v.clone());
+            let packed = pack(v);
+            h.charge(bench_rt::bytes_cells(packed.as_bytes().len()), fid, span)?;
+            return Ok(packed);
+        }
+        ("Bytes.count", [n]) => return bench_rt::core_bytes::zeroed(h, n.as_int(), fid, span),
+        // The bit casts of the `Bytes` float accessors' bodies (`core_bodies.bench`): uncharged, scalar.
+        ("f32FromBits", [v]) => return Ok(Val::F64(bench_rt::core_bytes::f32_from_bits(v.as_int() as u32))),
+        ("f64FromBits", [lo, hi]) => {
+            return Ok(Val::F64(bench_rt::core_bytes::f64_from_bits(
+                lo.as_int() as u32,
+                hi.as_int() as u32,
+            )));
+        }
+        ("f32Bits", [v]) => return Ok(Val::Int(i64::from(bench_rt::core_bytes::f32_bits(v.as_f64())))),
+        ("f64Half", [v, high]) => {
+            return Ok(Val::Int(i64::from(bench_rt::core_bytes::f64_half(
+                v.as_f64(),
+                high.as_int() != 0,
+            ))));
         }
         ("String.chars" | "String.utf8" | "String.units", [v]) => return string_from(h, name, v, site),
         (n, [v]) if n.starts_with("vec") => {
@@ -175,6 +192,14 @@ pub fn call_prim<H: CoreHost>(
     h.core_call_named(name, first.map(|t| TyId(t.0)), args, &cx)
 }
 
+/// A list of `u8` (or a `Bytes`) as a `Bytes`.
+fn pack(v: &Val) -> Val {
+    match v {
+        Val::Bytes(_) => v.clone(),
+        other => Val::bytes(other.as_list().iter().map(|x| x.as_int() as u8).collect()),
+    }
+}
+
 /// `+` on two strings or two lists: only what is added is a cell.
 fn add<H: CoreHost>(h: &mut H, result: TypeId, mut it: std::vec::Drain<'_, Val>, (fid, span): (FileId, Span)) -> R {
     let (Some(mut a), Some(b)) = (it.next(), it.next()) else {
@@ -184,6 +209,10 @@ fn add<H: CoreHost>(h: &mut H, result: TypeId, mut it: std::vec::Drain<'_, Val>,
         (Val::Str(x), Val::Str(y)) => {
             h.charge(y.chars().count(), fid, span)?;
             Rc::make_mut(x).push_str(y);
+        }
+        (Val::Bytes(x), Val::Bytes(y)) => {
+            Rc::make_mut(x).extend_from_slice(y);
+            h.charge(bench_rt::bytes_cells(y.len()), fid, span)?;
         }
         (Val::List(x), Val::List(y)) => {
             Rc::make_mut(x).extend(y.iter().cloned());
@@ -202,6 +231,10 @@ fn add<H: CoreHost>(h: &mut H, result: TypeId, mut it: std::vec::Drain<'_, Val>,
 }
 
 fn string_from<H: CoreHost>(h: &mut H, name: &str, v: &Val, (fid, span): (FileId, Span)) -> R {
+    if let ("String.utf8", Val::Bytes(b)) = (name, v) {
+        h.charge(b.len(), fid, span)?;
+        return Ok(String::from_utf8(b.to_vec()).map_or(Val::None, |s| Val::Str(Rc::new(s))));
+    }
     let items = v.as_list();
     h.charge(items.len(), fid, span)?;
     Ok(match name {

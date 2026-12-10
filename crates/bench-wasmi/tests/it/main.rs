@@ -32,6 +32,7 @@ mod seeded;
 mod session;
 
 mod backend;
+mod bytes;
 mod cases;
 mod cli;
 mod common;

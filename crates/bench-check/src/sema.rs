@@ -76,6 +76,8 @@ pub(crate) struct Sema {
     /// The decoded JSON of each `file` declaration whose data file the host held and that decoded
     /// into its type (`[settle.data-checked]`).
     pub data_files: OrderedMap<DeclRef, wb_base::Value>,
+    /// The bytes of each `file <c>: Bytes` the host held (`[file.bytes]`).
+    pub data_bytes: OrderedMap<DeclRef, Vec<u8>>,
     /// The names of each `name ... from` kind whose file was read, in file order (`[dataname.typo]`).
     pub data_names: OrderedMap<DeclRef, Vec<String>>,
     /// The files each glob `file` declaration matched, when the host could list them.
@@ -139,6 +141,7 @@ impl Sema {
             page_views: None,
             data_entry: OrderedMap::new(),
             data_files: OrderedMap::new(),
+            data_bytes: OrderedMap::new(),
             data_names: OrderedMap::new(),
             data_globs: OrderedMap::new(),
             data_glob_files: OrderedMap::new(),

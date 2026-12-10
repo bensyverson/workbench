@@ -92,7 +92,7 @@ fn value(types: &TypeTable, ty: TypeId, v: &Value, depth: u32) -> Option<Val> {
         (_, Value::F32(x)) => Val::F64(f64::from(*x)),
         (_, Value::Char(c)) => Val::Char(*c),
         (_, Value::Str(s)) => Val::Str(Rc::new(s.clone())),
-        (_, Value::Bytes(b)) => Val::list(b.iter().map(|x| Val::Int(i64::from(*x))).collect()),
+        (_, Value::Bytes(b)) => Val::bytes(b.clone()),
         (Ty::Vec(vt), Value::Vec(xs)) => {
             let a = Rc::new(four(xs));
             match vt.of {

@@ -327,6 +327,7 @@ impl<'a> Machine<'a> {
         match fr.info(id).map(|i| self.kind(i.ty)) {
             Some(TyKind::Map(..)) => Val::Map(Rc::new(OrderedMap::new())),
             Some(TyKind::Set(_)) => Val::Set(Rc::new(OrderedMap::new())),
+            Some(TyKind::Bytes) => Val::bytes(items.iter().map(|v| v.as_int() as u8).collect()),
             _ => Val::List(Rc::new(items)),
         }
     }
@@ -607,6 +608,13 @@ impl<'a> Machine<'a> {
                 self.charge(y.len(), fid, span)?;
                 Val::List(Rc::new(xs))
             }
+            (Val::Bytes(x), Val::Bytes(y)) => {
+                // Only what is added counts: one cell per 16 bytes, rounded up.
+                self.charge(bench_rt::bytes_cells(y.len()), fid, span)?;
+                let mut xs = std::mem::take(Rc::make_mut(x));
+                xs.extend_from_slice(y);
+                Val::bytes(xs)
+            }
             (Val::Vec(n, x), Val::Vec(_, y)) => {
                 let f = |i: usize| match op {
                     BinaryOp::Add => x[i] + y[i],
@@ -755,6 +763,10 @@ impl<'a> Machine<'a> {
             }),
             (_, Val::List(xs)) => match usize::try_from(i.as_int()).ok().and_then(|k| xs.get(k)) {
                 Some(v) => Ok(v.clone()),
+                None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
+            },
+            (_, Val::Bytes(b)) => match usize::try_from(i.as_int()).ok().and_then(|k| b.get(k)) {
+                Some(v) => Ok(Val::Int(i64::from(*v))),
                 None => Err(self.trap_at(fr.fid, TrapKind::Index, span)),
             },
             (_, Val::Vec(n, a) | Val::VecF(n, a)) => {

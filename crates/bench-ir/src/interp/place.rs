@@ -59,6 +59,12 @@ pub(super) fn read(root: &Val, path: &[Seg], live: Live) -> Result<Val, PlaceErr
                 .ok()
                 .and_then(|k| xs.get(k))
                 .ok_or(PlaceErr::Index)?,
+            (Seg::Index(k), Val::Bytes(b)) if i + 1 == path.len() => {
+                return match usize::try_from(*k).ok().and_then(|k| b.get(k)) {
+                    Some(x) => Ok(Val::Int(i64::from(*x))),
+                    None => Err(PlaceErr::Index),
+                };
+            }
             (Seg::Comp(k), Val::Vec(n, a) | Val::VecF(n, a)) if i + 1 == path.len() => {
                 return match a.get(*k).filter(|_| *k < *n as usize) {
                     Some(x) => Ok(Val::F64(*x)),
@@ -112,6 +118,8 @@ fn own<'a, X: Clone>(rc: &'a mut Rc<X>, cost: &mut Cost) -> &'a mut X {
 pub(super) enum Slot<'a> {
     Val(&'a mut Val),
     Comp(&'a mut f64),
+    /// A byte of a `Bytes`.
+    Byte(&'a mut u8),
 }
 
 /// One step down a path to a value (not a vector component, which is no `Val`). Through a param
@@ -152,6 +160,15 @@ pub(super) fn slot<'a>(root: &'a mut Val, path: &[Seg], cost: &mut Cost, live: L
     };
     for seg in init {
         cur = step(seg, cur, cost, live)?;
+    }
+    if let Seg::Index(k) = last
+        && let Val::Bytes(b) = cur
+    {
+        let k = usize::try_from(*k)
+            .ok()
+            .filter(|k| *k < b.len())
+            .ok_or(PlaceErr::Index)?;
+        return own(b, cost).get_mut(k).map(Slot::Byte).ok_or(PlaceErr::Bad);
     }
     if let Seg::Comp(k) = last {
         return match cur {
@@ -231,6 +248,7 @@ impl<T: Tracer> Interp<'_, T> {
         self.place_with(place, |slot| match slot {
             Slot::Val(v) => std::mem::replace(v, Val::Unit),
             Slot::Comp(c) => Val::F64(*c),
+            Slot::Byte(b) => Val::Int(i64::from(*b)),
         })
     }
 
@@ -238,6 +256,7 @@ impl<T: Tracer> Interp<'_, T> {
         self.place_with(place, |slot| match slot {
             Slot::Val(s) => *s = v,
             Slot::Comp(c) => *c = v.as_f64(),
+            Slot::Byte(b) => *b = v.as_int() as u8,
         })
     }
 

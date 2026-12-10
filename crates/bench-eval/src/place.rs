@@ -152,6 +152,16 @@ impl<'a> Machine<'a> {
                 Some(k) => Ok(apply(&mut Rc::make_mut(xs)[k], op)),
                 None => Err(bad()),
             },
+            (Proj::Index(i), Val::Bytes(b)) => match usize::try_from(*i).ok().filter(|k| *k < b.len()) {
+                Some(k) => {
+                    let old = Val::Int(i64::from(b[k]));
+                    if let Op::Put(v) = op {
+                        Rc::make_mut(b)[k] = v.as_int() as u8;
+                    }
+                    Ok(old)
+                }
+                None => Err(bad()),
+            },
             (Proj::Index(i), Val::Vec(n, a) | Val::VecF(n, a)) => {
                 match usize::try_from(*i).ok().filter(|k| *k < *n as usize) {
                     Some(k) => {

@@ -212,6 +212,7 @@ impl<T: Tracer> Interp<'_, T> {
                 };
                 let items = match &self.pop()? {
                     Val::List(xs) => xs.clone(),
+                    Val::Bytes(b) => Rc::new(b.iter().map(|x| Val::Int(i64::from(*x))).collect()),
                     Val::Map(m) => Rc::new(
                         m.iter()
                             .map(|(k, v)| Val::Tuple(Rc::new(vec![k.0.clone(), v.clone()])))
@@ -411,13 +412,14 @@ impl<T: Tracer> Interp<'_, T> {
         // The core call changes the receiver through `Rc::make_mut` (bench-rt), which copies a
         // receiver another holder shares; count it here, as the place walk counts its own.
         if matches!(&full[0], Val::List(r) if Rc::strong_count(r) > 1)
+            || matches!(&full[0], Val::Bytes(r) if Rc::strong_count(r) > 1)
             || matches!(&full[0], Val::Map(r) if Rc::strong_count(r) > 1)
             || matches!(&full[0], Val::Set(r) if Rc::strong_count(r) > 1)
         {
             self.copies += 1;
         }
         full.extend(rest);
-        let on_list = matches!(full[0], Val::List(_));
+        let on_list = matches!(full[0], Val::List(_) | Val::Bytes(_));
         if matches!(op, ChangeOp::Insert | ChangeOp::Remove) && on_list {
             return Err(self.internal_here());
         }

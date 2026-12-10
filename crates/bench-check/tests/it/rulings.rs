@@ -150,6 +150,31 @@ bad!(
     "enum E { a }\nfn h(x: int) -> int fails E {\nreturn x\n}\nfn f(xs: [int]) -> [int] fails {\nreturn try xs.map(h)\n}"
 );
 
+// 5b. The byte accessors.
+ok!(
+    bytes_accessors_ok,
+    "decide.bytes-accessors",
+    "fn f(b: Bytes, src: Bytes) -> f64 {\nlet a: u16 = b.u16le(0)\nlet c: u16 = b.u16be(2)\nlet d: u32 = b.u32le(0) + b.u32be(4)\nlet e: int = b.i32le(0) + b.i32be(0)\nlet g: f32 = b.f32le(0) + b.f32be(0)\nreturn b.f64le(0) + b.f64be(8) + f64(g)\n}\nfn g(b: inout Bytes, src: Bytes) {\nb.setU16le(0, 1)\nb.setU16be(0, 1)\nb.setU32le(0, 1)\nb.setU32be(0, 1)\nb.setI32le(0, -1)\nb.setI32be(0, -1)\nb.setF32le(0, 1.5)\nb.setF32be(0, 1.5)\nb.setF64le(0, 1.5)\nb.setF64be(0, 1.5)\nb.fill(0)\nb.fill(1, 2)\nb.fill(1, 2, 4)\nb.fill(1, 2, none)\nb.copy(from: src, at: 1)\nb.copy(src)\nb.copy(src, 2)\nlet z = Bytes(count: 16)\n}"
+);
+bad!(
+    bytes_accessor_wrong_argument_bad,
+    "decide.bytes-accessors",
+    codes::MISMATCH,
+    "fn f(b: Bytes) -> u32 { return b.u32le(\"x\") }"
+);
+bad!(
+    bytes_accessor_wrong_result_bad,
+    "decide.bytes-accessors",
+    codes::MISMATCH,
+    "fn f(b: Bytes) -> String { return b.u32le(0) }"
+);
+bad!(
+    bytes_setter_wrong_value_bad,
+    "decide.bytes-accessors",
+    codes::MISMATCH,
+    "fn f(b: inout Bytes) { b.setU16le(0, \"x\") }"
+);
+
 // 5. Bytes takes every list function.
 ok!(
     bytes_takes_list_functions_ok,

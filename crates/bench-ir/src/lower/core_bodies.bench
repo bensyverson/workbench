@@ -105,7 +105,7 @@ fn hof_filter_bytes(b: Bytes, test: (u8) -> bool) -> Bytes {
             out.push(x)
         }
     }
-    charge(out.count)
+    charge((out.count + 15) / 16)
     return rawBytes(out)
 }
 
@@ -114,7 +114,7 @@ fn hof_sorted_bytes(b: Bytes, less: (u8, u8) -> bool) -> Bytes {
     for x in b {
         items.push(x)
     }
-    charge(items.count)
+    charge((items.count + 15) / 16)
     return rawBytes(hof_merge_sort(items, 0, items.count, less))
 }
 
@@ -222,4 +222,240 @@ fn hof_unwrapElse3<A, B, C, R>(a: A?, b: B?, c: C?, f: (A, B, C) -> R, otherwise
         return f(a, b, c)
     }
     return otherwise
+}
+
+// The `Bytes` accessors (`[decide.bytes-accessors]`): `u16le` ... `f64be`, their setters, `fill` and
+// `copy`. A body is uncounted and the call's span is where it traps, so each reads or writes its
+// first byte before anything else (a bad `at` traps `index` there) and its last before it changes
+// anything, so no write lands before a trap. A read or write makes no bytes, so none charges.
+// Four more primitives, uncharged scalar bit casts, serve the float forms.
+fn f32FromBits(bits: u32) -> f32 {
+    return 0.0
+}
+
+fn f64FromBits(lo: u32, hi: u32) -> f64 {
+    return 0.0
+}
+
+fn f32Bits(x: f32) -> u32 {
+    return 0
+}
+
+fn f64Half(x: f64, high: int) -> u32 {
+    return 0
+}
+
+fn bytes_u16le(b: Bytes, at: int) -> u16 {
+    let _first = b[at]
+    let _last = b[at + 1]
+    return u16(b[at + 0]) | u16(b[at + 1]) << 8
+}
+
+fn bytes_setU16le(b: inout Bytes, at: int, value: u16) {
+    let _first = b[at]
+    let _last = b[at + 1]
+    b[at + 0] = u8(value & 255)
+    b[at + 1] = u8(value >> 8 & 255)
+}
+
+fn bytes_u16be(b: Bytes, at: int) -> u16 {
+    let _first = b[at]
+    let _last = b[at + 1]
+    return u16(b[at + 1]) | u16(b[at + 0]) << 8
+}
+
+fn bytes_setU16be(b: inout Bytes, at: int, value: u16) {
+    let _first = b[at]
+    let _last = b[at + 1]
+    b[at + 1] = u8(value & 255)
+    b[at + 0] = u8(value >> 8 & 255)
+}
+
+fn bytes_u32le(b: Bytes, at: int) -> u32 {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return u32(b[at + 0]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
+}
+
+fn bytes_setU32le(b: inout Bytes, at: int, value: u32) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    b[at + 0] = u8(value & 255)
+    b[at + 1] = u8(value >> 8 & 255)
+    b[at + 2] = u8(value >> 16 & 255)
+    b[at + 3] = u8(value >> 24 & 255)
+}
+
+fn bytes_u32be(b: Bytes, at: int) -> u32 {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return u32(b[at + 3]) | u32(b[at + 2]) << 8 | u32(b[at + 1]) << 16 | u32(b[at + 0]) << 24
+}
+
+fn bytes_setU32be(b: inout Bytes, at: int, value: u32) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    b[at + 3] = u8(value & 255)
+    b[at + 2] = u8(value >> 8 & 255)
+    b[at + 1] = u8(value >> 16 & 255)
+    b[at + 0] = u8(value >> 24 & 255)
+}
+
+fn bytes_i32le(b: Bytes, at: int) -> int {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return int(b[at + 0]) | int(b[at + 1]) << 8 | int(b[at + 2]) << 16 | int(b[at + 3]) << 24
+}
+
+fn bytes_setI32le(b: inout Bytes, at: int, value: int) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    b[at + 0] = u8(value & 255)
+    b[at + 1] = u8(value >> 8 & 255)
+    b[at + 2] = u8(value >> 16 & 255)
+    b[at + 3] = u8(value >> 24 & 255)
+}
+
+fn bytes_i32be(b: Bytes, at: int) -> int {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return int(b[at + 3]) | int(b[at + 2]) << 8 | int(b[at + 1]) << 16 | int(b[at + 0]) << 24
+}
+
+fn bytes_setI32be(b: inout Bytes, at: int, value: int) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    b[at + 3] = u8(value & 255)
+    b[at + 2] = u8(value >> 8 & 255)
+    b[at + 1] = u8(value >> 16 & 255)
+    b[at + 0] = u8(value >> 24 & 255)
+}
+
+fn bytes_f32le(b: Bytes, at: int) -> f32 {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return f32FromBits(u32(b[at + 0]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24)
+}
+
+fn bytes_setF32le(b: inout Bytes, at: int, value: f32) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    let bits = f32Bits(value)
+    b[at + 0] = u8(bits & 255)
+    b[at + 1] = u8(bits >> 8 & 255)
+    b[at + 2] = u8(bits >> 16 & 255)
+    b[at + 3] = u8(bits >> 24 & 255)
+}
+
+fn bytes_f32be(b: Bytes, at: int) -> f32 {
+    let _first = b[at]
+    let _last = b[at + 3]
+    return f32FromBits(u32(b[at + 3]) | u32(b[at + 2]) << 8 | u32(b[at + 1]) << 16 | u32(b[at + 0]) << 24)
+}
+
+fn bytes_setF32be(b: inout Bytes, at: int, value: f32) {
+    let _first = b[at]
+    let _last = b[at + 3]
+    let bits = f32Bits(value)
+    b[at + 3] = u8(bits & 255)
+    b[at + 2] = u8(bits >> 8 & 255)
+    b[at + 1] = u8(bits >> 16 & 255)
+    b[at + 0] = u8(bits >> 24 & 255)
+}
+
+fn bytes_f64le(b: Bytes, at: int) -> f64 {
+    let _first = b[at]
+    let _last = b[at + 7]
+    let lo = u32(b[at + 0]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
+    let hi = u32(b[at + 4]) | u32(b[at + 5]) << 8 | u32(b[at + 6]) << 16 | u32(b[at + 7]) << 24
+    return f64FromBits(lo, hi)
+}
+
+fn bytes_setF64le(b: inout Bytes, at: int, value: f64) {
+    let _first = b[at]
+    let _last = b[at + 7]
+    let lo = f64Half(value, 0)
+    let hi = f64Half(value, 1)
+    b[at + 0] = u8(lo & 255)
+    b[at + 1] = u8(lo >> 8 & 255)
+    b[at + 2] = u8(lo >> 16 & 255)
+    b[at + 3] = u8(lo >> 24 & 255)
+    b[at + 4] = u8(hi & 255)
+    b[at + 5] = u8(hi >> 8 & 255)
+    b[at + 6] = u8(hi >> 16 & 255)
+    b[at + 7] = u8(hi >> 24 & 255)
+}
+
+fn bytes_f64be(b: Bytes, at: int) -> f64 {
+    let _first = b[at]
+    let _last = b[at + 7]
+    let lo = u32(b[at + 7]) | u32(b[at + 6]) << 8 | u32(b[at + 5]) << 16 | u32(b[at + 4]) << 24
+    let hi = u32(b[at + 3]) | u32(b[at + 2]) << 8 | u32(b[at + 1]) << 16 | u32(b[at + 0]) << 24
+    return f64FromBits(lo, hi)
+}
+
+fn bytes_setF64be(b: inout Bytes, at: int, value: f64) {
+    let _first = b[at]
+    let _last = b[at + 7]
+    let lo = f64Half(value, 0)
+    let hi = f64Half(value, 1)
+    b[at + 7] = u8(lo & 255)
+    b[at + 6] = u8(lo >> 8 & 255)
+    b[at + 5] = u8(lo >> 16 & 255)
+    b[at + 4] = u8(lo >> 24 & 255)
+    b[at + 3] = u8(hi & 255)
+    b[at + 2] = u8(hi >> 8 & 255)
+    b[at + 1] = u8(hi >> 16 & 255)
+    b[at + 0] = u8(hi >> 24 & 255)
+}
+
+// `fill` and `copy` have one body per number of arguments: a default is evaluated in the file that
+// declares the function, which for a body is not the program being lowered.
+fn bytes_fill1(b: inout Bytes, value: u8) {
+    var i = 0
+    while i < b.count {
+        b[i] = value
+        i += 1
+    }
+}
+
+fn bytes_fill2(b: inout Bytes, value: u8, from: int) {
+    if from < 0 || from > b.count {
+        let _oob = b[b.count]
+    }
+    var i = from
+    while i < b.count {
+        b[i] = value
+        i += 1
+    }
+}
+
+fn bytes_fill3(b: inout Bytes, value: u8, from: int, to: int?) {
+    let end = to ?? b.count
+    if from < 0 || from > end || end > b.count {
+        let _oob = b[b.count]
+    }
+    var i = from
+    while i < end {
+        b[i] = value
+        i += 1
+    }
+}
+
+fn bytes_copy1(b: inout Bytes, from: Bytes) {
+    if from.count > b.count {
+        let _oob = b[b.count]
+    }
+    for i in 0 ..< from.count {
+        b[i] = from[i]
+    }
+}
+
+fn bytes_copy2(b: inout Bytes, from: Bytes, at: int) {
+    if at < 0 || at > b.count || from.count > b.count - at {
+        let _oob = b[b.count]
+    }
+    for i in 0 ..< from.count {
+        b[at + i] = from[i]
+    }
 }

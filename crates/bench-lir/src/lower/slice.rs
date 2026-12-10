@@ -59,7 +59,8 @@ impl Fx<'_, '_> {
             },
         );
         let site = self.site(&[TrapKind::Cells], span);
-        self.em.emit(Stmt::Charge { n: count, site });
+        let cells = self.cells_for(lt, count);
+        self.em.emit(Stmt::Charge { n: cells, site });
         let bytes = if info.stride == 1 {
             count
         } else {

@@ -231,6 +231,16 @@ impl<'a> ValueReader for LayoutReader<'a> {
         text.map(Cow::Owned)
     }
 
+    fn bytes(&self, v: Item<'a>) -> Option<Cow<'_, [u8]>> {
+        if !matches!(self.ty(v)?, Ty::Bytes) {
+            return None;
+        }
+        let p = self.pointer(v)?;
+        let mut out = None;
+        self.mem.with_block(p, 12, 1, &mut |_, b| out = Some(b.to_vec()))?;
+        out.map(Cow::Owned)
+    }
+
     fn vec(&self, v: Item<'a>, n: u8) -> Option<[f64; 4]> {
         self.components(v, n, FloatTy::F64)
     }

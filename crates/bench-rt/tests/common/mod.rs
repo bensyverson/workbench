@@ -103,7 +103,7 @@ impl Gen<'_> {
             TyKind::Char => Val::Char(*self.rng.pick(&['a', 'é', '漢', '😀', '\n'])),
             TyKind::Bytes => {
                 let n = self.len(depth);
-                Val::list((0..n).map(|_| Val::Int(self.rng.int(0, 255))).collect())
+                Val::bytes((0..n).map(|_| self.rng.int(0, 255) as u8).collect())
             }
             TyKind::Vec(n) => {
                 let mut a = [0.0; 4];

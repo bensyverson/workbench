@@ -105,7 +105,7 @@ pub trait CoreHost: Sized {
                 }
                 other => other,
             },
-            Some(Val::List(_) | Val::Map(_) | Val::Set(_)) => self.core_list(name, args, cx),
+            Some(Val::List(_) | Val::Bytes(_) | Val::Map(_) | Val::Set(_)) => self.core_list(name, args, cx),
             _ => None,
         };
         match r {
@@ -122,6 +122,9 @@ pub trait CoreHost: Sized {
         let bad = |s: &Self| Err(s.internal(fid, span));
         Ok(match (p, o) {
             (Prop::Count, Val::List(xs)) => Val::Int(xs.len() as i64),
+            (Prop::Count, Val::Bytes(b)) => Val::Int(b.len() as i64),
+            (Prop::First, Val::Bytes(b)) => Val::opt(b.first().map(|x| Val::Int(i64::from(*x)))),
+            (Prop::Last, Val::Bytes(b)) => Val::opt(b.last().map(|x| Val::Int(i64::from(*x)))),
             (Prop::Count, Val::Map(m)) => Val::Int(m.len() as i64),
             (Prop::Count, Val::Set(s)) => Val::Int(s.len() as i64),
             (Prop::First, Val::List(xs)) => Val::opt(xs.first().cloned()),
@@ -133,7 +136,10 @@ pub trait CoreHost: Sized {
             (Prop::Units, Val::Str(s)) => {
                 self.made_list(fid, span, s.encode_utf16().map(|u| Val::Int(u as i64)).collect())?
             }
-            (Prop::Utf8, Val::Str(s)) => self.made_list(fid, span, s.bytes().map(|b| Val::Int(b as i64)).collect())?,
+            (Prop::Utf8, Val::Str(s)) => {
+                self.charge(crate::value::bytes_cells(s.len()), fid, span)?;
+                Val::bytes(s.as_bytes().to_vec())
+            }
             (Prop::Code, Val::Char(c)) => Val::Int(*c as i64),
             (Prop::IsSpace, Val::Char(c)) => Val::Bool(crate::core_str::is_space(*c)),
             (Prop::IsDigit, Val::Char(c)) => Val::Bool(c.is_ascii_digit()),

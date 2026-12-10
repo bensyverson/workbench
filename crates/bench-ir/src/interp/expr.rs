@@ -322,6 +322,10 @@ impl<T: Tracer> Interp<'_, T> {
                         .and_then(|k| xs.get(k))
                         .cloned()
                         .ok_or_else(|| self.trap(TrapKind::Index))?,
+                    Val::Bytes(b) => k
+                        .and_then(|k| b.get(k))
+                        .map(|x| Val::Int(i64::from(*x)))
+                        .ok_or_else(|| self.trap(TrapKind::Index))?,
                     Val::Vec(n, a) | Val::VecF(n, a) => k
                         .filter(|k| *k < *n as usize)
                         .and_then(|k| a.get(k))

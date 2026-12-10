@@ -35,8 +35,17 @@ pub(crate) fn is_passthrough(name: &str) -> bool {
 pub(crate) fn is_changing(name: &str) -> bool {
     matches!(
         name,
-        "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove" | "next"
-    )
+        "push" | "swapAt" | "truncate" | "removeFirst" | "removeLast" | "insert" | "remove" | "next" | "fill" | "copy"
+    ) || is_bytes_setter(name)
+}
+
+/// `setU16le` ... `setF64be`: the `Bytes` setters (`[decide.bytes-accessors]`).
+fn is_bytes_setter(name: &str) -> bool {
+    name.strip_prefix("set").is_some_and(|r| {
+        ["U16", "U32", "I32", "F32", "F64"]
+            .iter()
+            .any(|t| r.strip_prefix(t).is_some_and(|e| e == "le" || e == "be"))
+    })
 }
 
 /// The source of the core file.
@@ -72,6 +81,20 @@ pub(crate) fn core_source() -> String {
         s.push_str(&format!(
             "fn hypot(a: {f}, b: {f}, c: {f}) -> {f} {{}}\nfn mix(a: {f}, b: {f}, t: {f}) -> {f} {{}}\n"
         ));
+    }
+    for (name, ty) in [
+        ("u16", "u16"),
+        ("u32", "u32"),
+        ("i32", "int"),
+        ("f32", "f32"),
+        ("f64", "f64"),
+    ] {
+        let set = format!("set{}{}", name[..1].to_ascii_uppercase(), &name[1..]);
+        for e in ["le", "be"] {
+            s.push_str(&format!(
+                "fn {name}{e}(b: Bytes, at: int) -> {ty} {{}}\nfn {set}{e}(b: inout Bytes, at: int, value: {ty}) {{}}\n"
+            ));
+        }
     }
     s.push_str("fn cross(a: vec3, b: vec3) -> vec3 {}\n");
     for v in ["vec2", "vec3", "vec4"] {
@@ -142,6 +165,8 @@ fn sorted<T>(xs: [T], less: (T, T) -> bool) -> [T] {}
 fn join(xs: [String], sep: String) -> String {}
 fn indexed<T>(xs: [T]) -> [(int, T)] {}
 fn get<T>(xs: [T], i: int) -> T? {}
+fn fill(b: inout Bytes, value: u8, from: int = 0, to: int? = none) {}
+fn copy(b: inout Bytes, from: Bytes, at: int = 0) {}
 fn push<T>(xs: inout [T], x: T) {}
 fn swapAt<T>(xs: inout [T], i: int, j: int) {}
 fn truncate<T>(xs: inout [T], n: int) {}

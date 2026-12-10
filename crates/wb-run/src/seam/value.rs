@@ -341,6 +341,12 @@ impl Enc<'_> {
                 }
                 Ok(())
             }
+            (TyKind::Bytes, Val::Bytes(b)) => {
+                self.out.push(6);
+                self.len(b.len());
+                self.out.extend_from_slice(b);
+                Ok(())
+            }
             (TyKind::Bytes, Val::List(xs)) => {
                 self.out.push(6);
                 self.len(xs.len());

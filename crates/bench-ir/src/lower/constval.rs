@@ -223,16 +223,7 @@ impl<'a> Lowerer<'a> {
             (Ty::Float(FloatTy::F32), Val::F64(x)) => Value::F32(*x as f32),
             (Ty::Char, Val::Char(c)) => Value::Char(*c),
             (Ty::Str, Val::Str(s)) => Value::Str(s.to_string()),
-            (Ty::Bytes, Val::List(xs)) => {
-                let mut out = Vec::new();
-                for x in xs.iter() {
-                    match x {
-                        Val::Int(n) => out.push(u8::try_from(*n).map_err(|_| bad(self, "a byte out of range"))?),
-                        _ => return Err(bad(self, "a byte that is not an integer")),
-                    }
-                }
-                Value::Bytes(out)
-            }
+            (Ty::Bytes, Val::Bytes(b)) => Value::Bytes(b.to_vec()),
             (Ty::Vec(vt), Val::Vec(n, a) | Val::VecF(n, a)) if *n == vt.n => Value::Vec(a[..*n as usize].to_vec()),
             (Ty::List { elem, .. }, Val::List(xs)) => {
                 let mut out = Vec::with_capacity(xs.len());

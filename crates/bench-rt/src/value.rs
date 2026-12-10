@@ -1,7 +1,8 @@
 //! Run-time values. Every value is copied on assignment (`[values.copy]`); the copy is a shared
 //! `Rc` until one side changes (`Rc::make_mut`), so a copy costs nothing until then. An optional
 //! never nests (`[decide.no-nested-optional]`), so `none` is `Val::None` and a present optional
-//! is its plain value. `Bytes` is a list of `u8` values, as the spec says it behaves.
+//! is its plain value. `Bytes` is a list of `u8` that behaves as one, held packed (`Val::Bytes`, a
+//! byte per byte where a list holds a 16-byte `Val` per item).
 //!
 //! No operation here recurses on a value's depth (`[guarantee.runs]`): dropping, equality,
 //! hashing and `show` all use an explicit stack, because a program can build a chain of
@@ -27,8 +28,10 @@ pub enum Val {
     F64(f64),
     Char(char),
     Str(Rc<String>),
-    /// A list, and `Bytes`.
+    /// A list.
     List(Rc<Vec<Val>>),
+    /// `Bytes`: a list of `u8`, packed. Cells are charged one per 16 bytes (`bytes_cells`).
+    Bytes(Rc<Vec<u8>>),
     Tuple(Rc<Vec<Val>>),
     Map(Rc<OrderedMap<Key, Val>>),
     Set(Rc<OrderedMap<Key, ()>>),
@@ -47,6 +50,11 @@ pub enum Val {
     /// reference was made: a reader that resolves params (`.value`) looks the id up, and one that
     /// does not (`show`, JSON, the binary form, equality, hashing) sees the copy.
     Param(ParamId, Rc<Rec>),
+}
+
+/// The cells `n` bytes of `Bytes` cost: one per 16 (`[decide.budgets]`), rounded up, in every engine.
+pub fn bytes_cells(n: usize) -> usize {
+    n.div_ceil(16)
 }
 
 /// A record's or union case's fields in declaration order.
@@ -295,6 +303,7 @@ fn hash_scalar<H: Hasher>(v: &Val, hh: &mut H) -> bool {
         Val::Vec(n, a) | Val::VecF(n, a) => a[..*n as usize].iter().for_each(|x| hash_f64(*x, hh)),
         Val::Enum(_, i) => i.hash(hh),
         Val::Func(_) => 1u8.hash(hh),
+        Val::Bytes(b) => b.hash(hh),
         Val::List(_) | Val::Tuple(_) | Val::Map(_) | Val::Set(_) | Val::Record(_) | Val::Case(_) | Val::Param(..) => {
             return false;
         }
@@ -502,6 +511,14 @@ fn eq_one<'a>(a: &'a Val, b: &'a Val, z: bool, pairs: &mut Vec<(&'a Val, &'a Val
         (Val::F64(x), Val::F64(y)) => num_eq(*x, *y, z),
         (Val::Char(x), Val::Char(y)) => x == y,
         (Val::Str(x), Val::Str(y)) => x == y,
+        (Val::Bytes(x), Val::Bytes(y)) => x == y,
+        // `[u8] == Bytes` compares (`[decide.bytes-lists]`).
+        (Val::Bytes(x), Val::List(y)) | (Val::List(y), Val::Bytes(x)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .zip(y.iter())
+                    .all(|(p, q)| matches!(q, Val::Int(q) if i64::from(*p) == *q))
+        }
         (Val::List(x), Val::List(y)) | (Val::Tuple(x), Val::Tuple(y)) => {
             pairs.extend(x.iter().zip(y.iter()));
             x.len() == y.len()
@@ -584,6 +601,9 @@ impl Val {
     pub fn list(items: Vec<Val>) -> Val {
         Val::List(Rc::new(items))
     }
+    pub fn bytes(items: Vec<u8>) -> Val {
+        Val::Bytes(Rc::new(items))
+    }
 
     /// A plain, type-free rendering for tests and logs: lists `[a, b]`, tuples `(a, b)`, maps
     /// `[k: v]`, sets `Set(a, b)`, records `{a, b}`, union cases `case<n>(a)`, enum members
@@ -633,6 +653,11 @@ impl Val {
                 Val::Str(s) => parts.push(Piece::Owned(format!("\"{s}\""))),
                 Val::List(xs) => {
                     seq(&mut parts, Piece::Text("["), xs.iter().map(|x| vec![Piece::Val(x)]));
+                    parts.push(Piece::Text("]"));
+                }
+                Val::Bytes(b) => {
+                    let items = b.iter().map(|x| vec![Piece::Owned(x.to_string())]);
+                    seq(&mut parts, Piece::Text("["), items);
                     parts.push(Piece::Text("]"));
                 }
                 Val::Tuple(xs) => {
@@ -744,6 +769,22 @@ impl Val {
         match self {
             Val::List(xs) | Val::Tuple(xs) => xs,
             _ => &[],
+        }
+    }
+    /// A `Bytes`' bytes (none for another value).
+    #[inline]
+    pub fn as_bytes(&self) -> &[u8] {
+        match self {
+            Val::Bytes(b) => b,
+            _ => &[],
+        }
+    }
+    /// The items of a list or `Bytes` as values: the form every list function reads.
+    pub fn to_items(&self) -> Vec<Val> {
+        match self {
+            Val::Bytes(b) => b.iter().map(|x| Val::Int(i64::from(*x))).collect(),
+            Val::List(xs) | Val::Tuple(xs) => xs.to_vec(),
+            _ => Vec::new(),
         }
     }
     /// An optional's plain value, or `None` for `none`.

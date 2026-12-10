@@ -8,6 +8,7 @@ mod build;
 mod bundle;
 mod bundle_core;
 mod bundle_loader;
+mod bytes_file;
 mod cli;
 mod core_stamp;
 mod data;

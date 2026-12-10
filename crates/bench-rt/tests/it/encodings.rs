@@ -172,7 +172,7 @@ fn binary_goldens_pin_the_format() {
             ),
             Val::Vec(2, Rc::new([1.0, 2.0, 0.0, 0.0])),
             Val::str("hi"),
-            Val::list(vec![Val::Int(7)]),
+            Val::bytes(vec![7]),
         ],
     }));
     let bytes = encode(&c, e, &ev).unwrap();

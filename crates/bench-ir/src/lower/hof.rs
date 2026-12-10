@@ -162,6 +162,17 @@ impl Fx<'_, '_> {
         self.inst_call(Src::Core, body, &ci.args, targs, t, sp)
     }
 
+    /// A `Bytes` accessor, setter, `fill` or `copy`: a call of its core body.
+    pub fn bytes_call(&mut self, ci: &CallInfo, name: &str, t: TypeId, sp: Span) -> R<ExprId> {
+        // `fill` and `copy` have a body for each number of arguments (`core_bodies.bench`).
+        let body = match name {
+            "fill" | "copy" => format!("bytes_{name}{}", ci.args.len() - 1),
+            _ => format!("bytes_{name}"),
+        };
+        let body = self.core_body(&body, sp)?;
+        self.inst_call(Src::Core, body, &ci.args, Vec::new(), t, sp)
+    }
+
     /// `List(n, f)`.
     pub fn list_of_call(&mut self, ci: &CallInfo, t: TypeId, sp: Span) -> R<ExprId> {
         let body = self.core_body("hof_List", sp)?;
