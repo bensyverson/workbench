@@ -230,6 +230,47 @@ bad_files!(
     "use \"lib.bench\" { other }\nfn f() { helper() }",
     &[("lib.bench", "pub fn helper() {}\npub fn other() {}")]
 );
+// [call.ufcs] A method-style call of a name a used package exports but this file did not import:
+// the A010 tip names the import; a name no used package exports keeps today's plain tip.
+bad_files!(
+    ufcs_unimported_tip_names_import_bad,
+    "call.ufcs",
+    codes::NO_FUNCTION,
+    "use \"lib.bench\" { double }\nfn f() -> int { return 3.twice() }",
+    &[(
+        "lib.bench",
+        "pub fn double(x: int) -> int { return x * 2 }\npub fn twice(x: int) -> int { return x * 2 }"
+    )]
+);
+#[test]
+fn ufcs_unimported_tip_carries_the_import() {
+    let c = program_refuses(
+        "use \"lib.bench\" { double }\nfn f() -> int { return 3.twice() }",
+        &[(
+            "lib.bench",
+            "pub fn double(x: int) -> int { return x * 2 }\npub fn twice(x: int) -> int { return x * 2 }",
+        )],
+        codes::NO_FUNCTION,
+    );
+    let d = &c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::NO_FUNCTION)
+        .expect("A010")
+        .diagnostic;
+    assert!(d.tip.contains("use lib { twice }"), "{}", d.tip);
+}
+#[test]
+fn ufcs_unknown_name_keeps_plain_tip() {
+    let c = refuses("fn f() -> int { return 3.nope() }", codes::NO_FUNCTION);
+    let d = &c
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code == codes::NO_FUNCTION)
+        .expect("A010")
+        .diagnostic;
+    assert!(!d.tip.contains("use "), "{}", d.tip);
+}
 bad_files!(
     pub_imports_not_reexported_bad,
     "lines.pub",

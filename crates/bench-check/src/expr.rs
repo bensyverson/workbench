@@ -323,6 +323,28 @@ impl Cx<'_> {
                 "Remove the format, or convert the value to a number.",
             );
         } else if let Some(f) = format
+            && let Some(w) = crate::Format::parse(f).hex_too_wide()
+        {
+            self.err(
+                span,
+                codes::INTERP_TYPE,
+                format!(
+                    "The format `:{f}` pads to {w} digits: use 1 to {}.",
+                    crate::MAX_HEX_WIDTH
+                ),
+                "Pad to at most 16 digits.",
+            );
+        } else if let Some(f) = format
+            && crate::Format::parse(f).hex.is_some()
+            && matches!(self.kind(t), TyKind::Float(_))
+        {
+            self.err(
+                span,
+                codes::INTERP_TYPE,
+                format!("The format `:{f}` prints integers in hexadecimal."),
+                "Use a decimal format, or convert the value to an integer.",
+            );
+        } else if let Some(f) = format
             && let Some(n) = crate::Format::parse(f).too_many_decimals()
         {
             let shown = if n == usize::MAX {
@@ -429,16 +451,9 @@ impl Cx<'_> {
         {
             tip = crate::chain::nearest_tip(name, &controls);
         }
-        let scope = &self.src.scopes[self.file.0 as usize];
-        'found: for (q, files) in scope.qualifiers.iter().map(|(q, f)| (q.as_str(), f)) {
-            for &f in files {
-                if crate::scope::exported(&self.src.files, &self.src.scopes, self.file, f, name).is_none() {
-                    continue;
-                }
-                tip = format!("`{q}` exports it: write `{q}.{name}`, or import it with `use <package> {{ {name} }}`.");
-                edits = self.import_edits(f, name);
-                break 'found;
-            }
+        if let Some((q, f)) = self.used_export(name) {
+            tip = format!("`{q}` exports it: write `{q}.{name}`, or import it with `use <package> {{ {name} }}`.");
+            edits = self.import_edits(f, name);
         }
         if !edits.is_empty()
             && self.sema.diags.iter().any(|d| {
@@ -459,6 +474,19 @@ impl Cx<'_> {
                 wb_base::Applicability::Suggested,
             );
         }
+    }
+
+    /// A name a package this file `use`s exports: the qualifier, and a file of that package the
+    /// name is exported from. The unknown-name tip and the A010 tip of a method-style call both read it.
+    pub(crate) fn used_export(&self, name: &str) -> Option<(&str, FileId)> {
+        let scope = &self.src.scopes[self.file.0 as usize];
+        scope.qualifiers.iter().find_map(|(q, files)| {
+            files
+                .iter()
+                .copied()
+                .find(|f| crate::scope::exported(&self.src.files, &self.src.scopes, self.file, *f, name).is_some())
+                .map(|f| (q.as_str(), f))
+        })
     }
 
     /// The edit that imports `name` from `target`: into the braces of a `use` of it, else a new `use` line

@@ -23,6 +23,10 @@
 //! by hand: a `use` followed by no name now says it expects a package name or a quoted file path (a package
 //! is named bare, `[lines.imports]`), where it expected a quoted name of either. Each new hash is the Rust
 //! dump's, and each of those sources holds a `use` followed by something that is no name.
+//! On 2026-12-09 (tYSo4t) one test string's dump and nineteen mutant hashes (264, 299, 951, 1168, 1318, 1352,
+//! 1452, 1799, 2516, 2687, 2788, 2900, 3330, 3472, 3541, 3572, 3611, 3734, 3791) were changed by hand: E012's
+//! tip now lists the hex formats beside the decimal ones (`[str.hex]`), and each of those sources holds an
+//! interpolation whose format is still refused, tip and all.
 
 use crate::common;
 

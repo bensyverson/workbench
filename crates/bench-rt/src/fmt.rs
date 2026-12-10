@@ -1,5 +1,5 @@
-//! Printing numbers as the spec says: JavaScript's `String(x)` (`[str.shortest]`) and
-//! `toFixed` (`[str.fixed]`). Rust's own `{:.n}` rounds half to even, so `to_fixed` expands the
+//! Printing numbers as the spec says: JavaScript's `String(x)` (`[str.shortest]`),
+//! `toFixed` (`[str.fixed]`) and an integer's hex (`[str.hex]`). Rust's own `{:.n}` rounds half to even, so `to_fixed` expands the
 //! float's exact value with a small big-integer type and rounds half away from zero.
 
 /// `String(x)` for an `f64`, with Bench's words for `inf` and `nan`; `-0` prints `0`.
@@ -215,6 +215,18 @@ pub fn to_fixed(x: f64, digits: usize) -> String {
     }
     let (int, frac) = s.split_at(s.len() - digits);
     format!("{sign}{int}.{frac}")
+}
+
+/// `[str.hex]`: an integer's hexadecimal text. A negative prints its two's complement at the
+/// type's `width` bits; `pad` zeroes the text to at least that many digits (`0` is no padding).
+pub fn to_hex(v: i128, width: u32, upper: bool, pad: usize) -> String {
+    let mask = if width >= 128 { u128::MAX } else { (1u128 << width) - 1 };
+    let v = (v as u128) & mask;
+    let digits = if upper { format!("{v:X}") } else { format!("{v:x}") };
+    if digits.len() >= pad {
+        return digits;
+    }
+    format!("{}{digits}", "0".repeat(pad - digits.len()))
 }
 
 /// A comma every three digits of the integer part of a printed number.

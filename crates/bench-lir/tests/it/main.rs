@@ -30,6 +30,7 @@ mod beat;
 mod borrow58;
 mod bytes_packed;
 mod heap;
+mod hex_parity;
 mod int64;
 mod interp;
 mod layout;

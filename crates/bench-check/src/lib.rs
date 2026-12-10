@@ -54,7 +54,7 @@ pub use builtin::is_builtin as is_builtin_package;
 pub use check_count::checks_on_this_thread;
 pub use checked::*;
 pub use fix::{AppliedFix, FixOptions, Fixed, FixedFile, MAX_PASSES, Stop, fix};
-pub use format::{Format, MAX_DECIMALS};
+pub use format::{Format, Hex, MAX_DECIMALS, MAX_HEX_WIDTH};
 pub use moddata::name_problem;
 pub use reads::StateReads;
 pub use source::{MemorySources, PackageNote, SourceProvider, glob_stem};

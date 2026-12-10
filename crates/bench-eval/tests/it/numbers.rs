@@ -396,6 +396,18 @@ rt!(
     "\"3,000,000 -1,234,567 999 1,234.50\""
 );
 rt!(
+    hex_prints_each_int_type,
+    "str.hex",
+    "fn main() -> String { let a: int = -1\nlet b: u8 = 255\nlet c: u32 = 4000000000\nlet d: i64 = -1\nlet e: u64 = 18446744073709551615\nlet g: u8 = 15\nlet h: i16 = -1\nreturn \"{a:x} {b:x} {c:x} {d:x} {e:x} {g:04x} {a:X} {h:x}\" }",
+    "\"ffffffff ff ee6b2800 ffffffffffffffff ffffffffffffffff 000f FFFFFFFF ffff\""
+);
+rt!(
+    hex_pads_to_at_least_the_width,
+    "str.hex",
+    "fn main() -> String { let a: int = 255\nlet b: u32 = 3735928559\nreturn \"{a:08x} {b:08x} {a:04x} {b:02X}\" }",
+    "\"000000ff deadbeef 00ff DEADBEEF\""
+);
+rt!(
     interpolation_types,
     "decide.interpolation-types",
     "enum Color { red, green }\nfn main() -> String { let c = Color.green\nreturn \"{c} {'x'} {true} {\"s\"} {7}\" }",
@@ -441,6 +453,25 @@ fn to_fixed_matches_javascript() {
     assert_eq!(to_fixed(1e20, 2), "100000000000000000000.00");
     assert_eq!(group_commas("-1234567.891"), "-1,234,567.891");
     assert_eq!(group_commas("12"), "12");
+}
+
+#[test]
+fn to_hex_takes_two_s_complement_and_pads() {
+    use bench_eval::fmt::*;
+    let _rule = "str.hex";
+    // A negative prints its two's complement at the type's width.
+    assert_eq!(to_hex(-1, 8, false, 0), "ff");
+    assert_eq!(to_hex(-1, 16, false, 0), "ffff");
+    assert_eq!(to_hex(-1, 32, false, 0), "ffffffff");
+    assert_eq!(to_hex(-1, 64, false, 0), "ffffffffffffffff");
+    assert_eq!(to_hex(-2147483648, 32, true, 0), "80000000");
+    // A value wider than the text needs is not cut: u64's largest prints sixteen digits.
+    assert_eq!(to_hex(i128::from(u64::MAX), 64, false, 0), "ffffffffffffffff");
+    // Padding adds zeros in front, to at least the width.
+    assert_eq!(to_hex(255, 8, false, 4), "00ff");
+    assert_eq!(to_hex(255, 8, true, 4), "00FF");
+    assert_eq!(to_hex(255, 8, false, 2), "ff");
+    assert_eq!(to_hex(0, 8, false, 3), "000");
 }
 
 // ---- [str.fixed]: 0 to 100 places, as toFixed ----

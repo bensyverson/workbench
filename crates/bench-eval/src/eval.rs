@@ -449,11 +449,14 @@ impl<'a> Machine<'a> {
             Some(TyKind::Float(FloatTy::F32))
         );
         let text = match v {
-            Val::Int(i) => match (fr.info(expr).map(|i| self.kind(i.ty)), f.decimals) {
-                (Some(TyKind::Int(t)), Some(n)) => fmt::int_to_fixed(num::read(*t, *i), n),
-                (_, Some(n)) => fmt::to_fixed(*i as f64, n),
-                (Some(TyKind::Int(t)), None) => num::read(*t, *i).to_string(),
-                (_, None) => i.to_string(),
+            Val::Int(i) => match (fr.info(expr).map(|i| self.kind(i.ty)), f.hex, f.decimals) {
+                // `[str.hex]`: two's complement at the type's width; a type it cannot read is `i64`'s.
+                (Some(TyKind::Int(t)), Some(h), _) => fmt::to_hex(num::read(*t, *i), t.bits(), h.upper, h.pad),
+                (_, Some(h), _) => fmt::to_hex(i128::from(*i), 64, h.upper, h.pad),
+                (Some(TyKind::Int(t)), None, Some(n)) => fmt::int_to_fixed(num::read(*t, *i), n),
+                (_, None, Some(n)) => fmt::to_fixed(*i as f64, n),
+                (Some(TyKind::Int(t)), None, None) => num::read(*t, *i).to_string(),
+                (_, None, None) => i.to_string(),
             },
             Val::F64(x) => match f.decimals {
                 Some(n) => fmt::to_fixed(*x, n),

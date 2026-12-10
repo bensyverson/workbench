@@ -533,6 +533,27 @@ bad!(
     codes::INTERP_TYPE,
     &f("let a = \"{t:,}\"")
 );
+// [str.hex] `{<n>:x}` / `{<n>:X}` and the zero-padded `{<n>:0<w>x}` of an integer.
+ok!(
+    str_hex_ok,
+    "str.hex",
+    &f("let a = \"{i:x} {b:X} {u:x} {s:x} {b:04x} {u:08X}\"")
+);
+ok!(str_hex_max_width_ok, "str.hex", &f("let a = \"{u:016x}\""));
+bad!(
+    str_hex_float_bad,
+    "str.hex",
+    codes::INTERP_TYPE,
+    &f("let a = \"{x:x}\""),
+    "convert the value"
+);
+bad!(
+    str_hex_width_bad,
+    "str.hex",
+    codes::INTERP_TYPE,
+    &f("let a = \"{i:017x}\""),
+    "1 to 16"
+);
 ok!(str_shortest_ok, "str.shortest", &f("let a = \"{x} {y} {-x}\""));
 ok!(
     str_any_expr_ok,

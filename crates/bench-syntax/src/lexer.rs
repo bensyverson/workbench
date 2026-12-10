@@ -243,6 +243,9 @@ fn valid_format(f: &str) -> bool {
     match f.as_bytes().first() {
         Some(b',') => f.len() == 1 || (f.as_bytes()[1] == b'.' && digits(&f[2..])),
         Some(b'.') => digits(&f[1..]),
+        // `[str.hex]`: `x`/`X`, or `0<w>x`/`0<w>X` with the pad's digits (the range is the checker's).
+        Some(b'x') | Some(b'X') => f.len() == 1,
+        Some(b'0') => f.len() > 2 && matches!(f.as_bytes()[f.len() - 1], b'x' | b'X') && digits(&f[1..f.len() - 1]),
         _ => false,
     }
 }
@@ -512,7 +515,8 @@ impl<'a> Lexer<'a> {
                         self.report(
                             BAD_FORMAT,
                             m,
-                            "A format is :.<n> (decimals), :, (commas) or :,.<n>.",
+                            "A format is :.<n> (decimals), :, (commas), :,.<n>, :x, :X, :0<w>x or :0<w>X (hex, `<w>` digits).",
+
                             fs - 1,
                             fe,
                         );

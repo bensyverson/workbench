@@ -839,11 +839,19 @@ impl Cx<'_> {
             );
         } else {
             let shown = self.show(base);
+            // A method-style call of a name a used package exports but this file did not import
+            // (the paper dogfood's `asBytes`): the tip names the import (`[call.ufcs]`).
+            let tip = match self.used_export(name) {
+                Some((q, _)) => {
+                    format!("`{q}` exports it: write `{q}.{name}`, or import it with `use {q} {{ {name} }}`.")
+                }
+                None => String::new(),
+            };
             self.err(
                 cspan,
                 codes::NO_FUNCTION,
                 format!("No function `{name}` takes `{shown}` as its first argument."),
-                "",
+                &tip,
             );
         }
         Out::plain(ERROR)

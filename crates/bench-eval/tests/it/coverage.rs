@@ -66,6 +66,7 @@ const RUNTIME: &[&str] = &[
     "str.fixed",
     "str.shortest",
     "str.commas",
+    "str.hex",
     "str.any-expr",
     "str.escapes",
     "str.compare-join",
