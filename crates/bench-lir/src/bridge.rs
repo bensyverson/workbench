@@ -172,8 +172,20 @@ impl Bridge {
 
     /// `rt_prim(prim, site, args, result) -> status` over `m`, whose run block is at `block`.
     pub fn call<M: CodecMem>(&self, m: &mut M, block: u32, prim: u32, site: u32, args: u32, result: u32) -> i32 {
-        match self.run(m, block, prim, args, result, site) {
+        // What the primitive allocates (its result's blocks) serves this call: a refused chunk is
+        // `memory` here. The site is set before the first allocation only, so a call that
+        // allocates nothing touches no more memory than it did.
+        let mut sited = Sited {
+            m: &mut *m,
+            block,
+            site: Some(site),
+        };
+        let r = self.run(&mut sited, block, prim, args, result, site);
+        match r {
             Ok(()) => STATUS_OK,
+            // The allocator halted the nested call and recorded `memory` (the interpreter and wasmi
+            // come back here; V8's throw never does): the record stands.
+            Err(None) if rb::recorded(&AsBlock(m), block) == Some(TrapKind::Memory) => STATUS_TRAPPED,
             Err(kind) => {
                 // A run block out of reach keeps whatever record it had; the engine's read of it
                 // then fails as internal, which is what this is.
@@ -282,6 +294,44 @@ impl Bridge {
 }
 
 /// A codec's memory as the run block's.
+/// A codec's memory that sets the run block's allocation site before its first allocation.
+struct Sited<'m, M> {
+    m: &'m mut M,
+    block: u32,
+    /// The site still to set; `None` once set.
+    site: Option<u32>,
+}
+
+impl<M: CodecMem> CodecMem for Sited<'_, M> {
+    fn load(&self, mem: crate::lir::Mem, addr: u32) -> Option<u64> {
+        self.m.load(mem, addr)
+    }
+    fn store(&mut self, mem: crate::lir::Mem, addr: u32, bits: u64) -> Option<()> {
+        self.m.store(mem, addr, bits)
+    }
+    fn alloc(&mut self, size: u32) -> Option<u32> {
+        if let Some(site) = self.site.take() {
+            rb::set_alloc_site(&mut AsBlock(&mut *self.m), self.block, site)?;
+        }
+        self.m.alloc(size)
+    }
+    fn read_bytes(&self, addr: u32, len: u32) -> Option<Vec<u8>> {
+        self.m.read_bytes(addr, len)
+    }
+    fn write_bytes(&mut self, addr: u32, bytes: &[u8]) -> Option<()> {
+        self.m.write_bytes(addr, bytes)
+    }
+    fn read_block(&self, at: u32, items_at: u32, unit: u32) -> Option<(u32, Vec<u8>)> {
+        self.m.read_block(at, items_at, unit)
+    }
+    fn with_bytes(&self, addr: u32, len: u32, f: &mut dyn FnMut(&[u8])) -> Option<()> {
+        self.m.with_bytes(addr, len, f)
+    }
+    fn with_block(&self, at: u32, items_at: u32, unit: u32, f: &mut dyn FnMut(u32, &[u8])) -> Option<()> {
+        self.m.with_block(at, items_at, unit, f)
+    }
+}
+
 struct AsBlock<'m, M>(&'m mut M);
 
 impl<M: CodecMem> rb::BlockMem for AsBlock<'_, M> {

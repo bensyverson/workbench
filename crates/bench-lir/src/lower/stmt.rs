@@ -37,7 +37,11 @@ impl Fx<'_, '_> {
                 self.known = Some(kn);
                 mine = Some(end);
             }
-            self.stmt(*s)?;
+            let at = self.f.stmt(*s).map(|st| self.at(st.span));
+            let outer = std::mem::replace(&mut self.em.op_at, at);
+            let r = self.stmt(*s);
+            self.em.op_at = outer;
+            r?;
         }
         if mine.is_some() {
             self.known = None;

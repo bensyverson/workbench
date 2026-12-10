@@ -412,6 +412,12 @@ pub enum Stmt {
         value: Operand,
         heap: HeapId,
     },
+    /// The Bench operation an allocation from here on serves: a `memory` trap (the allocator's chunk
+    /// request refused) is reported at `site`. Stores `site + 1` in the run block's `ALLOC_SITE`.
+    Site(SiteId),
+    /// Ends the run at once, from any function: the run block's trap record says why (a record of
+    /// kind 0 is an internal error). The prelude's allocator halts when a chunk request is refused.
+    Halt,
 }
 
 /// One function. `locals[..params]` are the parameters; every local starts at zero.

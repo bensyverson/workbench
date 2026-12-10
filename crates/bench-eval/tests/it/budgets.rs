@@ -156,7 +156,8 @@ fn storing_a_new_map_key_or_set_member_charges_one_and_an_old_one_nothing() {
 #[test]
 fn the_trap_names_are_the_nine() {
     let _rule = "decide.trap-names";
-    // An exhaustive match: a tenth kind (an internal error among them) will not compile here.
+    // An exhaustive match: another kind (an internal error among them) will not compile here.
+    // `memory` (2026-12-10) is raised only by the engines that run the LIR; bench-eval names it.
     let all = [
         TrapKind::Index,
         TrapKind::Overflow,
@@ -169,6 +170,7 @@ fn the_trap_names_are_the_nine() {
         TrapKind::Cells,
         TrapKind::NameType,
         TrapKind::Unset,
+        TrapKind::Memory,
     ];
     let names: Vec<&str> = all
         .iter()
@@ -183,7 +185,8 @@ fn the_trap_names_are_the_nine() {
             | TrapKind::Depth
             | TrapKind::Cells
             | TrapKind::NameType
-            | TrapKind::Unset => k.code(),
+            | TrapKind::Unset
+            | TrapKind::Memory => k.code(),
         })
         .collect();
     assert_eq!(
@@ -199,7 +202,8 @@ fn the_trap_names_are_the_nine() {
             "depth",
             "cells",
             "name-type",
-            "unset"
+            "unset",
+            "memory"
         ]
     );
 }

@@ -410,6 +410,12 @@ impl FnCx<'_, '_> {
                 );
             }
             Stmt::Hold => self.line(d, "rb_set32(x, RB_HELD, 0u);"),
+            Stmt::Site(site) => {
+                let note = self.site_note(*site);
+                let at = site.0.wrapping_add(1);
+                self.line(d, &format!("rb_set32(x, RB_ALLOC_SITE, {at}u); /* site {note} */"));
+            }
+            Stmt::Halt => self.line(d, "bench_halt(x);"),
             Stmt::Settle(site) => {
                 let tr = self.trap_return();
                 let note = self.site_note(*site);

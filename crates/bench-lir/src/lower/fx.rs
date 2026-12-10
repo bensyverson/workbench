@@ -145,6 +145,9 @@ pub(super) fn lower_function(lw: &mut Lowerer<'_>, id: FuncId, ctx: Option<SrcSp
     if fx.em.deepest > MAX_BLOCKS {
         return Err(NotCompiled::new("control nesting", at));
     }
+    let fname = fx.fname.clone();
+    let lw = &mut *fx.lw;
+    fx.em.resolve_sites(|span| lw.site(&[TrapKind::Memory], span, &fname));
     Ok(fx.em.finish())
 }
 
@@ -324,7 +327,7 @@ impl Fx<'_, '_> {
         let mut dsts = vec![status];
         let outs = self.em.locals_of(&res_flat);
         dsts.extend(&outs);
-        self.em.emit(Stmt::Call {
+        self.em.emit_bench_call(Stmt::Call {
             dsts,
             callee: Callee::Func(target),
             args: argv,

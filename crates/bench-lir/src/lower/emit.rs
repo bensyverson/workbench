@@ -14,6 +14,12 @@ pub struct Emit {
     labels: u32,
     /// The deepest control nesting so far.
     pub deepest: usize,
+    /// The span of the Bench operation being lowered: an allocation emitted now is reported there
+    /// when the run's memory runs out (a `Site` before it). `None` outside any operation.
+    pub op_at: Option<bench_ir::SrcSpan>,
+    /// The spans the `Site` statements emitted so far stand for: `Site(SiteId(k))` is `op_sites[k]`
+    /// until [`Emit::resolve_sites`] makes each a real site.
+    op_sites: Vec<bench_ir::SrcSpan>,
 }
 
 impl Emit {
@@ -27,6 +33,8 @@ impl Emit {
             open: vec![BlockId(0)],
             labels: 0,
             deepest: 0,
+            op_at: None,
+            op_sites: Vec::new(),
         }
     }
 
@@ -44,7 +52,51 @@ impl Emit {
         Label(self.labels - 1)
     }
 
+    /// Appends `s` to the open block. A statement that may allocate (`Alloc`, `Unique`, a call of
+    /// a helper or the prelude) is preceded by a `Site` of the operation being lowered, so a
+    /// `memory` trap names it; a call of a Bench function goes through [`Emit::emit_bench_call`],
+    /// since the callee sets its own sites.
     pub fn emit(&mut self, s: Stmt) {
+        let allocates = matches!(
+            s,
+            Stmt::Alloc { .. }
+                | Stmt::Unique { .. }
+                | Stmt::Call {
+                    callee: Callee::Func(_),
+                    ..
+                }
+        );
+        if allocates && let Some(at) = self.op_at {
+            let k = match self.op_sites.last() {
+                Some(last) if *last == at => self.op_sites.len() - 1,
+                _ => {
+                    self.op_sites.push(at);
+                    self.op_sites.len() - 1
+                }
+            };
+            self.push(Stmt::Site(SiteId(k as u32)));
+        }
+        self.push(s);
+    }
+
+    /// Appends a call of a Bench function: no `Site` before it.
+    pub fn emit_bench_call(&mut self, s: Stmt) {
+        self.push(s);
+    }
+
+    /// Turns each `Site` placeholder into the site `site_for` gives its span.
+    pub fn resolve_sites(&mut self, mut site_for: impl FnMut(bench_ir::SrcSpan) -> SiteId) {
+        let ids: Vec<SiteId> = self.op_sites.iter().map(|at| site_for(*at)).collect();
+        for s in self.blocks.iter_mut().flatten() {
+            if let Stmt::Site(k) = s
+                && let Some(id) = ids.get(k.0 as usize)
+            {
+                *k = *id;
+            }
+        }
+    }
+
+    fn push(&mut self, s: Stmt) {
         if let Some(b) = self.open.last().and_then(|b| self.blocks.get_mut(b.0 as usize)) {
             b.push(s);
         }

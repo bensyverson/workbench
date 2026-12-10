@@ -26,6 +26,14 @@ fn f0 rt_alloc_raw(l0: i32) -> (i32)
   local l21: i32
   local l22: i32
   local l23: i32
+  local l24: i32
+  local l25: i32
+  local l26: i32
+  local l27: i32
+  local l28: i32
+  local l29: i32
+  local l30: i32
+  local l31: i32
   l1 = run_block
   l2 = i32.sub l0, 1:i32
   l3 = i32.clz l2
@@ -36,32 +44,50 @@ fn f0 rt_alloc_raw(l0: i32) -> (i32)
   l8 = i32.geu l7, 28:i32
   if l8 {
     l9 = call i0(l0)
+    l10 = i32.eqz l9
+    if l10 {
+      l11 = load.i32 l1 +68
+      l12 = select l11, 12:i32, 0:i32
+      store.i32 l1 +32, l12
+      l13 = i32.sub l11, 1:i32
+      store.i32 l1 +36, l13
+      halt
+    }
     return l9
   }
-  l10 = i32.shl l7, 2:i32
-  l11 = i32.add l1, l10
-  l12 = i32.add l11, 72:i32
-  l13 = load.i32 l12 +0
-  if l13 {
-    l14 = load.i32 l13 +0
-    store.i32 l12 +0, l14
-    return l13
+  l14 = i32.shl l7, 2:i32
+  l15 = i32.add l1, l14
+  l16 = i32.add l15, 72:i32
+  l17 = load.i32 l16 +0
+  if l17 {
+    l18 = load.i32 l17 +0
+    store.i32 l16 +0, l18
+    return l17
   }
-  l15 = i32.shl 16:i32, l7
-  l16 = load.i32 l1 +48
-  l17 = load.i32 l1 +52
-  l18 = i32.sub l17, l16
-  l19 = i32.ltu l18, l15
-  if l19 {
-    l20 = i32.ltu l15, 4096:i32
-    l21 = select l20, 4096:i32, l15
-    l16 = call i0(l21)
-    l22 = i32.add l16, l21
-    store.i32 l1 +52, l22
+  l19 = i32.shl 16:i32, l7
+  l20 = load.i32 l1 +48
+  l21 = load.i32 l1 +52
+  l22 = i32.sub l21, l20
+  l23 = i32.ltu l22, l19
+  if l23 {
+    l24 = i32.ltu l19, 4096:i32
+    l25 = select l24, 4096:i32, l19
+    l20 = call i0(l25)
+    l26 = i32.eqz l20
+    if l26 {
+      l27 = load.i32 l1 +68
+      l28 = select l27, 12:i32, 0:i32
+      store.i32 l1 +32, l28
+      l29 = i32.sub l27, 1:i32
+      store.i32 l1 +36, l29
+      halt
+    }
+    l30 = i32.add l20, l25
+    store.i32 l1 +52, l30
   }
-  l23 = i32.add l16, l15
-  store.i32 l1 +48, l23
-  return l16
+  l31 = i32.add l20, l19
+  store.i32 l1 +48, l31
+  return l20
 fn f1 rt_alloc(l0: i32) -> (i32)
   local l1: i32
   local l2: i32

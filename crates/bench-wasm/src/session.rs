@@ -95,7 +95,7 @@ impl ResidentHost for WasmHost<'_> {
         let published = Published::new(self.bridge.clone(), alloc, self.block);
         let status = self.b.call_entry(slot, args, result);
         drop(published);
-        match status {
+        match status.or_else(|| crate::engine::halted(&*self.b, self.block)) {
             Some(s) => Ended::Status(s),
             None => Ended::Threw,
         }

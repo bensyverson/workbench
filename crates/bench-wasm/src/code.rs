@@ -445,6 +445,10 @@ impl Body<'_> {
             Stmt::Reserve { n, site } => self.reserve(n, *site)?,
             Stmt::Hold => self.hold(),
             Stmt::Settle(site) => self.settle(*site)?,
+            Stmt::Site(site) => self.alloc_site(*site),
+            // The run ends: a trap out of the module, which the engine reads the run block's record
+            // for (`engine::halted`).
+            Stmt::Halt => self.op(UNREACHABLE),
             Stmt::TrapIf { cond, kind, site } => self.trap_if(cond, *kind, *site)?,
             Stmt::Block { .. } | Stmt::Loop { .. } | Stmt::If { .. } => {
                 return malformed("control reached the leaf encoder");

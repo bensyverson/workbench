@@ -205,6 +205,7 @@ fn alloc_raw(ids: &Ids) -> crate::lir::Func {
             callee: Callee::Import(ids.chunk),
             args: vec![size.into()],
         });
+        refused(b, rbk, p);
         ret(b, vec![p.into()]);
     });
     let slot = head_of(&mut b, rbk, c);
@@ -234,6 +235,7 @@ fn alloc_raw(ids: &Ids) -> crate::lir::Func {
             callee: Callee::Import(ids.chunk),
             args: vec![len.into()],
         });
+        refused(b, rbk, bump);
         let e = bin(b, BinKind::Add, bump, len);
         st(b, rbk, rb::END, e);
     });
@@ -241,6 +243,28 @@ fn alloc_raw(ids: &Ids) -> crate::lir::Func {
     st(&mut b, rbk, rb::BUMP, next);
     ret(&mut b, vec![bump.into()]);
     b.finish()
+}
+
+/// When `rt_chunk` answered 0 at `at`: the run's memory ran out. Records `memory` at the site the
+/// run block holds (the Bench operation the allocation serves; a record of kind 0, an internal
+/// error, when no operation has set one yet) and halts the run, so no caller sees the 0.
+fn refused(b: &mut FuncBuilder, rbk: LocalId, at: LocalId) {
+    let none = b.let_(I32, Op::Un(UnKind::Eqz, I32, at.into()));
+    b.if_(none, |b| {
+        let s = ld(b, Mem::I32, rbk, rb::ALLOC_SITE);
+        let kind = b.let_(
+            I32,
+            Op::Select {
+                cond: s.into(),
+                a: i32c(rb::trap_code(bench_rt::TrapKind::Memory) as i32),
+                b: i32c(0),
+            },
+        );
+        st(b, rbk, rb::TRAP_KIND, kind);
+        let site = bin(b, BinKind::Sub, s, i32c(1));
+        st(b, rbk, rb::TRAP_SITE, site);
+        b.emit(Stmt::Halt);
+    });
 }
 
 /// `rt_alloc(size) -> p`: a value block, count 1, counted live.

@@ -33,6 +33,9 @@ pub const END: u32 = 52;
 pub const PENDING: u32 = 56;
 pub const PENDING_LEN: u32 = 60;
 pub const PENDING_CAP: u32 = 64;
+/// The site the next allocation's `memory` trap is reported at, plus one (`u32`; 0 while none):
+/// `Stmt::Site` sets it before a Bench operation allocates.
+pub const ALLOC_SITE: u32 = 68;
 /// The free-list heads, one `u32` per size class ([`CLASSES`] of them).
 pub const FREE: u32 = 72;
 /// Size classes: class `c` holds blocks of `16 << c` bytes, so the largest is 2 GiB.
@@ -50,7 +53,7 @@ pub const STATUS_OK: i32 = 0;
 pub const STATUS_FAILED: i32 = 1;
 pub const STATUS_TRAPPED: i32 = 2;
 
-const KINDS: [TrapKind; 11] = [
+const KINDS: [TrapKind; 12] = [
     TrapKind::Index,
     TrapKind::Overflow,
     TrapKind::DivisionByZero,
@@ -62,6 +65,7 @@ const KINDS: [TrapKind; 11] = [
     TrapKind::Cells,
     TrapKind::NameType,
     TrapKind::Unset,
+    TrapKind::Memory,
 ];
 
 /// A trap kind's number in the run block: 1 and up, in bench-rt's declaration order (0 is none).
@@ -103,6 +107,16 @@ fn set_field<M: BlockMem + ?Sized>(m: &mut M, block: u32, off: u32, mem: Mem, bi
 pub fn record_trap<M: BlockMem + ?Sized>(m: &mut M, block: u32, kind: Option<TrapKind>, site: u32) -> Option<()> {
     set_field(m, block, TRAP_KIND, Mem::I32, u64::from(kind.map_or(0, trap_code)))?;
     set_field(m, block, TRAP_SITE, Mem::I32, u64::from(site))
+}
+
+/// The LIR's `Site`: a `memory` trap of the next allocation is reported at `site`.
+pub fn set_alloc_site<M: BlockMem + ?Sized>(m: &mut M, block: u32, site: u32) -> Option<()> {
+    set_field(m, block, ALLOC_SITE, Mem::I32, u64::from(site.wrapping_add(1)))
+}
+
+/// The trap the run block records, if any.
+pub fn recorded<M: BlockMem + ?Sized>(m: &M, block: u32) -> Option<TrapKind> {
+    trap_kind(field(m, block, TRAP_KIND, Mem::I32)? as u32)
 }
 
 /// Charges `n` cells at once, as bench-rt's `Meter::charge`: counted, then a `cells` trap

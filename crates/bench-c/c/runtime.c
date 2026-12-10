@@ -39,6 +39,10 @@ static _Noreturn void bench_die(Cx *x, const char *why) {
   longjmp(x->fail, 1);
 }
 
+/* The LIR's Halt: the run ends here, and the run block's trap record says why. A host that finds a
+ * record of kind 0 (none) after the jump reports `why` as an internal error. */
+BFN _Noreturn void bench_halt(Cx *x) { bench_die(x, "the region is out of memory"); }
+
 BFN u64 bits_of_f64(double d) { u64 b; memcpy(&b, &d, 8); return b; }
 BFN double f64_of_bits(u64 b) { double d; memcpy(&d, &b, 8); return d; }
 BFN u32 bits_of_f32(float d) { u32 b; memcpy(&b, &d, 4); return b; }
@@ -80,7 +84,7 @@ BFN u32 bench_chunk(Cx *x, u32 min) {
   len = (len + 15) & ~(u64)15;
   u64 at = ((u64)x->mem_len + 15) & ~(u64)15;
   u64 end = at + len;
-  if (end > x->mem_limit) bench_die(x, "the region is out of memory");
+  if (end > x->mem_limit) return 0; /* refused: the prelude's allocator records `memory` and halts */
   x->mem_len = (u32)end; /* the bytes between are zero: bench_begin clears what the last run used */
   return (u32)at;
 }

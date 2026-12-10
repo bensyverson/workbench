@@ -248,6 +248,8 @@ fn stmt(out: &mut String, f: &Func, s: &Stmt, depth: usize, pad: &str) {
         Stmt::Charge { n, site } => format!("charge {} s{}", opnd(n), site.0),
         Stmt::Reserve { n, site } => format!("reserve {} s{}", opnd(n), site.0),
         Stmt::Hold => "hold".into(),
+        Stmt::Site(site) => format!("site s{}", site.0),
+        Stmt::Halt => "halt".into(),
         Stmt::Settle(site) => format!("settle s{}", site.0),
         Stmt::TrapIf { cond, kind, site } => {
             format!("trap_if {} {} s{}", opnd(cond), kind.code(), site.0)

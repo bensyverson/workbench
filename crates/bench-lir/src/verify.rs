@@ -479,7 +479,14 @@ impl FuncCheck<'_> {
                 self.expect(n, i32_, "a cell count");
                 self.site(*site, TrapKind::Cells);
             }
-            Stmt::Hold => {}
+            Stmt::Hold | Stmt::Halt => {}
+            Stmt::Site(s) => match self.prog.sites.get(s.0 as usize) {
+                None => self.find(Rule::BadId, format!("no site s{}", s.0)),
+                Some(site) if !site.kinds.contains(&TrapKind::Memory) => {
+                    self.find(Rule::BadSite, format!("site s{} cannot raise memory", s.0))
+                }
+                Some(_) => {}
+            },
             Stmt::Settle(site) => self.site(*site, TrapKind::Cells),
             Stmt::TrapIf { cond, kind, site } => {
                 self.expect(cond, i32_, "a condition");

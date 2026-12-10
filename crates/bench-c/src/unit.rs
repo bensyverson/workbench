@@ -127,6 +127,7 @@ fn constants(data_base: u32) -> String {
         ("RB_TRAP_SITE", rb::TRAP_SITE),
         ("RB_LIVE", rb::LIVE),
         ("RB_COPIES", rb::COPIES),
+        ("RB_ALLOC_SITE", rb::ALLOC_SITE),
     ] {
         let _ = writeln!(s, "#define {n} {v}u");
     }

@@ -180,7 +180,8 @@ pub fn harness(lir: &Program, em: &Emitted, cases: &[Case]) -> String {
         let _ = writeln!(s, "static void case_{k}(void) {{");
         let _ = writeln!(s, "  x.mem_limit = {}u;", case.limit);
         s.push_str("  static const char *ended; ended = \"value\";\n");
-        s.push_str("  if (setjmp(x.fail)) { ended = \"internal\"; goto done; }\n");
+        // A halt (the allocator's refusal) jumps here too: its record names the trap, else it is internal.
+        s.push_str("  if (setjmp(x.fail)) { ended = x.mem_len >= RB_AT + RB_TRAP_SITE + 4 && rb_get32(&x, RB_TRAP_KIND) ? \"trap\" : \"internal\"; goto done; }\n");
         let _ = writeln!(
             s,
             "  bench_begin(&x, {}ull, {}ull, {}u);",

@@ -344,7 +344,7 @@ fn simple_locals(s: &Stmt, reads: &mut Vec<Operand>, writes: &mut Vec<LocalId>) 
             reads.push(*value);
             writes.push(*dst);
         }
-        Stmt::Tick(_) | Stmt::Enter(_) | Stmt::Leave | Stmt::Hold | Stmt::Settle(_) => {}
+        Stmt::Tick(_) | Stmt::Enter(_) | Stmt::Leave | Stmt::Hold | Stmt::Settle(_) | Stmt::Site(_) | Stmt::Halt => {}
         // Control statements are the scan's own.
         Stmt::Block { .. }
         | Stmt::Loop { .. }
@@ -424,6 +424,8 @@ fn map_locals(s: &mut Stmt, m: &impl Fn(LocalId) -> LocalId) {
         | Stmt::Enter(_)
         | Stmt::Leave
         | Stmt::Hold
-        | Stmt::Settle(_) => {}
+        | Stmt::Settle(_)
+        | Stmt::Site(_)
+        | Stmt::Halt => {}
     }
 }

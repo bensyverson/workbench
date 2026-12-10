@@ -33,7 +33,13 @@ fn every_node() -> Program {
     };
     let s = site(
         &mut p,
-        &[TrapKind::Steps, TrapKind::Depth, TrapKind::Cells, TrapKind::Index],
+        &[
+            TrapKind::Steps,
+            TrapKind::Depth,
+            TrapKind::Cells,
+            TrapKind::Index,
+            TrapKind::Memory,
+        ],
         5,
         "every",
     );
@@ -129,6 +135,7 @@ fn every_node() -> Program {
     b.emit(Stmt::Reserve { n: ld.into(), site: s });
     b.emit(Stmt::Hold);
     b.emit(Stmt::Settle(s));
+    b.emit(Stmt::Site(s));
     b.emit(Stmt::TrapIf {
         cond: z.into(),
         kind: TrapKind::Index,

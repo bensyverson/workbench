@@ -30,6 +30,10 @@ pub enum TrapKind {
     NameType,
     /// A required field of a builder read before its step was called (`[decide.partial-builder]`).
     Unset,
+    /// The run's linear memory ran out: an allocation past the host's memory limit. Raised only by
+    /// the engines that run the LIR (its interpreter, compiled wasm, wasmi, C); the tree walker and
+    /// the IR interpreter have no memory model.
+    Memory,
 }
 
 impl TrapKind {
@@ -46,6 +50,7 @@ impl TrapKind {
             TrapKind::Cells => "cells",
             TrapKind::NameType => "name-type",
             TrapKind::Unset => "unset",
+            TrapKind::Memory => "memory",
         }
     }
 
@@ -62,6 +67,7 @@ impl TrapKind {
             TrapKind::Cells => "the cell budget ran out",
             TrapKind::NameType => "a value written under a name of another type",
             TrapKind::Unset => "a required field was read before its step was called",
+            TrapKind::Memory => "the run's memory ran out: it reached the host's memory limit",
         }
     }
 }

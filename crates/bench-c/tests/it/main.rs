@@ -10,6 +10,7 @@ mod forms;
 mod golden;
 mod harness;
 mod math;
+mod memory;
 mod ops;
 mod ported;
 mod probes;

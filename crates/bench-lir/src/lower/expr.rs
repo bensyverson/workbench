@@ -50,7 +50,9 @@ impl Fx<'_, '_> {
             return self.err("expression nested too deep", span);
         }
         self.depth += 1;
+        let outer = self.em.op_at.replace(self.at(span));
         let r = self.ev_inner(e);
+        self.em.op_at = outer;
         self.depth -= 1;
         r
     }

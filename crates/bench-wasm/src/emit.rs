@@ -197,6 +197,11 @@ impl Body<'_> {
         })
     }
 
+    /// The LIR's `Site`: the site a `memory` trap of the next allocation is reported at, plus one.
+    pub fn alloc_site(&mut self, site: SiteId) {
+        self.store32_const(rb::ALLOC_SITE, site.0.wrapping_add(1) as i32);
+    }
+
     pub fn hold(&mut self) {
         self.store32_const(rb::HELD, 0);
     }

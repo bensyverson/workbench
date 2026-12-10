@@ -252,11 +252,13 @@ fn a_run_that_hits_the_backends_stack_limit_reruns_on_the_ir_interpreter() {
     assert_eq!(again.used, Used::Compiled, "the backend is usable after a trap");
 }
 
-/// A heap bigger than the memory the host will give: the allocator answers 0 and the engine reports an internal
-/// error, not a hang or a crash, and the same compiler runs the next program. (The page's memory grows to 4 GiB before
-/// this happens; the default here is 2 GiB, so a program that needs between the two differs: see the README.)
+/// A heap bigger than the memory the host will give: the allocator's refusal is the trap `memory`, at the
+/// site of the Bench operation that wanted the memory (here a native `repeat`), not a fallback to the
+/// interpreter, and the same compiler runs the next program. The tree walker has no memory model, so it is
+/// excused from this one trap: it runs the program to the end. (The page's memory grows to 4 GiB before this
+/// happens; the default here is 2 GiB, so a program that needs between the two differs: see the README.)
 #[test]
-fn a_program_that_outgrows_the_memory_limit_ends_with_an_internal_error_and_the_compiler_lives_on() {
+fn a_program_that_outgrows_the_memory_limit_traps_memory_at_its_site_and_the_compiler_lives_on() {
     let src = "bench 1\nfn main() -> int { let s = \"abcdefgh\".repeat(300000)\nif s == \"\" { return 0 }\nreturn 7 }\nfn two() -> int { return 2 }\n";
     let c = bench_check::check_source(src);
     assert!(c.ok(), "{:?}", c.diagnostics);
@@ -271,15 +273,15 @@ fn a_program_that_outgrows_the_memory_limit_ends_with_an_internal_error_and_the_
         ..Limits::default()
     });
     let ran = k.run(&c, &ir, "main", vec![], budget);
-    // `repeat` is native now (leaf `G6V6hn`), so the allocator's refusal is a throw out of the
-    // compiled module and the run falls back to the interpreter, which has the memory; through
-    // the bridge it was an internal error.
+    assert_eq!(ran.used, Used::Compiled);
+    let Err(bench_rt::RunError::Trap(t)) = &ran.execution.result else {
+        panic!("a memory trap: {:?}", ran.execution.result);
+    };
+    let needle = "\"abcdefgh\".repeat(300000)";
+    let start = src.find(needle).unwrap();
     assert_eq!(
-        (ran.used, format!("{:?}", ran.execution.result)),
-        (
-            Used::Interpreted(bench_wasm::engine::Why::Threw),
-            "Ok(Value(Int(7)))".to_string()
-        )
+        (t.kind, t.span.start, t.span.end, t.function.as_str()),
+        (bench_rt::TrapKind::Memory, start, start + needle.len(), "main")
     );
     let after = k.run(&c, &ir, "two", vec![], budget);
     assert_eq!(
@@ -289,6 +291,14 @@ fn a_program_that_outgrows_the_memory_limit_ends_with_an_internal_error_and_the_
     let roomy = bench_wasmi::compiler().run(&c, &ir, "main", vec![], budget);
     assert_eq!(roomy.used, Used::Compiled);
     assert_eq!(format!("{:?}", roomy.execution.result), "Ok(Value(Int(7)))");
+    // The exception, and only it: bench-eval has no memory model.
+    let tree = {
+        use bench_rt::Engine;
+        bench_eval::Program::new(&c, budget)
+            .unwrap()
+            .execute("main", vec![], budget)
+    };
+    assert_eq!(format!("{:?}", tree.result), "Ok(Value(Int(7)))");
 }
 
 /// Every function bench-math brings runs through its import and agrees with bench-eval (the page's `bench_math_*` exports).

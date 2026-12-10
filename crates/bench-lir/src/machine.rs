@@ -264,6 +264,16 @@ impl<'p> Machine<'p> {
         Stop::Trap(kind, site)
     }
 
+    /// How a `Halt` ends the run: the trap the run block records, or an internal error when it
+    /// records none (a chunk refused before any Bench operation set its site).
+    fn halted(&self) -> Stop {
+        let code = self.rb_u32(rb::TRAP_KIND);
+        match rb::trap_kind(code) {
+            Some(kind) => Stop::Trap(kind, SiteId(self.rb_u32(rb::TRAP_SITE))),
+            None => Stop::Internal("the region is out of memory".into()),
+        }
+    }
+
     /// A run-block operation's answer as the step loop's: a trap it recorded, or memory it could
     /// not reach.
     fn block_op(r: Option<Result<(), TrapKind>>, site: SiteId) -> Result<(), Stop> {
@@ -443,6 +453,8 @@ impl<'p> Machine<'p> {
                 Self::block_op(rb::reserve(&mut self.region, block, n, site.0), *site)?;
             }
             Stmt::Hold => self.rb_set_u32(rb::HELD, 0),
+            Stmt::Site(site) => self.rb_set_u32(rb::ALLOC_SITE, site.0.wrapping_add(1)),
+            Stmt::Halt => return Err(self.halted()),
             Stmt::Settle(site) => {
                 let block = self.region.run_block();
                 Self::block_op(rb::settle(&mut self.region, block, site.0), *site)?;
@@ -473,11 +485,8 @@ impl<'p> Machine<'p> {
     fn import(&mut self, imp: &Import, args: &[u64], imports: &mut dyn Imports) -> Result<Vec<u64>, Stop> {
         if imp.name == RT_CHUNK {
             let min = args.first().copied().unwrap_or(0) as u32;
-            let at = self
-                .region
-                .chunk(min)
-                .ok_or_else(|| Stop::Internal("the region is out of memory".into()))?;
-            return Ok(vec![u64::from(at)]);
+            // 0 when refused: the prelude's allocator records `memory` and halts.
+            return Ok(vec![u64::from(self.region.chunk(min).unwrap_or(0))]);
         }
         if imp.status && imp.name == RT_PRIM {
             let Some(bridge) = imports.bridge() else {

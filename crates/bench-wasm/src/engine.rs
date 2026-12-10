@@ -616,6 +616,14 @@ pub fn bridge_throws() -> u32 {
     THREW_OPEN.with(Cell::get)
 }
 
+/// A call that threw because the program halted: the allocator's chunk request was refused, and it
+/// recorded `memory` in the run block before its `unreachable` (the LIR's `Halt`). That run trapped,
+/// with its counts where it stopped; any other throw is the engine's (`None`).
+pub(crate) fn halted(b: &dyn Backend, block: u32) -> Option<i32> {
+    let kind = b.load(Mem::I32, block + rb::TRAP_KIND)? as u32;
+    (rb::trap_kind(kind) == Some(bench_rt::TrapKind::Memory)).then_some(rb::STATUS_TRAPPED)
+}
+
 /// One call of a module's entry: the codec writes the arguments, the wrapper runs, the run block
 /// and the result area are read back, and what was read out is released.
 fn run_module(
@@ -714,7 +722,7 @@ fn run_module(
     let published = Published::new(m.bridge.clone(), alloc, block);
     let status = b.call_entry(wrapper, base, res_at);
     std::mem::drop(published);
-    let Some(status) = status else {
+    let Some(status) = status.or_else(|| halted(&*b, block)) else {
         // Compiled code threw: nothing it wrote can be trusted, and the next run starts from a
         // zeroed run block and no chunks.
         b.run_free();

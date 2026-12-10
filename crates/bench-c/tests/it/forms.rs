@@ -500,7 +500,7 @@ fn bounds_mode_turns_a_bad_access_or_division_into_an_internal_error() {
 }
 
 #[test]
-fn a_chunk_past_the_memory_limit_is_an_internal_error() {
+fn a_chunk_past_the_memory_limit_is_refused_with_0_in_c_as_in_the_interpreter() {
     let mut p = Program::default();
     let chunk = p.add_import(Import {
         module: "env".into(),
