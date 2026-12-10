@@ -1,0 +1,9 @@
+{
+  "name": "explorer",
+  "version": "0.1.0",
+  "description": "Explore your own CSV file: page, sort, filter, column statistics.",
+  "modules": ["explorer.bench"],
+  "files": {
+    "explorer.bench": "sha256-VNu9DgPAXCgoguMd+XE2VFMFfNXVmGnCrOjH/RlQbYU="
+  }
+}

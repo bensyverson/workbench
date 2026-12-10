@@ -2,7 +2,7 @@
 
 **This is the spec** of the built-in `host` package: how a Bench Program reaches outside itself. A file a person gives it, the wall clock, values kept between visits, and requests the host performs for it. It was drafted in [`scripts/host-draft/`](../scripts/host-draft/README.md) (superseded by this file), argued in [the Chapter 2 converge](../project/2026-12-08-chapter-2-converge.md), tried on paper by four blind legs ([the findings](../project/2026-12-09-host-paper-dogfood-findings.md)) and cut to stage 2 by [the stage 2 plan](../project/2026-12-09-stage-2-host-contract-plan.md) ("Decisions made here").
 
-**Nothing here is built unless a section says so.** Each section ends or opens with a marker, **Not built yet: leaf `<id>`**, and the leaf that builds it deletes its marker. A section with no marker is built. The leaves: **core** `vjP0RS` (the capability set, places, refusing up front, the headless defaults), **file** `ksOMyy`, **date** `KgLeO2`, **persist** `4xbe9f`, **save** `w84dDN`, **verbs** `LT9DZh` (two general `wb run` verbs, in their own leaf), and the stage's dogfood, which closes the stage and deletes the last marker.
+**Everything here is built** (stage 2, leaves `vjP0RS`, `ksOMyy`, `KgLeO2`, `4xbe9f`, `w84dDN` and `LT9DZh`; the dogfood that closed it: [findings](../project/2026-12-10-stage-2-dogfood-findings.md)).
 
 Rule ids are `[host.<name>]`, unique across all the spec files (README.md, "Codes", says how ids and codes are kept). A code in `A<nnn>` is a checker refusal, `N<nnn>` the run's, both in `wb help codes`. Syntax shown as `<name>` is a placeholder (LANGUAGE.md `[guarantee.placeholders]`): take names and numbers from your task, never from a snippet.
 

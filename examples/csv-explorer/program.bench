@@ -1,0 +1,5 @@
+bench 1
+use explorer { Explorer }
+
+pub let csv = Explorer()
+  .perPage(25)

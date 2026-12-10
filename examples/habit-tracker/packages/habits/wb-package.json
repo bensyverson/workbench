@@ -1,0 +1,9 @@
+{
+  "name": "habits",
+  "version": "0.1.0",
+  "description": "A habit tracker: seven days of checks, current and longest streaks, kept between visits.",
+  "modules": ["habits.bench"],
+  "files": {
+    "habits.bench": "sha256-MB7mr3pY+ZgoYLuRggqJH2WhYvnHchoDQdqS6QkBNCA="
+  }
+}

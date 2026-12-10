@@ -1,0 +1,583 @@
+bench 1
+
+// A CSV explorer. The file is read in slices, one per tick, so that no single step
+// has to hold the whole of a large file's work.
+
+use host { File, window }
+use csv { parse }
+use view { Node, View, el, text, send, play, pick, drop }
+
+export builder Explorer {
+  /// Rows of the table shown at once.
+  perPage: int in 5...200 = 25,
+}
+
+let MAX_BYTES: int = 20000000
+let MAX_CELLS: int = 1500000
+let MAX_COLS: int = 200
+let CHUNK: int = 131072
+let MAX_RECORD: int = 65536
+// Characters of the filtered column examined per tick.
+let SLICE: int = 200000
+
+enum Do { sort, column, first, previous, next, last, clear }
+
+record Act { what: Do, at: int in 0...199 = 0 }
+
+record Query { value: String }
+
+record Stat {
+  col: int,
+  count: int,
+  least: f64,
+  greatest: f64,
+  mean: f64,
+}
+
+record State {
+  name: String = "",
+  source: [File max 1] = [],
+  offset: int = 0,
+  size: int = 0,
+  loading: bool = false,
+  problem: String = "",
+  header: [String] = [],
+  rows: [[String]] = [],
+  // The line of the file being read, and a quoted record still open across lines.
+  line: int = 0,
+  pending: String = "",
+  pendingLine: int = 0,
+  quotes: int = 0,
+  blankLine: int = 0,
+  numeric: [bool] = [],
+  sortCol: int = -1,
+  descending: bool = false,
+  filterCol: int = 0,
+  query: String = "",
+  // The filter job: rows below `scanned` are decided.
+  scanned: int = 0,
+  matches: [int] = [],
+  filtering: bool = false,
+  shown: [int] = [],
+  stats: [Stat] = [],
+  page: int = 0,
+}
+
+fn number(s: String) -> f64? {
+  var x = s.toF64()
+  if x == none && (s.startsWith(" ") || s.endsWith(" ") || s.startsWith("\t") || s.endsWith("\t")) {
+    x = s.trim().toF64()
+  }
+  if x != none && x - x == 0.0 {
+    return x
+  }
+  return none
+}
+
+fn lower(c: Char) -> Char {
+  let n = c.code
+  if n >= 65 && n <= 90 {
+    return Char(n + 32) ?? c
+  }
+  return c
+}
+
+fn folded(s: String) -> String {
+  return String(s.chars.map((c) => lower(c)))
+}
+
+fn fail_(st: inout State, why: String) {
+  st.problem = why
+  st.loading = false
+  st.filtering = false
+  st.header = []
+  st.rows = []
+  st.shown = []
+  st.stats = []
+  st.pending = ""
+  st.source = []
+}
+
+fn addRow(st: inout State, cells: [String], at: int) {
+  if st.header.count == 0 {
+    if cells.count > MAX_COLS {
+      let why = "This file has {cells.count} columns. This explorer reads at most {MAX_COLS}."
+      fail_(&st, why)
+      return
+    }
+    st.header = cells
+    return
+  }
+  if cells.count != st.header.count {
+    let noun = if cells.count == 1 { "cell" } else { "cells" }
+    let why = "Line {at} has {cells.count} {noun}, but the header row has {st.header.count}. Fix that line and open the file again."
+    fail_(&st, why)
+    return
+  }
+  if (st.rows.count + 1) * st.header.count > MAX_CELLS {
+    let why = "This file is too large: it holds more than {MAX_CELLS} cells."
+    fail_(&st, why)
+    return
+  }
+  st.rows.push(cells)
+}
+
+fn parseRecord(st: inout State) {
+  let text_ = if st.pending.endsWith("\r") { st.pending.slice(0, st.pending.chars.count - 1) } else { st.pending }
+  st.pending = ""
+  st.quotes = 0
+  match parse(text_) {
+    .failed(e) => {
+      let parts = e.split(": ")
+      let cause = if parts.count > 1 { parts.slice(1).join(": ") } else { e }
+      let why = "Line {st.pendingLine} cannot be read: {cause}."
+      fail_(&st, why)
+    }
+    .ok(found) => {
+      let at = st.pendingLine
+      for cells in found {
+        addRow(&st, cells, at)
+      }
+    }
+  }
+}
+
+fn readLine(st: inout State, raw: String) {
+  st.line += 1
+  let bare = if raw.endsWith("\r") { raw.slice(0, raw.chars.count - 1) } else { raw }
+  if st.pending == "" {
+    if bare == "" {
+      // Blank lines at the end of a file are harmless; one before more rows is not.
+      if st.header.count != 1 {
+        if st.blankLine == 0 {
+          st.blankLine = st.line
+        }
+        return
+      }
+    }
+    if st.blankLine > 0 {
+      if st.header.count == 0 {
+        let why = "Line {st.blankLine} is blank. The first line must be the header row."
+        fail_(&st, why)
+      } else {
+        let why = "Line {st.blankLine} is blank, but the header row has {st.header.count} cells."
+        fail_(&st, why)
+      }
+      return
+    }
+    if !bare.contains("\"") && !bare.contains("\r") {
+      let at = st.line
+      addRow(&st, bare.split(","), at)
+      return
+    }
+    st.pendingLine = st.line
+    st.pending = raw
+  } else {
+    st.pending = st.pending + "\n" + raw
+  }
+  st.quotes += raw.split("\"").count - 1
+  if st.quotes % 2 == 0 {
+    parseRecord(&st)
+  } else if st.pending.units.count > MAX_RECORD {
+    let why = "Line {st.pendingLine} cannot be read: a quote opens here and is not closed."
+    fail_(&st, why)
+  }
+}
+
+fn loadSlice(st: inout State) {
+  for f in st.source {
+    var bytes = f.blob.window(i64(st.offset), CHUNK)
+    let atEnd = st.offset + bytes.count >= st.size
+    if st.offset == 0 && bytes.contains(13) && !bytes.contains(10) {
+      fail_(&st, "This file ends its lines with a bare carriage return (old Mac style). Save it with LF or CRLF line endings and open it again.")
+      return
+    }
+    if !atEnd {
+      var cut = bytes.count
+      while cut > 0 && bytes[cut - 1] != 10 {
+        cut -= 1
+      }
+      if cut == 0 {
+        let why = "Line {st.line + 1} is longer than {CHUNK} bytes. This does not look like a CSV file with one row per line."
+        fail_(&st, why)
+        return
+      }
+      bytes = bytes.slice(0, cut)
+    }
+    let start = if st.offset == 0 && bytes.count >= 3 && bytes[0] == 239 && bytes[1] == 187 && bytes[2] == 191 { 3 } else { 0 }
+    st.offset += bytes.count
+    let content = String(utf8: bytes.slice(start))
+    if content == none {
+      fail_(&st, "This file is not UTF-8 text. Save it as \"CSV UTF-8\" and open it again.")
+      return
+    }
+    var lines = content.split("\n")
+    if lines.count > 0 && lines[lines.count - 1] == "" {
+      lines.truncate(lines.count - 1)
+    }
+    for l in lines {
+      readLine(&st, l)
+      if st.problem != "" {
+        return
+      }
+    }
+    if atEnd {
+      finish(&st)
+    }
+  }
+}
+
+fn finish(st: inout State) {
+  if st.pending != "" {
+    parseRecord(&st)
+    if st.problem != "" {
+      return
+    }
+  }
+  if st.header.count == 0 {
+    fail_(&st, "This file is empty.")
+    return
+  }
+  st.loading = false
+  st.source = []
+  var numeric: [bool] = []
+  for c in 0 ..< st.header.count {
+    var seen = false
+    var all = true
+    for row in st.rows {
+      let s = row[c]
+      if s != "" {
+        if number(s) == none {
+          all = false
+          break
+        }
+        seen = true
+      }
+    }
+    numeric.push(seen && all)
+  }
+  st.numeric = numeric
+  st.filterCol = numeric.findIndex((n) => !n) ?? 0
+  restartFilter(&st)
+}
+
+fn restartFilter(st: inout State) {
+  st.scanned = 0
+  st.matches = []
+  st.filtering = true
+  st.page = 0
+}
+
+fn filterSlice(st: inout State) {
+  let q = folded(st.query)
+  var spent = 0
+  while st.scanned < st.rows.count && spent < SLICE {
+    if q == "" {
+      st.matches.push(st.scanned)
+      spent += 4
+    } else {
+      let cell = st.rows[st.scanned][st.filterCol]
+      if folded(cell).contains(q) {
+        st.matches.push(st.scanned)
+      }
+      spent += cell.units.count + 8
+    }
+    st.scanned += 1
+  }
+  if st.scanned >= st.rows.count {
+    st.filtering = false
+    arrange(&st)
+    summarize(&st)
+  }
+}
+
+/// Puts the matching rows in the order asked for. Empty cells go last either way.
+fn arrange(st: inout State) {
+  let col = st.sortCol
+  if col < 0 {
+    st.shown = st.matches
+    return
+  }
+  var filled: [int] = []
+  var empty: [int] = []
+  for i in st.matches {
+    if st.rows[i][col] == "" {
+      empty.push(i)
+    } else {
+      filled.push(i)
+    }
+  }
+  let down = st.descending
+  if st.numeric[col] {
+    var keys: [(f64, int)] = []
+    for i in filled {
+      keys.push((number(st.rows[i][col]) ?? 0.0, i))
+    }
+    let order = keys.sorted((a, b) => if down { a.0 > b.0 } else { a.0 < b.0 })
+    st.shown = order.map((k) => k.1) + empty
+  } else {
+    var keys: [(String, int)] = []
+    for i in filled {
+      keys.push((st.rows[i][col], i))
+    }
+    let order = keys.sorted((a, b) => if down { a.0 > b.0 } else { a.0 < b.0 })
+    st.shown = order.map((k) => k.1) + empty
+  }
+}
+
+fn summarize(st: inout State) {
+  var stats: [Stat] = []
+  for c in 0 ..< st.header.count {
+    if st.numeric[c] {
+      var n = 0
+      var least = 0.0
+      var greatest = 0.0
+      var mean = 0.0
+      for i in st.matches {
+        let x = number(st.rows[i][c])
+        if x != none {
+          if n == 0 || x < least {
+            least = x
+          }
+          if n == 0 || x > greatest {
+            greatest = x
+          }
+          n += 1
+          // A running mean cannot overflow as a running sum can.
+          mean += x / f64(n) - mean / f64(n)
+        }
+      }
+      stats.push(Stat(col: c, count: n, least: least, greatest: greatest, mean: mean))
+    }
+  }
+  st.stats = stats
+}
+
+fn pages(st: State, p: Explorer) -> int {
+  return max(1, (st.shown.count + p.perPage - 1) / p.perPage)
+}
+
+pub language Explorer {
+  fn clock(p: Explorer) -> Clock {
+    return .tick(seconds: 1 / 30)
+  }
+
+  fn init(p: Explorer) -> State {
+    return State()
+  }
+
+  fn step(st: inout State, p: Explorer, source: [File last 1], act: [Act max 8], query: [Query last 1]) {
+    for f in source {
+      st = State(name: f.name)
+      if f.blob.size > i64(MAX_BYTES) {
+        st.problem = "{f.name} is too large. This explorer reads files up to {MAX_BYTES / 1000000} MB."
+      } else if f.blob.size == 0 {
+        st.problem = "This file is empty."
+      } else {
+        st.size = int(f.blob.size)
+        st.source = [f]
+        st.loading = true
+      }
+    }
+    if st.loading {
+      loadSlice(&st)
+    }
+    if st.loading || st.header.count == 0 {
+      return
+    }
+    for q in query {
+      if q.value != st.query {
+        st.query = q.value
+        restartFilter(&st)
+      }
+    }
+    for a in act {
+      let there = a.at < st.header.count
+      match a.what {
+        .sort => {
+          if there {
+            if st.sortCol != a.at {
+              st.sortCol = a.at
+              st.descending = false
+            } else if !st.descending {
+              st.descending = true
+            } else {
+              st.sortCol = -1
+              st.descending = false
+            }
+            st.page = 0
+            if !st.filtering {
+              arrange(&st)
+            }
+          }
+        }
+        .column => {
+          if there && st.filterCol != a.at {
+            st.filterCol = a.at
+            if st.query != "" {
+              restartFilter(&st)
+            }
+          }
+        }
+        .first => st.page = 0
+        .previous => st.page = max(0, st.page - 1)
+        .next => st.page = min(pages(st, p) - 1, st.page + 1)
+        .last => st.page = pages(st, p) - 1
+        .clear => {
+          if st.query != "" {
+            st.query = ""
+            restartFilter(&st)
+          }
+        }
+      }
+    }
+    if st.filtering {
+      filterSlice(&st)
+    }
+  }
+
+  fn text(st: State, p: Explorer) -> String {
+    if st.problem != "" {
+      return st.problem
+    }
+    if st.loading {
+      return "reading {st.name}"
+    }
+    if st.header.count == 0 {
+      return "no file open"
+    }
+    var lines = ["{st.name}: {st.shown.count} of {st.rows.count} rows, page {st.page + 1} of {pages(st, p)}"]
+    for s in st.stats {
+      lines.push("{st.header[s.col]}: {s.count} values, least {s.least}, greatest {s.greatest}, mean {s.mean}")
+    }
+    let onPage = st.shown.slice(st.page * p.perPage, st.page * p.perPage + min(5, p.perPage))
+    for i in onPage {
+      lines.push(st.rows[i].join(" | "))
+    }
+    return lines.join("\n")
+  }
+}
+
+fn clipped(s: String) -> String {
+  return if s.units.count > 120 { s.slice(0, 120) + "…" } else { s }
+}
+
+fn button(label: String, a: Act, off: bool, chosen: bool) -> Node {
+  let look = if chosen { "font-weight:bold;background:#dbe8ff;margin:2px" } else { "margin:2px" }
+  return el(.button, .(on: send(act, a), disabled: off, style: look), [text(label)])
+}
+
+fn statText(x: f64) -> String {
+  return if abs(x) >= 0.001 && abs(x) < 1000000000.0 && x != floor(x) { "{x:.4}" } else { "{x}" }
+}
+
+fn statsTable(st: State) -> Node {
+  if st.stats.count == 0 {
+    return el(.p, .(), [text("No column holds only numbers.")])
+  }
+  let cell = "border:1px solid #ccc;padding:2px 10px;text-align:right"
+  var rows: [Node] = [
+    el(.tr, .(), ["column", "values", "least", "greatest", "mean"].map((h) => el(.th, .(style: cell), [text(h)])))
+  ]
+  for s in st.stats {
+    let values = if s.count == 0 {
+      [clipped(st.header[s.col]), "0", "–", "–", "–"]
+    } else {
+      [clipped(st.header[s.col]), "{s.count}", "{s.least}", "{s.greatest}", statText(s.mean)]
+    }
+    rows.push(el(.tr, .(), values.map((v) => el(.td, .(style: cell), [text(v)]))))
+  }
+  return el(.table, .(style: "border-collapse:collapse"), [el(.tbody, .(), rows)])
+}
+
+fn dataTable(st: State, p: Explorer) -> Node {
+  let cell = "border:1px solid #ccc;padding:2px 8px;white-space:pre-wrap;vertical-align:top"
+  var head: [Node] = [el(.th, .(style: cell), [text("row")])]
+  for (c, h) in st.header.indexed() {
+    let arrow = if st.sortCol != c { "" } else if st.descending { " ▼" } else { " ▲" }
+    let title = if h == "" { "(column {c + 1})" } else { clipped(h) }
+    head.push(el(.th, .(style: cell), [button(title + arrow, Act(what: .sort, at: c.clamped()), false, st.sortCol == c)]))
+  }
+  var body: [Node] = []
+  for i in st.shown.slice(st.page * p.perPage, (st.page + 1) * p.perPage) {
+    var cells: [Node] = [el(.td, .(style: cell + ";color:#777"), [text("{i + 1}")])]
+    for (c, v) in st.rows[i].indexed() {
+      let side = if st.numeric[c] { ";text-align:right" } else { "" }
+      cells.push(el(.td, .(style: cell + side), [text(clipped(v))]))
+    }
+    body.push(el(.tr, .(), cells))
+  }
+  return el(.div, .(style: "overflow:auto;max-width:100%"), [
+    el(.table, .(style: "border-collapse:collapse"), [el(.thead, .(), [el(.tr, .(), head)]), el(.tbody, .(), body)])
+  ])
+}
+
+pub ui Explorer {
+  page = .pane(view: explorer)
+
+  /// Open a CSV file
+  control source = .file(accept: [".csv", "text/csv"])
+  /// Table button
+  control act = .record()
+  /// Filter text
+  control query = .text(max: 200)
+
+  /// CSV explorer
+  fn explorer(st: State, p: Explorer, v: View) -> Node {
+    var kids: [Node] = [
+      el(.div, .(key: "open", style: "border:2px dashed #99a;border-radius:8px;padding:12px;margin-bottom:10px"), [
+        el(.button, .(on: pick(source)), [text("Choose a CSV file")]),
+        text(" or drop one anywhere on this page. "),
+        el(.b, .(), [text(st.name)]),
+      ])
+    ]
+    if st.problem != "" {
+      kids.push(el(.p, .(key: "problem", style: "color:#a00;font-weight:bold"), [text(st.problem)]))
+    } else if st.loading {
+      let done = if st.size == 0 { 0 } else { int(100.0 * f64(st.offset) / f64(st.size)) }
+      kids.push(el(.p, .(key: "loading"), [text("Reading the file… {done}%")]))
+    } else if st.header.count > 0 {
+      var chips: [Node] = [text("Filter by text in column: ")]
+      for (c, h) in st.header.indexed() {
+        let title = if h == "" { "(column {c + 1})" } else { clipped(h) }
+        chips.push(button(title, Act(what: .column, at: c.clamped()), false, st.filterCol == c))
+      }
+      kids.push(el(.div, .(key: "columns"), chips))
+      kids.push(el(.div, .(key: "filter", style: "margin:6px 0"), [
+        el(.input, .(kind: .text, on: play(query, st.query), placeholder: "type to filter (ignores A–Z case)", style: "width:22em;margin-right:6px"), []),
+        button("Clear", Act(what: .clear), st.query == "", false),
+      ]))
+      let status = if st.filtering {
+        "Filtering…"
+      } else if st.rows.count == 0 {
+        "This file has a header row but no data rows."
+      } else if st.shown.count == 0 {
+        "No rows match."
+      } else {
+        "{st.shown.count} of {st.rows.count} rows. Click a column name to sort: ascending, descending, then file order."
+      }
+      kids.push(el(.p, .(key: "status"), [text(status)]))
+      let atStart = st.page == 0
+      let atEnd = st.page >= pages(st, p) - 1
+      kids.push(el(.div, .(key: "pager", style: "margin-bottom:6px"), [
+        button("⏮ First", Act(what: .first), atStart, false),
+        button("◀ Previous", Act(what: .previous), atStart, false),
+        text(" Page {st.page + 1} of {pages(st, p)} "),
+        button("Next ▶", Act(what: .next), atEnd, false),
+        button("Last ⏭", Act(what: .last), atEnd, false),
+      ]))
+      kids.push(dataTable(st, p))
+      kids.push(el(.h3, .(key: "stats-title"), [text("Number columns (matching rows)")]))
+      kids.push(statsTable(st))
+    }
+    return el(.div, .(drop: drop(source), style: "min-height:100vh;padding:10px;box-sizing:border-box;font-family:sans-serif"), kids)
+  }
+
+  preview nothing() -> (State, Explorer) {
+    return (State(), Explorer())
+  }
+
+  preview small() -> (State, Explorer) {
+    return (State(name: "people.csv", header: ["name", "age"], rows: [["Ann", "41"], ["Bo", "7"]], numeric: [false, true], matches: [0, 1], shown: [0, 1], stats: [Stat(col: 1, count: 2, least: 7.0, greatest: 41.0, mean: 24.0)]), Explorer())
+  }
+}

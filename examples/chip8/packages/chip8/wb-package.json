@@ -1,0 +1,9 @@
+{
+  "name": "chip8",
+  "version": "0.1.0",
+  "description": "A CHIP-8 machine: open a ROM, play it, pause, step and read its registers.",
+  "modules": ["chip8.bench"],
+  "files": {
+    "chip8.bench": "sha256-MpmI64Lg9m24L9HOES0usRJEQd/yWp5g1vJhl7lDxOM="
+  }
+}

@@ -1,0 +1,10 @@
+bench 1
+use chip8 { Chip8 }
+
+// The machine's settings. Your ROM is not written here: open it or drop it on the screen.
+//   speed   instructions per second (the timers always run at 60 a second)
+//   style   .modern suits most games; .original behaves as the 1977 COSMAC VIP did
+
+pub let machine = Chip8()
+  .speed(700)
+  .style(.modern)
