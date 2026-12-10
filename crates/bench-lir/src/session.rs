@@ -157,6 +157,80 @@ fn codec(ir: &Program) -> Codec<'_> {
     }
 }
 
+/// Where a session puts its homes and the hooks' areas, offsets in its one chunk of `total` bytes:
+/// the state's home, a spare the state's size, `p`'s home, then each hook's args and result areas.
+struct Plan {
+    specs: Vec<Hook>,
+    state_ty: TypeId,
+    p_ty: TypeId,
+    state_size: u32,
+    total: u32,
+}
+
+fn plan(ir: &Program, hooks: &[&str]) -> Result<Plan, OpenError> {
+    let mut specs = Vec::new();
+    for name in hooks {
+        let fid = ir
+            .entries
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, f)| *f)
+            .ok_or_else(|| OpenError::Program(format!("no hook {name}")))?;
+        let abi = entry_abi(ir, fid).map_err(|e| OpenError::Program(e.to_string()))?;
+        let state = matches!(*name, "step" | "text").then_some(0);
+        specs.push(Hook {
+            name: name.to_string(),
+            abi,
+            state,
+            p: usize::from(state.is_some()),
+            args_at: 0,
+            res_at: 0,
+        });
+    }
+    let ty_of = |h: &Hook, i: usize| -> Option<TypeId> { h.abi.params.get(i).map(|(t, _)| *t) };
+    let state_ty = specs
+        .iter()
+        .find(|s| s.name == "init")
+        .map(|s| s.abi.result.0)
+        .or_else(|| specs.iter().find(|s| s.state.is_some()).and_then(|s| ty_of(s, 0)))
+        .ok_or_else(|| OpenError::Program("no init or step hook, so no state".into()))?;
+    let p_ty = specs
+        .iter()
+        .find_map(|s| ty_of(s, s.p))
+        .ok_or_else(|| OpenError::Program("no hook takes the Program".into()))?;
+    let sized = |t: TypeId| {
+        crate::layout::layout(&ir.types, t)
+            .map(|l| align_up(l.size.max(1), 16))
+            .map_err(|e| OpenError::Memory(format!("{e:?}")))
+    };
+    let (state_size, p_size) = (sized(state_ty)?, sized(p_ty)?);
+    let mut total = 2 * state_size + p_size;
+    for s in &mut specs {
+        s.args_at = total;
+        total += align_up(s.abi.args_size, 16);
+        s.res_at = total;
+        total += align_up(s.abi.result_size.max(1), 16);
+    }
+    Ok(Plan {
+        specs,
+        state_ty,
+        p_ty,
+        state_size,
+        total,
+    })
+}
+
+/// The bytes a session over `ir`'s `hooks` asks its region for when it opens (the homes and the
+/// hooks' areas, one chunk), and whether writing `p` into its home allocates (its type holds a
+/// pointer). [`crate::footprint`] reads it.
+pub fn session_bytes(ir: &Program, hooks: &[&str]) -> Result<(u32, bool), OpenError> {
+    let plan = plan(ir, hooks)?;
+    let p_points = crate::layout::layout(&ir.types, plan.p_ty)
+        .map(|l| l.shape.has_pointers())
+        .map_err(|e| OpenError::Memory(format!("{e:?}")))?;
+    Ok((plan.total, p_points))
+}
+
 impl Resident {
     /// A session over `lir` (the lowering of `ir`'s `hooks`, in that order, as entries) in `h`'s
     /// region: the homes and the hooks' areas are made, `p` is written into its home.
@@ -168,49 +242,14 @@ impl Resident {
         p: &Val,
     ) -> Result<Resident, OpenError> {
         let mem = |what: &str| OpenError::Memory(what.to_string());
-        let mut specs = Vec::new();
-        for name in hooks {
-            let fid = ir
-                .entries
-                .iter()
-                .find(|(n, _)| n == name)
-                .map(|(_, f)| *f)
-                .ok_or_else(|| OpenError::Program(format!("no hook {name}")))?;
-            let abi = entry_abi(&ir, fid).map_err(|e| OpenError::Program(e.to_string()))?;
-            let state = matches!(*name, "step" | "text").then_some(0);
-            specs.push(Hook {
-                name: name.to_string(),
-                abi,
-                state,
-                p: usize::from(state.is_some()),
-                args_at: 0,
-                res_at: 0,
-            });
-        }
-        let ty_of = |h: &Hook, i: usize| -> Option<TypeId> { h.abi.params.get(i).map(|(t, _)| *t) };
-        let state_ty = specs
-            .iter()
-            .find(|s| s.name == "init")
-            .map(|s| s.abi.result.0)
-            .or_else(|| specs.iter().find(|s| s.state.is_some()).and_then(|s| ty_of(s, 0)))
-            .ok_or_else(|| OpenError::Program("no init or step hook, so no state".into()))?;
-        let p_ty = specs
-            .iter()
-            .find_map(|s| ty_of(s, s.p))
-            .ok_or_else(|| OpenError::Program("no hook takes the Program".into()))?;
-        let sized = |t: TypeId| {
-            crate::layout::layout(&ir.types, t)
-                .map(|l| align_up(l.size.max(1), 16))
-                .map_err(|e| OpenError::Memory(format!("{e:?}")))
-        };
-        let (state_size, p_size) = (sized(state_ty)?, sized(p_ty)?);
-        let mut total = 2 * state_size + p_size;
-        for s in &mut specs {
-            s.args_at = total;
-            total += align_up(s.abi.args_size, 16);
-            s.res_at = total;
-            total += align_up(s.abi.result_size.max(1), 16);
-        }
+        let Plan {
+            mut specs,
+            state_ty,
+            p_ty,
+            state_size,
+            total,
+            ..
+        } = plan(&ir, hooks)?;
         let base = h.chunk(total).ok_or_else(|| mem("no room for the session's region"))?;
         for s in &mut specs {
             s.args_at += base;

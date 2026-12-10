@@ -207,6 +207,12 @@ impl LirSession {
         self.res.copies(&self.region)
     }
 
+    /// The bytes of linear memory the session's region holds: the run block, the constants and
+    /// every chunk it has taken (what a device must give it in one block).
+    pub fn memory_len(&self) -> u32 {
+        self.region.size()
+    }
+
     /// The lowered program (a test's view of it).
     pub fn lir(&self) -> &lir::Program {
         &self.lir

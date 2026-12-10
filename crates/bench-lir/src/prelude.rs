@@ -15,8 +15,9 @@ use crate::lir::{
 };
 use crate::run_block as rb;
 
-/// The bytes the allocator asks `rt_chunk` for at least (a larger class asks for its own size).
-pub const CHUNK_BYTES: i32 = 64 << 10;
+/// The bytes the allocator asks `rt_chunk` for at least (a larger class asks for its own size): the
+/// region's smallest chunk, so an engine never rounds an ask up.
+pub const CHUNK_BYTES: i32 = crate::region::MIN_CHUNK as i32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PreludeError {

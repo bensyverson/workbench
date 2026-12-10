@@ -3,6 +3,7 @@
 //! `project/2026-12-04-bench-ir-design.md` and the README.
 
 pub mod build;
+pub mod esp32;
 pub mod gpu;
 pub mod interp;
 pub mod ir;
@@ -17,6 +18,7 @@ pub mod types;
 pub mod verify;
 
 pub use build::FuncBuilder;
+pub use esp32::ESP32_C3;
 pub use gpu::{GPU, check_gpu_slots};
 pub use ir::*;
 pub use lower::{GpuSlot, LowerError, lower, lower_gpu_slots, lower_in, lower_program, lower_program_with};

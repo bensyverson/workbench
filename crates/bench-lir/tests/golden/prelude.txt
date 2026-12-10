@@ -53,8 +53,8 @@ fn f0 rt_alloc_raw(l0: i32) -> (i32)
   l18 = i32.sub l17, l16
   l19 = i32.ltu l18, l15
   if l19 {
-    l20 = i32.ltu l15, 65536:i32
-    l21 = select l20, 65536:i32, l15
+    l20 = i32.ltu l15, 4096:i32
+    l21 = select l20, 4096:i32, l15
     l16 = call i0(l21)
     l22 = i32.add l16, l21
     store.i32 l1 +52, l22

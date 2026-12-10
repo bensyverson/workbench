@@ -20,6 +20,7 @@ pub static GPU: Profile = Profile {
     supplies: &[Need::F32],
     emulates: &[],
     tip: gpu_tip,
+    limits: crate::profile::Limits::NONE,
 };
 
 /// How a `gpu` function's refusals are opened.

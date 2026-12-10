@@ -177,7 +177,8 @@ R006 | a float `%` | write `x - n * floor(x / n)` | A float `%`: GLSL cannot rep
 R007 | an integer operation that can trap and nothing proves it cannot | use the wrapping form (`+%`, `*%`), `.clamped()`, or bound the index with a loop | An operation that can trap, with nothing proving it cannot
 R008 | more captured values than a fragment shader is promised (224 `vec4` rows) | hold fewer values or a smaller `max` | More captured values and params than a fragment shader is promised
 R009 | a function value the check cannot follow to its definition: a local, a call's result, a generic function | pass a top-level `fn` by name | A function value in a `gpu` place the check cannot follow to a definition
-R010 | a need the target emulates in software, so the code runs slowly there (a warning: `wb check --target <profile>`) | keep it out of the code that runs often, or accept the cost | A need the target profile emulates: the warning names the need, its cause and the call chain
+R010 | a need the target emulates in software, so the code runs slowly there (a warning: `wb check --target <profile>`) | keep it out of the code that runs often, or accept the cost | A need the target profile emulates: the warning names the need, its cause, the call chain and the measured cost
+R011 | a Program whose run needs more linear memory, once it has opened, than the target has in one block (`wb check --target esp32-c3`) | make the state's inline fields or the constants (long text) smaller; the `target` line prints both figures | A run needs more memory than the target's hard memory limit
 S111 | `page.out.<control>` that no part declares | use a Control name from the list the message prints | A page Control that no part declares
 S112 | one input or slider wired twice | keep one wire per input | An input or a slider wired twice
 S113 | a required input of a part with no wire and no default | wire it, or give the input a default | A required input with no wire

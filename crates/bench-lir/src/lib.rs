@@ -6,6 +6,7 @@
 
 pub mod bridge;
 pub mod codec;
+pub mod footprint;
 pub mod inline_rc;
 pub mod interp;
 pub mod layout;

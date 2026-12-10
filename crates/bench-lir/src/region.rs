@@ -14,8 +14,10 @@ pub const NULL_GUARD: u32 = 16;
 pub const RUN_BLOCK_AT: u32 = NULL_GUARD;
 /// Where a program's constant image sits: just past the run block.
 pub const DATA_BASE: u32 = (RUN_BLOCK_AT + rb::SIZE).next_multiple_of(16);
-/// The fewest bytes a chunk has.
-pub const MIN_CHUNK: u32 = 64 << 10;
+/// The fewest bytes a chunk has, on every engine (the interpreter, wasm, wasmi and C agree on it, so
+/// their memory hashes do). Small, so a small Program fits a small device: at 64 KB every Program
+/// needed 131 KB of an ESP32-C3's 155 KB (project/2026-12-10-esp32-c3-spike-findings.md).
+pub const MIN_CHUNK: u32 = 4 << 10;
 /// The default limit on the memory's size.
 pub const DEFAULT_LIMIT: u32 = 1 << 30;
 
@@ -68,6 +70,11 @@ impl Region {
 
     pub fn run_block(&self) -> u32 {
         RUN_BLOCK_AT
+    }
+
+    /// The bytes of memory in use: the null guard, the run block, the constants and every chunk.
+    pub fn size(&self) -> u32 {
+        self.mem.len() as u32
     }
 
     /// The chunks handed out, as (address, length), in order.

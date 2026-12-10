@@ -48,6 +48,8 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
     let mut uses: Vec<(String, Value)> = Vec::new();
     // What each workbench asks of its target (`needs:`), the profile check's findings, each shown once.
     let mut needs: Vec<(String, Value)> = Vec::new();
+    // Each part's figures on each `--target` profile with limits (memory, stack), by workbench.
+    let mut limits: Vec<(String, Value)> = Vec::new();
     let mut shown: Vec<(String, wb_base::Span)> = Vec::new();
     // The checker's own warnings belong to the file: shown once, with the first workbench's rows.
     let own = file_warnings(c);
@@ -133,6 +135,13 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             }
             lines.push_str(&t.needs_line());
             lines.push('\n');
+            for f in &t.figures {
+                lines.push_str(&f.line());
+                lines.push('\n');
+            }
+            if !t.figures.is_empty() {
+                limits.push((name.clone(), Value::Array(t.figures.iter().map(|f| f.json()).collect())));
+            }
             needs.push((
                 name.clone(),
                 Value::Array(t.needs.iter().flatten().map(|n| Value::string(n.name())).collect()),
@@ -167,6 +176,7 @@ pub(crate) fn check_verb(args: &[&str], host: &dyn Host) -> Output {
             ("problems", Value::Array(problems)),
             ("uses", Value::object(uses)),
             ("needs", Value::object(needs)),
+            ("limits", Value::object(limits)),
         ]);
         return Output {
             stdout: crate::book_check::with_book_json(canonical(&doc) + "\n", book.as_ref()),

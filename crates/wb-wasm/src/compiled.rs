@@ -208,8 +208,9 @@ const PAGE: u32 = 4096;
 thread_local! {
     /// Where the chunk of each page of the address space was last found: the list in the top bits,
     /// the chunk's place in it, plus one (0: unknown). An access reads its page's entry and goes
-    /// straight to the chunk, with no search; a chunk is 64 KiB or more, so a page it covers stays
-    /// the same entry for every access inside it. A stale or shared entry only misses (the page's
+    /// straight to the chunk, with no search; a chunk is at least `MIN_CHUNK` (4 KiB, one page), so
+    /// a page holds at most two chunks' ends and a page a chunk covers whole stays the same entry for
+    /// every access inside it. A stale or shared entry only misses (the page's
     /// chunk is searched for and the entry rewritten): every hit is checked against the chunk's own
     /// bounds, so the table is a hint and cannot make an access wrong.
     static WHERE: [std::cell::Cell<u32>; PAGES] = const { [const { std::cell::Cell::new(0) }; PAGES] };

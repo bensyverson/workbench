@@ -30,6 +30,7 @@ mod beat;
 mod borrow58;
 mod bytes_packed;
 mod float_text;
+mod footprint;
 mod fuzz87;
 mod heap;
 mod hex_parity;

@@ -1,7 +1,7 @@
 //! Target profiles on the command line (`bench_ir::profile`, bench/MODULES.md "Target profiles"): `wb check` prints a
 //! Program's needs, `--target <profile>` holds what its hooks run to a profile, and a package manifest's `targets` is a
 //! promise `wb check` holds it to. The workbench they must serve is a sensor logger: a non-game that samples on a timer
-//! and writes a CSV, checked against `full` today and an ESP32 profile later.
+//! and writes a CSV, checked against `full` and `esp32-c3` (whose limits print the memory and stack a run needs).
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -212,4 +212,111 @@ fn a_manifest_promise_of_an_unknown_profile_is_an_error() {
     assert_ne!(code(&o), 0, "{}{}", out(&o), err(&o));
     let all = format!("{}{}", out(&o), err(&o));
     assert!(all.contains("esp32") && all.contains("full, gpu"), "{all}");
+}
+
+/// The sensor logger the ESP32 must serve: samples on a timer into a bounded list of readings and
+/// writes them as CSV text (project/2026-12-10-target-profiles-design.md).
+const BOUNDED_LOGGER: &str = "bench 1
+record State { n: int, readings: [f64 max 64], label: String }
+export builder Logger { every: int in 1...10 = 1 }
+pub language Logger {
+  fn clock(p: Logger) -> Clock { return .tick(seconds: 1.0) }
+  fn init(p: Logger) -> State { return State(n: 0, readings: [], label: \"sensor\") }
+  fn step(st: inout State, p: Logger, t: Time) {
+    st.n += p.every
+    if st.readings.count < 64 { st.readings.push(f64(st.n) * 0.5) }
+  }
+  fn text(st: State, p: Logger) -> String {
+    var csv = \"n,value\\n\"
+    for r in st.readings { csv = csv + \"{r}\\n\" }
+    return csv
+  }
+}
+";
+
+/// The line `--target <profile>` prints for a profile with limits.
+fn limits_line(text: &str, profile: &str) -> String {
+    text.lines()
+        .find(|l| l.starts_with(&format!("target {profile}")))
+        .unwrap_or_else(|| panic!("no `target {profile}` line: {text}"))
+        .to_string()
+}
+
+/// The first number after `word` in `line`.
+fn number_after(line: &str, word: &str) -> u64 {
+    let at = line.find(word).unwrap_or_else(|| panic!("no `{word}` in {line}")) + word.len();
+    line[at..]
+        .trim_start()
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or_else(|| panic!("no number after `{word}` in {line}"))
+}
+
+#[test]
+fn the_sensor_logger_fits_the_esp32_c3_with_emulated_float_warnings_and_its_figures() {
+    let dir = root("esp32-c3");
+    package(&dir, "logger", BOUNDED_LOGGER, None);
+    let file = workbench(&dir, "logger", "Logger");
+    let o = wb(&["check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    // floats run in software there: warnings that name the cost, never errors
+    assert!(text.contains(" R010 "), "{text}");
+    assert!(text.contains("instructions"), "the cost: {text}");
+    assert!(!text.contains(" R011 ") && !text.contains(" R00"), "{text}");
+    // one line of figures: the memory the run needs at least, against the chip's one block, and the stack
+    let line = limits_line(&text, "esp32-c3");
+    let least = number_after(&line, "memory at least");
+    assert!(least > 0 && least < 155_648, "{line}");
+    assert!(line.contains("of 155648 bytes"), "{line}");
+    assert_eq!(number_after(&line, "at depth"), 372, "{line}");
+    assert!(number_after(&line, "stack about") > 0, "{line}");
+    // the JSON says the same
+    let j = out(&wb(&["check", "--json", &file, "--target", "esp32-c3"]));
+    assert!(j.contains("\"limits\":{\"w\":[{"), "{j}");
+    assert!(j.contains(&format!("\"memory\":{least}")), "{j}");
+    assert!(j.contains("\"memoryLimit\":155648"), "{j}");
+}
+
+#[test]
+fn a_profile_with_no_limits_prints_no_figures() {
+    let file = logger("no-figures", None);
+    let o = wb(&["check", &file, "--target", "full"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
+    assert!(!out(&o).contains("\ntarget "), "{}", out(&o));
+}
+
+/// A Program that carries a 160 KB text table as a constant: more than the chip's one block before
+/// it has run a step. (A list's items are a heap block whatever its `max`, so only constants and the
+/// state's inline fields make the minimum large.)
+fn hoarder() -> String {
+    let table = "0123456789abcdef".repeat(10_000);
+    format!(
+        "bench 1
+record State {{ n: int, table: String }}
+export builder Hoarder {{ every: int in 1...10 = 1 }}
+pub language Hoarder {{
+  fn init(p: Hoarder) -> State {{ return State(n: 0, table: \"{table}\") }}
+  fn step(st: inout State, p: Hoarder) {{ st.n += p.every }}
+}}
+"
+    )
+}
+
+#[test]
+fn a_program_whose_constants_cannot_fit_the_esp32_c3_is_refused_r011_and_fits_full() {
+    let dir = root("esp32-c3-over");
+    package(&dir, "hoarder", &hoarder(), None);
+    let file = workbench(&dir, "hoarder", "Hoarder");
+    let o = wb(&["check", &file, "--target", "esp32-c3"]);
+    assert_eq!(code(&o), 1, "{}{}", out(&o), err(&o));
+    let text = out(&o);
+    assert!(text.contains(" R011 "), "{text}");
+    assert!(text.contains("155648"), "{text}");
+    let line = limits_line(&text, "esp32-c3");
+    assert!(number_after(&line, "memory at least") > 155_648, "{line}");
+    // the same Program is fine where memory is not limited
+    let o = wb(&["check", &file, "--target", "full"]);
+    assert_eq!(code(&o), 0, "{}{}", out(&o), err(&o));
 }

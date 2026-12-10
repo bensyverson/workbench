@@ -10,8 +10,14 @@
 //! over): `R001` an `f64`, `R002` a value or statement with no form (text, a map, a list with no
 //! `max`, a recursive type, a `while`, failure, a small or wide integer, a float at all), `R004`
 //! recursion, `R006` a float `%`, `R007` an operation that can trap, `R009` a function value the
-//! check cannot follow to its definition (the `gpu` slot check's), `R010` a need the target emulates.
+//! check cannot follow to its definition (the `gpu` slot check's), `R010` a need the target emulates,
+//! `R011` a run that needs more memory than the target has.
+//!
+//! A profile also holds *limits*: quantities a run must fit (its linear memory, in one block) or that
+//! are only reported (the stack its calls take). A hard limit refuses past it ([`check_memory`]); a
+//! report is printed beside the check and never refuses.
 
+use crate::esp32::ESP32_C3;
 use crate::gpu::GPU;
 use crate::ir::{FuncId, Program};
 use crate::needs::{Need, NeedAt, needs_with_all_traps};
@@ -34,8 +40,11 @@ pub const R_TRAP: &str = "R007";
 pub const R_UNCHECKABLE: &str = "R009";
 /// A need the target runs slowly (emulated): a warning.
 pub const R_EMULATED: &str = "R010";
+/// A run that needs more linear memory than the target's hard limit.
+pub const R_MEMORY: &str = "R011";
 
-/// One target: what it supplies, what it emulates and how to say why it lacks the rest.
+/// One target: what it supplies, what it emulates, how to say why it lacks the rest, and the
+/// quantities it holds a run to.
 #[derive(Clone, Copy)]
 pub struct Profile {
     /// The name a `--target` and a manifest's `targets` give.
@@ -44,11 +53,75 @@ pub struct Profile {
     pub subject: &'static str,
     /// The needs the target runs natively.
     pub supplies: &'static [Need],
-    /// The needs it runs in software: slow, not refused.
-    pub emulates: &'static [Need],
+    /// The needs it runs in software: slow, not refused; each with what it costs there.
+    pub emulates: &'static [Emulated],
     /// The way out of a lacked need, given the source text of its cause (a conversion's way out
     /// differs from a plain trap's); `None` for the generic tip.
     pub tip: fn(Need, &str) -> Option<&'static str>,
+    /// The quantities a run must fit or that are reported.
+    pub limits: Limits,
+}
+
+/// A need a target runs in software, and what that costs: the words its R010 warning quotes
+/// ("about 100 to 904 instructions an operation"), empty when nothing was measured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Emulated {
+    pub need: Need,
+    pub cost: &'static str,
+}
+
+/// Whether a limit refuses a run past it or is only reported.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LimitKind {
+    /// Past it the run cannot happen on the target: the check refuses.
+    Hard,
+    /// Printed beside the check; never refuses.
+    Report,
+}
+
+/// A quantity in bytes and how it is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limit {
+    pub bytes: u32,
+    pub kind: LimitKind,
+}
+
+/// What a run's calls take of the target's stack: `base` bytes, then `per_frame` for each call deep,
+/// against `limit`. The frame size is the target compiler's, measured for small functions, so the
+/// figure is an estimate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stack {
+    pub base: u32,
+    pub per_frame: u32,
+    pub limit: Limit,
+}
+
+impl Stack {
+    /// The stack a run takes `depth` calls deep, by this model.
+    pub fn bytes_at(&self, depth: u32) -> u32 {
+        self.base.saturating_add(self.per_frame.saturating_mul(depth))
+    }
+}
+
+/// A target's quantities: `None` where it states none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// The linear memory a run may have, in one block: the run block, the constants image, the
+    /// state and every chunk the run takes.
+    pub memory: Option<Limit>,
+    pub stack: Option<Stack>,
+}
+
+impl Limits {
+    /// No quantity: the target holds a run to its budgets alone.
+    pub const NONE: Limits = Limits {
+        memory: None,
+        stack: None,
+    };
+
+    pub fn is_none(&self) -> bool {
+        *self == Limits::NONE
+    }
 }
 
 fn no_tips(_: Need, _: &str) -> Option<&'static str> {
@@ -62,12 +135,38 @@ pub static FULL: Profile = Profile {
     supplies: &Need::ALL,
     emulates: &[],
     tip: no_tips,
+    limits: Limits::NONE,
 };
 
 /// The kit's profiles, in the order a help lists them.
 pub fn profiles() -> &'static [&'static Profile] {
-    static ALL: [&Profile; 2] = [&FULL, &GPU];
+    static ALL: [&Profile; 3] = [&FULL, &GPU, &ESP32_C3];
     &ALL
+}
+
+/// R011 when a run needing at least `bytes` of linear memory is past `profile`'s hard memory
+/// limit; `None` when it fits, or the profile's limit is a report or absent. `site` is where the
+/// finding is shown (the Program's language).
+pub fn check_memory(profile: &Profile, bytes: u64, site: SrcSpan) -> Option<ProfileFinding> {
+    let limit = profile.limits.memory?;
+    if limit.kind != LimitKind::Hard || bytes <= u64::from(limit.bytes) {
+        return None;
+    }
+    Some(ProfileFinding {
+        code: R_MEMORY,
+        severity: Severity::Error,
+        need: None,
+        span: site,
+        site,
+        via: Vec::new(),
+        message: format!(
+            "{} needs at least {bytes} bytes of linear memory, more than the {} the target has in one block.",
+            profile.subject, limit.bytes
+        ),
+        tip: "Make the state smaller (a smaller `max` on its lists, fewer fields) or the Program's constants fewer: \
+              `wb check --target` prints what the run needs."
+            .to_string(),
+    })
 }
 
 /// The kit's profile of that name.
@@ -106,7 +205,7 @@ pub fn check_function(
     let mut out = Vec::new();
     let needs = needs_with_all_traps(p, func);
     for n in &needs {
-        let emulated = profile.emulates.contains(&n.need);
+        let emulated = profile.emulates.iter().find(|e| e.need == n.need);
         if profile.supplies.contains(&n.need) {
             continue;
         }
@@ -146,7 +245,7 @@ fn finding(
     site: SrcSpan,
     profile: &Profile,
     subject: &str,
-    emulated: bool,
+    emulated: Option<&Emulated>,
 ) -> ProfileFinding {
     let core = n.span.file == c.core_file || (n.span.range.start == 0 && n.span.range.end == 0);
     let span = if core { site } else { n.span };
@@ -172,7 +271,12 @@ fn finding(
     } else {
         format!(" (`{text}`)")
     };
-    if emulated {
+    if let Some(e) = emulated {
+        let cost = if e.cost.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", e.cost)
+        };
         return ProfileFinding {
             code: R_EMULATED,
             severity: Severity::Warning,
@@ -181,7 +285,7 @@ fn finding(
             site,
             via,
             message: format!(
-                "{subject} uses {what}{shown}{through}, which the `{}` target emulates in software, so it runs slowly.",
+                "{subject} uses {what}{shown}{through}, which the `{}` target emulates in software{cost}, so it runs slowly.",
                 profile.name
             ),
             tip: format!(
