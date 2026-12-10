@@ -92,7 +92,8 @@ export function docsOfJson(list) {
  * @returns {string}
  */
 export function textOf(d) {
-  return d.text ?? (d.bytes ? new TextDecoder().decode(d.bytes) : "");
+  // a byte-order mark is part of the file's text, as in a plain-text element
+  return d.text ?? (d.bytes ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(d.bytes) : "");
 }
 
 /**

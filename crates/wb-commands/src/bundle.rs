@@ -219,7 +219,7 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
                     format!(", {} in the book", book.len())
                 }
             ));
-            notes.stdout.push_str(&size_warning(page.len()));
+            notes.stdout.push_str(&size_warning(page.len(), false));
             notes.stdout.push_str(&declaration_line(uses.as_ref()));
             notes
         }
@@ -232,12 +232,17 @@ pub(crate) fn run(args: &[&str], host: &dyn Host) -> Output {
 
 /// The K027 warning, when a page is over the cap a published artifact holds: the page is still written, but the publish
 /// would refuse it. "" when the page fits.
-fn size_warning(page_len: usize) -> String {
+fn size_warning(page_len: usize, loader: bool) -> String {
     if page_len <= wb_bundle::ARTIFACT_CAP {
         return String::new();
     }
+    let way_out = if loader {
+        "Cut the package's files or the book"
+    } else {
+        "Cut the core or the package's files, or write the loader page (`--loader`), which fetches the core instead of holding it"
+    };
     format!(
-        "the page is {page_len} bytes, over the 16 MiB a published artifact holds: it is written, but a publish refuses it. Cut the core or the package's files, or write the loader page (`--loader`), which fetches the core instead of holding it (K027, `wb help K027`)\n"
+        "the page is {page_len} bytes, over the 16 MiB a published artifact holds: it is written, but a publish refuses it. {way_out} (K027, `wb help K027`)\n"
     )
 }
 
@@ -301,6 +306,7 @@ fn write_loader(
         files[1..].iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", "),
         wasm.len()
     ));
+    notes.stdout.push_str(&size_warning(page.len(), true));
     notes
 }
 
@@ -760,13 +766,28 @@ mod tests {
     }
 
     #[test]
+    fn a_loader_page_over_the_artifacts_cap_gets_a_k027_warning_too() {
+        let text = "x".repeat(wb_bundle::ARTIFACT_CAP);
+        let docs = [Doc::of_text("a.bench", &text, None)];
+        let host = host_of(WASM_MAGIC);
+        let o = write_loader("d", WASM_MAGIC, &docs, &[], None, Output::ok(""), &host);
+        assert_eq!(o.exit, Exit::Ok, "{}{}", o.stdout, o.stderr);
+        assert!(o.stdout.contains("K027"), "{}", o.stdout);
+        assert!(
+            !o.stdout.contains("--loader"),
+            "it is the loader page already: {}",
+            o.stdout
+        );
+    }
+
+    #[test]
     fn the_size_warning_is_the_extremes_of_the_cap_and_nothing_under_it() {
         let cap = wb_bundle::ARTIFACT_CAP;
-        assert_eq!(size_warning(cap), "", "a page at the cap publishes");
-        let over = size_warning(cap + 1);
+        assert_eq!(size_warning(cap, false), "", "a page at the cap publishes");
+        let over = size_warning(cap + 1, false);
         assert!(over.contains("K027"), "{over}");
         assert!(over.contains(&format!("{}", cap + 1)), "names the size: {over}");
-        assert_eq!(size_warning(1024), "");
+        assert_eq!(size_warning(1024, false), "");
     }
 
     #[test]

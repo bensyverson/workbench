@@ -355,6 +355,7 @@ impl SessionRun {
         if !recovery {
             self.keeper.drop_held();
         }
+        let noted = self.host.noted();
         let taken = if recovery {
             self.recover(job, &mut report)
         } else if !clean {
@@ -366,6 +367,8 @@ impl SessionRun {
             // still out until the store is read: a report now would close the job, and the held run's own report, with
             // its views, would be dropped as stale
             self.editor_step = job.step;
+            // this report is not sent, so what the gate noted in it is noted again by the one that is
+            self.host.set_noted(noted);
             return self.deferred(job.job);
         } else {
             let same_code = job.kind == job_kind::TEXT && job.files == self.files;

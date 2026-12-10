@@ -93,6 +93,28 @@ fn a_place_that_offers_what_the_program_uses_starts_at_once() {
 }
 
 #[test]
+fn run_anyway_on_a_program_that_keeps_values_still_notes_what_it_runs_without() {
+    let kept = CLOCK.replace("record State { n: int = 0 }", "record State { persist n: int = 0 }");
+    let mut s = SessionRun::new().with_host(Place::Artifact, vec![Capability::Date]);
+    s.take(&edit(&kept, 1), None);
+    s.show_frame(0);
+    let node = s.pane_node(PaneAct::RunAnyway).expect("the card");
+    assert!(s.pane_event(&click(node)).is_some());
+    assert!(s.take_report().is_some(), "held for the store: deferred");
+    s.kept_loaded(Some(b"{}"));
+    assert!(s.live().is_some());
+    let report = s.take_report().expect("the held run's report");
+    assert!(report.diags.iter().any(|d| d.code == "WB009"), "{:?}", report.diags);
+    // and an edit after it notes nothing again, as without the store
+    let again = s.take(&edit(&kept.replace("p.step", "p.step + 1"), 2), None);
+    assert!(
+        !again.report.diags.iter().any(|d| d.code == "WB009"),
+        "{:?}",
+        again.report.diags
+    );
+}
+
+#[test]
 fn headless_never_holds_it_notes_what_it_runs_without() {
     let mut s = SessionRun::new().with_host(Place::Headless, vec![Capability::Date]);
     let a = s.take(&job(), None);

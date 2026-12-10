@@ -106,6 +106,16 @@ impl HostGate {
         self.held = None;
     }
 
+    /// What has been noted so far; [`HostGate::set_noted`] puts it back when a judged text's report is not sent (it
+    /// waits for the store), so the report that is sent notes it.
+    pub(super) fn noted(&self) -> Vec<Capability> {
+        self.noted.clone()
+    }
+
+    pub(super) fn set_noted(&mut self, noted: Vec<Capability>) {
+        self.noted = noted;
+    }
+
     /// *Run anyway*: the held job, to take again with the hold lifted for what it waits on.
     pub fn accept(&mut self) -> Option<RunJob> {
         let h = self.held.take()?;

@@ -61,6 +61,12 @@ test("a Program held as base64 reads as its bytes and opens as its own text", ()
   assert.equal(textOf({ name: "x" }), "", "no text and no bytes is empty");
 });
 
+test("a base64 Program keeps its byte-order mark, as a plain-text one does", () => {
+  const src = "﻿bench 1\r\n";
+  const docs = docsOfPlain([{ path: "a.bench", text: Buffer.from(src).toString("base64"), encoding: "base64" }]);
+  assert.equal(openOfDocs(docs, "a.bench", textOf(docs[0])).program.text, src);
+});
+
 test("the single-file page's list reads the same: text entries as before, base64 entries as bytes, bad ones refused", () => {
   const docs = docsOfJson([
     { name: "a.bench", text: "bench 1\n" },
